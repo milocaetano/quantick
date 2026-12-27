@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::{ScriptFault, TimeSpent, is_javascript, script_stem};
+use super::{ScriptFault, TimeSpent, bars_contract, is_javascript, lock_contract, script_stem};
 
 #[test]
 fn a_script_file_name_reads_its_stem() {
@@ -35,5 +35,25 @@ fn out_of_time_says_what_it_measured() {
         let fault = ScriptFault::OutOfTime { measured };
         assert_eq!(fault.to_string(), text, "{measured:?}");
         assert_eq!(fault.code(), "JS_OUT_OF_TIME", "{measured:?}");
+    }
+}
+
+/// Each half of the contract holds what its kind reads and nothing of the
+/// other's; the part both share is in both.
+#[test]
+fn the_contract_is_cut_into_bars_and_lock() {
+    let (bars, lock) = (bars_contract(), lock_contract());
+    for shared in ["type Side =", "type Decimal =", "declare const input:"] {
+        assert!(bars.contains(shared) && lock.contains(shared), "{shared}");
+    }
+    for name in [
+        "declare const close:",
+        "declare const ta:",
+        "declare let state:",
+    ] {
+        assert!(bars.contains(name) && !lock.contains(name), "{name}");
+    }
+    for name in ["declare function lock(", "type Ask =", "type LockAnswer ="] {
+        assert!(lock.contains(name) && !bars.contains(name), "{name}");
     }
 }

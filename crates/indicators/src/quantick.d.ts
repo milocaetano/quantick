@@ -7,23 +7,44 @@
 // an empty window, reads those declarations, so call them on every bar,
 // outside any `if`. Any script may call `alert()`: an alarm is a script armed
 // on the alarm form, not a kind of its own. `lock()` is the one other kind: it
-// runs over no bars and answers about one order; see its own section, last.
+// runs over no bars and answers about one order, under a contract of its own.
 //
 //   indicator("SMA", { overlay: true });
 //   const length = input.int("Length", 20, { min: 1, max: 500 });
 //   plot(ta.sma(close, length), "SMA");
+
+// Every kind of script.
 //
 // The sandbox has no clock, no randomness, no timers and no I/O; the body
 // runs in strict mode. There is no `async`, `await` or `import`, and no `eval`
-// or `Function`. Each bar has a fixed work and memory budget. A script
-// that throws, or calls something this file does not allow, stops with
-// `CODE line N: why`; one that spends its budget stops with `JS_OUT_OF_FUEL`
-// or `JS_OUT_OF_TIME`, which name no line. The chart keeps running.
+// or `Function`. Each bar, or each question to a lock, has a fixed work and
+// memory budget. A script that throws, or calls something this file does not
+// allow, stops with `CODE line N: why`; one that spends its budget stops with
+// `JS_OUT_OF_FUEL` or `JS_OUT_OF_TIME`, which name no line. The chart keeps
+// running.
 
 type Side = "buy" | "sell";
 
 /** A price or a quantity, exact: `"125430.5"`. */
 type Decimal = string;
+
+/**
+ * Each input is a field of the script's edit form, titled `title`, and
+ * returns the value the trader set; the default until they change it.
+ */
+declare const input: {
+  int(title: string, defval: number, options?: { min?: number; max?: number }): number;
+  /** `step` is how far one drag moves the value. */
+  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
+  bool(title: string, defval: boolean): boolean;
+  string(title: string, defval: string): string;
+  /** The series the trader picks; `defval` names it. */
+  source(title: string, defval: SourceName): Series;
+  /** Returns the colour as `"#RRGGBBAA"`. */
+  color(title: string, defval: Color): Color;
+};
+
+// A script over bars.
 
 /** Order-flow data a script reads only once it names it in `data`. */
 type DataKind = "footprint" | "prints" | "book";
@@ -248,22 +269,6 @@ declare const fills: readonly {
 }[];
 
 /**
- * Each input is a field of the script's edit form, titled `title`, and
- * returns the value the trader set; the default until they change it.
- */
-declare const input: {
-  int(title: string, defval: number, options?: { min?: number; max?: number }): number;
-  /** `step` is how far one drag moves the value. */
-  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
-  bool(title: string, defval: boolean): boolean;
-  string(title: string, defval: string): string;
-  /** The series the trader picks; `defval` names it. */
-  source(title: string, defval: SourceName): Series;
-  /** Returns the colour as `"#RRGGBBAA"`. */
-  color(title: string, defval: Color): Color;
-};
-
-/**
  * Draws `value` on this bar as the plot `title`; `NaN` draws nothing. The
  * options are read on the first run: the colour (else the palette's), the
  * width in points (1.5 by default) and `"line"` or `"histogram"`.
@@ -391,12 +396,15 @@ declare const ta: {
   change(source: Series, length?: number): number;
 };
 
+// A lock.
+
 /**
  * A lock: a script asked about one order before it is sent.
  *
  *   lock("Stop too far", { bars: { "1m": 5 } }, (ask) => {
  *     const bars = ask.bars["1m"];
  *     if (bars.unknown) return { refuse: "the last bars are not known: " + bars.unknown };
+ *     if (ask.price.unknown) return { refuse: "the price is not known: " + ask.price.unknown };
  *     const low = Math.min(...bars.map((bar) => Number(bar.low)));
  *     if (ask.side === "buy" && ask.price - low > most) return { refuse: "the low is too far" };
  *   });
@@ -406,9 +414,9 @@ declare const ta: {
  * does not call `answer`; each question then calls it once. It keeps nothing between questions: the
  * script starts afresh for each, so the same question gives the same answer.
  * A lock reads its question and its `input.*` only. It has no series, state,
- * position, fills, plots, drawings, alerts or `barstate`, and no `ta.ema`,
- * `ta.rsi`, `ta.atr` or `ta.macd`; `ta.lowest` and the other window helpers
- * take a list of numbers.
+ * position, fills, plots, drawings, alerts or `barstate`, no `input.source()`,
+ * and no `ta.ema`, `ta.rsi`, `ta.atr` or `ta.macd`; `ta.sma`, `ta.stdev`,
+ * `ta.highest` and `ta.lowest` take a list of numbers and a length.
  *
  * It answers nothing, or exactly one of the shapes in `LockAnswer`. Anything
  * else is a fault, not an answer: another shape, a list, `null`, a
