@@ -74,6 +74,8 @@ A feature docks at a port, and [the files it touches](docs/architecture/docking-
 
 ## Your first change: add an indicator
 
+Small starter tasks carry the [`good first issue`](https://github.com/milocaetano/quantick/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) label.
+
 A bundled script is a new file plus one registration line; [other additions touch more](docs/architecture/docking-shape.md#what-each-addition-costs). Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-is-the-only-script-language.md)), so a JavaScript indicator is the smallest real change:
 
 1. Create `crates/ui-egui/scripts/<name>.js`. Copy `renko_poc_flip.js` and change the logic; the script API is `crates/indicators/src/quantick.d.ts`.

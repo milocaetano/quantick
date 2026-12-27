@@ -11,7 +11,7 @@ JSON (NDJSON).
 - **Framing**: UTF-8 NDJSON — one complete JSON object per line, terminated by
   `\n` (`0x0A`). Empty lines are ignored.
 - **Authentication**: Quantick generates a per-run random secret and writes it
-  to a private, owner-readable file whose path is passed via `--secret-file`.
+  to a file whose path is passed via `--secret-file` (permissions below).
   The plugin reads the secret and includes it in its initial `hello` frame.
   Connections with a missing or mismatched secret are closed immediately.
 - **Data honesty**: Prices and quantities are exact decimal values (serialized
@@ -28,7 +28,7 @@ following arguments:
 | --- | --- | --- |
 | `--host <addr>` | Yes | Loopback host address the Quantick host listens on (e.g. `127.0.0.1`). |
 | `--port <u16>` | Yes | Ephemeral TCP port bound by the Quantick host for this plugin session. |
-| `--secret-file <path>` | Yes | Path to the owner-only file containing the per-run authentication secret. |
+| `--secret-file <path>` | Yes | Path to the file containing the per-run authentication secret: owner-only on Unix; on Windows it has the folder's permissions. |
 | `--config <path>` | No | Optional path to the plugin-specific configuration file, when configured. |
 
 ## Manifest Schema (`plugin.toml`, v1)
