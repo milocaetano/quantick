@@ -457,3 +457,33 @@ fn a_folder_of_deleted_sessions_is_no_symbol() {
     }
     assert_eq!(journals::symbols(&dir), ["WDOZ26", "WINZ26"]);
 }
+
+#[test]
+fn a_folder_that_cannot_be_listed_is_counted_and_a_missing_one_is_not() {
+    let scratch = ScratchDir::new("symbol-unlisted");
+    let dir = scratch.join("paper");
+    let chosen = |symbol: &str| [symbol.to_owned()].into();
+    // A file where a folder belongs: listing it fails on every platform.
+    scratch.write("paper/BTCUSDT", "not a folder");
+    let broken = journals::load_symbols(&dir, &chosen("BTCUSDT"));
+    assert_eq!((broken.rows.len(), broken.unreadable_files), (0, 1));
+    assert!(broken.scan_warning().unwrap().contains("folder"));
+    let missing = journals::load_symbols(&dir, &chosen("ETHUSDT"));
+    assert_eq!(missing.unreadable_files, 0, "no history is no failure");
+
+    let root = scratch.write("unlisted", "not a folder");
+    let all = journals::load(&root, None, &[]);
+    assert_eq!((all.rows.len(), all.unreadable_files), (0, 1));
+    let day = quantick_engine::civil::parse_iso_date("2026-11-18").unwrap();
+    let request = ReportRequest::Day {
+        origin: ReportOrigin::Simulator,
+        day,
+    };
+    assert_eq!(
+        prepare(&root, request, TzOffset::new(0))
+            .err()
+            .map(|error| error.code()),
+        Some("session_unreadable"),
+        "a history not read never answers that it holds no trade"
+    );
+}

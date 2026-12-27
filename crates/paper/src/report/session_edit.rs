@@ -22,6 +22,9 @@ pub enum SessionEditError {
     DayNotInSession(quantick_engine::civil::CivilDate),
     /// A day or tag report, titled, that admits no trade.
     EmptyScope(String),
+    /// A day or tag report, titled, that admits no trade of a history that
+    /// was only partly read, and what could not be read.
+    IncompleteScan(String, String),
     /// The key is not an optionally broker-prefixed `<symbol>/<file>.csv`.
     InvalidKey(String),
     /// No such session file.
@@ -52,7 +55,7 @@ impl SessionEditError {
             Self::LiveSession(_) => "live_session",
             Self::TradeNotFound(..) => "trade_not_found",
             Self::InvalidTag(_) => "invalid_tag",
-            Self::Unreadable(..) => "session_unreadable",
+            Self::Unreadable(..) | Self::IncompleteScan(..) => "session_unreadable",
             Self::WritesRefused(_) => "writes_refused",
             Self::Io(_) => "write_failed",
         }
@@ -70,6 +73,9 @@ impl std::fmt::Display for SessionEditError {
         match self {
             Self::DayNotInSession(day) => write!(f, "the session has no trade on {}", day.iso()),
             Self::EmptyScope(title) => write!(f, "no trade in {title}"),
+            Self::IncompleteScan(title, warning) => {
+                write!(f, "no trade read in {title}, but {warning}")
+            }
             Self::InvalidKey(key) => write!(
                 f,
                 "`{key}` is not a session - send `<symbol>/<file>.csv` or `broker/<symbol>/<file>.csv` as listed"

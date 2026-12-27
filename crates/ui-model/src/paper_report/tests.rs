@@ -590,6 +590,14 @@ fn an_empty_report_names_why_and_offers_clear_only_when_narrowed() {
         "X closed no trades on Aug 12 · 1 day - pick other days, or clear the \
          dates to go back to the period pills."
     );
+    let mut unread = history_rows(Vec::new());
+    unread.unreadable_files = 1;
+    state.report = Some(unread);
+    assert!(
+        state.empty_hint().ends_with("trades may be missing."),
+        "{}",
+        state.empty_hint()
+    );
 }
 
 /// The calendar highlights days from the same trades the report would

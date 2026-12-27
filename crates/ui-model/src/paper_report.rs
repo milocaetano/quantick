@@ -567,8 +567,16 @@ impl State {
     /// Why an empty report lists nothing, and the way back: the picked
     /// dates are the trader's own and are named; trades held back by the
     /// source or a report scope are counted; else the period over the symbol.
+    /// A history that could not all be read says trades may be missing.
     #[must_use]
     pub fn empty_hint(&self) -> String {
+        let mut hint = self.why_empty();
+        if (self.report.as_ref()).is_some_and(|history| history.unreadable_files > 0) {
+            hint.push_str(" Part of the history could not be read, so trades may be missing.");
+        }
+        hint
+    }
+    fn why_empty(&self) -> String {
         if self.filter.source == SourceSelection::default() {
             return "Select one or more sources to see their saved trades.".to_owned();
         }
