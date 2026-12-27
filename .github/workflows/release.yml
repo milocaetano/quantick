@@ -103,13 +103,14 @@ jobs:
         shell: pwsh
         run: |
           $out = $env:PACKAGE
-          foreach ($folder in "dist", "$out/bridge/mt5", "$out/tools/mt5", "$out/licenses/ubuntu-fonts", "$out/licenses/egui-fonts", "$out/licenses/egui-phosphor") {
+          foreach ($folder in "dist", "$out/bridge/mt5", "$out/tools/mt5", "$out/examples", "$out/licenses/ubuntu-fonts", "$out/licenses/egui-fonts", "$out/licenses/egui-phosphor") {
             New-Item -ItemType Directory -Path $folder | Out-Null
           }
           Copy-Item target/release/quantick-app.exe, target/release/quantick-mcp.exe, LICENSE, THIRD-PARTY-NOTICES, README.md "$out/"
           Copy-Item crates/ui-egui/config/feeds.toml "$out/quantick.example.toml"
           Copy-Item bridge/mt5/*.py, bridge/mt5/*.mq5, bridge/mt5/*.md "$out/bridge/mt5/"
           Copy-Item tools/mt5/export_session.py "$out/tools/mt5/"
+          Copy-Item examples/replay "$out/examples/" -Recurse
           Copy-Item crates/ui-egui/assets/fonts/*.txt "$out/licenses/ubuntu-fonts/"
           # The other embedded fonts come from two crates, which carry their licences.
           $packages = (cargo metadata --locked --format-version 1 | ConvertFrom-Json -AsHashtable).packages
@@ -138,6 +139,7 @@ jobs:
             "quantick-app.exe", "quantick-mcp.exe", "quantick.example.toml", "LICENSE", "THIRD-PARTY-NOTICES", "README.md"
             "bridge\mt5\PROTOCOL.md", "bridge\mt5\QuantickBridge.mq5", "bridge\mt5\README.md"
             "tools\mt5\export_session.py"
+            "examples\replay\README.md", "examples\replay\SYNTHETIC\20000101.csv"
             "licenses\ubuntu-fonts\COPYRIGHT.txt", "licenses\ubuntu-fonts\UFL.txt"
             "licenses\egui-fonts\egui-icons.txt", "licenses\egui-fonts\emoji-icon-font-mit-license.txt"
             "licenses\egui-fonts\Hack-Regular.txt", "licenses\egui-fonts\OFL.txt", "licenses\egui-fonts\UFL.txt"
