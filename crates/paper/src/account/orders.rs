@@ -428,8 +428,14 @@ impl PaperAccount {
         let admit = match self.lock_strategy(&mut command) {
             Ok(admit) => admit,
             Err(_) => {
+                let why = match command {
+                    Command::SetBracket { .. } | Command::SetOrderBracket { .. } => {
+                        super::STRATEGY_STOP_LOCKED
+                    }
+                    _ => super::STRATEGY_ENTRY_LOCKED,
+                };
                 return vec![VenueEvent::Rejected(
-                    quantick_trading::RejectReason::Blocked(super::STRATEGY_ENTRY_LOCKED),
+                    quantick_trading::RejectReason::Blocked(why),
                 )];
             }
         };
@@ -443,9 +449,8 @@ impl PaperAccount {
 
     /// The lock's word on a strategy's command: its entries and its
     /// reprices as any entry, an entry trimmed in place to the size
-    /// allowed, and a working order's bracket as any bracket edit; the
-    /// position's bracket goes unjudged, its question kept;
-    /// anything else never waits (`None`). No toast on a
+    /// allowed, and a working order's or the position's bracket as any
+    /// bracket edit; anything else never waits (`None`). No toast on a
     /// refusal — a strategy acts on every print, and the venue's answer is
     /// its refusal.
     fn lock_strategy(
@@ -478,7 +483,7 @@ impl PaperAccount {
                 take_profit,
             } => {
                 let bracket = Bracket::whole(*stop_loss, *take_profit);
-                return Ok(Some(self.strategy_bracket(&bracket)));
+                return self.lock_position_stop(&bracket).map(Some);
             }
             Command::SetOrderBracket { id, bracket } => {
                 return self.lock_rebracket(*id, bracket).map(Some);
