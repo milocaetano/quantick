@@ -18,13 +18,13 @@ plot(close[0], \"p\");
 const THROWS: &str = "strategy(\"buys\");\nif (close[0] > 0) throw new Error('later');\n";
 /// The desk with [`BUYS`] on its charts and armed on its flow chart, sending
 /// simulator orders with a stop and a target 20 away.
-struct Armed {
-    desk: Desk,
+pub(super) struct Armed {
+    pub(super) desk: Desk,
     prints: u64,
 }
 
 impl Armed {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut desk = desk_running();
         save(&mut desk, BUYS);
         let tab = desk.runtime.tabs.runtime_mut(0);
@@ -54,7 +54,7 @@ impl Armed {
     }
 
     /// The next print of a tape that only rises, five points a flow bar.
-    fn print(&mut self) {
+    pub(super) fn print(&mut self) {
         self.prints += 1;
         let price = 31 + self.prints as i64 / 10;
         let trade = Trade {
@@ -70,7 +70,7 @@ impl Armed {
 
     /// Everything the trader could see of the armed strategy: how it stands,
     /// the rings it raised, the position, the orders and the closed trades.
-    fn stands(&mut self) -> String {
+    pub(super) fn stands(&mut self) -> String {
         let tab = self.desk.runtime.tabs.runtime_mut(0);
         tab.core.market.strategies.catch_up_scripts();
         let readings = tab.core.market.strategies.script_readings();
@@ -84,7 +84,7 @@ impl Armed {
         )
     }
 
-    fn paper(&mut self) -> &mut PaperAccount {
+    pub(super) fn paper(&mut self) -> &mut PaperAccount {
         self.desk.runtime.tabs.runtime_mut(0).paper.account_mut()
     }
 }
