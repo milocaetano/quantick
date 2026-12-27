@@ -77,15 +77,26 @@ Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.tom
 
 ## Quick start
 
-Install [rustup](https://rustup.rs/); `rust-toolchain.toml` pins the compiler and rustup fetches it on the first cargo command. Prebuilt Windows and Linux binaries appear only as draft releases until a maintainer publishes one; otherwise you build from source in one command.
+Install [rustup](https://rustup.rs/); `rust-toolchain.toml` pins the compiler and rustup fetches it on the first cargo command. Prebuilt Windows and Linux binaries appear only as draft releases until a maintainer publishes one; otherwise you build from source.
 
 ```sh
 git clone https://github.com/milocaetano/quantick.git
 cd quantick
+```
+
+Try the engine first, with no window: print the bars of a small sample session. This builds far fewer crates than the app.
+
+```sh
+cargo run -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3
+```
+
+Then run the app:
+
+```sh
 cargo run --release -p quantick-ui-egui
 ```
 
-The first build is long: many crates and a large graphics stack. On Ubuntu, first install [the packages CI uses](.github/actions/rust-setup/action.yml):
+The first app build is long: many crates and a large graphics stack. On Ubuntu, first install [the packages CI uses](.github/actions/rust-setup/action.yml):
 
 ```sh
 sudo apt-get update
@@ -95,12 +106,6 @@ sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev 
 A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested. On Windows a release build opens no console: its log is in `Documents/Quantick/logs`.
 
 If no data arrives (Binance refuses some countries), open on Hyperliquid: set `QUANTICK_DEFAULT_FEED` to `hyperliquid` and `QUANTICK_DEFAULT_SYMBOL` to `BTC`.
-
-To try the engine with no window, print the bars of a small sample session:
-
-```sh
-cargo run -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3
-```
 
 To connect an agent: `cargo build --release -p quantick-mcp`, then `target/release/quantick-mcp setup --client claude` (or `codex`) prints the registration command; enable **window menu > Settings > Local agent access** in the app.
 
