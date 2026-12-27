@@ -1,4 +1,5 @@
-//! A tab's price axes against its chip: both write one price one way.
+//! A tab's price axes against its chip: both write one price one way, and
+//! the chip writes none while the venue states a newer one.
 
 use quantick_chart::price_tag::price_text;
 use quantick_engine::{Bar, Side, Trade};
@@ -98,5 +99,38 @@ fn every_price_axis_of_a_tab_writes_the_price_its_chip_shows() {
                 assert_eq!(price_text(newest, decimals), expected, "{row}: an axis");
             }
         }
+    }
+}
+
+/// A tape that stopped early shows neither its old print as the current price
+/// nor a day's change, whatever close the venue's reference has rolled to; the
+/// first live print brings the price back.
+#[test]
+fn a_chip_shows_no_price_while_the_venue_states_a_newer_one() {
+    use quantick_sources::day_reference::{DayReference, UTC_DAY_MS};
+    let dir = ScratchDir::new("early-tape");
+    let config = test_config();
+    for prev_close in ["168000", "169818"] {
+        let mut tab = tab_in(&dir, prev_close, 10);
+        let close = prev_close.parse().expect("a price");
+        let day = DayReference::previous_settlement(close, 0, UTC_DAY_MS);
+        let mut shown = |event| {
+            tab.port.events.push_back(event);
+            tab.drain_feed(0);
+            let (_, quote) = tab_face(&tab, &config);
+            (quote.price, quote.change.is_some())
+        };
+        shown(FeedEvent::DayReference(Some(day)));
+        let old = (Some("168120".to_owned()), true);
+        assert_eq!(shown(FeedEvent::Backfilled(prints(&["168120"]))), old);
+        let last = FeedEvent::VenueLast {
+            price: "169820".parse().expect("a price"),
+            at_ms: 60_000,
+        };
+        assert_eq!(shown(last), (None, false), "{prev_close}: the tape is old");
+        let mut live = prints(&["168120", "169825"]);
+        let live = FeedEvent::LiveBatch(live.split_off(1));
+        let new = (Some("169825".to_owned()), true);
+        assert_eq!(shown(live), new, "{prev_close}: live again");
     }
 }

@@ -14,7 +14,8 @@ implementing **Quantick Provider Plugin Protocol v1** over loopback NDJSON.
 - **Clean shutdown**: sends `QUIT\r\n` before closing the TCP socket on `shutdown` or host EOF.
 - **Full Crystal PRO parsers**:
   - `GQT` / `UQT` (`V:`): tape snapshot (`tape_backfill`) and live `trade` stream with aggressor
-    normalization (`A` -> `buy`, `V` -> `sell`, others -> `unknown`).
+    normalization (`A` -> `buy`, `V` -> `sell`, others -> `unknown`). A print
+    whose time cannot be read is skipped and counted in the log.
 - **Day tape journal**: every print is appended to `tapes/<yyyymmdd>/<SYMBOL>.tape` beside the
   executable (`CEDRO_TAPE_DIR` overrides), flushed at least once a second. On subscribe the day's
   file is merged with the `GQT` snapshot (deduplicated by trade id) and sent as the backfill; the

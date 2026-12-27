@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! The alert host over a session tab on the test shell: a live close reaches
-//! the observer cache, a reconnecting feed suspends its alerts, a dense tape
+//! the observer cache, a feed that is not connected suspends its alerts, a dense tape
 //! that fires nothing allocates nothing.
 
 use quantick_alerts::{
@@ -127,15 +127,22 @@ fn live_close_reaches_the_alert_cache() {
 /// The feed link's connection state reaches the observer as a source fact
 /// (`quantick_alerts` owns suspension, reset and hydration silence).
 #[test]
-fn a_reconnecting_feed_suspends_its_alerts() {
-    let mut desk = Desk::new();
-    desk.arm(Frequency::PerBarClose, 100.0);
-    desk.tab.link.feed_connection = FeedConnectionState::Reconnecting;
-    desk.frame();
-    assert_eq!(
-        status(&desk.alerts),
-        AlertStatus::Suspended(Unavailable::SourceInactive)
-    );
+fn a_reconnecting_or_ended_feed_suspends_its_alerts() {
+    for (name, state, closed) in [
+        ("reconnecting", FeedConnectionState::Reconnecting, false),
+        ("ended", FeedConnectionState::Connected, true),
+    ] {
+        let mut desk = Desk::new();
+        desk.arm(Frequency::PerBarClose, 100.0);
+        desk.tab.link.feed_connection = state;
+        desk.tab.port.events_closed = closed;
+        desk.frame();
+        assert_eq!(
+            status(&desk.alerts),
+            AlertStatus::Suspended(Unavailable::SourceInactive),
+            "{name}"
+        );
+    }
 }
 
 /// A dense tape that never reaches the armed level is answered from the
