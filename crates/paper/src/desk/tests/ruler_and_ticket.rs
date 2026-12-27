@@ -55,6 +55,22 @@ fn the_ruler_learns_its_notch_and_stays_in_range() {
     assert!(!ruler.clear(), "and a cleared one says so");
 }
 
+/// A short step keeps the field's width; a longer one widens it, as far as the
+/// row goes.
+#[test]
+fn the_step_field_grows_only_for_a_step_it_would_cut() {
+    for (row, text_px, available_px, width) in [
+        ("empty", 0.0, 300.0, 52.0),
+        ("the longest that fits", 36.0, 300.0, 52.0),
+        ("four decimals", 38.0, 300.0, 62.0),
+        ("eight decimals", 68.0, 300.0, 92.0),
+        ("a narrow dock", 68.0, 80.0, 80.0),
+    ] {
+        let got = crate::desk::ruler::step_field_px(text_px, available_px);
+        assert_eq!(got, width, "{row}");
+    }
+}
+
 /// The pair sits the same distance either side, mirrors for a sell, and
 /// stands down rather than pricing a stop through zero.
 #[test]

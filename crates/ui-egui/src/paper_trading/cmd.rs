@@ -7,17 +7,11 @@
 
 use eframe::egui;
 use quantick_paper::PaperAccount as Core;
-use quantick_paper::desk::Ruler;
+use quantick_paper::desk::{Ruler, ruler::step_field_px};
 
 use super::{CmdEntryKind, CmdModifier, CmdTradingSettings};
 use crate::paper_chrome::{caption, display_decimal, pill_toggle};
 use crate::theme;
-
-/// The step field's width, the longest text it shows whole, and the room a
-/// longer one gets beside itself.
-const STEP_FIELD_PX: f32 = 52.0;
-const STEP_TEXT_PX: f32 = 36.0;
-const STEP_FIELD_PAD_PX: f32 = 24.0;
 
 /// The cmd-trading block of the ticket. Returns whether anything changed,
 /// so the host can persist and fan out.
@@ -105,11 +99,7 @@ pub(super) fn draw_cmd_trading_settings(
         };
         let font = egui::FontSelection::default().resolve(ui.style());
         let text = (ui.painter()).layout_no_wrap(shown.clone(), font, palette.text_primary());
-        let width = if text.size().x > STEP_TEXT_PX {
-            (text.size().x + STEP_FIELD_PAD_PX).min(ui.available_width())
-        } else {
-            STEP_FIELD_PX
-        };
+        let width = step_field_px(text.size().x, ui.available_width());
         let response = ui.add(
             egui::TextEdit::singleline(&mut ruler.step_text)
                 .desired_width(width)
