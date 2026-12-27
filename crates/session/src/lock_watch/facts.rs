@@ -5,9 +5,11 @@
 //! its server or a file: a script, its answer and the log read only this.
 
 use quantick_indicators::javascript::{
-    AskKind, Fact, LockAsk, LockDay, LockOrder, LockPosition, LockStop, Missing,
+    AskKind, DAY_CLOSES, Fact, LockAsk, LockClose, LockDay, LockOrder, LockPosition, LockStop,
+    Missing,
 };
 use quantick_paper::account::{HeldPosition, LockQuestion, QuestionKind, Unknown};
+use quantick_paper::kept_day::DayClose;
 use quantick_paper::trading_lock::{AssetDay, DayUnknown};
 use quantick_trading::{Bracket, BracketTarget, Order, OrderId, OrderRole};
 use rust_decimal::Decimal;
@@ -27,6 +29,7 @@ pub fn ask(question: LockQuestion, step: Option<Decimal>) -> LockAsk {
         price: known(question.price),
         last: known(question.mark),
         time: known(question.mark_ms),
+        clock: known(question.told_time).map(|time| time.to_string()),
         position: known(question.position).map(|held| held.as_ref().map(position)),
         orders: orders(question.working, question.unanswered_entries, moved),
         closing: known(question.unanswered_others),
@@ -43,17 +46,20 @@ pub fn missing(ask: &LockAsk) -> Vec<(String, Missing)> {
     }
     let stops = (ask.position.as_ref().ok()).and_then(|held| why(&held.as_ref()?.stops));
     let unpriced = (ask.orders.iter().flatten()).find_map(|order| why(&order.price));
+    let closes = (ask.day.as_ref().ok()).and_then(|day| why(&day.closes));
     let facts = [
         ("step", why(&ask.step)),
         ("price", why(&ask.price)),
         ("last", why(&ask.last)),
         ("time", why(&ask.time)),
+        ("clock", why(&ask.clock)),
         ("position", why(&ask.position)),
         ("position.stops", stops),
         ("orders", why(&ask.orders)),
         ("orders.price", unpriced),
         ("closing", why(&ask.closing)),
         ("day", why(&ask.day)),
+        ("day.closes", closes),
     ];
     let bars = (ask.bars.iter()).map(|(timeframe, bars)| (format!("bars.{timeframe}"), why(bars)));
     (facts.into_iter())
@@ -156,7 +162,30 @@ fn day(day: AssetDay) -> LockDay {
         lost: day.ledger.gross_loss_points,
         best: day.ledger.best_points,
         losing_streak: day.ledger.losing_streak,
+        closes: known(day.closes.map_err(Unknown::Day)).and_then(closes),
     }
+}
+
+/// Every close of a day, or none of them: part of a day would read as whole.
+fn closes(day: Vec<DayClose>) -> Fact<Vec<LockClose>> {
+    if day.len() > DAY_CLOSES {
+        let why = format!("the day has {} closes, over {DAY_CLOSES}", day.len());
+        return Err(Missing::new(why));
+    }
+    let mut day_result = Decimal::ZERO;
+    let close = |close: DayClose| {
+        let stood =
+            (close.stood).ok_or_else(|| Missing::new(DayUnknown::ClosesMissing.to_string()))?;
+        day_result += close.points;
+        Ok(LockClose {
+            time: stood.from.to_string(),
+            until: stood.until.to_string(),
+            result: close.points,
+            day_result,
+            position_result: stood.position,
+        })
+    };
+    day.into_iter().map(close).collect()
 }
 
 #[cfg(test)]

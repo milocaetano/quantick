@@ -54,12 +54,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
+use quantick_engine::civil::CivilDate;
 use quantick_trading::{AccountFacts, ClosedTrade};
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use crate::kept_day::ClockTime;
 use crate::kept_day::{DayLock, KeptDay};
 use crate::route::{AccountKey, Actor, Route};
 
@@ -184,66 +185,6 @@ pub struct CutoffRule {
     pub at: ClockTime,
     pub when_day_negative: bool,
     pub when_last_trade_lost: bool,
-}
-
-/// A time of day in the display timezone, written `HH:MM`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct ClockTime(u16);
-
-impl ClockTime {
-    /// `hour:minute`, both within a day.
-    #[must_use]
-    pub const fn hm(hour: u16, minute: u16) -> Self {
-        Self(hour % 24 * 60 + minute % 60)
-    }
-
-    /// The time of day `timestamp_ms` falls on in `tz`.
-    #[must_use]
-    pub fn from_ms(timestamp_ms: i64, tz: TzOffset) -> Self {
-        let (_, _, _, hour, minute, _) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
-        // Both are below 60, so the casts cannot truncate.
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        Self::hm(hour as u16, minute as u16)
-    }
-
-    /// Minutes since midnight.
-    #[must_use]
-    pub const fn minutes(self) -> u16 {
-        self.0
-    }
-}
-
-impl std::fmt::Display for ClockTime {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
-    }
-}
-
-impl std::str::FromStr for ClockTime {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let (hour, minute) = text.trim().split_once(':').unwrap_or_default();
-        match (hour.parse::<u16>(), minute.parse::<u16>()) {
-            (Ok(hour), Ok(minute)) if hour < 24 && minute < 60 => Ok(Self::hm(hour, minute)),
-            _ => Err(format!("'{text}' is not a time of day like 12:00")),
-        }
-    }
-}
-
-impl TryFrom<String> for ClockTime {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        text.parse()
-    }
-}
-
-impl From<ClockTime> for String {
-    fn from(time: ClockTime) -> Self {
-        time.to_string()
-    }
 }
 
 /// The trader's rules. Every rule ships off; the values are where a rule
@@ -697,7 +638,7 @@ impl TradingLock {
             return;
         };
         let key = at.key();
-        day.count(&key, &counted, self.now_ms);
+        day.count(&key, &counted, self.now_ms, self.time);
         self.files.count(key, counted, self.now_ms, self.time);
         self.changed = true;
         self.trip_cutoff();

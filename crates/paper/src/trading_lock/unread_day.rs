@@ -119,6 +119,12 @@ impl DayFiles {
         self.differ = false;
     }
 
+    /// The day file may hold closes the day in force has not: an older build
+    /// writes them there alone.
+    pub(super) const fn may_miss_closes(&self) -> bool {
+        self.day.fault.is_some()
+    }
+
     pub(super) const fn fault(&self) -> bool {
         self.differ || self.day.fault.is_some() || self.record.fault.is_some()
     }
@@ -338,7 +344,7 @@ impl TradingLock {
         for (key, counted, now_ms, time) in &self.files.since {
             // The cutoff was judged at every tell before this.
             saved.trip_cutoff(*time, *now_ms);
-            saved.count(key, counted, *now_ms);
+            saved.count(key, counted, *now_ms, *time);
         }
         if self.files.resumed {
             if self.dated {

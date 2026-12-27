@@ -226,7 +226,7 @@ fn a_lock_an_older_build_took_outlives_its_day_file() {
             write_rules(&home.rules, &every_rule());
             if stale {
                 let mut yesterday = KeptDay::new("2000-01-03".to_owned());
-                yesterday.points("sim", Decimal::from(-10), 1);
+                yesterday.points("sim", Decimal::from(-10), 1, ClockTime::hm(9, 0));
                 let text = yesterday.to_text().expect("text");
                 std::fs::write(record_of(&home), text).expect("yesterday's");
             }
@@ -264,7 +264,8 @@ fn the_record_keeps_each_close_and_since_when_and_why_a_route_is_locked() {
     write_rules(&home.rules, &every_rule());
     let hosted = home.open();
     let tell = |hosted: &store::HostedLock, minutes: i64| {
-        (hosted.handle).tell(at(minutes), today(), ClockTime::hm(9, 0));
+        let time = ClockTime::hm(9, u16::try_from(minutes).expect("small"));
+        (hosted.handle).tell(at(minutes), today(), time);
     };
     tell(&hosted, 1);
     (hosted.handle).record_close(REAL, &closed(at(0), 1, 200));
@@ -281,9 +282,26 @@ fn the_record_keeps_each_close_and_since_when_and_why_a_route_is_locked() {
     let closes = day.closes(REAL).expect("all of them");
     let closes: Vec<_> = closes
         .iter()
-        .map(|close| (close.at_ms, fmt(close.points)))
+        .map(|close| {
+            let stood = close.stood.expect("kept");
+            let [from, until] = [stood.from, stood.until].map(|time| time.to_string());
+            let points = [close.points, stood.position].map(fmt);
+            (close.at_ms, points, from, until)
+        })
         .collect();
-    let expected = [(at(1), "200".to_owned()), (at(7), "-1500".to_owned())];
+    let row = |minutes, points: [&str; 2], from: &str, until: &str| {
+        (
+            at(minutes),
+            points.map(str::to_owned),
+            from.to_owned(),
+            until.to_owned(),
+        )
+    };
+    // Points of no position leave the last position's result as it was.
+    let expected = [
+        row(1, ["200", "200"], "09:01", "09:07"),
+        row(7, ["-1500", "200"], "09:07", "09:09"),
+    ];
     assert_eq!(closes, expected);
     assert_eq!(day.closes(SIM), Some(&[][..]), "none, and that is known");
     let held = day.held(REAL).expect("locked");
@@ -291,7 +309,17 @@ fn the_record_keeps_each_close_and_since_when_and_why_a_route_is_locked() {
     assert!(held.why.contains("day loss -1300"), "{}", held.why);
     assert_eq!(day.killed_ms(), Some(at(8)));
 
-    std::fs::remove_file(record_of(&home)).expect("saved");
+    let record = record_of(&home);
+    let text = std::fs::read_to_string(&record).expect("saved");
+    let mut table: toml::Table = text.parse().expect("it reads");
+    let closes = &mut table["day"]["routes"]["real:WIN"]["closes"];
+    for close in closes.as_array_mut().expect("a list") {
+        close.as_table_mut().expect("a close").remove("stood");
+    }
+    let older = KeptDay::from_text(&table.to_string()).expect("it still reads");
+    assert_eq!(older.closes(REAL), None, "kept without how each stood");
+
+    std::fs::remove_file(record).expect("saved");
     let older = home.open();
     let lock = older.handle.0.borrow();
     let day = lock.kept_day().expect("a day");

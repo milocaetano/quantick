@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_engine::{Bar, Side};
 use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{
-    AskKind, BarsRead, JS_LOCK, JsError, JsIndicator, JsScript, LOCK_TEMPLATE, LockAnswer, LockAsk,
-    LockBar, LockDay, LockOrder, LockPosition, LockScript, LockStop, Missing, Samples,
+    AskKind, BarsRead, DAY_CLOSES, JS_LOCK, JsError, JsIndicator, JsScript, LOCK_TEMPLATE,
+    LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockOrder, LockPosition, LockScript,
+    LockStop, Missing, Samples,
 };
 use quantick_shell_runtime::scripts::script_runtime;
 use quantick_strategy::script::Script;
@@ -53,6 +54,18 @@ fn candle(minute: i64, low: i64, high: i64, forming: bool) -> LockBar {
     }
 }
 
+/// `count` closes, each -60 and a position of its own, the last at 12:00.
+fn closes(count: usize) -> Vec<LockClose> {
+    let close = |at: usize| LockClose {
+        time: format!("{:02}:30", at * 11 / count),
+        until: "12:00".to_owned(),
+        result: points(-60),
+        day_result: (0..=at).map(|_| points(-60)).sum(),
+        position_result: points(-60),
+    };
+    (0..count).map(close).collect()
+}
+
 /// `quantity` bought at 100,000 with an account that is flat, and five candles
 /// whose lows are `away` points or less below the price. The farthest low is
 /// the oldest one's; the one before it, which no lock asked for, is far lower.
@@ -76,6 +89,7 @@ fn buy(quantity: i64, away: i64) -> LockAsk {
         stops: Vec::new(),
         last: Ok(points(100_000)),
         time: Ok(5 * 60_000 + 30_000),
+        clock: Ok("12:00".to_owned()),
         position: Ok(None),
         orders: Ok(Vec::new()),
         closing: Ok(0),
@@ -85,6 +99,7 @@ fn buy(quantity: i64, away: i64) -> LockAsk {
             lost: points(200),
             best: points(80),
             losing_streak: 1,
+            closes: Ok(closes(2)),
         }),
         bars: BTreeMap::from([("1m".to_owned(), Ok(candles))]),
     }
@@ -369,6 +384,7 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         price: Err(why()),
         last: Err(why()),
         time: Err(why()),
+        clock: Err(why()),
         position: Err(why()),
         orders: Err(why()),
         closing: Err(why()),
@@ -403,6 +419,7 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         ("ask.last == 5", "ask.last"),
         ("ask.step * 2 > 1", "ask.step"),
         ("ask.time + 1 > 1", "ask.time"),
+        ("ask.clock >= '12:00'", "ask.clock"),
         ("ask.closing > 0", "ask.closing"),
         ("ask.position.side === 'buy'", "ask.position"),
         ("Number(ask.position?.quantity ?? 0) > 1", "ask.position"),
@@ -410,6 +427,7 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         ("({ ...ask.position }).quantity > 1", "ask.position"),
         ("ask.day.lost > 100", "ask.day"),
         ("ask.day.losingStreak === 3", "ask.day"),
+        ("ask.day.closes.length > 0", "ask.day"),
         ("ask.orders.length > 0", "ask.orders"),
         ("(ask.orders[0]?.quantity ?? 0) > 0", "ask.orders"),
         ("[...ask.orders].length > 0", "ask.orders"),
@@ -444,6 +462,24 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         told(ask(given, &question)),
         "warn: the reason; the reason; the reason; the reason; the reason; this account has no bars of that timeframe"
     );
+    // The closes alone, of a day that is known.
+    let mut partial = buy(1, 100);
+    if let Ok(day) = &mut partial.day {
+        day.closes = Err(why());
+    }
+    for used in [
+        "ask.day.closes.length > 0",
+        "ask.day.closes.some((one) => one.dayResult < 0)",
+        "ask.day.closes[0].until > '1'",
+    ] {
+        let source =
+            format!("lock('t', {{}}, (ask) => {{ if ({used}) return {{ refuse: 'no' }}; }});");
+        let error = ask(&source, &partial).expect_err(used);
+        let expected = "ask.day.closes is not known: the reason";
+        assert!(error.message.contains(expected), "{used}: {error}");
+    }
+    let result = "lock('t', {}, (ask) => ({ warn: 'at ' + ask.day.result }));";
+    assert_eq!(told(ask(result, &partial)), "warn: at -120");
     // A stop or a price that is not known inside a fact that is.
     let mut inner = holding(buy(1, 100), 1, 100);
     if let Ok(Some(position)) = &mut inner.position {
@@ -494,6 +530,10 @@ fn a_question_reads_as_exact_decimals_newest_bar_first() {
         (
             "[ask.day.date, ask.day.result, ask.day.lost, ask.day.losingStreak]",
             "2026-12-28,-120,200,1",
+        ),
+        (
+            "ask.clock + ' ' + ask.day.closes.map((one) => [one.time, one.until, one.result, one.dayResult, one.positionResult])",
+            "12:00 00:30,12:00,-60,-60,-60,05:30,12:00,-60,-120,-60",
         ),
         (
             "ta.lowest(ask.bars['1m'].map((bar) => Number(bar.low)), 2)",
@@ -621,7 +661,7 @@ fn an_answer_that_is_none_of_the_four_is_a_fault() {
             &two,
             "line 1: the lock answered { reasn, trim }: the nearest name to `reasn` is `reason`;",
         ),
-        ("ask.day", &two, "answered { best, date"),
+        ("ask.day", &two, "answered { best, closes, date"),
         ("{}", &two, "answered {  }"),
         ("null", &two, "answered null"),
         ("false", &two, "answered a boolean"),
@@ -670,7 +710,7 @@ fn a_misspelt_field_stops_a_lock_and_names_the_nearest() {
         (
             "ask.quantiy > 5",
             &known,
-            "ask has no `quantiy`: the nearest name is `quantity`; it has bars, closing",
+            "ask has no `quantiy`: the nearest name is `quantity`; it has bars, clock, closing",
         ),
         ("ask.Side === 'buy'", &known, "nearest name is `side`"),
         ("ask.colour", &known, "ask has no `colour`; it has bars"),
@@ -708,6 +748,11 @@ fn a_misspelt_field_stops_a_lock_and_names_the_nearest() {
             "ask.day.loosingStreak > 5",
             &known,
             "nearest name is `losingStreak`",
+        ),
+        (
+            "ask.day.closes.some((one) => one.dayresult < 0)",
+            &known,
+            "ask.day.closes[0] has no `dayresult`: the nearest name is `dayResult`",
         ),
         (
             "ask.bars['1m'].map((bar) => bar.hihg)[0] > 5",
@@ -849,6 +894,13 @@ fn the_samples_reach_each_branch_and_tell_what_stops_a_lock() {
             "sell position_stop moved away",
             "buy position_stop taken off",
             "sell position_stop taken off",
+            "buy entry, flat, no close yet, 09:05",
+            "buy entry, flat, a day in gain, 14:00",
+            "buy entry, flat, a day in loss, 11:59",
+            "buy entry, flat, a day in loss, 12:00",
+            "buy entry, flat, up, down past 12:00, up again, 15:00",
+            "buy entry, flat, a day in loss, 23:59",
+            "buy entry, flat, the next day, 00:00",
         ]
     );
     // Misspelt where only one kind, side or position leads.
@@ -862,6 +914,12 @@ fn the_samples_reach_each_branch_and_tell_what_stops_a_lock() {
         "ask.position.side === 'buy' && ask.side === 'sell'",
         "ask.position.side === 'flat'",
         "ask.day.unknown",
+        "ask.day.closes.length === 0 && ask.clock === '00:00'",
+        "ask.day.result > 0 && ask.day.closes.some((one) => one.dayResult < 0 && one.until >= '12:00')",
+        "ask.day.result < 0 && ask.clock < '12:00'",
+        "ask.day.result < 0 && ask.clock === '23:59'",
+        "ask.day.result > 0 && ask.day.closes.every((one) => one.result > 0)",
+        "!ask.day.unknown && ask.day.closes.unknown",
         "ask.orders.some((order) => order.price.unknown)",
         "ask.bars['1m'].unknown && ask.position.side === 'sell'",
     ] {
@@ -885,14 +943,16 @@ fn the_samples_reach_each_branch_and_tell_what_stops_a_lock() {
             .into_iter()
             .collect::<Vec<_>>()
     };
-    let every = "lock('t', { bars: { '1m': 5, '5m': 2 } }, (ask) => { [ask.price, ask.step, ask.last, ask.time, ask.closing, ask.day.date, ask.position.side, ask.orders.length, ask.bars['1m'][0].low, ask.bars['5m'][0].low].map(String); ask.position.stops.length; ask.orders.map((order) => order.price - 1); });";
+    let every = "lock('t', { bars: { '1m': 5, '5m': 2 } }, (ask) => { [ask.price, ask.step, ask.last, ask.time, ask.clock, ask.closing, ask.day.date, ask.day.closes.length, ask.position.side, ask.orders.length, ask.bars['1m'][0].low, ask.bars['5m'][0].low].map(String); ask.position.stops.length; ask.orders.map((order) => order.price - 1); });";
     assert_eq!(
         unchecked(every),
         [
             "bars[\"1m\"]",
             "bars[\"5m\"]",
+            "clock",
             "closing",
             "day",
+            "day.closes",
             "last",
             "orders",
             "orders[0].price",
@@ -1162,10 +1222,15 @@ fn measure_one_question() {
     let bars = (0..500).map(|at| candle(at, 99_900, 100_001, at == 499));
     let long = with_candles(known.clone(), bars.collect());
     let most = CANDLE_RISK.replace("\"1m\": 5", "\"1m\": 500");
+    let mut whole = known.clone();
+    if let Ok(day) = &mut whole.day {
+        day.closes = Ok(closes(DAY_CLOSES));
+    }
     for (row, source, question) in [
         ("known", CANDLE_RISK, &known),
         ("position not known", CANDLE_RISK, &lost),
         ("500 bars", &most, &long),
+        ("a day of the most closes", CANDLE_RISK, &whole),
     ] {
         let mut lock = load(source);
         let (mut asks, mut loads) = (Vec::new(), Vec::new());

@@ -229,6 +229,8 @@ pub struct Question {
     pub last: Fact<String>,
     /// The market's own time of `last`, epoch milliseconds.
     pub time: Fact<i64>,
+    /// The local time of day, `HH:MM`.
+    pub clock: Fact<String>,
     /// `null` is known flat.
     pub position: Fact<Option<Position>>,
     /// The other entries resting or on their way.
@@ -291,6 +293,8 @@ pub struct Day {
     /// The best the result has been.
     pub best: String,
     pub losing_streak: u32,
+    /// How many closes it read.
+    pub closes: Fact<u32>,
 }
 
 /// The bars of one timeframe, in short.
@@ -377,6 +381,7 @@ impl From<&LockAsk> for Question {
             stops: stops(&ask.stops),
             last: Fact::of(&ask.last, price),
             time: Fact::of(&ask.time, |time| *time),
+            clock: Fact::of(&ask.clock, String::clone),
             position: Fact::of(&ask.position, |position| {
                 position.as_ref().map(|position| Position {
                     side: ActionSide::from(position.side),
@@ -402,6 +407,7 @@ impl From<&LockAsk> for Question {
                 lost: text(day.lost),
                 best: text(day.best),
                 losing_streak: day.losing_streak,
+                closes: Fact::of(&day.closes, |closes| count(closes.len())),
             }),
             bars: (ask.bars.iter())
                 .map(|(timeframe, bars)| (timeframe.clone(), Fact::of(bars, |bars| in_short(bars))))
