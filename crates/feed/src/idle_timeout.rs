@@ -1,5 +1,6 @@
-//! How long each venue's trade websocket may stay silent before it is
-//! reconnected, as the application's composition root configured it.
+//! How long each venue's trade websocket, and Binance's book websocket, may
+//! stay silent before it is reconnected, as the application's composition
+//! root configured it.
 //!
 //! The application reads `idle_timeout_secs` from every `[[feeds]]` entry
 //! once at launch and hands the values in; this crate reads no config file.
@@ -20,7 +21,7 @@ pub(crate) fn configure_idle_timeouts(feeds: impl IntoIterator<Item = (ProviderK
     let _ = IDLE_TIMEOUTS.set(feeds.into_iter().collect());
 }
 
-/// The idle timeout a `provider`'s trade stream runs with.
+/// The idle timeout a `provider`'s sockets run with.
 pub(crate) fn idle_timeout(provider: ProviderKind) -> Duration {
     resolve(IDLE_TIMEOUTS.get().map_or(&[], Vec::as_slice), provider)
 }

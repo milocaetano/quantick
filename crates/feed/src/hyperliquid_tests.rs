@@ -30,15 +30,18 @@ fn batch_after_recovery_timeout_is_live() {
     assert!(matches!(event, FeedEvent::LiveBatch(trades) if trades.len() == 1));
 }
 
-/// A book restart replaces the book's own task. The trade stream, its link and
-/// a running candle fetch are not touched.
-#[tokio::test]
-async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
-    let (tx, mut rx) = mpsc::channel(4);
+/// A connected feed with a book and a candle fetch running, its events and its
+/// notices.
+fn running_feed() -> (
+    HyperliquidLoop,
+    mpsc::Receiver<FeedEvent>,
+    mpsc::Receiver<FeedNotice>,
+) {
+    let (tx, rx) = mpsc::channel(4);
     let (book_tx, _book_rx) = mpsc::channel(4);
-    let (notice_tx, mut notices) = mpsc::channel(4);
+    let (notice_tx, notices) = mpsc::channel(4);
     let (ohlcv_tx, _ohlcv_rx) = mpsc::channel(1);
-    let mut feed = HyperliquidLoop {
+    let feed = HyperliquidLoop {
         symbol: "BTC".to_owned(),
         tx,
         book_tx,
@@ -52,6 +55,37 @@ async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
         ever_connected: true,
         recovery_pending: false,
     };
+    (feed, rx, notices)
+}
+
+/// A reconnect that may have lost trades says so ahead of the next print, and
+/// claims no count.
+#[tokio::test]
+async fn a_possible_loss_goes_out_before_the_trades_after_it() {
+    let (mut feed, mut rx, _notices) = running_feed();
+    let batch = MappedBatch {
+        trades: vec![trade(9)],
+        loss_since_ms: Some(1),
+        ..MappedBatch::default()
+    };
+    assert!(feed.on_batch(batch).await.is_continue());
+    let lost = FeedContinuity {
+        gap: Some(FeedGap {
+            from_ms: 1,
+            to_ms: 9,
+        }),
+        missing_messages: None,
+        non_monotonic: false,
+    };
+    assert!(matches!(rx.try_recv(), Ok(FeedEvent::Continuity(event)) if event == lost));
+    assert!(matches!(rx.try_recv(), Ok(FeedEvent::LiveBatch(prints)) if prints.len() == 1));
+}
+
+/// A book restart replaces the book's own task. The trade stream, its link and
+/// a running candle fetch are not touched.
+#[tokio::test]
+async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
+    let (mut feed, mut rx, mut notices) = running_feed();
     let restart = FeedCommand::RestartBookCapture {
         initial_generation: 2,
     };
@@ -65,6 +99,10 @@ async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
     let candles = feed.ohlcv_task.take().expect("the candle fetch");
     assert!(!candles.is_finished());
     candles.abort();
-    assert!(feed.on_batch(vec![trade(1)]).await.is_continue());
+    let batch = MappedBatch {
+        trades: vec![trade(1)],
+        ..MappedBatch::default()
+    };
+    assert!(feed.on_batch(batch).await.is_continue());
     assert!(matches!(rx.try_recv(), Ok(FeedEvent::LiveBatch(prints)) if prints.len() == 1));
 }
