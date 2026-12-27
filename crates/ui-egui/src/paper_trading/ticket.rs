@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 
 use quantick_paper::desk::ticket::context_entries;
 use quantick_paper::format::order_row_text;
+use quantick_paper::route::KillNotice;
 
 use super::{
     ArmedPlacement, PaperTrading, TradingTabAction, cmd, kind_word, side_word_upper, strategies,
@@ -72,7 +73,11 @@ impl PaperTrading {
 
     /// The Trading dock tab: position, ticket, working orders, session
     /// strip. See `docs/ux/paper-trading.md` §3.
-    pub fn draw_trading_tab(&mut self, ui: &mut egui::Ui) -> Option<TradingTabAction> {
+    pub fn draw_trading_tab(
+        &mut self,
+        ui: &mut egui::Ui,
+        kill: Option<&KillNotice>,
+    ) -> Option<TradingTabAction> {
         let palette = theme::get(ui.ctx());
         self.paper.desk.gesture.hovered_order = None;
         // Said only while orders go to the simulator; a broker route says its own.
@@ -93,7 +98,7 @@ impl PaperTrading {
 
         self.draw_position_card(ui);
         ui.separator();
-        let changed = self.draw_order_entry(ui);
+        let changed = self.draw_order_entry(ui, kill);
         ui.separator();
         self.draw_pending_orders(ui);
         ui.separator();
@@ -134,7 +139,11 @@ impl PaperTrading {
         }
     }
 
-    fn draw_order_entry(&mut self, ui: &mut egui::Ui) -> OrderEntryChanges {
+    fn draw_order_entry(
+        &mut self,
+        ui: &mut egui::Ui,
+        kill: Option<&KillNotice>,
+    ) -> OrderEntryChanges {
         let palette = theme::get(ui.ctx());
         ui.label(caption(&palette, "ORDER"));
         // What the risk per trade makes of the entry the ticket is holding.
@@ -205,7 +214,13 @@ impl PaperTrading {
                 });
             }
         }
-        ui.label(egui::RichText::new(self.paper.desk.entry_hint()).color(palette.text_support()));
+        // Below the pair, so BUY and SELL stay where they were.
+        if let Some(kill) = kill {
+            super::account_route::draw_kill(ui, kill);
+        } else {
+            let hint = egui::RichText::new(self.paper.desk.entry_hint());
+            ui.label(hint.color(palette.text_support()));
+        }
         let (desk, account) = self.paper.desk_and_account();
         OrderEntryChanges {
             cmd_trading: cmd::draw_cmd_trading_settings(

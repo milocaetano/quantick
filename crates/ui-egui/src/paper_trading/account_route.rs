@@ -37,7 +37,7 @@ pub(crate) fn tone_color(tone: RouteTone, ink: egui::Color32) -> egui::Color32 {
         .map_or(ink, |[r, g, b]| egui::Color32::from_rgb(r, g, b))
 }
 
-/// The kill switch over the Trading panel, on the trading lock's red.
+/// The kill switch in the Trading panel, on the trading lock's red.
 pub(crate) fn draw_kill(ui: &mut egui::Ui, kill: &KillNotice) {
     let [r, g, b] = Tone::Locked.rgb(ui.visuals().dark_mode).unwrap_or_default();
     let frame = egui::Frame::popup(ui.style()).fill(egui::Color32::from_rgb(r, g, b));
