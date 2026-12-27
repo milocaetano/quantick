@@ -353,6 +353,7 @@ impl QuantickApp {
         let notices = [
             (!FILES.0).then(fallback_notice).flatten(),
             set_aside_notices(),
+            quantick_stores::plugins::launch_notice(),
             quantick_shell_runtime::store_home::rescue_notice(),
             rescued.map(|summary| quantick_paper::home::import_toast(&summary)),
         ];
