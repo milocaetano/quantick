@@ -612,9 +612,11 @@ impl TradingLock {
                 self.adopt_while_quiet();
             }
             self.trip_cutoff();
+            self.files.tell(time);
             return;
         }
         self.files.new_date(was_dated);
+        self.files.tell(time);
         self.day = Some(Today {
             rules: self.wanted.clone(),
             kept: KeptDay::new(iso),

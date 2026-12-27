@@ -429,6 +429,9 @@ pub struct KeptDay {
     killed: bool,
     #[serde(default)]
     killed_ms: Option<i64>,
+    /// A file that may have held more closes, on any route, was lost.
+    #[serde(default)]
+    closes_lost: bool,
     #[serde(default)]
     routes: BTreeMap<String, RouteRecord>,
 }
@@ -465,6 +468,7 @@ impl KeptDay {
             session_date,
             killed,
             killed_ms: None,
+            closes_lost: false,
             routes: routes.collect(),
         }
     }
@@ -526,10 +530,12 @@ impl KeptDay {
     }
 
     /// Every close counted on `at`, in order, each with how it stood; `None`
-    /// while some of that is missing, counted by an older build.
+    /// while some of that is missing, counted by an older build, or may be
+    /// ([`Self::lose_closes`]).
     #[must_use]
     pub fn closes(&self, at: RouteAsset<'_>) -> Option<&[DayClose]> {
         match self.routes.get(&at.key()) {
+            _ if self.closes_lost => None,
             None => Some(&[]),
             Some(route) => {
                 let whole = !route.partial && route.closes.iter().all(|one| one.stood.is_some());
@@ -579,13 +585,26 @@ impl KeptDay {
         self.killed == other.killed && self.routes().eq(other.routes())
     }
 
+    /// Closes may be missing on every route from here on, said also after a
+    /// restart.
+    pub const fn lose_closes(&mut self) {
+        self.closes_lost = true;
+    }
+
     /// The local time is `time`: every ledger stands as it does until then.
-    pub fn tell(&mut self, time: ClockTime) {
+    /// Whether one did not stand that late before: once a minute, or a clock
+    /// set back before a restart would hide it.
+    pub fn tell(&mut self, time: ClockTime) -> bool {
+        let mut later = false;
         for route in self.routes.values_mut() {
-            if let Some(stood) = (route.closes.last_mut()).and_then(|last| last.stood.as_mut()) {
-                stood.until = stood.until.max(time);
+            if let Some(stood) = (route.closes.last_mut()).and_then(|last| last.stood.as_mut())
+                && stood.until < time
+            {
+                stood.until = time;
+                later = true;
             }
         }
+        later
     }
 
     /// Count a close on the ledger `key` names at `now_ms`, `time` in local
@@ -679,6 +698,7 @@ impl KeptDay {
     /// may be worse than either. A list of closes is kept where the ledgers
     /// agree.
     pub fn strictest(&mut self, mut other: Self) {
+        self.closes_lost |= other.closes_lost;
         for key in other.routes.keys() {
             self.routes.entry(key.clone()).or_default();
         }

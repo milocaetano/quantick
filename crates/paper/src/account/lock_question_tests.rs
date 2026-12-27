@@ -584,14 +584,36 @@ fn closes_that_may_be_missing_are_not_a_short_list() {
     hosted.save();
     assert_eq!(count(&open().handle), Ok(1), "both files read");
     let saved = std::fs::read(&day).expect("saved");
-    std::fs::remove_file(&day).expect("it was there");
-    assert_eq!(
-        count(&open().handle),
-        Err(DayUnknown::ClosesMissing),
-        "the day file is gone: an older build may have added to it"
-    );
-    std::fs::write(&day, saved).expect("put back");
     let record = dir.path().join(crate::trading_lock::store::RECORD_FILE);
+    let recorded = std::fs::read(&record).expect("saved");
+    for lost in ["gone", "damaged"] {
+        std::fs::write(&record, &recorded).expect("put back");
+        match lost {
+            "gone" => std::fs::remove_file(&day).expect("it was there"),
+            _ => std::fs::write(&day, "half a fi").expect("written over"),
+        }
+        let hosted = open();
+        let missing = Err(DayUnknown::ClosesMissing);
+        assert_eq!(
+            count(&hosted.handle),
+            missing,
+            "an older build may have added to it: {lost}"
+        );
+        if let Some(retry) = hosted.day_to_read() {
+            hosted.join_day(retry.read());
+        }
+        hosted.save();
+        let again = open();
+        assert!(!again.handle.files_fault(), "both read again: {lost}");
+        assert_eq!(
+            count(&again.handle),
+            missing,
+            "still, after a restart: {lost}"
+        );
+        let other = again.handle.asset_day(at("BTC")).expect("told");
+        assert_eq!(other.closes, Err(DayUnknown::ClosesMissing), "{lost}");
+    }
+    std::fs::write(&day, saved).expect("put back");
     std::fs::remove_file(record).expect("saved");
     assert_eq!(
         count(&open().handle),

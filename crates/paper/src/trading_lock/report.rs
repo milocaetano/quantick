@@ -170,12 +170,15 @@ impl LockHandle {
         }
         let day = (lock.day.as_ref()).filter(|_| lock.dated);
         let day = day.ok_or(DayUnknown::NotTold)?;
-        let closes = if lock.files.may_miss_closes() {
-            Err(DayUnknown::ClosesMissing)
-        } else if !at.asset.is_empty() && day.kept.closes(at.route.into()) != Some(&[]) {
-            Err(DayUnknown::ClosesUnnamed)
-        } else {
-            (day.kept.closes(at).map(<[_]>::to_vec)).ok_or(DayUnknown::ClosesMissing)
+        // A close that named no asset may be this one's.
+        let unnamed = day.kept.closes(at.route.into());
+        let closes = match day.kept.closes(at) {
+            Some(closes) if !lock.files.may_miss_closes() => match unnamed {
+                Some([]) => Ok(closes.to_vec()),
+                Some(_) => Err(DayUnknown::ClosesUnnamed),
+                None => Err(DayUnknown::ClosesMissing),
+            },
+            _ => Err(DayUnknown::ClosesMissing),
         };
         Ok(AssetDay {
             session_date: day.kept.session_date().to_owned(),

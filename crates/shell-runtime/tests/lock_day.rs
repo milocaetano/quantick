@@ -62,11 +62,13 @@ enum Step {
 }
 use Step::{Close, Minutes, Points, Restart, Zone};
 
-/// One simulator account and the lock it answers to, which only warns, so every
-/// order still asks the script.
+/// One simulator account and the lock it answers to, which has no cutoff: the
+/// script is told what a day kept without one holds. `native` is the same day
+/// under the cutoff.
 struct Desk {
     dir: ScratchDir,
     hosted: HostedLock,
+    native: HostedLock,
     account: PaperAccount,
     script: LockScript,
     now_ms: i64,
@@ -84,8 +86,11 @@ impl Desk {
         rules.cutoff.at = at;
         rules.cutoff.when_day_negative = when_down;
         rules.cutoff.when_last_trade_lost = when_last_lost;
+        std::fs::create_dir(dir.join("native")).expect("a folder of its own");
+        save_rules(&dir.join("native").join(RULES_FILE), &rules).expect("the rules are saved");
+        rules.cutoff.enabled = false;
         save_rules(&dir.join(RULES_FILE), &rules).expect("the rules are saved");
-        let hosted = HostedLock::open(dir.join(RULES_FILE), dir.join(DAY_FILE));
+        let [hosted, native] = Self::locks(&dir);
         let mut account = PaperAccount::with_trades_dir(dir.join("paper"));
         account.set_symbol("WINZ26");
         account.seed(&Trade {
@@ -105,6 +110,7 @@ impl Desk {
         let mut desk = Self {
             dir,
             hosted,
+            native,
             account,
             script,
             now_ms: OPEN_MS,
@@ -113,6 +119,11 @@ impl Desk {
         desk.answer_to_the_lock();
         desk.tell();
         desk
+    }
+
+    fn locks(dir: &ScratchDir) -> [HostedLock; 2] {
+        [dir.path().to_owned(), dir.join("native")]
+            .map(|home| HostedLock::open(home.join(RULES_FILE), home.join(DAY_FILE)))
     }
 
     fn answer_to_the_lock(&mut self) {
@@ -124,7 +135,9 @@ impl Desk {
     fn tell(&self) {
         let date = CivilDate::from_ms(self.now_ms, self.tz);
         let time = ClockTime::from_ms(self.now_ms, self.tz);
-        self.hosted.handle.tell(self.now_ms, date, time);
+        for lock in [&self.hosted, &self.native] {
+            lock.handle.tell(self.now_ms, date, time);
+        }
     }
 
     fn take(&mut self, step: Step) {
@@ -138,18 +151,23 @@ impl Desk {
                     pnl_points: points,
                     ..ClosedTrade::new(side, one, price, price, opened, self.now_ms)
                 };
-                self.hosted.handle.record_close(SIM, &trade);
+                for lock in [&self.hosted, &self.native] {
+                    lock.handle.record_close(SIM, &trade);
+                }
             }
-            Points(points) => self.hosted.handle.record_unattributed(SIM, points),
+            Points(points) => {
+                for lock in [&self.hosted, &self.native] {
+                    lock.handle.record_unattributed(SIM, points);
+                }
+            }
             Restart => {
-                let paths = [RULES_FILE, DAY_FILE].map(|name| self.dir.join(name));
-                let [rules, day] = paths;
-                self.hosted = HostedLock::open(rules, day);
+                [self.hosted, self.native] = Self::locks(&self.dir);
                 self.answer_to_the_lock();
             }
         }
         self.tell();
         self.hosted.save();
+        self.native.save();
     }
 
     /// What a new order is asked with.
@@ -169,7 +187,7 @@ impl Desk {
         let ask = self.asked();
         let day = ask.day.as_ref().expect("told");
         assert!(day.closes.is_ok(), "{name}: {:?}", day.closes);
-        let native = match self.hosted.handle.judge(SIM, None) {
+        let native = match self.native.handle.judge(SIM, None) {
             Verdict::Pass => false,
             Verdict::Warn(refusal) => {
                 assert_eq!(refusal.rule, LockRule::Cutoff, "{name}");
@@ -212,7 +230,20 @@ fn a_script_over_the_closes_answers_as_the_native_cutoff() {
     .zip(0..)
     .flat_map(|((minutes, points), opened)| [Minutes(*minutes), close(opened, *points)])
     .collect();
-    let rows: [(&str, _, Vec<Step>, bool); 20] = [
+    let rows: [(&str, _, Vec<Step>, bool); 21] = [
+        (
+            "down at 12:10, the clock set back, a restart, up at 11:10",
+            BOTH,
+            vec![
+                Minutes(60),
+                close(0, -100),
+                Minutes(130),
+                Minutes(-60),
+                Restart,
+                close(1, 300),
+            ],
+            true,
+        ),
         ("no close", BOTH, vec![Minutes(200)], false),
         (
             "down, 11:59",

@@ -365,6 +365,36 @@ fn a_record_that_reads_late_joins_the_day() {
     assert_eq!(day.closes(REAL).map(<[_]>::len), Some(2));
 }
 
+/// A record awaited while the clock passes noon and is set back: its close
+/// stood until the latest time told, not until the next close.
+#[test]
+fn a_record_that_reads_late_stood_until_the_latest_time_told() {
+    let home = Home::new("day-record-late-clock");
+    let hosted = home.open();
+    hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    (hosted.handle).record_close(REAL, &closed(at(0), 1, -100));
+    hosted.save();
+    let (record, aside) = (record_of(&home), home.day.with_extension("hidden"));
+    std::fs::rename(&record, &aside).expect("saved");
+    std::fs::create_dir_all(&record).expect("a folder never reads as a file");
+
+    let hosted = home.open();
+    hosted.handle.tell(at(1), today(), ClockTime::hm(12, 10));
+    hosted.handle.tell(at(2), today(), ClockTime::hm(11, 10));
+    (hosted.handle).record_close(REAL, &closed(at(1), 1, 300));
+    hosted.handle.tell(at(3), today(), ClockTime::hm(12, 40));
+    hosted.handle.tell(at(4), today(), ClockTime::hm(11, 40));
+    std::fs::remove_dir(&record).expect("empty");
+    std::fs::rename(&aside, &record).expect("moved back");
+    hosted.join_day(hosted.day_to_read().expect("due").read());
+
+    let lock = hosted.handle.0.borrow();
+    let closes = (lock.kept_day().expect("a day").closes(REAL)).expect("all of them");
+    let until = |close: &crate::kept_day::DayClose| close.stood.expect("kept").until;
+    let until: Vec<_> = closes.iter().map(until).collect();
+    assert_eq!(until, [ClockTime::hm(12, 10), ClockTime::hm(12, 40)]);
+}
+
 #[test]
 fn a_damaged_record_is_kept_aside_and_written_again() {
     let home = Home::new("day-record-damaged");
