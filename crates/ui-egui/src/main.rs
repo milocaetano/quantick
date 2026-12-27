@@ -9,7 +9,7 @@
 
 // A release build opens no console window; debug, test and harness builds do.
 #![cfg_attr(
-    all(windows, not(debug_assertions), not(test), not(feature = "harness")),
+    all(windows, not(any(debug_assertions, feature = "harness", test))),
     windows_subsystem = "windows"
 )]
 
