@@ -2,8 +2,8 @@
 //! detaches, and the caller's handle on its answer.
 //!
 //! The job counts its progress and checks between steps whether the handle
-//! was dropped. A job that ends without an answer, such as by a panic,
-//! answers what its `lost` closure gives, so a caller never waits on it
+//! was dropped. A job that ends without an answer, by a panic or because the
+//! engine dropped it unrun, answers what its `lost` closure gives, so a caller never waits on it
 //! forever. No thread and no clock here: the engine decides where the job
 //! runs, and the default engine runs it at once, in line.
 
@@ -65,16 +65,15 @@ impl<T: Send + 'static> Detached<T> {
             progress: Progress::default(),
             answer: Mutex::new(None),
         });
-        let held = Arc::clone(&slot);
+        let mut answer = Answer {
+            slot: Arc::clone(&slot),
+            lost: Some(lost),
+        };
         runtime.detach(Box::new(move || {
-            let mut answer = Answer {
-                slot: &held,
-                lost: Some(lost),
-            };
-            let result = job(&held.progress);
+            let result = job(&answer.slot.progress);
             answer.lost = None;
             if let Some(result) = result {
-                give(&held, result);
+                give(&answer.slot, result);
             }
         }));
         Self { slot }
@@ -107,18 +106,19 @@ fn give<T>(slot: &Slot<T>, result: T) {
     }
 }
 
-/// Answers `lost()` when the job unwinds before it returned.
-struct Answer<'a, T, L: FnOnce() -> T> {
-    slot: &'a Slot<T>,
+/// Answers `lost()` when the job is dropped, unrun or unwinding, before it
+/// returned.
+struct Answer<T, L: FnOnce() -> T> {
+    slot: Arc<Slot<T>>,
     lost: Option<L>,
 }
 
-impl<T, L: FnOnce() -> T> Drop for Answer<'_, T, L> {
+impl<T, L: FnOnce() -> T> Drop for Answer<T, L> {
     fn drop(&mut self) {
         if let Some(lost) = self.lost.take()
             && !self.slot.progress.cancelled()
         {
-            give(self.slot, lost());
+            give(&self.slot, lost());
         }
     }
 }

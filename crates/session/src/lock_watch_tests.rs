@@ -20,6 +20,8 @@ use crate::tab::test_support::{TestTab, tab};
 const REFUSES: &str = "lock refuses";
 /// Runs out of time on every question.
 const HANGS: &str = "lock hangs";
+/// The engine has no thread for it.
+const STARVES: &str = "lock starves";
 
 #[derive(Default)]
 struct Engine {
@@ -30,7 +32,9 @@ struct Engine {
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
         self.loads.fetch_add(1, Ordering::Relaxed);
-        let known = [REFUSES, HANGS].into_iter().find(|s| source.contains(s));
+        let known = [REFUSES, HANGS, STARVES]
+            .into_iter()
+            .find(|s| source.contains(s));
         Ok(Box::new(Lock(known.ok_or(ScriptFault::OutOfMemory)?)))
     }
     fn detach(&self, job: Box<dyn FnOnce() + Send>) {
@@ -63,6 +67,10 @@ impl Script for Lock {
         }
         if self.0 == HANGS {
             return Err(ScriptFault::OutOfTime { measured: None });
+        }
+        if self.0 == STARVES {
+            let message = "no thread".to_owned();
+            return Err(ScriptFault::Host { message });
         }
         let close = &input["ask"]["bars"]["1m"][0]["close"];
         let most = &input["inputs"]["Most"];
@@ -235,9 +243,22 @@ fn a_lock_that_keeps_running_out_of_time_is_asked_no_more() {
     engine.run();
     watch.tick(4);
     assert_eq!(faults(&watch, OUT_OF_TIME), 3, "still not asked");
+    orders(&mut watch, 1);
+    watch.tick(5);
     watch.watch("slow.js", HANGS).expect("it loads");
+    engine.run();
+    watch.tick(6);
     assert_eq!(watch.locks().len(), 2, "replaced, not doubled");
     assert_eq!(watch.locks()[0].timeouts, 0, "watched again");
+
+    // An engine with no room says nothing of the script.
+    watch.watch("slow.js", STARVES).expect("it loads");
+    watch.locks[0].timeouts = 2;
+    orders(&mut watch, 1);
+    watch.tick(7);
+    engine.run();
+    watch.tick(8);
+    assert_eq!(watch.locks()[0].timeouts, 2);
 }
 
 #[test]
@@ -254,6 +275,24 @@ fn a_question_not_asked_leaves_an_answer_that_says_why() {
     let why = "LOCK_NOT_ASKED: too many orders were waiting to be asked about";
     assert_eq!(told, [why; 2]);
     assert_eq!(watch.waiting.len(), MAX_WAITING);
+
+    // A job the engine dropped answers too, and the next one starts.
+    engine.jobs.lock().expect("one thread").clear();
+    watch.tick(3);
+    let why = "LOCK_NOT_ASKED: its thread ended early";
+    assert_eq!(self::told(&watch).last().map(String::as_str), Some(why));
+    assert_eq!((watch.waiting.len(), engine.run()), (0, 1));
+
+    // Prints of orders that will not be asked about are let go at once.
+    let mut asks = LockAsks::default();
+    let mut account = account(&watch);
+    for _ in 0..MAX_WAITING + 3 {
+        buy(&mut account);
+        asks.take(&mut account, &chart(9), false);
+    }
+    let minute = &watch.locks()[0].declaration.reads[0];
+    let held = |asked: &&Asked| asked.prints.bars(minute).is_ok();
+    assert_eq!(asks.waiting.iter().filter(held).count(), MAX_WAITING);
 
     // More than an account keeps between two takes are counted.
     let kept = quantick_paper::account::MAX_LOCK_QUESTIONS;

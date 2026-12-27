@@ -6,9 +6,11 @@
 //! - **It only reads.** An order is judged, sent and answered before its
 //!   question gets here; nothing here holds an account, a venue or a lock, so
 //!   no answer, fault or delay reaches one.
-//! - **Asked elsewhere.** The script loads and runs on a job the engine
+//! - **Asked elsewhere.** The script is loaded and asked on a job the engine
 //!   detaches, one at a time; [`LockWatch::tick`] starts it and takes what it
-//!   answered, and never waits.
+//!   answered, and never waits. Only [`LockWatch::watch`] loads it on the
+//!   caller's thread, as every call that takes a script does, to refuse one
+//!   that is no lock.
 //! - **As it stood.** [`LockAsks::take`] runs before the next print is folded
 //!   in and keeps the chart's prints as they are then ([`bars::Prints`]), so
 //!   no script sees what came after the order.
@@ -85,6 +87,12 @@ impl LockAsks {
                 replay,
                 prints: prints.clone(),
             }));
+        // The watch says of these that they were not asked, and never reads
+        // their prints.
+        let spare = self.waiting.len().saturating_sub(MAX_WAITING);
+        for asked in &mut self.waiting[..spare] {
+            asked.prints = Prints::default();
+        }
     }
 }
 
@@ -110,6 +118,8 @@ pub struct Answered {
     pub utc_ms: i64,
     /// The lock's file name.
     pub script: String,
+    /// The text it was watched with.
+    pub source: Arc<str>,
     /// The question, with the bars this lock reads.
     pub ask: LockAsk,
     pub route: Route,
@@ -277,9 +287,10 @@ impl LockWatch {
             self.last_sequence += 1;
             (answer.sequence, answer.utc_ms) = (self.last_sequence, now_ms);
             log(&answer);
-            if let Some(at) = self.at(&answer.script) {
-                let timeouts = &mut self.locks[at].timeouts;
-                *timeouts = after(*timeouts, &answer.answer);
+            // Not one watched again since: that is another text, asked nothing yet.
+            let mut locks = self.locks.iter_mut();
+            if let Some(lock) = locks.find(|lock| Arc::ptr_eq(&lock.source, &answer.source)) {
+                lock.timeouts = after(lock.timeouts, &answer.answer);
             }
             if self.answers.len() == ANSWERS_KEPT {
                 self.answers.pop_front();
@@ -292,6 +303,9 @@ impl LockWatch {
 /// The code of a script that ran out of time.
 const OUT_OF_TIME: &str = "JS_OUT_OF_TIME";
 
+/// The code of a script the engine had no thread or core for.
+const NOT_RUN: &str = "JS_HOST";
+
 /// The code of an order a lock was not asked about.
 pub const NOT_ASKED: &str = "LOCK_NOT_ASKED";
 
@@ -299,7 +313,8 @@ pub const NOT_ASKED: &str = "LOCK_NOT_ASKED";
 fn after(timeouts: u32, answer: &Result<LockAnswer, JsError>) -> u32 {
     match answer {
         Err(fault) if fault.code == OUT_OF_TIME => timeouts + 1,
-        Err(fault) if fault.code == NOT_ASKED => timeouts,
+        // Neither says anything of the script itself.
+        Err(fault) if [NOT_ASKED, NOT_RUN].contains(&fault.code) => timeouts,
         _ => 0,
     }
 }
@@ -354,6 +369,7 @@ fn not_asked(lock: &WatchedLock, asked: &Asked, why: &str) -> Answered {
         sequence: 0,
         utc_ms: 0,
         script: lock.script.clone(),
+        source: Arc::clone(&lock.source),
         missing: facts::missing(&asked.ask),
         ask: asked.ask.clone(),
         route: asked.route,

@@ -124,3 +124,13 @@ fn prints_that_hold_no_whole_bar_are_a_fact_not_known() {
     let two = prints(&minutes(2), &[], None).bars(&read(MINUTE, 5));
     assert_eq!(two.expect("what there is").len(), 1, "the script is told");
 }
+
+#[test]
+fn a_minute_with_only_a_late_print_does_not_hide_the_bars_before_it() {
+    let at = |minute: i64| print(minute * MINUTE + 10_000, minute);
+    let bars = prints(&[at(1), at(2), at(4), at(3), at(4)], &[], None).bars(&read(MINUTE, 1));
+    let opens: Vec<i64> = (bars.expect("two bars stand before it").iter())
+        .map(|bar| bar.bar.open_time / MINUTE)
+        .collect();
+    assert_eq!(opens, [4]);
+}

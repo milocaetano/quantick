@@ -48,11 +48,21 @@ impl Prints {
     pub fn bars(&self, read: &BarsRead) -> Fact<Vec<LockBar>> {
         let law = TimeBucketLaw::of(read.interval_ms)
             .ok_or_else(|| Missing::new("it is not a timeframe"))?;
-        let mut builder = TimeBarBuilder::new(read.interval_ms);
-        let mut bars: Vec<Bar> = (self.tape.since(self.start(law, read.bars)))
-            .filter_map(|trade| builder.push(trade))
-            .collect();
-        bars.extend(builder.partial().cloned());
+        let mut wanted = read.bars;
+        let bars = loop {
+            let start = self.start(law, wanted);
+            let mut builder = TimeBarBuilder::new(read.interval_ms);
+            let mut bars: Vec<Bar> = (self.tape.since(start))
+                .filter_map(|trade| builder.push(trade))
+                .collect();
+            bars.extend(builder.partial().cloned());
+            // Fewer than counted: a bucket held only late prints, which fold
+            // into the bar after it.
+            if bars.len() > read.bars || start == 0 {
+                break bars;
+            }
+            wanted = wanted.saturating_mul(2);
+        };
         if bars.len() < 2 {
             return Err(Missing::new("the chart holds no whole bar of it yet"));
         }

@@ -6,6 +6,7 @@ use quantick_engine::{Side, Trade};
 use quantick_indicators::javascript::LockAnswer;
 use quantick_paper::PaperAccount;
 use quantick_paper::fake_broker::{TradeMode, broker};
+use quantick_session::lock_watch::Answered;
 use quantick_session::script_strategies::{
     ArmSpec, OrderQuantity, ScriptArm, SignalAction, SignalOrder,
 };
@@ -20,25 +21,33 @@ const CLOSE: &str = r#"lock("Close", { bars: { "1s": 1 } }, (ask) => {
   return { refuse: `close ${ask.bars["1s"][0].close}` };
 });"#;
 
-/// Every way a lock can answer or fail.
-const LOCKS: [(&str, &str); 6] = [
-    ("refuses", CLOSE),
+/// Every way a lock can answer or fail, and what its answers begin with.
+const LOCKS: [(&str, &str, &str); 6] = [
+    ("refuses", CLOSE, "Refuse"),
     (
         "trims",
         r#"lock("Trim", {}, (ask) => ({ trim: 1, reason: "one" }));"#,
+        "Trim",
     ),
     (
         "warns",
         r#"lock("Warn", {}, (ask) => ({ warn: "careful" }));"#,
+        "Warn",
     ),
     (
         "throws",
         r#"lock("Throws", {}, (ask) => { throw new Error("broken"); });"#,
+        "JS_THROWN",
     ),
-    ("loops", r#"lock("Loops", {}, (ask) => { for (;;) {} });"#),
+    (
+        "loops",
+        r#"lock("Loops", {}, (ask) => { for (;;) {} });"#,
+        "JS_OUT_OF_",
+    ),
     (
         "hangs in a builtin",
         r#"lock("Joins", {}, (ask) => { for (;;) new Array(30000000).join("x"); });"#,
+        "JS_OUT_OF_",
     ),
 ];
 
@@ -194,13 +203,20 @@ fn answered(desk: &mut Desk, count: usize) {
 fn no_watched_lock_changes_an_order_a_message_or_the_day() {
     for route in [None, Some(TradeMode::Demo), Some(TradeMode::Real)] {
         let (_, without) = session(route, None);
-        for (name, source) in LOCKS {
+        for (name, source, expected) in LOCKS {
             let (mut desk, with) = session(route, Some(source));
             for (with, without) in with.iter().zip(&without) {
                 assert_eq!(with, without, "{name} on {route:?}");
             }
             assert_eq!(with.len(), without.len());
             answered(&mut desk, 4);
+            let said = |answered: &Answered| match &answered.answer {
+                Ok(answer) => format!("{answer:?}"),
+                Err(fault) => fault.code.to_owned(),
+            };
+            let all: Vec<String> = desk.runtime.lock_watch.after(0).map(said).collect();
+            let as_expected = all.iter().any(|said| said.starts_with(expected));
+            assert!(as_expected, "{name} on {route:?}: {all:?}");
         }
     }
 }

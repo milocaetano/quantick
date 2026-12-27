@@ -69,21 +69,33 @@ type Answer = Result<Value, ScriptFault>;
 /// The engine alarms, strategies and indicators run their JavaScript on.
 #[must_use]
 pub fn script_runtime() -> &'static dyn ScriptRuntime {
-    static SCRIPTS: Deadlined = Deadlined(&ABANDONED);
+    static SCRIPTS: Deadlined = Deadlined {
+        abandoned: &ABANDONED,
+        in_line: true,
+    };
     &SCRIPTS
 }
 
 /// The engine watched lock scripts run on: the same one, its stuck scripts
-/// counted apart from every other's.
+/// counted apart from every other's. A job the OS starts no thread for is
+/// dropped, never run in line: the caller's thread is the one orders go from.
 #[must_use]
 pub fn lock_script_runtime() -> &'static dyn ScriptRuntime {
-    static LOCKS: Deadlined = Deadlined(&LOCKS_ABANDONED);
+    static LOCKS: Deadlined = Deadlined {
+        abandoned: &LOCKS_ABANDONED,
+        in_line: false,
+    };
     &LOCKS
 }
 
 /// QuickJS, each script on its own thread, every load and call under
-/// [`DEADLINE`], and where those that missed it are counted.
-struct Deadlined(&'static AtomicUsize);
+/// [`DEADLINE`].
+struct Deadlined {
+    /// Where the scripts that missed it are counted.
+    abandoned: &'static AtomicUsize,
+    /// Whether a detached job runs in line when the OS starts no thread.
+    in_line: bool,
+}
 
 fn host(message: String) -> ScriptFault {
     ScriptFault::Host { message }
@@ -91,7 +103,7 @@ fn host(message: String) -> ScriptFault {
 
 impl ScriptRuntime for Deadlined {
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
-        let abandoned = self.0;
+        let abandoned = self.abandoned;
         if abandoned.load(Ordering::SeqCst) >= MAX_ABANDONED {
             return Err(host(format!(
                 "{MAX_ABANDONED} scripts that ran out of time are still stopping"
@@ -119,21 +131,33 @@ impl ScriptRuntime for Deadlined {
     }
 
     /// On a thread of its own, so an armed script's warm-up never holds the
-    /// frame; in line when the OS starts no thread.
+    /// frame.
     fn detach(&self, job: Box<dyn FnOnce() + Send>) {
-        let held = Arc::new(Mutex::new(Some(job)));
-        let on_thread = Arc::clone(&held);
-        let started = crate::threads::spawn_detached("script warm-up", move || {
-            let job = on_thread.lock().ok().and_then(|mut job| job.take());
-            if let Some(job) = job {
-                job();
-            }
+        detach_by(job, self.in_line, |job| {
+            crate::threads::spawn_detached("script warm-up", job)
         });
-        if started.is_err() {
-            let job = held.lock().ok().and_then(|mut job| job.take());
-            if let Some(job) = job {
-                job();
-            }
+    }
+}
+
+/// Run `job` where `start` puts it. When that fails it runs here if
+/// `in_line`, and is dropped otherwise.
+fn detach_by(
+    job: Box<dyn FnOnce() + Send>,
+    in_line: bool,
+    start: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
+) {
+    let held = Arc::new(Mutex::new(Some(job)));
+    let on_thread = Arc::clone(&held);
+    let started = start(Box::new(move || {
+        let job = on_thread.lock().ok().and_then(|mut job| job.take());
+        if let Some(job) = job {
+            job();
+        }
+    }));
+    if started.is_err() && in_line {
+        let job = held.lock().ok().and_then(|mut job| job.take());
+        if let Some(job) = job {
+            job();
         }
     }
 }
