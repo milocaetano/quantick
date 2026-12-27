@@ -207,6 +207,34 @@ async fn repeated_history_restores_live_context_and_current_offset_cursor() {
     b.server.abort();
 }
 
+/// Paged ticks share the live sequence but are hours old. A live gap after a
+/// page starts at the last live tick; one inside the page keeps the page's times.
+#[tokio::test]
+async fn a_page_never_moves_the_start_of_a_live_gap() {
+    let mut b = Bridge::new().await;
+    b.connect().await;
+    b.request().await;
+    b.send(
+        &(tick(1, 10000, 100)
+            + "{\"type\":\"history_start\"}\n"
+            + &tick(2, 5000, 90)
+            + "{\"type\":\"history_start\"}\n"
+            + &tick(3, 4000, 90)
+            + &tick(5, 4001, 91)
+            + "{\"type\":\"history_end\"}\n"
+            + &tick(7, 10002, 101)),
+    )
+    .await;
+    let mut gaps = Vec::new();
+    while gaps.len() < 2 {
+        if let Mt5Event::SequenceAnomaly { from_ms, to_ms, .. } = event(&mut b.rx).await {
+            gaps.push((from_ms, to_ms));
+        }
+    }
+    assert_eq!(gaps, [(2000, 2001), (8000, 8002)]);
+    b.server.abort();
+}
+
 #[tokio::test]
 async fn opening_disconnect_keeps_the_click_owed_and_discards_partial_blocks() {
     let mut b = Bridge::new().await;
@@ -279,7 +307,7 @@ async fn sequence_deals_prints_offsets_and_terminal_flush_keep_their_order() {
 }
 
 #[tokio::test]
-async fn rates_repeated_startless_and_partial_keep_the_original_hello_offset() {
+async fn rates_repeated_startless_and_partial_follow_the_refreshed_offset() {
     let mut b = Bridge::new().await;
     b.connect().await;
     b.send(concat!(
@@ -307,7 +335,7 @@ async fn rates_repeated_startless_and_partial_keep_the_original_hello_offset() {
     assert_eq!(interval_ms, 60000);
     assert!(partial);
     assert_eq!(bars.len(), 1);
-    assert_eq!((bars[0].open_time, bars[0].close_time), (118000, 177999));
+    assert_eq!((bars[0].open_time, bars[0].close_time), (117000, 176999));
     assert_eq!(bars[0].close, rust_decimal::Decimal::from(21));
     b.lost("bye: rates").await;
     b.server.abort();
