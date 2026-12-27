@@ -7,7 +7,7 @@ use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, Scr
 use serde_json::{Value, json};
 
 /// An engine that declares what the source names: `strategy("` a strategy,
-/// `lock("` a lock of five one-minute bars, else an indicator; `const = ;` does not parse and `throw` throws on every
+/// `lock("Ring"` a lock of five one-minute bars, else an indicator; `const = ;` does not parse and `throw` throws on every
 /// bar, both on the wrapped body's line 3 (the source's line 2). `crawl` takes
 /// a whole bar's fuel for each bar and throws on its 30th. Only the shell
 /// links the real one.
@@ -47,7 +47,7 @@ impl ScriptRuntime for Engine {
         }
         let kind = if source.contains("strategy(\"") {
             "strategy"
-        } else if source.contains("lock(\"") {
+        } else if source.contains("lock(\"Ring\"") {
             "lock"
         } else {
             "indicator"
