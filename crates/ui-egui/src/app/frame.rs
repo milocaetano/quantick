@@ -282,12 +282,12 @@ impl QuantickApp {
         }
     }
 
-    /// The chart background, then the keyboard claims: none under the close or switch
-    /// prompt, else the surfaces', then the tab keys, which may enter or leave Home.
+    /// The chart background, then the keyboard claims: none while the app asks a
+    /// question, else the surfaces', then the tab keys, which may enter or leave Home.
     fn tab_keys_stage(&mut self, ctx: &egui::Context, scratch: &mut FrameScratch) {
         scratch.background = Some(pane::background_color(&self.runtime.style));
         super::home_wiring::observe_market(&self.runtime.tabs, &mut self.chrome.title_bar.surface);
-        if !self.chrome.window_menu.tab_workspace.asking() {
+        if !super::native_windows::question_up(self) {
             self.surfaces.capture_keyboard(ctx);
             self.handle_tab_keys(ctx);
         }
