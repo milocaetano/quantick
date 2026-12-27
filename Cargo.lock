@@ -3547,6 +3547,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde_json",
  "thiserror 2.0.19",
+ "tokio",
  "windows-sys 0.61.2",
 ]
 
