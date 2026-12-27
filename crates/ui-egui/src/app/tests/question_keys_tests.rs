@@ -232,12 +232,13 @@ fn no_key_presses_a_buy_button_behind_a_question() {
             two.frame(0, vec![], Some(buy));
             let before = fired(&two.app).len();
             key(&mut two, 0, key_press(press));
-            let bought = fired(&two.app).len() - before;
-            assert_eq!(
-                bought,
-                usize::from(question.is_none()),
-                "{question:?}, {press:?}"
-            );
+            let bought = fired(&two.app).len() > before;
+            assert_eq!(bought, question.is_none(), "{question:?}, {press:?}");
+            if asking(&mut two) {
+                key(&mut two, 0, key_press(egui::Key::Tab));
+                let focus = two.ctx.memory(|memory| memory.focused());
+                assert_eq!(focus, Some(buy), "{question:?}: Tab stays in it");
+            }
         }
     }
 }

@@ -376,6 +376,7 @@ fn no_key_reaches_the_source_behind_a_close_or_switch_prompt() {
             text("q"),
             text("}"),
             key_press(egui::Key::Tab),
+            key_press_with(egui::Key::Tab, egui::Modifiers::SHIFT),
             key_press(egui::Key::Backspace),
             ctrl(egui::Key::Slash),
             ctrl(egui::Key::Enter),
