@@ -65,7 +65,7 @@ pub struct Script {
     pub clears: Option<bool>,
     /// Every halt and resume, by the name given here, in one shared list.
     pub heard: (&'static str, Rc<RefCell<Vec<String>>>),
-    /// The closes with no answer, and what each flatten by hand said of `again`.
+    /// The closes with no answer, and whether each press by hand was a second one.
     pub unclear: Vec<String>,
     pub by_hand: Vec<bool>,
     /// What a first flatten closes and leaves covered; with none it is refused.
@@ -105,6 +105,13 @@ struct FakeBroker {
 }
 
 impl FakeBroker {
+    /// Notes the press; whether a close not in `beside` is unclear.
+    fn warns(&self, beside: &[String]) -> bool {
+        let mut script = self.script.borrow_mut();
+        script.by_hand.push(!beside.is_empty());
+        (script.unclear.iter()).any(|close| !beside.contains(close))
+    }
+
     fn fill_print(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         let mut events = self.sim.on_trade(trade);
         for event in &mut events {
@@ -299,9 +306,7 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().unclear.clone()
     }
     fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent> {
-        let warned = |close: &String| !beside.contains(close);
-        let first = self.script.borrow().unclear.iter().any(warned);
-        self.script.borrow_mut().by_hand.push(!beside.is_empty());
+        let first = self.warns(beside);
         if first && let Some((closing, covered)) = self.script.borrow().free_part {
             let notice = VenueNotice::ClosedBeside { closing, covered };
             return vec![VenueEvent::Notice(notice)];
@@ -310,6 +315,31 @@ impl BrokerVenue for FakeBroker {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(UNCLEAR_CLOSE))];
         }
         self.flatten()
+    }
+    fn close_by_hand(
+        &mut self,
+        amount: CloseAmount,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent> {
+        if self.warns(beside) {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(warning))];
+        }
+        self.close(amount)
+    }
+    fn reverse_by_hand(
+        &mut self,
+        intent: OrderIntent,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent> {
+        if self.warns(beside) {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(warning))];
+        }
+        self.submit(intent)
+    }
+    fn others_in_flight(&self) -> usize {
+        self.in_flight()
     }
     fn state_reads(&self) -> u64 {
         self.script.borrow().state_reads

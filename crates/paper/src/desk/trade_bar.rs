@@ -173,7 +173,7 @@ fn opening_block(
 
 /// Why Reverse alone is off now: [`REVERSE_WAITS`].
 fn reverse_waits(account: &PaperAccount) -> Option<&'static str> {
-    (account.venue().in_flight() > 0).then_some(REVERSE_WAITS)
+    account.reverse_waits().then_some(REVERSE_WAITS)
 }
 
 impl Desk {

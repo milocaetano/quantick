@@ -271,6 +271,28 @@ impl BrokerVenue for Mt5Venue {
         self.write(|core| core.flatten_by_hand(beside))
     }
 
+    fn close_by_hand(
+        &mut self,
+        amount: CloseAmount,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent> {
+        self.write(|core| core.close_by_hand(amount, beside, warning))
+    }
+
+    fn reverse_by_hand(
+        &mut self,
+        intent: OrderIntent,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent> {
+        self.write(|core| core.reverse_by_hand(intent, beside, warning))
+    }
+
+    fn others_in_flight(&self) -> usize {
+        self.core.others_in_flight()
+    }
+
     fn state_reads(&self) -> u64 {
         self.core.state_reads()
     }

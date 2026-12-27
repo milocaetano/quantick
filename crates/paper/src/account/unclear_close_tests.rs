@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use quantick_engine::{Side, Trade};
 use quantick_trading::broker::UNCLEAR_CLOSE;
-use quantick_trading::{OrderIntent, TradeMode};
+use quantick_trading::{Bracket, OrderIntent, TradeMode};
 use rust_decimal::Decimal;
 
 use super::*;
@@ -58,6 +58,102 @@ fn presses(script: &Rc<RefCell<Script>>) -> Vec<bool> {
     std::mem::take(&mut script.borrow_mut().by_hand)
 }
 
+/// Each button that asks: its press, and the words it warns in.
+type Button = (&'static str, fn(&mut PaperAccount), &'static str);
+const BUTTONS: [Button; 4] = [
+    ("Flatten", |a| drop(a.flatten_by_hand()), UNCLEAR_CLOSE),
+    ("Close", |a| drop(a.close_position()), CLOSE_WARNING),
+    (
+        "Close 50%",
+        |a| drop(a.close_half(Decimal::ONE)),
+        HALF_WARNING,
+    ),
+    (
+        "Reverse",
+        |a| drop(a.try_reverse_position(Bracket::none())),
+        REVERSE_WARNING,
+    ),
+];
+
+/// Every button warns in its own words, and only its own second press sends.
+#[test]
+fn a_press_never_answers_the_warning_of_another_button() {
+    for (first, press, words) in BUTTONS {
+        for (then, again, _) in BUTTONS {
+            let dir = ScratchDir::new("unclear-close-buttons");
+            let (mut account, script) = unclear(&dir);
+            press(&mut account);
+            let warning = account.take_notice().expect("a warning");
+            assert_eq!(warning.words, format!("REAL: {words}"));
+            assert_eq!(warning.kind, ToastKind::PressAgain);
+            painted(&mut account, &warning);
+            again(&mut account);
+            let name = format!("{first}, {then}");
+            assert_eq!(presses(&script), [false, first == then], "{name}");
+            assert_eq!(account.venue().in_flight() > 0, first == then, "{name}");
+        }
+    }
+}
+
+/// With nothing unclear one press sends, as it did.
+#[test]
+fn every_button_takes_one_press_over_an_answered_close() {
+    for (name, press, words) in BUTTONS {
+        let dir = ScratchDir::new("unclear-close-answered");
+        let (mut account, script) = unclear(&dir);
+        press(&mut account);
+        script.borrow_mut().unclear.clear();
+        press(&mut account);
+        assert_eq!(presses(&script), [false, false], "{name}");
+        assert!(account.venue().in_flight() > 0, "{name}");
+        assert!(!words.is_empty());
+    }
+}
+
+/// An agent neither takes the trader's warning nor ends it, however often it
+/// asks.
+#[test]
+fn an_agent_never_holds_the_traders_exit_back() {
+    for (name, press, words) in BUTTONS {
+        let dir = ScratchDir::new("unclear-close-hands");
+        let (mut account, script) = unclear(&dir);
+        let mut screen = None;
+        press(&mut account);
+        frame(&mut account, &mut screen, NOW + 16);
+        frame(&mut account, &mut screen, NOW + 32);
+        for ask in 0..3 {
+            account.set_origin(TradeOrigin::Agent(format!("a{ask}")));
+            press(&mut account);
+            account.set_origin(TradeOrigin::Trader);
+            frame(&mut account, &mut screen, NOW + 48 + ask);
+        }
+        let shown = screen.as_ref().map(|shown| shown.words.clone());
+        assert_eq!(shown, Some(format!("REAL: {words}")), "{name}");
+        assert_eq!(presses(&script), [false; 4], "{name}");
+        press(&mut account);
+        assert_eq!(presses(&script), [true], "{name}");
+    }
+}
+
+/// A close someone else sent in between is warned of once; the press after
+/// that goes, whatever else was sent since.
+#[test]
+fn closes_sent_in_between_cost_one_more_press_at_most() {
+    for (name, press, _) in BUTTONS {
+        let dir = ScratchDir::new("unclear-close-others");
+        let (mut account, script) = unclear(&dir);
+        for other in ["s1-3", "s1-4"] {
+            press(&mut account);
+            let warning = account.take_notice().expect("a warning");
+            painted(&mut account, &warning);
+            script.borrow_mut().unclear.push(other.to_owned());
+        }
+        assert_eq!(account.venue().in_flight(), 0, "{name}");
+        press(&mut account);
+        assert!(account.venue().in_flight() > 0, "{name}");
+    }
+}
+
 #[test]
 fn the_second_press_counts_once_the_warning_was_painted() {
     let dir = ScratchDir::new("unclear-close-painted");
@@ -108,7 +204,7 @@ fn a_warning_that_no_longer_fits_asks_again() {
         }),
         ("a background chart's warning", false, |account, _| {
             let words = format!("WDOZ26 \u{b7} REAL: {UNCLEAR_CLOSE}");
-            account.toast_painted(ToastKind::FlattenAgain, &words);
+            account.toast_painted(ToastKind::PressAgain, &words);
         }),
         ("another symbol", false, |account, _| {
             account.set_symbol("WDOZ26");

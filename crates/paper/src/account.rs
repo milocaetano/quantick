@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use quantick_engine::{Side, Trade};
 use quantick_sim::{Simulator, history};
 use quantick_trading::{
-    Bracket, CloseAmount, ClosedTrade, Command, OrderIntent, OrderRole, TradingVenue, VenueEvent,
+    Bracket, ClosedTrade, Command, OrderIntent, OrderRole, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -294,7 +294,7 @@ pub struct PaperAccount {
     /// it fired (`auto_flatten.rs`).
     flattened_for: Option<i64>,
     /// The first press of a flatten over a close with no answer.
-    asked_flatten: unclear_close::AskedFlatten,
+    asked: unclear_close::Asked,
     /// How the trader wants the lock's price-axis marks drawn; shared by
     /// every tab and remembered in the sidecar.
     lock_mark: crate::trading_lock::MarkDisplay,
@@ -426,7 +426,7 @@ impl PaperAccount {
             outbox: AccountResponse::default(),
             lock: None,
             flattened_for: None,
-            asked_flatten: unclear_close::AskedFlatten::default(),
+            asked: unclear_close::Asked::default(),
             lock_mark: crate::trading_lock::MarkDisplay::default(),
             lock_questions: lock_question::LockQuestions::default(),
         }
@@ -711,13 +711,6 @@ impl PaperAccount {
             laddered: guard.is_laddered(),
             last_read: self.last_read(),
         })
-    }
-
-    /// Exit the open position at the next print; every close button funnels here.
-    pub fn close_position(&mut self) -> Vec<VenueEvent> {
-        let events = self.venue.act(|venue| venue.close(CloseAmount::All));
-        self.handle_events(events.clone());
-        events
     }
 
     /// Close the position and cancel every pending order: the trading lock's

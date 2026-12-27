@@ -45,7 +45,7 @@ use reread::Reread;
 pub use reread::{EXIT_WAITS_MS, READING_AGAIN};
 
 /// The link is down: nothing can reach the terminal.
-pub const LINK_DOWN: &str = "the broker bridge is not connected - orders cannot reach the terminal; start the execution bridge, or trade on Simulado";
+pub const LINK_DOWN: &str = "the broker bridge is not connected - orders cannot reach the terminal; start the execution bridge, close what is open at the terminal itself, or trade on Simulado";
 /// Connected, but the terminal has not reported this symbol's state yet.
 pub const NO_STATE: &str =
     "the broker has not reported this symbol's account state yet - wait a moment and try again";
@@ -86,6 +86,8 @@ pub const CLOSE_PENDING: &str =
     "a close for the whole position is already on its way to the broker - wait for its fill";
 /// A partial close, while an order on its way may take the whole position off.
 pub const ORDER_CROSSES: &str = "an order still on its way may already take this position off - press Close to exit whatever it leaves open";
+/// The same over a close with no answer, where no Close waits by itself.
+pub const PRESS_AFTER_ORDER: &str = "nothing was sent: an order still on its way may already take this position off - press again once it is answered; the kill switch and the terminal still close it now";
 /// An exit is not finished yet, so no entry may cross it.
 pub const EXIT_WAITS: &str = "an exit is waiting for an order still on its way - it closes what is left as soon as that order is answered";
 
@@ -525,27 +527,35 @@ impl BrokerCore {
 
     // --- writes -----------------------------------------------------------
 
-    pub fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+    /// Why `intent` is not sent now, if it is not.
+    fn submit_refusal(&self, intent: &OrderIntent) -> Option<RejectReason> {
         if self.kill.latched {
-            return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
+            return Some(RejectReason::KillHalted);
         }
         if let Some(sentence) = self.entry_block() {
-            return Self::blocked(sentence);
+            return Some(RejectReason::Blocked(sentence));
         }
         if intent.quantity <= Decimal::ZERO {
-            return vec![VenueEvent::Rejected(RejectReason::QuantityNotPositive)];
+            return Some(RejectReason::QuantityNotPositive);
         }
         if intent.price.is_some_and(|price| price <= Decimal::ZERO) {
-            return vec![VenueEvent::Rejected(RejectReason::PriceNotPositive)];
+            return Some(RejectReason::PriceNotPositive);
         }
-        if intent.bracket.is_laddered() {
-            return Self::blocked(NO_LADDER);
-        }
-        if intent.cancel_at.is_some() {
-            return Self::blocked(NO_CANCEL_AT);
-        }
-        if intent.flat_only {
-            return Self::blocked(NO_FLAT_ONLY);
+        let blocked = if intent.bracket.is_laddered() {
+            NO_LADDER
+        } else if intent.cancel_at.is_some() {
+            NO_CANCEL_AT
+        } else if intent.flat_only {
+            NO_FLAT_ONLY
+        } else {
+            return None;
+        };
+        Some(RejectReason::Blocked(blocked))
+    }
+
+    pub fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        if let Some(reason) = self.submit_refusal(&intent) {
+            return vec![VenueEvent::Rejected(reason)];
         }
         let id = OrderId(self.next_order);
         self.next_order = self.next_order.saturating_add(1);

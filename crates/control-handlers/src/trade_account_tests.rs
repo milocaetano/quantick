@@ -498,6 +498,18 @@ fn a_flatten_over_an_unclear_close_answers_before_it_sends() {
     let mut window = crate::test_support::DeskWindow::new(account);
     let mut access = FakeAccess::with_budget(0);
     let agent = FakeWindow::assistant();
+    // Reverse asks in its own words, and is no flatten's first call.
+    let reversed = run_call::<crate::trade::ReversePosition, _>(
+        &mut window,
+        &mut access,
+        &agent,
+        &json!({}),
+    )
+    .expect("an answer, not an error");
+    assert_eq!(reversed["accepted"], false, "{reversed}");
+    let why = reversed["rejected_because"].as_str().expect("a reason");
+    assert!(why.ends_with("reverse again to send it anyway"), "{why}");
+    window.desk.tell_broker_time(1_008);
     let mut call = |window: &mut crate::test_support::DeskWindow| {
         run_call::<crate::trade::FlattenPosition, _>(window, &mut access, &agent, &json!({}))
             .expect("an answer, not an error")
@@ -509,7 +521,7 @@ fn a_flatten_over_an_unclear_close_answers_before_it_sends() {
     window.desk.tell_broker_time(1_016);
     let second = call(&mut window);
     assert_eq!(second["accepted"], true, "{second}");
-    assert_eq!(script.borrow().by_hand, [false, true]);
+    assert_eq!(script.borrow().by_hand, [false, false, true]);
     // Part of it closed: accepted, and the answer says what still waits.
     script.borrow_mut().free_part = Some((1.into(), 1.into()));
     let part = call(&mut window);

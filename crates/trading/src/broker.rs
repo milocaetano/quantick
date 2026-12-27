@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::events::VenueEvent;
 use crate::order::OrderId;
 use crate::venue::TradingVenue;
+use crate::{CloseAmount, OrderIntent};
 
 mod readout;
 
@@ -206,6 +207,9 @@ pub struct KillBridge {
 /// #   fn exit_waits(&self) -> bool { todo!() }
 /// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
 /// #   fn flatten_by_hand(&mut self, _: &[String]) -> Vec<VenueEvent> { todo!() }
+/// #   fn close_by_hand(&mut self, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn reverse_by_hand(&mut self, _: OrderIntent, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn others_in_flight(&self) -> usize { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
 /// #   fn is_read(&self) -> bool { todo!() }
 /// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
@@ -266,6 +270,9 @@ pub struct KillBridge {
 /// #   fn exit_waits(&self) -> bool { todo!() }
 /// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
 /// #   fn flatten_by_hand(&mut self, _: &[String]) -> Vec<VenueEvent> { todo!() }
+/// #   fn close_by_hand(&mut self, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn reverse_by_hand(&mut self, _: OrderIntent, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn others_in_flight(&self) -> usize { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
 /// #   fn is_read(&self) -> bool { todo!() }
 /// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
@@ -331,6 +338,33 @@ pub trait BrokerVenue: TradingVenue {
     /// `beside` cover nothing: their warning was answered. What they covered is
     /// never sent by itself later.
     fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent>;
+
+    /// [`TradingVenue::close`] as a hand presses it. Over any
+    /// [`Self::unclear_closes`] not in `beside` it sends nothing, and an exit
+    /// a hand left waiting is not sent later either. It is refused with
+    /// `warning` when a press beside all of them would send, else with why it
+    /// would not. With all of them in `beside` it closes at once what no other
+    /// close or order on its way may take, and leaves nothing to wait.
+    fn close_by_hand(
+        &mut self,
+        amount: CloseAmount,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent>;
+
+    /// [`TradingVenue::submit`] of the order that turns the position, as a hand
+    /// presses it. Over any [`Self::unclear_closes`] not in `beside` it is
+    /// refused with `warning`, unless the venue refuses the order anyway.
+    fn reverse_by_hand(
+        &mut self,
+        intent: OrderIntent,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent>;
+
+    /// [`TradingVenue::in_flight`] without the [`Self::unclear_closes`]: a hand
+    /// is asked about those instead.
+    fn others_in_flight(&self) -> usize;
 
     /// How many states of the watched symbol the broker sent so far: another
     /// number means that the position was read again.

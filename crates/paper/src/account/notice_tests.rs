@@ -97,9 +97,23 @@ fn refusals() -> Vec<RejectReason> {
         },
         RejectReason::Blocked("the link is down"),
         RejectReason::Blocked(UNCLEAR_CLOSE),
+        RejectReason::Blocked(CLOSE_WARNING),
+        RejectReason::Blocked(HALF_WARNING),
+        RejectReason::Blocked(REVERSE_WARNING),
         RejectReason::KillHalted,
         RejectReason::KillCloses,
     ]
+}
+
+/// Every warning of a button ends in what its next press does.
+fn asks_again(words: &str) -> bool {
+    let buttons = [
+        FLATTEN_AGAIN,
+        "- close again to send another",
+        "- close 50% again to send another",
+        "- reverse again to send it anyway",
+    ];
+    buttons.iter().any(|again| words.ends_with(again))
 }
 
 /// The toast, and the popup's title, that `event` leaves on a flat account.
@@ -112,8 +126,8 @@ fn said(event: VenueEvent) -> (Option<String>, Option<String>) {
     account.handle_events(vec![event]);
     let popup = account.take_lock_close().map(|popup| popup.title);
     let toast = account.take_notice().map(|notice| {
-        let asks = notice.words.ends_with(FLATTEN_AGAIN);
-        let kind = notice.kind == ToastKind::FlattenAgain;
+        let asks = asks_again(&notice.words);
+        let kind = notice.kind == ToastKind::PressAgain;
         assert_eq!(kind, asks, "{notice:?}");
         notice.words
     });
@@ -135,15 +149,19 @@ fn every_broker_sentence_reaches_its_toast_and_popup() {
         let toast = (!quiet).then(|| format!("REAL: {notice}"));
         let (shown, title) = said(VenueEvent::Notice(notice.clone()));
         assert_eq!((&shown, title), (&toast, popup), "{notice:?}");
-        asks.extend(shown.filter(|toast| toast.ends_with(FLATTEN_AGAIN)));
+        asks.extend(shown.filter(|toast| asks_again(toast)));
     }
     for reason in refusals() {
         let (toast, popup) = said(VenueEvent::Rejected(reason));
         assert_eq!((&toast, popup), (&Some(format!("REAL: {reason}")), None));
-        asks.extend(toast.filter(|toast| toast.ends_with(FLATTEN_AGAIN)));
+        asks.extend(toast.filter(|toast| asks_again(toast)));
         let (toast, popup) = said(VenueEvent::BracketDropped { reason });
         let dropped = format!("REAL: dropped at the fill - {reason}");
         assert_eq!((toast, popup), (Some(dropped), None));
     }
-    assert_eq!(asks.len(), 2, "one part closed and one refusal: {asks:?}");
+    assert_eq!(
+        asks.len(),
+        5,
+        "one part closed, one refusal a button: {asks:?}"
+    );
 }
