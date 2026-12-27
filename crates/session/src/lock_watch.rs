@@ -17,8 +17,9 @@
 //! - **Every question heard leaves an answer**, one that could not be asked
 //!   included: it says why. [`MAX_WAITING`] orders wait at most. A tab closed
 //!   before the next tick takes its last questions with it.
-//! - **A change of the list holds from the next tick**: an order sent before it
-//!   in the same tick may be asked about or not.
+//! - **A change of the list holds from the next tick**: an order sent before it,
+//!   in the same tick or still waiting to be asked about, may be asked about or
+//!   not.
 //! - **A lock that keeps running out of time is no longer asked**
 //!   ([`MAX_TIMEOUTS`]) until it is watched again: a script stuck inside the
 //!   engine holds a core and one of the few places the other locks load through.
