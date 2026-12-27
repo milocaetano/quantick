@@ -1,0 +1,609 @@
+//! A `lock()` script: asked about one order, it answers nothing, warn, trim or
+//! refuse.
+//!
+//! # Contract
+//!
+//! - **Loading asks nothing.** It reads the title, the inputs and the bars the
+//!   lock names, and never calls its function.
+//! - **No memory.** Every question runs on an engine that ran nothing before:
+//!   the script is loaded again for each, and so is one that faulted. The same
+//!   question gives the same answer, whatever was asked in between.
+//!   [`LockScript::prepare`] does that load ahead, off the order's path.
+//! - **A fact the host does not know says why** ([`Missing`]), never 0 or an
+//!   empty list. Using it unchecked stops the script, so it is a fault and
+//!   never an order let go. Fewer bars than the lock asked for are such a fact.
+//! - **Prices and quantities are decimal text**, as a strategy's position is.
+//! - **Anything else it answers is a fault** ([`JsError`]): the host decides
+//!   what a fault does to the order.
+
+use std::collections::BTreeMap;
+
+use quantick_engine::bar_registry::{fmt_time_interval, parse_time_interval};
+use quantick_engine::{Bar, Side};
+use rust_decimal::Decimal;
+use serde_json::{Map, Value, json};
+
+use super::{BAR_FUEL, JsError, LIMITS, WINDOW_BARS, error, input_spec, inputs_json, start, wrap};
+use crate::input::{InputSpec, InputValue};
+use crate::script_runtime::{Script, ScriptRuntime};
+
+/// The code of a `lock()` loaded where a script over bars is taken.
+pub const JS_LOCK: &str = "JS_LOCK";
+/// The code of a lock whose `bars` name something else.
+pub(super) const JS_LOCK_READS: &str = "JS_LOCK_READS";
+/// The code of an answer that is none of the four.
+pub(super) const JS_LOCK_ANSWER: &str = "JS_LOCK_ANSWER";
+
+const ASK: &str = "__quantickAsk";
+
+/// The most characters of a reason kept; the rest is cut, with an ellipsis.
+const REASON_CHARS: usize = 200;
+
+/// The most characters of a fault's message kept.
+const FAULT_CHARS: usize = 500;
+
+/// Why a fact is not known, in the words the script reads.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Missing(String);
+
+impl Missing {
+    /// `why` completes "is not known: ".
+    #[must_use]
+    pub fn new(why: impl Into<String>) -> Self {
+        let why = why.into();
+        // Empty text would read as false where a script checks for it.
+        Self(if why.trim().is_empty() {
+            "no reason was given".to_owned()
+        } else {
+            why
+        })
+    }
+}
+
+/// A fact of the question, or why it is not known.
+pub type Fact<T> = Result<T, Missing>;
+
+/// What the order does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskKind {
+    /// A new order.
+    Entry,
+    /// A resting order given another price.
+    Reprice,
+    /// The stop of the open position moved away or taken off.
+    PositionStop,
+    /// The stop of a resting order moved away or taken off.
+    OrderStop,
+}
+
+impl AskKind {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Entry => "entry",
+            Self::Reprice => "reprice",
+            Self::PositionStop => "position_stop",
+            Self::OrderStop => "order_stop",
+        }
+    }
+}
+
+/// A stop and how many contracts it closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockStop {
+    pub quantity: Decimal,
+    pub price: Decimal,
+}
+
+/// An open position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockPosition {
+    pub side: Side,
+    pub quantity: Decimal,
+    /// The average entry price.
+    pub entry: Decimal,
+    /// The stops as they stand now; empty is known to have none.
+    pub stops: Fact<Vec<LockStop>>,
+}
+
+/// An entry resting, or sent and not answered yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockOrder {
+    pub side: Side,
+    pub quantity: Decimal,
+    pub price: Fact<Decimal>,
+    pub stops: Vec<LockStop>,
+}
+
+/// The trading day so far, in points.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockDay {
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    pub result: Decimal,
+    /// Every losing close, as a positive sum.
+    pub lost: Decimal,
+    /// The best the result has been.
+    pub best: Decimal,
+    pub losing_streak: u32,
+}
+
+/// One bar of a timeframe the lock reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockBar {
+    pub bar: Bar,
+    /// It has not closed yet.
+    pub forming: bool,
+    /// The feed lost data inside it, so its range may be too small.
+    pub gap: bool,
+}
+
+/// One order about to go, and what is known before it is sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockAsk {
+    pub kind: AskKind,
+    pub symbol: String,
+    pub side: Side,
+    /// The quantity about to be sent; a trim may only lower it.
+    pub quantity: Decimal,
+    /// The smallest quantity step the market trades.
+    pub step: Fact<Decimal>,
+    /// The order's own price, or the last one for a market order.
+    pub price: Fact<Decimal>,
+    /// The stops asked for; empty is none.
+    pub stops: Vec<LockStop>,
+    pub last: Fact<Decimal>,
+    /// The market's own time of `last`, in epoch milliseconds.
+    pub time: Fact<i64>,
+    /// `Ok(None)` is known flat.
+    pub position: Fact<Option<LockPosition>>,
+    /// The other entries, never the one asked about.
+    pub orders: Fact<Vec<LockOrder>>,
+    /// How many closes, or other actions that may change the position, are on
+    /// their way.
+    pub closing: Fact<usize>,
+    pub day: Fact<LockDay>,
+    /// For each timeframe the lock declared, its bars, oldest first. One left
+    /// out is not known.
+    pub bars: BTreeMap<String, Fact<Vec<LockBar>>>,
+}
+
+/// The bars of one timeframe a lock reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BarsRead {
+    /// As the chart writes it: `"1m"`.
+    pub timeframe: String,
+    pub interval_ms: i64,
+    pub bars: usize,
+}
+
+/// What a lock declared when it was loaded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LockDeclaration {
+    pub title: String,
+    /// Each `input.*`, in call order: the edit form.
+    pub inputs: Vec<InputSpec>,
+    pub reads: Vec<BarsRead>,
+}
+
+/// What a lock says about one order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockAnswer {
+    /// Nothing to say.
+    Nothing,
+    /// The order goes, with this said.
+    Warn(String),
+    /// Only `quantity` goes: above zero, at most what was asked.
+    Trim { quantity: Decimal, reason: String },
+    /// The order does not go, for this reason.
+    Refuse(String),
+}
+
+/// One loaded lock.
+pub struct LockScript {
+    runtime: &'static dyn ScriptRuntime,
+    /// The wrapped body and the prelude: what every load runs.
+    source: String,
+    lines: usize,
+    /// An engine that ran nothing yet, for the next question.
+    ready: Option<Box<dyn Script>>,
+    declaration: LockDeclaration,
+    inputs: Value,
+}
+
+impl LockScript {
+    /// Load `source` on `runtime` and read its declaration, with every input
+    /// at its default.
+    ///
+    /// # Errors
+    ///
+    /// The engine's fault while loading or on the declaring run, or a script
+    /// that does not declare a `lock()` whose bars can be read.
+    pub fn load(runtime: &'static dyn ScriptRuntime, source: &str) -> Result<Self, JsError> {
+        let (wrapped, lines) = wrap(source);
+        let (_, declared) =
+            start(runtime, &wrapped).map_err(|fault| short(error(&fault, lines)))?;
+        let declaration = declaration(&declared).map_err(short)?;
+        let defaults: Vec<_> = (declaration.inputs.iter())
+            .map(InputSpec::default_value)
+            .collect();
+        let mut script = Self {
+            runtime,
+            source: wrapped,
+            lines,
+            // The declaring run left its marks on that engine.
+            ready: None,
+            inputs: inputs_json(&declaration.inputs, &defaults),
+            declaration,
+        };
+        script.prepare()?;
+        Ok(script)
+    }
+
+    #[must_use]
+    pub fn declaration(&self) -> &LockDeclaration {
+        &self.declaration
+    }
+
+    /// The lock reads `values`, one per declared input in order, as
+    /// [`crate::bind_by_position`] binds them.
+    pub fn set_inputs(&mut self, values: &[InputValue]) {
+        self.inputs = inputs_json(&self.declaration.inputs, values);
+    }
+
+    /// Load the engine the next question runs on, if none waits. Call it once
+    /// an answer is in, off the order's path; [`Self::ask`] does it itself
+    /// when nobody did.
+    ///
+    /// # Errors
+    ///
+    /// Why the engine did not load the script again.
+    pub fn prepare(&mut self) -> Result<(), JsError> {
+        if self.ready.is_none() {
+            let loaded = (self.runtime.load(&self.source, LIMITS))
+                .map_err(|fault| error(&fault, self.lines))?;
+            self.ready = Some(loaded);
+        }
+        Ok(())
+    }
+
+    /// Ask about one order.
+    ///
+    /// # Errors
+    ///
+    /// Why there is no answer: the script threw, used a fact that is not
+    /// known, ran out of its budget, or answered something else.
+    pub fn ask(&mut self, ask: &LockAsk) -> Result<LockAnswer, JsError> {
+        self.prepare()?;
+        let input = json!({ "inputs": self.inputs, "ask": self.ask_json(ask) });
+        let Some(mut engine) = self.ready.take() else {
+            return Err(faulted("no engine was ready"));
+        };
+        let answered = engine
+            .call(ASK, &input, BAR_FUEL)
+            .map_err(|fault| short(error(&fault, self.lines)))?;
+        answer(&answered, ask).map_err(short)
+    }
+
+    fn ask_json(&self, ask: &LockAsk) -> Value {
+        let bars: Map<_, _> = (self.declaration.reads.iter())
+            .map(|read| (read.timeframe.clone(), bars_json(read, &ask.bars)))
+            .collect();
+        json!({
+            "kind": ask.kind.as_str(),
+            "symbol": ask.symbol,
+            "side": side(ask.side),
+            "quantity": decimal(ask.quantity),
+            "step": scalar(&ask.step, |step| decimal(*step)),
+            "price": scalar(&ask.price, |price| decimal(*price)),
+            "stops": stops_json(&ask.stops),
+            "last": scalar(&ask.last, |last| decimal(*last)),
+            "time": scalar(&ask.time, |time| json!(time)),
+            "position": fields(
+                &ask.position,
+                &["side", "quantity", "entry", "stops"],
+                |position| position_json(position.as_ref()),
+            ),
+            "orders": fields(
+                &ask.orders,
+                &["side", "quantity", "price", "stops"],
+                |orders| orders.iter().map(order_json).collect(),
+            ),
+            "closing": scalar(&ask.closing, |closing| json!(closing)),
+            "day": fields(
+                &ask.day,
+                &["date", "result", "lost", "best", "losingStreak"],
+                |day| json!({
+                    "date": day.date,
+                    "result": decimal(day.result),
+                    "lost": decimal(day.lost),
+                    "best": decimal(day.best),
+                    "losingStreak": day.losing_streak,
+                }),
+            ),
+            "bars": bars,
+        })
+    }
+}
+
+/// Why a script over bars is not what `source` is.
+pub(super) fn not_here() -> JsError {
+    JsError {
+        code: JS_LOCK,
+        line: None,
+        message:
+            "a lock() answers about one order; this place takes an indicator() or a strategy()"
+                .to_owned(),
+    }
+}
+
+/// What the declaring run read, or the sentence the author reads.
+fn declaration(declared: &Value) -> Result<LockDeclaration, JsError> {
+    let refused = |code, message: String| JsError {
+        code,
+        line: None,
+        message,
+    };
+    let unread = || {
+        refused(
+            "JS_DECLARATION",
+            "the host prelude declared in a shape the host does not read".to_owned(),
+        )
+    };
+    let opened = (declared.get("declared").and_then(Value::as_object)).ok_or_else(|| {
+        refused(
+            "JS_DECLARATION",
+            "the script does not open with lock(\"Title\", reads, answer)".to_owned(),
+        )
+    })?;
+    match opened.get("kind").and_then(Value::as_str) {
+        Some("lock") => {}
+        Some(kind) => {
+            let message = format!("this place takes a lock(); the script opens with {kind}()");
+            return Err(refused("JS_DECLARATION", message));
+        }
+        None => return Err(unread()),
+    }
+    let list = |of: Option<&Value>| of.and_then(Value::as_array).cloned().ok_or_else(unread);
+    let mut reads = Vec::new();
+    for entry in list(opened.get("bars"))? {
+        let (Some(timeframe), Some(bars)) = (entry[0].as_str(), entry.get(1)) else {
+            return Err(unread());
+        };
+        // One spelling each, the chart's, so no timeframe is read twice.
+        let interval = parse_time_interval(timeframe)
+            .filter(|&interval_ms| fmt_time_interval(interval_ms) == timeframe);
+        let Some(interval_ms) = interval else {
+            let message = format!("\"{timeframe}\" is not a timeframe; write one such as \"1m\"");
+            return Err(refused(JS_LOCK_READS, message));
+        };
+        let count = (bars.as_u64().and_then(|bars| usize::try_from(bars).ok()))
+            .filter(|bars| (1..=WINDOW_BARS).contains(bars));
+        let Some(bars) = count else {
+            let message =
+                format!("\"{timeframe}\" takes a whole number of 1 to {WINDOW_BARS} bars");
+            return Err(refused(JS_LOCK_READS, message));
+        };
+        reads.push(BarsRead {
+            timeframe: timeframe.to_owned(),
+            interval_ms,
+            bars,
+        });
+    }
+    if reads.iter().map(|read| read.bars).sum::<usize>() > WINDOW_BARS {
+        let message = format!("a lock reads at most {WINDOW_BARS} bars, all timeframes together");
+        return Err(refused(JS_LOCK_READS, message));
+    }
+    Ok(LockDeclaration {
+        title: (opened.get("title").and_then(Value::as_str))
+            .ok_or_else(unread)?
+            .to_owned(),
+        inputs: (list(declared.get("inputs"))?.iter())
+            .map(input_spec)
+            .collect::<Option<_>>()
+            .ok_or_else(unread)?,
+        reads,
+    })
+}
+
+/// The first `most` characters of `text`, with an ellipsis where it was cut.
+fn cut(text: &str, most: usize) -> String {
+    let mut chars = text.chars();
+    let mut kept: String = chars.by_ref().take(most).collect();
+    if chars.next().is_some() {
+        kept.push('…');
+    }
+    kept
+}
+
+/// `error` with no more of the script's own text than a person reads.
+fn short(mut error: JsError) -> JsError {
+    error.message = cut(&error.message, FAULT_CHARS);
+    error
+}
+
+fn faulted(message: impl Into<String>) -> JsError {
+    JsError {
+        code: JS_LOCK_ANSWER,
+        line: None,
+        message: message.into(),
+    }
+}
+
+/// The answer the prelude passed on, its words and its quantity checked.
+fn answer(answered: &Value, ask: &LockAsk) -> Result<LockAnswer, JsError> {
+    let texts: Option<Vec<&str>> =
+        (answered.as_array()).and_then(|parts| parts.iter().map(Value::as_str).collect());
+    let sentence = |key: &str, text: &str| {
+        let text = text.trim();
+        if !text.chars().any(char::is_alphanumeric) {
+            return Err(faulted(format!("the lock's `{key}` has no words; say why")));
+        }
+        Ok(cut(text, REASON_CHARS))
+    };
+    match texts.as_deref() {
+        Some(["nothing"]) => Ok(LockAnswer::Nothing),
+        Some(["warn", text]) => sentence("warn", text).map(LockAnswer::Warn),
+        Some(["refuse", text]) => sentence("refuse", text).map(LockAnswer::Refuse),
+        Some(["trim", quantity, reason]) => Ok(LockAnswer::Trim {
+            quantity: trimmed(quantity, ask)?,
+            reason: sentence("reason", reason)?,
+        }),
+        Some(["fault", why]) => Err(faulted(*why)),
+        _ => Err(faulted(
+            "the host prelude answered in a shape the host does not read",
+        )),
+    }
+}
+
+/// `text` as the quantity to send, when the order may be cut to it.
+fn trimmed(text: &str, ask: &LockAsk) -> Result<Decimal, JsError> {
+    let plain = |text: &str| text.chars().all(|c| matches!(c, '0'..='9' | '.' | '-'));
+    let quantity = match text.split_once('e') {
+        // A number below a millionth reaches here as `1e-7`, with at most 17
+        // digits; longer text would be rounded, perhaps down to what was asked.
+        Some((digits, _)) if plain(digits) && digits.len() <= 20 => {
+            Decimal::from_scientific(text).ok()
+        }
+        None if plain(text) => Decimal::from_str_exact(text).ok(),
+        _ => None,
+    };
+    let Some(quantity) = quantity else {
+        return Err(faulted(format!(
+            "the lock trims to {text}, which is not a quantity"
+        )));
+    };
+    if matches!(ask.kind, AskKind::PositionStop | AskKind::OrderStop) {
+        return Err(faulted(
+            "a stop has no quantity to trim; answer { warn } or { refuse }",
+        ));
+    }
+    if quantity <= Decimal::ZERO {
+        return Err(faulted(format!(
+            "the lock trims to {quantity}; answer {{ refuse }} to send nothing"
+        )));
+    }
+    let asked = ask.quantity.normalize();
+    if quantity > asked {
+        return Err(faulted(format!(
+            "the lock trims to {quantity}, more than the {asked} asked"
+        )));
+    }
+    if let Ok(step) = &ask.step
+        && !(quantity.checked_rem(*step)).is_some_and(|rest| rest.is_zero())
+    {
+        let step = step.normalize();
+        return Err(faulted(format!(
+            "the lock trims to {quantity}, and this market trades in steps of {step}"
+        )));
+    }
+    Ok(quantity)
+}
+
+/// [`fields`] of a number or a text.
+fn scalar<T>(fact: &Fact<T>, json: impl FnOnce(&T) -> Value) -> Value {
+    fields(fact, &[], json)
+}
+
+/// `fact` as the script reads it. The prelude makes one that is not known stop
+/// the script, also at each of the `fields` it, or an item of it, would have.
+fn fields<T>(fact: &Fact<T>, fields: &[&str], json: impl FnOnce(&T) -> Value) -> Value {
+    match fact {
+        Ok(known) => json(known),
+        Err(why) => json!({ "unknown": why.0, "fields": fields }),
+    }
+}
+
+/// The newest `read.bars` bars, newest first as every series is, or why there
+/// are not that many.
+fn bars_json(read: &BarsRead, bars: &BTreeMap<String, Fact<Vec<LockBar>>>) -> Value {
+    let missing;
+    let known = match bars.get(&read.timeframe) {
+        Some(Ok(known)) if known.len() < read.bars => {
+            missing = Err(Missing::new(format!(
+                "only {} of the {} bars it reads are there yet",
+                known.len(),
+                read.bars
+            )));
+            &missing
+        }
+        Some(known) => known,
+        None => {
+            missing = Err(Missing::new("this account has no bars of that timeframe"));
+            &missing
+        }
+    };
+    fields(known, &BAR_FIELDS, |known| {
+        (known.iter().rev().take(read.bars)).map(bar_json).collect()
+    })
+}
+
+/// What [`bar_json`] writes.
+const BAR_FIELDS: [&str; 10] = [
+    "time",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "buyVolume",
+    "sellVolume",
+    "forming",
+    "gap",
+];
+
+fn bar_json(LockBar { bar, forming, gap }: &LockBar) -> Value {
+    json!({
+        "time": bar.open_time,
+        "open": decimal(bar.open),
+        "high": decimal(bar.high),
+        "low": decimal(bar.low),
+        "close": decimal(bar.close),
+        "volume": decimal(bar.volume()),
+        "buyVolume": decimal(bar.buy_volume),
+        "sellVolume": decimal(bar.sell_volume),
+        "forming": forming,
+        "gap": gap,
+    })
+}
+
+/// The position as a strategy reads its own, with its stops.
+fn position_json(position: Option<&LockPosition>) -> Value {
+    let Some(position) = position else {
+        return json!({ "side": "flat", "quantity": "0", "entry": null, "stops": [] });
+    };
+    json!({
+        "side": side(position.side),
+        "quantity": decimal(position.quantity),
+        "entry": decimal(position.entry),
+        "stops": fields(&position.stops, &["quantity", "price"], |stops| stops_json(stops)),
+    })
+}
+
+fn order_json(order: &LockOrder) -> Value {
+    json!({
+        "side": side(order.side),
+        "quantity": decimal(order.quantity),
+        "price": scalar(&order.price, |price| decimal(*price)),
+        "stops": stops_json(&order.stops),
+    })
+}
+
+fn stops_json(stops: &[LockStop]) -> Value {
+    stops.iter().map(stop_json).collect()
+}
+
+fn stop_json(stop: &LockStop) -> Value {
+    json!({ "quantity": decimal(stop.quantity), "price": decimal(stop.price) })
+}
+
+fn side(side: Side) -> &'static str {
+    match side {
+        Side::Buy => "buy",
+        Side::Sell => "sell",
+    }
+}
+
+fn decimal(value: Decimal) -> Value {
+    Value::String(value.normalize().to_string())
+}

@@ -127,11 +127,13 @@ pub struct AssetDay {
 }
 
 /// Why the day is not known.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DayUnknown {
     /// The host told no date in this run yet.
+    #[error("today's date is not known yet")]
     NotTold,
     /// The saved day did not read, for this reason: losses may be missing.
+    #[error("the saved day could not be read: {0}")]
     Unread(String),
 }
 

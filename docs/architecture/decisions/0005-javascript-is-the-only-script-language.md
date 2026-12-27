@@ -51,3 +51,11 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`. Amended 2026-
 ## Addendum, 2026-12-22: a deadline per bar
 
 A call given n bars' fuel now gets n deadlines, at most 200 ms. One 20 ms for a whole call faulted healthy scripts on slow machines: after a fault, the reload call resends the 500-bar window and runs 64 bars, 6.9 ms on a fast idle machine, past 20 ms on a busy laptop. Only indicator warmup batches, on the indicator thread, get more than two; alarms and strategies run one bar a call. `JS_OUT_OF_TIME` now names the CPU time spent and the limit.
+
+## Addendum, 2026-12-27: `lock()`, a script asked about one order
+
+**Shape.** `lock(title, { bars: { "1m": 5 } }, (ask) => answer)` is loaded like the other scripts but runs over no bars: the host asks it about one order and it answers nothing, `{ warn }`, `{ trim, reason }` or `{ refuse }`. `crates/indicators/src/javascript/lock.rs` runs it; nothing in the app asks one yet.
+
+**No memory by a fresh engine.** Each question runs on an engine that ran nothing before, loaded ahead when the last answer is in. Freezing the engine's objects instead would leave roads open, such as a script's own top-level code. The cost is one load a question, off the order's path.
+
+**Unknown facts.** A fact the host does not know is `{ unknown: "why" }`, and reading anything else from it throws, so a script that forgets to check faults instead of letting the order go.

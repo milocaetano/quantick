@@ -31,7 +31,7 @@ use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, jo
 use quantick_control_wire::script::{SCRIPT, SCRIPT_MAX_BYTES, SCRIPT_PERMISSIONS};
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
-use quantick_indicators::javascript::TEMPLATES;
+use quantick_indicators::javascript::{JS_LOCK, LockDeclaration, LockScript, TEMPLATES};
 use quantick_indicators::script_runtime::{CONTRACT, is_javascript};
 use quantick_script_lint::{Diagnostic, Severity};
 use quantick_session::script_draft::{self, Diagnostic as DraftDiagnostic, DraftInput, PlotStats};
@@ -111,6 +111,8 @@ pub enum ScriptRole {
     Alarm,
     /// `strategy()`: the strategy library.
     Strategy,
+    /// `lock()`: `script.check` reads one; none is saved yet.
+    Lock,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -191,6 +193,14 @@ pub struct Mark {
     pub side: ActionSide,
 }
 
+/// The bars of one timeframe a lock reads for each order.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LockReads {
+    /// As the chart writes it: `1m`.
+    pub timeframe: String,
+    pub bars: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CheckResult {
     /// True when the script loaded, ran on every bar and reading it found no
@@ -204,10 +214,12 @@ pub struct CheckResult {
     pub diagnostics: Vec<Diagnostic>,
     /// The declared title; absent when it did not load.
     pub title: Option<String>,
-    /// The role its declaration allows: `strategy` for `strategy()`, else
-    /// `indicator` (an alarm is an indicator that is armed).
+    /// The role its declaration allows: `strategy` for `strategy()`, `lock`
+    /// for `lock()`, else `indicator` (an alarm is an indicator that is armed).
     pub declared: Option<ScriptRole>,
     pub inputs: Vec<String>,
+    /// The bars a lock reads, by timeframe; empty for every other role.
+    pub reads: Vec<LockReads>,
     /// Closed bars it ran over, oldest first, at most 500.
     pub bars: u32,
     pub plots: Vec<PlotSummary>,
@@ -311,7 +323,7 @@ impl<H: ?Sized> Call<H> for ApiInput {
         id: API_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Read the script contract",
-        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm and strategy is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role, and the calls that take a script from text to armed: script.check, script.save, script.enable. Changes nothing.",
+        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm and strategy is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role that can be saved, and the calls that take a script from text to armed: script.check, script.save, script.enable. Changes nothing.",
         permissions: &["observe"],
         stale_input_safety: None,
         posture: READ,
@@ -349,7 +361,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
         id: CHECK_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Check a script on the chart",
-        description: "Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
+        description: "Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). A lock() is loaded and its bars answered in reads, but it is asked about no order and runs over no bars. Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -379,9 +391,15 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
             repeat,
         });
         let bars = u32::try_from(history.len()).unwrap_or(u32::MAX);
-        let answer = match checked {
-            Err(errors) => refused(&errors, bars),
-            Ok(checked) => {
+        let answer = match (checked, tab.runtime) {
+            (Err(errors), Some(runtime)) if errors.iter().any(|error| error.code == JS_LOCK) => {
+                match LockScript::load(runtime, &input.source) {
+                    Ok(lock) => lock_checked(lock.declaration()),
+                    Err(error) => refused(&[error.into()], 0),
+                }
+            }
+            (Err(errors), _) => refused(&errors, bars),
+            (Ok(checked), _) => {
                 let price = |slot: usize| {
                     (history.iter())
                         .find(|sample| sample.close.slot == slot)
@@ -401,6 +419,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                         ScriptRole::Indicator
                     }),
                     inputs: checked.inputs,
+                    reads: Vec::new(),
                     bars,
                     plots: checked.plots.into_iter().map(PlotSummary::from).collect(),
                     rings,
@@ -457,11 +476,33 @@ fn refused(errors: &[DraftDiagnostic], bars: u32) -> CheckResult {
         title: None,
         declared: None,
         inputs: Vec::new(),
+        reads: Vec::new(),
         bars,
         plots: Vec::new(),
         rings: 0,
         summary: "did not run; fix the errors first".to_owned(),
         marks: Vec::new(),
+    }
+}
+
+/// A lock that loaded: what it declares, over no bars.
+fn lock_checked(lock: &LockDeclaration) -> CheckResult {
+    CheckResult {
+        ok: true,
+        errors: Vec::new(),
+        title: Some(lock.title.clone()),
+        declared: Some(ScriptRole::Lock),
+        inputs: (lock.inputs.iter())
+            .map(|spec| spec.name().to_owned())
+            .collect(),
+        reads: (lock.reads.iter())
+            .map(|read| LockReads {
+                timeframe: read.timeframe.clone(),
+                bars: u32::try_from(read.bars).unwrap_or(u32::MAX),
+            })
+            .collect(),
+        summary: "loaded; a lock answers when it is asked about an order".to_owned(),
+        ..refused(&[], 0)
     }
 }
 
@@ -501,6 +542,11 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
     ) -> Result<SaveResult, ControlError> {
         if !is_javascript(&input.name) {
             return Err(invalid(NOT_JAVASCRIPT));
+        }
+        if input.role == ScriptRole::Lock {
+            return Err(invalid(
+                "a lock cannot be saved yet; script.check loads one and names its errors",
+            ));
         }
         if input.attach && input.role != ScriptRole::Indicator {
             return Err(invalid(

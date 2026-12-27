@@ -7,7 +7,7 @@ use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, Scr
 use serde_json::{Value, json};
 
 /// An engine that declares what the source names: `strategy("` a strategy,
-/// else an indicator; `const = ;` does not parse and `throw` throws on every
+/// `lock("Ring"` a lock of five one-minute bars, else an indicator; `const = ;` does not parse and `throw` throws on every
 /// bar, both on the wrapped body's line 3 (the source's line 2). `crawl` takes
 /// a whole bar's fuel for each bar and throws on its 30th. Only the shell
 /// links the real one.
@@ -47,6 +47,8 @@ impl ScriptRuntime for Engine {
         }
         let kind = if source.contains("strategy(\"") {
             "strategy"
+        } else if source.contains("lock(\"Ring\"") {
+            "lock"
         } else {
             "indicator"
         };
@@ -63,7 +65,7 @@ impl Script for Declared {
             });
         }
         Ok(json!({
-            "declared": {"kind": self.0, "title": "Ring", "overlay": false},
+            "declared": {"kind": self.0, "title": "Ring", "overlay": false, "bars": [["1m", 5]]},
             "inputs": [],
             "plots": [],
         }))
@@ -133,6 +135,11 @@ fn save_and_enable_refuse_what_they_cannot_take() {
                 json!({"name": "x.js", "source": source, "role": "alarm", "attach": true}),
             ),
             "only an indicator attaches",
+        ),
+        (
+            "a lock",
+            refusal::<SaveInput>(json!({"name": "x.js", "source": source, "role": "lock"})),
+            "a lock cannot be saved yet",
         ),
         (
             "a window with no engine",
@@ -336,6 +343,30 @@ fn a_replacing_save_that_fails_is_refused_with_its_line_and_writes_nothing() {
     for (role, source) in throws {
         save(&mut empty, role, source).expect(role);
     }
+}
+
+/// A lock is loaded, not run: the check answers what it declares. Saving one
+/// under another role is refused, and nothing is written.
+#[test]
+fn a_check_reads_a_lock_and_no_role_saves_one() {
+    let scratch = crate::scratch::ScratchDir::new("script-lock");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    window.close_a_bar();
+    let source = "lock(\"Ring\", { bars: { \"1m\": 5 } }, (ask) => {});";
+    let input = json!({ "source": source });
+    let checked = call(docked::<CheckInput, _>(), &mut window, &mut access, input).expect("checks");
+    assert_eq!(checked["ok"], true, "{checked}");
+    assert_eq!(checked["title"], "Ring");
+    assert_eq!(checked["declared"], "lock");
+    assert_eq!(checked["reads"], json!([{"timeframe": "1m", "bars": 5}]));
+    assert_eq!(checked["bars"], 0);
+    for role in ["indicator", "alarm", "strategy"] {
+        let input = json!({"name": "x.js", "source": source, "role": role});
+        let refused = call(docked::<SaveInput, _>(), &mut window, &mut access, input);
+        let message = refused.expect_err(role).message;
+        assert!(message.starts_with("JS_LOCK: "), "{role}: {message}");
+    }
+    assert!(window.indicators.written.is_empty());
 }
 
 /// A save checks a slow source only as far as its cap, so one that throws
