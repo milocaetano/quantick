@@ -234,6 +234,14 @@ impl RouteDay {
         }
     }
 
+    /// Whether a rule, not the trader, locked or paused it on this date.
+    const fn shut_by_rule(&self) -> bool {
+        self.locked.is_some()
+            || self.flattened.is_some()
+            || self.cutoff.is_some()
+            || self.pause_until_ms.is_some()
+    }
+
     /// Whatever stands against entries on `other` stands here too.
     fn keep_locks_of(&mut self, other: Self) {
         self.pause_until_ms = self.pause_until_ms.max(other.pause_until_ms);
@@ -373,6 +381,16 @@ impl KeptDay {
             killed_ms: None,
             routes: routes.collect(),
         }
+    }
+
+    /// Note that a rule's lock or pause on each ledger refused entries where
+    /// `refuses` says so of its key: the older file tells only by its rules.
+    #[must_use]
+    pub fn refusing(mut self, refuses: impl Fn(&str) -> bool) -> Self {
+        for (key, route) in &mut self.routes {
+            route.refuses |= route.ledger.shut_by_rule() && refuses(key);
+        }
+        self
     }
 
     /// The day `text` records.

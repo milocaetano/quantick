@@ -206,6 +206,43 @@ fn a_lock_that_refused_still_refuses_under_rules_that_only_warn() {
     assert_eq!(hosted.handle.mode("WIN"), LockMode::Warn, "tomorrow's");
 }
 
+/// A lock an older build took is as safe as one of this build's: the record
+/// is written though nothing else happens, and says the lock refused.
+#[test]
+fn a_lock_an_older_build_took_outlives_its_day_file() {
+    for (name, act) in LOCKS {
+        for (closes_since, warns) in [(false, false), (false, true), (true, true)] {
+            let row = format!("{name}, a close since: {closes_since}, warns: {warns}");
+            let home = Home::new("day-record-older-lock");
+            write_rules(&home.rules, &every_rule());
+            let older = older_build(&home, 0);
+            act(&older);
+            let day = older.take_changed().expect("a change");
+            store::save_day(&home.day, &day).expect("saved");
+            let hosted = home.open();
+            if closes_since {
+                hosted.handle.tell(at(1), today(), ClockTime::hm(9, 1));
+                (hosted.handle).record_close(SIM, &closed(at(1), 1, -10));
+            }
+            hosted.save_at_exit();
+            let mut rules = every_rule();
+            if warns {
+                rules.mode = LockMode::Warn;
+            }
+            write_rules(&home.rules, &rules);
+            std::fs::remove_file(&home.day).expect("saved");
+            for minutes in [2, 3] {
+                let hosted = home.open();
+                hosted
+                    .handle
+                    .tell(at(minutes), today(), ClockTime::hm(9, 2));
+                assert!(shut(&hosted.handle, REAL), "{row}");
+                hosted.save_at_exit();
+            }
+        }
+    }
+}
+
 #[test]
 fn the_record_keeps_each_close_and_since_when_and_why_a_route_is_locked() {
     let home = Home::new("day-record-facts");

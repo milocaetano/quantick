@@ -263,7 +263,12 @@ impl TradingLock {
             file.awaited = error.is_some();
             file.fault = error.map(|error| format!("{}: {error}", file.path));
         }
-        let Some(kept) = kept else { return };
+        let Some(kept) = kept else {
+            // A day from an older build gets its record now, not at its next
+            // change: the day file may be lost before that.
+            self.changed = self.day.is_some();
+            return;
+        };
         if self.day.is_none() && self.files.day.fault.is_none() {
             if kept.quiet() && !kept.killed() {
                 return;

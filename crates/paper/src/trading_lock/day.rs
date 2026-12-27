@@ -26,10 +26,9 @@ impl From<LockDay> for Today {
             routes,
             killed,
         } = day;
-        Self {
-            rules,
-            kept: KeptDay::resume(session_date, routes, killed),
-        }
+        let kept = KeptDay::resume(session_date, routes, killed)
+            .refusing(|key| rules.mode_for(RouteAsset::asset_of(key)) == LockMode::Refuse);
+        Self { rules, kept }
     }
 }
 
