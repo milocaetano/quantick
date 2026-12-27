@@ -107,6 +107,8 @@ class KillSwitch:
         # By account, the first and the last look while latched that found
         # nothing of its own there, with none between that did.
         self.flat: dict[tuple, list[float]] = {}
+        # The account the last pass looked at; None: it could not.
+        self.looked = None
         # What the next bridge of the account is told; None: nothing.
         self.place = None
         self.left_behind = False
@@ -194,13 +196,14 @@ class KillSwitch:
         self.unsaved = not durable
         return durable
 
-    def look(self, who: tuple, orders, positions) -> None:
+    def look(self, who: tuple, orders, positions, last: tuple | None) -> None:
         """Note whether anything of its own is open on the account `who`. The
-        count starts again after a while without a look."""
-        now = time.monotonic()
+        count starts again after a pass that did not look at that account, or
+        after a long time without any."""
+        now, self.looked = time.monotonic(), who
         if any(int(one.magic) == self.magic for one in (*orders, *positions)):
             self.flat.pop(who, None)
-        elif who in self.flat and now - self.flat[who][1] < CLOSE_RESTING_S:
+        elif who in self.flat and last == who and now - self.flat[who][1] < UNSEEN_REST_S:
             self.flat[who][1] = now
         else:
             self.flat[who] = [now, now]
@@ -333,14 +336,14 @@ class KillSwitch:
         here = account_of(terminal)
         if here is not None and not self.meet(here):
             return
-        read_at = time.monotonic()
+        read_at, last, self.looked = time.monotonic(), self.looked, None
         all_orders, all_positions = terminal.orders_get(), terminal.positions_get()
         if all_orders is None or all_positions is None:
             log("EXEC_KILL_SWITCH_READ_FAILED", mt5_error=str(terminal.last_error()), action="retry")
             return
         if here is None or account_of(terminal) != here:
             return  # logged out, or the lists may be another account's
-        self.look((here["login"], here["server"]), all_orders, all_positions)
+        self.look((here["login"], here["server"]), all_orders, all_positions, last)
         if self.owed:
             self.owed = False
             self.accounts += [here] if here not in self.accounts else []

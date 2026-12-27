@@ -1011,6 +1011,23 @@ def test_the_wait_starts_again_after_a_while_without_a_look():
     check("12 s from the first look after it", freed == 27.5, freed)
 
 
+def test_a_slow_terminal_does_not_keep_the_wait_from_ending():
+    broker = FakeBroker()
+    broker.positions = []
+    s = latched_session(broker, None)
+    clock, real = [1000.0], kill_module.time
+    kill_module.time = types.SimpleNamespace(monotonic=lambda: clock[0])
+    try:
+        s.kill.halt(broker, None)
+        for _ in range(4):
+            s.kill.sweep(broker)
+            clock[0] += 5.0
+        why = s.kill.unfinished(broker)
+        check("looks 5 s apart are looks in a row", why is None, why)
+    finally:
+        kill_module.time = real
+
+
 def test_a_close_is_waited_for_as_long_after_a_resume_as_before():
     """Whatever let the resume through."""
     at = []
