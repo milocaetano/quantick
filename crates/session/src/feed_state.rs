@@ -563,7 +563,7 @@ impl FeedState {
     /// Book one live print received at `received_at_ms`; off a recording,
     /// queue its drain-start stamp for [`Self::end_drain`].
     pub fn observe_live_trade(&mut self, received_at_ms: i64, trade: &quantick_engine::Trade) {
-        self.quote.observe_price(trade.price);
+        self.quote.observe_live(trade.price);
         let trade_ms = trade.timestamp_ms;
         self.latest_trade_latency_ms = quantick_engine::feed_lag_ms(received_at_ms, Some(trade_ms));
         self.latest_trade_ms = Some(trade_ms);

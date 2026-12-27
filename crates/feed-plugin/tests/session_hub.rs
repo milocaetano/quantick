@@ -1184,6 +1184,84 @@ async fn a_second_tab_on_a_streaming_symbol_gets_its_backfill_gaps_and_link() {
     assert_eq!(notice, PluginNotice::Connected);
 }
 
+async fn next_event(events: &mut tokio::sync::mpsc::Receiver<FeedEvent>) -> FeedEvent {
+    timeout(Duration::from_secs(2), events.recv())
+        .await
+        .expect("an event")
+        .expect("open")
+}
+
+/// The last price a quote states reaches every tab on the symbol, a late one
+/// too, until a live print answers it.
+#[tokio::test]
+async fn the_venues_last_price_reaches_each_tab_until_a_live_print() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut first = hub.subscribe("WING27", Some(1000)).expect("first tab");
+    let _ = peer.recv().await;
+    let quote = |last: i64| PluginToHostMsg::QuoteReference {
+        symbol: "WING27".to_string(),
+        timestamp_ms: 9_000,
+        prev_close: None,
+        open: None,
+        high: None,
+        low: None,
+        last: Some(Decimal::new(last, 0)),
+        tick_size: None,
+        data_mode: Default::default(),
+    };
+    let print = |ts: i64| PluginTradeWire {
+        timestamp_ms: ts,
+        price: Decimal::new(168_120, 0),
+        quantity: Decimal::ONE,
+        side: PluginTradeSide::Buy,
+        trade_id: None,
+        deal_count: None,
+    };
+    let backfill = PluginToHostMsg::TapeBackfill {
+        symbol: "WING27".to_string(),
+        trades: vec![print(1_000)],
+        complete: true,
+    };
+    let stated = |event: &FeedEvent| match event {
+        FeedEvent::VenueLast { price, at_ms } => Some((*price, *at_ms)),
+        _ => None,
+    };
+    let last = Some((Decimal::new(169_820, 0), 9_000));
+
+    peer.send(&backfill).await;
+    peer.send(&quote(169_820)).await;
+    assert!(matches!(
+        next_event(&mut first.events).await,
+        FeedEvent::Backfilled(_)
+    ));
+    assert_eq!(stated(&next_event(&mut first.events).await), last);
+    let mut second = hub.subscribe("WING27", Some(1000)).expect("second tab");
+    assert!(matches!(
+        next_event(&mut second.events).await,
+        FeedEvent::Backfilled(_)
+    ));
+    assert_eq!(
+        stated(&next_event(&mut second.events).await),
+        last,
+        "a late tab"
+    );
+
+    let live = |ts| PluginToHostMsg::Trade {
+        symbol: "WING27".to_string(),
+        trade: print(ts),
+    };
+    for msg in [live(10_000), quote(169_825), live(11_000)] {
+        peer.send(&msg).await;
+    }
+    for ts in [10_000, 11_000] {
+        match next_event(&mut first.events).await {
+            FeedEvent::Live(trade) => assert_eq!(trade.timestamp_ms, ts),
+            _ => panic!("only prints once the tape is live"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_day_sent_as_many_backfill_frames_reaches_the_tab_whole_and_in_order() {
     const PRINTS: usize = 200_000;

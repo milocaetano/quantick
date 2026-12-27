@@ -67,6 +67,10 @@ async fn cedro_winfut_full_pipeline_over_plugin_session_hub() {
             FeedEvent::DealCounter(sample) if !saw_live => readings.push(sample),
             FeedEvent::PriceDecimals(d) => assert_eq!(d, 0),
             FeedEvent::DayReference(Some(_)) => {}
+            FeedEvent::VenueLast { price, .. } => {
+                assert!(!saw_live, "the live print answered it");
+                assert_eq!(price, Decimal::new(130_000, 0));
+            }
             _ => panic!("unexpected FeedEvent before book/ohlcv"),
         }
     }
