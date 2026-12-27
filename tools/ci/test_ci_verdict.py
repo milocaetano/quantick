@@ -163,6 +163,27 @@ class Refs(unittest.TestCase):
         self.assertEqual(self.wait("HEAD")[0], 0, "a verdict counts once its branch is gone")
         self.assertEqual(self.wait("no-such-commit")[0], 2)
 
+    def test_a_conflict_with_the_base_ends_the_wait(self):
+        def write(text):
+            (self.clone / "file").write_text(text)
+            self.git("add", "file")
+            return self.commit(text)
+
+        self.git("checkout", "-q", "-b", "x")
+        branch = write("branch")
+        self.git("push", "-q", "origin", "x", "x:refs/pull/8/head", "x:refs/heads/other")
+        self.git("checkout", "-q", "main")
+        self.assertIn("timeout", self.wait(branch, WAIT_CI_TIMEOUT="0")[1])
+        self.assertIn("timeout", self.wait("--merged", "8", WAIT_CI_TIMEOUT="0")[1])
+        write("main")
+        self.git("push", "-q", "origin", "main")
+        for args in ((branch,), ("--merged", "8")):
+            with self.subTest(args):
+                code, line = self.wait(*args)
+                self.assertEqual(code, 2)
+                self.assertIn("conflict: ", line)
+        self.assertIn("timeout", self.wait(branch, WAIT_CI_TIMEOUT="0", WAIT_CI_BASE="other")[1])
+
     def test_a_server_that_never_answers_ends_the_wait(self):
         with socket.create_server(("127.0.0.1", 0)) as silent:
             self.git("remote", "set-url", "origin", f"http://127.0.0.1:{silent.getsockname()[1]}/x.git")

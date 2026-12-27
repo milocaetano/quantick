@@ -5,7 +5,8 @@
 #   sh tools/wait_ci.sh --merged <N>   until pull request N is on origin/main
 #
 # Prints one line. Exit 0: green, or merged. 1: CI failed. 2: no verdict
-# (cancelled, not pushed, timed out). WAIT_CI_TIMEOUT (seconds, default 1500)
+# (cancelled, not pushed, in conflict with its base, timed out). WAIT_CI_BASE is
+# the pull request's base (default main). WAIT_CI_TIMEOUT (seconds, default 1500)
 # bounds the wait and WAIT_CI_INTERVAL (default 30) spaces the looks.
 #
 # .github/workflows/ci-verdict.yml writes the refs this reads,
@@ -18,6 +19,7 @@ export GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_
 
 interval=${WAIT_CI_INTERVAL:-30}
 timeout=${WAIT_CI_TIMEOUT:-1500}
+base=${WAIT_CI_BASE:-main}
 deadline=$(($(date +%s) + timeout))
 
 say() {
@@ -33,6 +35,13 @@ pause() {
     sleep "$1"
 }
 
+# Whether $2 cannot merge into $1 by itself: GitHub then starts no CI and merges
+# nothing. An unknown commit is no conflict.
+conflicts() {
+    git merge-tree --write-tree "$1" "$2" >/dev/null 2>&1
+    [ $? -eq 1 ]
+}
+
 if [ "${1:-}" = --merged ]; then
     pr=${2:-}
     case "$pr" in
@@ -45,6 +54,10 @@ if [ "${1:-}" = --merged ]; then
         merged=$(git log origin/main --first-parent -500 --format='%h %s' |
             grep -E "\(#$pr\)\$|^[0-9a-f]+ Merge pull request #$pr from " | head -n 1)
         [ -z "$merged" ] || say 0 "merged: $merged"
+        if git fetch --quiet --no-tags origin "refs/pull/$pr/head" 2>/dev/null &&
+            conflicts origin/main FETCH_HEAD; then
+            say 2 "conflict: #$pr cannot merge into main; merge origin/main into its branch"
+        fi
         pause "$interval" "timeout: #$pr is not on origin/main after ${timeout}s$problem"
     done
 fi
@@ -62,6 +75,7 @@ else
 fi
 
 confirmed=no
+looked=no
 while :; do
     problem="no verdict ref appeared (did CI start? it needs an open pull request without conflicts, and ci-verdict.yml on main)"
     if refs=$(git ls-remote origin "refs/ci/*/$sha" 2>/dev/null); then
@@ -69,6 +83,13 @@ while :; do
         '')
             [ "$pushed" = yes ] || say 2 "not pushed: $sha is on no branch of origin; push it first"
             confirmed=yes
+            # Once: a conflict that comes later does not stop a CI already going.
+            if [ "$looked" = no ]; then
+                looked=yes
+                git fetch --quiet origin "$base" 2>/dev/null
+                ! conflicts "origin/$base" "$sha" ||
+                    say 2 "conflict: $sha cannot merge into $base, so no CI starts; merge origin/$base into it"
+            fi
             ;;
         *refs/ci/fail/* | *refs/ci/cancelled/*)
             # A red verdict on the first look may belong to a run that a new
