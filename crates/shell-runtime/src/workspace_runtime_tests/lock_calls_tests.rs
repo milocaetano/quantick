@@ -165,6 +165,7 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
                 "name": watched["inputs"][0]["name"],
                 "title": "Times",
                 "value": { "type": "float", "value": "1" },
+                "takes": r#"a number of 0 or more; {"type":"float","value":"1"} by default"#,
             }],
             "file": "same",
             "not_asked": null,
@@ -190,12 +191,16 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
     // The inputs by name; one that does not fit changes nothing.
     let name = watched["inputs"][0]["name"].as_str().expect("a name");
     let times = |value: &str| json!({ "type": "float", "value": value });
-    for values in [
-        json!({ "nothing": times("2") }),
-        json!({ name: times("-1") }),
+    for (values, why) in [
+        (json!({ "nothing": times("2") }), "it has Times"),
+        (
+            json!({ name: times("-1") }),
+            "it takes a number of 0 or more",
+        ),
     ] {
         let input = json!({ "script": "range.js", "values": values });
-        assert!(host.call("inputs.set", &input).is_err(), "{input}");
+        let (refused, _) = host.call("inputs.set", &input).expect_err(why);
+        assert!(refused.contains(why), "{input}: {refused}");
     }
     let input = json!({ "script": "range.js", "values": { name: times("5") } });
     let set = host.call("inputs.set", &input).expect("sets");
@@ -310,9 +315,21 @@ fn a_call_that_cannot_be_carried_out_says_why() {
     home.write("library/range.js", RANGE);
     let mut host = Host::open(&home);
     for (call, input, why) in [
-        ("watch", json!({ "script": "chart.js" }), "lock()"),
-        ("watch", json!({ "script": "nowhere.js" }), "nowhere.js"),
-        ("watch", json!({ "script": "range.txt" }), ".js"),
+        (
+            "watch",
+            json!({ "script": "chart.js" }),
+            "indicator(). Fix: open with one of",
+        ),
+        (
+            "watch",
+            json!({ "script": "nowhere.js" }),
+            "nowhere.js is not in the script library; strategy.script.list names",
+        ),
+        (
+            "watch",
+            json!({ "script": "range" }),
+            "such as \"range.js\"",
+        ),
         (
             "inputs.set",
             json!({ "script": "range.js", "values": {} }),

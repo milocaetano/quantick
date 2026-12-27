@@ -129,6 +129,18 @@ pub enum ScriptFault {
 pub const NOT_JAVASCRIPT: &str =
     "Pine is no longer supported; convert the script to JavaScript (.js)";
 
+/// Why `name`, which is not [`is_javascript`], is refused where a script file
+/// is named: [`NOT_JAVASCRIPT`] for a `.pine` one, else what to write instead.
+#[must_use]
+pub fn not_javascript(name: &str) -> String {
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    if extension.eq_ignore_ascii_case("pine") {
+        return NOT_JAVASCRIPT.to_owned();
+    }
+    let stem = if stem.is_empty() { "name" } else { stem };
+    format!("{name:?} is not a script file name; write it with .js, such as \"{stem}.js\"")
+}
+
 /// The file extension of a library script, without its dot.
 pub const SCRIPT_EXTENSION: &str = "js";
 

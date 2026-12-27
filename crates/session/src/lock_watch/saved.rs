@@ -14,6 +14,7 @@ use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::watched_locks::{SavedLock, WatchedLocksFile};
 
 use super::{LockWatch, NOT_RUN, WatchedLock};
+use crate::script_draft::Diagnostic;
 
 /// The most locks watched at once: every order is asked about by each.
 pub const MAX_WATCHED: usize = 16;
@@ -22,9 +23,9 @@ pub const MAX_WATCHED: usize = 16;
 #[derive(Debug, thiserror::Error)]
 pub enum WatchRefusal {
     /// It does not load as a `lock()`.
-    #[error("{0}")]
+    #[error("{}", Diagnostic::from(.0.clone()))]
     Script(#[from] JsError),
-    #[error("{MAX_WATCHED} locks are watched already; stop one first")]
+    #[error("{MAX_WATCHED} locks are watched already; stop one first with trade.lock.script.stop")]
     TooMany,
     #[error("no lock that loads is watched as {0}; trade.lock.script.answers lists them")]
     NotWatched(String),

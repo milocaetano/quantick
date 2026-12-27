@@ -181,7 +181,7 @@ pub fn fix(code: &str) -> &'static str {
             "correct the name that line reads, or guard its value before using it: isNaN() for a number of a bar, .unknown for a fact of a lock's question"
         }
         "JS_DECLARATION" => {
-            "call indicator(title), strategy(title) or lock(title, reads, answer) once, before any other call"
+            "open with one of indicator(title), strategy(title) or lock(title, reads, answer), the one this place takes, once and before any other call"
         }
         JS_LOCK => {
             "open it with indicator(title) or strategy(title), or save it with role lock and watch it with trade.lock.script.watch"
@@ -196,6 +196,9 @@ pub fn fix(code: &str) -> &'static str {
             "do less work per bar, or per question of a lock: loop over at most a few hundred bars, and keep sums over bars in state"
         }
         "JS_OUT_OF_MEMORY" => "keep less in state: store numbers, not growing arrays",
+        "JS_HOST" | "JS_LATE" => {
+            "call again in a moment; the script itself needs no change unless this keeps coming back"
+        }
         "JS_BAD_VALUE" => "pass numbers, strings and plain objects only",
         _ => "read the message and the contract that script.api returns",
     }

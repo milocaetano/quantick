@@ -226,7 +226,10 @@ fn a_refused_arm_names_why_and_arms_nothing() {
     let mut access = FakeAccess::default();
     let missing = arm_renko(&mut window, &mut access, json!({"script": "absent.js"}))
         .expect_err("no such file");
-    assert!(missing.message.contains("absent.js"), "{}", missing.message);
+    assert_eq!(
+        missing.message,
+        "absent.js is not in the script library; strategy.script.list names what is"
+    );
     let pine = arm_renko(&mut window, &mut access, json!({"script": "switch.pine"}))
         .expect_err("Pine arms nothing");
     assert!(
@@ -298,13 +301,17 @@ fn an_unreadable_folder_lists_its_reason_and_a_missing_script_names_it() {
     assert_eq!(listed["library"]["found"], false);
     let reason = listed["library"]["error"].as_str().expect("labelled");
     assert!(reason.contains("strategy library folder"), "{reason}");
-    assert!(reason.contains("no-such-folder"), "{reason}");
+    assert!(!reason.contains("no-such-folder"), "{reason}");
+    let folder = listed["library"]["folder"].as_str().expect("named");
+    assert!(folder.ends_with("no-such-folder"), "{folder}");
     let missing = arm_renko(&mut window, &mut access, json!({"script": "mine.js"}))
         .expect_err("not bundled, and the folder is unreadable");
     assert!(missing.message.contains("mine.js"), "{}", missing.message);
+    let says = "the strategy library folder cannot be read";
+    assert!(missing.message.contains(says), "{}", missing.message);
     assert!(
-        missing.message.contains("no-such-folder"),
-        "{}",
+        !missing.message.contains("no-such-folder"),
+        "no path in a refusal: {}",
         missing.message
     );
 }

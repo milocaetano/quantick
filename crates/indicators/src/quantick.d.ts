@@ -460,7 +460,7 @@ declare const ta: {
  * `.unknown` in the message, or the check takes it for an error. The figures
  * are made up, 2 contracts in steps of 1: it shows that the lock answers, not
  * that its rule is right, and a line no sample reaches is not checked. A trim
- * to a part of a contract is a fault there, so take it from `ask.step`.
+ * to a part of a contract is a fault there, so take it from `ask.step` when known.
  */
 declare function lock(
   title: string,

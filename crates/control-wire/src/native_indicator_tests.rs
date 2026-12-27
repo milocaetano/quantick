@@ -79,3 +79,40 @@ fn new_native_contracts_are_valid_and_require_retry_keys() {
     );
     assert!(serde_json::from_value::<EditInput>(serde_json::json!({"target":{"tab_id":"0","pane_id":"0"},"operation":{"action":"remove","slot_id":"0","extra":true}})).is_err());
 }
+
+/// What an input takes, in words an agent can act on without its source.
+#[test]
+fn an_input_says_what_it_takes_and_its_default() {
+    let (name, title) = (|| "n".to_owned(), || "N".to_owned());
+    let int = |min, max, options| InputSpec::Int {
+        name: name(),
+        title: title(),
+        default: 3,
+        min,
+        max,
+        step: None,
+        options,
+    };
+    let rows = [
+        (int(None, None, vec![]), "a whole number"),
+        (int(Some(1), None, vec![]), "a whole number of 1 or more"),
+        (int(None, Some(9), vec![]), "a whole number of 9 or less"),
+        (int(Some(1), Some(9), vec![]), "a whole number from 1 to 9"),
+        (int(Some(1), Some(9), vec![3, 5]), "one of 3, 5"),
+    ];
+    for (spec, takes) in rows {
+        let says = format!(r#"{takes}; {{"type":"int","value":3}} by default"#);
+        assert_eq!(accepted(&spec), says);
+        let refused = Value::Bool(true).validate(&spec).unwrap_err().to_string();
+        assert!(refused.ends_with(&says), "{refused}");
+    }
+    let bool = InputSpec::Bool {
+        name: name(),
+        title: title(),
+        default: true,
+    };
+    assert_eq!(
+        accepted(&bool),
+        r#"true or false; {"type":"bool","value":true} by default"#
+    );
+}
