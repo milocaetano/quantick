@@ -150,7 +150,8 @@ impl BrokerCore {
         (self.closes.iter())
             .filter(|(number, sent)| {
                 sent.of == here
-                    && !sent.ended
+                    // A filled one may have its last deal still to be read.
+                    && (!sent.ended || sent.filled)
                     && sent.takes_off(open)
                     && (self.requests.contains_key(number) || self.is_working(**number, sent))
             })

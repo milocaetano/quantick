@@ -385,6 +385,29 @@ fn a_close_filled_and_not_in_the_position_yet_still_counts() {
     }
 }
 
+/// One state may say a close's order ended filled before its last deal is read;
+/// a cancelled one takes nothing more.
+#[test]
+fn a_close_ended_before_its_last_deal_counts_only_when_filled() {
+    for (state, closing) in [("filled", 3), ("canceled", 0)] {
+        let (mut venue, bridge) = connected();
+        let read = |held: i64| Snapshot::new().position(position(77, "buy", held, 125_000, MAGIC));
+        bridge.push(&read(4).line());
+        venue.poll();
+        bridge.take_sent();
+        venue.close(CloseAmount::All);
+        let id = closes(&bridge.take_sent())[0]["id"].clone();
+        bridge.push(&reply(id.as_str().unwrap(), 10009, "Request executed", 900));
+        let deal = support::deal(950, 900, 77, "sell", "out", "expert", 1, 125_100);
+        bridge.push(&read(3).deal(deal.clone()).line());
+        venue.poll();
+        assert_eq!(venue.closing(), dec(3), "{state}");
+        bridge.push(&read(3).deal(deal).closed(900, state).line());
+        venue.poll();
+        assert_eq!(venue.closing(), dec(closing), "{state}");
+    }
+}
+
 /// An exit that waits closes the rest, whatever was sent of it so far.
 #[test]
 fn while_an_exit_waits_all_of_the_position_may_go() {
