@@ -136,7 +136,7 @@ rustix = { version = "1.1", default-features = false, features = ["std", "param"
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
 ] }
-rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 rodio = { version = "0.22", default-features = false, features = [
     "playback",
     "mp4",
