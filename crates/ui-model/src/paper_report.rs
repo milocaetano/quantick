@@ -2,7 +2,7 @@
 //! IO returns moved terminal receipts; projections borrow the real account facts.
 use std::collections::BTreeSet;
 
-use quantick_engine::civil::{CivilDate, TzOffset};
+use quantick_engine::civil::{CivilDate, TzOffset, sanitize_symbol};
 use quantick_engine::invariant::Invariant as _;
 use quantick_paper::pnl::{PnlKey, PnlPick, PnlPrimary, PnlReader};
 use quantick_paper::rates::{Currency, RateStore, StoredRates, USD};
@@ -898,9 +898,13 @@ impl State {
     }
 }
 
-/// The chart's symbol alone, or every symbol before a market is chosen.
+/// The chart's symbol alone, spelt as the journal folders the picker lists,
+/// or every symbol before a market is chosen.
 fn chart_only(symbol: String) -> BTreeSet<String> {
-    (!symbol.is_empty()).then_some(symbol).into_iter().collect()
+    (!symbol.is_empty())
+        .then(|| sanitize_symbol(&symbol))
+        .into_iter()
+        .collect()
 }
 
 /// The report's merge controls for one frame; see [`State::merge_controls`].

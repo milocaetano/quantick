@@ -522,3 +522,41 @@ fn trades_closed_at_the_same_instant_keep_one_order_whatever_the_choice() {
     assert_eq!(all.1, Decimal::from(18));
     assert_eq!(read(&["AAA", "BBB"]), all);
 }
+
+#[test]
+fn two_spellings_of_one_symbol_never_load_its_journal_twice() {
+    let scratch = ScratchDir::new("symbol-aliases");
+    let dir = scratch.join("paper");
+    let read = |symbols: &[&str]| {
+        let chosen = symbols.iter().map(|&symbol| symbol.to_owned()).collect();
+        let history = journals::load_symbols(&dir, &chosen);
+        let rows: Vec<_> = history.rows.iter().map(|row| row.session.clone()).collect();
+        (rows, history.files, history.sessions.len())
+    };
+    let pair = SessionKey::parse("EUR_USD/a.csv").unwrap();
+    write_session(&dir, &pair, None, &[1000]);
+    write_session(&dir, &pair.for_broker(), None, &[2000]);
+    let both = read(&["EUR_USD"]);
+    assert_eq!((both.0.len(), both.1), (2, 2));
+    assert_eq!(read(&["EUR/USD", "EUR_USD"]), both, "raw and folder names");
+
+    let coin = SessionKey::parse("BTCUSDT/a.csv").unwrap();
+    write_session(&dir, &coin, None, &[3000]);
+    let one = read(&["BTCUSDT"]);
+    assert_eq!((one.0.len(), one.1), (1, 1));
+    let ignores_case = dir.join("btcusdt").is_dir();
+    if ignores_case {
+        assert_eq!(read(&["btcusdt"]), one, "spelt as the disk lists it");
+    }
+    assert_eq!(read(&["BTCUSDT", "btcusdt"]), one, "two cases");
+
+    let broker = SessionKey::parse("broker/btcusdt/a.csv").unwrap();
+    write_session(&dir, &broker, None, &[4000]);
+    let names: &[&str] = if ignores_case {
+        &["BTCUSDT", "EUR_USD"]
+    } else {
+        &["BTCUSDT", "EUR_USD", "btcusdt"]
+    };
+    assert_eq!(journals::symbols(&dir), names, "one folder, one choice");
+    assert_eq!(read(&["BTCUSDT", "btcusdt"]).1, 2, "one file per journal");
+}

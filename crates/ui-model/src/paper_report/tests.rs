@@ -796,6 +796,19 @@ fn loaded_ledger(rows: Vec<HistoryRow>) -> Intent {
     ))
 }
 
+/// The picker lists journal folders, so the chart's own symbol is ticked
+/// there and unticking it takes it out.
+#[test]
+fn a_chart_symbol_is_chosen_as_its_journal_folder() {
+    let mut state = State::default();
+    let chosen = |symbol: &str| Some(Load::Report(BTreeSet::from([symbol.to_owned()])));
+    let opened = Model::update(&mut state, Intent::Open("EUR/USD".to_owned()));
+    assert_eq!(opened.load, chosen("EUR_USD"));
+    assert!(!state.filters_narrowed("EUR/USD"));
+    let unticked = Model::update(&mut state, Intent::ToggleSymbol("EUR_USD".to_owned()));
+    assert_eq!(unticked.load, Some(Load::Report(BTreeSet::new())));
+}
+
 #[test]
 fn paper_report_filters_calendar_and_snapshot_keep_one_owner() {
     let tz = TzOffset::new(0);
