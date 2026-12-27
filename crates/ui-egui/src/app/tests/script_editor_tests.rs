@@ -115,6 +115,7 @@ fn values(app: &QuantickApp) -> Vec<Vec<f64>> {
 fn script_editor_survives_workspace_layout_frame_stages() {
     let (mut app, _directory, _commands) = copy_fixture();
     let ctx = egui::Context::default();
+    pin_frame_clock(&ctx);
     run_frame(&mut app, &ctx);
     let tab = app.runtime.tabs.active_id();
     let pane = app.active_tab().flow_pane.id;
@@ -127,10 +128,8 @@ fn script_editor_survives_workspace_layout_frame_stages() {
         run_frame(&mut app, &ctx);
     }
     assert_eq!(crate::dock::panel_rect(&ctx, id), Some(docked));
-    // On a busy machine the frames above took long enough to start a check.
-    finish_validation(&mut app, 0);
     replace(&mut app, &drawing("Frame reload", "close[0] * 3"));
-    let now = Instant::now();
+    let now = frame_instant(&ctx);
     let run = |app: &mut QuantickApp, now| {
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             ctx.root_ui(|ui| {
@@ -158,9 +157,10 @@ fn script_editor_survives_workspace_layout_frame_stages() {
         app.runtime.layout_state().pane_layout(tab, PaneSide::Flow),
         layout
     );
+    assert_eq!(editor(&app).diagnostics, None);
     let view = &app.active_tab().flow_pane.indicators.all()[0];
     assert_eq!(view.slot, slot);
-    assert_eq!(view.label(), "Frame reload");
+    assert_eq!((view.label(), &view.stale), ("Frame reload", &None));
     assert_eq!(values(&app)[0][39], 300.0);
 }
 
