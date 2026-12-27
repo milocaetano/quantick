@@ -972,7 +972,7 @@ def test_a_close_that_rests_and_is_not_known_any_more_still_holds_the_next():
 def test_what_a_resume_leaves_behind_ends_with_the_position():
     elsewhere = {"login": 1, "server": "Elsewhere"}
     broker = SlowNetting(99)
-    replies = pressed(broker, {0: [HALT], 1: [RESUME, {**HALT, "id": "h-2", "accounts": [elsewhere]}], 2: [a_close("c")], 13: [a_close("d")]}, seconds=8)
+    replies = pressed(broker, {0: [HALT], 1: [RESUME, {**HALT, "id": "h-2", "accounts": [elsewhere]}], 2: [a_close("c")], 7: [a_close("d")]}, seconds=5)
     check("a close by hand is refused beside the sweep's", "already closing" in replies["c"].get("error", ""), replies["c"])
     check("but no longer than that one may take", replies["d"]["retcode"] == 10009, replies["d"])
 
@@ -1012,17 +1012,28 @@ def test_a_close_quantick_asked_for_holds_back_only_the_sweep_and_not_for_long()
         broker = FakeBroker()
         broker.positions, broker.result, at = [held(77)], answer, []
         broker.tell = lambda second: at.extend([second] * (len(broker.sent) - len(at)))
-        replies = pressed(broker, {0: [a_close(), HALT]}, 7)
-        check(f"{name}: the sweep's follows", at[:2] == ([0.5, 0.5] if name == "refused" else [0.5, 6.5]), at)
+        replies = pressed(broker, {0: [a_close(), HALT]}, 4)
+        check(f"{name}: the sweep's follows", at[:2] == ([0.5, 0.5] if name == "refused" else [0.5, 3.5]), at)
         broker.sent.clear()
     broker = SlowNetting(0.5)
     broker.net = 3.0
     pressed(broker, {0: [a_close("c", "1")], 8: [HALT]}, 5)
     check("one long over delays no halt", [t["volume"] for t in broker.sent] == [1.0, 2.0] and broker.net == 0, (broker.sent, broker.net))
-    for half, closed in ((2, 4.0), (5, 5.5), (6, 3.0), (11, 5.5)):
+    for half, closed in ((2, 4.0), (5, 5.5), (7, 3.5), (11, 5.5)):
         broker, at = SlowNetting(0.5), []
         pressed(told(broker, at), {0: [a_close("c", "1")], half: [HALT]}, 12)
         check(f"half filled, halted after {half / 2} s: the rest waits 3 s at most", at == [(0, 77), (closed, 77)] and broker.net == 0, at)
+    for half, closed in ((4, 5.0), (7, 3.5), (11, 5.5)):
+        at = []
+        broker = told(SlowNetting(0.5), at)
+        tell = broker.tell
+        broker.tell = lambda second: tell(second) if second != 1.5 else (setattr(broker, "net", -2.0), tell(second))
+        pressed(broker, {0: [a_close()], half: [HALT]}, 12)
+        check(f"closed, opened the other way, halted after {half / 2} s: no wait of six", at == [(0, 77), (closed, 78)] and broker.net == 0, at)
+    broker, at = SlowNetting(0.5), []
+    broker.order_send = lambda trade, real=broker.order_send: at.append(broker.second) or broker.due.append((3.5, -1.0)) or real({**trade, "volume": 1.0}) if not at else at.append(broker.second) or real(trade)
+    pressed(broker, {0: [a_close(), HALT]}, 12)
+    check("filled in two parts, the last after 3.5 s: one close", at == [0] and broker.net == 0, (at, broker.net))
     broker = FakeBroker()
     broker.positions, refused = [held(77)], ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
     broker.result, broker.tell = refused, lambda second: None

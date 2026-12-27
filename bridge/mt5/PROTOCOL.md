@@ -765,8 +765,9 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    every own position at market. Its own closes still working are left
    alone, known by their ticket, by the position they name or by their
    comment. One is sent again only once it was listed, is gone for two reads in
-   a row and the position remains, or after 6 seconds without being listed, 3 once
-   a fill was seen. That wait doubles, up to
+   a row and the position remains, or after 6 seconds without being listed. That is
+   3 seconds once a part filled, after a `resume`, and for a `close` quantick
+   asked for. That wait doubles, up to
    12 seconds, with each close in a row that is never listed while the position
    stays the same. On a netting account it is kept for the symbol, so a
    position turned by a late fill waits too; on a hedging account for each
