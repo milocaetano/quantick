@@ -3,7 +3,9 @@ use crate::script_strategy::tests::{Window, call, window};
 use crate::strategy_desk::tests::docked;
 use crate::test_support::FakeAccess;
 use quantick_indicators::javascript::{LOCK_TEMPLATE, TEMPLATES};
-use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
+use quantick_indicators::script_runtime::{
+    NOT_JAVASCRIPT, Script, ScriptFault, ScriptLimits, ScriptRuntime,
+};
 use serde_json::{Value, json};
 
 /// An engine that declares what the source names: `strategy("` a strategy,

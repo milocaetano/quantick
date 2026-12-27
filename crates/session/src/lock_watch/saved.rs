@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use quantick_indicators::InputValue;
-use quantick_indicators::javascript::JsError;
+use quantick_indicators::javascript::{JsError, fix};
 use quantick_stores::StoreError;
 use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::watched_locks::{SavedLock, WatchedLocksFile};
@@ -22,9 +22,9 @@ pub const MAX_WATCHED: usize = 16;
 #[derive(Debug, thiserror::Error)]
 pub enum WatchRefusal {
     /// It does not load as a `lock()`.
-    #[error("{0}")]
+    #[error("{}. Fix: {}", .0.to_string().trim_end_matches('.'), fix(.0.code))]
     Script(#[from] JsError),
-    #[error("{MAX_WATCHED} locks are watched already; stop one first")]
+    #[error("{MAX_WATCHED} locks are watched already; stop one first with trade.lock.script.stop")]
     TooMany,
     #[error("no lock that loads is watched as {0}; trade.lock.script.answers lists them")]
     NotWatched(String),

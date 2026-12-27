@@ -1,6 +1,25 @@
 use std::time::Duration;
 
-use super::{ScriptFault, TimeSpent, bars_contract, is_javascript, lock_contract, script_stem};
+use super::{
+    NOT_JAVASCRIPT, ScriptFault, TimeSpent, bars_contract, is_javascript, lock_contract,
+    not_javascript, script_stem,
+};
+
+/// Only a `.pine` name is called Pine; any other is told the name to write.
+#[test]
+fn a_name_that_is_no_script_file_is_told_what_to_write() {
+    for name in ["ema.pine", "EMA.PINE"] {
+        assert_eq!(not_javascript(name), NOT_JAVASCRIPT, "{name}");
+    }
+    for (name, write) in [
+        ("range", "\"range.js\""),
+        ("range.txt", "\"range.js\""),
+        (".txt", "\"name.js\""),
+    ] {
+        let why = not_javascript(name);
+        assert!(why.ends_with(write), "{name}: {why}");
+    }
+}
 
 #[test]
 fn a_script_file_name_reads_its_stem() {

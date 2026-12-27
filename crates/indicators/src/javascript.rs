@@ -196,6 +196,9 @@ pub fn fix(code: &str) -> &'static str {
             "do less work per bar, or per question of a lock: loop over at most a few hundred bars, and keep sums over bars in state"
         }
         "JS_OUT_OF_MEMORY" => "keep less in state: store numbers, not growing arrays",
+        "JS_HOST" | "JS_LATE" => {
+            "call again in a moment; the script itself needs no change unless this keeps coming back"
+        }
         "JS_BAD_VALUE" => "pass numbers, strings and plain objects only",
         _ => "read the message and the contract that script.api returns",
     }

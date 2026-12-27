@@ -230,7 +230,17 @@ impl ScriptLibrary {
         let entry = self.entries.get(index)?;
         Some(match &entry.origin {
             ScriptOrigin::Embedded(source) => Ok((*source).to_owned()),
-            ScriptOrigin::File(path) => persistence::read_source(path),
+            ScriptOrigin::File(path) => persistence::read_source(path).inspect_err(|error| {
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "SCRIPT_FILE_UNREADABLE",
+                    path = %path.display(),
+                    %error,
+                    action = "script_not_loaded",
+                    "cannot read a script of the library"
+                );
+            }),
         })
     }
 

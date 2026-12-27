@@ -35,10 +35,10 @@ use quantick_control_wire::script::{SCRIPT, SCRIPT_MAX_BYTES, SCRIPT_PERMISSIONS
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
 use quantick_indicators::javascript::{JS_LOCK, LockAnswer, LockScript, SAMPLE_FIGURES, TEMPLATES};
-use quantick_indicators::script_runtime::{CONTRACT, ScriptRuntime, is_javascript};
+use quantick_indicators::script_runtime::{CONTRACT, ScriptRuntime, is_javascript, not_javascript};
 use quantick_script_lint::{Diagnostic, Severity};
 use quantick_session::script_draft::{self, Diagnostic as DraftDiagnostic, DraftInput, PlotStats};
-use quantick_session::script_strategies::{ArmSpec, NOT_JAVASCRIPT, RepeatPolicy, ScriptPlacement};
+use quantick_session::script_strategies::{ArmSpec, RepeatPolicy, ScriptPlacement};
 use quantick_trading::ActionSide;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -629,7 +629,7 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
         _: &mut CallCx<'_, A>,
     ) -> Result<SaveResult, ControlError> {
         if !is_javascript(&input.name) {
-            return Err(invalid(NOT_JAVASCRIPT));
+            return Err(invalid(not_javascript(&input.name)));
         }
         if input.attach && input.role != ScriptRole::Indicator {
             return Err(invalid(
@@ -741,7 +741,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for EnableInput {
         _: &mut CallCx<'_, A>,
     ) -> Result<EnableResult, ControlError> {
         if !is_javascript(&input.script) {
-            return Err(invalid(NOT_JAVASCRIPT));
+            return Err(invalid(not_javascript(&input.script)));
         }
         let repeat = input.repeat.unwrap_or_default().policy()?;
         if !input.enabled {

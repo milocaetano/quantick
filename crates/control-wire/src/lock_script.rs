@@ -153,6 +153,9 @@ pub struct LockInput {
     pub name: String,
     pub title: String,
     pub value: Value,
+    /// The values it takes, with its default as `values` writes one.
+    #[serde(default)]
+    pub takes: String,
 }
 
 /// What became of the file a lock was watched from.

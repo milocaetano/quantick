@@ -13,8 +13,7 @@ use quantick_control_wire::lock_script::{
     self as wire, ANSWERS_READ, Answer, AnswersInput, AnswersResult, InputsInput, LockFile,
     LockInput, StopInput, StopResult, WatchInput,
 };
-use quantick_control_wire::native_indicator::Value;
-use quantick_indicators::script_runtime::is_javascript;
+use quantick_control_wire::native_indicator::{Value, accepted};
 use quantick_session::lock_watch::saved::{WatchRefusal, WatchedLocks};
 use quantick_session::lock_watch::{ANSWERS_KEPT, Answered, MAX_TIMEOUTS, NOT_RUN, WatchedLock};
 use quantick_stores::StoreError;
@@ -71,9 +70,6 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for WatchInput {
         _: &mut CallCx<'_, A>,
     ) -> Result<wire::WatchedLock, ControlError> {
         let LockDesk { locks, library } = host.lend();
-        if !is_javascript(&input.script) {
-            return Err(invalid(quantick_indicators::script_runtime::NOT_JAVASCRIPT));
-        }
         let source = load_source(library, &input.script)?;
         let lock = locks.watch(&input.script, &source).map_err(refused)?;
         Ok(watched(lock, LockFile::Same))
@@ -113,6 +109,11 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
     type Answer = wire::WatchedLock;
     const SPEC: CallSpec = journaled(wire::INPUTS, wire::INPUTS_EVENT_KIND);
 
+    fn undecoded(mut refusal: ControlError) -> ControlError {
+        refusal.message += r#"; write each value with its type, such as {"script": "x.js", "values": {"Most points": {"type": "float", "value": "2.5"}}}"#;
+        refusal
+    }
+
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
@@ -127,7 +128,18 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
         for (name, value) in &input.values {
             let at = (declared.iter())
                 .position(|spec| spec.name() == name)
-                .ok_or_else(|| invalid(format!("{} has no input {name}", input.script)))?;
+                .ok_or_else(|| {
+                    let names: Vec<_> = declared.iter().map(|spec| spec.name()).collect();
+                    let has = if names.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        names.join("; ")
+                    };
+                    invalid(format!(
+                        "{} has no input {name}; it has {has}",
+                        input.script
+                    ))
+                })?;
             values[at] = value.validate(&declared[at]).map_err(invalid)?;
         }
         let lock = locks.set_inputs(&input.script, values).map_err(refused)?;
@@ -228,6 +240,7 @@ fn watched(lock: &WatchedLock, file: LockFile) -> wire::WatchedLock {
                     name: spec.name().to_owned(),
                     title: spec.title().to_owned(),
                     value: Value::from_input(value),
+                    takes: accepted(spec),
                 })
                 .collect(),
         ),

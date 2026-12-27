@@ -104,3 +104,15 @@ fn a_save_over_a_held_script_keeps_the_old_file_and_leaves_no_other() {
     library.save(&copy).unwrap();
     assert_eq!(ScriptLibraryPort::read(&library, "mine.js").unwrap(), copy);
 }
+
+/// The refusal reaches agents, so it names the file and no folder.
+#[test]
+fn an_unreadable_script_is_refused_by_its_name_alone() {
+    let directory = crate::scratch::ScratchDir::new("unreadable");
+    let mut library = ScriptLibrary::open(&directory);
+    library.copy("rsi.js", "mine.js").unwrap();
+    std::fs::remove_file(directory.join("mine.js")).unwrap();
+    let error = library.read(library.index_of("mine.js").unwrap());
+    let error = error.unwrap().unwrap_err().to_string();
+    assert!(error.starts_with("cannot read mine.js: "), "{error}");
+}
