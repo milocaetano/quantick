@@ -775,7 +775,7 @@ async fn a_first_session_keeps_the_slices_that_fill_it_in() {
 
 /// The tab keeps the newest notice, and the listener's "waiting" follows the
 /// supervisor's report: a missing script must still be what the tab shows until
-/// a bridge connects.
+/// a bridge connects, also once a port that was taken frees.
 #[tokio::test]
 async fn a_missing_bridge_script_outlasts_the_wait_for_a_bridge() {
     let scratch = crate::scratch::ScratchDir::new("missing-bridge-script");
@@ -790,6 +790,9 @@ async fn a_missing_bridge_script_outlasts_the_wait_for_a_bridge() {
         ],
         ..MetaTraderSettings::default()
     };
+    let holder = tokio::net::TcpListener::bind("127.0.0.1:19243")
+        .await
+        .expect("the test port is free");
     let mut feed = spawn("WIN$N", &settings, None);
     async fn next(feed: &mut FeedHandle) -> FeedNotice {
         tokio::time::timeout(Duration::from_secs(5), feed.notices.recv())
@@ -797,14 +800,17 @@ async fn a_missing_bridge_script_outlasts_the_wait_for_a_bridge() {
             .expect("timed out waiting for a notice")
             .expect("feed closed")
     }
+    // The supervisor's report and the taken port, in either order.
+    let first = next(&mut feed).await;
     let mut shown = next(&mut feed).await;
-    while !matches!(shown, FeedNotice::Attention { .. }) {
-        shown = next(&mut feed).await;
+    for notice in [&first, &shown] {
+        assert!(matches!(notice, FeedNotice::Attention { .. }), "{notice:?}");
     }
+    drop(holder);
 
     // A bridge started by hand: "waiting" was said before it could connect.
     let mut bridge = None;
-    for _ in 0..50 {
+    for _ in 0..500 {
         bridge = tokio::net::TcpStream::connect("127.0.0.1:19243").await.ok();
         if bridge.is_some() {
             break;

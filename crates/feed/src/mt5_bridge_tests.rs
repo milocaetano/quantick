@@ -336,7 +336,12 @@ async fn a_missing_script_is_reported_before_anything_is_launched() {
             panic!("{row}: expected an attention notice");
         };
         assert_eq!(headline, "The MetaTrader bridge script was not found");
-        for part in [script, "bridge/mt5 beside the app", "press Reconnect."] {
+        for part in [
+            script,
+            "bridge/mt5 beside the app",
+            "press Reconnect,",
+            "restart quantick.",
+        ] {
             assert!(next_step.contains(part), "{row}: {next_step}");
         }
         assert_eq!(next_step.contains("in and above"), searched, "{row}");
