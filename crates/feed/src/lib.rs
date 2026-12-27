@@ -79,8 +79,9 @@ pub enum FeedCommand {
     LoadOlder { count: usize },
     /// The chart this fresh feed now serves already holds prints up to the seam:
     /// a feed that can refill a reconnect hole starts from there instead of
-    /// from an empty chart, and Binance pages older from the chart's oldest
-    /// print, not from its own opening. Ignored by feeds that can do neither.
+    /// from an empty chart, Binance and plugins page older from the chart's
+    /// oldest print, not from their own opening, and Hyperliquid opens on its
+    /// first real batch, however late. A recording ignores it.
     ResumeAfter(ResumeSeam),
     /// Enable or disable synchronized order-book capture.
     SetBookCapture {

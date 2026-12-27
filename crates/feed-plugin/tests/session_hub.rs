@@ -1317,6 +1317,67 @@ async fn a_day_sent_as_many_backfill_frames_reaches_the_tab_whole_and_in_order()
     }
 }
 
+/// An older page only ever adds prints older than what the chart holds, once and
+/// in order, whatever the plugin answers.
+#[tokio::test]
+async fn an_older_page_never_adds_a_print_twice_or_out_of_place() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut tab = hub.subscribe("WING27", Some(1000)).expect("tab");
+    let _ = peer.recv().await;
+    for (case, asked, page, kept) in [
+        ("older", 1, vec![10, 20, 20], vec![10, 20, 20]),
+        ("overlap", 1, vec![80, 99, 100, 100, 110], vec![80, 99]),
+        ("all held", 1, vec![100, 110], vec![]),
+        ("wrong order", 1, vec![90, 70, 80], vec![]),
+        ("asked twice", 2, vec![80, 90], vec![80, 90]),
+    ] {
+        for _ in 0..asked {
+            let ask = SubscriberCommand::LoadOlder {
+                before_ms: 100,
+                count: 10,
+            };
+            tab.commands.send(ask).await.expect("asked");
+        }
+        let mut requests = Vec::new();
+        while requests.len() < asked {
+            if let HostToPluginMsg::LoadOlder { request_id, .. } = peer.recv().await {
+                requests.push(request_id);
+            }
+        }
+        let trades: Vec<PluginTradeWire> = page
+            .iter()
+            .map(|&timestamp_ms| PluginTradeWire {
+                timestamp_ms,
+                price: Decimal::new(131_500, 0),
+                quantity: Decimal::ONE,
+                side: PluginTradeSide::Buy,
+                trade_id: None,
+                deal_count: None,
+            })
+            .collect();
+        for request_id in requests {
+            peer.send(&PluginToHostMsg::HistoryPrepended {
+                request_id,
+                symbol: "WING27".to_string(),
+                trades: trades.clone(),
+                exhausted: false,
+            })
+            .await;
+        }
+        let mut added = Vec::new();
+        for _ in 0..asked {
+            match next_event(&mut tab.events).await {
+                FeedEvent::HistoryPrepended(trades) => {
+                    added.extend(trades.iter().map(|trade| trade.timestamp_ms));
+                }
+                _ => panic!("{case}: expected only older pages"),
+            }
+        }
+        assert_eq!(added, kept, "{case}");
+    }
+}
+
 /// A new subscription starts from its own backfill, whatever the plugin sent
 /// for the earlier one and whenever it lands: before the new tab subscribes, or
 /// after it.

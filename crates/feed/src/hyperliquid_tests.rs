@@ -55,6 +55,7 @@ fn running_feed() -> (
         ohlcv_task: Some(tokio::spawn(std::future::pending())),
         ever_connected: true,
         recovery_pending: false,
+        resumed: false,
     };
     (feed, rx, notices)
 }
@@ -83,6 +84,31 @@ async fn a_possible_loss_goes_out_before_the_trades_after_it() {
     };
     assert!(matches!(rx.try_recv(), Ok(FeedEvent::Continuity(event)) if event == lost));
     assert!(matches!(rx.try_recv(), Ok(FeedEvent::LiveBatch(prints)) if prints.len() == 1));
+}
+
+/// However late the venue's first batch lands, a kept chart is handed it as the
+/// opening: the overlap is dropped there and the gap marked.
+#[tokio::test]
+async fn a_kept_chart_waits_for_the_recovery_batch_past_the_timeout() {
+    let (mut feed, mut rx, _notices) = running_feed();
+    feed.recovery_pending = true;
+    assert!(feed.may_give_recovery_up(), "a new chart opens empty");
+    let seam = quantick_sources::seams::ResumeSeam {
+        last_ms: 5,
+        held_at_last: 1,
+        last_id: Some(5),
+        oldest_ms: 1,
+        oldest_id: Some(1),
+    };
+    let resume = FeedCommand::ResumeAfter(seam);
+    assert!(feed.on_command(Some(resume)).await.is_continue());
+    assert!(!feed.may_give_recovery_up());
+    let batch = MappedBatch {
+        trades: vec![trade(9)],
+        ..MappedBatch::default()
+    };
+    assert!(feed.on_batch(batch).await.is_continue());
+    assert!(matches!(rx.try_recv(), Ok(FeedEvent::Backfilled(prints)) if prints.len() == 1));
 }
 
 /// A book restart replaces the book's own task. The trade stream, its link and

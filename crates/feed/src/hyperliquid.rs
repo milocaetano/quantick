@@ -126,6 +126,7 @@ async fn feed_task(
         ohlcv_task: None,
         ever_connected: false,
         recovery_pending: true,
+        resumed: false,
     };
     let recovery_timeout = tokio::time::sleep(STARTUP_RECOVERY_TIMEOUT);
     tokio::pin!(recovery_timeout);
@@ -148,7 +149,7 @@ async fn feed_task(
                 }
                 Err(_) => ControlFlow::Break(()),
             },
-            () = &mut recovery_timeout, if feed.recovery_pending => feed.on_recovery_timeout().await,
+            () = &mut recovery_timeout, if feed.may_give_recovery_up() => feed.on_recovery_timeout().await,
             maybe_cmd = cmd_rx.recv() => feed.on_command(maybe_cmd).await,
         };
         if flow.is_break() {
@@ -185,9 +186,18 @@ struct HyperliquidLoop {
     /// The first batch is the venue's recovery batch and resolves the UI's
     /// backfill; cleared by that batch or by the startup timeout.
     recovery_pending: bool,
+    /// The chart kept its prints across a reconnect.
+    resumed: bool,
 }
 
 impl HyperliquidLoop {
+    /// Whether the startup timeout may stand in for the recovery batch. Not on
+    /// a kept chart: it drops the overlap and marks the gap on the first batch
+    /// it is handed, so an empty one would spend both.
+    fn may_give_recovery_up(&self) -> bool {
+        self.recovery_pending && !self.resumed
+    }
+
     async fn on_ohlcv_reply(
         &mut self,
         interval_ms: i64,
@@ -331,8 +341,8 @@ impl HyperliquidLoop {
             CommandPlan::StopBook { reason } => {
                 stop_book_capture(&mut self.book_capture, &self.symbol, reason).await;
             }
-            // No history to page.
-            CommandPlan::PageFrom { .. } | CommandPlan::Ignore => {}
+            CommandPlan::Resume(_) => self.resumed = true,
+            CommandPlan::Ignore => {}
             CommandPlan::Shutdown => return ControlFlow::Break(()),
         }
         ControlFlow::Continue(())

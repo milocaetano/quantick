@@ -288,6 +288,25 @@ async fn benchmark_contiguous_binance_delivery() {
     );
 }
 
+/// The gap after a kept chart starts at its newest print; a session with prints
+/// of its own keeps them.
+#[test]
+fn a_resumed_chart_bounds_the_gap_only_when_the_session_has_no_print() {
+    for (own, from_ms, missing) in [(None, 100, 4), (Some(trade(12, 200)), 200, 2)] {
+        let mut tracker = BinanceContinuity::default();
+        if let Some(own) = &own {
+            tracker.observe(own);
+        }
+        tracker.resume_at(10, 100);
+        let event = tracker
+            .observe(&trade(15, 900))
+            .expect("prints are missing");
+        let to_ms = 900;
+        assert_eq!(event.gap, Some(FeedGap { from_ms, to_ms }), "{own:?}");
+        assert_eq!(event.missing_messages, Some(missing), "{own:?}");
+    }
+}
+
 /// A log excerpt alone has to say what happened to the sequence.
 #[test]
 fn every_binance_anomaly_is_logged_with_its_fields() {

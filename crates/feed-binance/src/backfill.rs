@@ -93,9 +93,11 @@ pub(crate) const MAX_PAGE_RETRIES: u32 = 3;
 pub(crate) const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
 
 impl FeedError {
-    /// How long to wait before retry number `attempt`; `None` when the error
-    /// is no rate limit, or the venue has said no for good.
-    pub(crate) fn retry_wait(&self, attempt: u32) -> Option<Duration> {
+    /// How long to wait before retry number `attempt`, the first being 1;
+    /// `None` when the error is no rate limit, or the venue has said no for
+    /// good.
+    #[must_use]
+    pub fn retry_wait(&self, attempt: u32) -> Option<Duration> {
         let Self::RateLimited { retry_after } = self else {
             return None;
         };

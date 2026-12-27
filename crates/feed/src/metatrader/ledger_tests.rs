@@ -58,6 +58,7 @@ fn reconnect_history_opens_a_refill_from_the_forwarded_seam() {
             held_at_last: 2,
             oldest_ms: 10,
             oldest_id: None,
+            last_id: None,
         }
     );
     // The refill owns the hole: no unknown-loss gap is owed any more.
@@ -72,6 +73,7 @@ fn a_seeded_ledger_reads_the_first_block_as_reconnect_history() {
         held_at_last: 3,
         oldest_ms: 100,
         oldest_id: None,
+        last_id: None,
     };
     ledger.seed(seam);
     assert_eq!(ledger.paging_floor_ms(), Some(100));
@@ -85,6 +87,7 @@ fn a_seeded_ledger_reads_the_first_block_as_reconnect_history() {
         held_at_last: 1,
         oldest_ms: 1,
         oldest_id: None,
+        last_id: None,
     });
     assert_eq!(ledger.seam(), seam);
 }
@@ -171,6 +174,7 @@ fn a_seeded_ledger_drops_the_live_replay_when_no_block_comes() {
         held_at_last: 1,
         oldest_ms: 100,
         oldest_id: None,
+        last_id: None,
     });
     assert_eq!(
         screened(&mut ledger, &[(400, 1), (500, 2), (500, 3)]),
