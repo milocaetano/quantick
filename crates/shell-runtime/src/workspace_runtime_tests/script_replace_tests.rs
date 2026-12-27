@@ -413,7 +413,7 @@ fn check(host: &mut ScriptEditorHost<'_, TestShell>, epoch: Instant, at: u64) {
 
 /// The panel's host over the desk's owners.
 macro_rules! host {
-    ($desk:ident, $state:ident, $compilation:ident) => {
+    ($desk:ident, $state:expr, $compilation:expr) => {
         ScriptEditorHost {
             state: &mut $state,
             compilation: &mut $compilation,
@@ -423,6 +423,9 @@ macro_rules! host {
         }
     };
 }
+
+#[path = "script_replace_tests/panel_inputs_tests.rs"]
+mod panel_inputs_tests;
 
 /// The panel's Save on a script two charts run, over a draft still being typed
 /// or one the idle save already wrote: every chart moves to it at once by input

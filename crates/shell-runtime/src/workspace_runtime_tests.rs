@@ -60,6 +60,8 @@ use crate::workspace_owners::WorkspaceOwners;
 
 #[path = "workspace_runtime_tests/price_decimals_tests.rs"]
 mod price_decimals_tests;
+#[path = "workspace_runtime_tests/script_library_contract_tests.rs"]
+mod script_library_contract_tests;
 #[path = "workspace_runtime_tests/script_replace_tests.rs"]
 mod script_replace_tests;
 

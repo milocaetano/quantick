@@ -4,11 +4,7 @@ use super::*;
 use crate::app::native_windows;
 use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
-use quantick_stores::script_library::{
-    ScriptDocument, ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
-};
-use quantick_ui_model::script_editor::Declared;
-use quantick_ui_model::script_editor_host::CompileResult;
+use quantick_stores::script_library::{ScriptEditorAction as Action, ScriptLibrary};
 use quantick_workspace::arrangement::{
     TabId,
     windows::{TransferTarget, WindowId},
@@ -69,7 +65,6 @@ fn compile_edit(app: &mut QuantickApp, source: &str, at: u64) {
 
 const BASE: &str =
     "indicator(\"Base\");\nconst length = input.int(\"Length\", 9);\nplot(close[0], \"close\");\n";
-const MY_AVERAGE: &str = "indicator(\"My average\", { overlay: true });\nconst length = input.int(\"Length\", 2);\nplot(close[0] * length, \"value\");\n";
 const CLOSE_LINE: &str = "indicator(\"Line\"); plot(close[0], \"line\");";
 const HIGH_LINE: &str = "indicator(\"Line\"); plot(high[0], \"line\");";
 
@@ -83,36 +78,6 @@ fn focus_source(app: &mut QuantickApp, ctx: &egui::Context, text: &str) {
 /// An indicator titled `title` drawing the expression `value`.
 fn drawing(title: &str, value: &str) -> String {
     format!("indicator(\"{title}\", {{ overlay: true }});\nplot({value}, \"value\");\n")
-}
-/// An indicator drawing `value`, which may read `bar`, the bar's index, and
-/// what `inputs` declares.
-fn counting(inputs: &str, value: &str) -> String {
-    format!(
-        "indicator(\"Counting\");\nconst bar = state.bars ?? 0;\nstate.bars = bar + 1;\n\
-         {inputs}\nplot({value}, \"value\");\n"
-    )
-}
-/// What `source` declares, as the editor's validation reads it.
-fn declared(source: &str) -> Declared {
-    let engine = quantick_shell_runtime::scripts::script_runtime();
-    let script = quantick_indicators::javascript::JsScript::load(engine, source).unwrap();
-    Declared {
-        inputs: script.declaration().inputs.clone(),
-        strategy: false,
-    }
-}
-/// The validator answers that `document` at `revision` is clean.
-fn checked(app: &mut QuantickApp, revision: u64, document: ScriptDocument, declared: Declared) {
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    let result = CompileResult {
-        revision,
-        document,
-        error: None,
-        declared,
-        found: Default::default(),
-    };
-    sender.send(result).unwrap();
-    app.surfaces.script_editor.view.compilation = Some((revision, receiver));
 }
 fn copy_fixture() -> (
     QuantickApp,
@@ -142,211 +107,6 @@ fn values(app: &QuantickApp) -> Vec<Vec<f64>> {
     app.active_tab().flow_pane.indicators.all()[0]
         .columns
         .clone()
-}
-/// Whether input `name` of the open script takes `value`.
-fn sets(app: &mut QuantickApp, name: &str, value: i64) -> bool {
-    let value = quantick_control_wire::script_editor::NumericValue::Int(value);
-    let mut owners = app.owners();
-    owners
-        .set_script_numeric_input("my-ema.js", name, value)
-        .is_ok()
-}
-fn saved_flow_indicators(
-    app: &QuantickApp,
-) -> Vec<quantick_stores::indicator_state::SavedIndicator> {
-    let layout = app
-        .runtime
-        .layout_state()
-        .pane_layout(app.runtime.tabs.active_id(), PaneSide::Flow);
-    app.runtime
-        .layout_state()
-        .layouts()
-        .get(layout)
-        .unwrap()
-        .indicators
-        .clone()
-}
-fn reopen_serialized_indicators(
-    directory: &std::path::Path,
-    saved: &[quantick_stores::indicator_state::SavedIndicator],
-) -> QuantickApp {
-    let encoded = toml::to_string(&saved[0]).unwrap();
-    let restored = vec![toml::from_str(&encoded).unwrap()];
-    let (mut reopened, _commands) = app_with_history(40);
-    reopened.runtime.indicators.script_library = ScriptLibrary::open(directory);
-    let tab = reopened.runtime.tabs.active_id();
-    reopened
-        .layout_adapter()
-        .indicator_layout()
-        .materialise((tab, PaneSide::Flow), &restored);
-    settle_indicators(&mut reopened);
-    reopened
-}
-fn poll_external_reload(app: &mut QuantickApp) {
-    let owners: Vec<_> = app
-        .runtime
-        .indicators
-        .registry
-        .script_files()
-        .iter()
-        .map(|(owner, ..)| *owner)
-        .collect();
-    for owner in owners {
-        app.runtime
-            .indicators
-            .registry
-            .observe_script(owner, std::time::SystemTime::UNIX_EPOCH);
-    }
-    app.runtime.indicators.last_script_poll = Instant::now() - Duration::from_secs(2);
-    let runtime = &mut app.runtime;
-    quantick_ui_model::script_reload::reload_changed(
-        &mut runtime.indicators,
-        &mut quantick_ui_model::tab_layout::Tabs(&mut runtime.tabs),
-        runtime.workspace.files.layouts(),
-        Instant::now(),
-    );
-    settle_indicators(app);
-}
-
-#[test]
-fn script_library_end_to_end() {
-    let (mut app, directory, _commands) = copy_fixture();
-    let original =
-        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "base.js").unwrap();
-    compile_edit(&mut app, MY_AVERAGE, 0);
-    let target = app.runtime.indicators.registry.slot_kinds()[0].0;
-    let change = quantick_ui_model::indicator_settings::Change::Inputs {
-        target,
-        values: vec![quantick_indicators::InputValue::Int(4)],
-        commit: true,
-    };
-    (app.indicator_wiring()).apply_indicator_settings_change(change);
-    settle_indicators(&mut app);
-    let output = values(&app);
-    edit(&mut app, Action::Save);
-    edit(&mut app, Action::Close);
-    let saved = saved_flow_indicators(&app);
-    let mut reopened = reopen_serialized_indicators(&directory, &saved);
-    edit(
-        &mut reopened,
-        Action::Open {
-            id: "my-ema.js".into(),
-        },
-    );
-    assert_eq!(
-        editor(&reopened).document.as_ref().unwrap().source,
-        MY_AVERAGE
-    );
-    assert_eq!(
-        reopened.active_tab().flow_pane.indicators.all()[0].label(),
-        "My average"
-    );
-    assert_eq!(values(&reopened), output);
-    assert_eq!(
-        ScriptLibraryPort::read(&reopened.runtime.indicators.script_library, "base.js").unwrap(),
-        original
-    );
-}
-
-#[test]
-fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
-    use quantick_control_wire::script_editor::NumericValue;
-    let two = |length: &str, factor: i64| {
-        let inputs = format!("{length}\nconst factor = input.int(\"Factor\", {factor});");
-        counting(&inputs, "bar * length * factor")
-    };
-    let base = two("const length = input.int(\"Length\", 9);", 2);
-    for declaration in [
-        "const length = input.int(\"Period\", 17, { min: 1, max: 30 });",
-        "const length = input.float(\"Length\", 17, { min: 1, max: 30 });",
-        "const length = input.int(\"Length\", 17, { min: 1, max: 20 });",
-    ] {
-        let (mut app, _directory, _commands) = copy_fixture();
-        compile_edit(&mut app, &base, 0);
-        let source = two(declaration, 5);
-        replace(&mut app, &source);
-        edit(&mut app, Action::Save);
-        assert!(!sets(&mut app, "Factor", 4));
-        assert!(
-            app.owners()
-                .script_library_state(0, 64)
-                .numeric_inputs
-                .is_empty()
-        );
-        let document = editor(&app).document.clone().unwrap();
-        let revision = editor(&app).revision;
-        let declared = declared(&source);
-        checked(&mut app, revision, document, declared);
-        editor_frame(&mut app, 500);
-        // The reload may have finished on the worker, but publication has not
-        // been drained: its old declaration cannot authorize any input edit.
-        assert!(!sets(&mut app, "Factor", 4));
-        assert!(
-            app.owners()
-                .script_library_state(0, 64)
-                .numeric_inputs
-                .is_empty()
-        );
-        settle_indicators(&mut app);
-        assert!(sets(&mut app, "Factor", 4));
-        settle_indicators(&mut app);
-        assert_eq!(
-            values(&app)[0][39],
-            39.0 * 17.0 * 4.0,
-            "the untouched first input adopts its new default"
-        );
-        assert_eq!(
-            app.owners().script_library_state(0, 64).numeric_inputs[1].value,
-            NumericValue::Int(4)
-        );
-    }
-}
-
-#[test]
-fn script_editor_initial_and_reopened_source_require_current_validation() {
-    let (mut app, _directory, _commands) = copy_fixture();
-    assert!(!sets(&mut app, "Length", 4));
-    validate_open_editor(&mut app, 0);
-    assert!(sets(&mut app, "Length", 4));
-    settle_indicators(&mut app);
-    let previous_output: Vec<_> = values(&app)
-        .into_iter()
-        .flatten()
-        .map(f64::to_bits)
-        .collect();
-    let mut external = editor(&app).document.clone().unwrap();
-    let factor = "const factor = input.int(\"Factor\", 5, { min: 1, max: 10 });";
-    external.source = counting(factor, "bar * factor");
-    app.runtime
-        .indicators
-        .script_library
-        .save(&external)
-        .unwrap();
-    edit(&mut app, Action::Open { id: external.id });
-    assert!(
-        app.owners()
-            .script_library_state(0, 64)
-            .numeric_inputs
-            .is_empty()
-    );
-    assert!(!sets(&mut app, "Length", 3));
-    validate_open_editor(&mut app, 1000);
-    assert_eq!(
-        values(&app)
-            .into_iter()
-            .flatten()
-            .map(f64::to_bits)
-            .collect::<Vec<_>>(),
-        previous_output,
-        "reading source never publishes a replacement"
-    );
-    assert!(!sets(&mut app, "Length", 3));
-    poll_external_reload(&mut app);
-    assert!(sets(&mut app, "Factor", 3));
-    assert_eq!(
-        app.owners().script_library_state(0, 64).numeric_inputs[0].name,
-        "Factor"
-    );
 }
 
 /// C9: the merged window stages still route editor keys and reloads before
