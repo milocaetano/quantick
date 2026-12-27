@@ -773,6 +773,66 @@ async fn a_first_session_keeps_the_slices_that_fill_it_in() {
     );
 }
 
+/// The tab keeps the newest notice, and the listener's "waiting" follows the
+/// supervisor's report: a missing script must still be what the tab shows until
+/// a bridge connects.
+#[tokio::test]
+async fn a_missing_bridge_script_outlasts_the_wait_for_a_bridge() {
+    let scratch = crate::scratch::ScratchDir::new("missing-bridge-script");
+    let script = scratch.path().join("quantick_bridge.py");
+    let settings = MetaTraderSettings {
+        listen_addr: "127.0.0.1:19243".to_string(),
+        bridge_autostart: true,
+        // Never spawned: the script is looked for first.
+        bridge_command: vec![
+            "quantick-test-no-such-interpreter".to_string(),
+            script.to_string_lossy().into_owned(),
+        ],
+        ..MetaTraderSettings::default()
+    };
+    let mut feed = spawn("WIN$N", &settings, None);
+    async fn next(feed: &mut FeedHandle) -> FeedNotice {
+        tokio::time::timeout(Duration::from_secs(5), feed.notices.recv())
+            .await
+            .expect("timed out waiting for a notice")
+            .expect("feed closed")
+    }
+    let mut shown = next(&mut feed).await;
+    while !matches!(shown, FeedNotice::Attention { .. }) {
+        shown = next(&mut feed).await;
+    }
+
+    // A bridge started by hand: "waiting" was said before it could connect.
+    let mut bridge = None;
+    for _ in 0..50 {
+        bridge = tokio::net::TcpStream::connect("127.0.0.1:19243").await.ok();
+        if bridge.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut bridge = bridge.expect("the feed listens");
+    let hello = concat!(
+        "{\"type\":\"hello\",\"schema\":1,\"bridge\":\"test\",\"bridge_version\":\"0\",",
+        "\"symbol\":\"WIN$N\",\"broker_symbol\":\"WINQ26\",\"digits\":0,",
+        "\"server_utc_offset_s\":0}\n",
+    );
+    bridge.write_all(hello.as_bytes()).await.unwrap();
+    bridge.flush().await.unwrap();
+    loop {
+        let notice = next(&mut feed).await;
+        if notice == FeedNotice::Connected {
+            break;
+        }
+        shown = notice;
+    }
+    assert!(
+        matches!(&shown, FeedNotice::Attention { headline, .. }
+            if headline == "The MetaTrader bridge script was not found"),
+        "{shown:?}"
+    );
+}
+
 /// One NDJSON line the feed wrote back to the fake bridge.
 async fn read_request(sock: &mut tokio::net::TcpStream) -> String {
     use tokio::io::AsyncReadExt as _;
