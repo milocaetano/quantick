@@ -20,6 +20,7 @@ use quantick_orderflow as orderflow;
 use quantick_replay::recorder::RecState;
 use quantick_shell_runtime::metrics;
 use quantick_sources::timing::FeedLatency;
+use quantick_ui_model::discipline::Tone;
 
 /// Height of the status line, in pixels (§5 zone 7).
 pub const STATUS_BAR_HEIGHT: f32 = 28.0;
@@ -72,6 +73,8 @@ pub struct StatusModel {
     /// while the simulator has never been touched (an idle chart owes no
     /// account line).
     pub sim_pnl: Option<(String, std::cmp::Ordering)>,
+    /// The kill switch, for as long as it is on.
+    pub kill: Option<quantick_paper::route::KillNotice>,
     /// Whether the price axis is auto-fitting.
     pub price_auto: bool,
     /// Rolling frames per second.
@@ -357,6 +360,12 @@ fn draw_content(ui: &mut egui::Ui, model: &StatusModel) -> bool {
         // row with the machinery readouts, and a long label overruns them.
         ui.label(egui::RichText::new(note).small().color(palette.amber()))
             .on_hover_text(model.side_detail.as_deref().unwrap_or(note.as_str()));
+    }
+    if let Some(kill) = &model.kill {
+        let red = Tone::Near.rgb(palette.resolved.dark).unwrap_or_default();
+        let text = egui::RichText::new(&kill.status).strong();
+        ui.label(text.color(egui::Color32::from_rgb(red[0], red[1], red[2])))
+            .on_hover_text(&kill.sentence);
     }
     if let Some((text, sign)) = &model.sim_pnl {
         let color = crate::paper_chrome::points_color(&palette, (*sign as i8).into());

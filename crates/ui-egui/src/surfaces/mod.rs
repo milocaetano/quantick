@@ -17,6 +17,8 @@ pub(crate) struct DockFacts<'a> {
     pub alerts_open: bool,
     /// The account route's words, while broker routes are offered.
     pub route: Option<&'a quantick_paper::route::Sheet>,
+    /// The kill switch, for as long as it is on.
+    pub kill: Option<&'a quantick_paper::route::KillNotice>,
     /// The Strategies tab's rows, read only while it is open.
     pub strategies: Option<&'a crate::strategy_desk::Rail>,
 }

@@ -150,7 +150,7 @@ fn the_signal_hides_only_while_every_rule_is_off_today_and_next() {
     let shown = DayView::of(&edited.report(), "sim", "").expect("the next session has a rule");
     assert_eq!(shown.signal.tone, Tone::Calm);
     assert_eq!(shown.signal.figures, "day +120", "no limit in force today");
-    assert!(shown.card.note.starts_with(EDITED_NOTE));
+    assert!(shown.card.expect("rules on").note.starts_with(EDITED_NOTE));
 
     let mut size_only = LockRules::default();
     size_only.max_size.enabled = true;
@@ -168,7 +168,8 @@ fn the_card_says_the_day_rule_by_rule_and_every_route() {
         "net_points = \"-1240\"\nlosing_streak = 1\nlocked = \"day loss -1240 passed your limit of -1200 pts\"",
     )
     .expect("shown")
-    .card;
+    .card
+    .expect("rules on");
     assert_eq!(card.route, "SIM");
     let rows: Vec<(&str, &str, &str)> = (card.rows.iter())
         .map(|row| (row.label, row.value.as_str(), row.detail.as_str()))
@@ -286,7 +287,8 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     let report = lock.report();
     assert_eq!(report.rules, wanted, "a quiet day takes the edit today");
     assert_eq!(report.next_rules, None);
-    let card = DayView::of(&report, "sim", "").expect("rules on").card;
+    let card = DayView::of(&report, "sim", "").expect("rules on");
+    let card = card.card.expect("rules on");
     assert_eq!(card.note, TODAY_NOTE, "until the day's first trade");
     assert_eq!(
         RulesForm::new(&wanted).rules(),
@@ -386,20 +388,50 @@ fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
     );
     let report = lock.report();
     let btc = DayView::of(&report, "sim", "BTC").expect("BTC's rules are on");
-    assert_eq!(btc.card.route, "SIM BTC");
-    assert_ne!(btc.card.rows[1].value, "off", "BTC's day loss limit");
+    let card = btc.card.expect("rules on");
+    assert_eq!(card.route, "SIM BTC");
+    assert_ne!(card.rows[1].value, "off", "BTC's day loss limit");
     let win = DayView::of(&report, "sim", "WIN").expect("locked by the trader");
     assert_eq!(
         (win.signal.tone, win.signal.label.as_str()),
         (Tone::Locked, "LOCKED")
     );
-    assert!(win.card.why.is_some_and(|why| why.contains("you locked")));
+    let card = win.card.expect("rules on");
+    assert!(card.why.is_some_and(|why| why.contains("you locked")));
     assert!(
-        win.card
-            .routes
+        card.routes
             .iter()
             .any(|line| line.starts_with("SIM WIN") && line.ends_with("locked"))
     );
+}
+
+/// The kill switch stands over a day and over none, the day's own rows kept.
+#[test]
+fn the_kill_switch_takes_the_signal_with_or_without_a_day() {
+    let kill = KillNotice {
+        state: quantick_paper::route::KillState::Closing,
+        status: "kill switch on · orders blocked · closing".to_owned(),
+        sentence: "Kill switch on: orders are blocked.".to_owned(),
+    };
+    let day = view(&Preset::Standard.rules(LockMode::Refuse), "").expect("rules on");
+    assert_eq!(
+        DayView::under_kill(Some(day.clone()), None),
+        Some(day.clone())
+    );
+    assert_eq!(DayView::under_kill(None, None), None);
+    for (before, rows) in [(Some(day), Some(7)), (None, None)] {
+        let shown = DayView::under_kill(before, Some(&kill)).expect("on");
+        let signal = shown.signal;
+        assert_eq!((signal.tone, signal.fill), (Tone::Locked, None));
+        assert_eq!(
+            (&*signal.label, &*signal.figures),
+            ("KILL SWITCH", "closing")
+        );
+        assert_eq!(signal.hover, kill.sentence);
+        assert_eq!(shown.card.as_ref().map(|card| card.rows.len()), rows);
+        let why = shown.card.and_then(|card| card.why);
+        assert_eq!(why, rows.map(|_| kill.sentence.clone()));
+    }
 }
 
 /// Standard under edit, sent by `send`: whether it saved, the form after,

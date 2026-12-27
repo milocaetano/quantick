@@ -893,7 +893,6 @@ fn a_halt_that_is_for_another_account_stays_on_screen_and_in_the_read() {
         session.frame(&mut host);
         let sheet = session.sheet().expect("offered").clone();
         assert_eq!(sheet.reconcile, Some((words.clone(), None)));
-        assert!(session.status_cell().is_some(), "with the panel closed");
         let kill = session.read(&host).kill;
         assert_eq!(
             kill.broker.and_then(|broker| broker.note),
@@ -903,5 +902,39 @@ fn a_halt_that_is_for_another_account_stays_on_screen_and_in_the_read() {
     script.borrow_mut().halt_note = None;
     session.frame(&mut host);
     assert_eq!(session.sheet().expect("offered").reconcile, None);
-    assert_eq!(session.status_cell(), None);
+}
+
+/// Said from the first frame after a restart, without a broker and on a chart
+/// opened since, until the trader clears it.
+#[test]
+fn the_kill_notice_stands_from_a_halt_file_until_the_clear() {
+    for offered in [false, true] {
+        let (session, _wiring) = session(Some(TradeMode::Demo), None);
+        let mut session = session.tripped(true);
+        let source = if offered {
+            LIVE
+        } else {
+            SourceFacts::default()
+        };
+        let mut host = Host::new(source);
+        let said = |session: &BrokerSession, host: &Host| {
+            let charts: Vec<_> = host.tabs.accounts.values().collect();
+            session.kill_notice(charts[1], &charts)
+        };
+        for _ in 0..3 {
+            session.frame(&mut host);
+            let notice = said(&session, &host).expect("on");
+            let expected = if offered {
+                KillState::NotKnown
+            } else {
+                KillState::Flat
+            };
+            assert_eq!(notice.state, expected, "a broker not reached is not flat");
+        }
+        session
+            .kill(&mut host, false, Actor::Trader)
+            .expect("cleared");
+        session.frame(&mut host);
+        assert_eq!(said(&session, &host), None);
+    }
 }

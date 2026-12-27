@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
+use super::kill_notice::KillNotice;
 use super::scene::Scene;
 use super::sheet::Sheet;
 use super::{AccountRoute, Actor, Refusal, Route, RouteRequest};
@@ -258,6 +259,16 @@ impl BrokerSession {
     #[must_use]
     pub fn sheet(&self) -> Option<&Sheet> {
         self.sheet.as_ref()
+    }
+
+    /// What the window says while the kill switch is on, on the chart of `view`
+    /// among all of `charts`; `None` while it is off.
+    #[must_use]
+    pub fn kill_notice(&self, view: &PaperAccount, charts: &[&PaperAccount]) -> Option<KillNotice> {
+        let attached = || charts.iter().find_map(|chart| chart.broker());
+        let venue = self.desk.loose_venue().or_else(attached);
+        // The sheet stands exactly while broker routes are offered.
+        KillNotice::read(self.killed, self.sheet.is_some(), venue, view, charts)
     }
 
     /// The status bar's P&L cell while a broker account is shown without its

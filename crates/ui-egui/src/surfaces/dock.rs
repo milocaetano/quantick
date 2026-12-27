@@ -155,6 +155,9 @@ fn draw(
                             .auto_shrink([false, true])
                             .scroll_source(egui::scroll_area::ScrollSource::ALL)
                             .show(ui, |ui| {
+                                if let Some(kill) = env.facts.kill {
+                                    account_route::draw_kill(ui, kill);
+                                }
                                 if let Some(sheet) = env.facts.route {
                                     response.route = account_route::draw_route_block(ui, sheet);
                                 }
