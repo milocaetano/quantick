@@ -9,6 +9,7 @@ use rust_decimal::Decimal;
 use super::session_edit::{SessionEditError, resolve};
 use super::sessions::SessionKey;
 use super::{HistoryRow, LoadedHistory, SourceFilter, journals, positions};
+use crate::rates::{RateStore, read_store, store_path};
 
 /// Which book a day or tag report reads. Simulator and broker results are
 /// never summed into one figure.
@@ -172,6 +173,8 @@ pub struct PreparedReport {
     pub receipt: ReportReceipt,
     pub history: LoadedHistory,
     pub symbols: Vec<String>,
+    /// The rates store beside this journal, for a merge.
+    pub rates: RateStore,
 }
 
 /// Resolves the request against the journal under `dir` and counts what it
@@ -234,5 +237,6 @@ pub fn prepare(
         },
         history,
         symbols: journals::symbols(dir),
+        rates: read_store(&store_path(dir)),
     })
 }

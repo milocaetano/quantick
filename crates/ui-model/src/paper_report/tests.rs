@@ -56,6 +56,7 @@ fn scoped_open_replaces_stale_filters_and_reloads_keep_the_exact_session() {
             },
             history: history_rows(rows),
             symbols: vec!["WINZ26".to_owned(), "X".to_owned()],
+            rates: Default::default(),
         }))
     };
     Model::update(&mut state, scoped(rows.clone()));

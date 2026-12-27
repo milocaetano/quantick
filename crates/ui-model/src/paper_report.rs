@@ -400,6 +400,7 @@ impl State {
         self.filter.scope = Some(prepared.receipt);
         self.report = Some(prepared.history);
         self.report_symbols = prepared.symbols;
+        self.report_rates = prepared.rates;
         self.report_reading = false;
         self.report_generation = self.report_generation.wrapping_add(1);
         self.report_view = None;
