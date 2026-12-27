@@ -334,6 +334,8 @@ struct KillSwitch {
     by_account: bool,
     /// The bridge's latch in the last state.
     bridge: bool,
+    /// That latch is for the account the state was of.
+    held_here: bool,
     /// Latched by a halt, a state or a refusal; cleared by a state after an answered resume.
     latched: bool,
     /// The bridge answered a resume as cleared since the last halt.
@@ -1166,6 +1168,10 @@ impl BrokerCore {
             own_elsewhere_unknown: self.recon.elsewhere_unknown,
             accounts: self.kill.accounts.clone(),
             note: self.halt_note(),
+            held_here: self.account.is_some() && self.kill.held_here,
+            open_elsewhere: (self.recon.elsewhere.iter())
+                .any(|line| line.positions > 0 || line.orders > 0),
+            late: self.kill.latched && self.sweep_late(),
         }
     }
 

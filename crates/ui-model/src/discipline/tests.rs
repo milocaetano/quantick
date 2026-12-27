@@ -413,7 +413,9 @@ fn the_kill_switch_takes_the_signal_with_or_without_a_day() {
         status: "kill switch on · orders blocked · closing".to_owned(),
         sentence: "Kill switch on: orders are blocked.".to_owned(),
     };
-    let day = view(&Preset::Standard.rules(LockMode::Refuse), "").expect("rules on");
+    let mut day = view(&Preset::Standard.rules(LockMode::Refuse), "").expect("rules on");
+    let card = day.card.as_mut().expect("a day");
+    card.why = Some("The day is locked.".to_owned());
     assert_eq!(
         DayView::under_kill(Some(day.clone()), None),
         Some(day.clone())
@@ -430,7 +432,12 @@ fn the_kill_switch_takes_the_signal_with_or_without_a_day() {
         assert_eq!(signal.hover, kill.sentence);
         assert_eq!(shown.card.as_ref().map(|card| card.rows.len()), rows);
         let why = shown.card.and_then(|card| card.why);
-        assert_eq!(why, rows.map(|_| kill.sentence.clone()));
+        let both = "Kill switch on: orders are blocked. The day is locked.";
+        assert_eq!(
+            why.as_deref(),
+            rows.map(|_| both),
+            "the lock's reason stays"
+        );
     }
 }
 

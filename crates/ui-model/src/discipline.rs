@@ -177,9 +177,10 @@ impl DayView {
     #[must_use]
     pub fn under_kill(day: Option<Self>, kill: Option<&KillNotice>) -> Option<Self> {
         let Some(kill) = kill else { return day };
-        let card = day.and_then(|day| day.card).map(|card| DayCard {
-            why: Some(kill.sentence.clone()),
-            ..card
+        let card = day.and_then(|day| day.card).map(|mut card| {
+            let day = card.why.map(|why| format!(" {why}"));
+            card.why = Some(kill.sentence.clone() + &day.unwrap_or_default());
+            card
         });
         let signal = Signal {
             tone: Tone::Locked,

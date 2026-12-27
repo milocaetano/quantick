@@ -353,6 +353,7 @@ fn a_chart_in_its_own_window_hears_no_modifier_under_a_question() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     egui::Context::set_immediate_viewport_renderer(|ctx, mut viewport| {
+        assert!(viewport.builder.title.as_deref() == Some("kill switch on - Quantick"));
         let mut input = egui::RawInput {
             viewport_id: viewport.ids.this,
             events: held(SHIFT, vec![]),
@@ -367,7 +368,7 @@ fn a_chart_in_its_own_window_hears_no_modifier_under_a_question() {
             crate::question_keys::hold(ctx, asking);
             let rect = CanvasRect::new(0.0, 0.0, 400.0, 300.0);
             let mut at = (rect, SeenWindow::new(rect));
-            os_window(ctx, (1, 1), (rect, &mut at), |ui| {
+            os_window(ctx, (1, 1), (rect, &mut at), Some("kill switch on"), |ui| {
                 heard = Some(ui.input(|input| input.modifiers.shift));
             });
         });

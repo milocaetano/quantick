@@ -89,9 +89,8 @@ fn the_kill_switch_is_said_at_every_width_and_moves_neither_the_chart_nor_buy_an
     h.key_press_modifiers(keys, egui::Key::K);
     for (width, before) in widths.into_iter().zip(before) {
         assert_eq!(at(&mut h, width), before, "nothing moves at {width}");
-        let texts = painted_text(h.output()).join("\n");
-        assert!(texts.contains("kill switch on"), "status line at {width}");
-        assert!(texts.contains("Kill switch on: orders"), "panel at {width}");
+        let texts = painted_text(h.output()).concat();
+        assert_eq!(texts.matches("ill switch on").count(), 2, "{width}: line, panel");
         assert!(texts.contains("KILL SWITCH") || width < 700.0, "{width}");
     }
 }

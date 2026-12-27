@@ -89,6 +89,8 @@ pub struct CanvasChrome<'a> {
     ),
     /// Which order-flow panel sections are open, per asset.
     pub panel_folds: &'a mut quantick_workspace::orderflow_panel::AssetFolds,
+    /// The kill switch's words, for a chart in its own OS window.
+    pub kill: Option<String>,
 }
 
 /// How one frame of the canvas is carved up: which columns show, where the

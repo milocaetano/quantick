@@ -2,8 +2,8 @@
 //! blocked, for which account, and what is still open there.
 //!
 //! It only reads. A window paints these words; nothing here is refused, sent
-//! or cleared. Flat is said only of what was read: a broker that is away, that
-//! has not confirmed the halt or that disagrees with the book is never flat.
+//! or cleared. Closed is said only of what was read: not of a broker that is
+//! away, that has not confirmed the halt or that disagrees with the book.
 
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::MismatchKind;
@@ -15,13 +15,18 @@ use crate::PaperAccount;
 /// What is open where the kill switch is on, the state to act on last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum KillState {
+    /// The simulator, which holds nothing.
     Flat,
+    /// Nothing of quantick's own is open at the broker.
+    NothingOpen,
     Closing,
     /// The broker's bridge has not said that it took the halt.
     NotConfirmed,
     /// The broker account logged in is not the one it was pressed for.
     OtherAccount,
     NotKnown,
+    /// The closes should have filled by now and did not.
+    NotClosed,
 }
 
 impl KillState {
@@ -30,19 +35,23 @@ impl KillState {
     pub const fn word(self) -> &'static str {
         match self {
             Self::Flat => "flat",
+            Self::NothingOpen => "on",
             Self::Closing => "closing",
             Self::NotConfirmed => "waiting",
             Self::OtherAccount => "elsewhere",
             Self::NotKnown => "not known",
+            Self::NotClosed => "not closed",
         }
     }
 
     /// The same where there is room, for the status line.
     const fn words(self) -> &'static str {
         match self {
+            Self::NothingOpen => "quantick has nothing open",
             Self::NotConfirmed => "not confirmed by the broker",
             Self::OtherAccount => "for another broker account",
             Self::NotKnown => "what is open is not known",
+            Self::NotClosed => "not closed yet, check the terminal",
             Self::Flat | Self::Closing => self.word(),
         }
     }
@@ -118,30 +127,31 @@ impl KillNotice {
 }
 
 /// What is open at the broker, and whether the halt is for the account
-/// logged in.
+/// logged in. Only quantick's own is read on every symbol, so only that is
+/// called closed: another robot's or the trader's own hand may hold more.
 fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, String) {
     let not_known = |why: &str| (KillState::NotKnown, why.to_owned());
     let Some(venue) = venue.filter(|venue| venue.link_state() == LinkState::Up) else {
         return not_known("There is no link with the broker: what is open there is not known.");
     };
     let Some(facts) = venue.account() else {
-        return not_known("The terminal names no account: what is open there is not known.");
+        return not_known("No broker account can be read: what is open there is not known.");
     };
     let kill = venue.kill_bridge();
     let here = HaltedAccount {
         login: facts.login,
         server: facts.server.clone(),
     };
-    if kill.accounts.is_empty() {
-        return not_known("The broker account it is for is not known.");
-    }
-    if !kill.accounts.contains(&here) {
-        return (
-            KillState::OtherAccount,
-            format!("At the broker it is for another account, not the {name} logged in."),
-        );
-    }
-    if !kill.confirmed {
+    if !kill.held_here {
+        if kill.accounts.is_empty() {
+            return not_known("The broker account it is for is not known.");
+        }
+        if !kill.accounts.contains(&here) {
+            return (
+                KillState::OtherAccount,
+                format!("At the broker it is for another account, not the {name} logged in."),
+            );
+        }
         return (
             KillState::NotConfirmed,
             format!("The {name} has not confirmed it yet: check the terminal."),
@@ -149,28 +159,31 @@ fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, Strin
     }
     let report = venue.reconcile();
     let elsewhere = |kind: &MismatchKind| matches!(kind, MismatchKind::ExposureElsewhere(_));
-    let (other_symbols, disagrees) = (
-        report.mismatches.iter().any(|m| elsewhere(&m.kind)),
-        report.mismatches.iter().any(|m| !elsewhere(&m.kind)),
-    );
+    let disagrees = report.mismatches.iter().any(|m| !elsewhere(&m.kind));
     let unread = !venue.is_read() || venue.position_unknown() || report.account_unread;
-    let (state, mut words) = if unread || kill.own_elsewhere_unknown || disagrees {
+    let open = !venue.is_idle() || kill.open_elsewhere;
+    let unknown = unread || kill.own_elsewhere_unknown || disagrees || (report.paused && !open);
+    let (state, mut words) = if unknown {
         not_known(&format!(
             "What is open on the {name} is not known: check the terminal."
         ))
-    } else if !venue.is_idle() || other_symbols {
+    } else if kill.late {
+        (
+            KillState::NotClosed,
+            format!("Something on the {name} is still not closed: check the terminal."),
+        )
+    } else if open {
         (
             KillState::Closing,
             format!("Positions and orders on the {name} are being closed."),
         )
-    } else if venue.foreign_counts() == (0, 0) {
-        (KillState::Flat, format!("The {name} is flat."))
     } else {
-        // The sweep leaves what other robots and the trader's hand opened.
-        let words = format!("Quantick has nothing open on the {name}.");
-        (KillState::Flat, words)
+        (
+            KillState::NothingOpen,
+            format!("Quantick has nothing open on the {name}."),
+        )
     };
-    if kill.accounts.len() > 1 {
+    if kill.accounts.iter().any(|account| *account != here) {
         words.push_str(" It is on for another account too.");
     }
     (state, words)

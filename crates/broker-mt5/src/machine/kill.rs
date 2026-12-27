@@ -77,6 +77,7 @@ impl BrokerCore {
     /// not hold it for the account logged in.
     pub(super) fn kill_on_state(&mut self, state: &State) {
         self.kill.bridge = state.halted;
+        self.kill.held_here = false;
         if state.halted {
             self.kill.latched = true;
             for account in &state.halted_on {
@@ -94,6 +95,7 @@ impl BrokerCore {
             self.halt_covers(here.clone());
         }
         let held = state.halted && (!self.kill.by_account || state.halted_on.contains(&here));
+        self.kill.held_here = held;
         let asked = (self.requests.values()).any(|r| matches!(r.pending, Pending::Halt));
         if !held && !asked && self.kill.accounts.contains(&here) {
             self.ask_halt();
@@ -113,6 +115,15 @@ impl BrokerCore {
         self.kill.open_since = left.then_some((here, since));
     }
 
+    /// Whether what the sweep closes on the account logged in should be closed
+    /// by now and is not.
+    pub(super) fn sweep_late(&self) -> bool {
+        let here = self.account.as_ref().map(name_of);
+        (self.kill.open_since.as_ref().zip(self.silence.clock)).is_some_and(|((of, since), now)| {
+            Some(of) == here.as_ref() && now.saturating_sub(*since) >= SWEEP_LATE_MS
+        })
+    }
+
     /// What to say while the halt is for another account, or for none known,
     /// or a position it closes stays open.
     pub(super) fn halt_note(&self) -> Option<String> {
@@ -124,11 +135,8 @@ impl BrokerCore {
         if !self.kill.latched {
             return None;
         }
-        let late = (self.kill.open_since.as_ref().zip(self.silence.clock))
-            .filter(|((of, since), now)| {
-                Some(of) == here.as_ref() && now.saturating_sub(*since) >= SWEEP_LATE_MS
-            })
-            .map(|_| " A position on this account is not closed yet, check the terminal.");
+        let late = (self.sweep_late())
+            .then_some(" A position on this account is not closed yet, check the terminal.");
         if others.is_empty() && self.halted_here() {
             return late.map(|late| format!("The kill switch is on.{late}"));
         }

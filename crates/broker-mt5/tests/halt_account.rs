@@ -486,3 +486,40 @@ fn another_programs_order_is_not_counted_again_while_nobody_is_logged_in() {
         assert_eq!(venue.foreign_counts(), (0, 1));
     }
 }
+
+/// The first state after a restart is enough: nothing here waits for a second.
+#[test]
+fn one_state_says_whether_the_halt_is_held_here_and_what_is_open_elsewhere() {
+    for (by_account, on, held) in [
+        (true, vec![LOGIN], true),
+        (true, vec![OTHER], false),
+        (false, vec![], true),
+    ] {
+        let (mut venue, bridge) = venue();
+        bridge.connect("b");
+        venue.poll();
+        hello(&bridge, by_account);
+        let mut line = state(LOGIN, Some(&on));
+        line["positions"] = json!([]);
+        line["own_elsewhere"] = json!([
+            {"symbol": "WDOF27", "net_volume": "1", "positions": 1, "orders": 0}
+        ]);
+        bridge.push(&line);
+        venue.poll();
+        let kill = venue.kill_bridge();
+        let said = (kill.held_here, kill.open_elsewhere, kill.late);
+        assert_eq!(said, (held, true, false), "{by_account}, {on:?}");
+        if held {
+            for now in [0, 11_999, 12_000] {
+                venue.tick(now);
+                assert_eq!(venue.kill_bridge().late, now == 12_000, "{now}");
+                bridge.push(&line);
+                venue.poll();
+            }
+        }
+        line["own_elsewhere"] = json!([]);
+        bridge.push(&line);
+        venue.poll();
+        assert!(!venue.kill_bridge().open_elsewhere);
+    }
+}

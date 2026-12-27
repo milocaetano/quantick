@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_trading::broker::HaltedAccount;
-use quantick_trading::reconcile::{Mismatch, MismatchKind, SymbolSummary};
+use quantick_trading::reconcile::{Mismatch, MismatchKind};
 
 use super::*;
 
@@ -17,8 +17,7 @@ fn account(login: u64) -> HaltedAccount {
 /// The halt pressed on the account logged in, confirmed, nothing open.
 fn done(script: &mut Script) {
     script.halted_on = vec![account(51_234_567)];
-    script.halt_confirmed = true;
-    script.foreign = Some((0, 0));
+    script.kill.held_here = true;
 }
 
 fn mismatch(kind: MismatchKind) -> Mismatch {
@@ -33,38 +32,54 @@ fn mismatch(kind: MismatchKind) -> Mismatch {
 type Case = (&'static str, fn(&mut Script), KillState, &'static str);
 
 #[test]
-fn the_broker_is_called_flat_only_when_everything_was_read_there() {
-    use KillState::{Closing, Flat, NotConfirmed, NotKnown, OtherAccount};
+fn the_broker_is_called_closed_only_when_it_was_read_there() {
+    use KillState::{Closing, NotClosed, NotConfirmed, NotKnown, NothingOpen, OtherAccount};
+    let nothing = "Quantick has nothing open on the REAL account.";
     let unknown = "What is open on the REAL account is not known: check the terminal.";
-    let cases: [Case; 13] = [
-        ("done", |_| {}, Flat, "The REAL account is flat."),
+    let cases: [Case; 15] = [
+        ("done", |_| {}, NothingOpen, nothing),
         (
-            "another robot's position",
-            |script| script.foreign = Some((1, 0)),
-            Flat,
-            "Quantick has nothing open on the REAL account.",
+            "an older bridge, which sweeps any account",
+            |script| script.halted_on.clear(),
+            NothingOpen,
+            nothing,
+        ),
+        (
+            "not closed in time",
+            |script| {
+                script.kill.open_elsewhere = true;
+                script.kill.late = true;
+            },
+            NotClosed,
+            "Something on the REAL account is still not closed: check the terminal.",
         ),
         (
             "two accounts",
             |script| script.halted_on.push(account(7)),
-            Flat,
-            "The REAL account is flat. It is on for another account too.",
+            NothingOpen,
+            "Quantick has nothing open on the REAL account. It is on for another account too.",
         ),
         (
             "not confirmed",
-            |script| script.halt_confirmed = false,
+            |script| script.kill.held_here = false,
             NotConfirmed,
             "The REAL account has not confirmed it yet: check the terminal.",
         ),
         (
             "another account",
-            |script| script.halted_on = vec![account(7)],
+            |script| {
+                script.halted_on = vec![account(7)];
+                script.kill.held_here = false;
+            },
             OtherAccount,
             "At the broker it is for another account, not the REAL account logged in.",
         ),
         (
             "no account named",
-            |script| script.halted_on.clear(),
+            |script| {
+                script.halted_on.clear();
+                script.kill.held_here = false;
+            },
             NotKnown,
             "The broker account it is for is not known.",
         ),
@@ -78,7 +93,7 @@ fn the_broker_is_called_flat_only_when_everything_was_read_there() {
             "logged out",
             |script| script.logged_out = true,
             NotKnown,
-            "The terminal names no account: what is open there is not known.",
+            "No broker account can be read: what is open there is not known.",
         ),
         ("not read", |script| script.unread = true, NotKnown, unknown),
         (
@@ -105,11 +120,14 @@ fn the_broker_is_called_flat_only_when_everything_was_read_there() {
             unknown,
         ),
         (
+            "the comparison waits",
+            |script| script.reconcile.paused = true,
+            NotKnown,
+            unknown,
+        ),
+        (
             "open on another symbol",
-            |script| {
-                let kind = MismatchKind::ExposureElsewhere(SymbolSummary::default());
-                script.reconcile.mismatches = vec![mismatch(kind)];
-            },
+            |script| script.kill.open_elsewhere = true,
             Closing,
             "Positions and orders on the REAL account are being closed.",
         ),
@@ -162,10 +180,13 @@ fn a_halt_the_broker_alone_holds_never_says_that_the_simulator_is_blocked() {
     let tabs = Tabs::new();
     let charts: Vec<_> = tabs.accounts.values().collect();
     let notice = KillNotice::read(false, true, Some(&*venue), charts[0], &charts).expect("on");
-    assert_eq!(notice.status, "kill switch on for the REAL account · flat");
+    assert_eq!(
+        notice.status,
+        "kill switch on for the REAL account · quantick has nothing open"
+    );
     assert_eq!(
         notice.sentence,
-        "Kill switch on for the REAL account: orders there are blocked. The REAL account is flat."
+        "Kill switch on for the REAL account: orders there are blocked. Quantick has nothing open on the REAL account."
     );
 }
 
@@ -188,6 +209,6 @@ fn a_broker_chart_says_closing_then_flat_and_names_the_simulator_only_while_open
     tabs.active().on_trade(&print(2, 100));
     assert_eq!(
         read(&tabs).sentence,
-        "Kill switch on: orders are blocked. The DEMO account is flat."
+        "Kill switch on: orders are blocked. Quantick has nothing open on the DEMO account."
     );
 }

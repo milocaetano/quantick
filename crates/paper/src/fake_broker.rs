@@ -55,8 +55,8 @@ pub struct Script {
     pub halt_note: Option<String>,
     /// The accounts it is for, and those handed over with a halt not pressed.
     pub halted_on: Vec<HaltedAccount>,
-    /// Its bridge said that its own latch is on.
-    pub halt_confirmed: bool,
+    /// The rest of what its bridge said of the kill switch.
+    pub kill: quantick_trading::broker::KillBridge,
     pub halt_kept: Option<Vec<HaltedAccount>>,
     /// Every halt pressed, and whether a resume is refused.
     pub halts: u32,
@@ -72,8 +72,6 @@ pub struct Script {
     pub flat: bool,
     /// The position is listed, but its line does not read.
     pub position_unknown: bool,
-    /// What others hold on the symbol, in place of one position.
-    pub foreign: Option<(usize, usize)>,
     /// The account named was not read yet.
     pub unread: bool,
     /// The other symbols the account has something open on.
@@ -250,7 +248,7 @@ impl BrokerVenue for FakeBroker {
         doubted.then_some(ORDER_IN_DOUBT)
     }
     fn foreign_counts(&self) -> (usize, usize) {
-        self.script.borrow().foreign.unwrap_or((1, 0))
+        (1, 0)
     }
     fn order_ref(&self, id: OrderId) -> Option<u64> {
         self.script.borrow().tickets.get(&id).copied()
@@ -258,10 +256,9 @@ impl BrokerVenue for FakeBroker {
     fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {
         quantick_trading::broker::KillBridge {
             halted: self.halted(),
-            confirmed: self.script.borrow().halt_confirmed,
             note: self.script.borrow().halt_note.clone(),
             accounts: self.script.borrow().halted_on.clone(),
-            ..Default::default()
+            ..self.script.borrow().kill.clone()
         }
     }
     fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
