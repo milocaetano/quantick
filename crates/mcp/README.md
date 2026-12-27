@@ -131,7 +131,7 @@ registration already exists, inspect it before replacing it. Restart the Codex
 connection after registration or an executable update.
 
 Start the tested Quantick executable with a real desktop/GPU. In **window menu >
-Settings > Manage clients…**, choose analyst and enable only the required permissions:
+Settings > Manage clients…**, tick only the required permissions:
 `observe`, `observe.workspace`, `observe.attention`, `observe.market` (for
 `scene.controls`), `observe.events`, `observe.system` (for the bundle),
 `observe.evidence`, and `observe.screenshot`. The `observe` floor is automatic,

@@ -95,8 +95,8 @@ encoded; see `crates/replay/src/recorder.rs`). The directory is
   *Show as trades*, *Open the folder* and the recorded days.
 - **Record by default**: `record_deals = true` on the feed entry (the shipped
   `metatrader-b3` says so) or **window menu > Settings > Record deals by
-  default**, which is saved in the workspace and wins over the config. A hand that stopped a recording is not
-  restarted by the default.
+  default**, which is saved in the workspace and wins over the config. A hand
+  that stopped a recording is not restarted by the default.
 - **The corner chip** on the flow pane and **the status cell** repeat the
   state, so it is visible with the toolbar folded or the tab in the
   background.
