@@ -570,6 +570,7 @@ impl AppConfig {
             return Vec::new();
         };
         let registry = crate::plugins::PluginRegistry::discover(&home.join("plugins"));
+        registry.report();
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
         let added = symbols_file::load(&home.join(symbols_file::SYMBOLS_FILE));

@@ -89,7 +89,8 @@ asset_families = []
   family.
 
   A family must hold one market only: `W*` would join `WIN` and `WDO`, their
-  drawings and their loss limit.
+  drawings and their loss limit. One without `*`, or only `*`, joins nothing;
+  the launch notice says so and the plugin still loads.
 
 ## Message Framing
 
