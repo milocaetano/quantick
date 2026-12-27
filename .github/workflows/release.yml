@@ -1,9 +1,9 @@
 name: Release
 
-# A pushed tag `v*` builds the Windows zip and installer, checks both, and
-# leaves a DRAFT release: a human reviews the assets and publishes it.
-# A manual run is a dry run: the same `package` job, whose token can only read,
-# and the files stay as a workflow artifact. Nothing here runs on a pull request
+# A pushed tag `v*` builds the Windows zip and installer and the Linux archive,
+# checks them, and leaves a DRAFT release: a human reviews the assets and
+# publishes it. A manual run is a dry run: the same build jobs, whose token can
+# only read, and the files stay as workflow artifacts. Nothing here runs on a pull request
 # or a push to main, so it adds no PR-time job. The toolchain is the one
 # `rust-toolchain.toml` pins, the same one every CI job uses.
 on:
@@ -15,9 +15,11 @@ permissions:
   contents: read
 
 jobs:
-  package:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -35,22 +37,33 @@ jobs:
           ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci-ok&per_page=100" \
             --jq 'any(.check_runs[]; .conclusion == "success")')
           [ "$ok" = "true" ] || { echo "::error::no green ci-ok on $GITHUB_SHA"; exit 1; }
+      - name: Version, which a tag must match
+        id: version
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -er '.packages[] | select(.name == "quantick-ui-egui").version') \
+            || { echo "::error::cannot read the app version from Cargo.toml"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml, whose version needs the tag v$version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      PACKAGE: quantick-v${{ needs.check.outputs.version }}-windows-x86_64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
           cache-key: windows
           verbose-toolchain: "true"
-      - name: Version, which a tag must match
-        shell: pwsh
-        run: |
-          $packages = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json -AsHashtable).packages
-          $version = ($packages | Where-Object { $_.name -eq "quantick-ui-egui" }).version
-          if (-not $version) { throw "cannot read the app version from Cargo.toml" }
-          if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF_NAME -cne "v$version") {
-            throw "tag $env:GITHUB_REF_NAME does not match Cargo.toml, whose version needs the tag v$version"
-          }
-          "VERSION=$version" | Add-Content $env:GITHUB_ENV
-          "PACKAGE=quantick-v$version-windows-x86_64" | Add-Content $env:GITHUB_ENV
       - name: Build
         # The static C runtime: a clean Windows has no VC++ runtime to load.
         env:
@@ -205,8 +218,124 @@ jobs:
           retention-days: 3
           overwrite: true
 
+  package-linux:
+    needs: check
+    # The oldest image GitHub offers, for the lowest glibc the app then needs:
+    # 2.35. GitHub removes it in April 2027; move to ubuntu-24.04 (2.39) then.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      PACKAGE: quantick-v${{ needs.check.outputs.version }}-linux-x86_64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          # Its own key: the `linux` cache holds programs built against a newer glibc.
+          cache-key: linux-release
+          verbose-toolchain: "true"
+      - name: Build
+        env:
+          QUANTICK_GIT_COMMIT: ${{ github.sha }}
+        run: cargo build --release --locked -p quantick-ui-egui -p quantick-mcp
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      - name: Write the third-party notices
+        # As on Windows, for the crates a Linux build links.
+        run: |
+          target=x86_64-unknown-linux-gnu
+          # The licences deny.toml accepts; this image's Python cannot read TOML.
+          sed -n '/^allow = \[/,/^\]/p' deny.toml | sed 's/^allow = /accepted = /' > "$RUNNER_TEMP/about.toml"
+          cat tools/release/about.toml >> "$RUNNER_TEMP/about.toml"
+          cargo about generate --locked --fail --target "$target" --config "$RUNNER_TEMP/about.toml" \
+            --manifest-path "$PWD/crates/ui-egui/Cargo.toml" --output-file THIRD-PARTY-NOTICES tools/release/notices.hbs
+
+          export LC_ALL=C
+          cargo tree --locked -p quantick-ui-egui -p quantick-mcp --target "$target" --edges normal,no-proc-macro --prefix none \
+            | awk '$2 ~ /^v/ && $1 !~ /^quantick-/ { v = substr($2, 2); print "- " $1 " " v ": https://crates.io/crates/" $1 "/" v }' \
+            | sort -u > "$RUNNER_TEMP/linked"
+          [ -s "$RUNNER_TEMP/linked" ] || { echo "::error::cargo tree listed no dependency"; exit 1; }
+          sort -u THIRD-PARTY-NOTICES > "$RUNNER_TEMP/noticed"
+          missing=$(comm -23 "$RUNNER_TEMP/linked" "$RUNNER_TEMP/noticed")
+          [ -z "$missing" ] || { echo "::error::no licence text for some crates"; echo "$missing"; exit 1; }
+      - name: Package the archive
+        run: |
+          out=$PACKAGE
+          mkdir -p dist "$out/examples" "$out/licenses/ubuntu-fonts" "$out/licenses/egui-fonts" "$out/licenses/egui-phosphor"
+          cp target/release/quantick-app target/release/quantick-mcp LICENSE THIRD-PARTY-NOTICES README.md tools/release/README-linux.txt "$out/"
+          cp crates/ui-egui/config/feeds.toml "$out/quantick.example.toml"
+          cp -r examples/replay "$out/examples/"
+          cp crates/ui-egui/assets/fonts/*.txt "$out/licenses/ubuntu-fonts/"
+          # The other embedded fonts come from two crates, which carry their licences.
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/metadata.json"
+          egui=$(jq -er '.packages[] | select(.name == "epaint_default_fonts").manifest_path' "$RUNNER_TEMP/metadata.json")
+          phosphor=$(jq -er '.packages[] | select(.name == "egui-phosphor").manifest_path' "$RUNNER_TEMP/metadata.json")
+          cp "$(dirname "$egui")"/fonts/*.txt "$out/licenses/egui-fonts/"
+          cp "$(dirname "$phosphor")"/LICENSE-* "$out/licenses/egui-phosphor/"
+          tar --owner=0 --group=0 -czf "dist/$out.tar.gz" "$out"
+          cd dist
+          sha256sum "$out.tar.gz" > "$out.tar.gz.sha256"
+      - name: Check the archive
+        run: |
+          (cd dist && sha256sum --check "$PACKAGE.tar.gz.sha256")
+          mkdir unpacked
+          tar -xzf "dist/$PACKAGE.tar.gz" -C unpacked
+          root="unpacked/$PACKAGE"
+          export LC_ALL=C
+          sort > "$RUNNER_TEMP/expected" <<'FILES'
+          LICENSE
+          README-linux.txt
+          README.md
+          THIRD-PARTY-NOTICES
+          examples/replay/README.md
+          examples/replay/SYNTHETIC/20000101.csv
+          licenses/egui-fonts/Hack-Regular.txt
+          licenses/egui-fonts/OFL.txt
+          licenses/egui-fonts/UFL.txt
+          licenses/egui-fonts/egui-icons.txt
+          licenses/egui-fonts/emoji-icon-font-mit-license.txt
+          licenses/egui-phosphor/LICENSE-APACHE
+          licenses/egui-phosphor/LICENSE-MIT
+          licenses/ubuntu-fonts/COPYRIGHT.txt
+          licenses/ubuntu-fonts/UFL.txt
+          quantick-app
+          quantick-mcp
+          quantick.example.toml
+          FILES
+          find "$root" ! -type d -printf '%P\n' | sort > "$RUNNER_TEMP/found"
+          diff "$RUNNER_TEMP/expected" "$RUNNER_TEMP/found" \
+            || { echo "::error::the archive does not hold the expected files (> extra, < missing)"; exit 1; }
+
+          for exe in quantick-app quantick-mcp; do
+            libraries=$(ldd "$root/$exe")
+            echo "$exe links:"
+            echo "$libraries"
+            if grep -q "not found" <<< "$libraries"; then
+              echo "::error::$exe needs a library this runner lacks"
+              exit 1
+            fi
+            glibc=$(objdump -T "$root/$exe" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+            echo "$exe needs at least $glibc"
+          done
+
+          # Prints and exits before it opens a window, so it needs no display.
+          printed=$("$root/quantick-app" --version)
+          [ "$printed" = "quantick-app $VERSION $GITHUB_SHA" ] \
+            || { echo "::error::unexpected --version output: $printed"; exit 1; }
+      - name: Keep the archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-release
+          path: dist
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
   draft-release:
-    needs: package
+    needs: [package, package-linux]
     # The only job that can write. A dry run never reaches it.
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -225,6 +354,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: windows-symbols
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: linux-release
           path: dist
       - name: Draft release
         shell: bash

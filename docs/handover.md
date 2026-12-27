@@ -12,7 +12,7 @@ next to the exe to replace the built-in one) into a zip and a per-user installer
 **draft** GitHub Release named after the tag. Nothing is published until a human does it.
 
 Dry run: `gh workflow run release.yml` does the same without a tag or a release, and keeps the files for three days as
-the run's `windows-release` and `windows-symbols` artifacts.
+the run's `windows-release`, `windows-symbols` and `linux-release` artifacts.
 
 The draft also carries `quantick-<version>-symbols.zip`, that build's `.pdb` files, for maintainers. Unpacked beside
 that release's `quantick-app.exe` they put function names in any crash report it writes from then on. For a report a
@@ -30,7 +30,8 @@ gives an address to use in `ln <that address> + <frame address> - <the report's 
 4. Publish: `gh release edit v0.1.0 --draft=false`. A failed run can be re-run; it finds the draft by tag and uploads over it, and stops if the tag is already published. To discard: `gh release delete v0.1.0`,
    then `git push origin :refs/tags/v0.1.0`.
 
-Windows only; Linux and macOS users build from source.
+The same run builds a Linux x86_64 `.tar.gz`, without the Windows-only MetaTrader scripts or a symbols file, and attaches it with its SHA-256 file
+to the same draft (check it with `sha256sum --check`). macOS users build from source.
 
 ## Four ways the build or CI breaks
 
