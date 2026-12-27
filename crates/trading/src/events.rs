@@ -460,6 +460,8 @@ pub enum VenueNotice {
     ClosedBeside { closing: Decimal, covered: Decimal },
     /// A second close was sent over one that may still fill.
     SecondClose,
+    /// The position was turned over a close that may still fill.
+    ReversedBeside,
     /// A close filled over what was open: `quantity` on `side` is open now.
     CloseTurned { side: Side, quantity: Decimal },
     /// Own exposure at the broker in the first state, taken as the baseline.
@@ -567,6 +569,9 @@ impl std::fmt::Display for VenueNotice {
             ),
             Self::SecondClose => f.write_str(
                 "a second close was sent - the first may still fill too, check the terminal",
+            ),
+            Self::ReversedBeside => f.write_str(
+                "the reversal was sent - the earlier close may still fill too, check the terminal",
             ),
             Self::CloseTurned { side, quantity } => {
                 let side = match side {

@@ -179,7 +179,7 @@ fn settlement_pick_keeps_the_watched_message_and_names_the_first_background_mark
         ),
     ];
     // The watched tab warns, the others only tell: neither takes the other's kind.
-    let kind = |index| if index == 1 { ToastKind::FlattenAgain } else { ToastKind::Note };
+    let kind = |index| if index == 1 { ToastKind::PressAgain } else { ToastKind::Note };
     for (name, settled, watched, background) in rows {
         let mut drained = 0;
         let iter = settled.iter().map(|&(index, symbol, message)| {
@@ -247,7 +247,7 @@ fn a_warning_covers_an_undo_and_lasts_one_window() {
     note(&mut state, "SIM: waiting", MS);
     let message = "REAL: press again".into();
     Model::update(&mut state, Intent::Warn { message, now: 2 * MS });
-    assert_eq!(state.shown(), Some((ToastKind::FlattenAgain, "REAL: press again")));
+    assert_eq!(state.shown(), Some((ToastKind::PressAgain, "REAL: press again")));
     assert!(!state.offers_undo());
     tick(&mut state, WINDOW + MS);
     assert_eq!(state.message(), Some("REAL: press again"));

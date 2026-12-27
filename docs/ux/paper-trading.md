@@ -569,7 +569,10 @@ a symbol box must never become an order.
 On a broker, a flatten pressed while an earlier close got no answer closes
 at once what that close does not cover, and says what still waits on it;
 pressed again within 10 seconds of that warning, it sends one more close for
-the rest. Nothing sends that second close by itself.
+the rest. Nothing sends that second close by itself. Close, Close 50% and
+Reverse send nothing at such a first press, say why, and send when the same
+one is pressed again. Each button, and the trader and each agent, has its own
+first press.
 
 The pane's right-click menu (on the pane that owns order entry) starts with
 anchored VWAP, then groups display switches under the right-opening **chart
