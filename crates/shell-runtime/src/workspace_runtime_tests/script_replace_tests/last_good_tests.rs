@@ -17,7 +17,7 @@ fn file(desk: &Desk) -> std::path::PathBuf {
 }
 
 /// Every pane has answered and the app has looked at what they said.
-fn settle(desk: &mut Desk) {
+pub(super) fn settle(desk: &mut Desk) {
     desk.runtime.indicators.last_script_poll = Instant::now();
     for side in [FLOW, CONTEXT] {
         view(desk, 0, side);

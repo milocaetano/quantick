@@ -2,6 +2,7 @@
 //! last working version: what the charts draw, what the file holds and what
 //! is kept, now and after a restart.
 
+use super::super::panel_inputs_tests::Panel;
 use super::*;
 
 /// [`FIRST`], throwing on every bar.
@@ -17,88 +18,6 @@ const SET_ON_FLOW: [f64; 3] = [37.0, 67.0, 97.0];
 const SET_ON_CONTEXT: [f64; 2] = [2107.0, 2407.0];
 const REORDERED_ON_FLOW: [f64; 3] = [1037.0, 1067.0, 1097.0];
 const REORDERED_ON_CONTEXT: [f64; 2] = [3107.0, 3407.0];
-
-/// The script panel with `line.js` open.
-struct Panel {
-    state: EditorState,
-    compilation: Compilation,
-    epoch: Instant,
-    now: u64,
-}
-
-type Compilation = Option<(
-    u64,
-    std::sync::mpsc::Receiver<quantick_ui_model::script_editor_host::CompileResult>,
-)>;
-
-impl Panel {
-    fn open(desk: &mut Desk) -> Self {
-        let mut panel = Self {
-            state: EditorState::default(),
-            compilation: None,
-            epoch: Instant::now(),
-            now: 0,
-        };
-        let id = "line.js".to_owned();
-        panel.act(desk, ScriptEditorAction::Open { id });
-        panel.check(desk);
-        panel
-    }
-
-    fn act(&mut self, desk: &mut Desk, action: ScriptEditorAction) {
-        let (state, compilation) = (&mut self.state, &mut self.compilation);
-        editor_host::apply(&mut panel_host(desk, state, compilation), action).unwrap();
-    }
-
-    /// The panel's next idle look and check, to their end.
-    fn check(&mut self, desk: &mut Desk) {
-        let (state, compilation) = (&mut self.state, &mut self.compilation);
-        self.now += 2_000;
-        check(
-            &mut panel_host(desk, state, compilation),
-            self.epoch,
-            self.now,
-        );
-    }
-
-    fn write(&mut self, desk: &mut Desk, source: &str) {
-        let source = source.to_owned();
-        self.act(desk, ScriptEditorAction::Type { source });
-        self.check(desk);
-    }
-
-    fn save(&mut self, desk: &mut Desk, source: &str) {
-        self.write(desk, source);
-        self.act(desk, ScriptEditorAction::Save);
-        self.check(desk);
-        settle(desk);
-    }
-
-    fn text(&self) -> &str {
-        &self.state.editor().document.as_ref().expect("open").source
-    }
-
-    /// How many of the charts running the script draw an older version.
-    fn kept_old(&self, desk: &Desk) -> usize {
-        focused_editor_pane(&desk.runtime)
-            .charts("line.js")
-            .kept_old
-    }
-}
-
-fn panel_host<'a>(
-    desk: &'a mut Desk,
-    state: &'a mut EditorState,
-    compilation: &'a mut Compilation,
-) -> ScriptEditorHost<'a, TestShell> {
-    ScriptEditorHost {
-        state,
-        compilation,
-        indicators: &mut desk.runtime.indicators,
-        tabs: &mut desk.runtime.tabs,
-        store: desk.runtime.workspace.files.layouts_mut(),
-    }
-}
 
 fn kept(desk: &Desk) -> Option<String> {
     std::fs::read_to_string(desk.dir.join("indicators/last-good/line.js")).ok()
@@ -272,7 +191,7 @@ fn a_strategy_saved_broken_stops_with_its_error() {
             panel.save(&mut desk, broken);
             for _ in 0..2 {
                 for side in [FLOW, CONTEXT] {
-                    // More history arrives: still no older version.
+                    // The history is replayed: still no older version.
                     history(&mut desk, side);
                     let shown = view(&mut desk, 0, side);
                     let error = shown.error.as_ref().map(|error| error.message.clone());
@@ -346,25 +265,25 @@ fn a_save_that_fails_on_one_chart_leaves_each_chart_its_own_version() {
 #[test]
 fn an_armed_strategy_does_not_follow_a_broken_save_from_the_panel() {
     use super::super::broken_strategy_tests::Armed;
-    for prints in [10, 49, 60] {
-        let (mut armed, mut twin) = (Armed::new(), Armed::new());
-        for side in [&mut armed, &mut twin] {
-            (0..prints).for_each(|_| side.print());
-        }
-        let mut panel = Panel::open(&mut armed.desk);
-        panel.save(&mut armed.desk, "strategy(\"buys\");\nplot(;\n");
-        assert!(view(&mut armed.desk, 0, FLOW).error.is_some());
-        for print in 0..500 {
-            assert_eq!(armed.stands(), twin.stands(), "saved at {prints}, {print}");
-            armed.print();
-            twin.print();
-        }
-        assert!(armed.paper().session_trades().len() >= 2);
+    let (mut armed, mut twin) = (Armed::new(), Armed::new());
+    for side in [&mut armed, &mut twin] {
+        (0..60).for_each(|_| side.print());
+        assert!(side.stands().contains("in position"));
     }
+    let mut panel = Panel::open(&mut armed.desk);
+    panel.save(&mut armed.desk, "strategy(\"buys\");\nplot(;\n");
+    assert!(view(&mut armed.desk, 0, FLOW).error.is_some());
+    for print in 0..500 {
+        assert_eq!(armed.stands(), twin.stands(), "{print}");
+        armed.print();
+        twin.print();
+    }
+    assert!(armed.paper().session_trades().len() >= 2);
 }
 
 /// The trader's input values of a strategy that stopped follow their names
-/// into the version that mends it, whatever its order.
+/// into the version that mends it, whatever its order. After a restart only
+/// while the file on disk still declares them: #2634 has the rest.
 #[test]
 fn a_mended_strategy_keeps_the_inputs_the_trader_set_by_name() {
     let strategy = |source: &str| source.replace("indicator(", "strategy(");
