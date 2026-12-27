@@ -265,7 +265,8 @@ impl TradingLock {
         }
         let Some(kept) = kept else {
             // A day from an older build gets its record now, not at its next
-            // change: the day file may be lost before that.
+            // change: the day file may be lost before that. So does one
+            // whose record is an earlier date's.
             self.changed = self.day.is_some();
             return;
         };
@@ -277,8 +278,8 @@ impl TradingLock {
             self.files.day.fault = Some(format!("{path}: it is not there"));
         }
         let alone = self.day.is_none();
-        self.join(self.recorded(kept));
-        self.changed = alone || self.files.differ;
+        let todays = self.join(self.recorded(kept));
+        self.changed = alone || !todays || self.files.differ;
     }
 
     /// Take what another read of the files found, unless a new session date

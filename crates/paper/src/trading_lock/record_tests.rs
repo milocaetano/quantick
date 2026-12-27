@@ -211,10 +211,25 @@ fn a_lock_that_refused_still_refuses_under_rules_that_only_warn() {
 #[test]
 fn a_lock_an_older_build_took_outlives_its_day_file() {
     for (name, act) in LOCKS {
-        for (closes_since, warns) in [(false, false), (false, true), (true, true)] {
-            let row = format!("{name}, a close since: {closes_since}, warns: {warns}");
+        for (closes_since, warns, stale) in [
+            (false, false, false),
+            (false, true, false),
+            (true, true, false),
+            (false, false, true),
+            (false, true, true),
+        ] {
+            let row = format!(
+                "{name}, a close since: {closes_since}, warns: {warns}, \
+                 yesterday's record: {stale}"
+            );
             let home = Home::new("day-record-older-lock");
             write_rules(&home.rules, &every_rule());
+            if stale {
+                let mut yesterday = KeptDay::new("2000-01-03".to_owned());
+                yesterday.points("sim", Decimal::from(-10), 1);
+                let text = yesterday.to_text().expect("text");
+                std::fs::write(record_of(&home), text).expect("yesterday's");
+            }
             let older = older_build(&home, 0);
             act(&older);
             let day = older.take_changed().expect("a change");
