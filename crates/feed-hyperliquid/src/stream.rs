@@ -79,7 +79,7 @@ pub async fn run_trade_session(
         () = trades.closed() => return Err(TradeSessionError::ConsumerClosed),
         result = crate::connect::connect(url) => result,
     }
-    .map_err(TradeSessionError::Transport)?;
+    .map_err(|error| TradeSessionError::Transport(error.to_string()))?;
     let subscription = serde_json::json!({
         "method": "subscribe",
         "subscription": { "type": "trades", "coin": symbol }

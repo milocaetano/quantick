@@ -243,6 +243,8 @@ impl Host {
                     return page;
                 }
                 Some(FeedEvent::Continuity(_)) => {}
+                // The venue's own reads land whenever they answer.
+                Some(FeedEvent::PriceDecimals(_) | FeedEvent::DayReference(_)) => {}
                 _ => panic!("a load older is answered by a page"),
             }
         }

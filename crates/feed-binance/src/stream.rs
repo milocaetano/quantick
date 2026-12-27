@@ -70,7 +70,7 @@ pub async fn run_agg_trade_stream(
     info!(target: "quantick::feed", url, "connecting aggTrade websocket");
     let mut ws = crate::connect::connect(url)
         .await
-        .map_err(FeedError::Http)?;
+        .map_err(|e| FeedError::Http(e.to_string()))?;
     let _ = connected.send(true);
     info!(target: "quantick::feed", url, "aggTrade websocket connected");
 

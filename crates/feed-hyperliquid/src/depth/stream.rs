@@ -77,7 +77,7 @@ pub async fn run_depth_session(
         () = events.closed() => return Err(DepthSessionError::ConsumerClosed),
         result = crate::connect::connect(url) => result,
     }
-    .map_err(DepthSessionError::Transport)?;
+    .map_err(|error| DepthSessionError::Transport(error.to_string()))?;
     let subscription = serde_json::json!({
         "method": "subscribe",
         "subscription": { "type": "l2Book", "coin": symbol }
