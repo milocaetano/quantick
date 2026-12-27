@@ -20,7 +20,7 @@
 use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
 use quantick_trading::{
-    Bracket, BracketTarget, ClosedTrade, ExitPart, Order, OrderId, OrderRole, TradeMode,
+    Bracket, BracketTarget, ClosedTrade, ExitPart, Order, OrderId, OrderRole, Position, TradeMode,
 };
 use rust_decimal::Decimal;
 
@@ -391,14 +391,8 @@ impl PaperAccount {
         };
         let (quantity, away) = (open.quantity, Away::Losing(open.side, open.avg_price));
         let to = Bracket::whole(bracket.stop_loss(), None);
-        // A whole stop the position holds covers every rung; without one,
-        // the rungs are what guards it.
-        let from = match open.stop_loss {
-            Some(_) => Bracket::whole(open.stop_loss, None),
-            None => self.position_bracket(open),
-        };
         let lock = self.told_lock();
-        if !loosens(&from, &to, away) {
+        if !self.loosens_position(open, &to) {
             return Ok(Admit::whole(quantity));
         }
         let entry = Entry {
@@ -412,14 +406,44 @@ impl PaperAccount {
             Some(lock) => gate(quantity, lock.judge_stop(self.lock_at(), &entry))?,
             None => Admit::whole(quantity),
         };
-        admit.question = self.lock_question(
+        admit.question = self.position_stop_question(bracket);
+        Ok(admit)
+    }
+
+    /// A strategy's edit of the open position's bracket: the lock never judges
+    /// it, and a loosened stop still raises its question.
+    pub(super) fn strategy_bracket(&self, bracket: &Bracket) -> Admit {
+        Admit {
+            question: self.position_stop_question(bracket),
+            ..Admit::whole(Decimal::ZERO)
+        }
+    }
+
+    /// The question of giving the open position `bracket`, when that loosens
+    /// its stop.
+    fn position_stop_question(&self, bracket: &Bracket) -> Option<Box<LockQuestion>> {
+        let open = (self.venue().position()).filter(|_| self.lock_questions.on)?;
+        if !self.loosens_position(open, &Bracket::whole(bracket.stop_loss(), None)) {
+            return None;
+        }
+        self.lock_question(
             QuestionKind::StopLoosened(BracketTarget::Position),
             open.side,
-            (quantity, admit.quantity),
+            (open.quantity, open.quantity),
             open.avg_price,
             bracket,
-        );
-        Ok(admit)
+        )
+    }
+
+    /// Whether the stop of `to` loosens what guards `open` now.
+    fn loosens_position(&self, open: &Position, to: &Bracket) -> bool {
+        // A whole stop the position holds covers every rung; without one,
+        // the rungs are what guards it.
+        let from = match open.stop_loss {
+            Some(_) => Bracket::whole(open.stop_loss, None),
+            None => self.position_bracket(open),
+        };
+        loosens(&from, to, Away::Losing(open.side, open.avg_price))
     }
 
     fn judge_entry(
@@ -527,7 +551,7 @@ impl PaperAccount {
         (venue.working_orders().iter().chain(in_flight))
             .filter(|order| order.side == side && Some(order.id) != except && counts(order))
             .map(|order| order.quantity)
-            .sum()
+            .fold(Decimal::ZERO, Decimal::saturating_add)
     }
 }
 
@@ -562,9 +586,9 @@ impl Away {
     /// How many points `stop` risks per contract.
     fn of(self, stop: Decimal) -> Decimal {
         match self {
-            Self::Around(reference) => (reference - stop).abs(),
-            Self::Losing(Side::Buy, entry) => (entry - stop).max(Decimal::ZERO),
-            Self::Losing(Side::Sell, entry) => (stop - entry).max(Decimal::ZERO),
+            Self::Around(reference) => reference.saturating_sub(stop).abs(),
+            Self::Losing(Side::Buy, entry) => entry.saturating_sub(stop).max(Decimal::ZERO),
+            Self::Losing(Side::Sell, entry) => stop.saturating_sub(entry).max(Decimal::ZERO),
         }
     }
 }

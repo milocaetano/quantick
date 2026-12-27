@@ -4,8 +4,12 @@
 //! the trading lock lets go that opens or grows a position, and every stop
 //! edited farther away or off, leaves one [`LockQuestion`] for the host to take.
 //! Its facts are copied before the order is sent and it is queued after, so
-//! nothing here delays, changes or refuses an order; what the venue answers
-//! is not part of it, so an order the venue then refuses has left one too.
+//! nothing here delays, changes or refuses an order; what the order is answered
+//! is not part of it, so one refused after the lock let it go has left one too.
+//! A stop is farther away when the farthest one is, on the side that loses, or
+//! when a part is left without one, as the lock measures it: one trailed past
+//! the entry and moved back short of it, or a part moved no farther than the
+//! farthest, leaves none.
 //! A close, a cancel (of a ladder's own stop too), a tighter stop and an order
 //! that only reduces leave none. A fact the account does not know carries its reason ([`Unknown`]),
 //! never a zero or an empty list. Off until asked, and then nothing is built.
@@ -13,7 +17,8 @@
 use std::collections::VecDeque;
 
 use quantick_engine::Side;
-use quantick_trading::{Bracket, BracketTarget, Order, OrderId, Position};
+use quantick_trading::reconcile::Mismatch;
+use quantick_trading::{Bracket, BracketTarget, BrokerVenue, Order, OrderId, Position};
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
@@ -34,6 +39,8 @@ pub enum Unknown {
     OnlyLastRead,
     /// The broker cannot say: no link, or reconnecting.
     BrokerCannotSay,
+    /// An order sent to the broker got no clear answer and may be live.
+    OrderInDoubt,
     /// The host named no asset yet.
     NoAsset,
     /// The account answers to no trading lock, which keeps the day.
@@ -47,7 +54,7 @@ pub enum Unknown {
 pub enum QuestionKind {
     /// A new order.
     Entry,
-    /// This working order moved to another price.
+    /// This working order given a price.
     Reprice(OrderId),
     /// The stop of the open position or of a working entry moved away or
     /// removed; or the order is a ladder's own stop, found in
@@ -104,7 +111,7 @@ pub struct LockQuestion {
 /// The questions waiting for the host.
 #[derive(Debug, Default)]
 pub(super) struct LockQuestions {
-    on: bool,
+    pub(super) on: bool,
     next_id: u64,
     waiting: VecDeque<LockQuestion>,
     dropped: u64,
@@ -150,7 +157,7 @@ impl PaperAccount {
         let venue = self.venue();
         let at = self.lock_at();
         let lock = self.trading_lock().ok_or(Unknown::NoTradingLock);
-        let read = self.orders_read();
+        let read = self.venue_read().and_then(|()| self.no_order_in_doubt());
         let entries = self.unanswered_entries();
         let others = venue.in_flight().saturating_sub(entries.len());
         let others = others.max(self.closes_in_flight());
@@ -203,7 +210,8 @@ impl PaperAccount {
     /// Whether `quantity` on `side` leaves contracts open once the entries
     /// ahead of it filled. Unlike [`Self::grows_exposure`], the position's own
     /// stops and targets are not ahead of it: they close, never open. A position
-    /// not known as it stands now may be gone, so then it does.
+    /// not known as it stands now, or with a close on its way, may be gone, so
+    /// then it does.
     fn leaves_contracts_open(&self, kind: QuestionKind, side: Side, quantity: Decimal) -> bool {
         let except = match kind {
             QuestionKind::Entry => None,
@@ -213,13 +221,28 @@ impl PaperAccount {
             QuestionKind::StopLoosened(BracketTarget::Position) => return true,
         };
         let entries = self.pending(side, except, |order| !order.is_protective());
-        let known = (self.venue().position()).filter(|_| self.orders_read().is_ok());
+        let known = (self.venue().position())
+            .filter(|_| self.venue_read().is_ok() && self.closes_in_flight() == 0);
         quantity > Decimal::ZERO
-            && known.is_none_or(|open| open.side == side || quantity + entries > open.quantity)
+            && known.is_none_or(|open| {
+                open.side == side || quantity.saturating_add(entries) > open.quantity
+            })
     }
 
-    /// Whether the venue's orders are known as they stand now.
-    fn orders_read(&self) -> Result<(), Unknown> {
+    /// The broker's position still reads while an order there is in doubt; its
+    /// orders do not.
+    fn no_order_in_doubt(&self) -> Result<(), Unknown> {
+        let broker = self.broker().filter(|_| self.broker_shown());
+        let report = broker.map(BrokerVenue::reconcile).unwrap_or_default();
+        let doubt = |line: &Mismatch| line.is_doubt() && line.symbol == self.symbol;
+        if report.unacked().any(doubt) {
+            return Err(Unknown::OrderInDoubt);
+        }
+        Ok(())
+    }
+
+    /// Whether the venue is known as it stands now.
+    fn venue_read(&self) -> Result<(), Unknown> {
         if self.last_read() {
             return Err(Unknown::OnlyLastRead);
         }
@@ -233,7 +256,7 @@ impl PaperAccount {
         if self.venue().position_unknown() {
             return Err(Unknown::PositionUnreadable);
         }
-        self.orders_read()?;
+        self.venue_read()?;
         Ok(self.venue().position().map(|position| HeldPosition {
             position: position.clone(),
             protection: self.working(Order::is_protective),

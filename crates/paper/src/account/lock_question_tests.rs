@@ -66,7 +66,7 @@ fn every_door_asks_once_with_its_kind_side_and_quantities() {
     let order_stop = |id| QuestionKind::StopLoosened(BracketTarget::Order(id));
     let position_stop = |_: OrderId| STOP_LOOSENED;
     type Kind = fn(OrderId) -> QuestionKind;
-    let cases: [(&str, Door, Kind, Side, i64); 17] = [
+    let cases: [(&str, Door, Kind, Side, i64); 19] = [
         (
             "a market buy",
             |account| account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)),
@@ -217,6 +217,29 @@ fn every_door_asks_once_with_its_kind_side_and_quantities() {
             },
             position_stop,
             Buy,
+            2,
+        ),
+        (
+            "the position's stop taken off by a strategy",
+            |account| {
+                let command = Command::SetBracket {
+                    stop_loss: None,
+                    take_profit: None,
+                };
+                by_strategy(account, command)
+            },
+            position_stop,
+            Buy,
+            2,
+        ),
+        (
+            "an order as big as the position beside a close on its way",
+            |account| {
+                let _ = account.close_position();
+                account.market(Side::Sell, Decimal::from(100), Bracket::none(), &env(2))
+            },
+            entry,
+            Sell,
             2,
         ),
         (
@@ -658,6 +681,69 @@ fn an_unanswered_entry_is_listed_and_a_close_only_counted() {
     assert_eq!(asked.unanswered_others, Ok(1));
 }
 
+/// An order whose answer was lost may be live and is on no list; the position
+/// still reads.
+#[test]
+fn an_order_in_doubt_makes_the_orders_unknown() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+    let dir = ScratchDir::new("lock-question-doubt");
+    let (account, _lock, script) = long_on(&dir, TradeMode::Demo);
+    let mut account = recording(account);
+    let stop = |price| Some(Decimal::from(price));
+    assert!(account.set_position_bracket(stop(9_990), None).is_ok());
+    script.borrow_mut().reconcile.mismatches.push(Mismatch {
+        symbol: "LOCKX".to_owned(),
+        ticket: None,
+        kind: MismatchKind::OrderInDoubt {
+            tag: "q7".to_owned(),
+            price: None,
+            side: Side::Buy,
+            volume: Decimal::from(3),
+        },
+    });
+    assert!(account.set_position_bracket(stop(9_980), None).is_ok());
+    let asked = only(&mut account, "in doubt");
+    let doubt = || Some(Unknown::OrderInDoubt);
+    assert_eq!(asked.working.err(), doubt());
+    assert_eq!(asked.unanswered_entries.err(), doubt());
+    assert_eq!(asked.unanswered_others.err(), doubt());
+    assert!(asked.position.expect("read").is_some());
+}
+
+/// Numbers no market has are the venue's to answer, recording or not.
+#[test]
+fn numbers_at_the_edge_of_the_type_never_panic() {
+    for on in [false, true] {
+        let dir = ScratchDir::new("lock-question-edge");
+        let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
+        account.record_lock_questions(on);
+        account.seed(&print(0, 100));
+        let bracket = rungs([Some(90), Some(85)]);
+        let intent = OrderIntent::market(Side::Buy, Decimal::TWO).with_bracket(bracket);
+        assert!(account.try_place_intent(intent).is_ok());
+        account.on_trade(&print(1, 100));
+        let mut orders = account.working_orders().iter();
+        let id = orders
+            .find(|order| order.role == OrderRole::StopLoss)
+            .expect("a rung")
+            .id;
+        for price in [Decimal::MIN, Decimal::MAX] {
+            let _ = account.amend_order_price(id, price);
+            let stop_loss = Some(price);
+            let command = Command::SetBracket {
+                stop_loss,
+                take_profit: None,
+            };
+            let _ = account.apply_strategy_command(command);
+        }
+        for price in [90, 89, 88] {
+            let mut intent = OrderIntent::market(Side::Buy, Decimal::MAX);
+            (intent.kind, intent.price) = (EntryKind::Limit, Some(Decimal::from(price)));
+            assert!(account.try_place_intent(intent).is_ok());
+        }
+    }
+}
+
 #[test]
 fn the_queue_keeps_the_newest_and_counts_what_it_dropped() {
     let dir = ScratchDir::new("lock-question-bound");
@@ -687,6 +773,7 @@ enum Step {
     Rest(bool, EntryKind, i64, i64, Bracket),
     Named(bool, i64, Option<i64>, Bracket),
     Strategy(bool, i64, Bracket),
+    StrategyStop(Option<i64>),
     Reverse(Bracket),
     Reprice(usize, i64),
     OrderStop(usize, Bracket),
@@ -719,6 +806,7 @@ fn a_step() -> impl Strategy<Value = Step> {
         2 => (side(), size(), prop::option::of(at()), a_bracket())
             .prop_map(|(buy, size, at, b)| Step::Named(buy, size, at, b)),
         1 => (side(), size(), a_bracket()).prop_map(|(buy, size, b)| Step::Strategy(buy, size, b)),
+        1 => prop::option::of(80_i64..=120).prop_map(Step::StrategyStop),
         2 => a_bracket().prop_map(Step::Reverse),
         2 => (0_usize..6, at()).prop_map(|(which, at)| Step::Reprice(which, at)),
         2 => (0_usize..6, a_bracket()).prop_map(|(which, b)| Step::OrderStop(which, b)),
@@ -764,6 +852,13 @@ fn take(account: &mut PaperAccount, step: Step, count: u64) -> String {
                 side,
                 quantity,
                 bracket,
+            };
+            format!("{:?}", account.apply_strategy_command(command))
+        }
+        Step::StrategyStop(stop) => {
+            let command = Command::SetBracket {
+                stop_loss: stop.map(price),
+                take_profit: None,
             };
             format!("{:?}", account.apply_strategy_command(command))
         }

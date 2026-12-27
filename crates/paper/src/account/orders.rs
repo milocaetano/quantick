@@ -443,7 +443,8 @@ impl PaperAccount {
 
     /// The lock's word on a strategy's command: its entries and its
     /// reprices as any entry, an entry trimmed in place to the size
-    /// allowed, and a working order's bracket as any bracket edit;
+    /// allowed, and a working order's bracket as any bracket edit; the
+    /// position's bracket goes unjudged, its question kept;
     /// anything else never waits (`None`). No toast on a
     /// refusal — a strategy acts on every print, and the venue's answer is
     /// its refusal.
@@ -472,6 +473,13 @@ impl PaperAccount {
                 bracket,
             } => (*side, quantity, *trigger, *bracket),
             Command::ModifyOrder { id, price } => return self.lock_reprice(*id, *price).map(Some),
+            Command::SetBracket {
+                stop_loss,
+                take_profit,
+            } => {
+                let bracket = Bracket::whole(*stop_loss, *take_profit);
+                return Ok(Some(self.strategy_bracket(&bracket)));
+            }
             Command::SetOrderBracket { id, bracket } => {
                 return self.lock_rebracket(*id, bracket).map(Some);
             }
