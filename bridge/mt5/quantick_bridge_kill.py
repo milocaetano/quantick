@@ -459,7 +459,8 @@ class KillSwitch:
                     close.tries, close.filled = 1, True
                 close.shape, close.since = shape_of(position), now
             if position is not None and close.order not in listed:
-                close.order = next((int(o.ticket) for o in orders if self.closes(o, position)), close.order)
+                others = {c.order for c in self.closing.values() if c is not close}
+                close.order = next((int(o.ticket) for o in orders if int(o.ticket) not in others and self.closes(o, position)), close.order)
             if close.order in listed:
                 if not close.seen:
                     # Known now: from here on it rests like any other.
@@ -482,9 +483,11 @@ class KillSwitch:
 
     def too_much(self, orders, position, close: Close, book: tuple) -> bool:
         """Whether what is listed would turn the position, which something else
-        made smaller. On a hedging account one that names none may be another's."""
-        listed = (o for o in orders if int(o.ticket) == close.order or not book[2] and position is not None and self.closes(o, position))
-        return position is not None and sum(float(o.volume_current) for o in listed) > float(position.volume) + 1e-9
+        made smaller. On a hedging account a close turns none."""
+        if position is None or book[2]:
+            return False
+        listed = (o for o in orders if int(o.ticket) == close.order or self.closes(o, position))
+        return sum(float(o.volume_current) for o in listed) > float(position.volume) + 1e-9
 
     def closes(self, order, position) -> bool:
         """Whether `order` is a close of `position` that names it. A terminal may

@@ -1187,6 +1187,39 @@ def test_a_listed_close_for_more_than_is_open_is_cancelled_at_once():
     check("what is left is closed, and never more", min(nets) == 0 == nets[-1] and broker.taken == [(0, 2.0), (6, 2.0), (14, 1.0)], (broker.taken, nets))
 
 
+def test_which_listed_closes_count_as_too_much():
+    words = {"position_id": 0, "comment": kill_module.COMMENT}
+    named = {"position_id": 77, "comment": ""}
+    for name, hedges, marks, cancelled in (
+        ("two that name nobody, netting", 0, words, [500, 501]),
+        ("two that name it, netting", 0, named, [500, 501]),
+        ("one for each of two positions that name nobody, hedging", 2, words, []),
+    ):
+        broker = FakeBroker()
+        broker.account.margin_mode = hedges
+        broker.positions = [held(77), held(78)][: 2 if hedges else 1]
+        broker.orders = [ns(**{**vars(order(ticket, kind=1)), "volume_current": 2.0}, **marks) for ticket in (500, 501)]
+        s = latched_session(broker, None)
+        book = kill_module.book_of(broker)
+        for ticket, position in zip((500, 501), broker.positions):
+            shape = kill_module.shape_of(position)
+            s.kill.closing[kill_module.close_key(book, position)] = kill_module.Close(ticket, shape, kill_module.time.monotonic(), position=int(position.ticket))
+        s.answer(HALT)
+        s.kill.sweep(broker)
+        check(name, [t.get("order") for t in broker.sent] == cancelled, broker.sent)
+
+
+def test_on_a_hedging_account_a_listed_close_is_not_taken_for_another_positions():
+    broker = FakeBroker()
+    broker.account.margin_mode = 2
+    broker.positions = [held(77, volume=4.0), held(78, volume=2.0)]
+    real, line = broker.order_send, ns(**vars(order(577, kind=1)), position_id=0, comment=kill_module.COMMENT)
+    broker.order_send = lambda trade: real(trade) and ns(retcode=10009, comment="", order=500 + trade.get("position", 0), deal=0, volume=0.0, price=0.0)
+    line.volume_current = 4.0
+    sent = swept_for(8, broker, lambda second: setattr(broker, "orders", [line] if 0 < second < 4 else []))
+    check("the one not listed waits its 6 s", [at for at, t in sent if t.get("position") == 78] == [0, 6], sent)
+
+
 def test_the_next_bridge_waits_for_a_close_the_last_one_left_listed():
     """The last one ends in the second in which the close is off the list and
     the position does not show its fill yet, or while it is still listed."""
