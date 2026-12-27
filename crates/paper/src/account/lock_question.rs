@@ -93,7 +93,8 @@ pub struct LockQuestion {
     pub working: Result<Vec<Order>, Unknown>,
     /// The entries sent and not answered, resting ones included.
     pub unanswered_entries: Result<Vec<Order>, Unknown>,
-    /// How many other actions are not answered, a close on its way included.
+    /// How many other actions that may change the position are not answered: a
+    /// close on its way, never a price or a stop on its way to change.
     pub unanswered_others: Result<usize, Unknown>,
     pub day: Result<AssetDay, Unknown>,
     /// The time the host told the trading lock last.
