@@ -1,4 +1,5 @@
 use super::*;
+use crate::footprint_style::FootprintStyle;
 
 fn facts() -> LegendFacts<'static> {
     LegendFacts {
@@ -43,7 +44,36 @@ fn a_hand_over_and_the_filters_are_spoken() {
     });
     assert_eq!(
         text,
-        "footprint · cluster → bidask · sell|buy · rows 10 · min qty 20 \
+        "footprint · cluster > bidask · sell|buy · rows 10 · min qty 20 \
              · map hidden behind the bars · strongest 24 zones"
     );
+}
+
+/// `ui-egui` tests that the label font draws `·` and `×`; every font draws ASCII.
+#[test]
+fn the_note_writes_only_characters_the_label_font_has() {
+    for drawn in FootprintStyle::ALL {
+        for level in [
+            DetailLevel::Off,
+            DetailLevel::Profile,
+            DetailLevel::Detailed,
+        ] {
+            let text = legend_text(&LegendFacts {
+                requested_style: "auto",
+                drawn_style: drawn.id(),
+                detailed_legend: drawn.detailed_legend(),
+                level,
+                min_qty: Decimal::from(20),
+                heat_cells: true,
+                aggregated_any: true,
+                side_inferred: true,
+                plate_over_map: true,
+                capped: true,
+                zone_cap: Some(24),
+                ..facts()
+            });
+            let known = |glyph: char| glyph.is_ascii() || matches!(glyph, '·' | '×');
+            assert!(text.chars().all(known), "{text}");
+        }
+    }
 }

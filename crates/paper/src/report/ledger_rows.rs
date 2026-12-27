@@ -8,7 +8,7 @@ use super::sessions::{
     place_session_rows, session_title, source_word, span_of,
 };
 use super::snapshot::OpenRow;
-use crate::format::{exit_reason_word, position_word};
+use crate::format::{Prices, exit_reason_word, position_word};
 use crate::pnl::{PnlReader, SymbolPnl};
 use quantick_engine::Side;
 use quantick_engine::civil::fmt_duration;
@@ -105,6 +105,7 @@ impl<'a> TradeWords<'a> {
             facts.push(tags.clone());
         }
         let pnl = meta.pnl.closed_split(trade);
+        let prices = Prices::of_trades(item.exits.iter().map(|exit| exit.trade));
         let mut hover = Vec::new();
         if grouped {
             hover.push(format!(
@@ -125,8 +126,8 @@ impl<'a> TradeWords<'a> {
             ),
             route: format!(
                 "{} → {}",
-                display_decimal(trade.entry_price),
-                display_decimal(trade.exit_price)
+                prices.average(trade.entry_price),
+                prices.average(trade.exit_price)
             ),
             symbol: shown_symbol(item.symbol, chart),
             source: meta.source,
@@ -246,7 +247,7 @@ impl Exit<'_> {
         let mut text = format!(
             "out {} → {} · {}",
             display_decimal(trade.quantity),
-            display_decimal(trade.exit_price),
+            Prices::of_trades([trade]).average(trade.exit_price),
             clock_second(trade.closed_ms, tz)
         );
         if !tags.is_empty() {

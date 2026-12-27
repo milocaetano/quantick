@@ -9,6 +9,7 @@ use rust_decimal::Decimal;
 use super::session_edit::{SessionEditError, resolve};
 use super::sessions::SessionKey;
 use super::{HistoryRow, LoadedHistory, SourceFilter, journals, positions};
+use crate::rates::{RateStore, read_store, store_path};
 
 /// Which book a day or tag report reads. Simulator and broker results are
 /// never summed into one figure.
@@ -172,11 +173,14 @@ pub struct PreparedReport {
     pub receipt: ReportReceipt,
     pub history: LoadedHistory,
     pub symbols: Vec<String>,
+    /// The rates store beside this journal, for a merge.
+    pub rates: RateStore,
 }
 
 /// Resolves the request against the journal under `dir` and counts what it
 /// admits. A session must be readable (and hold a trade on its day, when one
-/// is given); a day or tag scope must admit at least one trade.
+/// is given); a day or tag scope must admit at least one trade, and one that
+/// admits none while a file or folder went unread says so instead of "no trade".
 pub fn prepare(
     dir: &Path,
     mut request: ReportRequest,
@@ -219,7 +223,12 @@ pub fn prepare(
     }
     let title = request.title(&history, tz);
     if tally.count == 0 && !matches!(request, ReportRequest::Session { .. }) {
-        return Err(SessionEditError::EmptyScope(title));
+        return Err(match history.scan_warning() {
+            Some(warning) if history.unreadable_files > 0 => {
+                SessionEditError::IncompleteScan(title, warning)
+            }
+            _ => SessionEditError::EmptyScope(title),
+        });
     }
     Ok(PreparedReport {
         receipt: ReportReceipt {
@@ -230,5 +239,6 @@ pub fn prepare(
         },
         history,
         symbols: journals::symbols(dir),
+        rates: read_store(&store_path(dir)),
     })
 }
