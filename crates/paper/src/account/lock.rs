@@ -6,15 +6,19 @@
 //! the account trades; every close is counted as it is journaled. An order
 //! that only reduces the position, a close and a cancel never ask; what a
 //! close on its way takes off is gone for that, so an opposite order beside one
-//! that may open the other side asks as the entry it is. A
-//! protective-leg edit asks only when it loosens: a working entry's new stop
-//! is judged by the stop rules alone when it is removed or moved farther
-//! from the order's price (`PaperAccount::lock_rebracket`), and the open
-//! position's set as one bracket from its average entry, from the card or
-//! a chart drag of its legs (`PaperAccount::lock_position_stop`); a tighter
-//! stop and a target never ask, so no pause or day loss stands in the way
-//! of protection. An entry over the size the lock
-//! allows goes at that size ([`Admit`]); a working order's reprice cannot
+//! that may open the other side asks as the entry it is.
+//!
+//! A protective-leg edit asks only when it loosens, and then the stop rules
+//! alone: no pause or day loss stands in the way of protection. A working
+//! entry's stop is measured from the order's price
+//! (`PaperAccount::lock_rebracket`), the open position's from its average
+//! entry: set as one bracket from the card or a chart drag of its legs
+//! (`PaperAccount::lock_position_stop`), or a ladder's own stop moved by its
+//! price (`PaperAccount::lock_moved_leg`). A tighter stop and a target never
+//! ask.
+//!
+//! An entry over the size the lock allows goes at that size ([`Admit`]); a
+//! working order's reprice cannot
 //! change its size, so it is refused instead. The account tells the lock its
 //! open result through its seat before every judgement and on every print
 //! and poll (`auto_flatten.rs`).
@@ -214,7 +218,9 @@ impl PaperAccount {
     /// anything but the other side of the open position, at no more than
     /// what is left of it once every close on its way and every order on that
     /// side already working or in flight — `except` the one being judged — has
-    /// filled. An unknown size is treated as growing.
+    /// filled. The position's own stops and targets are not ahead of it: they
+    /// close, never open, and moving one never grows. An unknown size is
+    /// treated as growing.
     #[must_use]
     pub fn grows_exposure(
         &self,
@@ -225,22 +231,14 @@ impl PaperAccount {
         let (Some(open), Some(quantity)) = (self.venue().position(), quantity) else {
             return true;
         };
-        open.side == side
-            || quantity + self.pending(side, except, |_| true) > self.kept(open, except)
+        let mut legs = (self.venue().working_orders().iter()).filter(|order| order.is_protective());
+        !legs.any(|leg| Some(leg.id) == except)
+            && (open.side == side || quantity + self.pending(side, except) > self.kept(open))
     }
 
-    /// What of `open` no close on its way takes off, for judging a new order or
-    /// `except`. A ladder's own stop or target takes nothing off that a close
-    /// took: beside one it is judged by all that is held.
-    fn kept(&self, open: &Position, except: Option<OrderId>) -> Decimal {
-        let leg = (self.venue().working_orders().iter())
-            .any(|order| Some(order.id) == except && order.is_protective());
-        let closing = if leg {
-            Decimal::ZERO
-        } else {
-            self.venue().closing()
-        };
-        open.quantity.saturating_sub(closing)
+    /// What of `open` no close on its way takes off.
+    fn kept(&self, open: &Position) -> Decimal {
+        open.quantity.saturating_sub(self.venue().closing())
     }
 
     /// The lock's word on an order of `quantity` on `side` at `reference`,
@@ -304,13 +302,17 @@ impl PaperAccount {
     /// The lock's word on moving working order `id` to `price`: judged as
     /// the entry it becomes there, its stop measured from the new price,
     /// when it would grow exposure. A working order keeps its size, so one
-    /// the lock would trim is refused.
+    /// the lock would trim is refused. A ladder's own leg is no entry
+    /// ([`Self::lock_moved_leg`]).
     pub(super) fn lock_reprice(&self, id: OrderId, price: Decimal) -> LockGate {
         let orders = self.venue().working_orders();
         let Some(order) = orders.iter().find(|order| order.id == id) else {
             // Gone already: nothing to judge, and a reprice sends no quantity.
             return Ok(Admit::whole(Decimal::ZERO));
         };
+        if order.is_protective() {
+            return self.lock_moved_leg(order, price);
+        }
         let stop = stop_points(&order.bracket, Away::Around(price));
         let mut admit = self.judge_entry(order.side, order.quantity, Some(id), stop)?;
         match admit.note {
@@ -323,10 +325,6 @@ impl PaperAccount {
                     note.sentence,
                 ),
             }),
-            _ if order.is_protective() => {
-                admit.question = self.moved_stop_question(order, price);
-                Ok(admit)
-            }
             _ => {
                 admit.question = self.lock_question(
                     QuestionKind::Reprice(id),
@@ -340,27 +338,53 @@ impl PaperAccount {
         }
     }
 
-    /// The question of a ladder's own stop moved to `price`, when that is
-    /// farther on the position's loss side; the lock itself judges no such
-    /// move by the stop rules.
-    fn moved_stop_question(&self, leg: &Order, price: Decimal) -> Option<Box<LockQuestion>> {
-        let open = self.venue().position()?;
+    /// The lock's word on moving a ladder's own `leg` to `price`: a stop moved
+    /// farther on the position's loss side is judged as the position's whole
+    /// stop is, at its own new distance. A tighter stop and a target never ask.
+    fn lock_moved_leg(&self, leg: &Order, price: Decimal) -> LockGate {
+        let position = self.venue().position();
+        let Some(open) = position.filter(|_| leg.role == OrderRole::StopLoss) else {
+            return Ok(Admit::whole(leg.quantity));
+        };
         let away = Away::Losing(open.side, open.avg_price);
-        if leg.role != OrderRole::StopLoss || away.of(price) <= away.of(leg.price?) {
-            return None;
+        if (leg.price).is_none_or(|from| away.of(price) <= away.of(from)) {
+            return Ok(Admit::whole(leg.quantity));
         }
         let part = ExitPart {
             quantity: Some(leg.quantity),
             stop_loss: Some(price),
             take_profit: None,
         };
-        self.lock_question(
-            QuestionKind::StopLoosened(BracketTarget::Order(leg.id)),
-            open.side,
-            (leg.quantity, leg.quantity),
-            open.avg_price,
-            &Bracket::ladder(&[part]).ok()?,
-        )
+        // A whole stop beside the ladder closes all of it no farther than there.
+        let whole = open.stop_loss.map(|stop| away.of(stop));
+        let points = whole.map_or(away.of(price), |whole| whole.min(away.of(price)));
+        let mut admit = self.judge_held_stop(open, Some(points))?;
+        admit.question = Bracket::ladder(&[part]).ok().and_then(|bracket| {
+            self.lock_question(
+                QuestionKind::StopLoosened(BracketTarget::Order(leg.id)),
+                open.side,
+                (leg.quantity, leg.quantity),
+                open.avg_price,
+                &bracket,
+            )
+        });
+        Ok(admit)
+    }
+
+    /// The stop rules' word on a stop `stop_points` away from the average
+    /// entry of `open`, at its whole size.
+    fn judge_held_stop(&self, open: &Position, stop_points: Option<Decimal>) -> LockGate {
+        let Some(lock) = self.told_lock() else {
+            return Ok(Admit::whole(open.quantity));
+        };
+        let entry = Entry {
+            quantity: open.quantity,
+            reducing: Decimal::ZERO,
+            held: Decimal::ZERO,
+            exposure: open.quantity,
+            stop_points,
+        };
+        gate(open.quantity, lock.judge_stop(self.lock_at(), &entry))
     }
 
     /// The lock's word on giving working order `id` `bracket`: when it
@@ -406,7 +430,7 @@ impl PaperAccount {
         let Some(open) = self.venue().position() else {
             return Ok(Admit::whole(Decimal::ZERO));
         };
-        let (quantity, away) = (open.quantity, Away::Losing(open.side, open.avg_price));
+        let away = Away::Losing(open.side, open.avg_price);
         let to = Bracket::whole(bracket.stop_loss(), None);
         // A whole stop the position holds covers every rung; without one,
         // the rungs are what guards it.
@@ -415,21 +439,11 @@ impl PaperAccount {
             None => self.position_bracket(open),
         };
         let question = self.position_stop_question(bracket);
-        let lock = self.told_lock().filter(|_| loosens(&from, &to, away));
-        let Some(lock) = lock else {
-            return Ok(Admit {
-                question,
-                ..Admit::whole(quantity)
-            });
+        let admit = if loosens(&from, &to, away) {
+            self.judge_held_stop(open, stop_points(&to, away))?
+        } else {
+            Admit::whole(open.quantity)
         };
-        let entry = Entry {
-            quantity,
-            reducing: Decimal::ZERO,
-            held: Decimal::ZERO,
-            exposure: quantity,
-            stop_points: stop_points(&to, away),
-        };
-        let admit = gate(quantity, lock.judge_stop(self.lock_at(), &entry))?;
         Ok(Admit { question, ..admit })
     }
 
@@ -498,8 +512,7 @@ impl PaperAccount {
         let reducing = open
             .filter(|open| open.side != side)
             .map_or(Decimal::ZERO, |open| {
-                (self.kept(open, except) - self.pending(side, except, |_| true))
-                    .clamp(Decimal::ZERO, quantity)
+                (self.kept(open) - self.pending(side, except)).clamp(Decimal::ZERO, quantity)
             });
         let entry = Entry {
             quantity,
@@ -541,26 +554,21 @@ impl PaperAccount {
     }
 
     /// The position on `side` once an order of `quantity` there fills, with
-    /// every other order on that side working or in flight — `except` the
+    /// every other entry on that side working or in flight — `except` the
     /// one being judged — filled before it, and every close on its way when it
     /// is the other side.
     fn exposure_after(&self, side: Side, quantity: Decimal, except: Option<OrderId>) -> Decimal {
-        let filled = quantity + self.pending(side, except, |_| true);
+        let filled = quantity + self.pending(side, except);
         match self.venue().position() {
             Some(open) if open.side == side => open.quantity + filled,
-            Some(open) => (filled - self.kept(open, except)).max(Decimal::ZERO),
+            Some(open) => (filled - self.kept(open)).max(Decimal::ZERO),
             None => filled,
         }
     }
 
-    /// The quantity of every order on `side` working or in flight that
-    /// `counts`, but `except`.
-    pub(super) fn pending(
-        &self,
-        side: Side,
-        except: Option<OrderId>,
-        counts: fn(&Order) -> bool,
-    ) -> Decimal {
+    /// The quantity of every entry on `side` working or in flight, but
+    /// `except`.
+    pub(super) fn pending(&self, side: Side, except: Option<OrderId>) -> Decimal {
         let venue = self.venue();
         let mut in_flight = Vec::new();
         venue.in_flight_entries(&mut in_flight);
@@ -568,7 +576,8 @@ impl PaperAccount {
             .into_iter()
             .filter_map(|id| venue.in_flight_entry(id));
         (venue.working_orders().iter().chain(in_flight))
-            .filter(|order| order.side == side && Some(order.id) != except && counts(order))
+            .filter(|order| !order.is_protective())
+            .filter(|order| order.side == side && Some(order.id) != except)
             .map(|order| order.quantity)
             .fold(Decimal::ZERO, Decimal::saturating_add)
     }

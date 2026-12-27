@@ -226,7 +226,13 @@ const STRATEGY: Send = |account, side, quantity| {
 /// Four held on `side`, at a broker or on the simulator. No entry goes: the day
 /// is locked, or, as that lock is never only a warning, none has the stop a rule
 /// warns about.
-fn four_held(dir: &ScratchDir, mode: LockMode, side: Side, broker: bool) -> PaperAccount {
+fn four_held(
+    dir: &ScratchDir,
+    mode: LockMode,
+    side: Side,
+    broker: bool,
+    bracket: Bracket,
+) -> PaperAccount {
     let mut rules = LockRules {
         mode,
         ..LockRules::default()
@@ -238,7 +244,8 @@ fn four_held(dir: &ScratchDir, mode: LockMode, side: Side, broker: bool) -> Pape
         account.attach_broker(crate::fake_broker::broker(TradeMode::Demo).0);
         account.seed(&print(0, 100));
     }
-    assert!(NAMED(&mut account, side, 4));
+    let four = OrderIntent::market(side, Decimal::from(4)).with_bracket(bracket);
+    account.try_place_intent(four).expect("nothing stands yet");
     account.on_trade(&print(1, 100));
     if mode == LockMode::Refuse {
         lock.lock_now(account.lock_at()).expect("a date is told");
@@ -273,10 +280,19 @@ fn an_opposite_order_beside_a_close_goes_only_for_what_the_close_leaves() {
                 if broker && door == "strategy" {
                     continue; // It trades the simulator only.
                 }
-                for mode in [LockMode::Refuse, LockMode::Warn] {
-                    let name = format!("{closes:?} {quantity} {side:?} {door} {mode:?} {broker}");
+                // Its own stops and targets close, and change nothing.
+                let laddered = held_ladder(side, 2, true);
+                for (mode, bracket) in [
+                    (LockMode::Refuse, Bracket::none()),
+                    (LockMode::Refuse, laddered),
+                    (LockMode::Warn, Bracket::none()),
+                    (LockMode::Warn, laddered),
+                ] {
+                    let name = format!(
+                        "{closes:?} {quantity} {side:?} {door} {mode:?} {broker} {bracket:?}"
+                    );
                     let dir = ScratchDir::new("account-lock-closing");
-                    let mut account = four_held(&dir, mode, side, broker);
+                    let mut account = four_held(&dir, mode, side, broker, bracket);
                     for close in closes {
                         let _ = match close {
                             None => account.close_position(),
@@ -305,12 +321,200 @@ fn an_opposite_order_beside_a_close_goes_only_for_what_the_close_leaves() {
     }
 }
 
+/// Two parts of `size`, for a long at 100: stops at 95 and 97, and with
+/// `targets` those at 110 and 120. A short has them mirrored.
+fn held_ladder(side: Side, size: i64, targets: bool) -> Bracket {
+    let at = |level: i64| {
+        Decimal::from(if side == Side::Buy {
+            level
+        } else {
+            200 - level
+        })
+    };
+    let part = |stop, target| quantick_trading::ExitPart {
+        quantity: Some(Decimal::from(size)),
+        stop_loss: Some(at(stop)),
+        take_profit: targets.then(|| at(target)),
+    };
+    Bracket::ladder(&[part(95, 110), part(97, 120)]).expect("two parts")
+}
+
+/// A ladder keeps its stops as working orders, moved by their price: one is
+/// judged as the position's whole stop is, whatever the day holds and whatever
+/// else the ladder has.
+#[test]
+fn a_ladders_own_stop_is_held_to_the_stop_rules_only_when_it_moves_farther() {
+    // The price printed last, a leg's level, where it goes, and how far that is
+    // when it is farther than the rule allows; for a long at 100.
+    let rows = [
+        (100, 95, 96, None),
+        (100, 95, 92, None),
+        (100, 95, 60, Some(40)),
+        (100, 97, 89, Some(11)),
+        // Trailed past the entry it risks nothing, so back to it is no farther.
+        (109, 95, 105, None),
+        (109, 105, 102, None),
+        (109, 105, 98, None),
+        (109, 105, 60, Some(40)),
+        (100, 110, 115, None),
+    ];
+    let doors = [(Side::Buy, false), (Side::Sell, false), (Side::Buy, true)];
+    for (targets, (side, broker)) in [true, false]
+        .into_iter()
+        .flat_map(|targets| doors.map(|door| (targets, door)))
+    {
+        for (mode, by_strategy) in [
+            (LockMode::Refuse, false),
+            (LockMode::Refuse, true),
+            (LockMode::Warn, false),
+        ] {
+            if broker && by_strategy {
+                continue; // It trades the simulator only.
+            }
+            let dir = ScratchDir::new("account-lock-ladder-leg");
+            let mut rules = LockRules {
+                mode,
+                ..LockRules::default()
+            };
+            rules.stop.enabled = true;
+            rules.stop.max_points_per_contract = Decimal::TEN;
+            for (mark, from, to, too_far) in rows {
+                if from == 110 && !targets {
+                    continue;
+                }
+                let name = format!("{mark} {from} to {to} {side:?} {broker} {mode:?} {targets}");
+                let (mut account, lock) = account_under(&dir, rules.clone());
+                account.set_lock_asset("LOCKX");
+                if broker {
+                    account.attach_broker(crate::fake_broker::broker(TradeMode::Demo).0);
+                    account.seed(&print(0, 100));
+                }
+                let level = |level: i64| {
+                    if side == Side::Buy {
+                        level
+                    } else {
+                        200 - level
+                    }
+                };
+                let held = OrderIntent::market(side, Decimal::TWO);
+                let held = held.with_bracket(held_ladder(side, 1, targets));
+                account.try_place_intent(held).expect("within the rules");
+                account.on_trade(&print(1, 100));
+                lock.lock_now(account.lock_at()).expect("a date is told");
+                account.on_trade(&print(2, level(mark)));
+                let leg = |account: &PaperAccount, at: i64| {
+                    let mut orders = account.working_orders().iter();
+                    let at = Some(Decimal::from(level(at)));
+                    orders.find(|leg| leg.price == at).map(|leg| leg.id)
+                };
+                if from == 105 {
+                    let id = leg(&account, 95).expect("the farther stop");
+                    let _ = account.amend_order_price(id, Decimal::from(level(105)));
+                }
+                let id = leg(&account, from).unwrap_or_else(|| panic!("no leg: {name}"));
+                let _ = account.take_toast();
+                let price = Decimal::from(level(to));
+                let events = if by_strategy {
+                    account.apply_strategy_command(Command::ModifyOrder { id, price })
+                } else {
+                    account.amend_order_price(id, price)
+                };
+                let goes = too_far.is_none() || mode == LockMode::Warn;
+                let moved = matches!(events[..], [VenueEvent::Updated(_)]);
+                assert_eq!(moved, goes, "{name}: {events:?}");
+                assert_eq!(leg(&account, to), goes.then_some(id), "{name}");
+                let toast = account.take_toast().unwrap_or_default();
+                let said = too_far.filter(|_| !by_strategy);
+                let said = said.map(|away| format!("stop is {away} pts away per contract"));
+                match said {
+                    Some(said) => assert!(toast.contains(&said), "{name}: {toast}"),
+                    None => assert!(!toast.contains("stop"), "{name}: {toast}"),
+                }
+            }
+        }
+    }
+}
+
+/// A whole stop beside the ladder closes everything, however far a rung goes.
+#[test]
+fn a_rung_moved_behind_a_whole_stop_is_judged_at_the_whole_stop() {
+    let dir = ScratchDir::new("account-lock-ladder-whole");
+    let mut account = locked_after(&dir, RouteDay::default(), |account| {
+        let whole = Bracket::whole(Some(Decimal::from(98)), None);
+        let first = OrderIntent::market(Side::Buy, Decimal::ONE).with_bracket(whole);
+        account.try_place_intent(first).expect("no lock yet");
+        account.on_trade(&print(1, 100));
+        let rungs = OrderIntent::market(Side::Buy, Decimal::TWO);
+        let rungs = rungs.with_bracket(ladder([Some(99), Some(98)]));
+        account.try_place_intent(rungs).expect("no lock yet");
+        account.on_trade(&print(2, 100));
+    });
+    let mut orders = account.working_orders().iter();
+    let rung = orders.find(|leg| leg.price == Some(Decimal::from(99)));
+    let id = rung.expect("the first rung").id;
+    let events = account.amend_order_price(id, Decimal::from(60));
+    assert!(!events.is_empty(), "{:?}", account.take_toast());
+}
+
+/// Long 2 with 20 points left for the day: 9 points away fits, 11 does not.
+#[test]
+fn a_ladders_stop_moved_farther_is_held_to_what_is_left_of_the_day() {
+    let dir = ScratchDir::new("account-lock-ladder-day");
+    let mut rules = LockRules::default();
+    rules.daily_loss.enabled = true;
+    rules.daily_loss.limit_points = Decimal::from(20);
+    rules.daily_loss.contract_margin_points = Decimal::ONE;
+    rules.daily_loss.final_contract_points = Decimal::ONE;
+    rules.auto_flatten.overshoot_points = Decimal::ZERO;
+    let (mut account, _lock) = account_under(&dir, rules);
+    let long = OrderIntent::market(Side::Buy, Decimal::TWO);
+    let long = long.with_bracket(held_ladder(Side::Buy, 1, true));
+    account.try_place_intent(long).expect("it fits");
+    account.on_trade(&print(1, 100));
+    let mut legs = account.working_orders().iter();
+    let leg = legs.find(|leg| leg.price == Some(Decimal::from(95)));
+    let id = leg.expect("the farther stop").id;
+    for (to, goes) in [(91, true), (92, true), (89, false), (96, true)] {
+        let events = account.amend_order_price(id, Decimal::from(to));
+        assert_eq!(!events.is_empty(), goes, "{to}: {:?}", account.take_toast());
+    }
+}
+
+/// Beside a ladder an opposite entry already working still counts.
+#[test]
+fn beside_a_ladder_opposite_orders_go_for_what_they_leave_together() {
+    for (second, goes) in [(2, true), (3, false)] {
+        let dir = ScratchDir::new("account-lock-ladder-together");
+        let ladder = held_ladder(Side::Buy, 2, true);
+        let mut account = four_held(&dir, LockMode::Refuse, Side::Buy, false, ladder);
+        assert!(RESTING(&mut account, Side::Sell, 2), "it only reduces");
+        assert_eq!(NAMED(&mut account, Side::Sell, second), goes, "{second}");
+    }
+}
+
+/// The size rule counts what an order leaves open, never the ladder it closes.
+#[test]
+fn a_ladder_is_turned_around_at_the_size_allowed() {
+    let dir = ScratchDir::new("account-lock-ladder-reverse");
+    let mut rules = LockRules::default();
+    rules.max_size.enabled = true;
+    let (mut account, _lock) = account_under(&dir, rules);
+    let long = OrderIntent::market(Side::Buy, Decimal::TWO);
+    let long = long.with_bracket(held_ladder(Side::Buy, 1, true));
+    account.try_place_intent(long).expect("two are allowed");
+    account.on_trade(&print(1, 100));
+    assert!(account.try_reverse_position(Bracket::none()).is_ok());
+    account.on_trade(&print(2, 100));
+    let open = account.position_summary().expect("short");
+    assert_eq!((open.side, open.quantity), (Side::Sell, Decimal::TWO));
+}
+
 /// With a close of everything on its way, what no lock may refuse still goes,
 /// and an order that opens is held to its size and its stop whole.
 #[test]
 fn beside_a_close_exits_go_and_an_opposite_order_is_the_entry_it_is() {
     let dir = ScratchDir::new("account-lock-closing-exits");
-    let mut account = four_held(&dir, LockMode::Refuse, Side::Buy, false);
+    let mut account = four_held(&dir, LockMode::Refuse, Side::Buy, false, Bracket::none());
     assert!(RESTING(&mut account, Side::Sell, 4), "it only reduces");
     let id = account.working_orders()[0].id;
     let _ = account.close_position();
