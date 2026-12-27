@@ -1030,7 +1030,22 @@ def test_a_close_quantick_asked_for_holds_back_only_the_sweep_and_not_for_long()
         broker.tell = lambda second: tell(second) if second != 1.5 else (setattr(broker, "net", -2.0), tell(second))
         pressed(broker, {0: [a_close()], half: [HALT]}, 12)
         check(f"closed, opened the other way, halted after {half / 2} s: no wait of six", at == [(0, 77), (closed, 78)] and broker.net == 0, at)
-    broker, at = SlowNetting(0.5), []
+    for opened, net, closed in ((1.0, -2.0, 4.0), (2.5, -2.0, 6.0), (4.0, -2.0, 4.0), (2.5, 2.0, 3.0), (4.0, 2.0, 4.0)):
+        at = []
+        broker = told(SlowNetting(0.5), at)
+        broker.tell = lambda second, tell=broker.tell: tell(second) if second != opened else (setattr(broker, "net", net), tell(second))
+        pressed(broker, {0: [HALT]}, 12)
+        check(f"halted, flat, {net} opened after {opened} s: no wait of six", [second for second, _ in at] == [0, closed] and broker.net == 0, at)
+    for half in (6, 7, 10):
+        at = []
+        broker = told(SlowNetting(0.5), at)
+        broker.order_send = lambda trade, real=broker.order_send: real({**trade, "volume": 1.0})
+        pressed(broker, {0: [HALT], 1: [RESUME], half: [{**HALT, "id": "h-2"}]}, half // 2 + 1)
+        check(f"half filled, resumed, halted after {half / 2} s: closed as soon as before", [second for second, _ in at] == [0, *([half / 2] if half > 6 else [])], at)
+    broker, at = SlowNetting(99), []
+    pressed(told(broker, at), {0: [a_close(), HALT]}, 34)
+    check("asked for and never filled: 3, 6, then 12", [second for second, _ in at] == [0, 3, 9, 21, 33], at)
+    broker, at = SlowNetting(2.5), []
     broker.order_send = lambda trade, real=broker.order_send: at.append(broker.second) or broker.due.append((3.5, -1.0)) or real({**trade, "volume": 1.0}) if not at else at.append(broker.second) or real(trade)
     pressed(broker, {0: [a_close(), HALT]}, 12)
     check("filled in two parts, the last after 3.5 s: one close", at == [0] and broker.net == 0, (at, broker.net))
@@ -1090,7 +1105,7 @@ def test_closes_that_are_not_listed_wait_longer_each_time_until_one_is_refused()
             broker.positions = [held(77) if second < 5 else changed]
 
         sent = swept_for(12, broker, changes)
-        after = {"side": 11, "size": 8, "neither": 6}[name]
+        after = {"side": 8, "size": 8, "neither": 6}[name]
         check(f"the wait counts from when the {name} changed", [at for at, _ in sent] == [0, after], sent)
 
 

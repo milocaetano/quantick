@@ -64,7 +64,7 @@ class Close:
     #: The ticket of the position, and whether a resume came since.
     position: int = 0
     resumed: bool = False
-    #: A part of it, or of one before it, was seen to fill.
+    #: It, one before it or a part was seen to fill, or its wait began short.
     filled: bool = False
 
     def of_another(self, ticket: int) -> bool:
@@ -363,7 +363,7 @@ class KillSwitch:
             before = self.closing.pop(key, None)
             if order or retcode is None or retcode in TAKEN + UNCLEAR:
                 again = before is not None and not before.seen and before.shape == shape
-                self.closing[key] = Close(order, shape, time.monotonic(), before.tries + 1 if again else 1, position=ticket, filled=again and before.filled)
+                self.closing[key] = Close(order, shape, time.monotonic(), before.tries + 1 if again else 1, position=ticket, filled=again and (before.filled or before.asked))
 
     def is_closing(self, book: tuple, position, orders: list) -> bool:
         """Whether a close of `position` may still fill: one held, or one listed
@@ -388,6 +388,8 @@ class KillSwitch:
                 continue
             if position is not None:
                 close.resumed = False  # from here on another ticket is a turn again
+            if close.tries == 1 and (position is None or close.shape != shape_of(position)):
+                close.filled = True  # what is open from here on is not what it was for
             if position is not None and close.shape != shape_of(position):
                 # A fill of this one or of an earlier one: another may follow.
                 if close.shape[0] != int(position.type):
