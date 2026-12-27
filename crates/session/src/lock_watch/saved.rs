@@ -13,7 +13,7 @@ use quantick_stores::StoreError;
 use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::watched_locks::{SavedLock, WatchedLocksFile};
 
-use super::{LockWatch, WatchedLock};
+use super::{LockWatch, NOT_RUN, WatchedLock};
 
 /// The most locks watched at once: every order is asked about by each.
 pub const MAX_WATCHED: usize = 16;
@@ -54,19 +54,25 @@ impl WatchedLocks {
         }
     }
 
-    /// Watch again the locks kept at `path`, and keep every change there.
+    /// Watch again the locks kept at `path`, and keep every change there. Once
+    /// the engine has no thread or core for one, the rest are not tried: each
+    /// would hold the launch for as long.
     pub fn open(&mut self, path: &Path) {
         let (file, locks) = WatchedLocksFile::open(path);
         self.file = Some(file);
+        let mut starved: Option<JsError> = None;
         for saved in locks {
-            match self.watch.load(&saved.script, &saved.source) {
+            let loaded = match &starved {
+                Some(error) => Err(error.clone()),
+                None => self.watch.load(&saved.script, &saved.source),
+            };
+            match loaded {
                 Ok(mut lock) => {
-                    let values: Vec<_> = saved.inputs.iter().map(SavedInput::to_value).collect();
-                    let inputs = &lock.declaration.inputs;
-                    lock.inputs = quantick_indicators::bind_by_position(inputs, &values).values;
+                    take_inputs(&mut lock, &saved);
                     self.watch.put(lock);
                 }
                 Err(error) => {
+                    starved = (error.code == NOT_RUN).then(|| error.clone());
                     tracing::warn!(
                         target: "quantick::app",
                         schema_version = 1_u8,
@@ -95,19 +101,25 @@ impl WatchedLocks {
 
     /// Watch `source`, known as `script`, from the next tick on and after
     /// every restart, with every input at its default; one watched under that
-    /// name already is replaced.
+    /// name already is replaced, and keeps its inputs when the text is the same.
     ///
     /// # Errors
     ///
     /// It is no lock, too many are watched, or it could not be saved.
     pub fn watch(&mut self, script: &str, source: &str) -> Result<&WatchedLock, WatchRefusal> {
-        let lock = self.watch.load(script, source)?;
+        let mut lock = self.watch.load(script, source)?;
         let mut kept = self.kept();
-        let row = saved(&lock);
-        match kept.iter().position(|kept| kept.script == script) {
-            Some(at) => kept[at] = row,
-            None if kept.len() >= MAX_WATCHED => return Err(WatchRefusal::TooMany),
-            None => kept.push(row),
+        match kept.iter_mut().find(|kept| kept.script == script) {
+            Some(kept) => {
+                if kept.source == source {
+                    take_inputs(&mut lock, kept);
+                }
+                *kept = saved(&lock);
+            }
+            None => kept.push(saved(&lock)),
+        }
+        if kept.len() > MAX_WATCHED {
+            return Err(WatchRefusal::TooMany);
         }
         self.save(&kept)?;
         self.broken.retain(|(broken, _)| broken.script != script);
@@ -118,12 +130,17 @@ impl WatchedLocks {
     ///
     /// # Errors
     ///
-    /// The shorter list could not be saved; it is still watched then.
+    /// The list cannot be changed, or the shorter one could not be saved;
+    /// `script` is still watched then.
     pub fn stop(&mut self, script: &str) -> Result<bool, WatchRefusal> {
         let mut kept = self.kept();
         let before = kept.len();
         kept.retain(|kept| kept.script != script);
         if kept.len() == before {
+            // A list that was not read may hold it.
+            if let Some(refusal) = self.file.as_ref().and_then(WatchedLocksFile::refusal) {
+                return Err(refusal.into());
+            }
             return Ok(false);
         }
         self.save(&kept)?;
@@ -164,6 +181,13 @@ impl WatchedLocks {
         let file = self.file.as_ref().ok_or(WatchRefusal::NoFile)?;
         Ok(file.save(locks)?)
     }
+}
+
+/// Give `lock` the inputs `saved` was kept with, as far as they still fit.
+fn take_inputs(lock: &mut WatchedLock, saved: &SavedLock) {
+    let values: Vec<_> = saved.inputs.iter().map(SavedInput::to_value).collect();
+    let inputs = &lock.declaration.inputs;
+    lock.inputs = quantick_indicators::bind_by_position(inputs, &values).values;
 }
 
 fn saved(lock: &WatchedLock) -> SavedLock {

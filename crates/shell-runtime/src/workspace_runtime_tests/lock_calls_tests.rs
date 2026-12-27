@@ -14,7 +14,7 @@ use quantick_paper::PaperAccount;
 use quantick_paper::fake_broker::{TradeMode, broker};
 use quantick_sources::feed_event::FeedEvent;
 use quantick_stores::watched_locks::FILE;
-use quantick_trading::OrderIntent;
+use quantick_trading::{LinkState, OrderIntent};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
@@ -78,7 +78,8 @@ impl Host {
         }
     }
 
-    fn call(&mut self, name: &str, input: &Value) -> Result<Value, String> {
+    /// The answer, or the refusal's words and whether it may be tried again.
+    fn call(&mut self, name: &str, input: &Value) -> Result<Value, (String, bool)> {
         let mut registry: ActionRegistry<Self, Access> = ActionRegistry::new();
         register(&mut registry).expect("docks");
         let actor = ActorContext {
@@ -95,7 +96,7 @@ impl Host {
         let mut access = Access::default();
         let answer = (action.handler)(self, &mut access, &actor, input);
         self.journal.append(&mut access.0);
-        answer.map_err(|error| error.message)
+        answer.map_err(|error| (error.message, error.retryable))
     }
 
     fn account(&mut self) -> &mut PaperAccount {
@@ -224,13 +225,27 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
     assert_eq!(after["answer"]["reason"], "needs a stop of 5", "{after}");
 
     std::fs::remove_file(home.join("library/range.js")).expect("removes");
-    let read = host.call("answers", &json!({})).expect("reads");
-    assert_eq!(read["locks"][0]["file"], "missing");
+    let library = host.library.clone();
+    for (folder, file) in [
+        (library, "missing"),
+        // A folder that cannot be read says nothing of the file.
+        (home.join(FILE).to_string_lossy().into_owned(), "unreadable"),
+    ] {
+        host.library = folder;
+        let read = host.call("answers", &json!({})).expect("reads");
+        assert_eq!(read["locks"][0]["file"], file);
+    }
     let stop = json!({ "script": "range.js" });
     for stopped in [true, false] {
         let answer = host.call("stop", &stop).expect("answers");
         assert_eq!(answer["stopped"], stopped);
     }
+    let kinds: Vec<_> = host.journal.iter().map(|(kind, _)| kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["trade.lock.script.stopped"],
+        "the one that stopped it"
+    );
     assert!(
         Host::open(&home)
             .desk
@@ -259,10 +274,22 @@ fn a_fact_the_broker_cannot_say_is_missing_with_its_reason_and_no_account_is_nam
     }
     host.buy();
     host.prints(5, 1);
-    host.buy();
+    std::cell::RefCell::borrow_mut(&script).link = Some(LinkState::Lost);
+    let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
+    let _ = host.account().try_place_intent(one);
     host.prints(6, 1);
     let answers = host.answers(0, 2);
-    let told = json!(answers).to_string();
+    for (name, why) in [
+        ("step", "no size step is set for this market"),
+        (
+            "position",
+            "the broker cannot say now, as it is not connected",
+        ),
+    ] {
+        assert_eq!(answers[1]["question"][name], json!({ "missing": why }));
+    }
+    let read = host.call("answers", &json!({})).expect("reads");
+    let told = format!("{read} {:?}", host.journal);
     for named in ["9876543", "Somewhere"] {
         assert!(!told.contains(named), "{named} in {told}");
     }
@@ -293,7 +320,7 @@ fn a_call_that_cannot_be_carried_out_says_why() {
         ),
         ("answers", json!({ "limit": 0 }), "1 to 256"),
     ] {
-        let refused = host.call(call, &input).expect_err(call);
+        let (refused, _) = host.call(call, &input).expect_err(call);
         assert!(refused.contains(why), "{call} {input}: {refused}");
     }
     assert!(host.journal.is_empty() && !home.join(FILE).exists());
@@ -308,7 +335,9 @@ fn a_call_that_cannot_be_carried_out_says_why() {
         .to_owned();
     assert!(problem.contains("newer quantick"), "{problem}");
     let refused = host.call("watch", &json!({ "script": "range.js" }));
-    assert_eq!(refused, Err(problem));
+    assert_eq!(refused.expect_err("kept"), (problem.clone(), false));
+    let stop = host.call("stop", &json!({ "script": "range.js" }));
+    assert_eq!(stop.expect_err("it may hold it").0, problem);
     let kept = std::fs::read_to_string(home.join(FILE)).expect("there");
     assert_eq!(kept, "version = 9\n");
 }

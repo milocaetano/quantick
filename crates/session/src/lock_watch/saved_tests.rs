@@ -1,11 +1,12 @@
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use quantick_indicators::InputValue;
 use quantick_stores::watched_locks::FILE;
 
 use super::*;
-use crate::lock_watch::tests::{Engine, REFUSES};
+use crate::lock_watch::tests::{Engine, NO_CORE, REFUSES};
 use crate::scratch::ScratchDir;
 
 fn open(path: &Path) -> WatchedLocks {
@@ -43,6 +44,7 @@ fn a_restart_watches_the_same_texts_with_the_same_inputs() {
     locks
         .set_inputs("a.js", vec![InputValue::Int(7)])
         .expect("watched");
+    locks.watch("a.js", REFUSES).expect("the same text");
     locks.watch("b.js", &edited).expect("the newer text");
     let expected = [
         (
@@ -87,6 +89,28 @@ fn a_kept_lock_that_no_longer_loads_stays_and_says_so() {
 
     locks.watch("old.js", REFUSES).expect("a lock now");
     assert!(broken(&locks).is_empty() && list(&locks).len() == 3);
+}
+
+#[test]
+fn an_engine_with_no_core_holds_the_launch_once_and_loses_nothing() {
+    let (_dir, path) = file("watched-no-core");
+    let lock = |script: &str, source: &str| SavedLock {
+        script: script.to_owned(),
+        source: source.to_owned(),
+        inputs: vec![SavedInput::from_value(&InputValue::Int(7))],
+    };
+    let (kept, _) = WatchedLocksFile::open(&path);
+    kept.save(&[lock("a.js", NO_CORE), lock("b.js", REFUSES)])
+        .expect("saves");
+    let engine = Engine::new();
+    let mut locks = WatchedLocks::new(LockWatch::new(engine, Instant::now));
+    locks.open(&path);
+    assert_eq!(engine.loads.load(Ordering::Relaxed), 1);
+    assert!(locks.broken().all(|(_, fault)| fault.code == NOT_RUN));
+    assert_eq!(locks.broken().count(), 2);
+
+    let again = locks.watch("b.js", REFUSES).expect("a lock");
+    assert_eq!(again.inputs, [InputValue::Int(7)], "the inputs it had");
 }
 
 #[test]

@@ -64,15 +64,25 @@ impl WatchedLocksFile {
         versioned_store::notice(&self.path)
     }
 
+    /// Why no change can be kept this session, when none can: the file there
+    /// must stay as it is, or the session writes no store.
+    #[must_use]
+    pub fn refusal(&self) -> Option<StoreError> {
+        let session = quantick_workspace::write_refusal::writes_refused();
+        (session.map(|refused| refused.to_string()))
+            .or_else(|| (self.problem()).filter(|_| versioned_store::refused(&self.path)))
+            .map(StoreError::Refused)
+    }
+
     /// Keep `locks` and nothing else.
     ///
     /// # Errors
     ///
-    /// The file there must stay as it is ([`Self::problem`]), or the disk
-    /// refused the write; what was kept before stands.
+    /// [`Self::refusal`], or the disk refused the write; what was kept before
+    /// stands.
     pub fn save(&self, locks: &[SavedLock]) -> Result<(), StoreError> {
-        if let Some(problem) = (self.problem()).filter(|_| versioned_store::refused(&self.path)) {
-            return Err(StoreError::Refused(problem));
+        if let Some(refusal) = self.refusal() {
+            return Err(refusal);
         }
         let document = Document {
             version: FORMAT.current,

@@ -21,7 +21,7 @@ use crate::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 /// Journaled by every watch, with its answer.
 pub const WATCHED_EVENT_KIND: &str = "trade.lock.script.watched";
-/// Journaled by every stop, with its answer.
+/// Journaled by every stop that took one off, with its answer.
 pub const STOPPED_EVENT_KIND: &str = "trade.lock.script.stopped";
 /// Journaled by every change of inputs, with its answer.
 pub const INPUTS_EVENT_KIND: &str = "trade.lock.script.inputs_changed";
@@ -41,7 +41,7 @@ crate::define_capability! {
     spec: WATCH = {
         module: TRADE_MODULE_ID,
         title: "Watch a lock script",
-        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each new order or loosened stop went, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings. The text watched is the file's now, not one edited later; watch it again to take an edit, which puts every input back at its default. Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
+        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each new order or loosened stop went, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings. The text watched is the file's now, not one edited later; watch it again to take an edit, which puts every input back at its default; the same text keeps them. Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants watched; repeating it watches the file as it is then, under the same name."),
         posture: SCRIPT,
@@ -64,7 +64,7 @@ crate::define_capability! {
     spec: STOP = {
         module: TRADE_MODULE_ID,
         title: "Stop watching a lock script",
-        description: "Takes one lock script off the watched list, also after a restart; the answers it gave stay readable. A name nothing is watched under answers stopped: false. Journaled as trade.lock.script.stopped.",
+        description: "Takes one lock script off the watched list, also after a restart; the answers it gave stay readable. A name nothing is watched under answers stopped: false. A stop that took one off is journaled as trade.lock.script.stopped.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants off the list; repeating it answers stopped: false."),
         posture: SCRIPT,
@@ -137,7 +137,9 @@ pub struct WatchedLock {
     pub script: String,
     /// The title it declares; absent when it no longer loads.
     pub title: Option<String>,
-    pub inputs: Vec<LockInput>,
+    /// Absent when it no longer loads, as what it declares is not known then;
+    /// the values stay kept.
+    pub inputs: Option<Vec<LockInput>>,
     /// Whether its file still is the text being watched.
     pub file: LockFile,
     /// Why it is asked about no order; absent while it is.
@@ -461,7 +463,7 @@ pub const READBACKS: &[Readback] = &[
         "an event after the pre-call cursor names the script the call asked for",
         &[EVERY_FORBIDDEN_TEST],
     )
-    .replays(1, Expect::Moves, r#"{"script": "keyed.js"}"#),
+    .replays(1, Expect::Stays, r#"{"script": "keyed.js"}"#),
     journal(
         INPUTS_CAPABILITY_ID,
         IdempotencyPolicy::Forbidden,

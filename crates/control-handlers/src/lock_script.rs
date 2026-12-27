@@ -7,6 +7,8 @@ use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::TRADE_MODULE_ID;
+use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::lock_script::{
     self as wire, ANSWERS_READ, Answer, AnswersInput, AnswersResult, InputsInput, LockFile,
     LockInput, StopInput, StopResult, WatchInput,
@@ -14,11 +16,12 @@ use quantick_control_wire::lock_script::{
 use quantick_control_wire::native_indicator::Value;
 use quantick_indicators::script_runtime::is_javascript;
 use quantick_session::lock_watch::saved::{WatchRefusal, WatchedLocks};
-use quantick_session::lock_watch::{ANSWERS_KEPT, Answered, MAX_TIMEOUTS, WatchedLock};
+use quantick_session::lock_watch::{ANSWERS_KEPT, Answered, MAX_TIMEOUTS, NOT_RUN, WatchedLock};
+use quantick_stores::StoreError;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary};
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, write_failed};
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call, write_failed};
 use crate::invalid;
 use crate::lend::{Family, Lend};
 use crate::script_strategy::{library_of, load_source};
@@ -80,18 +83,28 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for WatchInput {
 impl<H: Lend<LockScripts> + ?Sized> Call<H> for StopInput {
     type Input = Self;
     type Answer = StopResult;
-    const SPEC: CallSpec = journaled(wire::STOP, wire::STOPPED_EVENT_KIND);
+    const SPEC: CallSpec = CallSpec::untraced(wire::STOP);
 
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
-        _: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<StopResult, ControlError> {
         let stopped = host.lend().locks.stop(&input.script).map_err(refused)?;
-        Ok(StopResult {
+        let result = StopResult {
             script: input.script,
             stopped,
-        })
+        };
+        if stopped {
+            let kind = wire::STOPPED_EVENT_KIND;
+            (cx.access).record_event(NewEvent::by(
+                TRADE_MODULE_ID,
+                kind,
+                cx.actor,
+                answer(&result)?,
+            ));
+        }
+        Ok(result)
     }
 }
 
@@ -118,7 +131,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
             values[at] = value.validate(&declared[at]).map_err(invalid)?;
         }
         let lock = locks.set_inputs(&input.script, values).map_err(refused)?;
-        let file = file_state(&library_of(library).0, &lock.script, &lock.source);
+        let file = file_state(&library_of(library), &lock.script, &lock.source);
         Ok(watched(lock, file))
     }
 }
@@ -138,7 +151,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             return Err(invalid(format!("limit is 1 to {ANSWERS_KEPT}")));
         }
         let LockDesk { locks, library } = host.lend();
-        let (library, _) = library_of(library);
+        let library = library_of(library);
         let file = |script: &str, source: &str| file_state(&library, script, source);
         let mut listed: Vec<_> = (locks.watch.locks().iter())
             .map(|lock| watched(lock, file(&lock.script, &lock.source)))
@@ -146,7 +159,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
         listed.extend(locks.broken().map(|(saved, fault)| wire::WatchedLock {
             script: saved.script.clone(),
             title: None,
-            inputs: Vec::new(),
+            inputs: None,
             file: file(&saved.script, &saved.source),
             not_asked: Some(format!("it does not load: {fault}")),
         }));
@@ -164,7 +177,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
         Ok(AnswersResult {
             locks: listed,
             list_problem: locks.problem(),
-            answers: new.iter().map(|answered| answer(answered)).collect(),
+            answers: new.iter().map(|answered| told(answered)).collect(),
             last_sequence: sequence(kept.last()),
             oldest_sequence: sequence(kept.first()),
             orders_lost: WireU64::new(locks.watch.lost()),
@@ -172,20 +185,34 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
     }
 }
 
-/// A change the disk did not take may be tried again; the rest are the
-/// caller's to correct.
+/// What passes by itself, a busy disk or script engine, may be tried again; a
+/// list that cannot change this session may not, and the rest are the caller's
+/// to correct.
 fn refused(refusal: WatchRefusal) -> ControlError {
-    match refusal {
-        WatchRefusal::NotSaved(_) => write_failed("watched_locks_not_saved", refusal.to_string()),
-        _ => invalid(refusal),
+    let retryable = match &refusal {
+        WatchRefusal::NotSaved(StoreError::Refused(_)) => false,
+        WatchRefusal::NotSaved(_) => true,
+        WatchRefusal::Script(fault) if fault.code == NOT_RUN => true,
+        _ => return invalid(refusal),
+    };
+    ControlError {
+        retryable,
+        ..write_failed("watched_locks_not_changed", refusal.to_string())
     }
 }
 
-fn file_state(library: &ScriptLibrary, script: &str, source: &str) -> LockFile {
+/// `read` says whether the library's folder could be read at all: a file it
+/// does not show is not gone then.
+fn file_state<E>(
+    (library, read): &(ScriptLibrary, Result<bool, E>),
+    script: &str,
+    source: &str,
+) -> LockFile {
     match library.load(script) {
         LoadedScript::Read { text, .. } if text == source => LockFile::Same,
         LoadedScript::Read { .. } => LockFile::Edited,
         LoadedScript::Unreadable { .. } => LockFile::Unreadable,
+        LoadedScript::Missing { .. } if read.is_err() => LockFile::Unreadable,
         LoadedScript::Missing { .. } => LockFile::Missing,
     }
 }
@@ -195,13 +222,15 @@ fn watched(lock: &WatchedLock, file: LockFile) -> wire::WatchedLock {
     wire::WatchedLock {
         script: lock.script.clone(),
         title: Some(lock.declaration.title.clone()),
-        inputs: inputs
-            .map(|(spec, value)| LockInput {
-                name: spec.name().to_owned(),
-                title: spec.title().to_owned(),
-                value: Value::from_input(value),
-            })
-            .collect(),
+        inputs: Some(
+            inputs
+                .map(|(spec, value)| LockInput {
+                    name: spec.name().to_owned(),
+                    title: spec.title().to_owned(),
+                    value: Value::from_input(value),
+                })
+                .collect(),
+        ),
         file,
         not_asked: (lock.timeouts >= MAX_TIMEOUTS).then(|| {
             format!("it ran out of time {MAX_TIMEOUTS} times in a row; watch it again to ask it")
@@ -209,7 +238,7 @@ fn watched(lock: &WatchedLock, file: LockFile) -> wire::WatchedLock {
     }
 }
 
-fn answer(answered: &Answered) -> Answer {
+fn told(answered: &Answered) -> Answer {
     Answer {
         sequence: WireU64::new(answered.sequence),
         utc_ms: answered.utc_ms,

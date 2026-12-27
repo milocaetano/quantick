@@ -8,7 +8,7 @@
 //!   no answer, fault or delay reaches one.
 //! - **Asked elsewhere.** The script is loaded and asked on a job the engine
 //!   detaches, one at a time; [`LockWatch::tick`] starts it and takes what it
-//!   answered, and never waits. Only [`LockWatch::load`] loads it on the
+//!   answered, and never waits. Only `load` runs it on the
 //!   caller's thread, as every call that takes a script does, to refuse one
 //!   that is no lock.
 //! - **As it stood.** [`LockAsks::take`] runs before the next print is folded
@@ -184,7 +184,7 @@ impl LockWatch {
     /// # Errors
     ///
     /// Why it does not load as a `lock()`.
-    pub fn load(&self, script: &str, source: &str) -> Result<WatchedLock, JsError> {
+    fn load(&self, script: &str, source: &str) -> Result<WatchedLock, JsError> {
         let declaration = LockScript::load(self.runtime, source)?
             .declaration()
             .clone();
@@ -201,7 +201,7 @@ impl LockWatch {
 
     /// Watch `lock` from the next tick on; one watched under its name already
     /// is replaced.
-    pub fn put(&mut self, lock: WatchedLock) -> &WatchedLock {
+    fn put(&mut self, lock: WatchedLock) -> &WatchedLock {
         let at = self.at(&lock.script).unwrap_or(self.locks.len());
         if at == self.locks.len() {
             self.locks.push(lock);
@@ -213,14 +213,14 @@ impl LockWatch {
 
     /// Ask `script` with `inputs` from the next job on; `None` when it is not
     /// watched.
-    pub fn set_inputs(&mut self, script: &str, inputs: Vec<InputValue>) -> Option<&WatchedLock> {
+    fn set_inputs(&mut self, script: &str, inputs: Vec<InputValue>) -> Option<&WatchedLock> {
         let at = self.at(script)?;
         self.locks[at].inputs = inputs;
         Some(&self.locks[at])
     }
 
     /// Stop watching `script`; whether it was watched. Its answers stay.
-    pub fn stop(&mut self, script: &str) -> bool {
+    fn stop(&mut self, script: &str) -> bool {
         let watched = self.at(script).map(|at| self.locks.remove(at)).is_some();
         if !self.watching() {
             self.waiting.clear();
@@ -323,7 +323,7 @@ impl LockWatch {
 const OUT_OF_TIME: &str = "JS_OUT_OF_TIME";
 
 /// The code of a script the engine had no thread or core for.
-const NOT_RUN: &str = "JS_HOST";
+pub const NOT_RUN: &str = "JS_HOST";
 
 /// The code of an order a lock was not asked about.
 pub const NOT_ASKED: &str = "LOCK_NOT_ASKED";

@@ -23,15 +23,22 @@ const HANGS: &str = "lock hangs";
 /// The engine has no thread for it.
 const STARVES: &str = "lock starves";
 
+/// The engine has no core to load it on.
+pub(super) const NO_CORE: &str = "no core";
+
 #[derive(Default)]
 pub(super) struct Engine {
     jobs: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
-    loads: AtomicU32,
+    pub(super) loads: AtomicU32,
 }
 
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
         self.loads.fetch_add(1, Ordering::Relaxed);
+        if source.contains(NO_CORE) {
+            let message = "no core".to_owned();
+            return Err(ScriptFault::Host { message });
+        }
         let known = [REFUSES, HANGS, STARVES]
             .into_iter()
             .find(|s| source.contains(s));
