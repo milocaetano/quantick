@@ -43,7 +43,7 @@ fn a_hand_over_and_the_filters_are_spoken() {
     });
     assert_eq!(
         text,
-        "footprint · cluster → bidask · sell|buy · rows 10 · min qty 20 \
+        "footprint · cluster > bidask · sell|buy · rows 10 · min qty 20 \
              · map hidden behind the bars · strongest 24 zones"
     );
 }
