@@ -256,12 +256,15 @@ impl BrokerCore {
         let nothing = matches!(amount, CloseAmount::Partial(part) if part <= Decimal::ZERO);
         let (Some(open), Some(ticket)) = (self.book.position().cloned(), self.position_ticket)
         else {
-            return self.close(amount);
+            return self.close_waiting(amount);
         };
         if unclear.is_empty() || nothing || self.write_block().is_some() {
-            return self.close(amount);
+            return self.close_waiting(amount);
         }
         self.hold_waiting_exit();
+        if let Some(exit) = self.exit.as_mut().filter(|exit| exit.by_hand) {
+            exit.over = None;
+        }
         let closing = self.uncovered(&open, &unclear);
         let free = closing.saturating_sub(self.orders_against(&open));
         if free <= Decimal::ZERO {
@@ -282,6 +285,17 @@ impl BrokerCore {
         self.send_close(ticket, open.side.opposite(), volume);
         let mut events = self.say_if_changing();
         events.push(VenueEvent::Notice(VenueNotice::SecondClose));
+        events
+    }
+
+    /// A Close beside nothing unclear. What it leaves waiting never goes out
+    /// over a close that is unclear by then.
+    fn close_waiting(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
+        let hands = self.is_a_hands();
+        let events = self.close(amount);
+        if let Some(exit) = self.exit.as_mut().filter(|_| hands) {
+            exit.by_hand = true;
+        }
         events
     }
 

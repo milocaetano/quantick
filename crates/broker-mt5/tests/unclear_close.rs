@@ -333,7 +333,7 @@ fn another_symbol_or_account_has_its_own_closes() {
 
 /// What the lock sends is as it was.
 #[test]
-fn only_a_flatten_by_hand_asks() {
+fn a_flatten_that_is_no_press_never_asks() {
     let mut desk = Desk::lost(2);
     desk.wait(STALE_AFTER_MS + 2_000);
     assert_eq!(desk.venue.flatten(), Vec::new());
@@ -1141,32 +1141,57 @@ fn a_press_that_would_send_nothing_does_not_ask_for_another() {
     assert_eq!(desk.button(Button::Reverse, false), (halted, vec![]));
 }
 
-/// A Close that waits for an order is not sent by itself once a press was
-/// told that nothing goes out.
+/// Nothing of a waiting exit goes out by itself once a Close was told that
+/// nothing was sent; without that press a flatten's rest goes.
 #[test]
-fn a_warned_press_holds_the_close_that_waited() {
+fn a_warned_press_holds_the_flatten_that_waited() {
     for warned in [false, true] {
         let mut desk = part_lost(3, 1);
-        let first = desk.closes[0].clone();
-        desk.told(&reply(&first, 10009, "done", 501));
-        desk.venue.submit(OrderIntent::market(Side::Buy, dec(1)));
-        desk.venue.close_by_hand(CloseAmount::All, &[], WARNING);
-        assert!(desk.venue.exit_waits());
-        desk.wait(STALE_AFTER_MS - 1_000);
-        desk.venue
-            .close_by_hand(CloseAmount::Partial(dec(1)), &[], WARNING);
-        desk.note_sent();
+        desk.venue.submit(OrderIntent::market(Side::Sell, dec(1)));
+        let sell = desk.bridge.take_sent()[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(desk.press(false).1, 1, "the sell's part waits");
+        let free = desk.closes[1].clone();
         if warned {
-            desk.told(&reply(&desk.closes[1].clone(), 10012, "timeout", 0));
-            assert_eq!(desk.button(Button::Close, false).0, blocked(WARNING));
+            assert_eq!(
+                desk.button(Button::Close, false),
+                (blocked(WARNING), vec![])
+            );
         }
-        let sent = desk.closes.len();
-        desk.wait(4 * STALE_AFTER_MS);
-        assert!(!desk.venue.exit_waits());
-        if warned {
-            assert_eq!(desk.closes.len(), sent);
+        desk.told(&reply(&sell, 10006, "rejected", 0));
+        desk.told(&reply(&free, 10009, "done", 502));
+        let mut said = notices(&desk.fill(&free, 1));
+        for _ in 0..12 {
+            desk.now += 1_000;
+            said.extend(notices(&desk.venue.tick(desk.now)));
+            said.extend(notices(&desk.state(Snapshot::new())));
+            desk.note_sent();
         }
+        assert_eq!(desk.closes.len(), if warned { 2 } else { 3 });
+        let dropped = |said: &VenueNotice| matches!(said, VenueNotice::ExitCut { .. });
+        assert_eq!(said.iter().any(dropped), warned, "{said:?}");
     }
+}
+
+/// One Close beside an order on its way, its first part lost: the app does not
+/// send the same close again by itself.
+#[test]
+fn a_waiting_close_never_goes_over_one_that_got_lost() {
+    let mut desk = Desk::long(2);
+    desk.venue.submit(OrderIntent::market(Side::Buy, dec(1)));
+    let buy = desk.bridge.take_sent()[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(desk.button(Button::Close, false).1, sends(Button::Close, 2));
+    desk.told(&reply(&buy, 10006, "rejected", 0));
+    desk.wait(4 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 1);
+    assert!(!desk.venue.exit_waits());
+    assert_eq!(desk.button(Button::Close, false).0, blocked(WARNING));
+    assert_eq!(desk.button(Button::Close, true).1, sends(Button::Close, 2));
 }
 
 /// Reverse waits for anything on its way but an unclear close.

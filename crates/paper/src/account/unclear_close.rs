@@ -204,7 +204,7 @@ impl PaperAccount {
                 && warned.symbol == self.symbol
                 && warned.account == account
         });
-        let last = answered.is_some();
+        let repeated = answered.is_some();
         let beside = answered.map_or(
             &[][..],
             |warned| {
@@ -214,10 +214,11 @@ impl PaperAccount {
         let events = send(&mut self.venue, beside, press.warning());
         let warning = asks_again(&events);
         let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
-        // Refused, and not by a warning: the one before still stands.
-        if warning.is_some() || !refused {
-            self.asked.warned.retain(|warned| warned.hand != hand);
-        }
+        // Refused, and not by a warning: another button's still stands, and a
+        // flatten's own.
+        let over =
+            |of: Press| warning.is_some() || !refused || (of == press && of != Press::Flatten);
+        (self.asked.warned).retain(|warned| warned.hand != hand || !over(warned.press));
         if let Some(said) = warning {
             let word = self.route_kind().word();
             self.asked.warned.push(Warned {
@@ -226,7 +227,7 @@ impl PaperAccount {
                 symbol: self.symbol.clone(),
                 account,
                 closes,
-                last,
+                last: repeated && refused,
                 at_ms: now_ms,
                 toast: AccountNotice {
                     kind: ToastKind::PressAgain,

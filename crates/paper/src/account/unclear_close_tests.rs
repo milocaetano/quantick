@@ -154,6 +154,40 @@ fn closes_sent_in_between_cost_one_more_press_at_most() {
     }
 }
 
+/// A press that sent a part of it is no refusal: the next one goes beside the
+/// closes warned of, not beside its own.
+#[test]
+fn a_flatten_that_sent_a_part_never_goes_beside_its_own_close() {
+    let dir = ScratchDir::new("unclear-close-own");
+    let (mut account, script) = unclear(&dir);
+    account.flatten_by_hand();
+    let warning = account.take_notice().expect("a warning");
+    painted(&mut account, &warning);
+    script.borrow_mut().unclear = vec!["s1-3".to_owned()];
+    script.borrow_mut().free_part = Some((Decimal::ONE, Decimal::ONE));
+    account.flatten_by_hand();
+    let part = account.take_notice().expect("a warning");
+    painted(&mut account, &part);
+    script.borrow_mut().unclear.push("s1-4".to_owned());
+    account.flatten_by_hand();
+    assert_eq!(script.borrow().flattens, 0, "beside s1-3 alone");
+}
+
+/// Refused for another reason, a button asks for no further press.
+#[test]
+fn a_second_press_refused_otherwise_ends_its_warning() {
+    let dir = ScratchDir::new("unclear-close-refused");
+    let (mut account, script) = unclear(&dir);
+    account.close_position();
+    let warning = account.take_notice().expect("a warning");
+    painted(&mut account, &warning);
+    script.borrow_mut().position_unknown = true;
+    account.close_position();
+    let said = account.take_notice().expect("a refusal");
+    assert_eq!(said.kind, ToastKind::Note);
+    assert!(said.words.ends_with(quantick_trading::POSITION_UNKNOWN));
+}
+
 #[test]
 fn the_second_press_counts_once_the_warning_was_painted() {
     let dir = ScratchDir::new("unclear-close-painted");
