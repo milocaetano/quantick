@@ -18,8 +18,8 @@ the chart through the same feed channel a live venue uses, so bars, navigation
 and metrics behave exactly as they do live, and nothing is ever labelled "live"
 while a recording is playing.
 
-Replay streams trades only. Depth is not in the file, so the L2 heatmap and
-aggression bubbles are unavailable during a replay and disable themselves.
+Replay streams trades only. Depth is not in the file, so the L2 heatmap is
+unavailable during a replay; bars, the footprint and aggression bubbles work.
 
 ## Session file format
 

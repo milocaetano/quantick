@@ -58,7 +58,9 @@ Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.tom
 1. Run the app (below). It opens on the public Binance `BTCUSDT` feed.
 2. The heatmap and bubbles are on from the start. To hide one, right-click the order-flow chart and untick it under **chart layers**; the tape beside it has its own switches. The heatmap needs a source that streams depth.
 3. Add an indicator with the **Indicators** button above the chart.
-4. Open **File → Market Replay…** (`Ctrl+R`), pick a folder of recorded sessions and press **Play session** to watch one build print by print. Sessions come from MetaTrader 5 (the **Get data** tab downloads days) or from any CSV in the [documented format](docs/market-replay.md#session-file-format); the crypto feeds are not recorded.
+4. Open **File → Market Replay…** (`Ctrl+R`), press **Browse…**, pick the `examples/replay` folder beside this file and press **Play session**. The session opens paused: in the bar at the bottom of the window, press **Play** (`Space`) and pick a speed, **1×** to **50×**. This sample is computer-generated, not a real market or trading day, and has no book depth, so the heatmap shows nothing.
+
+   **Browse…** remembers the folder, so pick your own later. Recorded sessions come from MetaTrader 5 (the **Get data** tab downloads days) or from any CSV in the [documented format](docs/market-replay.md#session-file-format); the crypto feeds are not recorded.
 5. The Trading panel places simulated orders. Every close is journaled to a local folder, and the report window reads that journal back.
 
 ### Words you will meet
