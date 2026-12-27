@@ -499,13 +499,9 @@ fn a_flatten_over_an_unclear_close_answers_before_it_sends() {
     let mut access = FakeAccess::with_budget(0);
     let agent = FakeWindow::assistant();
     // Reverse asks in its own words, and is no flatten's first call.
-    let reversed = run_call::<crate::trade::ReversePosition, _>(
-        &mut window,
-        &mut access,
-        &agent,
-        &json!({}),
-    )
-    .expect("an answer, not an error");
+    let reversed =
+        run_call::<crate::trade::ReversePosition, _>(&mut window, &mut access, &agent, &json!({}))
+            .expect("an answer, not an error");
     assert_eq!(reversed["accepted"], false, "{reversed}");
     let why = reversed["rejected_because"].as_str().expect("a reason");
     assert!(why.ends_with("reverse again to send it anyway"), "{why}");
