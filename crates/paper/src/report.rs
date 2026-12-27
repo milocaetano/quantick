@@ -150,7 +150,8 @@ impl SourceFilter {
     }
 }
 
-/// The symbol folders under the history dir, for the report's combo box.
+/// The symbol folders under the history dir, for the report's combo box; a dot
+/// folder (deleted sessions) is no symbol.
 pub fn list_symbol_folders(dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -159,6 +160,7 @@ pub fn list_symbol_folders(dir: &Path) -> Vec<String> {
         .flatten()
         .filter(|entry| entry.path().is_dir())
         .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
+        .filter(|name| !name.starts_with('.'))
         .collect();
     folders.sort();
     folders

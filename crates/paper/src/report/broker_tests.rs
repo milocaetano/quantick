@@ -443,3 +443,17 @@ fn the_symbol_filter_reads_each_chosen_folder_from_both_journals() {
     let all = journals::load_symbols(&dir, &Default::default());
     assert_eq!(all.rows.len(), 4, "an empty choice reads every symbol");
 }
+
+#[test]
+fn a_folder_of_deleted_sessions_is_no_symbol() {
+    let scratch = ScratchDir::new("symbol-hidden");
+    let dir = scratch.join("paper");
+    for symbol in ["WINZ26", "WDOZ26"] {
+        let key = SessionKey::parse(&format!("{symbol}/a.csv")).unwrap();
+        for key in [key.clone(), key.for_broker()] {
+            write_session(&dir, &key, None, &[1000]);
+            session_edit::delete_session(&dir, &key, &[]).unwrap();
+        }
+    }
+    assert_eq!(journals::symbols(&dir), ["WDOZ26", "WINZ26"]);
+}
