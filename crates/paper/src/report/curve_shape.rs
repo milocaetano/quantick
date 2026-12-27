@@ -18,21 +18,45 @@ impl EquityWalk {
         self.plot.len().saturating_sub(1)
     }
 
-    /// The step that keeps a curve under `max_points` points; at least 1.
+    /// How many trades share one step of a curve kept to `max_points`
+    /// points: 1 while every trade fits.
     #[must_use]
     pub fn stride(&self, max_points: usize) -> usize {
-        self.trades().div_ceil(max_points.max(1)).max(1)
+        let trades = self.trades();
+        if trades <= max_points {
+            return 1;
+        }
+        // Two points a step, beside the ends and the drawdown's peak and trough.
+        trades.div_ceil((max_points / 2).saturating_sub(2).max(1))
     }
 
-    /// The indices a curve draws at `stride`: the start, every
-    /// `stride`-th trade, and always the last.
+    /// The indices a curve draws at `stride`: the start, the lowest and the
+    /// highest trade of every `stride`, the deepest drawdown's peak and
+    /// trough, and always the last.
     #[must_use]
     pub fn drawn(&self, stride: usize) -> Vec<usize> {
         let n = self.trades();
-        let mut drawn = vec![0];
-        while let Some(&last) = drawn.last().filter(|&&last| last < n) {
-            drawn.push((last + stride.max(1)).min(n));
+        if stride <= 1 {
+            return (0..=n).collect();
         }
+        let mut drawn = vec![0, n];
+        if let Some((peak, trough, _)) = self.drawdown {
+            drawn.extend([peak, trough]);
+        }
+        for (step, values) in self.plot[1..].chunks(stride).enumerate() {
+            let (mut low, mut high) = (0, 0);
+            for (at, value) in values.iter().enumerate() {
+                if *value < values[low] {
+                    low = at;
+                }
+                if *value > values[high] {
+                    high = at;
+                }
+            }
+            drawn.extend([low, high].map(|at| 1 + step * stride + at));
+        }
+        drawn.sort_unstable();
+        drawn.dedup();
         drawn
     }
 
