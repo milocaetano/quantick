@@ -49,6 +49,9 @@ pub(crate) struct SlotMirror {
     pub(crate) proved: bool,
     /// That an older version took the slot, until the host is told.
     pub(crate) stood_in: Option<FileCheck>,
+    /// The inputs of the strategy that ran before its file broke, and their
+    /// values.
+    pub(crate) stopped: (Vec<InputSpec>, Vec<InputValue>),
 }
 
 /// The file's version that failed, while an older one draws.
@@ -76,6 +79,7 @@ impl SlotMirror {
             failed: None,
             proved: false,
             stood_in: None,
+            stopped: Default::default(),
         }
     }
 
@@ -245,10 +249,10 @@ impl IndicatorSession {
                         None => mirror.host_id = Some(host.add(indicator)),
                     }
                     let replaced = std::mem::replace(&mut mirror.source, source);
-                    // The one just replaced is now the last that worked.
                     if !keeps_older {
                         mirror.standby = None;
                     } else if mirror.proved && replaced != mirror.source {
+                        // The one just replaced is now the last that worked.
                         mirror.standby = Some(replaced);
                     }
                     mirror.values = values;
@@ -258,12 +262,7 @@ impl IndicatorSession {
                     mirror.stale = None;
                 }
                 Err(message) if !keeps_older => {
-                    mirror.source = source;
-                    if let Some(saved) = saved {
-                        mirror.values = saved;
-                    }
-                    (mirror.standby, mirror.stale, mirror.proved) = (None, None, false);
-                    self.unload(slot, message.to_string(), effects);
+                    self.stop(slot, (source, saved), message.to_string(), effects);
                 }
                 Err(message) => {
                     let message = message.to_string();

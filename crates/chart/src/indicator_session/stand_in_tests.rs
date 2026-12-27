@@ -302,10 +302,32 @@ fn a_strategy_reloaded_broken_stops_with_its_error() {
                 "{case}: {error:?}"
             );
             assert_eq!(view.stale, None, "{case}");
+            assert_eq!(
+                chart.session.live_instances(),
+                usize::from(file == BREAKS.source)
+            );
             chart.send(vec![replay(101, 200)]);
         }
         chart.send(reload(STEADY.source));
         assert_eq!(chart.shows(), ("Steady rise", false, false), "{case}");
+    }
+}
+
+/// The host names the saved values by the inputs of the version that ran, also
+/// after another broken one.
+#[test]
+fn a_stopped_strategy_still_tells_the_inputs_it_ran_with() {
+    let mut chart = Chart::started(STEADY.source, None);
+    let slot = chart.slot;
+    let ran = chart.view().descriptor.inputs.clone();
+    assert!(!ran.is_empty());
+    for broken in ["strategy(\"half", "strategy(\"done"] {
+        let source = script(broken);
+        chart.send(vec![IndicatorCommand::Reload { slot, source }]);
+        let view = chart.view();
+        assert!(view.error.is_some());
+        assert_eq!(view.descriptor.inputs, ran);
+        assert_eq!(view.input_values, [InputValue::Int(14)]);
     }
 }
 

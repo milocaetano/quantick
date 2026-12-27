@@ -39,7 +39,8 @@ pub enum IndicatorCommand {
     /// Replace a slot's source wholesale (hot reload). On a compile error,
     /// or a JavaScript version that throws over this pane's bars, the last
     /// good version keeps running and the UI is told the slot is stale — an
-    /// edit with errors must never take a working chart away.
+    /// edit with errors must never take a working chart away. A strategy
+    /// stops with the error instead: its older rule would pass for the file's.
     Reload {
         slot: SlotId,
         source: IndicatorSource,

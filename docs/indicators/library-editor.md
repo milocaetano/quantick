@@ -74,10 +74,11 @@ fails over a chart's history, that chart draws the kept version, also after a
 restart, marked stale with the file's error; the file itself is not changed. A
 version that fails on one chart is not kept, so that chart finds the one before
 it. A script that calls `strategy()` is never kept nor replaced by an older
-version: saved broken while it is on a chart, it stops there with its error. A
-strategy armed before keeps running its own copy. A version that fails on a live bar stops with its error until the chart
-next replays its history. A file that cannot be read, in another encoding or past
-the size limit, marks the chart at the next start, not while it runs.
+version: when its chart loads a broken one, it stops there with its error. A
+strategy armed before keeps running its own copy. A version that fails on a live
+bar stops with its error until the chart next replays its history. A file that
+cannot be read, in another encoding or past the size limit, marks the chart at
+the next start, not while it runs.
 
 External file saves retain the existing file-poll workflow. Bundled identities
 cannot be shadowed by a same-named user file; create a distinct editable copy.

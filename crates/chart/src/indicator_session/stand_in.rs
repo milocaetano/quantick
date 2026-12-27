@@ -14,8 +14,8 @@
 
 use super::session::{FailedFile, SlotMirror};
 use super::source::may_be_strategy;
-use super::{FileCheck, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
-use quantick_indicators::{InputSpec, InputValue, carry_by_name};
+use super::{FileCheck, IndicatorEvent, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
+use quantick_indicators::{InputSpec, InputValue, ObjectSnapshot, carry_by_name};
 
 fn script_text(source: &IndicatorSource) -> Option<&str> {
     match source {
@@ -208,14 +208,23 @@ impl IndicatorSession {
             }
             return;
         }
-        self.unload(slot, failure, effects);
+        self.host.remove(id);
+        mirror.host_id = None;
+        // Published here, as at the first load: there is no instance to publish.
+        (mirror.synced, mirror.error_reported) = (true, true);
+        let title = mirror.source.fallback_title();
+        for event in super::unloaded_script_events(slot, title, failure) {
+            effects.event(event);
+        }
     }
 
-    /// Show the slot's file as one that does not load, with `failure`, and run
-    /// nothing for it.
-    pub(crate) fn unload(
+    /// A strategy's file no longer loads: nothing of the version before it
+    /// stays, and the slot shows `failure`. The host still reads the inputs
+    /// that version declared, by which it names the saved values.
+    pub(crate) fn stop(
         &mut self,
         slot: SlotId,
+        (source, saved): (IndicatorSource, Option<Vec<InputValue>>),
         failure: String,
         effects: &mut impl SessionEffects,
     ) {
@@ -223,14 +232,30 @@ impl IndicatorSession {
             return;
         };
         if let Some(id) = mirror.host_id.take() {
+            let ran = self.host.descriptor(id).map(|ran| ran.inputs.clone());
+            mirror.stopped = (ran.unwrap_or_default(), mirror.values.clone());
             self.host.remove(id);
         }
-        // Published here, as at the first load: there is no instance to publish.
+        mirror.source = source;
+        if let Some(saved) = saved {
+            mirror.values = saved;
+        }
+        (mirror.standby, mirror.stale, mirror.proved) = (None, None, false);
+        mirror.resync();
+        // Published here: there is no instance to publish.
         (mirror.synced, mirror.error_reported) = (true, true);
         let title = mirror.source.fallback_title();
-        for event in super::unloaded_script_events(slot, title, failure) {
+        for mut event in super::unloaded_script_events(slot, title, failure) {
+            if let IndicatorEvent::Rebuilt {
+                descriptor, inputs, ..
+            } = &mut event
+            {
+                (descriptor.inputs, *inputs) = mirror.stopped.clone();
+            }
             effects.event(event);
         }
+        let objects = ObjectSnapshot::default();
+        effects.event(IndicatorEvent::Objects { slot, objects });
     }
 
     /// Give the slot back to its file when that now runs over the history; the

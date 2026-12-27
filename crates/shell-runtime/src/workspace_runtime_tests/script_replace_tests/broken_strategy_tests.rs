@@ -1,6 +1,6 @@
-//! A strategy armed on the simulator while its script's file is saved broken:
-//! it runs the copy it was armed with, so neither its state nor its orders
-//! change, whatever the chart shows of the file.
+//! A strategy whose file is broken while it runs: the chart stops it and keeps
+//! its input values by name. One armed on the simulator runs the copy it was
+//! armed with, so neither its state nor its orders change.
 
 use super::*;
 use quantick_engine::{Side, Trade};
@@ -91,8 +91,7 @@ impl Armed {
 
 /// Side by side with a twin whose file nobody touches: flat, with a limit
 /// resting, with its entry sent and with a position open under its stop and
-/// target; saved from the app or by another program. Both go on
-/// alike, while the chart says the file is broken.
+/// target. Both go on alike, while the chart says the file is broken.
 #[test]
 fn an_armed_strategy_does_not_follow_a_file_saved_broken() {
     // The first flow bar already holds one print of the history.
@@ -103,43 +102,58 @@ fn an_armed_strategy_does_not_follow_a_file_saved_broken() {
         ("in position", 60),
     ] {
         for broken in ["strategy(\"buys\");\nplot(;\n", THROWS] {
-            for outside in [false, true] {
-                let case = format!("{when}, outside: {outside}, {broken}");
-                let (mut armed, mut twin) = (Armed::new(), Armed::new());
-                for side in [&mut armed, &mut twin] {
-                    (0..prints).for_each(|_| side.print());
-                    if when == "limit resting" {
-                        let limit = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::TEN);
-                        side.paper().venue_mut().submit(limit);
-                        assert_eq!(side.paper().working_orders().len(), 1);
-                    } else if when != "flat" {
-                        assert!(side.stands().contains(when), "{case}");
-                    }
+            let case = format!("{when}, {broken}");
+            let (mut armed, mut twin) = (Armed::new(), Armed::new());
+            for side in [&mut armed, &mut twin] {
+                (0..prints).for_each(|_| side.print());
+                if when == "limit resting" {
+                    let limit = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::TEN);
+                    side.paper().venue_mut().submit(limit);
+                    assert_eq!(side.paper().working_orders().len(), 1);
+                } else if when != "flat" {
+                    assert!(side.stands().contains(when), "{case}");
                 }
-
-                if outside {
-                    let path = armed.desk.dir.join("indicators").join("line.js");
-                    write_outside(&path, broken);
-                    watch(&mut armed.desk);
-                } else {
-                    save(&mut armed.desk, broken);
-                }
-                assert_eq!(armed.stands(), twin.stands(), "{case}");
-                for print in 0..500 {
-                    armed.print();
-                    twin.print();
-                    assert_eq!(armed.stands(), twin.stands(), "{case}, print {print}");
-                }
-                // A resting order holds a strategy's next entry back.
-                let went_on = if when == "limit resting" {
-                    armed.paper().working_orders().len() == 1
-                } else {
-                    armed.paper().session_trades().len() >= 2
-                };
-                assert!(went_on, "{case}");
-                let shown = view(&mut armed.desk, 0, FLOW);
-                assert!(shown.error.is_some(), "{case}: the chart says it stopped");
             }
+
+            let path = armed.desk.dir.join("indicators").join("line.js");
+            write_outside(&path, broken);
+            watch(&mut armed.desk);
+            assert_eq!(armed.stands(), twin.stands(), "{case}");
+            for print in 0..500 {
+                armed.print();
+                twin.print();
+                assert_eq!(armed.stands(), twin.stands(), "{case}, print {print}");
+            }
+            // A resting order holds a strategy's next entry back.
+            let went_on = if when == "limit resting" {
+                armed.paper().working_orders().len() == 1
+            } else {
+                armed.paper().session_trades().len() >= 2
+            };
+            assert!(went_on, "{case}");
+            let shown = view(&mut armed.desk, 0, FLOW);
+            assert!(shown.error.is_some(), "{case}: the chart says it stopped");
         }
     }
+}
+
+/// Mended in the app with its inputs in another order, the values the trader
+/// set still go to theirs, though no chart ran it meanwhile.
+#[test]
+fn a_strategy_broken_outside_and_mended_keeps_its_inputs_by_name() {
+    let strategy = |source: &str| source.replace("indicator(", "strategy(");
+    let mut desk = desk_running();
+    save(&mut desk, &strategy(FIRST));
+    commit_on(&mut desk, FLOW, &[7, 3]);
+    let path = desk.dir.join("indicators").join("line.js");
+    for broken in ["strategy(;", "strategy(\"half"] {
+        write_outside(&path, broken);
+        watch(&mut desk);
+        for side in [FLOW, CONTEXT] {
+            assert!(view(&mut desk, 0, side).error.is_some());
+        }
+    }
+    save(&mut desk, &strategy(REORDERED));
+    assert_eq!(drawn(&mut desk, FLOW), [1037.0, 1067.0, 1097.0]);
+    assert_eq!(reopened(&mut desk), [3, 1000, 7].map(InputValue::Int));
 }
