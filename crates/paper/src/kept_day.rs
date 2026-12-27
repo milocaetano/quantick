@@ -163,7 +163,7 @@ pub struct Held {
 /// One route's ledger and what its older file has no place for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct RouteRecord {
-    /// A lock or a pause here refused entries instead of only warning.
+    /// A rule's lock or pause here refused entries instead of only warning.
     #[serde(default)]
     refuses: bool,
     /// Closes before the first of `closes` are missing: an older build
@@ -243,33 +243,18 @@ impl RouteDay {
         self.manual |= other.manual;
     }
 
-    /// Whether every close `other` counted is counted here, and more: gains
-    /// and losses each only grow, and one at zero belongs to a later position.
-    fn counts_beyond(&self, other: &Self) -> bool {
-        let sums = |day: &Self| {
-            let gains = day.net_points + day.gross_loss_points;
-            (day.gross_loss_points, gains)
-        };
-        let ((loss, gain), (its_loss, its_gain)) = (sums(self), sums(other));
-        if (loss, gain) == (its_loss, its_gain) {
-            let opened = |day: &Self| day.last.as_ref().map(|last| last.opened_ms);
-            return opened(self) > opened(other);
-        }
-        loss >= its_loss && gain >= its_gain
+    /// Every loss and every gain so far, both positive.
+    fn sums(&self) -> (Decimal, Decimal) {
+        let gains = self.net_points + self.gross_loss_points;
+        (self.gross_loss_points, gains)
     }
 
-    /// The stricter of each figure, and every lock of both. The losing run is
-    /// the later ledger's: a longer one from before would pause sooner and
-    /// then miss the pause due now. The longer, if neither is later.
+    /// The stricter of each figure, and every lock of both; of the losing
+    /// runs, the longer.
     fn strictest(&mut self, other: Self) {
-        if other.counts_beyond(self) {
-            self.losing_streak = other.losing_streak;
+        self.losing_streak = self.losing_streak.max(other.losing_streak);
+        if other.last_points() < self.last_points() {
             self.last.clone_from(&other.last);
-        } else if !self.counts_beyond(&other) {
-            self.losing_streak = self.losing_streak.max(other.losing_streak);
-            if other.last_points() < self.last_points() {
-                self.last.clone_from(&other.last);
-            }
         }
         self.net_points = self.net_points.min(other.net_points);
         self.gross_loss_points = self.gross_loss_points.max(other.gross_loss_points);
@@ -285,6 +270,44 @@ impl RouteRecord {
             at_ms: now_ms,
             points,
         });
+    }
+
+    /// Whether this ledger is `other`'s with later closes on it, as far as
+    /// the closes known here tell.
+    fn follows(&self, other: &Self) -> bool {
+        let (now, before) = (self.ledger.sums(), other.ledger.sums());
+        if now == before {
+            // A close at zero belongs to a later position.
+            let opened = |route: &Self| route.ledger.last.as_ref().map(|last| last.opened_ms);
+            return opened(self) > opened(other);
+        }
+        if self.partial {
+            return now.0 >= before.0 && now.1 >= before.1;
+        }
+        let mut sums = RouteDay::default();
+        before == sums.sums()
+            || self.closes.iter().any(|close| {
+                sums.count_points(close.points);
+                sums.sums() == before
+            })
+    }
+
+    /// The stricter of two ledgers that differ. A later one's losing run
+    /// stands: a longer one from before would pause sooner, and then miss the
+    /// pause due now.
+    fn strictest(&mut self, other: Self) {
+        let run = |route: &Self| (route.ledger.losing_streak, route.ledger.last.clone());
+        let later = if self.follows(&other) {
+            Some(run(self))
+        } else {
+            other.follows(self).then(|| run(&other))
+        };
+        self.partial = true;
+        self.ledger.strictest(other.ledger);
+        if let Some((streak, last)) = later {
+            self.ledger.losing_streak = streak;
+            self.ledger.last = last;
+        }
     }
 
     /// What stands against entries on `other` stands here too, the earliest
@@ -421,11 +444,11 @@ impl KeptDay {
         self.killed_ms
     }
 
-    /// The keys of the ledgers a lock or a pause refused entries on.
-    pub fn refusing(&self) -> impl Iterator<Item = &str> {
-        (self.routes.iter())
-            .filter(|(_, route)| route.refuses)
-            .map(|(key, _)| key.as_str())
+    /// Whether a rule's lock or pause on `at`'s own ledger refused entries
+    /// when it was set, instead of only warning.
+    #[must_use]
+    pub fn refuses(&self, at: RouteAsset<'_>) -> bool {
+        (self.routes.get(&at.key())).is_some_and(|route| route.refuses)
     }
 
     /// Whether the kill switch tripped on this date, whatever cleared it since.
@@ -540,8 +563,7 @@ impl KeptDay {
                     route.closes = theirs.closes;
                 }
             } else {
-                route.partial = true;
-                route.ledger.strictest(theirs.ledger);
+                route.strictest(theirs);
             }
         }
         self.keep_kill_of(other.killed, other.killed_ms);

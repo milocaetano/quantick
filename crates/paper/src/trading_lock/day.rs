@@ -34,20 +34,6 @@ impl From<LockDay> for Today {
 }
 
 impl Today {
-    /// `kept` under `rules`, where those it was locked under are not known: a
-    /// lock that refused entries refuses them still.
-    pub(super) fn under(mut rules: LockRules, kept: KeptDay) -> Self {
-        for key in kept.refusing() {
-            let asset = RouteAsset::asset_of(key);
-            if let Some(section) = rules.assets.get_mut(asset) {
-                section.mode = LockMode::Refuse;
-            } else {
-                rules.mode = LockMode::Refuse;
-            }
-        }
-        Self { rules, kept }
-    }
-
     /// The day as its file holds it ([`super::store::DAY_FILE`]).
     pub(super) fn saved(&self) -> LockDay {
         LockDay {

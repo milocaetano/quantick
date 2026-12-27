@@ -4,8 +4,6 @@
 
 use super::*;
 
-const DAMAGED: &str = "version = 1\nday = \"half";
-
 /// The rules' folder with a day saved after `before`, its file then out of
 /// reach: a folder holds its name, which no read or write gets past.
 struct Hidden {

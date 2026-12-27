@@ -5,6 +5,8 @@
 use super::*;
 
 const BROKEN: &str = "[max_size]\nenabled = \"yes\"\n";
+/// A day file or a record cut short.
+pub(super) const DAMAGED: &str = "version = 1\nday = \"half";
 
 pub(super) struct Home {
     _dir: ScratchDir,

@@ -59,6 +59,11 @@ pub(super) struct DayFiles {
     resumed: bool,
     /// They held different answers.
     differ: bool,
+    /// The day file gave a day, today's or an earlier one's.
+    day_read: bool,
+    /// The day file's day while the record's is a later date's, until the
+    /// first date told says which is today's.
+    earlier: Option<Today>,
 }
 
 impl DayFiles {
@@ -118,9 +123,15 @@ impl DayFiles {
         (!faults.is_empty()).then(|| faults.join("; "))
     }
 
+    /// Either file gave a day to go by. An earlier date's day file does: the
+    /// record is written after it.
+    const fn one_read(&self) -> bool {
+        self.resumed || self.day_read
+    }
+
     /// Why today's earlier losses and locks may be missing.
     pub(super) fn unread(&self) -> Option<String> {
-        let why = (self.faults()).filter(|_| !self.resumed)?;
+        let why = (self.faults()).filter(|_| !self.one_read())?;
         Some(if self.day.awaited {
             format!(
                 "{why}; Quantick tries again every few seconds, and until it reads \
@@ -133,14 +144,22 @@ impl DayFiles {
 
     /// Why the stricter of the two answers stands.
     pub(super) fn disagreement(&self) -> Option<String> {
-        if !self.resumed {
+        if !self.one_read() {
             return None;
         }
         if self.differ {
             let (day, record) = (&self.day.path, &self.record.path);
             return Some(format!("{day} and {record} differ"));
         }
-        self.faults()
+        let why = self.faults()?;
+        Some(if self.day.awaited {
+            format!(
+                "{why}; Quantick tries again every few seconds, and until it reads \
+                 what an older build saved there is missing"
+            )
+        } else {
+            why
+        })
     }
 }
 
@@ -233,6 +252,7 @@ impl TradingLock {
     /// awaited.
     pub(super) fn start(&mut self, kept: Option<KeptDay>, [day, record]: [Option<&PaperError>; 2]) {
         self.files.resumed = self.day.is_some();
+        self.files.day_read = self.day.is_some();
         for (file, error) in [(&mut self.files.day, day), (&mut self.files.record, record)] {
             file.awaited = error.is_some();
             file.fault = error.map(|error| format!("{}: {error}", file.path));
@@ -257,8 +277,8 @@ impl TradingLock {
             return;
         }
         if let Some((day, waits)) = self.files.day.take(read.day) {
-            self.join(Today::from(day));
-            self.wait |= waits;
+            self.files.day_read = true;
+            self.wait |= self.join(Today::from(day)) && waits;
         }
         if let Some(kept) = self.files.record.take(read.record) {
             self.join(self.recorded(kept));
@@ -274,28 +294,31 @@ impl TradingLock {
     fn recorded(&self, kept: KeptDay) -> Today {
         let day = (self.day.as_ref()).filter(|day| day.kept.session_date() == kept.session_date());
         let rules = day.map_or(&self.wanted, |day| &day.rules);
-        Today::under(rules.clone(), kept)
+        let rules = rules.clone();
+        Today { rules, kept }
     }
 
     /// Join `saved`, read from one of the files, to the day in force: with
     /// what was counted since the start, the stricter of each rule and, if
     /// that day began with the other file, of each answer; else its locks.
-    fn join(&mut self, mut saved: Today) {
+    /// `false` if it is an earlier date's, which adds nothing.
+    fn join(&mut self, mut saved: Today) -> bool {
         let Some(day) = self.day.take() else {
             self.files.resumed = true;
             self.day = Some(saved);
-            return;
+            return true;
         };
         match saved.kept.session_date().cmp(day.kept.session_date()) {
             std::cmp::Ordering::Less => {
                 self.day = Some(day);
-                return;
+                return false;
             }
             std::cmp::Ordering::Greater if !self.dated => {
                 // The other file missed a date's first write.
                 self.files.differ = true;
+                self.files.earlier = Some(day);
                 self.day = Some(saved);
-                return;
+                return true;
             }
             _ => {}
         }
@@ -318,5 +341,22 @@ impl TradingLock {
         }
         self.files.resumed = true;
         self.day = Some(saved);
+        true
+    }
+
+    /// The first date told is `iso`: a day file's day set aside for a later
+    /// one of the record is in force again if it is not over, with the locks
+    /// of both.
+    pub(super) fn choose_day(&mut self, iso: &str) {
+        let Some(mut day) = self.files.earlier.take() else {
+            return;
+        };
+        if day.kept.session_date() < iso {
+            return;
+        }
+        if let Some(later) = self.day.take() {
+            day.kept.keep_locks_of(later.kept);
+        }
+        self.day = Some(day);
     }
 }

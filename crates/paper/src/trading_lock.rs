@@ -663,6 +663,9 @@ impl TradingLock {
         self.time = time;
         let was_dated = std::mem::replace(&mut self.dated, true);
         let iso = date.iso();
+        if !was_dated {
+            self.choose_day(&iso);
+        }
         if (self.day.as_ref()).is_some_and(|day| *day.kept.session_date() >= *iso) {
             if !self.live.is_empty() {
                 self.adopt_while_quiet();
@@ -734,14 +737,17 @@ impl TradingLock {
                 sentence,
             });
         }
-        let standing =
-            (day.breach(at, rules, self.now_ms)).or_else(|| budget::standing(rules, ledger, open));
-        if let Some(refusal) = standing {
-            // The trader's own lock refuses in warn mode too.
-            return match refusal.rule {
-                LockRule::Manual => Verdict::Refuse(refusal),
-                _ => said(rules.mode, refusal),
+        if let Some(refusal) = day.breach(at, rules, self.now_ms) {
+            // The trader's own lock refuses in warn mode too, and so does one
+            // set in refuse mode whose rules only the lost day file held.
+            return if refusal.rule == LockRule::Manual || day.kept.refuses(at) {
+                Verdict::Refuse(refusal)
+            } else {
+                said(rules.mode, refusal)
             };
+        }
+        if let Some(refusal) = budget::standing(rules, ledger, open) {
+            return said(rules.mode, refusal);
         }
         entry.map_or(Verdict::Pass, |entry| {
             budget::judge_entry(rules, ledger, open, entry)
@@ -870,7 +876,7 @@ impl TradingLock {
         let day = (self.day.as_mut())
             .filter(|_| dated)
             .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))?;
-        self.changed |= (day.kept).lock(&at.key(), DayLock::Manual, true, self.now_ms);
+        self.changed |= (day.kept).lock(&at.key(), DayLock::Manual, false, self.now_ms);
         Ok(())
     }
 

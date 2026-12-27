@@ -56,7 +56,8 @@ impl UnreadableBanner {
     }
 
     /// The banner `report` calls for: `None` while the rules file reads or
-    /// there is none, the saved day did and its files agree, and the disk took every write.
+    /// there is none, the saved day did and its files agree, and the disk
+    /// took every write.
     #[must_use]
     pub fn of(report: &LockReport) -> Option<Self> {
         let (unreadable, restore) = unreadable(report).unzip();

@@ -7,9 +7,9 @@
 //! [`crate::kept_day`]), with what the day file has no place for: an older
 //! build reads the day file and refuses a field it does not know, so that file
 //! never gains one. The day file goes first, so a crash between the two leaves
-//! a lock where either build finds it. All are written temp file and rename, so a restart
-//! resumes the same day and the same rules. Anything unreadable is skipped
-//! with a warning: a day falls back to none until it reads
+//! a lock where either build finds it. All are written temp file and rename,
+//! so a restart resumes the same day and the same rules. Anything unreadable is
+//! skipped with a warning: a day is the other file's, or none until one reads
 //! (`unread_day.rs`); rules fall back to all off, and the lock
 //! says so ([`super::LockRulesState::Unreadable`]). A number too large to
 //! compute with reads as the shipped one, with a warning. Every load and save of

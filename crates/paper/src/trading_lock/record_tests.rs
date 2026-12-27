@@ -1,10 +1,9 @@
 //! The day's own record beside the day file: whichever of the two holds a
 //! lock, it stands, and the window says why when they do not say the same.
 
-use super::rules_file_tests::{Home, write_rules};
+use super::rules_file_tests::{DAMAGED, Home, write_rules};
 use super::*;
 
-const DAMAGED: &str = "version = 1\nday = \"half";
 /// SIM's own ledger, and one asset on REAL.
 const SIM: RouteAsset<'static> = RouteAsset {
     route: Route::Sim,
@@ -198,6 +197,11 @@ fn a_lock_that_refused_still_refuses_under_rules_that_only_warn() {
     let hosted = home.open();
     hosted.handle.tell(at(1), today(), ClockTime::hm(9, 1));
     assert!(shut(&hosted.handle, REAL));
+    assert_eq!(hosted.handle.mode(""), LockMode::Warn, "SIM is not touched");
+    hosted.save();
+    let hosted = home.open();
+    hosted.handle.tell(at(2), today(), ClockTime::hm(9, 2));
+    assert!(shut(&hosted.handle, REAL), "a second restart");
     hosted.handle.tell(at(900), tomorrow(), ClockTime::hm(9, 0));
     assert_eq!(hosted.handle.mode("WIN"), LockMode::Warn, "tomorrow's");
 }
@@ -347,6 +351,70 @@ fn a_new_date_starts_free_and_a_file_still_awaited_may_be_its_own() {
     assert!(!hosted.handle.files_fault());
 }
 
+/// The day file missed the first write of a new date, then the date went back
+/// (another timezone): the locked day it holds is today's again.
+#[test]
+fn a_record_of_a_later_date_does_not_free_the_day_the_clock_goes_back_to() {
+    let home = Home::new("day-record-later");
+    write_rules(&home.rules, &every_rule());
+    let hosted = home.open();
+    hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    hosted.handle.lock_now(REAL).expect("dated");
+    hosted.save();
+    let locked = std::fs::read(&home.day).expect("saved");
+    hosted.handle.tell(at(900), tomorrow(), ClockTime::hm(0, 0));
+    hosted.save();
+    std::fs::write(&home.day, locked).expect("the day file as it was");
+    for (date, stands) in [(today(), true), (tomorrow(), false)] {
+        let hosted = home.open();
+        hosted.handle.tell(at(901), date, ClockTime::hm(0, 1));
+        assert_eq!(shut(&hosted.handle, REAL), stands, "{}", date.iso());
+        assert!(hosted.handle.report().day_disagreement.is_some());
+    }
+}
+
+/// A record damaged yesterday leaves today known: the day file went first.
+#[test]
+fn a_damaged_record_beside_yesterdays_day_file_hides_nothing_of_today() {
+    let home = Home::new("day-record-yesterday");
+    let hosted = home.open();
+    hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    hosted.save();
+    std::fs::write(record_of(&home), DAMAGED).expect("damaged");
+    let hosted = home.open();
+    hosted.handle.tell(at(900), tomorrow(), ClockTime::hm(9, 0));
+    let report = hosted.handle.report();
+    assert_eq!(report.day_unread, None);
+    assert!(report.day_disagreement.is_some());
+}
+
+/// Neither file continues the other: an older build began the day file anew
+/// after the record's morning. The longer losing run stands, so the next loss
+/// pauses as it does on the day file alone.
+#[test]
+fn files_that_do_not_follow_each_other_keep_the_longer_losing_run() {
+    let home = Home::new("day-record-apart");
+    let mut rules = only(LockRule::Pause);
+    rules.pause.after_losses = 3;
+    write_rules(&home.rules, &rules);
+    let hosted = home.open();
+    hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    for (minutes, points) in [(0, -500), (1, 700)] {
+        (hosted.handle).record_close(REAL, &closed(at(minutes), 1, points));
+    }
+    hosted.save();
+    std::fs::remove_file(&home.day).expect("lost");
+    let older = older_build(&home, 2);
+    for minutes in [2, 3] {
+        older.record_close(REAL, &closed(at(minutes), 1, -10));
+    }
+    store::save_day(&home.day, &older.take_changed().expect("a change")).expect("saved");
+    let hosted = home.open();
+    hosted.handle.tell(at(4), today(), ClockTime::hm(9, 4));
+    (hosted.handle).record_close(REAL, &closed(at(4), 1, -10));
+    assert!(shut(&hosted.handle, REAL));
+}
+
 /// Random days on two routes, restarted at random. With both files whole
 /// every answer is the one a day file alone gives; with the record a write
 /// behind, as after a crash, nothing it refused is let through.
@@ -363,6 +431,9 @@ fn random_days_answer_as_the_day_file_alone_and_a_crash_frees_nothing() {
         rules.daily_loss.basis =
             [LossBasis::Net, LossBasis::Gross, LossBasis::Peak][round as usize % 3];
         rules.cutoff.at = ClockTime::hm(10, 30);
+        if pick(3) == 0 {
+            rules.mode = LockMode::Warn;
+        }
         homes
             .iter()
             .for_each(|home| write_rules(&home.rules, &rules));

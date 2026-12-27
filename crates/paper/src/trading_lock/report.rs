@@ -38,7 +38,7 @@ pub struct LockReport {
     /// The saved day did not read: losses and locks may be missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_unread: Option<String>,
-    /// The day's two files differ: the stricter answer stands.
+    /// The day's files differ.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_disagreement: Option<String>,
 }
