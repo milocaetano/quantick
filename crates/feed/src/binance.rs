@@ -64,6 +64,13 @@ pub fn spawn(symbol: &str) -> FeedHandle {
     spawn_market(symbol, BinanceMarket::Spot)
 }
 
+const fn provider_of(market: BinanceMarket) -> ProviderKind {
+    match market {
+        BinanceMarket::Spot => ProviderKind::Binance,
+        BinanceMarket::UsdM => ProviderKind::BinanceFutures,
+    }
+}
+
 /// Start an independent Spot or USD-M market session.
 #[must_use]
 pub fn spawn_market(symbol: &str, market: BinanceMarket) -> FeedHandle {
@@ -73,10 +80,7 @@ pub fn spawn_market(symbol: &str, market: BinanceMarket) -> FeedHandle {
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
     // Every aggTrade is an execution carrying its real size, and the venue
     // answers the same for every symbol it lists.
-    let provider = match market {
-        BinanceMarket::Spot => ProviderKind::Binance,
-        BinanceMarket::UsdM => ProviderKind::BinanceFutures,
-    };
+    let provider = provider_of(market);
     let (caps_tx, caps_rx) = watch::channel(provider.capabilities());
     let symbol = market.display_symbol(symbol);
     let source = BinanceSource {
@@ -527,6 +531,7 @@ fn start_book_capture(
         market,
         snapshot_limit,
         initial_generation,
+        idle_timeout: crate::idle_timeout::idle_timeout(provider_of(market)),
         ..DepthSessionConfig::default()
     };
     // Keep retry jitter reproducible while giving replacement generations a

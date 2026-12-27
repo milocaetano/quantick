@@ -298,6 +298,9 @@ struct HubActor {
     last_trade_side: BTreeMap<String, Side>,
     book_sequences: BTreeMap<String, u64>,
     symbol_tick_sizes: BTreeMap<String, Decimal>,
+    /// The last price each symbol's quote states, for tabs that join too;
+    /// `None` once a live print answered it.
+    venue_last: BTreeMap<String, Option<(Decimal, i64)>>,
     pending_ohlcv: BTreeMap<u64, (u64, i64)>,
     pending_load_older: BTreeMap<u64, u64>,
     next_request_id: u64,
@@ -352,6 +355,7 @@ impl PluginSessionHub {
             last_trade_side: BTreeMap::new(),
             book_sequences: BTreeMap::new(),
             symbol_tick_sizes: BTreeMap::new(),
+            venue_last: BTreeMap::new(),
             pending_ohlcv: BTreeMap::new(),
             pending_load_older: BTreeMap::new(),
             next_request_id: 1,
@@ -524,6 +528,7 @@ impl HubActor {
                 let count = self.tape_refcounts.entry(symbol.clone()).or_insert(0);
                 *count += 1;
                 if *count == 1 {
+                    self.venue_last.remove(&symbol);
                     let _ = self
                         .writer
                         .send(&HostToPluginMsg::SubscribeTape {
@@ -537,6 +542,9 @@ impl HubActor {
                 ) {
                     for event in replay.events {
                         sub.tape.send(&symbol, event);
+                    }
+                    if let Some(&Some((price, at_ms))) = self.venue_last.get(&symbol) {
+                        sub.tape.pass(FeedEvent::VenueLast { price, at_ms });
                     }
                     if replay.connected {
                         let _ = sub.notices_tx.try_send(PluginNotice::Connected);
@@ -729,6 +737,7 @@ impl HubActor {
                 let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
                 self.tape_cache.live(&symbol, &converted);
                 if let Some(trade) = converted.pop() {
+                    self.answer_venue_last(&symbol);
                     self.deliver_prints(&symbol, reading, || FeedEvent::Live(trade.clone()));
                 }
             }
@@ -738,6 +747,7 @@ impl HubActor {
                 }
                 let (reading, converted) = self.convert_prints(&symbol, &trades);
                 self.tape_cache.live(&symbol, &converted);
+                self.answer_venue_last(&symbol);
                 self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
             }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
@@ -953,9 +963,11 @@ impl HubActor {
                 symbol,
                 timestamp_ms,
                 prev_close,
+                last,
                 tick_size,
                 ..
             } => {
+                self.state_venue_last(&symbol, last, timestamp_ms);
                 if let Some(tick) = tick_size
                     && tick > Decimal::ZERO
                 {
@@ -997,6 +1009,28 @@ impl HubActor {
             | PluginToHostMsg::ExecSnapshot { .. } => {
                 debug!(plugin_id = %self.plugin_id, "execution message on a market-data session ignored");
             }
+        }
+    }
+
+    /// Tell `symbol`'s tabs the last price its quote states, until a live
+    /// print answers it: one event a quote would crowd the prints.
+    fn state_venue_last(&mut self, symbol: &str, last: Option<Decimal>, at_ms: i64) {
+        let Some(price) = last.filter(|price| *price > Decimal::ZERO && at_ms > 0) else {
+            return;
+        };
+        if self.venue_last.get(symbol) == Some(&None) {
+            return;
+        }
+        (self.venue_last).insert(symbol.to_owned(), Some((price, at_ms)));
+        for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
+            sub.tape.pass(FeedEvent::VenueLast { price, at_ms });
+        }
+    }
+
+    fn answer_venue_last(&mut self, symbol: &str) {
+        match self.venue_last.get_mut(symbol) {
+            Some(last) => *last = None,
+            None => _ = self.venue_last.insert(symbol.to_owned(), None),
         }
     }
 

@@ -131,6 +131,12 @@ pub enum FeedEvent {
     /// Binance's `PRICE_FILTER` tick). Sent once a session by a venue that
     /// says; a feed that cannot tell never sends it.
     PriceDecimals(u32),
+    /// The venue's own last price and when it said so. Sent only before the
+    /// session's first live print: it says whether the history ends early.
+    VenueLast {
+        price: rust_decimal::Decimal,
+        at_ms: i64,
+    },
 }
 
 /// Market-time bounds of incomplete source delivery, including reconnects

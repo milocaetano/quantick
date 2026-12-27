@@ -47,6 +47,38 @@ fn a_symbol_added_to_an_installed_plugin_survives_a_relaunch_and_its_tab_opens()
     assert!(opening.workspace.parked.is_empty());
 }
 
+/// `other-tape` lists no `default_symbols`: every feed still takes edits, its
+/// own first symbol included, and all of them are there after a relaunch.
+#[test]
+fn a_plugin_without_default_symbols_blocks_no_feed() {
+    let home = home("plugin-without-symbols", "");
+    let manifest = home.join("plugins").join("other-tape").join("plugin.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let silent = text.replace("default_symbols = [\"BBB1\"]\n", "");
+    assert_ne!(silent, text);
+    std::fs::write(&manifest, silent).unwrap();
+
+    let path = home.join(SYMBOLS_FILE);
+    let mut config = launch(&home, "");
+    assert!(offered(&config, "other-tape").is_empty());
+    let mut added = symbols_file::load(&path);
+    let mut catalog = SymbolCatalog {
+        config: &mut config,
+        added: &mut added,
+        path: &path,
+    };
+    catalog.add("binance", "NEWUSDT").unwrap();
+    catalog.add("example-tape", "AAAH9").unwrap();
+    let relaunched = launch(&home, "");
+    assert_eq!(offered(&relaunched, "example-tape"), ["AAA1", "AAAH9"]);
+    catalog.remove("binance", "NEWUSDT").unwrap();
+    catalog.add("other-tape", "BBB1").unwrap();
+
+    let relaunched = launch(&home, "");
+    assert_eq!(offered(&relaunched, "binance"), ["BTCUSDT", "ETHUSDT"]);
+    assert_eq!(offered(&relaunched, "other-tape"), ["BBB1"]);
+}
+
 #[test]
 fn a_mapped_symbol_added_to_an_installed_plugin_is_not_blocked() {
     let map = "[broker.plugins.example-broker]\nenabled = true\n\

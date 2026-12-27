@@ -17,7 +17,7 @@ use tracing::{info, warn};
 
 use quantick_engine::Trade;
 use quantick_feed_hyperliquid::{
-    CANDLE_INTERVAL_1D, HYPERLIQUID_WS_URL, TradeMapper,
+    CANDLE_INTERVAL_1D, HYPERLIQUID_WS_URL, MappedBatch, TradeMapper,
     depth::{DepthEvent, HYPERLIQUID_LEVELS_PER_SIDE, run_depth_with_reconnect},
     fetch_candle_history, run_trades_with_reconnect,
 };
@@ -29,7 +29,7 @@ use crate::venue_loop::{
     send_or_break,
 };
 use quantick_sources::config::ProviderKind;
-use quantick_sources::feed_event::{FeedEvent, FeedNotice};
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap, FeedNotice};
 
 const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
 const FEED_EVENT_CHANNEL_CAPACITY: usize = 4_096;
@@ -83,7 +83,7 @@ async fn feed_task(
 ) {
     let symbol = symbol.to_uppercase();
     let mapper = TradeMapper::new(&symbol);
-    let (live_tx, mut live_rx) = mpsc::channel::<Vec<Trade>>(TRADE_BATCH_CHANNEL_CAPACITY);
+    let (live_tx, mut live_rx) = mpsc::channel::<MappedBatch>(TRADE_BATCH_CHANNEL_CAPACITY);
     let stream_symbol = symbol.clone();
     let trade_backoff = Backoff::for_feed(TRADE_RECONNECT_SEED);
     let (connected_tx, mut connected_rx) = watch::channel(false);
@@ -136,7 +136,7 @@ async fn feed_task(
                 feed.on_ohlcv_reply(interval_ms, bars, slice).await
             }
             maybe_batch = live_rx.recv() => match maybe_batch {
-                Some(trades) => feed.on_batch(trades).await,
+                Some(batch) => feed.on_batch(batch).await,
                 None => ControlFlow::Break(()),
             },
             changed = connected_rx.changed() => match changed {
@@ -207,7 +207,15 @@ impl HyperliquidLoop {
         send_or_break(&self.tx, event).await // UI gone
     }
 
-    async fn on_batch(&mut self, trades: Vec<Trade>) -> ControlFlow<()> {
+    /// Put one venue batch on the tape, after the gap a reconnect may have left
+    /// before it: how many trades are missing there is unknown.
+    async fn on_batch(&mut self, batch: MappedBatch) -> ControlFlow<()> {
+        let trades = batch.trades;
+        if let (Some(from_ms), Some(next)) = (batch.loss_since_ms, trades.first()) {
+            let to_ms = next.timestamp_ms;
+            let lost = FeedContinuity::unrecorded(FeedGap { from_ms, to_ms });
+            send_or_break(&self.tx, FeedEvent::Continuity(lost)).await?;
+        }
         let is_recovery = self.recovery_pending;
         let count = trades.len();
         let event = classify_trade_batch(trades, &mut self.recovery_pending);

@@ -30,7 +30,7 @@ impl<S: TabShell> SemanticTab for TabRead<'_, S> {
         &self.tab.core.active.1
     }
     fn connection(&self) -> &'static str {
-        self.tab.link.feed_connection.word()
+        self.tab.link.connection_word()
     }
     fn replay(&self) -> Option<(bool, bool)> {
         let replay = self.tab.link.replay.as_ref()?;

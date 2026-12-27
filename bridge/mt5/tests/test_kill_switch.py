@@ -704,7 +704,7 @@ def test_a_close_sent_just_before_a_pause_is_not_sent_twice():
         check(f"77 once: {name}", what(broker) == [77, 78], broker.sent)
         if name == "no answer" or "not listed" in name:
             for close in s.kill.closing.values():
-                close.since -= kill_module.CLOSE_RESTING_S + 1
+                close.since -= kill_module.UNSEEN_FIRST_S + 1
             again(s)
             check("again once it is known to be open still", what(broker)[2:] == [77, 78], broker.sent)
 
@@ -810,7 +810,7 @@ class SlowNetting(FakeBroker):
 
 
 def test_a_position_turned_by_a_late_fill_is_not_closed_again_at_once():
-    for delay, sends in ((1, [(0, 77)]), (4, [(0, 77), (3, 77), (13, 78)]), (6, [(0, 77), (3, 77), (15, 78)])):
+    for delay, sends in ((1, [(0, 77)]), (4, [(0, 77)]), (5.5, [(0, 77)]), (8, [(0, 77), (6, 77), (26, 78)])):
         broker = SlowNetting(delay)
         sent = swept_for(60, broker, broker.tell)
         check(f"filled after {delay} s: what was sent", [(at, t["position"]) for at, t in sent] == sends, sent)
@@ -834,6 +834,13 @@ def pressed(broker, presses, seconds=40):
         return replies
     finally:
         kill_module.time = real
+
+
+def told(broker, at):
+    """The seconds in which something was sent."""
+    real = broker.order_send
+    broker.order_send = lambda trade: at.append((broker.second, trade["position"])) or real(trade)
+    return broker
 
 
 HALT = {"type": "halt", "id": "h", "accounts": [HERE]}
@@ -887,12 +894,6 @@ def test_a_close_on_its_way_is_remembered_across_a_resume_and_repeated_halts():
 
 
 def test_a_second_halt_waits_for_no_close_that_is_over():
-    def told(broker, at):
-        """The seconds in which something was sent."""
-        real = broker.order_send
-        broker.order_send = lambda trade: at.append((broker.second, trade["position"])) or real(trade)
-        return broker
-
     at = []
     broker = told(SlowNetting(0.5), at)
     # Flat at 0.5; a new position is opened by 1.0.
@@ -903,8 +904,8 @@ def test_a_second_halt_waits_for_no_close_that_is_over():
 
     at = []
     broker = told(SlowNetting(99), at)
-    pressed(broker, {0: [HALT], 1: [RESUME], 6: [{**HALT, "id": "h-2"}]}, seconds=4)
-    check("one that never filled is over after 3 s", at == [(0, 77), (3.0, 77)], at)
+    pressed(broker, {0: [HALT], 1: [RESUME], 6: [{**HALT, "id": "h-2"}]}, seconds=7)
+    check("one that never filled is over after 6 s", at == [(0, 77), (6.0, 77)], at)
 
     at = []
     broker = told(SlowNetting(0.5), at)
@@ -1018,6 +1019,36 @@ def test_a_close_quantick_asked_for_holds_back_only_the_sweep_and_not_for_long()
     broker.net = 3.0
     pressed(broker, {0: [a_close("c", "1")], 8: [HALT]}, 5)
     check("one long over delays no halt", [t["volume"] for t in broker.sent] == [1.0, 2.0] and broker.net == 0, (broker.sent, broker.net))
+    for half, closed in ((2, 4.0), (5, 5.5), (7, 3.5), (11, 5.5)):
+        broker, at = SlowNetting(0.5), []
+        pressed(told(broker, at), {0: [a_close("c", "1")], half: [HALT]}, 12)
+        check(f"half filled, halted after {half / 2} s: the rest waits 3 s at most", at == [(0, 77), (closed, 77)] and broker.net == 0, at)
+    for half, closed in ((4, 5.0), (7, 3.5), (11, 5.5)):
+        at = []
+        broker = told(SlowNetting(0.5), at)
+        tell = broker.tell
+        broker.tell = lambda second: tell(second) if second != 1.5 else (setattr(broker, "net", -2.0), tell(second))
+        pressed(broker, {0: [a_close()], half: [HALT]}, 12)
+        check(f"closed, opened the other way, halted after {half / 2} s: no wait of six", at == [(0, 77), (closed, 78)] and broker.net == 0, at)
+    for opened, net, closed in ((1.0, -2.0, 4.0), (2.5, -2.0, 6.0), (4.0, -2.0, 4.0), (2.5, 2.0, 3.0), (4.0, 2.0, 4.0)):
+        at = []
+        broker = told(SlowNetting(0.5), at)
+        broker.tell = lambda second, tell=broker.tell: tell(second) if second != opened else (setattr(broker, "net", net), tell(second))
+        pressed(broker, {0: [HALT]}, 12)
+        check(f"halted, flat, {net} opened after {opened} s: no wait of six", [second for second, _ in at] == [0, closed] and broker.net == 0, at)
+    for half in (6, 7, 10):
+        at = []
+        broker = told(SlowNetting(0.5), at)
+        broker.order_send = lambda trade, real=broker.order_send: real({**trade, "volume": 1.0})
+        pressed(broker, {0: [HALT], 1: [RESUME], half: [{**HALT, "id": "h-2"}]}, half // 2 + 1)
+        check(f"half filled, resumed, halted after {half / 2} s: closed as soon as before", [second for second, _ in at] == [0, *([half / 2] if half > 6 else [])], at)
+    broker, at = SlowNetting(99), []
+    pressed(told(broker, at), {0: [a_close(), HALT]}, 34)
+    check("asked for and never filled: 3, 6, then 12", [second for second, _ in at] == [0, 3, 9, 21, 33], at)
+    broker, at = SlowNetting(2.5), []
+    broker.order_send = lambda trade, real=broker.order_send: at.append(broker.second) or broker.due.append((3.5, -1.0)) or real({**trade, "volume": 1.0}) if not at else at.append(broker.second) or real(trade)
+    pressed(broker, {0: [a_close(), HALT]}, 12)
+    check("filled in two parts, the last after 3.5 s: one close", at == [0] and broker.net == 0, (at, broker.net))
     broker = FakeBroker()
     broker.positions, refused = [held(77)], ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
     broker.result, broker.tell = refused, lambda second: None
@@ -1030,8 +1061,8 @@ def test_on_a_hedging_account_each_position_waits_for_its_own_close():
     broker.account.margin_mode = 2
     broker.positions = [held(77), held(78, side=1)]
     broker.result = None
-    sent = swept_for(5, broker)
-    check("each has its own wait", [(at, t["position"]) for at, t in sent] == [(0, 77), (0, 78), (3, 77), (3, 78)], sent)
+    sent = swept_for(8, broker)
+    check("each has its own wait", [(at, t["position"]) for at, t in sent] == [(0, 77), (0, 78), (6, 77), (6, 78)], sent)
 
 
 def test_a_close_whose_cancel_keeps_failing_is_never_doubled():
@@ -1054,18 +1085,18 @@ def test_closes_that_are_not_listed_wait_longer_each_time_until_one_is_refused()
         broker.result = answer
         broker.positions = [held(77, volume=2.0)]
         sent = swept_for(60, broker)
-        check(f"{name}: 2 contracts, each at least as long as the last", [(at, t["volume"]) for at, t in sent] == [(at, 2.0) for at in (0, 3, 9, 21, 33, 45, 57)], sent)
+        check(f"{name}: 2 contracts, each at least as long as the last", [(at, t["volume"]) for at, t in sent] == [(at, 2.0) for at in (0, 6, 18, 30, 42, 54)], sent)
     clear = FakeBroker().result
     refused = ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
-    for name, answer, after in (("taken", clear, [9]), ("refused", refused, [4, 7, 13])):
+    for name, answer, after in (("taken", clear, [18]), ("refused", refused, [7, 13])):
         broker = FakeBroker()
         broker.positions = [held(77)]
 
         def answers(second):
-            broker.result = answer if second == 3 else None
+            broker.result = answer if second == 6 else None
 
-        sent = swept_for(16, broker, answers)
-        check(f"the wait after it was {name}", [at for at, _ in sent] == [0, 3, *after], sent)
+        sent = swept_for(20, broker, answers)
+        check(f"the wait after it was {name}", [at for at, _ in sent] == [0, 6, *after], sent)
     for name, changed in (("side", held(77, side=1)), ("size", held(77, volume=1.0)), ("neither", held(77))):
         broker = FakeBroker()
         broker.result = None
@@ -1074,8 +1105,8 @@ def test_closes_that_are_not_listed_wait_longer_each_time_until_one_is_refused()
             broker.positions = [held(77) if second < 5 else changed]
 
         sent = swept_for(12, broker, changes)
-        after = {"side": [11], "size": [8], "neither": [9]}[name]
-        check(f"the wait counts from when the {name} changed", [at for at, _ in sent] == [0, 3, *after], sent)
+        after = {"side": 8, "size": 8, "neither": 6}[name]
+        check(f"the wait counts from when the {name} changed", [at for at, _ in sent] == [0, after], sent)
 
 
 def test_a_position_that_changed_while_earlier_sends_blocked_is_read_again():

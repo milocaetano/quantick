@@ -56,6 +56,10 @@ pub struct MappedBatch {
     pub stale: usize,
     /// Malformed records rejected individually.
     pub errors: Vec<TradeMapError>,
+    /// Trades may be missing between this time and the first of `trades`: a
+    /// new connection did not reach back to a trade already held. How many
+    /// is unknown, since the venue numbers no sequence.
+    pub loss_since_ms: Option<i64>,
 }
 
 /// A trade record that cannot honestly become an engine trade.
@@ -117,6 +121,8 @@ pub struct TradeMapper {
     symbol: String,
     next_id: u64,
     last_timestamp_ms: Option<i64>,
+    /// This connection has not yet shown whether it continues the last one.
+    resuming: bool,
     seen_capacity: usize,
     seen: BTreeSet<TradeKey>,
     seen_order: VecDeque<TradeKey>,
@@ -136,10 +142,17 @@ impl TradeMapper {
             symbol: symbol.into().to_uppercase(),
             next_id: 1,
             last_timestamp_ms: None,
+            resuming: false,
             seen_capacity: seen_capacity.max(1),
             seen: BTreeSet::new(),
             seen_order: VecDeque::new(),
         }
+    }
+
+    /// A new connection starts. The venue opens it with its most recent trades,
+    /// so a trade already held among them proves nothing was lost between.
+    pub fn resume(&mut self) {
+        self.resuming = self.last_timestamp_ms.is_some();
     }
 
     /// Map a REST page or WebSocket batch in deterministic chronological order.
@@ -149,6 +162,8 @@ impl TradeMapper {
     /// partially malformed feed as complete would violate data honesty.
     pub fn map_batch(&mut self, mut raw: Vec<RawTrade>) -> MappedBatch {
         raw.sort_by_key(|trade| trade.key());
+        let held_to_ms = self.last_timestamp_ms;
+        let continues = self.resuming && raw.iter().any(|trade| self.seen.contains(&trade.key()));
         let mut mapped = MappedBatch {
             trades: Vec::with_capacity(raw.len()),
             ..MappedBatch::default()
@@ -167,8 +182,6 @@ impl TradeMapper {
                 mapped.duplicates += 1;
                 continue;
             }
-            self.remember(key);
-
             if self
                 .last_timestamp_ms
                 .is_some_and(|last| raw_trade.timestamp_ms < last)
@@ -176,6 +189,8 @@ impl TradeMapper {
                 mapped.stale += 1;
                 continue;
             }
+            // Published rows only: a dropped one proves no continuity.
+            self.remember(key);
 
             let agg_id = self.next_id;
             self.next_id = self.next_id.saturating_add(1);
@@ -187,6 +202,10 @@ impl TradeMapper {
                 quantity,
                 side,
             });
+        }
+        if self.resuming && (continues || !mapped.trades.is_empty()) {
+            self.resuming = false;
+            mapped.loss_since_ms = held_to_ms.filter(|_| !continues);
         }
         mapped
     }
