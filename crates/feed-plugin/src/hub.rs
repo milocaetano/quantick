@@ -308,7 +308,9 @@ struct HubActor {
     /// `None` once a live print answered it.
     venue_last: BTreeMap<String, Option<(Decimal, i64)>>,
     pending_ohlcv: BTreeMap<u64, (u64, i64)>,
-    pending_load_older: BTreeMap<u64, u64>,
+    /// The subscriber each request is for and the market time its page must be
+    /// older than.
+    pending_load_older: BTreeMap<u64, (u64, i64)>,
     next_request_id: u64,
     ever_had_subscriber: bool,
 }
@@ -573,7 +575,8 @@ impl HubActor {
                     return true;
                 };
                 self.pending_ohlcv.retain(|_, (owner, _)| *owner != sub_id);
-                self.pending_load_older.retain(|_, owner| *owner != sub_id);
+                self.pending_load_older
+                    .retain(|_, (owner, _)| *owner != sub_id);
 
                 if sub.book_enabled {
                     self.decrement_book_refcount(&sub.symbol).await;
@@ -710,7 +713,8 @@ impl HubActor {
                     return;
                 };
                 let request_id = self.allocate_request_id();
-                self.pending_load_older.insert(request_id, sub_id);
+                self.pending_load_older
+                    .insert(request_id, (sub_id, before_ms));
                 if self
                     .writer
                     .send(&HostToPluginMsg::LoadOlder {
@@ -906,7 +910,16 @@ impl HubActor {
                 trades,
                 ..
             } => {
-                if let Some(sub_id) = self.pending_load_older.remove(&request_id) {
+                if let Some((sub_id, before_ms)) = self.pending_load_older.remove(&request_id) {
+                    let trades = self.older_only(&symbol, trades, before_ms);
+                    if let Some(first) = trades.first() {
+                        // A page still owed to this tab goes in front of this one.
+                        for (owner, before_ms) in self.pending_load_older.values_mut() {
+                            if *owner == sub_id {
+                                *before_ms = first.timestamp_ms.min(*before_ms);
+                            }
+                        }
+                    }
                     let mut local_prev_price: Option<Decimal> = None;
                     let mut local_prev_side: Option<Side> = None;
                     let converted: Vec<Trade> = trades
@@ -1105,7 +1118,7 @@ impl HubActor {
                 });
             }
         }
-        for (_req_id, sub_id) in std::mem::take(&mut self.pending_load_older) {
+        for (_req_id, (sub_id, _)) in std::mem::take(&mut self.pending_load_older) {
             if let Some(sub) = self.subscribers.get(&sub_id) {
                 sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
             }
@@ -1169,6 +1182,30 @@ impl HubActor {
             self.last_trade_side.insert(symbol.to_string(), side);
         }
         trade
+    }
+
+    /// The prints of an older page that are older than `before_ms`: the chart
+    /// holds the rest. A page out of time order has no place in front of the
+    /// chart and is refused whole.
+    fn older_only(
+        &self,
+        symbol: &str,
+        mut trades: Vec<PluginTradeWire>,
+        before_ms: i64,
+    ) -> Vec<PluginTradeWire> {
+        let sent = trades.len();
+        let ordered = trades.is_sorted_by_key(|trade| trade.timestamp_ms);
+        trades.truncate(if ordered {
+            trades.partition_point(|trade| trade.timestamp_ms < before_ms)
+        } else {
+            0
+        });
+        let dropped = sent - trades.len();
+        if dropped > 0 {
+            warn!(plugin_id = %self.plugin_id, symbol, before_ms, dropped, ordered,
+                "older page overlaps the chart or is out of order; prints dropped");
+        }
+        trades
     }
 
     fn convert_historical_trade(

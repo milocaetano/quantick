@@ -101,6 +101,7 @@ pub(super) fn draw_dock(
     strategies: Option<&crate::strategy_desk::Rail>,
 ) -> SurfaceResponse {
     let ctx = &ui.ctx().clone();
+    let kill = runtime.kill_notice();
     let (tabs, route) = (&mut runtime.tabs, runtime.broker.sheet());
     quantick_shell_runtime::paper_account::follow_journals(tabs);
     let live = if surfaces.dock.model_state.tab() == Some(quantick_workspace::dock::DockTab::Trades)
@@ -118,6 +119,7 @@ pub(super) fn draw_dock(
             live_journals: &live,
             alerts_open: surfaces.alerts.is_open(),
             route,
+            kill: kill.as_ref(),
             strategies,
         },
     });

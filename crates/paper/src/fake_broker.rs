@@ -55,6 +55,8 @@ pub struct Script {
     pub halt_note: Option<String>,
     /// The accounts it is for, and those handed over with a halt not pressed.
     pub halted_on: Vec<HaltedAccount>,
+    /// The rest of what its bridge said of the kill switch.
+    pub kill: quantick_trading::broker::KillBridge,
     pub halt_kept: Option<Vec<HaltedAccount>>,
     /// Every halt pressed, and whether a resume is refused.
     pub halts: u32,
@@ -256,7 +258,7 @@ impl BrokerVenue for FakeBroker {
             halted: self.halted(),
             note: self.script.borrow().halt_note.clone(),
             accounts: self.script.borrow().halted_on.clone(),
-            ..Default::default()
+            ..self.script.borrow().kill.clone()
         }
     }
     fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {

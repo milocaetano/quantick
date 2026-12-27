@@ -14,7 +14,9 @@ use quantick_sources::config::{
     BackfillState, FeedCapabilities, MetaTraderSettings, ProviderKind, TapeBackfill,
 };
 use quantick_sources::feed_event::{FeedEvent, FeedGap};
+use quantick_sources::link_request::LinkRequest;
 use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OhlcvSlice};
+use quantick_sources::seams::ResumeSeam;
 use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use rust_decimal::Decimal;
 
@@ -51,6 +53,35 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         tab.link.feed_integrity.last_refill, None,
         "the new feed refills from the chart's seam and reports for itself"
     );
+}
+
+/// Older pages still waiting to be put on the chart are the chart's already:
+/// the new feed pages from the oldest of them, or it sends them twice.
+#[test]
+fn a_reconnect_pages_from_the_oldest_page_still_waiting() {
+    let mut tab = tab();
+    let backfill = FeedEvent::Backfilled((101..=110).map(trade).collect());
+    tab.port.events.push_back(backfill);
+    tab.drain_feed(0);
+    for page in [91..=100, 81..=90] {
+        let page = Arc::new(page.map(trade).collect());
+        assert!(tab.flow_pane.receive_history(page, true), "the page waits");
+    }
+
+    let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+    assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
+    let sent = tab.port.requests.iter().find_map(|request| match request {
+        LinkRequest::ResumeAfter(seam) => Some(*seam),
+        _ => None,
+    });
+    let expected = ResumeSeam {
+        last_ms: trade(110).timestamp_ms,
+        held_at_last: 1,
+        last_id: Some(110),
+        oldest_ms: trade(81).timestamp_ms,
+        oldest_id: Some(81),
+    };
+    assert_eq!(sent, Some(expected));
 }
 
 #[test]

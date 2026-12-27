@@ -159,6 +159,10 @@ async fn printing_socket(go: oneshot::Receiver<()>, ids: Vec<u64>) -> (String, J
     (url, server)
 }
 
+fn ids(trades: &[Trade]) -> Vec<u64> {
+    trades.iter().map(|trade| trade.agg_id).collect()
+}
+
 /// The production host, its channels as the tab holds them.
 struct Host {
     events: mpsc::Receiver<FeedEvent>,
@@ -250,13 +254,18 @@ impl Host {
         }
     }
 
-    /// Read the live tape until print `last` lands: the ids put on it, in
-    /// order, and the anomalies reported beside them.
-    async fn live_until(&mut self, last: u64) -> (Vec<u64>, FeedIntegrity) {
-        let mut tape = Vec::new();
+    /// Read the live tape until print `last` lands: the ids recovered as
+    /// history before it, the ids put on it, in order, and the anomalies
+    /// reported beside them.
+    async fn live_until(&mut self, last: u64) -> (Vec<u64>, Vec<u64>, FeedIntegrity) {
+        let (mut history, mut tape) = (Vec::new(), Vec::new());
         let mut integrity = FeedIntegrity::default();
         while tape.last() != Some(&last) {
             match timeout(WAIT, self.events.recv()).await.unwrap() {
+                Some(FeedEvent::Refilled(trades)) => {
+                    assert!(tape.is_empty(), "history comes before the live tape");
+                    history.extend(ids(&trades));
+                }
                 Some(FeedEvent::Live(trade)) => tape.push(trade.agg_id),
                 Some(FeedEvent::Continuity(event)) => integrity.observe(event),
                 // The venue's own reads land whenever they answer.
@@ -269,7 +278,7 @@ impl Host {
         while let Ok(notice) = self.notices.try_recv() {
             self.heard.push(notice);
         }
-        (tape, integrity)
+        (history, tape, integrity)
     }
 
     fn can_page(&self) -> bool {
@@ -449,6 +458,32 @@ async fn a_failed_history_fetch_is_logged_and_answered_with_an_empty_page() {
     rest.abort();
 }
 
+/// A short silence the venue asks for delays the older page and does not empty
+/// it: a history run gives up after a few empty ones.
+#[tokio::test]
+async fn load_older_waits_out_a_short_silence() {
+    // The opening's own older page is refused, which starts the silence.
+    let refusals = std::sync::atomic::AtomicU32::new(1);
+    let (rest_url, rest) = venue(move |from| match from {
+        None => opening_page(),
+        Some(_) if refusals.swap(0, std::sync::atomic::Ordering::Relaxed) == 1 => {
+            response("429 Too Many Requests", RATE_LIMITED)
+        }
+        Some(from) => page_of(from..from + 1_000),
+    })
+    .await;
+    let (_drop_first, first_dropped) = oneshot::channel();
+    let (url, socket) = quiet_socket(first_dropped).await;
+    let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
+    assert_eq!(host.backfill().await.len(), 1_000);
+
+    let page = host.load_older().await;
+    assert_eq!(ids(&page), (0..1_000).collect::<Vec<_>>());
+    host.stop().await;
+    socket.abort();
+    rest.abort();
+}
+
 /// An execution a whole admission window behind the newest the session holds
 /// cannot be checked against what the chart already counted, so it stays off
 /// the tape. The transport is up and the tape keeps moving: the chart is fed.
@@ -467,7 +502,7 @@ async fn a_too_old_execution_is_logged_and_left_off_the_tape_without_an_offline_
     host.connected(1).await;
 
     go.send(()).unwrap();
-    let (tape, integrity) = host.live_until(newest + 1).await;
+    let (_, tape, integrity) = host.live_until(newest + 1).await;
     assert_eq!(
         tape,
         [newest, newest + 1],
@@ -509,27 +544,10 @@ async fn the_hole_before_the_first_live_print_is_filled_or_marked() {
         let (go, gone) = oneshot::channel();
         let (url, socket) = printing_socket(gone, vec![998, 1_999, 2_005, 2_006]).await;
         let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
-        let ids = |trades: &[Trade]| trades.iter().map(|t| t.agg_id).collect::<Vec<_>>();
         let held = host.backfill().await;
         assert_eq!(ids(&held), opening.collect::<Vec<_>>(), "{case}");
         go.send(()).unwrap();
-        let (mut history, mut tape) = (Vec::new(), Vec::new());
-        let mut integrity = FeedIntegrity::default();
-        while tape.last() != Some(&2_006) {
-            match timeout(WAIT, host.events.recv()).await.unwrap() {
-                Some(FeedEvent::Refilled(trades)) => {
-                    assert!(
-                        tape.is_empty(),
-                        "{case}: history comes before the live tape"
-                    );
-                    history.extend(ids(&trades));
-                }
-                Some(FeedEvent::Live(trade)) => tape.push(trade.agg_id),
-                Some(FeedEvent::Continuity(event)) => integrity.observe(event),
-                Some(FeedEvent::PriceDecimals(_) | FeedEvent::DayReference(_)) => {}
-                _ => panic!("{case}: unexpected event"),
-            }
-        }
+        let (history, tape, integrity) = host.live_until(2_006).await;
         assert_eq!(history, filled.collect::<Vec<_>>(), "{case}");
         assert_eq!(tape, [2_005, 2_006], "{case}");
         assert_eq!(integrity.missing_messages, missing, "{case}");
@@ -537,6 +555,52 @@ async fn the_hole_before_the_first_live_print_is_filled_or_marked() {
         host.stop().await;
         socket.abort();
         rest.abort();
+    }
+}
+
+/// A chart kept across a reconnect whose opening is refused goes on from its
+/// own newest print: what traded meanwhile is read by id or marked as a gap,
+/// and a market that did not trade shows none.
+#[tokio::test]
+async fn a_kept_chart_without_an_opening_fills_or_marks_what_it_missed() {
+    for (case, serves_ids, prints, filled, live, missing) in [
+        ("recovered", true, [1_999, 2_005], 2_000..2_005, 2_005, 0),
+        ("refused", false, [1_999, 2_005], 0..0, 2_005, 5),
+        ("nothing traded", false, [1_999, 2_000], 0..0, 2_000, 0),
+    ] {
+        let (rest_url, rest) = venue(move |from| match from {
+            Some(from) if serves_ids => page_of(from..from + 1_000),
+            _ => response("500 Internal Server Error", ""),
+        })
+        .await;
+        let (go, gone) = oneshot::channel();
+        let (url, socket) = printing_socket(gone, prints.to_vec()).await;
+        let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
+        let seam = kept_chart(1_000, 1_999);
+        host.commands
+            .send(FeedCommand::ResumeAfter(seam))
+            .await
+            .unwrap();
+        assert!(host.backfill().await.is_empty(), "{case}");
+        go.send(()).unwrap();
+        let (history, tape, integrity) = host.live_until(live).await;
+        assert_eq!(history, filled.collect::<Vec<_>>(), "{case}");
+        assert_eq!(tape, [live], "{case}: 1999 is on the chart already");
+        assert_eq!(integrity.missing_messages, missing, "{case}");
+        host.stop().await;
+        socket.abort();
+        rest.abort();
+    }
+}
+
+/// The seam of a chart holding ids `oldest` to `newest`.
+fn kept_chart(oldest: u64, newest: u64) -> ResumeSeam {
+    ResumeSeam {
+        last_ms: newest as i64 * 1_000,
+        held_at_last: 1,
+        last_id: Some(newest),
+        oldest_ms: oldest as i64 * 1_000,
+        oldest_id: Some(oldest),
     }
 }
 
@@ -559,12 +623,7 @@ async fn a_kept_chart_pages_older_from_its_own_oldest_print() {
         let opening = host.backfill().await;
         let chart_starts: u64 = 20_000;
         assert!(opening[0].agg_id < chart_starts, "{case}");
-        let seam = ResumeSeam {
-            last_ms: 20_500_000,
-            held_at_last: 1,
-            oldest_ms: 20_000_000,
-            oldest_id: Some(chart_starts),
-        };
+        let seam = kept_chart(chart_starts, 20_500);
         host.commands
             .send(FeedCommand::ResumeAfter(seam))
             .await

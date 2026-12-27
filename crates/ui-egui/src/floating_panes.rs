@@ -200,17 +200,19 @@ pub(crate) fn preview(
 }
 
 /// A chart in its own OS window at `rect` (desktop points), drawn by
-/// `draw`; answers where the window went and whether it was closed.
+/// `draw`, `kill`'s words in its title; answers where the window went and
+/// whether it was closed.
 pub(crate) fn os_window(
     ctx: &egui::Context,
     (tab, slot): (u64, PaneSlot),
     (saved, (opened, seen)): (CanvasRect, &mut (CanvasRect, SeenWindow)),
+    kill: Option<&str>,
     mut draw: impl FnMut(&mut egui::Ui),
 ) -> WindowEvents {
     let id = egui::ViewportId::from_hash_of(("canvas_pane", tab, slot));
     let rect = *opened;
     let builder = egui::ViewportBuilder::default()
-        .with_title("Quantick chart")
+        .with_title(kill.map_or("Quantick chart".into(), |kill| format!("{kill} - Quantick")))
         .with_position(pos2(rect.x, rect.y))
         .with_inner_size([rect.w, rect.h])
         .with_min_inner_size([MIN_FLOAT_SIZE.0, MIN_FLOAT_SIZE.1]);

@@ -10,7 +10,7 @@
 use quantick_engine::civil::fmt_duration;
 use quantick_engine::display::display_decimal;
 use quantick_paper::PaperAccount;
-use quantick_paper::route::RouteTone;
+use quantick_paper::route::{KillNotice, RouteTone};
 use quantick_paper::trading_lock::{
     EditTakesEffect, LockMode, LockReport, LockRule, LockRules, LossBasis, RouteLockView,
 };
@@ -139,7 +139,8 @@ pub struct DayCard {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DayView {
     pub signal: Signal,
-    pub card: DayCard,
+    /// `None` while every rule is off and only the kill switch shows.
+    pub card: Option<DayCard>,
 }
 
 impl DayView {
@@ -167,8 +168,28 @@ impl DayView {
         let rules = report.rules.for_asset(asset);
         Some(Self {
             signal: signal(rules, view),
-            card: card(report, rules, view),
+            card: Some(card(report, rules, view)),
         })
+    }
+
+    /// The day with the kill switch over it for as long as it is on, with or
+    /// without a day to show: the signal says it, locked.
+    #[must_use]
+    pub fn under_kill(day: Option<Self>, kill: Option<&KillNotice>) -> Option<Self> {
+        let Some(kill) = kill else { return day };
+        let card = day.and_then(|day| day.card).map(|mut card| {
+            let day = card.why.map(|why| format!(" {why}"));
+            card.why = Some(kill.sentence.clone() + &day.unwrap_or_default());
+            card
+        });
+        let signal = Signal {
+            tone: Tone::Locked,
+            label: "KILL SWITCH".to_owned(),
+            fill: None,
+            figures: kill.state.word().to_owned(),
+            hover: kill.sentence.clone(),
+        };
+        Some(Self { signal, card })
     }
 }
 

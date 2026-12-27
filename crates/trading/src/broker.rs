@@ -137,6 +137,16 @@ pub struct KillBridge {
     /// than the one logged in, or for none known, or leaves a position open.
     #[serde(default)]
     pub note: Option<String>,
+    /// The bridge's last state holds it on the account logged in, so its
+    /// sweep closes there.
+    #[serde(default)]
+    pub held_here: bool,
+    /// The last state listed own positions or orders on other symbols.
+    #[serde(default)]
+    pub open_elsewhere: bool,
+    /// What the sweep closes is still open long after it should be.
+    #[serde(default)]
+    pub late: bool,
 }
 
 /// A [`TradingVenue`] backed by a broker account: the order port plus the

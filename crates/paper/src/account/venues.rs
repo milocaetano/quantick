@@ -491,6 +491,11 @@ impl PaperAccount {
         self.venue.sim.halted()
     }
 
+    /// Whether the simulator has nothing open, shown or not.
+    pub(crate) fn sim_idle(&self) -> bool {
+        self.venue.sim.is_idle()
+    }
+
     /// Whether the kill switch is latched on the venue orders go to.
     #[must_use]
     pub fn halted(&self) -> bool {

@@ -267,7 +267,8 @@ pub struct Snapshot {
     pub capabilities: FeedCapabilities,
     pub dock_visible: bool,
     pub paper: quantick_paper::desk::TradeBar,
-    /// The trading lock's day signal and card; `None` hides them.
+    /// The trading lock's day signal and card, or the kill switch over them;
+    /// `None` hides them.
     pub discipline: Option<crate::discipline::DayView>,
 }
 #[derive(Default)]
@@ -319,7 +320,9 @@ impl Snapshot {
             Action::PaperReverse => self.paper.blocked.is_none() && self.paper.close.is_some(),
             Action::PaperClose => self.paper.close.is_some(),
             Action::OpenAccountList => self.paper.notice.is_some(),
-            Action::OpenDiscipline => self.discipline.is_some(),
+            Action::OpenDiscipline => {
+                (self.discipline.as_ref()).is_some_and(|day| day.card.is_some())
+            }
             _ => true,
         }
     }

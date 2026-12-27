@@ -167,11 +167,16 @@ impl BrokerDesk {
         }
     }
 
+    /// The venue while it is attached to no account.
+    pub(super) fn loose_venue(&self) -> Option<&dyn BrokerVenue> {
+        self.loose.as_deref()
+    }
+
     /// The broker venue, wherever it sits.
     #[must_use]
     pub fn venue<'a>(&'a self, port: &'a dyn AccountsPort) -> Option<&'a dyn BrokerVenue> {
-        if let Some(loose) = &self.loose {
-            return Some(loose.as_ref());
+        if let Some(loose) = self.loose_venue() {
+            return Some(loose);
         }
         port.account(self.home?)?.broker()
     }

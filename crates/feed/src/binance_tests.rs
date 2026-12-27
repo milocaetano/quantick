@@ -11,23 +11,11 @@ fn a_price_filter_tick_names_the_decimals_without_its_padding() {
 
 #[tokio::test]
 async fn a_known_retention_boundary_answers_retries_without_another_http_request() {
-    let source = BinanceHttp::with_market_base(BinanceMarket::UsdM, "http://127.0.0.1:1");
-    let (tx, mut rx) = mpsc::channel(2);
-    let (capabilities, _caps) = watch::channel(ProviderKind::BinanceFutures.capabilities());
+    let (mut feed, mut rx, _notices) = running_feed();
+    feed.history_retention_limited = true;
     for _ in 0..2 {
-        assert_eq!(
-            load_older(
-                &source,
-                "BTCUSDT.p",
-                Some(1_550),
-                true,
-                1000,
-                &tx,
-                &capabilities
-            )
-            .await,
-            (Some(1_550), true)
-        );
+        assert!(feed.load_older(1_000, 1).await.is_continue());
+        assert_eq!(feed.earliest_id, Some(1));
         assert!(
             matches!(rx.recv().await, Some(FeedEvent::HistoryPrepended(trades)) if trades.is_empty())
         );
@@ -58,16 +46,20 @@ fn book_depth_defaults_and_clamps_the_environment_value() {
     assert_eq!(parse_book_depth(Some("999999")), MAX_DEPTH_LIMIT);
 }
 
-/// A book restart replaces the book's own task. The trade stream, its link and
-/// a running candle fetch are not touched.
-#[tokio::test]
-async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
-    let (tx, mut rx) = mpsc::channel(4);
+/// A connected feed with a book and a candle fetch running, its events and its
+/// notices. No venue answers its requests.
+fn running_feed() -> (
+    BinanceLoop,
+    mpsc::Receiver<FeedEvent>,
+    mpsc::Receiver<FeedNotice>,
+) {
+    let (tx, rx) = mpsc::channel(4);
     let (book_tx, _book_rx) = mpsc::channel(4);
-    let (notice_tx, mut notices) = mpsc::channel(4);
+    let (notice_tx, notices) = mpsc::channel(4);
     let (ohlcv_tx, _ohlcv_rx) = mpsc::channel(1);
+    let (older_retry, _older_due) = mpsc::channel(1);
     let (capabilities, _caps) = watch::channel(ProviderKind::BinanceFutures.capabilities());
-    let mut feed = BinanceLoop {
+    let feed = BinanceLoop {
         symbol: "BTCUSDT.p".to_owned(),
         tx,
         book_tx,
@@ -85,10 +77,19 @@ async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
         klines: BinanceKlineHttp::for_market(BinanceMarket::UsdM),
         earliest_id: Some(1),
         history_retention_limited: false,
+        older_retry,
         snapshot_limit: 100,
         continuity: Default::default(),
         admission: RecentTradeIds::default(),
     };
+    (feed, rx, notices)
+}
+
+/// A book restart replaces the book's own task. The trade stream, its link and
+/// a running candle fetch are not touched.
+#[tokio::test]
+async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
+    let (mut feed, mut rx, mut notices) = running_feed();
     let restart = FeedCommand::RestartBookCapture {
         initial_generation: 2,
     };
@@ -111,4 +112,31 @@ async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
     };
     assert!(feed.on_trade(trade).await.is_continue());
     assert!(matches!(rx.try_recv(), Ok(FeedEvent::Live(print)) if print.agg_id == 2));
+}
+
+/// A second candle request is refused without the reply channel, which only the
+/// feed's own loop empties, and the running fetch keeps its slot.
+#[tokio::test]
+async fn a_refused_candle_request_neither_blocks_the_feed_nor_frees_the_slot() {
+    let (mut feed, mut rx, _notices) = running_feed();
+    let (ohlcv_tx, _full) = mpsc::channel(1);
+    let waiting = quantick_sources::ohlcv::OhlcvSlice::More;
+    ohlcv_tx.try_send((60_000, Vec::new(), waiting)).unwrap();
+    feed.ohlcv_tx = ohlcv_tx;
+    for _ in 0..2 {
+        let request = FeedCommand::FetchOhlcv {
+            interval_ms: 60_000,
+            span_ms: 60_000,
+            slice_ms: None,
+            before_ms: None,
+        };
+        let answered = feed.on_command(Some(request));
+        let flow = tokio::time::timeout(std::time::Duration::from_secs(5), answered).await;
+        assert!(flow.expect("the feed went on").is_continue());
+        let refused = quantick_sources::ohlcv::OhlcvSlice::Refused;
+        assert!(
+            matches!(rx.try_recv(), Ok(FeedEvent::OhlcvHistory { slice, .. }) if slice == refused)
+        );
+        assert!(feed.ohlcv_task.is_some());
+    }
 }

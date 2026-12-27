@@ -900,6 +900,13 @@ impl TradingLock {
         Ok(())
     }
 
+    /// Whether the kill switch tripped this session date, which refuses every
+    /// entry until the next one also once it is off ([`Self::trip_day`]).
+    #[must_use]
+    pub fn tripped_today(&self) -> bool {
+        self.day.as_ref().is_some_and(|day| day.killed)
+    }
+
     /// The day as a caller reads it.
     #[must_use]
     pub fn report(&self) -> LockReport {
@@ -1139,6 +1146,12 @@ impl LockHandle {
     /// No session date is told yet.
     pub fn trip_day(&self) -> Result<(), PaperError> {
         self.0.borrow_mut().trip_day()
+    }
+
+    /// [`TradingLock::tripped_today`].
+    #[must_use]
+    pub fn tripped_today(&self) -> bool {
+        self.0.borrow().tripped_today()
     }
 
     /// [`TradingLock::take_changed`].

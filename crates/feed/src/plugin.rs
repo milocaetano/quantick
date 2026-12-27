@@ -24,6 +24,7 @@ use crate::{
 };
 use quantick_sources::config::ProviderKind;
 use quantick_sources::feed_event::FeedNotice;
+use quantick_sources::seams::ResumeSeam;
 
 type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
 
@@ -276,13 +277,13 @@ async fn bridge_subscription(
     mut commands_rx: mpsc::Receiver<FeedCommand>,
 ) {
     caps_tx.send_replace(*sub.capabilities.borrow());
-    let mut earliest_trade_ms: Option<i64> = None;
+    let mut chart_start = ChartStart::default();
 
     loop {
         tokio::select! {
             ev = sub.events.recv() => {
                 let Some(ev) = ev else { break };
-                track_earliest_trade(&ev, &mut earliest_trade_ms);
+                chart_start.hear(&ev);
                 if events_tx.send(ev).await.is_err() {
                     break;
                 }
@@ -307,7 +308,10 @@ async fn bridge_subscription(
             }
             cmd = commands_rx.recv() => {
                 let Some(cmd) = cmd else { break };
-                if let Some(sub_cmd) = map_command(cmd, earliest_trade_ms)
+                if let FeedCommand::ResumeAfter(seam) = &cmd {
+                    chart_start.resume(seam);
+                }
+                if let Some(sub_cmd) = map_command(cmd, chart_start.ms)
                     && sub.commands.send(sub_cmd).await.is_err()
                 {
                     break;
@@ -317,20 +321,35 @@ async fn bridge_subscription(
     }
 }
 
-fn track_earliest_trade(event: &FeedEvent, earliest: &mut Option<i64>) {
-    let min_in_batch =
-        |trades: &[quantick_engine::Trade]| trades.iter().map(|t| t.timestamp_ms).min();
-    let candidate = match event {
-        FeedEvent::Live(trade) => Some(trade.timestamp_ms),
-        FeedEvent::Backfilled(trades)
-        | FeedEvent::HistoryPrepended(trades)
-        | FeedEvent::LiveBatch(trades)
-        | FeedEvent::Refilled(trades) => min_in_batch(trades),
-        FeedEvent::OpeningPrepended { trades, .. } => min_in_batch(trades),
-        _ => None,
-    };
-    if let Some(ts) = candidate {
-        *earliest = Some(earliest.map_or(ts, |prev| prev.min(ts)));
+/// Where the chart's prints start, which *load older* pages back from.
+#[derive(Default)]
+struct ChartStart {
+    ms: Option<i64>,
+    /// The chart kept its prints across a reconnect.
+    resumed: bool,
+}
+
+impl ChartStart {
+    /// A kept chart starts where it did, whatever this session's opening holds.
+    fn resume(&mut self, seam: &ResumeSeam) {
+        (self.ms, self.resumed) = (Some(seam.oldest_ms), true);
+    }
+
+    /// Follow what the chart is handed. A kept chart drops the part of an
+    /// opening older than its own prints: only a page takes it further back.
+    fn hear(&mut self, event: &FeedEvent) {
+        let trades = match event {
+            FeedEvent::HistoryPrepended(trades) => trades.as_slice(),
+            _ if self.resumed => return,
+            FeedEvent::Live(trade) => std::slice::from_ref(trade),
+            FeedEvent::Backfilled(trades)
+            | FeedEvent::LiveBatch(trades)
+            | FeedEvent::Refilled(trades)
+            | FeedEvent::OpeningPrepended { trades, .. } => trades,
+            _ => return,
+        };
+        let oldest = trades.iter().map(|trade| trade.timestamp_ms).min();
+        self.ms = self.ms.into_iter().chain(oldest).min();
     }
 }
 

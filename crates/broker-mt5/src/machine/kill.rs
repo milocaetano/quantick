@@ -77,6 +77,7 @@ impl BrokerCore {
     /// not hold it for the account logged in.
     pub(super) fn kill_on_state(&mut self, state: &State) {
         self.kill.bridge = state.halted;
+        self.kill.held_here = false;
         if state.halted {
             self.kill.latched = true;
             for account in &state.halted_on {
@@ -94,10 +95,16 @@ impl BrokerCore {
             self.halt_covers(here.clone());
         }
         let held = state.halted && (!self.kill.by_account || state.halted_on.contains(&here));
+        self.kill.held_here = held;
         let asked = (self.requests.values()).any(|r| matches!(r.pending, Pending::Halt));
         if !held && !asked && self.kill.accounts.contains(&here) {
             self.ask_halt();
         }
+    }
+
+    /// Whether own positions or orders are open on other symbols.
+    pub(super) fn open_elsewhere(&self) -> bool {
+        (self.recon.elsewhere.iter()).any(|line| line.positions > 0 || line.orders > 0)
     }
 
     /// At each told time: whether what the sweep closes is still open.
@@ -106,15 +113,24 @@ impl BrokerCore {
         let Some(here) = self.account.as_ref().map(name_of) else {
             return;
         };
-        let open = self.may_be_open() || self.recon.elsewhere.iter().any(|line| line.positions > 0);
+        let open = self.may_be_open() || !self.working.is_empty() || self.open_elsewhere();
         let left = open && self.kill.bridge && self.sweeps_here();
         let counted = self.kill.open_since.take().filter(|(of, _)| *of == here);
         let since = counted.map_or(now_ms, |(_, since)| since);
         self.kill.open_since = left.then_some((here, since));
     }
 
+    /// Whether what the sweep closes on the account logged in should be closed
+    /// by now and is not.
+    pub(super) fn sweep_late(&self) -> bool {
+        let here = self.account.as_ref().map(name_of);
+        (self.kill.open_since.as_ref().zip(self.silence.clock)).is_some_and(|((of, since), now)| {
+            Some(of) == here.as_ref() && now.saturating_sub(*since) >= SWEEP_LATE_MS
+        })
+    }
+
     /// What to say while the halt is for another account, or for none known,
-    /// or a position it closes stays open.
+    /// or what it closes stays open.
     pub(super) fn halt_note(&self) -> Option<String> {
         let here = self.account.as_ref().map(name_of);
         let others: Vec<String> = (self.kill.accounts.iter())
@@ -124,11 +140,8 @@ impl BrokerCore {
         if !self.kill.latched {
             return None;
         }
-        let late = (self.kill.open_since.as_ref().zip(self.silence.clock))
-            .filter(|((of, since), now)| {
-                Some(of) == here.as_ref() && now.saturating_sub(*since) >= SWEEP_LATE_MS
-            })
-            .map(|_| " A position on this account is not closed yet, check the terminal.");
+        let late = (self.sweep_late())
+            .then_some(" Something on this account is not closed yet, check the terminal.");
         if others.is_empty() && self.halted_here() {
             return late.map(|late| format!("The kill switch is on.{late}"));
         }
