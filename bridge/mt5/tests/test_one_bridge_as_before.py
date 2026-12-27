@@ -244,6 +244,8 @@ def played(name) -> dict:
     for module in {core, exe, kill, transport, sys.modules.get("quantick_bridge_leftover", core)}:
         module.time = Clock.as_time
     exe.socket = ns(create_connection=lambda *_, **__: links[0], IPPROTO_TCP=6, TCP_NODELAY=1, timeout=TimeoutError)
+    # That bridge took every resume: what follows one that is taken is the same.
+    kill.KillSwitch.unfinished = lambda *_: None
     transport.select = ns(select=links[0].readable)
     sys.argv = ["bridge", "--secret-file", str(folder / "secret"), "--halt-file", str(folder / "halt"), "--magic", str(MAGIC), "--symbol", "WINZ26"]
     with open(os.devnull, "w") as nowhere, contextlib.redirect_stderr(nowhere):

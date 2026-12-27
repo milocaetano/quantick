@@ -346,7 +346,7 @@ class ExecSession(TransportMixin):
             reply = {"type": "reply", "id": request["id"], "retcode": None}
             if kind == "halt":
                 reply["durable"] = self.kill.halt(self.terminal, request.get("accounts"))
-            elif (kept := self.kill.resume()) is not None:
+            elif (kept := self.kill.resume(self.terminal)) is not None:
                 reply["error"] = kept
             reply["halted"] = self.kill.latched
             return reply

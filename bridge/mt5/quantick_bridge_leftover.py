@@ -210,21 +210,12 @@ class Leftover(base.KillSwitch):
     def __init__(self, kill: base.KillSwitch) -> None:
         self.__dict__ = kill.__dict__
         self.left_behind = True
-        # By account, the first and the last look that found nothing of its own
-        # there, with none between that did.
-        self.flat: dict[tuple, list[float]] = {}
+        self.flat = {}
 
     def meet(self, here: dict) -> bool:
         if not (self.owed or self.covers(here)):
             return True
         return self.place.work((here["login"], here["server"], self.magic))
-
-    def follow_closes(self, orders, positions, book: tuple) -> None:
-        super().follow_closes(orders, positions, book)
-        if any(int(one.magic) == self.magic for one in (*orders, *positions)):
-            self.flat.pop(book[:2], None)
-        else:
-            self.flat.setdefault(book[:2], [time.monotonic(), 0.0])[1] = time.monotonic()
 
     def still(self, terminal, here: dict, orders: list, positions: list) -> bool:
         """Also whether no other bridge was here since this pass began."""
@@ -240,11 +231,8 @@ class Leftover(base.KillSwitch):
         """The halt file was there and is gone."""
         return bool(self.path) and not self.unsaved and not os.path.exists(self.path)
 
-    def is_flat(self) -> bool:
-        """Every account halted was seen with nothing of its own, for as long as
-        anything sent may take to show."""
-        looks = [self.flat.get((a["login"], a["server"]), (0.0, 0.0)) for a in self.accounts]
-        return not (self.owed or self.unread) and all(last - first >= base.UNSEEN_REST_S for first, last in looks)
+    def all_flat(self) -> bool:
+        return not (self.owed or self.unread) and all(map(self.is_flat, self.accounts))
 
 
 def outlive_app(kill: base.KillSwitch, terminal) -> None:
@@ -259,7 +247,7 @@ def outlive_app(kill: base.KillSwitch, terminal) -> None:
         kill.place.leave()
         left, away = Leftover(kill), 0
         # Looks are counted, not time: one slow answer is no closed terminal.
-        while not (left.resumed() or left.is_flat()) and away * POLL_S < TERMINAL_GONE_S:
+        while not (left.resumed() or left.all_flat()) and away * POLL_S < TERMINAL_GONE_S:
             away = away + 1 if terminal.terminal_info() is None else 0
             left.refresh()
             left.sweep(terminal)

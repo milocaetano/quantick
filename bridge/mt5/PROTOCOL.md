@@ -766,10 +766,9 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    alone, known by their ticket, by the position they name or by their
    comment. One is sent again only once it was listed, is gone for two reads in
    a row and the position remains, or after 6 seconds without being listed. That is
-   3 seconds once a fill was seen, after a `resume` until the next halt, and for
-   a `close` quantick asked for. That wait doubles, up to
-   12 seconds, with each close in a row that is never listed while the position
-   stays the same. On a netting account it is kept for the symbol, so a
+   3 seconds once a fill was seen and for a `close` quantick asked for. That wait
+   doubles, up to 12 seconds, with each close in a row that is never listed while
+   the position stays the same. On a netting account it is kept for the symbol, so a
    position turned by a late fill waits too; on a hedging account for each
    position. While a close is listed no other goes out beside it, also when its
    cancel is refused. Right before each close the position is read again: gone,
@@ -787,8 +786,19 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
 Orders and positions with another magic are never touched. `halt` is
 answered `{"type":"reply","id":…,"retcode":null,"durable":true,"halted":true}`,
 `durable` false when the file could not be written (the latch then ends
-with the process). `resume` is answered `"halted":false`, or `"halted":true`
-with an `error` when the file could not be removed.
+with the process). `resume` is answered `"halted":false`, or, refused,
+`"halted":true` with the reason as `error`. Everything then stays as it was, and
+quantick may ask again, with a new `id`. While latched it is refused:
+
+- while an own order or position is open on the account logged in, on any
+  symbol;
+- until that account, and each other the halt names, was seen with none for 12
+  seconds in a row: something sent before may still fill. The accounts are read
+  from the file again, as another bridge may have added one. An account is
+  looked at only while it is logged in, and what was seen is forgotten when the
+  bridge restarts;
+- while the lists, the account or the halt file cannot be read;
+- when the file cannot be removed.
 
 #### A bridge that starts while halted
 
