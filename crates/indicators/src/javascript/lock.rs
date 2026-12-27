@@ -177,6 +177,19 @@ pub struct BarsRead {
     pub bars: usize,
 }
 
+impl BarsRead {
+    /// Why `count` bars are not enough, when they are not.
+    #[must_use]
+    pub fn short_of(&self, count: usize) -> Option<Missing> {
+        (count < self.bars).then(|| {
+            Missing::new(format!(
+                "only {count} of the {} bars it reads are there yet",
+                self.bars
+            ))
+        })
+    }
+}
+
 /// What a lock declared when it was loaded.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LockDeclaration {
@@ -519,15 +532,13 @@ fn fields<T>(fact: &Fact<T>, fields: &[&str], json: impl FnOnce(&T) -> Value) ->
 fn bars_json(read: &BarsRead, bars: &BTreeMap<String, Fact<Vec<LockBar>>>) -> Value {
     let missing;
     let known = match bars.get(&read.timeframe) {
-        Some(Ok(known)) if known.len() < read.bars => {
-            missing = Err(Missing::new(format!(
-                "only {} of the {} bars it reads are there yet",
-                known.len(),
-                read.bars
-            )));
-            &missing
-        }
-        Some(known) => known,
+        Some(known) => match known.as_ref().map(|known| read.short_of(known.len())) {
+            Ok(Some(why)) => {
+                missing = Err(why);
+                &missing
+            }
+            _ => known,
+        },
         None => {
             missing = Err(Missing::new("this account has no bars of that timeframe"));
             &missing

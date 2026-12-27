@@ -758,3 +758,15 @@ fn a_detached_job_runs_off_the_calling_thread() {
         .expect("the job ran");
     assert_ne!(on, caller, "the warm-up never holds the caller's frame");
 }
+
+#[test]
+fn a_job_no_thread_starts_for_runs_here_but_never_for_a_watched_lock() {
+    for (engine, runs) in [(&super::SCRIPTS, true), (&super::LOCKS, false)] {
+        let (sent, ran) = std::sync::mpsc::channel();
+        let job = Box::new(move || sent.send(()).expect("it is awaited"));
+        super::detach_by(job, engine.in_line, |_| {
+            Err(std::io::Error::other("no thread"))
+        });
+        assert_eq!(ran.try_recv().is_ok(), runs);
+    }
+}
