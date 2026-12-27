@@ -537,7 +537,12 @@ type Ask = {
   }[]>;
   /** How many closes, or other actions that may change the position, are on their way. */
   readonly closing: Known<number>;
-  /** The trading day so far, in points; `lost` is the losing closes as a positive sum. */
+  /**
+   * The trading day so far of this account and asset, `date` its session date:
+   * closed trades only, never the open position, in points times contracts
+   * before fees. `lost` is the losing closes as a positive sum, `best` the
+   * highest `result` has been, 0 before any gain.
+   */
   readonly day: Known<{
     readonly date: string;
     readonly result: Decimal;
