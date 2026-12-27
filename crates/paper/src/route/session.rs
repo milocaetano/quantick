@@ -5,6 +5,8 @@
 //! venue is built (list opening or broker request, only while broker routes
 //! are offered), what a staged capture shows, and the words painted.
 
+use std::path::PathBuf;
+
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
 use rust_decimal::Decimal;
@@ -63,6 +65,10 @@ pub struct KillReport {
     pub broker_unreached: bool,
     /// The trip could not lock the day yet (no lock or session date told).
     pub day_lock_pending: bool,
+    /// What became of the last clear while the switch is still on: asked, not
+    /// answered, or refused with the bridge's reason.
+    #[serde(default)]
+    pub clear: Option<String>,
 }
 
 /// The route, the one broker venue and what builds it.
@@ -76,10 +82,17 @@ pub struct BrokerSession {
     sheet: Option<Sheet>,
     /// A staged capture's scene: `None` until the host has looked.
     staged: Option<Option<Scene>>,
-    /// When a reconnecting route last asked the connector to revive.
+    /// When a reconnecting route, or the kill switch without its broker, last
+    /// asked the connector.
     revived_ms: Option<i64>,
     /// The kill switch is tripped.
     killed: bool,
+    /// When the broker was asked to clear it; `killed` until it confirmed.
+    clearing: Option<i64>,
+    /// [`KillReport::clear`], as of the last change.
+    clear_words: Option<String>,
+    /// The file the bridge keeps its halt in.
+    halt_file: Option<PathBuf>,
     /// It was pressed with no venue there to take it.
     pressed: bool,
     /// The accounts the halt is for, for a venue built again.
@@ -94,6 +107,13 @@ pub struct BrokerSession {
 /// milliseconds: a bridge that will not start is not relaunched every frame.
 pub(super) const REVIVE_EVERY_MS: i64 = 2_000;
 
+/// How often the kill switch alone does: it may stay on all night beside a
+/// terminal that is closed.
+const HALTED_REVIVE_EVERY_MS: i64 = 30_000;
+
+/// How long a clear may go unanswered before the trader is told.
+const CLEAR_ANSWER_MS: i64 = 5_000;
+
 impl BrokerSession {
     /// A session that builds its venue through `connector` when a route
     /// first needs one.
@@ -106,19 +126,25 @@ impl BrokerSession {
         }
     }
 
-    /// The same, tripped from the start: a halt file the bridge left.
+    /// The same with the bridge's halt file: tripped from the start if an
+    /// earlier run left one.
     #[must_use]
-    pub fn tripped(mut self, killed: bool) -> Self {
-        self.killed = killed;
+    pub fn halt_file(mut self, file: Option<PathBuf>) -> Self {
+        self.killed = file.as_deref().is_some_and(std::path::Path::exists);
+        self.halt_file = file;
         self
     }
 
-    /// Trip (`on`) or clear the kill switch ([`BrokerDesk::kill`]).
+    /// Trip (`on`) or clear the kill switch ([`BrokerDesk::kill`]). With a
+    /// broker, a clear only asks its bridge: everything stays latched until
+    /// the bridge confirmed ([`Self::frame`]), and [`KillReport::clear`] says
+    /// what became of it.
     ///
     /// # Errors
     ///
     /// [`Refusal::AgentCannotClearKill`]: only the trader clears it;
-    /// [`Refusal::LinkDown`]: the broker could not be asked to clear.
+    /// [`Refusal::LinkDown`]: the broker could not be asked to clear;
+    /// [`Refusal::HaltFileKept`]: with no broker, its file could not go.
     pub fn kill(
         &mut self,
         host: &mut dyn RouteHost,
@@ -132,14 +158,54 @@ impl BrokerSession {
             self.halted_on.clear();
         }
         self.ensure_venue(host);
-        let refused = self.desk.kill(host, on) && !on;
-        self.pressed = on && self.desk.venue(host).is_none();
-        // A refused clear leaves the halt as it was, a clear on its way too.
-        self.killed = on || (refused && self.killed);
-        self.day_pending |= on;
+        let answer = if on {
+            self.desk.kill(host);
+            self.pressed = self.desk.venue(host).is_none();
+            (self.killed, self.clearing) = (true, None);
+            self.day_pending = true;
+            Ok(())
+        } else {
+            self.clear(host)
+        };
         self.hold_kill(host);
         self.refresh(host);
-        (!refused).then_some(()).ok_or(Refusal::LinkDown)
+        answer
+    }
+
+    /// Ask the broker to clear; without one, clear.
+    fn clear(&mut self, host: &mut dyn RouteHost) -> Result<(), Refusal> {
+        if self.desk.venue(host).is_some() {
+            if self.desk.clear_broker(host) {
+                return Err(Refusal::LinkDown);
+            }
+            self.clearing = Some(host.now_ms());
+            self.release_once_clear(host);
+            return Ok(());
+        }
+        if host.source().broker_enabled {
+            return (!self.killed).then_some(()).ok_or(Refusal::LinkDown);
+        }
+        if let Some(file) = self.halt_file.as_deref().filter(|file| file.exists()) {
+            std::fs::remove_file(file).map_err(|_| Refusal::HaltFileKept)?;
+        }
+        self.release(host);
+        Ok(())
+    }
+
+    /// Release the simulators once the broker asked to clear is clear.
+    fn release_once_clear(&mut self, host: &mut dyn RouteHost) {
+        if self.clearing.is_some() && self.desk.venue(host).is_some_and(|venue| !venue.halted()) {
+            self.release(host);
+        }
+    }
+
+    fn release(&mut self, host: &mut dyn RouteHost) {
+        (self.killed, self.pressed, self.clearing) = (false, false, None);
+        for key in host.tabs() {
+            if let Some(account) = host.account_mut(key) {
+                account.clear_sim_halt();
+            }
+        }
     }
 
     /// While tripped, latch a chart opened since; until the trip's day is
@@ -180,35 +246,49 @@ impl BrokerSession {
             if let Some(toast) = self.desk.take_toast() {
                 host.toast(toast);
             }
+            self.release_once_clear(host);
             self.revive(host, now_ms);
         }
         self.refresh(host);
     }
 
     /// While the route reconnects, ask the connector to restart what the
-    /// link needs, at most every [`REVIVE_EVERY_MS`].
+    /// link needs, at most every [`REVIVE_EVERY_MS`]. The kill switch also
+    /// starts it, less often: its bridge goes on closing, and says what is open.
     fn revive(&mut self, host: &dyn RouteHost, now_ms: i64) {
-        if self.desk.route().reconnecting_since().is_none() {
+        let account = host.account(host.active_tab());
+        let killed = self.killed && account.is_some_and(|account| !account.symbol().is_empty());
+        let every = match self.desk.route().reconnecting_since() {
+            Some(_) => REVIVE_EVERY_MS,
+            None if killed => HALTED_REVIVE_EVERY_MS,
+            None => {
+                self.revived_ms = None;
+                return;
+            }
+        };
+        let link = self.desk.venue(host).map(|venue| venue.link_state());
+        if link == Some(LinkState::Up) {
+            // Lost after this, it is asked for at once.
             self.revived_ms = None;
             return;
         }
         if self
             .revived_ms
-            .is_some_and(|at| now_ms.saturating_sub(at) < REVIVE_EVERY_MS)
+            .is_some_and(|at| now_ms.saturating_sub(at) < every)
         {
             return;
         }
         self.revived_ms = Some(now_ms);
         // The venue's own account, not the active chart's: the trader may
         // have switched tabs while the link was down.
-        let Some(account) = self.desk.home_account(host) else {
+        let home = self.desk.home_account(host);
+        let Some(account) = home.or(account.filter(|_| killed)) else {
             return;
         };
-        if account
-            .broker()
-            .is_some_and(|venue| venue.link_state() != LinkState::Up)
-        {
-            self.desk.connector.revive(account.symbol());
+        match link {
+            Some(_) => self.desk.connector.revive(account.symbol()),
+            None if killed => self.ensure_venue(host),
+            None => {}
         }
     }
 
@@ -270,6 +350,7 @@ impl BrokerSession {
         // The sheet stands exactly while broker routes are offered.
         let on = KillNotice::read(self.killed, self.sheet.is_some(), venue, view, charts);
         let today = || view.trading_lock().is_some_and(|lock| lock.tripped_today());
+        let on = on.map(|on| on.with_clear(self.clear_words.as_deref()));
         on.or_else(|| today().then(KillNotice::today))
     }
 
@@ -301,6 +382,7 @@ impl BrokerSession {
                 broker: self.desk.venue(host).map(BrokerVenue::kill_bridge),
                 broker_unreached: source.broker_enabled && !self.desk.has_venue(),
                 day_lock_pending: self.day_pending,
+                clear: self.clear_words.clone(),
             },
             reconcile: reconcile.unwrap_or_default(),
         }
@@ -372,7 +454,22 @@ impl BrokerSession {
         }
     }
 
+    /// What became of the last clear, while the switch is still on.
+    fn clear_words(&self, host: &dyn RouteHost) -> Option<String> {
+        let asked = self.clearing?;
+        let kept = self
+            .desk
+            .venue(host)
+            .and_then(|venue| venue.kill_bridge().kept);
+        Some(match kept {
+            Some(why) => format!("Still on: the bridge could not clear it: {why}."),
+            None if host.now_ms().saturating_sub(asked) < CLEAR_ANSWER_MS => "Clearing…".to_owned(),
+            None => "Still on: no answer from the bridge.".to_owned(),
+        })
+    }
+
     fn refresh(&mut self, host: &dyn RouteHost) {
+        self.clear_words = self.clear_words(host);
         let read = self.read(host);
         if let Some(broker) = &read.kill.broker {
             self.halted_on.clone_from(&broker.accounts);

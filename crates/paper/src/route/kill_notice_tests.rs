@@ -195,7 +195,7 @@ fn a_broker_chart_says_closing_then_flat_and_names_the_simulator_only_while_open
     let (_desk, mut tabs, script) = armed(TradeMode::Demo);
     go_long(tabs.active());
     done(&mut script.borrow_mut());
-    let _ = tabs.active().halt_all(true);
+    tabs.active().halt_all();
     let read = |tabs: &Tabs| {
         let charts: Vec<_> = tabs.accounts.values().collect();
         KillNotice::read(true, true, charts[0].broker(), charts[0], &charts).expect("on")

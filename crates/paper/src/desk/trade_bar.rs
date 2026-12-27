@@ -41,6 +41,8 @@ pub const TRADE_REVERSE_WIDTH_PX: f32 =
 pub const W_TRADE: f32 =
     2.0 * TRADE_ENTRY_WIDTH_PX + TRADE_CLOSE_WIDTH_PX + TRADE_REVERSE_WIDTH_PX + 3.0 * TRADE_GAP_PX;
 
+/// Why the entries are off while the kill switch is on, whatever day it is.
+const KILL_SWITCH_ON: &str = "the kill switch is on - no entries until it is cleared";
 /// Why the entries are off before the simulator has seen a price.
 pub const NO_MARKET_YET: &str = "waiting for the first print - there is no market yet";
 
@@ -146,7 +148,8 @@ fn rule_sentence(refusal: &LockRefusal) -> String {
 
 /// Why a press that opens a position - an entry, or Reverse - is refused
 /// now, if it is: the broker's block first, then no market, then the
-/// trading lock's rule (`standing`), then the risk lock in its own sentence.
+/// trading lock's rule (`standing`), then the kill switch, whose own rule ends
+/// with the day it tripped on, then the risk lock in its own sentence.
 fn opening_block(
     account: &PaperAccount,
     standing: &Verdict,
@@ -159,6 +162,8 @@ fn opening_block(
         Some(NO_MARKET_YET.to_owned())
     } else if let Verdict::Refuse(refusal) = standing {
         Some(format!("locked by your {}", rule_sentence(refusal)))
+    } else if account.halted() {
+        Some(KILL_SWITCH_ON.to_owned())
     } else if locked {
         Some(format!("the risk lock is on - {}", sentence()))
     } else {

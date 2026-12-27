@@ -237,12 +237,18 @@ impl BrokerCore {
         match request.pending {
             Pending::Watch => {}
             Pending::Halt => {
-                self.kill.bridge |= reply.halted == Some(true);
+                if reply.halted == Some(true) {
+                    self.kill.bridge = true;
+                    // Halted again since, as a lost link asks for: not clear.
+                    self.kill.resume_answered.take_if(|resume| *resume < number);
+                }
                 self.kill.durable = reply.durable;
             }
             Pending::Resume if reply.halted == Some(false) => {
                 // A resume sent before the latest halt clears nothing.
-                self.kill.resume_answered |= number >= self.kill.halted_from;
+                if number >= self.kill.halted_from {
+                    self.kill.resume_answered = Some(number);
+                }
             }
             Pending::Submit(id) if ok => {
                 if reply.order != 0 {
@@ -340,7 +346,13 @@ impl BrokerCore {
                     self.follow_unticketed(number, side, volume);
                 }
             }
-            Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
+            Pending::Resume => {
+                if number >= self.kill.halted_from {
+                    self.kill.kept = Some(reply.error.clone().unwrap_or_default());
+                }
+                events.push(VenueEvent::Rejected(refusal));
+            }
+            Pending::Cancel { .. } | Pending::Close { .. } => {
                 events.push(VenueEvent::Rejected(refusal));
             }
         }

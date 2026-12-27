@@ -169,6 +169,7 @@ pub enum Refusal {
     NotThisAccount,
     AgentCannotArm,
     AgentCannotClearKill,
+    HaltFileKept,
     AgentCannotAckReconcile,
     Reconcile(&'static str),
     RealNeedsHold,
@@ -189,6 +190,7 @@ impl Refusal {
             Self::NotThisAccount => "route.not_this_account",
             Self::AgentCannotArm => "route.agent_cannot_arm",
             Self::AgentCannotClearKill => "route.agent_cannot_clear_kill",
+            Self::HaltFileKept => "route.halt_file_kept",
             Self::AgentCannotAckReconcile => "route.agent_cannot_ack_reconcile",
             Self::Reconcile(_) => "route.reconcile_refused",
             Self::RealNeedsHold => "route.real_needs_hold",
@@ -211,6 +213,9 @@ impl Refusal {
             Self::NotThisAccount => "the broker is not logged into that kind of account",
             Self::AgentCannotArm => "only the trader's own hand arms a broker account",
             Self::AgentCannotClearKill => "only the trader's own hand clears the kill switch",
+            Self::HaltFileKept => {
+                "the kill switch stays on - its halt file could not be removed, so another program may hold it"
+            }
             Self::AgentCannotAckReconcile => "only the trader acknowledges a broker mismatch",
             Self::Reconcile(sentence) | Self::VenueCannotRoute(sentence) => sentence,
             Self::RealNeedsHold => {

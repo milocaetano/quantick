@@ -590,10 +590,18 @@ fn only_the_trader_clears_an_order_in_doubt_and_always_can() {
     }
 }
 
+/// `session` as the next run opens it: with the halt file an earlier one left.
+fn restarted(session: BrokerSession) -> (BrokerSession, ScratchDir, std::path::PathBuf) {
+    let dir = ScratchDir::new("halt-file");
+    let file = dir.path().join("kill-switch.halt");
+    std::fs::write(&file, "halted\n").expect("written");
+    (session.halt_file(Some(file.clone())), dir, file)
+}
+
 #[test]
 fn a_session_tripped_at_start_latches_every_simulator_on_its_first_frame() {
     let (session, _wiring) = session(None, None);
-    let mut session = session.tripped(true);
+    let (mut session, _dir, _file) = restarted(session);
     let mut host = Host::new(SourceFacts::default());
     session.frame(&mut host);
     assert!(host.tabs.accounts.values().all(PaperAccount::sim_halted));
@@ -788,16 +796,18 @@ fn an_agents_broker_request_starts_nothing_and_the_traders_still_connects() {
 fn a_venue_built_under_an_earlier_runs_halt_holds_it_and_a_press_is_a_press() {
     for pressed in [false, true] {
         let (session, wiring) = session(Some(TradeMode::Demo), None);
-        let mut session = session.tripped(!pressed);
+        let (mut session, _dir, file) = restarted(session);
         let mut host = Host::new(LIVE);
         if pressed {
+            std::fs::remove_file(file).expect("removed");
+            session = session.halt_file(None);
             session
                 .kill(&mut host, true, Actor::Trader)
                 .expect("tripped");
-        } else {
-            session.press(&mut host, RoutePress::OpenList);
         }
+        // Nobody opens the list: the switch alone connects.
         session.frame(&mut host);
+        assert_eq!(session.read(&host).route, Route::Sim, "and arms nothing");
         let script = wiring.borrow().script.clone().expect("built");
         let kept = (!pressed).then(Vec::new);
         assert_eq!(script.borrow().halt_kept, kept);
@@ -922,7 +932,7 @@ fn a_halt_that_is_for_another_account_stays_on_screen_and_in_the_read() {
 fn the_kill_notice_stands_from_a_halt_file_until_the_clear() {
     for offered in [false, true] {
         let (session, _wiring) = session(Some(TradeMode::Demo), None);
-        let mut session = session.tripped(true);
+        let (mut session, _dir, _file) = restarted(session);
         let source = if offered {
             LIVE
         } else {
@@ -949,4 +959,175 @@ fn the_kill_notice_stands_from_a_halt_file_until_the_clear() {
         session.frame(&mut host);
         assert_eq!(said(&session, &host), None);
     }
+}
+
+/// Its bridge must go on closing after a restart, so it is asked for until it
+/// is there, but not every frame, and only while the switch is on.
+#[test]
+fn the_kill_switch_connects_by_itself_and_only_while_it_is_on() {
+    let (session, wiring) = session(Some(TradeMode::Demo), Some(LinkState::NeverConnected));
+    let (mut session, _dir, _file) = restarted(session);
+    let mut host = Host::new(SourceFacts::default());
+    session.frame(&mut host);
+    assert_eq!(wiring.borrow().built, 0, "broker routes are off");
+    host.source = LIVE;
+    for (now_ms, revived) in [(0, 0), (29_999, 0), (30_000, 1), (59_999, 1), (60_000, 2)] {
+        host.now_ms = now_ms;
+        session.frame(&mut host);
+        let wiring = wiring.borrow();
+        assert_eq!((wiring.built, wiring.revived), (1, revived), "{now_ms}");
+    }
+
+    let script = wiring.borrow().script.clone().expect("built");
+    for (now_ms, link, revived) in [
+        (60_001, LinkState::Up, 2),
+        (60_002, LinkState::NeverConnected, 3),
+    ] {
+        host.now_ms = now_ms;
+        script.borrow_mut().link = Some(link);
+        session.frame(&mut host);
+        assert_eq!(wiring.borrow().revived, revived, "lost, at once: {now_ms}");
+    }
+
+    let (mut session, wiring) = self::session(Some(TradeMode::Demo), None);
+    session.frame(&mut host);
+    assert_eq!(wiring.borrow().built, 0, "off, nothing is built");
+}
+
+/// The bridge may refuse, or say nothing: nothing is let go before it said yes.
+#[test]
+fn a_clear_lets_go_only_once_the_bridge_confirmed() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    let script = wiring.borrow().script.clone().expect("built");
+    let clear = |session: &mut BrokerSession, host: &mut Host| {
+        script.borrow_mut().clears = Some(false);
+        session
+            .kill(host, false, Actor::Trader)
+            .expect("the bridge is asked");
+    };
+    let still_on = |session: &BrokerSession, host: &Host, words: &str| {
+        let kill = session.read(host).kill;
+        assert!(kill.tripped && kill.simulators_halted, "{words}");
+        assert_eq!(kill.clear.as_deref(), Some(words));
+        let view = &host.tabs.accounts[&1];
+        let notice = session.kill_notice(view, &[view]).expect("on");
+        assert!(notice.sentence.ends_with(words), "{}", notice.sentence);
+    };
+    clear(&mut session, &mut host);
+    for (now_ms, words) in [
+        (0, "Clearing…"),
+        (4_999, "Clearing…"),
+        (5_000, "Still on: no answer from the bridge."),
+    ] {
+        host.now_ms = now_ms;
+        session.frame(&mut host);
+        still_on(&session, &host, words);
+    }
+    clear(&mut session, &mut host);
+    script.borrow_mut().kill.kept = Some("1 position is open".to_owned());
+    session.frame(&mut host);
+    let refused = "Still on: the bridge could not clear it: 1 position is open.";
+    still_on(&session, &host, refused);
+
+    script.borrow_mut().kill.kept = None;
+    clear(&mut session, &mut host);
+    script.borrow_mut().clears = Some(true);
+    session.frame(&mut host);
+    let kill = session.read(&host).kill;
+    assert!(!kill.tripped && !kill.simulators_halted && kill.clear.is_none());
+}
+
+/// Pressed again, the switch forgets the clear on its way.
+#[test]
+fn a_press_after_a_clear_stands() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    let press = |session: &mut BrokerSession, host: &mut Host, on| {
+        session.kill(host, on, Actor::Trader).expect("taken");
+    };
+    press(&mut session, &mut host, true);
+    let script = wiring.borrow().script.clone().expect("built");
+    script.borrow_mut().clears = Some(false);
+    press(&mut session, &mut host, false);
+    press(&mut session, &mut host, true);
+    script.borrow_mut().clears = Some(true);
+    session.frame(&mut host);
+    let kill = session.read(&host).kill;
+    assert!(kill.tripped && kill.simulators_halted && kill.clear.is_none());
+}
+
+/// With a broker configured that cannot be asked, it stays on; with none, the
+/// clear waits for nobody and takes the file along, or the next start would be
+/// blocked again.
+#[test]
+fn a_clear_without_a_bridge_stays_on_or_takes_the_halt_file_along() {
+    let (session, _wiring) = session_without_terminal();
+    let (mut session, dir, file) = restarted(session);
+    let mut host = Host::new(LIVE);
+    session.frame(&mut host);
+    let refused = session.kill(&mut host, false, Actor::Trader);
+    assert_eq!(refused, Err(Refusal::LinkDown));
+    let kill = session.read(&host).kill;
+    assert!(kill.tripped && kill.simulators_halted && file.exists());
+
+    host.source = SourceFacts::default();
+    session
+        .kill(&mut host, false, Actor::Trader)
+        .expect("nobody to wait for");
+    let kill = session.read(&host).kill;
+    assert!(!kill.tripped && !kill.simulators_halted && !file.exists());
+
+    // Not to be removed as a file: as one that another program holds.
+    let (session, _wiring) = session_without_terminal();
+    let mut session = session.halt_file(Some(dir.path().to_path_buf()));
+    let refused = session.kill(&mut host, false, Actor::Trader);
+    assert_eq!(refused, Err(Refusal::HaltFileKept));
+    let kill = session.read(&host).kill;
+    assert!(kill.tripped && kill.simulators_halted);
+}
+
+/// The press is the emergency path: each chart's simulator, then the broker in
+/// it, chart after chart, all before the call returns. A clear asks the broker
+/// alone, once, and the simulators follow its answer.
+#[test]
+fn a_press_halts_every_venue_at_once_and_a_clear_asks_the_broker_first() {
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    let dir = ScratchDir::new("press-order");
+    for (key, name) in [(1, "simulator 1"), (2, "simulator 2")] {
+        let (venue, script) = broker(TradeMode::Demo);
+        script.borrow_mut().heard = (name, Rc::clone(&heard));
+        let mut account = PaperAccount::with_venue(dir.path().join(name), venue);
+        account.set_symbol("WINZ26");
+        host.tabs.accounts.insert(key, account);
+    }
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    let script = wiring.borrow().script.clone().expect("built");
+    script.borrow_mut().heard = ("broker", Rc::clone(&heard));
+    session.frame(&mut host);
+    assert!(heard.borrow().is_empty());
+
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    let press = ["halt simulator 1", "halt broker", "halt simulator 2"];
+    assert_eq!(heard.take(), press);
+    session.frame(&mut host);
+    assert!(heard.take().is_empty(), "pressed once");
+
+    script.borrow_mut().clears = Some(false);
+    session
+        .kill(&mut host, false, Actor::Trader)
+        .expect("asked");
+    session.frame(&mut host);
+    assert_eq!(heard.take(), ["resume broker"]);
+    script.borrow_mut().clears = Some(true);
+    session.frame(&mut host);
+    assert_eq!(heard.take(), ["resume simulator 1", "resume simulator 2"]);
 }

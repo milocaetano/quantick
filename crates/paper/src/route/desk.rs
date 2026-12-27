@@ -181,21 +181,27 @@ impl BrokerDesk {
         port.account(self.home?)?.broker()
     }
 
-    /// Latch (`on`) or clear every venue that can hold exposure: each tab's
-    /// simulator and the broker venue wherever it sits, attached or not.
-    /// Answers whether a venue refused it.
-    pub fn kill(&mut self, port: &mut dyn AccountsPort, on: bool) -> bool {
-        let mut refused = false;
+    /// Latch every venue that can hold exposure: each tab's simulator and the
+    /// broker venue wherever it sits, attached or not.
+    pub fn kill(&mut self, port: &mut dyn AccountsPort) {
         for key in port.tabs() {
-            refused |= port
-                .account_mut(key)
-                .is_some_and(|account| account.halt_all(on));
+            if let Some(account) = port.account_mut(key) {
+                account.halt_all();
+            }
         }
         if let Some(loose) = self.loose.as_mut() {
-            let events = if on { loose.halt() } else { loose.resume() };
-            refused |= (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+            let _ = loose.halt();
         }
-        refused
+    }
+
+    /// Ask the broker venue, wherever it sits, to clear its latch. Answers
+    /// whether it refused.
+    pub(super) fn clear_broker(&mut self, port: &mut dyn AccountsPort) -> bool {
+        if let Some(loose) = self.loose.as_mut() {
+            return (loose.resume().iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+        }
+        let home = self.home.and_then(|home| port.account_mut(home));
+        home.is_some_and(PaperAccount::clear_broker_halt)
     }
 
     /// Why the venue takes no orders from the active chart, if it takes none.
