@@ -180,7 +180,7 @@ pub struct PreparedReport {
 /// Resolves the request against the journal under `dir` and counts what it
 /// admits. A session must be readable (and hold a trade on its day, when one
 /// is given); a day or tag scope must admit at least one trade, and one that
-/// admits none of a partly read history says so instead of "no trade".
+/// admits none while a file or folder went unread says so instead of "no trade".
 pub fn prepare(
     dir: &Path,
     mut request: ReportRequest,
@@ -224,8 +224,10 @@ pub fn prepare(
     let title = request.title(&history, tz);
     if tally.count == 0 && !matches!(request, ReportRequest::Session { .. }) {
         return Err(match history.scan_warning() {
-            Some(warning) => SessionEditError::IncompleteScan(title, warning),
-            None => SessionEditError::EmptyScope(title),
+            Some(warning) if history.unreadable_files > 0 => {
+                SessionEditError::IncompleteScan(title, warning)
+            }
+            _ => SessionEditError::EmptyScope(title),
         });
     }
     Ok(PreparedReport {

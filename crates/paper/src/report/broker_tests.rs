@@ -540,6 +540,11 @@ fn two_spellings_of_one_symbol_never_load_its_journal_twice() {
     assert_eq!((both.0.len(), both.1), (2, 2));
     assert_eq!(read(&["EUR/USD", "EUR_USD"]), both, "raw and folder names");
 
+    let by_hand = SessionKey::parse("WIN Z/a.csv").unwrap();
+    write_session(&dir, &by_hand, None, &[1500]);
+    assert_eq!(read(&["WIN Z"]).0, [Some(by_hand.clone())], "as listed");
+    std::fs::remove_dir_all(dir.join("WIN Z")).unwrap();
+
     let coin = SessionKey::parse("BTCUSDT/a.csv").unwrap();
     write_session(&dir, &coin, None, &[3000]);
     let one = read(&["BTCUSDT"]);

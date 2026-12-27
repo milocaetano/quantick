@@ -101,7 +101,13 @@ fn chosen_folders(root: &Path, symbols: &BTreeSet<String>, unreadable: &mut usiz
     let listed = symbol_folders(root, unreadable);
     let mut folders = BTreeSet::<PathBuf>::new();
     for symbol in symbols {
-        let path = root.join(sanitize_symbol(symbol));
+        // A folder made by hand is chosen by the name the list shows.
+        let shown = root.join(symbol);
+        let path = if listed.contains(&shown) {
+            shown
+        } else {
+            root.join(sanitize_symbol(symbol))
+        };
         let held = if listed.contains(&path) {
             None
         } else {

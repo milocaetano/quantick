@@ -84,8 +84,14 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ReportInput {
             }
             ReportInput::Inspect {} => report(desk, "inspect", None, tz)?,
             ReportInput::Symbols { symbols } => {
-                let symbols: Vec<_> = symbols.iter().map(|name| sanitize_symbol(name)).collect();
                 let known = journals::symbols(&dir);
+                let symbols: Vec<String> = symbols
+                    .into_iter()
+                    .map(|name| match known.contains(&name) {
+                        true => name,
+                        false => sanitize_symbol(&name),
+                    })
+                    .collect();
                 if let Some(unknown) = symbols.iter().find(|symbol| !known.contains(symbol)) {
                     let mut error =
                         invalid("unknown_symbol", &format!("no journal holds {unknown}"));

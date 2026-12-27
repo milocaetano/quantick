@@ -188,7 +188,16 @@ fn symbol_folders(dir: &Path, unreadable: &mut usize) -> Vec<PathBuf> {
             .is_some_and(|name| name.to_string_lossy().starts_with('.'))
     };
     let mut folders = paths_in(dir, unreadable);
-    folders.retain(|path| !hidden(path) && path.is_dir());
+    folders.retain(|path| {
+        !hidden(path)
+            && path.metadata().map_or_else(
+                |error| {
+                    *unreadable += usize::from(error.kind() != std::io::ErrorKind::NotFound);
+                    false
+                },
+                |found| found.is_dir(),
+            )
+    });
     folders
 }
 
