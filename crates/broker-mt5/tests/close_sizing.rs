@@ -349,6 +349,42 @@ fn a_close_without_a_ticket_or_an_answer_yet_is_counted_once() {
     }
 }
 
+/// The bridge reads the position before the deals, so one state may hold a
+/// close's deal and the position from before it.
+#[test]
+fn a_close_filled_and_not_in_the_position_yet_still_counts() {
+    for (side, exit, price) in [("buy", "sell", 125_100), ("sell", "buy", 124_900)] {
+        for filled in [2, 4] {
+            let (mut venue, bridge) = connected();
+            let read = |held: i64| {
+                let quantity = position(77, side, held, 125_000, MAGIC);
+                Snapshot::new().position(quantity)
+            };
+            bridge.push(&read(4).line());
+            venue.poll();
+            bridge.take_sent();
+            venue.close(CloseAmount::All);
+            let id = closes(&bridge.take_sent())[0]["id"].clone();
+            bridge.push(&reply(id.as_str().unwrap(), 10009, "Request executed", 900));
+            let deal = support::deal(950, 900, 77, exit, "out", "expert", filled, price);
+            bridge.push(&read(4).deal(deal.clone()).line());
+            venue.poll();
+            let shown = venue.position().unwrap().quantity;
+            assert_eq!(
+                (shown, venue.closing()),
+                (dec(4), dec(4)),
+                "{side} {filled}"
+            );
+            if filled == 2 {
+                bridge.push(&read(2).deal(deal).line());
+                venue.poll();
+                let shown = venue.position().unwrap().quantity;
+                assert_eq!((shown, venue.closing()), (dec(2), dec(2)), "{side}");
+            }
+        }
+    }
+}
+
 /// An exit that waits closes the rest, whatever was sent of it so far.
 #[test]
 fn while_an_exit_waits_all_of_the_position_may_go() {

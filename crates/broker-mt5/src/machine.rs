@@ -281,6 +281,8 @@ pub struct BrokerCore {
     /// The last state carried a deal and the position from before it: the
     /// bridge reads the position first. The next state is whole.
     torn: bool,
+    /// Then: what the deals read made of the position and it does not show.
+    torn_by: Decimal,
     torn_since: Option<i64>,
     /// What the last whole state showed beyond the booked deals.
     unbooked: Decimal,
@@ -459,6 +461,7 @@ impl BrokerCore {
             nameless: false,
             doubts: DoubtLedger::default(),
             torn: false,
+            torn_by: Decimal::ZERO,
             torn_since: None,
             unbooked: Decimal::ZERO,
             deals: DealCursor::default(),

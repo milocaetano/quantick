@@ -131,7 +131,8 @@ impl BrokerCore {
 
     /// See [`quantick_trading::TradingVenue::closing`]. A close counts by its
     /// record, less what its deals took, while its answer is waited for or its
-    /// order works; an unclear one does not.
+    /// order works; an unclear one does not. What deals took that a position
+    /// half read still shows counts too.
     #[must_use]
     pub fn closing(&self) -> Decimal {
         let Some(open) = self.book.position() else {
@@ -140,14 +141,20 @@ impl BrokerCore {
         if self.exit_waits() {
             return open.quantity;
         }
+        let unseen = match open.side {
+            Side::Buy => self.torn_by,
+            Side::Sell => -self.torn_by,
+        };
+        let unseen = if self.torn { unseen } else { Decimal::ZERO };
         let here = self.view_key();
         (self.closes.iter())
             .filter(|(number, sent)| {
                 sent.of == here
+                    && !sent.ended
                     && sent.takes_off(open)
                     && (self.requests.contains_key(number) || self.is_working(**number, sent))
             })
-            .fold(Decimal::ZERO, |sum, (_, sent)| {
+            .fold(unseen.max(Decimal::ZERO), |sum, (_, sent)| {
                 sum.saturating_add(sent.left)
             })
             .min(open.quantity)
