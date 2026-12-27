@@ -6,13 +6,15 @@
 //! Its facts are copied before the order is sent and it is queued after, so
 //! nothing here delays, changes or refuses an order; what the order is answered
 //! is not part of it, so one refused after the lock let it go has left one too.
-//! A stop is farther away when the farthest one is, on the side that loses, or
-//! when a part is left without one, as the lock measures it: one trailed past
-//! the entry and moved back short of it, or a part moved no farther than the
-//! farthest, leaves none.
+//! A bracket's stop is farther away when its farthest one is, on the side that
+//! loses, or when a part is left without one, as the lock measures it; a
+//! ladder's own stop dragged by its price, when it is itself. One trailed past
+//! the entry and moved back short of it is not.
 //! A close, a cancel (of a ladder's own stop too), a tighter stop and an order
-//! that only reduces leave none. A fact the account does not know carries its reason ([`Unknown`]),
-//! never a zero or an empty list. Off until asked, and then nothing is built.
+//! that only reduces leave none; while a close is on its way or the venue is not
+//! known, an opposite order may open, and asks. A fact the account does not know
+//! carries its reason ([`Unknown`]), never a zero or an empty list. Off until
+//! asked, and then nothing is built.
 
 use std::collections::VecDeque;
 
@@ -157,7 +159,7 @@ impl PaperAccount {
         let venue = self.venue();
         let at = self.lock_at();
         let lock = self.trading_lock().ok_or(Unknown::NoTradingLock);
-        let read = self.venue_read().and_then(|()| self.no_order_in_doubt());
+        let read = self.orders_read();
         let entries = self.unanswered_entries();
         let others = venue.in_flight().saturating_sub(entries.len());
         let others = others.max(self.closes_in_flight());
@@ -210,8 +212,8 @@ impl PaperAccount {
     /// Whether `quantity` on `side` leaves contracts open once the entries
     /// ahead of it filled. Unlike [`Self::grows_exposure`], the position's own
     /// stops and targets are not ahead of it: they close, never open. A position
-    /// not known as it stands now, or with a close on its way, may be gone, so
-    /// then it does.
+    /// not known as it stands now, or with a close or an order in doubt on its
+    /// way, may be gone, so then it does.
     fn leaves_contracts_open(&self, kind: QuestionKind, side: Side, quantity: Decimal) -> bool {
         let except = match kind {
             QuestionKind::Entry => None,
@@ -222,16 +224,17 @@ impl PaperAccount {
         };
         let entries = self.pending(side, except, |order| !order.is_protective());
         let known = (self.venue().position())
-            .filter(|_| self.venue_read().is_ok() && self.closes_in_flight() == 0);
+            .filter(|_| self.orders_read().is_ok() && self.closes_in_flight() == 0);
         quantity > Decimal::ZERO
             && known.is_none_or(|open| {
                 open.side == side || quantity.saturating_add(entries) > open.quantity
             })
     }
 
-    /// The broker's position still reads while an order there is in doubt; its
-    /// orders do not.
-    fn no_order_in_doubt(&self) -> Result<(), Unknown> {
+    /// Whether the venue's orders are known: the position still reads while an
+    /// order is in doubt, they do not.
+    fn orders_read(&self) -> Result<(), Unknown> {
+        self.venue_read()?;
         let broker = self.broker().filter(|_| self.broker_shown());
         let report = broker.map(BrokerVenue::reconcile).unwrap_or_default();
         let doubt = |line: &Mismatch| line.is_doubt() && line.symbol == self.symbol;

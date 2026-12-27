@@ -691,16 +691,21 @@ fn an_order_in_doubt_makes_the_orders_unknown() {
     let mut account = recording(account);
     let stop = |price| Some(Decimal::from(price));
     assert!(account.set_position_bracket(stop(9_990), None).is_ok());
-    script.borrow_mut().reconcile.mismatches.push(Mismatch {
+    let doubted = Mismatch {
         symbol: "LOCKX".to_owned(),
         ticket: None,
         kind: MismatchKind::OrderInDoubt {
             tag: "q7".to_owned(),
             price: None,
-            side: Side::Buy,
+            side: Side::Sell,
             volume: Decimal::from(3),
         },
-    });
+    };
+    script
+        .borrow_mut()
+        .reconcile
+        .mismatches
+        .push(doubted.clone());
     assert!(account.set_position_bracket(stop(9_980), None).is_ok());
     let asked = only(&mut account, "in doubt");
     let doubt = || Some(Unknown::OrderInDoubt);
@@ -708,6 +713,46 @@ fn an_order_in_doubt_makes_the_orders_unknown() {
     assert_eq!(asked.unanswered_entries.err(), doubt());
     assert_eq!(asked.unanswered_others.err(), doubt());
     assert!(asked.position.expect("read").is_some());
+
+    // A resting sell of what is held may open once the one in doubt filled.
+    let (at, to) = (Decimal::from(10_050), Decimal::from(10_040));
+    script.borrow_mut().reconcile.mismatches.clear();
+    assert!(account.place_resting(Side::Sell, EntryKind::Limit, at, Bracket::none(), &env(1)));
+    let id = account.working_orders()[0].id;
+    assert!(!account.amend_order_price(id, to).is_empty());
+    assert_eq!(questions(&mut account), [], "it only reduces");
+    script.borrow_mut().reconcile.mismatches.push(doubted);
+    assert!(!account.amend_order_price(id, at).is_empty());
+    assert_eq!(
+        only(&mut account, "a reprice").kind,
+        QuestionKind::Reprice(id)
+    );
+}
+
+/// Two laddered entries leave more stops than one bracket holds; taking them
+/// all off still asks.
+#[test]
+fn stacked_ladders_taken_off_ask() {
+    let dir = ScratchDir::new("lock-question-stacked");
+    let (mut account, _lock) = account_under(&dir, LockRules::default());
+    let three = |stops: [i64; 3]| {
+        let part = |stop| quantick_trading::ExitPart {
+            quantity: Some(Decimal::ONE),
+            stop_loss: Some(Decimal::from(stop)),
+            take_profit: None,
+        };
+        Bracket::ladder(&stops.map(part)).expect("three parts")
+    };
+    let (at, limit) = (Decimal::from(99), EntryKind::Limit);
+    assert!(account.market(Side::Buy, Decimal::from(100), three([95, 94, 93]), &env(3)));
+    assert!(account.place_resting(Side::Buy, limit, at, three([92, 91, 90]), &env(3)));
+    account.on_trade(&print(1, 98));
+    let mut account = recording(account);
+    assert!(account.set_position_bracket(None, None).is_ok());
+    let asked = only(&mut account, "six stops taken off");
+    assert_eq!(asked.kind, STOP_LOOSENED);
+    let held = asked.position.expect("read").expect("long");
+    assert_eq!(held.protection.len(), 6);
 }
 
 /// Numbers no market has are the venue's to answer, recording or not.
