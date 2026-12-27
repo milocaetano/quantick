@@ -152,10 +152,57 @@ fn a_key_held_through_a_question_acts_only_once_pressed_again() {
                 }
                 assert_eq!(fired(&two.app), before, "{name}");
                 key(&mut two, at, key_release_with(letter, SHIFT));
+                if question == Quit {
+                    // Its cancel goes back to the edits, which take the key
+                    // until the chart has the keyboard again.
+                    let typed = egui::Event::Text("B".into());
+                    two.frame(at, vec![key_press_with(letter, SHIFT), typed], None);
+                    key(&mut two, at, key_release_with(letter, SHIFT));
+                    assert_eq!(fired(&two.app), before, "{name}: typed");
+                    let editor = two.app.surfaces.script_editor.model_state.editor();
+                    assert!(editor.text().contains('B'), "{name}: typed");
+                    key(&mut two, at, key_press(egui::Key::Escape));
+                }
                 key(&mut two, at, key_press_with(letter, SHIFT));
                 let after = fired(&two.app).split_off(before.len());
                 assert_eq!(after, [event], "{name}: pressed again");
             }
+        }
+    }
+}
+
+/// The panel's own close question gives way to the app's, whichever came first:
+/// Esc answers the app's alone, and the edits stay.
+#[test]
+fn the_panel_s_close_question_gives_way_to_the_app_s() {
+    use quantick_ui_model::script_editor::Intent;
+    let edits = "indicator(\"Kept\"); plot(close[0]);";
+    for question in QUESTIONS {
+        for panel_first in [true, false] {
+            let name = format!("{question:?}, the panel first: {panel_first}");
+            let mut two = TwoWindows::new(SOURCE);
+            raise(&mut two, question, 0);
+            let source = edits.to_owned();
+            let typed = Action::Type { source };
+            if panel_first {
+                key(&mut two, 0, key_press(egui::Key::Escape));
+            }
+            two.app.owners().script_editor(typed).unwrap();
+            _ = two.app.surfaces.script_editor.update(Intent::Close);
+            two.frame(0, vec![], None);
+            let panel = |two: &TwoWindows| two.app.surfaces.script_editor.model_state.asking();
+            assert_eq!(panel(&two), panel_first, "{name}");
+            if panel_first {
+                raise(&mut two, question, 0);
+                assert!(!panel(&two), "{name}");
+            }
+            assert!(asking(&mut two), "{name}");
+            key(&mut two, 0, key_press(egui::Key::Escape));
+            assert!(!asking(&mut two) && !panel(&two), "{name}");
+            let editor = two.app.surfaces.script_editor.model_state.editor();
+            // Asking to quit types its own edits.
+            let kept = question == Quit && panel_first || editor.text() == edits;
+            assert!(kept && editor.document.is_some(), "{name}");
         }
     }
 }

@@ -247,12 +247,12 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     }
     let asked = super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ui);
     alert_invokes(app, asked);
-    let window = &app.chrome.window_menu.tab_workspace;
-    let (asking, script) = (window.asking(), window.close.script_question().is_some());
+    let asking = super::native_windows::question_up(app);
+    let script = (app.chrome.window_menu.tab_workspace.close.script_question()).is_some();
     let panel = &mut app.surfaces.script_editor;
     (panel.view).window_asks(&panel.model_state, ctx, asking, script);
     if asking {
-        // One question at a time: the window's own replaces the panel's.
+        // One question at a time: the app's own replaces the panel's.
         _ = panel.update(quantick_ui_model::script_editor::Intent::Leave(
             CloseAnswer::Cancel,
         ));
