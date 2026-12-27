@@ -535,7 +535,7 @@ failure; the journal stays the machine-readable source of truth.
 
 ## 8. The performance report
 
-A resizable, non-modal `egui::Window` titled **"Simulated performance"**,
+A resizable, non-modal `egui::Window` titled **"Trading performance"**,
 opened from the Trading tab's **Report…** button. The filter row picks the
 symbol (any folder on disk, or all) and the period — `Today / 7d / 30d /
 90d / All` — **measured back from the newest saved trade in scope, never a

@@ -1,7 +1,7 @@
 //! `ui-state.toml`: the workspace quantick reopens on (tabs, charts, bar rules,
-//! dock, rail, timezone, window). Written by `Workspace → Save workspace` and, when
-//! `Save on exit` is on (the default), at window close. It owns only the
-//! arrangement no other store owns (one field, one file).
+//! dock, rail, timezone, window). Written by `window menu > Save desk` and, when
+//! `window menu > Desk > Reopen last tabs on launch` is on (the default), at window
+//! close. It owns only the arrangement no other store owns (one field, one file).
 //!
 //! Restoring is filtered, never trusted: a tab whose feed or symbol left the config
 //! is parked, kept verbatim and reopened when it returns (see `restore`). Versioned TOML (`QUANTICK_UI_STATE`

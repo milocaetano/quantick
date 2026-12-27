@@ -45,9 +45,9 @@ const REPLAY_SHORTCUT: egui::KeyboardShortcut =
 ///
 /// The keys are listed; which preset each one reaches is not. A preset added
 /// to `LAYOUT_PRESETS` gets its shortcut from its position without this array
-/// or its dispatch being edited — the same rule the picker and the View menu
-/// follow. Nine is what a number row has; `MAX_CANVAS_PANES` keeps the
-/// registry far below that.
+/// or its dispatch being edited — the same rule the picker and
+/// `window menu > Workspace > Layout` follow. Nine is what a number row has;
+/// `MAX_CANVAS_PANES` keeps the registry far below that.
 const LAYOUT_PRESET_KEYS: [egui::Key; 9] = [
     egui::Key::Num1,
     egui::Key::Num2,
