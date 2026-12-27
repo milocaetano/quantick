@@ -216,9 +216,8 @@ pub(crate) async fn feed_task(
     };
 
     loop {
-        // Candle replies first: a command may answer into the same channel,
-        // which holds one. Commands before trades: a kept chart's seam is known
-        // before the first live print is judged against it.
+        // Commands before trades: a kept chart's seam is known before the first
+        // live print is judged against it.
         let flow = tokio::select! {
             biased;
             Some((interval_ms, bars, slice)) = ohlcv_rx.recv() => {
@@ -527,12 +526,15 @@ impl BinanceLoop {
                 // `load_older` never returns silence either. `Refused` rather
                 // than a short answer: nothing was fetched because nobody
                 // looked, which is not a statement about the venue's record.
-                let refused = (
+                // Straight to the UI: the reply channel holds one message and
+                // only this loop empties it, so a send there could wait forever.
+                // The running fetch keeps its slot.
+                let refused = FeedEvent::OhlcvHistory {
                     interval_ms,
-                    Vec::new(),
-                    quantick_sources::ohlcv::OhlcvSlice::Refused,
-                );
-                send_or_break(&self.ohlcv_tx, refused).await?; // UI gone
+                    bars: Vec::new(),
+                    slice: quantick_sources::ohlcv::OhlcvSlice::Refused,
+                };
+                send_or_break(&self.tx, refused).await?; // UI gone
             }
             CommandPlan::StartOhlcv {
                 interval_ms,
