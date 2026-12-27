@@ -59,3 +59,21 @@ A call given n bars' fuel now gets n deadlines, at most 200 ms. One 20 ms for a 
 **No memory by a fresh engine.** Each question runs on an engine that ran nothing before, loaded ahead when the last answer is in. Freezing the engine's objects instead would leave roads open, such as a script's own top-level code. The cost is one load a question, off the order's path.
 
 **Unknown facts.** A fact the host does not know is `{ unknown: "why" }`, and reading anything else from it throws, so a script that forgets to check faults instead of letting the order go.
+
+## Addendum, 2026-12-27: one stuck script stops no other
+
+**What cannot be ended.** A builtin that neither polls nor allocates, such as a long search, runs on after the script was given up: on its own thread, on one core, until it is done or the process ends. Some never are done.
+
+**Bounded by text.** This replaces the count of four threads above. A text with such a thread is not loaded again until the thread ends; the others are. Once four different texts are stuck, no script is loaded. Watched locks are counted apart from every other script. A load waits up to 200 ms first, since most threads told to stop end within a millisecond. Only loads are refused, so four is no cap on the threads: every script already loaded can still add one, and the 16 watched locks, asked at the same time, up to 16. None adds a second while its first runs.
+
+**30 ms for all the locks of one order.** They are asked at the same time, each on its own thread; what is not answered 30 ms after the question began is dropped and reads `JS_LATE`, never as nothing to say. Measured with `measure_a_whole_question` on six logical cores of a Core i5-12400F, development build, below normal priority, one busy thread per core:
+
+| Locks, bars each | Questions | Median | Worst | Past 30 ms |
+|---|---|---|---|---|
+| 1, 5 | 1,115 | 0.6 ms | 28.8 ms | 0 |
+| 4, 5 | 304 | 0.9 ms | 20.4 ms | 0 |
+| 16, 5 | 77 | 2.3 ms | 19.2 ms | 0 |
+| 16, 100 | 52 | 14 ms | 28.1 ms | 0 |
+| 4, 500 | 177 | 21 ms | 36.7 ms | 11 |
+
+With nothing else running, 16 locks of 500 bars take 42 ms, so they never fit. A shorter limit would drop healthy answers: waiting for a core alone costs up to 28 ms. Loading the engines for the next question takes 2 ms a lock, and about 25 ms on the busy cores.

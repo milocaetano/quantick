@@ -20,9 +20,13 @@
 //! - **A change of the list holds from the next tick**: an order sent before it,
 //!   in the same tick or still waiting to be asked about, may be asked about or
 //!   not.
+//! - **One order, one time limit** ([`QUESTION_LIMIT`]): the locks are asked
+//!   about it at the same time, and an answer that is late is dropped and reads
+//!   as a fault. So a stuck lock takes nothing from the others.
 //! - **A lock that keeps running out of time is no longer asked**
 //!   ([`MAX_TIMEOUTS`]) until it is watched again: a script stuck inside the
-//!   engine holds a core and one of the few places the other locks load through.
+//!   engine holds a core. One that is only late ([`QUESTION_LIMIT`]) is not
+//!   counted, as a busy machine makes any lock late.
 //! - No lock watched, nothing here runs: the accounts record no question.
 //!
 //! Told the time; the clock an answer is timed by is handed in.
@@ -38,7 +42,8 @@ use std::time::{Duration, Instant};
 use quantick_chart::state::ChartState;
 use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{
-    Detached, JsError, LockAnswer, LockAsk, LockDeclaration, LockScript, Missing,
+    Detached, JsError, LockAnswer, LockAsk, LockDeclaration, LockScript, Missing, QUESTION_LIMIT,
+    ask_together,
 };
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::PaperAccount;
@@ -133,8 +138,9 @@ pub struct Answered {
     /// The facts of it that were not known, each with its reason.
     pub missing: Vec<(String, Missing)>,
     pub answer: Result<LockAnswer, JsError>,
-    /// How long it took to answer, without loading it; `None` when it did not
-    /// load or was not asked.
+    /// The time from the order's question to every watched lock until this
+    /// answer was taken, without loading; `None` when it did not load or was
+    /// not asked.
     pub spent: Option<Duration>,
 }
 
@@ -271,8 +277,7 @@ impl LockWatch {
                 pairs.collect()
             };
             self.running = Some(Detached::start(runtime, lost, move |_| {
-                let answers = (locks.iter()).flat_map(|lock| judge(runtime, clock, lock, &asked));
-                Some(answers.collect())
+                Some(judge(runtime, clock, &locks, &asked))
             }));
         }
     }
@@ -325,6 +330,9 @@ const OUT_OF_TIME: &str = "JS_OUT_OF_TIME";
 /// The code of a script the engine had no thread or core for.
 pub const NOT_RUN: &str = "JS_HOST";
 
+/// The code of a lock that did not answer an order's question in time.
+const LATE: &str = "JS_LATE";
+
 /// The code of an order a lock was not asked about.
 pub const NOT_ASKED: &str = "LOCK_NOT_ASKED";
 
@@ -332,54 +340,75 @@ pub const NOT_ASKED: &str = "LOCK_NOT_ASKED";
 fn after(timeouts: u32, answer: &Result<LockAnswer, JsError>) -> u32 {
     match answer {
         Err(fault) if fault.code == OUT_OF_TIME => timeouts + 1,
-        // Neither says anything of the script itself.
-        Err(fault) if [NOT_ASKED, NOT_RUN].contains(&fault.code) => timeouts,
+        // None of these says anything of the script itself.
+        Err(fault) if [NOT_ASKED, NOT_RUN, LATE].contains(&fault.code) => timeouts,
         _ => 0,
     }
 }
 
-/// What `lock` says about each of `asked`, on the job's own thread.
+/// What `locks` say about each of `asked`, on the job's own thread: all of them
+/// together about one order, within [`QUESTION_LIMIT`], then about the next.
 fn judge(
     runtime: &'static dyn ScriptRuntime,
     clock: fn() -> Instant,
-    lock: &WatchedLock,
+    locks: &[WatchedLock],
     asked: &[Asked],
 ) -> Vec<Answered> {
-    let mut timeouts = lock.timeouts;
-    let mut script = None;
-    let mut answers = Vec::with_capacity(asked.len());
+    let mut timeouts: Vec<u32> = locks.iter().map(|lock| lock.timeouts).collect();
+    let mut scripts: Vec<Option<LockScript>> = locks.iter().map(|_| None).collect();
+    let mut answers = Vec::with_capacity(asked.len() * locks.len());
     for asked in asked {
-        if timeouts >= MAX_TIMEOUTS {
-            let why = format!("it ran out of time {MAX_TIMEOUTS} times in a row");
-            answers.push(not_asked(lock, asked, &why));
-            continue;
-        }
-        let mut answered = not_asked(lock, asked, "");
-        for read in &lock.declaration.reads {
-            let bars = asked.prints.bars(read);
-            answered.ask.bars.insert(read.timeframe.clone(), bars);
-        }
-        answered.missing = facts::missing(&answered.ask);
+        let from = answers.len();
         // Loaded here, off every order's path, so only the asking is timed.
-        let ready = match script.take() {
-            Some(loaded) => Ok(loaded),
-            None => LockScript::load(runtime, &lock.source).map(|mut loaded| {
-                loaded.set_inputs(&lock.inputs);
-                loaded
-            }),
+        for ((lock, script), timeouts) in locks.iter().zip(&mut scripts).zip(&timeouts) {
+            if *timeouts >= MAX_TIMEOUTS {
+                let why = format!("it ran out of time {MAX_TIMEOUTS} times in a row");
+                answers.push(not_asked(lock, asked, &why));
+                *script = None;
+                continue;
+            }
+            let mut answered = not_asked(lock, asked, "");
+            for read in &lock.declaration.reads {
+                let bars = asked.prints.bars(read);
+                answered.ask.bars.insert(read.timeframe.clone(), bars);
+            }
+            answered.missing = facts::missing(&answered.ask);
+            if let Err(fault) = ready(runtime, lock, script) {
+                answered.answer = Err(fault);
+                *script = None;
+            }
+            answers.push(answered);
         }
-        .and_then(|mut loaded: LockScript| loaded.prepare().map(|()| loaded));
-        answered.answer = ready.and_then(|mut loaded| {
-            let started = clock();
-            let answer = loaded.ask(&answered.ask);
-            answered.spent = Some(clock().saturating_duration_since(started));
-            script = Some(loaded);
-            answer
-        });
-        timeouts = after(timeouts, &answered.answer);
-        answers.push(answered);
+        let mut put: Vec<_> = (scripts.iter_mut().zip(&mut answers[from..]))
+            .filter_map(|(script, answered)| Some((script.as_mut()?, answered)))
+            .collect();
+        let questions = put.iter_mut();
+        let questions = questions.map(|(script, answered)| (&mut **script, &answered.ask));
+        let said = ask_together(questions.collect(), QUESTION_LIMIT, clock);
+        for ((_, answered), (answer, spent)) in put.into_iter().zip(said) {
+            (answered.answer, answered.spent) = (answer, Some(spent));
+        }
+        for (timeouts, answered) in timeouts.iter_mut().zip(&answers[from..]) {
+            *timeouts = after(*timeouts, &answered.answer);
+        }
     }
     answers
+}
+
+/// Have `lock` in `script`, loaded and waiting for its next question.
+fn ready(
+    runtime: &'static dyn ScriptRuntime,
+    lock: &WatchedLock,
+    script: &mut Option<LockScript>,
+) -> Result<(), JsError> {
+    match script {
+        Some(loaded) => loaded.prepare(),
+        None => {
+            let loaded = script.insert(LockScript::load(runtime, &lock.source)?);
+            loaded.set_inputs(&lock.inputs);
+            Ok(())
+        }
+    }
 }
 
 /// The answer of a lock that was not asked about `asked`, for `why`.

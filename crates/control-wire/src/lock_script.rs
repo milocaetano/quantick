@@ -186,7 +186,8 @@ pub struct Answer {
     /// The names of the question's facts that were not known.
     pub missing: BTreeSet<String>,
     pub answer: Verdict,
-    /// Microseconds the script took to answer; absent when it was not asked.
+    /// Microseconds until its answer was taken; the locks are asked about one
+    /// order at the same time. Absent when it was not asked.
     pub took_us: Option<WireU64>,
 }
 

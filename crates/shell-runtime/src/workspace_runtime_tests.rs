@@ -31,6 +31,8 @@ use quantick_paper::route::Route;
 use quantick_paper::trading_lock::Verdict;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
+use quantick_session::lock_watch::LockWatch;
+use quantick_session::lock_watch::saved::WatchedLocks;
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab, test_config};
@@ -170,7 +172,13 @@ impl Desk {
         let tab = tab_in(&dir, "first", 10);
         let opening = (dir.join("trades"), 60);
         let home = (HOME, WorkspaceBookStore::open_beside as fn(&_) -> _);
-        let runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
+        let mut runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
+        // A minute ahead of the engine's clock, so a busy machine makes no
+        // watched lock late.
+        runtime.watched_locks = WatchedLocks::new(LockWatch::new(
+            crate::scripts::lock_script_runtime(),
+            || Instant::now() + Duration::from_secs(60),
+        ));
         Self {
             dir,
             runtime,

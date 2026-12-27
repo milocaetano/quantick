@@ -27,7 +27,9 @@
 //!   deadline. One that spends most of its fuel, or a call a loaded machine
 //!   stalls, may end out of time instead, and which fault ends a runaway may
 //!   depend on the machine. A host that cannot run the script at all answers
-//!   [`ScriptFault::Host`].
+//!   [`ScriptFault::Host`]. A last call begun with [`Script::begin`] also has
+//!   an instant to answer by: an answer given after it is dropped, never
+//!   returned, and reads [`ScriptFault::Late`].
 //! - **Faults name their lines.** A syntax error and a throw carry the lines
 //!   of the loaded source the stack ran through, innermost first, so the host
 //!   can point at the line the trader wrote. A runaway names none: the engine
@@ -46,6 +48,7 @@
 //! strategies) and `chart` (indicators) dock on the one port.
 
 use std::fmt;
+use std::time::Instant;
 
 use serde_json::Value;
 
@@ -81,6 +84,10 @@ pub enum ScriptFault {
     /// call.
     #[error("the script ran out of time{}", .measured.map_or(String::new(), |time| format!(": {time}")))]
     OutOfTime { measured: Option<TimeSpent> },
+    /// The answer was not in by the instant the caller gave: it says nothing
+    /// of the script, and an answer that came later was dropped.
+    #[error("no answer came in time; a later one is not used")]
+    Late,
     /// The script reached its [`ScriptLimits::memory_bytes`].
     #[error("the script ran out of memory")]
     OutOfMemory,
@@ -155,6 +162,7 @@ impl ScriptFault {
             Self::Thrown { .. } => "JS_THROWN",
             Self::OutOfFuel => "JS_OUT_OF_FUEL",
             Self::OutOfTime { .. } => "JS_OUT_OF_TIME",
+            Self::Late => "JS_LATE",
             Self::OutOfMemory => "JS_OUT_OF_MEMORY",
             Self::MissingHook { .. } => "JS_MISSING_HOOK",
             Self::BadValue { .. } => "JS_BAD_VALUE",
@@ -180,12 +188,25 @@ pub trait ScriptRuntime: Sync {
     }
 }
 
+/// Waits for the answer of a call begun with [`Script::begin`], until the
+/// instant it is given at the latest.
+pub type Begun = Box<dyn FnOnce(Instant) -> Result<Value, ScriptFault>>;
+
 /// A loaded script.
 pub trait Script {
     /// Calls the global function `hook` with `input` as its one argument and
     /// returns what it returns; `undefined` comes back as `null`. The call
     /// may spend `fuel` work units.
     fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Result<Value, ScriptFault>;
+
+    /// Begin the script's last [`Self::call`] and let the caller go on, so
+    /// several scripts work at the same time. The default runs it at once, on
+    /// the caller's thread and without a time to answer by; a shell that owns
+    /// threads and a clock keeps both.
+    fn begin(mut self: Box<Self>, hook: &str, input: Value, fuel: u64) -> Begun {
+        let answer = self.call(hook, &input, fuel);
+        Box::new(move |_| answer)
+    }
 }
 
 #[cfg(test)]

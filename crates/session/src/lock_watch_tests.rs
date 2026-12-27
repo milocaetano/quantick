@@ -22,6 +22,8 @@ pub(super) const REFUSES: &str = "lock refuses";
 const HANGS: &str = "lock hangs";
 /// The engine has no thread for it.
 const STARVES: &str = "lock starves";
+/// Its answer comes after the time for the question.
+const LATE_ANSWER: &str = "lock late";
 
 /// The engine has no core to load it on.
 pub(super) const NO_CORE: &str = "no core";
@@ -39,7 +41,7 @@ impl ScriptRuntime for Engine {
             let message = "no core".to_owned();
             return Err(ScriptFault::Host { message });
         }
-        let known = [REFUSES, HANGS, STARVES]
+        let known = [REFUSES, HANGS, STARVES, LATE_ANSWER]
             .into_iter()
             .find(|s| source.contains(s));
         Ok(Box::new(Lock(known.ok_or(ScriptFault::OutOfMemory)?)))
@@ -78,6 +80,9 @@ impl Script for Lock {
         if self.0 == STARVES {
             let message = "no thread".to_owned();
             return Err(ScriptFault::Host { message });
+        }
+        if self.0 == LATE_ANSWER {
+            return Err(ScriptFault::Late);
         }
         let close = &input["ask"]["bars"]["1m"][0]["close"];
         let most = &input["inputs"]["Most"];
@@ -193,8 +198,7 @@ fn a_question_sees_the_prints_before_the_order_and_none_after() {
     assert_eq!(tab.flow_pane.series.state.trades().len(), 5, "folded in");
     let asked = &tab.core.lock_asks.waiting;
     assert_eq!(asked.len(), 1);
-    let lock = &watch.locks()[0];
-    let answers = judge(watch.runtime, watch.clock, lock, asked);
+    let answers = judge(watch.runtime, watch.clock, watch.locks(), asked);
     let Ok(LockAnswer::Refuse(why)) = &answers[0].answer else {
         panic!("{answers:?}");
     };
@@ -266,14 +270,17 @@ fn a_lock_that_keeps_running_out_of_time_is_asked_no_more() {
     assert_eq!(watch.locks().len(), 2, "replaced, not doubled");
     assert_eq!(watch.locks()[0].timeouts, 0, "watched again");
 
-    // An engine with no room says nothing of the script.
-    watch.watch("slow.js", STARVES).expect("it loads");
-    watch.locks[0].timeouts = 2;
-    orders(&mut watch, 1);
-    watch.tick(7);
-    engine.run();
-    watch.tick(8);
-    assert_eq!(watch.locks()[0].timeouts, 2);
+    // An engine with no room, or no core in time, says nothing of the script.
+    for (at, source, code) in [(7, STARVES, NOT_RUN), (9, LATE_ANSWER, LATE)] {
+        watch.watch("slow.js", source).expect("it loads");
+        watch.locks[0].timeouts = 2;
+        orders(&mut watch, 1);
+        watch.tick(at);
+        engine.run();
+        watch.tick(at + 1);
+        assert_eq!(watch.locks()[0].timeouts, 2, "{source}");
+        assert_eq!(faults(&watch, code), 1, "{source}");
+    }
 }
 
 #[test]
