@@ -72,7 +72,7 @@ fn raise(two: &mut TwoWindows, question: Question, at: usize) {
                 .0;
             let surface = &mut app.surfaces.remove_chart;
             let pick = remove_chart::Intent::Pick(slot, PaneMenuItem::Remove);
-            surface.with_scoped_updates(tab, |_| {}, |_, session| _ = session.update(pick));
+            surface.with_scoped_updates(tab, |_| {}, |_, session| session.update(pick));
         }
     }
     two.frame(at, vec![], None);
@@ -202,6 +202,9 @@ fn a_held_key_and_a_click_rest_no_order_while_the_other_window_asks() {
         if let Some(question) = question {
             raise(&mut two, question, 1);
         }
+        // The save's bare S armed a mark.
+        two.app.surfaces.toolrail.arm(Tool::Pointer);
+        two.frame(0, vec![], None);
         native_windows::present(&mut two.app, window);
         let chart = two.app.active_tab().flow_pane.frame.chart_rect;
         let at = chart.expect("laid out").egui().center() + egui::vec2(0.0, 40.0);
@@ -229,7 +232,7 @@ fn a_chart_in_its_own_window_hears_no_modifier_under_a_question() {
             ..Default::default()
         };
         input.viewports.entry(viewport.ids.this).or_default();
-        _ = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| (viewport.viewport_ui_cb)(ui)));
+        ctx.test_pass(input, |ctx| ctx.root_ui(|ui| (viewport.viewport_ui_cb)(ui)));
     });
     for asking in [false, true] {
         let mut heard = None;
