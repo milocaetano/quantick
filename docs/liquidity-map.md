@@ -2,19 +2,19 @@
 
 The chart can capture Binance Spot, Hyperliquid perpetual and MetaTrader DOM
 depth and render a Bookmap-inspired liquidity map. Capture starts with any feed that can stream
-depth; the map itself is **hidden by default** and shown from the chart
-controls. The **⚙ L2** button docks a settings panel to
-the left of the chart — the chart keeps the remaining width instead of being
+depth; the map itself is **shown by default**, and the chart's header or
+right-click menu hides it. The header's gear docks a settings panel to
+the right of the chart — the chart keeps the remaining width instead of being
 covered. Its first page holds what changes most, the Tape's and the Trail's
 rows apart, with each bubble style as a picture drawn by the chart's own
 functions.
 
-The order flow splits into two independent layers, each with its own toolbar
-switch and its own docked panel:
+The order flow splits into two independent layers, each with its own switch in
+the chart's header and its own section of that panel:
 
-- **book heatmap** (**⚙ L2**) — resting liquidity and liquidity-response
+- **book heatmap** — resting liquidity and liquidity-response
   markers, built from the synchronized L2 depth pipeline.
-- **bubbles** (**⚙ bubbles**) — confirmed aggressive executions, built from the
+- **bubbles** — confirmed aggressive executions, built from the
   aggregate-trade stream the chart already consumes.
 
 Neither switch touches the other. Bubbles render with the map hidden (and for
@@ -46,7 +46,7 @@ The chart exposes these settings:
 
 | Setting | Default | Range / behavior |
 | --- | ---: | --- |
-| L2 heatmap | Hidden | Display-only; the recorder runs whenever the feed can stream depth, so reopening the map shows the whole retained window |
+| L2 heatmap | Shown | Display-only; the recorder runs whenever the feed can stream depth, so reopening the map shows the whole retained window |
 | Retention | 10 hours | 1–1,440 minutes |
 | Display range | Auto / 128 rows | Native, `2×`, `5×`, `10×`, `25×`, `50×`, custom multiple or adaptive-to-zoom; changing it reprojects immediately without resetting history |
 | Base capture bucket | auto from price | Sized to ~`price / 65000` (1/2/5·10^k) on the first snapshot; any positive value can be set by hand. Changing the base resolution requires a fresh snapshot and resets retained L2 history |
@@ -54,7 +54,7 @@ The chart exposes these settings:
 | Brightness | `0.9` | `0.05`–`1.0` |
 | Quiet liquidity curve | `1.8` | `0.25`–`2.0`; above one sinks quiet liquidity into the dark canvas so only real walls glow |
 | Intensity scale | Automatic | Automatic (each level ranked in the book's own sizes as they stood when its band began, so drawn heat never changes colour) or a fixed full-intensity quantity |
-| Aggression bubbles | Off | Own toolbar switch and own panel; records and projects without L2 depth capture |
+| Aggression bubbles | On | Own header switch and panel section; records and projects without L2 depth capture |
 | Bubble clustering | 200 ms | Raw, 50, 100, 200 or 500 ms |
 | Bubble opacity | `0.78` | `0.05`–`1.0` |
 | Largest bubble | `15 px` | `4`–`48 px`; area stays quantity-proportional |

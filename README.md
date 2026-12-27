@@ -25,7 +25,11 @@
 
 > **Status:** in active development and used daily on crypto and Brazilian (B3) futures. APIs still change. **Orders are paper by default**; routing to a MetaTrader 5 account exists but is off until enabled in configuration.
 
-**New to the code?** Read [CONTRIBUTING.md](CONTRIBUTING.md) first: how to build, run and test, the crate map, and where to change what.
+**New to the code?** Read [CONTRIBUTING.md](CONTRIBUTING.md) first: how to build, run and test, the crate map, and where to change what. Three claims you can check:
+
+- The same trades give the same bars: [`crates/engine/tests/golden_*.rs`](crates/engine/tests), which CI also runs on wasm32 (`gate` in [`ci.yml`](.github/workflows/ci.yml)).
+- Crates depend one way only: [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs) fails CI otherwise, in a crate with no dependencies of its own.
+- A click and an agent's call run the same handler; [`docking-shape.md`](docs/architecture/docking-shape.md) shows the path and lists the acts that do not take it.
 
 ## What it is
 
@@ -52,9 +56,9 @@ Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.tom
 ## A first session
 
 1. Run the app (below). It opens on the public Binance `BTCUSDT` feed.
-2. The heatmap and bubbles are off by default; turn them on from the chart toolbar. The heatmap needs a source that streams depth.
-3. Add an indicator from the **INDICATORS** toolbar menu.
-4. Open **File → Market Replay…** (`Ctrl+R`), pick a folder of recorded sessions and press **Play session** to watch one build print by print.
+2. The heatmap and bubbles are on from the start. To hide one, right-click the order-flow chart and untick it under **chart layers**; the tape beside it has its own switches. The heatmap needs a source that streams depth.
+3. Add an indicator with the **Indicators** button above the chart.
+4. Open **File → Market Replay…** (`Ctrl+R`), pick a folder of recorded sessions and press **Play session** to watch one build print by print. Sessions come from MetaTrader 5 (the **Get data** tab downloads days) or from any CSV in the [documented format](docs/market-replay.md#session-file-format); the crypto feeds are not recorded.
 5. The Trading panel places simulated orders. Every close is journaled to a local folder, and the report window reads that journal back.
 
 ### Words you will meet
@@ -79,9 +83,21 @@ cd quantick
 cargo run --release -p quantick-ui-egui
 ```
 
-A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. The heatmap and bubbles are off by default: turn them on from the chart toolbar. CI builds and tests Linux and Windows; macOS is untested.
+The first build is long: many crates and a large graphics stack. On Ubuntu, first install [the packages CI uses](.github/actions/rust-setup/action.yml):
 
-To open elsewhere, set `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` (for example `hyperliquid` and `BTC`). For your own catalog, point `QUANTICK_CONFIG` at a TOML file or put `quantick.toml` in the working directory; it replaces the built-in catalog, so start from a copy of `feeds.toml`, which also documents the MetaTrader 5 bridge, L2 options and logging.
+```sh
+sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+```
+
+A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested.
+
+If no data arrives (Binance refuses some countries), open on Hyperliquid: set `QUANTICK_DEFAULT_FEED` to `hyperliquid` and `QUANTICK_DEFAULT_SYMBOL` to `BTC`.
+
+To try the engine with no window, print the bars of a small sample session:
+
+```sh
+cargo run -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3
+```
 
 To connect an agent: `cargo build --release -p quantick-mcp`, then `target/release/quantick-mcp setup --client claude` (or `codex`) prints the registration command; enable **Tools → Local agent access** in the app.
 
@@ -89,10 +105,10 @@ To connect an agent: `cargo build --release -p quantick-mcp`, then `target/relea
 
 Quantick is a Cargo workspace of small crates in [`crates/`](crates/). The rule that shapes everything: **higher crates use lower ones, never the reverse**. Each crate's rank is `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs); [AGENTS.md](AGENTS.md) says what each crate owns, and `cargo run -q -p quantick-guards -- --report` prints their sizes.
 
-- **A headless core.** Most crates below `ui-egui` are headless: no window, network, async or wall clock. The feed crates, `broker-mt5`, `gateway`, `platform` and `shell-runtime` are the exceptions that own threads, sockets and the OS. The [`engine`](crates/engine) crate takes raw trades in and gives alternative bars out; the same trades always give the same bars, which is what the golden tests check. [`session`](crates/session) holds one tab's decisions, and [`paper`](crates/paper) and [`sim`](crates/sim) hold the simulated money path.
+- **A headless core.** Most crates below `ui-egui` are headless: no window, network, async or wall clock. The feed crates, `broker-mt5`, `gateway`, `platform` and `shell-runtime` are the exceptions that own threads, sockets and the OS. The [`engine`](crates/engine) crate takes raw trades in and gives alternative bars out. [`session`](crates/session) holds one tab's decisions, and [`paper`](crates/paper) and [`sim`](crates/sim) hold the simulated money path.
 - **One shell layer.** `ui-egui` paints and reads input. Thread spawns, file dialogs, sound and the folders your files live in sit in [`shell-runtime`](crates/shell-runtime), so the painting crate stays the thin part. [ADR 0001](docs/architecture/decisions/0001-shell-layer-and-painter-extraction.md) says why.
 - **Replay is a source, not a mode.** Replay, Binance, Hyperliquid and MetaTrader all deliver `FeedEvent` values on one channel. The window asks a source what it can do (trades, depth, history) and never asks whether it is a replay.
-- **The control plane.** Every action a trader can take has a named call with a readable result. The desktop window, the headless [`cli`](crates/cli) and the [MCP adapter](crates/mcp/README.md) all go through the same handlers, so an agent and a hand use the same path.
+- **The control plane.** Actions are named calls with a readable result. The desktop window, the headless [`cli`](crates/cli) and the [MCP adapter](crates/mcp/README.md) use the same handlers.
 - **Guards.** The [`guards`](crates/guards) crate fails the build on a dependency that points up the ranks, a module cycle, a file over its size ceiling and similar structural rules. `cargo run -p quantick-guards` runs them; CONTRIBUTING lists the rest of the checks.
 
 The design rules every change must keep (determinism, one engine for chart, backtest and bot, data honesty, local-only) are in [CLAUDE.md](CLAUDE.md#non-negotiable-design-rules).
@@ -110,7 +126,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## Configuration
 
-- `QUANTICK_CONFIG` points at a TOML file that replaces the built-in feed catalogue; without it the app reads `quantick.toml` in the working directory, then the built-in [`feeds.toml`](crates/ui-egui/config/feeds.toml).
+- `QUANTICK_CONFIG` points at a TOML file that replaces the built-in feed catalogue; without it the app reads `quantick.toml` in the working directory, then the built-in [`feeds.toml`](crates/ui-egui/config/feeds.toml). Start from a copy of that file; its comments explain the options.
 - `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` choose where the window opens.
 - `QUANTICK_INDICATORS_DIR` is where your own `.js` scripts live (default `./indicators`).
 - Presets for bubbles and the footprint are in [`config/`](config/README.md). Stores are versioned local files; the app never writes your hand-edited `quantick.toml`.
@@ -122,7 +138,6 @@ The backtest builds its bars with the same engine builders, which is why a backt
 - **Unit tests sit beside the code** in a sibling `*_tests.rs` file; larger flows are integration tests in a crate's `tests/` folder.
 - **The command line has goldens too.** `quantick-cli` output for fixed sessions is compared with stored files in `crates/cli/tests/fixtures/`.
 - **Parsers and decoders are fuzzed.** [`fuzz/`](fuzz/README.md) holds `cargo-fuzz` targets for the Binance, Hyperliquid and MetaTrader decoders.
-- **Structure is tested too.** The [`guards`](crates/guards) crate checks dependency direction, module cycles, file sizes and similar rules on every pull request.
 
 ## Documentation
 
