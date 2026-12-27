@@ -67,6 +67,7 @@ impl<K: Copy + PartialEq, M: Copy> KeyPresses<K, M> {
                     self.acting.push((key, modifiers));
                 }
                 KeyHeard::Up(key) => {
+                    self.aside.retain(|other| *other != key);
                     self.down.retain(|other| *other != key);
                     assumed.retain(|other| *other != key);
                 }

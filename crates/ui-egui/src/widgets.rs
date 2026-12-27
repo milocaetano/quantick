@@ -351,7 +351,7 @@ pub(crate) fn ask_noting(
     } else {
         chosen
     };
-    drop(hold_keys(ctx));
+    crate::question_keys::take(ctx);
     answer
 }
 

@@ -115,7 +115,11 @@ pub(in crate::app) fn take_order_press(
         .with_plugin(|keys: &mut OrderKeys| {
             let presses = keys.windows.get(&window);
             presses.is_some_and(|presses| {
-                presses.fresh().any(asked) || (repeats && presses.acting().any(asked))
+                if repeats {
+                    presses.acting().any(asked)
+                } else {
+                    presses.fresh().any(asked)
+                }
             })
         })
         .unwrap_or_default();

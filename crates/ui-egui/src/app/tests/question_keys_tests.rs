@@ -160,6 +160,17 @@ fn a_key_held_through_a_question_acts_only_once_pressed_again() {
     }
 }
 
+/// The main window's market buy, which takes the focus.
+fn buy_button(two: &mut TwoWindows) -> egui::Id {
+    let painted = two.frame(0, vec![], None);
+    let at = painted_text_center(&painted.output, "BUY 1").expect("a Buy button");
+    two.ctx.viewport(|last| {
+        let widgets = last.prev_pass.widgets.layers().flat_map(|(_, all)| all);
+        let under = widgets.filter(|w| w.sense.is_focusable() && w.rect.contains(at));
+        under.last().expect("it takes the focus").id
+    })
+}
+
 /// Enter and Space press the button that has the focus: not a Buy behind a
 /// question.
 #[test]
@@ -167,13 +178,7 @@ fn no_key_presses_a_buy_button_behind_a_question() {
     for question in [None].into_iter().chain(QUESTIONS.map(Some)) {
         for press in [egui::Key::Enter, egui::Key::Space] {
             let mut two = TwoWindows::new(SOURCE);
-            let painted = two.frame(0, vec![], None);
-            let at = painted_text_center(&painted.output, "BUY 1").expect("a Buy button");
-            let buy = two.ctx.viewport(|last| {
-                let widgets = last.prev_pass.widgets.layers().flat_map(|(_, all)| all);
-                let under = widgets.filter(|w| w.sense.is_focusable() && w.rect.contains(at));
-                under.last().expect("it takes the focus").id
-            });
+            let buy = buy_button(&mut two);
             if let Some(question) = question {
                 raise(&mut two, question, 0);
             }
@@ -187,6 +192,39 @@ fn no_key_presses_a_buy_button_behind_a_question() {
                 "{question:?}, {press:?}"
             );
         }
+    }
+}
+
+/// Nor do the repeats of the Enter that answered it, down before it or not.
+#[test]
+fn an_enter_held_past_its_answer_presses_nothing_until_pressed_again() {
+    for (question, down_first) in [
+        (DeleteLayout, false),
+        (DeleteLayout, true),
+        (RemoveChart, false),
+        (RemoveChart, true),
+    ] {
+        let mut two = TwoWindows::new(SOURCE);
+        let buy = buy_button(&mut two);
+        let enter = || key_press(egui::Key::Enter);
+        if down_first {
+            key(&mut two, 0, enter());
+        }
+        raise(&mut two, question, 0);
+        two.frame(0, vec![], Some(buy));
+        let before = fired(&two.app).len();
+        key(&mut two, 0, enter());
+        assert!(!asking(&mut two), "{question:?}: Enter answers");
+        two.frame(0, vec![], Some(buy));
+        let bought = |two: &TwoWindows| fired(&two.app).len() - before;
+        for _ in 0..3 {
+            two.frame(0, vec![enter()], None);
+        }
+        assert_eq!(bought(&two), 0, "{question:?}: its repeats");
+        let up = key_release_with(egui::Key::Enter, egui::Modifiers::NONE);
+        key(&mut two, 0, up);
+        key(&mut two, 0, enter());
+        assert_eq!(bought(&two), 1, "{question:?}: pressed again");
     }
 }
 

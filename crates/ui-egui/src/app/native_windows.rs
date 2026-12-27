@@ -229,7 +229,8 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
 }
 
 /// Whether the app asks something [`crate::widgets::ask`] paints: no key of any
-/// window acts then but the kill switch. A question missing here hears no key.
+/// window acts then but the kill switch. A question missing here leaves
+/// the order keys live under it.
 /// The remove dialog counts while its chart's window shows it.
 pub(super) fn question_up(app: &mut QuantickApp) -> bool {
     let (native, remove) = (&app.presentation.native, &mut app.surfaces.remove_chart);
