@@ -182,7 +182,9 @@ class Refs(unittest.TestCase):
                 code, line = self.wait(*args)
                 self.assertEqual(code, 2)
                 self.assertIn("conflict: ", line)
-        self.assertIn("timeout", self.wait(branch, WAIT_CI_TIMEOUT="0", WAIT_CI_BASE="other")[1])
+        for sha, base in ((branch, "other"), (branch, "unknown"), ("0" * 40, "main")):
+            with self.subTest(sha=sha, base=base):
+                self.assertIn("timeout", self.wait(sha, WAIT_CI_TIMEOUT="0", WAIT_CI_BASE=base)[1])
 
     def test_a_server_that_never_answers_ends_the_wait(self):
         with socket.create_server(("127.0.0.1", 0)) as silent:

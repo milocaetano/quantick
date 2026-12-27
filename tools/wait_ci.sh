@@ -38,6 +38,9 @@ pause() {
 # Whether $2 cannot merge into $1 by itself: GitHub then starts no CI and merges
 # nothing. An unknown commit is no conflict.
 conflicts() {
+    for side in "$1" "$2"; do
+        git rev-parse --quiet --verify "$side^{commit}" >/dev/null || return 1
+    done
     git merge-tree --write-tree "$1" "$2" >/dev/null 2>&1
     [ $? -eq 1 ]
 }
@@ -88,7 +91,7 @@ while :; do
                 looked=yes
                 git fetch --quiet origin "$base" 2>/dev/null
                 ! conflicts "origin/$base" "$sha" ||
-                    say 2 "conflict: $sha cannot merge into $base, so no CI starts; merge origin/$base into it"
+                    say 2 "conflict: $sha cannot merge into $base, and no CI starts on a conflict; merge origin/$base into it"
             fi
             ;;
         *refs/ci/fail/* | *refs/ci/cancelled/*)
