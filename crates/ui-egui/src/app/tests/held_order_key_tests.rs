@@ -169,30 +169,37 @@ fn a_held_order_key_stays_held_through_a_prompt_and_across_a_focus_change() {
 }
 
 /// Over a close with no answer, a held key warns once: only a new press, with
-/// the warning painted, sends another close.
+/// the warning painted, sends.
 #[test]
-fn a_held_flatten_never_answers_its_own_warning() {
-    let mut held = Held::new(Some(TradeMode::Real));
-    let script = held.script.clone().unwrap();
-    script.borrow_mut().unclear = vec!["s1-2".to_owned()];
-    let presses = || std::mem::take(&mut script.borrow_mut().by_hand);
-    held.frame(Vec::new());
-    held.frame(press(egui::Key::F));
-    assert_eq!(presses(), [false]);
-    for events in repeats(egui::Key::F) {
-        held.frame(events);
+fn a_held_key_never_answers_its_own_warning() {
+    for key in [egui::Key::R, egui::Key::F] {
+        let mut held = Held::new(Some(TradeMode::Real));
+        let (script, sent) = (held.script.clone().unwrap(), held.sent());
+        script.borrow_mut().unclear = vec!["s1-2".to_owned()];
+        let presses = || std::mem::take(&mut script.borrow_mut().by_hand);
+        held.frame(Vec::new());
+        held.frame(press(key));
+        assert_eq!(presses(), [false], "{key:?}");
+        for events in repeats(key) {
+            held.frame(events);
+        }
+        assert_eq!(presses(), Vec::<bool>::new(), "its repeats are no press");
+        let shown = held.app.surfaces.toast.model_state.message();
+        assert!(shown.is_some_and(|text| text.contains("again to send")));
+        assert_eq!(held.sent(), sent, "{key:?}");
+        let again = [release(key), press(key)].concat();
+        held.frame(again.clone());
+        assert_eq!(
+            (presses(), held.sent()),
+            (vec![true], sent.map(|sent| sent + 1))
+        );
+        if key == egui::Key::F {
+            // The next pass comes before the warning was ever painted.
+            held.frame(again.clone());
+            held.frame(again);
+            assert_eq!(presses(), [false, false]);
+        }
     }
-    assert_eq!(presses(), Vec::<bool>::new(), "its repeats are no press");
-    let shown = held.app.surfaces.toast.model_state.message();
-    assert!(shown.is_some_and(|text| text.ends_with(UNCLEAR_CLOSE)));
-    held.frame([release(egui::Key::F), press(egui::Key::F)].concat());
-    assert_eq!(presses(), [true]);
-    assert_eq!(script.borrow().flattens, 1);
-
-    // The next pass comes before the warning was ever painted.
-    held.frame([release(egui::Key::F), press(egui::Key::F)].concat());
-    held.frame([release(egui::Key::F), press(egui::Key::F)].concat());
-    assert_eq!(presses(), [false, false]);
 }
 
 /// An Undo on screen gives way: a press that sends nothing says so at once.

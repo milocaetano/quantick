@@ -153,7 +153,7 @@ pub(super) fn settle_paper_panels_where(
     let (watched, background) = frame_upkeep::settle_paper(tabs, include);
     for notice in [background, watched].into_iter().flatten() {
         match notice.kind {
-            ToastKind::FlattenAgain => crate::surfaces::toast::warn(toast, notice.words, now),
+            ToastKind::PressAgain => crate::surfaces::toast::warn(toast, notice.words, now),
             ToastKind::Note => crate::surfaces::toast::note(toast, notice.words, now),
         }
     }

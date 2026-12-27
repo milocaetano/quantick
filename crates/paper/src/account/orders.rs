@@ -10,6 +10,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
+use super::unclear_close::asks_again;
 use super::{AccountEnv, Leg, PaperAccount};
 use crate::order_strategies::OrderStrategy;
 use crate::trading_lock::LockRefusal;
@@ -97,6 +98,14 @@ impl PaperAccount {
         &mut self,
         bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
+        let answer = self.send_reversal(bracket);
+        if answer.is_err() {
+            self.asked.forget_reverse();
+        }
+        answer
+    }
+
+    fn send_reversal(&mut self, bracket: Bracket) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
         if let Some(refused) = self.nothing_goes_out() {
             return Ok(refused);
         }
@@ -105,7 +114,7 @@ impl PaperAccount {
         else {
             return Ok(Vec::new());
         };
-        if self.venue.in_flight() > 0 {
+        if self.reverse_waits() {
             return Err(super::EntryRefusal::ReverseWaits);
         }
         let whole = position.quantity.saturating_add(position.quantity);
@@ -114,8 +123,10 @@ impl PaperAccount {
             (self.lock_entry(side, whole, mark, &bracket)).map_err(super::EntryRefusal::Lock)?;
         let opens = admit.quantity - position.quantity;
         if opens <= Decimal::ZERO {
-            let events = self.close_position();
-            self.say_lock_note(&admit.without_question());
+            let events = self.close_reversing();
+            if asks_again(&events).is_none() {
+                self.say_lock_note(&admit.without_question());
+            }
             return Ok(events);
         }
         let opening = OrderIntent::market(side, opens).with_bracket(bracket);
@@ -123,9 +134,10 @@ impl PaperAccount {
             return Err(super::EntryRefusal::Risk(refusal));
         }
         let events =
-            (self.venue).submit(OrderIntent::market(side, admit.quantity).with_bracket(bracket));
-        self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+            self.send_reverse(OrderIntent::market(side, admit.quantity).with_bracket(bracket));
+        if asks_again(&events).is_none() {
+            self.say_lock_note(&admit);
+        }
         Ok(events)
     }
 

@@ -82,7 +82,7 @@ impl crate::Model for Model {
             Intent::Warn { message, now } => {
                 state.deferred = None;
                 state.pending = Some(Pending {
-                    kind: ToastKind::FlattenAgain,
+                    kind: ToastKind::PressAgain,
                     message,
                     shown_at: now,
                     undo: Vec::new(),

@@ -215,21 +215,43 @@ impl Venues {
         }
     }
 
-    /// [`BrokerVenue::flatten_by_hand`] on the venue shown; the simulator loses
-    /// no answer.
-    pub(super) fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent> {
+    /// An exit as a hand presses it, on the venue shown: `ask` the broker, or
+    /// `act` on the simulator, which loses no answer.
+    pub(super) fn exit_by_hand(
+        &mut self,
+        act: impl FnOnce(&mut dyn TradingVenue) -> Vec<VenueEvent>,
+        ask: impl FnOnce(&mut dyn BrokerVenue) -> Vec<VenueEvent>,
+    ) -> Vec<VenueEvent> {
         if let Some(why) = self.waits() {
             return standby_refusal(why);
         }
         let shown = self.broker_shown();
         let Some(broker) = self.broker.as_mut().filter(|_| shown) else {
-            return self.sim.flatten();
+            return act(self.sim.as_mut());
         };
         if let Some(refused) = broker.refused() {
             return refused;
         }
-        let events = broker.venue.flatten_by_hand(beside);
+        let events = ask(broker.venue.as_mut());
         broker.keep(events)
+    }
+
+    /// The order that turns the position, as a hand presses it: held as any
+    /// entry ([`Self::submit`]).
+    pub(super) fn reverse_by_hand(
+        &mut self,
+        intent: OrderIntent,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent> {
+        if let Some(why) = self.standing_by() {
+            return standby_refusal(why);
+        }
+        let shown = self.broker_shown();
+        match self.broker.as_mut().filter(|_| shown) {
+            Some(broker) => broker.enter(|venue| venue.reverse_by_hand(intent, beside, warning)),
+            None => self.sim.submit(intent),
+        }
     }
 
     /// Carry out `command`; an entry is held as [`Self::submit`] holds it, the
@@ -303,8 +325,12 @@ impl Deref for Venues {
     }
 }
 
-impl TradingVenue for Guarded {
-    fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+impl Guarded {
+    /// Send an entry with `send`, unless the route holds entries.
+    fn enter(
+        &mut self,
+        send: impl FnOnce(&mut dyn BrokerVenue) -> Vec<VenueEvent>,
+    ) -> Vec<VenueEvent> {
         if let Some(refused) = self.refused() {
             return refused;
         }
@@ -316,8 +342,14 @@ impl TradingVenue for Guarded {
         if self.entries_wait {
             return standby_refusal(UNREAD_ENTRY_BLOCK);
         }
-        let events = self.venue.submit(intent);
+        let events = send(self.venue.as_mut());
         self.keep(events)
+    }
+}
+
+impl TradingVenue for Guarded {
+    fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        self.enter(|venue| venue.submit(intent))
     }
 
     fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
@@ -893,7 +925,7 @@ impl PaperAccount {
     /// Hand the attached broker the time before waiting prints drain: one of
     /// them may order a flatten, which must not leave already expired.
     pub fn tell_broker_time(&mut self, now_ms: i64) {
-        self.asked_flatten.now_ms = now_ms;
+        self.asked.now_ms = now_ms;
         if let Some(guarded) = self.venue.broker.as_mut() {
             guarded.venue.clock(now_ms);
         }
@@ -912,7 +944,7 @@ impl PaperAccount {
         let mut events = broker.poll();
         events.extend(broker.tick(now_ms));
         notices.extend(notices_of(&events));
-        self.asked_flatten.tick(now_ms, &notices);
+        self.asked.tick(now_ms, &notices);
         guarded.note_open(&events);
         guarded.note_read();
         if route.is_broker() {
@@ -970,7 +1002,7 @@ impl PaperAccount {
     /// Stamp the simulator's orders placed from now on, and the positions and
     /// round trips they open, with `origin`; a broker records none.
     pub fn set_origin(&mut self, origin: TradeOrigin) {
-        self.asked_flatten.hand = origin.clone();
+        self.asked.hand = origin.clone();
         self.venue.sim.set_origin(origin);
     }
 

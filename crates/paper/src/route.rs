@@ -231,7 +231,7 @@ impl Refusal {
                 "orders left at the broker answer only the trader's own hand - close them in the window, or arm the account again"
             }
             Self::Reconnecting => {
-                "the link with the broker is down - reconnecting; nothing was sent"
+                "the link with the broker is down - reconnecting; nothing was sent, and what is open can be closed at the terminal"
             }
         }
     }
