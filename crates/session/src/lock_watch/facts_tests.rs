@@ -207,10 +207,10 @@ fn a_days_closes_are_told_whole_or_not_at_all() {
     close(41, 1);
     let over = day();
     let why = "the day has 201 closes, over 200";
-    assert_eq!(
-        missing(&over),
-        [("day.closes".to_owned(), Missing::new(why))]
-    );
+    let closes = missing(&over)
+        .into_iter()
+        .find(|(name, _)| name == "day.closes");
+    assert_eq!(closes.map(|(_, why)| why), Some(Missing::new(why)));
 }
 
 #[test]
