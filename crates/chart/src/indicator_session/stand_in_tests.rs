@@ -330,20 +330,40 @@ fn an_unread_strategy_keeps_its_error() {
 }
 
 /// The version a reload replaced is the last that worked, not the one the
-/// chart started with.
+/// chart started with: also after a save that failed, after the same text
+/// saved again, and when it drew in place of a broken file.
 #[test]
 fn a_reload_that_fails_later_gives_way_to_the_version_it_replaced() {
     let (first, second) = (closes("first", 2), closes("second", 3));
-    for at_start in [None, Some(first.as_str())] {
-        let mut chart = Chart::started(&second, at_start);
-        let (slot, source) = (chart.slot, script(&closes_up_to("third", 4, HIGH)));
-        chart.send(vec![IndicatorCommand::Reload { slot, source }]);
-        assert_eq!(chart.shows(), ("third", false, false));
-        chart.send(vec![replay(101, HIGH + 1)]);
-        assert_eq!(chart.shows(), ("second", true, false));
-        let Some(FileCheck::StoodIn { older, .. }) = chart.check() else {
-            panic!("the host is told");
-        };
-        assert_eq!(older, &second);
+    let rows = [
+        ("no other", second.as_str(), None),
+        ("an older one", &second, Some(first.as_str())),
+        ("in place of a broken file", BROKEN, Some(&second)),
+    ];
+    for (case, file, at_start) in rows {
+        for between in [None, Some(BROKEN), Some(second.as_str())] {
+            let mut chart = Chart::started(file, at_start);
+            let slot = chart.slot;
+            let third = closes_up_to("third", 4, HIGH);
+            for text in between.into_iter().chain([third.as_str(), &third]) {
+                let source = script(text);
+                chart.send(vec![IndicatorCommand::Reload { slot, source }]);
+            }
+            assert_eq!(
+                chart.shows(),
+                ("third", false, false),
+                "{case}, {between:?}"
+            );
+            chart.send(vec![replay(101, HIGH + 1)]);
+            assert_eq!(
+                chart.shows(),
+                ("second", true, false),
+                "{case}, {between:?}"
+            );
+            let Some(FileCheck::StoodIn { older, .. }) = chart.check() else {
+                panic!("{case}: the host is told");
+            };
+            assert_eq!(older, &second, "{case}");
+        }
     }
 }

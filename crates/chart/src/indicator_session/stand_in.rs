@@ -86,15 +86,10 @@ impl IndicatorSession {
         let slots: Vec<SlotId> = slots.map(|(slot, _)| *slot).collect();
         for slot in slots {
             if !self.take_back(slot, effects) {
-                self.settle(slot, effects);
+                self.give_up(slot, effects);
+                self.stand_in(slot, effects);
             }
         }
-    }
-
-    /// Show the version that runs, the file's own error when neither does.
-    pub(crate) fn settle(&mut self, slot: SlotId, effects: &mut impl SessionEffects) {
-        self.give_up(slot, effects);
-        self.stand_in(slot, effects);
     }
 
     /// Draw the version standing by when the slot's file has failed, unless it
@@ -168,7 +163,7 @@ impl IndicatorSession {
         });
         mirror.stale = Some(failure);
         mirror.resync();
-        mirror.proved = false;
+        mirror.proved = true;
         mirror.stood_in = script_text(&mirror.source).map(|text| FileCheck::StoodIn {
             older: text.to_owned(),
             declared,
@@ -212,7 +207,7 @@ impl IndicatorSession {
         let Some(file) = mirror.failed.take() else {
             return;
         };
-        mirror.stood_in = None;
+        (mirror.stood_in, mirror.proved) = (None, false);
         let failure = mirror.stale.take().unwrap_or_default();
         mirror.standby = Some(std::mem::replace(&mut mirror.source, file.source));
         mirror.resync();
@@ -255,7 +250,7 @@ impl IndicatorSession {
         }
         mirror.values = values;
         mirror.stale = None;
-        mirror.stood_in = None;
+        (mirror.stood_in, mirror.proved) = (None, false);
         mirror.resync();
         true
     }

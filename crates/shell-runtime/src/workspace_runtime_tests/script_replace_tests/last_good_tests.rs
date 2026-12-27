@@ -231,3 +231,22 @@ fn a_script_that_became_a_strategy_never_goes_back() {
     let shown = view(&mut desk, 0, FLOW);
     assert!(shown.error.is_some() && shown.stale.is_none());
 }
+
+/// A value the older version fails with, tried in the form and put back: the
+/// line comes back with the values it had.
+#[test]
+fn a_value_that_stops_the_older_version_can_be_undone() {
+    let mut desk = desk_running();
+    let picky = FIRST.replace("first", "picky")
+        + "if (length > 8 && close[0] > 0) throw new Error('no');\n";
+    save(&mut desk, &picky);
+    commit_on(&mut desk, FLOW, &[7, 2]);
+    settle(&mut desk);
+    std::fs::write(file(&desk), BROKEN).unwrap();
+    restart(&mut desk);
+    try_on_flow(&mut desk, &[9, 2]);
+    assert!(view(&mut desk, 0, FLOW).error.is_some());
+    try_on_flow(&mut desk, &[7, 2]);
+    assert_eq!(drawn(&mut desk, FLOW), [27.0, 47.0, 67.0]);
+    assert!(view(&mut desk, 0, FLOW).stale.is_some());
+}

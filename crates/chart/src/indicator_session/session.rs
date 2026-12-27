@@ -44,7 +44,8 @@ pub(crate) struct SlotMirror {
     pub(crate) standby: Option<IndicatorSource>,
     /// The file's version an older one stands in for.
     pub(crate) failed: Option<FailedFile>,
-    /// Whether the host was told that this load ran clean over the history.
+    /// Whether `source` ran clean over a chart's history: this one, or for an
+    /// older version that stands in, the one it was kept from.
     pub(crate) proved: bool,
     /// That an older version took the slot, until the host is told.
     pub(crate) stood_in: Option<FileCheck>,
@@ -196,7 +197,7 @@ impl IndicatorSession {
             }
         }
         // The file may run with other values and fail with these.
-        self.settle(slot, effects);
+        self.stand_in(slot, effects);
     }
     pub(crate) fn reload(
         &mut self,
@@ -241,7 +242,7 @@ impl IndicatorSession {
                     }
                     let replaced = std::mem::replace(&mut mirror.source, source);
                     // The one just replaced is now the last that worked.
-                    if mirror.proved && mirror.stale.is_none() {
+                    if mirror.proved && replaced != mirror.source {
                         mirror.standby = Some(replaced);
                     }
                     mirror.values = values;

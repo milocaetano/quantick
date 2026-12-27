@@ -16,7 +16,7 @@ pub enum BuildError {
 }
 
 /// What to instantiate behind a slot.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum IndicatorSource {
     /// A native, by its catalog id, with the input values it was restored
     /// with — empty meaning "whatever the native declares".
