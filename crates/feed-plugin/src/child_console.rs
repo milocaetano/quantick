@@ -2,18 +2,19 @@
 
 use std::process::Command;
 
-/// Keep `command` from opening a console window on Windows, where a windowed
-/// parent has none to share. Its standard streams stay as the caller set them.
-/// A no-op on every other target.
+/// Keep `command` from opening a console window of its own in a Windows release
+/// build, where the app has none to share. A debug build has a console, and the
+/// child stays on it so Ctrl+C there ends both: nothing changes, as on every
+/// other target. The standard streams stay as the caller set them.
 pub fn hide_console(command: &mut Command) {
-    #[cfg(windows)]
+    #[cfg(all(windows, not(debug_assertions)))]
     {
         use std::os::windows::process::CommandExt as _;
         /// Win32 `CREATE_NO_WINDOW`.
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    #[cfg(not(windows))]
+    #[cfg(not(all(windows, not(debug_assertions))))]
     let _ = command;
 }
 

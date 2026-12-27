@@ -301,7 +301,9 @@ Both sides speak structured logs:
   `BRIDGE_BOOK_STATS` every heartbeat (images sent vs skipped as unchanged),
   plus `BRIDGE_PUMP_LIMIT` and `BRIDGE_SEND_STALLED` when the tape or the
   socket is the reason a chart is late.
-- **quantick (stderr, `QUANTICK_LOG_FORMAT=json`)**: `MT5_*` events. The
+- **quantick (stderr, `QUANTICK_LOG_FORMAT=json`)**: `MT5_*` events. A Windows
+  release build has no console: read these, and the lines of a bridge quantick
+  started, in the app's log file under `Documents/Quantick/logs`. The
   feed's own — `MT5_LISTENING`, `MT5_SESSION_BUSY`, `MT5_HELLO_OK` and the
   rest — are tabulated in `crates/feed-mt5/src/lib.rs`. The feed host emits a
   few more around them, notably `MT5_ENDPOINT_RESOLVED` (which port this
