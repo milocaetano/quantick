@@ -35,8 +35,13 @@ pub enum IndicatorSource {
     /// the engine the shell lends ([`SessionEffects::javascript`]); any other
     /// is refused ([`NOT_JAVASCRIPT`]).
     Script { name: String, text: String },
-    /// A script whose file could not be read, and why: it never builds.
-    Unread { name: String, message: String },
+    /// A script whose file could not be read, why, and what is legible of it:
+    /// it never builds.
+    Unread {
+        name: String,
+        message: String,
+        legible: String,
+    },
 }
 
 /// Saved values that were all readable, in the cell form
@@ -146,7 +151,7 @@ impl IndicatorSource {
             IndicatorSource::Script { name, .. } => {
                 Err(BuildError::Script(format!("{name}: {NOT_JAVASCRIPT}")))
             }
-            IndicatorSource::Unread { name, message } => {
+            IndicatorSource::Unread { name, message, .. } => {
                 Err(BuildError::Script(format!("{name}: {message}")))
             }
         }

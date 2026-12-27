@@ -196,7 +196,7 @@ impl IndicatorSession {
             }
         }
         // The file may run with other values and fail with these.
-        self.stand_in(slot, effects);
+        self.settle(slot, effects);
     }
     pub(crate) fn reload(
         &mut self,
@@ -239,7 +239,11 @@ impl IndicatorSession {
                         // first working version.
                         None => mirror.host_id = Some(host.add(indicator)),
                     }
-                    mirror.source = source;
+                    let replaced = std::mem::replace(&mut mirror.source, source);
+                    // The one just replaced is now the last that worked.
+                    if mirror.proved && mirror.stale.is_none() {
+                        mirror.standby = Some(replaced);
+                    }
                     mirror.values = values;
                     mirror.resync();
                     mirror.proved = false;

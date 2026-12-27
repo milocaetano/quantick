@@ -282,6 +282,7 @@ fn an_unread_file_gives_way_with_its_reason() {
     let source = IndicatorSource::Unread {
         name: "mine.js".to_owned(),
         message: "not text".to_owned(),
+        legible: "indicator(".to_owned(),
     };
     chart.send(vec![IndicatorCommand::Add { slot, source }]);
     assert_eq!(chart.shows(), ("mine.js", false, true));
@@ -311,5 +312,38 @@ fn an_older_version_that_fails_leaves_the_file_its_own_error() {
             assert_ne!(view.descriptor.title, "old");
             chart.send(vec![history()]);
         }
+    }
+}
+
+#[test]
+fn an_unread_strategy_keeps_its_error() {
+    let mut chart = Chart::new();
+    let slot = chart.slot;
+    let source = IndicatorSource::Unread {
+        name: "mine.js".to_owned(),
+        message: "not text".to_owned(),
+        legible: "strategy(".to_owned(),
+    };
+    chart.send(vec![IndicatorCommand::Add { slot, source }]);
+    chart.send(vec![chart.stand_by(&closes("old", 2)), history()]);
+    assert_eq!(chart.shows(), ("mine.js", false, true));
+}
+
+/// The version a reload replaced is the last that worked, not the one the
+/// chart started with.
+#[test]
+fn a_reload_that_fails_later_gives_way_to_the_version_it_replaced() {
+    let (first, second) = (closes("first", 2), closes("second", 3));
+    for at_start in [None, Some(first.as_str())] {
+        let mut chart = Chart::started(&second, at_start);
+        let (slot, source) = (chart.slot, script(&closes_up_to("third", 4, HIGH)));
+        chart.send(vec![IndicatorCommand::Reload { slot, source }]);
+        assert_eq!(chart.shows(), ("third", false, false));
+        chart.send(vec![replay(101, HIGH + 1)]);
+        assert_eq!(chart.shows(), ("second", true, false));
+        let Some(FileCheck::StoodIn { older, .. }) = chart.check() else {
+            panic!("the host is told");
+        };
+        assert_eq!(older, &second);
     }
 }

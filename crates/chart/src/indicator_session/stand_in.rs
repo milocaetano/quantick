@@ -5,10 +5,12 @@
 //! the slot when the file does not load, or fails while replaying the chart's
 //! history, and is shown stale with the file's error. History arrives in
 //! pieces, oldest last, so a file that ran clean so far may still fail: the
-//! older version keeps standing by, and every full replay tries the file
-//! again. An older version that fails too gives the slot back, so the error shown
-//! is the file's own. A failure on a live bar stops the file with its error until the next
-//! replay. No version ever stands in for a script that may be a strategy.
+//! older version keeps standing by, and every full replay tries again a file it
+//! stood in for. An older version that fails too gives the slot back, so the
+//! error shown is the file's own. A failure on a live bar stops the file with
+//! its error until the next replay. A reload that works leaves the version it
+//! replaced standing by. No version stands in for a script that may be a
+//! strategy.
 
 use super::session::{FailedFile, SlotMirror};
 use super::{FileCheck, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
@@ -33,10 +35,9 @@ fn script_text(source: &IndicatorSource) -> Option<&str> {
 }
 
 impl SlotMirror {
-    /// What the host has not been told about the slot's file. `clean`: the
-    /// instance just replayed at least one bar without a fault, which is said
-    /// once per load.
-    /// A strategy is told apart as soon as it loads.
+    /// What the host has not been told about the slot's file, once per load.
+    /// `clean`: the instance just replayed at least one bar without a fault. A
+    /// strategy is told apart as soon as it loads.
     pub(crate) fn due_check(&mut self, clean: bool, strategy: bool) -> Option<FileCheck> {
         if let Some(stood_in) = self.stood_in.take() {
             return Some(stood_in);
@@ -63,7 +64,9 @@ impl IndicatorSession {
             return;
         };
         let file = match &mirror.source {
-            IndicatorSource::Unread { .. } => Some(""),
+            IndicatorSource::Unread { legible, .. } => {
+                (!may_be_strategy(legible)).then_some(legible.as_str())
+            }
             source => script_text(source),
         };
         let (Some(file), Some(text)) = (file, script_text(&good)) else {
@@ -83,10 +86,15 @@ impl IndicatorSession {
         let slots: Vec<SlotId> = slots.map(|(slot, _)| *slot).collect();
         for slot in slots {
             if !self.take_back(slot, effects) {
-                self.give_up(slot, effects);
-                self.stand_in(slot, effects);
+                self.settle(slot, effects);
             }
         }
+    }
+
+    /// Show the version that runs, the file's own error when neither does.
+    pub(crate) fn settle(&mut self, slot: SlotId, effects: &mut impl SessionEffects) {
+        self.give_up(slot, effects);
+        self.stand_in(slot, effects);
     }
 
     /// Draw the version standing by when the slot's file has failed, unless it

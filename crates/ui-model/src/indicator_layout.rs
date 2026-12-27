@@ -223,7 +223,11 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 // The worker draws the last version that worked, if any.
                 if index.is_some_and(|index| library.last_good(index).is_some()) {
                     let name = name.clone();
-                    let source = IndicatorSource::Unread { name, message };
+                    let source = IndicatorSource::Unread {
+                        legible: index.map_or_else(String::new, |at| library.legible(at)),
+                        name,
+                        message,
+                    };
                     Ok(self.panes.host(at)?.add(source))
                 } else {
                     Err(message)

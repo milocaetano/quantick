@@ -6,6 +6,7 @@
 use super::persistence::read_source;
 use super::{ScriptLibrary, ScriptOrigin};
 use crate::StoreError;
+use std::io::Read as _;
 use std::path::PathBuf;
 
 /// The folder inside the scripts folder; the library lists only files, so
@@ -46,6 +47,25 @@ impl ScriptLibrary {
                 None
             }
         }
+    }
+
+    /// What can be made out of entry `index`, a file that is not a valid source:
+    /// bytes in another encoding, up to the size a source may have. Only for
+    /// telling what kind of script it is, never to run.
+    #[must_use]
+    pub fn legible(&self, index: usize) -> String {
+        let Some(ScriptOrigin::File(path)) = self.entries.get(index).map(|entry| &entry.origin)
+        else {
+            return String::new();
+        };
+        let mut bytes = Vec::new();
+        let limit = super::MAX_SOURCE_BYTES as u64;
+        if let Ok(file) = std::fs::File::open(path) {
+            let _ = file.take(limit).read_to_end(&mut bytes);
+        }
+        // UTF-16 puts a zero beside each plain letter.
+        bytes.retain(|byte| *byte != 0);
+        String::from_utf8_lossy(&bytes).into_owned()
     }
 
     /// Keep `source` as the last version of entry `index` that worked, unless

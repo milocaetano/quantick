@@ -57,6 +57,20 @@ fn an_unreadable_copy_is_no_copy_and_the_next_good_version_replaces_it() {
 }
 
 #[test]
+fn a_file_in_another_encoding_is_still_legible() {
+    let dir = ScratchDir::new("last-good-legible");
+    let (library, index) = library(&dir);
+    let utf16: Vec<u8> = "strategy("
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for bytes in [utf16, b"strategy(\"\xe9\")".to_vec()] {
+        std::fs::write(dir.join("mine.js"), bytes).unwrap();
+        assert!(library.legible(index).contains("strategy("));
+    }
+}
+
+#[test]
 fn a_built_in_keeps_no_copy() {
     let dir = ScratchDir::new("last-good-built-in");
     let (library, _) = library(&dir);
