@@ -5,7 +5,7 @@
 //! ([`LockRulesState::Unreadable`]); the app paints them. It also stands
 //! while the disk refuses the rules or the day ([`NotSaved`]): a restart
 //! would lose them, and the window that saved the rules has closed; and
-//! while the saved day did not read.
+//! while the saved day did not read, or its two files differ.
 
 use quantick_paper::trading_lock::{LockHandle, LockReport, LockRulesState, NotSaved};
 
@@ -25,6 +25,9 @@ pub const NEXT_RULES_NOT_SAVED: &str =
 pub const DAY_NOT_SAVED: &str = "Today's losses and locks are not saved to disk — a restart could forget them and let entries through.";
 /// The headline while the saved day did not read.
 pub const DAY_UNREAD: &str = "Today's losses and locks may be missing — the file that keeps them could not be read, so entries the lock would refuse could go through.";
+/// The headline while the day's two files do not say the same, one that does
+/// not read included.
+pub const DAY_DISAGREES: &str = "The two files that keep today's losses and locks do not say the same — the stricter answer stands until the next session.";
 /// When a refused write is tried again.
 pub const TRIED_AGAIN: &str = "Quantick tries again when you press Save in the lock settings, at the lock's next change, and when it closes.";
 /// The action that puts back the last rules that read.
@@ -53,13 +56,16 @@ impl UnreadableBanner {
     }
 
     /// The banner `report` calls for: `None` while the rules file reads or
-    /// there is none, the saved day did, and the disk took every write.
+    /// there is none, the saved day did and its files agree, and the disk took every write.
     #[must_use]
     pub fn of(report: &LockReport) -> Option<Self> {
         let (unreadable, restore) = unreadable(report).unzip();
         let mut parts: Vec<String> = unreadable.into_iter().collect();
         if let Some(why) = &report.day_unread {
             parts.push(format!("{DAY_UNREAD}\n{why}."));
+        }
+        if let Some(why) = &report.day_disagreement {
+            parts.push(format!("{DAY_DISAGREES}\n{why}."));
         }
         let NotSaved { rules, day } = &report.not_saved;
         if let Some(why) = rules {

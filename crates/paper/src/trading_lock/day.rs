@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 
 use super::unread_day::Counted;
 use super::{ClockTime, LockDay, LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
-use crate::kept_day::{DayLock, KeptDay, RouteAsset, RouteDay};
+use crate::kept_day::{DayLock, KeptDay, MANUAL_SENTENCE, RouteAsset, RouteDay};
 
 const MINUTE_MS: i64 = 60_000;
 
@@ -20,20 +20,42 @@ pub(super) struct Today {
 
 impl From<LockDay> for Today {
     fn from(day: LockDay) -> Self {
+        let LockDay {
+            session_date,
+            rules,
+            routes,
+            killed,
+        } = day;
         Self {
-            rules: day.rules,
-            kept: KeptDay::resume(day.session_date, day.routes, day.killed),
+            rules,
+            kept: KeptDay::resume(session_date, routes, killed),
         }
     }
 }
 
 impl Today {
+    /// `kept` under `rules`, where those it was locked under are not known: a
+    /// lock that refused entries refuses them still.
+    pub(super) fn under(mut rules: LockRules, kept: KeptDay) -> Self {
+        for key in kept.refusing() {
+            let asset = RouteAsset::asset_of(key);
+            if let Some(section) = rules.assets.get_mut(asset) {
+                section.mode = LockMode::Refuse;
+            } else {
+                rules.mode = LockMode::Refuse;
+            }
+        }
+        Self { rules, kept }
+    }
+
     /// The day as its file holds it ([`super::store::DAY_FILE`]).
     pub(super) fn saved(&self) -> LockDay {
         LockDay {
             session_date: self.kept.session_date().to_owned(),
             rules: self.rules.clone(),
-            routes: self.kept.routes().clone(),
+            routes: (self.kept.routes())
+                .map(|(key, ledger)| (key.clone(), ledger.clone()))
+                .collect(),
             killed: self.kept.killed(),
         }
     }
@@ -43,31 +65,35 @@ impl Today {
     pub(super) fn count(&mut self, key: &str, counted: &Counted, now_ms: i64) {
         let rules = self.rules.for_asset(RouteAsset::asset_of(key));
         let ledger = match counted {
-            Counted::Close(trade) => self.kept.close(key, trade),
-            Counted::Points(points) => self.kept.points(key, *points),
+            Counted::Close(trade) => self.kept.close(key, trade, now_ms),
+            Counted::Points(points) => self.kept.points(key, *points, now_ms),
         };
         // Points without a position never start a pause.
         let pause = matches!(counted, Counted::Close(_)).then(|| pause_due(rules, ledger, now_ms));
+        let refuses = rules.mode == LockMode::Refuse;
         if let Some(sentence) = loss_limit(rules, ledger) {
-            self.kept.lock(key, DayLock::DailyLoss(sentence));
+            let lock = DayLock::DailyLoss(sentence);
+            self.kept.lock(key, lock, refuses, now_ms);
         }
         if let Some(until_ms) = pause.flatten() {
-            self.kept.pause(key, until_ms);
+            self.kept.pause(key, until_ms, refuses);
         }
     }
 
-    /// Keep the cutoff on every route whose day it holds at `time`; whether
-    /// it tripped on any now.
-    pub(super) fn trip_cutoff(&mut self, time: ClockTime) -> bool {
-        let tripped: Vec<(String, String)> = (self.kept.routes().iter())
+    /// Keep the cutoff on every route whose day it holds at `time`, told
+    /// with `now_ms`; whether it tripped on any now.
+    pub(super) fn trip_cutoff(&mut self, time: ClockTime, now_ms: i64) -> bool {
+        let tripped: Vec<(String, bool, String)> = (self.kept.routes())
             .filter_map(|(key, ledger)| {
                 let rules = self.rules.for_asset(RouteAsset::asset_of(key));
-                Some((key.clone(), cutoff(rules, ledger, time)?))
+                let sentence = cutoff(rules, ledger, time)?;
+                Some((key.clone(), rules.mode == LockMode::Refuse, sentence))
             })
             .collect();
         let any = !tripped.is_empty();
-        for (key, sentence) in tripped {
-            self.kept.lock(&key, DayLock::Cutoff(sentence));
+        for (key, refuses, sentence) in tripped {
+            let lock = DayLock::Cutoff(sentence);
+            self.kept.lock(&key, lock, refuses, now_ms);
         }
         any
     }
@@ -202,10 +228,6 @@ impl RouteDay {
             .filter(|left| *left > 0)
     }
 }
-
-/// What a trader's own lock says.
-const MANUAL_SENTENCE: &str =
-    "you locked entries here for the rest of the day - no entries until the next session";
 
 /// What the lock does as its auto-flatten fires; nothing has filled yet.
 pub(super) const CLOSING: &str = "the lock is closing the position; ";

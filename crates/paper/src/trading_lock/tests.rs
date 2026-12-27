@@ -555,6 +555,9 @@ mod edit_tests;
 #[path = "rules_file_tests.rs"]
 mod rules_file_tests;
 
+#[path = "record_tests.rs"]
+mod record_tests;
+
 #[path = "budget_tests.rs"]
 mod budget_tests;
 

@@ -1,23 +1,30 @@
-//! A saved day that is there but does not read ([`super::store::DAY_FILE`]).
+//! The two files a saved day is read from ([`super::store::DAY_FILE`] and
+//! [`super::store::RECORD_FILE`]) when they are missing, do not read, or
+//! differ.
 //!
-//! Contract: a missing file is no day, said nowhere. One that does not read
-//! is said ([`super::LockReport::day_unread`]) and never written over while
-//! it may still read: nothing is saved over it, and the closes counted
-//! meanwhile are kept. The host reads it again beside the frame
-//! ([`super::store::HostedLock::day_to_read`]) and hands back what it found
-//! ([`DayRead`]). A day that reads takes those closes in order, as if it had
-//! read at the start, and keeps every lock either day held. A damaged one is
-//! kept aside first and its place is free. From the next session date it is
-//! an earlier day's: nothing waits on it, and it is kept aside too. No order waits on any of this.
+//! Contract: no order waits on any of this, and a lock either file holds
+//! stands. Only one there: it is the day; that is said if it was the record,
+//! and nothing is said of a missing record, which an older build never wrote.
+//! Both read and differ: the stricter of each answer stands, said
+//! ([`super::LockReport::day_disagreement`]). One that does not read is said
+//! and never written over while it may still read; if the other gave no day
+//! either, losses and locks may be missing
+//! ([`super::LockReport::day_unread`]). The host reads it again beside the
+//! frame ([`super::store::HostedLock::day_to_read`]) and hands back what it
+//! found ([`DayRead`]): a day that reads takes the closes counted meanwhile
+//! in order, as if it had read at the start, and joins the one in force. A
+//! damaged one is kept aside first and its place is free. From the next
+//! session date a file that never read is an earlier day's: nothing waits on
+//! it, and it is kept aside too.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
-use super::store;
-use super::{ClockTime, LockDay, Today, TradingLock};
+use super::{ClockTime, LockDay, Today, TradingLock, store};
 use crate::error::PaperError;
+use crate::kept_day::KeptDay;
 
 /// What a route's ledger counts.
 #[derive(Debug, Clone)]
@@ -27,100 +34,289 @@ pub(super) enum Counted {
     Points(Decimal),
 }
 
-/// Counted while the saved day did not read: the ledger's key, what, and
-/// the time and local time of day told then.
-pub(super) type Since = Vec<(String, Counted, i64, ClockTime)>;
+/// Counted while a file did not read: the ledger's key, what, and the time
+/// and local time of day told then.
+type Since = Vec<(String, Counted, i64, ClockTime)>;
 
-/// One more read of the saved day, holding all it needs to run on any thread.
+/// One of the day's two files.
+#[derive(Debug, Default)]
+struct DaySource {
+    path: String,
+    /// Why it gave no day, until it does or the date moves on.
+    fault: Option<String>,
+    /// It may still read.
+    awaited: bool,
+}
+
+/// What the day's two files gave.
+#[derive(Debug, Default)]
+pub(super) struct DayFiles {
+    day: DaySource,
+    record: DaySource,
+    /// Counted while one is awaited.
+    since: Since,
+    /// The day in force began with what one of them held.
+    resumed: bool,
+    /// They held different answers.
+    differ: bool,
+}
+
+impl DayFiles {
+    /// The files' names, to be said.
+    pub(super) fn name(&mut self, day: &Path, record: &Path) {
+        self.day.path = day.display().to_string();
+        self.record.path = record.display().to_string();
+    }
+
+    pub(super) const fn awaits_day(&self) -> bool {
+        self.day.awaited
+    }
+
+    pub(super) const fn awaits_record(&self) -> bool {
+        self.record.awaited
+    }
+
+    /// The record is not written over while it may still read; nor started
+    /// while the day file may, with nothing but what came since the start.
+    pub(super) const fn holds_record(&self) -> bool {
+        self.record.awaited || (self.day.awaited && !self.resumed)
+    }
+
+    const fn awaits(&self) -> bool {
+        self.day.awaited || self.record.awaited
+    }
+
+    /// Keep what is counted while a file is awaited.
+    pub(super) fn count(&mut self, key: String, counted: Counted, now_ms: i64, time: ClockTime) {
+        if self.awaits() {
+            self.since.push((key, counted, now_ms, time));
+        }
+    }
+
+    /// A new session date starts. After one `was_dated` in this run, the
+    /// files are an earlier date's. At the first, the day they gave was, and
+    /// one still awaited may be this date's.
+    pub(super) fn new_date(&mut self, was_dated: bool) {
+        for file in [&mut self.day, &mut self.record] {
+            file.awaited &= !was_dated;
+            if !file.awaited {
+                file.fault = None;
+            }
+        }
+        self.since.clear();
+        self.resumed = false;
+        self.differ = false;
+    }
+
+    pub(super) const fn fault(&self) -> bool {
+        self.differ || self.day.fault.is_some() || self.record.fault.is_some()
+    }
+
+    fn faults(&self) -> Option<String> {
+        let faults = [&self.day.fault, &self.record.fault];
+        let faults: Vec<&str> = (faults.into_iter().flatten()).map(String::as_str).collect();
+        (!faults.is_empty()).then(|| faults.join("; "))
+    }
+
+    /// Why today's earlier losses and locks may be missing.
+    pub(super) fn unread(&self) -> Option<String> {
+        let why = (self.faults()).filter(|_| !self.resumed)?;
+        Some(if self.day.awaited {
+            format!(
+                "{why}; Quantick tries again every few seconds, and until it reads \
+                 no loss or lock since the start is saved"
+            )
+        } else {
+            why
+        })
+    }
+
+    /// Why the stricter of the two answers stands.
+    pub(super) fn disagreement(&self) -> Option<String> {
+        if !self.resumed {
+            return None;
+        }
+        if self.differ {
+            let (day, record) = (&self.day.path, &self.record.path);
+            return Some(format!("{day} and {record} differ"));
+        }
+        self.faults()
+    }
+}
+
+/// One more read of the files awaited, holding all it needs to run on any
+/// thread.
 #[derive(Debug)]
 pub struct DayRetry {
-    pub(super) day: PathBuf,
+    pub(super) day: Option<PathBuf>,
+    pub(super) record: Option<PathBuf>,
     pub(super) wait: PathBuf,
     /// Stamps the copy of a damaged file.
     pub(super) now_ms: i64,
 }
 
-/// What a [`DayRetry`] found.
+/// What a [`DayRetry`] found in each file it read.
 #[derive(Debug)]
-pub enum DayRead {
+pub struct DayRead {
     /// The day, and whether an agent's loosening waits on it.
-    Read(Box<LockDay>, bool),
+    pub(super) day: Option<Found<(LockDay, bool)>>,
+    pub(super) record: Option<Found<KeptDay>>,
+}
+
+/// What a file awaited held.
+#[derive(Debug)]
+pub(super) enum Found<T> {
+    Read(T),
     /// It will never read: gone, or damaged and kept aside. Its place is free.
     Lost(String),
     /// It is still there and does not read.
     Unread(String),
 }
 
+impl<T> Found<T> {
+    /// What `read` of the file at `path` found; a damaged one is kept aside
+    /// first, stamped `now_ms`.
+    fn of(path: &Path, read: Result<Option<T>, PaperError>, now_ms: i64) -> Self {
+        let name = path.display();
+        match read {
+            Ok(Some(value)) => Self::Read(value),
+            Ok(None) => Self::Lost(format!("{name}: it is no longer there")),
+            Err(PaperError::Unreadable(why)) => match store::keep_aside(path, now_ms) {
+                Ok(()) => Self::Lost(format!("{name}: {why}; a copy was kept beside it")),
+                Err(error) => Self::Unread(format!("{name}: {why}; {error}")),
+            },
+            Err(error) => Self::Unread(format!("{name}: {error}")),
+        }
+    }
+
+    pub(super) const fn unread(&self) -> bool {
+        matches!(self, Self::Unread(_))
+    }
+}
+
 impl DayRetry {
-    /// Read the saved day; a damaged one is kept aside first.
+    /// Read the files awaited; a damaged one is kept aside first.
     #[must_use]
     pub fn read(&self) -> DayRead {
-        let path = self.day.display();
-        match store::read_day(&self.day) {
-            Ok(Some(day)) => {
-                let waits = store::waits(&self.wait, &day);
-                DayRead::Read(Box::new(day), waits)
-            }
-            Ok(None) => DayRead::Lost(format!("{path}: it is no longer there")),
-            Err(PaperError::Unreadable(why)) => match store::keep_aside(&self.day, self.now_ms) {
-                Ok(()) => DayRead::Lost(format!("{path}: {why}; a copy was kept beside it")),
-                Err(error) => DayRead::Unread(format!("{path}: {why}; {error}")),
-            },
-            Err(error) => DayRead::Unread(format!("{path}: {error}")),
-        }
+        let day = self.day.as_deref().map(|path| {
+            let read = store::read_day(path).map(|day| {
+                day.map(|day| {
+                    let waits = store::waits(&self.wait, &day.session_date);
+                    (day, waits)
+                })
+            });
+            Found::of(path, read, self.now_ms)
+        });
+        let record = (self.record.as_deref())
+            .map(|path| Found::of(path, store::read_record(path), self.now_ms));
+        DayRead { day, record }
+    }
+}
+
+impl DaySource {
+    /// Take what a read found, unless nothing awaits it: the day it held.
+    fn take<T>(&mut self, found: Option<Found<T>>) -> Option<T> {
+        let found = found.filter(|_| self.awaited)?;
+        self.awaited = found.unread();
+        let (read, fault) = match found {
+            Found::Read(value) => (Some(value), None),
+            Found::Lost(why) | Found::Unread(why) => (None, Some(why)),
+        };
+        self.fault = fault;
+        read
     }
 }
 
 impl TradingLock {
-    /// The saved day does not read for `why`: keep what is counted from now
-    /// on until it does.
-    pub(super) fn day_does_not_read(&mut self, why: &str) {
-        self.day_unread = Some(format!(
-            "{why}; Quantick tries again every few seconds, and until it reads \
-             no loss or lock since the start is saved"
-        ));
-        self.since.get_or_insert_default();
+    /// Take what the record held at the start, and why either file did not
+    /// read then, `day` the day file and `record` the record; those are
+    /// awaited.
+    pub(super) fn start(&mut self, kept: Option<KeptDay>, [day, record]: [Option<&PaperError>; 2]) {
+        self.files.resumed = self.day.is_some();
+        for (file, error) in [(&mut self.files.day, day), (&mut self.files.record, record)] {
+            file.awaited = error.is_some();
+            file.fault = error.map(|error| format!("{}: {error}", file.path));
+        }
+        let Some(kept) = kept else { return };
+        if self.day.is_none() && self.files.day.fault.is_none() {
+            if kept.quiet() && !kept.killed() {
+                return;
+            }
+            let path = &self.files.day.path;
+            self.files.day.fault = Some(format!("{path}: it is not there"));
+        }
+        let alone = self.day.is_none();
+        self.join(self.recorded(kept));
+        self.changed = alone || self.files.differ;
     }
 
-    /// Take what another read of the saved day found, unless a new session
-    /// date made it yesterday's meanwhile.
+    /// Take what another read of the files found, unless a new session date
+    /// made them yesterday's meanwhile.
     pub(super) fn join_day(&mut self, read: DayRead) {
-        if self.since.is_none() {
+        if !self.files.awaits() {
             return;
         }
-        match read {
-            DayRead::Unread(why) => self.day_does_not_read(&why),
-            DayRead::Lost(why) => {
-                self.day_unread = Some(why);
-                self.since = None;
-                self.changed = true;
-            }
-            DayRead::Read(day, waits) => self.resume(*day, waits),
+        if let Some((day, waits)) = self.files.day.take(read.day) {
+            self.join(Today::from(day));
+            self.wait |= waits;
         }
+        if let Some(kept) = self.files.record.take(read.record) {
+            self.join(self.recorded(kept));
+        }
+        if !self.files.awaits() {
+            self.files.since.clear();
+        }
+        self.changed = true;
+        self.trip_cutoff();
     }
 
-    /// `saved` read late: count on it what was counted since the start. The
-    /// stricter of each rule and every lock of both days stand.
-    fn resume(&mut self, saved: LockDay, waits: bool) {
-        let since = self.since.take().unwrap_or_default();
-        self.day_unread = None;
-        self.changed = true;
-        let mut saved = Today::from(saved);
-        if let Some(day) = self.day.take() {
-            if *saved.kept.session_date() < *day.kept.session_date() {
+    /// The day `kept` in the record, under the rules in force on its date.
+    fn recorded(&self, kept: KeptDay) -> Today {
+        let day = (self.day.as_ref()).filter(|day| day.kept.session_date() == kept.session_date());
+        let rules = day.map_or(&self.wanted, |day| &day.rules);
+        Today::under(rules.clone(), kept)
+    }
+
+    /// Join `saved`, read from one of the files, to the day in force: with
+    /// what was counted since the start, the stricter of each rule and, if
+    /// that day began with the other file, of each answer; else its locks.
+    fn join(&mut self, mut saved: Today) {
+        let Some(day) = self.day.take() else {
+            self.files.resumed = true;
+            self.day = Some(saved);
+            return;
+        };
+        match saved.kept.session_date().cmp(day.kept.session_date()) {
+            std::cmp::Ordering::Less => {
                 self.day = Some(day);
                 return;
             }
-            saved.rules = saved.rules.strictest(&day.rules);
-            for (key, counted, now_ms, time) in since {
-                // The cutoff was judged at every tell before this.
-                saved.trip_cutoff(time);
-                saved.count(&key, &counted, now_ms);
+            std::cmp::Ordering::Greater if !self.dated => {
+                // The other file missed a date's first write.
+                self.files.differ = true;
+                self.day = Some(saved);
+                return;
             }
+            _ => {}
+        }
+        saved.rules = saved.rules.strictest(&day.rules);
+        for (key, counted, now_ms, time) in &self.files.since {
+            // The cutoff was judged at every tell before this.
+            saved.trip_cutoff(*time, *now_ms);
+            saved.count(key, counted, *now_ms);
+        }
+        if self.files.resumed {
+            if self.dated {
+                // Locks taken since the start are no difference.
+                saved.trip_cutoff(self.time, self.now_ms);
+                saved.kept.keep_locks_of(day.kept.clone());
+            }
+            self.files.differ |= !saved.kept.agrees(&day.kept);
+            saved.kept.strictest(day.kept);
+        } else {
             saved.kept.keep_locks_of(day.kept);
         }
-        self.wait |= waits;
+        self.files.resumed = true;
         self.day = Some(saved);
-        self.trip_cutoff();
     }
 }

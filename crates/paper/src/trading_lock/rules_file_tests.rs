@@ -6,14 +6,14 @@ use super::*;
 
 const BROKEN: &str = "[max_size]\nenabled = \"yes\"\n";
 
-struct Home {
+pub(super) struct Home {
     _dir: ScratchDir,
-    rules: std::path::PathBuf,
-    day: std::path::PathBuf,
+    pub rules: std::path::PathBuf,
+    pub day: std::path::PathBuf,
 }
 
 impl Home {
-    fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         let dir = ScratchDir::new(name);
         let rules = dir.path().join(store::RULES_FILE);
         let day = dir.path().join(store::DAY_FILE);
@@ -24,7 +24,7 @@ impl Home {
         }
     }
 
-    fn open(&self) -> store::HostedLock {
+    pub fn open(&self) -> store::HostedLock {
         store::HostedLock::open(self.rules.clone(), self.day.clone())
     }
 
@@ -50,7 +50,7 @@ impl Home {
     }
 }
 
-fn write_rules(path: &std::path::Path, rules: &LockRules) {
+pub(super) fn write_rules(path: &std::path::Path, rules: &LockRules) {
     std::fs::write(path, toml::to_string(rules).expect("rules serialize")).expect("written");
 }
 
@@ -587,7 +587,7 @@ fn a_tripped_day_the_disk_refuses_is_said_and_a_later_write_keeps_the_lock() {
         let not_saved = hosted.handle.report().not_saved;
         assert!(not_saved.day.is_some(), "{again:?}: said");
         assert_eq!(not_saved.rules, None, "the rules are on disk");
-        assert!(!locked(&home.open()), "a restart now forgets it");
+        assert!(locked(&home.open()), "its record still holds the lock");
 
         std::fs::remove_dir_all(&staged).expect("writes go again");
         try_again(&hosted, again);

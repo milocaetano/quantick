@@ -27,7 +27,7 @@
 //!   [`TradingLock::set_rules`] (`edit.rs`); an agent's set that loosens
 //!   today's rules waits for the next session date even on a quiet day
 //!   ([`TradingLock::set_rules_by`]).
-//! - The day's ledger has its own file ([`store::DAY_FILE`]), fed close by
+//! - The day's ledger has its own files ([`store::DAY_FILE`]), fed close by
 //!   close as the account journals them. It is never derived from the
 //!   editable trade CSVs, so editing or deleting history rows changes
 //!   nothing here; it survives a restart through [`store`].
@@ -85,7 +85,7 @@ pub use rules_file::{LockRulesState, NotSaved};
 pub use unread_day::{DayRead, DayRetry};
 
 use day::Today;
-use unread_day::{Counted, Since};
+use unread_day::{Counted, DayFiles};
 
 /// Every route a day is kept for, in the order the read lists them.
 pub const ROUTES: [Route; 3] = [Route::Sim, Route::Demo, Route::Real];
@@ -590,11 +590,8 @@ pub struct TradingLock {
     last_good: Option<LockRules>,
     /// What the store's last writes failed to keep.
     not_saved: NotSaved,
-    /// Why the saved day did not read, until it does or the date moves on.
-    day_unread: Option<String>,
-    /// What was counted since the start, while the saved day may still read
-    /// (`unread_day.rs`).
-    since: Option<Since>,
+    /// What the day's two files could not say (`unread_day.rs`).
+    files: DayFiles,
 }
 
 impl TradingLock {
@@ -624,8 +621,7 @@ impl TradingLock {
             rules_file: LockRulesState::Read,
             last_good: None,
             not_saved: NotSaved::default(),
-            day_unread: None,
-            since: None,
+            files: DayFiles::default(),
         }
     }
 
@@ -665,7 +661,7 @@ impl TradingLock {
     pub fn tell(&mut self, now_ms: i64, date: CivilDate, time: ClockTime) {
         self.now_ms = now_ms;
         self.time = time;
-        self.dated = true;
+        let was_dated = std::mem::replace(&mut self.dated, true);
         let iso = date.iso();
         if (self.day.as_ref()).is_some_and(|day| *day.kept.session_date() >= *iso) {
             if !self.live.is_empty() {
@@ -674,11 +670,7 @@ impl TradingLock {
             self.trip_cutoff();
             return;
         }
-        if self.day.is_some() {
-            // The saved day that did not read is an earlier date's now.
-            self.day_unread = None;
-            self.since = None;
-        }
+        self.files.new_date(was_dated);
         self.day = Some(Today {
             rules: self.wanted.clone(),
             kept: KeptDay::new(iso),
@@ -703,9 +695,7 @@ impl TradingLock {
         };
         let key = at.key();
         day.count(&key, &counted, self.now_ms);
-        if let Some(since) = &mut self.since {
-            since.push((key, counted, self.now_ms, self.time));
-        }
+        self.files.count(key, counted, self.now_ms, self.time);
         self.changed = true;
         self.trip_cutoff();
     }
@@ -713,7 +703,7 @@ impl TradingLock {
     /// Keep the cutoff on every route whose day it holds now.
     fn trip_cutoff(&mut self) {
         if let Some(day) = &mut self.day {
-            self.changed |= day.trip_cutoff(self.time);
+            self.changed |= day.trip_cutoff(self.time, self.now_ms);
         }
     }
 
@@ -803,8 +793,10 @@ impl TradingLock {
             at_ms: now_ms,
             loss_points,
         };
-        day.kept.lock(&at.key(), DayLock::AutoFlatten(fired));
-        if rules.mode == LockMode::Refuse {
+        let refuses = rules.mode == LockMode::Refuse;
+        let lock = DayLock::AutoFlatten(fired, day::flatten_sentence(rules, loss_points, ""));
+        day.kept.lock(&at.key(), lock, refuses, now_ms);
+        if refuses {
             self.due.insert(at.key(), now_ms);
         }
         self.changed = true;
@@ -878,7 +870,7 @@ impl TradingLock {
         let day = (self.day.as_mut())
             .filter(|_| dated)
             .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))?;
-        self.changed |= day.kept.lock(&at.key(), DayLock::Manual);
+        self.changed |= (day.kept).lock(&at.key(), DayLock::Manual, true, self.now_ms);
         Ok(())
     }
 
@@ -891,7 +883,7 @@ impl TradingLock {
     pub fn trip_day(&mut self) -> Result<(), PaperError> {
         let day = (self.day.as_mut()).filter(|_| self.dated);
         let day = day.ok_or_else(|| PaperError::refused("no session date is told yet"))?;
-        self.changed |= day.kept.kill();
+        self.changed |= day.kept.kill(self.now_ms);
         Ok(())
     }
 
@@ -908,7 +900,8 @@ impl TradingLock {
         LockReport {
             rules_file: self.rules_file.clone(),
             not_saved: self.not_saved.clone(),
-            day_unread: self.day_unread.clone(),
+            day_unread: self.files.unread(),
+            day_disagreement: self.files.disagreement(),
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
@@ -961,6 +954,12 @@ impl TradingLock {
         std::mem::take(&mut self.changed)
             .then(|| self.day.as_ref().map(Today::saved))
             .flatten()
+    }
+
+    /// The day kept now, all of it: what its record holds.
+    #[must_use]
+    pub fn kept_day(&self) -> Option<&KeptDay> {
+        self.day.as_ref().map(|day| &day.kept)
     }
 
     /// The trader's edit: `rules` become the rules wanted, today's too while
@@ -1190,7 +1189,7 @@ impl LockHandle {
     #[must_use]
     pub fn files_fault(&self) -> bool {
         let lock = self.0.borrow();
-        lock.rules_file != LockRulesState::Read || lock.not_saved.any() || lock.day_unread.is_some()
+        lock.rules_file != LockRulesState::Read || lock.not_saved.any() || lock.files.fault()
     }
 
     /// [`TradingLock::restorable`].

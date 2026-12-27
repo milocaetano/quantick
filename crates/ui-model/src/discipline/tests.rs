@@ -530,12 +530,14 @@ fn the_banner_says_what_the_disk_refused_and_what_a_restart_would_do() {
     report.next_rules = Some(LockRules::default());
     report.not_saved.day = Some("home/trading-lock-day.toml: Access is denied".to_owned());
     report.day_unread = Some("home/trading-lock-day.toml: in use".to_owned());
+    report.day_disagreement = Some("one and the other differ".to_owned());
     let banner = UnreadableBanner::of(&report).expect("a banner");
     let starts: Vec<_> = banner.text.lines().step_by(2).collect();
     assert_eq!(
         starts,
         [
             unreadable::DAY_UNREAD,
+            unreadable::DAY_DISAGREES,
             unreadable::NEXT_RULES_NOT_SAVED,
             unreadable::DAY_NOT_SAVED,
             unreadable::TRIED_AGAIN

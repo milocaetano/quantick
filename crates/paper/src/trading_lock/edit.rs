@@ -2,7 +2,7 @@
 //!
 //! Contract: an edit replaces the rules *wanted*. While today is quiet (no
 //! close on any route, no fired auto-flatten, no losing run;
-//! [`super::LockDay::quiet`]) and no account holds a position, today's
+//! [`crate::kept_day::KeptDay::quiet`]) and no account holds a position, today's
 //! rules become them at once, at the edit, and after the app loads the day
 //! at the first time told with every account's seat told flat: with
 //! nothing done and nothing open there is no loss to escape. While a
