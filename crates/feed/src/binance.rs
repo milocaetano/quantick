@@ -27,6 +27,7 @@ use quantick_feed_binance::{
     fetch_history, fetch_missing, run_with_reconnect,
 };
 use quantick_sources::reconnect::Backoff;
+use quantick_sources::seams::ResumeSeam;
 use quantick_sources::trade_admission::{RecentTradeIds, TradeAdmission};
 
 use super::{FeedCommand, FeedHandle, connection_notice, initial_backfill_target};
@@ -213,14 +214,11 @@ pub(crate) async fn feed_task(
     };
 
     loop {
+        // Commands first: a kept chart's seam is known before the first live
+        // print is judged against it. Trades last: they never run dry.
         let flow = tokio::select! {
-            Some((interval_ms, bars, slice)) = ohlcv_rx.recv() => {
-                feed.on_ohlcv_reply(interval_ms, bars, slice).await
-            }
-            maybe_trade = live_rx.recv() => match maybe_trade {
-                Some(trade) => feed.on_trade(trade).await,
-                None => ControlFlow::Break(()), // stream ended
-            },
+            biased;
+            maybe_cmd = cmd_rx.recv() => feed.on_command(maybe_cmd).await,
             changed = connected_rx.changed() => match changed {
                 Ok(()) => {
                     // Copied out first: the watch guard is not `Send` and must
@@ -230,7 +228,13 @@ pub(crate) async fn feed_task(
                 }
                 Err(_) => ControlFlow::Break(()),
             },
-            maybe_cmd = cmd_rx.recv() => feed.on_command(maybe_cmd).await,
+            Some((interval_ms, bars, slice)) = ohlcv_rx.recv() => {
+                feed.on_ohlcv_reply(interval_ms, bars, slice).await
+            }
+            maybe_trade = live_rx.recv() => match maybe_trade {
+                Some(trade) => feed.on_trade(trade).await,
+                None => ControlFlow::Break(()), // stream ended
+            },
         };
         if flow.is_break() {
             break;
@@ -371,8 +375,8 @@ impl BinanceLoop {
         send_or_break(&self.tx, FeedEvent::Live(trade)).await // UI gone
     }
 
-    /// Fetch by id what traded between the opening history and `next`, the
-    /// first live trade past it. They reach the chart as history. What the
+    /// Fetch by id what traded between the opening history, or the kept chart
+    /// when none came, and `next`, the first live trade past it. They reach the chart as history. What the
     /// venue does not return stays missing, and `next` marks it as a gap.
     async fn close_opening_hole(&mut self, next: &Trade) -> ControlFlow<()> {
         let missing = self.continuity.missing_before(next);
@@ -398,6 +402,16 @@ impl BinanceLoop {
     async fn on_link(&mut self, connected: bool) -> ControlFlow<()> {
         let notice = connection_notice(connected, &mut self.ever_connected, "Binance");
         send_or_break(&self.notice_tx, notice).await
+    }
+
+    /// Continue a chart kept across a reconnect.
+    fn resume(&mut self, seam: ResumeSeam) {
+        if let Some(last_id) = seam.last_id {
+            self.continuity.resume_at(last_id, seam.last_ms);
+        }
+        if let Some(oldest_id) = seam.oldest_id {
+            self.page_from(oldest_id);
+        }
     }
 
     /// Page older from the chart's oldest print. This session's opening may
@@ -507,7 +521,7 @@ impl BinanceLoop {
             CommandPlan::StopBook { reason } => {
                 stop_book_capture(&mut self.book_capture, &self.symbol, reason).await;
             }
-            CommandPlan::PageFrom { oldest_id } => self.page_from(oldest_id),
+            CommandPlan::Resume(seam) => self.resume(seam),
             CommandPlan::Ignore => {}
             // UI dropped the command sender: it's gone.
             CommandPlan::Shutdown => return ControlFlow::Break(()),

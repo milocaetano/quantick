@@ -12,6 +12,8 @@
 //! What differs per venue — how history is paged, what the log lines carry,
 //! how a depth task is started — stays in the venue's own driver.
 
+use quantick_sources::seams::ResumeSeam;
+
 use super::FeedCommand;
 
 /// Whether a side task the loop started is still at work.
@@ -69,8 +71,9 @@ pub(crate) enum CommandPlan {
     /// Stop the capture, if any.
     StopBook { reason: &'static str },
     /// The chart kept its prints across a reconnect: page older from its
-    /// oldest one, not from this session's opening.
-    PageFrom { oldest_id: u64 },
+    /// oldest one, not from this session's opening, and mark what is missing
+    /// after its newest one when no opening arrives.
+    Resume(ResumeSeam),
     /// A command a live venue has no use for (replay transport).
     Ignore,
     /// The UI dropped its command sender: the loop ends.
@@ -127,10 +130,7 @@ pub(crate) fn plan_command(cmd: Option<FeedCommand>, book: Slot, ohlcv: Slot) ->
         // A venue that replays its own recent window has nothing to refill:
         // the tab's resume floor already filters that window. It drops the
         // prints older than the chart too, so paging starts at the chart.
-        Some(FeedCommand::ResumeAfter(seam)) => match seam.oldest_id {
-            Some(oldest_id) => CommandPlan::PageFrom { oldest_id },
-            None => CommandPlan::Ignore,
-        },
+        Some(FeedCommand::ResumeAfter(seam)) => CommandPlan::Resume(seam),
     }
 }
 
