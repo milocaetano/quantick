@@ -69,3 +69,29 @@ fn the_scene_names_the_trading_tab_with_the_route_the_panel_paints() {
     assert_eq!(painted.title, "TRADING · REAL");
     assert_eq!(trading_label(&app), painted.title);
 }
+
+#[test]
+fn the_kill_switch_is_said_at_every_width_and_moves_neither_the_chart_nor_buy_and_sell() {
+    let (mut app, _commands) = app_with_history(4);
+    let trading = quantick_workspace::dock::DockTab::Trading;
+    (app.surfaces.dock).update(quantick_ui_model::dock::Intent::OpenTab(trading));
+    let mut h = app_harness(app, egui::vec2(360.0, 760.0));
+    let at = |h: &mut AppHarness, width: f32| {
+        h.set_size(egui::vec2(width, 760.0));
+        h.run_steps(3);
+        let mut panel_pair = painted_texts_at(h.output());
+        panel_pair.retain(|(text, at)| matches!(&**text, "BUY 1" | "SELL 1") && at.y > 80.0);
+        (layout_foot(h, PaneSide::Flow).rect, panel_pair)
+    };
+    let widths = [360.0, 580.0, 700.0, 1140.0, 1500.0]; // Ascending: the panel keeps a narrow width.
+    let before = widths.map(|width| at(&mut h, width));
+    let keys = egui::Modifiers::CTRL | egui::Modifiers::SHIFT | egui::Modifiers::COMMAND;
+    h.key_press_modifiers(keys, egui::Key::K);
+    for (width, before) in widths.into_iter().zip(before) {
+        assert_eq!(at(&mut h, width), before, "nothing moves at {width}");
+        let texts = painted_text(h.output()).join("\n");
+        assert!(texts.contains("kill switch on"), "status line at {width}");
+        assert!(texts.contains("Kill switch on: orders"), "panel at {width}");
+        assert!(texts.contains("KILL SWITCH") || width < 700.0, "{width}");
+    }
+}

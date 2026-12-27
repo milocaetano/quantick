@@ -130,7 +130,6 @@ mod indicator_recut_tests;
 mod indicators_tests;
 mod input_ui_tests;
 mod journal_payload_pin_tests;
-mod kill_shown_tests;
 mod launch_phase_tests;
 mod layers_tests;
 mod layout_label_tests;
