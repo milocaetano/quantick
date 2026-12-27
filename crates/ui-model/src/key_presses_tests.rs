@@ -105,6 +105,32 @@ fn a_key_set_aside_acts_only_once_pressed_again() {
     }
 }
 
+/// The passes of a key held as the focus arrives, or set aside, and whether its
+/// press in the last one is new. A key no pass told of counts as new.
+#[test]
+fn a_press_is_new_only_for_a_key_not_held_before_it() {
+    let (press, up) = (Down('b', ()), Up('b'));
+    type Row<'a> = (&'a str, &'a [&'a [KeyHeard<char, ()>]], bool);
+    let rows: [Row<'_>; 5] = [
+        ("never heard", &[], true),
+        ("pressed", &[&[press]], true),
+        ("its repeat", &[&[press], &[press]], false),
+        ("held over the focus", &[&[FocusGained], &[press]], false),
+        ("its last repeat", &[&[FocusGained], &[press, up]], false),
+    ];
+    for (name, passes, new) in rows {
+        let mut presses = KeyPresses::new(&WATCHED, |_| false);
+        for pass in passes {
+            presses.hear(pass.iter().copied(), &WATCHED, |_| true);
+        }
+        assert_eq!(presses.is_new('b'), new, "{name}");
+        presses.set_aside(&['b']);
+        assert!(!presses.is_new('b'), "{name}: set aside");
+        presses.hear([up, press], &WATCHED, |_| true);
+        assert!(presses.is_new('b'), "{name}: pressed again");
+    }
+}
+
 #[test]
 fn a_key_down_when_the_window_is_first_heard_is_not_new() {
     let mut presses = KeyPresses::new(&WATCHED, |key| key == 'b');

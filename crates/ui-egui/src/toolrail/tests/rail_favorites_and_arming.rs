@@ -14,7 +14,7 @@ fn egui_modifiers_reach_the_shortcut_chord() {
             events: vec![egui::Event::ModifiersChanged(modifiers), event],
             ..Default::default()
         };
-        let _ = ctx.test_pass(input, |ctx| rail.handle_keys(ctx));
+        let _ = ctx.test_pass(input, |ctx| rail.handle_keys(ctx, |_| true));
         rail.tool().drawing_tool().map(DrawingTool::id)
     };
     assert_eq!(
@@ -328,7 +328,7 @@ fn holding_the_pencil_key_picks_it_once() {
             }],
             ..Default::default()
         };
-        let _ = ctx.test_pass(input, |ctx| rail.handle_keys(ctx));
+        let _ = ctx.test_pass(input, |ctx| rail.handle_keys(ctx, |_| true));
     }
     assert_eq!(rail.tool().id(), "brush");
 }

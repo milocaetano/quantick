@@ -76,11 +76,12 @@ pub(super) fn handle_market_keys(app: &mut QuantickApp, ctx: &egui::Context, now
     let asking = super::native_windows::question_up(app);
     let surfaces = &mut app.surfaces;
     let mut chrome = app.drawings.with(&mut surfaces.drawing_chrome);
-    // The question, painted later this frame, answers Esc and Enter alone.
+    // The question, painted later this frame, gets every key.
     if asking {
         return chrome.observe_paste_keys(ctx);
     }
-    surfaces.toolrail.handle_keys(ctx);
+    let is_new = |key| super::menu_bar::order_keys::is_new_press(ctx, key);
+    surfaces.toolrail.handle_keys(ctx, is_new);
     let alerts_open = surfaces.alerts.is_open();
     let effects = chrome.handle_drawing_keys(
         &mut DrawingAccess::new(&mut app.runtime.tabs),

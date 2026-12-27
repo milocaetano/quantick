@@ -43,10 +43,9 @@ fn saved_tab(id: &str) -> AppHarness {
 }
 
 fn save(h: &mut AppHarness) {
-    step_with(
-        h,
-        [vec![key_press_with(egui::Key::S, egui::Modifiers::CTRL)]],
-    );
+    let (key, ctrl) = (egui::Key::S, egui::Modifiers::CTRL);
+    let tap = [key_press_with(key, ctrl), key_release_with(key, ctrl)];
+    step_with(h, [tap.to_vec()]);
     h.run_steps(2);
 }
 

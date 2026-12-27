@@ -90,6 +90,15 @@ impl<K: Copy + PartialEq, M: Copy> KeyPresses<K, M> {
         self.fresh.iter().copied()
     }
 
+    /// Whether a press of `key` the host heard in the last pass is a new one:
+    /// never of a key down before it or set aside.
+    #[must_use]
+    pub fn is_new(&self, key: K) -> bool {
+        let heard = |presses: &[(K, M)]| presses.iter().any(|(of, _)| *of == key);
+        let known = self.down.contains(&key) || self.aside.contains(&key);
+        heard(&self.fresh) || !(known || heard(&self.acting))
+    }
+
     /// The presses and repeats of the last pass, in order, but for the repeats
     /// of a key set aside.
     pub fn acting(&self) -> impl Iterator<Item = (K, M)> + '_ {
