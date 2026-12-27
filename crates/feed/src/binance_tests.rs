@@ -113,3 +113,30 @@ async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
     assert!(feed.on_trade(trade).await.is_continue());
     assert!(matches!(rx.try_recv(), Ok(FeedEvent::Live(print)) if print.agg_id == 2));
 }
+
+/// A second candle request is refused without the reply channel, which only the
+/// feed's own loop empties, and the running fetch keeps its slot.
+#[tokio::test]
+async fn a_refused_candle_request_neither_blocks_the_feed_nor_frees_the_slot() {
+    let (mut feed, mut rx, _notices) = running_feed();
+    let (ohlcv_tx, _full) = mpsc::channel(1);
+    let waiting = quantick_sources::ohlcv::OhlcvSlice::More;
+    ohlcv_tx.try_send((60_000, Vec::new(), waiting)).unwrap();
+    feed.ohlcv_tx = ohlcv_tx;
+    for _ in 0..2 {
+        let request = FeedCommand::FetchOhlcv {
+            interval_ms: 60_000,
+            span_ms: 60_000,
+            slice_ms: None,
+            before_ms: None,
+        };
+        let answered = feed.on_command(Some(request));
+        let flow = tokio::time::timeout(std::time::Duration::from_secs(5), answered).await;
+        assert!(flow.expect("the feed went on").is_continue());
+        let refused = quantick_sources::ohlcv::OhlcvSlice::Refused;
+        assert!(
+            matches!(rx.try_recv(), Ok(FeedEvent::OhlcvHistory { slice, .. }) if slice == refused)
+        );
+        assert!(feed.ohlcv_task.is_some());
+    }
+}

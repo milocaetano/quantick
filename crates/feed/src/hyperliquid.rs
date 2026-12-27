@@ -285,12 +285,15 @@ impl HyperliquidLoop {
                 // `load_older` never returns silence either. `Refused` rather
                 // than a short answer: nothing was fetched because nobody
                 // looked, which is not a statement about the venue's record.
-                let refused = (
+                // Straight to the UI: the reply channel holds one message and
+                // only this loop empties it, so a send there could wait forever.
+                // The running fetch keeps its slot.
+                let refused = FeedEvent::OhlcvHistory {
                     interval_ms,
-                    Vec::new(),
-                    quantick_sources::ohlcv::OhlcvSlice::Refused,
-                );
-                send_or_break(&self.ohlcv_tx, refused).await?; // UI gone
+                    bars: Vec::new(),
+                    slice: quantick_sources::ohlcv::OhlcvSlice::Refused,
+                };
+                send_or_break(&self.tx, refused).await?; // UI gone
             }
             CommandPlan::StartOhlcv {
                 interval_ms,
