@@ -493,6 +493,8 @@ fn a_lock_is_saved_after_the_sample_questions_and_armed_nowhere() {
     );
     let summary = |saved: &Value| saved["summary"].as_str().expect("a summary").to_owned();
     assert!(!summary(&saved).contains("WARNING"), "{saved}");
+    let unchecked = "stops when these are not known: price";
+    assert!(summary(&saved).contains(unchecked), "{saved}");
     let kept = std::fs::read_to_string(scratch.path().join("ring.js")).expect("kept");
     assert_eq!(kept, source);
     let taken = save("ring.js", source).expect_err("taken").message;

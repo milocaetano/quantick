@@ -28,6 +28,9 @@ type Side = "buy" | "sell";
 /** A price or a quantity, exact: `"125430.5"`. */
 type Decimal = string;
 
+/** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
+type Color = string;
+
 /**
  * Each input is a field of the script's edit form, titled `title`, and
  * returns the value the trader set; the default until they change it.
@@ -38,7 +41,7 @@ declare const input: {
   float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
   bool(title: string, defval: boolean): boolean;
   string(title: string, defval: string): string;
-  /** The series the trader picks; `defval` names it. */
+  /** The series the trader picks; `defval` names it. Not in a lock, which has none. */
   source(title: string, defval: SourceName): Series;
   /** Returns the colour as `"#RRGGBBAA"`. */
   color(title: string, defval: Color): Color;
@@ -237,9 +240,6 @@ declare const book: {
   readonly events: null;
   sizeAt(when: "open" | "close", price: number, width: number, side: "bid" | "ask"): number | null;
 };
-
-/** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
-type Color = string;
 
 /** What `input.source` can name; `delta` is buy less sell volume. */
 type SourceName =
@@ -458,8 +458,9 @@ declare const ta: {
  * 8). It answers what the lock said to each, and which facts stop it when they
  * are not known. A lock that throws by itself over such a fact should put its
  * `.unknown` in the message, or the check takes it for an error. The figures
- * are made up: it shows that the lock answers, not that its rule is right, and
- * a line no sample reaches is not checked.
+ * are made up, 2 contracts in steps of 1: it shows that the lock answers, not
+ * that its rule is right, and a line no sample reaches is not checked. A trim
+ * to a part of a contract is a fault there, so take it from `ask.step`.
  */
 declare function lock(
   title: string,

@@ -1,7 +1,7 @@
 // A lock: asked about one order, it answers nothing, `warn`, `trim` or
 // `refuse`. The stop is taken to be the extreme of the last candles: their low
-// for a buy, their high for a sell. A far one allows a single contract, a
-// farther one none. It looks at this order alone, not at what is held already.
+// for a buy, their high for a sell. A far one allows the smallest quantity the
+// market trades, a farther one none. It looks at this order alone, not at what is held already.
 lock("Stop distance", { bars: { "1m": 5 } }, (ask) => {
   if (ask.kind === "position_stop" || ask.kind === "order_stop") return;
   const bars = ask.bars["1m"];
@@ -18,9 +18,10 @@ lock("Stop distance", { bars: { "1m": 5 } }, (ask) => {
 
   if (away <= most) return;
   if (away > mostAlone) return { refuse: `risk too high: the stop is ${away} points away, over ${mostAlone}` };
-  if (Number(ask.quantity) <= 1) return;
-  return { trim: 1, reason: `the stop is ${away} points away, over ${most}: only 1 goes` };
+  const least = ask.step.unknown ? 1 : Number(ask.step);
+  if (Number(ask.quantity) <= least) return;
+  return { trim: least, reason: `the stop is ${away} points away, over ${most}: only ${least} goes` };
 });
 
 const most = input.float("Most points", 40, { min: 0, max: 100000 });
-const mostAlone = input.float("Most points, one contract", 80, { min: 0, max: 100000 });
+const mostAlone = input.float("Most points, smallest quantity", 80, { min: 0, max: 100000 });

@@ -23,6 +23,9 @@ const FRAMES_HIDDEN: usize = 8;
 /// Why a fact a sample leaves out is not known.
 const HIDDEN: &str = "script.check left it out";
 
+/// The figures below, for who reads why a lock said nothing to them.
+pub const SAMPLE_FIGURES: &str = "2 contracts in steps of 1 at 100000, every bar from 50 below that to 50 above, the day at -120";
+
 const PRICE: i64 = 100_000;
 /// 2026-12-28 at noon, in epoch milliseconds.
 const NOW_MS: i64 = 1_798_459_200_000;

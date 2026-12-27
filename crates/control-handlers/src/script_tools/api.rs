@@ -59,11 +59,12 @@ const SAVE: &str = "script.save {name: \"x.js\", source, role}: keeps it, role "
 const ENABLE: &str =
     "script.enable {script: \"x.js\", enabled: true}: arms it, with its repeat rule";
 const LIST: &str = "strategy.script.list {}: what is armed";
+const ORDERS: &str = "strategy.script.action.set {id, action: \"order\", quantity}: only then its entries are orders; until then it rings";
 const LOCK_STEPS: [&str; 4] = [
-    "script.save {name: \"x.js\", source, role: \"lock\"}: asks it sample questions, refuses it with the line and the fix when it faults, else keeps it and watches nothing; script.check {source} asks the same, shows each answer and saves nothing",
-    "trade.lock.script.watch {script: \"x.js\"}: from then on it is asked about every order after that order went; it changes, delays and refuses none",
+    "script.save {name: \"x.js\", source, role: \"lock\"}: asks it sample questions, refuses it with the line and the fix when it faults, else keeps it and watches nothing; one that stops only when a fact is not known is kept, and summary names the fact; script.check {source} asks the same, shows each answer, also reads the source for unknown names, and saves nothing",
+    "trade.lock.script.watch {script: \"x.js\"}: from then on it is asked about each new or moved entry and each loosened stop, after the order went; it changes, delays and refuses none",
     "trade.lock.script.answers {}: what it would have answered",
-    "trade.lock.script.inputs.set {script: \"x.js\", values}: other values for its inputs",
+    "trade.lock.script.inputs.set {script: \"x.js\", values: {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}}: other values for its inputs; trade.lock.script.stop {script: \"x.js\"} stops watching it",
 ];
 
 impl ScriptRole {
@@ -94,7 +95,7 @@ impl ScriptRole {
                 &[],
             ),
             Self::Alarm => bars(alarm, "alarm", &[ENABLE, LIST]),
-            Self::Strategy => bars(strategy, "strategy", &[ENABLE, LIST]),
+            Self::Strategy => bars(strategy, "strategy", &[ENABLE, LIST, ORDERS]),
             Self::Lock => {
                 let steps = LOCK_STEPS.map(str::to_owned).to_vec();
                 (lock_contract(), LOCK_TEMPLATE, steps)

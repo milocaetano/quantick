@@ -68,7 +68,7 @@ pub use lock::{
     AskKind, BarsRead, Fact, JS_LOCK, LockAnswer, LockAsk, LockBar, LockDay, LockDeclaration,
     LockOrder, LockPosition, LockScript, LockStop, Missing, QUESTION_LIMIT, ask_together,
 };
-pub use lock_sample::{Sampled, Samples};
+pub use lock_sample::{SAMPLE_FIGURES, Sampled, Samples};
 pub use warm_up::{WarmingUp, Warmth};
 
 /// The work one bar may spend. QuickJS polls its fuel once every ten

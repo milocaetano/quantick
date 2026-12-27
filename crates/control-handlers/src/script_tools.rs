@@ -34,7 +34,7 @@ use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, jo
 use quantick_control_wire::script::{SCRIPT, SCRIPT_MAX_BYTES, SCRIPT_PERMISSIONS};
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
-use quantick_indicators::javascript::{JS_LOCK, LockAnswer, LockScript, TEMPLATES};
+use quantick_indicators::javascript::{JS_LOCK, LockAnswer, LockScript, SAMPLE_FIGURES, TEMPLATES};
 use quantick_indicators::script_runtime::{CONTRACT, ScriptRuntime, is_javascript};
 use quantick_script_lint::{Diagnostic, Severity};
 use quantick_session::script_draft::{self, Diagnostic as DraftDiagnostic, DraftInput, PlotStats};
@@ -552,7 +552,7 @@ fn lock_checked(lock: &mut LockScript) -> CheckResult {
         && said.answer == NOTHING
     {
         summary += &format!(
-            "; WARNING: \"{title}\" said nothing to any of them, so nothing shows that it works: a comparison may never hold, such as with a misspelt word, an answer may lack its return, or its limits may lie beyond the samples (2 contracts at 100000, every bar from 50 below that to 50 above)"
+            "; WARNING: \"{title}\" said nothing to any of them, so nothing shows that it works: a comparison may never hold, such as with a misspelt word, an answer may lack its return, or its limits may lie beyond the samples ({SAMPLE_FIGURES})"
         );
     }
     if samples.left > 0 {
