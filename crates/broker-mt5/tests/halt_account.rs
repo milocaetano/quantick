@@ -373,7 +373,7 @@ fn login_zero_is_no_account_anywhere() {
 /// The bridge closes every few seconds at most, but the terminal may answer
 /// nothing clear: then the trader has to look there.
 #[test]
-fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
+fn what_the_sweep_leaves_open_is_said_after_its_longest_wait() {
     let elsewhere = |mut line: Value| {
         line["positions"] = json!([]);
         line["own_elsewhere"] =
@@ -385,7 +385,19 @@ fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
         line["positions"][0]["volume"] = json!("?");
         line
     };
-    let shapes: [&dyn Fn(Value) -> Value; 3] = [&here, &elsewhere, &unreadable];
+    let resting = |mut line: Value| {
+        line["positions"] = json!([]);
+        line["orders"] = json!([order(650, "buy", "limit", 1, 124_000, MAGIC)]);
+        line
+    };
+    let resting_elsewhere = |mut line: Value| {
+        line["positions"] = json!([]);
+        line["own_elsewhere"] =
+            json!([{"symbol": "WDOZ26", "net_volume": "0", "positions": 0, "orders": 1}]);
+        line
+    };
+    let shapes: [&dyn Fn(Value) -> Value; 5] =
+        [&here, &elsewhere, &unreadable, &resting, &resting_elsewhere];
     for shape in shapes {
         for (on, late) in [(LOGIN, true), (OTHER, false)] {
             let (mut venue, bridge) = read_on(LOGIN, true);
@@ -398,6 +410,7 @@ fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
             }
             let mut flat = state(LOGIN, Some(&[on]));
             flat["positions"] = json!([]);
+            flat["closed_orders"] = json!([{"ticket": 650, "state": "canceled"}]);
             bridge.push(&flat);
             venue.poll();
             venue.tick(21_000);

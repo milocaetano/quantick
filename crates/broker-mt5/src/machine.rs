@@ -1169,8 +1169,7 @@ impl BrokerCore {
             accounts: self.kill.accounts.clone(),
             note: self.halt_note(),
             held_here: self.account.is_some() && self.kill.held_here,
-            open_elsewhere: (self.recon.elsewhere.iter())
-                .any(|line| line.positions > 0 || line.orders > 0),
+            open_elsewhere: self.open_elsewhere(),
             late: self.kill.latched && self.sweep_late(),
         }
     }

@@ -72,7 +72,7 @@ impl KillState {
     }
 }
 
-/// The words while the kill switch is on.
+/// The words while the kill switch is on, and for the rest of the day it tripped on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KillNotice {
     pub state: KillState,
