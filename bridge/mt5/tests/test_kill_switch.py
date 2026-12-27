@@ -1173,15 +1173,48 @@ def test_a_close_beside_a_listed_one_is_refused_until_that_is_gone():
         check(f"asked for after {half / 2} s", replies["c"].get("code") == "kill.halted" and broker.net == 0 and len(broker.taken) == 2, (replies["c"], broker.taken))
 
 
-def test_a_close_a_bridge_before_left_listed_is_known_to_the_next():
-    old = ns(**vars(order(900, kind=1)), comment=kill_module.COMMENT, until=0.5)
-    for name, fills, taken in (("filled as it was cancelled", True, []), ("cancelled", False, [(2.0, 2.0)])):
-        broker = Resting(1)
-        broker.orders = [old]
-        # Off the list from 0.5 on, the position shows the fill from 1.5 on.
-        broker.due = [(1.5, -2.0)] if fills else []
-        pressed(broker, {0: [HALT]}, 12)
-        check(name, broker.taken == taken and broker.net == 0, (broker.taken, broker.net))
+def test_the_next_bridge_waits_for_a_close_the_last_one_left_listed():
+    """The last one ends in the second in which the close is off the list and
+    the position does not show its fill yet, or while it is still listed."""
+    leftover = sys.modules["quantick_bridge_leftover"]
+    for name, ends, fills in (("just filled", 19.5, 19.0), ("still listed", 15.0, 17.0)):
+        for left_behind in (False, True):
+            broker, clock, folder = Resting(999, fills - 6.0, cancels=0), [1_000.0], a_folder()
+            tell = broker.tell
+
+            def late(second, broker=broker, tell=tell, fills=fills):
+                shown = broker.positions
+                tell(second)
+                if fills <= second < fills + 1.0:
+                    broker.positions = shown  # the list first, the position after
+
+            real = kill_module.time
+            kill_module.time = leftover.time = ns(monotonic=lambda: clock[0], time=lambda: 1e9 + clock[0], sleep=lambda _: None)
+
+            def a_bridge(pid):
+                s = latched_session(broker, folder)
+                s.kill.place = leftover.Place(folder)
+                s.kill.place.me = {"pid": pid, "started": 1}
+                s.answer({**HALT, "id": f"h-{pid}"})
+                return s.kill
+
+            try:
+                kill = a_bridge(1)
+                for half in range(80):
+                    clock[0] = 1_000.0 + half / 2
+                    late(half / 2)
+                    if half / 2 == 14.0 and left_behind:
+                        kill.place.leave()
+                        kill = leftover.Leftover(kill)
+                    if half / 2 == ends:
+                        os.close(kill.place.file)
+                        kill = a_bridge(2)
+                    kill.sweep(broker)
+                os.close(kill.place.file)
+            finally:
+                kill_module.time = leftover.time = real
+                shutil.rmtree(folder, ignore_errors=True)
+            check(f"{name}, the last left behind: {left_behind}", [at for at, _ in broker.taken] == [0, 6] and broker.net == 0, (broker.taken, broker.net))
 
 
 def test_what_a_resume_leaves_behind_ends_with_the_position():

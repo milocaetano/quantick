@@ -758,7 +758,7 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    moves it on a side it cannot name (`retcode` `null`,
    `"code":"kill.halted"`); cancels, closes, tightened stops and edited
    targets still run, but no `close` beside one the bridge itself sent for that
-   position and still waits for: together they would turn it;
+   position and still waits for or is cancelling: together they would turn it;
 2. every second for as long as it is latched, and only while an account it
    is for is logged in, reads the whole account,
    cancels every own working order, and on a symbol with none left closes
@@ -810,12 +810,13 @@ quantick may ask again, with a new `id`. While latched it is refused:
 
 A bridge that is halted writes the time of each close, the sweep's or one asked
 for, into a file right before it sends it, and takes it back if the terminal
-refuses. The next bridge on that account and magic reads it once, when it
-starts, however the one before ended: quantick closed, killed or crashed, or the
-bridge itself killed. If that time is less than 12 seconds ago, the close may
-still fill. Until 12 seconds after it the new bridge sends no close, and refuses
-a `close` as one beside the sweep's, latched or not; working orders are
-cancelled at once. Without such a time nothing waits.
+refuses. While a close is listed it writes the time every second. The next
+bridge on that account and magic reads it once, when it starts, however the one
+before ended: quantick closed, killed or crashed, or the bridge itself killed.
+If that time is less than 12 seconds ago, the close may still fill. Until 12
+seconds after it the new bridge sends no close, and refuses a `close` as one
+beside the sweep's, latched or not; working orders are cancelled at once.
+Without such a time nothing waits.
 
 The file is in `%LOCALAPPDATA%\Quantick\bridge`, one per account, server and
 magic, which its name does not tell. If it cannot be used the bridge closes as

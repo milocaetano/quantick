@@ -131,21 +131,17 @@ class KillSwitch:
         """Whether a close by the bridge before this one may still fill."""
         return self.place is not None and time.monotonic() < self.place.until
 
-    def inherit(self, book: tuple, positions, orders=()) -> None:
-        """Hold what it may be closing as if this bridge had sent that close.
-        One listed for longer than that is cancelled, but known."""
-        handover, now = self.handover(), time.monotonic()
-        since = self.place.until - UNSEEN_REST_S if handover else now - UNSEEN_FIRST_S
+    def inherit(self, book: tuple, positions) -> None:
+        """Hold what it may be closing as if this bridge had sent that close."""
+        if not self.handover():
+            return
+        since = self.place.until - UNSEEN_REST_S
         for position in positions:
-            key = close_key(book, position)
-            known = self.closing.get(key)
-            if int(position.magic) != self.magic or known is not None and (not handover or known.since >= since):
-                continue
-            if handover:
+            known = self.closing.get(close_key(book, position))
+            if int(position.magic) == self.magic and (known is None or known.since < since):
                 # Three in a row: that is its longest wait.
-                self.closing[key] = Close(0, shape_of(position), since, tries=3, position=int(position.ticket))
-            elif any(getattr(o, "comment", "") == COMMENT and self.closes(o, position) for o in orders):
-                self.closing[key] = Close(0, shape_of(position), since, seen=True, position=int(position.ticket))
+                left = Close(0, shape_of(position), since, tries=3, position=int(position.ticket))
+                self.closing[close_key(book, position)] = left
 
     def refresh(self) -> None:
         if (self.latched and not self.unread) or not self.path or not (self.unread or os.path.exists(self.path)):
@@ -366,8 +362,10 @@ class KillSwitch:
         book = book_of(terminal)
         if book is None or book[:2] != (here["login"], here["server"]):
             return
-        self.inherit(book, all_positions, all_orders)
+        self.inherit(book, all_positions)
         self.follow_closes(all_orders, all_positions, book)
+        if self.place is not None and any(c.seen and not c.gone for key, c in self.closing.items() if key[:3] == book):
+            self.tell_next()
         own = [p for p in all_positions if int(p.magic) == self.magic]
         open_now = {close_key(book, p) for p in own}
         # With nothing left to close, a close still listed would open.
@@ -504,6 +502,12 @@ class KillSwitch:
             left = {"orders": [int(o.ticket) for o in orders], "positions": [int(p.ticket) for p in positions]}
             log("EXEC_KILL_SWITCH_PAUSED", reason="account_unread" if now is None else "account_changed", left=left, action="retry")
         return now == here
+
+    def tell_next(self) -> None:
+        """A close still listed may fill any moment: the next bridge waits for
+        it as for one sent just now."""
+        with self.place.closing():
+            pass
 
     def noted(self, terminal, trade: dict):
         """Send, but tell the next bridge first when a halted one closes: it
