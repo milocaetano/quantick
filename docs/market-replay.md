@@ -1,7 +1,7 @@
 # Market Replay
 
 Replay a recorded session and watch the chart build it print by print, at up to
-50× speed. Open it from **File → Market Replay…** (`Ctrl+R`), pick the folder
+50× speed. Open it from **window menu (⋮) > Market Replay…** (`Ctrl+R`), pick the folder
 holding your sessions, choose one and press **Play session**. A transport bar
 appears at the bottom of the window while a recording plays — and only then:
 

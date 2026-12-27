@@ -58,7 +58,7 @@ Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.tom
 1. Run the app (below). It opens on the public Binance `BTCUSDT` feed.
 2. The heatmap and bubbles are on from the start. To hide one, right-click the order-flow chart and untick it under **chart layers**; the tape beside it has its own switches. The heatmap needs a source that streams depth.
 3. Add an indicator with the **Indicators** button above the chart.
-4. Open **File → Market Replay…** (`Ctrl+R`), press **Browse…**, pick the `examples/replay` folder beside this file and press **Play session**. The session opens paused: in the bar at the bottom of the window, press **Play** (`Space`) and pick a speed, **1×** to **50×**. This sample is computer-generated, not a real market or trading day, and has no book depth, so the heatmap shows nothing.
+4. Open **window menu > Market Replay…** (`Ctrl+R`; the window menu is the **⋮** button at the top right), press **Browse…**, pick the `examples/replay` folder beside this file and press **Play session**. The session opens paused: in the bar at the bottom of the window, press **Play** (`Space`) and pick a speed, **1×** to **50×**. This sample is computer-generated, not a real market or trading day, and has no book depth, so the heatmap shows nothing.
 
    **Browse…** remembers the folder, so pick your own later. Recorded sessions come from MetaTrader 5 (the **Get data** tab downloads days) or from any CSV in the [documented format](docs/market-replay.md#session-file-format); the crypto feeds are not recorded.
 5. The Trading panel places simulated orders. Every close is journaled to a local folder, and the report window reads that journal back.
@@ -102,7 +102,7 @@ To try the engine with no window, print the bars of a small sample session:
 cargo run -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3
 ```
 
-To connect an agent: `cargo build --release -p quantick-mcp`, then `target/release/quantick-mcp setup --client claude` (or `codex`) prints the registration command; enable **Tools → Local agent access** in the app.
+To connect an agent: `cargo build --release -p quantick-mcp`, then `target/release/quantick-mcp setup --client claude` (or `codex`) prints the registration command; enable **window menu > Settings > Local agent access** in the app.
 
 ## How it is built
 
@@ -148,7 +148,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## What an agent can and cannot do
 
-An agent connects through `quantick-mcp --profile <profile>`, from read-only `observer` (the default) up to `cockpit`. The profile is a ceiling: the window grants only the scopes the trader ticks under **Tools → Local agent access**. An agent cannot place an order, start Quantick or arm a drawing tool ([issue 401](https://github.com/milocaetano/quantick/issues/401)).
+An agent connects through `quantick-mcp --profile <profile>`, from read-only `observer` (the default) up to `cockpit`. The profile is a ceiling: the window grants only the scopes the trader ticks under **window menu > Settings > Manage clients…**. An agent cannot place an order, start Quantick or arm a drawing tool ([issue 401](https://github.com/milocaetano/quantick/issues/401)).
 
 Profiles, tools and setup are in [crates/mcp/README.md](crates/mcp/README.md). `quantick_describe` lists every capability with its schemas, and the [control plane](docs/control-plane/README.md#on-demand-outputs) renders the capability registry and behaviour matrix on demand.
 

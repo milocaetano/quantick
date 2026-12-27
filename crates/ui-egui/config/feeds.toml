@@ -75,7 +75,8 @@ key_env = "OPENAI_API_KEY"
 #   default_layout — optional: the canvas layout a tab on this feed opens
 #                   showing — "flow" (the default), "time" (a full-window
 #                   timeframe chart) or "time+flow" (the split). Startup-only:
-#                   it never overrides a layout chosen from View → Layout.
+#                   it never overrides a layout chosen from
+#                   window menu > Workspace > Layout.
 #   default_bars  — optional: the bar spec a tab on this feed opens on, as
 #                   "kind:parameter" — time:1m, tick:50, volume:5,
 #                   dollar:500000, imbalance:100 (also imbalance:volume:500 /
