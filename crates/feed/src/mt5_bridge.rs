@@ -277,6 +277,13 @@ impl NoticeLatch {
         lock(&self.held).clone()
     }
 
+    /// The held notice to say again once the port is open. Never a closed
+    /// terminal's: the supervisor may have said something newer since, such as
+    /// that it gave up. A missing script is the last thing it says.
+    pub(crate) fn repeat_when_waiting(&self) -> Option<FeedNotice> {
+        self.held().filter(|held| *held != terminal_not_running())
+    }
+
     /// How many attention notices have been raised, for [`Self::raise`]'s
     /// before-and-after reading.
     pub(crate) fn attentions(&self) -> u64 {

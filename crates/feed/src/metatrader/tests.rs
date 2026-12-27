@@ -801,9 +801,8 @@ async fn a_missing_bridge_script_outlasts_the_wait_for_a_bridge() {
             .expect("feed closed")
     }
     // The supervisor's report and the taken port, in either order.
-    let first = next(&mut feed).await;
-    let mut shown = next(&mut feed).await;
-    for notice in [&first, &shown] {
+    for _ in 0..2 {
+        let notice = next(&mut feed).await;
         assert!(matches!(notice, FeedNotice::Attention { .. }), "{notice:?}");
     }
     drop(holder);
@@ -825,15 +824,16 @@ async fn a_missing_bridge_script_outlasts_the_wait_for_a_bridge() {
     );
     bridge.write_all(hello.as_bytes()).await.unwrap();
     bridge.flush().await.unwrap();
+    let mut shown = None;
     loop {
         let notice = next(&mut feed).await;
         if notice == FeedNotice::Connected {
             break;
         }
-        shown = notice;
+        shown = Some(notice);
     }
     assert!(
-        matches!(&shown, FeedNotice::Attention { headline, .. }
+        matches!(&shown, Some(FeedNotice::Attention { headline, .. })
             if headline == "The MetaTrader bridge script was not found"),
         "{shown:?}"
     );

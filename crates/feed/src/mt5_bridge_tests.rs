@@ -326,6 +326,7 @@ async fn a_missing_script_is_reported_before_anything_is_launched() {
 
         let notice = rx.recv().await;
         assert_eq!(latch.held(), notice, "{row}: it stays up");
+        assert_eq!(latch.repeat_when_waiting(), notice, "{row}");
         assert_eq!(rx.recv().await, None, "{row}: said once, nothing launched");
         let Some(FeedNotice::Attention {
             headline,
@@ -369,6 +370,7 @@ async fn a_terminal_that_is_down_stays_the_notice_until_a_session_connects() {
     let down = rx.recv().await.expect("the bridge's own report");
     assert_eq!(down, terminal_not_running());
     assert_eq!(latch.held(), Some(terminal_not_running()));
+    assert_eq!(latch.repeat_when_waiting(), None, "a give-up may be newer");
     assert_eq!(latch.attentions(), 1, "an attention was raised");
 
     let lost = FeedNotice::reconnecting("the MetaTrader bridge disconnected — reconnecting");

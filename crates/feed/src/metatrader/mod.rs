@@ -658,10 +658,10 @@ impl Mt5Feed {
         for notice in self.latch.admit(notice) {
             let _ = self.notice_tx.send(notice).await;
         }
-        // The port is open: what the supervisor held meanwhile goes last, over
-        // the line above and over a bind failure that is now past.
+        // The port is open: a missing script goes last, over the line above
+        // and over a bind failure that is now past.
         if let Mt5Status::Waiting { .. } = status
-            && let Some(held) = self.latch.held()
+            && let Some(held) = self.latch.repeat_when_waiting()
         {
             let _ = self.notice_tx.send(held).await;
         }
