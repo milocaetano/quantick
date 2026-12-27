@@ -39,6 +39,9 @@ const ASK: &str = "__quantickAsk";
 /// The most characters of a reason kept; the rest is cut, with an ellipsis.
 const REASON_CHARS: usize = 200;
 
+/// The most characters of a fault's message kept.
+const FAULT_CHARS: usize = 500;
+
 /// Why a fact is not known, in the words the script reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -218,8 +221,9 @@ impl LockScript {
     /// that does not declare a `lock()` whose bars can be read.
     pub fn load(runtime: &'static dyn ScriptRuntime, source: &str) -> Result<Self, JsError> {
         let (wrapped, lines) = wrap(source);
-        let (_, declared) = start(runtime, &wrapped).map_err(|fault| error(&fault, lines))?;
-        let declaration = declaration(&declared)?;
+        let (_, declared) =
+            start(runtime, &wrapped).map_err(|fault| short(error(&fault, lines)))?;
+        let declaration = declaration(&declared).map_err(short)?;
         let defaults: Vec<_> = (declaration.inputs.iter())
             .map(InputSpec::default_value)
             .collect();
@@ -277,8 +281,8 @@ impl LockScript {
         };
         let answered = engine
             .call(ASK, &input, BAR_FUEL)
-            .map_err(|fault| error(&fault, self.lines))?;
-        answer(&answered, ask)
+            .map_err(|fault| short(error(&fault, self.lines)))?;
+        answer(&answered, ask).map_err(short)
     }
 
     fn ask_json(&self, ask: &LockAsk) -> Value {
@@ -300,7 +304,7 @@ impl LockScript {
                 &["side", "quantity", "entry", "stops"],
                 |position| position_json(position.as_ref()),
             ),
-            "orders": list(&ask.orders, FEW, |orders| orders.iter().map(order_json).collect()),
+            "orders": scalar(&ask.orders, |orders| orders.iter().map(order_json).collect()),
             "closing": scalar(&ask.closing, |closing| json!(closing)),
             "day": fields(
                 &ask.day,
@@ -398,6 +402,22 @@ fn declaration(declared: &Value) -> Result<LockDeclaration, JsError> {
     })
 }
 
+/// The first `most` characters of `text`, with an ellipsis where it was cut.
+fn cut(text: &str, most: usize) -> String {
+    let mut chars = text.chars();
+    let mut kept: String = chars.by_ref().take(most).collect();
+    if chars.next().is_some() {
+        kept.push('…');
+    }
+    kept
+}
+
+/// `error` with no more of the script's own text than a person reads.
+fn short(mut error: JsError) -> JsError {
+    error.message = cut(&error.message, FAULT_CHARS);
+    error
+}
+
 fn faulted(message: impl Into<String>) -> JsError {
     JsError {
         code: JS_LOCK_ANSWER,
@@ -412,15 +432,10 @@ fn answer(answered: &Value, ask: &LockAsk) -> Result<LockAnswer, JsError> {
         (answered.as_array()).and_then(|parts| parts.iter().map(Value::as_str).collect());
     let sentence = |key: &str, text: &str| {
         let text = text.trim();
-        if text.is_empty() {
+        if !text.chars().any(char::is_alphanumeric) {
             return Err(faulted(format!("the lock's `{key}` is empty; say why")));
         }
-        let mut chars = text.chars();
-        let mut kept: String = chars.by_ref().take(REASON_CHARS).collect();
-        if chars.next().is_some() {
-            kept.push('…');
-        }
-        Ok(kept)
+        Ok(cut(text, REASON_CHARS))
     };
     match texts.as_deref() {
         Some(["nothing"]) => Ok(LockAnswer::Nothing),
@@ -439,9 +454,17 @@ fn answer(answered: &Value, ask: &LockAsk) -> Result<LockAnswer, JsError> {
 
 /// `text` as the quantity to send, when the order may be cut to it.
 fn trimmed(text: &str, ask: &LockAsk) -> Result<Decimal, JsError> {
-    // A number below a millionth reaches here as `1e-7`.
-    let quantity = Decimal::from_str_exact(text).or_else(|_| Decimal::from_scientific(text));
-    let Ok(quantity) = quantity else {
+    let plain = |text: &str| text.chars().all(|c| matches!(c, '0'..='9' | '.' | '-'));
+    let quantity = match text.split_once('e') {
+        // A number below a millionth reaches here as `1e-7`, with at most 17
+        // digits; longer text would be rounded, perhaps down to what was asked.
+        Some((digits, _)) if plain(digits) && digits.len() <= 20 => {
+            Decimal::from_scientific(text).ok()
+        }
+        None if plain(text) => Decimal::from_str_exact(text).ok(),
+        _ => None,
+    };
+    let Some(quantity) = quantity else {
         return Err(faulted(format!(
             "the lock trims to {text}, which is not a quantity"
         )));
@@ -473,30 +496,17 @@ fn trimmed(text: &str, ask: &LockAsk) -> Result<Decimal, JsError> {
     Ok(quantity)
 }
 
-/// The places of an unknown list a script may read by number.
-const FEW: usize = 8;
-
-/// What the prelude makes of a fact that is not known: why, and what a script
-/// would read from it if it were.
-fn unknown(why: &Missing, fields: &[&str], items: Option<usize>) -> Value {
-    json!({ "unknown": why.0, "fields": fields, "items": items })
-}
-
+/// [`fields`] of a number, a text or a list.
 fn scalar<T>(fact: &Fact<T>, json: impl FnOnce(&T) -> Value) -> Value {
     fields(fact, &[], json)
 }
 
+/// `fact` as the script reads it. The prelude makes one that is not known stop
+/// the script, also at each of the `fields` it would have.
 fn fields<T>(fact: &Fact<T>, fields: &[&str], json: impl FnOnce(&T) -> Value) -> Value {
     match fact {
         Ok(known) => json(known),
-        Err(why) => unknown(why, fields, None),
-    }
-}
-
-fn list<T>(fact: &Fact<T>, items: usize, json: impl FnOnce(&T) -> Vec<Value>) -> Value {
-    match fact {
-        Ok(known) => Value::Array(json(known)),
-        Err(why) => unknown(why, &[], Some(items)),
+        Err(why) => json!({ "unknown": why.0, "fields": fields }),
     }
 }
 
@@ -519,7 +529,7 @@ fn bars_json(read: &BarsRead, bars: &BTreeMap<String, Fact<Vec<LockBar>>>) -> Va
             &missing
         }
     };
-    list(known, read.bars, |known| {
+    scalar(known, |known| {
         (known.iter().rev().take(read.bars)).map(bar_json).collect()
     })
 }
@@ -548,7 +558,7 @@ fn position_json(position: Option<&LockPosition>) -> Value {
         "side": side(position.side),
         "quantity": decimal(position.quantity),
         "entry": decimal(position.entry),
-        "stops": list(&position.stops, FEW, |stops| stops.iter().map(stop_json).collect()),
+        "stops": scalar(&position.stops, |stops| stops_json(stops)),
     })
 }
 

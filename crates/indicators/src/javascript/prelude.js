@@ -148,6 +148,7 @@ function __defineFlow(kinds) {
       Object.defineProperty(globalThis, name, {
         configurable: true,
         get() {
+          __barsOnly(name);
           if (__declared === null || !__declared.data.includes(kind)) {
             __fail(name + ' is order-flow data: name it in indicator(title, { data: ["' + kind + '"] })');
           }
@@ -377,13 +378,26 @@ function strategy(title, options) {
 // A lock reads nothing but its question. What a script over bars reads is
 // taken away, so touching it stops the lock instead of reading as empty or flat.
 function __onlyTheQuestion() {
-  open = high = low = close = volume = buyVolume = sellVolume = trades = time = poc = cvd = undefined;
+  const none = (name) => __stops("a lock has no `" + name + "` of its own: read the bars from its question, such as ask.bars");
+  open = none("open");
+  high = none("high");
+  low = none("low");
+  close = none("close");
+  volume = none("volume");
+  buyVolume = none("buyVolume");
+  sellVolume = none("sellVolume");
+  trades = none("trades");
+  time = none("time");
+  poc = none("poc");
+  cvd = none("cvd");
   state = position = fills = draw = undefined;
 }
 
 function lock(title, reads, answer) {
   if (__declaring ? __declared !== null : __lockAnswer !== null) __fail("lock(): a script declares itself once");
-  if (typeof title !== "string" || title === "") __fail('lock("Title", reads, answer): the title must be a non-empty string');
+  if (typeof title !== "string" || title.trim() === "" || title.length > 200) {
+    __fail('lock("Title", reads, answer): the title must be a string of 1 to 200 characters');
+  }
   const { bars = {} } = __options("lock()", reads, ["bars"]);
   if (bars === null || typeof bars !== "object" || Array.isArray(bars)) {
     __fail('lock(): bars must be an object such as { "1m": 5 }');
@@ -400,6 +414,8 @@ function __input(type, title, defval, options, valid, what) {
     if (!(title in __values)) {
       __fail(call + " was not declared on the first run: declare inputs at the top of the script, outside any if");
     }
+    // The host's JSON has no NaN; `null` would compare as 0.
+    if (__values[title] === null && __declared.kind === "lock") __fail(call + ": its value is not a finite number");
     return __values[title];
   }
   __first("input." + type + "()");
@@ -472,6 +488,7 @@ const __SHAPES = ["triangleup", "triangledown"];
 const __LOCATIONS = ["abovebar", "belowbar"];
 
 function plot(value, title, options) {
+  __barsOnly("plot()");
   if (typeof title !== "string" || title === "") __fail('plot(value, "Title"): the title must be a non-empty string');
   if (typeof value !== "number") __fail('plot(value, "' + title + '"): the value must be a number, or NaN to draw nothing');
   __draw(value, title, () => {
@@ -487,6 +504,7 @@ function plot(value, title, options) {
 
 // A marker above or below the bar wherever `condition` holds.
 function plotshape(condition, title, options) {
+  __barsOnly("plotshape()");
   if (typeof title !== "string" || title === "") __fail('plotshape(condition, "Title"): the title must be a non-empty string');
   if (typeof condition !== "boolean") __fail('plotshape(condition, "' + title + '"): the condition must be true or false');
   __draw(condition ? 1 : NaN, title, () => {
@@ -514,7 +532,6 @@ const barstate = Object.freeze({
 });
 
 function __draw(value, title, declare) {
-  __barsOnly("plot()");
   if (__declaring) {
     __first("plot()");
     if (__plots.some((plot) => plot.title === title)) __fail('plot "' + title + '" is drawn twice on one bar');
@@ -538,11 +555,11 @@ function alert(message, options) {
   if (!__declaring) __alerts.push([message, side]);
 }
 
-// Refuses a lock's decimal text, which compares letter by letter: "99" is
+// Refuses a lock's list that holds decimal text, which compares letter by letter: "99" is
 // above "100".
 function __numbers(name, source) {
   if (__declared !== null && __declared.kind === "lock" && Array.isArray(source) && source.some((value) => typeof value !== "number")) {
-    __fail("ta." + name + ": the source holds decimal text; turn each value into a number with Number()");
+    __fail("ta." + name + ": the source holds a value that is not a number; turn decimal text into one with Number()");
   }
 }
 
@@ -771,19 +788,37 @@ function __quantickRun(input) {
   return { state: text ?? "", results };
 }
 
-// A fact the host does not know: `{ unknown: why }`. Everything a script would
-// read from the known fact is there too and stops it, so arithmetic, a
-// comparison or a loop over it can never come out as "allowed".
-function __unknown(name, { unknown, fields, items }) {
-  const stop = () => __fail(name + " is not known: " + unknown + ". Check " + name + ".unknown before using it");
-  const fact = { unknown };
-  const keys = [Symbol.toPrimitive, ...fields];
-  if (items !== null) {
-    keys.push(Symbol.iterator, Symbol.isConcatSpreadable);
-    keys.push(...Object.getOwnPropertyNames(Array.prototype));
-    for (let at = 0; at < items; at++) keys.push(at);
+// Why each value that stands for something missing stops the script.
+const __missing = new Map();
+let __trap = null;
+
+// An object that stops the script whichever way it is used as a number, a
+// text or a list, so using it can never come out as "allowed".
+function __stops(why) {
+  if (__trap === null) {
+    const stop = {
+      get() {
+        __fail(__missing.get(this) ?? "a missing value was used");
+      },
+    };
+    const names = [String, Number, Array].flatMap((type) => Object.getOwnPropertyNames(type.prototype));
+    const keys = new Set([Symbol.toPrimitive, Symbol.iterator, Symbol.isConcatSpreadable, ...names]);
+    __trap = {};
+    for (const key of keys) Object.defineProperty(__trap, key, stop);
+    for (let at = 0; at < __WINDOW; at++) Object.defineProperty(__trap, at, stop);
   }
-  for (const key of keys) Object.defineProperty(fact, key, { get: stop, enumerable: true });
+  const value = Object.create(__trap);
+  __missing.set(value, why);
+  return value;
+}
+
+// A fact the host does not know: `{ unknown: why }`. The `fields` the known
+// fact has stop the script too, as its own, so a copy cannot lose them.
+function __unknown(name, { unknown, fields }) {
+  const why = name + " is not known: " + unknown + ". Check " + name + ".unknown before using it";
+  const fact = __stops(why);
+  fact.unknown = unknown;
+  for (const key of fields) Object.defineProperty(fact, key, { get: () => __fail(why), enumerable: true });
   return Object.freeze(fact);
 }
 

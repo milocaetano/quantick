@@ -381,6 +381,11 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         ("ask.price < 5", "ask.price"),
         ("Number(ask.price) > 5", "ask.price"),
         ("`${ask.price}` === ''", "ask.price"),
+        ("Number(ask.price.toString()) > 5", "ask.price"),
+        ("ask.price.length > 5", "ask.price"),
+        ("ask.price[0] === '9'", "ask.price"),
+        ("ask.position.toString() === ''", "ask.position"),
+        ("ask.orders[499]", "ask.orders"),
         ("ask.last == 5", "ask.last"),
         ("ask.step * 2 > 1", "ask.step"),
         ("ask.time + 1 > 1", "ask.time"),
@@ -522,6 +527,14 @@ fn an_answer_that_is_none_of_the_four_is_a_fault() {
         ("{ trim: 2, reason: 'all' }", &two, "trim 2: all"),
         ("{ trim: 0.25, reason: 'half' }", &coins, "trim 0.25: half"),
         ("{ trim: 1.5, reason: 'x' }", &no_step, "trim 1.5: x"),
+        ("{ trim: '1_0', reason: 'x' }", &two, "is not a quantity"),
+        ("{ trim: '+1', reason: 'x' }", &two, "is not a quantity"),
+        (
+            "{ trim: '2.0000000000000000000000000000000000001e0', reason: 'x' }",
+            &two,
+            "is not a quantity",
+        ),
+        ("{ trim: 1, reason: '\\u200b' }", &two, "`reason` is empty"),
         ("{ trim: 0.0005, reason: 'x' }", &coins, "steps of 0.001"),
         (
             "{ trim: 1e-7, reason: 'x' }",
@@ -732,7 +745,7 @@ fn a_lock_that_does_not_load_says_why() {
         (
             "lock('x', {}, () => {}); close[0];",
             "JS_THROWN",
-            "of undefined",
+            "a lock has no `close` of its own",
         ),
         ("lock('x', {}, async () => {});", "JS_SYNTAX", "`async`"),
     ];
@@ -750,6 +763,11 @@ fn a_lock_that_does_not_load_says_why() {
     }
     // What only an answer reaches stops at the question, not before it.
     let late = [
+        (
+            "lock('x', {}, (ask) => { if (ask.price > high) return; });",
+            "a lock has no `high` of its own",
+        ),
+        ("lock('x', {}, () => { footprint; });", "footprint is not"),
         ("lock('x', {}, () => { throw new Error('no'); });", "no"),
         (
             "lock('x', {}, () => { if (position.quantity > 0) return; });",
@@ -770,7 +788,7 @@ fn a_lock_that_does_not_load_says_why() {
         ),
         (
             "lock('x', {}, (ask) => { ta.crossover([ask.quantity, 1], 2); });",
-            "holds decimal text",
+            "is not a number; turn decimal text",
         ),
         (
             "lock('x', {}, () => { ta.atr(5); });",
@@ -782,7 +800,7 @@ fn a_lock_that_does_not_load_says_why() {
         ),
         (
             "lock('x', {}, (ask) => { ta.lowest([ask.quantity], 1); });",
-            "holds decimal text",
+            "is not a number; turn decimal text",
         ),
     ];
     for (source, words) in late {
@@ -794,6 +812,24 @@ fn a_lock_that_does_not_load_says_why() {
         );
         assert!(error.message.contains(words), "{source}: {error}");
     }
+}
+
+/// What a script writes at length is cut, and an input that is no number stops
+/// it instead of reading as 0.
+#[test]
+fn long_faults_are_cut_and_an_input_that_is_no_number_stops_a_lock() {
+    let error = ask(
+        "lock('x', {}, () => { throw new Error('e'.repeat(100000)); });",
+        &buy(1, 100),
+    )
+    .expect_err("throws");
+    assert_eq!(error.message.chars().count(), 501, "500 and an ellipsis");
+    let mut lock = load(
+        "lock('x', {}, (ask) => { if (ask.price < most) return { refuse: 'no' }; });\nconst most = input.float('Most', 5);",
+    );
+    lock.set_inputs(&[InputValue::Float(f64::NAN)]);
+    let error = lock.ask(&buy(1, 100)).expect_err("no number");
+    assert!(error.message.contains("not a finite number"), "{error}");
 }
 
 /// Charts, alarms, strategies and the editor's check load through these, and
