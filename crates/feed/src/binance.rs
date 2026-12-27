@@ -216,9 +216,8 @@ pub(crate) async fn feed_task(
     };
 
     loop {
-        // Candle replies first: a command may answer into the same channel,
-        // which holds one. Commands before trades: a kept chart's seam is known
-        // before the first live print is judged against it.
+        // Commands before trades: a kept chart's seam is known before the first
+        // live print is judged against it.
         let flow = tokio::select! {
             biased;
             Some((interval_ms, bars, slice)) = ohlcv_rx.recv() => {
