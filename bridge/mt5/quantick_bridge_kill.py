@@ -52,13 +52,25 @@ class Close:
     since: float
     #: How many were sent in a row for the same position without a trace.
     tries: int = 1
-    #: It was listed, and for how many passes it is gone from the list.
+    #: It was listed; and, gone from the list, when the pass after is due.
     seen: bool = False
-    gone: int = 0
+    gone: float = 0.0
     #: The sweep sends no other beside it.
     held: bool = True
     #: Quantick asked for it; else it is the sweep's.
     asked: bool = False
+    #: The ticket of the position, and whether a resume came since.
+    position: int = 0
+    resumed: bool = False
+
+    def of_another(self, ticket: int) -> bool:
+        """Whether it was for a position closed since: the one open now came
+        after a resume. Before one, another ticket is a position it turned."""
+        return self.resumed and self.position != ticket
+
+    def wait(self) -> float:
+        """How long it may still fill without being listed."""
+        return min(CLOSE_RESTING_S * 2 ** min(self.tries - 1, 9), UNSEEN_REST_S)
 
 
 class KillSwitch:
@@ -85,6 +97,8 @@ class KillSwitch:
         # must know what was on its way before it.
         self.closing: dict[tuple, Close] = {}
         self.cancel_fails: dict[str, int] = {}
+        # By ticket, since when an order is listed though its cancel was taken.
+        self.cancelled: dict[int, float] = {}
 
     def refresh(self) -> None:
         if (self.latched and not self.unread) or not self.path or not (self.unread or os.path.exists(self.path)):
@@ -156,8 +170,11 @@ class KillSwitch:
                 return f"the halt file could not be removed ({error}): still halted"
         self.latched = self.older_halt = self.owed = self.unread = self.unsaved = False
         self.accounts = []
-        self.closing.clear()
+        # A resume does not call back the closes on their way.
+        for close in self.closing.values():
+            close.resumed = True
         self.cancel_fails.clear()
+        self.cancelled.clear()
         log("EXEC_KILL_SWITCH_RESUMED", halt_file=self.path)
         return None
 
@@ -191,35 +208,42 @@ class KillSwitch:
 
     @staticmethod
     def names(terminal, request: dict) -> tuple | None:
-        """The `close_key` and shape of the position a `close` is for."""
+        """The `close_key`, shape and ticket of the position a `close` is for."""
         ticket = request.get("position")
         book, found = book_of(terminal), terminal.positions_get(ticket=ticket) if type(ticket) is int else None
-        return (close_key(book, found[0]), shape_of(found[0])) if book and found else None
+        return (close_key(book, found[0]), shape_of(found[0]), ticket) if book and found else None
 
     def sweep_closes(self, named: tuple | None) -> bool:
         """Whether a close of the sweep's own may still fill. Never longer than
         its longest wait: the passes that end it may have stopped."""
         close = self.closing.get(named[0]) if named else None
+        if close is not None and close.of_another(named[2]):
+            return False
         return close is not None and close.held and not close.asked and time.monotonic() - close.since < UNSEEN_REST_S
 
     def asked(self, named: tuple | None, retcode: int | None, order: int) -> None:
         """Remember a close quantick asked for: the sweep waits for it as for
         its own."""
         if named and (order or retcode is None or retcode in TAKEN + UNCLEAR):
-            key, shape = named
+            key, shape, ticket = named
             tries = self.closing[key].tries if key in self.closing else 1
-            self.closing[key] = Close(order, shape, time.monotonic(), tries, asked=True)
+            self.closing[key] = Close(order, shape, time.monotonic(), tries, asked=True, position=ticket)
 
     def sweep(self, terminal) -> None:
         """While latched, once a second: cancel own working orders (a close
         resting too long among them), and on a symbol with none left, or
-        whose cancels keep failing, close own positions not already closing.
-        Only on an account the halt is for: looked at again before each send.
-        What is left then waits for the next pass, which reads it afresh."""
+        whose cancels keep failing or change nothing, close own positions not
+        already closing. Only on an account the halt is for: looked at again
+        before each send. What is left then waits for the next pass, which
+        reads it afresh."""
         if not self.latched:
-            # Old enough to be over: no halt from here on waits for it.
-            fresh = time.monotonic() - CLOSE_RESTING_S
-            self.closing = {key: close for key, close in self.closing.items() if close.since > fresh}
+            # Old enough to be over: no halt from here on waits for it. One that
+            # was listed may be leaving the list just then.
+            now = time.monotonic()
+            self.closing = {
+                key: close for key, close in self.closing.items()
+                if now - close.since < (UNSEEN_REST_S if close.seen and close.resumed else close.wait())
+            }
             return
         if time.monotonic() < self.next_sweep_at:
             return
@@ -249,15 +273,21 @@ class KillSwitch:
         mine = {c.order for key, c in self.closing.items() if c.held and key in open_now}
         orders = [o for o in all_orders if int(o.magic) == self.magic and int(o.ticket) not in mine]
         own = [p for p in own if not self.is_closing(book, p, orders)]
-        failed = set()
+        failed, cancelled = set(), {}
         for at, order in enumerate(orders):
             if not self.still(terminal, here, orders[at:], own):
                 return
             retcode, _ = self.send(terminal, {"action": const(terminal, "TRADE_ACTION_REMOVE", 8), "order": int(order.ticket)}, "cancel")
             if retcode not in TAKEN:
                 failed.add(order.symbol)
+            if retcode in TAKEN or order.ticket in self.cancelled:
+                cancelled[order.ticket] = self.cancelled.get(order.ticket, time.monotonic())
         self.cancel_fails = {s: self.cancel_fails.get(s, 0) + 1 for s in failed}
-        waiting = {o.symbol for o in orders if self.cancel_fails.get(o.symbol, 0) < CANCEL_TRIES}
+        self.cancelled, stuck = cancelled, time.monotonic() - CLOSE_RESTING_S
+        waiting = {
+            o.symbol for o in orders
+            if self.cancel_fails.get(o.symbol, 0) < CANCEL_TRIES and cancelled.get(o.ticket, stuck + 1) > stuck
+        }
         for at, position in enumerate(own):
             ticket = int(position.ticket)
             if position.symbol in waiting:
@@ -291,7 +321,7 @@ class KillSwitch:
             before = self.closing.pop(key, None)
             if order or retcode is None or retcode in TAKEN + UNCLEAR:
                 again = before is not None and not before.seen and before.shape == shape
-                self.closing[key] = Close(order, shape, time.monotonic(), before.tries + 1 if again else 1)
+                self.closing[key] = Close(order, shape, time.monotonic(), before.tries + 1 if again else 1, position=ticket)
 
     def is_closing(self, book: tuple, position, orders: list) -> bool:
         """Whether a close of `position` may still fill: one held, or one listed
@@ -311,6 +341,9 @@ class KillSwitch:
             if key[:3] != book:
                 continue  # the lists are another account's
             position = found.get(key)
+            if position is not None and close.of_another(int(position.ticket)):
+                del self.closing[key]
+                continue
             if position is not None and close.shape != shape_of(position):
                 # A fill of this one or of an earlier one: another may follow.
                 if close.shape[0] != int(position.type):
@@ -326,14 +359,15 @@ class KillSwitch:
                 if not close.seen:
                     # Known now: from here on it rests like any other.
                     close.seen, close.tries, close.since = True, 1, now
-                close.gone = 0
+                close.gone = 0.0
                 close.held = now - close.since < CLOSE_RESTING_S
             elif close.seen:
                 # Gone from the list: the position may still read as before it.
-                close.gone += 1
-                close.held = close.gone < 2
+                # Not over with a pass that a second halt brings right after.
+                close.held = not close.gone or now < close.gone
+                close.gone = close.gone or self.next_sweep_at
             else:
-                close.held = now - close.since < min(CLOSE_RESTING_S * 2 ** min(close.tries - 1, 9), UNSEEN_REST_S)
+                close.held = now - close.since < close.wait()
             if position is None and not close.held:
                 del self.closing[key]
 
