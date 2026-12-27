@@ -778,11 +778,11 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    only slow: each next one for that position may rest twice as long, up to 48
    seconds, so a broker that needs longer than that never fills one. Once the
    position was seen closed it is 3 seconds again, and so it is for a bridge
-   that starts. Closes listed for more than the position still holds, as when
-   an entry filled late, are cancelled at once. Right before each close the
-   position is read again: gone, it is skipped; smaller, the close is. A
-   `close` quantick asked for, also just before the halt, is waited for in the
-   same way.
+   that starts. On a netting account closes listed for more than the position
+   still holds, as when an entry filled late, are cancelled at once. Right
+   before each close the position is read again: gone, it is skipped; smaller,
+   the close is. A `close` quantick asked for, also just before the halt, is
+   waited for in the same way.
    A close on its way is remembered across a `resume` and repeated halts, so
    the next halt waits for it too, but not to close a position opened since. A
    limit or stop order still listed 3 seconds after its cancel was taken holds
