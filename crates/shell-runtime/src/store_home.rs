@@ -76,6 +76,12 @@ pub fn rescue_notice() -> Option<String> {
     HOME.rescue_notice()
 }
 
+/// Why this run keeps its files in the launch folder, when its home could not
+/// be used.
+pub fn fallback_notice() -> Option<String> {
+    HOME.fallback_notice(&std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+}
+
 /// The launch-time footprint preset: `QUANTICK_FOOTPRINT` (a capture pointing
 /// at another preset; scenario harness only), else the tracked file.
 pub fn footprint_preset(captured: impl Fn(&str) -> Option<OsString>) -> PathBuf {
