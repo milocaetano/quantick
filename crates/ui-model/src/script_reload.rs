@@ -108,12 +108,7 @@ pub fn note_order(
     runtime: &'static dyn ScriptRuntime,
 ) {
     let running = layout.registry.script_slots(name).next().is_some();
-    if !is_javascript(name) {
-        return;
-    }
-    if let Some(ordered) = layout.saved_order(name).filter(|_| running) {
-        // Kept: a strategy the save breaks stops, and its view then says none.
-        layout.orders.remember(name, ordered);
+    if !is_javascript(name) || (running && layout.saved_order(name).is_some()) {
         return;
     }
     let replaced = layout.library.index_of(name);
