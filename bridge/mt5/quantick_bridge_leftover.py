@@ -229,7 +229,9 @@ class Leftover(base.KillSwitch):
 
     def tell_next(self) -> None:
         with self.place:
-            super().tell_next()
+            # Another bridge that was here closed something: `still` must see it.
+            if self.place.mine(self.place.read()):
+                super().tell_next()
 
     def resumed(self) -> bool:
         """The halt file was there and is gone."""

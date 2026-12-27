@@ -758,7 +758,8 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    moves it on a side it cannot name (`retcode` `null`,
    `"code":"kill.halted"`); cancels, closes, tightened stops and edited
    targets still run, but no `close` beside one the bridge itself sent for that
-   position and still waits for or is cancelling: together they would turn it;
+   position and still waits for: together they would turn it. One being
+   cancelled counts for up to 9 seconds more;
 2. every second for as long as it is latched, and only while an account it
    is for is logged in, reads the whole account,
    cancels every own working order, and on a symbol with none left closes
@@ -775,11 +776,13 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    each fill. After that it is taken for stuck, as the rest of a part fill can
    be, and cancelled every second until it leaves the list. It may have been
    only slow: each next one for that position may rest twice as long, up to 48
-   seconds, so a broker that needs longer than that never fills one. A new
-   position starts at 3 seconds again, and so does a bridge that starts. Right
-   before each close the position is read again: gone, it is skipped; smaller,
-   the close is. A `close` quantick asked for, also just before the halt, is
-   waited for in the same way.
+   seconds, so a broker that needs longer than that never fills one. Once the
+   position was seen closed it is 3 seconds again, and so it is for a bridge
+   that starts. Closes listed for more than the position still holds, as when
+   an entry filled late, are cancelled at once. Right before each close the
+   position is read again: gone, it is skipped; smaller, the close is. A
+   `close` quantick asked for, also just before the halt, is waited for in the
+   same way.
    A close on its way is remembered across a `resume` and repeated halts, so
    the next halt waits for it too, but not to close a position opened since. A
    limit or stop order still listed 3 seconds after its cancel was taken holds

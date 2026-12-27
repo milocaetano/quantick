@@ -466,8 +466,8 @@ class KillSwitch:
                     close.seen, close.tries, close.since = True, 1, now
                     close.rest = self.rests.get(key, CLOSE_RESTING_S)
                 close.gone = 0.0
-                close.held = now - close.since < close.rest
-                if not close.held:
+                close.held = now - close.since < close.rest and not self.too_much(orders, position, close, book)
+                if now - close.since >= close.rest:
                     # It may only be slow: the next one gets longer.
                     self.rests[key] = min(close.rest * 2, RESTING_LAST_S)
             elif close.seen:
@@ -479,6 +479,12 @@ class KillSwitch:
                 close.held = now - close.since < close.wait()
             if position is None and not close.held:
                 del self.closing[key]
+
+    def too_much(self, orders, position, close: Close, book: tuple) -> bool:
+        """Whether what is listed would turn the position, which something else
+        made smaller. On a hedging account one that names none may be another's."""
+        listed = (o for o in orders if int(o.ticket) == close.order or not book[2] and position is not None and self.closes(o, position))
+        return position is not None and sum(float(o.volume_current) for o in listed) > float(position.volume) + 1e-9
 
     def closes(self, order, position) -> bool:
         """Whether `order` is a close of `position` that names it. A terminal may

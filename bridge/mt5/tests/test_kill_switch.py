@@ -1111,7 +1111,7 @@ class Resting(SlowNetting):
             self.taken.append((self.second, trade["volume"]))
             super().order_send(trade)
             line = order(self.next, kind=trade["type"])
-            line.until, line.fill, line.comment = self.second + self.delay, self.due[-1], trade.get("comment", "")
+            line.until, line.fill, line.comment, line.volume_current = self.second + self.delay, self.due[-1], trade.get("comment", ""), trade["volume"]
             self.orders = [*self.orders, line]
         elif self.cancels is not None:
             self.ends += [(self.second + self.cancels, o) for o in self.orders if o.ticket == trade["order"]]
@@ -1173,6 +1173,20 @@ def test_a_close_beside_a_listed_one_is_refused_until_that_is_gone():
         check(f"asked for after {half / 2} s", replies["c"].get("code") == "kill.halted" and broker.net == 0 and len(broker.taken) == 2, (replies["c"], broker.taken))
 
 
+def test_a_listed_close_for_more_than_is_open_is_cancelled_at_once():
+    broker, nets = Resting(999, 8, 1, cancels=0), []
+    tell = broker.tell
+
+    def an_opposite_entry_fills_late(second):
+        broker.net -= 1.0 if second == 11.5 else 0
+        tell(second)
+        nets.append(broker.net)
+
+    broker.tell = an_opposite_entry_fills_late
+    pressed(broker, {0: [HALT]})
+    check("what is left is closed, and never more", min(nets) == 0 == nets[-1] and broker.taken == [(0, 2.0), (6, 2.0), (14, 1.0)], (broker.taken, nets))
+
+
 def test_the_next_bridge_waits_for_a_close_the_last_one_left_listed():
     """The last one ends in the second in which the close is off the list and
     the position does not show its fill yet, or while it is still listed."""
@@ -1215,6 +1229,38 @@ def test_the_next_bridge_waits_for_a_close_the_last_one_left_listed():
                 kill_module.time = leftover.time = real
                 shutil.rmtree(folder, ignore_errors=True)
             check(f"{name}, the last left behind: {left_behind}", [at for at, _ in broker.taken] == [0, 6, 15] and broker.net == 0, (broker.taken, broker.net))
+
+
+def test_a_bridge_left_behind_never_writes_over_a_close_of_another():
+    leftover, folder = sys.modules["quantick_bridge_leftover"], a_folder()
+    broker = Resting(999)
+    kill = latched_session(broker, folder).kill
+    kill.place = leftover.Place(folder)
+    kill.halt(broker, [HERE])
+    kill.sweep(broker)
+    kill.place.leave()
+    behind, other = leftover.Leftover(kill), leftover.Place(folder)
+    other.me = {"pid": 2, "started": 1}
+    behind.next_sweep_at = 0.0
+    read = broker.positions_get
+
+    def hangs(**named):
+        broker.positions_get = read
+        other.take((HERE["login"], HERE["server"], MAGIC))
+        with other.closing():
+            pass
+        other.leave()
+        return read(**named)
+
+    broker.positions_get = hangs
+    try:
+        behind.sweep(broker)
+        check("the other's close is still noted", other.mine(other.read()), other.read())
+        check("and nothing is sent in that pass", not behind.still(broker, HERE, [], []) and len(broker.taken) == 1, broker.taken)
+    finally:
+        os.close(other.file)
+        os.close(kill.place.file)
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def test_what_a_resume_leaves_behind_ends_with_the_position():
