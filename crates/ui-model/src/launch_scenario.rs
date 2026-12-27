@@ -523,7 +523,7 @@ quantick_operability::declare_hooks![
     /// photograph the wrong style and call it a pass. **Mind the floors, which differ per style**:
     /// `cluster` writes three quantities a row and needs **≥145 px** of candle (≥104 with
     /// `cluster_show_total = false`), `ladder` ≥79, `split` and `bidask` draw from ~12. Below its
-    /// floor a style hands over and the legend says so (`cluster → bidask`) — so pair `cluster`
+    /// floor a style hands over and the legend says so (`cluster > bidask`) — so pair `cluster`
     /// with `QUANTICK_CANDLE_WIDTH=150` or wider, and remember `detail_scale` multiplies every
     /// floor
     "QUANTICK_FOOTPRINT_STYLE",

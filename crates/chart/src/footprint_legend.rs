@@ -51,9 +51,10 @@ pub fn legend_text(facts: &LegendFacts<'_>) -> String {
     let mut text = String::from("footprint");
     // A style that handed over says so, naming both: a chart that quietly became
     // a different chart is the same defect as a layer that is on and invisible.
+    // The label font has no arrow glyph.
     if facts.drawn_style != facts.requested_style {
         text.push_str(&format!(
-            " · {} → {}",
+            " · {} > {}",
             facts.requested_style, facts.drawn_style
         ));
     }
