@@ -316,6 +316,10 @@ impl QuantickApp {
         let palette = &self.surfaces.market_palette.model_state;
         let markets = (self.surfaces.hooks_pending() || palette.is_open())
             .then(|| std::sync::Arc::new(listed_markets(self.as_window())));
+        // On Home too: a save over a version that lands under the quit
+        // question is refused once.
+        let close = &self.chrome.window_menu.tab_workspace.close;
+        self.surfaces.script_editor.model_state.covered = close.script_question().is_some();
         let late = surfaces::draw_surfaces(
             ui.ctx(),
             now,
