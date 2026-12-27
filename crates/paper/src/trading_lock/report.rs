@@ -32,12 +32,15 @@ pub struct LockReport {
     pub routes: Vec<RouteLockView>,
     /// Whether the trader's rules file read.
     pub rules_file: LockRulesState,
-    /// What the disk refused, if any.
+    /// Refused writes.
     #[serde(default, skip_serializing_if = "NotSaved::none")]
     pub not_saved: NotSaved,
-    /// The saved day did not read: losses and locks may be missing.
+    /// Unread day: locks may be missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_unread: Option<String>,
+    // Its two files differ, or one did not read: the stricter answer stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_disagreement: Option<String>,
 }
 
 /// One route's day.
@@ -147,8 +150,8 @@ impl LockHandle {
     /// `at`'s day as it stands.
     pub(crate) fn asset_day(&self, at: RouteAsset<'_>) -> Result<AssetDay, DayUnknown> {
         let lock = self.0.borrow();
-        if let Some(why) = &lock.day_unread {
-            return Err(DayUnknown::Unread(why.clone()));
+        if let Some(why) = lock.files.unread() {
+            return Err(DayUnknown::Unread(why));
         }
         let day = (lock.day.as_ref()).filter(|_| lock.dated);
         let day = day.ok_or(DayUnknown::NotTold)?;
@@ -169,7 +172,10 @@ pub(super) fn of(
 ) -> LockReport {
     let rules = day.map_or(wanted, |day| &day.rules);
     let empty = RouteDay::default();
-    let keys = (day.into_iter().flat_map(|day| day.kept.routes().keys())).chain(told.values());
+    let keys = (day
+        .into_iter()
+        .flat_map(|day| day.kept.routes().map(|(key, _)| key)))
+    .chain(told.values());
     let keys: BTreeSet<&str> = keys.map(String::as_str).collect();
     let mut routes = Vec::new();
     for route in ROUTES {
@@ -211,6 +217,7 @@ pub(super) fn of(
         rules_file: LockRulesState::Read,
         not_saved: NotSaved::default(),
         day_unread: None,
+        day_disagreement: None,
     }
 }
 

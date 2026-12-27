@@ -1,9 +1,8 @@
 //! A day file that is there but does not read: said, never written over
-//! while it may still read, and joined with what was counted since.
+//! while it may still read, and joined with what was counted since. No
+//! record stands beside it, as an older build leaves it (`record_tests.rs`).
 
 use super::*;
-
-const DAMAGED: &str = "version = 1\nday = \"half";
 
 /// The rules' folder with a day saved after `before`, its file then out of
 /// reach: a folder holds its name, which no read or write gets past.
@@ -20,6 +19,7 @@ impl Hidden {
         first.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
         before(&first.handle);
         first.save();
+        std::fs::remove_file(home.day.with_file_name(store::RECORD_FILE)).expect("saved");
         let aside = home.day.with_extension("hidden");
         std::fs::rename(&home.day, &aside).expect("moved");
         std::fs::create_dir(&home.day).expect("a folder in its place");
@@ -120,7 +120,7 @@ fn every_lock_of_either_day_stands_after_they_are_joined() {
             let at = RouteAsset::from(Route::Sim);
             let mut lock = lock.0.borrow_mut();
             let day = lock.day.as_mut().expect("a day");
-            day.kept.lock(&at.key(), DayLock::Manual);
+            day.kept.lock(&at.key(), DayLock::Manual, true, 0);
             lock.changed = true;
         }),
         ("auto-flatten", |lock| {
@@ -303,6 +303,7 @@ fn a_damaged_day_is_kept_aside_before_today_is_saved_and_still_said() {
     let home = Home::new("trading-lock-day-damaged");
     for damaged in [DAMAGED, "", "version = 99\nday = {}\n"] {
         std::fs::write(&home.day, damaged).expect("damaged");
+        let _ = std::fs::remove_file(home.day.with_file_name(store::RECORD_FILE));
         let hosted = home.open();
         hosted.handle.tell(at(1), today(), ClockTime::hm(9, 0));
         hosted.save();
@@ -325,6 +326,7 @@ fn a_damaged_day_is_kept_aside_before_today_is_saved_and_still_said() {
     }
 
     std::fs::write(&home.day, DAMAGED).expect("damaged");
+    let _ = std::fs::remove_file(home.day.with_file_name(store::RECORD_FILE));
     let hosted = home.open();
     hosted.handle.tell(at(2), today(), ClockTime::hm(9, 0));
     let aside = store::beside(&home.day, &format!("unreadable-{}", at(2)));

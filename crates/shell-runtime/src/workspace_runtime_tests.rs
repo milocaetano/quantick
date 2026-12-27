@@ -29,7 +29,7 @@ use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
 use quantick_paper::route::Route;
 use quantick_paper::trading_lock::Verdict;
-use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
+use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RECORD_FILE, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
 use quantick_session::lock_watch::LockWatch;
 use quantick_session::lock_watch::saved::WatchedLocks;
@@ -538,6 +538,8 @@ fn a_lock_day_that_opens_late_is_read_beside_the_frames() {
     let handle = &desk.runtime.lock.handle;
     handle.trip_day().expect("a day is told");
     desk.runtime.lock.save();
+    // As an older build leaves it: the day file alone knows the lock.
+    std::fs::remove_file(desk.dir.join(RECORD_FILE)).unwrap();
     let (day, hidden) = (desk.dir.join(DAY_FILE), desk.dir.join("hidden.toml"));
     std::fs::rename(&day, &hidden).unwrap();
     std::fs::create_dir(&day).unwrap();

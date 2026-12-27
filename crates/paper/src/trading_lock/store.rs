@@ -1,11 +1,15 @@
-//! The lock's two files: the trader's rules and the lock's own day ledger.
+//! The lock's files: the trader's rules, and the day.
 //!
 //! The rules ([`RULES_FILE`]) are the trader's: written by hand or by his
 //! edit (`trade.lock.set`, the Discipline window), which rewrites the whole
 //! file, comments included. The day ([`DAY_FILE`]) is written by the host
-//! after every change. Both are written temp file and rename, so a restart
-//! resumes the same day and the same rules. Anything unreadable is skipped
-//! with a warning: a day falls back to none until it reads
+//! after every change. Beside it goes the day's own record ([`RECORD_FILE`],
+//! [`crate::kept_day`]), with what the day file has no place for: an older
+//! build reads the day file and refuses a field it does not know, so that file
+//! never gains one. The day file goes first, so a crash between the two leaves
+//! a lock where either build finds it. All are written temp file and rename,
+//! so a restart resumes the same day and the same rules. Anything unreadable is
+//! skipped with a warning: a day is the other file's, or none until one reads
 //! (`unread_day.rs`); rules fall back to all off, and the lock
 //! says so ([`super::LockRulesState::Unreadable`]). A number too large to
 //! compute with reads as the shipped one, with a warning. Every load and save of
@@ -19,6 +23,7 @@
 //! own, so a build that predates it still reads the day.
 
 use crate::error::PaperError;
+use crate::kept_day::KeptDay;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
@@ -33,6 +38,9 @@ pub const RULES_FILE: &str = "trading-lock.toml";
 pub const LAST_GOOD_FILE: &str = "trading-lock.last-good.toml";
 /// The lock's day ledger, beside the rules.
 pub const DAY_FILE: &str = "trading-lock-day.toml";
+/// The day's own record, beside the day file ([`beside`] names it for a day
+/// kept elsewhere).
+pub const RECORD_FILE: &str = "trading-lock-day.record.toml";
 /// Present while an agent's loosening waits, naming the date it waits out.
 pub const WAIT_FILE: &str = "trading-lock-wait.toml";
 /// The MetaTrader execution bridge's kill-switch latch, beside the rules
@@ -116,12 +124,8 @@ fn one_line(error: &str) -> String {
 /// ([`PaperError::Unreadable`]), or it cannot be opened now
 /// ([`PaperError::Io`]).
 pub fn read_day(path: &Path) -> Result<Option<LockDay>, PaperError> {
-    use std::io::ErrorKind::{InvalidData, NotFound};
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == NotFound => return Ok(None),
-        Err(error) if error.kind() == InvalidData => return Err(PaperError::unreadable(error)),
-        Err(error) => return Err(PaperError::io(error)),
+    let Some(text) = read_text(path)? else {
+        return Ok(None);
     };
     match toml::from_str::<DayFile>(&text) {
         Ok(mut file) if file.version == DAY_VERSION => {
@@ -136,12 +140,39 @@ pub fn read_day(path: &Path) -> Result<Option<LockDay>, PaperError> {
     }
 }
 
-/// Whether the file at `path` marks an agent's loosening waiting out `day`.
-pub(super) fn waits(path: &Path, day: &LockDay) -> bool {
+/// The day's record; `None` without a file.
+///
+/// # Errors
+///
+/// As [`read_day`].
+pub fn read_record(path: &Path) -> Result<Option<KeptDay>, PaperError> {
+    let Some(text) = read_text(path)? else {
+        return Ok(None);
+    };
+    match KeptDay::from_text(&text) {
+        Ok(kept) => Ok(Some(kept)),
+        Err(error) => Err(PaperError::unreadable(one_line(error.message()))),
+    }
+}
+
+/// The text of a file of the day; `None` without a file.
+fn read_text(path: &Path) -> Result<Option<String>, PaperError> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == NotFound => Ok(None),
+        Err(error) if error.kind() == InvalidData => Err(PaperError::unreadable(error)),
+        Err(error) => Err(PaperError::io(error)),
+    }
+}
+
+/// Whether the file at `path` marks an agent's loosening waiting out the
+/// date `session_date`.
+pub(super) fn waits(path: &Path, session_date: &str) -> bool {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|text| toml::from_str::<WaitFile>(&text).ok())
-        .is_some_and(|file| day.session_date == file.session_date)
+        .is_some_and(|file| session_date == file.session_date)
 }
 
 /// Write `day` over the saved one.
@@ -170,13 +201,14 @@ pub fn save_rules(path: &Path, rules: &LockRules) -> Result<(), PaperError> {
     Ok(())
 }
 
-/// The host's one lock and the two files it is kept in.
+/// The host's one lock and the files it is kept in.
 #[derive(Debug)]
 pub struct HostedLock {
     /// The lock every tab's account is handed.
     pub handle: LockHandle,
     rules: PathBuf,
     day: PathBuf,
+    record: PathBuf,
     wait: PathBuf,
     /// Why the rules file did not read, while it is still there: kept
     /// aside before a save replaces it.
@@ -186,6 +218,8 @@ pub struct HostedLock {
     /// The saved day did not read and is still there: kept aside before a
     /// new date's day replaces it.
     day_to_keep: Cell<bool>,
+    /// The same of its record.
+    record_to_keep: Cell<bool>,
     /// The time told when the day that does not read was last read again.
     day_read_ms: Cell<Option<i64>>,
 }
@@ -194,12 +228,10 @@ impl HostedLock {
     /// The lock as its files left it: the rules wanted and the day saved.
     #[must_use]
     pub fn open(rules: PathBuf, day: PathBuf) -> Self {
-        let (saved, day_fault) = match read_day(&day) {
-            Ok(saved) => (saved, None),
-            Err(error) => (None, Some(error)),
-        };
+        let record = beside(&day, "record");
+        let (saved, day_fault) = or_fault(&day, read_day(&day));
+        let (kept, record_fault) = or_fault(&record, read_record(&record));
         let wait = day.with_file_name(WAIT_FILE);
-        let waits = saved.as_ref().is_some_and(|day| waits(&wait, day));
         let last_good = beside(&rules, "last-good");
         let mut unreadable = None;
         let mut lock = match read_rules(&rules) {
@@ -224,21 +256,20 @@ impl HostedLock {
                 lock
             }
         };
-        lock.wait = waits;
-        let day_to_keep = Cell::new(day_fault.is_some());
-        if let Some(error) = day_fault {
-            warn_unreadable(&day, &error.to_string());
-            lock.day_does_not_read(&format!("{}: {error}", day.display()));
-        }
+        lock.files.name(&day, &record);
+        lock.start(kept, [day_fault.as_ref(), record_fault.as_ref()]);
+        lock.wait = (lock.kept_day()).is_some_and(|day| waits(&wait, day.session_date()));
         let unreadable = RefCell::new(unreadable);
         Self {
             handle: LockHandle::new(lock),
             rules,
             day,
+            record,
             wait,
             unreadable,
             kept_aside: Cell::new(false),
-            day_to_keep,
+            day_to_keep: Cell::new(day_fault.is_some()),
+            record_to_keep: Cell::new(record_fault.is_some()),
             day_read_ms: Cell::new(None),
         }
     }
@@ -258,8 +289,10 @@ impl HostedLock {
 
     fn day_retry(&self) -> Option<DayRetry> {
         let lock = self.handle.0.borrow();
-        lock.since.as_ref().map(|_| DayRetry {
-            day: self.day.clone(),
+        let (day, record) = (lock.files.awaits_day(), lock.files.awaits_record());
+        (day || record).then(|| DayRetry {
+            day: day.then(|| self.day.clone()),
+            record: record.then(|| self.record.clone()),
             wait: self.wait.clone(),
             now_ms: lock.now_ms,
         })
@@ -267,7 +300,12 @@ impl HostedLock {
 
     /// Take what a [`DayRetry`] found.
     pub fn join_day(&self, read: DayRead) {
-        self.day_to_keep.set(matches!(read, DayRead::Unread(_)));
+        if let Some(day) = &read.day {
+            self.day_to_keep.set(day.unread());
+        }
+        if let Some(record) = &read.record {
+            self.record_to_keep.set(record.unread());
+        }
         self.handle.0.borrow_mut().join_day(read);
     }
 
@@ -279,8 +317,9 @@ impl HostedLock {
         if let Some(day) = self.handle.take_changed() {
             // A day not written here is saved once the file's place is free:
             // that counts as a change.
-            let held = self.day_retry().is_some();
+            let held = self.handle.0.borrow().files.holds_day();
             let mut saved = if held { Ok(()) } else { self.replace_day(&day) };
+            saved = saved.and(self.replace_record());
             if self.handle.0.borrow().wait {
                 let session_date = day.session_date;
                 saved = saved.and(write(&self.wait, &WaitFile { session_date }).map(drop));
@@ -311,6 +350,25 @@ impl HostedLock {
             self.day_to_keep.set(false);
         }
         save_day(&self.day, day)
+    }
+
+    /// Write the day's record over the saved one, as [`Self::replace_day`]
+    /// does, unless it waits.
+    fn replace_record(&self) -> Result<(), PaperError> {
+        let (text, now_ms) = {
+            let lock = self.handle.0.borrow();
+            let day = lock.kept_day().filter(|_| !lock.files.holds_record());
+            let Some(day) = day else { return Ok(()) };
+            let text = day
+                .to_text()
+                .map_err(|error| not_saved(&self.record, &error))?;
+            (text, lock.now_ms)
+        };
+        if self.record_to_keep.get() {
+            keep_aside(&self.record, now_ms)?;
+            self.record_to_keep.set(false);
+        }
+        write_text(&self.record, &text)
     }
 
     /// Write `rules` over the saved ones; a file that did not read is kept
@@ -394,6 +452,20 @@ fn not_kept_aside(path: &Path, error: &str) {
         action = "not_saved",
         "could not keep an unreadable trading lock file aside, so it was not replaced"
     );
+}
+
+/// What a file of the day held, or why it did not read, logged.
+fn or_fault<T>(
+    path: &Path,
+    read: Result<Option<T>, PaperError>,
+) -> (Option<T>, Option<PaperError>) {
+    match read {
+        Ok(value) => (value, None),
+        Err(error) => {
+            warn_unreadable(path, &error.to_string());
+            (None, Some(error))
+        }
+    }
 }
 
 /// Why a write did not land, as the lock keeps it.
