@@ -216,10 +216,14 @@ pub(crate) async fn feed_task(
     };
 
     loop {
-        // Commands first: a kept chart's seam is known before the first live
-        // print is judged against it. Trades last: they never run dry.
+        // Candle replies first: a command may answer into the same channel,
+        // which holds one. Commands before trades: a kept chart's seam is known
+        // before the first live print is judged against it.
         let flow = tokio::select! {
             biased;
+            Some((interval_ms, bars, slice)) = ohlcv_rx.recv() => {
+                feed.on_ohlcv_reply(interval_ms, bars, slice).await
+            }
             maybe_cmd = cmd_rx.recv() => feed.on_command(maybe_cmd).await,
             changed = connected_rx.changed() => match changed {
                 Ok(()) => {
@@ -231,9 +235,6 @@ pub(crate) async fn feed_task(
                 Err(_) => ControlFlow::Break(()),
             },
             Some((count, attempt)) = older_due.recv() => feed.load_older(count, attempt).await,
-            Some((interval_ms, bars, slice)) = ohlcv_rx.recv() => {
-                feed.on_ohlcv_reply(interval_ms, bars, slice).await
-            }
             maybe_trade = live_rx.recv() => match maybe_trade {
                 Some(trade) => feed.on_trade(trade).await,
                 None => ControlFlow::Break(()), // stream ended
@@ -382,8 +383,9 @@ impl BinanceLoop {
     }
 
     /// Fetch by id what traded between the opening history, or the kept chart
-    /// when none came, and `next`, the first live trade past it. They reach the chart as history. What the
-    /// venue does not return stays missing, and `next` marks it as a gap.
+    /// when none came, and `next`, the first live trade past it. They reach
+    /// the chart as history. What the venue does not return stays missing, and
+    /// `next` marks it as a gap.
     async fn close_opening_hole(&mut self, next: &Trade) -> ControlFlow<()> {
         let missing = self.continuity.missing_before(next);
         let Some(missing) = missing.filter(|ids| ids.end - ids.start <= OPENING_PRINTS as u64)
