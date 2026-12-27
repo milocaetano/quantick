@@ -46,8 +46,11 @@ const LOCKS: [(&str, &str, &str); 6] = [
     ),
     (
         "hangs in a builtin",
-        r#"lock("Joins", {}, (ask) => { for (;;) new Array(30000000).join("x"); });"#,
-        "JS_OUT_OF_",
+        r#"lock("Joins", {}, (ask) => {
+  const big = Array(1 << 16).fill("ab");
+  for (;;) big.join(",");
+});"#,
+        "JS_OUT_OF_TIME",
     ),
 ];
 

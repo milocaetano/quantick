@@ -69,10 +69,6 @@ type Answer = Result<Value, ScriptFault>;
 /// The engine alarms, strategies and indicators run their JavaScript on.
 #[must_use]
 pub fn script_runtime() -> &'static dyn ScriptRuntime {
-    static SCRIPTS: Deadlined = Deadlined {
-        abandoned: &ABANDONED,
-        in_line: true,
-    };
     &SCRIPTS
 }
 
@@ -81,10 +77,6 @@ pub fn script_runtime() -> &'static dyn ScriptRuntime {
 /// dropped, never run in line: the caller's thread is the one orders go from.
 #[must_use]
 pub fn lock_script_runtime() -> &'static dyn ScriptRuntime {
-    static LOCKS: Deadlined = Deadlined {
-        abandoned: &LOCKS_ABANDONED,
-        in_line: false,
-    };
     &LOCKS
 }
 
@@ -96,6 +88,16 @@ struct Deadlined {
     /// Whether a detached job runs in line when the OS starts no thread.
     in_line: bool,
 }
+
+static SCRIPTS: Deadlined = Deadlined {
+    abandoned: &ABANDONED,
+    in_line: true,
+};
+
+static LOCKS: Deadlined = Deadlined {
+    abandoned: &LOCKS_ABANDONED,
+    in_line: false,
+};
 
 fn host(message: String) -> ScriptFault {
     ScriptFault::Host { message }

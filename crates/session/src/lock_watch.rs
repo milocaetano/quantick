@@ -78,6 +78,7 @@ impl LockAsks {
         if questions.is_empty() {
             return;
         }
+        let before = self.waiting.len();
         let step = account.symbol_money().map(|money| money.size_step);
         let prints = Prints::of(chart.trades(), chart.print_ranges());
         self.waiting
@@ -90,7 +91,7 @@ impl LockAsks {
         // The watch says of these that they were not asked, and never reads
         // their prints.
         let spare = self.waiting.len().saturating_sub(MAX_WAITING);
-        for asked in &mut self.waiting[..spare] {
+        for asked in &mut self.waiting[before.saturating_sub(MAX_WAITING)..spare] {
             asked.prints = Prints::default();
         }
     }
