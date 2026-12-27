@@ -162,10 +162,10 @@ def crash_after_crash_leaves_one():
 
 def it_never_dials_the_next_app():
     desk = a_desk()
-    pid = left_behind(desk)
+    left_behind(desk)
     app = App(desk).meet()  # its own bridge dials it, and only that one
     reply = app.ask(type="halt", accounts=[])
-    check("the new app is served by its own bridge", reply["halted"] and pid in desk.connected, reply)
+    check("the new app is served by its own bridge", reply["halted"], reply)
     app.die()
 
 
@@ -198,8 +198,8 @@ def the_one_left_behind_killed_while_it_sends(delay):
     let_fill(desk)
     wait_for(lambda: killed, "it to be killed")
     app = App(desk).meet()
-    refused = app.close_position() if delay else {}
-    check("a close beside the dead one's is refused", not delay or "already closing" in refused["error"], refused)
+    refused = app.close_position() if delay > 1 else {}
+    check("a close beside the dead one's is refused", delay <= 1 or "already closing" in refused["error"], refused)
     wait_for(desk.flat, "flat")
     time.sleep(delay + 0.2)
     check(f"killed while sending, fills after {delay} s: closed once", killed == [old] and len(closes(desk)) == 1 and not desk.turned, desk.sent)
@@ -311,7 +311,8 @@ def two_left_behind(first_hangs):
     desk.sent.clear()
     time.sleep(0.5)
     check("only one of them sends", len(desk.senders()) == 1, desk.senders())
-    if first_hangs:
+    if first_hangs and len(desk.connected) == 2:
+        # Else the first saw the second's quantick still alive, and ended.
         freeze(min(desk.senders()))
     let_fill(desk)
     wait_for(desk.flat, "flat")
@@ -362,6 +363,113 @@ def a_damaged_file_says_nothing(text):
     since = time.monotonic()
     check("by hand", app.close_position()["retcode"] == 10009 and time.monotonic() - since < REST / 4, desk.sent)
     app.die()
+
+
+def the_next_bridge_while_a_close_fills(how, delay, positions):
+    """However the one before ended, also with no time for a last word."""
+    desk = a_desk(delay, **{f"S{n}": 2.0 for n in range(positions)})
+    app = App(desk).meet()
+    desk.halt()
+    wait_for(lambda: closes(desk), "a close")
+    if how == "quantick is closed":
+        app.ask(type="end_bridge")
+    elif how == "the bridge is killed":
+        end(app.bridge)
+    app.die()
+    desk.orders[950] = "S0"
+    after = App(desk).meet()
+    since = time.monotonic()
+    wait_for(lambda: not desk.orders, "the working order cancelled")
+    check(f"{how}: a working order is cancelled at once", time.monotonic() - since < REST / 4, time.monotonic() - since)
+    wait_for(desk.flat, "flat")
+    time.sleep(delay + 0.2)
+    check(f"{how}, fills after {delay} s: closed once each", len(closes(desk)) == positions and not desk.turned, desk.sent)
+    after.die()
+
+
+def the_file_tells_nobody_whose_account_it_is():
+    desk = a_desk()
+    desk.halt()
+    app = App(desk).meet()
+    wait_for(desk.flat, "flat")
+    app.die()
+    folder = Path(leftover.Place().folder)
+    files = []
+    for name in os.listdir(folder):
+        file = os.open(folder / name, os.O_RDONLY)
+        files.append((name, os.read(file, 256)))
+        os.close(file)
+    login, server = str(desk.account["login"]), desk.account["server"]
+    check("neither login nor server", files and not any(login in f"{f}" or server in f"{f}" for f in files), files)
+
+
+def quantick_dies_in_the_middle_of_a_pass():
+    """The rest of it is for whoever comes next, not for both."""
+    desk = a_desk(0.3, **{f"S{n}": 2.0 for n in range(6)})
+    desk.answers_after = 0.25
+    app = App(desk).meet()
+    desk.halt()
+    wait_for(lambda: closes(desk), "the first close")
+    app.die()
+    after = App(desk).meet()
+    wait_for(desk.flat, "flat")
+    time.sleep(0.5)
+    check("each closed once", len(closes(desk)) == 6 and not desk.turned, desk.sent)
+    after.die()
+
+
+def a_quantick_that_lives_for_a_moment_beside_one_left_behind():
+    """It closes and is gone before the one left behind looks again."""
+    desk = a_desk(0.5)
+    old = left_behind(desk)
+    freeze(old)
+    let_fill(desk)
+    app = App(desk).meet()
+    wait_for(lambda: closes(desk), "its close")
+    end(app.bridge)
+    app.die()
+    freeze(old, thaw=True)
+    wait_for(desk.flat, "flat")
+    time.sleep(0.7)
+    check("closed once", len(closes(desk)) == 1 and not desk.turned, desk.sent)
+    end(old)
+
+
+def a_quantick_that_dies_as_it_starts():
+    desk = a_desk()
+    desk.halt()
+    app = App(desk)
+    app.die()
+    wait_for(desk.flat, "flat")
+    check("closed once", len(closes(desk)) == 1 and not desk.turned, desk.sent)
+
+
+def two_quanticks_die_with_a_close_on_its_way():
+    for first in (0, 1):
+        desk = a_desk(0.5)
+        apps = [App(desk).meet(), App(desk).meet()]
+        desk.blind = {apps[1 - first].bridge}
+        desk.halt()
+        wait_for(lambda: closes(desk), "a close")
+        for app in apps[::-1] if first else apps:
+            app.die()
+        desk.blind = set()
+        wait_for(desk.flat, "flat")
+        time.sleep(1.2)
+        check(f"both gone, {first} had sent: closed once", len(closes(desk)) == 1 and not desk.turned, desk.sent)
+
+
+def a_terminal_that_answers_slowly_is_not_gone():
+    desk = a_desk()
+    pid = left_behind(desk)
+    desk.answers_after = 1.3  # longer than a terminal may be away
+    desk.sent.clear()
+    wait_for(lambda: desk.sent, "a slow send")
+    time.sleep(1.6)
+    check("still there", pid in desk.connected)
+    desk.answers_after = 0.0
+    let_fill(desk)
+    wait_for(desk.flat, "flat")
 
 
 def the_holder_killed_before_its_close_was_taken():
@@ -419,6 +527,7 @@ def an_app_that_takes_its_secret_along_as_it_crashes():
     app = App(desk).meet()
     (desk.folder / "secret").unlink()
     app.ask(type="hang_up")
+    time.sleep(0.5)
     app.die()
     let_fill(desk)
     wait_for(desk.flat, "flat")
@@ -467,14 +576,36 @@ def closing_the_app_ends_it(launcher):
     app.die()
 
 
+def test_a_file_that_cannot_be_written_holds_no_close_back():
+    place = leftover.Place(str(FOLDER / "unit"))
+    place.take(("a", "b", 1))
+    with place.closing():
+        pass
+    sent = place.read()["sent"]
+    with place.closing() as refused:
+        check("said before it", place.read()["sent"] >= sent)
+        refused.append(1)
+    check("refused: as it was", place.read()["sent"] == sent, place.read())
+    os.close(place.file)
+    done = []
+    with place.closing() as refused:
+        done.append("sent")
+        refused.append(1)
+    check("sent all the same", done == ["sent"])
+
+
 CASES = [
     (a_resume_right_after_a_refused_close_leaves_nothing_behind,), (one_bridge_alone_waits_for_a_close_asked_for_no_longer_than_before,),
-    (an_app_that_takes_its_secret_along_as_it_crashes,), (without_a_usable_file_all_is_as_before,), *((a_damaged_file_says_nothing, text) for text in (b'{"sent": [', b'{"pid": 1, "started": 1, "sent": "x", "at": 0}')),
+    (an_app_that_takes_its_secret_along_as_it_crashes,), (without_a_usable_file_all_is_as_before,), *((a_damaged_file_says_nothing, text) for text in (b'{"sent": [', b'{"pid": 1, "started": 1, "sent": "x", "at": 0}', b"x" * 4000)),
     (latched_it_flattens_then_ends,), (not_latched_it_ends_at_once,), (the_price_bridge_ends_with_the_app,),
     (one_whose_output_nobody_reads_goes_on_and_ends_though_the_app_lives,), (a_resume_ends_it_and_leaves_the_position,),
     (a_terminal_that_is_gone_ends_it,), (it_waits_for_the_other_account_the_halt_names,), (crash_after_crash_leaves_one,),
     (it_never_dials_the_next_app,), (the_holder_killed_before_its_close_was_taken,), (two_accounts_do_not_wait_for_each_other,),
     (resumed_while_the_old_ones_close_is_on_its_way,), (a_close_that_vanished_is_sent_again_after_the_wait,),
+    *((the_next_bridge_while_a_close_fills, how, delay, positions) for how in ("quantick is closed", "the bridge is killed", "quantick is killed")
+      for delay, positions in ((0.0, 1), (1.2, 1), (1.2, 4))), (the_file_tells_nobody_whose_account_it_is,),
+    (a_quantick_that_lives_for_a_moment_beside_one_left_behind,), (a_quantick_that_dies_as_it_starts,),
+    (quantick_dies_in_the_middle_of_a_pass,), (two_quanticks_die_with_a_close_on_its_way,), (a_terminal_that_answers_slowly_is_not_gone,),
     (beside_a_quantick_that_lives_it_ends,), (one_left_behind_with_another_magic_is_no_reason_to_end,), (two_left_behind, False),
     *((an_old_and_a_new_bridge, delay) for delay in (0.0, 0.15, 0.4)),
     *((the_one_left_behind_killed_while_it_sends, delay) for delay in (0.0, 0.3, 1.5) * 2),

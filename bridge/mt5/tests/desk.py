@@ -60,6 +60,8 @@ class Desk:
         #: Every close and cancel taken, by the process that sent it.
         self.sent: list[tuple[int, dict]] = []
         self.turned = self.refuses = False
+        #: How long the terminal takes to answer a send.
+        self.answers_after = 0.0
         self.running = True
         #: Bridges whose terminal answers nothing any more.
         self.blind: set[int] = set()
@@ -166,6 +168,7 @@ class Desk:
                 volume = trade["volume"] if trade["type"] == 0 else -trade["volume"]
                 self.due.append((time.monotonic() + self.delay, trade["symbol"], volume))
         self.on_send(pid)
+        time.sleep(self.answers_after)
         return {"retcode": code, "comment": "", "order": 0, "deal": 0, "volume": 0.0, "price": 0.0}
 
 

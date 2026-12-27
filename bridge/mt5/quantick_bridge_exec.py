@@ -126,6 +126,8 @@ STATE_HEARTBEAT_S = 2.0
 #: seconds between two looks. Only the reading is repeated, never the send.
 ACCOUNT_LOOKS = 3
 ACCOUNT_LOOK_S = 0.1
+#: How long a quantick that crashes may take to be gone, once its secret is.
+CRASH_S = 10.0
 
 #: The request types this channel answers.
 REQUEST_TYPES = ("watch", "submit", "cancel", "modify", "sltp", "close", "halt", "resume")
@@ -450,7 +452,7 @@ class ExecSession(TransportMixin):
             trade[key] = round(max(snapped, 1) * tick, digits)
 
     def send_order(self, request_id: str, trade_request: dict) -> dict:
-        result = self.terminal.order_send(trade_request)
+        result = self.kill.noted(self.terminal, trade_request)
         if result is None:
             code, message = self.terminal.last_error()
             return {
@@ -886,6 +888,7 @@ def main() -> int:
     kill.place = Place()
     # A line nobody reads must not end a latched sweep half way.
     Output.keep_on = lambda: kill.latched
+    kill.refresh()
     try:
         # Every way round logs before it dials, so a quantick that is gone is
         # noticed before a later one could be served.
@@ -901,6 +904,10 @@ def main() -> int:
                     reason=str(error),
                     hint="start the bridge with the path quantick logged as MT5_EXEC_SECRET_PUBLISHED",
                 )
+                deadline = time.monotonic() + CRASH_S
+                while kill.latched and not Output.lost and time.monotonic() < deadline:
+                    time.sleep(ACCOUNT_LOOK_S)
+                    log("EXEC_QUANTICK_LEAVING", action="end_or_go_on_flattening")
                 if Output.lost:
                     break
                 return 2

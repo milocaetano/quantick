@@ -1,14 +1,19 @@
-"""The bridge a latched kill switch leaves behind when quantick dies, and how a
-later bridge takes the account over from it.
+"""What the bridges of one account and magic tell each other, and the bridge a
+latched kill switch leaves behind when quantick dies.
 
-Two closes of one position turn it, so only one of them may send. A file per
-account and magic says which, by locks that the system frees when a process
-ends. A bridge with its quantick holds a slot of it and does nothing else for
-the file. One left behind locks every slot around each send: it cannot once
-another bridge has one, and ends.
+Two closes of one position turn it. So a bridge that is halted writes the time
+of each close into a file before it sends it, and the next one, however soon it
+starts, waits until that close can no longer fill.
+
+Only one bridge left behind may send, and none beside one with its quantick.
+Locks on the same file say so, which the system frees when a process ends. A
+bridge with its quantick holds a slot and never waits for another such bridge.
+One left behind locks every slot around each send: it cannot once another bridge
+has one, and ends.
 """
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -56,22 +61,21 @@ class Place:
         #: Since when another holds the lock wanted, and what it had written.
         self.stuck: tuple[float, dict] | None = None
 
-    def take(self, who: tuple) -> bool:
-        """Take a slot. False while a bridge left behind is in the middle of a
-        send: for as long as a close may take to fill, then it hangs and is
-        ended. If the file cannot be used, this bridge goes on without."""
+    def take(self, who: tuple) -> None:
+        """Take a slot. Until a bridge left behind is out of the middle of a
+        send, what it closes counts as on its way: for as long as a close may
+        take to fill, then it hangs and is ended. If the file cannot be used,
+        this bridge goes on without."""
         if self.who == who and self.held is not None:
-            return True
+            return
         try:
             self.open(who)
             if not self.got(range(SLOTS_AT, SLOTS_AT + SLOTS)):
                 self.until = self.stuck[0] + base.UNSEEN_REST_S
-                return False
         except OSError as error:
             if not self.alone:
-                log("EXEC_KILL_SWITCH_ALONE", folder=self.folder, reason=str(error), action="go_on")
+                log("EXEC_KILL_SWITCH_ALONE", reason=type(error).__name__, errno=error.errno, action="go_on")
             self.alone = True
-        return True
 
     def work(self, who: tuple) -> bool:
         """For a bridge left behind: whether it is the only one. `Over` once a
@@ -80,7 +84,9 @@ class Place:
         if self.held is None and not self.got([ONLY_AT]):
             return False
         with self:
-            self.write()
+            # One may have come, sent a close and gone since the last look.
+            self.learn()
+            self.write(self.said(self.read().get("sent", 0.0)))
         return True
 
     def open(self, who: tuple) -> None:
@@ -111,12 +117,20 @@ class Place:
             if now >= deadline:
                 return False
             time.sleep(0.01)
-        self.held, self.stuck, said = at, None, self.read()
-        if said.get("pid") != self.me["pid"] or said.get("started") != self.me["started"]:
+        self.held, self.stuck = at, None
+        self.learn()
+        return True
+
+    def mine(self, said: dict) -> bool:
+        return said.get("pid") == self.me["pid"] and said.get("started") == self.me["started"]
+
+    def learn(self) -> None:
+        """Until when the last close by another bridge may still fill."""
+        said = self.read()
+        if not self.mine(said):
             age = time.time() - said.get("sent", 0.0)
             recent = abs(age) < base.UNSEEN_REST_S  # below 0 the clock was set back
             self.until = time.monotonic() + base.UNSEEN_REST_S - max(age, 0.0) if recent else 0.0
-        return True
 
     def lock(self, at: int, size: int = 1, free: bool = False) -> bool:
         """Lock or free bytes; False while another process has one of them."""
@@ -140,26 +154,47 @@ class Place:
     def __exit__(self, *_) -> None:
         self.lock(SLOTS_AT, SLOTS, free=True)
 
-    def read(self) -> dict:
+    def raw(self) -> bytes:
         os.lseek(self.file, 0, os.SEEK_SET)
+        return os.read(self.file, 256)
+
+    def read(self) -> dict:
         try:
-            said = json.loads(os.read(self.file, 512))
+            said = json.loads(self.raw())
             whole = {key: int(said[key]) for key in ("pid", "started")}
             return {**whole, **{key: float(said[key]) for key in ("sent", "at")}}
         except (ValueError, TypeError, LookupError, OverflowError):
             return {}
 
-    def write(self, sent: float | None = None) -> None:
-        """This process works here, and when the last close was sent."""
-        sent = self.read().get("sent", 0.0) if sent is None else sent
-        os.lseek(self.file, 0, os.SEEK_SET)
-        os.write(self.file, json.dumps({**self.me, "sent": sent, "at": time.time()}).ljust(256).encode())
+    def said(self, sent: float) -> bytes:
+        """This process, when a close was last sent, and that it still works."""
+        return json.dumps({**self.me, "sent": sent, "at": time.time()}).encode()
 
-    def leave(self, closing: dict) -> None:
-        """Quantick is gone: say what is on its way, then give up the slot."""
+    def write(self, text: bytes) -> None:
+        """A file that cannot be written holds no close back."""
+        with contextlib.suppress(OSError):
+            os.lseek(self.file, 0, os.SEEK_SET)
+            os.write(self.file, text.ljust(256))
+
+    @contextlib.contextmanager
+    def closing(self):
+        """Around a close: says before it that one goes out now. Yields a list;
+        with anything in it the close was refused, and what stood there before
+        stands again."""
+        refused: list = []
+        before = mine = None
+        with contextlib.suppress(OSError):
+            if self.held is not None:
+                before, mine = self.raw(), self.said(time.time())
+                self.write(mine)
+        yield refused
+        with contextlib.suppress(OSError):
+            if refused and before is not None and self.raw().rstrip() == mine:
+                self.write(before)
+
+    def leave(self) -> None:
+        """Quantick is gone: give up the slot."""
         if self.held is not None:
-            last = max((time.time() - time.monotonic() + close.since for close in closing.values()), default=0.0)
-            self.write(max(last, self.read().get("sent", 0.0)))
             self.lock(self.held, free=True)
             self.held = None
 
@@ -169,6 +204,7 @@ class Leftover(base.KillSwitch):
 
     def __init__(self, kill: base.KillSwitch) -> None:
         self.__dict__ = kill.__dict__
+        self.left_behind = True
         # By account, the first and the last look that found nothing of its own
         # there, with none between that did.
         self.flat: dict[tuple, list[float]] = {}
@@ -185,18 +221,15 @@ class Leftover(base.KillSwitch):
         else:
             self.flat.setdefault(book[:2], [time.monotonic(), 0.0])[1] = time.monotonic()
 
+    def still(self, terminal, here: dict, orders: list, positions: list) -> bool:
+        """Also whether no other bridge was here since this pass began."""
+        return super().still(terminal, here, orders, positions) and self.place.mine(self.place.read())
+
     def send(self, terminal, trade: dict, what: str) -> tuple[int | None, int]:
         with self.place:
             if self.resumed():
                 raise Over
-            before = self.place.read().get("sent", 0.0)
-            if what == "close":
-                self.place.write(time.time())
-            retcode, order = base.KillSwitch.send(terminal, trade, what)
-            if what == "close":
-                taken = order or retcode is None or retcode in base.TAKEN + base.UNCLEAR
-                self.place.write(time.time() if taken else before)
-        return retcode, order
+            return super().send(terminal, trade, what)
 
     def resumed(self) -> bool:
         """The halt file was there and is gone."""
@@ -218,11 +251,11 @@ def outlive_app(kill: base.KillSwitch, terminal) -> None:
     if not kill.latched or kill.place is None:
         return
     try:
-        kill.place.leave(kill.closing)
-        left, seen = Leftover(kill), time.monotonic()
-        while not (left.resumed() or left.is_flat()) and time.monotonic() - seen < TERMINAL_GONE_S:
-            if terminal.terminal_info() is not None:
-                seen = time.monotonic()
+        kill.place.leave()
+        left, away = Leftover(kill), 0
+        # Looks are counted, not time: one slow answer is no closed terminal.
+        while not (left.resumed() or left.is_flat()) and away * POLL_S < TERMINAL_GONE_S:
+            away = away + 1 if terminal.terminal_info() is None else 0
             left.refresh()
             left.sweep(terminal)
             time.sleep(POLL_S)

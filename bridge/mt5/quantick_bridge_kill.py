@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass
 from decimal import Decimal
 
-from quantick_bridge_core import const, log
+from quantick_bridge_core import Output, const, log
 
 #: The defaults of `magic` and `deviation_points` in `[broker.metatrader]`.
 DEFAULT_MAGIC = 7_710_001
@@ -99,16 +99,19 @@ class KillSwitch:
         self.cancel_fails: dict[str, int] = {}
         # By ticket, since when an order is listed though its cancel was taken.
         self.cancelled: dict[int, float] = {}
-        # Where bridges left behind by a dead quantick are met; None: nowhere.
+        # What the next bridge of the account is told; None: nothing.
         self.place = None
+        self.left_behind = False
 
     def meet(self, here: dict) -> bool:
-        """Tell a bridge left behind that this one is here: it ends. False
-        while that one is in the middle of a send."""
-        return self.place is None or self.place.take((here["login"], here["server"], self.magic))
+        """Learn, once, of the last close sent on this account before this
+        bridge started, and end one left behind. Whether this one may sweep."""
+        if self.place is not None:
+            self.place.take((here["login"], here["server"], self.magic))
+        return True
 
     def handover(self) -> bool:
-        """Whether a close by a bridge left behind may still fill."""
+        """Whether a close by the bridge before this one may still fill."""
         return self.place is not None and time.monotonic() < self.place.until
 
     def inherit(self, book: tuple, positions) -> None:
@@ -416,19 +419,31 @@ class KillSwitch:
         ours = getattr(order, "comment", "") == COMMENT
         return named in (int(position.ticket), int(getattr(position, "identifier", 0))) if named else ours
 
-    @staticmethod
-    def still(terminal, here: dict, orders: list, positions: list) -> bool:
+    def still(self, terminal, here: dict, orders: list, positions: list) -> bool:
         """Whether the account swept is still the one logged in. One that
-        cannot be read is not: nothing is sent on a guess."""
+        cannot be read is not: nothing is sent on a guess. With quantick gone
+        since the last send, the bridge left behind goes on, not this pass."""
+        if Output.lost and not self.left_behind:
+            return False
         now = account_of(terminal)
         if now != here:
             left = {"orders": [int(o.ticket) for o in orders], "positions": [int(p.ticket) for p in positions]}
             log("EXEC_KILL_SWITCH_PAUSED", reason="account_unread" if now is None else "account_changed", left=left, action="retry")
         return now == here
 
-    @staticmethod
-    def send(terminal, trade: dict, what: str) -> tuple[int | None, int]:
-        result = terminal.order_send(trade)
+    def noted(self, terminal, trade: dict):
+        """Send, but tell the next bridge first when a halted one closes: it
+        waits as long as this may fill, however this process ends."""
+        if self.place is None or not self.latched or trade["action"] != const(terminal, "TRADE_ACTION_DEAL", 1):
+            return terminal.order_send(trade)
+        with self.place.closing() as refused:
+            result = terminal.order_send(trade)
+            if result is not None and not int(result.order) and int(result.retcode) not in TAKEN + UNCLEAR:
+                refused.append(result)
+        return result
+
+    def send(self, terminal, trade: dict, what: str) -> tuple[int | None, int]:
+        result = self.noted(terminal, trade)
         retcode = None if result is None else int(result.retcode)
         comment = str(terminal.last_error()) if result is None else str(result.comment)
         ticket = trade.get("order", trade.get("position"))
