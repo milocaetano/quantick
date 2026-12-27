@@ -1020,7 +1020,7 @@ fn every_bracket_door_refuses_a_stripped_stop_and_lets_a_tighter_one_through() {
                 let bracket = Bracket::whole(stop, Some(Decimal::from(110)));
                 let events =
                     account.apply_strategy_command(Command::SetOrderBracket { id, bracket });
-                let blocked = VenueEvent::Rejected(RejectReason::Blocked(STRATEGY_ENTRY_LOCKED));
+                let blocked = VenueEvent::Rejected(RejectReason::Blocked(STRATEGY_STOP_LOCKED));
                 assert_eq!(events == [blocked], stop.is_none(), "{events:?}");
             },
             TYPED,
@@ -1182,6 +1182,101 @@ fn a_whole_stop_beside_rungs_is_still_read_and_judged() {
     );
     let widened = account.set_position_bracket(Some(Decimal::from(85)), None);
     assert_eq!(widened.err().map(|refusal| refusal.rule), Some(Stop));
+}
+
+/// However the stops are held and whoever moves them, a stop taken off or moved
+/// past the rule is refused, and any other edit goes.
+#[test]
+fn a_strategys_bracket_and_a_stack_of_ladders_are_judged_as_one_stop_by_hand() {
+    // Two entries of three contracts, each contract with its stop: more than one
+    // bracket holds.
+    let stops_of = |side: Side, stops: [i64; 3]| {
+        let part = |stop: i64| quantick_trading::ExitPart {
+            quantity: Some(Decimal::ONE),
+            stop_loss: Some(Decimal::from(if side == Side::Buy {
+                stop
+            } else {
+                200 - stop
+            })),
+            take_profit: None,
+        };
+        Bracket::ladder(&stops.map(part)).expect("three parts")
+    };
+    let rows = [
+        ("removed", None, None, false),
+        ("removed, a target set", None, Some(110), false),
+        ("past the rule", Some(50), None, false),
+        ("farther, within the rule", Some(92), None, true),
+        ("tighter", Some(97), Some(110), true),
+    ];
+    for (name, stop, target, goes) in rows {
+        for (shape, by_strategy) in [
+            ("one stop", false),
+            ("one stop", true),
+            ("six stops", false),
+            ("six stops", true),
+        ] {
+            for (side, mode) in [
+                (Side::Buy, LockMode::Refuse),
+                (Side::Sell, LockMode::Refuse),
+                (Side::Buy, LockMode::Warn),
+            ] {
+                let name = format!("{name}, {shape}, by strategy {by_strategy}, {side:?} {mode:?}");
+                let dir = ScratchDir::new("account-lock-strategy-bracket");
+                let mut rules = LockRules {
+                    mode,
+                    ..LockRules::default()
+                };
+                rules.stop.enabled = true;
+                rules.stop.max_points_per_contract = Decimal::TEN;
+                let (mut account, _lock) = account_under(&dir, rules);
+                let at = |level: i64| {
+                    Decimal::from(if side == Side::Buy {
+                        level
+                    } else {
+                        200 - level
+                    })
+                };
+                let bracket = if shape == "one stop" {
+                    Bracket::whole(Some(at(95)), None)
+                } else {
+                    stops_of(side, [95, 96, 97])
+                };
+                let entry = OrderIntent::market(side, Decimal::from(3)).with_bracket(bracket);
+                account.try_place_intent(entry).expect("within the rule");
+                if shape == "six stops" {
+                    let limit = OrderIntent::limit(side, Decimal::from(3), at(99));
+                    let limit = limit.with_bracket(stops_of(side, [93, 94, 95]));
+                    account.try_place_intent(limit).expect("within the rule");
+                }
+                account.on_trade(&print(1, 100));
+                account.on_trade(&print(2, if side == Side::Buy { 98 } else { 102 }));
+                let stops = |account: &PaperAccount| {
+                    let whole = account.venue().position().expect("held").stop_loss;
+                    (whole, account.working_orders().len())
+                };
+                let before = stops(&account);
+                let _ = account.take_toast();
+                let (stop, target) = (stop.map(at), target.map(at));
+                let answered = if by_strategy {
+                    let events = account.apply_strategy_command(Command::SetBracket {
+                        stop_loss: stop,
+                        take_profit: target,
+                    });
+                    let refused = RejectReason::Blocked(STRATEGY_STOP_LOCKED);
+                    events != [VenueEvent::Rejected(refused)]
+                } else {
+                    account.set_position_bracket(stop, target).is_ok()
+                };
+                assert_eq!(answered, goes || mode == LockMode::Warn, "{name}");
+                let after = if answered { (stop, 0) } else { before };
+                assert_eq!(stops(&account), after, "{name}");
+                let toast = account.take_toast().unwrap_or_default();
+                let warned = toast.contains("lock warning");
+                assert_eq!(warned, !goes && mode == LockMode::Warn, "{name}: {toast}");
+            }
+        }
+    }
 }
 
 /// A chart drag of the open position's legs meets the same loosen-only

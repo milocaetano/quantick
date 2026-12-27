@@ -12,10 +12,10 @@
 //! alone: no pause or day loss stands in the way of protection. A working
 //! entry's stop is measured from the order's price
 //! (`PaperAccount::lock_rebracket`), the open position's from its average
-//! entry: set as one bracket from the card or a chart drag of its legs
-//! (`PaperAccount::lock_position_stop`), or a ladder's own stop moved by its
-//! price (`PaperAccount::lock_moved_leg`). A tighter stop and a target never
-//! ask.
+//! entry: set as one bracket from the card, a chart drag of its legs or an
+//! armed strategy (`PaperAccount::lock_position_stop`), or a ladder's own stop
+//! moved by its price (`PaperAccount::lock_moved_leg`). A tighter stop and a
+//! target never ask.
 //!
 //! An entry over the size the lock allows goes at that size ([`Admit`]); a
 //! working order's reprice cannot
@@ -39,6 +39,11 @@ use crate::trading_lock::{
 
 /// Why an armed strategy's entry is refused while the trading lock stands.
 pub const STRATEGY_ENTRY_LOCKED: &str = "the trading lock refuses new entries";
+
+/// Why a strategy's new stop is refused: removed, or farther than the trading
+/// lock's stop rules allow.
+pub const STRATEGY_STOP_LOCKED: &str =
+    "the trading lock refuses to remove this stop or move it there";
 
 /// Why Reverse is off: it is sized on the position shown, which an order or a
 /// close still on its way is about to change.
@@ -431,51 +436,25 @@ impl PaperAccount {
             return Ok(Admit::whole(Decimal::ZERO));
         };
         let away = Away::Losing(open.side, open.avg_price);
-        let to = Bracket::whole(bracket.stop_loss(), None);
-        // A whole stop the position holds covers every rung; without one,
-        // the rungs are what guards it.
-        let from = match open.stop_loss {
-            Some(_) => Bracket::whole(open.stop_loss, None),
-            None => self.position_bracket(open),
-        };
-        let question = self.position_stop_question(bracket);
-        let admit = if loosens(&from, &to, away) {
-            self.judge_held_stop(open, stop_points(&to, away))?
-        } else {
-            Admit::whole(open.quantity)
-        };
-        Ok(Admit { question, ..admit })
-    }
-
-    /// A strategy's edit of the open position's bracket: the lock never judges
-    /// it, and a loosened stop still raises its question.
-    pub(super) fn strategy_bracket(&self, bracket: &Bracket) -> Admit {
-        Admit {
-            question: self.position_stop_question(bracket),
-            ..Admit::whole(Decimal::ZERO)
-        }
-    }
-
-    /// The question of giving the open position `bracket`, when that loosens
-    /// its stop. Measured from the stops working, as a bracket holds no more
-    /// than [`quantick_trading::MAX_EXIT_PARTS`] of them.
-    fn position_stop_question(&self, bracket: &Bracket) -> Option<Box<LockQuestion>> {
-        let open = (self.venue().position()).filter(|_| self.lock_questions.on)?;
-        let away = Away::Losing(open.side, open.avg_price);
+        // A whole stop the position holds covers every rung; without one, the
+        // farthest rung is what guards it, however many there are.
         let legs = self.venue().working_orders().iter();
         let stops = legs.filter(|leg| leg.role == OrderRole::StopLoss);
         let farthest = (stops.filter_map(|leg| leg.price)).max_by_key(|stop| away.of(*stop));
         let from = Bracket::whole(open.stop_loss.or(farthest), None);
-        if !loosens(&from, &Bracket::whole(bracket.stop_loss(), None), away) {
-            return None;
+        let to = Bracket::whole(bracket.stop_loss(), None);
+        if !loosens(&from, &to, away) {
+            return Ok(Admit::whole(open.quantity));
         }
-        self.lock_question(
+        let mut admit = self.judge_held_stop(open, stop_points(&to, away))?;
+        admit.question = self.lock_question(
             QuestionKind::StopLoosened(BracketTarget::Position),
             open.side,
             (open.quantity, open.quantity),
             open.avg_price,
             bracket,
-        )
+        );
+        Ok(admit)
     }
 
     fn judge_entry(
