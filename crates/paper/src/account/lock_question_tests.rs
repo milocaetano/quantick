@@ -66,7 +66,7 @@ fn every_door_asks_once_with_its_kind_side_and_quantities() {
     let order_stop = |id| QuestionKind::StopLoosened(BracketTarget::Order(id));
     let position_stop = |_: OrderId| STOP_LOOSENED;
     type Kind = fn(OrderId) -> QuestionKind;
-    let cases: [(&str, Door, Kind, Side, i64); 14] = [
+    let cases: [(&str, Door, Kind, Side, i64); 17] = [
         (
             "a market buy",
             |account| account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)),
@@ -207,6 +207,38 @@ fn every_door_asks_once_with_its_kind_side_and_quantities() {
             position_stop,
             Buy,
             2,
+        ),
+        (
+            "the position's stop dragged farther",
+            |account| {
+                let stop = Some(Decimal::from(90));
+                account.amend_leg(BracketTarget::Position, Leg::StopLoss, stop);
+                true
+            },
+            position_stop,
+            Buy,
+            2,
+        ),
+        (
+            "a resting order's rung dragged farther",
+            |account| {
+                let id = buy_limit(account);
+                account.amend_rung(id, 0, Leg::StopLoss, Some(Decimal::from(80)));
+                true
+            },
+            order_stop,
+            Buy,
+            1,
+        ),
+        (
+            "a resting order's stop loosened by a strategy",
+            |account| {
+                let (id, bracket) = (buy_limit(account), whole(None, 110));
+                by_strategy(account, Command::SetOrderBracket { id, bracket })
+            },
+            order_stop,
+            Buy,
+            1,
         ),
     ];
     for (name, door, kind, side, quantity) in cases {
@@ -510,6 +542,104 @@ fn a_ladders_stops_are_the_positions_and_never_entries() {
     let working = asked.working.expect("read");
     assert_eq!(working.len(), 1, "the buy limit alone: {working:?}");
     assert_eq!(working[0].price, Some(Decimal::from(90)));
+}
+
+/// A ladder's own stops are working orders the chart drags by their price:
+/// one moved away asks as the position's stop does, any other move never.
+#[test]
+fn a_ladders_own_stop_asks_only_when_it_moves_away() {
+    let cases = [
+        ("a stop moved away", OrderRole::StopLoss, 60, true),
+        ("a stop tightened", OrderRole::StopLoss, 99, false),
+        ("a target moved", OrderRole::TakeProfit, 125, false),
+    ];
+    for (name, role, to, asks) in cases {
+        let dir = ScratchDir::new("lock-question-rung");
+        let mut account = long_two(&dir, rungs([Some(95), Some(97)]));
+        // Beside it a sell resting for the whole position.
+        let (at, price) = (Decimal::from(130), Decimal::from(to));
+        assert!(account.place_resting(Side::Sell, EntryKind::Limit, at, Bracket::none(), &env(2)));
+        let mut orders = account.working_orders().iter();
+        let id = orders.find(|order| order.role == role).expect("a rung").id;
+        assert!(!account.amend_order_price(id, price).is_empty(), "{name}");
+        let asked = questions(&mut account);
+        assert_eq!(asked.len(), usize::from(asks), "{name}: {asked:?}");
+        for asked in asked {
+            let stop = QuestionKind::StopLoosened(BracketTarget::Order(id));
+            assert_eq!((asked.kind, asked.side), (stop, Side::Buy), "{name}");
+            assert_eq!(asked.asked, Decimal::ONE, "the rung's own size");
+            let part = asked.bracket.parts().next().expect("the rung");
+            assert_eq!(part.stop_loss, Some(price), "{name}");
+            let held = asked.position.expect("read").expect("long");
+            let stood = held.protection.iter().find(|leg| leg.id == id);
+            let stood = stood.and_then(|leg| leg.price);
+            assert_eq!(stood, Some(Decimal::from(95)), "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_chart_standing_by_sends_no_entry_and_asks_nothing() {
+    let dir = ScratchDir::new("lock-question-standby");
+    let mut account = long_two(&dir, Bracket::none());
+    account.stand_by(Some("another chart has the broker"));
+    let _ = account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1));
+    assert_eq!(questions(&mut account), []);
+}
+
+/// Last read long, the position may be gone: a sell that would only reduce
+/// it may open one.
+#[test]
+fn an_opposite_order_asks_while_the_position_is_only_last_read() {
+    let dir = ScratchDir::new("lock-question-old-position");
+    for (unread, asks) in [(false, 0), (true, 1)] {
+        let (account, _lock, script) = long_on(&dir, TradeMode::Demo);
+        let mut account = recording(account);
+        script.borrow_mut().unread = unread;
+        let sell = OrderIntent::market(Side::Sell, Decimal::ONE);
+        assert!(account.try_place_intent(sell).is_ok());
+        assert_eq!(questions(&mut account).len(), asks, "unread: {unread}");
+    }
+}
+
+/// At a broker an entry rests before the broker answers it.
+#[test]
+fn a_resting_entry_without_a_ticket_is_unanswered() {
+    let dir = ScratchDir::new("lock-question-ticket");
+    let (account, _lock, script) = long_on(&dir, TradeMode::Demo);
+    let mut account = recording(account);
+    let rest = |account: &mut PaperAccount| {
+        account.place_resting(
+            Side::Buy,
+            EntryKind::Limit,
+            Decimal::from(9_900),
+            Bracket::none(),
+            &env(1),
+        )
+    };
+    // Room for more than one contract is the lock's matter, not this one's.
+    account.set_trading_lock(LockHandle::new(TradingLock::default()));
+    for ticket in [None, Some(7)] {
+        assert!(rest(&mut account));
+        let _ = questions(&mut account);
+        let id = account.working_orders()[0].id;
+        script
+            .borrow_mut()
+            .tickets
+            .extend(ticket.map(|ticket| (id, ticket)));
+        assert!(rest(&mut account));
+        let asked = only(&mut account, "the next one");
+        let listed = |orders: Result<Vec<Order>, Unknown>| {
+            orders.expect("read").iter().any(|order| order.id == id)
+        };
+        assert_eq!(listed(asked.working), ticket.is_some(), "{ticket:?}");
+        assert_eq!(
+            listed(asked.unanswered_entries),
+            ticket.is_none(),
+            "{ticket:?}"
+        );
+        assert_eq!(asked.unanswered_others, Ok(0), "{ticket:?}");
+    }
 }
 
 #[test]

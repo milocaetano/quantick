@@ -19,7 +19,9 @@
 
 use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
-use quantick_trading::{Bracket, BracketTarget, ClosedTrade, Order, OrderId, TradeMode};
+use quantick_trading::{
+    Bracket, BracketTarget, ClosedTrade, ExitPart, Order, OrderId, OrderRole, TradeMode,
+};
 use rust_decimal::Decimal;
 
 use super::{AccountEnv, LockQuestion, PaperAccount, QuestionKind, RiskRefusal};
@@ -304,6 +306,10 @@ impl PaperAccount {
                     note.sentence,
                 ),
             }),
+            _ if order.is_protective() => {
+                admit.question = self.moved_stop_question(order, price);
+                Ok(admit)
+            }
             _ => {
                 admit.question = self.lock_question(
                     QuestionKind::Reprice(id),
@@ -315,6 +321,29 @@ impl PaperAccount {
                 Ok(admit)
             }
         }
+    }
+
+    /// The question of a ladder's own stop moved to `price`, when that is
+    /// farther on the position's loss side; the lock itself judges no such
+    /// move by the stop rules.
+    fn moved_stop_question(&self, leg: &Order, price: Decimal) -> Option<Box<LockQuestion>> {
+        let open = self.venue().position()?;
+        let away = Away::Losing(open.side, open.avg_price);
+        if leg.role != OrderRole::StopLoss || away.of(price) <= away.of(leg.price?) {
+            return None;
+        }
+        let part = ExitPart {
+            quantity: Some(leg.quantity),
+            stop_loss: Some(price),
+            take_profit: None,
+        };
+        self.lock_question(
+            QuestionKind::StopLoosened(BracketTarget::Order(leg.id)),
+            open.side,
+            (leg.quantity, leg.quantity),
+            open.avg_price,
+            &Bracket::ladder(&[part]).ok()?,
+        )
     }
 
     /// The lock's word on giving working order `id` `bracket`: when it

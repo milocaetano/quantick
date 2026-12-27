@@ -2,12 +2,12 @@
 //!
 //! Contract: while [`PaperAccount::record_lock_questions`] is on, every order
 //! the trading lock lets go that opens or grows a position, and every stop
-//! moved away or removed, leaves one [`LockQuestion`] for the host to take.
+//! edited farther away or off, leaves one [`LockQuestion`] for the host to take.
 //! Its facts are copied before the order is sent and it is queued after, so
 //! nothing here delays, changes or refuses an order; what the venue answers
 //! is not part of it, so an order the venue then refuses has left one too.
-//! A close, a cancel, a tighter stop and an order that only reduces leave
-//! none. A fact the account does not know carries its reason ([`Unknown`]),
+//! A close, a cancel (of a ladder's own stop too), a tighter stop and an order
+//! that only reduces leave none. A fact the account does not know carries its reason ([`Unknown`]),
 //! never a zero or an empty list. Off until asked, and then nothing is built.
 
 use std::collections::VecDeque;
@@ -49,7 +49,9 @@ pub enum QuestionKind {
     Entry,
     /// This working order moved to another price.
     Reprice(OrderId),
-    /// The stop of a working order or of the open position moved away or removed.
+    /// The stop of the open position or of a working entry moved away or
+    /// removed; or the order is a ladder's own stop, found in
+    /// [`HeldPosition::protection`], moved away.
     StopLoosened(BracketTarget),
 }
 
@@ -65,7 +67,7 @@ pub struct HeldPosition {
 /// One new entry or loosened stop, and what the account knew before sending it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockQuestion {
-    /// Counts up for the account's life; a gap is a question dropped.
+    /// Counts up for the account's life; a gap is a question never taken.
     pub id: u64,
     pub kind: QuestionKind,
     pub route: Route,
@@ -79,16 +81,17 @@ pub struct LockQuestion {
     /// Where stops are measured from: the order's price, the last price for a
     /// market order, the average entry for the open position.
     pub price: Result<Decimal, Unknown>,
-    /// The protection asked for, whole.
+    /// The protection asked for, whole; that one part alone when a ladder's
+    /// own stop moves.
     pub bracket: Bracket,
     pub mark: Result<Decimal, Unknown>,
     /// The market's own time of that price.
     pub mark_ms: Result<i64, Unknown>,
     /// `Ok(None)` is known flat.
     pub position: Result<Option<HeldPosition>, Unknown>,
-    /// The entries resting; one being changed is here as it stood.
+    /// The entries resting, answered by the venue; one being changed is here as it stood.
     pub working: Result<Vec<Order>, Unknown>,
-    /// The entries sent and not answered.
+    /// The entries sent and not answered, resting ones included.
     pub unanswered_entries: Result<Vec<Order>, Unknown>,
     /// How many other actions are not answered, a close on its way included.
     pub unanswered_others: Result<usize, Unknown>,
@@ -138,7 +141,9 @@ impl PaperAccount {
         reference: Decimal,
         bracket: &Bracket,
     ) -> Option<Box<LockQuestion>> {
-        if !self.lock_questions.on || !self.leaves_contracts_open(kind, side, admitted) {
+        // On a chart standing by for a broker armed elsewhere no entry is sent.
+        let unsent = kind == QuestionKind::Entry && self.venue.standing_by().is_some();
+        if !self.lock_questions.on || unsent || !self.leaves_contracts_open(kind, side, admitted) {
             return None;
         }
         let venue = self.venue();
@@ -147,6 +152,7 @@ impl PaperAccount {
         let read = self.orders_read();
         let entries = self.unanswered_entries();
         let others = venue.in_flight().saturating_sub(entries.len());
+        let others = others.max(self.closes_in_flight());
         Some(Box::new(LockQuestion {
             id: self.lock_questions.next_id,
             kind,
@@ -166,10 +172,18 @@ impl PaperAccount {
             mark: venue.mark_price().ok_or(Unknown::NoPrice),
             mark_ms: venue.mark_timestamp_ms().ok_or(Unknown::NoPrice),
             position: self.held_position(),
-            working: read.clone().map(|()| self.working(false)),
+            working: read
+                .clone()
+                .map(|()| self.working(|order| !order.is_protective() && !self.unanswered(order))),
             unanswered_entries: read.clone().map(|()| entries),
             unanswered_others: read.map(|()| others),
-            day: (lock.clone()).and_then(|lock| lock.asset_day(at).map_err(Unknown::Day)),
+            // What an account that names no asset closed is not the asset's day.
+            day: (lock.clone())
+                .and_then(|lock| lock.asset_day(at).map_err(Unknown::Day))
+                .and_then(|day| match at.asset {
+                    "" => Err(Unknown::NoAsset),
+                    _ => Ok(day),
+                }),
             told_ms: lock.and_then(|lock| lock.told_ms().map_err(Unknown::Day)),
         }))
     }
@@ -187,7 +201,8 @@ impl PaperAccount {
 
     /// Whether `quantity` on `side` leaves contracts open once the entries
     /// ahead of it filled. Unlike [`Self::grows_exposure`], the position's own
-    /// stops and targets are not ahead of it: they close, never open.
+    /// stops and targets are not ahead of it: they close, never open. A position
+    /// not known as it stands now may be gone, so then it does.
     fn leaves_contracts_open(&self, kind: QuestionKind, side: Side, quantity: Decimal) -> bool {
         let except = match kind {
             QuestionKind::Entry => None,
@@ -197,8 +212,9 @@ impl PaperAccount {
             QuestionKind::StopLoosened(BracketTarget::Position) => return true,
         };
         let entries = self.pending(side, except, |order| !order.is_protective());
-        (self.venue().position())
-            .is_none_or(|open| open.side == side || quantity + entries > open.quantity)
+        let known = (self.venue().position()).filter(|_| self.orders_read().is_ok());
+        quantity > Decimal::ZERO
+            && known.is_none_or(|open| open.side == side || quantity + entries > open.quantity)
     }
 
     /// Whether the venue's orders are known as they stand now.
@@ -219,16 +235,19 @@ impl PaperAccount {
         self.orders_read()?;
         Ok(self.venue().position().map(|position| HeldPosition {
             position: position.clone(),
-            protection: self.working(true),
+            protection: self.working(Order::is_protective),
         }))
     }
 
-    /// The working orders that protect the position, or those that do not.
-    fn working(&self, protective: bool) -> Vec<Order> {
+    fn working(&self, wanted: impl Fn(&Order) -> bool) -> Vec<Order> {
         let orders = self.venue().working_orders().iter();
-        (orders.filter(|order| order.is_protective() == protective))
-            .cloned()
-            .collect()
+        orders.filter(|order| wanted(order)).cloned().collect()
+    }
+
+    /// Whether a resting entry is sent and the broker gave it no ticket yet.
+    fn unanswered(&self, order: &Order) -> bool {
+        let ticket = self.venue_ref(BracketTarget::Order(order.id));
+        self.broker_shown() && !order.is_protective() && ticket.is_none()
     }
 
     fn unanswered_entries(&self) -> Vec<Order> {
@@ -237,6 +256,7 @@ impl PaperAccount {
         venue.in_flight_entries(&mut ids);
         (ids.into_iter().filter_map(|id| venue.in_flight_entry(id)))
             .cloned()
+            .chain(self.working(|order| self.unanswered(order)))
             .collect()
     }
 }

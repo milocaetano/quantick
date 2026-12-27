@@ -117,7 +117,8 @@ impl LockReport {
 }
 
 /// One route and asset's day: a ledger with nothing on it is a day with
-/// nothing on it, never one that is not known ([`DayUnknown`]).
+/// nothing on it, never one that is not known ([`DayUnknown`]). The route's own
+/// ledger, whose lock stands for every asset, is not in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetDay {
     /// `YYYY-MM-DD`.
