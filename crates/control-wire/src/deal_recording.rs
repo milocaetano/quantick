@@ -36,8 +36,8 @@ pub struct DealRecordingInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_day: Option<String>,
     /// The standing choice — record by default on every tab whose feed
-    /// carries a counter — the Tools menu's checkbox, as a call. Saved with
-    /// the workspace. Omitted leaves it as it is.
+    /// carries a counter — `window menu > Settings > Record deals by default`,
+    /// as a call. Saved with the workspace. Omitted leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record_by_default: Option<bool>,
 }
@@ -58,8 +58,8 @@ pub struct DealRecordingSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_reading_unix_ms: Option<i64>,
     /// The standing choice: record by default wherever a feed carries a
-    /// counter — what the Tools menu's checkbox reads, saved with the
-    /// workspace.
+    /// counter — what `window menu > Settings > Record deals by default`
+    /// reads, saved with the workspace.
     pub record_by_default: bool,
     /// The counter has not moved for the stale span while prints kept
     /// coming — REC on (state `stale`) or off, where the chart's chip says

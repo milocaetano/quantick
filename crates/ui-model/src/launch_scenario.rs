@@ -636,9 +636,9 @@ quantick_operability::declare_hooks![
     /// values leave the existing framing unchanged. A price-axis double-click or
     /// `chart.price_axis.set` with `mode.kind=auto` resumes automatic fitting.
     "QUANTICK_PRICE_RANGE",
-    /// `=1|0`: pins the View → progressive venue history switch for the run, overriding what the
-    /// workspace saved. Anything else is refused rather than guessed, so a typo leaves the trader's
-    /// own setting alone
+    /// `=1|0`: pins `window menu > Settings > Progressive venue history` for the run,
+    /// overriding what the workspace saved. Anything else is refused rather than guessed, so a typo
+    /// leaves the trader's own setting alone
     "QUANTICK_PROGRESSIVE_HISTORY",
     /// `=1|paused`: recorded session playback from `QUANTICK_REPLAY_DIR`. `1` loads **and plays**;
     /// `paused` loads and waits on the first print, which is what a person meets when they open a
@@ -688,23 +688,23 @@ quantick_operability::declare_hooks![
     /// an invented window. This is what makes the "bubbles stay visible longer" state capturable at
     /// all — otherwise it depends on how fast the bars happen to be closing
     "QUANTICK_TAPE_WINDOW",
-    /// `=1`: pins the View → *venue candles on charts cut by trades* switch on. Off by default; `0`
-    /// pins it off and anything else is logged and ignored: a tick, volume, dollar or imbalance
-    /// chart has always opened holding only the prints this session saw, and nothing goes in front
-    /// of them unasked. On, the venue's own 1-minute candles are installed unfolded in front of a
+    /// `=1`: pins `window menu > Settings > Venue candles on charts cut by trades` on. Off by
+    /// default; `0` pins it off and anything else is logged and ignored: a tick, volume, dollar or
+    /// imbalance chart has always opened holding only the prints this session saw, and nothing goes
+    /// in front of them unasked. On, the venue's own 1-minute candles are installed unfolded in front of a
     /// chart cut by trades — the only state in which a tick chart shows yesterday, and one no
-    /// capture reaches without a hand in the View menu. Sets the history setting the checkbox sets,
+    /// capture reaches without a hand in Settings. Sets the history setting the checkbox sets,
     /// before the first tab opens
     "QUANTICK_VENUE_LEAD_IN",
-    /// `=<path>`: takes `Workspace → Export to file…` at startup, writing the whole cockpit — tabs,
-    /// chrome, indicators, layers, drawing colours, footprint, added symbols — to `<path>` as one
-    /// bundle. The path is *given* rather than picked because the OS file dialog is the one thing a
-    /// scripted run cannot drive; everything past it is the menu entry's own code, so the
-    /// status-line confirmation is on screen to capture. Point it at a scratchpad path.
+    /// `=<path>`: takes `window menu > Desk > Export desk to file…` at startup, writing the whole
+    /// cockpit — tabs, chrome, indicators, layers, drawing colours, footprint, added symbols — to
+    /// `<path>` as one bundle. The path is *given* rather than picked because the OS file dialog is
+    /// the one thing a scripted run cannot drive; everything past it is the menu entry's own code,
+    /// so the status-line confirmation is on screen to capture. Point it at a scratchpad path.
     "QUANTICK_WORKSPACE_EXPORT",
-    /// `=<path>`: the same for `Workspace → Open from file…`: really replaces the cockpit from
-    /// `<path>`, so **point every store env var at scratchpad files first** or the run rewrites the
-    /// trader's real setup. A bundle that fails its check changes nothing and puts the reason on
+    /// `=<path>`: the same for `window menu > Desk > Import desk from file…`: really replaces the
+    /// cockpit from `<path>`, so **point every store env var at scratchpad files first** or the run
+    /// rewrites the trader's real setup. A bundle that fails its check changes nothing and puts the reason on
     /// the status line — which is how the refusal path is captured.
     "QUANTICK_WORKSPACE_IMPORT",
     /// `=<surface>`: opens a workspace surface on the active tab: `cell`, `cell:colour`,
@@ -712,7 +712,7 @@ quantick_operability::declare_hooks![
     /// `delete`, `rename`, `colour` (`:ask=<word>`), `undo` (deletes it: scratch stores),
     /// `focus=<row>`; `save_as`, `new`, `save_as:custom=<hex>`.
     "QUANTICK_WORKSPACE_MENU",
-    /// `=1`: takes `Workspace → Save workspace` at startup, through the menu entry's own path — the
+    /// `=1`: takes `window menu > Save desk` at startup, through the menu entry's own path — the
     /// save really happens, so the status-line confirmation is on screen to capture. Pair with
     /// `QUANTICK_UI_STATE` pointed at a scratchpad.
     "QUANTICK_WORKSPACE_SAVE"

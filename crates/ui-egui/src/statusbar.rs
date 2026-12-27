@@ -82,7 +82,7 @@ pub struct StatusModel {
     /// vsync wait), in milliseconds.
     pub frame_cpu_ms: Option<f32>,
     /// Whether the perf readings (fps, frame time, cpu) are shown
-    /// (View → perf readings).
+    /// (`window menu > Settings > Perf readings`).
     pub show_perf: bool,
     /// Why nothing is saved this session, when nothing is (decision DS7): a
     /// cell that stays on the line for as long as the session runs.

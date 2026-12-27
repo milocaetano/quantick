@@ -1,6 +1,6 @@
 # Describe a strategy
 
-Choose **Panels → Describe a strategy…** on the chart you want to watch. Send a sentence describing when the alarm should ring and answer any clarification. Quantick checks the returned JavaScript and can send its errors back for up to three corrections.
+Choose **window menu > Panels > Describe a strategy...** on the chart you want to watch. Send a sentence describing when the alarm should ring and answer any clarification. Quantick checks the returned JavaScript and can send its errors back for up to three corrections.
 
 The preview names the captured range and lists the signal direction, absolute chart slot and recorded close timestamp. It uses up to the last 512 loaded closed bars. Footprint POC is missing on bars without recorded footprints. New closes on the same chart leave the preview pinned. The dialog follows that tab when you detach it or return it to a market window. Switching charts or bar rules cancels the conversation. A selected armable rectangle constrains the alarm to its region. Otherwise the alarm watches the pane anywhere.
 
