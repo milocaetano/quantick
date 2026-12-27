@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::events::VenueEvent;
 use crate::order::OrderId;
 use crate::venue::TradingVenue;
-use crate::{CloseAmount, OrderIntent};
+use crate::{CloseAmount, OrderIntent, TradeOrigin};
 
 mod readout;
 
@@ -206,8 +206,8 @@ pub struct KillBridge {
 /// #   fn closes_in_flight(&self) -> usize { todo!() }
 /// #   fn exit_waits(&self) -> bool { todo!() }
 /// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
-/// #   fn flatten_by_hand(&mut self, _: &[String]) -> Vec<VenueEvent> { todo!() }
-/// #   fn close_by_hand(&mut self, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn flatten_by_hand(&mut self, _: &TradeOrigin, _: &[String]) -> Vec<VenueEvent> { todo!() }
+/// #   fn close_by_hand(&mut self, _: &TradeOrigin, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
 /// #   fn reverse_by_hand(&mut self, _: OrderIntent, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
 /// #   fn others_in_flight(&self) -> usize { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
@@ -269,8 +269,8 @@ pub struct KillBridge {
 /// #   fn closes_in_flight(&self) -> usize { todo!() }
 /// #   fn exit_waits(&self) -> bool { todo!() }
 /// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
-/// #   fn flatten_by_hand(&mut self, _: &[String]) -> Vec<VenueEvent> { todo!() }
-/// #   fn close_by_hand(&mut self, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn flatten_by_hand(&mut self, _: &TradeOrigin, _: &[String]) -> Vec<VenueEvent> { todo!() }
+/// #   fn close_by_hand(&mut self, _: &TradeOrigin, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
 /// #   fn reverse_by_hand(&mut self, _: OrderIntent, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
 /// #   fn others_in_flight(&self) -> usize { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
@@ -336,17 +336,20 @@ pub trait BrokerVenue: TradingVenue {
     /// and says [`VenueNotice::ClosedBeside`]; with nothing such, or a position
     /// that cannot be read, it is refused with [`UNCLEAR_CLOSE`]. The closes in
     /// `beside` cover nothing: their warning was answered. What they covered is
-    /// never sent by itself later.
-    fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent>;
+    /// never sent by itself later. An exit waits for the `hand` that pressed
+    /// it: an agent's press never drops the trader's or another agent's.
+    fn flatten_by_hand(&mut self, hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent>;
 
     /// [`TradingVenue::close`] as a hand presses it. Over any
     /// [`Self::unclear_closes`] not in `beside` it sends nothing, and an exit
-    /// a hand left waiting is not sent later either. It is refused with
+    /// `hand` left waiting is not sent later either ([`Self::flatten_by_hand`]
+    /// says whose). It is refused with
     /// `warning` when a press beside all of them would send, else with why it
     /// would not. With all of them in `beside` it closes at once what no other
     /// close or order on its way may take, and leaves nothing to wait.
     fn close_by_hand(
         &mut self,
+        hand: &TradeOrigin,
         amount: CloseAmount,
         beside: &[String],
         warning: &'static str,
@@ -354,7 +357,8 @@ pub trait BrokerVenue: TradingVenue {
 
     /// [`TradingVenue::submit`] of the order that turns the position, as a hand
     /// presses it. Over any [`Self::unclear_closes`] not in `beside` it is
-    /// refused with `warning`, unless the venue refuses the order anyway.
+    /// refused with `warning`, unless the venue refuses the order anyway. Sent
+    /// beside them, it says [`VenueNotice::ReversedBeside`].
     fn reverse_by_hand(
         &mut self,
         intent: OrderIntent,

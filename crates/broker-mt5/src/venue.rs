@@ -4,7 +4,7 @@
 use quantick_engine::Trade;
 use quantick_trading::{
     Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, Order, OrderId, OrderIntent,
-    TradingVenue, VenueEvent,
+    TradeOrigin, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -267,17 +267,18 @@ impl BrokerVenue for Mt5Venue {
         self.core.unclear_closes()
     }
 
-    fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent> {
-        self.write(|core| core.flatten_by_hand(beside))
+    fn flatten_by_hand(&mut self, hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent> {
+        self.write(|core| core.flatten_by_hand(hand, beside))
     }
 
     fn close_by_hand(
         &mut self,
+        hand: &TradeOrigin,
         amount: CloseAmount,
         beside: &[String],
         warning: &'static str,
     ) -> Vec<VenueEvent> {
-        self.write(|core| core.close_by_hand(amount, beside, warning))
+        self.write(|core| core.close_by_hand(hand, amount, beside, warning))
     }
 
     fn reverse_by_hand(

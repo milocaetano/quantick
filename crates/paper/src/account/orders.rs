@@ -98,6 +98,14 @@ impl PaperAccount {
         &mut self,
         bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
+        let answer = self.send_reversal(bracket);
+        if answer.is_err() {
+            self.asked.forget_reverse();
+        }
+        answer
+    }
+
+    fn send_reversal(&mut self, bracket: Bracket) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
         if let Some(refused) = self.nothing_goes_out() {
             return Ok(refused);
         }

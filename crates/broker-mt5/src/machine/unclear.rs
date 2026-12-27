@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use quantick_engine::Side;
 use quantick_trading::broker::UNCLEAR_CLOSE;
-use quantick_trading::{CloseAmount, OrderIntent, Position, VenueEvent, VenueNotice};
+use quantick_trading::{CloseAmount, OrderIntent, Position, TradeOrigin, VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
 use super::apply::NOT_COUNTED;
@@ -183,7 +183,7 @@ impl BrokerCore {
     }
 
     /// See [`quantick_trading::BrokerVenue::flatten_by_hand`].
-    pub fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent> {
+    pub fn flatten_by_hand(&mut self, hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent> {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
         }
@@ -191,9 +191,10 @@ impl BrokerCore {
         if unclear.is_empty() || !self.may_be_open() {
             // Beside an exit that waits for another, it stays that one's.
             let by_hand = self.is_a_hands();
+            let waits_for = self.waits_for(hand);
             let events = self.flatten();
             if let Some(exit) = &mut self.exit {
-                exit.by_hand = by_hand;
+                (exit.by_hand, exit.hand) = (by_hand, Some(waits_for));
                 exit.unclear = !unclear.is_empty();
                 exit.over = None;
             }
@@ -208,7 +209,7 @@ impl BrokerCore {
             // With no size to go by, anything still followed is in the way.
             let followed = |sent: &Unsettled| sent.request.is_none_or(|of| !beside.contains(&of));
             if !all_answered {
-                return self.only_warn();
+                return self.only_warn(hand);
             } else if let Some(sent) = self.unsettled().find(followed) {
                 return Self::blocked(if sent.is_order() {
                     ORDER_CROSSES
@@ -216,7 +217,7 @@ impl BrokerCore {
                     CLOSE_PENDING
                 });
             }
-            self.answered_again();
+            self.answered_again(hand);
             let mut events = self.close_whatever_is_open();
             events.push(VenueEvent::Notice(VenueNotice::SecondClose));
             return events;
@@ -227,18 +228,18 @@ impl BrokerCore {
             return if all_answered {
                 Self::blocked(CLOSE_PENDING)
             } else {
-                self.only_warn()
+                self.only_warn(hand)
             };
         }
         if beside.is_empty() {
-            return self.close_uncovered(&open, ticket, closing, unclear);
+            return self.close_uncovered(hand, &open, ticket, closing, unclear);
         }
         // Sized before the cancels: they reach the terminal first.
         let free = closing.saturating_sub(self.orders_against(&open));
         if free <= Decimal::ZERO {
             return Self::blocked(ORDER_CROSSES);
         }
-        self.answered_again();
+        self.answered_again(hand);
         self.send_close(ticket, open.side.opposite(), free);
         let mut events = self.say_if_changing();
         events.push(VenueEvent::Notice(VenueNotice::SecondClose));
@@ -248,6 +249,7 @@ impl BrokerCore {
     /// See [`quantick_trading::BrokerVenue::close_by_hand`].
     pub fn close_by_hand(
         &mut self,
+        hand: &TradeOrigin,
         amount: CloseAmount,
         beside: &[String],
         warning: &'static str,
@@ -256,13 +258,12 @@ impl BrokerCore {
         let nothing = matches!(amount, CloseAmount::Partial(part) if part <= Decimal::ZERO);
         let (Some(open), Some(ticket)) = (self.book.position().cloned(), self.position_ticket)
         else {
-            return self.close_waiting(amount);
+            return self.close_waiting(hand, amount);
         };
         if unclear.is_empty() || nothing || self.write_block().is_some() {
-            return self.close_waiting(amount);
+            return self.close_waiting(hand, amount);
         }
-        self.hold_waiting_exit();
-        if let Some(exit) = self.exit.as_mut().filter(|exit| exit.by_hand) {
+        if let Some(exit) = self.hold_waiting_exit(hand) {
             exit.over = None;
         }
         let closing = self.uncovered(&open, &unclear);
@@ -290,11 +291,11 @@ impl BrokerCore {
 
     /// A Close beside nothing unclear. What it leaves waiting never goes out
     /// over a close that is unclear by then.
-    fn close_waiting(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
-        let hands = self.is_a_hands();
+    fn close_waiting(&mut self, hand: &TradeOrigin, amount: CloseAmount) -> Vec<VenueEvent> {
+        let (hands, waits_for) = (self.is_a_hands(), self.waits_for(hand));
         let events = self.close(amount);
         if let Some(exit) = self.exit.as_mut().filter(|_| hands) {
-            exit.by_hand = true;
+            (exit.by_hand, exit.hand) = (true, Some(waits_for));
         }
         events
     }
@@ -309,7 +310,13 @@ impl BrokerCore {
         if self.submit_refusal(&intent).is_none() && self.warns(beside) {
             return Self::blocked(warning);
         }
-        self.submit(intent)
+        let unclear = self.unclear().next().is_some();
+        let mut events = self.submit(intent);
+        let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
+        if unclear && !events.iter().any(refused) {
+            events.push(VenueEvent::Notice(VenueNotice::ReversedBeside));
+        }
+        events
     }
 
     /// See [`quantick_trading::BrokerVenue::others_in_flight`].
@@ -328,24 +335,35 @@ impl BrokerCore {
     }
 
     /// Nothing goes out, and a Close that waits does not send it either.
-    fn only_warn(&mut self) -> Vec<VenueEvent> {
-        self.hold_waiting_exit();
+    fn only_warn(&mut self, hand: &TradeOrigin) -> Vec<VenueEvent> {
+        self.hold_waiting_exit(hand);
         Self::blocked(UNCLEAR_CLOSE)
     }
 
-    /// The exit a hand left waiting is dropped, aloud, when it would go out: a
-    /// hand presses again for it.
-    fn hold_waiting_exit(&mut self) {
+    /// The waiting exit that `hand` may end is dropped, aloud, when it would go
+    /// out: a hand presses again for it.
+    fn hold_waiting_exit(&mut self, hand: &TradeOrigin) -> Option<&mut WaitingExit> {
         let hands = self.is_a_hands();
-        if let Some(exit) = self.exit.as_mut().filter(|_| hands) {
-            (exit.by_hand, exit.unclear) = (true, true);
-        }
+        let exit = self.exit.as_mut().filter(|exit| {
+            let its = exit.hand.as_ref().is_none_or(|of| of == hand);
+            hands && (its || *hand == TradeOrigin::Trader)
+        })?;
+        (exit.by_hand, exit.unclear) = (true, true);
+        Some(exit)
+    }
+
+    /// Whose the exit is that a press of `hand` leaves waiting: the trader's
+    /// stays the trader's.
+    fn waits_for(&self, hand: &TradeOrigin) -> TradeOrigin {
+        let before = self.exit.as_ref().and_then(|exit| exit.hand.clone());
+        (before.filter(|of| *of == TradeOrigin::Trader)).unwrap_or_else(|| hand.clone())
     }
 
     /// The first press: close what no close covers, at once but for what an
     /// order may still take. That part alone waits for the order.
     fn close_uncovered(
         &mut self,
+        hand: &TradeOrigin,
         open: &Position,
         ticket: u64,
         closing: Decimal,
@@ -371,6 +389,7 @@ impl BrokerCore {
             let sent = sent.saturating_add(free);
             let mut exit = WaitingExit::pressed_at(self.silence.clock, sent);
             (exit.by_hand, exit.unclear) = (true, true);
+            exit.hand = Some(self.waits_for(hand));
             exit.over = Some(Over {
                 side: open.side,
                 closes: sent_before,
@@ -420,9 +439,8 @@ impl BrokerCore {
     }
 
     /// A second press is on its way: nothing of the first one follows it.
-    fn answered_again(&mut self) {
-        if let Some(exit) = &mut self.exit {
-            exit.unclear = true;
+    fn answered_again(&mut self, hand: &TradeOrigin) {
+        if let Some(exit) = self.hold_waiting_exit(hand) {
             exit.over = None;
         }
         self.cancel_resting();

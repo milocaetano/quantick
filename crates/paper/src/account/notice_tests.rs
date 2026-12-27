@@ -61,6 +61,7 @@ fn notices() -> Vec<VenueNotice> {
         beside(Decimal::ZERO),
         beside(one),
         VenueNotice::SecondClose,
+        VenueNotice::ReversedBeside,
         VenueNotice::CloseTurned {
             side: Side::Sell,
             quantity: two,

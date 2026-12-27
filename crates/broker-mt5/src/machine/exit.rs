@@ -17,7 +17,8 @@
 
 use quantick_engine::Side;
 use quantick_trading::{
-    CancelReason, CloseAmount, Order, OrderId, Position, RejectReason, VenueEvent, VenueNotice,
+    CancelReason, CloseAmount, Order, OrderId, Position, RejectReason, TradeOrigin, VenueEvent,
+    VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -50,6 +51,8 @@ pub(super) struct WaitingExit {
     pub(super) sent: Decimal,
     /// Only a hand's flatten waits: it never goes out over an unclear close.
     pub(super) by_hand: bool,
+    /// Whose press it waits for.
+    pub(super) hand: Option<TradeOrigin>,
     /// A close was already unclear at a press of it.
     pub(super) unclear: bool,
     /// Pressed over unclear closes: their share is not this exit's to send.

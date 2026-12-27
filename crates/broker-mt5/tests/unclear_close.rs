@@ -13,7 +13,8 @@ use quantick_broker_mt5::machine::{
 use quantick_engine::Side;
 use quantick_trading::broker::UNCLEAR_CLOSE;
 use quantick_trading::{
-    BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
+    BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradeOrigin, TradingVenue, VenueEvent,
+    VenueNotice,
 };
 use serde_json::{Value, json};
 use support::{
@@ -108,7 +109,7 @@ impl Desk {
 
     fn press(&mut self, again: bool) -> (Vec<VenueEvent>, usize) {
         let beside = if again { self.unclear() } else { Vec::new() };
-        let events = self.venue.flatten_by_hand(&beside);
+        let events = self.venue.flatten_by_hand(&TradeOrigin::Trader, &beside);
         (events, self.note_sent())
     }
 
@@ -265,7 +266,8 @@ fn a_partial_fill_leaves_the_rest_unclear() {
     desk.fill("s1-2", 1);
     assert_eq!(desk.press(false), warned());
     let volume = |desk: &mut Desk| {
-        desk.venue.flatten_by_hand(&desk.venue.unclear_closes());
+        desk.venue
+            .flatten_by_hand(&TradeOrigin::Trader, &desk.venue.unclear_closes());
         let sent = desk.bridge.take_sent();
         sent.last().map(|line| line["volume"].clone())
     };
@@ -343,7 +345,7 @@ fn a_flatten_that_is_no_press_never_asks() {
     let mut desk = Desk::long(2);
     desk.venue.submit(OrderIntent::market(Side::Buy, dec(1)));
     desk.venue.flatten();
-    desk.venue.flatten_by_hand(&[]);
+    desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
     desk.note_sent();
     desk.wait(3 * STALE_AFTER_MS);
     assert_eq!(
@@ -361,7 +363,7 @@ fn a_flatten_beside_a_target_closes_the_rest() {
     let mut desk = Desk::long(3);
     let target = order(620, "sell", "limit", 1, PRICE + 500, MAGIC);
     desk.state(Snapshot::new().order(target));
-    desk.venue.flatten_by_hand(&[]);
+    desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
     let sent = desk.bridge.take_sent();
     let ids: Vec<_> = (sent.iter())
         .map(|line| line["id"].as_str().unwrap().to_owned())
@@ -393,7 +395,7 @@ fn a_waiting_flatten_closes_a_turn_of_answered_closes() {
     let close = desk.closes[0].clone();
     desk.bridge.push(&reply(&close, 10009, "done", 501));
     desk.venue.poll();
-    desk.venue.flatten_by_hand(&[]);
+    desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
     let cancel = desk.bridge.take_sent();
     let id = cancel[0]["id"].as_str().unwrap();
     desk.bridge.push(&reply(id, 10036, "filled", 0));
@@ -424,7 +426,7 @@ fn a_second_press_leaves_nothing_to_go_by_itself() {
     let mut desk = Desk::long(3);
     let target = || Snapshot::new().order(order(620, "sell", "limit", 1, PRICE + 500, MAGIC));
     desk.state(target());
-    desk.venue.flatten_by_hand(&[]);
+    desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
     let cancel = desk.bridge.take_sent();
     desk.closes
         .push(cancel[1]["id"].as_str().unwrap().to_owned());
@@ -496,7 +498,8 @@ fn the_second_press_is_not_held_by_a_resting_order() {
     desk.venue.close(CloseAmount::All);
     desk.bridge.take_sent();
     assert_eq!(desk.press(false), warned());
-    desk.venue.flatten_by_hand(&desk.venue.unclear_closes());
+    desk.venue
+        .flatten_by_hand(&TradeOrigin::Trader, &desk.venue.unclear_closes());
     let sent = desk.bridge.take_sent();
     let kinds: Vec<_> = sent.iter().map(|line| line["type"].clone()).collect();
     assert_eq!(kinds, ["cancel", "close"]);
@@ -519,7 +522,7 @@ fn part_lost(net: i64, part: i64) -> Desk {
 
 /// The one close `desk` sends now, and what it says of the rest.
 fn first_press(desk: &mut Desk) -> (i64, i64, String) {
-    let events = desk.venue.flatten_by_hand(&[]);
+    let events = desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
     let sent = desk.bridge.take_sent();
     let closes: Vec<_> = sent.iter().filter(|l| l["type"] == "close").collect();
     let ([close], [VenueNotice::ClosedBeside { closing, covered }]) =
@@ -574,7 +577,7 @@ fn the_second_press_closes_only_the_part_warned_of() {
     let mut desk = part_lost(3, 1);
     let lost = desk.closes.clone();
     assert_eq!(first_press(&mut desk).0, 2);
-    let events = desk.venue.flatten_by_hand(&lost);
+    let events = desk.venue.flatten_by_hand(&TradeOrigin::Trader, &lost);
     assert_eq!(notices(&events), [VenueNotice::SecondClose]);
     let sent = desk.bridge.take_sent();
     assert_eq!(sent.len(), 1);
@@ -621,7 +624,7 @@ fn another_flatten_that_joins_takes_the_covered_part_too() {
     let mut desk = part_lost(3, 1);
     let target = order(620, "sell", "limit", 1, PRICE + 500, MAGIC);
     desk.state(Snapshot::new().order(target));
-    desk.venue.flatten_by_hand(&[]);
+    desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
     desk.venue.flatten();
     let sent = desk.bridge.take_sent();
     let id = |at: usize| sent[at]["id"].as_str().unwrap().to_owned();
@@ -655,7 +658,7 @@ fn the_part_a_target_holds_goes_once_it_is_cancelled() {
         let mut desk = part_lost(3, 1);
         let target = order(620, "sell", "limit", 1, PRICE + 500, MAGIC);
         desk.state(Snapshot::new().order(target));
-        desk.venue.flatten_by_hand(&[]);
+        desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
         let sent = desk.bridge.take_sent();
         let kinds: Vec<_> = sent.iter().map(|line| line["type"].clone()).collect();
         assert_eq!(kinds, ["cancel", "close"]);
@@ -689,7 +692,7 @@ fn the_part_a_target_holds_goes_once_it_is_cancelled() {
 fn pressed_beside_a_target(net: i64) -> (Desk, String, String) {
     let mut desk = part_lost(net, 1);
     desk.state(Snapshot::new().order(target()));
-    desk.venue.flatten_by_hand(&[]);
+    desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
     let sent = desk.bridge.take_sent();
     let id = |at: usize| sent[at]["id"].as_str().unwrap().to_owned();
     (desk, id(0), id(1))
@@ -789,7 +792,7 @@ fn a_target_just_cancelled_still_covers_its_part() {
     let (mut desk, cancel, _) = pressed_beside_a_target(4);
     desk.bridge.push(&reply(&cancel, 10009, "done", 620));
     desk.venue.poll();
-    let events = desk.venue.flatten_by_hand(&[]);
+    let events = desk.venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
     assert_eq!(desk.note_sent(), 0, "{events:?}");
 }
 
@@ -1002,10 +1005,13 @@ impl Desk {
         let _ = self.venue.ack_reconcile(revision);
         let turn = OrderIntent::market(Side::Sell, dec(2 * self.net.abs()));
         let events = match button {
-            Button::Close => (self.venue).close_by_hand(CloseAmount::All, &beside, WARNING),
+            Button::Close => {
+                (self.venue).close_by_hand(&TradeOrigin::Trader, CloseAmount::All, &beside, WARNING)
+            }
             Button::Half => {
                 let half = CloseAmount::Partial(dec(1));
-                self.venue.close_by_hand(half, &beside, WARNING)
+                self.venue
+                    .close_by_hand(&TradeOrigin::Trader, half, &beside, WARNING)
             }
             Button::Reverse => self.venue.reverse_by_hand(turn, &beside, WARNING),
         };
@@ -1141,11 +1147,39 @@ fn a_press_that_would_send_nothing_does_not_ask_for_another() {
     assert_eq!(desk.button(Button::Reverse, false), (halted, vec![]));
 }
 
+fn agent() -> TradeOrigin {
+    TradeOrigin::Agent("mcp".to_owned())
+}
+
+fn close(venue: &mut Mt5Venue, hand: &TradeOrigin, amount: CloseAmount) -> Vec<VenueEvent> {
+    let events = venue.close_by_hand(hand, amount, &[], WARNING);
+    assert_eq!(events, blocked(WARNING));
+    events
+}
+
 /// Nothing of a waiting exit goes out by itself once a Close was told that
-/// nothing was sent; without that press a flatten's rest goes.
+/// nothing was sent; without that press, or with an agent's, the rest of the
+/// trader's flatten goes.
 #[test]
 fn a_warned_press_holds_the_flatten_that_waited() {
-    for warned in [false, true] {
+    type Press = fn(&mut Mt5Venue) -> Vec<VenueEvent>;
+    let presses: [(bool, Option<Press>); 5] = [
+        (false, None),
+        (
+            true,
+            Some(|venue| close(venue, &TradeOrigin::Trader, CloseAmount::All)),
+        ),
+        (
+            false,
+            Some(|venue| close(venue, &agent(), CloseAmount::All)),
+        ),
+        (
+            false,
+            Some(|venue| close(venue, &agent(), CloseAmount::Partial(dec(1)))),
+        ),
+        (false, Some(|venue| venue.flatten_by_hand(&agent(), &[]))),
+    ];
+    for (held, press) in presses {
         let mut desk = part_lost(3, 1);
         desk.venue.submit(OrderIntent::market(Side::Sell, dec(1)));
         let sell = desk.bridge.take_sent()[0]["id"]
@@ -1154,11 +1188,9 @@ fn a_warned_press_holds_the_flatten_that_waited() {
             .to_owned();
         assert_eq!(desk.press(false).1, 1, "the sell's part waits");
         let free = desk.closes[1].clone();
-        if warned {
-            assert_eq!(
-                desk.button(Button::Close, false),
-                (blocked(WARNING), vec![])
-            );
+        if let Some(press) = press {
+            press(&mut desk.venue);
+            assert_eq!(desk.note_sent(), 0, "nothing goes out");
         }
         desk.told(&reply(&sell, 10006, "rejected", 0));
         desk.told(&reply(&free, 10009, "done", 502));
@@ -1169,9 +1201,9 @@ fn a_warned_press_holds_the_flatten_that_waited() {
             said.extend(notices(&desk.state(Snapshot::new())));
             desk.note_sent();
         }
-        assert_eq!(desk.closes.len(), if warned { 2 } else { 3 });
+        assert_eq!(desk.closes.len(), if held { 2 } else { 3 });
         let dropped = |said: &VenueNotice| matches!(said, VenueNotice::ExitCut { .. });
-        assert_eq!(said.iter().any(dropped), warned, "{said:?}");
+        assert_eq!(said.iter().any(dropped), held, "{said:?}");
     }
 }
 
@@ -1192,6 +1224,16 @@ fn a_waiting_close_never_goes_over_one_that_got_lost() {
     assert!(!desk.venue.exit_waits());
     assert_eq!(desk.button(Button::Close, false).0, blocked(WARNING));
     assert_eq!(desk.button(Button::Close, true).1, sends(Button::Close, 2));
+}
+
+/// The warning said that nothing was sent: a Reverse that went says so.
+#[test]
+fn a_reverse_sent_over_an_unclear_close_says_it() {
+    let mut desk = Desk::lost(2);
+    let (events, _) = desk.button(Button::Reverse, true);
+    assert_eq!(notices(&events), [VenueNotice::ReversedBeside]);
+    let mut desk = Desk::long(2);
+    assert_eq!(notices(&desk.button(Button::Reverse, false).0), []);
 }
 
 /// Reverse waits for anything on its way but an unclear close.

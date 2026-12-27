@@ -188,6 +188,22 @@ fn a_second_press_refused_otherwise_ends_its_warning() {
     assert!(said.words.ends_with(quantick_trading::POSITION_UNKNOWN));
 }
 
+/// The same for a Reverse refused before it reaches the venue.
+#[test]
+fn a_reverse_that_has_to_wait_asks_for_no_further_press() {
+    let dir = ScratchDir::new("unclear-close-reverse-waits");
+    let (mut account, _script) = unclear(&dir);
+    account.reverse_position(Bracket::none());
+    let warning = account.take_notice().expect("a warning");
+    painted(&mut account, &warning);
+    (account.venue_mut()).submit(OrderIntent::market(Side::Buy, Decimal::ONE));
+    account.reverse_position(Bracket::none());
+    let said = account.take_notice().expect("a refusal");
+    assert_eq!(said.kind, ToastKind::Note);
+    let waits = crate::account::EntryRefusal::ReverseWaits.sentence();
+    assert_eq!(said.words, format!("REAL: {waits}"));
+}
+
 #[test]
 fn the_second_press_counts_once_the_warning_was_painted() {
     let dir = ScratchDir::new("unclear-close-painted");

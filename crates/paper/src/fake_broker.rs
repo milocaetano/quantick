@@ -14,8 +14,8 @@ use quantick_trading::broker::{Fact, HaltedAccount, SymbolReadout, UNCLEAR_CLOSE
 use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
-    Order, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradingVenue, VenueEvent,
-    VenueNotice,
+    Order, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradeOrigin, TradingVenue,
+    VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -305,7 +305,7 @@ impl BrokerVenue for FakeBroker {
     fn unclear_closes(&self) -> Vec<String> {
         self.script.borrow().unclear.clone()
     }
-    fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent> {
+    fn flatten_by_hand(&mut self, _hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent> {
         let first = self.warns(beside);
         if first && let Some((closing, covered)) = self.script.borrow().free_part {
             let notice = VenueNotice::ClosedBeside { closing, covered };
@@ -318,6 +318,7 @@ impl BrokerVenue for FakeBroker {
     }
     fn close_by_hand(
         &mut self,
+        _hand: &TradeOrigin,
         amount: CloseAmount,
         beside: &[String],
         warning: &'static str,

@@ -113,6 +113,13 @@ impl Asked {
         self.warned.retain(|warned| !lost && warned.holds(now_ms));
     }
 
+    /// A Reverse refused before it reached the venue: pressing again does not
+    /// send it, so nothing says so.
+    pub(super) fn forget_reverse(&mut self) {
+        let hand = &self.hand;
+        (self.warned).retain(|warned| warned.press != Press::Reverse || warned.hand != *hand);
+    }
+
     fn trader(&mut self) -> Option<&mut Warned> {
         (self.warned.iter_mut()).find(|warned| warned.hand == TradeOrigin::Trader)
     }
@@ -134,8 +141,12 @@ impl PaperAccount {
     /// Close the position and cancel every pending order, as the button, its
     /// key and the named call ask.
     pub fn flatten_by_hand(&mut self) -> Vec<VenueEvent> {
+        let hand = self.asked.hand.clone();
         self.press(Press::Flatten, |venue, beside, _| {
-            venue.exit_by_hand(|sim| sim.flatten(), |broker| broker.flatten_by_hand(beside))
+            venue.exit_by_hand(
+                |sim| sim.flatten(),
+                |broker| broker.flatten_by_hand(&hand, beside),
+            )
         })
     }
 
@@ -155,10 +166,11 @@ impl PaperAccount {
     }
 
     fn press_close(&mut self, press: Press, amount: CloseAmount) -> Vec<VenueEvent> {
+        let hand = self.asked.hand.clone();
         self.press(press, |venue, beside, warning| {
             venue.exit_by_hand(
                 |sim| sim.close(amount),
-                |broker| broker.close_by_hand(amount, beside, warning),
+                |broker| broker.close_by_hand(&hand, amount, beside, warning),
             )
         })
     }

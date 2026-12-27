@@ -46,6 +46,7 @@ impl ToastKind {
             | VenueNotice::UnattributedClose { .. }
             | VenueNotice::CloseNotCounted
             | VenueNotice::SecondClose
+            | VenueNotice::ReversedBeside
             | VenueNotice::CloseTurned { .. }
             | VenueNotice::AdoptedAtConnect { .. } => Self::Note,
         }
