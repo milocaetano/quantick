@@ -1079,7 +1079,8 @@ impl BrokerCore {
     }
 
     /// See [`quantick_trading::TradingVenue::closing`]. A close reported filled
-    /// counts until the state that shows the position without it.
+    /// counts until the state that shows the position without it; between a
+    /// close's deal and that state, a position half read is taken as shown.
     #[must_use]
     pub fn closing(&self) -> Decimal {
         let Some(open) = self.book.position() else {

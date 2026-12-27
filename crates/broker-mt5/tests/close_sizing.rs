@@ -308,4 +308,11 @@ fn what_a_close_takes_off_is_told_until_the_position_shows_it() {
     bridge.push(&reply(id.as_str().unwrap(), 10018, "Market closed", 0));
     venue.poll();
     assert_eq!(venue.closing(), dec(1), "the second was refused");
+
+    let deal = support::deal(950, 900, 77, "sell", "out", "expert", 1, 125_100);
+    let two = Snapshot::new().position(position(77, "buy", 2, 125_000, MAGIC));
+    bridge.push(&two.deal(deal).line());
+    venue.poll();
+    assert_eq!(venue.position().unwrap().quantity, dec(2));
+    assert_eq!(venue.closing(), dec(0));
 }
