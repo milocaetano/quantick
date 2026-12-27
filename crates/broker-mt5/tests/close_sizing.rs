@@ -289,3 +289,23 @@ fn a_close_is_in_flight_until_it_is_refused_or_filled_and_state_reads_count() {
     venue.poll();
     assert_eq!(venue.state_reads(), reads + 1, "another symbol's state");
 }
+
+/// What the lock and the entry pause may still count on: a close takes its part
+/// off from the request until a state shows the position without it.
+#[test]
+fn what_a_close_takes_off_is_told_until_the_position_shows_it() {
+    let (mut venue, bridge) = holding(3);
+    assert_eq!(venue.closing(), dec(0));
+    venue.close(CloseAmount::Partial(dec(1)));
+    assert_eq!(venue.closing(), dec(1), "unanswered");
+    let id = closes(&bridge.take_sent())[0]["id"].clone();
+    bridge.push(&reply(id.as_str().unwrap(), 10009, "Request executed", 900));
+    venue.poll();
+    assert_eq!(venue.closing(), dec(1), "accepted, not filled");
+    venue.close(CloseAmount::All);
+    assert_eq!(venue.closing(), dec(3), "both");
+    let id = closes(&bridge.take_sent())[0]["id"].clone();
+    bridge.push(&reply(id.as_str().unwrap(), 10018, "Market closed", 0));
+    venue.poll();
+    assert_eq!(venue.closing(), dec(1), "the second was refused");
+}

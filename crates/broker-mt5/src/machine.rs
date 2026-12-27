@@ -1078,6 +1078,22 @@ impl BrokerCore {
         closes.saturating_sub(filled) + usize::from(self.exit_waits())
     }
 
+    /// See [`quantick_trading::TradingVenue::closing`]. A close reported filled
+    /// counts until the state that shows the position without it.
+    #[must_use]
+    pub fn closing(&self) -> Decimal {
+        let Some(open) = self.book.position() else {
+            return Decimal::ZERO;
+        };
+        if self.exit_waits() {
+            return open.quantity;
+        }
+        (self.unsettled())
+            .filter(|sent| sent.close && sent.side != open.side)
+            .fold(Decimal::ZERO, |sum, sent| sum.saturating_add(sent.left))
+            .min(open.quantity)
+    }
+
     /// Whether the last state applied is of the account logged in now, on this
     /// symbol and link, its deals included.
     #[must_use]

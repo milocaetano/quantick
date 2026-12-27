@@ -197,6 +197,163 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
     }
 }
 
+/// Whether an order of `quantity` on `side` was sent, and not refused by the
+/// lock.
+type Send = fn(&mut PaperAccount, Side, i64) -> bool;
+
+const MARKET: Send = |account, side, quantity| {
+    let mark = Decimal::from(100);
+    account.market(side, mark, Bracket::none(), &env(quantity))
+};
+const NAMED: Send = |account, side, quantity| {
+    let intent = OrderIntent::market(side, Decimal::from(quantity));
+    account.try_place_intent(intent).is_ok()
+};
+const RESTING: Send = |account, side, quantity| {
+    let at = if side == Side::Buy { 80 } else { 120 };
+    let (at, bracket) = (Decimal::from(at), Bracket::none());
+    account.place_resting(side, EntryKind::Limit, at, bracket, &env(quantity))
+};
+const STRATEGY: Send = |account, side, quantity| {
+    let events = account.apply_strategy_command(Command::PlaceMarket {
+        side,
+        quantity: Decimal::from(quantity),
+        bracket: Bracket::none(),
+    });
+    matches!(events[..], [VenueEvent::Placed(_)])
+};
+
+/// Four held on `side`, at a broker or on the simulator. No entry goes: the day
+/// is locked, or, as that lock is never only a warning, none has the stop a rule
+/// warns about.
+fn four_held(dir: &ScratchDir, mode: LockMode, side: Side, broker: bool) -> PaperAccount {
+    let mut rules = LockRules {
+        mode,
+        ..LockRules::default()
+    };
+    rules.stop.enabled = mode == LockMode::Warn;
+    let (mut account, lock) = account_under(dir, rules);
+    account.set_lock_asset("LOCKX");
+    if broker {
+        account.attach_broker(crate::fake_broker::broker(TradeMode::Demo).0);
+        account.seed(&print(0, 100));
+    }
+    assert!(NAMED(&mut account, side, 4));
+    account.on_trade(&print(1, 100));
+    if mode == LockMode::Refuse {
+        lock.lock_now(account.lock_at()).expect("a date is told");
+    }
+    account
+}
+
+#[test]
+fn an_opposite_order_beside_a_close_goes_only_for_what_the_close_leaves() {
+    // What closes on their way take off the 4 held, the opposite order's size,
+    // and whether it only reduces.
+    let cases: [(&[Option<i64>], i64, bool); 10] = [
+        (&[], 4, true),
+        (&[], 5, false),
+        (&[None], 1, false),
+        (&[None], 4, false),
+        (&[Some(1)], 3, true),
+        (&[Some(1)], 4, false),
+        (&[Some(1), Some(2)], 1, true),
+        (&[Some(1), Some(2)], 2, false),
+        (&[Some(9)], 1, false),
+        (&[None, None], 1, false),
+    ];
+    for (closes, quantity, reduces) in cases {
+        for (side, broker) in [(Side::Buy, false), (Side::Sell, false), (Side::Buy, true)] {
+            for (door, send) in [
+                ("market", MARKET),
+                ("named", NAMED),
+                ("resting", RESTING),
+                ("strategy", STRATEGY),
+            ] {
+                if broker && door == "strategy" {
+                    continue; // It trades the simulator only.
+                }
+                for mode in [LockMode::Refuse, LockMode::Warn] {
+                    let name = format!("{closes:?} {quantity} {side:?} {door} {mode:?} {broker}");
+                    let dir = ScratchDir::new("account-lock-closing");
+                    let mut account = four_held(&dir, mode, side, broker);
+                    for close in closes {
+                        let _ = match close {
+                            None => account.close_position(),
+                            Some(some) => account.dispatch(Command::ClosePartial {
+                                quantity: Decimal::from(*some),
+                            }),
+                        };
+                    }
+                    let _ = account.take_toast();
+                    let went = send(&mut account, side.opposite(), quantity);
+                    assert_eq!(went, reduces || mode == LockMode::Warn, "{name}");
+                    let toast = account.take_toast().unwrap_or_default();
+                    let warned = toast.contains("lock warning");
+                    assert_eq!(
+                        warned,
+                        !reduces && mode == LockMode::Warn,
+                        "{name}: {toast}"
+                    );
+                    account.on_trade(&print(2, 100));
+                    let left = account.position_summary();
+                    let opened = left.is_some_and(|open| open.side != side);
+                    assert!(!opened || mode == LockMode::Warn, "{name}: it opened");
+                }
+            }
+        }
+    }
+}
+
+/// With a close of everything on its way, what no lock may refuse still goes,
+/// and an order that opens is held to its size and its stop whole.
+#[test]
+fn beside_a_close_exits_go_and_an_opposite_order_is_the_entry_it_is() {
+    let dir = ScratchDir::new("account-lock-closing-exits");
+    let mut account = four_held(&dir, LockMode::Refuse, Side::Buy, false);
+    assert!(RESTING(&mut account, Side::Sell, 4), "it only reduces");
+    let id = account.working_orders()[0].id;
+    let _ = account.close_position();
+    assert!(
+        account.amend_order_price(id, Decimal::from(110)).is_empty(),
+        "repriced, it may open"
+    );
+    assert!(!account.cancel_order(id).is_empty());
+    let tighter = account.set_position_bracket(Some(Decimal::from(95)), None);
+    assert!(tighter.is_ok());
+    assert!(account.close_position().is_empty(), "never refused");
+    let _ = account.flatten();
+    account.on_trade(&print(2, 100));
+    assert!(account.position_summary().is_none());
+
+    let dir = ScratchDir::new("account-lock-closing-rules");
+    let mut rules = LockRules::default();
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::TEN;
+    rules.max_size.enabled = true;
+    let (mut account, _lock) = account_under(&dir, rules);
+    let entry = |side, quantity: i64, stop: Option<i64>| {
+        let stop = stop.map(Decimal::from);
+        let bracket = Bracket::whole(stop, None);
+        OrderIntent::market(side, Decimal::from(quantity)).with_bracket(bracket)
+    };
+    let long = entry(Side::Buy, 2, Some(95));
+    account.try_place_intent(long).expect("within the rules");
+    account.on_trade(&print(1, 100));
+    let _ = account.close_position();
+    for (sell, goes) in [
+        (entry(Side::Sell, 2, None), false),
+        (entry(Side::Sell, 2, Some(140)), false),
+        (entry(Side::Sell, 3, Some(105)), true),
+    ] {
+        assert_eq!(account.try_place_intent(sell).is_ok(), goes, "{sell:?}");
+    }
+    account.on_trade(&print(2, 100));
+    let open = account.position_summary().expect("short");
+    let trimmed = (Side::Sell, Decimal::TWO);
+    assert_eq!((open.side, open.quantity), trimmed, "to the size allowed");
+}
+
 #[test]
 fn from_the_cutoff_on_a_losing_day_an_entry_is_refused_and_a_reduction_goes() {
     let dir = ScratchDir::new("account-lock-cutoff");

@@ -316,6 +316,10 @@ impl TradingVenue for FakeVenue {
         self.queued.len()
     }
 
+    fn closing(&self) -> Decimal {
+        Decimal::ZERO
+    }
+
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {
         // Everything this venue queues is an entry: it answers a close at
         // once, against its own last mark.
