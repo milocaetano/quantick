@@ -68,7 +68,8 @@ asset_families = []
 - `bridged`: `true` if the plugin bridges a local desktop terminal or external
   application.
 - `default_symbols`: Default symbols offered when adding a feed for this plugin
-  (each entry non-empty, no leading or trailing whitespace).
+  (each entry non-empty, no leading or trailing whitespace). With none, the
+  feed starts empty until the trader adds a symbol.
 - `asset_families`: Optional families of dated contracts that are one market,
   as `"PREFIX*"` (defaults to `[]`, each symbol its own market). Symbols of one
   family share drawings and one daily loss limit; an execution plugin may trade
