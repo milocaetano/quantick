@@ -4,7 +4,7 @@ The chart can capture Binance Spot, Hyperliquid perpetual and MetaTrader DOM
 depth and render a Bookmap-inspired liquidity map. Capture starts with any feed that can stream
 depth; the map itself is **shown by default**, and the chart's header or
 right-click menu hides it. The header's gear docks a settings panel to
-the left of the chart — the chart keeps the remaining width instead of being
+the right of the chart — the chart keeps the remaining width instead of being
 covered. Its first page holds what changes most, the Tape's and the Trail's
 rows apart, with each bubble style as a picture drawn by the chart's own
 functions.
