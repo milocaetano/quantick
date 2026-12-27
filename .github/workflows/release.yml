@@ -70,6 +70,34 @@ jobs:
           }
           New-Item -ItemType Directory -Path symbols | Out-Null
           Compress-Archive -Path $pdbs -DestinationPath "symbols/quantick-$env:VERSION-symbols.zip"
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      - name: Accept the licences deny.toml accepts
+        shell: python
+        run: |
+          import json, os, pathlib, tomllib
+
+          deny = tomllib.loads(pathlib.Path("deny.toml").read_text(encoding="utf-8"))
+          settings = pathlib.Path("tools/release/about.toml").read_text(encoding="utf-8")
+          accepted = "accepted = " + json.dumps(deny["licenses"]["allow"]) + "\n"
+          pathlib.Path(os.environ["RUNNER_TEMP"], "about.toml").write_text(accepted + settings, encoding="utf-8")
+      - name: Write the third-party notices
+        # From the app, whose dependencies include those of quantick-mcp; the
+        # check below fails if either binary links a crate the file leaves out.
+        shell: pwsh
+        run: |
+          cargo about generate --locked --fail --config "$env:RUNNER_TEMP/about.toml" --manifest-path "$PWD/crates/ui-egui/Cargo.toml" --output-file THIRD-PARTY-NOTICES tools/release/notices.hbs
+          if ($LASTEXITCODE -ne 0) { throw "cargo-about refused a dependency's licence" }
+
+          $tree = cargo tree --locked -p quantick-ui-egui -p quantick-mcp --target x86_64-pc-windows-msvc --edges "normal,no-proc-macro" --prefix none
+          if ($LASTEXITCODE -ne 0) { throw "cargo tree failed" }
+          $linked = foreach ($line in $tree) {
+            if ($line -match "^(?!quantick-)(\S+) v(\S+)") { "- $($Matches[1]) $($Matches[2]): https://crates.io/crates/$($Matches[1])/$($Matches[2])" }
+          }
+          if (-not $linked) { throw "cargo tree listed no dependency" }
+          $notices = Get-Content THIRD-PARTY-NOTICES
+          $missing = $linked | Sort-Object -Unique | Where-Object { $_ -cnotin $notices }
+          if ($missing) { throw "no licence text for: $($missing | Out-String)" }
       - name: Package the zip
         # The app looks for bridge/mt5 and tools/mt5 beside its executable.
         shell: pwsh
@@ -78,7 +106,7 @@ jobs:
           foreach ($folder in "dist", "$out/bridge/mt5", "$out/tools/mt5", "$out/licenses/ubuntu-fonts", "$out/licenses/egui-fonts", "$out/licenses/egui-phosphor") {
             New-Item -ItemType Directory -Path $folder | Out-Null
           }
-          Copy-Item target/release/quantick-app.exe, target/release/quantick-mcp.exe, LICENSE, README.md "$out/"
+          Copy-Item target/release/quantick-app.exe, target/release/quantick-mcp.exe, LICENSE, THIRD-PARTY-NOTICES, README.md "$out/"
           Copy-Item crates/ui-egui/config/feeds.toml "$out/quantick.example.toml"
           Copy-Item bridge/mt5/*.py, bridge/mt5/*.mq5, bridge/mt5/*.md "$out/bridge/mt5/"
           Copy-Item tools/mt5/export_session.py "$out/tools/mt5/"
@@ -107,7 +135,7 @@ jobs:
           Expand-Archive "dist/$env:PACKAGE.zip" unzipped
           $root = "unzipped/$env:PACKAGE"
           $expected = @(
-            "quantick-app.exe", "quantick-mcp.exe", "quantick.example.toml", "LICENSE", "README.md"
+            "quantick-app.exe", "quantick-mcp.exe", "quantick.example.toml", "LICENSE", "THIRD-PARTY-NOTICES", "README.md"
             "bridge\mt5\PROTOCOL.md", "bridge\mt5\QuantickBridge.mq5", "bridge\mt5\README.md"
             "tools\mt5\export_session.py"
             "licenses\ubuntu-fonts\COPYRIGHT.txt", "licenses\ubuntu-fonts\UFL.txt"
