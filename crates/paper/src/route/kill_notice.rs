@@ -1,5 +1,6 @@
-//! What the window says for as long as the kill switch is on: orders are
-//! blocked, for which account, and what is still open there.
+//! What the window says for as long as the kill switch is on, and for the
+//! rest of the day it tripped on: orders are blocked, for which account, and
+//! what is still open there.
 //!
 //! It only reads. A window paints these words; nothing here is refused, sent
 //! or cleared. Closed is said only of what was read: not of a broker that is
@@ -15,6 +16,9 @@ use crate::PaperAccount;
 /// What is open where the kill switch is on, the state to act on last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum KillState {
+    /// Off again, by a clear or a restart, but the day it tripped on stays
+    /// locked.
+    Today,
     /// The simulator, which holds nothing.
     Flat,
     /// Nothing of quantick's own is open at the broker.
@@ -34,6 +38,7 @@ impl KillState {
     #[must_use]
     pub const fn word(self) -> &'static str {
         match self {
+            Self::Today => "today",
             Self::Flat => "flat",
             Self::NothingOpen => "on",
             Self::Closing => "closing",
@@ -44,9 +49,19 @@ impl KillState {
         }
     }
 
+    /// The least the status line says, where there is no room.
+    #[must_use]
+    pub const fn short(self) -> &'static str {
+        match self {
+            Self::Today => "kill switch today",
+            _ => "kill switch on",
+        }
+    }
+
     /// The same where there is room, for the status line.
     const fn words(self) -> &'static str {
         match self {
+            Self::Today => "no entries until the next session",
             Self::NothingOpen => "quantick has nothing open",
             Self::NotConfirmed => "not confirmed by the broker",
             Self::OtherAccount => "for another broker account",
@@ -68,6 +83,16 @@ pub struct KillNotice {
 }
 
 impl KillNotice {
+    /// Off, on a day it tripped on: the day lock refuses every entry.
+    pub(super) fn today() -> Self {
+        let state = KillState::Today;
+        Self {
+            state,
+            status: format!("kill switch tripped today · {}", state.words()),
+            sentence: format!("The kill switch was tripped today: {}.", state.words()),
+        }
+    }
+
     /// The notice on the chart of `view`; `None` while the kill switch is off.
     /// `tripped` holds every simulator; `venue` may be latched on its own.
     pub(super) fn read(
@@ -132,7 +157,9 @@ impl KillNotice {
 fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, String) {
     let not_known = |why: &str| (KillState::NotKnown, why.to_owned());
     let Some(venue) = venue.filter(|venue| venue.link_state() == LinkState::Up) else {
-        return not_known("There is no link with the broker: what is open there is not known.");
+        return not_known(
+            "No link with the broker, what is open there is not known: check the terminal.",
+        );
     };
     let Some(facts) = venue.account() else {
         return not_known("No broker account can be read: what is open there is not known.");

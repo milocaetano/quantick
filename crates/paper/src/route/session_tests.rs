@@ -685,6 +685,18 @@ fn a_trip_locks_the_day_through_the_lock_its_charts_share() {
         lock.take_changed().expect("saved").killed,
         "a clear lifts none of it"
     );
+    // Entries stay refused, so the window goes on saying why.
+    let said = |host: &Host| {
+        let view = &host.tabs.accounts[&host.active_tab()];
+        session.kill_notice(view, &[view])
+    };
+    let notice = said(&host).expect("for the rest of the day");
+    assert_eq!(notice.state, KillState::Today);
+    let words = "kill switch tripped today · no entries until the next session";
+    assert_eq!(notice.status, words);
+    let next = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 4);
+    lock.tell(86_400_000, next, ClockTime::hm(9, 0));
+    assert_eq!(said(&host), None, "the next session trades again");
 }
 
 /// A venue that judges charts itself, whatever their feed says.

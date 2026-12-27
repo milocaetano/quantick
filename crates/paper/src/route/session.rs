@@ -262,13 +262,15 @@ impl BrokerSession {
     }
 
     /// What the window says while the kill switch is on, on the chart of `view`
-    /// among all of `charts`; `None` while it is off.
+    /// among all of `charts`, and for the rest of the day it tripped on.
     #[must_use]
     pub fn kill_notice(&self, view: &PaperAccount, charts: &[&PaperAccount]) -> Option<KillNotice> {
         let attached = || charts.iter().find_map(|chart| chart.broker());
         let venue = self.desk.loose_venue().or_else(attached);
         // The sheet stands exactly while broker routes are offered.
-        KillNotice::read(self.killed, self.sheet.is_some(), venue, view, charts)
+        let on = KillNotice::read(self.killed, self.sheet.is_some(), venue, view, charts);
+        let today = || view.trading_lock().is_some_and(|lock| lock.tripped_today());
+        on.or_else(|| today().then(KillNotice::today))
     }
 
     /// The status bar's P&L cell while a broker account is shown without its

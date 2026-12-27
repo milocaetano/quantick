@@ -87,7 +87,7 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
             "link lost",
             |script| script.link = Some(LinkState::Lost),
             NotKnown,
-            "There is no link with the broker: what is open there is not known.",
+            "No link with the broker, what is open there is not known: check the terminal.",
         ),
         (
             "logged out",

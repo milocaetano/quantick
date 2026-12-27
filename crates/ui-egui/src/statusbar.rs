@@ -404,7 +404,7 @@ fn draw_kill(ui: &mut egui::Ui, model: &StatusModel) {
     let edge = ui.clip_rect().right() - CELL_SPACING_PX;
     let edge = edge.min(ui.max_rect().right());
     let room = edge - ui.cursor().left();
-    let (long, short) = (words(ui, &kill.status), words(ui, "kill switch on"));
+    let (long, short) = (words(ui, &kill.status), words(ui, kill.state.short()));
     let cell = if long.size().x <= room {
         ui.label(long)
     } else if short.size().x <= room {
