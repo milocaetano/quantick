@@ -25,7 +25,8 @@
 //!   as a fault. So a stuck lock takes nothing from the others.
 //! - **A lock that keeps running out of time is no longer asked**
 //!   ([`MAX_TIMEOUTS`]) until it is watched again: a script stuck inside the
-//!   engine holds a core.
+//!   engine holds a core. One that is only late ([`QUESTION_LIMIT`]) is not
+//!   counted, as a busy machine makes any lock late.
 //! - No lock watched, nothing here runs: the accounts record no question.
 //!
 //! Told the time; the clock an answer is timed by is handed in.

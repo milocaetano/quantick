@@ -13,7 +13,8 @@
 //! long search, cannot be ended: its thread keeps a core until the builtin is
 //! done, which may be never, or until the process ends. So a text with such a
 //! thread is not loaded again ([`Stopping`]), and after [`MAX_STUCK`] such
-//! texts none is. Copies of a text that were loaded before can each add one.
+//! texts none is. Only loads are refused: each script loaded before can still
+//! add one such thread, so 16 watched locks may add 16.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU8, Ordering};
