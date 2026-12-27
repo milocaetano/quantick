@@ -851,9 +851,12 @@ function __noField(key, part) {
   if (key === "unknown" || key === "toJSON") return undefined;
   const plain = part === null || typeof part !== "object";
   const list = typeof part === "string" || Array.isArray(part);
-  // An item past the end is none, as in any list.
-  if (list && /^\d+$/.test(key)) return undefined;
   const why = __missing.get(part);
+  if (/^-?\d+$/.test(key)) {
+    // An item before the first or past the last is none, as in any list.
+    if (list) return undefined;
+    if (why !== undefined) __fail(why);
+  }
   const name = plain ? "a " + typeof part + " (" + String(part).slice(0, 40) + ")" : __named.get(part);
   if (name === undefined) return why === undefined ? undefined : __fail(why);
   const says = name + " has no `" + key.slice(0, 40) + "`";
@@ -869,14 +872,19 @@ function __noField(key, part) {
   __fail(says + (near === null ? "" : ": the nearest name is `" + near + "`") + has);
 }
 
-// The one of `names` a misspelt `key` most likely meant, or `null`.
+// The one of `names` a misspelt `key` most likely meant, or `null`. A name `key`
+// starts goes first (`stop` is `stops`, not `step`), and a short word with
+// another letter is another word: `size` is not `side`.
 function __nearest(key, names) {
   let fewest = Math.max(1, Math.floor((key.length + 1) / 3)) + 1;
   let nearest = null;
   if (key.length > 24) return nearest;
   for (const name of names) {
     if (Math.abs(name.length - key.length) >= fewest) continue;
-    const slips = __slips(key.toLowerCase(), name.toLowerCase());
+    const [wrote, meant] = [key.toLowerCase(), name.toLowerCase()];
+    const letters = (word) => [...word].sort().join("");
+    if (key.length <= 4 && name.length === key.length && letters(wrote) !== letters(meant)) continue;
+    const slips = __slips(wrote, meant) - (meant.startsWith(wrote) ? 0.5 : 0);
     if (slips < fewest) [fewest, nearest] = [slips, name];
   }
   return nearest;

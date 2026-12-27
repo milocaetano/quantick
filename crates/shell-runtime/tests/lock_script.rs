@@ -386,6 +386,7 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         ("ask.price[0] === '9'", "ask.price"),
         ("ask.position.toString() === ''", "ask.position"),
         ("ask.orders[499]", "ask.orders"),
+        ("ask.orders[700]", "ask.orders"),
         ("Object.values(ask.orders).length > 1", "ask.orders"),
         (
             "[ask.orders].flat().some((order) => order.quantity > 1)",
@@ -753,11 +754,18 @@ fn a_misspelt_field_stops_a_lock_and_names_the_nearest() {
         assert!(error.message.contains(expected), "{used}: {error}");
     }
 
+    // A short word with another letter is another word, and a start goes first.
+    for (field, said) in [("size", "no `size`; it has"), ("stop", "is `stops`")] {
+        let source = format!("lock('t', {{}}, (ask) => {{ ask.{field}; }});");
+        let error = ask(&source, &known).expect_err(field);
+        assert!(error.message.contains(said), "{field}: {error}");
+    }
+
     // Asked on purpose, or a script's own: nothing stops.
     let fine = [
         "'quantiy' in ask || Object.hasOwn(ask, 'quantiy')",
         "ask.position.unknown || ask.stops.unknown || ask.price.unknown",
-        "ask.orders[7]?.quantity || ask.price[40]",
+        "ask.orders[7]?.quantity || ask.price[40] || ask.orders[-1]",
         "({ ...ask }).quantiy",
         "ask.bars['1m'].filter((bar) => bar.gap).quantiy",
         "!JSON.stringify(ask).includes('WINZ26')",
@@ -773,7 +781,7 @@ fn a_misspelt_field_stops_a_lock_and_names_the_nearest() {
         );
         assert_eq!(told(ask(&source, &known)), "nothing", "{used}");
     }
-    let answer = "lock('t', {}, (ask) => {\n  // refues is misspelt\n  if (ask.quantity > 5) return { warn: 'x' };\n  return { refues: 'no' };\n});";
+    let answer = "lock('t', {}, (ask) => {\n  // refues: is misspelt\n  if (ask.quantity > 5) return { warn: 'x' };\n  return { refues: 'no' };\n});";
     assert_eq!(
         told(ask(answer, &known)),
         "fault JS_LOCK_ANSWER line 4: the lock answered { refues }: the nearest name to `refues` is `refuse`; answer nothing, { warn }, { trim, reason } or { refuse }"
@@ -808,16 +816,23 @@ fn the_samples_reach_each_branch_and_tell_what_stops_a_lock() {
             "sell entry, against the position",
             "buy reprice, flat",
             "sell reprice, flat",
-            "buy order_stop, flat",
-            "sell order_stop, flat",
-            "buy position_stop, holding",
-            "sell position_stop, holding",
+            "buy order_stop moved away, flat",
+            "sell order_stop moved away, flat",
+            "buy order_stop taken off, flat",
+            "sell order_stop taken off, flat",
+            "buy position_stop moved away",
+            "sell position_stop moved away",
+            "buy position_stop taken off",
+            "sell position_stop taken off",
         ]
     );
     // Misspelt where only one kind, side or position leads.
     for branch in [
         "ask.kind === 'position_stop' && ask.side === 'sell'",
-        "ask.kind === 'order_stop'",
+        "ask.kind === 'order_stop' && ask.stops.length === 0",
+        "ask.kind === 'position_stop' && ask.stops.length === 0",
+        "ask.kind === 'position_stop' && ask.side === 'buy' && ask.stops[0]?.price - ask.position.stops[0].price < 0",
+        "ask.kind === 'position_stop' && ask.side === 'sell' && ask.stops[0]?.price - ask.position.stops[0].price > 0",
         "ask.kind === 'reprice'",
         "ask.position.side === 'buy' && ask.side === 'sell'",
         "ask.position.side === 'flat'",

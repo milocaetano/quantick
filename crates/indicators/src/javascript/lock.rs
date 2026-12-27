@@ -307,14 +307,16 @@ impl LockScript {
         })
     }
 
-    /// The script's first line that writes the field `word: ...`.
+    /// The script's first line that writes the field `word: ...`, outside a
+    /// line of comment.
     fn line_writing(&self, word: &str) -> Option<usize> {
         let writes = |line: &str| {
-            line.match_indices(word).any(|(at, _)| {
-                let after = line[at + word.len()..].trim_start_matches(['"', '\'']);
-                let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.');
-                !line[..at].ends_with(part) && after.trim_start().starts_with(':')
-            })
+            !line.trim_start().starts_with("//")
+                && line.match_indices(word).any(|(at, _)| {
+                    let after = line[at + word.len()..].trim_start_matches(['"', '\'']);
+                    let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.');
+                    !line[..at].ends_with(part) && after.trim_start().starts_with(':')
+                })
         };
         // The wrapper opens with a line of its own.
         let mut body = self.source.lines().skip(1).take(self.lines);

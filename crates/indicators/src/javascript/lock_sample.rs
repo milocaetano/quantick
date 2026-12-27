@@ -91,34 +91,58 @@ enum Held {
     OtherSide,
 }
 
-/// Each case, and whether it is also asked with each fact left out. The other
-/// three are not, to keep the check to a fraction of a second.
-const CASES: [(AskKind, Held, bool, &str); 6] = [
-    (AskKind::Entry, Held::Flat, true, "entry, flat"),
-    (AskKind::Entry, Held::SameSide, true, "entry, adding"),
-    (
-        AskKind::Entry,
-        Held::OtherSide,
-        false,
-        "entry, against the position",
-    ),
-    (AskKind::Reprice, Held::Flat, false, "reprice, flat"),
-    (AskKind::OrderStop, Held::Flat, false, "order_stop, flat"),
-    (
-        AskKind::PositionStop,
-        Held::SameSide,
-        true,
-        "position_stop, holding",
-    ),
+/// One kind of order; asked for a buy and for a sell.
+struct Case {
+    name: &'static str,
+    kind: AskKind,
+    held: Held,
+    /// How far the stop asked for is, in points. A moved stop is only asked
+    /// about when it goes farther than [`STOP`], or is taken off.
+    stop: Option<i64>,
+    /// Also asked with each fact left out. Not every case is, to keep the
+    /// check to a fraction of a second.
+    hide: bool,
+}
+
+const fn case(
+    name: &'static str,
+    kind: AskKind,
+    held: Held,
+    stop: Option<i64>,
+    hide: bool,
+) -> Case {
+    Case {
+        name,
+        kind,
+        held,
+        stop,
+        hide,
+    }
+}
+
+/// How far every stop that rests already is, in points.
+const STOP: i64 = 100;
+const FARTHER: Option<i64> = Some(2 * STOP);
+
+#[rustfmt::skip]
+const CASES: [Case; 8] = [
+    case("entry, flat", AskKind::Entry, Held::Flat, None, true),
+    case("entry, adding", AskKind::Entry, Held::SameSide, Some(STOP), true),
+    case("entry, against the position", AskKind::Entry, Held::OtherSide, Some(STOP), false),
+    case("reprice, flat", AskKind::Reprice, Held::Flat, Some(STOP), false),
+    case("order_stop moved away, flat", AskKind::OrderStop, Held::Flat, FARTHER, false),
+    case("order_stop taken off, flat", AskKind::OrderStop, Held::Flat, None, false),
+    case("position_stop moved away", AskKind::PositionStop, Held::SameSide, FARTHER, true),
+    case("position_stop taken off", AskKind::PositionStop, Held::SameSide, None, false),
 ];
 
 fn samples(reads: &[BarsRead]) -> Vec<Question> {
     let mut all = Vec::new();
     for hide in [false, true] {
-        for (kind, held, _, case) in (CASES.into_iter()).filter(|case| case.2 || !hide) {
+        for case in CASES.iter().filter(|case| case.hide || !hide) {
             for (side, word) in [(Side::Buy, "buy"), (Side::Sell, "sell")] {
-                let ask = known(kind, held, side, reads);
-                let name = format!("{word} {case}");
+                let ask = known(case, side, reads);
+                let name = format!("{word} {}", case.name);
                 if hide {
                     all.extend(hidden(&name, &ask));
                 } else {
@@ -182,8 +206,9 @@ fn hidden(name: &str, ask: &LockAsk) -> Vec<Question> {
 }
 
 /// Two contracts at [`PRICE`], everything known. A new order on a flat account
-/// has no stop and no other order beside it; every other sample has both.
-fn known(kind: AskKind, held: Held, side: Side, reads: &[BarsRead]) -> LockAsk {
+/// has no other order beside it.
+fn known(case: &Case, side: Side, reads: &[BarsRead]) -> LockAsk {
+    let Case { kind, held, .. } = *case;
     let (position, held_quantity) = match held {
         Held::Flat => (None, Decimal::ZERO),
         Held::SameSide => (Some(side), Decimal::TWO),
@@ -194,7 +219,7 @@ fn known(kind: AskKind, held: Held, side: Side, reads: &[BarsRead]) -> LockAsk {
         side,
         quantity: Decimal::ONE,
         price: Ok(Decimal::from(PRICE - 10 * sign(side))),
-        stops: stops(side, Decimal::ONE),
+        stops: vec![stop(side, Decimal::ONE, STOP)],
     };
     LockAsk {
         kind,
@@ -203,11 +228,9 @@ fn known(kind: AskKind, held: Held, side: Side, reads: &[BarsRead]) -> LockAsk {
         quantity: Decimal::TWO,
         step: Ok(Decimal::ONE),
         price: Ok(Decimal::from(PRICE)),
-        stops: if bare {
-            Vec::new()
-        } else {
-            stops(side, Decimal::TWO)
-        },
+        stops: (case.stop.iter())
+            .map(|away| stop(side, Decimal::TWO, *away))
+            .collect(),
         last: Ok(Decimal::from(PRICE)),
         time: Ok(NOW_MS),
         position: Ok(position.map(|side| LockPosition {
@@ -215,7 +238,7 @@ fn known(kind: AskKind, held: Held, side: Side, reads: &[BarsRead]) -> LockAsk {
             // The order against it closes one contract and opens the other.
             quantity: held_quantity,
             entry: Decimal::from(PRICE),
-            stops: Ok(stops(side, held_quantity)),
+            stops: Ok(vec![stop(side, held_quantity, STOP)]),
         })),
         orders: Ok(if bare { Vec::new() } else { vec![beside] }),
         closing: Ok(0),
@@ -239,12 +262,12 @@ const fn sign(side: Side) -> i64 {
     }
 }
 
-/// One stop for all of `quantity`, 100 points on the losing side.
-fn stops(side: Side, quantity: Decimal) -> Vec<LockStop> {
-    vec![LockStop {
+/// One stop for all of `quantity`, `away` points on the losing side.
+fn stop(side: Side, quantity: Decimal, away: i64) -> LockStop {
+    LockStop {
         quantity,
-        price: Decimal::from(PRICE - 100 * sign(side)),
-    }]
+        price: Decimal::from(PRICE - away * sign(side)),
+    }
 }
 
 /// As many bars as `read` asks for around [`PRICE`], the last one forming.
