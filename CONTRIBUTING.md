@@ -88,8 +88,8 @@ If no port fits your feature, say so in the PR rather than editing across the ap
 
 1. **Branch** off `main`: `feat/<what>`, `fix/<what>` or `docs/<what>`.
 2. **Engine code is test-first**: write fixture trades and the bars you expect, then implement until green.
-3. **Run** `sh tools/verify.sh --no-ci`.
-4. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
+3. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
+4. **Run** `sh tools/verify.sh --no-ci`. It picks the crates for clippy and tests from your commits only.
 5. **Open a pull request** and fill in the template. `Closes #N` links the issue.
 6. **CI runs, then the maintainer reviews and merges your PR.** Auto-merge is what the maintainer's agents use on their own PRs. Never force-push a branch under review.
 
