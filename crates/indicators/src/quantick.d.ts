@@ -457,9 +457,9 @@ declare const ta: {
  * down, and back up after a loss, around noon and midnight; then a new order
  * and the position's moved stop with one fact not known at a time (of the
  * timeframes, the first 8). It answers what the lock said to each, and which
- * facts stop it when they are not known. A lock that throws by itself over such a fact should put its
- * `.unknown` in the message, or the check takes it for an error. The figures
- * are made up, 2 contracts in steps of 1: it shows that the lock answers, not
+ * facts stop it when they are not known. A lock that throws by itself over such
+ * a fact should put its `.unknown` in the message, or the check takes it for an
+ * error. The figures are made up, 2 contracts in steps of 1: it shows that the lock answers, not
  * that its rule is right, and a line no sample reaches is not checked. A trim
  * to a part of a contract is a fault there, so take it from `ask.step` when known.
  */

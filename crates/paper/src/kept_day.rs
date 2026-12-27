@@ -592,8 +592,7 @@ impl KeptDay {
     }
 
     /// The local time is `time`: every ledger stands as it does until then.
-    /// Whether one did not stand that late before: once a minute, or a clock
-    /// set back before a restart would hide it.
+    /// Whether one did not stand that late before.
     pub fn tell(&mut self, time: ClockTime) -> bool {
         let mut later = false;
         for route in self.routes.values_mut() {

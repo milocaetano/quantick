@@ -161,6 +161,8 @@ impl Desk {
                 }
             }
             Restart => {
+                self.hosted.save_at_exit();
+                self.native.save_at_exit();
                 [self.hosted, self.native] = Self::locks(&self.dir);
                 self.answer_to_the_lock();
             }

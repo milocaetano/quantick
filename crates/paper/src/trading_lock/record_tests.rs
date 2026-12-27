@@ -365,6 +365,64 @@ fn a_record_that_reads_late_joins_the_day() {
     assert_eq!(day.closes(REAL).map(<[_]>::len), Some(2));
 }
 
+/// Until when a close stood reaches the record as the clock is set back or the
+/// app closes, never minute by minute.
+#[test]
+fn until_when_a_close_stood_is_saved_as_the_clock_goes_back_and_at_exit() {
+    for at_exit in [false, true] {
+        let home = Home::new("day-record-stood");
+        let hosted = home.open();
+        hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+        (hosted.handle).record_close(REAL, &closed(at(0), 1, -100));
+        hosted.save();
+        let files =
+            || [&home.day, &record_of(&home)].map(|path| std::fs::read(path).expect("read"));
+        let before = files();
+        hosted.handle.tell(at(1), today(), ClockTime::hm(12, 10));
+        hosted.save();
+        assert_eq!(files(), before, "nothing happened");
+        if at_exit {
+            hosted.save_at_exit();
+        } else {
+            hosted.handle.tell(at(2), today(), ClockTime::hm(11, 10));
+            hosted.save();
+        }
+        assert_eq!(files()[0], before[0], "the day file has no place for it");
+        let again = home.open();
+        assert!(!again.handle.files_fault(), "the two agree");
+        let lock = again.handle.0.borrow();
+        let closes = lock.kept_day().expect("a day").closes(REAL).expect("all");
+        let until = closes[0].stood.expect("kept").until;
+        assert_eq!(until, ClockTime::hm(12, 10), "at exit: {at_exit}");
+    }
+}
+
+/// Two windows on the same files: one where nothing happened since it opened
+/// never takes a lock the other saved off the day.
+#[test]
+fn an_idle_window_frees_nothing_another_one_locked() {
+    let home = Home::new("day-record-two");
+    write_rules(&home.rules, &every_rule());
+    let acting = home.open();
+    acting.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    (acting.handle).record_close(REAL, &closed(at(0), 1, 10));
+    acting.save();
+    let idle = home.open();
+    idle.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    (acting.handle).record_close(REAL, &closed(at(1), 1, -5000));
+    acting.save();
+    assert!(shut(&acting.handle, REAL));
+
+    idle.handle.tell(at(1), today(), ClockTime::hm(9, 10));
+    idle.save();
+    idle.handle.tell(at(2), today(), ClockTime::hm(9, 5));
+    idle.save();
+    idle.save_at_exit();
+    let again = home.open();
+    again.handle.tell(at(3), today(), ClockTime::hm(9, 11));
+    assert!(shut(&again.handle, REAL), "the day file still holds it");
+}
+
 /// A record awaited while the clock passes noon and is set back: its close
 /// stood until the latest time told, not until the next close.
 #[test]

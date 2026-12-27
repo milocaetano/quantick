@@ -495,6 +495,11 @@ pub struct TradingLock {
     time: ClockTime,
     /// The day moved since the host last saved it.
     changed: bool,
+    /// A close stood until later than its saved record says: saved with the
+    /// next change, once the clock is set back, and at exit.
+    stood_later: bool,
+    /// The clock was set back since.
+    set_back: bool,
     /// The rules wanted changed since the host last saved them.
     rules_changed: bool,
     /// The rules wanted are an agent's loosening of today's: no quiet day
@@ -547,6 +552,8 @@ impl TradingLock {
             now_ms: 0,
             time: ClockTime::default(),
             changed: false,
+            stood_later: false,
+            set_back: false,
             rules_changed: false,
             wait: false,
             dated: false,
@@ -601,6 +608,7 @@ impl TradingLock {
     /// nobody told of yet may be held.
     pub fn tell(&mut self, now_ms: i64, date: CivilDate, time: ClockTime) {
         self.now_ms = now_ms;
+        self.set_back |= time < self.time;
         self.time = time;
         let was_dated = std::mem::replace(&mut self.dated, true);
         let iso = date.iso();
@@ -649,6 +657,8 @@ impl TradingLock {
     /// Keep the cutoff on every route whose day it holds now.
     fn trip_cutoff(&mut self) {
         if let Some(day) = &mut self.day {
+            // With the rule, so that the closes tell a script what it went by.
+            self.stood_later |= day.kept.tell(self.time);
             self.changed |= day.trip_cutoff(self.time, self.now_ms);
         }
     }
@@ -903,6 +913,16 @@ impl TradingLock {
         std::mem::take(&mut self.changed)
             .then(|| self.day.as_ref().map(Today::saved))
             .flatten()
+    }
+
+    /// Whether the record alone is to be saved, once: the day file holds
+    /// nothing of when a close stood, and one written with nothing new could
+    /// go over what another window saved there.
+    pub(super) fn take_stood_later(&mut self, at_exit: bool) -> bool {
+        let due = self.stood_later && (self.set_back || at_exit);
+        self.set_back = false;
+        self.stood_later &= !due;
+        due
     }
 
     /// The day kept now, all of it: what its record holds.

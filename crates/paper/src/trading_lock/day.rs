@@ -66,10 +66,8 @@ impl Today {
     }
 
     /// Keep the cutoff on every route whose day it holds at `time`, told
-    /// with `now_ms`; whether the day is to be saved for it.
+    /// with `now_ms`; whether it tripped on any now.
     pub(super) fn trip_cutoff(&mut self, time: ClockTime, now_ms: i64) -> bool {
-        // Here, so that the closes tell a script what this rule went by.
-        let later = self.kept.tell(time);
         let tripped: Vec<(String, bool, String)> = (self.kept.routes())
             .filter_map(|(key, ledger)| {
                 let rules = self.rules.for_asset(RouteAsset::asset_of(key));
@@ -77,12 +75,12 @@ impl Today {
                 Some((key.clone(), rules.mode == LockMode::Refuse, sentence))
             })
             .collect();
-        let changed = later || !tripped.is_empty();
+        let any = !tripped.is_empty();
         for (key, refuses, sentence) in tripped {
             let lock = DayLock::Cutoff(sentence);
             self.kept.lock(&key, lock, refuses, now_ms);
         }
-        changed
+        any
     }
 
     /// What stands against any entry on `at` now: its own ledger's lock,
