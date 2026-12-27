@@ -24,9 +24,10 @@ chart, is used instead of being fought. All it needs is the official package
 Two things make that work outside a developer's checkout:
 
 - **The script is found, not assumed.** A relative `bridge_command` path is
-  resolved against the working directory *and* against the folder holding the
-  quantick executable and its ancestors, so a build launched from a shortcut
-  still finds the `bridge/` folder shipped beside it.
+  looked for beside the quantick executable first, then from the working
+  directory and its ancestors, then from the executable's ancestors. An
+  installed copy runs the `bridge/` folder shipped beside it, wherever it was
+  started from.
 - **`python` is a first guess, not a requirement.** With no `python` on PATH,
   the Windows `py` launcher is tried next. A `bridge_command` you configured
   yourself is never second-guessed — it is an instruction, not a hint.

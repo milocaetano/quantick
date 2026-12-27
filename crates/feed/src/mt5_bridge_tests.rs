@@ -51,6 +51,34 @@ fn the_script_is_found_from_a_binary_deep_in_target() {
 }
 
 #[test]
+fn the_script_beside_the_executable_wins_and_the_old_order_follows() {
+    const SCRIPT: &str = "bridge/mt5/quantick_bridge.py";
+    let tree = TempTree::new("order");
+    let started_from = tree.file(&format!("started/{SCRIPT}"));
+    let checkout = tree.file(&format!("checkout/{SCRIPT}"));
+    let shipped = tree.file(&format!("installed/{SCRIPT}"));
+    let built = tree.0.join("checkout/target/release");
+    std::fs::create_dir_all(&built).expect("create target");
+    let installed = tree.0.join("installed");
+    let cwd = tree.0.join("started/sub");
+    let empty = tree.0.join("a/b/c/d");
+    for (row, exe_dir, cwd, found) in [
+        ("installed copy", &installed, &cwd, &shipped),
+        // Nothing beside the build: the working directory's ancestors still
+        // come before the build's own.
+        ("build, other folder", &built, &cwd, &started_from),
+        ("build, no script there", &built, &empty, &checkout),
+    ] {
+        let roots = [cwd.clone(), exe_dir.clone()];
+        assert_eq!(
+            resolve_relative(Path::new(SCRIPT), Some(exe_dir.as_path()), &roots).as_ref(),
+            Some(found),
+            "{row}"
+        );
+    }
+}
+
+#[test]
 fn a_script_that_is_nowhere_is_reported_as_missing() {
     let tree = TempTree::new("missing");
     assert_eq!(
