@@ -1,7 +1,8 @@
 // The host prelude every JavaScript script runs on: Pine's names in plain
 // JavaScript. `javascript.rs` loads it after the script's body, which it wraps
 // in `__quantickBody`, and calls `__quantickDeclare` once, then
-// `__quantickRun` with the bars to commit. The contract is `quantick.d.ts`.
+// `__quantickRun` with the bars to commit, or `__quantickAsk` with a lock's
+// question. The contract is `quantick.d.ts`.
 
 const __WINDOW = 500;
 
@@ -45,6 +46,8 @@ let __drawMade = 0;
 let __drawDropped = 0;
 // The committed mirror while a preview draws on a copy.
 let __drawSaved = null;
+// What `lock()` was given to answer with.
+let __lockAnswer = null;
 const __AREAS = ["trail", "tape", "both"];
 const __AT_LIMIT = ["refuse", "replace_oldest"];
 
@@ -107,7 +110,14 @@ function __options(call, options, allowed) {
 
 function __first(call) {
   if (__declaring && __declared === null) {
-    __fail(call + " comes after indicator() or strategy(), which opens the script");
+    __fail(call + " comes after indicator(), strategy() or lock(), which opens the script");
+  }
+}
+
+// Refuses a call that works on bars in a lock, which has none of its own.
+function __barsOnly(call) {
+  if (__declared !== null && __declared.kind === "lock") {
+    __fail(call + " is not for a lock: it only answers nothing, { warn }, { trim, reason } or { refuse }");
   }
 }
 
@@ -364,6 +374,26 @@ function strategy(title, options) {
   __declare("strategy", title, options);
 }
 
+// A lock reads nothing but its question. What a script over bars reads is
+// taken away, so touching it stops the lock instead of reading as empty or flat.
+function __onlyTheQuestion() {
+  open = high = low = close = volume = buyVolume = sellVolume = trades = time = poc = cvd = undefined;
+  state = position = fills = draw = undefined;
+}
+
+function lock(title, reads, answer) {
+  if (__declaring ? __declared !== null : __lockAnswer !== null) __fail("lock(): a script declares itself once");
+  if (typeof title !== "string" || title === "") __fail('lock("Title", reads, answer): the title must be a non-empty string');
+  const { bars = {} } = __options("lock()", reads, ["bars"]);
+  if (bars === null || typeof bars !== "object" || Array.isArray(bars)) {
+    __fail('lock(): bars must be an object such as { "1m": 5 }');
+  }
+  if (typeof answer !== "function") __fail("lock(title, reads, answer): the answer must be a function such as (ask) => { ... }");
+  if (__declaring) __declared = { kind: "lock", title, bars: Object.entries(bars), data: [] };
+  __lockAnswer = answer;
+  __onlyTheQuestion();
+}
+
 function __input(type, title, defval, options, valid, what) {
   const call = "input." + type + '("' + title + '")';
   if (!__declaring) {
@@ -429,8 +459,10 @@ const input = Object.freeze({
     __input("float", title, defval, options, (value) => typeof value === "number" && Number.isFinite(value), "a finite number"),
   bool: (title, defval, options) => __input("bool", title, defval, options, (value) => typeof value === "boolean", "true or false"),
   string: (title, defval, options) => __input("string", title, defval, options, (value) => typeof value === "string", "a string"),
-  source: (title, defval) =>
-    __source(__input("source", title, defval, undefined, (value) => __SOURCES.includes(value), "one of " + __SOURCES.join(", "))),
+  source: (title, defval) => {
+    __barsOnly("input.source()");
+    return __source(__input("source", title, defval, undefined, (value) => __SOURCES.includes(value), "one of " + __SOURCES.join(", ")));
+  },
   color: (title, defval) =>
     __input("color", title, __color('input.color("' + title + '")', defval), undefined, (value) => typeof value === "string", "a colour"),
 });
@@ -469,6 +501,7 @@ function plotshape(condition, title, options) {
 // Paints this bar's candle; NaN leaves the chart's own colours. The last
 // call of a bar wins.
 function barcolor(color) {
+  __barsOnly("barcolor()");
   __first("barcolor()");
   __paint = typeof color === "number" && Number.isNaN(color) ? null : __color("barcolor(color)", color);
 }
@@ -480,6 +513,7 @@ const barstate = Object.freeze({
 });
 
 function __draw(value, title, declare) {
+  __barsOnly("plot()");
   if (__declaring) {
     __first("plot()");
     if (__plots.some((plot) => plot.title === title)) __fail('plot "' + title + '" is drawn twice on one bar');
@@ -495,6 +529,7 @@ function __draw(value, title, declare) {
 }
 
 function alert(message, options) {
+  __barsOnly("alert()");
   if (typeof message !== "string") __fail("alert(message, { side }): the message must be a string");
   const { side } = __options("alert()", options, ["side"]);
   if (side !== "buy" && side !== "sell") __fail('alert(message, { side }): side must be "buy" or "sell"');
@@ -504,6 +539,8 @@ function alert(message, options) {
 
 function __length(name, source, length, most) {
   if (!Array.isArray(source)) __fail("ta." + name + "(source, length): the source must be a series such as close");
+  // Two texts compare letter by letter: "99" is above "100".
+  if (typeof source[0] === "string") __fail("ta." + name + ": the source holds decimal text; turn each value into a number with Number()");
   // A read past the source's end would be `undefined`, not `NaN`.
   most = Math.min(most, source.length - (__WINDOW - most));
   if (!Number.isInteger(length) || length < 1 || length > most) {
@@ -721,4 +758,72 @@ function __quantickRun(input) {
   }
   // A preview before the first closed bar has no state yet; its text is not kept.
   return { state: text ?? "", results };
+}
+
+// A fact the host does not know: `{ unknown: why }`. Everything a script would
+// read from the known fact is there too and stops it, so arithmetic, a
+// comparison or a loop over it can never come out as "allowed".
+function __unknown(name, { unknown, fields, items }) {
+  const stop = () => __fail(name + " is not known: " + unknown + ". Check " + name + ".unknown before using it");
+  const fact = { unknown };
+  const keys = [Symbol.toPrimitive, ...fields];
+  if (items !== null) {
+    keys.push(Symbol.iterator, Symbol.isConcatSpreadable);
+    keys.push(...Object.getOwnPropertyNames(Array.prototype));
+    for (let at = 0; at < items; at++) keys.push(at);
+  }
+  for (const key of keys) Object.defineProperty(fact, key, { get: stop, enumerable: true });
+  return Object.freeze(fact);
+}
+
+// The question as the script reads it: read-only, `name` naming each part.
+function __facts(name, value) {
+  if (value === null || typeof value !== "object") return value;
+  if (value.unknown !== undefined) return __unknown(name, value);
+  for (const key of Object.keys(value)) {
+    if (value[key] === null || typeof value[key] !== "object") continue;
+    const plain = !Array.isArray(value) && /^[a-z]\w*$/i.test(key);
+    const inner = Array.isArray(value) ? "[" + key + "]" : plain ? "." + key : "[" + JSON.stringify(key) + "]";
+    value[key] = __facts(name + inner, value[key]);
+  }
+  return Object.freeze(value);
+}
+
+// The answer as `[kind, ...]` for the host, which checks the numbers and the
+// words, or `["fault", why]`.
+function __answered(answer) {
+  const say = "; answer nothing, { warn }, { trim, reason } or { refuse }";
+  if (answer === undefined) return ["nothing"];
+  if (answer === null || typeof answer !== "object" || Array.isArray(answer)) {
+    const what = answer === null ? "null" : Array.isArray(answer) ? "a list" : "a " + typeof answer;
+    return ["fault", "the lock answered " + what + say];
+  }
+  if (typeof answer.then === "function") return ["fault", "the lock answered a promise" + say];
+  const keys = Object.keys(answer).sort();
+  const { warn, refuse, trim, reason } = answer;
+  const text = (key, value) =>
+    typeof value === "string" ? null : ["fault", "the lock's `" + key + "` must be a sentence, not " + (value === null ? "null" : typeof value)];
+  switch (keys.join()) {
+    case "warn":
+      return text("warn", warn) ?? ["warn", warn];
+    case "refuse":
+      return text("refuse", refuse) ?? ["refuse", refuse];
+    case "reason,trim":
+      if (typeof trim !== "number" && typeof trim !== "string") {
+        return ["fault", "the lock's `trim` must be the quantity to send, a number or decimal text"];
+      }
+      return text("reason", reason) ?? ["trim", String(trim), reason];
+  }
+  return ["fault", "the lock answered { " + keys.slice(0, 8).join(", ") + " }" + say];
+}
+
+// One question to a lock. The host loads the script again for each, so nothing
+// a script keeps reaches the next one.
+function __quantickAsk(input) {
+  __values = input.inputs;
+  __declared = { kind: "lock", data: [] };
+  __onlyTheQuestion();
+  __quantickBody();
+  if (__lockAnswer === null) __fail("lock() was not called: call it at the top of the script, outside any if");
+  return __answered(__lockAnswer(__facts("ask", input.ask)));
 }

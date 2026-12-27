@@ -6,7 +6,8 @@
 // its inputs with `input.*` and its plots with `plot()`; the first run, over
 // an empty window, reads those declarations, so call them on every bar,
 // outside any `if`. Any script may call `alert()`: an alarm is a script armed
-// on the alarm form, not a kind of its own.
+// on the alarm form, not a kind of its own. `lock()` is the one other kind: it
+// runs over no bars and answers about one order; see its own section, last.
 //
 //   indicator("SMA", { overlay: true });
 //   const length = input.int("Length", 20, { min: 1, max: 500 });
@@ -388,4 +389,133 @@ declare const ta: {
   crossunder(a: Series | number, b: Series | number): boolean;
   /** `source[0] - source[length]`; `length` 1 to 499, 1 by default. */
   change(source: Series, length?: number): number;
+};
+
+/**
+ * A lock: a script asked about one order before it is sent.
+ *
+ *   lock("Stop too far", { bars: { "1m": 5 } }, (ask) => {
+ *     const bars = ask.bars["1m"];
+ *     if (bars.unknown) return { refuse: "the last bars are not known: " + bars.unknown };
+ *     const low = Math.min(...bars.map((bar) => Number(bar.low)));
+ *     if (ask.side === "buy" && ask.price - low > most) return { refuse: "the low is too far" };
+ *   });
+ *   const most = input.float("Most points", 250);
+ *
+ * Loading reads the title, the inputs and `bars`, and does not call `answer`;
+ * each question then calls it once. It keeps nothing between questions: the
+ * script starts afresh for each, so the same question gives the same answer.
+ * A lock reads its question and its `input.*` only. It has no series, state,
+ * position, fills, plots, drawings or alerts of its own, and no `ta.ema`,
+ * `ta.rsi`, `ta.atr` or `ta.macd`; `ta.lowest` and the other window helpers
+ * take a list of numbers.
+ *
+ * It answers nothing, or exactly one of the shapes in `LockAnswer`. Anything
+ * else is a fault, not an answer: another shape, a list, `null`, an empty
+ * sentence, or a `trim` that is not above zero, is more than `ask.quantity` or
+ * is not a whole number of `ask.step`. A sentence is cut at 200 characters.
+ *
+ * **Decimals.** Every price and quantity is exact decimal text. `-`, `*` and
+ * `/` read it as a number, and so does comparing it with a number. Turn it
+ * into one with `Number()` before `+`, which joins texts (`"1" + "1"` is
+ * `"11"`), and before comparing two of them, which goes letter by letter
+ * (`"99" > "100"`). Numbers round as JavaScript's do: `0.3 - 0.1` is not
+ * exactly `0.2`.
+ *
+ * **Facts that are not known.** Any field typed `Known<T>` may be
+ * `{ unknown: "why" }` instead, never 0 or an empty list: check `.unknown`
+ * first. Calculating with it, or reading a field or an item of it, stops the
+ * lock with a sentence that names it, which is a fault. `===`, `typeof` and
+ * `if (fact)` cannot stop it, so do not decide with them alone.
+ */
+declare function lock(
+  title: string,
+  reads: { bars?: { readonly [timeframe: string]: number } },
+  answer: (ask: Ask) => LockAnswer,
+): void;
+
+/**
+ * `trim` is the quantity to send in place of the one asked, a number or
+ * decimal text, not how much to cut. `trim`, `reason`, `warn` and `refuse`
+ * are what the trader reads.
+ */
+type LockAnswer =
+  | void
+  | { warn: string }
+  | { trim: number | Decimal; reason: string }
+  | { refuse: string };
+
+/** A fact, or why it is not known. A known one has no `unknown`. */
+type Known<T> = T | { readonly unknown: string };
+
+/** The contracts one stop closes, and where. */
+type Stop = { readonly quantity: Decimal; readonly price: Decimal };
+
+type LockBar = {
+  readonly time: number;
+  readonly open: Decimal;
+  readonly high: Decimal;
+  readonly low: Decimal;
+  readonly close: Decimal;
+  readonly volume: Decimal;
+  readonly buyVolume: Decimal;
+  readonly sellVolume: Decimal;
+  /** Not closed yet: the first of the list, when there is one. */
+  readonly forming: boolean;
+  /** The feed lost data inside it, so its range may be too small. */
+  readonly gap: boolean;
+};
+
+/** One order about to be sent, read-only. */
+type Ask = {
+  /**
+   * `"entry"`: a new order. `"reprice"`: a resting order given another price.
+   * `"position_stop"` and `"order_stop"`: the stop of the open position, or of
+   * a resting order, moved away or taken off; these cannot be trimmed.
+   */
+  readonly kind: "entry" | "reprice" | "position_stop" | "order_stop";
+  readonly symbol: string;
+  readonly side: Side;
+  readonly quantity: Decimal;
+  /** The smallest quantity step this market trades. */
+  readonly step: Known<Decimal>;
+  /** The order's price; the last one for a market order; the entry for the position's stop. */
+  readonly price: Known<Decimal>;
+  /** The stops asked for with it; empty is none. */
+  readonly stops: readonly Stop[];
+  readonly last: Known<Decimal>;
+  /** Market time of `last`, in epoch milliseconds. */
+  readonly time: Known<number>;
+  /** The open position; `side` is `"flat"` without one. */
+  readonly position: Known<{
+    readonly side: Side | "flat";
+    readonly quantity: Decimal;
+    /** The average entry price; `null` when flat. */
+    readonly entry: Decimal | null;
+    /** The stops as they stand now; empty is known to have none. */
+    readonly stops: Known<readonly Stop[]>;
+  }>;
+  /** The other entries resting or on their way, never the one asked about. */
+  readonly orders: Known<readonly {
+    readonly side: Side;
+    readonly quantity: Decimal;
+    readonly price: Known<Decimal>;
+    readonly stops: readonly Stop[];
+  }[]>;
+  /** How many closes, or other actions that may change the position, are on their way. */
+  readonly closing: Known<number>;
+  /** The trading day so far, in points; `lost` is the losing closes as a positive sum. */
+  readonly day: Known<{
+    readonly date: string;
+    readonly result: Decimal;
+    readonly lost: Decimal;
+    readonly best: Decimal;
+    readonly losingStreak: number;
+  }>;
+  /**
+   * Each timeframe named in `bars`, with exactly as many bars as asked, newest
+   * first, the forming one included. While there are fewer it is not known.
+   * All timeframes together hold at most 500 bars.
+   */
+  readonly bars: { readonly [timeframe: string]: Known<readonly LockBar[]> };
 };
