@@ -263,9 +263,8 @@ impl QuantickApp {
         let layout = self.active_tab().canvas.layout;
         let context_column = layout.shows_time() && layout.shows_flow();
         let chart_shown = !self.chrome.title_bar.surface.is_home();
-        let asking = self.chrome.window_menu.tab_workspace.asking();
-        let prompt = asking.then_some(&mut self.surfaces);
-        commands::read_shortcuts(ctx, prompt, context_column, chart_shown, &mut commands);
+        let asking = super::native_windows::question_up(self);
+        commands::read_shortcuts(ctx, asking, context_column, chart_shown, &mut commands);
         for command in commands.drain(..) {
             apply_menu_command_on(self, ctx, command);
         }

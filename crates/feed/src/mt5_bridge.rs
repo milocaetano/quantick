@@ -123,28 +123,43 @@ fn no_python_behind(program: &str, code: Option<i32>) -> bool {
     )
 }
 
-/// Find the bridge script named by `arg`, looking in `roots` in order.
+/// Find the bridge script named by `arg`, looking beside the executable and
+/// then in `roots` in order.
 ///
 /// An absolute path is taken as given (present or not — reporting "not found"
 /// for the path someone explicitly wrote is clearer than searching elsewhere
-/// and running a different file). A relative one is resolved against each root
-/// and, for every root, against its ancestors: a binary in `target/release`
-/// is three levels below the `bridge/` folder it ships with.
+/// and running a different file). A relative one is resolved first against the
+/// executable's own folder, so an installed copy runs the scripts it shipped
+/// with whatever folder it was started from. It is then resolved against each
+/// root and, for every root, against its ancestors: a binary in
+/// `target/release` is three levels below the repository's `bridge/` folder.
 #[must_use]
 pub fn resolve_script(arg: &str, roots: &[PathBuf]) -> Option<PathBuf> {
     let relative = Path::new(arg);
     if relative.is_absolute() {
         return relative.exists().then(|| relative.to_path_buf());
     }
-    for root in roots {
-        for base in root.ancestors().take(ANCESTOR_SEARCH_DEPTH) {
-            let candidate = base.join(relative);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
+    resolve_relative(relative, executable_dir().as_deref(), roots)
+}
+
+/// The search order of [`resolve_script`] for a relative path.
+fn resolve_relative(relative: &Path, exe_dir: Option<&Path>, roots: &[PathBuf]) -> Option<PathBuf> {
+    let climbed = roots
+        .iter()
+        .flat_map(|root| root.ancestors().take(ANCESTOR_SEARCH_DEPTH));
+    exe_dir
+        .into_iter()
+        .chain(climbed)
+        .map(|base| base.join(relative))
+        .find(|candidate| candidate.is_file())
+}
+
+/// The folder holding the running executable.
+fn executable_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()?
+        .parent()
+        .map(Path::to_path_buf)
 }
 
 /// What the remembered broker clock is called on the shelf.
@@ -170,20 +185,17 @@ pub fn clock_cache_path(shelf: Option<&Path>) -> Option<PathBuf> {
     shelf.map(|shelf| shelf.join(CLOCK_CACHE_FILE))
 }
 
-/// The directories a bridge script is looked for under, most specific first:
-/// the working directory (how the repo runs it), then the directory holding
-/// the executable (how a shortcut or a copied build runs it).
+/// The directories a bridge script is looked for under, with their ancestors,
+/// when it is not beside the executable ([`resolve_script`] looks there
+/// first): the working directory (how the repo runs it), then the directory
+/// holding the executable (a build started from elsewhere).
 #[must_use]
 pub fn default_search_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
     }
-    if let Some(exe_dir) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-        .filter(|exe_dir| !roots.contains(exe_dir))
-    {
+    if let Some(exe_dir) = executable_dir().filter(|exe_dir| !roots.contains(exe_dir)) {
         roots.push(exe_dir);
     }
     roots
