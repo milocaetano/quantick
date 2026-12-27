@@ -31,37 +31,6 @@ fn live_canvas_dirty_state_uses_the_save_and_autosave_policy() {
     assert!(!store.unsaved(7, Some(changed)));
 }
 
-/// Two panes on one layout show one set: the pane that took the other's reads
-/// as saved until the trader edits it.
-#[test]
-fn a_pane_showing_its_layout_mates_set_reads_as_saved() {
-    let dir = ScratchDir::new("joined-pane-clean");
-    let mut store = WorkspaceBookStore::open_beside(&dir.join("layouts.toml"));
-    store.set_autosave(false);
-    let holding = |sets: [&str; 2]| {
-        let mut recipe = WorkspaceRecipe::new_tab_arrangement(DeclaredLayout::TimeAndFlow, &[]);
-        for (pane, id) in recipe.panes.iter_mut().zip(sets) {
-            pane.indicators = vec![SavedIndicator {
-                kind: SavedKind::native(id),
-                hidden: false,
-                mouse_vertical_line: false,
-                inputs: Vec::new(),
-                plot_styles: Vec::new(),
-            }];
-        }
-        recipe
-    };
-    let saved = holding(["native.cvd", "native.ema"]);
-    store.book_mut().open_tab(7);
-    store.book_mut().observe(7, &saved).unwrap();
-    store.book_mut().save_as(7, "Pair").unwrap();
-    let shown = holding(["native.cvd", "native.cvd"]);
-    store.sync_mut().settle(7, shown.clone());
-    store.sync_mut().note_joined(7, &saved, |_, _| false);
-    assert!(!store.unsaved(7, Some(shown)));
-    assert!(store.unsaved(7, Some(holding(["native.rsi", "native.rsi"]))));
-}
-
 #[test]
 fn the_file_sits_beside_the_layouts_and_round_trips_without_tab_state() {
     let dir = ScratchDir::new("workspaces-round-trip");

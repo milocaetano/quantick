@@ -284,7 +284,6 @@ impl WorkspaceBookStore {
 
     /// Live comparison used before the periodic workspace upkeep has run.
     pub fn unsaved(&self, tab: u64, live: Option<WorkspaceRecipe>) -> bool {
-        let live = live.map(|live| self.sync.unjoined(tab, live));
         let differs = self
             .saved_recipe(tab)
             .zip(live)
