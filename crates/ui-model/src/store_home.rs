@@ -266,11 +266,36 @@ fn capture_override(
     None
 }
 
+/// Why a run has no durable home; its words open the trader's notice.
+#[derive(Debug)]
+enum NoHome {
+    /// The platform reports no documents folder.
+    NoDocuments,
+    /// The shelf could not be created.
+    Unusable {
+        shelf: PathBuf,
+        error: std::io::Error,
+    },
+}
+
+impl std::fmt::Display for NoHome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoDocuments => f.write_str("No Documents folder was found"),
+            Self::Unusable { shelf, error } => {
+                write!(f, "The folder {} cannot be used ({error})", shelf.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for NoHome {}
+
 /// Process-scoped home and rescue notice; a caller supplies the platform shelf.
 #[derive(Default)]
 pub struct StoreHome {
     /// The home, or why there is none this run.
-    home: OnceLock<Result<PathBuf, String>>,
+    home: OnceLock<Result<PathBuf, NoHome>>,
     notice: OnceLock<Option<String>>,
 }
 
@@ -285,7 +310,7 @@ impl StoreHome {
     /// Cache the platform shelf once, including failure to create it.
     pub fn home(&self, shelf: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
         self.home.get_or_init(|| {
-            let shelf = shelf().ok_or("No Documents folder was found")?;
+            let shelf = shelf().ok_or(NoHome::NoDocuments)?;
             match std::fs::create_dir_all(&shelf) {
                 Ok(()) => Ok(shelf),
                 Err(error) => {
@@ -293,7 +318,7 @@ impl StoreHome {
                         event_code = "COCKPIT_HOME_UNAVAILABLE", path = %shelf.display(), %error,
                         action = "keeping_launch_directory",
                         "the documents folder cannot hold the cockpit; falling back to the launch directory");
-                    Err(format!("The folder {} cannot be used ({error})", shelf.display()))
+                    Err(NoHome::Unusable { shelf, error })
                 }
             }
         }).as_ref().ok().cloned()
