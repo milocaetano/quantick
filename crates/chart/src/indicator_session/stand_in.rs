@@ -12,7 +12,7 @@
 //! replaced standing by. No version stands in for a script that may be a
 //! strategy, and a reload that fails stops one with its error.
 
-use super::session::{FailedFile, SlotMirror};
+use super::session::{FailedFile, SlotMirror, Stopped};
 use super::source::may_be_strategy;
 use super::{FileCheck, IndicatorEvent, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
 use quantick_indicators::{InputSpec, InputValue, ObjectSnapshot, carry_by_name};
@@ -231,11 +231,20 @@ impl IndicatorSession {
         let Some(mirror) = self.slots.get_mut(&slot) else {
             return;
         };
-        if let Some(id) = mirror.host_id.take() {
-            let ran = self.host.descriptor(id).map(|ran| ran.inputs.clone());
-            mirror.stopped = (ran.unwrap_or_default(), mirror.values.clone());
-            self.host.remove(id);
-        }
+        let (inputs, values) = match (mirror.host_id.take(), mirror.stopped.take()) {
+            (Some(id), _) => {
+                let ran = self.host.descriptor(id).map(|ran| ran.inputs.clone());
+                self.host.remove(id);
+                (ran.unwrap_or_default(), mirror.values.clone())
+            }
+            (None, Some(before)) => (before.inputs, before.values),
+            (None, None) => Default::default(),
+        };
+        mirror.stopped = Some(Stopped {
+            inputs,
+            values,
+            failure,
+        });
         mirror.source = source;
         if let Some(saved) = saved {
             mirror.values = saved;
@@ -244,18 +253,30 @@ impl IndicatorSession {
         mirror.resync();
         // Published here: there is no instance to publish.
         (mirror.synced, mirror.error_reported) = (true, true);
+        self.show_stopped(slot, effects);
+        let objects = ObjectSnapshot::default();
+        effects.event(IndicatorEvent::Objects { slot, objects });
+    }
+
+    /// Tell the host what a stopped strategy still shows, if the slot holds one.
+    pub(crate) fn show_stopped(&self, slot: SlotId, effects: &mut impl SessionEffects) {
+        let Some(mirror) = self.slots.get(&slot) else {
+            return;
+        };
+        let Some(stopped) = mirror.stopped.clone() else {
+            return;
+        };
         let title = mirror.source.fallback_title();
-        for mut event in super::unloaded_script_events(slot, title, failure) {
+        for mut event in super::unloaded_script_events(slot, title, stopped.failure) {
             if let IndicatorEvent::Rebuilt {
                 descriptor, inputs, ..
             } = &mut event
             {
-                (descriptor.inputs, *inputs) = mirror.stopped.clone();
+                descriptor.inputs.clone_from(&stopped.inputs);
+                inputs.clone_from(&stopped.values);
             }
             effects.event(event);
         }
-        let objects = ObjectSnapshot::default();
-        effects.event(IndicatorEvent::Objects { slot, objects });
     }
 
     /// Give the slot back to its file when that now runs over the history; the

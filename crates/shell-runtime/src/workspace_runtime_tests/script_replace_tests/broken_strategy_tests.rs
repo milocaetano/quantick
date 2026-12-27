@@ -138,7 +138,7 @@ fn an_armed_strategy_does_not_follow_a_file_saved_broken() {
 }
 
 /// Mended in the app with its inputs in another order, the values the trader
-/// set still go to theirs, though no chart ran it meanwhile.
+/// set still go to theirs, also those set while no chart ran it.
 #[test]
 fn a_strategy_broken_outside_and_mended_keeps_its_inputs_by_name() {
     let strategy = |source: &str| source.replace("indicator(", "strategy(");
@@ -153,7 +153,24 @@ fn a_strategy_broken_outside_and_mended_keeps_its_inputs_by_name() {
             assert!(view(&mut desk, 0, side).error.is_some());
         }
     }
+    // The settings form opens on what the chart shows.
+    for (input, value) in [(0, 9), (1, 4)] {
+        let shown = view(&mut desk, 0, FLOW);
+        let mut values = shown.input_values.clone();
+        assert_eq!(shown.descriptor.inputs.len(), values.len());
+        values[input] = InputValue::Int(value);
+        let values: Vec<i64> = (values.iter())
+            .map(|value| match value {
+                InputValue::Int(value) => *value,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        commit_on(&mut desk, FLOW, &values);
+        for side in [FLOW, CONTEXT] {
+            assert!(view(&mut desk, 0, side).error.is_some());
+        }
+    }
     save(&mut desk, &strategy(REORDERED));
-    assert_eq!(drawn(&mut desk, FLOW), [1037.0, 1067.0, 1097.0]);
-    assert_eq!(reopened(&mut desk), [3, 1000, 7].map(InputValue::Int));
+    assert_eq!(drawn(&mut desk, FLOW), [1049.0, 1089.0, 1129.0]);
+    assert_eq!(reopened(&mut desk), [4, 1000, 9].map(InputValue::Int));
 }

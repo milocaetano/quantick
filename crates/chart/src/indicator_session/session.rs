@@ -49,9 +49,18 @@ pub(crate) struct SlotMirror {
     pub(crate) proved: bool,
     /// That an older version took the slot, until the host is told.
     pub(crate) stood_in: Option<FileCheck>,
-    /// The inputs of the strategy that ran before its file broke, and their
-    /// values.
-    pub(crate) stopped: (Vec<InputSpec>, Vec<InputValue>),
+    /// The strategy that stopped because its file broke, until it is mended.
+    pub(crate) stopped: Option<Stopped>,
+}
+
+/// What a stopped strategy still tells the host.
+#[derive(Clone)]
+pub(crate) struct Stopped {
+    /// The inputs of the version that ran, by which the saved values are
+    /// named, and one value each.
+    pub(crate) inputs: Vec<InputSpec>,
+    pub(crate) values: Vec<InputValue>,
+    pub(crate) failure: String,
 }
 
 /// The file's version that failed, while an older one draws.
@@ -79,7 +88,7 @@ impl SlotMirror {
             failed: None,
             proved: false,
             stood_in: None,
-            stopped: Default::default(),
+            stopped: None,
         }
     }
 
@@ -167,7 +176,18 @@ impl IndicatorSession {
                 // declared defaults, the slot's error cleared,
                 // and the next state save wrote those defaults
                 // over the tuned ones on disk.
+                if let Some(stopped) = &mut mirror.stopped {
+                    let from = if declared.is_empty() {
+                        &stopped.inputs
+                    } else {
+                        declared
+                    };
+                    let current: Vec<_> = stopped.values.iter().cloned().map(Some).collect();
+                    values = carry_by_name(from, &values, &stopped.inputs, &current);
+                    stopped.values.clone_from(&values);
+                }
                 mirror.values = values;
+                self.show_stopped(slot, effects);
                 return;
             };
             // The edit may come from a chart running another version.
@@ -257,7 +277,7 @@ impl IndicatorSession {
                     }
                     mirror.values = values;
                     mirror.resync();
-                    mirror.proved = false;
+                    (mirror.proved, mirror.stopped) = (false, None);
                     // A good load is no longer stale.
                     mirror.stale = None;
                 }
