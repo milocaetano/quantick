@@ -352,11 +352,12 @@ impl BrokerCore {
         Some(exit)
     }
 
-    /// Whose the exit is that a press of `hand` leaves waiting: the trader's
-    /// stays the trader's.
+    /// Whose the exit is that a press of `hand` leaves waiting: the first
+    /// one's, unless the trader presses.
     fn waits_for(&self, hand: &TradeOrigin) -> TradeOrigin {
-        let before = self.exit.as_ref().and_then(|exit| exit.hand.clone());
-        (before.filter(|of| *of == TradeOrigin::Trader)).unwrap_or_else(|| hand.clone())
+        let first = self.exit.as_ref().and_then(|exit| exit.hand.as_ref());
+        let first = first.filter(|_| *hand != TradeOrigin::Trader);
+        first.unwrap_or(hand).clone()
     }
 
     /// The first press: close what no close covers, at once but for what an
@@ -383,13 +384,17 @@ impl BrokerCore {
         }
         let orders = self.unsettled().any(|sent| sent.is_order());
         let waits = self.torn || orders || self.reads_once_more();
-        // Another's waiting exit stays that one's.
-        if self.is_a_hands() && (waits || self.exit_waits()) {
+        let anothers = self.waits_for(hand) != *hand;
+        if let Some(exit) = self.exit.as_mut().filter(|_| anothers) {
+            // It closes the rest as its own hand was told.
+            exit.sent = exit.sent.saturating_add(free);
+        } else if self.is_a_hands() && (waits || self.exit_waits()) {
+            // The lock's waiting exit stays the lock's.
             let sent = self.exit.as_ref().map_or(Decimal::ZERO, |exit| exit.sent);
             let sent = sent.saturating_add(free);
             let mut exit = WaitingExit::pressed_at(self.silence.clock, sent);
             (exit.by_hand, exit.unclear) = (true, true);
-            exit.hand = Some(self.waits_for(hand));
+            exit.hand = Some(hand.clone());
             exit.over = Some(Over {
                 side: open.side,
                 closes: sent_before,

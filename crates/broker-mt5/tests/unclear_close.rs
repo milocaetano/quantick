@@ -1226,6 +1226,41 @@ fn a_waiting_close_never_goes_over_one_that_got_lost() {
     assert_eq!(desk.button(Button::Close, true).1, sends(Button::Close, 2));
 }
 
+/// Another hand's flatten changes nothing of an exit that waits: all of it
+/// goes once the closes before it are refused.
+#[test]
+fn an_agents_flatten_leaves_the_rest_of_an_exit_whole() {
+    let other = TradeOrigin::Agent("other".to_owned());
+    for first in [TradeOrigin::Trader, other] {
+        for asks in [false, true] {
+            let mut desk = Desk::long(3);
+            desk.venue.submit(OrderIntent::market(Side::Sell, dec(1)));
+            let sell = desk.bridge.take_sent()[0]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            desk.venue.flatten_by_hand(&first, &[]);
+            assert_eq!(desk.note_sent(), 1, "the sell's part waits");
+            if asks {
+                desk.venue.flatten_by_hand(&agent(), &[]);
+                close(&mut desk.venue, &agent(), CloseAmount::All);
+                assert_eq!(desk.note_sent(), 0, "nothing goes out");
+            }
+            let part = desk.closes[0].clone();
+            desk.told(&reply(&sell, 10006, "rejected", 0));
+            desk.told(&reply(&part, 10006, "rejected", 0));
+            desk.state(Snapshot::new());
+            desk.state(Snapshot::new());
+            let sent = desk.bridge.take_sent();
+            let closes: Vec<_> = (sent.iter())
+                .filter(|line| line["type"] == "close")
+                .map(|line| line["volume"].as_str().unwrap())
+                .collect();
+            assert_eq!(closes, ["3"], "{first:?}, asked: {asks}");
+        }
+    }
+}
+
 /// The warning said that nothing was sent: a Reverse that went says so.
 #[test]
 fn a_reverse_sent_over_an_unclear_close_says_it() {

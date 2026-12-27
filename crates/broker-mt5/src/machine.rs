@@ -792,7 +792,7 @@ impl BrokerCore {
             let events = self.exit_in_parts();
             self.exit_takes_orders();
             if let Some(exit) = &mut self.exit {
-                (exit.by_hand, exit.over) = (false, None);
+                (exit.by_hand, exit.hand, exit.over) = (false, None, None);
             }
             return events;
         }
