@@ -376,6 +376,47 @@ fn the_close_question_answers_by_key_and_by_click() {
     }
 }
 
+/// The accent follows the keyboard, so Enter's answer is the one that shows.
+#[test]
+fn the_accent_is_on_the_answer_with_the_keyboard() {
+    let mut panel = Panel::typed(HIGH_LINE);
+    panel.click("×");
+    let answers = ["Save and close", "Close without saving", "Cancel"];
+    for answer in answers {
+        panel.assert_on(answer);
+        let accent = crate::theme::get(&panel.ctx).accent();
+        let output = panel.frame(vec![]);
+        let texts = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(&text.galley.job),
+            _ => None,
+        });
+        let accented = texts.filter(|job| job.sections[0].format.color == accent);
+        let shown: Vec<_> = accented.map(|job| job.text.as_str()).collect();
+        let shown = shown.into_iter().filter(|text| answers.contains(text));
+        assert_eq!(shown.collect::<Vec<_>>(), [answer]);
+        panel.key(egui::Key::Tab, SHIFT);
+    }
+}
+
+/// Manage workspaces' own delete question takes the panel's place, and its
+/// Enter: the edits stay unsaved and open.
+#[test]
+fn the_close_question_gives_way_to_a_delete_in_manage_workspaces() {
+    let mut panel = Panel::typed(HIGH_LINE);
+    panel.click("×");
+    let tab = panel.app.runtime.tabs.active_id();
+    let menu = &mut panel.app.chrome.window_menu.tab_workspace;
+    menu.open_manage(tab);
+    menu.manage.as_mut().unwrap().armed = Some("Other".to_owned());
+    panel.frame(vec![]);
+    panel.frame(vec![]);
+    assert!(!panel.asking() && panel.focused().is_none());
+    panel.key(egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(panel.is_open());
+    let kept = (panel.text(), panel.on_file());
+    assert_eq!(kept, (HIGH_LINE.to_owned(), BASE.to_owned()));
+}
+
 /// While the question is up no key reaches the app, wherever the focus and the
 /// pointer are, and none of them answers it; the kill switch always fires.
 #[test]

@@ -427,6 +427,7 @@ fn closing_the_window_asks_about_unsaved_script_edits() {
             if refused {
                 // Another program wrote the file since it was last read.
                 std::fs::write(directory.join("my-ema.js"), CLOSE_LINE).unwrap();
+                editor_frame(&mut app, 60_000);
             }
             if saved && by_other {
                 edit(&mut app, Action::Save);

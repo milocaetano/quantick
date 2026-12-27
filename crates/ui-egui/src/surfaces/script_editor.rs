@@ -50,6 +50,8 @@ pub(crate) struct Window {
     source: Option<egui::Id>,
     /// The question's button the keyboard was given to.
     asked: Option<usize>,
+    /// The question's button that has the keyboard, painted in the accent.
+    answering: Option<usize>,
     /// Enter or Space pressed a button and is still down: its repeats press
     /// nothing else.
     holding: bool,
@@ -169,6 +171,16 @@ impl View {
             let source = source_id(ctx.viewport_id(), &document.id);
             ctx.memory_mut(|memory| memory.request_focus(source));
         }
+    }
+    /// Another dialog's question takes the place of the panel's, and the
+    /// keyboard with it.
+    pub fn give_way(&mut self, ctx: &egui::Context) {
+        let window = self.window(ctx);
+        window.asked = None;
+        if let Some(painted) = &mut window.painted {
+            painted.focused = false;
+        }
+        ctx.memory_mut(|memory| memory.focused().map(|id| memory.surrender_focus(id)));
     }
     /// Forget every window but the `open` ones.
     pub fn keep_windows(&mut self, open: &[egui::ViewportId]) {
@@ -471,20 +483,28 @@ impl View {
         if let Some(note) = &question.note {
             ui.label(egui::RichText::new(note).color(palette.amber()));
         }
-        let (mut chosen, mut start) = (None, None);
+        let (mut chosen, mut start, mut answering) = (None, None, None);
+        let accented = self.window(ctx).answering.filter(|_| !moved);
+        let accented = accented.or(question.enter);
         ui.horizontal_wrapped(|ui| {
             for (at, label) in question.buttons.iter().enumerate() {
-                let button = if Some(at) == question.enter {
+                let button = if Some(at) == accented {
                     accent_button(&palette, label)
                 } else {
                     egui::Button::new(label.as_str())
                 };
                 let button = ui.add(button);
                 chosen = chosen.or(button.clicked().then_some(at));
+                answering = answering.or(button.has_focus().then_some(at));
                 start = start.or((Some(at) == question.enter).then_some(button.id));
             }
         });
-        let painted = self.window(ctx).painted.as_ref();
+        let window = self.window(ctx);
+        if window.answering != answering {
+            window.answering = answering;
+            ctx.request_repaint();
+        }
+        let painted = window.painted.as_ref();
         let inside = painted.is_some_and(|last| {
             focused_among(ctx, last.panel.layer_id, &last.widgets) == Some(true)
         });

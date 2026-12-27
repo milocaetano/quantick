@@ -51,6 +51,9 @@ pub struct State {
     problems: Problems,
     /// The panel covers the chart's width.
     pub maximized: bool,
+    /// The app asks about the edits: the file is not followed meanwhile, so a
+    /// save meets a version that lands under the question as one nobody read.
+    pub covered: bool,
 }
 /// What an action out for dispatch owes once it settled.
 #[derive(Debug)]
@@ -104,6 +107,7 @@ impl Default for State {
             said: None,
             problems: Problems::default(),
             maximized: false,
+            covered: false,
         }
     }
 }
@@ -556,6 +560,7 @@ fn followed(state: &mut State, intent: Intent) -> Vec<Effect> {
     let editor = (state.editor.as_mut()).invariant("settle action before next intent");
     match intent {
         Intent::Requests { actions } => vec![Effect::Requests { actions }],
+        Intent::Look(_) if state.covered => vec![],
         Intent::Look(now) => {
             let (last, seen) = state.looked;
             if now.is_some_and(|now| now < last + LOOK_EVERY_MS) {
