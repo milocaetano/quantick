@@ -79,9 +79,21 @@ cd quantick
 cargo run --release -p quantick-ui-egui
 ```
 
+The first build is long: many crates and a large graphics stack. On Ubuntu, first install [the packages CI uses](.github/actions/rust-setup/action.yml):
+
+```sh
+sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+```
+
 A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested.
 
-To open elsewhere, set `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` (for example `hyperliquid` and `BTC`). For your own catalog, point `QUANTICK_CONFIG` at a TOML file or put `quantick.toml` in the working directory; it replaces the built-in catalog, so start from a copy of `feeds.toml`, which also documents the MetaTrader 5 bridge, L2 options and logging.
+If no data arrives (Binance refuses some countries), open on Hyperliquid: set `QUANTICK_DEFAULT_FEED` to `hyperliquid` and `QUANTICK_DEFAULT_SYMBOL` to `BTC`.
+
+To try the engine with no window, print the bars of a small sample session:
+
+```sh
+cargo run -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3
+```
 
 To connect an agent: `cargo build --release -p quantick-mcp`, then `target/release/quantick-mcp setup --client claude` (or `codex`) prints the registration command; enable **Tools → Local agent access** in the app.
 
@@ -110,7 +122,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## Configuration
 
-- `QUANTICK_CONFIG` points at a TOML file that replaces the built-in feed catalogue; without it the app reads `quantick.toml` in the working directory, then the built-in [`feeds.toml`](crates/ui-egui/config/feeds.toml).
+- `QUANTICK_CONFIG` points at a TOML file that replaces the built-in feed catalogue; without it the app reads `quantick.toml` in the working directory, then the built-in [`feeds.toml`](crates/ui-egui/config/feeds.toml). Start from a copy of that file; it documents every option.
 - `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` choose where the window opens.
 - `QUANTICK_INDICATORS_DIR` is where your own `.js` scripts live (default `./indicators`).
 - Presets for bubbles and the footprint are in [`config/`](config/README.md). Stores are versioned local files; the app never writes your hand-edited `quantick.toml`.
