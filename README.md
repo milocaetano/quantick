@@ -52,7 +52,7 @@ Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.tom
 ## A first session
 
 1. Run the app (below). It opens on the public Binance `BTCUSDT` feed.
-2. The heatmap and bubbles are off by default; turn them on from the chart toolbar. The heatmap needs a source that streams depth.
+2. The heatmap and bubbles are on from the start. To hide one, right-click the order-flow chart and untick it under **chart layers**; the tape beside it has its own switches. The heatmap needs a source that streams depth.
 3. Add an indicator from the **INDICATORS** toolbar menu.
 4. Open **File → Market Replay…** (`Ctrl+R`), pick a folder of recorded sessions and press **Play session** to watch one build print by print.
 5. The Trading panel places simulated orders. Every close is journaled to a local folder, and the report window reads that journal back.
@@ -79,7 +79,7 @@ cd quantick
 cargo run --release -p quantick-ui-egui
 ```
 
-A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. The heatmap and bubbles are off by default: turn them on from the chart toolbar. CI builds and tests Linux and Windows; macOS is untested.
+A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested.
 
 To open elsewhere, set `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` (for example `hyperliquid` and `BTC`). For your own catalog, point `QUANTICK_CONFIG` at a TOML file or put `quantick.toml` in the working directory; it replaces the built-in catalog, so start from a copy of `feeds.toml`, which also documents the MetaTrader 5 bridge, L2 options and logging.
 
