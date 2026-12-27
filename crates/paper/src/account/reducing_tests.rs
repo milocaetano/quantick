@@ -1,0 +1,387 @@
+// Long 4, an opposite order that only reduces, then something else takes the
+// position off: what becomes of the order on a locked day.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use quantick_engine::{Side, Trade};
+use quantick_trading::reconcile::{Mismatch, MismatchKind};
+use quantick_trading::{
+    Bracket, Command, OrderIntent, RejectReason, TradeMode, VenueEvent, VenueText,
+};
+
+use super::super::lock_tests::{account_under, held_ladder, print};
+use super::*;
+use crate::fake_broker::{Script, broker};
+use crate::scratch::ScratchDir;
+use crate::trading_lock::LockRules;
+
+const LOCKED: bool = true;
+
+/// Long 4 at 100 under `bracket`, on the simulator or at a broker, the day
+/// locked or not.
+fn long_four(
+    dir: &ScratchDir,
+    mode: LockMode,
+    locked: bool,
+    at_broker: bool,
+    bracket: Bracket,
+) -> (PaperAccount, Rc<RefCell<Script>>) {
+    let mut rules = LockRules {
+        mode,
+        ..LockRules::default()
+    };
+    // The trader's own lock is never only a warning: this one is.
+    rules.daily_loss.enabled = locked && mode == LockMode::Warn;
+    rules.daily_loss.limit_points = Decimal::ONE;
+    let (mut account, lock) = account_under(dir, rules);
+    account.set_lock_asset("LOCKX");
+    let (venue, script) = broker(TradeMode::Demo);
+    if at_broker {
+        account.attach_broker(venue);
+        account.seed(&print(0, 100));
+    }
+    let four = OrderIntent::market(Side::Buy, Decimal::from(4)).with_bracket(bracket);
+    account.try_place_intent(four).expect("sent");
+    shown(&mut account, print(1, 100));
+    if locked && mode == LockMode::Refuse {
+        lock.lock_now(account.lock_at()).expect("a date is told");
+    }
+    let _ = account.take_toast();
+    (account, script)
+}
+
+/// A print, and two states of a broker after it.
+fn shown(account: &mut PaperAccount, trade: Trade) {
+    let ms = trade.timestamp_ms;
+    account.on_trade(&trade);
+    account.poll_broker(ms);
+    account.poll_broker(ms + 1);
+}
+
+fn rest(account: &mut PaperAccount, quantity: i64, price: i64) {
+    let price = Decimal::from(price);
+    let quantity = Decimal::from(quantity);
+    let intent = if Some(price) > account.mark_price() {
+        OrderIntent::limit(Side::Sell, quantity, price)
+    } else {
+        OrderIntent::stop(Side::Sell, quantity, price)
+    };
+    let events = account.try_place_intent(intent).expect("it only reduces");
+    assert!(matches!(events[..], [VenueEvent::Placed(_)]), "{events:?}");
+}
+
+/// Bought positive, sold negative.
+fn net(account: &PaperAccount) -> Decimal {
+    (account.venue().position()).map_or(Decimal::ZERO, |open| match open.side {
+        Side::Buy => open.quantity,
+        Side::Sell => -open.quantity,
+    })
+}
+
+fn close(account: &mut PaperAccount, quantity: i64) {
+    let quantity = Decimal::from(quantity);
+    let events = account.dispatch(Command::ClosePartial { quantity });
+    account.handle_events(events);
+}
+
+#[test]
+fn a_reduction_with_nothing_left_to_reduce_is_withdrawn_on_a_locked_day_alone() {
+    // Mode, day locked, and whether the order goes.
+    for (mode, locked, goes) in [
+        (LockMode::Refuse, LOCKED, true),
+        (LockMode::Refuse, !LOCKED, false),
+        (LockMode::Warn, LOCKED, false),
+        (LockMode::Warn, !LOCKED, false),
+    ] {
+        for at_broker in [false, true] {
+            let name = format!("{mode:?} locked {locked} broker {at_broker}");
+            let dir = ScratchDir::new("reducing-gone");
+            let (mut account, _script) = long_four(&dir, mode, locked, at_broker, Bracket::none());
+            rest(&mut account, 4, 105);
+            // Losing a point on each: past the warned limit.
+            close(&mut account, 1);
+            shown(&mut account, print(2, 99));
+            assert_eq!(account.working_orders().len(), 1, "{name}: 3 are held");
+            close(&mut account, 3);
+            shown(&mut account, print(3, 99));
+            assert_eq!(account.working_orders().is_empty(), goes, "{name}");
+            let toast = account.take_toast().unwrap_or_default();
+            let words = match (goes, locked) {
+                (true, _) => "the trading lock cancels order #2 (sell 4 @ 105)",
+                (_, true) => "lock warning - order #2 (sell 4 @ 105) has nothing left",
+                _ => "closed: LONG",
+            };
+            assert!(toast.contains(words), "{name}: {toast}");
+            let late = toast.contains("may still fill it before the cancel arrives");
+            assert_eq!(late, goes && at_broker, "{name}: {toast}");
+            shown(&mut account, print(4, 99));
+            assert_eq!(account.take_toast(), None, "{name}: said once");
+            shown(&mut account, print(5, 105));
+            let end = if goes { 0 } else { -4 };
+            assert_eq!(net(&account), Decimal::from(end), "{name}");
+        }
+    }
+}
+
+#[test]
+fn on_a_locked_day_one_print_past_the_exits_opens_nothing_on_the_simulator() {
+    let whole = |stop| Bracket::whole(Some(Decimal::from(stop)), None);
+    type Act = fn(&mut PaperAccount);
+    let cases: [(&str, Bracket, Act, &[i64]); 5] = [
+        (
+            "a ladder's targets, then a limit past them",
+            held_ladder(Side::Buy, 2, true),
+            |account| rest(account, 4, 125),
+            &[111, 121, 126],
+        ),
+        (
+            "one print through both targets and the limit",
+            held_ladder(Side::Buy, 2, true),
+            |account| rest(account, 4, 125),
+            &[126],
+        ),
+        (
+            "a gap through a ladder's stops, a market sell on its way",
+            held_ladder(Side::Buy, 2, false),
+            |account| {
+                let sell = OrderIntent::market(Side::Sell, Decimal::from(4));
+                account.try_place_intent(sell).expect("it only reduces");
+            },
+            &[90],
+        ),
+        (
+            "a whole stop, a market sell on its way",
+            whole(95),
+            |account| {
+                let sell = OrderIntent::market(Side::Sell, Decimal::from(4));
+                account.try_place_intent(sell).expect("it only reduces");
+            },
+            &[90],
+        ),
+        (
+            "a close and a limit on the same print",
+            Bracket::none(),
+            |account| {
+                rest(account, 4, 105);
+                let _ = account.close_position();
+            },
+            &[106],
+        ),
+    ];
+    for (name, bracket, act, prices) in cases {
+        let dir = ScratchDir::new("reducing-print");
+        let (mut account, _script) = long_four(&dir, LockMode::Refuse, LOCKED, false, bracket);
+        act(&mut account);
+        for (index, price) in prices.iter().enumerate() {
+            account.on_trade(&print(10 + index as u64, *price));
+            assert!(net(&account) >= Decimal::ZERO, "{name}: it opened");
+        }
+        assert_eq!(net(&account), Decimal::ZERO, "{name}");
+        assert!(account.working_orders().is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn an_order_larger_than_what_is_left_stays_and_never_opens_on_the_simulator() {
+    let dir = ScratchDir::new("reducing-part-sim");
+    let (mut account, _script) = long_four(&dir, LockMode::Refuse, LOCKED, false, Bracket::none());
+    rest(&mut account, 4, 95);
+    close(&mut account, 1);
+    account.on_trade(&print(2, 100));
+    let resting = account.working_orders()[0].clone();
+    assert_eq!(
+        resting.quantity,
+        Decimal::from(4),
+        "it still protects the 3"
+    );
+    account.on_trade(&print(3, 94));
+    assert_eq!(net(&account), Decimal::ZERO, "it closed the 3 and no more");
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(
+        toast.contains("cancelled order #2 (sell 1 @ 95)"),
+        "{toast}"
+    );
+}
+
+#[test]
+fn at_a_broker_what_a_larger_order_would_open_is_said_when_it_changes() {
+    let dir = ScratchDir::new("reducing-part-broker");
+    let (mut account, _script) = long_four(&dir, LockMode::Refuse, LOCKED, true, Bracket::none());
+    rest(&mut account, 4, 95);
+    for (agg_id, taken, words) in [
+        (
+            2,
+            1,
+            Some("larger than the 3 still open: filled whole it opens 1"),
+        ),
+        (3, 0, None),
+        (
+            4,
+            2,
+            Some("larger than the 1 still open: filled whole it opens 3"),
+        ),
+    ] {
+        if taken > 0 {
+            close(&mut account, taken);
+        }
+        shown(&mut account, print(agg_id, 100));
+        let toast = account.take_toast();
+        match words {
+            Some(words) => {
+                let toast = toast.unwrap_or_default();
+                assert!(toast.contains(words), "{toast}");
+            }
+            None => assert_eq!(toast, None, "nothing changed"),
+        }
+        let order = account.working_orders()[0].clone();
+        assert!(account.would_open(&order).is_some(), "a caller reads it");
+    }
+}
+
+#[test]
+fn at_a_broker_nothing_is_cancelled_before_a_second_read_or_in_doubt() {
+    type Doubt = fn(&mut Script);
+    let doubts: [(&str, Doubt); 4] = [
+        ("the position does not read", |script| {
+            script.position_unknown = true;
+        }),
+        ("not read again since the link came back", |script| {
+            script.unread = true;
+        }),
+        ("the link is down", |script| {
+            script.link = Some(quantick_trading::LinkState::Lost);
+        }),
+        ("an order is in doubt", |script| {
+            script.reconcile.mismatches = vec![Mismatch {
+                symbol: "LOCKX".to_owned(),
+                ticket: None,
+                kind: MismatchKind::OrderInDoubt {
+                    tag: "q7".to_owned(),
+                    side: Side::Buy,
+                    volume: Decimal::ONE,
+                    price: None,
+                },
+            }];
+        }),
+    ];
+    for (name, doubt) in doubts {
+        let dir = ScratchDir::new("reducing-doubt");
+        let (mut account, script) =
+            long_four(&dir, LockMode::Refuse, LOCKED, true, Bracket::none());
+        rest(&mut account, 4, 105);
+        let _ = account.close_position();
+        doubt(&mut script.borrow_mut());
+        account.on_trade(&print(2, 100));
+        for ms in 0..5 {
+            account.poll_broker(2_000 + ms);
+        }
+        assert_eq!(account.working_orders().len(), 1, "{name}");
+        let (reads, sent) = (script.borrow().state_reads, script.borrow().submits);
+        *script.borrow_mut() = Script {
+            state_reads: reads,
+            submits: sent,
+            ..Script::default()
+        };
+        account.poll_broker(3_000);
+        account.poll_broker(3_001);
+        assert!(account.working_orders().is_empty(), "{name}: read again");
+    }
+    let dir = ScratchDir::new("reducing-second-read");
+    let (mut account, script) = long_four(&dir, LockMode::Refuse, LOCKED, true, Bracket::none());
+    rest(&mut account, 4, 105);
+    let _ = account.close_position();
+    script.borrow_mut().silent = true;
+    account.on_trade(&print(2, 100));
+    account.poll_broker(2_000);
+    assert_eq!(account.working_orders().len(), 1, "one read shows it flat");
+    script.borrow_mut().silent = false;
+    account.poll_broker(2_001);
+    assert!(account.working_orders().is_empty(), "the second did too");
+}
+
+#[test]
+fn a_broker_that_fills_first_or_refuses_the_cancel_is_said_and_no_close_goes() {
+    for refused in [false, true] {
+        let dir = ScratchDir::new("reducing-late");
+        let (mut account, script) =
+            long_four(&dir, LockMode::Refuse, LOCKED, true, Bracket::none());
+        rest(&mut account, 4, 105);
+        let _ = account.close_position();
+        script.borrow_mut().loses_cancels = true;
+        shown(&mut account, print(2, 100));
+        let toast = account.take_toast().unwrap_or_default();
+        assert!(toast.contains("the trading lock cancels"), "{toast}");
+        let words = if refused {
+            let no = RejectReason::Venue {
+                code: None,
+                message: VenueText::new("Market closed"),
+                request: Some(VenueRequest::Cancel),
+            };
+            script.borrow_mut().said = vec![VenueEvent::Rejected(no)];
+            account.poll_broker(3_000);
+            "the cancel of order #2 (sell 4 @ 105) did not go through"
+        } else {
+            shown(&mut account, print(3, 105));
+            assert_eq!(net(&account), Decimal::from(-4), "the broker was first");
+            "order #2 (sell 4 @ 105) filled before its cancel arrived"
+        };
+        let toast = account.take_toast().unwrap_or_default();
+        assert!(toast.contains(words), "{toast}");
+        assert_eq!(account.venue().in_flight(), 0, "no close was sent");
+    }
+}
+
+#[test]
+fn an_order_that_went_as_an_entry_is_left_alone() {
+    // Placed flat, with the day open; and one repriced as the entry it became.
+    let dir = ScratchDir::new("reducing-entry");
+    let (mut account, lock) = account_under(&dir, LockRules::default());
+    account.set_lock_asset("LOCKX");
+    let at = |quantity, price| {
+        OrderIntent::limit(Side::Sell, Decimal::from(quantity), Decimal::from(price))
+    };
+    account.try_place_intent(at(1, 120)).expect("an entry");
+    let buy = OrderIntent::market(Side::Buy, Decimal::from(4));
+    account.try_place_intent(buy).expect("an entry");
+    account.on_trade(&print(1, 100));
+    account.try_place_intent(at(3, 105)).expect("it reduces");
+    let _ = account.close_position();
+    account.on_trade(&print(2, 100));
+    let moved = account.working_orders()[1].id;
+    let events = account.amend_order_price(moved, Decimal::from(106));
+    assert!(matches!(events[..], [VenueEvent::Updated(_)]), "{events:?}");
+    lock.lock_now(account.lock_at()).expect("a date is told");
+    account.on_trade(&print(3, 100));
+    assert_eq!(account.working_orders().len(), 2);
+}
+
+#[test]
+fn an_order_that_fills_only_while_flat_is_judged_as_an_entry() {
+    for (locked, goes) in [(LOCKED, false), (!LOCKED, true)] {
+        let dir = ScratchDir::new("reducing-flat-only");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, locked, false, Bracket::none());
+        let price = Decimal::from(105);
+        let events = account.apply_strategy_command(Command::PlaceLimit {
+            side: Side::Sell,
+            quantity: Decimal::from(4),
+            price,
+            bracket: Bracket::none(),
+            cancel_at: None,
+            flat_only: true,
+        });
+        assert_eq!(
+            matches!(events[..], [VenueEvent::Placed(_)]),
+            goes,
+            "a strategy's"
+        );
+        let intent = OrderIntent::limit(Side::Sell, Decimal::from(4), price).only_when_flat();
+        assert_eq!(
+            account.try_place_intent(intent).is_ok(),
+            goes,
+            "a named one"
+        );
+        assert_eq!(account.working_orders().len(), if goes { 2 } else { 0 });
+    }
+}

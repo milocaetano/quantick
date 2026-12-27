@@ -1,0 +1,312 @@
+//! The orders that went without a word of the trading lock because they only
+//! reduced the position, and what becomes of them once they no longer do.
+//!
+//! Contract: an order counts from when it is placed until it is gone, or until
+//! the lock lets it be repriced as the entry it has become; one that went as an
+//! entry never does. While the lock refuses every entry, in refuse mode:
+//! - With nothing left to reduce it is cancelled, and that is said. A broker may
+//!   fill it before the cancel arrives, or refuse the cancel: that is said when
+//!   it happens, and nothing is sent to close what it opened.
+//! - On the simulator it fills for no more than is open.
+//! - At a broker, no order can be made smaller and it may be the only stop: one
+//!   larger than what is still open stays, and what it would open is said,
+//!   again when that changes. The lock can be passed by that difference.
+//!
+//! In warn mode nothing is cancelled: it is only said. At a broker all of it
+//! waits for a second read that shows the same with no fill in between, and
+//! nothing happens while the position or an order there is in doubt. Not known
+//! here, and so left alone: orders resting since before a restart, or since the
+//! broker served another chart.
+
+use std::collections::BTreeMap;
+
+use quantick_trading::{
+    BracketTarget, FillRole, Order, OrderId, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+};
+use rust_decimal::Decimal;
+
+use super::{PaperAccount, fmt_decimal, side_word};
+use crate::trading_lock::{LockMode, Verdict};
+
+/// What an order would do, filled whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Filled {
+    #[default]
+    Reduces,
+    /// It closes what is open and opens this much the other way.
+    Turns(Decimal),
+    /// Nothing is left for it to reduce.
+    Opens,
+}
+
+#[derive(Debug, Default)]
+struct Watched {
+    now: Filled,
+    /// The broker's state count when that was first seen.
+    since: Option<u64>,
+    said: Filled,
+    /// Its cancel was sent, and how it reads in a sentence.
+    withdrawn: Option<String>,
+}
+
+/// One venue's orders that went because they only reduced.
+#[derive(Debug, Default)]
+pub(super) struct Reducing {
+    orders: BTreeMap<OrderId, Watched>,
+    /// A fill was reported since the last look.
+    filled: bool,
+    /// What to say of a cancel that did not take its order away.
+    failed: Vec<String>,
+}
+
+impl PaperAccount {
+    /// Hear one event of the venue shown. An order just placed is remembered
+    /// when it only reduces: the question the lock asked, and nothing changed
+    /// since.
+    pub(super) fn note_reduction(&mut self, event: &VenueEvent) {
+        match event {
+            VenueEvent::Placed(order) => {
+                if !order.is_protective() && !order.flat_only && !self.grows(order) {
+                    let orders = &mut self.venue.reducing_mut().orders;
+                    orders.insert(order.id, Watched::default());
+                }
+            }
+            VenueEvent::Filled(fill) => {
+                let reducing = self.venue.reducing_mut();
+                reducing.filled = true;
+                if let FillRole::Entry(id) = fill.role
+                    && let Some(what) =
+                        (reducing.orders.get_mut(&id)).and_then(|watched| watched.withdrawn.take())
+                {
+                    reducing.failed.push(format!(
+                        "{what} filled before its cancel arrived: a position may be open while no entries go - no close was sent, close it by hand"
+                    ));
+                }
+            }
+            VenueEvent::Rejected(
+                RejectReason::Venue {
+                    request: Some(VenueRequest::Cancel),
+                    ..
+                }
+                | RejectReason::Unclear {
+                    request: VenueRequest::Cancel,
+                    ..
+                },
+            )
+            | VenueEvent::Notice(
+                VenueNotice::OutcomeUnknown {
+                    request: VenueRequest::Cancel,
+                    ..
+                }
+                | VenueNotice::NotSent {
+                    request: VenueRequest::Cancel,
+                }
+                | VenueNotice::CancelNotSent { .. },
+            ) => {
+                // No event names the order: what still rests is said below.
+                let reducing = self.venue.reducing_mut();
+                for watched in reducing.orders.values_mut() {
+                    if let Some(what) = watched.withdrawn.take() {
+                        reducing.failed.push(format!(
+                            "the cancel of {what} did not go through: it may still rest and open a position - cancel it in the terminal"
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Order `id` was moved: one that grows exposure was judged as an entry.
+    pub(super) fn note_repriced(&mut self, id: OrderId, events: &[VenueEvent]) {
+        let moved = events.iter().find_map(|event| match event {
+            VenueEvent::Updated(order) if order.id == id => Some(order),
+            _ => None,
+        });
+        if moved.is_some_and(|order| self.grows(order)) {
+            self.venue.reducing_mut().orders.remove(&id);
+        }
+    }
+
+    /// Before a print: which orders may only reduce now.
+    pub(super) fn hold_to_reducing(&mut self) {
+        let mut orders = Vec::new();
+        if !self.venue.reducing().orders.is_empty() && self.refuses_entries() {
+            orders.extend(self.venue.reducing().orders.keys());
+        }
+        self.venue.shown_mut().only_reduce(orders);
+    }
+
+    /// How much working `order` would open the other way, when it went because
+    /// it only reduced.
+    #[must_use]
+    pub fn would_open(&self, order: &Order) -> Option<Decimal> {
+        (self.venue.reducing().orders).get(&order.id)?;
+        match self.filled_whole(order) {
+            Filled::Reduces => None,
+            Filled::Turns(opens) => Some(opens),
+            Filled::Opens => Some(order.quantity),
+        }
+    }
+
+    /// Once the venue's events are handled: withdraw, or only name, the orders
+    /// that no longer just reduce. See the module doc.
+    pub(super) fn watch_reductions(&mut self) {
+        let mut said = std::mem::take(&mut self.venue.reducing_mut().failed);
+        self.forget_gone();
+        if !self.venue.reducing().orders.is_empty() && self.position_certain() {
+            said.extend(self.act_on_reductions());
+        }
+        if !said.is_empty() {
+            let word = self.route_kind().word();
+            self.set_toast(format!("{word}: {}", said.join(". ")));
+        }
+    }
+
+    fn forget_gone(&mut self) {
+        if self.venue.reducing().orders.is_empty() {
+            return;
+        }
+        let mut here = Vec::new();
+        self.venue().in_flight_entries(&mut here);
+        here.extend(self.venue().working_orders().iter().map(|order| order.id));
+        let reducing = self.venue.reducing_mut();
+        reducing.orders.retain(|id, _| here.contains(id));
+    }
+
+    /// What there is to say of the orders that changed.
+    fn act_on_reductions(&mut self) -> Vec<String> {
+        let refuses = self.refuses_entries();
+        let shown = self.broker().filter(|_| self.broker_shown());
+        let reads = shown.map(|broker| broker.state_reads());
+        let filled = std::mem::take(&mut self.venue.reducing_mut().filled);
+        let why = match self.lock_standing() {
+            Verdict::Pass | Verdict::Trim { .. } => None,
+            Verdict::Warn(why) | Verdict::Refuse(why) => Some(why.sentence),
+        };
+        let (mut said, mut withdrawn) = (Vec::new(), Vec::new());
+        for order in self.venue().working_orders().to_vec() {
+            let now = self.filled_whole(&order);
+            let what = self.order_words(&order);
+            let open = (self.venue().position()).map_or(Decimal::ZERO, |open| open.quantity);
+            let orders = &mut self.venue.reducing_mut().orders;
+            let Some(watched) = orders.get_mut(&order.id) else {
+                continue;
+            };
+            if watched.now != now || filled {
+                (watched.now, watched.since) = (now, reads);
+            }
+            // The broker's position, orders and deals are read one after another.
+            let settled = reads.is_none() || watched.since != reads;
+            let Some(why) = why.as_ref().filter(|_| settled && watched.said != now) else {
+                continue;
+            };
+            watched.said = now;
+            match now {
+                Filled::Reduces => {}
+                Filled::Opens if refuses => {
+                    watched.withdrawn = Some(what.clone());
+                    self.cancel_order(order.id);
+                    withdrawn.push(what);
+                }
+                Filled::Opens => said.push(format!(
+                    "lock warning - {what} has nothing left to reduce and would open {}: {why}",
+                    fmt_decimal(order.quantity),
+                )),
+                // The simulator fills it for what is open.
+                Filled::Turns(_) if refuses && reads.is_none() => {}
+                Filled::Turns(opens) => said.push(format!(
+                    "{what} is larger than the {} still open: filled whole it opens {} the other way - it stays, as it may be your protection; cancel it or place a smaller one",
+                    fmt_decimal(open),
+                    fmt_decimal(opens),
+                )),
+            }
+        }
+        if let (Some(why), false) = (why, withdrawn.is_empty()) {
+            let what = withdrawn.join(", ");
+            let late = if reads.is_some() {
+                " - the broker may still fill it before the cancel arrives"
+            } else {
+                ""
+            };
+            tracing::warn!(
+                target: "quantick::trading_lock",
+                schema_version = 1_u8,
+                event_code = "TRADING_LOCK_REDUCTION_WITHDRAWN",
+                route = self.route_kind().id(),
+                "{what}"
+            );
+            said.push(format!(
+                "the trading lock cancels {what}, with nothing left to reduce: {why}{late}"
+            ));
+        }
+        said
+    }
+
+    /// What the toast says of the part of `order` the simulator did not fill
+    /// because it would have opened.
+    pub(super) fn rest_cancelled(&self, order: &Order) -> String {
+        format!(
+            "{}: the trading lock cancelled {}, with nothing left to reduce",
+            self.route_kind().word(),
+            self.order_words(order),
+        )
+    }
+
+    /// Whether the lock refuses every entry now, in refuse mode alone.
+    fn refuses_entries(&self) -> bool {
+        self.lock_mode() == LockMode::Refuse && matches!(self.lock_standing(), Verdict::Refuse(_))
+    }
+
+    /// Whether the position and the orders shown are the venue's as they stand:
+    /// a broker that would hold an entry for any doubt says so.
+    fn position_certain(&self) -> bool {
+        let Some(broker) = self.broker().filter(|_| self.broker_shown()) else {
+            return true;
+        };
+        !self.cannot_write() && broker.entry_block().is_none()
+    }
+
+    fn grows(&self, order: &Order) -> bool {
+        self.grows_exposure(order.side, Some(order.quantity), Some(order.id))
+    }
+
+    /// What `order` would do, alone, on the position shown.
+    fn filled_whole(&self, order: &Order) -> Filled {
+        let venue = self.venue();
+        let mut in_flight = Vec::new();
+        venue.in_flight_entries(&mut in_flight);
+        // An entry on its way may give it something to reduce.
+        let opens_first = (in_flight.into_iter())
+            .filter_map(|id| venue.in_flight_entry(id))
+            .any(|entry| entry.side != order.side);
+        if order.quantity <= Decimal::ZERO || opens_first {
+            return Filled::Reduces;
+        }
+        match venue.position().filter(|open| open.side != order.side) {
+            None => Filled::Opens,
+            Some(open) if order.quantity > open.quantity => {
+                Filled::Turns(order.quantity - open.quantity)
+            }
+            Some(_) => Filled::Reduces,
+        }
+    }
+
+    /// `order #5 (sell 4 @ 105)`, by the broker's ticket where it has one.
+    fn order_words(&self, order: &Order) -> String {
+        let at = (order.price).map_or(String::new(), |price| {
+            format!(" @ {}", self.prices().average(price))
+        });
+        format!(
+            "order #{} ({} {}{at})",
+            self.venue_ref(BracketTarget::Order(order.id))
+                .unwrap_or(order.id.0),
+            side_word(order.side),
+            fmt_decimal(order.quantity)
+        )
+    }
+}
+
+#[cfg(test)]
+#[path = "reducing_tests.rs"]
+mod tests;

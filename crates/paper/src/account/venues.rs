@@ -22,6 +22,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
+use super::reducing::Reducing;
 use crate::route::{AccountKey, READING_BLOCK, Route, UNREAD_BLOCK, UNREAD_ENTRY_BLOCK};
 use quantick_engine::civil::sanitize_symbol;
 
@@ -42,6 +43,8 @@ pub(crate) struct Venues {
     /// entry pressed here meanwhile is refused aloud and calls it back at once.
     reading: bool,
     exit_asked: bool,
+    /// The simulator's orders that went because they only reduced.
+    reducing: Reducing,
 }
 
 /// An attached broker venue and whether orders are routed to it. Parked, it
@@ -69,6 +72,8 @@ pub(crate) struct Guarded {
     /// What the route must hear about the link and the account, from whichever
     /// call drained it, until [`PaperAccount::poll_broker`] hands it over.
     for_route: Vec<VenueNotice>,
+    /// Its orders that went because they only reduced.
+    reducing: Reducing,
 }
 
 /// Notices kept for the route at most; the route reads them every frame.
@@ -163,6 +168,7 @@ impl Venues {
             unread: false,
             reading: false,
             exit_asked: false,
+            reducing: Reducing::default(),
         }
     }
 
@@ -296,6 +302,22 @@ impl Venues {
             return broker;
         }
         self.sim.as_mut()
+    }
+
+    /// The orders of the venue shown that went because they only reduced.
+    pub(super) fn reducing(&self) -> &Reducing {
+        match self.broker.as_ref().filter(|_| self.broker_shown()) {
+            Some(broker) => &broker.reducing,
+            None => &self.reducing,
+        }
+    }
+
+    pub(super) fn reducing_mut(&mut self) -> &mut Reducing {
+        let shown = self.broker_shown();
+        match self.broker.as_mut().filter(|_| shown) {
+            Some(broker) => &mut broker.reducing,
+            None => &mut self.reducing,
+        }
     }
 
     /// Latch the simulator and the broker venue, routed or parked; only the
@@ -488,6 +510,7 @@ impl PaperAccount {
             doubt: false,
             let_go: false,
             for_route: Vec::new(),
+            reducing: Reducing::default(),
         });
         self.recount_lock_close();
         self.handle_events(events);
@@ -955,6 +978,7 @@ impl PaperAccount {
             for event in events {
                 super::broker_log::log_broker_event(&event, "parked", &self.symbol);
                 self.note_broker(&event);
+                self.note_reduction(&event);
                 if let VenueEvent::Notice(notice) = &event {
                     self.note_unsent_exit(notice, route);
                 }
@@ -970,6 +994,7 @@ impl PaperAccount {
             }
         }
         self.watch_lock();
+        self.watch_reductions();
         self.check_lock_close(now_ms);
         notices
     }

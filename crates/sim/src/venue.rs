@@ -34,6 +34,10 @@ impl TradingVenue for Simulator {
         Simulator::set_origin(self, origin);
     }
 
+    fn only_reduce(&mut self, orders: Vec<OrderId>) {
+        self.only_reduce = orders;
+    }
+
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
         let command = match (intent.kind, intent.price) {
             (EntryKind::Market, _) => Command::PlaceMarket {
