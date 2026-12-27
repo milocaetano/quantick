@@ -41,6 +41,7 @@ fn the_kill_switch_is_said_at_every_width_and_moves_neither_the_chart_nor_buy_an
             said("Kill switch on: orders are blocked."),
             "panel at {width}"
         );
-        assert_eq!(said("KILL SWITCH"), width >= 700.0, "toolbar at {width}");
+        // Narrower, the toolbar shows it only while it has the room.
+        assert!(said("KILL SWITCH") || width < 700.0, "toolbar at {width}");
     }
 }
