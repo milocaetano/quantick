@@ -36,7 +36,8 @@ async fn all_seeded_markets_stream_trades_and_l2() {
         let trades = tokio::time::timeout(MARKET_TIMEOUT, trade_rx.recv())
             .await
             .unwrap_or_else(|_| panic!("{symbol}: timed out waiting for a trade batch"))
-            .unwrap_or_else(|| panic!("{symbol}: trade channel closed"));
+            .unwrap_or_else(|| panic!("{symbol}: trade channel closed"))
+            .trades;
         assert!(!trades.is_empty(), "{symbol}: empty trade batch");
         assert!(
             trades
