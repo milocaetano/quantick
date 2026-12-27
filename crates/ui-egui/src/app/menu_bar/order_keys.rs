@@ -25,13 +25,15 @@ fn order_keys() -> [egui::Key; 5] {
     .map(|shortcut| shortcut.logical_key)
 }
 
-/// Every key heard: the order keys, and the two that press the button with the
-/// focus, a Buy among them.
-fn watched() -> Vec<egui::Key> {
-    [order_keys().as_slice(), &PRESS_A_BUTTON].concat()
+/// The keys that press the button with the focus, a Buy among them.
+fn button_keys() -> [egui::Key; 2] {
+    [egui::Key::Enter, egui::Key::Space]
 }
 
-const PRESS_A_BUTTON: [egui::Key; 2] = [egui::Key::Enter, egui::Key::Space];
+/// Every key heard.
+fn watched() -> Vec<egui::Key> {
+    [order_keys().as_slice(), &button_keys()].concat()
+}
 
 /// Whether the keyboard has `key` down now, whichever window has the focus.
 fn physically_held(key: egui::Key) -> bool {
@@ -107,7 +109,7 @@ pub(in crate::app) fn hear_order_keys(ctx: &egui::Context) {
 /// press the button that has the focus. Asked before anything reads a key.
 pub(in crate::app) fn drop_held_buttons(ctx: &egui::Context) {
     let window = ctx.viewport_id();
-    for key in PRESS_A_BUTTON {
+    for key in button_keys() {
         let acting = ctx.with_plugin(|keys: &mut OrderKeys| {
             let presses = keys.windows.get(&window)?;
             Some(presses.acting().filter(|(of, _)| *of == key).count())
@@ -116,7 +118,9 @@ pub(in crate::app) fn drop_held_buttons(ctx: &egui::Context) {
             continue;
         };
         ctx.input_mut(|input| {
-            let pressed = |event: &egui::Event| matches!(event, egui::Event::Key { key: of, pressed: true, .. } if *of == key);
+            let pressed = |event: &egui::Event| {
+                matches!(event, egui::Event::Key { key: of, pressed, .. } if *pressed && *of == key)
+            };
             let heard = input.events.iter().filter(|event| pressed(event)).count();
             // The first press that acts takes the key off: all before it do not.
             let mut quiet = heard.saturating_sub(acting);
@@ -129,8 +133,8 @@ pub(in crate::app) fn drop_held_buttons(ctx: &egui::Context) {
     }
 }
 
-/// Drop this pass's order keys. A watched key down now, in any window, acts again only
-/// once it is pressed again.
+/// Drop this pass's order keys. A watched key down now, in any window, acts
+/// again only once it is pressed again.
 pub(in crate::app) fn set_order_keys_aside(ctx: &egui::Context) {
     ctx.with_plugin(|keys: &mut OrderKeys| {
         let windows = keys.windows.values();
