@@ -8,7 +8,7 @@ Enter a new `.js` file name and choose **Save and arm alarms** to warm the admit
 
 ## Provider configuration
 
-Set the existing strategy provider table in the chart configuration as shown below. Add the table if the configuration omits it, then restart Quantick. The endpoint is the full Chat Completions URL. Use the model ID your provider serves.
+Set the existing strategy provider table in the chart configuration as shown below. Add the table if the configuration omits it, then restart Quantick. The endpoint is the full Chat Completions URL. It must use HTTPS, except that a model server on this computer (`localhost`, `127.0.0.1` or `[::1]`) may use plain HTTP. Use the model ID your provider serves.
 
 ```toml
 [strategy_describe]
