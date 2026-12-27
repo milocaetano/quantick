@@ -429,9 +429,10 @@ declare const ta: {
  * first. Calculating with it, or reading a field or an item of it, stops the
  * lock with a sentence that names it, which is a fault; a `try` hides it. What
  * only compares, counts or asks for the kind of value cannot stop it: `===`,
- * `switch`, `includes`, a `Set`, `typeof`, `Array.isArray`, `Number.isFinite`
- * and the like, `Object.keys`, `flat`, which keeps an unknown list as one item,
- * and `if (fact)`. Nor can a name this file does not have, which is
+ * `==` between two facts, `switch`, `includes`, a `Set`, `typeof`,
+ * `Array.isArray`, `Number.isFinite` and the like, `Object.keys`,
+ * `JSON.stringify` with a list of names, `new Array(fact)`, `flat`, which keeps
+ * an unknown list as one item, and `if (fact)`. Nor can a name this file does not have, which is
  * `undefined`, or an item past the first 500. Do not decide with those alone.
  */
 declare function lock(
