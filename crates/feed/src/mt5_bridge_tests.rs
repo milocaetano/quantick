@@ -296,43 +296,57 @@ async fn a_missing_script_is_reported_before_anything_is_launched() {
     // supervisor must name what it looked for and stop, rather than spend
     // five attempts spawning an interpreter against a path that is not
     // there.
-    let (tx, mut rx) = mpsc::channel(4);
-    let settings = MetaTraderSettings {
-        listen_addr: "127.0.0.1:9100".to_string(),
-        bridge_autostart: true,
-        bridge_command: vec![
-            "python".to_string(),
-            "definitely/not/here/quantick_bridge.py".to_string(),
-        ],
-        ..MetaTraderSettings::default()
-    };
-    let endpoint = settings.endpoint_for("WINQ26");
-    supervise(
-        settings,
-        Supervision {
-            symbol: "WINQ26".to_string(),
-            endpoint,
-            clock_cache_dir: None,
-            connected: Arc::new(AtomicBool::new(false)),
-            notices: tx,
-            latch: Arc::default(),
-        },
-    )
-    .await;
+    let tree = TempTree::new("supervised-missing");
+    let absolute = tree.0.join("quantick_bridge.py");
+    for (row, script, searched) in [
+        ("relative", "definitely/not/here/quantick_bridge.py", true),
+        ("absolute", &*absolute.to_string_lossy(), false),
+    ] {
+        let (tx, mut rx) = mpsc::channel(4);
+        let latch = Arc::new(NoticeLatch::default());
+        let settings = MetaTraderSettings {
+            listen_addr: "127.0.0.1:9100".to_string(),
+            bridge_autostart: true,
+            bridge_command: vec!["python".to_string(), script.to_string()],
+            ..MetaTraderSettings::default()
+        };
+        let endpoint = settings.endpoint_for("WINQ26");
+        supervise(
+            settings,
+            Supervision {
+                symbol: "WINQ26".to_string(),
+                endpoint,
+                clock_cache_dir: None,
+                connected: Arc::new(AtomicBool::new(false)),
+                notices: tx,
+                latch: Arc::clone(&latch),
+            },
+        )
+        .await;
 
-    let Some(FeedNotice::Attention {
-        headline,
-        next_step,
-        ..
-    }) = rx.recv().await
-    else {
-        panic!("expected an attention notice");
-    };
-    assert!(headline.contains("cannot find"), "headline: {headline}");
-    assert!(
-        next_step.contains("definitely/not/here/quantick_bridge.py"),
-        "the step must name what was looked for: {next_step}"
-    );
+        let notice = rx.recv().await;
+        assert_eq!(latch.held(), notice, "{row}: it stays up");
+        assert_eq!(latch.repeat_when_waiting(), notice, "{row}");
+        assert_eq!(rx.recv().await, None, "{row}: said once, nothing launched");
+        let Some(FeedNotice::Attention {
+            headline,
+            next_step,
+            ..
+        }) = notice
+        else {
+            panic!("{row}: expected an attention notice");
+        };
+        assert_eq!(headline, "The MetaTrader bridge script was not found");
+        for part in [
+            script,
+            "bridge/mt5 beside the app",
+            "press Reconnect,",
+            "restart quantick.",
+        ] {
+            assert!(next_step.contains(part), "{row}: {next_step}");
+        }
+        assert_eq!(next_step.contains("in and above"), searched, "{row}");
+    }
 }
 
 /// A closed terminal is said once by the bridge, and then the session
@@ -355,7 +369,8 @@ async fn a_terminal_that_is_down_stays_the_notice_until_a_session_connects() {
     );
     let down = rx.recv().await.expect("the bridge's own report");
     assert_eq!(down, terminal_not_running());
-    assert!(latch.terminal_down());
+    assert_eq!(latch.held(), Some(terminal_not_running()));
+    assert_eq!(latch.repeat_when_waiting(), None, "a give-up may be newer");
     assert_eq!(latch.attentions(), 1, "an attention was raised");
 
     let lost = FeedNotice::reconnecting("the MetaTrader bridge disconnected — reconnecting");
@@ -373,10 +388,7 @@ async fn a_terminal_that_is_down_stays_the_notice_until_a_session_connects() {
     }
 
     assert_eq!(latch.admit(FeedNotice::Connected), [FeedNotice::Connected]);
-    assert!(
-        !latch.terminal_down(),
-        "a session connects only once attached"
-    );
+    assert_eq!(latch.held(), None, "a session connects only once attached");
     let starting = FeedNotice::working("starting the MetaTrader bridge");
     assert_eq!(latch.admit(starting.clone()), [starting]);
 }

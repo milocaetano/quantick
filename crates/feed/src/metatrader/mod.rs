@@ -654,9 +654,16 @@ impl Mt5Feed {
                 FeedNotice::reconnecting("the MetaTrader bridge disconnected — reconnecting")
             }
         };
-        // A terminal that is down stays the notice until a session connects.
+        // A held notice stays until a session connects.
         for notice in self.latch.admit(notice) {
             let _ = self.notice_tx.send(notice).await;
+        }
+        // The port is open: a missing script goes last, over the line above
+        // and over a bind failure that is now past.
+        if let Mt5Status::Waiting { .. } = status
+            && let Some(held) = self.latch.repeat_when_waiting()
+        {
+            let _ = self.notice_tx.send(held).await;
         }
         log_status(&self.symbol, &status);
         EventFlow::Handled
@@ -838,7 +845,7 @@ impl Mt5Feed {
         // produces one per attempt. Awaiting a full channel would stall the
         // feed itself, and losing a duplicate of a message already on screen
         // costs nothing.
-        self.latch.raise(false, None);
+        self.latch.raise(None, None);
         let _ = self
             .notice_tx
             .try_send(FeedNotice::attention(headline, advice));

@@ -237,13 +237,12 @@ pub struct Supervision {
 /// feed then sees the session drop and says "reconnecting", and the
 /// supervisor launches a fresh bridge and says "starting" — each true, and
 /// each burying the one line that tells the trader what to do. So a terminal
-/// that is down stays the notice until a bridge attaches again, and a step
-/// that finishes clears only what it put up itself.
+/// that is down, or a bridge script that is not there, stays the notice until a
+/// bridge attaches, and a step that finishes clears only what it put up itself.
 #[derive(Debug, Default)]
 pub struct NoticeLatch {
-    /// The bridge reported the terminal unreachable, and no session has
-    /// connected since.
-    terminal_down: AtomicBool,
+    /// The notice that stays up until a session connects.
+    held: std::sync::Mutex<Option<FeedNotice>>,
     /// Attention notices raised so far: a step that wants to clear its own
     /// notice reads this before and after to know whether it still owns it.
     attentions: AtomicU64,
@@ -253,35 +252,36 @@ pub struct NoticeLatch {
 }
 
 impl NoticeLatch {
-    /// An attention notice is going out; `terminal_down` when it says the
-    /// terminal cannot be reached, `unlisted` the contract it says the
-    /// terminal does not list.
-    pub(crate) fn raise(&self, terminal_down: bool, unlisted: Option<String>) {
+    /// An attention notice is going out; `held` when it must stay up until a
+    /// session connects, `unlisted` the contract it says the terminal does
+    /// not list.
+    pub(crate) fn raise(&self, held: Option<FeedNotice>, unlisted: Option<String>) {
         self.attentions.fetch_add(1, Ordering::AcqRel);
-        if terminal_down {
-            self.terminal_down.store(true, Ordering::Release);
+        if held.is_some() {
+            *lock(&self.held) = held;
         }
         self.set_unlisted(unlisted);
     }
 
     /// The contract the latest attention said is not listed, if it said so.
     pub(crate) fn unlisted(&self) -> Option<String> {
-        self.unlisted
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        lock(&self.unlisted).clone()
     }
 
     fn set_unlisted(&self, unlisted: Option<String>) {
-        *self
-            .unlisted
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = unlisted;
+        *lock(&self.unlisted) = unlisted;
     }
 
-    /// Whether the terminal is down and its notice must stay up.
-    pub(crate) fn terminal_down(&self) -> bool {
-        self.terminal_down.load(Ordering::Acquire)
+    /// The notice that must stay up until a session connects, if any.
+    pub(crate) fn held(&self) -> Option<FeedNotice> {
+        lock(&self.held).clone()
+    }
+
+    /// The held notice to say again once the port is open. Never a closed
+    /// terminal's: the supervisor may have said something newer since, such as
+    /// that it gave up. A missing script is the last thing it says.
+    pub(crate) fn repeat_when_waiting(&self) -> Option<FeedNotice> {
+        self.held().filter(|held| *held != terminal_not_running())
     }
 
     /// How many attention notices have been raised, for [`Self::raise`]'s
@@ -291,25 +291,31 @@ impl NoticeLatch {
     }
 
     /// What reaches the tab for a connection or progress `notice` from
-    /// either speaker. A terminal that is down stays the notice until a
-    /// session connects — which a bridge only does once attached to a
-    /// running terminal: "reconnecting" still moves the transport state and
-    /// is put back under the one line the trader can act on, and progress
-    /// or a clear is not said at all. Attention notices go through
-    /// [`Self::raise`] instead.
+    /// either speaker. A held notice stays until a session connects — which a
+    /// bridge only does once attached to a running terminal: "reconnecting"
+    /// still moves the transport state and is put back under the one line the
+    /// trader can act on, and progress or a clear is not said at all.
+    /// Attention notices go through [`Self::raise`] instead.
     pub(crate) fn admit(&self, notice: FeedNotice) -> Vec<FeedNotice> {
+        if notice == FeedNotice::Connected {
+            *lock(&self.held) = None;
+            self.set_unlisted(None);
+        }
+        let Some(held) = self.held() else {
+            return vec![notice];
+        };
         match notice {
-            FeedNotice::Connected => {
-                self.terminal_down.store(false, Ordering::Release);
-                self.set_unlisted(None);
-                vec![notice]
-            }
-            _ if !self.terminal_down() => vec![notice],
-            FeedNotice::Reconnecting { .. } => vec![notice, terminal_not_running()],
-            FeedNotice::Attention { .. } => vec![notice],
+            FeedNotice::Connected | FeedNotice::Attention { .. } => vec![notice],
+            FeedNotice::Reconnecting { .. } => vec![notice, held],
             FeedNotice::Working { .. } | FeedNotice::Clear => Vec::new(),
         }
     }
+}
+
+/// `slot`'s value; a panic elsewhere never makes a notice unreadable.
+fn lock<T>(slot: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    slot.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The notice for a terminal that cannot be reached, word for word what the
@@ -480,7 +486,7 @@ impl<'a> BridgeLauncher<'a> {
             match resolve_script(first, &roots) {
                 Some(found) => *first = found.to_string_lossy().into_owned(),
                 None => {
-                    report_missing_script(symbol, first, &roots, &sup.notices).await;
+                    report_missing_script(first, &roots, sup).await;
                     return None;
                 }
             }
@@ -706,13 +712,9 @@ impl<'a> BridgeLauncher<'a> {
     }
 }
 
-/// Say where the bridge script was looked for, in the log and on the chart.
-async fn report_missing_script(
-    symbol: &str,
-    script: &str,
-    roots: &[PathBuf],
-    notices: &mpsc::Sender<FeedNotice>,
-) {
+/// Say where the bridge script was looked for, in the log and on the chart,
+/// where it stays until a bridge started by hand connects.
+async fn report_missing_script(script: &str, roots: &[PathBuf], sup: &Supervision) {
     let looked_in = roots
         .iter()
         .map(|root| root.display().to_string())
@@ -722,21 +724,29 @@ async fn report_missing_script(
         target: "quantick::app",
         schema_version = 1_u8,
         event_code = "MT5_BRIDGE_SCRIPT_NOT_FOUND",
-        symbol = %symbol,
+        symbol = %sup.symbol,
         script = %script,
         looked_in = %looked_in,
         action = "wait_for_manual_bridge",
         "cannot find the bridge script; not starting a bridge"
     );
-    let _ = notices
-        .send(FeedNotice::attention(
-            "quantick cannot find the MetaTrader bridge script",
-            format!(
-                "Looked for {script} under: {looked_in}. Run quantick from its \
-                 folder, or set bridge_command in your configuration."
-            ),
-        ))
-        .await;
+    // An absolute path is looked for nowhere else.
+    let searched = if Path::new(script).is_absolute() {
+        String::new()
+    } else {
+        format!(" in and above: {looked_in}")
+    };
+    let button = Recovery::Reconnect.label();
+    let notice = FeedNotice::attention(
+        "The MetaTrader bridge script was not found",
+        format!(
+            "Looked for {script}{searched}. The Windows package has it in bridge/mt5 beside \
+             the app, a source checkout in bridge/mt5 at its root. Restore it and press \
+             {button}, or correct bridge_command in your configuration and restart quantick."
+        ),
+    );
+    sup.latch.raise(Some(notice.clone()), None);
+    let _ = sup.notices.send(notice).await;
 }
 
 /// What to tell the user about a bridge that exited, given whether it already
@@ -817,7 +827,10 @@ async fn forward_bridge_line(
         .with_unlisted(report.unlisted_symbol),
     };
     if matches!(notice, FeedNotice::Attention { .. }) {
-        latch.raise(terminal_down, notice.unlisted_symbol().map(str::to_owned));
+        latch.raise(
+            terminal_down.then(terminal_not_running),
+            notice.unlisted_symbol().map(str::to_owned),
+        );
     }
     let _ = notices.send(notice.clone()).await;
     // Not "did this need the user" — a symbol without a book needs the user
