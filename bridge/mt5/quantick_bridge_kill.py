@@ -74,8 +74,7 @@ class Close:
 
     def wait(self) -> float:
         """How long it may still fill without being listed."""
-        plain = not (self.asked or self.resumed or self.filled)
-        first = UNSEEN_FIRST_S if plain else CLOSE_RESTING_S
+        first = CLOSE_RESTING_S if self.asked or self.filled else UNSEEN_FIRST_S
         return min(first * 2 ** min(self.tries - 1, 9), UNSEEN_REST_S)
 
 
@@ -105,6 +104,9 @@ class KillSwitch:
         self.cancel_fails: dict[str, int] = {}
         # By ticket, since when an order is listed though its cancel was taken.
         self.cancelled: dict[int, float] = {}
+        # By account, the first and the last look while latched that found
+        # nothing of its own there, with none between that did.
+        self.flat: dict[tuple, list[float]] = {}
         # What the next bridge of the account is told; None: nothing.
         self.place = None
         self.left_behind = False
@@ -192,8 +194,42 @@ class KillSwitch:
         self.unsaved = not durable
         return durable
 
-    def resume(self) -> str | None:
-        """Clear the latch; why not, when its file cannot be removed."""
+    def look(self, who: tuple, orders, positions) -> None:
+        """Note whether anything of its own is open on the account `who`."""
+        if any(int(one.magic) == self.magic for one in (*orders, *positions)):
+            self.flat.pop(who, None)
+        else:
+            self.flat.setdefault(who, [time.monotonic(), 0.0])[1] = time.monotonic()
+
+    def is_flat(self, account: dict) -> bool:
+        """Whether nothing of its own was seen there for as long as anything
+        sent before may take to show."""
+        first, last = self.flat.get((account["login"], account["server"]), (0.0, 0.0))
+        return last - first >= UNSEEN_REST_S
+
+    def unfinished(self, terminal) -> str | None:
+        """Why the latch may not go yet: something of its own is open on the
+        account logged in, may still open there, or that is not known of it or
+        of another account halted."""
+        here, orders, positions = account_of(terminal), terminal.orders_get(), terminal.positions_get()
+        if self.unread:
+            return "the halt file cannot be read, so the accounts it is for are not known"
+        if here is None or orders is None or positions is None or account_of(terminal) != here:
+            return "what is open at the broker cannot be read"
+        count = [sum(int(one.magic) == self.magic for one in lines) for lines in (positions, orders)]
+        if any(count):
+            return f"still open at the broker: {count[0]} position(s), {count[1]} order(s)"
+        if not self.is_flat(here):
+            return f"nothing is open, but not for {UNSEEN_REST_S:g} seconds yet: a close or an order sent before may still fill"
+        unseen = next((a for a in self.accounts if a != here and not self.is_flat(a)), None)
+        return unseen and f"account {unseen['login']} at {unseen['server']} was not seen flat for {UNSEEN_REST_S:g} seconds: log in to it"
+
+    def resume(self, terminal) -> str | None:
+        """Clear the latch; why not, while its work is unfinished or its file
+        cannot be removed."""
+        if self.latched and (why := self.unfinished(terminal)) is not None:
+            log("EXEC_KILL_SWITCH_RESUME_REFUSED", reason=why, action="stay_latched")
+            return f"{why}: still halted"
         if self.path and os.path.exists(self.path):
             try:
                 os.remove(self.path)
@@ -202,6 +238,7 @@ class KillSwitch:
                 return f"the halt file could not be removed ({error}): still halted"
         self.latched = self.older_halt = self.owed = self.unread = self.unsaved = False
         self.accounts = []
+        self.flat.clear()
         # A resume does not call back the closes on their way.
         for close in self.closing.values():
             close.resumed = True
@@ -296,6 +333,7 @@ class KillSwitch:
             return
         if here is None or account_of(terminal) != here:
             return  # logged out, or the lists may be another account's
+        self.look((here["login"], here["server"]), all_orders, all_positions)
         if self.owed:
             self.owed = False
             self.accounts += [here] if here not in self.accounts else []
