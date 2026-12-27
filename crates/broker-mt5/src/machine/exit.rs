@@ -498,6 +498,7 @@ impl BrokerCore {
         if !self.torn && (lasting || half_read || unbooked.is_zero()) {
             self.unbooked = unbooked;
         } else if self.torn {
+            self.torn_by = unbooked - self.unbooked;
             // The difference known before was that of deals now read.
             self.unbooked = Decimal::ZERO;
         }

@@ -4,7 +4,9 @@
 //! — a market press, a resting or named placement, a reversal, an armed
 //! strategy's entry and the reprice of a working entry — on whatever route
 //! the account trades; every close is counted as it is journaled. An order
-//! that only reduces the position, a close and a cancel never ask. A
+//! that only reduces the position, a close and a cancel never ask; what a
+//! close on its way takes off is gone for that, so an opposite order beside one
+//! that may open the other side asks as the entry it is. A
 //! protective-leg edit asks only when it loosens: a working entry's new stop
 //! is judged by the stop rules alone when it is removed or moved farther
 //! from the order's price (`PaperAccount::lock_rebracket`), and the open
@@ -20,7 +22,7 @@
 use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
 use quantick_trading::{
-    Bracket, BracketTarget, ClosedTrade, ExitPart, Order, OrderId, OrderRole, TradeMode,
+    Bracket, BracketTarget, ClosedTrade, ExitPart, Order, OrderId, OrderRole, Position, TradeMode,
 };
 use rust_decimal::Decimal;
 
@@ -210,9 +212,9 @@ impl PaperAccount {
 
     /// Whether an order of `quantity` on `side` would open or grow exposure:
     /// anything but the other side of the open position, at no more than
-    /// what is left of it once every order on that side already working or
-    /// in flight — `except` the one being judged — has filled. An unknown
-    /// size is treated as growing.
+    /// what is left of it once every close on its way and every order on that
+    /// side already working or in flight — `except` the one being judged — has
+    /// filled. An unknown size is treated as growing.
     #[must_use]
     pub fn grows_exposure(
         &self,
@@ -223,7 +225,22 @@ impl PaperAccount {
         let (Some(open), Some(quantity)) = (self.venue().position(), quantity) else {
             return true;
         };
-        open.side == side || quantity + self.pending(side, except, |_| true) > open.quantity
+        open.side == side
+            || quantity + self.pending(side, except, |_| true) > self.kept(open, except)
+    }
+
+    /// What of `open` no close on its way takes off, for judging a new order or
+    /// `except`. A ladder's own stop or target takes nothing off that a close
+    /// took: beside one it is judged by all that is held.
+    fn kept(&self, open: &Position, except: Option<OrderId>) -> Decimal {
+        let leg = (self.venue().working_orders().iter())
+            .any(|order| Some(order.id) == except && order.is_protective());
+        let closing = if leg {
+            Decimal::ZERO
+        } else {
+            self.venue().closing()
+        };
+        open.quantity.saturating_sub(closing)
     }
 
     /// The lock's word on an order of `quantity` on `side` at `reference`,
@@ -481,7 +498,7 @@ impl PaperAccount {
         let reducing = open
             .filter(|open| open.side != side)
             .map_or(Decimal::ZERO, |open| {
-                (open.quantity - self.pending(side, except, |_| true))
+                (self.kept(open, except) - self.pending(side, except, |_| true))
                     .clamp(Decimal::ZERO, quantity)
             });
         let entry = Entry {
@@ -525,12 +542,13 @@ impl PaperAccount {
 
     /// The position on `side` once an order of `quantity` there fills, with
     /// every other order on that side working or in flight — `except` the
-    /// one being judged — filled before it.
+    /// one being judged — filled before it, and every close on its way when it
+    /// is the other side.
     fn exposure_after(&self, side: Side, quantity: Decimal, except: Option<OrderId>) -> Decimal {
         let filled = quantity + self.pending(side, except, |_| true);
         match self.venue().position() {
             Some(open) if open.side == side => open.quantity + filled,
-            Some(open) => (filled - open.quantity).max(Decimal::ZERO),
+            Some(open) => (filled - self.kept(open, except)).max(Decimal::ZERO),
             None => filled,
         }
     }

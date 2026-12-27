@@ -141,6 +141,15 @@ pub trait TradingVenue {
     /// is truly idle.
     fn in_flight(&self) -> usize;
 
+    /// How much of the open position closes on their way may still take off:
+    /// those sent and not yet seen in [`Self::position`], and all of it while
+    /// an exit waits. Never more than it holds, and zero while flat. An unclear
+    /// close ([`crate::BrokerVenue::unclear_closes`]) whose answer is not waited
+    /// for any more is not in it. No default: a
+    /// venue that says nothing lets the entry pause and the trading lock take
+    /// an order that opens the other side for one that only reduces.
+    fn closing(&self) -> Decimal;
+
     /// The *entries* among those, appended to `out`, oldest first. A
     /// caller-owned buffer rather than a returned `Vec` because the one
     /// surface that needs the ids ("cancel everything working") is also

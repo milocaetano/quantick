@@ -178,3 +178,22 @@ fn dispatch_and_apply_agree_on_every_command() {
         "the same commands close the same round trips"
     );
 }
+
+#[test]
+fn what_queued_closes_take_off_is_never_more_than_is_open() {
+    let mut sim = Simulator::new();
+    sim.on_trade(&print_at(1, dec(100), 1_000));
+    TradingVenue::submit(&mut sim, OrderIntent::market(Side::Sell, dec(3)));
+    assert_eq!(sim.closing(), dec(0), "an entry is no close");
+    sim.on_trade(&print_at(2, dec(100), 2_000));
+    for (amount, closing) in [
+        (CloseAmount::Partial(dec(1)), 1),
+        (CloseAmount::Partial(dec(1)), 2),
+        (CloseAmount::All, 3),
+    ] {
+        sim.close(amount);
+        assert_eq!(sim.closing(), dec(closing), "{amount:?}");
+    }
+    sim.on_trade(&print_at(3, dec(100), 3_000));
+    assert_eq!(sim.closing(), dec(0));
+}

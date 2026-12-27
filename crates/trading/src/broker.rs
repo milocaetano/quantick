@@ -185,6 +185,7 @@ pub struct KillBridge {
 /// #     fn position_unknown(&self) -> bool { todo!() }
 /// #     fn working_orders(&self) -> &[Order] { todo!() }
 /// #     fn in_flight(&self) -> usize { todo!() }
+/// #     fn closing(&self) -> Decimal { todo!() }
 /// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
 /// #     fn in_flight_entry(&self, _: OrderId) -> Option<&Order> { todo!() }
 /// # }
@@ -244,6 +245,7 @@ pub struct KillBridge {
 /// #     fn position_unknown(&self) -> bool { todo!() }
 /// #     fn working_orders(&self) -> &[Order] { todo!() }
 /// #     fn in_flight(&self) -> usize { todo!() }
+/// #     fn closing(&self) -> Decimal { todo!() }
 /// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
 /// #     fn in_flight_entry(&self, _: OrderId) -> Option<&Order> { todo!() }
 /// # }

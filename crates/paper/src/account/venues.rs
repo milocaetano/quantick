@@ -414,6 +414,10 @@ impl TradingVenue for Guarded {
         self.venue.in_flight()
     }
 
+    fn closing(&self) -> Decimal {
+        self.venue.closing()
+    }
+
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {
         self.venue.in_flight_entries(out);
     }

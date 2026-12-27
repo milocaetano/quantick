@@ -179,6 +179,7 @@ fn reducing_orders_go(paper: &mut TabPaper, resting: OrderId) {
     ] {
         assert_eq!(paper.execute(exit.clone()).refusal, None, "{exit:?}");
     }
+    refused(paper, TradeCommand::Market { side: Side::Sell });
     paper.on_trade(&print(2, 101));
     assert!(paper.is_flat(), "the long closed");
     assert!(paper.working_orders().is_empty(), "nothing works");

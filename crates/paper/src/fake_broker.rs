@@ -189,6 +189,9 @@ impl TradingVenue for FakeBroker {
     fn in_flight(&self) -> usize {
         self.sim.in_flight()
     }
+    fn closing(&self) -> Decimal {
+        self.sim.closing()
+    }
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {
         self.sim.in_flight_entries(out);
     }

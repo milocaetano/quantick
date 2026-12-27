@@ -202,6 +202,10 @@ impl TradingVenue for Mt5Venue {
         self.core.in_flight()
     }
 
+    fn closing(&self) -> Decimal {
+        self.core.closing()
+    }
+
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {
         self.core.in_flight_entries(out);
     }
