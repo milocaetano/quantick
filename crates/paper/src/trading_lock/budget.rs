@@ -11,10 +11,9 @@
 
 use rust_decimal::Decimal;
 
-use super::day::{CLOSING, flatten_sentence};
 use super::{
-    Entry, Flattened, LockMode, LockRefusal, LockRule, LockRules, LossRule, RouteDay, Verdict, fmt,
-    said, stop_breach,
+    Entry, LockMode, LockRefusal, LockRule, LockRules, LossRule, RouteDay, Verdict, fmt, said,
+    stop_breach,
 };
 
 /// What is left of the daily limit with `open` points still open; `None`
@@ -190,26 +189,14 @@ fn stop_budget(
     })
 }
 
-/// Fire the auto-flatten on `ledger` when the day, `open` points included,
-/// passed the limit by the overshoot and it never fired this date: the
-/// fired state kept, and the sentence to say.
-pub(super) fn fire(
-    rules: &LockRules,
-    ledger: &mut RouteDay,
-    open: Decimal,
-    now_ms: i64,
-) -> Option<String> {
+/// The loss at which the auto-flatten fires on `ledger` now: the day, `open`
+/// points included, passed the limit by the overshoot and it never fired
+/// this date.
+pub(super) fn flattens_at(rules: &LockRules, ledger: &RouteDay, open: Decimal) -> Option<Decimal> {
     let loss = &rules.daily_loss;
     if !loss.enabled || !rules.auto_flatten.enabled || ledger.flattened.is_some() {
         return None;
     }
     let counted = ledger.loss_with_open(loss.basis, open);
-    if counted < loss.limit_points + rules.auto_flatten.overshoot_points {
-        return None;
-    }
-    ledger.flattened = Some(Flattened {
-        at_ms: now_ms,
-        loss_points: counted,
-    });
-    Some(flatten_sentence(rules, counted, CLOSING))
+    (counted >= loss.limit_points + rules.auto_flatten.overshoot_points).then_some(counted)
 }

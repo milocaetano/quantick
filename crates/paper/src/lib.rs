@@ -11,6 +11,7 @@ pub mod error;
 pub mod format;
 pub mod home;
 pub mod instruments;
+pub mod kept_day;
 pub mod order_strategies;
 pub mod pnl;
 pub mod rates;
