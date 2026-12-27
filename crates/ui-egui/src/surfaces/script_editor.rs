@@ -55,6 +55,10 @@ pub(crate) struct Window {
     holding: bool,
     /// The window's own question took the keyboard from the panel.
     behind: bool,
+    /// The mouse went down on the panel and is not up yet.
+    pressing: bool,
+    /// It went up with the pointer off the panel, so it pressed nothing.
+    dragged_out: bool,
 }
 /// The panel as last painted.
 struct Painted {
@@ -84,7 +88,28 @@ impl super::View<Model> for View {
         let over = at.is_some_and(|at| panel.rect.contains(at));
         let top = at.and_then(|at| ctx.layer_id_at(at));
         let covered = top.is_some_and(|top| top != panel.layer_id);
-        if owns_keys(on_screen, state.asking(), focused, over, covered) {
+        // A press on the panel keeps the keys until it ends, wherever the
+        // pointer goes: one frame may hold the click, the move away and a key.
+        let presses: Vec<_> = ctx.input(|input| {
+            let presses = input.events.iter().filter_map(|event| match event {
+                egui::Event::PointerButton { pos, pressed, .. } => Some((*pos, *pressed)),
+                _ => None,
+            });
+            presses.collect()
+        });
+        let on_panel = |at| panel.rect.contains(at) && ctx.layer_id_at(at) == Some(panel.layer_id);
+        let pointer_on_panel = at.is_some_and(on_panel);
+        let ends = ctx.input(|input| !input.pointer.any_down()) && presses.is_empty();
+        let mut pressing = window.pressing && !ends;
+        let mut pressed = pressing;
+        for (at, down) in presses {
+            window.dragged_out |= pressing && !down && !pointer_on_panel;
+            pressing = down && on_panel(at);
+            pressed |= pressing;
+        }
+        window.pressing = pressing;
+        let pressed = pressed && on_screen;
+        if pressed || owns_keys(on_screen, state.asking(), focused, over, covered) {
             let (typed, keys) = hold_keys(ctx);
             // The kill switch fires while typing, and its Ctrl+K never edits.
             let (kill, typed): (Vec<_>, Vec<_>) = typed.into_iter().partition(trips_kill);
@@ -319,8 +344,10 @@ impl View {
         // question that left; its own buttons keep it while it stands.
         let acted = intents.iter().any(Intent::from_a_button);
         let closes = intents.iter().any(|intent| matches!(intent, Intent::Close));
+        let dragged_out = std::mem::take(&mut window.dragged_out)
+            && ctx.memory(|memory| memory.focused().is_none());
         window.holding |= (acted || closes) && pressed;
-        if (acted && start.is_none()) || (window.asked.is_some() && start.is_none()) {
+        if start.is_none() && (acted || dragged_out || window.asked.is_some()) {
             ctx.memory_mut(|memory| memory.request_focus(source_id));
         } else if start.is_none() {
             self.keep_focus(ctx, source_id, let_go, true);

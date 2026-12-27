@@ -144,6 +144,48 @@ fn every_button_gives_the_keyboard_back_to_the_source() {
     }
 }
 
+/// A press on Save keeps the order keys out until the source has the keyboard:
+/// one slow frame with the click, the move to the chart and the key in it, and
+/// a press dragged off the button and let go over the chart.
+#[test]
+fn no_order_key_passes_a_press_that_ends_over_the_chart() {
+    let chart = egui::pos2(400.0, 400.0);
+    let moved = || egui::Event::PointerMoved(chart);
+    let buy = || key_press_with(egui::Key::B, SHIFT);
+    for focused in [true, false] {
+        for one_frame in [true, false] {
+            let name = format!("focused {focused}, one frame {one_frame}");
+            let mut panel = Panel::typed(HIGH_LINE);
+            let save = control(&mut panel.app, &panel.ctx, "Save");
+            let stops = panel_stops(&panel.ctx);
+            let save = stops.iter().find(|(id, _)| *id == save).unwrap().1.center();
+            if !focused {
+                panel.key(egui::Key::Escape, egui::Modifiers::NONE);
+                assert_eq!(panel.focused(), None, "{name}");
+            }
+            let before = fired(&panel.app);
+            if one_frame {
+                let mut events = press_at(save, true);
+                events.extend(press_at(save, false));
+                events.extend([moved(), buy()]);
+                panel.frame(events);
+            } else {
+                panel.frame(press_at(save, true));
+                panel.frame(vec![moved(), buy()]);
+                panel.frame(vec![key_release_with(egui::Key::B, SHIFT)]);
+                let mut events = press_at(chart, false);
+                events.push(buy());
+                panel.frame(events);
+            }
+            panel.frame(vec![key_release_with(egui::Key::B, SHIFT)]);
+            // egui presses what is under the pointer when the frame ends.
+            assert_eq!(panel.on_file(), BASE, "{name}: nothing pressed");
+            assert_eq!(fired(&panel.app), before, "{name}");
+            panel.assert_back_in_the_source(&name);
+        }
+    }
+}
+
 /// A control with the keyboard that leaves or dims hands it to the source of
 /// the script now open, so no order key passes and the next letter is typed.
 #[test]
