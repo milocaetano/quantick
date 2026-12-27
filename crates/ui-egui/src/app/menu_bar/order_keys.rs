@@ -25,20 +25,36 @@ fn order_keys() -> [egui::Key; 5] {
     .map(|shortcut| shortcut.logical_key)
 }
 
-/// Hears the order keys of each window before egui or a surface does, so a
+/// Every key heard: the order keys, and the two that press the button with the
+/// focus, a Buy among them.
+fn watched() -> Vec<egui::Key> {
+    [order_keys().as_slice(), &PRESS_A_BUTTON].concat()
+}
+
+const PRESS_A_BUTTON: [egui::Key; 2] = [egui::Key::Enter, egui::Key::Space];
+
+/// Whether the keyboard has `key` down now, whichever window has the focus.
+fn physically_held(key: egui::Key) -> bool {
+    // A test never reads the keyboard of the machine it runs on.
+    !cfg!(test)
+        && match key {
+            egui::Key::Enter => quantick_platform::letter_held('\r'),
+            egui::Key::Space => quantick_platform::letter_held(' '),
+            letter => letter.name().chars().all(quantick_platform::letter_held),
+        }
+}
+
+/// Hears the watched keys of each window before egui or a surface does, so a
 /// held key stays held through a prompt or a focus change.
 pub(in crate::app) struct OrderKeys {
     windows: HashMap<egui::ViewportId, KeyPresses<egui::Key, egui::Modifiers>>,
     /// Whether a key is physically down now.
-    held: fn(egui::Key) -> bool,
+    pub(in crate::app) held: fn(egui::Key) -> bool,
 }
 
 impl Default for OrderKeys {
     fn default() -> Self {
-        Self::new(|key| {
-            // A test never reads the keyboard of the machine it runs on.
-            !cfg!(test) && key.name().chars().all(quantick_platform::letter_held)
-        })
+        Self::new(physically_held)
     }
 }
 
@@ -58,7 +74,7 @@ impl egui::Plugin for OrderKeys {
         let Some(presses) = self.windows.get_mut(&input.viewport_id) else {
             return;
         };
-        let watched = order_keys();
+        let watched = watched();
         let heard = input.events.iter().filter_map(|event| match event {
             egui::Event::Key { key, .. } if !watched.contains(key) => None,
             egui::Event::Key {
@@ -83,11 +99,37 @@ impl egui::Plugin for OrderKeys {
 pub(in crate::app) fn hear_order_keys(ctx: &egui::Context) {
     let keys = ctx.plugin_or_default::<OrderKeys>();
     let (keys, window) = (&mut *keys.lock(), ctx.viewport_id());
-    let first = || KeyPresses::new(&order_keys(), keys.held);
+    let first = || KeyPresses::new(&watched(), keys.held);
     keys.windows.entry(window).or_insert_with(first);
 }
 
-/// Drop this pass's order keys. One down now, in any window, acts again only
+/// Drop the repeats of an Enter or Space held through a question, which would
+/// press the button that has the focus. Asked before anything reads a key.
+pub(in crate::app) fn drop_held_buttons(ctx: &egui::Context) {
+    let window = ctx.viewport_id();
+    for key in PRESS_A_BUTTON {
+        let acting = ctx.with_plugin(|keys: &mut OrderKeys| {
+            let presses = keys.windows.get(&window)?;
+            Some(presses.acting().filter(|(of, _)| *of == key).count())
+        });
+        let Some(acting) = acting.flatten() else {
+            continue;
+        };
+        ctx.input_mut(|input| {
+            let pressed = |event: &egui::Event| matches!(event, egui::Event::Key { key: of, pressed: true, .. } if *of == key);
+            let heard = input.events.iter().filter(|event| pressed(event)).count();
+            // The first press that acts takes the key off: all before it do not.
+            let mut quiet = heard.saturating_sub(acting);
+            input.events.retain(|event| {
+                let drops = quiet > 0 && pressed(event);
+                quiet -= usize::from(drops);
+                !drops
+            });
+        });
+    }
+}
+
+/// Drop this pass's order keys. A watched key down now, in any window, acts again only
 /// once it is pressed again.
 pub(in crate::app) fn set_order_keys_aside(ctx: &egui::Context) {
     ctx.with_plugin(|keys: &mut OrderKeys| {

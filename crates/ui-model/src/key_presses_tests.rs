@@ -84,6 +84,8 @@ fn a_key_set_aside_acts_only_once_pressed_again() {
     for passes in [
         [vec![press], vec![Up('b')]],
         [vec![FocusLost, FocusGained], vec![press, Up('b')]],
+        // The release a window hears as it loses the focus.
+        [vec![Up('b'), FocusLost], vec![FocusGained, press, Up('b')]],
     ] {
         let mut presses = KeyPresses::new(&WATCHED, |_| false);
         presses.hear([press], &WATCHED, |_| true);

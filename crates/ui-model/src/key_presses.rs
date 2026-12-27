@@ -21,7 +21,9 @@ pub struct KeyPresses<K, M> {
     down: Vec<K>,
     fresh: Vec<(K, M)>,
     acting: Vec<(K, M)>,
-    /// Keys set aside: while one stays down, its repeats do nothing.
+    /// Keys set aside: while one stays down, its repeats do nothing. Only a
+    /// new press takes one off: a window that loses the focus hears a release
+    /// of a key still held.
     aside: Vec<K>,
 }
 
@@ -67,7 +69,6 @@ impl<K: Copy + PartialEq, M: Copy> KeyPresses<K, M> {
                     self.acting.push((key, modifiers));
                 }
                 KeyHeard::Up(key) => {
-                    self.aside.retain(|other| *other != key);
                     self.down.retain(|other| *other != key);
                     assumed.retain(|other| *other != key);
                 }
@@ -106,7 +107,11 @@ impl<K: Copy + PartialEq, M: Copy> KeyPresses<K, M> {
     pub fn set_aside(&mut self, down: &[K]) {
         self.fresh.clear();
         self.acting.clear();
-        self.aside = down.to_vec();
+        for key in down {
+            if !self.aside.contains(key) {
+                self.aside.push(*key);
+            }
+        }
     }
 }
 

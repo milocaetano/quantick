@@ -288,7 +288,7 @@ impl QuantickApp {
         scratch.background = Some(pane::background_color(&self.runtime.style));
         super::home_wiring::observe_market(&self.runtime.tabs, &mut self.chrome.title_bar.surface);
         if !super::native_windows::question_up(self) {
-            crate::question_keys::drop_held(ctx);
+            super::menu_bar::order_keys::drop_held_buttons(ctx);
             self.surfaces.capture_keyboard(ctx);
             self.handle_tab_keys(ctx);
         }

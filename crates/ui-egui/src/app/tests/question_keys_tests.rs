@@ -228,6 +228,48 @@ fn an_enter_held_past_its_answer_presses_nothing_until_pressed_again() {
     }
 }
 
+/// Moving the focus between windows never makes a held key new. A window that
+/// loses it hears a release of each key still down, as Windows sends them.
+#[test]
+fn a_key_held_through_a_question_stays_quiet_as_the_focus_moves() {
+    use crate::app::menu_bar::order_keys::OrderKeys;
+    for (held_key, modifiers) in [
+        (egui::Key::Enter, egui::Modifiers::NONE),
+        (egui::Key::Space, egui::Modifiers::NONE),
+        (egui::Key::B, SHIFT),
+        (egui::Key::X, SHIFT),
+    ] {
+        let mut two = TwoWindows::new(SOURCE);
+        let buy = buy_button(&mut two);
+        two.ctx
+            .with_plugin(|keys: &mut OrderKeys| keys.held = |_| true);
+        let press = || key_press_with(held_key, modifiers);
+        let release = || key_release_with(held_key, modifiers);
+        raise(&mut two, DeleteLayout, 0);
+        two.frame(0, vec![press()], None);
+        two.frame(0, vec![key_press(egui::Key::Escape)], None);
+        assert!(!asking(&mut two));
+        let before = fired(&two.app);
+        let focused = (held_key != egui::Key::B && held_key != egui::Key::X).then_some(buy);
+        for (from, to) in [(0, 1), (1, 0), (0, 1), (1, 0)] {
+            let lost = vec![release(), egui::Event::WindowFocused(false)];
+            two.frame(from, lost, None);
+            two.frame(to, vec![egui::Event::WindowFocused(true)], None);
+            for _ in 0..3 {
+                let focus = focused.filter(|_| to == 0);
+                two.frame(to, vec![press()], focus);
+            }
+            assert_eq!(fired(&two.app), before, "{held_key:?} carried to {to}");
+        }
+        two.ctx
+            .with_plugin(|keys: &mut OrderKeys| keys.held = |_| false);
+        two.frame(0, vec![release()], focused);
+        key(&mut two, 0, press());
+        let after = fired(&two.app).len() - before.len();
+        assert_eq!(after, 1, "{held_key:?} pressed again");
+    }
+}
+
 /// Shift and a click rest an order on a chart; not while the other window asks.
 #[test]
 fn a_held_key_and_a_click_rest_no_order_while_the_other_window_asks() {
