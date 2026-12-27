@@ -97,6 +97,31 @@ fn only_the_default_interpreter_gets_alternatives() {
     assert_eq!(interpreter_candidates("py"), ["py"]);
 }
 
+/// Windows ships a `python.exe` that starts, points at the Microsoft Store and
+/// exits: that is no Python, and the next candidate gets its turn. Every other
+/// exit belongs to a real interpreter and is reported as before.
+#[test]
+fn a_program_with_no_python_behind_it_is_told_from_a_bridge_that_exited() {
+    for (row, program, code, absent) in [
+        ("the Store stub", "python", Some(9009), true),
+        ("the Store stub's other name", "python3", Some(9009), true),
+        ("the launcher with nothing to launch", "py", Some(103), true),
+        ("the bridge refusing its setup", "python", Some(2), false),
+        ("a Python traceback", "python", Some(1), false),
+        ("a clean exit", "py", Some(0), false),
+        ("killed, no code", "python", None, false),
+        (
+            "the launcher's code from Python",
+            "python",
+            Some(103),
+            false,
+        ),
+        ("a configured wrapper", "my_bridge.cmd", Some(9009), false),
+    ] {
+        assert_eq!(no_python_behind(program, code), absent, "{row}");
+    }
+}
+
 #[test]
 fn the_search_roots_are_real_directories_without_duplicates() {
     let roots = default_search_roots();

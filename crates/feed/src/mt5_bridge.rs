@@ -17,9 +17,10 @@
 //!   directory, so the same configuration works from either.
 //! - **`python` is not what the interpreter is called.** Windows installs a
 //!   `py` launcher and, on a machine with no Python at all, a stub `python.exe`
-//!   that opens the Microsoft Store. [`interpreter_candidates`] tries the
-//!   plausible names in order — but only for the default command, since a
-//!   configured one is an instruction, not a guess.
+//!   that starts, prints a pointer to the Microsoft Store and exits.
+//!   [`interpreter_candidates`] tries the plausible names in order — but only
+//!   for the default command, since a configured one is an instruction, not a
+//!   guess — and `no_python_behind` tells the stub from a real interpreter.
 //! - **The bridge started and then stopped.** Its exit is not the interesting
 //!   part; the JSON line it printed first is. Those lines are read, logged, and
 //!   turned into [`FeedNotice`]s through [`quantick_feed_mt5::bridge_log`].
@@ -77,6 +78,14 @@ const DEFAULT_INTERPRETER: &str = "python";
 /// resolves a real interpreter even when `python` is the Store stub.
 const INTERPRETER_FALLBACKS: [&str; 2] = ["python", "py"];
 
+/// What Windows' `python.exe` stub exits with when no Python is installed: the
+/// shell's own code for a command it does not know.
+const STORE_STUB_EXIT: i32 = 9009;
+
+/// What the `py` launcher exits with when it finds no Python to launch, its
+/// documented `RC_NO_PYTHON`.
+const PY_LAUNCHER_NO_PYTHON_EXIT: i32 = 103;
+
 /// How deep to climb from the executable looking for the repository layout.
 /// `target/release/quantick-app.exe` needs three; one more absorbs a wrapper
 /// directory without turning the search into a filesystem crawl.
@@ -97,6 +106,17 @@ pub fn interpreter_candidates(program: &str) -> Vec<String> {
     } else {
         vec![program.to_string()]
     }
+}
+
+/// Whether `program` started and exited with `code` only to say that no Python
+/// is installed behind it. The bridge itself exits with neither code, and any
+/// other program's exit is its own.
+fn no_python_behind(program: &str, code: Option<i32>) -> bool {
+    matches!(
+        (program, code),
+        ("python" | "python3" | "py", Some(STORE_STUB_EXIT))
+            | ("py", Some(PY_LAUNCHER_NO_PYTHON_EXIT))
+    )
 }
 
 /// Find the bridge script named by `arg`, looking in `roots` in order.
@@ -374,10 +394,9 @@ struct BridgeLauncher<'a> {
     port_arg: String,
     /// The bridge command's arguments, the script already resolved.
     args: Vec<String>,
+    /// The interpreters to try, in order. One that ran moves to the front, so
+    /// a retry does not re-probe the ones not installed on this machine.
     candidates: Vec<String>,
-    /// Which interpreter worked, so a retry does not re-probe the ones that
-    /// are not installed on this machine.
-    chosen: Option<String>,
     /// Where to remember the broker clock the bridge measures, so the next
     /// export finds it whatever folder that export runs from.
     clock_cache: Option<PathBuf>,
@@ -434,7 +453,6 @@ impl<'a> BridgeLauncher<'a> {
             port_arg: port.to_string(),
             args,
             candidates: interpreter_candidates(program),
-            chosen: None,
             clock_cache: clock_cache_path(sup.clock_cache_dir.as_deref()),
             notices: &sup.notices,
             latch: &sup.latch,
@@ -454,85 +472,92 @@ impl<'a> BridgeLauncher<'a> {
         {
             let _ = self.notices.send(notice).await;
         }
-        let Some(mut child) = self.spawn(attempt) else {
-            self.report_no_interpreter().await;
+        for index in 0..self.candidates.len() {
+            let Some(mut child) = self.spawn(index, attempt) else {
+                continue;
+            };
+            // Whether the bridge explained itself before exiting. When it did,
+            // the exit needs no second message: the reason is already on screen.
+            let explained = match child.stderr.take() {
+                Some(stderr) => self.listen(stderr).await,
+                None => false,
+            };
+            let status = child.wait().await;
+            let code = status.as_ref().ok().and_then(|s| s.code());
+            if !explained && no_python_behind(&self.candidates[index], code) {
+                self.log_absent(index);
+                continue;
+            }
+            self.candidates.swap(0, index);
+            warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "MT5_BRIDGE_EXITED",
+                symbol = %self.symbol,
+                attempt,
+                max_attempts = AUTOSTART_ATTEMPTS,
+                status = ?status.as_ref().map(|s| s.code()),
+                explained,
+                action = "retry_after_backoff",
+                "the bridge quantick started has exited"
+            );
+            if let Some(notice) = exit_notice(explained, code) {
+                let _ = self.notices.send(notice).await;
+            }
             return;
-        };
-        // Whether the bridge explained itself before exiting. When it did, the
-        // exit needs no second message: the reason is already on screen.
-        let explained = match child.stderr.take() {
-            Some(stderr) => self.listen(stderr).await,
-            None => false,
-        };
-        let status = child.wait().await;
-        warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "MT5_BRIDGE_EXITED",
-            symbol = %self.symbol,
-            attempt,
-            max_attempts = AUTOSTART_ATTEMPTS,
-            status = ?status.as_ref().map(|s| s.code()),
-            explained,
-            action = "retry_after_backoff",
-            "the bridge quantick started has exited"
-        );
-        if let Some(notice) = exit_notice(explained, status.ok().and_then(|s| s.code())) {
-            let _ = self.notices.send(notice).await;
         }
+        self.report_no_interpreter().await;
     }
 
-    /// Start the bridge with the first interpreter that exists, remembering it.
-    fn spawn(&mut self, attempt: u32) -> Option<Child> {
-        let try_now: Vec<String> = match &self.chosen {
-            Some(program) => vec![program.clone()],
-            None => self.candidates.clone(),
-        };
-        for program in try_now {
-            match self.command(&program).spawn() {
-                Ok(spawned) => {
-                    info!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "MT5_BRIDGE_SPAWNED",
-                        symbol = %self.symbol,
-                        program = %program,
-                        pid = spawned.id(),
-                        attempt,
-                        host = self.host,
-                        port = self.port,
-                        "started a bridge for this feed"
-                    );
-                    self.chosen = Some(program);
-                    return Some(spawned);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    info!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "MT5_BRIDGE_INTERPRETER_ABSENT",
-                        symbol = %self.symbol,
-                        program = %program,
-                        action = "try_next_candidate",
-                        "no such interpreter on PATH"
-                    );
-                }
-                Err(error) => {
-                    warn!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "MT5_BRIDGE_SPAWN_FAILED",
-                        symbol = %self.symbol,
-                        program = %program,
-                        attempt,
-                        %error,
-                        action = "try_next_candidate",
-                        "could not start the bridge"
-                    );
-                }
+    /// Start the bridge with the candidate at `index`; `None`, logged, when it
+    /// cannot be started.
+    fn spawn(&self, index: usize, attempt: u32) -> Option<Child> {
+        let program = &self.candidates[index];
+        match self.command(program).spawn() {
+            Ok(spawned) => {
+                info!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "MT5_BRIDGE_SPAWNED",
+                    symbol = %self.symbol,
+                    program = %program,
+                    pid = spawned.id(),
+                    attempt,
+                    host = self.host,
+                    port = self.port,
+                    "started a bridge for this feed"
+                );
+                return Some(spawned);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.log_absent(index),
+            Err(error) => {
+                warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "MT5_BRIDGE_SPAWN_FAILED",
+                    symbol = %self.symbol,
+                    program = %program,
+                    attempt,
+                    %error,
+                    action = "try_next_candidate",
+                    "could not start the bridge"
+                );
             }
         }
         None
+    }
+
+    /// The candidate at `index` is not on PATH, or has no Python behind it.
+    fn log_absent(&self, index: usize) {
+        info!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "MT5_BRIDGE_INTERPRETER_ABSENT",
+            symbol = %self.symbol,
+            program = %self.candidates[index],
+            action = "try_next_candidate",
+            "no such interpreter on this machine"
+        );
     }
 
     /// The bridge command line for one interpreter.
