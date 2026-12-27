@@ -13,6 +13,7 @@ use crate::versioned_store::{self, Format};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,15 @@ pub struct InstalledPlugin {
 pub struct PluginDiagnostic {
     pub path: PathBuf,
     pub error: String,
+}
+
+/// What this launch found wrong with the plugins, for the launch toast.
+static LAUNCH_NOTICE: OnceLock<String> = OnceLock::new();
+
+/// One line for each plugin problem this launch met; `None` without one.
+#[must_use]
+pub fn launch_notice() -> Option<String> {
+    LAUNCH_NOTICE.get().cloned()
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -105,6 +115,18 @@ impl PluginRegistry {
                             error: format!("duplicate plugin id '{}'", manifest.id),
                         });
                         continue;
+                    }
+                    for family in &manifest.asset_families {
+                        let prefix = family.strip_suffix('*');
+                        if prefix.is_none_or(str::is_empty) {
+                            diagnostics.push(PluginDiagnostic {
+                                path: manifest_path.clone(),
+                                error: format!(
+                                    "asset family '{family}' joins no contracts; write a prefix \
+                                     and '*', as in 'WIN*'"
+                                ),
+                            });
+                        }
                     }
                     let enabled = state.enabled.get(&manifest.id).copied().unwrap_or(true);
                     installed.push(InstalledPlugin {
@@ -248,6 +270,35 @@ impl PluginRegistry {
         &self.diagnostics
     }
 
+    /// Log every problem of [`Self::diagnostics`] and keep it for
+    /// [`launch_notice`]. The state file's own is the store's to tell.
+    pub(crate) fn report(&self) {
+        let problems = self.diagnostics.iter();
+        let lines: Vec<String> = problems
+            .filter(|problem| !problem.path.ends_with(PLUGINS_STATE_FILE))
+            .map(|PluginDiagnostic { path, error }| {
+                let manifest = path.ends_with(PLUGIN_MANIFEST_FILE);
+                let folder = path.parent().filter(|_| manifest).unwrap_or(path);
+                let loaded = (self.installed.iter()).any(|plugin| plugin.install_dir == folder);
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "PLUGIN_PROBLEM",
+                    path = %path.display(),
+                    %error,
+                    action = if loaded { "plugin_loaded" } else { "plugin_skipped" },
+                    "a plugin on disk has a problem"
+                );
+                let name = folder.file_name().unwrap_or_default().to_string_lossy();
+                let outcome = if loaded { "" } else { " was not loaded" };
+                format!("Plugin folder {name}{outcome}: {error}")
+            })
+            .collect();
+        if !lines.is_empty() {
+            let _ = LAUNCH_NOTICE.set(lines.join("\n"));
+        }
+    }
+
     /// Look up an installed plugin by its exact kebab-case `id`.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&InstalledPlugin> {
@@ -283,9 +334,15 @@ fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, St
         )
     })?;
     let manifest: PluginManifest = toml::from_str(&raw).map_err(|e| {
+        // One line, for the launch toast. A missing key spans the whole file.
+        let before = e.span().and_then(|span| raw.get(..span.start));
+        let line = (before.filter(|before| !before.is_empty()))
+            .map(|before| format!(" at line {}", before.matches('\n').count() + 1));
         StoreError::Parse(format!(
-            "invalid TOML in manifest '{}': {e}",
-            manifest_path.display()
+            "invalid TOML in manifest '{}'{}: {}",
+            manifest_path.display(),
+            line.unwrap_or_default(),
+            e.message().replace('\n', ", ")
         ))
     })?;
     manifest.validate()?;

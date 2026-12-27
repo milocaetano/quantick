@@ -25,7 +25,7 @@ fn profile_fixture_unadopted(ctx: &egui::Context, collapsed: bool) -> QuantickAp
             collapsed_slots: &[false, collapsed],
         },
         Some(PaneSide::Flow),
-        &[60_000, 300_000],
+        &[60_000, 300_000].map(|ms| quantick_engine::bar_registry::definitions::TIME.of(ms)),
         quantick_session::tab::LegendFold::default(),
     );
     run_frame(&mut app, ctx);

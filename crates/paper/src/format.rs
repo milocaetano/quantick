@@ -7,7 +7,7 @@
 
 use quantick_engine::Side;
 use quantick_engine::display::{DISPLAY_DECIMALS, display_decimal, round_for_display};
-use quantick_trading::{EntryKind, OrderRole};
+use quantick_trading::{ClosedTrade, EntryKind, OrderRole};
 use rust_decimal::Decimal;
 
 /// The open position, read-only, as every chrome surface reports it — the
@@ -99,6 +99,10 @@ pub fn order_line_name(order: &quantick_trading::Order) -> String {
 /// out of a division.
 const LONGEST_TICK_DECIMALS: u32 = 12;
 
+/// From here up a market's tick needs no more than [`DISPLAY_DECIMALS`]: a
+/// longer price there is an average.
+const COARSE_TICK_PRICE: Decimal = Decimal::ONE_THOUSAND;
+
 /// How one market's prices are written, in the decimals of its price axis;
 /// none until the account hears them ([`crate::PaperAccount::prices`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -107,6 +111,21 @@ pub struct Prices {
 }
 
 impl Prices {
+    /// The decimals closed `trades` of one market show in their own prices,
+    /// for a list no price axis speaks for. A price past any tick of its size
+    /// is an average and is left out; up to [`DISPLAY_DECIMALS`] fills no zeros.
+    #[must_use]
+    pub fn of_trades<'t>(trades: impl IntoIterator<Item = &'t ClosedTrade>) -> Self {
+        let decimals = (trades.into_iter())
+            .flat_map(|trade| [trade.entry_price, trade.exit_price])
+            .filter(|price| price.abs() < COARSE_TICK_PRICE)
+            .map(|price| price.normalize().scale())
+            .filter(|scale| (DISPLAY_DECIMALS + 1..=LONGEST_TICK_DECIMALS).contains(scale))
+            .max()
+            .unwrap_or_default();
+        Self { decimals }
+    }
+
     /// The price of an order, a stop or a target: no digit is cut, and it is
     /// filled to the market's decimals. A level set from a position's average
     /// (a break-even stop) can repeat for ever, and is written as an average.

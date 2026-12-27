@@ -27,6 +27,8 @@ use crate::config::AppConfig;
 #[cfg(test)]
 use crate::config::DeclaredLayout;
 use crate::versioned_store::{self, Format, Unusable};
+use quantick_chart::state::BarConfiguration;
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_workspace::arrangement_document::SavedTab;
 #[cfg(test)]
 use quantick_workspace::workspace_document::NamedArrangement;
@@ -410,33 +412,40 @@ mod ui_state_inline_tests;
 #[path = "migration_tests.rs"]
 mod migration_tests;
 
-/// The interval a saved bar rule names, when it is a time rule at all — a
-/// workspace that recorded `tick:50` for a context chart is a file written by
-/// hand, and the chart opens on the default rather than on a guess.
-fn saved_time_interval(text: Option<&str>) -> Option<i64> {
-    text.and_then(|text| {
-        quantick_engine::bar_registry::BUILTIN_BARS
-            .parse(text)
-            .ok()?
-            .time_interval_ms()
-    })
-}
-
-/// Every context chart's opening interval, top to bottom, from the rules a
-/// workspace saved. A rule that is not a time rule keeps the default for its
-/// slot so the slots after it still line up with their charts. A file written
-/// before the stack existed carries only `time_bars`, which is the top chart's.
-pub fn saved_context_intervals(
-    bars: &[String],
-    time_bars: Option<&str>,
-    default_interval_ms: i64,
-) -> Vec<i64> {
+/// Every context chart's opening bar rule, top to bottom, from the rules a
+/// workspace saved. A rule that does not parse takes the default interval for
+/// its slot, logged, so the slots after it still line up with their charts. A
+/// file written before the stack existed carries only `time_bars`, which is
+/// the top chart's and an interval.
+pub fn saved_context_bars(bars: &[String], time_bars: Option<&str>) -> Vec<BarConfiguration> {
+    let rules = &quantick_engine::bar_registry::BUILTIN_BARS;
     if bars.is_empty() {
-        return saved_time_interval(time_bars).into_iter().collect();
+        let top = time_bars.and_then(|text| rules.parse(text).ok());
+        return top
+            .filter(|spec| spec.time_interval_ms().is_some())
+            .into_iter()
+            .collect();
     }
-    bars.iter()
-        .map(|text| saved_time_interval(Some(text)).unwrap_or(default_interval_ms))
-        .collect()
+    let default = TIME.of(quantick_engine::DEFAULT_TIME_INTERVAL_MS);
+    let opening = |(slot, text): (usize, &String)| {
+        rules.parse(text).unwrap_or_else(|error| {
+            // Empty is a slot nobody named a rule for.
+            if !text.is_empty() {
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "UI_STATE_CONTEXT_BARS_UNREADABLE",
+                    slot,
+                    spec = %text,
+                    %error,
+                    action = "open_on_the_default_interval",
+                    "a context chart's saved bar rule does not parse"
+                );
+            }
+            default
+        })
+    };
+    bars.iter().enumerate().map(opening).collect()
 }
 
 /// Update the popup position without committing the live workspace arrangement.

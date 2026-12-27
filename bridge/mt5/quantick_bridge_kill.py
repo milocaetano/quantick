@@ -25,8 +25,10 @@ DEFAULT_DEVIATION = 10
 HALT_RETRY_S = 1.0
 CLOSE_RESTING_S = 3.0
 CANCEL_TRIES = 3
-#: The longest wait for a close that the terminal does not list, each twice the
-#: one before. The slowest fill on record took 1.5 seconds.
+#: The first wait for a close of the sweep's that the terminal does not list,
+#: and the longest for any, each twice the one before. A second close beside one
+#: that still fills turns the position; the slowest fill on record took 1.5 s.
+UNSEEN_FIRST_S = 6.0
 UNSEEN_REST_S = 12.0
 
 #: The terminal's codes for a request it took, a part of it included, and
@@ -62,6 +64,8 @@ class Close:
     #: The ticket of the position, and whether a resume came since.
     position: int = 0
     resumed: bool = False
+    #: It, one before it or a part was seen to fill, or its wait began short.
+    filled: bool = False
 
     def of_another(self, ticket: int) -> bool:
         """Whether it was for a position closed since: the one open now came
@@ -70,7 +74,9 @@ class Close:
 
     def wait(self) -> float:
         """How long it may still fill without being listed."""
-        return min(CLOSE_RESTING_S * 2 ** min(self.tries - 1, 9), UNSEEN_REST_S)
+        plain = not (self.asked or self.resumed or self.filled)
+        first = UNSEEN_FIRST_S if plain else CLOSE_RESTING_S
+        return min(first * 2 ** min(self.tries - 1, 9), UNSEEN_REST_S)
 
 
 class KillSwitch:
@@ -357,7 +363,7 @@ class KillSwitch:
             before = self.closing.pop(key, None)
             if order or retcode is None or retcode in TAKEN + UNCLEAR:
                 again = before is not None and not before.seen and before.shape == shape
-                self.closing[key] = Close(order, shape, time.monotonic(), before.tries + 1 if again else 1, position=ticket)
+                self.closing[key] = Close(order, shape, time.monotonic(), before.tries + 1 if again else 1, position=ticket, filled=again and (before.filled or before.asked))
 
     def is_closing(self, book: tuple, position, orders: list) -> bool:
         """Whether a close of `position` may still fill: one held, or one listed
@@ -382,6 +388,8 @@ class KillSwitch:
                 continue
             if position is not None:
                 close.resumed = False  # from here on another ticket is a turn again
+            if close.tries == 1 and (position is None or close.shape != shape_of(position)):
+                close.filled = True  # what is open from here on is not what it was for
             if position is not None and close.shape != shape_of(position):
                 # A fill of this one or of an earlier one: another may follow.
                 if close.shape[0] != int(position.type):
@@ -389,7 +397,7 @@ class KillSwitch:
                     # as it was, and what is listed would now add to it.
                     close.order, close.seen = 0, False
                 else:
-                    close.tries = 1
+                    close.tries, close.filled = 1, True
                 close.shape, close.since = shape_of(position), now
             if position is not None and close.order not in listed:
                 close.order = next((int(o.ticket) for o in orders if self.closes(o, position)), close.order)

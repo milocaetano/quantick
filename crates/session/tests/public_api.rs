@@ -40,6 +40,7 @@ fn config() -> AppConfig {
         deals: Default::default(),
         history: Default::default(),
         heat_profiles: Default::default(),
+        declared_market: None,
     }
 }
 

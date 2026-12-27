@@ -161,3 +161,44 @@ async fn connection_status_tracks_disconnect_and_resubscribe() {
         .expect("server did not stop")
         .unwrap();
 }
+
+/// Each connection is judged against the tape the earlier ones left.
+#[tokio::test]
+async fn a_reconnect_marks_loss_only_when_it_misses_the_tape() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for ids in [&[1][..], &[1, 2], &[5]] {
+            let mut socket = accept_subscription(&listener).await;
+            let trade = |id: &u64| {
+                serde_json::json!({
+                    "coin": "BTC", "side": "B", "px": "1", "sz": "1", "time": 1_000 + id, "tid": id
+                })
+            };
+            let rows: Vec<_> = ids.iter().map(trade).collect();
+            let frame = serde_json::json!({ "channel": "trades", "data": rows });
+            socket.send(Message::Text(frame.to_string())).await.unwrap();
+            socket.close(None).await.unwrap();
+            while socket.next().await.is_some() {}
+        }
+    });
+    let (trades, mut rx) = tokio::sync::mpsc::channel(8);
+    let (connected, _status) = watch::channel(false);
+    let feed = tokio::spawn(async move {
+        let backoff = Backoff::new(Duration::from_millis(1), Duration::from_millis(1), 7);
+        let mapper = TradeMapper::new("BTC");
+        run_trades_with_reconnect(&url, "BTC", &trades, &connected, mapper, backoff, IDLE).await;
+    });
+    let mut batches = Vec::new();
+    for _ in 0..3 {
+        let batch = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
+        let batch = batch.expect("a batch in time").expect("the feed runs");
+        batches.push((batch.trades[0].timestamp_ms, batch.loss_since_ms));
+    }
+    assert_eq!(
+        batches,
+        [(1_001, None), (1_002, None), (1_005, Some(1_002))]
+    );
+    feed.abort();
+    server.abort();
+}

@@ -2,7 +2,7 @@
 //! IO returns moved terminal receipts; projections borrow the real account facts.
 use std::collections::BTreeSet;
 
-use quantick_engine::civil::{CivilDate, TzOffset};
+use quantick_engine::civil::{CivilDate, TzOffset, sanitize_symbol};
 use quantick_engine::invariant::Invariant as _;
 use quantick_paper::pnl::{PnlKey, PnlPick, PnlPrimary, PnlReader};
 use quantick_paper::rates::{Currency, RateStore, StoredRates, USD};
@@ -400,6 +400,7 @@ impl State {
         self.filter.scope = Some(prepared.receipt);
         self.report = Some(prepared.history);
         self.report_symbols = prepared.symbols;
+        self.report_rates = prepared.rates;
         self.report_reading = false;
         self.report_generation = self.report_generation.wrapping_add(1);
         self.report_view = None;
@@ -567,8 +568,16 @@ impl State {
     /// Why an empty report lists nothing, and the way back: the picked
     /// dates are the trader's own and are named; trades held back by the
     /// source or a report scope are counted; else the period over the symbol.
+    /// A history that could not all be read says trades may be missing.
     #[must_use]
     pub fn empty_hint(&self) -> String {
+        let mut hint = self.why_empty();
+        if (self.report.as_ref()).is_some_and(|history| history.unreadable_files > 0) {
+            hint.push_str(" Part of the history could not be read, so trades may be missing.");
+        }
+        hint
+    }
+    fn why_empty(&self) -> String {
         if self.filter.source == SourceSelection::default() {
             return "Select one or more sources to see their saved trades.".to_owned();
         }
@@ -890,9 +899,13 @@ impl State {
     }
 }
 
-/// The chart's symbol alone, or every symbol before a market is chosen.
+/// The chart's symbol alone, spelt as the journal folders the picker lists,
+/// or every symbol before a market is chosen.
 fn chart_only(symbol: String) -> BTreeSet<String> {
-    (!symbol.is_empty()).then_some(symbol).into_iter().collect()
+    (!symbol.is_empty())
+        .then(|| sanitize_symbol(&symbol))
+        .into_iter()
+        .collect()
 }
 
 /// The report's merge controls for one frame; see [`State::merge_controls`].

@@ -206,7 +206,7 @@ mod collapse_path_tests {
     /// kept one interval and both charts opened on it — the bottom chart lost
     /// its timeframe on every restart.
     #[test]
-    fn a_restored_stack_opens_each_context_chart_on_its_own_interval() {
+    fn a_restored_stack_opens_each_context_chart_on_its_own_rule() {
         let mut tab = tab();
         tab.restore_canvas(
             CanvasLayout::TimeTimeAndFlow,
@@ -218,19 +218,20 @@ mod collapse_path_tests {
                 collapsed_slots: &[],
             },
             Some(PaneSide::Time(1)),
-            &[60_000, 900_000],
+            &[TIME.of(900_000), TICK.of(1_000)],
             LegendFold::default(),
         );
         let config = declaring(None, None);
         build_pending(&mut tab, &config);
         build_pending(&mut tab, &config);
         assert_eq!(tab.time_panes.len(), 2, "both charts were built");
-        assert_eq!(tab.time_panes[0].spec.retained(TIME.id), &TIME.of(60_000));
+        assert_eq!(tab.time_panes[0].series.state.spec(), &TIME.of(900_000));
         assert_eq!(
-            tab.time_panes[1].spec.retained(TIME.id),
-            &TIME.of(900_000),
-            "the bottom chart opened on the interval the file kept for it"
+            tab.time_panes[1].series.state.spec(),
+            &TICK.of(1_000),
+            "the bottom chart opened on the rule the file kept for it"
         );
+        assert_eq!(tab.time_panes[1].spec.selected_id(), TICK.id);
         assert_eq!(
             tab.focused_side(),
             PaneSide::Time(1),
@@ -251,7 +252,7 @@ mod collapse_path_tests {
                 collapsed_slots: &[true, false],
             },
             Some(PaneSide::Flow),
-            &[60_000, 300_000],
+            &[TIME.of(60_000), TIME.of(300_000)],
             LegendFold::default(),
         );
         assert!(tab.canvas.folds().1);

@@ -139,10 +139,9 @@ where
                 }
                 RestoreEffect::ArrangeSaved { index, target } => {
                     let saved = &documents[index];
-                    let intervals = ui_state::saved_context_intervals(
+                    let bars = ui_state::saved_context_bars(
                         &saved.context_bars,
                         saved.time_bars.as_deref(),
-                        quantick_engine::DEFAULT_TIME_INTERVAL_MS,
                     );
                     let tab = held(self.tabs.by_id_mut(target.0), "arranged runtime is missing");
                     tab.restore_canvas(
@@ -155,7 +154,7 @@ where
                             collapsed_slots: &saved.context_panes_collapsed,
                         },
                         saved.focus.map(|focus| focus.to_side(saved.focus_slot)),
-                        &intervals,
+                        &bars,
                         LegendFold {
                             flow: saved.flow_legend_collapsed,
                             time: saved.time_legend_collapsed,

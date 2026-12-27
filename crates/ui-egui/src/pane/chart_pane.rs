@@ -418,16 +418,14 @@ impl ChartPane {
             self.interaction_id("chart_nav"),
             egui::Sense::click_and_drag(),
         );
-        // An armed tool's placement surface owns the hover: it spans every band, and the candles'
-        // own response would report `None` for a pointer one pane below them.
-        if !tool_armed {
-            self.hover_pos = chart.hover_pos().map(drawings::px);
-        } else if chrome.toolrail.tool().shows_pointer_price() {
-            // Neither response reads as hovered under the pencil; its stroke aims at a price.
-            self.hover_pos = (ui.input(|i| i.pointer.latest_pos()))
-                .filter(|_| ui.rect_contains_pointer(areas.chart))
-                .map(drawings::px);
-        }
+        // Under an armed tool neither the placement surface nor the chart reads as hovered, so
+        // the pointer itself says where it is.
+        let hover = if tool_armed {
+            (ui.input(|i| i.pointer.latest_pos())).filter(|_| ui.rect_contains_pointer(areas.chart))
+        } else {
+            chart.hover_pos()
+        };
+        self.hover_pos = hover.map(drawings::px);
         self.quick_range_view(chrome.tab, chrome.side).handle(
             ui,
             (&bands, &areas),
@@ -581,9 +579,6 @@ impl ChartPane {
                 repeat: chrome.toolrail.repeat(),
             },
         );
-        if let Some(position) = placement.hover_position {
-            self.hover_pos = position;
-        }
         if placement.completion.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
         }

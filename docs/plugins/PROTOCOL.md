@@ -68,7 +68,8 @@ asset_families = []
 - `bridged`: `true` if the plugin bridges a local desktop terminal or external
   application.
 - `default_symbols`: Default symbols offered when adding a feed for this plugin
-  (each entry non-empty, no leading or trailing whitespace).
+  (each entry non-empty, no leading or trailing whitespace). With none, the
+  feed starts empty until the trader adds a symbol.
 - `asset_families`: Optional families of dated contracts that are one market,
   as `"PREFIX*"` (defaults to `[]`, each symbol its own market). Symbols of one
   family share drawings and one daily loss limit; an execution plugin may trade
@@ -88,7 +89,8 @@ asset_families = []
   family.
 
   A family must hold one market only: `W*` would join `WIN` and `WDO`, their
-  drawings and their loss limit.
+  drawings and their loss limit. One without `*`, or only `*`, joins nothing;
+  the launch notice says so and the plugin still loads.
 
 ## Message Framing
 
@@ -124,7 +126,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 | `book_delta` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Incremental L2 book update (`quantity == 0` removes a level). |
 | `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool` | Response slice to `fetch_ohlcv`. |
 | `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool` | Response to `load_older`. |
-| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. |
+| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
 | `deal_counter` | `symbol: String`, `timestamp_ms: i64`, `deals: u64` | Venue-reported running session deal counter. |
 | `symbols_list` | `request_id: u64`, `symbols: PluginSymbolInfoWire[]` | Response to `list_symbols`. |
 

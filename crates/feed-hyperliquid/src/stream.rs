@@ -3,13 +3,12 @@
 use std::time::Duration;
 
 use futures_util::{SinkExt as _, StreamExt as _};
-use quantick_engine::Trade;
 use quantick_sources::reconnect::Backoff;
 use tokio::sync::{mpsc::Sender, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 
-use crate::wire::{TradeMapper, TradeMessage, parse_trade_message};
+use crate::wire::{MappedBatch, TradeMapper, TradeMessage, parse_trade_message};
 
 /// Hyperliquid mainnet WebSocket endpoint.
 pub const HYPERLIQUID_WS_URL: &str = "wss://api.hyperliquid.xyz/ws";
@@ -55,7 +54,9 @@ impl TradeSessionError {
 /// Run one subscribed trade connection until it closes.
 ///
 /// The mapper lives outside a connection so the initial recovery batch and
-/// reconnect replay are deduplicated against the already-published timeline.
+/// reconnect replay are deduplicated against the already-published timeline,
+/// and a reconnect that does not reach it is marked in
+/// [`MappedBatch::loss_since_ms`], ahead of the trades it qualifies.
 ///
 /// No inbound frame for `idle_timeout` ends the connection. The heartbeat
 /// runs at most every half window, so the venue's pong keeps a quiet but
@@ -67,12 +68,13 @@ impl TradeSessionError {
 pub async fn run_trade_session(
     url: &str,
     symbol: &str,
-    trades: &Sender<Vec<Trade>>,
+    trades: &Sender<MappedBatch>,
     connected: &watch::Sender<bool>,
     mapper: &mut TradeMapper,
     idle_timeout: Duration,
 ) -> Result<(), TradeSessionError> {
     let symbol = symbol.to_uppercase();
+    mapper.resume();
     info!(target: "quantick::feed", symbol, url, "connecting Hyperliquid trades websocket");
     let connection = tokio::select! {
         () = trades.closed() => return Err(TradeSessionError::ConsumerClosed),
@@ -136,9 +138,17 @@ pub async fn run_trade_session(
                                         "suppressed Hyperliquid recovery overlap"
                                     );
                                 }
+                                if let Some(since_ms) = batch.loss_since_ms {
+                                    warn!(
+                                        target: "quantick::feed",
+                                        symbol,
+                                        since_ms,
+                                        "Hyperliquid reconnected past its recovery window; trades may be missing"
+                                    );
+                                }
                                 if !batch.trades.is_empty() {
                                     trades
-                                        .send(batch.trades)
+                                        .send(batch)
                                         .await
                                         .map_err(|_| TradeSessionError::ConsumerClosed)?;
                                 }
@@ -185,7 +195,7 @@ pub async fn run_trade_session(
 pub async fn run_trades_with_reconnect(
     url: &str,
     symbol: &str,
-    trades: &Sender<Vec<Trade>>,
+    trades: &Sender<MappedBatch>,
     connected: &watch::Sender<bool>,
     mut mapper: TradeMapper,
     mut backoff: Backoff,

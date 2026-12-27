@@ -914,6 +914,7 @@ impl ChartPane {
             pointer: self.hover_pos.map(|at| [at.x, at.y]),
             tz: chrome.tz,
             pnl: account.symbol_pnl(),
+            prices: account.prices(),
             theme: &palette.resolved,
         };
         // Only where this pane's own bars reach the fill's instant, never the

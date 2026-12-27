@@ -66,3 +66,45 @@ fn malformed_rows_do_not_hide_valid_neighbors() {
     assert_eq!(batch.errors.len(), 1);
     assert!(matches!(batch.errors[0], TradeMapError::Side { .. }));
 }
+
+/// Only a connection whose first trades reach back to one already held proves
+/// that none was lost. Each row is what one new connection delivers first,
+/// after a tape that ended at trade 2, 1001 ms.
+#[test]
+fn a_new_connection_marks_loss_unless_it_overlaps_the_tape() {
+    let rows = [
+        ("overlap, then new", vec![vec![2, 3]], vec![None]),
+        ("overlap only", vec![vec![2], vec![3]], vec![None, None]),
+        (
+            "no overlap",
+            vec![vec![5], vec![6]],
+            vec![Some(1_001), None],
+        ),
+        (
+            "nothing yet, then new",
+            vec![vec![], vec![5]],
+            vec![None, Some(1_001)],
+        ),
+        (
+            "an old row never held, repeated",
+            vec![vec![0], vec![0, 5]],
+            vec![None, Some(1_001)],
+        ),
+        ("one new trade twice", vec![vec![5, 5]], vec![Some(1_001)]),
+    ];
+    let page = |ids: &[u64]| {
+        let at = |id: &u64| raw(*id, 999 + *id as i64, "B");
+        ids.iter().map(at).collect::<Vec<_>>()
+    };
+    for (row, batches, expected) in rows {
+        let mut mapper = TradeMapper::new("BTC");
+        mapper.resume();
+        let first = mapper.map_batch(page(&[1, 2]));
+        assert_eq!(first.loss_since_ms, None, "{row}: a first connection");
+        mapper.resume();
+        let marks: Vec<_> = (batches.iter())
+            .map(|ids| mapper.map_batch(page(ids)).loss_since_ms)
+            .collect();
+        assert_eq!(marks, expected, "{row}");
+    }
+}
