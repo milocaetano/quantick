@@ -113,18 +113,44 @@ impl BrokerCore {
     /// The closes of this asset and account that may fill unseen.
     pub(super) fn unclear(&self) -> impl Iterator<Item = u64> + '_ {
         let here = self.view_key();
-        let followed = |number: u64, sent: &SentClose| {
-            let ticket = sent.ticket.as_ref();
-            sent.listed
-                || sent.ended
-                || ticket.is_some_and(|ticket| self.closing.contains_key(ticket))
-                || (self.loose.unticketed.iter()).any(|(of, ..)| *of == number)
-        };
         (self.closes.iter())
             .filter(move |(number, sent)| {
-                sent.of == here && sent.left > Decimal::ZERO && !followed(**number, sent)
+                let followed = sent.ended || self.is_working(**number, sent);
+                sent.of == here && sent.left > Decimal::ZERO && !followed
             })
             .map(|(number, _)| *number)
+    }
+
+    /// Whether the broker accepted close `number` and it was not seen to end.
+    fn is_working(&self, number: u64, sent: &SentClose) -> bool {
+        let ticket = sent.ticket.as_ref();
+        sent.listed
+            || ticket.is_some_and(|ticket| self.closing.contains_key(ticket))
+            || (self.loose.unticketed.iter()).any(|(of, ..)| *of == number)
+    }
+
+    /// See [`quantick_trading::TradingVenue::closing`]. A close counts by its
+    /// record, less what its deals took, while its answer is waited for or its
+    /// order works; an unclear one does not.
+    #[must_use]
+    pub fn closing(&self) -> Decimal {
+        let Some(open) = self.book.position() else {
+            return Decimal::ZERO;
+        };
+        if self.exit_waits() {
+            return open.quantity;
+        }
+        let here = self.view_key();
+        (self.closes.iter())
+            .filter(|(number, sent)| {
+                sent.of == here
+                    && sent.takes_off(open)
+                    && (self.requests.contains_key(number) || self.is_working(**number, sent))
+            })
+            .fold(Decimal::ZERO, |sum, (_, sent)| {
+                sum.saturating_add(sent.left)
+            })
+            .min(open.quantity)
     }
 
     /// See [`quantick_trading::BrokerVenue::unclear_closes`].

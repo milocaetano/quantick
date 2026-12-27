@@ -294,6 +294,7 @@ fn a_close_is_in_flight_until_it_is_refused_or_filled_and_state_reads_count() {
 /// off from the request until a state shows the position without it.
 #[test]
 fn what_a_close_takes_off_is_told_until_the_position_shows_it() {
+    let three = || Snapshot::new().position(position(77, "buy", 3, 125_000, MAGIC));
     let (mut venue, bridge) = holding(3);
     assert_eq!(venue.closing(), dec(0));
     venue.close(CloseAmount::Partial(dec(1)));
@@ -309,10 +310,52 @@ fn what_a_close_takes_off_is_told_until_the_position_shows_it() {
     venue.poll();
     assert_eq!(venue.closing(), dec(1), "the second was refused");
 
+    bridge.push(&three().closed(900, "filled").line());
+    venue.poll();
+    assert_eq!(
+        venue.closing(),
+        dec(1),
+        "filled, the position not read since"
+    );
+
     let deal = support::deal(950, 900, 77, "sell", "out", "expert", 1, 125_100);
     let two = Snapshot::new().position(position(77, "buy", 2, 125_000, MAGIC));
     bridge.push(&two.deal(deal).line());
     venue.poll();
     assert_eq!(venue.position().unwrap().quantity, dec(2));
     assert_eq!(venue.closing(), dec(0));
+}
+
+/// Accepted without a ticket, a close is known by its request: it counts until
+/// its deal, which may come before the answer and is not counted twice.
+#[test]
+fn a_close_without_a_ticket_or_an_answer_yet_is_counted_once() {
+    for answer_first in [true, false] {
+        let (mut venue, bridge) = holding(4);
+        venue.close(CloseAmount::Partial(dec(2)));
+        let id = closes(&bridge.take_sent())[0]["id"].clone();
+        if answer_first {
+            bridge.push(&reply(id.as_str().unwrap(), 10009, "Request executed", 0));
+            venue.poll();
+            assert_eq!(venue.closing(), dec(2), "accepted");
+        }
+        let mut deal = support::deal(950, 900, 77, "sell", "out", "expert", 2, 125_100);
+        deal["comment"] = id;
+        let two = Snapshot::new().position(position(77, "buy", 2, 125_000, MAGIC));
+        bridge.push(&two.deal(deal).line());
+        venue.poll();
+        let open = venue.position().unwrap().quantity;
+        assert_eq!((open, venue.closing()), (dec(2), dec(0)), "{answer_first}");
+    }
+}
+
+/// An exit that waits closes the rest, whatever was sent of it so far.
+#[test]
+fn while_an_exit_waits_all_of_the_position_may_go() {
+    let (mut venue, _bridge) = holding(3);
+    venue.submit(OrderIntent::market(Side::Buy, dec(1)));
+    venue.submit(OrderIntent::market(Side::Sell, dec(1)));
+    venue.close(CloseAmount::All);
+    assert!(quantick_trading::BrokerVenue::exit_waits(&venue));
+    assert_eq!(venue.closing(), dec(3));
 }

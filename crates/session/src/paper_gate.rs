@@ -5,8 +5,8 @@
 //! While a gate stands, every door an order comes through — a command, a
 //! chart placement or reprice, an armed strategy — is asked one question:
 //! would it open or grow exposure? An order on the other side of the open
-//! position goes while the position still covers it after every reducing
-//! order already working or in flight; everything else is refused whole,
+//! position goes while the position still covers it after every close on
+//! its way and every order against it already working or in flight; everything else is refused whole,
 //! never trimmed to its reducing part, and a reversal always opens the
 //! other side. Protective legs, cancels and closes are not
 //! orders that open anything and never wait.

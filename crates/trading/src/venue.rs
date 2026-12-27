@@ -143,8 +143,9 @@ pub trait TradingVenue {
 
     /// How much of the open position closes on their way may still take off:
     /// those sent and not yet seen in [`Self::position`], and all of it while
-    /// an exit waits. Never more than it holds, and zero while flat. A close
-    /// answered without saying whether it went out is not in it. No default: a
+    /// an exit waits. Never more than it holds, and zero while flat. An unclear
+    /// close ([`crate::BrokerVenue::unclear_closes`]) whose answer is not waited
+    /// for any more is not in it. No default: a
     /// venue that says nothing lets the entry pause and the trading lock take
     /// an order that opens the other side for one that only reduces.
     fn closing(&self) -> Decimal;
