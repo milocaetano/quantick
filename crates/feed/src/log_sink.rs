@@ -23,9 +23,8 @@
 //! the app hands `tracing` a closure over [`LogSink::line`].
 
 use crate::clock::wall_clock_ms;
-use crate::run_files::{RunFiles, stamp};
+use crate::run_files::{MAX_PART_BYTES, RunFiles, RunLog, stamp};
 use quantick_engine::invariant::Invariant;
-use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -181,13 +180,13 @@ fn write_lines(mut out: impl Write, lines: &Receiver<Vec<u8>>, counts: &Counts) 
 /// The process's two outputs. The file comes first, so a console that stops
 /// reading does not cost it the line; a file that fails is passed over.
 struct FileAndStderr {
-    file: Option<File>,
+    file: Option<RunLog>,
 }
 
 impl Write for FileAndStderr {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         if let Some(file) = &mut self.file {
-            let _ = file.write_all(&without_colours(buf));
+            file.write_line(&without_colours(buf));
         }
         std::io::stderr().write_all(buf)?;
         Ok(buf.len())
@@ -229,7 +228,7 @@ fn install(logs: Option<PathBuf>, commit: Option<&'static str>) -> LogSink {
     SINK.get_or_init(|| {
         let file = logs.and_then(|folder| {
             let stamp = stamp(wall_clock_ms(), std::process::id());
-            let (run, file) = RunFiles::open(&folder, stamp, commit)?;
+            let (run, file) = RunFiles::open(&folder, stamp, commit, MAX_PART_BYTES)?;
             let _ = RUN.set(run);
             Some(file)
         });

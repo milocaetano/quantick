@@ -6,9 +6,28 @@ const START: i64 = 1_798_295_405_123;
 
 /// Start run `n`, a second after the one before it.
 fn open(folder: &Path, n: u32) -> (RunFiles, String) {
-    let stamp = stamp(START + i64::from(n) * 1_000, n);
-    let (run, _log) = RunFiles::open(folder, stamp.clone(), None).expect("the log opens");
+    let (run, _log, stamp) = open_capped(folder, n, MAX_PART_BYTES);
     (run, stamp)
+}
+
+fn open_capped(folder: &Path, n: u32, max_part_bytes: u64) -> (RunFiles, RunLog, String) {
+    let stamp = stamp(START + i64::from(n) * 1_000, n);
+    let (run, log) =
+        RunFiles::open(folder, stamp.clone(), None, max_part_bytes).expect("the log opens");
+    (run, log, stamp)
+}
+
+/// A part that two of [`write_lines`]'s lines fill.
+const TINY: u64 = 20;
+
+fn write_lines(log: &mut RunLog, lines: std::ops::Range<u32>) {
+    for n in lines {
+        log.write_line(format!("line {n:04}\n").as_bytes());
+    }
+}
+
+fn parts(folder: &Path, stamp: &str) -> Vec<u32> {
+    logs(folder).remove(stamp).into_iter().flatten().collect()
 }
 
 fn log_text(folder: &Path, stamp: &str) -> String {
@@ -88,5 +107,84 @@ fn only_a_run_that_ended_without_finishing_is_reported_and_once() {
 fn a_folder_that_cannot_be_made_leaves_the_run_without_files() {
     let scratch = ScratchDir::new("run-files-refused");
     let file = scratch.write("logs", "a file where the folder goes");
-    assert!(RunFiles::open(&file, stamp(START, 1), None).is_none());
+    assert!(RunFiles::open(&file, stamp(START, 1), None, MAX_PART_BYTES).is_none());
+}
+
+#[test]
+fn a_full_log_goes_on_in_a_new_part_and_only_the_newest_parts_stay() {
+    let logs = ScratchDir::new("run-files-parts");
+    let (_run, mut log, stamp) = open_capped(logs.path(), 1, TINY);
+    write_lines(&mut log, 0..2);
+    assert_eq!(parts(logs.path(), &stamp), [1], "full, not over");
+    write_lines(&mut log, 2..3);
+    assert_eq!(parts(logs.path(), &stamp), [1, 2]);
+    assert_eq!(log_name(&stamp, 2), format!("quantick-{stamp}.2.log"));
+    write_lines(&mut log, 3..9);
+    assert_eq!(parts(logs.path(), &stamp), [3, 4, 5]);
+    let kept: String = (3..=5)
+        .map(|part| fs::read_to_string(logs.path().join(log_name(&stamp, part))).unwrap())
+        .collect();
+    assert_eq!(
+        kept,
+        "line 0004\nline 0005\nline 0006\nline 0007\nline 0008\n"
+    );
+
+    log.write_line(&[b'x'; 50]);
+    log.write_line(b"after\n");
+    assert_eq!(
+        parts(logs.path(), &stamp),
+        [5, 6, 7],
+        "a line longer than a part has one of its own"
+    );
+}
+
+#[test]
+fn a_part_that_cannot_be_opened_leaves_the_log_in_the_one_it_has() {
+    let logs = ScratchDir::new("run-files-part-refused");
+    let (_run, mut log, stamp) = open_capped(logs.path(), 1, TINY);
+    let taken = logs.path().join(log_name(&stamp, 2));
+    fs::create_dir(&taken).unwrap();
+    write_lines(&mut log, 0..4);
+    assert_eq!(
+        log_text(logs.path(), &stamp),
+        "line 0000\nline 0001\nline 0002\nline 0003\n"
+    );
+    fs::remove_dir(&taken).unwrap();
+    write_lines(&mut log, 4..5);
+    assert_eq!(fs::read_to_string(&taken).unwrap(), "line 0004\n");
+}
+
+#[test]
+fn runs_are_counted_not_parts_and_a_running_copy_keeps_every_part() {
+    let logs = ScratchDir::new("run-files-part-prune");
+    let (_running, mut log, running) = open_capped(logs.path(), 0, TINY);
+    write_lines(&mut log, 0..6);
+    let mut ended = Vec::new();
+    for n in 1..=10 {
+        let (run, mut log, stamp) = open_capped(logs.path(), n, TINY);
+        write_lines(&mut log, 0..6);
+        run.finish();
+        ended.push(stamp);
+    }
+    // The twelfth run with a log: the two oldest are past the ten kept.
+    let _last = open(logs.path(), 11);
+    assert_eq!(parts(logs.path(), &running), [1, 2, 3], "still running");
+    assert!(parts(logs.path(), &ended[0]).is_empty(), "every part goes");
+    for stamp in &ended[1..] {
+        assert_eq!(parts(logs.path(), stamp), [1, 2, 3], "{stamp}");
+    }
+}
+
+#[test]
+fn a_crash_is_told_by_the_last_part_of_its_log() {
+    let logs = ScratchDir::new("run-files-part-crash");
+    let (run, mut log, crashed) = open_capped(logs.path(), 1, TINY);
+    write_lines(&mut log, 0..3);
+    drop((run, log));
+    let (_next, next) = open(logs.path(), 2);
+    let last = log_name(&crashed, 2);
+    assert_eq!(
+        log_text(logs.path(), &next),
+        format!("quantick: the run logged in {last} ended without a clean exit\n")
+    );
 }

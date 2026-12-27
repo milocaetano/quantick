@@ -21,7 +21,8 @@ adapters that run one:
   command channel and capabilities. The tests that need them live in
   `quantick-ui-egui`, where `#[cfg(test)]` cannot reach.
 - `log_sink` — the thread that writes every log line to stderr and to the
-  run's log file; `run_files` names, prunes and marks the files a run leaves.
+  run's log file; `run_files` names, prunes and marks the files a run leaves,
+  and caps the size of its log.
 - `hooks` — the captured hook values, the registry's printed list and the check
   for a `QUANTICK_*` nothing declares. It is also the window's surface for
   declaring hooks (`HookSpec`, `declare_hooks!`, defined in
