@@ -49,6 +49,18 @@ pub(crate) struct SlotMirror {
     pub(crate) proved: bool,
     /// That an older version took the slot, until the host is told.
     pub(crate) stood_in: Option<FileCheck>,
+    /// The strategy that stopped because its file broke, until it is mended.
+    pub(crate) stopped: Option<Stopped>,
+}
+
+/// What a stopped strategy still tells the host.
+#[derive(Clone)]
+pub(crate) struct Stopped {
+    /// The inputs of the version that ran, by which the saved values are
+    /// named, and one value each.
+    pub(crate) inputs: Vec<InputSpec>,
+    pub(crate) values: Vec<InputValue>,
+    pub(crate) failure: String,
 }
 
 /// The file's version that failed, while an older one draws.
@@ -76,6 +88,7 @@ impl SlotMirror {
             failed: None,
             proved: false,
             stood_in: None,
+            stopped: None,
         }
     }
 
@@ -163,7 +176,18 @@ impl IndicatorSession {
                 // declared defaults, the slot's error cleared,
                 // and the next state save wrote those defaults
                 // over the tuned ones on disk.
+                if let Some(stopped) = &mut mirror.stopped {
+                    let from = if declared.is_empty() {
+                        &stopped.inputs
+                    } else {
+                        declared
+                    };
+                    let current: Vec<_> = stopped.values.iter().cloned().map(Some).collect();
+                    values = carry_by_name(from, &values, &stopped.inputs, &current);
+                    stopped.values.clone_from(&values);
+                }
                 mirror.values = values;
+                self.show_stopped(slot, effects);
                 return;
             };
             // The edit may come from a chart running another version.
@@ -211,6 +235,8 @@ impl IndicatorSession {
         if let Some(mirror) = slots.get_mut(&slot) {
             // Whatever failed before is no longer what the file holds.
             mirror.failed = None;
+            // An older strategy would pass for the file's own rule.
+            let keeps_older = !mirror.source.may_be_strategy() && !source.may_be_strategy();
             // A caller with durable provenance supplies only saved overrides:
             // an empty set adopts the edited defaults. Legacy callers retain
             // the effective values. Both bind defensively when inputs change.
@@ -222,7 +248,9 @@ impl IndicatorSession {
                         // the slot only if it runs: one that throws leaves the
                         // version on the chart drawing.
                         Some(host_id)
-                            if source.is_javascript() && host.error(host_id).is_none() =>
+                            if keeps_older
+                                && source.is_javascript()
+                                && host.error(host_id).is_none() =>
                         {
                             if let Err(error) = host.replace_if_sound(host_id, indicator) {
                                 let name = source.fallback_title();
@@ -241,15 +269,20 @@ impl IndicatorSession {
                         None => mirror.host_id = Some(host.add(indicator)),
                     }
                     let replaced = std::mem::replace(&mut mirror.source, source);
-                    // The one just replaced is now the last that worked.
-                    if mirror.proved && replaced != mirror.source {
+                    if !keeps_older {
+                        mirror.standby = None;
+                    } else if mirror.proved && replaced != mirror.source {
+                        // The one just replaced is now the last that worked.
                         mirror.standby = Some(replaced);
                     }
                     mirror.values = values;
                     mirror.resync();
-                    mirror.proved = false;
+                    (mirror.proved, mirror.stopped) = (false, None);
                     // A good load is no longer stale.
                     mirror.stale = None;
+                }
+                Err(message) if !keeps_older => {
+                    self.stop(slot, (source, saved), message.to_string(), effects);
                 }
                 Err(message) => {
                     let message = message.to_string();

@@ -10,22 +10,12 @@
 //! error shown is the file's own. A failure on a live bar stops the file with
 //! its error until the next replay. A reload that works leaves the version it
 //! replaced standing by. No version stands in for a script that may be a
-//! strategy.
+//! strategy, and a reload that fails stops one with its error.
 
-use super::session::{FailedFile, SlotMirror};
-use super::{FileCheck, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
-use quantick_indicators::{InputSpec, InputValue, carry_by_name};
-
-/// Whether `text` may be a strategy, read as text because it may not load: it
-/// calls `strategy(`, or names it and never calls `indicator(`. In doubt the
-/// error is shown, never an older order rule.
-fn may_be_strategy(text: &str) -> bool {
-    let calls = |name: &str| {
-        let mut named = text.match_indices(name);
-        named.any(|(at, _)| text[at + name.len()..].trim_start().starts_with('('))
-    };
-    calls("strategy") || (text.contains("strategy") && !calls("indicator"))
-}
+use super::session::{FailedFile, SlotMirror, Stopped};
+use super::source::may_be_strategy;
+use super::{FileCheck, IndicatorEvent, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
+use quantick_indicators::{InputSpec, InputValue, ObjectSnapshot, carry_by_name};
 
 fn script_text(source: &IndicatorSource) -> Option<&str> {
     match source {
@@ -224,6 +214,67 @@ impl IndicatorSession {
         (mirror.synced, mirror.error_reported) = (true, true);
         let title = mirror.source.fallback_title();
         for event in super::unloaded_script_events(slot, title, failure) {
+            effects.event(event);
+        }
+    }
+
+    /// A strategy's file no longer loads: nothing of the version before it
+    /// stays, and the slot shows `failure`. The host still reads the inputs
+    /// that version declared, by which it names the saved values.
+    pub(crate) fn stop(
+        &mut self,
+        slot: SlotId,
+        (source, saved): (IndicatorSource, Option<Vec<InputValue>>),
+        failure: String,
+        effects: &mut impl SessionEffects,
+    ) {
+        let Some(mirror) = self.slots.get_mut(&slot) else {
+            return;
+        };
+        let (inputs, values) = match (mirror.host_id.take(), mirror.stopped.take()) {
+            (Some(id), _) => {
+                let ran = self.host.descriptor(id).map(|ran| ran.inputs.clone());
+                self.host.remove(id);
+                (ran.unwrap_or_default(), mirror.values.clone())
+            }
+            (None, Some(before)) => (before.inputs, before.values),
+            (None, None) => Default::default(),
+        };
+        mirror.stopped = Some(Stopped {
+            inputs,
+            values,
+            failure,
+        });
+        mirror.source = source;
+        if let Some(saved) = saved {
+            mirror.values = saved;
+        }
+        (mirror.standby, mirror.stale, mirror.proved) = (None, None, false);
+        mirror.resync();
+        // Published here: there is no instance to publish.
+        (mirror.synced, mirror.error_reported) = (true, true);
+        self.show_stopped(slot, effects);
+        let objects = ObjectSnapshot::default();
+        effects.event(IndicatorEvent::Objects { slot, objects });
+    }
+
+    /// Tell the host what a stopped strategy still shows, if the slot holds one.
+    pub(crate) fn show_stopped(&self, slot: SlotId, effects: &mut impl SessionEffects) {
+        let Some(mirror) = self.slots.get(&slot) else {
+            return;
+        };
+        let Some(stopped) = mirror.stopped.clone() else {
+            return;
+        };
+        let title = mirror.source.fallback_title();
+        for mut event in super::unloaded_script_events(slot, title, stopped.failure) {
+            if let IndicatorEvent::Rebuilt {
+                descriptor, inputs, ..
+            } = &mut event
+            {
+                descriptor.inputs.clone_from(&stopped.inputs);
+                inputs.clone_from(&stopped.values);
+            }
             effects.event(event);
         }
     }

@@ -267,6 +267,70 @@ fn a_strategy_is_never_replaced_by_an_older_source_nor_kept() {
     assert_eq!(chart.check(), Some(&FileCheck::Strategy), "none is kept");
 }
 
+/// Saved broken while it runs, a strategy leaves nothing of the version before
+/// it on the chart, an indicator it was included; mended, it runs again.
+#[test]
+fn a_strategy_reloaded_broken_stops_with_its_error() {
+    let old = closes("old", 2);
+    let cut_short = "strategy (\"half done\"";
+    for (case, running, standby, file, reason) in [
+        ("throws", STEADY.source, None, BREAKS.source, "third bar"),
+        ("does not load", STEADY.source, None, cut_short, "JS_SYNTAX"),
+        ("was an indicator", &old, None, cut_short, "JS_SYNTAX"),
+        ("was one, throws", &old, None, BREAKS.source, "third bar"),
+        ("is one now", STEADY.source, None, BROKEN, "JS_SYNTAX"),
+        (
+            "over an older one",
+            BROKEN,
+            Some(&*old),
+            cut_short,
+            "JS_SYNTAX",
+        ),
+    ] {
+        let mut chart = Chart::started(running, standby);
+        let slot = chart.slot;
+        let reload = |text: &str| {
+            let source = script(text);
+            vec![IndicatorCommand::Reload { slot, source }]
+        };
+        chart.send(reload(file));
+        for _ in 0..2 {
+            let view = chart.view();
+            let error = view.error.as_ref().map(|error| error.message.as_str());
+            assert!(
+                error.is_some_and(|error| error.contains(reason)),
+                "{case}: {error:?}"
+            );
+            assert_eq!(view.stale, None, "{case}");
+            assert_eq!(
+                chart.session.live_instances(),
+                usize::from(file == BREAKS.source)
+            );
+            chart.send(vec![replay(101, 200)]);
+        }
+        chart.send(reload(STEADY.source));
+        assert_eq!(chart.shows(), ("Steady rise", false, false), "{case}");
+    }
+}
+
+/// The host names the saved values by the inputs of the version that ran, also
+/// after another broken one.
+#[test]
+fn a_stopped_strategy_still_tells_the_inputs_it_ran_with() {
+    let mut chart = Chart::started(STEADY.source, None);
+    let slot = chart.slot;
+    let ran = chart.view().descriptor.inputs.clone();
+    assert!(!ran.is_empty());
+    for broken in ["strategy(\"half", "strategy(\"done"] {
+        let source = script(broken);
+        chart.send(vec![IndicatorCommand::Reload { slot, source }]);
+        let view = chart.view();
+        assert!(view.error.is_some());
+        assert_eq!(view.descriptor.inputs, ran);
+        assert_eq!(view.input_values, [InputValue::Int(14)]);
+    }
+}
+
 #[test]
 fn a_file_not_run_over_any_bar_has_proved_nothing() {
     let mut chart = Chart::new();

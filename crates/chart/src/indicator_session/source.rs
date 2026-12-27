@@ -95,7 +95,26 @@ fn bound(
     Some(bound.values)
 }
 
+/// Whether `text` may be a strategy, read as text because it may not load: it
+/// calls `strategy(`, or names it and never calls `indicator(`. In doubt the
+/// error is shown, never an older order rule.
+pub(super) fn may_be_strategy(text: &str) -> bool {
+    let calls = |name: &str| {
+        let mut named = text.match_indices(name);
+        named.any(|(at, _)| text[at + name.len()..].trim_start().starts_with('('))
+    };
+    calls("strategy") || (text.contains("strategy") && !calls("indicator"))
+}
+
 impl IndicatorSource {
+    /// Whether it may be a strategy, as far as its text tells.
+    pub(super) fn may_be_strategy(&self) -> bool {
+        match self {
+            Self::Script { text, .. } | Self::Unread { legible: text, .. } => may_be_strategy(text),
+            Self::Native { .. } => false,
+        }
+    }
+
     /// Build the indicator, or explain why the script does not load.
     pub(crate) fn build(
         &self,
