@@ -204,6 +204,17 @@ pub fn load_history(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> Lo
         Some(symbol) => vec![dir.join(sanitize_symbol(symbol))],
         None => symbol_folders(dir, &mut unreadable_files),
     };
+    load_folders(dir, folders, unreadable_files, exclude)
+}
+
+/// Read every history file of `folders`, symbol folders of `dir` in path
+/// order; `unreadable_files` is what finding them already failed to read.
+fn load_folders(
+    dir: &Path,
+    folders: Vec<PathBuf>,
+    mut unreadable_files: usize,
+    exclude: &[PathBuf],
+) -> LoadedHistory {
     let mut rows = Vec::new();
     let mut files = 0usize;
     let mut problem_rows = 0usize;

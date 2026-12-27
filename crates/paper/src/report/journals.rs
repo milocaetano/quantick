@@ -1,10 +1,12 @@
 //! One history view over two journals, with origin-qualified session identities.
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use quantick_engine::civil::sanitize_symbol;
 use quantick_sim::history::SessionSource;
 use quantick_trading::TradeMode;
 
-use super::{LoadedHistory, list_symbol_folders, load_history};
+use super::{LoadedHistory, list_symbol_folders, load_folders, load_history};
 
 pub const BROKER_TRADES_FOLDER: &str = "real-trades";
 
@@ -29,8 +31,15 @@ pub fn symbols(dir: &Path) -> Vec<String> {
 /// Only simulator live files are excluded: their in-memory rows already appear.
 /// Broker rows always come from their journal, including the current session.
 pub fn load(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> LoadedHistory {
-    let mut history = load_history(dir, symbol, exclude);
-    let broker = load_history(&broker_dir(dir), symbol, &[]);
+    with_broker(
+        load_history(dir, symbol, exclude),
+        load_history(&broker_dir(dir), symbol, &[]),
+    )
+}
+
+/// The simulator's `history` and the `broker` journal's, as one closing-order
+/// timeline.
+fn with_broker(mut history: LoadedHistory, broker: LoadedHistory) -> LoadedHistory {
     history.files += broker.files;
     history.unreadable_files += broker.unreadable_files;
     history.problem_rows += broker.problem_rows;
@@ -56,24 +65,22 @@ pub fn load(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> LoadedHist
 }
 
 /// The report's symbol filter read from disk: every folder of each chosen
-/// symbol, in both journals, merged into one closing-order timeline; an
-/// empty choice reads them all.
-pub fn load_symbols(dir: &Path, symbols: &std::collections::BTreeSet<String>) -> LoadedHistory {
-    let mut chosen = symbols.iter();
-    let Some(first) = chosen.next() else {
+/// symbol, in both journals; an empty choice reads them all. The folders are
+/// read in one pass, in the order the whole history is, so trades closed at
+/// the same instant keep one order whatever the choice.
+pub fn load_symbols(dir: &Path, symbols: &BTreeSet<String>) -> LoadedHistory {
+    if symbols.is_empty() {
         return load(dir, None, &[]);
-    };
-    let mut history = load(dir, Some(first), &[]);
-    for symbol in chosen {
-        let more = load(dir, Some(symbol), &[]);
-        history.files += more.files;
-        history.unreadable_files += more.unreadable_files;
-        history.problem_rows += more.problem_rows;
-        history.rows.extend(more.rows);
-        history.sessions.extend(more.sessions);
     }
-    history
-        .rows
-        .sort_by_key(|row| (row.trade.closed_ms, row.trade.opened_ms));
-    history
+    let read = |root: &Path| load_folders(root, chosen_folders(root, symbols), 0, &[]);
+    with_broker(read(dir), read(&broker_dir(dir)))
+}
+
+/// The folders of `root` the chosen symbols name, each once, in path order.
+fn chosen_folders(root: &Path, symbols: &BTreeSet<String>) -> Vec<PathBuf> {
+    let folders: BTreeSet<PathBuf> = symbols
+        .iter()
+        .map(|symbol| root.join(sanitize_symbol(symbol)))
+        .collect();
+    folders.into_iter().collect()
 }

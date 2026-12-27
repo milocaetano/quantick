@@ -487,3 +487,38 @@ fn a_folder_that_cannot_be_listed_is_counted_and_a_missing_one_is_not() {
         "a history not read never answers that it holds no trade"
     );
 }
+
+#[test]
+fn trades_closed_at_the_same_instant_keep_one_order_whatever_the_choice() {
+    let scratch = ScratchDir::new("symbol-ties");
+    let dir = scratch.join("paper");
+    // Read symbol by symbol, AAA's broker loss came before BBB's gain.
+    for (key, pnl) in [
+        ("AAA/a.csv", 10),
+        ("broker/AAA/a.csv", -9),
+        ("BBB/b.csv", 9),
+        ("broker/BBB/b.csv", -9),
+    ] {
+        let path = SessionKey::parse(key).unwrap().path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = history::write_header("X", SessionSource::Live)
+            + &history::write_trade(&trade_at(1000, pnl));
+        std::fs::write(path, text).unwrap();
+    }
+    let read = |symbols: &[&str]| {
+        let chosen = symbols.iter().map(|&symbol| symbol.to_owned()).collect();
+        let history = journals::load_symbols(&dir, &chosen);
+        let order: Vec<_> = history.rows.iter().map(|row| row.session.clone()).collect();
+        let view = ReportView::cut(
+            &history,
+            ReportPeriod::All,
+            SourceFilter::All,
+            &Default::default(),
+            TzOffset::new(0),
+        );
+        (order, view.report.max_drawdown_points)
+    };
+    let all = read(&[]);
+    assert_eq!(all.1, Decimal::from(18));
+    assert_eq!(read(&["AAA", "BBB"]), all);
+}
