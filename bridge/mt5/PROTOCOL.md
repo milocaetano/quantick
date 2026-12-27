@@ -774,9 +774,10 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    it is skipped; smaller, the close is. A `close` quantick asked for, also
    just before the halt, is waited for in the same way.
    A close on its way is remembered across a `resume` and repeated halts, so
-   the next halt waits for it too, but not to close a position opened since. An
-   order still listed 3 seconds after its cancel was taken holds the close no
-   longer; it goes on being cancelled every second.
+   the next halt waits for it too, but not to close a position opened since. A
+   limit or stop order still listed 3 seconds after its cancel was taken holds
+   the close no longer; it goes on being cancelled every second. A market order
+   does, as it may be a close.
    A failed read is retried, never taken as flat. The account is read again
    before each send: if it is another one or cannot be read, nothing more is
    sent, and what is left waits for the next pass on the right account.

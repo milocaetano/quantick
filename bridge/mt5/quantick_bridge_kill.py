@@ -217,16 +217,18 @@ class KillSwitch:
         """Whether a close of the sweep's own may still fill. Never longer than
         its longest wait: the passes that end it may have stopped."""
         close = self.closing.get(named[0]) if named else None
-        if close is not None and close.of_another(named[2]):
+        if close is None or close.of_another(named[2]):
             return False
-        return close is not None and close.held and not close.asked and time.monotonic() - close.since < UNSEEN_REST_S
+        longest = close.wait() if close.resumed else UNSEEN_REST_S
+        return close.held and not close.asked and time.monotonic() - close.since < longest
 
     def asked(self, named: tuple | None, retcode: int | None, order: int) -> None:
         """Remember a close quantick asked for: the sweep waits for it as for
         its own."""
         if named and (order or retcode is None or retcode in TAKEN + UNCLEAR):
             key, shape, ticket = named
-            tries = self.closing[key].tries if key in self.closing else 1
+            before = self.closing.get(key)
+            tries = 1 if before is None or before.of_another(ticket) else before.tries
             self.closing[key] = Close(order, shape, time.monotonic(), tries, asked=True, position=ticket)
 
     def sweep(self, terminal) -> None:
@@ -250,7 +252,7 @@ class KillSwitch:
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
         if self.unsaved:
             self.save()
-        here = account_of(terminal)
+        here, read_at = account_of(terminal), time.monotonic()
         all_orders, all_positions = terminal.orders_get(), terminal.positions_get()
         if all_orders is None or all_positions is None:
             log("EXEC_KILL_SWITCH_READ_FAILED", mt5_error=str(terminal.last_error()), action="retry")
@@ -283,10 +285,12 @@ class KillSwitch:
             if retcode in TAKEN or order.ticket in self.cancelled:
                 cancelled[order.ticket] = self.cancelled.get(order.ticket, time.monotonic())
         self.cancel_fails = {s: self.cancel_fails.get(s, 0) + 1 for s in failed}
-        self.cancelled, stuck = cancelled, time.monotonic() - CLOSE_RESTING_S
+        self.cancelled = cancelled
+        # A market order still listed may be a close nobody knows any more.
+        stuck = {t for t, since in cancelled.items() if read_at - since >= CLOSE_RESTING_S}
         waiting = {
             o.symbol for o in orders
-            if self.cancel_fails.get(o.symbol, 0) < CANCEL_TRIES and cancelled.get(o.ticket, stuck + 1) > stuck
+            if self.cancel_fails.get(o.symbol, 0) < CANCEL_TRIES and (o.ticket not in stuck or int(o.type) < 2)
         }
         for at, position in enumerate(own):
             ticket = int(position.ticket)
@@ -344,6 +348,8 @@ class KillSwitch:
             if position is not None and close.of_another(int(position.ticket)):
                 del self.closing[key]
                 continue
+            if position is not None:
+                close.resumed = False  # from here on another ticket is a turn again
             if position is not None and close.shape != shape_of(position):
                 # A fill of this one or of an earlier one: another may follow.
                 if close.shape[0] != int(position.type):
