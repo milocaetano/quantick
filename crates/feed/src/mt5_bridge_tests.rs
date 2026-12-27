@@ -141,12 +141,13 @@ async fn a_fatal_bridge_line_becomes_an_actionable_notice() {
         &NoticeLatch::default(),
     )
     .await;
-    assert!(produced, "a fatal line needs the user");
+    let shown = rx.recv().await;
+    assert_eq!(produced, shown, "a fatal line needs the user");
     let Some(FeedNotice::Attention {
         headline,
         next_step,
         ..
-    }) = rx.recv().await
+    }) = shown
     else {
         panic!("expected an attention notice");
     };
@@ -167,7 +168,7 @@ async fn a_survivable_warning_does_not_excuse_a_later_crash() {
         &NoticeLatch::default(),
     )
     .await;
-    assert!(!explains, "it needs the user, but it explains no exit");
+    assert_eq!(explains, None, "it needs the user, but explains no exit");
     // It still reaches the chart: the heatmap will be empty and the user
     // is told why.
     assert!(matches!(
@@ -184,6 +185,7 @@ async fn a_survivable_warning_does_not_excuse_a_later_crash() {
             &NoticeLatch::default()
         )
         .await
+        .is_some()
     );
 }
 
@@ -223,7 +225,7 @@ async fn progress_lines_do_not_count_as_an_explanation() {
         &NoticeLatch::default(),
     )
     .await;
-    assert!(!produced, "progress is not the reason a bridge died");
+    assert_eq!(produced, None, "progress is not the reason a bridge died");
     assert!(matches!(rx.recv().await, Some(FeedNotice::Working { .. })));
 }
 
@@ -321,6 +323,7 @@ async fn a_terminal_that_is_down_stays_the_notice_until_a_session_connects() {
             &latch,
         )
         .await
+        .is_some()
     );
     let down = rx.recv().await.expect("the bridge's own report");
     assert_eq!(down, terminal_not_running());
@@ -350,6 +353,59 @@ async fn a_terminal_that_is_down_stays_the_notice_until_a_session_connects() {
     assert_eq!(latch.admit(starting.clone()), [starting]);
 }
 
+/// The tab keeps only the newest notice, and the give-up is the last one: it
+/// has to carry the reason and the fix the attempts reported, name the button
+/// that is on screen, and not claim a retry nobody makes any more.
+#[tokio::test]
+async fn the_give_up_repeats_the_last_cause_and_its_step() {
+    let (tx, mut rx) = mpsc::channel(4);
+    let latch = NoticeLatch::default();
+    let say = |line: &'static str| forward_bridge_line(line, "WINV26", &tx, &latch);
+    let no_package = say(r#"{"event_code":"BRIDGE_NO_MT5_PACKAGE"}"#).await;
+    let terminal = say(r#"{"event_code":"BRIDGE_TERMINAL_ATTACH_FAILED"}"#).await;
+    while rx.try_recv().is_ok() {}
+    for (row, cause, reason, fix) in [
+        (
+            "missing package",
+            no_package,
+            "The MetaTrader 5 Python package is missing",
+            "pip install MetaTrader5",
+        ),
+        (
+            "closed terminal",
+            terminal,
+            TERMINAL_NOT_RUNNING,
+            TERMINAL_NOT_RUNNING_GAVE_UP_STEP,
+        ),
+        (
+            "a silent exit",
+            exit_notice(false, Some(1)),
+            "the MetaTrader bridge stopped",
+            "Check that MetaTrader 5 is running and logged in.",
+        ),
+        (
+            "no cause on record",
+            None,
+            "the MetaTrader bridge would not stay running",
+            SETUP_GUIDE_STEP,
+        ),
+    ] {
+        let FeedNotice::Attention {
+            headline,
+            next_step,
+            ..
+        } = gave_up(cause, None)
+        else {
+            panic!("{row}: a give-up needs the user");
+        };
+        assert_eq!(headline, reason, "{row}");
+        assert!(next_step.ends_with(fix), "{row}: {next_step}");
+        assert!(next_step.contains("press Reconnect."), "{row}: {next_step}");
+        assert!(next_step.contains("stopped retrying"), "{row}: {next_step}");
+        assert!(!next_step.contains("keeps retrying"), "{row}: {next_step}");
+    }
+}
+
 /// Only the give-up that follows the bridge's own NOT_FOUND names the
 /// contract; any other attention, a new attempt or a connect drops it.
 #[tokio::test]
@@ -357,10 +413,12 @@ async fn only_the_give_up_after_an_unlisted_contract_names_it() {
     let (tx, mut rx) = mpsc::channel(4);
     let latch = NoticeLatch::default();
     let say = |line: &'static str| forward_bridge_line(line, "WINV26", &tx, &latch);
-    say(r#"{"event_code":"BRIDGE_SYMBOL_NOT_FOUND","symbol":"WINV26"}"#).await;
-    assert_eq!(gave_up(latch.unlisted()).unlisted_symbol(), Some("WINV26"));
-    say(r#"{"event_code":"BRIDGE_SYMBOL_SELECT_FAILED","symbol":"WINV26"}"#).await;
-    assert_eq!(gave_up(latch.unlisted()).unlisted_symbol(), None);
+    let cause = say(r#"{"event_code":"BRIDGE_SYMBOL_NOT_FOUND","symbol":"WINV26"}"#).await;
+    let notice = gave_up(cause, latch.unlisted());
+    assert_eq!(notice.unlisted_symbol(), Some("WINV26"));
+    let cause = say(r#"{"event_code":"BRIDGE_SYMBOL_SELECT_FAILED","symbol":"WINV26"}"#).await;
+    let notice = gave_up(cause, latch.unlisted());
+    assert_eq!(notice.unlisted_symbol(), None);
     say(r#"{"event_code":"BRIDGE_SYMBOL_NOT_FOUND","symbol":"WINV26"}"#).await;
     latch.set_unlisted(None);
     assert_eq!(latch.unlisted(), None, "a fresh attempt starts clean");
@@ -375,7 +433,9 @@ async fn unrecognized_output_is_logged_but_says_nothing_to_the_user() {
     let (tx, mut rx) = mpsc::channel(4);
     for line in ["", "   ", "Traceback (most recent call last):", "{}"] {
         assert!(
-            !forward_bridge_line(line, "WINQ26", &tx, &NoticeLatch::default()).await,
+            forward_bridge_line(line, "WINQ26", &tx, &NoticeLatch::default())
+                .await
+                .is_none(),
             "line: {line}"
         );
     }

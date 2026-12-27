@@ -32,8 +32,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use quantick_feed_mt5::bridge_log::{
-    BridgeSeverity, TERMINAL_DOWN_CODES, TERMINAL_NOT_RUNNING, TERMINAL_NOT_RUNNING_NEXT_STEP,
-    report_for_line,
+    BridgeSeverity, TERMINAL_DOWN_CODES, TERMINAL_NOT_RUNNING, TERMINAL_NOT_RUNNING_GAVE_UP_STEP,
+    TERMINAL_NOT_RUNNING_NEXT_STEP, report_for_line,
 };
 use quantick_feed_mt5::{BoundedLine, BoundedLineReader, MAX_LINE_BYTES};
 use tokio::process::{Child, ChildStderr, Command};
@@ -43,6 +43,7 @@ use tracing::{info, warn};
 use quantick_sources::config::{MetaTraderSettings, Mt5Endpoint};
 
 use quantick_sources::feed_event::FeedNotice;
+use quantick_sources::recovery::Recovery;
 
 mod autostart;
 use autostart::{Action, Autostart};
@@ -77,6 +78,9 @@ const DEFAULT_INTERPRETER: &str = "python";
 /// `py` is the launcher a standard Windows install puts on PATH, and it
 /// resolves a real interpreter even when `python` is the Store stub.
 const INTERPRETER_FALLBACKS: [&str; 2] = ["python", "py"];
+
+/// The step for a failure that names none of its own.
+const SETUP_GUIDE_STEP: &str = "See bridge/mt5/README.md for this bridge's setup.";
 
 /// What Windows' `python.exe` stub exits with when no Python is installed: the
 /// shell's own code for a command it does not know.
@@ -320,6 +324,7 @@ pub async fn supervise(settings: MetaTraderSettings, sup: Supervision) {
     };
     let symbol = sup.symbol.as_str();
     let mut machine = Autostart::new(AUTOSTART_ATTEMPTS);
+    let mut cause = None;
     let mut action = machine.poll(sup.connected.load(Ordering::Relaxed));
     loop {
         action = match action {
@@ -344,7 +349,7 @@ pub async fn supervise(settings: MetaTraderSettings, sup: Supervision) {
                 machine.poll(sup.connected.load(Ordering::Relaxed))
             }
             Action::Launch { attempt } => {
-                launcher.run(attempt).await;
+                cause = launcher.run(attempt).await;
                 machine.bridge_down()
             }
             Action::Backoff => {
@@ -364,16 +369,38 @@ pub async fn supervise(settings: MetaTraderSettings, sup: Supervision) {
         action = "wait_for_manual_bridge",
         "the bridge would not stay up; read its own log lines above for the reason"
     );
-    let _ = sup.notices.send(gave_up(sup.latch.unlisted())).await;
+    let notice = gave_up(cause, sup.latch.unlisted());
+    let _ = sup.notices.send(notice).await;
 }
 
-/// The supervisor's give-up. It is about the last attempt's failure, so it
-/// names the contract that attempt said is not listed, and nothing else does.
-fn gave_up(unlisted: Option<String>) -> FeedNotice {
+/// The supervisor's give-up. The tab keeps only the newest notice, so this one
+/// repeats what ended the last attempt (`cause`) and its step, and names the
+/// contract that attempt said is not listed.
+fn gave_up(cause: Option<FeedNotice>, unlisted: Option<String>) -> FeedNotice {
+    let (headline, step) = match cause {
+        Some(FeedNotice::Attention {
+            headline,
+            next_step,
+            ..
+        }) => (headline, next_step),
+        _ => (
+            "the MetaTrader bridge would not stay running".to_owned(),
+            SETUP_GUIDE_STEP.to_owned(),
+        ),
+    };
+    // The one step that says quantick keeps retrying, which stops being true.
+    let step = if step == TERMINAL_NOT_RUNNING_NEXT_STEP {
+        TERMINAL_NOT_RUNNING_GAVE_UP_STEP
+    } else {
+        step.as_str()
+    };
+    let button = Recovery::Reconnect.label();
     FeedNotice::attention(
-        "the MetaTrader bridge would not stay running",
-        "quantick stopped retrying after several attempts. Fix what the last \
-         message reported, then press Try again.",
+        headline,
+        format!(
+            "quantick stopped retrying after {AUTOSTART_ATTEMPTS} failed attempts. Fix this, \
+             then press {button}. {step}"
+        ),
     )
     .with_unlisted(unlisted)
 }
@@ -460,8 +487,9 @@ impl<'a> BridgeLauncher<'a> {
     }
 
     /// One launch attempt, start to exit. Returns when the bridge could not be
-    /// started or has exited — either way, a failure the supervisor counts.
-    async fn run(&mut self, attempt: u32) {
+    /// started or has exited — either way, a failure the supervisor counts —
+    /// with the notice that told the user why.
+    async fn run(&mut self, attempt: u32) -> Option<FeedNotice> {
         // What an earlier attempt reported is not this attempt's failure.
         self.latch.set_unlisted(None);
         // A terminal that is down stays the notice: a fresh bridge's attach
@@ -480,11 +508,11 @@ impl<'a> BridgeLauncher<'a> {
             // the exit needs no second message: the reason is already on screen.
             let explained = match child.stderr.take() {
                 Some(stderr) => self.listen(stderr).await,
-                None => false,
+                None => None,
             };
             let status = child.wait().await;
             let code = status.as_ref().ok().and_then(|s| s.code());
-            if !explained && no_python_behind(&self.candidates[index], code) {
+            if explained.is_none() && no_python_behind(&self.candidates[index], code) {
                 self.log_absent(index);
                 continue;
             }
@@ -497,16 +525,17 @@ impl<'a> BridgeLauncher<'a> {
                 attempt,
                 max_attempts = AUTOSTART_ATTEMPTS,
                 status = ?status.as_ref().map(|s| s.code()),
-                explained,
+                explained = explained.is_some(),
                 action = "retry_after_backoff",
                 "the bridge quantick started has exited"
             );
-            if let Some(notice) = exit_notice(explained, code) {
-                let _ = self.notices.send(notice).await;
+            let unexplained = exit_notice(explained.is_some(), code);
+            if let Some(notice) = &unexplained {
+                let _ = self.notices.send(notice.clone()).await;
             }
-            return;
+            return unexplained.or(explained);
         }
-        self.report_no_interpreter().await;
+        Some(self.report_no_interpreter().await)
     }
 
     /// Start the bridge with the candidate at `index`; `None`, logged, when it
@@ -585,9 +614,9 @@ impl<'a> BridgeLauncher<'a> {
     }
 
     /// Read the bridge's stderr until it closes, forwarding every line.
-    /// Returns whether a line explained the exit that follows.
-    async fn listen(&self, stderr: ChildStderr) -> bool {
-        let mut explained = false;
+    /// Returns the notice of the line that explained the exit that follows.
+    async fn listen(&self, stderr: ChildStderr) -> Option<FeedNotice> {
+        let mut explained = None;
         // Bounded rather than `AsyncBufReadExt::lines`, which buffers a line
         // with no newline in it forever. The same reader guards the socket
         // path for the same reason (PR #59); a bridge is a local process, but
@@ -597,9 +626,9 @@ impl<'a> BridgeLauncher<'a> {
         loop {
             match lines.next_line().await {
                 Ok(BoundedLine::Line(line)) => {
-                    if forward_bridge_line(&line, self.symbol, self.notices, self.latch).await {
-                        explained = true;
-                    }
+                    explained = forward_bridge_line(&line, self.symbol, self.notices, self.latch)
+                        .await
+                        .or(explained);
                 }
                 Ok(BoundedLine::Eof) => break,
                 // Neither of these ends the reading: the bridge is alive and
@@ -641,18 +670,16 @@ impl<'a> BridgeLauncher<'a> {
         explained
     }
 
-    async fn report_no_interpreter(&self) {
+    async fn report_no_interpreter(&self) -> FeedNotice {
         let tried = self.candidates.join(" or ");
-        let _ = self
-            .notices
-            .send(FeedNotice::attention(
-                "quantick could not start the MetaTrader bridge",
-                format!(
-                    "No Python interpreter was found (tried {tried}). Install Python \
-                     and the MetaTrader5 package, then reconnect."
-                ),
-            ))
-            .await;
+        let notice = FeedNotice::attention(
+            "quantick could not start the MetaTrader bridge",
+            format!(
+                "No Python interpreter was found (tried {tried}). Install Python \
+                 and the MetaTrader5 package, then reconnect."
+            ),
+        );
+        let _ = self.notices.send(notice.clone()).await;
         warn!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -662,6 +689,7 @@ impl<'a> BridgeLauncher<'a> {
             action = "retry_after_backoff",
             "no interpreter could be started"
         );
+        notice
     }
 }
 
@@ -738,22 +766,20 @@ fn log_bridge_line(event_code: &'static str, symbol: &str, line: &str) {
 }
 
 /// Log one bridge stderr line and, when it means something to a person, send
-/// it on as a notice. Returns whether the line is one the bridge stops after —
-/// i.e. whether it explains an exit that follows.
+/// it on as a notice. Returns that notice when the line is one the bridge stops
+/// after — i.e. when it explains an exit that follows.
 async fn forward_bridge_line(
     line: &str,
     symbol: &str,
     notices: &mpsc::Sender<FeedNotice>,
     latch: &NoticeLatch,
-) -> bool {
+) -> Option<FeedNotice> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
-        return false;
+        return None;
     }
     log_bridge_line("MT5_BRIDGE_SAID", symbol, trimmed);
-    let Some(report) = report_for_line(trimmed) else {
-        return false;
-    };
+    let report = report_for_line(trimmed)?;
     let terminal_down = TERMINAL_DOWN_CODES.contains(&report.event_code.as_str());
     if terminal_down {
         warn!(
@@ -773,18 +799,18 @@ async fn forward_bridge_line(
             report.headline,
             report
                 .next_step
-                .unwrap_or_else(|| "See bridge/mt5/README.md for this bridge's setup.".to_owned()),
+                .unwrap_or_else(|| SETUP_GUIDE_STEP.to_owned()),
         )
         .with_unlisted(report.unlisted_symbol),
     };
     if matches!(notice, FeedNotice::Attention { .. }) {
         latch.raise(terminal_down, notice.unlisted_symbol().map(str::to_owned));
     }
-    let _ = notices.send(notice).await;
+    let _ = notices.send(notice.clone()).await;
     // Not "did this need the user" — a symbol without a book needs the user
     // and keeps streaming. Only a line the bridge stops after can explain the
     // exit that follows it.
-    ends_session
+    ends_session.then_some(notice)
 }
 
 #[cfg(test)]
