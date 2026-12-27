@@ -159,8 +159,8 @@ subtle = "2.6"
 thiserror = "2"
 # The union of what `app` and the three feeds ask for. `test-util` is
 # deliberately *not* here: it swaps tokio's clock for a pausable one, which is
-# right for a test and wrong for anything else, so the one crate that needs it
-# adds it on its own dev-dependency line.
+# right for a test and wrong for anything else, so a crate that needs it adds
+# it on its own dev-dependency line.
 tokio = { version = "1", features = [
     "io-util",
     "macros",

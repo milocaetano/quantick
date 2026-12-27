@@ -10,6 +10,7 @@
 //! later milestones.
 
 pub mod backfill;
+mod connect;
 pub mod depth;
 pub mod klines;
 pub mod market;

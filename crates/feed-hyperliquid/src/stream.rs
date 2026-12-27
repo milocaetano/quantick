@@ -55,8 +55,7 @@ impl TradeSessionError {
 ///
 /// The mapper lives outside a connection so the initial recovery batch and
 /// reconnect replay are deduplicated against the already-published timeline,
-/// and a reconnect that does not reach it is marked in
-/// [`MappedBatch::loss_since_ms`], ahead of the trades it qualifies.
+/// and a reconnect that does not reach it is marked in [`MappedBatch::losses`].
 ///
 /// No inbound frame for `idle_timeout` ends the connection. The heartbeat
 /// runs at most every half window, so the venue's pong keeps a quiet but
@@ -76,12 +75,11 @@ pub async fn run_trade_session(
     let symbol = symbol.to_uppercase();
     mapper.resume();
     info!(target: "quantick::feed", symbol, url, "connecting Hyperliquid trades websocket");
-    let connection = tokio::select! {
+    let mut socket = tokio::select! {
         () = trades.closed() => return Err(TradeSessionError::ConsumerClosed),
-        result = tokio_tungstenite::connect_async(url) => result,
+        result = crate::connect::connect(url) => result,
     }
     .map_err(|error| TradeSessionError::Transport(error.to_string()))?;
-    let (mut socket, _response) = connection;
     let subscription = serde_json::json!({
         "method": "subscribe",
         "subscription": { "type": "trades", "coin": symbol }
@@ -138,12 +136,13 @@ pub async fn run_trade_session(
                                         "suppressed Hyperliquid recovery overlap"
                                     );
                                 }
-                                if let Some(since_ms) = batch.loss_since_ms {
+                                for gap in &batch.losses {
                                     warn!(
                                         target: "quantick::feed",
                                         symbol,
-                                        since_ms,
-                                        "Hyperliquid reconnected past its recovery window; trades may be missing"
+                                        from_ms = gap.from_ms,
+                                        to_ms = gap.to_ms,
+                                        "Hyperliquid trades may be missing: a reconnect past the recovery window, or unreadable rows"
                                     );
                                 }
                                 if !batch.trades.is_empty() {

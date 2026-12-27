@@ -329,12 +329,11 @@ pub async fn run_depth_session<S: DepthSnapshotSource>(
         "connecting Binance diff-depth websocket"
     );
 
-    let connection = tokio::select! {
+    let ws = tokio::select! {
         () = events.closed() => return Err(DepthSessionError::ConsumerClosed),
-        result = tokio_tungstenite::connect_async(url) => result,
+        result = crate::connect::connect(url) => result,
     }
     .map_err(|error| DepthSessionError::Transport(error.to_string()))?;
-    let (ws, _response) = connection;
     let mut ws = DepthSocket::new(ws, config.idle_timeout);
     info!(
         target: "quantick::depth",

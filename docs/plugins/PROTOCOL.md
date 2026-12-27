@@ -100,7 +100,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 
 | `type` | Fields | Description |
 | --- | --- | --- |
-| `ping` | `seq: u64` | Liveness check; plugin must reply with `pong` carrying the same `seq`. |
+| `ping` | `seq: u64` | Liveness check; plugin must reply with `pong` carrying the same `seq`, in order: after every frame it sent for earlier commands, before any for later ones. The host drops the tape of a symbol it subscribed again until that `pong`. |
 | `subscribe_tape` | `symbol: String`, `backfill_count?: usize` | Start streaming trades for `symbol`, optionally backfilling up to `backfill_count` recent prints. |
 | `unsubscribe_tape` | `symbol: String` | Stop streaming trades for `symbol`. |
 | `subscribe_book` | `symbol: String`, `depth?: u32` | Start streaming synchronized L2 depth for `symbol`. |

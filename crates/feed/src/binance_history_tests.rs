@@ -20,6 +20,7 @@ use quantick_sources::history_reach::{
     Campaign, CampaignEnd, CampaignStart, CampaignStep, HistoryReach, ReachBounds, TapeFacts,
 };
 use quantick_sources::reconnect::Backoff;
+use quantick_sources::seams::ResumeSeam;
 use quantick_sources::trade_admission::RECONNECT_ID_WINDOW;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -242,6 +243,8 @@ impl Host {
                     return page;
                 }
                 Some(FeedEvent::Continuity(_)) => {}
+                // The venue's own reads land whenever they answer.
+                Some(FeedEvent::PriceDecimals(_) | FeedEvent::DayReference(_)) => {}
                 _ => panic!("a load older is answered by a page"),
             }
         }
@@ -531,6 +534,46 @@ async fn the_hole_before_the_first_live_print_is_filled_or_marked() {
         assert_eq!(tape, [2_005, 2_006], "{case}");
         assert_eq!(integrity.missing_messages, missing, "{case}");
         assert_eq!(integrity.non_monotonic, 0, "{case}: 998 is no anomaly");
+        host.stop().await;
+        socket.abort();
+        rest.abort();
+    }
+}
+
+/// A reconnect reads an opening that reaches further back than the chart it
+/// serves, and the chart drops that part. The next page ends where the chart
+/// starts, not where the opening did, even when the opening met the retention
+/// boundary: starting below the chart would skip trades with no mark.
+#[tokio::test]
+async fn a_kept_chart_pages_older_from_its_own_oldest_print() {
+    for (case, retained_from) in [("all retained", 0), ("boundary in the opening", 15_000)] {
+        let (rest_url, rest) = venue(move |from| match from {
+            None => page_of(20_000..21_000),
+            Some(from) if from >= retained_from => page_of(from..from + 1_000),
+            Some(_) => response("400 Bad Request", HISTORY_EXPIRED),
+        })
+        .await;
+        let (_drop_first, first_dropped) = oneshot::channel();
+        let (url, socket) = quiet_socket(first_dropped).await;
+        let mut host = Host::start(BinanceMarket::UsdM, rest_url, url);
+        let opening = host.backfill().await;
+        let chart_starts: u64 = 20_000;
+        assert!(opening[0].agg_id < chart_starts, "{case}");
+        let seam = ResumeSeam {
+            last_ms: 20_500_000,
+            held_at_last: 1,
+            oldest_ms: 20_000_000,
+            oldest_id: Some(chart_starts),
+        };
+        host.commands
+            .send(FeedCommand::ResumeAfter(seam))
+            .await
+            .unwrap();
+
+        let page = host.load_older().await;
+        assert_eq!(page.first().map(|t| t.agg_id), Some(19_000), "{case}");
+        assert_eq!(page.last().map(|t| t.agg_id), Some(19_999), "{case}");
+        assert!(host.can_page(), "{case}: older trades are retained");
         host.stop().await;
         socket.abort();
         rest.abort();

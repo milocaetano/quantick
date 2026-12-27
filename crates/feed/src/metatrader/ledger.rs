@@ -316,6 +316,7 @@ impl TapeLedger {
             last_ms: self.last_forwarded_ms,
             held_at_last: self.at_last,
             oldest_ms: self.oldest_forwarded_ms.unwrap_or(self.last_forwarded_ms),
+            oldest_id: None,
         }
     }
 

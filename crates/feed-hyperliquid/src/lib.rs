@@ -22,6 +22,7 @@
 //! that connection generation; it is never clamped to an invented time.
 
 pub mod candles;
+mod connect;
 pub mod depth;
 pub mod stream;
 pub mod wire;

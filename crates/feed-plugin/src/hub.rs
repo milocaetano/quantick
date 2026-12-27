@@ -11,6 +11,9 @@
 //!   `quantick_engine::Bar`, `quantick_orderbook::DepthEvent`, and
 //!   `quantick_sources::feed_event::FeedEvent`, with deal counter readings
 //!   derived from the prints' `deal_count` ([`crate::deal_tally`]).
+//! - A symbol subscribed again hears nothing the plugin sent for the earlier
+//!   subscription: a `ping` goes out ahead of the new `subscribe_tape`, and the
+//!   symbol's tape is dropped until its `pong`.
 //! - A late subscriber to a symbol already streaming hears the tape delivered so far
 //!   ([`crate::tape_cache`]).
 //! - A subscriber too slow for its prints is told the gap ([`crate::tape_out`]).
@@ -289,6 +292,9 @@ struct HubActor {
     symbol_caps: BTreeMap<String, FeedCapabilities>,
     subscribers: BTreeMap<u64, SubscriberState>,
     tape_refcounts: BTreeMap<String, usize>,
+    /// Every symbol whose tape was unsubscribed once; while it is subscribed
+    /// again, the `ping` whose `pong` ends what the plugin sent before.
+    ended_tapes: BTreeMap<String, Option<u64>>,
     book_refcounts: BTreeMap<String, usize>,
     cached_books: BTreeMap<String, CachedBook>,
     trade_agg_ids: BTreeMap<String, u64>,
@@ -346,6 +352,7 @@ impl PluginSessionHub {
             symbol_caps: BTreeMap::new(),
             subscribers: BTreeMap::new(),
             tape_refcounts: BTreeMap::new(),
+            ended_tapes: BTreeMap::new(),
             book_refcounts: BTreeMap::new(),
             cached_books: BTreeMap::new(),
             trade_agg_ids: BTreeMap::new(),
@@ -529,6 +536,11 @@ impl HubActor {
                 *count += 1;
                 if *count == 1 {
                     self.venue_last.remove(&symbol);
+                    if self.ended_tapes.contains_key(&symbol) {
+                        let seq = self.allocate_request_id();
+                        self.ended_tapes.insert(symbol.clone(), Some(seq));
+                        let _ = self.writer.send(&HostToPluginMsg::Ping { seq }).await;
+                    }
                     let _ = self
                         .writer
                         .send(&HostToPluginMsg::SubscribeTape {
@@ -732,6 +744,11 @@ impl HubActor {
     }
 
     fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
+        if tape_symbol(&msg)
+            .is_some_and(|symbol| matches!(self.ended_tapes.get(symbol), Some(Some(_))))
+        {
+            return;
+        }
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
                 let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
@@ -996,9 +1013,12 @@ impl HubActor {
                     }
                 }
             }
-            PluginToHostMsg::Hello { .. }
-            | PluginToHostMsg::Pong { .. }
-            | PluginToHostMsg::SymbolsList { .. } => {}
+            PluginToHostMsg::Pong { seq } => {
+                for awaited in self.ended_tapes.values_mut() {
+                    awaited.take_if(|awaited| *awaited == seq);
+                }
+            }
+            PluginToHostMsg::Hello { .. } | PluginToHostMsg::SymbolsList { .. } => {}
             PluginToHostMsg::ExecAccount { .. }
             | PluginToHostMsg::ExecLink { .. }
             | PluginToHostMsg::ExecStatus { .. }
@@ -1039,6 +1059,7 @@ impl HubActor {
             *count = count.saturating_sub(1);
             if *count == 0 {
                 self.tape_refcounts.remove(symbol);
+                self.ended_tapes.insert(symbol.to_string(), None);
                 self.tape_cache.forget(symbol);
                 let _ = self
                     .writer
@@ -1191,6 +1212,24 @@ impl HubActor {
             *entry = entry.saturating_add(1);
             *entry
         }
+    }
+}
+
+/// The symbol of a message that belongs to one tape subscription, the word that
+/// its backfill is whole and the link live included.
+fn tape_symbol(msg: &PluginToHostMsg) -> Option<&str> {
+    match msg {
+        PluginToHostMsg::Trade { symbol, .. }
+        | PluginToHostMsg::TradesBatch { symbol, .. }
+        | PluginToHostMsg::TapeBackfill { symbol, .. }
+        | PluginToHostMsg::TapeGap { symbol, .. }
+        | PluginToHostMsg::DealCounter { symbol, .. }
+        | PluginToHostMsg::Notice {
+            level: PluginNoticeLevel::Connected,
+            symbol: Some(symbol),
+            ..
+        } => Some(symbol),
+        _ => None,
     }
 }
 

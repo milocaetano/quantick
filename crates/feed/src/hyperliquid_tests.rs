@@ -1,6 +1,7 @@
 use rust_decimal::Decimal;
 
 use super::*;
+use quantick_sources::feed_event::FeedGap;
 
 fn trade(id: u64) -> Trade {
     Trade {
@@ -58,14 +59,17 @@ fn running_feed() -> (
     (feed, rx, notices)
 }
 
-/// A reconnect that may have lost trades says so ahead of the next print, and
-/// claims no count.
+/// Trades that may be missing are told ahead of the next prints, with no
+/// count.
 #[tokio::test]
 async fn a_possible_loss_goes_out_before_the_trades_after_it() {
     let (mut feed, mut rx, _notices) = running_feed();
     let batch = MappedBatch {
         trades: vec![trade(9)],
-        loss_since_ms: Some(1),
+        losses: vec![FeedGap {
+            from_ms: 1,
+            to_ms: 9,
+        }],
         ..MappedBatch::default()
     };
     assert!(feed.on_batch(batch).await.is_continue());
