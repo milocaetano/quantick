@@ -211,6 +211,8 @@ impl IndicatorSession {
         if let Some(mirror) = slots.get_mut(&slot) {
             // Whatever failed before is no longer what the file holds.
             mirror.failed = None;
+            // An older strategy would pass for the file's own rule.
+            let keeps_older = !mirror.source.may_be_strategy() && !source.may_be_strategy();
             // A caller with durable provenance supplies only saved overrides:
             // an empty set adopts the edited defaults. Legacy callers retain
             // the effective values. Both bind defensively when inputs change.
@@ -222,7 +224,9 @@ impl IndicatorSession {
                         // the slot only if it runs: one that throws leaves the
                         // version on the chart drawing.
                         Some(host_id)
-                            if source.is_javascript() && host.error(host_id).is_none() =>
+                            if keeps_older
+                                && source.is_javascript()
+                                && host.error(host_id).is_none() =>
                         {
                             if let Err(error) = host.replace_if_sound(host_id, indicator) {
                                 let name = source.fallback_title();
@@ -242,7 +246,9 @@ impl IndicatorSession {
                     }
                     let replaced = std::mem::replace(&mut mirror.source, source);
                     // The one just replaced is now the last that worked.
-                    if mirror.proved && replaced != mirror.source {
+                    if !keeps_older {
+                        mirror.standby = None;
+                    } else if mirror.proved && replaced != mirror.source {
                         mirror.standby = Some(replaced);
                     }
                     mirror.values = values;
@@ -250,6 +256,14 @@ impl IndicatorSession {
                     mirror.proved = false;
                     // A good load is no longer stale.
                     mirror.stale = None;
+                }
+                Err(message) if !keeps_older => {
+                    mirror.source = source;
+                    if let Some(saved) = saved {
+                        mirror.values = saved;
+                    }
+                    (mirror.standby, mirror.stale, mirror.proved) = (None, None, false);
+                    self.unload(slot, message.to_string(), effects);
                 }
                 Err(message) => {
                     let message = message.to_string();

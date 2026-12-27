@@ -10,22 +10,12 @@
 //! error shown is the file's own. A failure on a live bar stops the file with
 //! its error until the next replay. A reload that works leaves the version it
 //! replaced standing by. No version stands in for a script that may be a
-//! strategy.
+//! strategy, and a reload that fails stops one with its error.
 
 use super::session::{FailedFile, SlotMirror};
+use super::source::may_be_strategy;
 use super::{FileCheck, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
 use quantick_indicators::{InputSpec, InputValue, carry_by_name};
-
-/// Whether `text` may be a strategy, read as text because it may not load: it
-/// calls `strategy(`, or names it and never calls `indicator(`. In doubt the
-/// error is shown, never an older order rule.
-fn may_be_strategy(text: &str) -> bool {
-    let calls = |name: &str| {
-        let mut named = text.match_indices(name);
-        named.any(|(at, _)| text[at + name.len()..].trim_start().starts_with('('))
-    };
-    calls("strategy") || (text.contains("strategy") && !calls("indicator"))
-}
 
 fn script_text(source: &IndicatorSource) -> Option<&str> {
     match source {
@@ -218,8 +208,23 @@ impl IndicatorSession {
             }
             return;
         }
-        self.host.remove(id);
-        mirror.host_id = None;
+        self.unload(slot, failure, effects);
+    }
+
+    /// Show the slot's file as one that does not load, with `failure`, and run
+    /// nothing for it.
+    pub(crate) fn unload(
+        &mut self,
+        slot: SlotId,
+        failure: String,
+        effects: &mut impl SessionEffects,
+    ) {
+        let Some(mirror) = self.slots.get_mut(&slot) else {
+            return;
+        };
+        if let Some(id) = mirror.host_id.take() {
+            self.host.remove(id);
+        }
         // Published here, as at the first load: there is no instance to publish.
         (mirror.synced, mirror.error_reported) = (true, true);
         let title = mirror.source.fallback_title();
