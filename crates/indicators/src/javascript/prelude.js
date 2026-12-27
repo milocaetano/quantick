@@ -813,12 +813,13 @@ function __stops(why) {
 }
 
 // A fact the host does not know: `{ unknown: why }`. The `fields` the known
-// fact has stop the script too, as its own, so a copy cannot lose them.
+// fact has, and a first item, stop the script too as its own, so a copy or a
+// walk over what it holds cannot lose them.
 function __unknown(name, { unknown, fields }) {
   const why = name + " is not known: " + unknown + ". Check " + name + ".unknown before using it";
   const fact = __stops(why);
   fact.unknown = unknown;
-  for (const key of fields) Object.defineProperty(fact, key, { get: () => __fail(why), enumerable: true });
+  for (const key of [0, ...fields]) Object.defineProperty(fact, key, { get: () => __fail(why), enumerable: true });
   return Object.freeze(fact);
 }
 

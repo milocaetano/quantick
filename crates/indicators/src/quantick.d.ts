@@ -402,8 +402,8 @@ declare const ta: {
  *   });
  *   const most = input.float("Most points", 250);
  *
- * Loading reads the title, the inputs and `bars`, and does not call `answer`;
- * each question then calls it once. It keeps nothing between questions: the
+ * Loading reads the title (at most 200 characters), the inputs and `bars`, and
+ * does not call `answer`; each question then calls it once. It keeps nothing between questions: the
  * script starts afresh for each, so the same question gives the same answer.
  * A lock reads its question and its `input.*` only. It has no series, state,
  * position, fills, plots, drawings, alerts or `barstate`, and no `ta.ema`,

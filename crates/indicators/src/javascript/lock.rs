@@ -433,7 +433,7 @@ fn answer(answered: &Value, ask: &LockAsk) -> Result<LockAnswer, JsError> {
     let sentence = |key: &str, text: &str| {
         let text = text.trim();
         if !text.chars().any(char::is_alphanumeric) {
-            return Err(faulted(format!("the lock's `{key}` is empty; say why")));
+            return Err(faulted(format!("the lock's `{key}` has no words; say why")));
         }
         Ok(cut(text, REASON_CHARS))
     };

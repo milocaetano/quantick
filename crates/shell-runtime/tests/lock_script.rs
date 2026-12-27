@@ -386,6 +386,11 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         ("ask.price[0] === '9'", "ask.price"),
         ("ask.position.toString() === ''", "ask.position"),
         ("ask.orders[499]", "ask.orders"),
+        ("Object.values(ask.orders).length > 1", "ask.orders"),
+        (
+            "(() => { for (const at in ask.orders) if (ask.orders[at].quantity > 0) return true; })()",
+            "ask.orders",
+        ),
         ("ask.last == 5", "ask.last"),
         ("ask.step * 2 > 1", "ask.step"),
         ("ask.time + 1 > 1", "ask.time"),
@@ -534,7 +539,11 @@ fn an_answer_that_is_none_of_the_four_is_a_fault() {
             &two,
             "is not a quantity",
         ),
-        ("{ trim: 1, reason: '\\u200b' }", &two, "`reason` is empty"),
+        (
+            "{ trim: 1, reason: '\\u200b' }",
+            &two,
+            "`reason` has no words",
+        ),
         ("{ trim: 0.0005, reason: 'x' }", &coins, "steps of 0.001"),
         (
             "{ trim: 1e-7, reason: 'x' }",
@@ -579,9 +588,9 @@ fn an_answer_that_is_none_of_the_four_is_a_fault() {
             &stop,
             "a stop has no quantity to trim",
         ),
-        ("{ trim: 1, reason: '' }", &two, "`reason` is empty"),
+        ("{ trim: 1, reason: '' }", &two, "`reason` has no words"),
         ("{ trim: 1 }", &two, "answered { trim }"),
-        ("{ refuse: '  ' }", &two, "`refuse` is empty"),
+        ("{ refuse: '  ' }", &two, "`refuse` has no words"),
         (
             "{ refuse: undefined }",
             &two,
