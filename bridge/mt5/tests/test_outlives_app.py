@@ -241,21 +241,22 @@ def with_nothing_on_its_way_the_next_bridge_waits_for_nothing(gone_first):
 
 
 def resumed_while_the_old_ones_close_is_on_its_way():
-    """No latch is left, but the close may still fill."""
     desk = a_desk(1.5)
     old = left_behind(desk)
     let_fill(desk)
     wait_for(lambda: closes(desk), "the old one's close")
     app = App(desk).meet()
-    check("resumed", app.ask(type="resume")["halted"] is False)
+    refused = app.ask(type="resume")
+    check("not resumed", refused["halted"] is True and "still open" in refused["error"], refused)
     refused = app.close_position()
     check("a close beside it is refused", refused["retcode"] is None and "already closing" in refused["error"], refused)
     gone(desk, old)
     wait_for(desk.flat, "flat")
     check("closed once", len(closes(desk)) == 1 and not desk.turned, desk.sent)
+    check("flat, but it may not be over", app.ask(type="resume")["halted"] is True)
+    wait_for(lambda: not app.ask(type="resume")["halted"], "the resume")
     with desk.lock:
         desk.net["WINZ26"], desk.turned = 2.0, False
-    time.sleep(REST)  # the longest it is waited for
     check("a new position closes as always", app.close_position()["retcode"] == 10009)
     app.die()
 
@@ -531,14 +532,15 @@ def one_bridge_alone_waits_for_a_close_asked_for_no_longer_than_before():
     app.die()
 
 
-def a_resume_right_after_a_refused_close_leaves_nothing_behind():
+def a_halt_cleared_by_hand_after_a_refused_close_leaves_nothing_behind():
     desk = a_desk()
     desk.refuses = True
     desk.halt()
     app = App(desk).meet()
     wait_for(lambda: desk.sent, "a first close")
     app.close_position()
-    app.ask(type="resume")
+    check("not resumed: it is still open", app.ask(type="resume")["halted"] is True)
+    desk.halt_file.unlink()
     app.die()
     gone(desk, app.bridge)
     desk.refuses = False
@@ -622,7 +624,7 @@ def test_a_file_that_cannot_be_written_holds_no_close_back():
 
 
 CASES = [
-    (a_resume_right_after_a_refused_close_leaves_nothing_behind,), (one_bridge_alone_waits_for_a_close_asked_for_no_longer_than_before,),
+    (a_halt_cleared_by_hand_after_a_refused_close_leaves_nothing_behind,), (one_bridge_alone_waits_for_a_close_asked_for_no_longer_than_before,),
     (an_app_that_takes_its_secret_along_as_it_crashes,), (without_a_usable_file_all_is_as_before,), *((a_damaged_file_says_nothing, text) for text in (b'{"sent": [', b'{"pid": 1, "started": 1, "sent": "x", "at": 0, "works": [1, 1]}', b"x" * 4000)),
     (latched_it_flattens_then_ends,), (not_latched_it_ends_at_once,), (the_price_bridge_ends_with_the_app,),
     (one_whose_output_nobody_reads_goes_on_and_ends_though_the_app_lives,), (a_resume_ends_it_and_leaves_the_position,),

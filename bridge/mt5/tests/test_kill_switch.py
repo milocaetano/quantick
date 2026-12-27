@@ -65,6 +65,12 @@ def again(s):
     s.pump()
 
 
+def rested(s):
+    """As if what is seen flat had been for as long as a resume wants."""
+    for look in s.kill.flat.values():
+        look[0] -= kill_module.UNSEEN_REST_S
+
+
 def test_the_halt_file_cancels_then_closes_own_exposure_on_every_symbol():
     folder = a_folder()
     try:
@@ -273,13 +279,15 @@ def test_a_resume_that_cannot_remove_the_file_stays_halted():
     try:
         s = latched_session(FakeBroker(), folder)
         s.answer({"type": "halt", "id": "h-1"})
+        s.pump()
+        rested(s)
 
         def refuse(_path):
             raise PermissionError("in use")
 
         kill_module.os = types.SimpleNamespace(path=os.path, makedirs=os.makedirs, remove=refuse)
         reply = s.answer({"type": "resume", "id": "r-1"})
-        check("still halted, and why", reply["halted"] is True and "still halted" in reply.get("error", ""), reply)
+        check("still halted, and why", reply["halted"] is True and "could not be removed" in reply.get("error", ""), reply)
         check("entries still refused", s.answer(submit("market")).get("code") == "kill.halted", s.lines)
     finally:
         kill_module.os = real
@@ -295,6 +303,7 @@ def test_the_latch_survives_a_restart_and_only_resume_clears_it():
         restarted = latched_session(broker, folder)
         restarted.pump()
         check("a new process reads the file and latches", restarted.kill.latched and restarted.lines[-1]["halted"], restarted.lines)
+        rested(restarted)
         reply = restarted.answer({"type": "resume", "id": "r-1"})
         check("resume answers unlatched", reply["halted"] is False, reply)
         check("resume removes the file", not Path(restarted.kill.path).exists(), restarted.kill.path)
@@ -893,14 +902,154 @@ def test_a_close_on_its_way_is_remembered_across_a_resume_and_repeated_halts():
             check(f"{name}, filled after {delay} s, listed at {listed}: closed once", sent == [2.0] and broker.net == 0, (broker.sent, replies))
 
 
+def test_a_resume_is_refused_until_nothing_is_open_and_none_may_still_open():
+    def late_entry(broker):
+        # Off the list at 6 s; its fill shows half a second later.
+        broker.orders = [order(601)] if broker.second < 6 else []
+        if broker.second == 6.5:
+            broker.net = 2.0
+            broker.show()
+
+    for name, delay, each, cleared in (
+        # The first look after the fill, and 12 s from there.
+        ("filled after 1 s", 1, None, 13.5),
+        ("filled after 5 s", 5, None, 17.5),
+        ("never", 99, None, None),
+        ("an entry that fills late", 0.5, late_entry, 20.5),
+    ):
+        broker = SlowNetting(delay)
+        real = broker.tell
+
+        def tell(second, broker=broker, real=real, each=each):
+            real(second)
+            if each:
+                each(broker)
+
+        broker.tell = tell
+        broker.order_send = lambda trade, broker=broker, send=broker.order_send: send(trade) if trade["action"] == 1 else ns(
+            retcode=10013, comment="", order=0, deal=0, volume=0.0, price=0.0)
+        replies = pressed(broker, {0: [HALT], **{half: [{**RESUME, "id": f"r-{half}"}] for half in range(1, 60)}}, 30)
+        freed = next((half / 2 for half in range(1, 60) if not replies[f"r-{half}"]["halted"]), None)
+        check(f"{name}: freed at {cleared}", freed == cleared and not broker.net or freed is None and broker.net, (freed, broker.net))
+        early = [replies[f"r-{half}"] for half in range(1, 60) if freed is None or half / 2 < freed]
+        check(f"{name}: refused with the reason before", all(r["retcode"] is None and "still" in r["error"] for r in early), early)
+
+
+def test_a_refused_resume_says_what_is_in_the_way():
+    folder = a_folder()
+    broker = FakeBroker()
+    login = broker.account
+    refuses = ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
+    s = latched_session(broker, folder)
+    s.answer({**HALT, "accounts": [HERE, THERE]})
+    tries = []
+
+    def resumed(error):
+        tries.append(error)
+        return s.answer({"type": "resume", "id": f"r-{len(tries)}"})
+
+    def refused(name, error):
+        reply = resumed(error)
+        check(f"{name}: refused, still halted", reply["halted"] is True and s.kill.latched and Path(s.kill.path).exists(), reply)
+        check(f"{name}: says so", reply["retcode"] is None and error in reply.get("error", ""), reply)
+
+    try:
+        broker.result, broker.positions = refuses, [held(77, OTHER)]
+        again(s)
+        refused("a position on another symbol the broker does not close", "still open at the broker: 1 position(s), 0 order(s)")
+        broker.positions, broker.orders = [], [order(601)]
+        again(s)
+        refused("a resting order", "0 position(s), 1 order(s)")
+        broker.positions, broker.orders = [held(80, magic=FOREIGN)], [order(602, magic=0)]
+        refused("just gone", "may still fill")
+        again(s)
+        rested(s)
+        def busy(*_args, **_named):
+            raise PermissionError("in use")
+
+        kill_module.open = busy
+        refused("a halt file that cannot be read", "the halt file cannot be read")
+        del kill_module.open
+        real, broker.positions_get = broker.positions_get, lambda **_: None
+        refused("lists that cannot be read", "cannot be read")
+        broker.positions_get = lambda **_: another(broker) or ()
+        refused("another account by the time they were read", "cannot be read")
+        broker.positions_get, broker.account = real, None
+        refused("nobody logged in", "cannot be read")
+        broker.account = login
+        refused("an account halted and not seen since", "account 7654321 at Broker-REAL was not seen flat for 12 seconds")
+        another(broker)
+        refused("the other account, right after its login", "may still fill")
+        again(s)
+        rested(s)
+        added = latched_session(broker, folder)
+        added.kill.halt(broker, [{"login": 5, "server": "Third"}])
+        refused("an account another bridge halted in the same file", "account 5 at Third was not seen flat")
+        broker.account = ns(**{**vars(login), "login": 5, "server": "Third"})
+        again(s)
+        rested(s)
+        reply = resumed(None)
+        check("all flat, another program's own left alone: resumed", reply["halted"] is False and "error" not in reply and not Path(s.kill.path).exists(), reply)
+        s.answer({**HALT, "id": "h-2"})
+        refused("halted again: what was seen before counts no more", "may still fill")
+    finally:
+        kill_module.__dict__.pop("open", None)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_the_wait_starts_again_after_a_while_without_a_look():
+    broker = SlowNetting(0.5)
+    login, tell = broker.account, broker.tell
+
+    def away(second):
+        tell(second)
+        broker.account = None if 5 <= second < 15 else login
+
+    broker.tell = away
+    replies = pressed(broker, {0: [HALT], **{half: [{**RESUME, "id": f"r-{half}"}] for half in range(1, 60)}}, 30)
+    freed = next(half / 2 for half in range(1, 60) if not replies[f"r-{half}"]["halted"])
+    check("12 s from the first look after it", freed == 27.5, freed)
+
+
+def test_a_slow_terminal_does_not_keep_the_wait_from_ending():
+    broker = FakeBroker()
+    broker.positions = []
+    s = latched_session(broker, None)
+    clock, real = [1000.0], kill_module.time
+    kill_module.time = types.SimpleNamespace(monotonic=lambda: clock[0])
+    try:
+        s.kill.halt(broker, None)
+        for _ in range(4):
+            s.kill.sweep(broker)
+            clock[0] += 5.0
+        why = s.kill.unfinished(broker)
+        check("looks 5 s apart are looks in a row", why is None, why)
+    finally:
+        kill_module.time = real
+
+
+def test_a_close_is_waited_for_as_long_after_a_resume_as_before():
+    """Whatever let the resume through."""
+    at = []
+    broker = told(SlowNetting(5.5), at)
+    tell = broker.tell
+    broker.tell = lambda second: (setattr(broker, "net", broker.net + 1.0) if second == 4.5 else None, tell(second))
+    checked, kill_module.KillSwitch.unfinished = kill_module.KillSwitch.unfinished, lambda *_: None
+    try:
+        pressed(broker, {0: [HALT], 8: [RESUME], 10: [{**HALT, "id": "h-2"}]}, 9)
+    finally:
+        kill_module.KillSwitch.unfinished = checked
+    check("no second close beside the first", at[:1] == [(0, 77)] and all(second > 5.5 for second, _ in at[1:]) and broker.net == 1.0, (at, broker.net))
+
+
 def test_a_second_halt_waits_for_no_close_that_is_over():
     at = []
     broker = told(SlowNetting(0.5), at)
-    # Flat at 0.5; a new position is opened by 1.0.
+    # Flat at 0.5; a new position is opened by 15.0.
     tell = broker.tell
-    broker.tell = lambda second: tell(second) if second != 1.0 else (setattr(broker, "net", -2.0), tell(second))
-    pressed(broker, {0: [HALT], 1: [RESUME], 2: [{**HALT, "id": "h-2"}]})
-    check("a new position is closed at once", at == [(0, 77), (1.0, 78)] and broker.net == 0, at)
+    broker.tell = lambda second: tell(second) if second != 15.0 else (setattr(broker, "net", -2.0), tell(second))
+    replies = pressed(broker, {0: [HALT], 28: [RESUME], 30: [{**HALT, "id": "h-2"}]})
+    check("a new position is closed at once", at == [(0, 77), (15.0, 78)] and broker.net == 0 and not replies["r"]["halted"], (at, replies))
 
     at = []
     broker = told(SlowNetting(99), at)
@@ -970,12 +1119,6 @@ def test_a_close_that_rests_and_is_not_known_any_more_still_holds_the_next():
 
 
 def test_what_a_resume_leaves_behind_ends_with_the_position():
-    elsewhere = {"login": 1, "server": "Elsewhere"}
-    broker = SlowNetting(99)
-    replies = pressed(broker, {0: [HALT], 1: [RESUME, {**HALT, "id": "h-2", "accounts": [elsewhere]}], 2: [a_close("c")], 7: [a_close("d")]}, seconds=5)
-    check("a close by hand is refused beside the sweep's", "already closing" in replies["c"].get("error", ""), replies["c"])
-    check("but no longer than that one may take", replies["d"]["retcode"] == 10009, replies["d"])
-
     s = latched_session(FakeBroker(), None)
     key = (1, "x", False, SYMBOL, 0)
     s.kill.closing[key] = kill_module.Close(0, (0, 2.0), 0.0, tries=4, position=77, resumed=True)
@@ -1036,12 +1179,12 @@ def test_a_close_quantick_asked_for_holds_back_only_the_sweep_and_not_for_long()
         broker.tell = lambda second, tell=broker.tell: tell(second) if second != opened else (setattr(broker, "net", net), tell(second))
         pressed(broker, {0: [HALT]}, 12)
         check(f"halted, flat, {net} opened after {opened} s: no wait of six", [second for second, _ in at] == [0, closed] and broker.net == 0, at)
-    for half in (6, 7, 10):
+    for half in (6, 8):
         at = []
         broker = told(SlowNetting(0.5), at)
         broker.order_send = lambda trade, real=broker.order_send: real({**trade, "volume": 1.0})
-        pressed(broker, {0: [HALT], 1: [RESUME], half: [{**HALT, "id": "h-2"}]}, half // 2 + 1)
-        check(f"half filled, resumed, halted after {half / 2} s: closed as soon as before", [second for second, _ in at] == [0, *([half / 2] if half > 6 else [])], at)
+        pressed(broker, {0: [HALT], 1: [RESUME], half: [{**HALT, "id": "h-2"}]}, 6)
+        check(f"half filled, halted again after {half / 2} s: the rest waits as with one halt", [second for second, _ in at] == [0, 4.0], at)
     broker, at = SlowNetting(99), []
     pressed(told(broker, at), {0: [a_close(), HALT]}, 34)
     check("asked for and never filled: 3, 6, then 12", [second for second, _ in at] == [0, 3, 9, 21, 33], at)
@@ -1225,8 +1368,11 @@ def test_a_resume_forgets_every_account():
     broker = FakeBroker()
     s = latched_session(broker, None)
     s.answer({"type": "halt", "id": "h-1", "accounts": [HERE, THERE]})
-    s.answer({"type": "resume", "id": "r-1"})
+    s.pump()
     another(broker)
+    again(s)
+    rested(s)
+    s.answer({"type": "resume", "id": "r-1"})
     broker.positions = [held(77)]
     s.answer({"type": "halt", "id": "h-2", "accounts": [HERE]})
     s.pump()
