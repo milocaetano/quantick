@@ -123,6 +123,48 @@ fn no_python_behind(program: &str, code: Option<i32>) -> bool {
     )
 }
 
+/// Split a bridge command's arguments (the program already taken off) into the
+/// interpreter flags, the script and the script's own arguments.
+///
+/// The script is the first argument that neither starts with `-` nor is the
+/// value of the flag before it (`-X dev`, `-W ignore`,
+/// `--check-hash-based-pycs default`). `None` when that names no script file:
+/// no such argument, `-m`, `-c`, `-`, `--`, or a long flag not listed here,
+/// whose value could pass for the script.
+#[must_use]
+pub fn split_bridge_arguments(args: &[String]) -> Option<(&[String], &str, &[String])> {
+    let mut at = 0;
+    loop {
+        let arg = args.get(at)?.as_str();
+        if !arg.starts_with('-') {
+            return Some((&args[..at], arg, &args[at + 1..]));
+        }
+        at += 1 + usize::from(flag_takes_next(arg)?);
+    }
+}
+
+/// Whether the interpreter `flag` takes the next argument as its value; `None`
+/// when no script can be told after it. Short flags may be joined (`-uX dev`)
+/// and may carry their value (`-Xdev`), as Python reads them.
+fn flag_takes_next(flag: &str) -> Option<bool> {
+    if flag == "--check-hash-based-pycs" {
+        return Some(true);
+    }
+    let letters = flag.strip_prefix('-')?;
+    if letters.is_empty() || letters.starts_with('-') {
+        return None;
+    }
+    // The `py` launcher's version choice: `-3`, `-3.12`, `-V:3.12`.
+    if letters.starts_with(|c: char| c.is_ascii_digit()) || letters.starts_with("V:") {
+        return Some(false);
+    }
+    match letters.find(['c', 'm', 'W', 'X']) {
+        None => Some(false),
+        Some(at) if letters[at..].starts_with(['c', 'm']) => None,
+        Some(at) => Some(at + 1 == letters.len()),
+    }
+}
+
 /// Find the bridge script named by `arg`, looking beside the executable and
 /// then in `roots` in order.
 ///
@@ -482,14 +524,16 @@ impl<'a> BridgeLauncher<'a> {
         // attempts will fix.
         let roots = default_search_roots();
         let mut args: Vec<String> = extra.to_vec();
-        if let Some(first) = args.first_mut() {
-            match resolve_script(first, &roots) {
-                Some(found) => *first = found.to_string_lossy().into_owned(),
-                None => {
-                    report_missing_script(first, &roots, sup).await;
-                    return None;
-                }
-            }
+        if !extra.is_empty() {
+            let Some((flags, script, _)) = split_bridge_arguments(extra) else {
+                report_no_script_named(sup).await;
+                return None;
+            };
+            let Some(found) = resolve_script(script, &roots) else {
+                report_missing_script(script, &roots, sup).await;
+                return None;
+            };
+            args[flags.len()] = found.to_string_lossy().into_owned();
         }
         Some(Self {
             symbol,
@@ -710,6 +754,27 @@ impl<'a> BridgeLauncher<'a> {
         );
         notice
     }
+}
+
+/// Say that `bridge_command` names no script file, in the log and on the chart,
+/// where it stays until a bridge started by hand connects. The command itself is
+/// not quoted: configuration evidence redacts it.
+async fn report_no_script_named(sup: &Supervision) {
+    warn!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "MT5_BRIDGE_NO_SCRIPT_NAMED",
+        symbol = %sup.symbol,
+        action = "wait_for_manual_bridge",
+        "bridge_command names no script file; not starting a bridge"
+    );
+    let notice = FeedNotice::attention(
+        "The MetaTrader bridge command names no script",
+        "Write bridge_command in your configuration as the interpreter, its flags, then the \
+         script file (not -m or -c), and restart quantick.",
+    );
+    sup.latch.raise(Some(notice.clone()), None);
+    let _ = sup.notices.send(notice).await;
 }
 
 /// Say where the bridge script was looked for, in the log and on the chart,

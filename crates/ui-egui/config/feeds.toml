@@ -310,9 +310,9 @@ side_source = "tick_rule"
 # two. It waits a few seconds first, so a bridge you already started by hand —
 # or the Expert Advisor sitting on a chart — is left alone and used instead.
 #   bridge_autostart — set false to always start the bridge yourself.
-#   bridge_command   — program plus arguments; --symbol/--host/--port are
-#                      appended from the running feed. Resolved against
-#                      quantick's working directory.
+#   bridge_command   — program, its flags, the script (looked for beside
+#                      quantick, then from the working directory up), then the
+#                      script's arguments; --symbol/--host/--port are appended.
 bridge_autostart = true
 bridge_command = ["python", "bridge/mt5/quantick_bridge.py"]
 
