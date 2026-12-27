@@ -176,11 +176,14 @@ impl State {
         Some(format!("{n} error{}", if n == 1 { "" } else { "s" }))
     }
     /// What saving a source with an error does to its charts; `None` on no
-    /// chart. Only the text tells a strategy that does not load, so where it
-    /// leaves a doubt both outcomes are said.
+    /// chart. A strategy, before the save or after it, keeps no older version.
+    /// Only the text tells one that does not load, so where it leaves a doubt
+    /// both outcomes are said.
     fn saved_broken(&self, charts: Charts) -> Option<&'static str> {
-        let was = self.strategy == Some(true);
-        let says = match (was, self.editor().text().contains("strategy")) {
+        let editor = self.editor();
+        let checked = self.strategy == Some(true);
+        let [text, file] = [&*editor.text(), editor.on_file()].map(|it| it.contains("strategy"));
+        let says = match (checked, text || (file && !checked)) {
             _ if charts.on == 0 => return None,
             _ if charts.stopped == charts.on => "It stays stopped on its charts.",
             (true, true) => "It stops on its charts.",

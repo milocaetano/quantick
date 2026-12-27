@@ -593,6 +593,16 @@ fn a_broken_source_is_said_to_stop_or_stay_as_its_charts_do() {
         state.strategy = Some(was);
         assert_eq!(state.at_stake(charts), ["It has 1 error.", asked]);
     }
+    // A strategy on file, checked clean as an indicator and broken before a save.
+    let (mut state, mut library) = typed_and_checked("strategy(", None);
+    action(&mut state, &mut library, ScriptEditorAction::Save);
+    for (at, text, error) in [(2000, "plot(", None), (3000, "plot(;", Some("line 1: no"))] {
+        typed(&mut state, &mut library, text);
+        let (revision, document, _) = due(&mut state, at);
+        complete(&mut state, revision, document, error);
+    }
+    assert_eq!(state.at_stake(ON_TWO), ["It has 1 error.", doubt]);
+
     let one = "The last version that worked stays on 1 chart. Stopped with an error on 1 chart.";
     for (charts, footer) in [
         (ON_TWO, keeps),
