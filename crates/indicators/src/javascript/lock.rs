@@ -304,7 +304,11 @@ impl LockScript {
                 &["side", "quantity", "entry", "stops"],
                 |position| position_json(position.as_ref()),
             ),
-            "orders": scalar(&ask.orders, |orders| orders.iter().map(order_json).collect()),
+            "orders": fields(
+                &ask.orders,
+                &["side", "quantity", "price", "stops"],
+                |orders| orders.iter().map(order_json).collect(),
+            ),
             "closing": scalar(&ask.closing, |closing| json!(closing)),
             "day": fields(
                 &ask.day,
@@ -496,13 +500,13 @@ fn trimmed(text: &str, ask: &LockAsk) -> Result<Decimal, JsError> {
     Ok(quantity)
 }
 
-/// [`fields`] of a number, a text or a list.
+/// [`fields`] of a number or a text.
 fn scalar<T>(fact: &Fact<T>, json: impl FnOnce(&T) -> Value) -> Value {
     fields(fact, &[], json)
 }
 
 /// `fact` as the script reads it. The prelude makes one that is not known stop
-/// the script, also at each of the `fields` it would have.
+/// the script, also at each of the `fields` it, or an item of it, would have.
 fn fields<T>(fact: &Fact<T>, fields: &[&str], json: impl FnOnce(&T) -> Value) -> Value {
     match fact {
         Ok(known) => json(known),
@@ -529,10 +533,24 @@ fn bars_json(read: &BarsRead, bars: &BTreeMap<String, Fact<Vec<LockBar>>>) -> Va
             &missing
         }
     };
-    scalar(known, |known| {
+    fields(known, &BAR_FIELDS, |known| {
         (known.iter().rev().take(read.bars)).map(bar_json).collect()
     })
 }
+
+/// What [`bar_json`] writes.
+const BAR_FIELDS: [&str; 10] = [
+    "time",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "buyVolume",
+    "sellVolume",
+    "forming",
+    "gap",
+];
 
 fn bar_json(LockBar { bar, forming, gap }: &LockBar) -> Value {
     json!({
@@ -558,7 +576,7 @@ fn position_json(position: Option<&LockPosition>) -> Value {
         "side": side(position.side),
         "quantity": decimal(position.quantity),
         "entry": decimal(position.entry),
-        "stops": scalar(&position.stops, |stops| stops_json(stops)),
+        "stops": fields(&position.stops, &["quantity", "price"], |stops| stops_json(stops)),
     })
 }
 

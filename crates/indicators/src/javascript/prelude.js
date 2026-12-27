@@ -378,7 +378,8 @@ function strategy(title, options) {
 // A lock reads nothing but its question. What a script over bars reads is
 // taken away, so touching it stops the lock instead of reading as empty or flat.
 function __onlyTheQuestion() {
-  const none = (name) => __stops("a lock has no `" + name + "` of its own: read the bars from its question, such as ask.bars");
+  const none = (name, fields = []) =>
+    __stops("a lock has no `" + name + "` of its own: read its question, such as ask.bars or ask.position", fields);
   open = none("open");
   high = none("high");
   low = none("low");
@@ -390,7 +391,9 @@ function __onlyTheQuestion() {
   time = none("time");
   poc = none("poc");
   cvd = none("cvd");
-  state = position = fills = draw = undefined;
+  position = none("position", ["side", "quantity", "entry"]);
+  fills = none("fills");
+  state = draw = undefined;
 }
 
 function lock(title, reads, answer) {
@@ -793,8 +796,10 @@ const __missing = new Map();
 let __trap = null;
 
 // An object that stops the script whichever way it is used as a number, a
-// text or a list, so using it can never come out as "allowed".
-function __stops(why) {
+// text or a list, so using it can never come out as "allowed". The `fields` the
+// real value has, or its items do, stop it too, and so does a first item: as
+// its own, so a copy, a walk or a flattened list cannot lose them.
+function __stops(why, fields) {
   if (__trap === null) {
     const stop = {
       get() {
@@ -809,17 +814,15 @@ function __stops(why) {
   }
   const value = Object.create(__trap);
   __missing.set(value, why);
+  for (const key of [0, ...fields]) Object.defineProperty(value, key, { get: () => __fail(why), enumerable: true });
   return value;
 }
 
-// A fact the host does not know: `{ unknown: why }`. The `fields` the known
-// fact has, and a first item, stop the script too as its own, so a copy or a
-// walk over what it holds cannot lose them.
+// A fact the host does not know: `{ unknown: why }`, and `__stops` for the rest.
 function __unknown(name, { unknown, fields }) {
   const why = name + " is not known: " + unknown + ". Check " + name + ".unknown before using it";
-  const fact = __stops(why);
+  const fact = __stops(why, fields);
   fact.unknown = unknown;
-  for (const key of [0, ...fields]) Object.defineProperty(fact, key, { get: () => __fail(why), enumerable: true });
   return Object.freeze(fact);
 }
 

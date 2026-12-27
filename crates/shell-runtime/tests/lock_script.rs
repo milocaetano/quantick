@@ -388,6 +388,14 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         ("ask.orders[499]", "ask.orders"),
         ("Object.values(ask.orders).length > 1", "ask.orders"),
         (
+            "[ask.orders].flat().some((order) => order.quantity > 1)",
+            "ask.orders",
+        ),
+        (
+            "Object.values(ask.bars).flat().filter((bar) => bar.gap).length > 5",
+            "ask.bars[\"1m\"]",
+        ),
+        (
             "(() => { for (const at in ask.orders) if (ask.orders[at].quantity > 0) return true; })()",
             "ask.orders",
         ),
@@ -779,8 +787,8 @@ fn a_lock_that_does_not_load_says_why() {
         ("lock('x', {}, () => { footprint; });", "footprint is not"),
         ("lock('x', {}, () => { throw new Error('no'); });", "no"),
         (
-            "lock('x', {}, () => { if (position.quantity > 0) return; });",
-            "of undefined",
+            "lock('x', {}, () => { if (position?.quantity > 0) return; });",
+            "a lock has no `position` of its own",
         ),
         ("lock('x', {}, () => { state.n = 1; });", "of undefined"),
         (

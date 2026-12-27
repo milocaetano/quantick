@@ -411,8 +411,8 @@ declare const ta: {
  * take a list of numbers.
  *
  * It answers nothing, or exactly one of the shapes in `LockAnswer`. Anything
- * else is a fault, not an answer: another shape, a list, `null`, an empty
- * sentence, or a `trim` that is not above zero, is more than `ask.quantity` or,
+ * else is a fault, not an answer: another shape, a list, `null`, a
+ * sentence without a letter or a digit, or a `trim` that is not above zero, is more than `ask.quantity` or,
  * where `ask.step` is known, is not a whole number of it. A sentence is cut at
  * 200 characters. Always write `return { ... }`: `(ask) => { refuse: "no" }`
  * and a `return` alone on its line are JavaScript for answering nothing.
@@ -428,10 +428,11 @@ declare const ta: {
  * `{ unknown: "why" }` instead, never 0 or an empty list: check `.unknown`
  * first. Calculating with it, or reading a field or an item of it, stops the
  * lock with a sentence that names it, which is a fault; a `try` hides it. What
- * only compares or asks for the kind of value cannot stop it: `===`, `switch`,
- * `includes`, `typeof`, `Array.isArray`, `Number.isInteger`, `Object.keys` and
- * `if (fact)`. Nor can a name this file does not have, which is `undefined`,
- * or an item past the first 500. Do not decide with those alone.
+ * only compares, counts or asks for the kind of value cannot stop it: `===`,
+ * `switch`, `includes`, a `Set`, `typeof`, `Array.isArray`, `Number.isFinite`
+ * and the like, `Object.keys`, `flat`, which keeps an unknown list as one item,
+ * and `if (fact)`. Nor can a name this file does not have, which is
+ * `undefined`, or an item past the first 500. Do not decide with those alone.
  */
 declare function lock(
   title: string,
