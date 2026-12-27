@@ -458,6 +458,32 @@ async fn a_failed_history_fetch_is_logged_and_answered_with_an_empty_page() {
     rest.abort();
 }
 
+/// A short silence the venue asks for delays the older page and does not empty
+/// it: a history run gives up after a few empty ones.
+#[tokio::test]
+async fn load_older_waits_out_a_short_silence() {
+    // The opening's own older page is refused, which starts the silence.
+    let refusals = std::sync::atomic::AtomicU32::new(1);
+    let (rest_url, rest) = venue(move |from| match from {
+        None => opening_page(),
+        Some(_) if refusals.swap(0, std::sync::atomic::Ordering::Relaxed) == 1 => {
+            response("429 Too Many Requests", RATE_LIMITED)
+        }
+        Some(from) => page_of(from..from + 1_000),
+    })
+    .await;
+    let (_drop_first, first_dropped) = oneshot::channel();
+    let (url, socket) = quiet_socket(first_dropped).await;
+    let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
+    assert_eq!(host.backfill().await.len(), 1_000);
+
+    let page = host.load_older().await;
+    assert_eq!(ids(&page), (0..1_000).collect::<Vec<_>>());
+    host.stop().await;
+    socket.abort();
+    rest.abort();
+}
+
 /// An execution a whole admission window behind the newest the session holds
 /// cannot be checked against what the chart already counted, so it stays off
 /// the tape. The transport is up and the tape keeps moving: the chart is fed.
