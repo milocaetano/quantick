@@ -19,6 +19,9 @@ use quantick_ui_model::strategy_describe::conversation::Provider as _;
 fn emit(rendered: Result<String, impl std::fmt::Display>) {
     use std::io::Write as _;
 
+    // A windowed build starts with no console, even when typed in a shell.
+    // Only here: a window attached to that shell would end with it.
+    quantick_platform::console::attach_parent();
     let markdown = match rendered {
         Ok(markdown) => markdown,
         Err(error) => {

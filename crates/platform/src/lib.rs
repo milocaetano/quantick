@@ -4,7 +4,8 @@
 //! error box when no window can carry the words. The sound device
 //! is the other native surface the shell layer needs: [`sound`] beeps and plays clips.
 //! [`ClientProbe`] reads the root window's client area and [`folders`] names
-//! the user's well-known folders. [`letter_held`] reads one key.
+//! the user's well-known folders. [`console`] prints into the shell that started
+//! a windowed build. [`letter_held`] reads one key.
 //! [`thread_cpu_time`] reads how long another
 //! thread has run.
 //!
@@ -20,6 +21,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod client_area;
+pub mod console;
 pub mod dialog;
 #[cfg(windows)]
 mod dpi;

@@ -7,6 +7,12 @@
 //! can be switched live from the chart. Frame time and feed lag are surfaced
 //! on screen and in structured logs.
 
+// A release build opens no console window; debug, test and harness builds do.
+#![cfg_attr(
+    all(windows, not(debug_assertions), not(test), not(feature = "harness")),
+    windows_subsystem = "windows"
+)]
+
 #[cfg(test)]
 #[path = "../../engine/tests/support/seventh_bar.rs"]
 mod bar_extension_fixture;

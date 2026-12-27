@@ -26,7 +26,8 @@ gives an address to use in `ln <that address> + <frame address> - <the report's 
 2. Wait for the "Release" run to finish: `gh run list --workflow release.yml`.
 3. Review the draft under the repository's Releases page (`gh release view v0.1.0`):
    the zip, the installer, each `.sha256` (`Get-FileHash <file> -Algorithm SHA256` must match),
-   and the generated notes. Install it and start Quantick once.
+   and the generated notes. Install it and start Quantick once: no console window
+   opens, and the run's log is in `Documents/Quantick/logs`.
 4. Publish: `gh release edit v0.1.0 --draft=false`. A failed run can be re-run; it finds the draft by tag and uploads over it, and stops if the tag is already published. To discard: `gh release delete v0.1.0`,
    then `git push origin :refs/tags/v0.1.0`.
 

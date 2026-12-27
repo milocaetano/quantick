@@ -159,10 +159,15 @@ jobs:
             if ($runtime) { throw "$exe needs the VC++ runtime: $runtime" }
             # A backtrace finds the symbols by the file name the executable records.
             $pdb = $exe.Replace("-", "_").Replace(".exe", ".pdb")
-            if (-not ((& $dumpbin /nologo /headers "$root/$exe") -match [regex]::Escape($pdb))) { throw "$exe does not name $pdb" }
+            $headers = & $dumpbin /nologo /headers "$root/$exe"
+            if (-not ($headers -match [regex]::Escape($pdb))) { throw "$exe does not name $pdb" }
+            # 2 opens no console window; 3 is a console program.
+            $subsystem = if ($exe -eq "quantick-app.exe") { "2 subsystem (Windows GUI)" } else { "3 subsystem (Windows CUI)" }
+            if (-not ($headers -match "^\s*$([regex]::Escape($subsystem))")) { throw "$exe is not marked '$subsystem'" }
           }
 
-          $printed = & "$root/quantick-app.exe" --version
+          # Piped, because PowerShell does not wait for a windowed program otherwise.
+          $printed = (& "$root/quantick-app.exe" --version | Out-String).Trim()
           if ($printed -ne "quantick-app $env:VERSION $env:GITHUB_SHA") { throw "unexpected --version output: $printed" }
       - name: Check the installer
         timeout-minutes: 10

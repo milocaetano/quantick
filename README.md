@@ -91,7 +91,7 @@ The first build is long: many crates and a large graphics stack. On Ubuntu, firs
 sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 ```
 
-A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested.
+A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested. On Windows a release build opens no console: its log is in `Documents/Quantick/logs`.
 
 If no data arrives (Binance refuses some countries), open on Hyperliquid: set `QUANTICK_DEFAULT_FEED` to `hyperliquid` and `QUANTICK_DEFAULT_SYMBOL` to `BTC`.
 

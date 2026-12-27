@@ -452,6 +452,7 @@ impl SupervisedProcess {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        crate::hide_console(cmd.as_std_mut());
 
         let mut child = cmd.spawn().map_err(|source| PluginError::Launch {
             plugin_id: manifest.id.clone(),

@@ -622,6 +622,7 @@ impl<'a> BridgeLauncher<'a> {
             // can show.
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        quantick_feed_plugin::hide_console(command.as_std_mut());
         command
     }
 
