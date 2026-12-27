@@ -73,6 +73,6 @@ The in-memory safety budgets are 500,000 liquidity runs, 1,000,000 aggression re
 | `QUANTICK_LOG_FORMAT` | `text` | Set to `json` for newline-delimited JSON diagnostic logs on stderr and in the run's log file. |
 | `RUST_LOG` | `quantick=info` | Standard tracing filter; for example, use `quantick=debug` for deeper diagnostics. |
 
-Each run also writes its log to `Documents/Quantick/logs/quantick-<start>-<pid>.log`, and a panic adds `crash-<start>-<pid>.txt` beside it. The newest ten of each are kept, and `QUANTICK_DATA_DIR` moves the folder.
+Each run also writes its log to `Documents/Quantick/logs/quantick-<start>-<pid>.log`, and a panic adds `crash-<start>-<pid>.txt` beside it. A log past 50 MiB goes on in `quantick-<start>-<pid>.2.log` and so on, of which the newest three stay. The logs of the newest ten runs are kept, as are the newest ten crash reports, and `QUANTICK_DATA_DIR` moves the folder.
 
 JSON logs include stable fields such as `schema_version`, `event_code`, symbol, connection generation, update IDs, recovery action and health counters so synchronization and coverage gaps can be investigated without inferring state from prose.

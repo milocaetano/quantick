@@ -62,7 +62,7 @@ pub(crate) struct RunLog {
     file: File,
     part: Arc<AtomicU32>,
     max_part_bytes: u64,
-    /// Bytes given to the open part.
+    /// Bytes written to the open part.
     written: u64,
 }
 
@@ -192,8 +192,11 @@ impl RunLog {
         if self.written > 0 && self.written.saturating_add(bytes) > self.max_part_bytes {
             self.next_part();
         }
-        let _ = self.file.write_all(line);
-        self.written = self.written.saturating_add(bytes);
+        // A lost line fills nothing: on a full disk it must not bring on the
+        // new part that deletes an old one.
+        if self.file.write_all(line).is_ok() {
+            self.written = self.written.saturating_add(bytes);
+        }
     }
 
     /// Open the next part and delete those too old to keep. When it cannot be
