@@ -55,7 +55,7 @@ pub(crate) struct Window {
     holding: bool,
     /// The window's own question took the keyboard from the panel.
     behind: bool,
-    /// The mouse went down on the panel and is not up yet.
+    /// The mouse went down on a button of the panel and is not up yet.
     pressing: bool,
     /// It went up with the pointer off the panel, so it pressed nothing.
     dragged_out: bool,
@@ -88,28 +88,8 @@ impl super::View<Model> for View {
         let over = at.is_some_and(|at| panel.rect.contains(at));
         let top = at.and_then(|at| ctx.layer_id_at(at));
         let covered = top.is_some_and(|top| top != panel.layer_id);
-        // A press on the panel keeps the keys until it ends, wherever the
-        // pointer goes: one frame may hold the click, the move away and a key.
-        let presses: Vec<_> = ctx.input(|input| {
-            let presses = input.events.iter().filter_map(|event| match event {
-                egui::Event::PointerButton { pos, pressed, .. } => Some((*pos, *pressed)),
-                _ => None,
-            });
-            presses.collect()
-        });
-        let on_panel = |at| panel.rect.contains(at) && ctx.layer_id_at(at) == Some(panel.layer_id);
-        let pointer_on_panel = at.is_some_and(on_panel);
-        let ends = ctx.input(|input| !input.pointer.any_down()) && presses.is_empty();
-        let mut pressing = window.pressing && !ends;
-        let mut pressed = pressing;
-        for (at, down) in presses {
-            window.dragged_out |= pressing && !down && !pointer_on_panel;
-            pressing = down && on_panel(at);
-            pressed |= pressing;
-        }
-        window.pressing = pressing;
-        let pressed = pressed && on_screen;
-        if pressed || owns_keys(on_screen, state.asking(), focused, over, covered) {
+        let owned = owns_keys(on_screen, state.asking(), focused, over, covered);
+        if window.presses_button_here(ctx, on_screen) || owned {
             let (typed, keys) = hold_keys(ctx);
             // The kill switch fires while typing, and its Ctrl+K never edits.
             let (kill, typed): (Vec<_>, Vec<_>) = typed.into_iter().partition(trips_kill);
@@ -119,6 +99,56 @@ impl super::View<Model> for View {
         } else if ctx.input(|input| input.events.iter().any(releases_button)) {
             window.holding = false;
         }
+    }
+}
+
+impl Window {
+    /// Whether this frame holds a press on a button of the panel, which keeps
+    /// the keys until it ends, wherever the pointer goes: one slow frame may
+    /// hold the click, the move away and a key.
+    fn presses_button_here(&mut self, ctx: &egui::Context, on_screen: bool) -> bool {
+        let Some(painted) = self.painted.as_ref().filter(|_| on_screen) else {
+            (self.pressing, self.dragged_out) = (false, false);
+            return false;
+        };
+        let (layer, panel) = (painted.panel.layer_id, painted.panel.rect);
+        let presses: Vec<_> = ctx.input(|input| {
+            let presses = input.events.iter().filter_map(|event| match event {
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    ..
+                } => Some((*pos, *pressed)),
+                _ => None,
+            });
+            presses.collect()
+        });
+        let (at, down) =
+            ctx.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        let on_panel = |at| panel.contains(at) && ctx.layer_id_at(at) == Some(layer);
+        let on_button = |at| {
+            // The panel's edge and the scroll bars are dragged on purpose.
+            let clicks = |widget: &egui::WidgetRect| {
+                let sense = widget.sense;
+                let button = sense.senses_click() && !sense.senses_drag();
+                widget.enabled && button && widget.interact_rect.contains(at)
+            };
+            let hit = |last: &egui::ViewportState| {
+                let widgets = last.prev_pass.widgets.get_layer(layer).enumerate();
+                let mut own = widgets.filter(|(order, _)| painted.widgets.contains(order));
+                own.any(|(_, widget)| clicks(widget))
+            };
+            on_panel(at) && ctx.viewport(hit)
+        };
+        self.pressing &= down || !presses.is_empty();
+        let mut held = self.pressing;
+        for (press, down) in presses {
+            self.dragged_out |= self.pressing && !down && !at.is_some_and(on_panel);
+            self.pressing = down && on_button(press);
+            held |= self.pressing;
+        }
+        held
     }
 }
 

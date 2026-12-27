@@ -186,6 +186,30 @@ fn no_order_key_passes_a_press_that_ends_over_the_chart() {
     }
 }
 
+/// A drag of the panel's edge let go over the chart presses no button: the
+/// next order key is the chart's.
+#[test]
+fn a_dragged_edge_leaves_the_order_keys_to_the_chart() {
+    let mut panel = Panel::typed(HIGH_LINE);
+    let id = egui::Id::unique((panel.ctx.viewport_id(), "script_panel"));
+    let rect = crate::dock::panel_rect(&panel.ctx, id).expect("the panel");
+    panel.frame(press_at(rect.left_center(), true));
+    // Past the widest it goes.
+    let chart = egui::pos2(150.0, rect.center().y);
+    panel.frame(vec![egui::Event::PointerMoved(chart)]);
+    panel.frame(press_at(chart, false));
+    let wider = crate::dock::panel_rect(&panel.ctx, id).expect("the panel");
+    assert!(
+        wider.width() > rect.width() && !wider.contains(chart),
+        "{wider:?}"
+    );
+    let mut expected = fired(&panel.app);
+    panel.key(egui::Key::B, SHIFT);
+    expected.push("trade.order.placed buy".to_owned());
+    assert_eq!(fired(&panel.app), expected);
+    assert_eq!(panel.text(), HIGH_LINE);
+}
+
 /// A control with the keyboard that leaves or dims hands it to the source of
 /// the script now open, so no order key passes and the next letter is typed.
 #[test]
