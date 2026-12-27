@@ -15,6 +15,39 @@ fn ended_bridge() -> ExecBridge {
     bridge
 }
 
+/// Not a test: the running bridge of the one below, until its input ends.
+#[test]
+#[ignore = "started by a_bridge_is_ended_with_its_owner_but_not_by_a_panic"]
+fn runs_until_its_input_ends() {
+    let _ = std::io::stdin().read_line(&mut String::new());
+    println!("ended by itself");
+}
+
+#[test]
+fn a_bridge_is_ended_with_its_owner_but_not_by_a_panic() {
+    for panics in [false, true] {
+        let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--ignored", "--nocapture", "runs_until_its_input_ends"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("the test binary starts");
+        let (input, mut output) = (child.stdin.take(), child.stdout.take().expect("piped"));
+        let bridge = ExecBridge { child };
+        let owner = std::thread::spawn(move || {
+            let _bridge = bridge;
+            if panics {
+                std::panic::resume_unwind(Box::new("the app crashed"));
+            }
+        });
+        assert_eq!(owner.join().is_err(), panics);
+        drop(input);
+        let mut said = String::new();
+        std::io::Read::read_to_string(&mut output, &mut said).expect("its output");
+        assert_eq!(said.contains("ended by itself"), panics, "{said}");
+    }
+}
+
 #[test]
 fn a_bridge_that_exited_is_not_running() {
     assert!(!ended_bridge().running());

@@ -788,6 +788,35 @@ answered `{"type":"reply","id":…,"retcode":null,"durable":true,"halted":true}`
 with the process). `resume` is answered `"halted":false`, or `"halted":true`
 with an `error` when the file could not be removed.
 
+#### When quantick dies
+
+Without a latch the bridge ends with quantick. Latched, and quantick gone
+without ending it, it is left behind: it goes on with step 2, dials nobody and
+takes no request. Its log lines are dropped; the terminal's history shows its
+closes by their comment, `quantick kill switch`. It ends when:
+
+- every account the halt names was seen with no own order or position for 12
+  seconds;
+- the halt file is gone, looked at before each send;
+- the terminal has been closed for 30 seconds; it is never started again;
+- a bridge with its quantick is there for the same account and magic, also one
+  with another halt file.
+
+Closing quantick normally still ends its bridge, latched or not.
+
+Only one of the two may send. A file per account, server and magic in
+`%LOCALAPPDATA%\Quantick\bridge` says which, by system locks. A bridge with its
+quantick holds a lock for as long as it runs, and does nothing else for another
+bridge: two of them on one account do not know of each other. One left behind
+sends nothing once such a lock is held, and writes down when it sends a close.
+
+The next bridge starts as if alone, unless that close was sent less than 12
+seconds ago. Until then it counts as its own: the sweep waits for it, and a
+`close` for that position is refused as one beside the sweep's, latched or not.
+A bridge left behind that hangs in the middle of a send is ended after 12
+seconds. If the file cannot be used, a bridge with its quantick goes on without
+it, and one left behind ends.
+
 ### reply (bridge → quantick)
 
 ```json

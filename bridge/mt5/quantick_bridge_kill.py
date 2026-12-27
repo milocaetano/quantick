@@ -99,6 +99,29 @@ class KillSwitch:
         self.cancel_fails: dict[str, int] = {}
         # By ticket, since when an order is listed though its cancel was taken.
         self.cancelled: dict[int, float] = {}
+        # Where bridges left behind by a dead quantick are met; None: nowhere.
+        self.place = None
+
+    def meet(self, here: dict) -> bool:
+        """Tell a bridge left behind that this one is here: it ends. False
+        while that one is in the middle of a send."""
+        return self.place is None or self.place.take((here["login"], here["server"], self.magic))
+
+    def handover(self) -> bool:
+        """Whether a close by a bridge left behind may still fill."""
+        return self.place is not None and time.monotonic() < self.place.until
+
+    def inherit(self, book: tuple, positions) -> None:
+        """Hold what it may be closing as if this bridge had sent that close."""
+        if not self.handover():
+            return
+        since = self.place.until - UNSEEN_REST_S
+        for position in positions:
+            known = self.closing.get(close_key(book, position))
+            if int(position.magic) == self.magic and (known is None or known.since < since):
+                # Three in a row: that is its longest wait.
+                left = Close(0, shape_of(position), since, tries=3, position=int(position.ticket))
+                self.closing[close_key(book, position)] = left
 
     def refresh(self) -> None:
         if (self.latched and not self.unread) or not self.path or not (self.unread or os.path.exists(self.path)):
@@ -184,7 +207,7 @@ class KillSwitch:
         """Why a request may not run while latched, or `None` when it may:
         no entry, no order price move, no held stop loosened, removed or
         moved on a side it cannot name, no close beside the sweep's own."""
-        if self.latched and self.sweep_closes(closes):
+        if (self.latched or self.handover()) and self.sweep_closes(closes):
             return f"{HALTED}: the kill switch is already closing this position, wait for it - not executed"
         if not self.latched or kind not in ("submit", "modify", "sltp"):
             return None
@@ -206,11 +229,13 @@ class KillSwitch:
             return f"{HALTED}: the kill switch is latched; a stop may only move toward the price - not executed"
         return None
 
-    @staticmethod
-    def names(terminal, request: dict) -> tuple | None:
+    def names(self, terminal, request: dict) -> tuple | None:
         """The `close_key`, shape and ticket of the position a `close` is for."""
         ticket = request.get("position")
         book, found = book_of(terminal), terminal.positions_get(ticket=ticket) if type(ticket) is int else None
+        if book and found:
+            self.meet({"login": book[0], "server": book[1]})
+            self.inherit(book, found)
         return (close_key(book, found[0]), shape_of(found[0]), ticket) if book and found else None
 
     def sweep_closes(self, named: tuple | None) -> bool:
@@ -252,7 +277,10 @@ class KillSwitch:
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
         if self.unsaved:
             self.save()
-        here, read_at = account_of(terminal), time.monotonic()
+        here = account_of(terminal)
+        if here is not None and not self.meet(here):
+            return
+        read_at = time.monotonic()
         all_orders, all_positions = terminal.orders_get(), terminal.positions_get()
         if all_orders is None or all_positions is None:
             log("EXEC_KILL_SWITCH_READ_FAILED", mt5_error=str(terminal.last_error()), action="retry")
@@ -268,6 +296,7 @@ class KillSwitch:
         book = book_of(terminal)
         if book is None or book[:2] != (here["login"], here["server"]):
             return
+        self.inherit(book, all_positions)
         self.follow_closes(all_orders, all_positions, book)
         own = [p for p in all_positions if int(p.magic) == self.magic]
         open_now = {close_key(book, p) for p in own}
