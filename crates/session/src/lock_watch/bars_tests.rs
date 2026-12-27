@@ -63,12 +63,12 @@ fn the_bars_are_the_newest_of_a_fold_of_every_print() {
         let mut all: Vec<Bar> = trades.iter().filter_map(|t| builder.push(t)).collect();
         all.extend(builder.partial().cloned());
         for wanted in [1, 2, 5, 500] {
-            let bars = (prints(&trades, &[], None).bars(&read(interval, wanted))).expect("bars");
-            assert!(
-                bars.len() >= wanted.min(all.len() - 1),
-                "{interval} ms, {wanted} bars: only {}",
-                bars.len()
-            );
+            let bars = prints(&trades, &[], None).bars(&read(interval, wanted));
+            let Ok(bars) = bars else {
+                assert!(all.len() - 1 < wanted, "{interval} ms, {wanted} bars");
+                continue;
+            };
+            assert!(bars.len() >= wanted, "{interval} ms, {wanted} bars");
             assert!(bars.len() < all.len(), "the first bar may be cut: dropped");
             let newest = &all[all.len() - bars.len()..];
             assert!(
@@ -121,8 +121,9 @@ fn prints_that_hold_no_whole_bar_are_a_fact_not_known() {
         let why = missing.expect_err(name).to_string();
         assert_eq!(why, "the chart holds no whole bar of it yet", "{name}");
     }
-    let two = prints(&minutes(2), &[], None).bars(&read(MINUTE, 5));
-    assert_eq!(two.expect("what there is").len(), 1, "the script is told");
+    let two = prints(&minutes(3), &[], None).bars(&read(MINUTE, 5));
+    let why = two.expect_err("too few").to_string();
+    assert_eq!(why, "only 2 of the 5 bars it reads are there yet");
 }
 
 #[test]

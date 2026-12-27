@@ -14,8 +14,11 @@
 //! - **As it stood.** [`LockAsks::take`] runs before the next print is folded
 //!   in and keeps the chart's prints as they are then ([`bars::Prints`]), so
 //!   no script sees what came after the order.
-//! - **Every question leaves an answer**, one that could not be asked
-//!   included: it says why. [`MAX_WAITING`] orders wait at most.
+//! - **Every question heard leaves an answer**, one that could not be asked
+//!   included: it says why. [`MAX_WAITING`] orders wait at most. A tab closed
+//!   before the next tick takes its last questions with it.
+//! - **A change of the list holds from the next tick**: an order sent before it
+//!   in the same tick may be asked about or not.
 //! - **A lock that keeps running out of time is no longer asked**
 //!   ([`MAX_TIMEOUTS`]) until it is watched again: a script stuck inside the
 //!   engine holds a core and one of the few places the other locks load through.
@@ -173,7 +176,7 @@ impl LockWatch {
         &self.locks
     }
 
-    /// Watch `source`, known as `script`, from the next order on, with every
+    /// Watch `source`, known as `script`, from the next tick on, with every
     /// input at its default; one watched under that name already is replaced.
     ///
     /// # Errors
@@ -421,7 +424,7 @@ fn log(answered: &Answered) {
         words,
         missing = missing.join(","),
         micros = spent.map(|spent| u64::try_from(spent.as_micros()).unwrap_or(u64::MAX)),
-        "a watched lock was asked about an order that already went"
+        "a watched lock was asked about an order the account had already answered"
     );
 }
 

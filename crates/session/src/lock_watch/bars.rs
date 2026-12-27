@@ -40,11 +40,11 @@ impl Prints {
     }
 
     /// The newest bars of `read`, oldest first, the forming one last: at least
-    /// as many as it asks for when the prints reach that far.
+    /// as many as it asks for.
     ///
     /// # Errors
     ///
-    /// Why there is none: no print, or only the one bar they may begin inside.
+    /// The prints do not reach that far back, or hold no whole bar at all.
     pub fn bars(&self, read: &BarsRead) -> Fact<Vec<LockBar>> {
         let law = TimeBucketLaw::of(read.interval_ms)
             .ok_or_else(|| Missing::new("it is not a timeframe"))?;
@@ -67,6 +67,9 @@ impl Prints {
             return Err(Missing::new("the chart holds no whole bar of it yet"));
         }
         let forming = bars.len() - 1;
+        if let Some(why) = read.short_of(forming) {
+            return Err(why);
+        }
         Ok((bars.into_iter().enumerate().skip(1))
             .map(|(at, bar)| LockBar {
                 gap: self.gap_in(law, &bar),
