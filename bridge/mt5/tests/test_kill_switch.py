@@ -932,7 +932,7 @@ def test_a_resume_is_refused_until_nothing_is_open_and_none_may_still_open():
         freed = next((half / 2 for half in range(1, 60) if not replies[f"r-{half}"]["halted"]), None)
         check(f"{name}: freed at {cleared}", freed == cleared and not broker.net or freed is None and broker.net, (freed, broker.net))
         early = [replies[f"r-{half}"] for half in range(1, 60) if freed is None or half / 2 < freed]
-        check(f"{name}: refused with the reason before", all(r["retcode"] is None and r["error"].endswith("still halted") for r in early), early)
+        check(f"{name}: refused with the reason before", all(r["retcode"] is None and "still" in r["error"] for r in early), early)
 
 
 def test_a_refused_resume_says_what_is_in_the_way():
@@ -964,10 +964,17 @@ def test_a_refused_resume_says_what_is_in_the_way():
         refused("just gone", "may still fill")
         again(s)
         rested(s)
+        def busy(*_args, **_named):
+            raise PermissionError("in use")
+
+        kill_module.open = busy
+        refused("a halt file that cannot be read", "the halt file cannot be read")
+        del kill_module.open
         real, broker.positions_get = broker.positions_get, lambda **_: None
         refused("lists that cannot be read", "cannot be read")
-        broker.positions_get = real
-        broker.account = None
+        broker.positions_get = lambda **_: another(broker) or ()
+        refused("another account by the time they were read", "cannot be read")
+        broker.positions_get, broker.account = real, None
         refused("nobody logged in", "cannot be read")
         broker.account = login
         refused("an account halted and not seen since", "account 7654321 at Broker-REAL was not seen flat for 12 seconds")
@@ -975,10 +982,33 @@ def test_a_refused_resume_says_what_is_in_the_way():
         refused("the other account, right after its login", "may still fill")
         again(s)
         rested(s)
+        added = latched_session(broker, folder)
+        added.kill.halt(broker, [{"login": 5, "server": "Third"}])
+        refused("an account another bridge halted in the same file", "account 5 at Third was not seen flat")
+        broker.account = ns(**{**vars(login), "login": 5, "server": "Third"})
+        again(s)
+        rested(s)
         reply = resumed(None)
-        check("both flat, another program's own left alone: resumed", reply["halted"] is False and "error" not in reply and not Path(s.kill.path).exists(), reply)
+        check("all flat, another program's own left alone: resumed", reply["halted"] is False and "error" not in reply and not Path(s.kill.path).exists(), reply)
+        s.answer({**HALT, "id": "h-2"})
+        refused("halted again: what was seen before counts no more", "may still fill")
     finally:
+        kill_module.__dict__.pop("open", None)
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_the_wait_starts_again_after_a_while_without_a_look():
+    broker = SlowNetting(0.5)
+    login, tell = broker.account, broker.tell
+
+    def away(second):
+        tell(second)
+        broker.account = None if 5 <= second < 15 else login
+
+    broker.tell = away
+    replies = pressed(broker, {0: [HALT], **{half: [{**RESUME, "id": f"r-{half}"}] for half in range(1, 60)}}, 30)
+    freed = next(half / 2 for half in range(1, 60) if not replies[f"r-{half}"]["halted"])
+    check("12 s from the first look after it", freed == 27.5, freed)
 
 
 def test_a_close_is_waited_for_as_long_after_a_resume_as_before():

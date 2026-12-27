@@ -195,11 +195,15 @@ class KillSwitch:
         return durable
 
     def look(self, who: tuple, orders, positions) -> None:
-        """Note whether anything of its own is open on the account `who`."""
+        """Note whether anything of its own is open on the account `who`. The
+        count starts again after a while without a look."""
+        now = time.monotonic()
         if any(int(one.magic) == self.magic for one in (*orders, *positions)):
             self.flat.pop(who, None)
+        elif who in self.flat and now - self.flat[who][1] < CLOSE_RESTING_S:
+            self.flat[who][1] = now
         else:
-            self.flat.setdefault(who, [time.monotonic(), 0.0])[1] = time.monotonic()
+            self.flat[who] = [now, now]
 
     def is_flat(self, account: dict) -> bool:
         """Whether nothing of its own was seen there for as long as anything
@@ -210,7 +214,10 @@ class KillSwitch:
     def unfinished(self, terminal) -> str | None:
         """Why the latch may not go yet: something of its own is open on the
         account logged in, may still open there, or that is not known of it or
-        of another account halted."""
+        of another account halted, also by another bridge on the same file."""
+        if self.path and os.path.exists(self.path):
+            self.unread = True
+            self.refresh()
         here, orders, positions = account_of(terminal), terminal.orders_get(), terminal.positions_get()
         if self.unread:
             return "the halt file cannot be read, so the accounts it is for are not known"
@@ -229,7 +236,7 @@ class KillSwitch:
         cannot be removed."""
         if self.latched and (why := self.unfinished(terminal)) is not None:
             log("EXEC_KILL_SWITCH_RESUME_REFUSED", reason=why, action="stay_latched")
-            return f"{why}: still halted"
+            return why
         if self.path and os.path.exists(self.path):
             try:
                 os.remove(self.path)

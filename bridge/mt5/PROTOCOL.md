@@ -793,7 +793,8 @@ quantick may ask again, with a new `id`. While latched it is refused:
 - while an own order or position is open on the account logged in, on any
   symbol;
 - until that account, and each other the halt names, was seen with none for 12
-  seconds in a row: something sent before may still fill. Another account is
+  seconds in a row: something sent before may still fill. The accounts are read
+  from the file again, as another bridge may have added one. An account is
   looked at only while it is logged in, and what was seen is forgotten when the
   bridge restarts;
 - while the lists, the account or the halt file cannot be read;
