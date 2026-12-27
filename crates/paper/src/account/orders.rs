@@ -115,7 +115,7 @@ impl PaperAccount {
         let opens = admit.quantity - position.quantity;
         if opens <= Decimal::ZERO {
             let events = self.close_position();
-            self.say_lock_note(&admit);
+            self.say_lock_note(&admit.without_question());
             return Ok(events);
         }
         let opening = OrderIntent::market(side, opens).with_bracket(bracket);
@@ -202,7 +202,7 @@ impl PaperAccount {
         stop_loss: Option<Decimal>,
         take_profit: Option<Decimal>,
     ) -> Result<Vec<VenueEvent>, LockRefusal> {
-        let admit = self.lock_position_stop(stop_loss)?;
+        let admit = self.lock_position_stop(&Bracket::whole(stop_loss, take_profit))?;
         let events = self.dispatch(Command::SetBracket {
             stop_loss,
             take_profit,
@@ -218,7 +218,7 @@ impl PaperAccount {
     fn send_bracket(&mut self, owner: BracketTarget, bracket: Bracket) {
         let judged = match owner {
             BracketTarget::Order(id) => self.lock_rebracket(id, &bracket),
-            BracketTarget::Position => self.lock_position_stop(bracket.stop_loss()),
+            BracketTarget::Position => self.lock_position_stop(&bracket),
         };
         match judged {
             Ok(admit) => {
