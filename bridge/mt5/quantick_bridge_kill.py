@@ -19,11 +19,13 @@ from quantick_bridge_core import Output, const, log
 DEFAULT_MAGIC = 7_710_001
 DEFAULT_DEVIATION = 10
 
-#: Seconds between two looks at the account while latched; seconds a sweep's
-#: close may rest working before it is cancelled and its remainder sent again;
-#: failed cancel passes on a symbol after which its positions close anyway.
+#: Seconds between two looks at the account while latched; seconds the first
+#: close of a position may rest listed before it is cancelled and its remainder
+#: sent again, and the longest for any, each twice the one before; failed cancel
+#: passes on a symbol after which its positions close anyway.
 HALT_RETRY_S = 1.0
 CLOSE_RESTING_S = 3.0
+RESTING_LAST_S = 48.0
 CANCEL_TRIES = 3
 #: The first wait for a close of the sweep's that the terminal does not list,
 #: and the longest for any, each twice the one before. A second close beside one
@@ -57,6 +59,8 @@ class Close:
     #: It was listed; and, gone from the list, when the pass after is due.
     seen: bool = False
     gone: float = 0.0
+    #: How long it may rest listed.
+    rest: float = CLOSE_RESTING_S
     #: The sweep sends no other beside it.
     held: bool = True
     #: Quantick asked for it; else it is the sweep's.
@@ -101,6 +105,8 @@ class KillSwitch:
         # The closes sent, the sweep's and quantick's, by `close_key`: a halt
         # must know what was on its way before it.
         self.closing: dict[tuple, Close] = {}
+        # How long the next close may rest listed, where one rested too long.
+        self.rests: dict[tuple, float] = {}
         self.cancel_fails: dict[str, int] = {}
         # By ticket, since when an order is listed though its cancel was taken.
         self.cancelled: dict[int, float] = {}
@@ -252,6 +258,7 @@ class KillSwitch:
         # A resume does not call back the closes on their way.
         for close in self.closing.values():
             close.resumed = True
+        self.rests.clear()
         self.cancel_fails.clear()
         self.cancelled.clear()
         log("EXEC_KILL_SWITCH_RESUMED", halt_file=self.path)
@@ -295,13 +302,14 @@ class KillSwitch:
         return (close_key(book, found[0]), shape_of(found[0]), ticket) if book and found else None
 
     def sweep_closes(self, named: tuple | None) -> bool:
-        """Whether a close of the sweep's own may still fill. Never longer than
-        its longest wait: the passes that end it may have stopped."""
+        """Whether a close of the sweep's own may still fill, one being cancelled
+        included. Never longer than its longest wait: the passes that end it may
+        have stopped."""
         close = self.closing.get(named[0]) if named else None
         if close is None or close.of_another(named[2]):
             return False
-        longest = close.wait() if close.resumed else UNSEEN_REST_S
-        return close.held and not close.asked and time.monotonic() - close.since < longest
+        longest = close.wait() if close.resumed else UNSEEN_REST_S + close.rest - CLOSE_RESTING_S
+        return (close.held or close.seen and not close.gone) and not close.asked and time.monotonic() - close.since < longest
 
     def asked(self, named: tuple | None, retcode: int | None, order: int) -> None:
         """Remember a close quantick asked for: the sweep waits for it as for
@@ -355,6 +363,8 @@ class KillSwitch:
             return
         self.inherit(book, all_positions)
         self.follow_closes(all_orders, all_positions, book)
+        if self.place is not None and any(c.seen and not c.gone for key, c in self.closing.items() if key[:3] == book):
+            self.tell_next()
         own = [p for p in all_positions if int(p.magic) == self.magic]
         open_now = {close_key(book, p) for p in own}
         # With nothing left to close, a close still listed would open.
@@ -427,6 +437,7 @@ class KillSwitch:
         is known to be over or its wait ran out."""
         now, listed = time.monotonic(), {int(o.ticket) for o in orders}
         found = {close_key(book, p): p for p in positions if int(p.magic) == self.magic}
+        self.rests = {key: rest for key, rest in self.rests.items() if key[:3] != book or key in found}
         for key, close in list(self.closing.items()):
             if key[:3] != book:
                 continue  # the lists are another account's
@@ -448,13 +459,18 @@ class KillSwitch:
                     close.tries, close.filled = 1, True
                 close.shape, close.since = shape_of(position), now
             if position is not None and close.order not in listed:
-                close.order = next((int(o.ticket) for o in orders if self.closes(o, position)), close.order)
+                others = {c.order for c in self.closing.values() if c is not close}
+                close.order = next((int(o.ticket) for o in orders if int(o.ticket) not in others and self.closes(o, position)), close.order)
             if close.order in listed:
                 if not close.seen:
                     # Known now: from here on it rests like any other.
                     close.seen, close.tries, close.since = True, 1, now
+                    close.rest = self.rests.get(key, CLOSE_RESTING_S)
                 close.gone = 0.0
-                close.held = now - close.since < CLOSE_RESTING_S
+                close.held = now - close.since < close.rest and not self.too_much(orders, position, close, book)
+                if now - close.since >= close.rest:
+                    # It may only be slow: the next one gets longer.
+                    self.rests[key] = min(close.rest * 2, RESTING_LAST_S)
             elif close.seen:
                 # Gone from the list: the position may still read as before it.
                 # Not over with a pass that a second halt brings right after.
@@ -464,6 +480,14 @@ class KillSwitch:
                 close.held = now - close.since < close.wait()
             if position is None and not close.held:
                 del self.closing[key]
+
+    def too_much(self, orders, position, close: Close, book: tuple) -> bool:
+        """Whether what is listed would turn the position, which something else
+        made smaller. On a hedging account a close turns none."""
+        if position is None or book[2]:
+            return False
+        listed = (o for o in orders if int(o.ticket) == close.order or self.closes(o, position))
+        return sum(float(o.volume_current) for o in listed) > float(position.volume) + 1e-9
 
     def closes(self, order, position) -> bool:
         """Whether `order` is a close of `position` that names it. A terminal may
@@ -486,6 +510,12 @@ class KillSwitch:
             left = {"orders": [int(o.ticket) for o in orders], "positions": [int(p.ticket) for p in positions]}
             log("EXEC_KILL_SWITCH_PAUSED", reason="account_unread" if now is None else "account_changed", left=left, action="retry")
         return now == here
+
+    def tell_next(self) -> None:
+        """A close still listed may fill any moment: the next bridge waits for
+        it as for one sent just now."""
+        with self.place.closing():
+            pass
 
     def noted(self, terminal, trade: dict):
         """Send, but tell the next bridge first when a halted one closes: it

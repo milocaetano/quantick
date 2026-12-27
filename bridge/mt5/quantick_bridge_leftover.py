@@ -227,6 +227,12 @@ class Leftover(base.KillSwitch):
                 raise Over
             return super().send(terminal, trade, what)
 
+    def tell_next(self) -> None:
+        with self.place:
+            # Another bridge that was here closed something: `still` must see it.
+            if self.place.mine(self.place.read()):
+                super().tell_next()
+
     def resumed(self) -> bool:
         """The halt file was there and is gone."""
         return bool(self.path) and not self.unsaved and not os.path.exists(self.path)

@@ -1087,13 +1087,20 @@ def test_an_order_still_listed_after_its_cancel_was_taken_does_not_hold_the_clos
 
 class Resting(SlowNetting):
     """Closes rest listed until they fill, `delay` seconds each in turn; a
-    cancel is answered done and changes nothing."""
+    cancel is answered done and changes nothing, or, with `cancels`, takes the
+    close away that many seconds later, unless it filled first."""
 
-    def __init__(self, *delays):
+    def __init__(self, *delays, cancels=None):
         super().__init__(0)
         self.delays, self.next, self.taken = list(delays), 500, []
+        self.cancels, self.ends = cancels, []
 
     def tell(self, second):
+        for at, line in [end for end in self.ends if end[0] <= second]:
+            self.ends.remove((at, line))
+            if line in self.orders and line.until > at:
+                self.orders.remove(line)
+                self.due.remove(line.fill)
         super().tell(second)
         self.orders = [o for o in self.orders if o.until > second]
 
@@ -1104,8 +1111,10 @@ class Resting(SlowNetting):
             self.taken.append((self.second, trade["volume"]))
             super().order_send(trade)
             line = order(self.next, kind=trade["type"])
-            line.until = self.second + self.delay
+            line.until, line.fill, line.comment, line.volume_current = self.second + self.delay, self.due[-1], trade.get("comment", ""), trade["volume"]
             self.orders = [*self.orders, line]
+        elif self.cancels is not None:
+            self.ends += [(self.second + self.cancels, o) for o in self.orders if o.ticket == trade["order"]]
         return ns(retcode=10009, comment="", order=self.next, deal=0, volume=0.0, price=0.0)
 
 
@@ -1116,6 +1125,175 @@ def test_a_close_that_rests_and_is_not_known_any_more_still_holds_the_next():
     broker = Resting(12, 1)
     pressed(broker, {0: [a_close("c", "1"), a_close("d", "1")], 1: [HALT]})
     check("closed in two parts, then halted: no third", broker.taken == [(0, 1.0), (0, 1.0)] and broker.net == 0, broker.taken)
+
+
+def test_a_listed_close_that_is_only_slow_gets_to_fill_and_a_stuck_one_is_replaced():
+    never = 999
+    for name, delays, taken, slowly in (
+        ("3 s", [3] * 9, [0], [0]),
+        ("8 s", [8] * 9, [0, 6, 15], [0, 8]),
+        ("15 s", [15] * 9, [0, 6, 15, 30], [0, 8, 19]),
+        ("30 s", [30] * 9, [0, 6, 15, 30, 57], [0, 8, 19, 36, 65]),
+        ("the first is stuck", [never, 1], [0, 6], [0, 8]),
+        ("three are stuck", [never] * 3 + [1], [0, 6, 15, 30], [0, 8, 19, 36]),
+        ("all are stuck: from 48 s on the wait grows no more", [never] * 9, [0, 6, 15, 30, 57, 108, 159], [0, 8, 19, 36, 65, 118]),
+    ):
+        for cancels, expected in ((0, taken), (2.5, slowly)):
+            broker = Resting(*delays, cancels=cancels)
+            pressed(broker, {0: [HALT]}, 165)
+            check(f"{name}, a cancel takes {cancels} s: when each close goes", [at for at, _ in broker.taken] == expected, broker.taken)
+            check(f"{name}, a cancel takes {cancels} s: never turned", broker.net == (2.0 if delays[-1] == never else 0), broker.net)
+
+
+def test_the_longer_wait_ends_with_the_position_and_not_with_a_refusal():
+    broker = Resting(999, 999, 1, 999, 1, cancels=0)
+    tell = broker.tell
+    broker.tell = lambda second: (setattr(broker, "net", 2.0) if second == 30 else None, tell(second))
+    pressed(broker, {0: [HALT]}, 60)
+    gaps = [b[0] - a[0] for a, b in zip(broker.taken, broker.taken[1:])]
+    check("a new position's first close waits 3 s again", len(gaps) == 4 and gaps[3] == gaps[0] and broker.net == 0, broker.taken)
+    broker, refused = Resting(999, 999, 999, cancels=0), []
+    real = broker.order_send
+
+    def order_send(trade):
+        if trade["action"] == 1 and len(broker.taken) == 1 and not refused:
+            refused.append(broker.second)
+            return ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
+        return real(trade)
+
+    broker.order_send = order_send
+    pressed(broker, {0: [HALT]}, 30)
+    check("a refusal between two closes shortens no wait", len(broker.taken) == 3 and broker.taken[2][0] - broker.taken[1][0] >= 6 + 3, broker.taken)
+
+
+def test_a_close_beside_a_listed_one_is_refused_until_that_is_gone():
+    for half in (2, 8, 9, 14, 30):
+        broker = Resting(999, 8, cancels=2.5)
+        replies = pressed(broker, {0: [HALT], half: [a_close()]})
+        check(f"asked for after {half / 2} s", replies["c"].get("code") == "kill.halted" and broker.net == 0 and len(broker.taken) == 2, (replies["c"], broker.taken))
+
+
+def test_a_listed_close_for_more_than_is_open_is_cancelled_at_once():
+    broker, nets = Resting(999, 8, 1, cancels=0), []
+    tell = broker.tell
+
+    def an_opposite_entry_fills_late(second):
+        broker.net -= 1.0 if second == 11.5 else 0
+        tell(second)
+        nets.append(broker.net)
+
+    broker.tell = an_opposite_entry_fills_late
+    pressed(broker, {0: [HALT]})
+    check("what is left is closed, and never more", min(nets) == 0 == nets[-1] and broker.taken == [(0, 2.0), (6, 2.0), (14, 1.0)], (broker.taken, nets))
+
+
+def test_which_listed_closes_count_as_too_much():
+    words = {"position_id": 0, "comment": kill_module.COMMENT}
+    named = {"position_id": 77, "comment": ""}
+    for name, hedges, marks, cancelled in (
+        ("two that name nobody, netting", 0, words, [500, 501]),
+        ("two that name it, netting", 0, named, [500, 501]),
+        ("one for each of two positions that name nobody, hedging", 2, words, []),
+    ):
+        broker = FakeBroker()
+        broker.account.margin_mode = hedges
+        broker.positions = [held(77), held(78)][: 2 if hedges else 1]
+        broker.orders = [ns(**{**vars(order(ticket, kind=1)), "volume_current": 2.0}, **marks) for ticket in (500, 501)]
+        s = latched_session(broker, None)
+        book = kill_module.book_of(broker)
+        for ticket, position in zip((500, 501), broker.positions):
+            shape = kill_module.shape_of(position)
+            s.kill.closing[kill_module.close_key(book, position)] = kill_module.Close(ticket, shape, kill_module.time.monotonic(), position=int(position.ticket))
+        s.answer(HALT)
+        s.kill.sweep(broker)
+        check(name, [t.get("order") for t in broker.sent] == cancelled, broker.sent)
+
+
+def test_on_a_hedging_account_a_listed_close_is_not_taken_for_another_positions():
+    broker = FakeBroker()
+    broker.account.margin_mode = 2
+    broker.positions = [held(77, volume=4.0), held(78, volume=2.0)]
+    real, line = broker.order_send, ns(**vars(order(577, kind=1)), position_id=0, comment=kill_module.COMMENT)
+    broker.order_send = lambda trade: real(trade) and ns(retcode=10009, comment="", order=500 + trade.get("position", 0), deal=0, volume=0.0, price=0.0)
+    line.volume_current = 4.0
+    sent = swept_for(8, broker, lambda second: setattr(broker, "orders", [line] if 0 < second < 4 else []))
+    check("the one not listed waits its 6 s", [at for at, t in sent if t.get("position") == 78] == [0, 6], sent)
+
+
+def test_the_next_bridge_waits_for_a_close_the_last_one_left_listed():
+    """The last one ends in the second in which the close is off the list and
+    the position does not show its fill yet, or while it is still listed."""
+    leftover = sys.modules["quantick_bridge_leftover"]
+    for name, ends, fills in (("just filled", 28.0, 27.5), ("still listed", 27.5, 29.0)):
+        for left_behind in (False, True):
+            broker, clock, folder = Resting(999, 999, fills - 15.0, cancels=0), [1_000.0], a_folder()
+            tell = broker.tell
+
+            def late(second, broker=broker, tell=tell, fills=fills):
+                shown = broker.positions
+                tell(second)
+                if fills <= second < fills + 1.0:
+                    broker.positions = shown  # the list first, the position after
+
+            real = kill_module.time
+            kill_module.time = leftover.time = ns(monotonic=lambda: clock[0], time=lambda: 1e9 + clock[0], sleep=lambda _: None)
+
+            def a_bridge(pid):
+                s = latched_session(broker, folder)
+                s.kill.place = leftover.Place(folder)
+                s.kill.place.me = {"pid": pid, "started": 1}
+                s.answer({**HALT, "id": f"h-{pid}"})
+                return s.kill
+
+            try:
+                kill = a_bridge(1)
+                for half in range(80):
+                    clock[0] = 1_000.0 + half / 2
+                    late(half / 2)
+                    if half / 2 == 14.0 and left_behind:
+                        kill.place.leave()
+                        kill = leftover.Leftover(kill)
+                    if half / 2 == ends:
+                        os.close(kill.place.file)
+                        kill = a_bridge(2)
+                    kill.sweep(broker)
+                os.close(kill.place.file)
+            finally:
+                kill_module.time = leftover.time = real
+                shutil.rmtree(folder, ignore_errors=True)
+            check(f"{name}, the last left behind: {left_behind}", [at for at, _ in broker.taken] == [0, 6, 15] and broker.net == 0, (broker.taken, broker.net))
+
+
+def test_a_bridge_left_behind_never_writes_over_a_close_of_another():
+    leftover, folder = sys.modules["quantick_bridge_leftover"], a_folder()
+    broker = Resting(999)
+    kill = latched_session(broker, folder).kill
+    kill.place = leftover.Place(folder)
+    kill.halt(broker, [HERE])
+    kill.sweep(broker)
+    kill.place.leave()
+    behind, other = leftover.Leftover(kill), leftover.Place(folder)
+    other.me = {"pid": 2, "started": 1}
+    behind.next_sweep_at = 0.0
+    read = broker.positions_get
+
+    def hangs(**named):
+        broker.positions_get = read
+        other.take((HERE["login"], HERE["server"], MAGIC))
+        with other.closing():
+            pass
+        other.leave()
+        return read(**named)
+
+    broker.positions_get = hangs
+    try:
+        behind.sweep(broker)
+        check("the other's close is still noted", other.mine(other.read()), other.read())
+        check("and nothing is sent in that pass", not behind.still(broker, HERE, [], []) and len(broker.taken) == 1, broker.taken)
+    finally:
+        os.close(other.file)
+        os.close(kill.place.file)
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def test_what_a_resume_leaves_behind_ends_with_the_position():
