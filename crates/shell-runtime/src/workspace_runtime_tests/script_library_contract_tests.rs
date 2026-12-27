@@ -8,7 +8,7 @@ use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_stores::script_library::{
-    ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibraryPort, ScriptOrigin,
+    ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort, ScriptOrigin,
 };
 use serde_json::Value;
 
@@ -210,4 +210,29 @@ fn script_library_extension_contract() {
             .unwrap()
             .is_none()
     );
+}
+
+/// The library on disk keeps the same contract, and the panel opens from it.
+#[test]
+fn the_library_on_disk_opens_in_the_panel() {
+    let dir = super::ScratchDir::new("script-contract");
+    let mut library = ScriptLibrary::scan_dir(&dir);
+    let id = library.entries()[0].name.clone();
+    let original = ScriptLibraryPort::read(&library, &id).unwrap();
+    assert_eq!(Some(Ok(original.source.clone())), library.read(0));
+    assert!(original.read_only);
+    assert!(ScriptLibraryPort::read(&library, "missing.js").is_err());
+    assert!(!library.copy(&id, "copy.js").unwrap().read_only);
+    assert!(library.save(&original).is_err());
+    assert!(dir.join("copy.js").exists());
+    let mut state = State::default();
+    let open = Intent::Action(ScriptEditorAction::Open { id });
+    let Some(Effect::Dispatch { mut editor, action }) = Model::update(&mut state, open).pop()
+    else {
+        panic!("dispatch")
+    };
+    let result = (editor.dispatch(&mut library, action))
+        .map_err(|error| quantick_ui_model::error::ModelError::host(error.to_string()));
+    Model::update(&mut state, Intent::ActionSettled { editor, result });
+    assert_eq!(state.editor().document, Some(original));
 }

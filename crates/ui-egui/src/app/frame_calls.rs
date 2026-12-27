@@ -251,10 +251,10 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     let script = (app.chrome.window_menu.tab_workspace.close.script_question()).is_some();
     let panel = &mut app.surfaces.script_editor;
     (panel.view).window_asks(&panel.model_state, ctx, asking, script);
-    // A save over a version that lands under the question is refused once.
-    panel.model_state.covered = script;
     let manage = app.chrome.window_menu.tab_workspace.manage.as_ref();
-    let deleting = manage.is_some_and(|dialog| dialog.armed.is_some());
+    // Manage shows on its own tab alone.
+    let shown = app.runtime.tabs.active_id();
+    let deleting = manage.is_some_and(|dialog| dialog.tab == shown && dialog.armed.is_some());
     if deleting && panel.model_state.asking() {
         panel.view.give_way(ctx);
     }

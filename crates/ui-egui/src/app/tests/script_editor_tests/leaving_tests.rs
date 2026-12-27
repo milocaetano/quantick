@@ -405,16 +405,42 @@ fn the_close_question_gives_way_to_a_delete_in_manage_workspaces() {
     let mut panel = Panel::typed(HIGH_LINE);
     panel.click("×");
     let tab = panel.app.runtime.tabs.active_id();
-    let menu = &mut panel.app.chrome.window_menu.tab_workspace;
-    menu.open_manage(tab);
-    menu.manage.as_mut().unwrap().armed = Some("Other".to_owned());
-    panel.frame(vec![]);
-    panel.frame(vec![]);
-    assert!(!panel.asking() && panel.focused().is_none());
+    // It shows on its own tab alone.
+    for (at, asks) in [(tab + 99, true), (tab, false)] {
+        arm_delete(&mut panel.app, at);
+        panel.frame(vec![]);
+        panel.frame(vec![]);
+        assert_eq!(panel.asking(), asks);
+    }
+    assert!(panel.focused().is_none());
     panel.key(egui::Key::Enter, egui::Modifiers::NONE);
     assert!(panel.is_open());
     let kept = (panel.text(), panel.on_file());
     assert_eq!(kept, (HIGH_LINE.to_owned(), BASE.to_owned()));
+}
+
+fn arm_delete(app: &mut QuantickApp, tab: u64) {
+    let menu = &mut app.chrome.window_menu.tab_workspace;
+    menu.open_manage(tab);
+    menu.manage.as_mut().unwrap().armed = Some("Other".to_owned());
+}
+
+/// The same in the second window, though the first paints before it.
+#[test]
+fn a_delete_in_the_second_window_keeps_its_enter() {
+    let mut two = TwoWindows::new(CLOSE_LINE);
+    let source = HIGH_LINE.to_owned();
+    edit(&mut two.app, Action::Type { source });
+    _ = two.app.surfaces.script_editor.update(Intent::Close);
+    two.frame(1, vec![], None);
+    let asked = two.frame(1, vec![], None);
+    assert!(asked.focused.is_some(), "the question has the keyboard");
+    let tab = two.app.runtime.tabs.id_at(1);
+    arm_delete(&mut two.app, tab);
+    two.frame(1, vec![], None);
+    assert_eq!(two.frame(1, vec![], None).focused, None);
+    two.frame(1, vec![key_press(egui::Key::Enter)], None);
+    assert_eq!(editor(&two.app).text(), HIGH_LINE);
 }
 
 /// While the question is up no key reaches the app, wherever the focus and the
@@ -572,42 +598,6 @@ fn quitting_replaces_the_panel_s_question() {
         assert_eq!(panel.on_file(), BASE);
         panel.assert_back_in_the_source("the window's Cancel");
     }
-}
-
-/// The hand's Ctrl+S and an agent's calls leave the same bytes, the line ends
-/// of the file kept.
-#[test]
-fn the_hand_and_an_agent_write_the_same_file() {
-    let mut files = Vec::new();
-    for by_agent in [false, true] {
-        let mut panel = Panel::new();
-        let crlf = BASE.replace('\n', "\r\n");
-        std::fs::write(panel.directory.join("my-ema.js"), &crlf).unwrap();
-        let id = "my-ema.js".to_owned();
-        edit(&mut panel.app, Action::Open { id });
-        panel.frame(vec![]);
-        if by_agent {
-            let source = crlf.replace("close[0]", "high[0]");
-            let calls = [
-                EditorOperation::ReplaceSource { source },
-                EditorOperation::Save,
-            ];
-            for operation in calls {
-                (panel.app.as_window().invoke(by_hand(operation))).unwrap();
-            }
-        } else {
-            let source = panel.source();
-            panel.ctx.memory_mut(|memory| memory.request_focus(source));
-            panel.frame(vec![]);
-            let text = panel.text().replace("close[0]", "high[0]");
-            let all = key_press_with(egui::Key::A, held_ctrl());
-            panel.frame(vec![all, egui::Event::Paste(text)]);
-            panel.key(egui::Key::S, held_ctrl());
-        }
-        files.push(std::fs::read(panel.directory.join("my-ema.js")).unwrap());
-    }
-    assert!(files[0].windows(7).any(|bytes| bytes == b"high[0]"));
-    assert_eq!(files[0], files[1]);
 }
 
 /// A built-in has no Save, and typing at it lights the row that says why

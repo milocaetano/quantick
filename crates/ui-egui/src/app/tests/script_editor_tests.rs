@@ -403,10 +403,13 @@ fn no_key_reaches_the_source_behind_a_close_or_switch_prompt() {
 /// app goes.
 #[test]
 fn closing_the_window_asks_about_unsaved_script_edits() {
-    for by_other in [false, true] {
+    for (by_other, home) in [(false, false), (true, false), (false, true)] {
         let (mut app, directory, _commands) = copy_fixture();
         validate_open_editor(&mut app, 0);
         let ctx = egui::Context::default();
+        if home {
+            quantick_control_handlers::home_tab::show_home(app.as_window());
+        }
         let prompt = |app: &QuantickApp| {
             let queue = &app.chrome.window_menu.tab_workspace.close;
             quantick_control_handlers::workspace_book::close_prompt(queue)
@@ -427,6 +430,7 @@ fn closing_the_window_asks_about_unsaved_script_edits() {
             if refused {
                 // Another program wrote the file since it was last read.
                 std::fs::write(directory.join("my-ema.js"), CLOSE_LINE).unwrap();
+                run_frame(&mut app, &ctx);
                 editor_frame(&mut app, 60_000);
             }
             if saved && by_other {
