@@ -4,6 +4,9 @@
 
 use super::*;
 
+#[path = "panel_save_tests.rs"]
+mod panel_save_tests;
+
 /// [`FIRST`] on [`FLOW_CLOSES`] and on [`CONTEXT_CLOSES`].
 const FIRST_ON_FLOW: [f64; 3] = [25.0, 45.0, 65.0];
 const FIRST_ON_CONTEXT: [f64; 2] = [1405.0, 1605.0];
@@ -14,7 +17,7 @@ fn file(desk: &Desk) -> std::path::PathBuf {
 }
 
 /// Every pane has answered and the app has looked at what they said.
-fn settle(desk: &mut Desk) {
+pub(super) fn settle(desk: &mut Desk) {
     desk.runtime.indicators.last_script_poll = Instant::now();
     for side in [FLOW, CONTEXT] {
         view(desk, 0, side);

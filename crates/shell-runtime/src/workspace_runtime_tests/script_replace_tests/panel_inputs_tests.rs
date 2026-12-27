@@ -13,50 +13,115 @@ fn times(length: &str, factor: &str) -> String {
     format!("indicator(\"times\");\n{length}\n{factor}\nplot(close[0] * length * factor, \"p\");\n")
 }
 
+/// The script panel, its idle clock its own.
+pub(super) struct Panel {
+    pub(super) state: EditorState,
+    compilation: Compilation,
+    epoch: Instant,
+    now: u64,
+}
+
+type Compilation = Option<(u64, std::sync::mpsc::Receiver<CompileResult>)>;
+
+impl Panel {
+    fn closed() -> Self {
+        Self {
+            state: EditorState::default(),
+            compilation: None,
+            epoch: Instant::now(),
+            now: 0,
+        }
+    }
+
+    /// Open on `line.js`, checked.
+    pub(super) fn open(desk: &mut Desk) -> Self {
+        let mut panel = Self::closed();
+        let id = "line.js".to_owned();
+        panel.act(desk, ScriptEditorAction::Open { id });
+        panel.check(desk);
+        panel
+    }
+
+    pub(super) fn act(&mut self, desk: &mut Desk, action: ScriptEditorAction) {
+        let (state, compilation) = (&mut self.state, &mut self.compilation);
+        editor_host::apply(&mut panel_host(desk, state, compilation), action).unwrap();
+    }
+
+    /// The panel's next idle look and check, to their end.
+    pub(super) fn check(&mut self, desk: &mut Desk) {
+        let (state, compilation) = (&mut self.state, &mut self.compilation);
+        self.now += 2_000;
+        check(
+            &mut panel_host(desk, state, compilation),
+            self.epoch,
+            self.now,
+        );
+    }
+
+    pub(super) fn write(&mut self, desk: &mut Desk, source: &str) {
+        let source = source.to_owned();
+        self.act(desk, ScriptEditorAction::Type { source });
+        self.check(desk);
+    }
+
+    pub(super) fn save(&mut self, desk: &mut Desk, source: &str) {
+        self.write(desk, source);
+        self.act(desk, ScriptEditorAction::Save);
+        self.check(desk);
+        last_good_tests::settle(desk);
+    }
+
+    pub(super) fn text(&self) -> &str {
+        &self.state.editor().document.as_ref().expect("open").source
+    }
+
+    /// How many of the charts running the script draw an older version.
+    pub(super) fn kept_old(&self, desk: &Desk) -> usize {
+        focused_editor_pane(&desk.runtime)
+            .charts("line.js")
+            .kept_old
+    }
+}
+
+fn panel_host<'a>(
+    desk: &'a mut Desk,
+    state: &'a mut EditorState,
+    compilation: &'a mut Compilation,
+) -> ScriptEditorHost<'a, TestShell> {
+    ScriptEditorHost {
+        state,
+        compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    }
+}
+
 /// The panel over a desk's charts.
 struct Bench {
     desk: Desk,
-    state: EditorState,
-    compilation: Option<(u64, std::sync::mpsc::Receiver<CompileResult>)>,
-    epoch: Instant,
+    panel: Panel,
 }
 
 impl Bench {
     fn new(desk: Desk) -> Self {
-        Self {
-            desk,
-            state: EditorState::default(),
-            compilation: None,
-            epoch: Instant::now(),
-        }
+        let panel = Panel::closed();
+        Self { desk, panel }
     }
     fn act(&mut self, action: ScriptEditorAction) {
-        let Self {
-            desk,
-            state,
-            compilation,
-            ..
-        } = self;
-        let mut host = host!(desk, *state, *compilation);
-        editor_host::apply(&mut host, action).unwrap();
+        self.panel.act(&mut self.desk, action);
     }
-    fn open(&mut self, id: &str) {
-        self.act(ScriptEditorAction::Open { id: id.to_owned() });
+    fn open(&mut self) {
+        let id = "line.js".to_owned();
+        self.act(ScriptEditorAction::Open { id });
     }
     fn write(&mut self, source: &str) {
         let source = source.to_owned();
         self.act(ScriptEditorAction::ReplaceSource { source });
         self.act(ScriptEditorAction::Save);
     }
-    fn check(&mut self, at: u64) {
-        let Self {
-            desk,
-            state,
-            compilation,
-            epoch,
-        } = self;
-        let mut host = host!(desk, *state, *compilation);
-        check(&mut host, *epoch, at);
+    fn check(&mut self) {
+        self.panel.check(&mut self.desk);
     }
     /// The charts take in what their workers answered.
     fn settle(&mut self) {
@@ -65,13 +130,14 @@ impl Bench {
         }
     }
     fn read(&self) -> EditorResult {
-        focused_editor_pane(&self.desk.runtime).inspect(self.state.editor(), &[], 0, 1)
+        focused_editor_pane(&self.desk.runtime).inspect(self.panel.state.editor(), &[], 0, 1)
     }
     /// The values the panel would commit with `name` set to `value`.
     fn setting(&self, name: &str, value: i64) -> Option<Vec<InputValue>> {
         let value = NumericValue::Int(value);
         let focused = focused_editor_pane(&self.desk.runtime);
-        let edited = focused.numeric_input(self.state.editor(), false, "line.js", name, &value);
+        let edited =
+            focused.numeric_input(self.panel.state.editor(), false, "line.js", name, &value);
         edited.ok().map(|(_, values)| values)
     }
     fn assert_shut(&self, name: &str) {
@@ -88,15 +154,15 @@ fn a_changed_declaration_is_set_only_once_checked_and_running() {
         "const length = input.int(\"Length\", 17, { min: 1, max: 20 });",
     ] {
         let mut bench = Bench::new(desk_running());
-        bench.open("line.js");
+        bench.open();
         bench.write(&times(TWO[0], TWO[1]));
-        bench.check(0);
+        bench.check();
         bench.settle();
         assert!(bench.setting("Factor", 4).is_some(), "the panel is ready");
 
         bench.write(&times(length, "const factor = input.int(\"Factor\", 5);"));
         bench.assert_shut("Factor");
-        bench.check(1000);
+        bench.check();
         // The workers may have finished, but the charts have not read it: the
         // old declaration cannot authorise an edit.
         bench.assert_shut("Factor");
@@ -119,17 +185,17 @@ fn a_changed_declaration_is_set_only_once_checked_and_running() {
 fn a_source_just_opened_is_set_only_once_checked() {
     let mut bench = Bench::new(desk_running());
     bench.settle();
-    bench.open("line.js");
+    bench.open();
     assert_eq!(bench.setting("Length", 4), None);
-    bench.check(0);
+    bench.check();
     assert!(bench.setting("Length", 4).is_some());
 
     let before = drawn(&mut bench.desk, FLOW);
     let file = bench.desk.dir.join("indicators").join("line.js");
     write_outside(&file, &times(TWO[0], TWO[1]));
-    bench.open("line.js");
+    bench.open();
     bench.assert_shut("Length");
-    bench.check(1000);
+    bench.check();
     assert_eq!(
         drawn(&mut bench.desk, FLOW),
         before,
@@ -163,7 +229,7 @@ fn a_copy_written_in_the_panel_opens_the_same_after_a_restart() {
     bench.settle();
     let source = times(TWO[0], TWO[1]);
     bench.write(&source);
-    bench.check(0);
+    bench.check();
     bench.settle();
     commit_on(&mut bench.desk, FLOW, &[4, 2]);
     let line = drawn(&mut bench.desk, FLOW);
@@ -180,8 +246,8 @@ fn a_copy_written_in_the_panel_opens_the_same_after_a_restart() {
     assert_eq!(view(&mut desk, 0, FLOW).label(), "times");
     assert_eq!(drawn(&mut desk, FLOW), line);
     let mut bench = Bench::new(desk);
-    bench.open("line.js");
-    assert_eq!(bench.state.editor().text(), source);
+    bench.open();
+    assert_eq!(bench.panel.state.editor().text(), source);
     assert_eq!(
         std::fs::read_to_string(library.join("base.js")).unwrap(),
         FIRST
