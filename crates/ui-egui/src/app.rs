@@ -66,7 +66,7 @@ pub(crate) mod title_bar;
 
 use crate::shell::Tab;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use quantick_feed::FeedHandle;
+use quantick_feed::{FeedHandle, frame_hang};
 use quantick_stores::config::AppConfig;
 use quantick_stores::symbols_file::{self, AddedSymbols};
 use quantick_stores::ui_state::set_aside_notices;
@@ -379,11 +379,13 @@ impl eframe::App for QuantickApp {
     /// Runs before every `ui`, and alone while no window can be seen: the
     /// sources, the lock, the alerts and the saves never wait for a paint.
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let _under_way = frame_hang::FRAME.begin(frame_hang::Call::Logic);
         (self.health).begin_frame(ctx.current_pass_index(), frame.info().cpu_usage);
         native_windows::tick(self, ctx, instant_now());
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let _under_way = frame_hang::FRAME.begin(frame_hang::Call::Ui);
         native_windows::draw(self, ui, instant_now());
     }
 

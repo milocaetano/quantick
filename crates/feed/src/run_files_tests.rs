@@ -180,9 +180,15 @@ fn a_crash_is_told_by_the_last_part_of_its_log() {
     let logs = ScratchDir::new("run-files-part-crash");
     let (run, mut log, crashed) = open_capped(logs.path(), 1, TINY);
     write_lines(&mut log, 0..3);
+    run.note("stuck", START);
     drop((run, log));
     let (_next, next) = open(logs.path(), 2);
     let last = log_name(&crashed, 2);
+    assert_eq!(
+        fs::read_to_string(logs.path().join(&last)).unwrap(),
+        "line 0002\n20261226T143005.123Z quantick: stuck\n",
+        "a note goes to the part being written"
+    );
     assert_eq!(
         log_text(logs.path(), &next),
         format!("quantick: the run logged in {last} ended without a clean exit\n")

@@ -172,6 +172,11 @@ impl RunFiles {
         );
     }
 
+    /// Put `text` in the log file alone, as said at `at_ms`.
+    pub(crate) fn note(&self, text: &str, at_ms: i64) {
+        self.append_to_log(&format!("{} quantick: {text}\n", utc(at_ms)));
+    }
+
     /// Append `text` to the log part being written, past the writer thread.
     fn append_to_log(&self, text: &str) {
         let log = log_name(&self.stamp, self.part.load(Ordering::Acquire));
