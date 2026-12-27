@@ -88,6 +88,7 @@ cargo run --release -p quantick-ui-egui
 The first build is long: many crates and a large graphics stack. On Ubuntu, first install [the packages CI uses](.github/actions/rust-setup/action.yml):
 
 ```sh
+sudo apt-get update
 sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 ```
 
