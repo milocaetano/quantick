@@ -9,8 +9,8 @@ with nothing focused, or its question is up: only the kill switch passes then.
 **Save** (Ctrl+S) writes the source to its file, an error in it or not, and
 reloads the charts running it. **Run** (Ctrl+Enter) saves too, then adds the
 script to the focused chart once its check is clean. A chart the new version
-fails on keeps the last valid one and marks it stale; the footer counts those
-charts. A save that fails says why above the source, and the text stays. If
+fails on keeps the last valid one and marks it stale; a strategy stops there
+instead. The footer counts those charts. A save that fails says why above the source, and the text stays. If
 something else changed the file since it was last read, the first save is refused
 and says so; the next one replaces that version.
 
@@ -54,7 +54,8 @@ to 64 library entries per page (`offset`, `limit`), the open document, revision,
 dirty/compiling state and diagnostics. Source is limited to 256 KiB. The call requires cockpit/layout and user-text permissions.
 Source sent with `replace_source` saves and applies itself after 350 ms, unless
 something else saved the file meanwhile. That idle save never sends a source with
-an error to the charts; `save` does, and they mark it stale.
+an error to the charts; `save` does, and they mark an indicator stale or stop a
+strategy.
 Add-to-chart preserves library identity, file watching and workspace settings;
 repeating it for the same identity on the focused pane is a no-op.
 To commit a numerical setting through the same path as settings **Apply**, open
