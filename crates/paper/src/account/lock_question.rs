@@ -211,10 +211,8 @@ impl PaperAccount {
     }
 
     /// Whether `quantity` on `side` leaves contracts open once the entries
-    /// ahead of it filled. Unlike [`Self::grows_exposure`], the position's own
-    /// stops and targets are not ahead of it: they close, never open. A position
-    /// not known as it stands now, or with a close or an order in doubt on its
-    /// way, may be gone, so then it does.
+    /// ahead of it filled. A position not known as it stands now, or with a
+    /// close or an order in doubt on its way, may be gone, so then it does.
     fn leaves_contracts_open(&self, kind: QuestionKind, side: Side, quantity: Decimal) -> bool {
         let except = match kind {
             QuestionKind::Entry => None,
@@ -223,7 +221,7 @@ impl PaperAccount {
             }
             QuestionKind::StopLoosened(BracketTarget::Position) => return true,
         };
-        let entries = self.pending(side, except, |order| !order.is_protective());
+        let entries = self.pending(side, except);
         let known = (self.venue().position())
             .filter(|_| self.orders_read().is_ok() && self.closes_in_flight() == 0);
         quantity > Decimal::ZERO

@@ -769,8 +769,9 @@ impl TradingLock {
         })
     }
 
-    /// Judge the stop a working entry that would grow exposure on `route`
-    /// is edited to, by the stop rules alone: a bracket edit that loosens it.
+    /// Judge the stop a working entry that would grow exposure on `route`, or
+    /// its open position, is edited to, by the stop rules alone: an edit that
+    /// loosens it.
     /// Nothing the day holds against new entries asks.
     #[must_use]
     pub fn judge_stop<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: &Entry) -> Verdict {
