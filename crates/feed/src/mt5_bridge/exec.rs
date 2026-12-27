@@ -7,7 +7,8 @@
 //! sees the link drop and disarms, and the next time a broker route is asked
 //! for ([`BrokerConnector::revive`]), a fresh process is launched if the old
 //! one has exited; it dials the same listener and the same venue. The process
-//! ends with its owner.
+//! ends with its owner, but for one whose kill switch is latched when the
+//! app dies (`PROTOCOL.md`, "When quantick dies").
 //!
 //! [`Mt5Connector`] is that owner: the route's [`BrokerConnector`], which
 //! listens on the configured loopback port, launches the bridge and builds
@@ -346,6 +347,11 @@ pub(super) fn relay_lines(source: impl Read, mut said: impl FnMut(&str)) {
 
 impl Drop for ExecBridge {
     fn drop(&mut self) {
+        // A crash: the bridge sees it, and ends unless its kill switch is
+        // latched, which must go on closing.
+        if std::thread::panicking() {
+            return;
+        }
         // The bridge only relays; ending it closes the link, which the venue
         // reads as lost and disarms on. Orders already at the broker stay.
         let _ = self.child.kill();

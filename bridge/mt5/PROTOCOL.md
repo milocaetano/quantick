@@ -788,6 +788,43 @@ answered `{"type":"reply","id":…,"retcode":null,"durable":true,"halted":true}`
 with the process). `resume` is answered `"halted":false`, or `"halted":true`
 with an `error` when the file could not be removed.
 
+#### A bridge that starts while halted
+
+A bridge that is halted writes the time of each close, the sweep's or one asked
+for, into a file right before it sends it, and takes it back if the terminal
+refuses. The next bridge on that account and magic reads it once, when it
+starts, however the one before ended: quantick closed, killed or crashed, or the
+bridge itself killed. If that time is less than 12 seconds ago, the close may
+still fill. Until 12 seconds after it the new bridge sends no close, and refuses
+a `close` as one beside the sweep's, latched or not; working orders are
+cancelled at once. Without such a time nothing waits.
+
+The file is in `%LOCALAPPDATA%\Quantick\bridge`, one per account, server and
+magic, which its name does not tell. If it cannot be used the bridge closes as
+if it were alone. A second quantick started on the same account waits in the
+same way for the first one's close; after that the two do not know of each other.
+
+#### When quantick dies
+
+Without a latch the bridge ends with quantick. Latched, and quantick gone
+without ending it, it is left behind: it goes on with step 2, dials nobody and
+takes no request. Its log lines are dropped; the terminal's history shows its
+closes by their comment, `quantick kill switch`. It ends when:
+
+- every account the halt names was seen with no own order or position for 12
+  seconds;
+- the halt file is gone, looked at before each send;
+- the terminal has been closed for 30 seconds; it is never started again;
+- a bridge with its quantick is there for the same account and magic, also one
+  with another halt file.
+
+Closing quantick normally still ends its bridge, latched or not.
+
+Only one of the two may send, which system locks on the same file say. A bridge
+with its quantick holds one for as long as it runs. One left behind sends
+nothing once such a lock is held; if it hangs in the middle of a send, it is
+ended after 12 seconds. If the file cannot be used, it ends.
+
 ### reply (bridge → quantick)
 
 ```json
