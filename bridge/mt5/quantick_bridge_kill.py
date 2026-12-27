@@ -21,11 +21,10 @@ DEFAULT_DEVIATION = 10
 
 #: Seconds between two looks at the account while latched; seconds the first
 #: close of a position may rest listed before it is cancelled and its remainder
-#: sent again; how many times as long each next one may, and the longest; failed
-#: cancel passes on a symbol after which its positions close anyway.
+#: sent again, and the longest for any, each twice the one before; failed cancel
+#: passes on a symbol after which its positions close anyway.
 HALT_RETRY_S = 1.0
 CLOSE_RESTING_S = 3.0
-RESTING_GROWS = 4
 RESTING_LAST_S = 48.0
 CANCEL_TRIES = 3
 #: The first wait for a close of the sweep's that the terminal does not list,
@@ -470,7 +469,7 @@ class KillSwitch:
                 close.held = now - close.since < close.rest
                 if not close.held:
                     # It may only be slow: the next one gets longer.
-                    self.rests[key] = min(close.rest * RESTING_GROWS, RESTING_LAST_S)
+                    self.rests[key] = min(close.rest * 2, RESTING_LAST_S)
             elif close.seen:
                 # Gone from the list: the position may still read as before it.
                 # Not over with a pass that a second halt brings right after.

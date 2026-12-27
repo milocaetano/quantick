@@ -1131,16 +1131,16 @@ def test_a_listed_close_that_is_only_slow_gets_to_fill_and_a_stuck_one_is_replac
     never = 999
     for name, delays, taken, slowly in (
         ("3 s", [3] * 9, [0], [0]),
-        ("8 s", [8] * 9, [0, 6], [0, 8]),
-        ("15 s", [15] * 9, [0, 6, 21], [0, 8]),
-        ("30 s", [30] * 9, [0, 6, 21], [0, 8, 25]),
+        ("8 s", [8] * 9, [0, 6, 15], [0, 8]),
+        ("15 s", [15] * 9, [0, 6, 15, 30], [0, 8, 19]),
+        ("30 s", [30] * 9, [0, 6, 15, 30, 57], [0, 8, 19, 36, 65]),
         ("the first is stuck", [never, 1], [0, 6], [0, 8]),
-        ("three are stuck", [never] * 3 + [1], [0, 6, 21, 72], [0, 8, 25, 78]),
-        ("all are stuck: from 48 s on the wait grows no more", [never] * 9, [0, 6, 21, 72, 123], [0, 8, 25, 78]),
+        ("three are stuck", [never] * 3 + [1], [0, 6, 15, 30], [0, 8, 19, 36]),
+        ("all are stuck: from 48 s on the wait grows no more", [never] * 9, [0, 6, 15, 30, 57, 108, 159], [0, 8, 19, 36, 65, 118]),
     ):
         for cancels, expected in ((0, taken), (2.5, slowly)):
             broker = Resting(*delays, cancels=cancels)
-            pressed(broker, {0: [HALT]}, 130)
+            pressed(broker, {0: [HALT]}, 165)
             check(f"{name}, a cancel takes {cancels} s: when each close goes", [at for at, _ in broker.taken] == expected, broker.taken)
             check(f"{name}, a cancel takes {cancels} s: never turned", broker.net == (2.0 if delays[-1] == never else 0), broker.net)
 
@@ -1163,12 +1163,12 @@ def test_the_longer_wait_ends_with_the_position_and_not_with_a_refusal():
 
     broker.order_send = order_send
     pressed(broker, {0: [HALT]}, 30)
-    check("a refusal between two closes shortens no wait", len(broker.taken) == 3 and broker.taken[2][0] - broker.taken[1][0] >= 12, broker.taken)
+    check("a refusal between two closes shortens no wait", len(broker.taken) == 3 and broker.taken[2][0] - broker.taken[1][0] >= 6 + 3, broker.taken)
 
 
 def test_a_close_beside_a_listed_one_is_refused_until_that_is_gone():
     for half in (2, 8, 9, 14, 30):
-        broker = Resting(999, 13, cancels=2.5)
+        broker = Resting(999, 8, cancels=2.5)
         replies = pressed(broker, {0: [HALT], half: [a_close()]})
         check(f"asked for after {half / 2} s", replies["c"].get("code") == "kill.halted" and broker.net == 0 and len(broker.taken) == 2, (replies["c"], broker.taken))
 
@@ -1177,9 +1177,9 @@ def test_the_next_bridge_waits_for_a_close_the_last_one_left_listed():
     """The last one ends in the second in which the close is off the list and
     the position does not show its fill yet, or while it is still listed."""
     leftover = sys.modules["quantick_bridge_leftover"]
-    for name, ends, fills in (("just filled", 19.5, 19.0), ("still listed", 15.0, 17.0)):
+    for name, ends, fills in (("just filled", 28.0, 27.5), ("still listed", 27.5, 29.0)):
         for left_behind in (False, True):
-            broker, clock, folder = Resting(999, fills - 6.0, cancels=0), [1_000.0], a_folder()
+            broker, clock, folder = Resting(999, 999, fills - 15.0, cancels=0), [1_000.0], a_folder()
             tell = broker.tell
 
             def late(second, broker=broker, tell=tell, fills=fills):
@@ -1214,7 +1214,7 @@ def test_the_next_bridge_waits_for_a_close_the_last_one_left_listed():
             finally:
                 kill_module.time = leftover.time = real
                 shutil.rmtree(folder, ignore_errors=True)
-            check(f"{name}, the last left behind: {left_behind}", [at for at, _ in broker.taken] == [0, 6] and broker.net == 0, (broker.taken, broker.net))
+            check(f"{name}, the last left behind: {left_behind}", [at for at, _ in broker.taken] == [0, 6, 15] and broker.net == 0, (broker.taken, broker.net))
 
 
 def test_what_a_resume_leaves_behind_ends_with_the_position():
