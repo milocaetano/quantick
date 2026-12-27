@@ -1,0 +1,177 @@
+//! One script stuck inside a builtin beside healthy ones, and the one time
+//! limit of all the locks asked about an order. Alone in its binary: a stuck
+//! script keeps a core until its builtin is done.
+
+#![allow(clippy::expect_used, clippy::panic)]
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use quantick_engine::{Bar, Side};
+use quantick_indicators::javascript::{
+    AskKind, JsError, JsScript, LockAnswer, LockAsk, LockBar, LockScript, Missing, QUESTION_LIMIT,
+    TEMPLATES, ask_together,
+};
+use quantick_shell_runtime::scripts::{lock_script_runtime, script_runtime};
+use quantick_strategy::script::Script;
+use rust_decimal::Decimal;
+
+/// Runs for many seconds inside one search, which nothing ends.
+const SEARCH: &str = "'a'.repeat(1.5e6).indexOf('a'.repeat(5e5) + 'b')";
+const REFUSES: &str = "lock('Refuses', {}, () => ({ refuse: 'no' }));";
+/// No test waits this long: a slow machine is no failure.
+const AMPLE: Duration = Duration::from_secs(4);
+
+fn lock(source: &str) -> LockScript {
+    LockScript::load(lock_script_runtime(), source).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Two bought at 100,000 while flat, with `count` one-minute bars.
+fn question(count: i64) -> LockAsk {
+    let known = Decimal::from(100_000);
+    let bar = |at: i64| LockBar {
+        bar: Bar {
+            open_time: at * 60_000,
+            close_time: at * 60_000 + 59_999,
+            open: known,
+            high: known,
+            low: known - Decimal::TEN,
+            close: known,
+            buy_volume: Decimal::TEN,
+            sell_volume: Decimal::ONE,
+            trade_count: 11,
+        },
+        forming: at + 1 == count,
+        gap: false,
+    };
+    LockAsk {
+        kind: AskKind::Entry,
+        symbol: "LOCKX".to_owned(),
+        side: Side::Buy,
+        quantity: Decimal::TWO,
+        step: Ok(Decimal::ONE),
+        price: Ok(known),
+        stops: Vec::new(),
+        last: Ok(known),
+        time: Ok(count * 60_000),
+        position: Ok(None),
+        orders: Ok(Vec::new()),
+        closing: Ok(0),
+        day: Err(Missing::new("not part of this test")),
+        bars: BTreeMap::from([("1m".to_owned(), Ok((0..count).map(bar).collect()))]),
+    }
+}
+
+/// What `locks` answer together: the refusal, or the fault's code.
+fn asked(locks: &mut [LockScript], limit: Duration) -> Vec<String> {
+    let ask = question(5);
+    let asked = locks.iter_mut().map(|lock| (lock, &ask)).collect();
+    (ask_together(asked, limit, Instant::now).into_iter())
+        .map(|(answer, _)| match answer {
+            Ok(LockAnswer::Refuse(why)) => why,
+            other => other.map_or_else(|fault| fault.code.to_owned(), |told| format!("{told:?}")),
+        })
+        .collect()
+}
+
+#[test]
+fn a_stuck_script_stops_no_indicator_alarm_or_strategy() {
+    let stuck = format!("indicator('Stuck');\nplot({SEARCH}, 'at');");
+    let load = |source: &str| -> Result<(), JsError> {
+        JsScript::load(script_runtime(), source).map(|_| ())
+    };
+    let codes: Vec<_> = (0..6)
+        .map(|_| load(&stuck).expect_err("it never ends").code)
+        .collect();
+    assert_eq!(codes[0], "JS_OUT_OF_TIME");
+    assert_eq!(codes[1..], ["JS_HOST"; 5], "its thread is still inside");
+    for (name, source) in TEMPLATES {
+        load(source).unwrap_or_else(|error| panic!("{name}: {error}"));
+    }
+    let strategy = "strategy('Healthy');\nalert('Long', { side: 'buy' });";
+    Script::open("healthy.js", strategy, Some(script_runtime())).expect("it arms");
+}
+
+#[test]
+fn a_stuck_lock_leaves_the_other_locks_their_answers() {
+    let stuck = format!("lock('Stuck', {{}}, () => {{ if ({SEARCH} > 0) return; }});");
+    let mut locks = [lock(REFUSES), lock(&stuck), lock(REFUSES)];
+    assert_eq!(asked(&mut locks, AMPLE), ["no", "JS_OUT_OF_TIME", "no"]);
+    for _ in 0..5 {
+        for (at, lock) in locks.iter_mut().enumerate() {
+            let code = lock.prepare().err().map(|fault| fault.code);
+            assert_eq!(code, (at == 1).then_some("JS_HOST"), "lock {at}");
+        }
+        assert_eq!(asked(&mut locks, AMPLE), ["no", "JS_HOST", "no"]);
+    }
+}
+
+#[test]
+fn a_late_answer_is_dropped_and_the_next_question_is_answered() {
+    let mut locks = [lock(REFUSES), lock("lock('Silent', {}, () => {});")];
+    // Every answer is given after the question began.
+    assert_eq!(asked(&mut locks, Duration::ZERO), ["JS_LATE"; 2]);
+    let unprepared = asked(&mut locks, AMPLE);
+    assert_eq!(unprepared, ["JS_HOST"; 2], "never loaded inside a question");
+    for lock in &mut locks {
+        lock.prepare().expect("the text is healthy");
+    }
+    assert_eq!(asked(&mut locks, AMPLE), ["no", "Nothing"]);
+}
+
+/// How long the locks of one order take together, and to be ready again. Run
+/// on a release build, with as many busy threads beside it as `BUSY` says:
+/// `BUSY=6 cargo test --release -p quantick-shell-runtime --test stuck_script -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement; prints its numbers"]
+fn measure_a_whole_question() {
+    const FOR: Duration = Duration::from_secs(7);
+    let busy: usize = std::env::var("BUSY").map_or(0, |busy| busy.parse().expect("a number"));
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..busy {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    std::hint::spin_loop();
+                }
+            });
+        }
+        for (count, bars) in [(1, 5), (4, 5), (16, 5), (1, 500), (4, 500), (16, 100)] {
+            let candle = include_str!("fixtures/candle_risk.js");
+            let candle = candle.replace("\"1m\": 5", &format!("\"1m\": {bars}"));
+            let mut locks: Vec<_> = (0..count).map(|_| lock(&candle)).collect();
+            let ask = question(bars);
+            let (mut asks, mut loads) = (Vec::new(), Vec::new());
+            let from = Instant::now();
+            while from.elapsed() < FOR {
+                let start = Instant::now();
+                let together = locks.iter_mut().map(|lock| (lock, &ask)).collect();
+                let answers = ask_together(together, AMPLE, Instant::now);
+                asks.push(start.elapsed());
+                for (answer, _) in answers {
+                    answer.expect("a healthy lock answers");
+                }
+                let start = Instant::now();
+                for lock in &mut locks {
+                    let _ = lock.prepare();
+                }
+                loads.push(start.elapsed());
+            }
+            let late = asks.iter().filter(|took| **took > QUESTION_LIMIT).count();
+            println!(
+                "{count} locks, {bars} bars, {busy} busy: {late} of {} past the limit",
+                asks.len()
+            );
+            for (what, mut times) in [("question", asks), ("ready again", loads)] {
+                times.sort_unstable();
+                let at = |share: usize| times[(times.len() - 1) * share / 1000];
+                let (median, p99, p999, worst) = (at(500), at(990), at(999), at(1000));
+                println!(
+                    "  {what}: median {median:?}, p99 {p99:?}, p99.9 {p999:?}, worst {worst:?}"
+                );
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+    });
+}

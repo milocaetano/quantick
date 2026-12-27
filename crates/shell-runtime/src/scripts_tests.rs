@@ -1,10 +1,13 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quantick_indicators::javascript::LIMITS;
 use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, TimeSpent};
 use serde_json::{Value, json};
 
-use super::{DEADLINE, MAX_CALL_DEADLINE, script_runtime};
+use super::{
+    DEADLINE, MAX_CALL_DEADLINE, MAX_STUCK, STOP_GRACE, Stopping, StoppingThread, script_runtime,
+};
 
 /// A runaway every branch of which is a long builtin: fuel alone let it run
 /// 39 s.
@@ -60,6 +63,54 @@ fn a_call_gets_one_deadline_per_loads_fuel_up_to_the_cap() {
     }
 }
 
+/// A thread that never ends, told to stop `ago`.
+fn stuck(stopping: &Stopping, source: &str, ago: Duration) {
+    stopping.threads().push(StoppingThread {
+        source: source.into(),
+        since: Instant::now().checked_sub(ago).expect("a recent time"),
+        state: Arc::default(),
+    });
+}
+
+#[test]
+fn a_stuck_text_is_refused_alone_until_too_many_texts_are_stuck() {
+    let stopping = Stopping::new();
+    let refused = |source: &str| match stopping.room_for(source) {
+        Ok(()) => None,
+        Err(fault) => Some((fault.code(), fault.to_string())),
+    };
+    // Copies of one text are one stuck script.
+    for _ in 0..=MAX_STUCK {
+        stuck(&stopping, "a", STOP_GRACE);
+    }
+    let (code, words) = refused("a").expect("its own thread is stuck");
+    assert_eq!(code, "JS_HOST");
+    assert!(words.contains("this script"), "{words}");
+    assert_eq!(refused("other"), None);
+    for text in ["b", "c"] {
+        stuck(&stopping, text, STOP_GRACE);
+    }
+    assert_eq!(refused("other"), None);
+    stuck(&stopping, "d", STOP_GRACE);
+    let (code, words) = refused("other").expect("too many");
+    assert_eq!(code, "JS_HOST");
+    assert!(words.contains("4 scripts"), "{words}");
+}
+
+/// A thread that ends soon after it was told to is no stuck one: the load
+/// that follows it, such as a batch's next bar, waits for it.
+#[test]
+fn a_load_waits_for_a_thread_that_is_about_to_end() {
+    let stopping = Stopping::new();
+    stuck(&stopping, "a", Duration::ZERO);
+    std::thread::scope(|scope| {
+        let load = scope.spawn(|| stopping.room_for("a"));
+        std::thread::sleep(Duration::from_millis(5));
+        stopping.threads().clear();
+        assert_eq!(load.join().expect("no panic"), Ok(()));
+    });
+}
+
 /// The worst stop of a runaway under the hook limits, as the tab sees it,
 /// for ADR 0005's record. Timing, not behaviour: run on a release build with
 /// `cargo test --release -p quantick-shell-runtime -- --ignored --nocapture measure`.
@@ -112,7 +163,7 @@ fn measure_the_worst_runaway_stop_under_the_hook_limits() {
                     .unwrap_or_else(|fault| {
                         panic!(
                             "{row}: {fault:?}, {} abandoned",
-                            super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst)
+                            super::STOPPING.threads().len()
                         )
                     });
                 let start = Instant::now();
@@ -122,7 +173,7 @@ fn measure_the_worst_runaway_stop_under_the_hook_limits() {
                 // Lets an abandoned thread reach its next poll and end before
                 // the next load; one stuck inside a single builtin may not.
                 let waited = Instant::now();
-                while super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst) > 0
+                while !super::STOPPING.threads().is_empty()
                     && waited.elapsed() < Duration::from_secs(2)
                 {
                     std::thread::sleep(Duration::from_millis(5));

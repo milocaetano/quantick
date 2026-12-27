@@ -17,8 +17,12 @@
 //! - **Prices and quantities are decimal text**, as a strategy's position is.
 //! - **Anything else it answers is a fault** ([`JsError`]): the host decides
 //!   what a fault does to the order.
+//! - **One limit for all the locks asked about an order** ([`ask_together`]):
+//!   they work at the same time, so one that is stuck takes no time from the
+//!   others, and an answer that is late is a fault, never an order let go.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use quantick_engine::bar_registry::{fmt_time_interval, parse_time_interval};
 use quantick_engine::{Bar, Side};
@@ -27,7 +31,7 @@ use serde_json::{Map, Value, json};
 
 use super::{BAR_FUEL, JsError, LIMITS, WINDOW_BARS, error, input_spec, inputs_json, start, wrap};
 use crate::input::{InputSpec, InputValue};
-use crate::script_runtime::{Script, ScriptRuntime};
+use crate::script_runtime::{Script, ScriptFault, ScriptRuntime};
 
 /// The code of a `lock()` loaded where a script over bars is taken.
 pub const JS_LOCK: &str = "JS_LOCK";
@@ -37,6 +41,10 @@ pub(super) const JS_LOCK_READS: &str = "JS_LOCK_READS";
 pub(super) const JS_LOCK_ANSWER: &str = "JS_LOCK_ANSWER";
 
 const ASK: &str = "__quantickAsk";
+
+/// The most real time the locks asked about one order may take, however many
+/// they are.
+pub const QUESTION_LIMIT: Duration = Duration::from_millis(30);
 
 /// The most characters of a reason kept; the rest is cut, with an ellipsis.
 const REASON_CHARS: usize = 200;
@@ -290,13 +298,28 @@ impl LockScript {
     /// known, ran out of its budget, or answered something else.
     pub fn ask(&mut self, ask: &LockAsk) -> Result<LockAnswer, JsError> {
         self.prepare()?;
-        let input = json!({ "inputs": self.inputs, "ask": self.ask_json(ask) });
-        let Some(mut engine) = self.ready.take() else {
-            return Err(faulted("no engine was ready"));
-        };
-        let answered = engine
-            .call(ASK, &input, BAR_FUEL)
-            .map_err(|fault| short(error(&fault, self.lines)))?;
+        let input = self.input(ask);
+        let answered = (self.engine()).and_then(|mut engine| engine.call(ASK, &input, BAR_FUEL));
+        self.read(answered, ask)
+    }
+
+    /// The engine loaded ahead; it answers one question.
+    fn engine(&mut self) -> Result<Box<dyn Script>, ScriptFault> {
+        self.ready.take().ok_or_else(|| ScriptFault::Host {
+            message: "the lock was not loaded ahead of the question".to_owned(),
+        })
+    }
+
+    fn input(&self, ask: &LockAsk) -> Value {
+        json!({ "inputs": self.inputs, "ask": self.ask_json(ask) })
+    }
+
+    fn read(
+        &self,
+        answered: Result<Value, ScriptFault>,
+        ask: &LockAsk,
+    ) -> Result<LockAnswer, JsError> {
+        let answered = answered.map_err(|fault| short(error(&fault, self.lines)))?;
         answer(&answered, ask).map_err(|mut fault| {
             // A misspelt word of the answer comes third, after "fault" and why.
             let word = answered.get(2).and_then(Value::as_str);
@@ -362,6 +385,31 @@ impl LockScript {
             "bars": bars,
         })
     }
+}
+
+/// Ask each lock its question, all at the same time, and wait at most `limit`
+/// for all of them together. Each answer comes in the order asked, with the
+/// time from the start until it was taken. No lock is loaded here: one that
+/// was not prepared ([`LockScript::prepare`]) is a fault.
+pub fn ask_together(
+    asked: Vec<(&mut LockScript, &LockAsk)>,
+    limit: Duration,
+    clock: fn() -> Instant,
+) -> Vec<(Result<LockAnswer, JsError>, Duration)> {
+    let started = clock();
+    let begun: Vec<_> = (asked.into_iter())
+        .map(|(lock, ask)| {
+            let engine = lock.engine();
+            let wait = engine.map(|engine| engine.begin(ASK, lock.input(ask), BAR_FUEL));
+            (&*lock, ask, wait)
+        })
+        .collect();
+    (begun.into_iter())
+        .map(|(lock, ask, wait)| {
+            let answer = lock.read(wait.and_then(|wait| wait(started + limit)), ask);
+            (answer, clock().saturating_duration_since(started))
+        })
+        .collect()
 }
 
 /// Why a script over bars is not what `source` is.

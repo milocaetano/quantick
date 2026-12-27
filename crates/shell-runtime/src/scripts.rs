@@ -8,17 +8,24 @@
 //! [`DEADLINE`] of that thread's CPU time per load's fuel it was given
 //! answers `OutOfTime`, then and on every later call; the engine is told to
 //! stop at its next poll or large allocation, and the thread ends there.
+//!
+//! **A stuck script stops no other.** A builtin that does neither, such as a
+//! long search, cannot be ended: its thread keeps a core until the builtin is
+//! done, which may be never, or until the process ends. So a text with such a
+//! thread is not loaded again ([`Stopping`]), and after [`MAX_STUCK`] such
+//! texts none is. Copies of a text that were loaded before can each add one.
 
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use quantick_platform::thread_cpu_time;
 use quantick_script_js::QuickJs;
 use quantick_strategy::script_runtime::{
-    Script, ScriptFault, ScriptLimits, ScriptRuntime, TimeSpent,
+    Begun, Script, ScriptFault, ScriptLimits, ScriptRuntime, TimeSpent,
 };
 use serde_json::Value;
 
@@ -44,16 +51,63 @@ const STALL_LIMIT: Duration = Duration::from_secs(5);
 const TIMER_TICK: Duration = Duration::from_millis(16);
 const LAST_TICK_STEP: Duration = Duration::from_millis(1);
 
-/// Script threads that missed their deadline and are still inside a builtin.
-/// Past this many, a load is refused rather than adding a thread that may
-/// spin beside them.
-const MAX_ABANDONED: usize = 4;
+/// How many texts may be stuck inside a builtin before no script is loaded:
+/// each may hold a core.
+const MAX_STUCK: usize = 4;
 
-static ABANDONED: AtomicUsize = AtomicUsize::new(0);
+/// How long a load waits for a thread told to stop, before its text counts as
+/// stuck: a thread outside a builtin ends in well under a millisecond once it
+/// has a core.
+const STOP_GRACE: Duration = Duration::from_millis(200);
 
-/// The same count for the watched lock scripts, held to [`MAX_ABANDONED`] on
-/// its own: one that hangs never stops an alarm or a strategy from loading.
-static LOCKS_ABANDONED: AtomicUsize = AtomicUsize::new(0);
+/// The threads told to stop that have not ended yet.
+struct Stopping(Mutex<Vec<StoppingThread>>);
+
+struct StoppingThread {
+    source: Arc<str>,
+    since: Instant,
+    state: Arc<AtomicU8>,
+}
+
+impl Stopping {
+    const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    fn threads(&self) -> MutexGuard<'_, Vec<StoppingThread>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits up to [`STOP_GRACE`] until `source` may be loaded.
+    fn room_for(&self, source: &str) -> Result<(), ScriptFault> {
+        loop {
+            let (refusal, newest) = {
+                let threads = self.threads();
+                let own = threads.iter().filter(|thread| &*thread.source == source);
+                let texts: BTreeSet<&str> = threads.iter().map(|thread| &*thread.source).collect();
+                if let Some(newest) = own.map(|thread| thread.since).max() {
+                    (OWN_THREAD_STUCK.to_owned(), newest)
+                } else if texts.len() >= MAX_STUCK {
+                    let newest = threads.iter().map(|thread| thread.since).max();
+                    let refusal = format!("{MAX_STUCK} scripts {OTHERS_STUCK}");
+                    (refusal, newest.unwrap_or_else(Instant::now))
+                } else {
+                    return Ok(());
+                }
+            };
+            if newest.elapsed() >= STOP_GRACE {
+                return Err(host(refusal));
+            }
+            thread::sleep(LAST_TICK_STEP);
+        }
+    }
+}
+
+static STOPPING: Stopping = Stopping::new();
+
+/// The same for the watched lock scripts, counted on its own: stuck locks
+/// never stop an alarm or a strategy from loading, nor these a lock.
+static LOCKS_STOPPING: Stopping = Stopping::new();
 
 /// A script thread's state.
 const RUNNING: u8 = 0;
@@ -61,10 +115,14 @@ const ABANDONED_BY_TAB: u8 = 1;
 const ENDED: u8 = 2;
 
 const THREAD_ENDED: &str = "the script's thread ended without an answer";
+const OWN_THREAD_STUCK: &str = "this script ran out of time and its last step, which cannot be stopped, still runs; it is loaded again once that ends, so change the script or restart quantick";
+const OTHERS_STUCK: &str = "ran out of time and their last steps, which cannot be stopped, still run; scripts load again once one ends, or after a restart of quantick";
 const STARVED: &str = "the script's thread got no core for 5 s";
 
 type Request = (String, Value, u64);
 type Answer = Result<Value, ScriptFault>;
+/// An answer and when the script thread gave it.
+type Dated = (Answer, Instant);
 
 /// The engine alarms, strategies and indicators run their JavaScript on.
 #[must_use]
@@ -83,19 +141,19 @@ pub fn lock_script_runtime() -> &'static dyn ScriptRuntime {
 /// QuickJS, each script on its own thread, every load and call under
 /// [`DEADLINE`].
 struct Deadlined {
-    /// Where the scripts that missed it are counted.
-    abandoned: &'static AtomicUsize,
+    /// The threads that missed it.
+    stopping: &'static Stopping,
     /// Whether a detached job runs in line when the OS starts no thread.
     in_line: bool,
 }
 
 static SCRIPTS: Deadlined = Deadlined {
-    abandoned: &ABANDONED,
+    stopping: &STOPPING,
     in_line: true,
 };
 
 static LOCKS: Deadlined = Deadlined {
-    abandoned: &LOCKS_ABANDONED,
+    stopping: &LOCKS_STOPPING,
     in_line: false,
 };
 
@@ -105,30 +163,28 @@ fn host(message: String) -> ScriptFault {
 
 impl ScriptRuntime for Deadlined {
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
-        let abandoned = self.abandoned;
-        if abandoned.load(Ordering::SeqCst) >= MAX_ABANDONED {
-            return Err(host(format!(
-                "{MAX_ABANDONED} scripts that ran out of time are still stopping"
-            )));
-        }
+        let stopping = self.stopping;
+        stopping.room_for(source)?;
         let state = Arc::new(AtomicU8::new(RUNNING));
         let (requests, inbox) = mpsc::channel();
         let (outbox, answers) = mpsc::channel();
-        let source = source.to_owned();
-        let ends = Ends(Arc::clone(&state), abandoned);
+        let source: Arc<str> = source.into();
+        let text = Arc::clone(&source);
+        let ends = Ends(Arc::clone(&state), stopping);
         let thread = thread::Builder::new()
             .name("script".to_owned())
-            .spawn(move || serve(&source, limits, ends, &inbox, &outbox))
+            .spawn(move || serve(&text, limits, ends, &inbox, &outbox))
             .map_err(|error| host(format!("the script's thread did not start: {error}")))?;
         let mut script = OnItsThread {
             requests: Ok(requests),
             answers,
+            source,
             state,
-            abandoned,
+            stopping,
             thread,
             fuel: limits.fuel.max(1),
         };
-        script.answer(Duration::ZERO, DEADLINE)?;
+        script.answer(Duration::ZERO, DEADLINE, None)?;
         Ok(Box::new(script))
     }
 
@@ -171,36 +227,37 @@ fn serve(
     limits: ScriptLimits,
     ends: Ends,
     inbox: &Receiver<Request>,
-    outbox: &Sender<Answer>,
+    outbox: &Sender<Dated>,
 ) {
     let stop_state = Arc::clone(&ends.0);
     let stop = move || stop_state.load(Ordering::SeqCst) == ABANDONED_BY_TAB;
     match QuickJs::load_until(source, limits, stop) {
         Ok(mut script) => {
-            if outbox.send(Ok(Value::Null)).is_ok() {
+            if outbox.send((Ok(Value::Null), Instant::now())).is_ok() {
                 while let Ok((hook, input, fuel)) = inbox.recv() {
                     let answer = script.call(&hook, &input, fuel);
                     let abandoned = ends.0.load(Ordering::SeqCst) == ABANDONED_BY_TAB;
-                    if abandoned || outbox.send(answer).is_err() {
+                    if abandoned || outbox.send((answer, Instant::now())).is_err() {
                         break;
                     }
                 }
             }
         }
         Err(fault) => {
-            let _ = outbox.send(Err(fault));
+            let _ = outbox.send((Err(fault), Instant::now()));
         }
     }
 }
 
-/// Marks the script thread ended when it returns or panics, and counts it
-/// down if the tab abandoned it.
-struct Ends(Arc<AtomicU8>, &'static AtomicUsize);
+/// Marks the script thread ended when it returns or panics, and takes it off
+/// the threads told to stop.
+struct Ends(Arc<AtomicU8>, &'static Stopping);
 
 impl Drop for Ends {
     fn drop(&mut self) {
         if self.0.swap(ENDED, Ordering::SeqCst) == ABANDONED_BY_TAB {
-            self.1.fetch_sub(1, Ordering::SeqCst);
+            let mut threads = self.1.threads();
+            threads.retain(|thread| !Arc::ptr_eq(&thread.state, &self.0));
         }
     }
 }
@@ -211,10 +268,11 @@ struct OnItsThread {
     /// thread can no longer answer. Dropping the inbox ends a thread that
     /// answered too late.
     requests: Result<Sender<Request>, ScriptFault>,
-    answers: Receiver<Answer>,
+    answers: Receiver<Dated>,
+    source: Arc<str>,
     state: Arc<AtomicU8>,
-    /// Where the thread is counted once it is abandoned.
-    abandoned: &'static AtomicUsize,
+    /// Where the thread is listed once it is abandoned.
+    stopping: &'static Stopping,
     thread: JoinHandle<()>,
     /// The load's fuel: a call given n times it gets n [`DEADLINE`]s.
     fuel: u64,
@@ -224,16 +282,19 @@ impl OnItsThread {
     /// The thread's answer to the load or call it was given last;
     /// `OutOfTime` once that has spent `deadline` past `since`, the
     /// thread's CPU time when it was asked, or a host fault after
-    /// [`STALL_LIMIT`] short of it.
-    fn answer(&mut self, since: Duration, deadline: Duration) -> Answer {
+    /// [`STALL_LIMIT`] short of it. An answer given after `until` is dropped,
+    /// and reads `Late`; one given in time counts, however late the tab wakes.
+    fn answer(&mut self, since: Duration, deadline: Duration, until: Option<Instant>) -> Answer {
         let asked = Instant::now();
         let fault = loop {
             let waited = asked.elapsed();
             let spent =
                 thread_cpu_time(&self.thread).map_or(waited, |now| now.saturating_sub(since));
+            let in_time = until.map(|until| until.saturating_duration_since(Instant::now()));
             let left = deadline
                 .saturating_sub(spent)
-                .min(STALL_LIMIT.saturating_sub(waited));
+                .min(STALL_LIMIT.saturating_sub(waited))
+                .min(in_time.unwrap_or(STALL_LIMIT));
             let received = if left.is_zero() {
                 // The tab itself may wake late: an answer already sent
                 // counts.
@@ -241,15 +302,17 @@ impl OnItsThread {
                     Ok(answer) => Ok(answer),
                     Err(TryRecvError::Empty) => {
                         self.abandon();
-                        break if spent < deadline {
-                            host(STARVED.to_owned())
-                        } else {
+                        break if spent >= deadline {
                             ScriptFault::OutOfTime {
                                 measured: Some(TimeSpent {
                                     spent,
                                     limit: deadline,
                                 }),
                             }
+                        } else if in_time.is_some_and(|left| left.is_zero()) {
+                            ScriptFault::Late
+                        } else {
+                            host(STARVED.to_owned())
                         };
                     }
                     Err(TryRecvError::Disconnected) => Err(RecvTimeoutError::Disconnected),
@@ -258,7 +321,10 @@ impl OnItsThread {
                 self.receive(left)
             };
             match received {
-                Ok(answer) => return answer,
+                Ok((_, given)) if until.is_some_and(|until| given > until) => {
+                    break ScriptFault::Late;
+                }
+                Ok((answer, _)) => return answer,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break host(THREAD_ENDED.to_owned()),
             }
@@ -270,7 +336,7 @@ impl OnItsThread {
     /// Waits up to `left` for the answer. A blocked wait may wake as late as
     /// the OS's next timer tick, about 15.6 ms on Windows, so the last tick's
     /// worth is spent in short sleeps instead, which std keeps precise.
-    fn receive(&self, left: Duration) -> Result<Answer, RecvTimeoutError> {
+    fn receive(&self, left: Duration) -> Result<Dated, RecvTimeoutError> {
         if let Some(blocked) = left.checked_sub(TIMER_TICK).filter(|wait| !wait.is_zero()) {
             return self.answers.recv_timeout(blocked);
         }
@@ -285,35 +351,58 @@ impl OnItsThread {
     }
 
     /// Tells the thread's engine to stop at its next poll or large
-    /// allocation, and counts the thread until it ends.
+    /// allocation, and lists the thread until it ends.
     fn abandon(&self) {
-        // Counted before the thread can see the flag, so its count down never
-        // comes first.
-        self.abandoned.fetch_add(1, Ordering::SeqCst);
+        // Held until it is listed, so the thread never takes itself off first.
+        let mut threads = self.stopping.threads();
         let flagged = self.state.compare_exchange(
             RUNNING,
             ABANDONED_BY_TAB,
             Ordering::SeqCst,
             Ordering::SeqCst,
         );
-        if flagged.is_err() {
-            self.abandoned.fetch_sub(1, Ordering::SeqCst);
+        if flagged.is_ok() {
+            threads.push(StoppingThread {
+                source: Arc::clone(&self.source),
+                since: Instant::now(),
+                state: Arc::clone(&self.state),
+            });
         }
     }
-}
 
-impl Script for OnItsThread {
-    fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Answer {
+    /// Hands the thread a call; its CPU time before it, and the call's
+    /// deadline.
+    fn send(
+        &self,
+        hook: &str,
+        input: Value,
+        fuel: u64,
+    ) -> Result<(Duration, Duration), ScriptFault> {
         let requests = self.requests.as_ref().map_err(Clone::clone)?;
         // Read while the thread waits for the request, so its CPU time from
         // here on is the call's.
         let since = thread_cpu_time(&self.thread).unwrap_or_default();
         // A thread that ended drops its inbox; the answer then reads it as
         // disconnected.
-        let _ = requests.send((hook.to_owned(), input.clone(), fuel));
+        let _ = requests.send((hook.to_owned(), input, fuel));
         let loads = u32::try_from(fuel.div_ceil(self.fuel)).unwrap_or(u32::MAX);
         let deadline = DEADLINE.saturating_mul(loads.max(1));
-        self.answer(since, deadline.min(MAX_CALL_DEADLINE))
+        Ok((since, deadline.min(MAX_CALL_DEADLINE)))
+    }
+}
+
+impl Script for OnItsThread {
+    fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Answer {
+        let (since, deadline) = self.send(hook, input.clone(), fuel)?;
+        self.answer(since, deadline, None)
+    }
+
+    fn begin(mut self: Box<Self>, hook: &str, input: Value, fuel: u64) -> Begun {
+        let sent = self.send(hook, input, fuel);
+        Box::new(move |until| {
+            let (since, deadline) = sent?;
+            self.answer(since, deadline, Some(until))
+        })
     }
 }
 
