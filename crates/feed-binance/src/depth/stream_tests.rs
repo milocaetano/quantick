@@ -79,6 +79,7 @@ fn config_normalizes_unsafe_zero_values() {
         buffer_capacity: 0,
         max_snapshot_attempts: 0,
         initial_generation: 42,
+        ..DepthSessionConfig::default()
     }
     .normalized();
     assert_eq!(config.snapshot_limit, 1);
@@ -149,6 +150,7 @@ async fn offline_session(available: bool, refetch: bool) {
         buffer_capacity: 8,
         max_snapshot_attempts: 2,
         initial_generation: 40,
+        ..DepthSessionConfig::default()
     };
     let url = format!("ws://{address}");
     let session = tokio::spawn(async move {
@@ -259,4 +261,76 @@ async fn offline_session(available: bool, refetch: bool) {
     assert_eq!(result, Err(DepthSessionError::ConsumerClosed));
     assert!(synchronized, "the reconnect loop resets backoff on this");
     server.abort();
+}
+
+const IDLE: Duration = Duration::from_secs(30);
+
+/// A socket that completes the handshake and then never reads or writes again
+/// ends the session, so the reconnect loop resynchronizes the book. Nothing is
+/// in flight once the clock is all that moves, so the paused clock cannot
+/// outrun the peer.
+#[tokio::test(start_paused = true)]
+async fn a_silent_book_ends_its_session() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let _open = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    let source = FakeSnapshotSource {
+        tcp_accepted: Arc::new(AtomicBool::new(true)),
+        metadata_calls: Arc::default(),
+        snapshot_calls: Arc::default(),
+        available: true,
+        refetch: false,
+    };
+    let (events, _rx) = tokio::sync::mpsc::channel(16);
+    let config = DepthSessionConfig {
+        snapshot_limit: 100,
+        idle_timeout: IDLE,
+        ..DepthSessionConfig::default()
+    };
+    let mut synchronized = false;
+    let result = run_depth_session(
+        &url,
+        "BTCUSDT",
+        &source,
+        &events,
+        config,
+        1,
+        &mut synchronized,
+    )
+    .await;
+    assert_eq!(result, Err(DepthSessionError::IdleTimeout(IDLE)));
+    assert_eq!(result.unwrap_err().error_class(), "idle_timeout");
+    server.abort();
+}
+
+/// A book with no updates whose peer answers pings stays connected for ten
+/// idle windows, and its next update still arrives.
+#[tokio::test(start_paused = true)]
+async fn pongs_keep_a_quiet_book_connected() {
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    let (client, peer) = tokio::io::duplex(1_024);
+    let server = tokio::spawn(async move {
+        let mut peer = WebSocketStream::from_raw_socket(peer, Role::Server, None).await;
+        // Reading is what makes tungstenite answer each ping with a pong.
+        let _ = tokio::time::timeout(IDLE * 10, async {
+            while let Some(Ok(_)) = peer.next().await {}
+        })
+        .await;
+        let update = r#"{"E":10,"s":"BTCUSDT","U":101,"u":103,"b":[],"a":[]}"#;
+        peer.send(Message::Text(update.into())).await.unwrap();
+        peer
+    });
+    let client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
+    let mut socket = DepthSocket::new(client, IDLE);
+    let (events, _rx) = tokio::sync::mpsc::channel(1);
+    let started = Instant::now();
+    let update = socket.next_update(&events).await.unwrap();
+    assert_eq!(update.final_update_id, 103);
+    assert!(started.elapsed() >= IDLE * 10);
+    drop(server.await.unwrap());
 }
