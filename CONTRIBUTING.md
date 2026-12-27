@@ -45,7 +45,7 @@ provider = "binance"
 symbols = ["BTCUSDT", "ETHUSDT"]
 ```
 
-Save it as `quantick.toml` in the folder you run from, or point `QUANTICK_CONFIG` at it. It replaces the built-in catalog, [`feeds.toml`](crates/ui-egui/config/feeds.toml), which documents every option. The other programs are `quantick-cli` (bars and replays with no window), `quantick-backtest` and `quantick-mcp`.
+Save it as `quantick.toml` in the folder you run from, or point `QUANTICK_CONFIG` at it. It replaces the built-in catalog, [`feeds.toml`](crates/ui-egui/config/feeds.toml), whose comments explain the options. The other programs are `quantick-cli` (bars and replays with no window), `quantick-backtest` and `quantick-mcp`.
 
 ## Run the tests
 
@@ -78,7 +78,7 @@ A bundled script is a new file plus one registration line; [other additions touc
 
 1. Create `crates/ui-egui/scripts/<name>.js`. Copy `renko_poc_flip.js` and change the logic; the script API is `crates/indicators/src/quantick.d.ts`.
 2. Add one `(name, include_str!(...))` pair to `EMBEDDED_SCRIPTS` in `crates/stores/src/script_library/catalog.rs`. The menu title comes from the script's `indicator("...")` line.
-3. Run `cargo test -p quantick-stores`, then `cargo run --release -p quantick-ui-egui` and add it from the **INDICATORS** menu; the `script.check` call reports a script's errors by line.
+3. Run `cargo test -p quantick-stores`, then `cargo run --release -p quantick-ui-egui` and add it with the **Indicators** button above the chart; the `script.check` call reports a script's errors by line.
 
 If no port fits your feature, say so in the PR rather than editing across the app.
 

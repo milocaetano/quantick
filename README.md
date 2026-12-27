@@ -57,7 +57,7 @@ Feeds and symbols are configuration, not code: [`crates/ui-egui/config/feeds.tom
 
 1. Run the app (below). It opens on the public Binance `BTCUSDT` feed.
 2. The heatmap and bubbles are on from the start. To hide one, right-click the order-flow chart and untick it under **chart layers**; the tape beside it has its own switches. The heatmap needs a source that streams depth.
-3. Add an indicator from the **INDICATORS** toolbar menu.
+3. Add an indicator with the **Indicators** button above the chart.
 4. Open **File → Market Replay…** (`Ctrl+R`), pick a folder of recorded sessions and press **Play session** to watch one build print by print. Sessions come from MetaTrader 5 (the **Get data** tab downloads days) or from any CSV in the [documented format](docs/market-replay.md#session-file-format); the crypto feeds are not recorded.
 5. The Trading panel places simulated orders. Every close is journaled to a local folder, and the report window reads that journal back.
 
@@ -126,7 +126,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## Configuration
 
-- `QUANTICK_CONFIG` points at a TOML file that replaces the built-in feed catalogue; without it the app reads `quantick.toml` in the working directory, then the built-in [`feeds.toml`](crates/ui-egui/config/feeds.toml). Start from a copy of that file; it documents every option.
+- `QUANTICK_CONFIG` points at a TOML file that replaces the built-in feed catalogue; without it the app reads `quantick.toml` in the working directory, then the built-in [`feeds.toml`](crates/ui-egui/config/feeds.toml). Start from a copy of that file; its comments explain the options.
 - `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` choose where the window opens.
 - `QUANTICK_INDICATORS_DIR` is where your own `.js` scripts live (default `./indicators`).
 - Presets for bubbles and the footprint are in [`config/`](config/README.md). Stores are versioned local files; the app never writes your hand-edited `quantick.toml`.
