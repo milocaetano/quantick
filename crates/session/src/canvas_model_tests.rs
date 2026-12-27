@@ -131,7 +131,8 @@ fn nothing_built_falls_back_by_layout() {
 }
 
 #[test]
-fn opening_intervals_keep_the_top_for_every_later_slot() {
+fn opening_bars_keep_the_top_interval_for_every_later_slot() {
+    use quantick_engine::bar_registry::definitions::{TICK, TIME};
     let mut model = CanvasModel::default();
     let default = model.time_pane_opening_interval_ms;
     model.open_context_on(&[]);
@@ -139,11 +140,14 @@ fn opening_intervals_keep_the_top_for_every_later_slot() {
         model.time_pane_opening_interval_ms, default,
         "none leaves it"
     );
-    model.open_context_on(&[60_000, 300_000]);
-    assert_eq!(model.time_pane_opening_interval_ms, 60_000);
+    let saved = [TIME.of(300_000), TICK.of(1_000)];
+    model.open_context_on(&saved);
+    assert_eq!(model.time_pane_opening_interval_ms, 300_000);
+    assert_eq!(model.context_opening_bars, saved);
+    model.open_context_on(&[TICK.of(1_000)]);
     assert_eq!(
-        model.context_opening_intervals_ms.as_slice(),
-        [60_000, 300_000]
+        model.time_pane_opening_interval_ms, default,
+        "a top chart on no interval names none for the slots past the list"
     );
 }
 

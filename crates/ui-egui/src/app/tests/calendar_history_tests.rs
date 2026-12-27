@@ -100,7 +100,7 @@ fn push_feed_app_restoring(
                 collapsed_slots: &[],
             },
             None,
-            &[ms],
+            &[quantick_engine::bar_registry::definitions::TIME.of(ms)],
             quantick_session::tab::LegendFold::default(),
         ),
         None => app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow),
