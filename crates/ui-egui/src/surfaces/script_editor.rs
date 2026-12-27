@@ -232,7 +232,7 @@ impl View {
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         // The name shortens before the dot leaves.
-                        let dot = egui::RichText::new("●").color(palette.amber());
+                        let dot = egui::RichText::new(icons::DOT).color(palette.amber());
                         let dot = editor.unsaved().map(|_| dot);
                         let room = dot.as_ref().map_or(0.0, |_| 20.0);
                         let name = egui::RichText::new(state.name()).strong();

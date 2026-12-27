@@ -533,6 +533,7 @@ fn a_built_in_says_why_it_is_not_typed_in() {
 #[test]
 fn a_narrow_panel_keeps_its_buttons_and_the_dot() {
     let mut panel = Panel::typed(HIGH_LINE);
+    crate::theme::install_fonts(&panel.ctx);
     let long = format!("{}.js", "opening-range-breakout-".repeat(3));
     edit(&mut panel.app, Action::Discard);
     let (id, new_id) = ("base.js".to_owned(), long);
@@ -550,8 +551,9 @@ fn a_narrow_panel_keeps_its_buttons_and_the_dot() {
     let rect = crate::dock::panel_rect(&panel.ctx, id).expect("the panel");
     assert!(rect.width() <= 420.0, "{rect:?}");
     let run = run_button();
+    let dot = egui_phosphor::regular::DOT;
     let shown = [
-        "●",
+        dot,
         "Save",
         &run,
         "×",
@@ -560,6 +562,9 @@ fn a_narrow_panel_keeps_its_buttons_and_the_dot() {
         "Save and close",
     ];
     let texts = crate::paint_test_support::painted_texts_at(&output);
+    let font = egui::FontId::proportional(12.0);
+    let drawn = panel.ctx.fonts_mut(|fonts| fonts.has_glyphs(&font, dot));
+    assert!(drawn, "the app's fonts draw the dot");
     for text in shown {
         let mut named = texts.iter().filter(|(painted, _)| painted == text);
         assert!(
