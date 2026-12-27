@@ -25,8 +25,10 @@ DEFAULT_DEVIATION = 10
 HALT_RETRY_S = 1.0
 CLOSE_RESTING_S = 3.0
 CANCEL_TRIES = 3
-#: The longest wait for a close that the terminal does not list, each twice the
-#: one before. The slowest fill on record took 1.5 seconds.
+#: The first and the longest wait for a close that the terminal does not list,
+#: each twice the one before. A second close beside one that still fills turns
+#: the position; the slowest fill on record took 1.5 seconds.
+UNSEEN_FIRST_S = 6.0
 UNSEEN_REST_S = 12.0
 
 #: The terminal's codes for a request it took, a part of it included, and
@@ -62,6 +64,8 @@ class Close:
     #: The ticket of the position, and whether a resume came since.
     position: int = 0
     resumed: bool = False
+    #: Its first wait: shorter once a fill was seen.
+    first: float = UNSEEN_FIRST_S
 
     def of_another(self, ticket: int) -> bool:
         """Whether it was for a position closed since: the one open now came
@@ -70,7 +74,7 @@ class Close:
 
     def wait(self) -> float:
         """How long it may still fill without being listed."""
-        return min(CLOSE_RESTING_S * 2 ** min(self.tries - 1, 9), UNSEEN_REST_S)
+        return min(self.first * 2 ** min(self.tries - 1, 9), UNSEEN_REST_S)
 
 
 class KillSwitch:
@@ -389,8 +393,11 @@ class KillSwitch:
                     # as it was, and what is listed would now add to it.
                     close.order, close.seen = 0, False
                 else:
-                    close.tries = 1
-                close.shape, close.since = shape_of(position), now
+                    close.tries, close.first = 1, CLOSE_RESTING_S
+                # One of quantick's, filled and that old, holds no halt back.
+                if not (close.asked and close.first == CLOSE_RESTING_S <= now - close.since):
+                    close.since = now
+                close.shape = shape_of(position)
             if position is not None and close.order not in listed:
                 close.order = next((int(o.ticket) for o in orders if self.closes(o, position)), close.order)
             if close.order in listed:
