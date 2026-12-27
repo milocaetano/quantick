@@ -29,7 +29,7 @@ SECRET = "0123456789abcdef" * 4
 #: The bridge's waits, in the same proportion and short enough for a test.
 QUICK = {
     "quantick_bridge_kill": {
-        "HALT_RETRY_S": 0.1, "CLOSE_RESTING_S": 0.6, "UNSEEN_REST_S": 2.4,
+        "HALT_RETRY_S": 0.1, "CLOSE_RESTING_S": 0.6, "UNSEEN_FIRST_S": 1.2, "UNSEEN_REST_S": 2.4,
     },
     "quantick_bridge_leftover": {"POLL_S": 0.03, "TERMINAL_GONE_S": 1.0},
 }
