@@ -13,6 +13,10 @@ use super::{CmdEntryKind, CmdModifier, CmdTradingSettings};
 use crate::paper_chrome::{caption, display_decimal, pill_toggle};
 use crate::theme;
 
+/// The step field's width, and the room a longer text needs beside itself.
+const STEP_FIELD_PX: f32 = 52.0;
+const STEP_FIELD_PAD_PX: f32 = 12.0;
+
 /// The cmd-trading block of the ticket. Returns whether anything changed,
 /// so the host can persist and fan out.
 pub(super) fn draw_cmd_trading_settings(
@@ -91,10 +95,19 @@ pub(super) fn draw_cmd_trading_settings(
         // is worth here is the only place the ticket ever does.
         let derived = account.derived_ruler_step();
         let tick = account.tick();
+        let hint = display_decimal(derived);
+        let shown = if ruler.step_text.is_empty() {
+            &hint
+        } else {
+            &ruler.step_text
+        };
+        let font = egui::FontSelection::default().resolve(ui.style());
+        let text = (ui.painter()).layout_no_wrap(shown.clone(), font, palette.text_primary());
+        let width = (text.size().x + STEP_FIELD_PAD_PX).min(ui.available_width());
         let response = ui.add(
             egui::TextEdit::singleline(&mut ruler.step_text)
-                .desired_width(52.0)
-                .hint_text(display_decimal(derived)),
+                .desired_width(width.max(STEP_FIELD_PX))
+                .hint_text(hint),
         );
         if response.changed() {
             ruler.set_step_text(account.symbol());
@@ -123,3 +136,7 @@ pub(super) fn draw_cmd_trading_settings(
     }
     changed
 }
+
+#[cfg(test)]
+#[path = "cmd_tests.rs"]
+mod cmd_tests;
