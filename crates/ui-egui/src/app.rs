@@ -22,7 +22,7 @@ use eframe::egui;
 
 use crate::canvas_layout::PaneIdAllocator;
 use crate::{paper_state::INSTRUMENTS, store_home::TRADER_FILES as FILES};
-use quantick_shell_runtime::store_home::{load_paper_state, restore_money};
+use quantick_shell_runtime::store_home::{fallback_notice, load_paper_state, restore_money};
 
 pub(crate) mod alerts_runtime;
 mod arrangement_adapter;
@@ -351,6 +351,7 @@ impl QuantickApp {
         // One toast: a later note would replace an earlier one.
         let rescued = consolidated.filter(|summary| summary.imported() > 0);
         let notices = [
+            (!FILES.0).then(fallback_notice).flatten(),
             set_aside_notices(),
             quantick_shell_runtime::store_home::rescue_notice(),
             rescued.map(|summary| quantick_paper::home::import_toast(&summary)),

@@ -4,6 +4,7 @@
 //! spawn first lives here, beside the launch inputs it reads.
 
 use quantick_feed as feed;
+use quantick_shell_runtime::startup_failure;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
 /// Write a rendered dump, or fail loudly without writing a byte.
@@ -68,13 +69,14 @@ fn run_dump_subcommand(argument: &str) -> bool {
     true
 }
 
-/// Log a launch input that cannot be used and exit: a bad launch is fatal
-/// and surfaced, never silently ignored.
+/// Log a launch input that cannot be used, show it and exit: a bad launch is
+/// fatal and surfaced, never silently ignored.
 // Intentional process-boot abort when startup configuration or selection is invalid.
 #[allow(clippy::exit)]
 fn fatal(event_code: &'static str, e: &dyn std::fmt::Display, message: &str) -> ! {
     tracing::error!(target: "quantick::app", event_code, %e, "{message}");
     feed::log_sink::drain_before_exit();
+    startup_failure::show(message, e);
     std::process::exit(1);
 }
 
@@ -238,6 +240,14 @@ pub(crate) fn run() -> eframe::Result {
             Ok(Box::new(app))
         }),
     );
-    feed::log_sink::drain_before_exit();
+    // `main` returns the error, which prints it to stderr and exits with 1.
+    if let Err(error) = &ran {
+        let message = "the quantick window could not open, or stopped with an error";
+        tracing::error!(target: "quantick::app", event_code = "WINDOW_FAILED", %error, "{message}");
+        feed::log_sink::drain_before_exit();
+        startup_failure::show(message, error);
+    } else {
+        feed::log_sink::drain_before_exit();
+    }
     ran
 }

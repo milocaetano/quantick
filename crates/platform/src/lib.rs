@@ -1,6 +1,7 @@
 //! The OS-window exception: the native window calls the shell layer needs and egui
 //! does not supply, behind safe functions. A native file or folder dialog is
-//! such a window; [`dialog`] shows each on its own thread. The sound device
+//! such a window; [`dialog`] shows each on its own thread, and [`message`] an
+//! error box when no window can carry the words. The sound device
 //! is the other native surface the shell layer needs: [`sound`] beeps and plays clips.
 //! [`ClientProbe`] reads the root window's client area and [`folders`] names
 //! the user's well-known folders. [`letter_held`] reads one key.
@@ -11,8 +12,8 @@
 //! the one place they are bound for it, the way `feed` is the one place that
 //! owns a clock. It knows windows by number and title only: no egui, no
 //! workspace or domain type. Windows code sits under `cfg(windows)`; on every
-//! other target each window call is a no-op or answers `None`, while dialogs
-//! show on every target. All `unsafe` stays in
+//! other target each window call is a no-op or answers `None`, while file
+//! dialogs show on every target. All `unsafe` stays in
 //! here, beside its SAFETY note, so the caller holds none.
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
@@ -25,6 +26,7 @@ mod dpi;
 mod exposed;
 pub mod folders;
 mod held_key;
+pub mod message;
 mod monitors;
 mod motion;
 mod pump;
