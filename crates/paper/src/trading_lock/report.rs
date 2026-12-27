@@ -32,13 +32,13 @@ pub struct LockReport {
     pub routes: Vec<RouteLockView>,
     /// Whether the trader's rules file read.
     pub rules_file: LockRulesState,
-    /// What the disk refused, if any.
+    /// Refused writes.
     #[serde(default, skip_serializing_if = "NotSaved::none")]
     pub not_saved: NotSaved,
-    /// The saved day did not read: losses and locks may be missing.
+    /// Unread day: locks may be missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_unread: Option<String>,
-    /// The day's files differ.
+    // Its two files differ, or one did not read: the stricter answer stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_disagreement: Option<String>,
 }

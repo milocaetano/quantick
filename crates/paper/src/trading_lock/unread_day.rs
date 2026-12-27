@@ -61,7 +61,7 @@ pub(super) struct DayFiles {
     differ: bool,
     /// The day file gave a day, today's or an earlier one's.
     day_read: bool,
-    /// The day file's day while the record's is a later date's, until the
+    /// The day in force while the record's is a later date's, until the
     /// first date told says which is today's.
     earlier: Option<Today>,
 }
@@ -75,6 +75,12 @@ impl DayFiles {
 
     pub(super) const fn awaits_day(&self) -> bool {
         self.day.awaited
+    }
+
+    /// The day file is not written over while it may still read, nor while
+    /// its day may be today's.
+    pub(super) const fn holds_day(&self) -> bool {
+        self.day.awaited || self.earlier.is_some()
     }
 
     pub(super) const fn awaits_record(&self) -> bool {
@@ -351,6 +357,7 @@ impl TradingLock {
         let Some(mut day) = self.files.earlier.take() else {
             return;
         };
+        self.changed = true;
         if day.kept.session_date() < iso {
             return;
         }

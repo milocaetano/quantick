@@ -317,7 +317,7 @@ impl HostedLock {
         if let Some(day) = self.handle.take_changed() {
             // A day not written here is saved once the file's place is free:
             // that counts as a change.
-            let held = self.handle.0.borrow().files.awaits_day();
+            let held = self.handle.0.borrow().files.holds_day();
             let mut saved = if held { Ok(()) } else { self.replace_day(&day) };
             saved = saved.and(self.replace_record());
             if self.handle.0.borrow().wait {

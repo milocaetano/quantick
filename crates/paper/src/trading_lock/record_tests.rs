@@ -367,6 +367,7 @@ fn a_record_of_a_later_date_does_not_free_the_day_the_clock_goes_back_to() {
     std::fs::write(&home.day, locked).expect("the day file as it was");
     for (date, stands) in [(today(), true), (tomorrow(), false)] {
         let hosted = home.open();
+        hosted.save();
         hosted.handle.tell(at(901), date, ClockTime::hm(0, 1));
         assert_eq!(shut(&hosted.handle, REAL), stands, "{}", date.iso());
         assert!(hosted.handle.report().day_disagreement.is_some());
