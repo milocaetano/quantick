@@ -312,6 +312,28 @@ fn the_armed_pencil_writes_the_pointer_price_with_its_layer_off() {
     }
 }
 
+/// Under every armed drawing tool the chart follows the pointer, and writes its
+/// price on the axis where the pointer-price layer is on.
+#[test]
+fn any_armed_drawing_tool_keeps_the_pointer_price() {
+    for id in ["trend-line", "horizontal-line", "rectangle", "brush"] {
+        let mut h = canvas_harness();
+        let layer = quantick_layers::ChartLayer::PointerPrice;
+        let mut actions = quantick_layers::LayerActions::default();
+        (h.state_mut().active_tab_mut().flow_pane).set_layer_visible(layer, true, &mut actions);
+        (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool(id)));
+        step_events(&mut h, vec![egui::Event::PointerMoved(STROKE_FROM)]);
+        let output = frame(&mut h);
+        assert_eq!(
+            h.state().active_tab().flow_pane.hover_pos,
+            Some(crate::drawings::px(STROKE_FROM)),
+            "{id}"
+        );
+        let texts = axis_texts_at(h.state(), &output, STROKE_FROM.y);
+        assert!(!texts.is_empty(), "{id}: no pointer price");
+    }
+}
+
 /// With the pencil armed on the flow chart, a right-click on the context
 /// chart opens the pencil's bar there.
 #[test]
@@ -352,11 +374,16 @@ fn arming_the_pencil_closes_an_open_layer_menu() {
     );
 }
 
-/// The armed pencil's press draws, so hovering a paper order's line under it
+/// An armed drawing tool's press draws, so hovering a paper order's line under it
 /// lights none of the order's drag handles; the pointer tool's hover does.
 #[test]
-fn the_armed_pencil_hovering_a_paper_order_lights_no_drag_handle() {
-    for (row, tool, lit) in [("pointer", Tool::Pointer, true), ("pencil", brush(), false)] {
+fn an_armed_drawing_tool_hovering_a_paper_order_lights_no_drag_handle() {
+    let line = Tool::Drawing(drawing_tool("trend-line"));
+    for (row, tool, lit) in [
+        ("pointer", Tool::Pointer, true),
+        ("pencil", brush(), false),
+        ("trend line", line, false),
+    ] {
         let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
         let trades = [2, 6, 10, 14, 18].map(trade).to_vec();
         evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
