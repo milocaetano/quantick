@@ -348,8 +348,16 @@ fn typed_and_checked(source: &str, error: Option<&str>) -> (State, Library) {
     assert!(checked.is_empty(), "nor sent to a chart");
     (state, library)
 }
-const NOWHERE: Charts = Charts { on: 0, kept_old: 0 };
-const ON_TWO: Charts = Charts { on: 2, kept_old: 0 };
+const NOWHERE: Charts = on(0, 0, 0);
+const ON_TWO: Charts = on(2, 0, 0);
+
+const fn on(on: usize, kept_old: usize, stopped: usize) -> Charts {
+    Charts {
+        on,
+        kept_old,
+        stopped,
+    }
+}
 
 /// Run saves, then adds the script once the check of the saved text is clean;
 /// one that ends in an error adds nothing. A built-in is only added.
@@ -556,6 +564,30 @@ fn the_close_question_carries_out_each_answer() {
     }
 }
 
+/// No chart keeps an older version of a strategy, nor of a script that already
+/// stopped on all of them: neither the footer nor the question says so.
+#[test]
+fn a_broken_source_with_no_older_version_is_said_to_stop() {
+    for (strategy, charts, stops) in [
+        (true, ON_TWO, true),
+        (false, on(2, 0, 2), true),
+        (false, on(2, 1, 1), false),
+        (false, ON_TWO, false),
+    ] {
+        let (mut state, mut library) = typed_and_checked("plot(open)", Some("line 1: no"));
+        state.strategy = Some(strategy);
+        let does = if stops {
+            "It stops on its charts."
+        } else {
+            "Charts keep the last version that worked."
+        };
+        assert_eq!(state.at_stake(charts), ["It has 1 error.", does]);
+        action(&mut state, &mut library, ScriptEditorAction::Save);
+        let footer = format!("Saved with 1 error. {does}");
+        assert_eq!(state.footer(charts), footer);
+    }
+}
+
 /// A refused save joins the question: nothing closes, and Cancel keeps the text.
 #[test]
 fn a_refused_save_keeps_the_question_and_the_panel() {
@@ -619,16 +651,17 @@ fn the_footer_counts_the_charts_that_draw_it_and_those_that_kept_the_old_version
     assert_eq!(state.footer(NOWHERE), "Checking source…");
     let (revision, document, _) = due(&mut state, 0);
     complete(&mut state, revision, document, None);
-    for (on, kept_old, footer) in [
-        (0, 0, "Saved. On no chart."),
-        (1, 0, "Saved. Running on 1 chart."),
+    let stopped = "Saved. Running on 1 chart. Stopped with an error on 2 charts.";
+    for (charts, footer) in [
+        (NOWHERE, "Saved. On no chart."),
+        (on(1, 0, 0), "Saved. Running on 1 chart."),
         (
-            3,
-            1,
+            on(3, 1, 0),
             "Saved. Running on 2 charts. 1 chart kept the old version.",
         ),
+        (on(3, 0, 2), stopped),
     ] {
-        assert_eq!(state.footer(Charts { on, kept_old }), footer);
+        assert_eq!(state.footer(charts), footer);
     }
     state.strategy = Some(true);
     let shown = "Saved. Shown on the chart, not armed.";
@@ -761,9 +794,8 @@ fn a_current_check_lists_its_problems_and_a_stale_one_is_dropped() {
         state.problems().marks("plot(close)"),
         [(5..10, Severity::Warning)]
     );
-    let on_two = Charts { on: 2, kept_old: 0 };
     let kept = "Saved with 1 error. Charts keep the last version that worked.";
-    assert_eq!(state.footer(on_two), kept);
+    assert_eq!(state.footer(ON_TWO), kept);
     assert_eq!(state.footer(Charts::default()), "Saved with 1 error.");
 
     action(

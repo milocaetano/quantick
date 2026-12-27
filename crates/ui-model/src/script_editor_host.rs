@@ -276,11 +276,15 @@ impl<P: PaneReads> FocusedPane<'_, P> {
     }
 
     /// The charts of this workspace running script `id`; those that still draw
-    /// an older version than its file holds say so by their own stale marks.
+    /// an older version than its file holds say so by their own stale marks,
+    /// those that stopped by their error.
     pub fn charts(&self, id: &str) -> Charts {
         let here = self.panes.workspace();
-        let stale =
-            |owner: &TabSlot| view_at(&self.panes, *owner).is_some_and(|view| view.stale.is_some());
+        let view = |owner: &TabSlot| view_at(&self.panes, *owner);
+        let stopped = |owner: &TabSlot| view(owner).is_some_and(|view| view.error.is_some());
+        let stale = |owner: &TabSlot| {
+            !stopped(owner) && view(owner).is_some_and(|view| view.stale.is_some())
+        };
         let on = self.registry.script_slots(id);
         let on: Vec<_> = on.filter(|owner| owner.workspace == here).collect();
         let count = |owners: &mut dyn Iterator<Item = &TabSlot>| {
@@ -290,6 +294,7 @@ impl<P: PaneReads> FocusedPane<'_, P> {
         Charts {
             on: count(&mut on.iter()),
             kept_old: count(&mut on.iter().filter(|owner| stale(owner))),
+            stopped: count(&mut on.iter().filter(|owner| stopped(owner))),
         }
     }
 

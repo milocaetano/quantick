@@ -56,8 +56,7 @@ impl State {
         let on = charts.on;
         if let Some(errors) = self.errors() {
             lines.push(format!("It has {errors}."));
-            let kept = "Charts keep the last version that worked.";
-            lines.extend((on > 0).then(|| kept.to_owned()));
+            lines.extend(self.broken_on(charts));
         } else if on > 0 {
             lines.push(format!("Saving updates {}.", charts_named(on)));
         }

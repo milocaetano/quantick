@@ -82,6 +82,8 @@ pub struct Charts {
     pub on: usize,
     /// Those still drawing the version before the one on file.
     pub kept_old: usize,
+    /// Those drawing nothing: the script stopped there with an error.
+    pub stopped: usize,
 }
 /// `2 charts`.
 fn charts_named(n: usize) -> String {
@@ -173,6 +175,17 @@ impl State {
         let n = rows.filter(|row| row.error).count().max(1);
         Some(format!("{n} error{}", if n == 1 { "" } else { "s" }))
     }
+    /// What the charts do with a source that has an error; `None` on no chart.
+    /// They never keep an older version of a strategy.
+    fn broken_on(&self, charts: Charts) -> Option<String> {
+        let stops = self.strategy == Some(true) || charts.stopped == charts.on;
+        let does = if stops {
+            "It stops on its charts."
+        } else {
+            "Charts keep the last version that worked."
+        };
+        (charts.on > 0).then(|| does.to_owned())
+    }
     /// The panel's footer: what the check found, and what the charts draw.
     #[must_use]
     pub fn footer(&self, charts: Charts) -> String {
@@ -181,14 +194,13 @@ impl State {
         let unsaved = editor.unsaved().is_some();
         let said = self.said.filter(|(at, _)| *at == editor.revision);
         let said = said.map(|(_, said)| said);
-        let running = charts.on.saturating_sub(charts.kept_old);
+        let running = charts.on.saturating_sub(charts.kept_old + charts.stopped);
         let mut parts = Vec::new();
         if said == Some(Said::Discarded) {
             parts.push("Edits discarded. Ctrl+Z brings them back.".to_owned());
         } else if let Some(errors) = self.errors().filter(|_| !unsaved) {
             parts.push(format!("Saved with {errors}."));
-            let kept = "Charts keep the last version that worked.";
-            parts.extend((charts.on > 0).then(|| kept.to_owned()));
+            parts.extend(self.broken_on(charts));
         } else if editor.validation_pending() {
             parts.extend(self.problems.summary());
             parts.push("Checking source…".to_owned());
@@ -212,6 +224,9 @@ impl State {
             });
             let old = charts.kept_old;
             parts.extend((old > 0).then(|| format!("{} kept the old version.", charts_named(old))));
+            let stopped = charts.stopped;
+            let said = || format!("Stopped with an error on {}.", charts_named(stopped));
+            parts.extend((stopped > 0).then(said));
         }
         if said == Some(Said::RunStopped) {
             let stopped = "Not added to the chart: edited before its check ended.";
