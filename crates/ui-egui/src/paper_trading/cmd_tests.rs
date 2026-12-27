@@ -40,6 +40,10 @@ fn step_field(price: &str, typed: &str, whole: &str) -> (bool, f32) {
         text.visual_bounding_rect().x_range(),
     );
     let read = !text.galley.elided && clip.contains(at.min) && clip.contains(at.max);
+    if !read {
+        let (elided, size) = (text.galley.elided, text.galley.size());
+        eprintln!("{whole}: elided {elided}, galley {size:?}, text {at:?}, clip {clip:?}");
+    }
     (read, find("pts").1.pos.x - find("Step").1.pos.x)
 }
 

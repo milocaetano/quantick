@@ -112,8 +112,8 @@ pub struct Prices {
 
 impl Prices {
     /// The decimals closed `trades` of one market show in their own prices,
-    /// for a list no price axis speaks for. An average says nothing of them;
-    /// up to [`DISPLAY_DECIMALS`] fills no zeros.
+    /// for a list no price axis speaks for. A price past any tick of its size
+    /// is an average and is left out; up to [`DISPLAY_DECIMALS`] fills no zeros.
     #[must_use]
     pub fn of_trades<'t>(trades: impl IntoIterator<Item = &'t ClosedTrade>) -> Self {
         let decimals = (trades.into_iter())
