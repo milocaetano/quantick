@@ -28,6 +28,7 @@ mod binance_history_tests;
 pub mod clock;
 pub mod continuity;
 pub mod day_reference;
+pub mod frame_hang;
 pub mod hooks;
 pub mod hyperliquid;
 mod idle_timeout;

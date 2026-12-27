@@ -17,18 +17,20 @@
 //! silent — at exit and on a panic too, which drain the queue first.
 //!
 //! The same thread writes each line to this run's log file, when there is one
-//! (`run_files`), and a panic is reported there too.
+//! (`run_files`), and a panic is reported there too, as is a frame that does
+//! not end ([`crate::frame_hang`]).
 //!
 //! It lives here because this is the level of the graph that owns threads;
 //! the app hands `tracing` a closure over [`LogSink::line`].
 
 use crate::clock::wall_clock_ms;
-use crate::run_files::{RunFiles, stamp};
+use crate::frame_hang::Watchdog;
+use crate::run_files::{MAX_PART_BYTES, RunFiles, RunLog, stamp};
 use quantick_engine::invariant::Invariant;
-use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -44,6 +46,8 @@ const DRAIN_BUDGET: Duration = Duration::from_secs(2);
 static SINK: OnceLock<LogSink> = OnceLock::new();
 /// This run's files, when [`install`] could open them.
 static RUN: OnceLock<RunFiles> = OnceLock::new();
+/// What watches the frames of a run with files, until the exit stops it.
+static WATCHDOG: Mutex<Option<Watchdog>> = Mutex::new(None);
 
 /// A handle onto the writer thread's queue; cheap to clone.
 #[derive(Clone)]
@@ -181,13 +185,13 @@ fn write_lines(mut out: impl Write, lines: &Receiver<Vec<u8>>, counts: &Counts) 
 /// The process's two outputs. The file comes first, so a console that stops
 /// reading does not cost it the line; a file that fails is passed over.
 struct FileAndStderr {
-    file: Option<File>,
+    file: Option<RunLog>,
 }
 
 impl Write for FileAndStderr {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         if let Some(file) = &mut self.file {
-            let _ = file.write_all(&without_colours(buf));
+            file.write_line(&without_colours(buf));
         }
         std::io::stderr().write_all(buf)?;
         Ok(buf.len())
@@ -229,7 +233,7 @@ fn install(logs: Option<PathBuf>, commit: Option<&'static str>) -> LogSink {
     SINK.get_or_init(|| {
         let file = logs.and_then(|folder| {
             let stamp = stamp(wall_clock_ms(), std::process::id());
-            let (run, file) = RunFiles::open(&folder, stamp, commit)?;
+            let (run, file) = RunFiles::open(&folder, stamp, commit, MAX_PART_BYTES)?;
             let _ = RUN.set(run);
             Some(file)
         });
@@ -252,11 +256,13 @@ fn install(logs: Option<PathBuf>, commit: Option<&'static str>) -> LogSink {
 /// one the binary was built from. The level is `RUST_LOG` (default
 /// `quantick=info`); `json` writes newline-delimited JSON that an operator or
 /// an AI diagnostic tool can parse without scraping prose. Deterministic cores
-/// emit nothing, so logging can never affect replay results. Once per process:
-/// a second call panics, as any second global subscriber does.
+/// emit nothing, so logging can never affect replay results. Called on the
+/// window's thread, whose frames are watched from here on. Once per process: a
+/// second call panics, as any second global subscriber does.
 pub fn install_subscriber(json: bool, logs: Option<PathBuf>, commit: Option<&'static str>) {
     use tracing_subscriber::EnvFilter;
     let sink = install(logs, commit);
+    watch_frames();
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("quantick=info"));
     let fmt = tracing_subscriber::fmt()
@@ -274,9 +280,27 @@ pub fn install_subscriber(json: bool, logs: Option<PathBuf>, commit: Option<&'st
     }
 }
 
-/// Before the process ends as it should: let what was logged reach the sink,
-/// and record the clean exit.
+/// Record a frame of this thread's that does not end, in this run's log file
+/// and nowhere else; without one there is nothing to watch for.
+fn watch_frames() {
+    let Some(run) = RUN.get() else {
+        return;
+    };
+    let thread = std::thread::current();
+    let name = thread.name().unwrap_or("unnamed").to_owned();
+    let watchdog = Watchdog::spawn(name, move |text| run.note(text, wall_clock_ms()));
+    if let Ok(mut held) = WATCHDOG.lock() {
+        *held = watchdog;
+    }
+}
+
+/// Before the process ends as it should: stop watching the frames, let what
+/// was logged reach the sink, and record the clean exit.
 pub fn drain_before_exit() {
+    let watchdog = WATCHDOG.lock().ok().and_then(|mut held| held.take());
+    if let Some(watchdog) = watchdog {
+        watchdog.stop();
+    }
     drain();
     if let Some(run) = RUN.get() {
         run.finish();
