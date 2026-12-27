@@ -148,7 +148,11 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
             } else {
                 0.0
             };
-            let signal = model.discipline.as_ref().map_or(0.0, |_| SIGNAL_RUN_PX);
+            // The kill switch without a day folds no group: it takes free
+            // room or leaves it to the status line.
+            let day = model.snapshot.discipline.as_ref();
+            let reserved = day.is_some_and(|day| day.card.is_some());
+            let signal = if reserved { SIGNAL_RUN_PX } else { 0.0 };
             let fixed = ui.available_width() - rec_width - WINDOW_MENU_RUN_PX + W_PICKER - signal;
             let mut plan = collapse_plan(fixed - capsule::width(ui, &model.capsule), W_TRADE);
             if !plan.trade_inline {
@@ -206,7 +210,9 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
                     }
                     row_separator(ui, SEPARATOR_AIR_PX - DOCK_INSET_PX, SEPARATOR_AIR_PX);
                     *model.capsule_rects = capsule::draw(ui, &model.capsule, &mut actions);
-                    if let Some(day) = &model.discipline {
+                    if let Some(day) =
+                        day.filter(|_| reserved || ui.available_width() >= SIGNAL_RUN_PX)
+                    {
                         ui.add_space(SEPARATOR_AIR_PX);
                         discipline_signal::draw(ui, day, &mut actions);
                     }

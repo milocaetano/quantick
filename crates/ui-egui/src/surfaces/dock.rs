@@ -158,7 +158,7 @@ fn draw(
                                 if let Some(sheet) = env.facts.route {
                                     response.route = account_route::draw_route_block(ui, sheet);
                                 }
-                                env.paper.draw_trading_tab(ui)
+                                env.paper.draw_trading_tab(ui, env.facts.kill)
                             });
                         if scrolled.inner == Some(TradingTabAction::PickTradesDir) {
                             response.pick_trades_dir = true;

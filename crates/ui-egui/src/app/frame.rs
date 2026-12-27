@@ -395,6 +395,7 @@ impl QuantickApp {
             &self.runtime.style,
             scratch.background,
         );
+        let kill = self.runtime.kill_notice().map(|kill| kill.status);
         let (stall, now_ms) = (scratch.stall.as_ref(), scratch.now_ms);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(background))
@@ -418,6 +419,7 @@ impl QuantickApp {
                     footprint: &mut self.runtime.footprint_config,
                     settings: self.runtime.workspace.files.canvas_settings(),
                     panel_folds,
+                    kill,
                 };
                 let lines = draw_canvas(tab, popup_tab, ui, area, &mut chrome);
                 // Each docked chart published its rectangle during the canvas

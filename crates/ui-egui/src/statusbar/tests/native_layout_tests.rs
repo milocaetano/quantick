@@ -24,6 +24,7 @@ pub(super) fn model(replaying: bool) -> StatusModel {
         side_note: Some("side: inferred (tick rule)".to_owned()),
         side_detail: None,
         sim_pnl: None,
+        kill: None,
         price_auto: true,
         fps: Some(60.0),
         frame_avg_ms: Some(16.7),

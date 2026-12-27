@@ -9,7 +9,9 @@ use std::borrow::{Borrow as _, BorrowMut as _};
 use std::path::PathBuf;
 
 use quantick_paper::PaperAccount;
-use quantick_paper::route::{AccountsPort, BrokerSession, RouteHost, SourceFacts, Staged};
+use quantick_paper::route::{
+    AccountsPort, BrokerSession, KillNotice, RouteHost, SourceFacts, Staged,
+};
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 use quantick_session::pane_live_trade::PrintPaper;
 use quantick_session::tab::Tab;
@@ -38,6 +40,16 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
     /// run keeps them.
     pub fn reopen_broker(&mut self, config: &AppConfig) {
         self.broker = broker_session(config, self.home.path);
+    }
+
+    /// What the window showing the active chart says while the kill switch is on.
+    #[must_use]
+    pub fn kill_notice(&self) -> Option<KillNotice> {
+        let tabs = self.tabs.iter_with_ids();
+        let charts: Vec<&PaperAccount> =
+            tabs.map(|(_, tab)| tab.paper.account().borrow()).collect();
+        let view = self.active_tab().paper.account().borrow();
+        self.broker.kill_notice(view, &charts)
     }
 }
 

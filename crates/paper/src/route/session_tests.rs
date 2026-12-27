@@ -685,6 +685,18 @@ fn a_trip_locks_the_day_through_the_lock_its_charts_share() {
         lock.take_changed().expect("saved").killed,
         "a clear lifts none of it"
     );
+    // Entries stay refused, so the window goes on saying why.
+    let said = |host: &Host| {
+        let view = &host.tabs.accounts[&host.active_tab()];
+        session.kill_notice(view, &[view])
+    };
+    let notice = said(&host).expect("for the rest of the day");
+    assert_eq!(notice.state, KillState::Today);
+    let words = "kill switch tripped today · no entries until the next session";
+    assert_eq!(notice.status, words);
+    let next = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 4);
+    lock.tell(86_400_000, next, ClockTime::hm(9, 0));
+    assert_eq!(said(&host), None, "the next session trades again");
 }
 
 /// A venue that judges charts itself, whatever their feed says.
@@ -893,7 +905,6 @@ fn a_halt_that_is_for_another_account_stays_on_screen_and_in_the_read() {
         session.frame(&mut host);
         let sheet = session.sheet().expect("offered").clone();
         assert_eq!(sheet.reconcile, Some((words.clone(), None)));
-        assert!(session.status_cell().is_some(), "with the panel closed");
         let kill = session.read(&host).kill;
         assert_eq!(
             kill.broker.and_then(|broker| broker.note),
@@ -903,5 +914,39 @@ fn a_halt_that_is_for_another_account_stays_on_screen_and_in_the_read() {
     script.borrow_mut().halt_note = None;
     session.frame(&mut host);
     assert_eq!(session.sheet().expect("offered").reconcile, None);
-    assert_eq!(session.status_cell(), None);
+}
+
+/// Said from the first frame after a restart, without a broker and on a chart
+/// opened since, until the trader clears it.
+#[test]
+fn the_kill_notice_stands_from_a_halt_file_until_the_clear() {
+    for offered in [false, true] {
+        let (session, _wiring) = session(Some(TradeMode::Demo), None);
+        let mut session = session.tripped(true);
+        let source = if offered {
+            LIVE
+        } else {
+            SourceFacts::default()
+        };
+        let mut host = Host::new(source);
+        let said = |session: &BrokerSession, host: &Host| {
+            let charts: Vec<_> = host.tabs.accounts.values().collect();
+            session.kill_notice(charts[1], &charts)
+        };
+        for _ in 0..3 {
+            session.frame(&mut host);
+            let notice = said(&session, &host).expect("on");
+            let expected = if offered {
+                KillState::NotKnown
+            } else {
+                KillState::Flat
+            };
+            assert_eq!(notice.state, expected, "a broker not reached is not flat");
+        }
+        session
+            .kill(&mut host, false, Actor::Trader)
+            .expect("cleared");
+        session.frame(&mut host);
+        assert_eq!(said(&session, &host), None);
+    }
 }

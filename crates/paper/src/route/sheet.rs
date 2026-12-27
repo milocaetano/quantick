@@ -181,8 +181,6 @@ pub const NOTICE_LEAD: &str = "orders →";
 const EXIT_LEAD: &str = "exit waits for";
 const EXIT_WAITS_FOR: &str = "an order still on its way";
 const SIMULATED: &str = "Simulated";
-/// The status line while a halt stands that is not this account's alone.
-const HALT_ELSEWHERE: &str = "kill switch on, see the Trading panel";
 
 /// The toast a disarm leaves: `REAL: no link with the broker - disarmed,
 /// orders now go to Simulated`.
@@ -352,8 +350,7 @@ impl BrokerDesk {
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
                 .flatten()
-                .map(|(reason, at)| lost_status(reason, at, now_ms))
-                .or_else(|| halt.is_some().then(|| HALT_ELSEWHERE.to_owned())),
+                .map(|(reason, at)| lost_status(reason, at, now_ms)),
         };
         let label = self.connector.label();
         let (rows, refusal) = rows(route, &facts, source, (venue, label), &ticket, now_ms);

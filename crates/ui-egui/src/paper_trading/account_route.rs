@@ -8,7 +8,8 @@
 
 use eframe::egui;
 use egui_phosphor::regular::{CARET_DOWN, LOCK_SIMPLE};
-use quantick_paper::route::{RoutePress, RouteTone, RowState, Sheet};
+use quantick_paper::route::{KillNotice, RoutePress, RouteTone, RowState, Sheet};
+use quantick_ui_model::discipline::Tone;
 
 /// The scene the launch asked for (`QUANTICK_ACCOUNT_*`), over a fake
 /// bridge whose position opens at the chart's first print, `mark`.
@@ -34,6 +35,17 @@ pub(crate) fn staged(
 pub(crate) fn tone_color(tone: RouteTone, ink: egui::Color32) -> egui::Color32 {
     tone.rgb()
         .map_or(ink, |[r, g, b]| egui::Color32::from_rgb(r, g, b))
+}
+
+/// The kill switch in the Trading panel, on the trading lock's red.
+pub(crate) fn draw_kill(ui: &mut egui::Ui, kill: &KillNotice) {
+    let [r, g, b] = Tone::Locked.rgb(ui.visuals().dark_mode).unwrap_or_default();
+    let frame = egui::Frame::popup(ui.style()).fill(egui::Color32::from_rgb(r, g, b));
+    frame.shadow(egui::Shadow::NONE).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let words = egui::RichText::new(&kill.sentence).strong();
+        ui.label(words.color(egui::Color32::WHITE));
+    });
 }
 
 /// The Trading panel's first row, `Account`, and the list it opens inside
