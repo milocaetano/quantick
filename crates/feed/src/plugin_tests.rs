@@ -31,6 +31,44 @@ fn spawn_unconfigured_emits_honest_attention_and_conservative_capabilities() {
     assert!(!caps.order_routing);
 }
 
+/// *Load older* asks for prints older than the chart holds, also when the chart
+/// was kept across a reconnect and this session opened elsewhere.
+#[test]
+fn a_kept_chart_starts_where_it_did_until_a_page_reaches_back() {
+    let prints = |times: &[i64]| -> Vec<quantick_engine::Trade> {
+        times
+            .iter()
+            .map(|&timestamp_ms| quantick_engine::Trade {
+                agg_id: 1,
+                timestamp_ms,
+                price: Decimal::ONE,
+                quantity: Decimal::ONE,
+                side: quantick_engine::Side::Buy,
+            })
+            .collect()
+    };
+    for (case, kept, opening_starts, after_opening) in [
+        ("new chart", false, 300, 300),
+        ("opening newer than the kept chart", true, 300, 200),
+        ("opening older than the kept chart", true, 100, 200),
+    ] {
+        let mut start = ChartStart::default();
+        if kept {
+            start.resume(&ResumeSeam {
+                last_ms: 900,
+                held_at_last: 1,
+                last_id: Some(1),
+                oldest_ms: 200,
+                oldest_id: Some(1),
+            });
+        }
+        start.hear(&FeedEvent::Backfilled(prints(&[opening_starts, 950])));
+        assert_eq!(start.ms, Some(after_opening), "{case}");
+        start.hear(&FeedEvent::HistoryPrepended(prints(&[50, 60])));
+        assert_eq!(start.ms, Some(50), "{case}");
+    }
+}
+
 #[tokio::test]
 async fn spawn_with_hub_multiplexes_two_feed_handles_over_one_plugin_session() {
     let listener = TcpListener::bind(("127.0.0.1", 0))
