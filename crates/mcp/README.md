@@ -137,7 +137,9 @@ Settings > Manage clients…**, tick only the required permissions:
 `observe.evidence`, and `observe.screenshot`. The `observe` floor is automatic,
 not a selectable checkbox or a token accepted by the scope hook.
 Capture does not require paper, user-text, annotate,
-cockpit or trade grants. For an isolated harness launch (an app built with
+cockpit or trade grants. Tick the permissions first, then turn on
+**window menu > Settings > Local agent access**; they cannot change while access
+is on. For an isolated harness launch (an app built with
 `--features harness`; the default binary logs these names as `UNKNOWN_HOOK`
 and runs with saving off), the equivalent is:
 

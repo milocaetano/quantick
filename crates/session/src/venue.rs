@@ -90,7 +90,7 @@ pub(crate) struct VenueCandles {
     /// and nothing invented in front of them. On, the venue's 1-minute candles
     /// are installed unfolded — real candles, counted apart from built bars —
     /// and an indicator running across the seam averages minute candles with
-    /// bars cut by trades, which is the honest cost the View menu states.
+    /// bars cut by trades, which is the honest cost its Settings row states.
     pub(crate) lead_in: bool,
 }
 

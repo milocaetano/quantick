@@ -112,9 +112,9 @@ quantick_feed::hooks::declare_hooks![
     "QUANTICK_CONTROL_NOTIFY",
     /// `=1`: the **Local agent access** window open at launch — status, the read-scope checkboxes
     /// for the next connection, the enable/disable button, the connected-clients list with
-    /// per-client revoke, and the last UI-drain/capture budget line. Otherwise one entry deep in
-    /// the Tools menu (or the "Agent access: on" status button once enabled), which a scripted run
-    /// cannot press. Sends the access panel's own `Intent::Open`
+    /// per-client revoke, and the last UI-drain/capture budget line. Otherwise opened from
+    /// `window menu > Settings > Manage clients…` (or the title strip's agent pill once enabled),
+    /// which a scripted run cannot press. Sends the access panel's own `Intent::Open`
     "QUANTICK_CONTROL_PANEL",
     /// `=<ids>`: which scopes the next connection is granted, by ID — the panel's own checkboxes
     /// without a hand on the mouse, through the same `configure_scopes` call they write.

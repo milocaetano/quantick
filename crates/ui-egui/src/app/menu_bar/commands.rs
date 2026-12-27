@@ -95,10 +95,10 @@ impl MenuCommand {
 /// are consumed.
 ///
 /// `context_column` is whether the active layout carves a context column
-/// *beside* the flow pane — the same condition the View menu's entry is
-/// gated on. Ungated, `Ctrl+0` on the Flow or Timeframe layout set a flag
-/// nothing drew — and swallowed the key besides, so egui's own "reset zoom"
-/// never ran.
+/// *beside* the flow pane — the same condition
+/// `window menu > Workspace > Show/Hide context charts` is listed on. Ungated,
+/// `Ctrl+0` on the Flow or Timeframe layout set a flag nothing drew — and
+/// swallowed the key besides, so egui's own "reset zoom" never ran.
 ///
 /// `chart_on_screen` is false while Home covers the canvas: what would change a
 /// chart or trade from it stands down, because a trader cannot see what those

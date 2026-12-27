@@ -182,6 +182,22 @@ jobs:
           # Piped, because PowerShell does not wait for a windowed program otherwise.
           $printed = (& "$root/quantick-app.exe" --version | Out-String).Trim()
           if ($printed -ne "quantick-app $env:VERSION $env:GITHUB_SHA") { throw "unexpected --version output: $printed" }
+      - name: Capture the version in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw "this is PowerShell $($PSVersionTable.PSVersion), not 5.1" }
+          $app = "unzipped/$env:PACKAGE/quantick-app.exe"
+          $file = "$env:RUNNER_TEMP/version.txt"
+
+          # Printed only: PowerShell never reads a windowed program that ends its pipeline.
+          $assigned = & $app --version
+          Write-Host "assigned: [$assigned]"
+          & $app --version > $file
+          Write-Host "to a file: [$(Get-Content $file)]"
+
+          $piped = (& $app --version | Out-String).Trim()
+          Write-Host "piped to Out-String: [$piped]"
+          if ($piped -ne "quantick-app $env:VERSION $env:GITHUB_SHA") { throw "unexpected --version output: $piped" }
       - name: Check the installer
         timeout-minutes: 10
         shell: pwsh
