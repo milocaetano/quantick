@@ -56,7 +56,20 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static
           QUANTICK_GIT_COMMIT: ${{ github.sha }}
+          # Enough to name the frames of a crash report, in .pdb files beside the executables.
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: cargo build --release --locked -p quantick-ui-egui -p quantick-mcp
+      - name: Set the symbols apart
+        # In their own folder, so neither the zip nor the installer holds them.
+        shell: pwsh
+        run: |
+          $pdbs = "target/release/quantick_app.pdb", "target/release/quantick_mcp.pdb"
+          foreach ($pdb in $pdbs) {
+            $size = (Get-Item $pdb).Length
+            if ($size -lt 256KB) { throw "$pdb holds only $size bytes" }
+          }
+          New-Item -ItemType Directory -Path symbols | Out-Null
+          Compress-Archive -Path $pdbs -DestinationPath "symbols/quantick-$env:VERSION-symbols.zip"
       - name: Package the zip
         # The app looks for bridge/mt5 and tools/mt5 beside its executable.
         shell: pwsh
@@ -105,6 +118,7 @@ jobs:
           $expected += Get-ChildItem bridge/mt5/*.py | ForEach-Object { "bridge\mt5\$($_.Name)" }
           $different = Compare-Object $expected @(Get-ChildItem $root -Recurse -File -Name)
           if ($different) { throw "the zip does not hold the expected files (=> extra, <= missing): $($different | Out-String)" }
+          if (Get-ChildItem $root -Recurse -File -Filter *.pdb) { throw "the zip holds symbol files" }
 
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
@@ -113,6 +127,9 @@ jobs:
             if (-not ($imports -match "^\s*kernel32\.dll")) { throw "dumpbin listed no imports for $exe" }
             $runtime = $imports -match "^\s*(vcruntime|msvcp)"
             if ($runtime) { throw "$exe needs the VC++ runtime: $runtime" }
+            # A backtrace finds the symbols by the file name the executable records.
+            $pdb = $exe.Replace("-", "_").Replace(".exe", ".pdb")
+            if (-not ((& $dumpbin /nologo /headers "$root/$exe") -match [regex]::Escape($pdb))) { throw "$exe does not name $pdb" }
           }
 
           $printed = & "$root/quantick-app.exe" --version
@@ -130,6 +147,7 @@ jobs:
           $installed = @(Get-ChildItem $folder -Recurse -File -Name | Where-Object { $_ -notlike "unins*" })
           $different = Compare-Object @(Get-ChildItem $env:PACKAGE -Recurse -File -Name) $installed
           if ($different) { throw "the installed files are not the packaged ones (=> extra, <= missing): $($different | Out-String)" }
+          if ($installed -like "*.pdb") { throw "the installer holds symbol files" }
           if (-not (Test-Path $entry)) { throw "no uninstall entry for this user" }
           if (-not (Test-Path $shortcut)) { throw "no Start-menu shortcut" }
           $startIn = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).WorkingDirectory
@@ -145,6 +163,14 @@ jobs:
         with:
           name: windows-release
           path: dist
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+      - name: Keep the symbols
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-symbols
+          path: symbols
           if-no-files-found: error
           retention-days: 3
           overwrite: true
@@ -165,6 +191,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: windows-release
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-symbols
           path: dist
       - name: Draft release
         shell: bash
