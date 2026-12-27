@@ -203,10 +203,8 @@ where
         let shown = adapter.tabs.active_index();
         let (feed, symbol) = (choice.feed_id.clone(), choice.symbol.clone());
         adapter.open_market(feed, symbol, bar, None, spawn);
-        let default = quantick_engine::DEFAULT_TIME_INTERVAL_MS;
-        let bars = &choice.context_bars;
-        let timeframes = quantick_stores::ui_state::saved_context_intervals(bars, None, default);
-        adapter.active_tab_mut().canvas.open_context_on(&timeframes);
+        let bars = quantick_stores::ui_state::saved_context_bars(&choice.context_bars, None);
+        adapter.active_tab_mut().canvas.open_context_on(&bars);
         let tab = adapter.tabs.active_id();
         let sync = adapter.workspace.files.book_mut().sync_mut();
         sync.join(tab, choice.arrival());

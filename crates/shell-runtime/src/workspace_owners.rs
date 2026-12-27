@@ -31,6 +31,7 @@ use quantick_control_handlers::{TabDirectory, tab_index};
 use quantick_control_wire::command::Invoke;
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{DrawingTool, NewDrawing, PresetHost};
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_layers::LayerRegistry;
 use quantick_orderflow::{ConfigDoor, LaneSide};
 use quantick_session::close_queue::ScriptQuestion;
@@ -520,9 +521,15 @@ fn apply_recipe_canvas<S: TabShell + 'static>(
     };
     // The recipe's bar rules win where it names one; elsewhere a pane keeps its own.
     let saved = saved_tab_of(tab);
-    let default = quantick_engine::DEFAULT_TIME_INTERVAL_MS;
     let bars = recipe.context_bars_over(&saved.context_bars);
-    let intervals = quantick_stores::ui_state::saved_context_intervals(&bars, None, default);
+    let mut opening = quantick_stores::ui_state::saved_context_bars(&bars, None);
+    // The feed may refuse a rule that is no interval, so `apply_recipe_switches`
+    // puts those once the chart stands; until then it opens on the default.
+    for rule in &mut opening {
+        if rule.time_interval_ms().is_none() {
+            *rule = TIME.of(quantick_engine::DEFAULT_TIME_INTERVAL_MS);
+        }
+    }
     let legends = LegendFold {
         flow: tab.flow_pane.legend_collapsed,
         time: tab.time_pane().is_some_and(|pane| pane.legend_collapsed),
@@ -537,7 +544,7 @@ fn apply_recipe_canvas<S: TabShell + 'static>(
             collapsed_slots: &recipe.context_panes_collapsed,
         },
         None,
-        &intervals,
+        &opening,
         legends,
     );
     let model = &mut tab.canvas.model;

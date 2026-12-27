@@ -14,7 +14,7 @@ use quantick_stores::ui_state;
 use quantick_workspace::arrangement_document::{
     SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
 };
-use quantick_workspace::canvas_layout::CanvasLayout;
+use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use quantick_workspace::dock::DockTab;
 use quantick_workspace::workspace_document::Workspace;
 
@@ -196,6 +196,81 @@ fn a_restored_workspace_puts_the_tab_and_chrome_back() {
     assert_eq!(desk.tz, TzOffset::new(330));
     assert_eq!(desk.chrome.dock, Some((false, Some(DockTab::Trades))));
     assert_eq!(desk.chrome.inspector, Some(Some([260.0, 480.0])));
+}
+
+/// Saved, read back and restored, each context chart stands on the bar rule
+/// the file names, whatever its kind, and the stack keeps its folds.
+#[test]
+fn a_saved_desk_reopens_each_context_chart_on_its_own_bar_rule() {
+    type Rules = &'static [&'static str];
+    let rows: [(&str, Rules, Option<&str>, [&str; 2]); 5] = [
+        (
+            "tick and Renko",
+            &["tick:1000", "renko:20"],
+            Some("tick:1000"),
+            ["tick:1000", "renko:20"],
+        ),
+        (
+            "an interval over a volume rule",
+            &["time:5m", "volume:500"],
+            Some("time:5m"),
+            ["time:5m", "volume:500"],
+        ),
+        (
+            "intervals",
+            &["time:1m", "time:15m"],
+            Some("time:1m"),
+            ["time:1m", "time:15m"],
+        ),
+        (
+            "a rule that does not parse",
+            &["nonsense:1", "tick:1000"],
+            None,
+            ["time:1m", "tick:1000"],
+        ),
+        (
+            "a file from before the stack",
+            &[],
+            Some("time:5m"),
+            ["time:5m", "time:5m"],
+        ),
+    ];
+    for (row, context, top, shown) in rows {
+        let mut desk = Desk::new();
+        let saved = SavedTab {
+            context_bars: context.iter().map(|rule| (*rule).to_owned()).collect(),
+            time_bars: top.map(str::to_owned),
+            context_heights: vec![0.4, 0.6],
+            context_panes_collapsed: vec![true, false],
+            ..SavedTab::new(
+                "binance",
+                "TESTUSDT",
+                DeclaredLayout::TimeTimeAndFlow,
+                "tick:5000",
+            )
+        };
+        let path = desk.workspace.files.ui_state_path().to_path_buf();
+        ui_state::save(&path, &Workspace::new(true, None, 0, vec![saved], None)).unwrap();
+        let read = ui_state::restore(ui_state::load(&path), &desk.config, |f| f);
+        desk.restore(read);
+        let tab = desk.tabs.runtime_mut(0);
+        for _ in 0..2 {
+            let (style, mut ids) = (Default::default(), PaneIdAllocator::new());
+            tab.apply_pending_layout(0, &desk.config, &style, &mut ids);
+        }
+        let rules: Vec<String> = (tab.time_panes.iter())
+            .map(|pane| pane.series.state.spec().to_config_string())
+            .collect();
+        assert_eq!(rules, shown, "{row}");
+        for pane in &tab.time_panes {
+            assert_eq!(&pane.spec.spec(), pane.series.state.spec(), "{row}");
+        }
+        assert_eq!(
+            tab.canvas.context_collapsed_slots(),
+            [true, false],
+            "{row}: the folds"
+        );
+    }
 }
 
 /// A market the config does not have opens nothing and starts no feed.
