@@ -759,7 +759,7 @@ impl BrokerCore {
 
     fn send_close(&mut self, position: u64, side: Side, volume: Decimal) {
         let of = self.view_key();
-        self.note_close(side, volume, of.clone());
+        self.note_close(position, side, volume, of.clone());
         self.queue(
             Pending::Close { side, volume, of },
             &Request::Close { position, volume },
@@ -842,7 +842,6 @@ impl BrokerCore {
         }
         let mut events = vec![self.left_open()];
         self.drop_exit(&mut events);
-        events.extend(self.leaves_unread_close().then_some(apply::NOT_COUNTED));
         self.forget_symbol_view();
         self.config.symbol = symbol.to_owned();
         self.ask_view();
@@ -855,6 +854,7 @@ impl BrokerCore {
                 },
             );
         }
+        events.extend(self.say_uncounted());
         events
     }
 

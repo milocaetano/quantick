@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 mod catalog;
 mod create_source;
+mod last_good;
 mod persistence;
 pub use catalog::{
     EMBEDDED_SCRIPTS, POPULAR_INDICATORS, RETIRED_BUILTINS, ScriptMetadata, script_title,

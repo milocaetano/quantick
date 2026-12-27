@@ -55,6 +55,7 @@ exclude = ["fuzz"]
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
+repository = "https://github.com/milocaetano/quantick"
 # None of these crates is published to crates.io — quantick is an
 # application, not a set of libraries — and saying so is what lets
 # `deny.toml` keep `wildcards = "deny"` with teeth. cargo-deny reads a

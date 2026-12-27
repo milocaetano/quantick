@@ -276,6 +276,12 @@ impl IndicatorHost {
         crate::script_flow::kind_names().filter(reads).collect()
     }
 
+    /// Whether indicator `id` declares itself a `strategy()`.
+    #[must_use]
+    pub fn is_strategy(&self, id: InstanceId) -> bool {
+        self.instance(id).is_some_and(|i| i.indicator.is_strategy())
+    }
+
     #[must_use]
     pub fn descriptor(&self, id: InstanceId) -> Option<&IndicatorDescriptor> {
         self.instance(id).map(|i| i.indicator.descriptor())

@@ -73,10 +73,11 @@ pub(super) fn maintain_workspace(app: &mut QuantickApp, ctx: &egui::Context) {
 
 /// Rail shortcuts (Esc, 1, 2) and the drawing keys.
 pub(super) fn handle_market_keys(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
+    let asking = super::native_windows::question_up(app);
     let surfaces = &mut app.surfaces;
     let mut chrome = app.drawings.with(&mut surfaces.drawing_chrome);
-    // The close or switch prompt, painted later this frame, answers Esc and Enter alone.
-    if app.chrome.window_menu.tab_workspace.asking() {
+    // The question, painted later this frame, answers Esc and Enter alone.
+    if asking {
         return chrome.observe_paste_keys(ctx);
     }
     surfaces.toolrail.handle_keys(ctx);

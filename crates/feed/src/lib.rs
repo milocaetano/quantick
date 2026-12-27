@@ -28,6 +28,7 @@ mod binance_history_tests;
 pub mod clock;
 pub mod continuity;
 pub mod day_reference;
+pub mod frame_hang;
 pub mod hooks;
 pub mod hyperliquid;
 mod idle_timeout;
@@ -41,6 +42,7 @@ pub mod rates;
 pub mod replay;
 pub mod replay_desk;
 pub mod replay_download;
+mod run_files;
 #[cfg(test)]
 #[path = "scratch_tests.rs"]
 mod scratch;

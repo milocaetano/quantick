@@ -13,6 +13,15 @@ Higher crates use lower ones, never the reverse. Each crate's rank is in
 dependency edge must point to a strictly lower rank, so no cycle can form; the
 `guards` crate fails the build on a reverse edge or a module cycle.
 
+Top to bottom, with examples; the table is the authority:
+
+- **Shell** (ranks 9 and 8): `ui-egui` paints and reads input, `shell-runtime` wires it to threads and the OS.
+- **Commands and window models** (7 and 6): for example `ui-model`, `control-handlers`.
+- **The tab and the call types** (5): `session`, `control-wire`.
+- **Charts, saved state and feeds** (4 and 3): for example `stores`, `chart`, `feed`.
+- **Parts they build on** (2 and 1): for example `sim`, `indicators`, `feed-binance`.
+- **Base** (0): for example `engine`, `orderbook`, `control`.
+
 ## Where a feature goes
 
 A feature docks at a port; [what each addition costs](architecture/docking-shape.md#what-each-addition-costs)

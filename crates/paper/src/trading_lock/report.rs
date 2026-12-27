@@ -7,8 +7,8 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Flattened, LockDay, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved, ROUTES,
-    RouteAsset, RouteDay, budget, fmt,
+    Flattened, LockDay, LockHandle, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved,
+    ROUTES, RouteAsset, RouteDay, budget, fmt,
 };
 
 // Its docs are published in `trade.lock.set`'s descriptor, which is near its
@@ -113,6 +113,47 @@ impl LockReport {
     #[must_use]
     pub fn wanted(&self) -> &LockRules {
         self.next_rules.as_ref().unwrap_or(&self.rules)
+    }
+}
+
+/// One route and asset's day: a ledger with nothing on it is a day with
+/// nothing on it, never one that is not known ([`DayUnknown`]). The route's own
+/// ledger, whose lock stands for every asset, is not in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetDay {
+    /// `YYYY-MM-DD`.
+    pub session_date: String,
+    pub ledger: RouteDay,
+}
+
+/// Why the day is not known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DayUnknown {
+    /// The host told no date in this run yet.
+    NotTold,
+    /// The saved day did not read, for this reason: losses may be missing.
+    Unread(String),
+}
+
+impl LockHandle {
+    /// The time the host told last.
+    pub(crate) fn told_ms(&self) -> Result<i64, DayUnknown> {
+        let lock = self.0.borrow();
+        lock.dated.then_some(lock.now_ms).ok_or(DayUnknown::NotTold)
+    }
+
+    /// `at`'s day as it stands.
+    pub(crate) fn asset_day(&self, at: RouteAsset<'_>) -> Result<AssetDay, DayUnknown> {
+        let lock = self.0.borrow();
+        if let Some(why) = &lock.day_unread {
+            return Err(DayUnknown::Unread(why.clone()));
+        }
+        let day = (lock.day.as_ref()).filter(|_| lock.dated);
+        let day = day.ok_or(DayUnknown::NotTold)?;
+        Ok(AssetDay {
+            session_date: day.session_date.clone(),
+            ledger: day.ledger(at).cloned().unwrap_or_default(),
+        })
     }
 }
 

@@ -266,10 +266,36 @@ fn capture_override(
     None
 }
 
+/// Why a run has no durable home; its words open the trader's notice.
+#[derive(Debug)]
+enum NoHome {
+    /// The platform reports no documents folder.
+    NoDocuments,
+    /// The shelf could not be created.
+    Unusable {
+        shelf: PathBuf,
+        error: std::io::Error,
+    },
+}
+
+impl std::fmt::Display for NoHome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoDocuments => f.write_str("No Documents folder was found"),
+            Self::Unusable { shelf, error } => {
+                write!(f, "The folder {} cannot be used ({error})", shelf.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for NoHome {}
+
 /// Process-scoped home and rescue notice; a caller supplies the platform shelf.
 #[derive(Default)]
 pub struct StoreHome {
-    home: OnceLock<Option<PathBuf>>,
+    /// The home, or why there is none this run.
+    home: OnceLock<Result<PathBuf, NoHome>>,
     notice: OnceLock<Option<String>>,
 }
 
@@ -284,18 +310,29 @@ impl StoreHome {
     /// Cache the platform shelf once, including failure to create it.
     pub fn home(&self, shelf: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
         self.home.get_or_init(|| {
-            let shelf = shelf()?;
+            let shelf = shelf().ok_or(NoHome::NoDocuments)?;
             match std::fs::create_dir_all(&shelf) {
-                Ok(()) => Some(shelf),
+                Ok(()) => Ok(shelf),
                 Err(error) => {
                     tracing::warn!(target: "quantick::app", schema_version = 1_u8,
                         event_code = "COCKPIT_HOME_UNAVAILABLE", path = %shelf.display(), %error,
                         action = "keeping_launch_directory",
                         "the documents folder cannot hold the cockpit; falling back to the launch directory");
-                    None
+                    Err(NoHome::Unusable { shelf, error })
                 }
             }
-        }).clone()
+        }).as_ref().ok().cloned()
+    }
+
+    /// What the trader is told when the home asked for could not be used: why,
+    /// and that the stores go to `launch_dir` instead. `None` with a home, and
+    /// before one was asked for.
+    pub fn fallback_notice(&self, launch_dir: &Path) -> Option<String> {
+        let why = self.home.get()?.as_ref().err()?;
+        Some(format!(
+            "{why}, so your settings and workspaces go to {} instead",
+            launch_dir.display()
+        ))
     }
 
     /// A per-run override wins over the shelf, then the launch-relative path.

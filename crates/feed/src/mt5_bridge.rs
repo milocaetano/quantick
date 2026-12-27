@@ -17,9 +17,10 @@
 //!   directory, so the same configuration works from either.
 //! - **`python` is not what the interpreter is called.** Windows installs a
 //!   `py` launcher and, on a machine with no Python at all, a stub `python.exe`
-//!   that opens the Microsoft Store. [`interpreter_candidates`] tries the
-//!   plausible names in order — but only for the default command, since a
-//!   configured one is an instruction, not a guess.
+//!   that starts, prints a pointer to the Microsoft Store and exits.
+//!   [`interpreter_candidates`] tries the plausible names in order — but only
+//!   for the default command, since a configured one is an instruction, not a
+//!   guess — and `no_python_behind` tells the stub from a real interpreter.
 //! - **The bridge started and then stopped.** Its exit is not the interesting
 //!   part; the JSON line it printed first is. Those lines are read, logged, and
 //!   turned into [`FeedNotice`]s through [`quantick_feed_mt5::bridge_log`].
@@ -31,8 +32,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use quantick_feed_mt5::bridge_log::{
-    BridgeSeverity, TERMINAL_DOWN_CODES, TERMINAL_NOT_RUNNING, TERMINAL_NOT_RUNNING_NEXT_STEP,
-    report_for_line,
+    BridgeSeverity, TERMINAL_DOWN_CODES, TERMINAL_NOT_RUNNING, TERMINAL_NOT_RUNNING_GAVE_UP_STEP,
+    TERMINAL_NOT_RUNNING_NEXT_STEP, report_for_line,
 };
 use quantick_feed_mt5::{BoundedLine, BoundedLineReader, MAX_LINE_BYTES};
 use tokio::process::{Child, ChildStderr, Command};
@@ -42,6 +43,7 @@ use tracing::{info, warn};
 use quantick_sources::config::{MetaTraderSettings, Mt5Endpoint};
 
 use quantick_sources::feed_event::FeedNotice;
+use quantick_sources::recovery::Recovery;
 
 mod autostart;
 use autostart::{Action, Autostart};
@@ -77,6 +79,17 @@ const DEFAULT_INTERPRETER: &str = "python";
 /// resolves a real interpreter even when `python` is the Store stub.
 const INTERPRETER_FALLBACKS: [&str; 2] = ["python", "py"];
 
+/// The step for a failure that names none of its own.
+const SETUP_GUIDE_STEP: &str = "See bridge/mt5/README.md for this bridge's setup.";
+
+/// What Windows' `python.exe` stub exits with when no Python is installed: the
+/// shell's own code for a command it does not know.
+const STORE_STUB_EXIT: i32 = 9009;
+
+/// What the `py` launcher exits with when it finds no Python to launch, its
+/// documented `RC_NO_PYTHON`.
+const PY_LAUNCHER_NO_PYTHON_EXIT: i32 = 103;
+
 /// How deep to climb from the executable looking for the repository layout.
 /// `target/release/quantick-app.exe` needs three; one more absorbs a wrapper
 /// directory without turning the search into a filesystem crawl.
@@ -99,28 +112,54 @@ pub fn interpreter_candidates(program: &str) -> Vec<String> {
     }
 }
 
-/// Find the bridge script named by `arg`, looking in `roots` in order.
+/// Whether `program` started and exited with `code` only to say that no Python
+/// is installed behind it. The bridge itself exits with neither code, and any
+/// other program's exit is its own.
+fn no_python_behind(program: &str, code: Option<i32>) -> bool {
+    matches!(
+        (program, code),
+        ("python" | "python3" | "py", Some(STORE_STUB_EXIT))
+            | ("py", Some(PY_LAUNCHER_NO_PYTHON_EXIT))
+    )
+}
+
+/// Find the bridge script named by `arg`, looking beside the executable and
+/// then in `roots` in order.
 ///
 /// An absolute path is taken as given (present or not — reporting "not found"
 /// for the path someone explicitly wrote is clearer than searching elsewhere
-/// and running a different file). A relative one is resolved against each root
-/// and, for every root, against its ancestors: a binary in `target/release`
-/// is three levels below the `bridge/` folder it ships with.
+/// and running a different file). A relative one is resolved first against the
+/// executable's own folder, so an installed copy runs the scripts it shipped
+/// with whatever folder it was started from. It is then resolved against each
+/// root and, for every root, against its ancestors: a binary in
+/// `target/release` is three levels below the repository's `bridge/` folder.
 #[must_use]
 pub fn resolve_script(arg: &str, roots: &[PathBuf]) -> Option<PathBuf> {
     let relative = Path::new(arg);
     if relative.is_absolute() {
         return relative.exists().then(|| relative.to_path_buf());
     }
-    for root in roots {
-        for base in root.ancestors().take(ANCESTOR_SEARCH_DEPTH) {
-            let candidate = base.join(relative);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
+    resolve_relative(relative, executable_dir().as_deref(), roots)
+}
+
+/// The search order of [`resolve_script`] for a relative path.
+fn resolve_relative(relative: &Path, exe_dir: Option<&Path>, roots: &[PathBuf]) -> Option<PathBuf> {
+    let climbed = roots
+        .iter()
+        .flat_map(|root| root.ancestors().take(ANCESTOR_SEARCH_DEPTH));
+    exe_dir
+        .into_iter()
+        .chain(climbed)
+        .map(|base| base.join(relative))
+        .find(|candidate| candidate.is_file())
+}
+
+/// The folder holding the running executable.
+fn executable_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()?
+        .parent()
+        .map(Path::to_path_buf)
 }
 
 /// What the remembered broker clock is called on the shelf.
@@ -146,20 +185,17 @@ pub fn clock_cache_path(shelf: Option<&Path>) -> Option<PathBuf> {
     shelf.map(|shelf| shelf.join(CLOCK_CACHE_FILE))
 }
 
-/// The directories a bridge script is looked for under, most specific first:
-/// the working directory (how the repo runs it), then the directory holding
-/// the executable (how a shortcut or a copied build runs it).
+/// The directories a bridge script is looked for under, with their ancestors,
+/// when it is not beside the executable ([`resolve_script`] looks there
+/// first): the working directory (how the repo runs it), then the directory
+/// holding the executable (a build started from elsewhere).
 #[must_use]
 pub fn default_search_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
     }
-    if let Some(exe_dir) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-        .filter(|exe_dir| !roots.contains(exe_dir))
-    {
+    if let Some(exe_dir) = executable_dir().filter(|exe_dir| !roots.contains(exe_dir)) {
         roots.push(exe_dir);
     }
     roots
@@ -300,6 +336,7 @@ pub async fn supervise(settings: MetaTraderSettings, sup: Supervision) {
     };
     let symbol = sup.symbol.as_str();
     let mut machine = Autostart::new(AUTOSTART_ATTEMPTS);
+    let mut cause = None;
     let mut action = machine.poll(sup.connected.load(Ordering::Relaxed));
     loop {
         action = match action {
@@ -324,7 +361,7 @@ pub async fn supervise(settings: MetaTraderSettings, sup: Supervision) {
                 machine.poll(sup.connected.load(Ordering::Relaxed))
             }
             Action::Launch { attempt } => {
-                launcher.run(attempt).await;
+                cause = launcher.run(attempt).await;
                 machine.bridge_down()
             }
             Action::Backoff => {
@@ -344,16 +381,38 @@ pub async fn supervise(settings: MetaTraderSettings, sup: Supervision) {
         action = "wait_for_manual_bridge",
         "the bridge would not stay up; read its own log lines above for the reason"
     );
-    let _ = sup.notices.send(gave_up(sup.latch.unlisted())).await;
+    let notice = gave_up(cause, sup.latch.unlisted());
+    let _ = sup.notices.send(notice).await;
 }
 
-/// The supervisor's give-up. It is about the last attempt's failure, so it
-/// names the contract that attempt said is not listed, and nothing else does.
-fn gave_up(unlisted: Option<String>) -> FeedNotice {
+/// The supervisor's give-up. The tab keeps only the newest notice, so this one
+/// repeats what ended the last attempt (`cause`) and its step, and names the
+/// contract that attempt said is not listed.
+fn gave_up(cause: Option<FeedNotice>, unlisted: Option<String>) -> FeedNotice {
+    let (headline, step) = match cause {
+        Some(FeedNotice::Attention {
+            headline,
+            next_step,
+            ..
+        }) => (headline, next_step),
+        _ => (
+            "the MetaTrader bridge would not stay running".to_owned(),
+            SETUP_GUIDE_STEP.to_owned(),
+        ),
+    };
+    // The one step that says quantick keeps retrying, which stops being true.
+    let step = if step == TERMINAL_NOT_RUNNING_NEXT_STEP {
+        TERMINAL_NOT_RUNNING_GAVE_UP_STEP
+    } else {
+        step.as_str()
+    };
+    let button = Recovery::Reconnect.label();
     FeedNotice::attention(
-        "the MetaTrader bridge would not stay running",
-        "quantick stopped retrying after several attempts. Fix what the last \
-         message reported, then press Try again.",
+        headline,
+        format!(
+            "quantick stopped retrying after {AUTOSTART_ATTEMPTS} failed attempts. Fix this, \
+             then press {button}. {step}"
+        ),
     )
     .with_unlisted(unlisted)
 }
@@ -374,10 +433,9 @@ struct BridgeLauncher<'a> {
     port_arg: String,
     /// The bridge command's arguments, the script already resolved.
     args: Vec<String>,
+    /// The interpreters to try, in order. One that ran moves to the front, so
+    /// a retry does not re-probe the ones not installed on this machine.
     candidates: Vec<String>,
-    /// Which interpreter worked, so a retry does not re-probe the ones that
-    /// are not installed on this machine.
-    chosen: Option<String>,
     /// Where to remember the broker clock the bridge measures, so the next
     /// export finds it whatever folder that export runs from.
     clock_cache: Option<PathBuf>,
@@ -434,7 +492,6 @@ impl<'a> BridgeLauncher<'a> {
             port_arg: port.to_string(),
             args,
             candidates: interpreter_candidates(program),
-            chosen: None,
             clock_cache: clock_cache_path(sup.clock_cache_dir.as_deref()),
             notices: &sup.notices,
             latch: &sup.latch,
@@ -442,8 +499,9 @@ impl<'a> BridgeLauncher<'a> {
     }
 
     /// One launch attempt, start to exit. Returns when the bridge could not be
-    /// started or has exited — either way, a failure the supervisor counts.
-    async fn run(&mut self, attempt: u32) {
+    /// started or has exited — either way, a failure the supervisor counts —
+    /// with the notice that told the user why.
+    async fn run(&mut self, attempt: u32) -> Option<FeedNotice> {
         // What an earlier attempt reported is not this attempt's failure.
         self.latch.set_unlisted(None);
         // A terminal that is down stays the notice: a fresh bridge's attach
@@ -454,85 +512,93 @@ impl<'a> BridgeLauncher<'a> {
         {
             let _ = self.notices.send(notice).await;
         }
-        let Some(mut child) = self.spawn(attempt) else {
-            self.report_no_interpreter().await;
-            return;
-        };
-        // Whether the bridge explained itself before exiting. When it did, the
-        // exit needs no second message: the reason is already on screen.
-        let explained = match child.stderr.take() {
-            Some(stderr) => self.listen(stderr).await,
-            None => false,
-        };
-        let status = child.wait().await;
-        warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "MT5_BRIDGE_EXITED",
-            symbol = %self.symbol,
-            attempt,
-            max_attempts = AUTOSTART_ATTEMPTS,
-            status = ?status.as_ref().map(|s| s.code()),
-            explained,
-            action = "retry_after_backoff",
-            "the bridge quantick started has exited"
-        );
-        if let Some(notice) = exit_notice(explained, status.ok().and_then(|s| s.code())) {
-            let _ = self.notices.send(notice).await;
+        for index in 0..self.candidates.len() {
+            let Some(mut child) = self.spawn(index, attempt) else {
+                continue;
+            };
+            // Whether the bridge explained itself before exiting. When it did,
+            // the exit needs no second message: the reason is already on screen.
+            let explained = match child.stderr.take() {
+                Some(stderr) => self.listen(stderr).await,
+                None => None,
+            };
+            let status = child.wait().await;
+            let code = status.as_ref().ok().and_then(|s| s.code());
+            if explained.is_none() && no_python_behind(&self.candidates[index], code) {
+                self.log_absent(index);
+                continue;
+            }
+            self.candidates.swap(0, index);
+            warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "MT5_BRIDGE_EXITED",
+                symbol = %self.symbol,
+                attempt,
+                max_attempts = AUTOSTART_ATTEMPTS,
+                status = ?status.as_ref().map(|s| s.code()),
+                explained = explained.is_some(),
+                action = "retry_after_backoff",
+                "the bridge quantick started has exited"
+            );
+            let unexplained = exit_notice(explained.is_some(), code);
+            if let Some(notice) = &unexplained {
+                let _ = self.notices.send(notice.clone()).await;
+            }
+            return unexplained.or(explained);
         }
+        Some(self.report_no_interpreter().await)
     }
 
-    /// Start the bridge with the first interpreter that exists, remembering it.
-    fn spawn(&mut self, attempt: u32) -> Option<Child> {
-        let try_now: Vec<String> = match &self.chosen {
-            Some(program) => vec![program.clone()],
-            None => self.candidates.clone(),
-        };
-        for program in try_now {
-            match self.command(&program).spawn() {
-                Ok(spawned) => {
-                    info!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "MT5_BRIDGE_SPAWNED",
-                        symbol = %self.symbol,
-                        program = %program,
-                        pid = spawned.id(),
-                        attempt,
-                        host = self.host,
-                        port = self.port,
-                        "started a bridge for this feed"
-                    );
-                    self.chosen = Some(program);
-                    return Some(spawned);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    info!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "MT5_BRIDGE_INTERPRETER_ABSENT",
-                        symbol = %self.symbol,
-                        program = %program,
-                        action = "try_next_candidate",
-                        "no such interpreter on PATH"
-                    );
-                }
-                Err(error) => {
-                    warn!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "MT5_BRIDGE_SPAWN_FAILED",
-                        symbol = %self.symbol,
-                        program = %program,
-                        attempt,
-                        %error,
-                        action = "try_next_candidate",
-                        "could not start the bridge"
-                    );
-                }
+    /// Start the bridge with the candidate at `index`; `None`, logged, when it
+    /// cannot be started.
+    fn spawn(&self, index: usize, attempt: u32) -> Option<Child> {
+        let program = &self.candidates[index];
+        match self.command(program).spawn() {
+            Ok(spawned) => {
+                info!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "MT5_BRIDGE_SPAWNED",
+                    symbol = %self.symbol,
+                    program = %program,
+                    pid = spawned.id(),
+                    attempt,
+                    host = self.host,
+                    port = self.port,
+                    "started a bridge for this feed"
+                );
+                return Some(spawned);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.log_absent(index),
+            Err(error) => {
+                warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "MT5_BRIDGE_SPAWN_FAILED",
+                    symbol = %self.symbol,
+                    program = %program,
+                    attempt,
+                    %error,
+                    action = "try_next_candidate",
+                    "could not start the bridge"
+                );
             }
         }
         None
+    }
+
+    /// The candidate at `index` is not on PATH, or has no Python behind it.
+    fn log_absent(&self, index: usize) {
+        info!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "MT5_BRIDGE_INTERPRETER_ABSENT",
+            symbol = %self.symbol,
+            program = %self.candidates[index],
+            action = "try_next_candidate",
+            "no such interpreter on this machine"
+        );
     }
 
     /// The bridge command line for one interpreter.
@@ -560,9 +626,9 @@ impl<'a> BridgeLauncher<'a> {
     }
 
     /// Read the bridge's stderr until it closes, forwarding every line.
-    /// Returns whether a line explained the exit that follows.
-    async fn listen(&self, stderr: ChildStderr) -> bool {
-        let mut explained = false;
+    /// Returns the notice of the line that explained the exit that follows.
+    async fn listen(&self, stderr: ChildStderr) -> Option<FeedNotice> {
+        let mut explained = None;
         // Bounded rather than `AsyncBufReadExt::lines`, which buffers a line
         // with no newline in it forever. The same reader guards the socket
         // path for the same reason (PR #59); a bridge is a local process, but
@@ -572,9 +638,9 @@ impl<'a> BridgeLauncher<'a> {
         loop {
             match lines.next_line().await {
                 Ok(BoundedLine::Line(line)) => {
-                    if forward_bridge_line(&line, self.symbol, self.notices, self.latch).await {
-                        explained = true;
-                    }
+                    explained = forward_bridge_line(&line, self.symbol, self.notices, self.latch)
+                        .await
+                        .or(explained);
                 }
                 Ok(BoundedLine::Eof) => break,
                 // Neither of these ends the reading: the bridge is alive and
@@ -616,18 +682,16 @@ impl<'a> BridgeLauncher<'a> {
         explained
     }
 
-    async fn report_no_interpreter(&self) {
+    async fn report_no_interpreter(&self) -> FeedNotice {
         let tried = self.candidates.join(" or ");
-        let _ = self
-            .notices
-            .send(FeedNotice::attention(
-                "quantick could not start the MetaTrader bridge",
-                format!(
-                    "No Python interpreter was found (tried {tried}). Install Python \
-                     and the MetaTrader5 package, then reconnect."
-                ),
-            ))
-            .await;
+        let notice = FeedNotice::attention(
+            "quantick could not start the MetaTrader bridge",
+            format!(
+                "No Python interpreter was found (tried {tried}). Install Python \
+                 and the MetaTrader5 package, then reconnect."
+            ),
+        );
+        let _ = self.notices.send(notice.clone()).await;
         warn!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -637,6 +701,7 @@ impl<'a> BridgeLauncher<'a> {
             action = "retry_after_backoff",
             "no interpreter could be started"
         );
+        notice
     }
 }
 
@@ -713,22 +778,20 @@ fn log_bridge_line(event_code: &'static str, symbol: &str, line: &str) {
 }
 
 /// Log one bridge stderr line and, when it means something to a person, send
-/// it on as a notice. Returns whether the line is one the bridge stops after —
-/// i.e. whether it explains an exit that follows.
+/// it on as a notice. Returns that notice when the line is one the bridge stops
+/// after — i.e. when it explains an exit that follows.
 async fn forward_bridge_line(
     line: &str,
     symbol: &str,
     notices: &mpsc::Sender<FeedNotice>,
     latch: &NoticeLatch,
-) -> bool {
+) -> Option<FeedNotice> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
-        return false;
+        return None;
     }
     log_bridge_line("MT5_BRIDGE_SAID", symbol, trimmed);
-    let Some(report) = report_for_line(trimmed) else {
-        return false;
-    };
+    let report = report_for_line(trimmed)?;
     let terminal_down = TERMINAL_DOWN_CODES.contains(&report.event_code.as_str());
     if terminal_down {
         warn!(
@@ -748,18 +811,18 @@ async fn forward_bridge_line(
             report.headline,
             report
                 .next_step
-                .unwrap_or_else(|| "See bridge/mt5/README.md for this bridge's setup.".to_owned()),
+                .unwrap_or_else(|| SETUP_GUIDE_STEP.to_owned()),
         )
         .with_unlisted(report.unlisted_symbol),
     };
     if matches!(notice, FeedNotice::Attention { .. }) {
         latch.raise(terminal_down, notice.unlisted_symbol().map(str::to_owned));
     }
-    let _ = notices.send(notice).await;
+    let _ = notices.send(notice.clone()).await;
     // Not "did this need the user" — a symbol without a book needs the user
     // and keeps streaming. Only a line the bridge stops after can explain the
     // exit that follows it.
-    ends_session
+    ends_session.then_some(notice)
 }
 
 #[cfg(test)]

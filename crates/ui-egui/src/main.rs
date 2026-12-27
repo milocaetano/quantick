@@ -71,6 +71,7 @@ mod paper_state;
 mod paper_trading;
 mod plot_area;
 mod popup;
+mod question_keys;
 mod replay_get_data;
 mod replay_view;
 mod risk_sizing;

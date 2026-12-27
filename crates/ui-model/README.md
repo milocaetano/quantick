@@ -25,9 +25,10 @@ UI mechanics. `Adapter::update` is the same path for host/agent input.
 The existing frame surface host applies that response through domain ports;
 do not add another dispatcher or make a model reach into the application.
 
-`Surfaces::draw_all` drives overlays with explicit `SurfaceEnv` inputs. Hosts of the
+`Surfaces::draw_all` drives overlays with explicit `SurfaceEnv` inputs. Most hosts of the
 other slots call `draw_slot_scoped`, `draw_slot_unscoped` or `draw_slot_unscoped_with_env`
-with the `Slot` and a `ViewContext` containing their borrowed `Ui`. Forward the returned
+with the `Slot` and a `ViewContext` containing any borrowed `Ui`; the rest borrow one
+adapter through `with_pass` or `with_scoped_updates`. Forward the returned
 response to the existing host effect application. Slot calls do not consume
 another slot's intents. Keyboard capture and capture hooks are registered by
 the same catalog; a view hook can stage an intent for its next paint.

@@ -263,7 +263,7 @@ pub(super) fn ask_to_switch(app: &mut QuantickApp) {
     app.chrome.window_menu.tab_workspace.switch.ask(question);
 }
 
-fn ask_to_close(app: &mut QuantickApp) {
+pub(super) fn ask_to_close(app: &mut QuantickApp) {
     let close = &mut app.chrome.window_menu.tab_workspace.close;
     let question = |tab| quantick_session::close_queue::CloseQuestion {
         tab,
@@ -281,7 +281,7 @@ fn ask_to_close(app: &mut QuantickApp) {
 }
 
 /// The journal's trading and window events, each with the side it asked for.
-fn fired(app: &QuantickApp) -> Vec<String> {
+pub(super) fn fired(app: &QuantickApp) -> Vec<String> {
     let journal = app.control.control_access.as_ref().unwrap().journal();
     let events = journal.read(1, 256, 1 << 20).events.into_iter();
     let ours = events.filter(|event| {
@@ -295,12 +295,11 @@ fn fired(app: &QuantickApp) -> Vec<String> {
     named.collect()
 }
 
-/// Each trading key is one command, the same with no prompt up, under the switch
-/// prompt and under a close that asks about a tab. From a focused source only
-/// the kill switch fires, and no key edits it; none fires from the prompt's own
-/// Enter and Esc.
+/// Each trading key is one command. From a focused source, and under a switch or
+/// a close prompt, only the kill switch fires, and no key edits the source; none
+/// fires from the prompt's own Enter and Esc.
 #[test]
-fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
+fn only_the_kill_switch_fires_from_the_source_or_under_a_prompt() {
     let shift = egui::Modifiers::SHIFT;
     // Shift+X cancels the queued buy; a print fills the sell, so Shift+R has
     // a position to reverse.
@@ -338,7 +337,8 @@ fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
                 super::paper_trading_tests::print(&mut app, &mut id, "100");
             }
             let kill = key == egui::Key::K;
-            expected.extend((!focused || kill).then(|| command.to_owned()));
+            let live = (prompt == 0 && !focused) || kill;
+            expected.extend(live.then(|| command.to_owned()));
             assert_eq!(fired(&app), expected, "prompt {prompt}, focused {focused}");
             assert_eq!(editor(&app).text(), draft, "{key:?} reached the source");
         }
@@ -627,9 +627,9 @@ fn the_shortcuts_are_back_once_the_panel_lets_the_keyboard_go() {
 
 /// The app with the panel open in two market windows, each with its own tab.
 /// The second paints inside the first one's pass, as the desktop shell runs it.
-struct TwoWindows {
-    app: QuantickApp,
-    ctx: egui::Context,
+pub(super) struct TwoWindows {
+    pub(super) app: QuantickApp,
+    pub(super) ctx: egui::Context,
     windows: [WindowId; 2],
     child: Rc<RefCell<(Sent, Option<Painted>)>>,
     directory: crate::scratch::ScratchDir,
@@ -637,10 +637,10 @@ struct TwoWindows {
 }
 /// What reaches one window: whether it is the desktop's focused one, its events
 /// and the control to give the focus.
-type Sent = (bool, Vec<egui::Event>, Option<egui::Id>);
+pub(super) type Sent = (bool, Vec<egui::Event>, Option<egui::Id>);
 /// What one window's pass left: its paint, the panel's controls and its focus.
-struct Painted {
-    output: egui::FullOutput,
+pub(super) struct Painted {
+    pub(super) output: egui::FullOutput,
     stops: Vec<(egui::Id, egui::Rect)>,
     focused: Option<egui::Id>,
 }
@@ -673,7 +673,7 @@ fn paint_window(
     }
 }
 impl TwoWindows {
-    fn new(source: &str) -> Self {
+    pub(super) fn new(source: &str) -> Self {
         let ctx = egui::Context::default();
         let (mut app, directory, commands) = copy_fixture();
         compile_edit(&mut app, source, 0);
@@ -705,7 +705,12 @@ impl TwoWindows {
     }
     /// One frame of the app, which paints both windows: `events` reach window
     /// `at` alone, where `focus` takes the keyboard. What `at` painted.
-    fn frame(&mut self, at: usize, events: Vec<egui::Event>, focus: Option<egui::Id>) -> Painted {
+    pub(super) fn frame(
+        &mut self,
+        at: usize,
+        events: Vec<egui::Event>,
+        focus: Option<egui::Id>,
+    ) -> Painted {
         let mut sent = [Sent::default(), Sent::default()];
         sent[at] = (true, events, focus);
         let [root, child] = sent;
@@ -722,7 +727,7 @@ impl TwoWindows {
         }
     }
     /// The panel's control in window `at` that paints `text`.
-    fn control(&mut self, at: usize, text: &str) -> egui::Id {
+    pub(super) fn control(&mut self, at: usize, text: &str) -> egui::Id {
         let painted = self.frame(at, vec![], None);
         let point = painted_text_center(&painted.output, text).expect("the panel paints it");
         let under = painted.stops.iter().rfind(|(_, rect)| rect.contains(point));

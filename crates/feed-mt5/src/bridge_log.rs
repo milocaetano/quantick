@@ -28,6 +28,9 @@ pub const TERMINAL_NOT_RUNNING: &str = "MetaTrader 5 is not running";
 pub const TERMINAL_NOT_RUNNING_NEXT_STEP: &str = "Open the MetaTrader 5 terminal and log in \u{2014} \
      quantick keeps retrying, and fills in what the chart missed once it is back.";
 
+/// The same step once quantick has stopped retrying.
+pub const TERMINAL_NOT_RUNNING_GAVE_UP_STEP: &str = "Open the MetaTrader 5 terminal and log in.";
+
 /// The bridge codes that mean the terminal itself cannot be reached: it
 /// would not attach at start, or it went away under a running session.
 pub const TERMINAL_DOWN_CODES: [&str; 2] =

@@ -1,0 +1,14 @@
+Quantick is built with the third-party Rust crates below. Each licence text
+follows the crates it covers, with the page that offers their source code.
+
+{{#each licenses}}
+================================================================================
+{{{name}}} ({{{id}}})
+
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}: https://crates.io/crates/{{{crate.name}}}/{{{crate.version}}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

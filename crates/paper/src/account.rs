@@ -26,6 +26,7 @@ mod broker_log;
 mod capture_orders;
 mod journal;
 mod lock;
+mod lock_question;
 mod notice;
 mod orders;
 mod other_account;
@@ -39,6 +40,7 @@ pub use auto_flatten::LockCloseNotice;
 pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED};
+pub use lock_question::{HeldPosition, LockQuestion, MAX_LOCK_QUESTIONS, QuestionKind, Unknown};
 pub use notice::{AccountNotice, ToastKind};
 pub use orders::STRATEGIES_SIM_ONLY;
 pub use other_account::{EXIT_NOT_SENT, POSITION_TURNED};
@@ -296,6 +298,8 @@ pub struct PaperAccount {
     /// How the trader wants the lock's price-axis marks drawn; shared by
     /// every tab and remembered in the sidecar.
     lock_mark: crate::trading_lock::MarkDisplay,
+    /// What a script lock would be asked; off until asked for.
+    lock_questions: lock_question::LockQuestions,
 }
 impl PaperAccount {
     /// Take an entry at the market, protected by `ticket`.
@@ -424,6 +428,7 @@ impl PaperAccount {
             flattened_for: None,
             asked_flatten: unclear_close::AskedFlatten::default(),
             lock_mark: crate::trading_lock::MarkDisplay::default(),
+            lock_questions: lock_question::LockQuestions::default(),
         }
     }
 

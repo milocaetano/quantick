@@ -15,8 +15,6 @@
 //! the trader does by hand: an exit [`STALE_AFTER_MS`] old by then is dropped
 //! aloud, never sent.
 
-use std::collections::BTreeSet;
-
 use quantick_engine::Side;
 use quantick_trading::{
     CancelReason, CloseAmount, Order, OrderId, Position, RejectReason, VenueEvent, VenueNotice,
@@ -130,9 +128,6 @@ pub(super) struct Loose {
     /// Closes accepted without a ticket, by request: what no deal accounts for
     /// yet, and when that has to be said.
     pub(super) unticketed: Vec<(u64, Side, Decimal, i64)>,
-    /// The requests of those accepted since the deals were last read, given up
-    /// on since or not.
-    pub(super) unread_closes: BTreeSet<u64>,
     /// Accepted and resting tickets the last state did not list, and since
     /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
@@ -414,14 +409,8 @@ impl BrokerCore {
         let mut events = self.give_up_absent(now_ms);
         events.extend(self.give_up_unticketed(now_ms));
         events.extend(self.give_up_unanswered());
+        events.extend(self.say_uncounted());
         events
-    }
-
-    /// Whether a close was accepted here since `known` were the tickets of all,
-    /// with a ticket or without. Its end does not matter: part of it may have
-    /// filled.
-    pub(super) fn close_accepted_since(&self, known: &BTreeSet<u64>) -> bool {
-        !self.close_tickets.is_subset(known) || !self.loose.unread_closes.is_empty()
     }
 
     /// The request of this session that `deal` names.
@@ -429,55 +418,9 @@ impl BrokerCore {
         self.request_number(deal.comment.as_deref()?)
     }
 
-    /// Whether `deal`, in the first read, is of a close sent before it.
-    pub(super) fn is_unread_close(&self, deal: &DealLine) -> bool {
-        let named = self.named_by(deal);
-        self.close_tickets.contains(&deal.order)
-            || named.is_some_and(|request| self.loose.unread_closes.contains(&request))
-    }
-
-    /// Whether the first read leaves a close without a ticket uncounted: its
-    /// deals close a position whose price was never read, or it is named by
-    /// none and one without a name may be its or older. The position listed
-    /// does not say which: it may be from before the fill.
-    pub(super) fn close_not_counted(&self, deals: &[DealLine]) -> bool {
-        let held = &self.recon.held;
-        let priced = |deal: &DealLine| {
-            self.book.position().is_some() || held.contains_key(&deal.position_id)
-        };
-        let nameless = deals.iter().any(|deal| {
-            deal.reason == "expert"
-                && deal.entry != "in"
-                && deal.magic == self.config.magic
-                && self.named_by(deal).is_none()
-                && !self.close_tickets.contains(&deal.order)
-                && (held.is_empty() || held.contains_key(&deal.position_id))
-        });
-        self.loose.unread_closes.iter().any(|request| {
-            let mut own = (deals.iter())
-                .filter(|deal| self.named_by(deal) == Some(*request))
-                .peekable();
-            if own.peek().is_some() {
-                !own.all(priced)
-            } else {
-                nameless
-            }
-        })
-    }
-
-    /// Whether leaving this asset or account loses a close accepted here: its
-    /// deals were never read, and are history on return.
-    pub(super) fn leaves_unread_close(&self) -> bool {
-        let kept = self
-            .view_key()
-            .is_some_and(|key| self.left.contains_key(&key));
-        !self.deals.baselined && !kept && self.close_accepted_since(&BTreeSet::new())
-    }
-
     /// Follow a close whose answer named no ticket: if the exchange drops it,
     /// nothing else says so.
     pub(super) fn follow_unticketed(&mut self, request: u64, side: Side, volume: Decimal) {
-        self.loose.unread_closes.insert(request);
         if let Some(now) = self.silence.clock {
             let until = now.saturating_add(STALE_AFTER_MS);
             self.loose.unticketed.push((request, side, volume, until));

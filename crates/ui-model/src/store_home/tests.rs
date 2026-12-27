@@ -62,6 +62,39 @@ fn resolve_override_skips_the_platform_and_failed_shelf_uses_the_launch_path() {
     assert_eq!(home.home(|| panic!("shelf failure is cached")), None);
 }
 
+/// A run whose home cannot be used says why and where its files go; a run
+/// with a home, or one that never asked for it, says nothing.
+#[test]
+fn a_home_that_cannot_be_used_is_told_with_the_folder_used_instead() {
+    let dir = crate::scratch::ScratchDir::new("home-fallback-notice");
+    let blocked = dir.path().join("regular-file");
+    std::fs::write(&blocked, "in the way").unwrap();
+    let launch = Path::new("the-launch-folder");
+    for (row, shelf, why) in [
+        ("no Documents", None, Some("No Documents folder was found")),
+        (
+            "blocked",
+            Some(blocked.clone()),
+            Some(blocked.to_str().unwrap()),
+        ),
+        ("healthy", Some(dir.path().join("Quantick")), None),
+    ] {
+        let home = StoreHome::new();
+        assert_eq!(home.fallback_notice(launch), None, "{row}: not asked yet");
+        let found = home.home(|| shelf);
+        assert_eq!(found.is_none(), why.is_some(), "{row}");
+        let notice = home.fallback_notice(launch);
+        assert_eq!(notice.is_some(), why.is_some(), "{row}: {notice:?}");
+        if let (Some(notice), Some(why)) = (notice, why) {
+            assert!(notice.contains(why), "{row}: {notice}");
+            assert!(
+                notice.contains("go to the-launch-folder"),
+                "{row}: {notice}"
+            );
+        }
+    }
+}
+
 /// Every store row's path for this run, against the per-store answers the
 /// app's sixteen shims gave before one resolver replaced them. A drift here
 /// is a trader's cockpit opening empty.
