@@ -40,6 +40,7 @@ fn a_data_root_holds_every_store_the_run_keeps() {
         DAY_FILE,
         quantick_paper::state::INSTRUMENTS_FILE,
         quantick_stores::strategy_bank::STRATEGIES_FILE,
+        quantick_stores::watched_locks::FILE,
     ] {
         under(&store_home::resolve(file, none), file);
     }

@@ -59,6 +59,7 @@ pub mod ui_state;
 pub mod versioned_store;
 #[cfg(test)]
 mod versioned_store_tests;
+pub mod watched_locks;
 pub mod workspace_files;
 #[cfg(test)]
 mod workspace_files_tests;

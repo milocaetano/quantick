@@ -60,6 +60,8 @@ use crate::workspace_owners::WorkspaceOwners;
 
 #[path = "workspace_runtime_tests/ended_feed_tests.rs"]
 mod ended_feed_tests;
+#[path = "workspace_runtime_tests/lock_calls_tests.rs"]
+mod lock_calls_tests;
 #[path = "workspace_runtime_tests/lock_watch_tests.rs"]
 mod lock_watch_tests;
 #[path = "workspace_runtime_tests/price_decimals_tests.rs"]
