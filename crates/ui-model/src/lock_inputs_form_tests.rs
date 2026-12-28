@@ -7,10 +7,10 @@ use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, Scr
 use quantick_session::lock_watch::LockWatch;
 use quantick_session::lock_watch::inputs::InputChange;
 use quantick_stores::watched_locks::FILE;
-use quantick_test_support::ScratchDir;
 use serde_json::json;
 
 use super::*;
+use crate::scratch::ScratchDir;
 
 struct Engine;
 struct Lock(serde_json::Value);
@@ -74,6 +74,14 @@ fn set(locks: &mut WatchedLocks, asset: Option<&str>, most: i64) {
     (locks.set_inputs("a.js", &[change], false)).expect("it takes it");
 }
 
+/// A frame of the window: every value goes back as it is shown.
+fn paint(form: &mut LockInputsForm) {
+    for at in 0..form.specs().len() {
+        let value = shown(form, at);
+        form.edit(at, value);
+    }
+}
+
 /// The value shown at `at`.
 fn shown(form: &LockInputsForm, at: usize) -> InputValue {
     form.values(at).expect("declared").0
@@ -94,7 +102,7 @@ fn only_a_lock_with_inputs_has_a_row_and_a_form() {
     };
     assert_eq!(rows(&locks), [row("watched only")]);
     let form = LockInputsForm::open(&locks, "a.js").expect("it has inputs");
-    assert_eq!(form.title(), "Settings - Candle");
+    assert_eq!(form.title(), "Settings — Candle");
     assert_eq!(form.details(0), (Some("pts"), Some("Each contract.")));
     assert_eq!((form.details(1), form.note()), ((None, None), None));
     for none in ["none.js", "gone.js"] {
@@ -129,8 +137,10 @@ fn apply_sends_what_was_touched_for_what_is_chosen() {
     form.choose(Some("WIN".to_owned()));
     assert_eq!(form.asset(), None, "not while an edit is not applied");
     form.answered(Some("no".to_owned()));
+    paint(&mut form);
     assert!(form.dirty() && form.error.as_deref() == Some("no"));
     form.reset();
+    paint(&mut form);
     assert_eq!((form.error.clone(), shown(&form, 0)), (None, int(5)));
     // `on` is at its default already, so nothing is sent for it.
     assert_eq!(sent(&form), of(json!({ "most": null }), None));
@@ -146,6 +156,7 @@ fn apply_sends_what_was_touched_for_what_is_chosen() {
     let four = json!({ "type": "int", "value": 4 });
     assert_eq!(sent(&form)["values"], json!({ "most": four }));
     form.reset();
+    paint(&mut form);
     assert_eq!(shown(&form, 0), int(7), "the common value");
     assert_eq!(sent(&form), of(json!({ "most": null }), Some("WIN")));
     form.answered(None);

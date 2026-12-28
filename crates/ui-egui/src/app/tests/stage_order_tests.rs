@@ -563,7 +563,7 @@ fn the_mark_before_the_trace_loads_is_injected_back_as_a_second_mark() {
             replay_test_support::detached_link(recording_at(&dir)),
         );
         hover_bar(&mut app, &ctx, 6);
-        app.take_mark(Some("recorded".to_owned()));
+        quantick_shell_runtime::hand_calls::take_mark(app.as_window(), Some("recorded".to_owned()));
         drop(app);
 
         // Replayed again, with a scenario mark due on its first frame.

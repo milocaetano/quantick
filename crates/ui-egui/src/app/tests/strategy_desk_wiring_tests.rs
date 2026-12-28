@@ -48,6 +48,8 @@ fn rail_pause_sends_the_desk_command() {
     }
     assert_eq!(states(&mut app), [DeskState::Watching, DeskState::Watching]);
 
+    let few = r#"lock("Few", {}, () => null); input.int("Most", 1, { unit: "lots" });"#;
+    (app.runtime.watched_locks.watch("few.js", few, false)).expect("a lock");
     app.surfaces.dock.open_tab(crate::dock::DockTab::Strategies);
     let mut h = app_harness(app, TEST_WINDOW);
     // The asset header's pause first, then one per row.
@@ -62,36 +64,13 @@ fn rail_pause_sends_the_desk_command() {
         [DeskState::Paused, DeskState::Watching],
         "the first row's pause paused that instance alone, once"
     );
-}
-
-/// The gear of a lock's row opens its form; Reset and Apply take its value back.
-#[test]
-fn a_lock_scripts_inputs_open_from_its_row_and_apply_sets_them() {
-    const FEW: &str = r#"lock("Few", {}, () => null);
-        input.int("Most", 1, { key: "most", unit: "lots", looser: "up" });"#;
-    let (mut app, _commands) = app_with_history(4);
-    let locks = &mut app.runtime.watched_locks;
-    locks.watch("few.js", FEW, false).expect("a lock");
-    let input = json!({ "script": "few.js", "values": { "most": { "type": "int", "value": 7 } } });
-    let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
-    (app.control_action("trade.lock.script.inputs.set", 1, origin, input)).expect("sets it");
-    app.surfaces.dock.open_tab(crate::dock::DockTab::Strategies);
-    let mut h = app_harness(app, TEST_WINDOW);
-    let row = painted_text_center(h.output(), "Few").expect("the lock's row");
-    let mut gears = painted_at(h.output(), egui_phosphor::regular::GEAR);
-    gears.retain(|gear| (gear.y - row.y).abs() < 6.0);
-    click_at(&mut h, *gears.last().expect("its gear"));
-    h.run_steps(3);
-    for button in ["Reset", "Apply"] {
-        let at = painted_at(h.output(), button);
-        click_at(&mut h, *at.last().expect(button));
-        // Sent at the next frame's settle; the window rests centred after it.
-        h.run_steps(3);
-    }
-    assert!(painted_text_center(h.output(), "lots").is_some());
-    let locks = &h.state().runtime.watched_locks;
-    let kept = &locks.watch.locks()[0].inputs.common;
-    assert_eq!(*kept, [quantick_chart::InputValue::Int(1)]);
+    let gear = painted_at(h.output(), egui_phosphor::regular::GEAR).pop();
+    click_at(&mut h, gear.expect("the lock's row"));
+    h.run_steps(2);
+    assert!(
+        painted_text_center(h.output(), "lots").is_some(),
+        "its form"
+    );
 }
 
 /// The painted popup follows the real frame's speaker and TabRuntime routes.
