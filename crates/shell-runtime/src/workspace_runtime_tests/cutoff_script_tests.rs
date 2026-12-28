@@ -44,9 +44,11 @@ lock("Cutoff", {}, (ask) => {
   // The first one the time was reached on: a later gain lifts nothing.
   const first = closes.find((close) => close.until >= from && (down(close) || lost(close)));
   if (!first) return;
+  // An average price has many digits; the trader reads two.
+  const points = (text) => String(Number(Number(text).toFixed(2)));
   const why = [];
-  if (down(first)) why.push(`the day is at ${first.dayResult} pts`);
-  if (lost(first)) why.push(`the last position lost ${first.positionResult.replace("-", "")} pts`);
+  if (down(first)) why.push(`the day is at ${points(first.dayResult)} pts`);
+  if (lost(first)) why.push(`the last position lost ${points(-first.positionResult)} pts`);
   return say(`from ${from} ${why.join(" and ")} - no entries until the next session`);
 });
 const from = input.string("From", "12:00");
