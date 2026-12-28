@@ -343,7 +343,8 @@ pub enum LockRule {
     DailyLoss,
     Pause,
     Stop,
-    /// A stop would lose more than is left of the day's limit, or was taken off.
+    // Also a stop taken off. The line below is in a published schema.
+    /// An entry's stop would lose more than is left of the day's limit.
     StopBudget,
     /// The day passed its limit by the overshoot and was flattened.
     AutoFlatten,
