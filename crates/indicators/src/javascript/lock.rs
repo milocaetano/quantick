@@ -271,21 +271,32 @@ impl LockScript {
         let (wrapped, lines) = wrap(source);
         let (_, declared) =
             start(runtime, &wrapped).map_err(|fault| short(error(&fault, lines)))?;
-        let declaration = declaration(&declared).map_err(short)?;
+        // The declaring run left its marks on that engine: it asks nothing.
+        let mut script = Self::declared(runtime, source, declaration(&declared).map_err(short)?);
+        script.prepare()?;
+        Ok(script)
+    }
+
+    /// `source`, known to declare `declaration`, with every input at its
+    /// default. Nothing runs until it is prepared.
+    #[must_use]
+    pub fn declared(
+        runtime: &'static dyn ScriptRuntime,
+        source: &str,
+        declaration: LockDeclaration,
+    ) -> Self {
+        let (source, lines) = wrap(source);
         let defaults: Vec<_> = (declaration.inputs.iter())
             .map(InputSpec::default_value)
             .collect();
-        let mut script = Self {
+        Self {
             runtime,
-            source: wrapped,
+            source,
             lines,
-            // The declaring run left its marks on that engine.
             ready: None,
             inputs: inputs_json(&declaration.inputs, &defaults),
             declaration,
-        };
-        script.prepare()?;
-        Ok(script)
+        }
     }
 
     #[must_use]
@@ -311,6 +322,21 @@ impl LockScript {
             let loaded = (self.runtime.load(&self.source, LIMITS))
                 .map_err(|fault| error(&fault, self.lines))?;
             self.ready = Some(loaded);
+        }
+        Ok(())
+    }
+
+    /// [`Self::prepare`] without waiting for the load: the next question does,
+    /// within its own time.
+    ///
+    /// # Errors
+    ///
+    /// Why no load was begun.
+    pub fn prepare_ahead(&mut self) -> Result<(), JsError> {
+        if self.ready.is_none() {
+            let loading = (self.runtime.load_ahead(&self.source, LIMITS))
+                .map_err(|fault| error(&fault, self.lines))?;
+            self.ready = Some(loading);
         }
         Ok(())
     }
@@ -417,7 +443,8 @@ impl LockScript {
 /// Ask each lock its question, all at the same time, and wait at most `limit`
 /// for all of them together. Each answer comes in the order asked, with the
 /// time from the start until it was taken. No lock is loaded here: one that
-/// was not prepared ([`LockScript::prepare`]) is a fault.
+/// was not prepared ([`LockScript::prepare`] or [`LockScript::prepare_ahead`]) is a
+/// fault.
 pub fn ask_together(
     asked: Vec<(&mut LockScript, &LockAsk)>,
     limit: Duration,

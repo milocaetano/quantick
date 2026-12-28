@@ -212,6 +212,24 @@ pub trait ScriptRuntime: Sync {
     /// hook calls. A line in a fault counts from `source`'s first line.
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault>;
 
+    /// Like [`Self::load`], for a script whose first call is yet to come: a shell
+    /// that owns threads returns before the source ran, and never waits. What
+    /// the load comes to is then the answer of that call, and counts in its
+    /// time; until that call or a drop, nothing ends one that runs too long.
+    /// A source whose last thread was told to stop may be refused until it did,
+    /// a moment later: begin it again then. The default loads at once.
+    ///
+    /// # Errors
+    ///
+    /// The fault that ended the load, or why none was begun.
+    fn load_ahead(
+        &self,
+        source: &str,
+        limits: ScriptLimits,
+    ) -> Result<Box<dyn Script>, ScriptFault> {
+        self.load(source, limits)
+    }
+
     /// Runs `job` off the caller's frame, such as an armed script's warm-up.
     /// The job loads its own scripts and never touches the caller's. The
     /// default runs it at once, on the caller's thread; a shell that owns
