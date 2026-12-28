@@ -76,8 +76,8 @@ and whether a change rebuilt the timeline.
 Alert definition deletion and history clearing require a separate opt-in:
 `quantick-mcp --profile cockpit --allow-alert-delete` requests
 `cockpit.alert.delete`. The window must grant that sensitive permission too.
-Default cockpit scopes remain unchanged. `alerts.delete` and
-`alerts.clear_history` are refused without either the client request or the
+Default cockpit scopes remain unchanged. `alerts.delete`, `alerts.delete_many`
+and `alerts.clear_history` are refused without either the client request or the
 window grant; inspect effective scopes with `quantick_describe` before acting.
 Setup preserves this flag and explains its destructive scope.
 

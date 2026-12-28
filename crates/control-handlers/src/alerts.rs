@@ -63,6 +63,7 @@ pub fn register<H: Lend<Alerts> + ?Sized, A: JournalAccess>(
     dock_call::<Resume, H, A>(registry)?;
     dock_call::<Rearm, H, A>(registry)?;
     dock_call::<Delete, H, A>(registry)?;
+    dock_call::<DeleteMany, H, A>(registry)?;
     dock_call::<History, H, A>(registry)?;
     dock_call::<ClearHistory, H, A>(registry)?;
     dock_call::<ResolveTarget, H, A>(registry)
@@ -110,6 +111,16 @@ pub fn invoke(command: AlertCommand) -> Invoke {
             id,
             expected_revision,
         } => revised(schema::DELETE_COMMAND, id, expected_revision),
+        AlertCommand::DeleteMany(named) => {
+            let alerts = (named.into_iter())
+                .map(|(id, expected_revision)| schema::RevisionInput {
+                    id: id.0,
+                    expected_revision,
+                })
+                .collect();
+            let input = schema::RemoveManyInput { alerts };
+            Invoke::new(schema::DELETE_MANY_COMMAND, &input)
+        }
         AlertCommand::ClearHistory => schema::clear_history(),
     }
 }
@@ -286,6 +297,32 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Delete {
             expected_revision,
         };
         change(host, cx, schema::DELETE, command)
+    }
+}
+
+pub struct DeleteMany;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for DeleteMany {
+    type Input = schema::RemoveManyInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::removal_spec(
+        schema::DELETE_MANY_COMMAND.id,
+        schema::DELETE_MANY_DESCRIPTION,
+    ));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::RemoveManyInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let named = (input.alerts.iter())
+            .map(|alert| (AlertId(alert.id), alert.expected_revision))
+            .collect();
+        change(
+            host,
+            cx,
+            schema::DELETE_MANY,
+            AlertCommand::DeleteMany(named),
+        )
     }
 }
 
@@ -561,6 +598,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
         "alerts.create",
         "alerts.edit",
         "alerts.delete",
+        "alerts.delete_many",
         "alerts.pause",
         "alerts.resume",
         "alerts.rearm",

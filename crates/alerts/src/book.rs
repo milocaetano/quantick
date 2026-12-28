@@ -55,6 +55,9 @@ pub enum AlertCommand {
         id: AlertId,
         expected_revision: u64,
     },
+    /// Remove every named definition or none: an unknown id, a moved
+    /// revision, a repeat or an empty list refuses the whole call.
+    DeleteMany(Vec<(AlertId, u64)>),
     ClearHistory,
 }
 

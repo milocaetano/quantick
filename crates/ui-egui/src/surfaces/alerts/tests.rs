@@ -5,8 +5,8 @@ use super::super::Surface as _;
 use super::*;
 use quantick_ui_model::alerts::DrawingChoice;
 use quantick_alerts::{
-    AlertBook, AlertCommand, AlertError, AlertId, AlertStatus, DurableDrawingRef, MarketRef,
-    Operator, SourceContext, TargetKind, TargetRef,
+    AlertBook, AlertCommand, AlertError, AlertId, DurableDrawingRef, MarketRef, Operator,
+    SourceContext, TargetKind, TargetRef,
 };
 use quantick_control_wire::alerts::DrawingSelector;
 
@@ -222,6 +222,60 @@ fn alert_target_controls_keep_operators_compatible() {
     }
 }
 
+/// The row's Delete asks in the list and never opens the editor.
+#[test]
+fn a_row_delete_is_confirmed_in_the_list() {
+    let ctx = egui::Context::default();
+    let mut book = AlertBook::default();
+    let spec = surface(Some(&context()))
+        .model_state
+        .draft()
+        .unwrap()
+        .spec
+        .clone();
+    book.command(AlertCommand::Create(spec), 0).unwrap();
+    let mut surface = surface(None);
+    let mut click = |label: &str| {
+        let mut response = SurfaceResponse::default();
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.test_pass(input, |ctx| {
+                response =
+                    ctx.root_ui(|ui| draw_manager_panel(&mut surface, ui, &book, None, None));
+            })
+        };
+        let _ = frame(vec![]);
+        let output = frame(vec![]);
+        let pos = (output.shapes.iter())
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text().ends_with(label) => {
+                    Some(text.pos + text.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("button {label} rendered"));
+        let _ = frame(vec![
+            egui::Event::PointerMoved(pos),
+            pointer_button(pos, true),
+            pointer_button(pos, false),
+        ]);
+        assert!(surface.model_state.draft().is_none(), "{label}");
+        response.late().alert_invokes
+    };
+    assert!(click("Delete").is_empty());
+    let delete = AlertCommand::Delete {
+        id: AlertId(1),
+        expected_revision: 1,
+    };
+    assert_eq!(
+        click("Delete"),
+        [quantick_control_handlers::alerts::invoke(delete)]
+    );
+}
+
 #[cfg(test)]
 #[test]
 fn alert_storage_error_never_renders_an_empty_manager() {
@@ -373,71 +427,6 @@ fn alert_editor_displays_exact_threshold() {
             draft(&surface).spec.conditions[0].target,
             TargetRef::Value(value)
         );
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn alert_manager_actions_match_status() {
-    let id = AlertId(7);
-    let expected_revision = 3;
-    for (status, label, expected) in [
-        (
-            AlertStatus::Monitoring,
-            "Pause",
-            Some(AlertCommand::Pause {
-                id,
-                expected_revision,
-            }),
-        ),
-        (
-            AlertStatus::Paused,
-            "Resume",
-            Some(AlertCommand::Resume {
-                id,
-                expected_revision,
-            }),
-        ),
-        (
-            AlertStatus::Completed,
-            "Rearm",
-            Some(AlertCommand::Rearm {
-                id,
-                expected_revision,
-            }),
-        ),
-        (AlertStatus::Expired, "Expired", None),
-    ] {
-        let ctx = egui::Context::default();
-        let mut actual = None;
-        let mut paint = |ctx: &egui::Context| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                actual = manager::status_action(ui, status, id, expected_revision);
-            });
-        };
-        let output = ctx.test_pass(egui::RawInput::default(), &mut paint);
-        let pos = output
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text().ends_with(label) => {
-                    Some(text.pos + text.galley.size() * 0.5)
-                }
-                _ => None,
-            })
-            .expect("status action is rendered");
-        let _ = ctx.test_pass(
-            egui::RawInput {
-                events: vec![
-                    egui::Event::PointerMoved(pos),
-                    pointer_button(pos, true),
-                    pointer_button(pos, false),
-                ],
-                ..Default::default()
-            },
-            &mut paint,
-        );
-        assert_eq!(actual, expected, "{status:?}");
     }
 }
 

@@ -5,9 +5,9 @@
 use crate::error::ModelError;
 use quantick_alerts::sound::{Cue, DEFAULT_ALARM_PLAY_SECS, DEFAULT_ALARM_SOUND};
 use quantick_alerts::{
-    AlertBook, AlertCommand, AlertError, AlertId, AlertSpec, DurableDrawingRef, Expiration,
-    ExpirationChoice, FORMAT_VERSION, Frequency, MAX_CONDITIONS, MarketRef, Notification, Operator,
-    Predicate, TargetKind, TargetRef,
+    AlertBook, AlertCommand, AlertError, AlertEvent, AlertId, AlertSpec, AlertStatus, AlertView,
+    DurableDrawingRef, Expiration, ExpirationChoice, FORMAT_VERSION, Frequency, MAX_CONDITIONS,
+    MarketRef, Notification, Operator, Predicate, SourceContext, TargetKind, TargetRef,
 };
 use quantick_control::error::ControlError;
 use quantick_control_wire::alerts::DrawingSelector;
@@ -34,6 +34,104 @@ pub struct DrawingChoice {
     pub kind: TargetKind,
     pub name: String,
 }
+impl Context {
+    fn drawing(&self, target: &DurableDrawingRef) -> Option<&DrawingChoice> {
+        (self.drawings.iter()).find(|choice| choice.target.as_ref() == Some(target))
+    }
+    /// What `target` is on this chart; `None` for a drawing it does not show.
+    pub fn target_kind(&self, target: &TargetRef) -> Option<TargetKind> {
+        match target {
+            TargetRef::Value(_) => Some(TargetKind::Value),
+            TargetRef::Drawing(target) => self.drawing(target).map(|choice| choice.kind),
+        }
+    }
+    /// The name the target combo shows.
+    pub fn target_name(&self, target: &TargetRef) -> String {
+        match target {
+            TargetRef::Value(_) => "Value".to_owned(),
+            TargetRef::Drawing(target) => self.drawing(target).map_or_else(
+                || format!("Drawing {} (unavailable)", target.drawing),
+                |choice| choice.name.clone(),
+            ),
+        }
+    }
+}
+
+/// The book's summary, naming drawing targets as the target combo does.
+pub fn summary(spec: &AlertSpec, context: Option<&Context>) -> String {
+    quantick_alerts::summary_with(&spec.conditions, spec.frequency, |target| {
+        let choice = context?.drawing(target)?;
+        Some((choice.name.clone(), choice.kind))
+    })
+}
+
+/// A market's label, and the full source identity it shortens.
+pub fn market_words(market: &MarketRef) -> (String, &str) {
+    let (label, identity) = match &market.source {
+        SourceContext::Live { feed } => (feed.clone(), feed),
+        SourceContext::Replay { recording } => {
+            let file = recording.rsplit(['/', '\\']).next().unwrap_or(recording);
+            (format!("Replay · {file}"), recording)
+        }
+    };
+    let label = format!("{label} · {} · {}", market.symbol, market.aggregation);
+    (label, identity)
+}
+
+/// The lines a history row shows under its market label.
+pub fn history_lines(event: &AlertEvent) -> [String; 4] {
+    let market = &event.spec.market;
+    let received = quantick_engine::civil::fmt_offset_minute(
+        event.utc_ms,
+        quantick_engine::civil::TzOffset::new(0),
+    );
+    [
+        format!(
+            "{} · {} · Price {}",
+            market.symbol, market.aggregation, event.price
+        ),
+        format!("Received {received} UTC · {:?}", event.delivery),
+        event.spec.message.clone(),
+        format!(
+            "Definition revision {} · Event {}",
+            event.definition_revision, event.sequence
+        ),
+    ]
+}
+
+/// The button a row offers for its status, by label and command; an expired
+/// alert offers none.
+pub fn status_command(
+    status: AlertStatus,
+    id: AlertId,
+    expected_revision: u64,
+) -> Option<(&'static str, AlertCommand)> {
+    Some(match status {
+        AlertStatus::Paused => {
+            let command = AlertCommand::Resume {
+                id,
+                expected_revision,
+            };
+            ("Resume", command)
+        }
+        AlertStatus::Completed => {
+            let command = AlertCommand::Rearm {
+                id,
+                expected_revision,
+            };
+            ("Rearm", command)
+        }
+        AlertStatus::Expired => return None,
+        _ => {
+            let command = AlertCommand::Pause {
+                id,
+                expected_revision,
+            };
+            ("Pause", command)
+        }
+    })
+}
+
 /// What the surface asks of the persistent alert host.
 #[derive(Debug, Default, PartialEq)]
 pub struct Request {
@@ -156,6 +254,15 @@ impl Draft {
     }
 }
 
+/// A removal the manager list is asking about: the alerts it showed when
+/// asked, each at its revision.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Removal {
+    Row(AlertId, u64),
+    Listed(Vec<(AlertId, u64)>),
+    All(Vec<(AlertId, u64)>),
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     open: bool,
@@ -165,6 +272,8 @@ pub struct State {
     history: bool,
     search: String,
     newest_first: bool,
+    current_asset: bool,
+    removal: Option<Removal>,
     error: Option<String>,
 }
 impl State {
@@ -195,6 +304,28 @@ impl State {
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
+    pub fn current_asset(&self) -> bool {
+        self.current_asset
+    }
+    pub fn removal(&self) -> Option<&Removal> {
+        self.removal.as_ref()
+    }
+    /// The definitions the list shows, in its order: the search, then the
+    /// asset filter on the focused chart's symbol, which shows none without
+    /// a chart.
+    pub fn listed(&self, mut views: Vec<AlertView>, symbol: Option<&str>) -> Vec<AlertView> {
+        let needle = self.search.to_lowercase();
+        views.retain(|view| {
+            let market = &view.spec.market.symbol;
+            (!self.current_asset || Some(market.as_str()) == symbol)
+                && (view.spec.name.to_lowercase().contains(&needle)
+                    || market.to_lowercase().contains(&needle))
+        });
+        if self.newest_first {
+            views.reverse();
+        }
+        views
+    }
 }
 
 #[derive(Debug)]
@@ -203,8 +334,13 @@ pub enum Intent {
     /// locates belong to the host and are refused here.
     Apply(Box<Request>),
     OpenDrawing(Option<DurableDrawingRef>),
-    /// The window or the manager's Close.
+    /// The manager's Close.
     Close,
+    /// The editor window's title-bar close. The draft goes with it unless
+    /// `keep_draft`: storage failed and the window says it is retained.
+    CloseEditor {
+        keep_draft: bool,
+    },
     /// Another dock tab took the right edge; an editor keeps it open.
     CloseManager,
     /// Escape with no popup open: confirmation, then draft, then manager.
@@ -219,7 +355,6 @@ pub enum Intent {
         spec: Box<AlertSpec>,
         revision: u64,
         context: Option<Box<Context>>,
-        delete: bool,
     },
     /// The capture fixture: open, on an editor subview or the history.
     Fixture {
@@ -233,6 +368,11 @@ pub enum Intent {
     ShowHistory(bool),
     Search(String),
     NewestFirst(bool),
+    /// Show the focused chart's symbol only, or every asset.
+    CurrentAsset(bool),
+    AskRemoval(Removal),
+    KeepRemoval,
+    ConfirmRemoval,
     Command(Box<AlertCommand>),
     Submit,
     ConfirmDelete,
@@ -252,6 +392,18 @@ impl crate::Model for Model {
     type Intent = Intent;
     type Effects = Effects;
     fn update(state: &mut State, intent: Intent) -> Effects {
+        // A new view of the list withdraws its question.
+        if matches!(
+            intent,
+            Intent::Close
+                | Intent::EditExisting { .. }
+                | Intent::ShowHistory(_)
+                | Intent::Search(_)
+                | Intent::NewestFirst(_)
+                | Intent::CurrentAsset(_)
+        ) {
+            state.removal = None;
+        }
         match intent {
             Intent::Apply(request) => {
                 if request.resolve.is_some() || request.locate.is_some() {
@@ -265,6 +417,11 @@ impl crate::Model for Model {
             }
             Intent::OpenDrawing(target) => open_drawing(state, target),
             Intent::Close => state.open = false,
+            Intent::CloseEditor { keep_draft: true } => state.open = false,
+            Intent::CloseEditor { keep_draft: false } => {
+                state.draft = None;
+                state.error = None;
+            }
             Intent::CloseManager => {
                 if !state.is_editing() {
                     state.open = false;
@@ -288,8 +445,7 @@ impl crate::Model for Model {
                 spec,
                 revision,
                 context,
-                delete,
-            } => state.draft = Some(existing(*spec, revision, context.map(|c| *c), delete)),
+            } => state.draft = Some(existing(*spec, revision, context.map(|c| *c))),
             Intent::Fixture { subview, history } => {
                 state.open = true;
                 state.pending_fixture = subview;
@@ -315,6 +471,22 @@ impl crate::Model for Model {
             Intent::ShowHistory(history) => state.history = history,
             Intent::Search(search) => state.search = search,
             Intent::NewestFirst(newest) => state.newest_first = newest,
+            Intent::CurrentAsset(current) => state.current_asset = current,
+            Intent::AskRemoval(removal) => state.removal = Some(removal),
+            Intent::KeepRemoval => state.removal = None,
+            Intent::ConfirmRemoval => {
+                if let Some(removal) = state.removal.take() {
+                    return Effects::command(match removal {
+                        Removal::Row(id, expected_revision) => AlertCommand::Delete {
+                            id,
+                            expected_revision,
+                        },
+                        Removal::Listed(named) | Removal::All(named) => {
+                            AlertCommand::DeleteMany(named)
+                        }
+                    });
+                }
+            }
             Intent::Command(command) => return Effects::command(*command),
             Intent::Submit => {
                 if let Some(draft) = &mut state.draft {
@@ -490,8 +662,8 @@ fn choice_of(index: usize, custom_utc_ms: i64) -> ExpirationChoice {
     }
 }
 
-/// A saved alert opened for editing, or for its delete confirmation.
-fn existing(spec: AlertSpec, revision: u64, context: Option<Context>, delete: bool) -> Draft {
+/// A saved alert opened for editing.
+fn existing(spec: AlertSpec, revision: u64, context: Option<Context>) -> Draft {
     let mut context = context.unwrap_or_else(|| Context {
         market: spec.market.clone(),
         price: None,
@@ -527,7 +699,7 @@ fn existing(spec: AlertSpec, revision: u64, context: Option<Context>, delete: bo
         resolving: None,
         expiration_error: None,
         waiting: false,
-        confirming_delete: delete,
+        confirming_delete: false,
         focus_name: true,
         expiration_choice,
         custom_expiry,
