@@ -8,12 +8,12 @@
 
 use quantick_control::error::ControlError;
 use quantick_control::registry::CapabilityDescriptor;
-use quantick_indicators::javascript::{LOCK_TEMPLATE, TEMPLATES};
+use quantick_indicators::javascript::{ENTRY_RISK_LOCK, LOCK_TEMPLATE, TEMPLATES};
 use quantick_indicators::script_runtime::{bars_contract, lock_contract};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{ApiInput, ScriptRole};
+use super::{ApiInput, ScriptRole, Template};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec};
 
@@ -42,6 +42,10 @@ pub struct KindAnswer {
     pub contract: Option<String>,
     /// One complete script of that kind, which loads as written.
     pub template: Option<String>,
+    /// More complete scripts of that kind; for a lock, one that limits an entry's
+    /// risk by the last candles, trims it, refuses it and asks for a pause.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<Template>,
     /// The calls to make next.
     pub steps: Vec<String>,
 }
@@ -130,14 +134,20 @@ impl<H: ?Sized> Call<H> for KindInput {
                 kinds: KINDS.map(line).to_vec(),
                 contract: None,
                 template: None,
+                examples: Vec::new(),
                 steps: vec![INDEX_STEP.to_owned()],
             });
         };
         let (contract, template, steps) = kind.written_with();
+        let examples = (kind == ScriptRole::Lock).then(|| Template {
+            role: kind,
+            source: ENTRY_RISK_LOCK.to_owned(),
+        });
         Ok(KindAnswer {
             kinds: vec![line(kind)],
             contract: Some(contract),
             template: Some(template.to_owned()),
+            examples: examples.into_iter().collect(),
             steps,
         })
     }
