@@ -77,3 +77,21 @@ fn keyboard_navigation_resets_when_the_menu_changes_door() {
     assert_eq!(state.path, [None; 2]);
     assert_eq!(state.focus_pane, None);
 }
+#[test]
+fn describing_a_strategy_is_a_row_only_while_its_worker_is_there() {
+    use quantick_control_wire::window_menu::SubmenuId;
+    let mut state = opened();
+    for describe_available in [false, true] {
+        let mut snapshot = Snapshot::clone(state.snapshot.as_ref().expect("open"));
+        snapshot.describe_available = describe_available;
+        Model::update(&mut state, Intent::Refresh(Box::new(snapshot)));
+        let panels = state.nodes.iter().find_map(|node| match node {
+            Node::Submenu { id, nodes, .. } if *id == SubmenuId::Panels => Some(nodes),
+            _ => None,
+        });
+        let row =
+            |node: &Node| matches!(node, Node::Row(row) if row.action == Action::DescribeStrategy);
+        let shown = panels.expect("Panels").iter().any(row);
+        assert_eq!(shown, describe_available);
+    }
+}

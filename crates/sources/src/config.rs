@@ -441,7 +441,7 @@ pub enum Mt5SideSource {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct MetaTraderSettings {
-    /// Address the feed listens on; a bridge dials it. The endpoint for every
+    /// Address the feed listens on, on this machine only; a bridge dials it. The endpoint for every
     /// symbol [`ports`](Self::ports) does not name.
     pub listen_addr: String,
     /// Per-symbol listen ports (`[metatrader.ports]` in the TOML).
@@ -487,8 +487,7 @@ impl Default for MetaTraderSettings {
     }
 }
 
-/// The host a local bridge can always reach, used when the bind address names
-/// none it could dial.
+/// The host a mapped port listens on when the default address names none.
 const LOOPBACK: &str = "127.0.0.1";
 
 /// Where one symbol's bridge listener lives.
@@ -528,14 +527,12 @@ pub fn split_host_port(addr: &str) -> Option<(&str, u16)> {
     Some((host, port.parse().ok()?))
 }
 
-/// The address a bridge dials to reach a listener bound to `host`. A wildcard
-/// bind is not an address to dial; loopback is what a local bridge reaches.
+/// The host a bridge dials to reach a listener bound to `host`: an IPv6
+/// literal goes without the brackets a `host:port` address needs.
 fn dial_host(host: &str) -> &str {
-    if host == "0.0.0.0" || host == "[::]" {
-        LOOPBACK
-    } else {
-        host
-    }
+    host.strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host)
 }
 
 impl MetaTraderSettings {
@@ -544,8 +541,8 @@ impl MetaTraderSettings {
     /// default otherwise.
     ///
     /// A mapped symbol keeps the default address's host and swaps only the
-    /// port, so a deployment that binds a specific interface does not have to
-    /// repeat it per symbol.
+    /// port, so it does not have to be repeated per symbol. The listener accepts
+    /// a loopback host only.
     #[must_use]
     pub fn endpoint_for(&self, symbol: &str) -> Mt5Endpoint {
         match (self.ports.get(symbol), split_host_port(&self.listen_addr)) {

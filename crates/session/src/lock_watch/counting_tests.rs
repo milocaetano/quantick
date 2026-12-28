@@ -20,7 +20,7 @@ use super::*;
 use crate::lock_watch::LockWatch;
 use crate::lock_watch::saved::{LOST_LIST, MAX_WATCHED, WatchRefusal, WatchedLocks};
 use crate::lock_watch::tests::most;
-use crate::paper::TabPaper;
+use crate::paper::{TabPaper, TradeCommand, TradeRefusal};
 use crate::scratch::ScratchDir;
 use quantick_chart::state::ChartState;
 
@@ -227,7 +227,9 @@ fn buy(paper: &mut TabPaper, quantity: i64) -> (i64, String) {
     let account = paper.account_mut();
     let _ = account.take_toast();
     let sent = account.try_place_intent(OrderIntent::market(Side::Buy, quantity.into()));
-    let noted = account.take_toast().unwrap_or_default();
+    let toast = account.take_toast().unwrap_or_default();
+    let word = account.take_lock_words().pop();
+    let noted = word.map_or(toast, |word| word.text);
     account.on_trade(&print(1));
     let said = match sent {
         Ok(_) => noted,
@@ -943,5 +945,27 @@ fn a_brokers_buttons_are_never_held_by_a_script() {
             assert!(!paper.trade_bar("").rule_locked, "{mode:?}");
             assert!(paper.scripts_standing().is_empty(), "{mode:?}");
         }
+    }
+}
+
+#[test]
+fn a_refused_press_answers_why_and_is_said_on_the_strip_or_from_a_hidden_chart_as_the_toast() {
+    let mut desk = Desk::new();
+    desk.count("Far", json!(["refuse", "too far"]));
+    for shown in [true, false] {
+        let mut paper = desk.chart(SessionSource::Live);
+        paper.settle_lock_words(Instant::now(), desk.now_ms, shown);
+        let _ = paper.take_toast();
+        let answer = paper.execute(TradeCommand::Market { side: Side::Buy });
+        let Some(TradeRefusal::Locked(why)) = answer.refusal else {
+            panic!("{answer:?}");
+        };
+        assert_eq!(why.sentence, "Far: too far");
+        paper.settle_lock_words(Instant::now(), desk.now_ms, shown);
+        let strip = paper.lock_notices().message();
+        let strip = strip.map(|said| said.message.text.as_str());
+        assert_eq!(strip, shown.then_some("Far: too far"));
+        let toast = (!shown).then(|| "SIM: Far: too far".to_owned());
+        assert_eq!(paper.take_toast(), toast);
     }
 }

@@ -44,7 +44,8 @@ use std::time::{Duration, Instant};
 use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclaration};
 use quantick_indicators::script_runtime::ScriptRuntime;
-use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason, Rule};
+use quantick_paper::account::SCRIPT_LOCK;
+use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason};
 use quantick_paper::trading_lock::{EditDay, LockHandle};
 use quantick_stores::watched_locks::{CountsToday, SavedLock};
 use rust_decimal::Decimal;
@@ -56,12 +57,6 @@ pub use chart::ChartLocks;
 use day::DayList;
 use standing::Standing;
 pub use standing::StandingAnswer;
-
-/// The rule a counting lock's word stands on.
-pub const SCRIPT_LOCK: Rule = Rule {
-    id: "script_lock",
-    name: "lock script",
-};
 
 /// One counting lock: the text, the inputs, and what it declares.
 #[derive(Debug, Clone)]
