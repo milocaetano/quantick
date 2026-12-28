@@ -62,7 +62,8 @@ is destructive.
 positions and disarm strategies. They also require the separately sensitive
 `cockpit.recover` permission. A default cockpit connection requests only
 `cockpit`, `cockpit.layout` and `cockpit.plugin_texts`, the last for changing
-the texts a built-in plugin keeps; recovery remains excluded. To request recovery,
+the texts a built-in plugin keeps (an older app that does not know it is asked
+without it); recovery remains excluded. To request recovery,
 launch `quantick-mcp --profile cockpit --allow-recovery` and separately grant
 `cockpit.recover` in the window's Local agent access panel. The flag is valid
 only with the cockpit profile and never grants access on its own. The normal
