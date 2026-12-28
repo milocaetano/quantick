@@ -39,7 +39,7 @@ pub(super) struct Host {
     pub(super) desk: Desk,
     library: String,
     /// Every event journaled: its kind and payload.
-    journal: Vec<(String, Value)>,
+    pub(super) journal: Vec<(String, Value)>,
 }
 
 impl Lend<LockScripts> for Host {
@@ -140,7 +140,9 @@ impl Host {
             reason: None,
             requested_at_unix_ms: 0,
         };
-        let action = registry.lookup(id, 1).expect("docked");
+        let action = registry
+            .lookup(id, if id == "script.api" { 2 } else { 1 })
+            .expect("docked");
         let mut access = Access::default();
         let answer = (action.handler)(self, &mut access, &actor, input);
         self.journal.append(&mut access.0);

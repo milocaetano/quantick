@@ -844,3 +844,6 @@ fn a_time_that_is_none_is_refused_when_it_is_set() {
     app.at(0, 12, 0);
     assert!(app.probe().refused, "12:00 stands");
 }
+
+#[path = "cutoff_script_tests/time_probe_tests.rs"]
+pub(super) mod time_probe_tests;
