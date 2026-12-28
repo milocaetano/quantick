@@ -6,7 +6,9 @@ use crate::{DrawingTool, Px, PxRect, pos2};
 /// Side of the chip the alarm clock sits on, at a drawing.
 pub const MARK_CHIP_PX: f32 = 18.0;
 /// Room between the chip's centre and a grab point's, on either axis.
-const MARK_HANDLE_CLEARANCE_PX: f32 = MARK_CHIP_PX * 0.5 + crate::SELECTED_ANCHOR_RADIUS_PX + 2.0;
+const MARK_HANDLE_CLEARANCE_PX: f32 = MARK_CHIP_PX * 0.5 + crate::SELECTED_ANCHOR_RADIUS_PX + 6.0;
+/// Room between the chip and the right border of the area it sits in.
+const MARK_EDGE_GAP_PX: f32 = 6.0;
 
 /// Every alert fact a pane's drawings supply, in drawing order, borrowed.
 /// Named, not `impl Iterator`, so an object-safe observer can take it.
@@ -115,7 +117,8 @@ pub fn target_kind(tool: &str) -> Option<TargetKind> {
 /// of it in view has that room.
 #[must_use]
 pub fn mark_point(tool: &str, points: &[Px], handles: &[Px], area: PxRect) -> Option<Px> {
-    let inner = area.shrink(MARK_CHIP_PX * 0.5);
+    let mut inner = area.shrink(MARK_CHIP_PX * 0.5);
+    inner.max.x -= MARK_EDGE_GAP_PX;
     let first = *points.first()?;
     let second = points.get(1).copied();
     let clear = |at: Px| {
