@@ -755,7 +755,18 @@ fn worst(row: &Decision, sent: Decimal) -> Decimal {
 
 #[test]
 fn f_random_orders_never_pass_the_total() {
+    random_orders("250", 500);
+}
+
+#[test]
+fn g_random_orders_never_pass_the_total_of_the_copy() {
+    random_orders("150", 300);
+}
+
+/// `total`: 2 contracts of `most` points. A first entry of 1 may pass it.
+fn random_orders(most: &str, total: i64) {
     let _healthy = healthy();
+    let total = Decimal::from(total);
     let mut t = Table::default();
     let mut seed = 2_816_u64;
     let mut dice = |sides: i64| {
@@ -764,7 +775,7 @@ fn f_random_orders_never_pass_the_total() {
     };
     let (mut nothing, mut trims, mut refusals, mut faults, mut unasked) = (0, 0, 0, 0, 0);
     let (mut most_worst, mut most_held) = (Decimal::ZERO, Decimal::ZERO);
-    let mut app = App::mine(Some(&wide()), 100);
+    let mut app = App::mine(Some(&json!({ "most": float(most) })), 100);
     for step in 0..1_500 {
         app.now_ms += 9_000;
         let price = PRICE - 200 + dice(41) * 10;
@@ -793,6 +804,7 @@ fn f_random_orders_never_pass_the_total() {
             OrderIntent::limit(side, half, from.into())
         };
         let stop = (dice(5) != 0).then(|| Decimal::from(from - sign * (10 + dice(44) * 10)));
+        let resting = app.resting();
         let (told, row) = app.sent(order.with_bracket(Bracket::whole(stop, None)));
         let closing = held.is_some_and(|(was, q)| was != side && half <= q);
         let Some(row) = row else {
@@ -829,9 +841,10 @@ fn f_random_orders_never_pass_the_total() {
                 .expect("a quantity"));
             let risk = worst(&row, went);
             most_worst = most_worst.max(risk);
-            if risk > Decimal::from(500) {
+            let first = went <= Decimal::ONE && held.is_none() && resting == 0;
+            if risk > total && !(first && risk <= Decimal::from(400)) {
                 t.row(
-                    &format!("step {step}: at most 500"),
+                    &format!("step {step}: at most the total"),
                     &["within"],
                     &format!("{risk}: {told}; {}", row.question),
                 );
@@ -845,7 +858,7 @@ fn f_random_orders_never_pass_the_total() {
             });
             let risk = away.unwrap_or_default() * open.quantity;
             most_held = most_held.max(risk);
-            if risk > Decimal::from(500) {
+            if risk > total && !(open.quantity <= Decimal::ONE && risk <= Decimal::from(400)) {
                 t.row(
                     &format!("step {step}: held at most 500"),
                     &["within"],
