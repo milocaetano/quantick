@@ -9,6 +9,7 @@
 
 use quantick_control::error::ControlError;
 use quantick_control_handlers::OpenTabs;
+use quantick_control_handlers::attention;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::market_palette::{self, MarketPalette};
 use quantick_control_handlers::market_tab::MarketTabHost;
@@ -20,13 +21,17 @@ use quantick_control_handlers::workspace::WorkspaceScopeTab;
 use quantick_control_handlers::workspace_book::Workspaces;
 use quantick_control_wire::appearance::APPEARANCE_CAPABILITY_ID;
 use quantick_control_wire::command::Invoke;
+use quantick_control_wire::drawing_magnet::{DrawingMagnetInput, RAIL_MAGNET_COMMAND};
 use quantick_control_wire::layers::layer_call;
+use quantick_control_wire::widget::{WIDGET_CLOSE_COMMAND, WidgetInput};
 use quantick_control_wire::workspace::fold_context;
 use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_ui_model::error::ModelError;
 use quantick_workspace::market_list::PaletteIntent;
+
+use crate::lock_inputs::LockForms;
 
 /// What a call answers.
 pub type HandResult = Result<serde_json::Value, ControlError>;
@@ -115,6 +120,36 @@ pub fn window_act<H: Hand + ?Sized>(host: &mut H, act: WindowAct) -> Result<(), 
     host.invoke(window_surface::by_hand(act)).map(drop)
 }
 
+/// The mark hotkey's body: `attention.mark.create` on what is under the pointer.
+pub fn take_mark<H: Hand + ?Sized>(host: &mut H, note: Option<String>) {
+    match host.invoke(attention::by_hand(note)) {
+        Ok(result) => tracing::info!(
+            target: "quantick::control",
+            event_code = "CONTROL_MARK_TAKEN",
+            sequence = %result["sequence"],
+            "mark taken"
+        ),
+        Err(error) => tracing::warn!(
+            target: "quantick::control",
+            event_code = "CONTROL_MARK_REFUSED",
+            code = %error.code,
+            "mark refused"
+        ),
+    }
+}
+
+/// A flip of the drawing rail's magnet; a refusal stays silent.
+pub fn flip_rail_magnet<H: Hand + ?Sized>(host: &mut H, on: bool) {
+    let input = DrawingMagnetInput { enabled: on };
+    _ = host.invoke(Invoke::new(RAIL_MAGNET_COMMAND, &input));
+}
+
+/// A pane's close button; a refusal stays silent.
+pub fn close_widget<H: Hand + ?Sized>(host: &mut H, id: &str) {
+    let input = WidgetInput { id: id.to_owned() };
+    _ = host.invoke(Invoke::new(WIDGET_CLOSE_COMMAND, &input));
+}
+
 /// Put the active tab's context charts away or bring them back, by how its
 /// canvas stands: the call's refusal, and `None` when it ran or, with no
 /// docked flow pane beside them, when there was nothing to ask.
@@ -152,8 +187,8 @@ pub fn settings_call<H: Hand + Lend<Notify> + ?Sized>(
 
 /// A host the Strategies tab and window run against: they read it, and send
 /// the trader's commands as calls.
-pub trait StrategyHand: Hand + Lend<Notify> + StrategyDeskHost {}
-impl<H: Hand + Lend<Notify> + StrategyDeskHost + ?Sized> StrategyHand for H {}
+pub trait StrategyHand: Hand + Lend<Notify> + Lend<LockForms> + StrategyDeskHost {}
+impl<H: Hand + Lend<Notify> + Lend<LockForms> + StrategyDeskHost + ?Sized> StrategyHand for H {}
 
 /// One command from the Strategies tab or window, sent as the trader's hand:
 /// its call when one is made, else the desk's own send. What the trader must

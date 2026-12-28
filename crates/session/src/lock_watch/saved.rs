@@ -97,6 +97,11 @@ impl WatchedLocks {
         }
     }
 
+    /// The assets a chart traded since the start.
+    pub fn assets(&self) -> impl Iterator<Item = &String> {
+        self.assets.iter()
+    }
+
     /// The locks asked before an order goes.
     #[must_use]
     pub fn counting(&self) -> &Rc<CountingLocks> {

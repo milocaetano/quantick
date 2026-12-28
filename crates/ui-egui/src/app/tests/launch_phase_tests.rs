@@ -169,7 +169,7 @@ impl Drop for RefusalOnThisThread {
 #[test]
 fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
     let environment = ["QUANTICK_CONFIG", "QUANTICK_UI_STATE", "PATH"];
-    let reason = crate::launch::persistence_refusal(crate::hooks::unknown_hooks(
+    let reason = quantick_workspace::write_refusal::WritesRefused::of(crate::hooks::unknown_hooks(
         environment.into_iter(),
         &crate::hooks::configuration_names(),
     ));
@@ -275,7 +275,7 @@ fn configuration_alone_keeps_saving_on() {
         "QUANTICK_GIT_COMMIT",
         "QUANTICK_CONTROL_ACCESS",
     ];
-    let reason = crate::launch::persistence_refusal(crate::hooks::unknown_hooks(
+    let reason = quantick_workspace::write_refusal::WritesRefused::of(crate::hooks::unknown_hooks(
         environment.into_iter(),
         &crate::hooks::configuration_names(),
     ));

@@ -13,14 +13,11 @@ mod seat;
 mod views;
 
 pub(crate) use super::workspace_runtime::WorkspaceRuntime;
-pub(crate) use app_adapter::close_widget;
 pub(crate) use chrome_reads::{ChromeDrawn, ChromeReads};
 pub(crate) use quantick_shell_runtime::health::HealthReads;
 #[cfg(any(feature = "harness", test))]
 pub(crate) use seat::ControlLaunch;
 pub(super) use seat::ControlState;
-#[cfg(any(feature = "harness", test))]
-pub(crate) use seat::HOOKS;
 #[cfg(test)]
 pub(super) use seat::LaunchScenarios;
 #[cfg(test)]
@@ -178,28 +175,6 @@ pub(crate) trait GatewayPort: TabsPort + ChromePort {
             );
         }
         outcome
-    }
-
-    /// The mark hotkey's body: `attention.mark.create` on what is under the
-    /// pointer, as the trader's hand.
-    fn take_mark(&mut self, note: Option<String>) {
-        match self
-            .as_window()
-            .invoke(quantick_control_handlers::attention::by_hand(note))
-        {
-            Ok(result) => tracing::info!(
-                target: "quantick::control",
-                event_code = "CONTROL_MARK_TAKEN",
-                sequence = %result["sequence"],
-                "mark taken"
-            ),
-            Err(error) => tracing::warn!(
-                target: "quantick::control",
-                event_code = "CONTROL_MARK_REFUSED",
-                code = %error.code,
-                "mark refused"
-            ),
-        }
     }
 }
 

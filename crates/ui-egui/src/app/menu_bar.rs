@@ -20,7 +20,7 @@ use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::hand_calls::{
-    Hand as _, toast_refusal, toggle_context_charts, window_act, workspace_row,
+    Hand as _, take_mark, toast_refusal, toggle_context_charts, window_act, workspace_row,
 };
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
@@ -429,7 +429,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             call.and_then(|c| window.invoke(c).err())
         }
         MenuCommand::TakeMark => {
-            window.take_mark(None);
+            take_mark(window.as_window(), None);
             None
         }
         MenuCommand::OpenRecentDesk(path) => {

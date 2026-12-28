@@ -3,6 +3,7 @@ use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_feed::replay::test_support as replay_test_support;
+use quantick_shell_runtime::hand_calls;
 
 /// A reconnect that keeps the timeline: the bars survive and the window the
 /// new session replays is dropped rather than counted twice. Which prints
@@ -442,7 +443,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
         replay_test_support::detached_link(session),
     );
     hover_bar(&mut app, &ctx, 6);
-    app.take_mark(Some("traced".to_owned()));
+    hand_calls::take_mark(app.as_window(), Some("traced".to_owned()));
     assert!(
         trace_path.exists(),
         "the mark was recorded beside the recording"
@@ -555,7 +556,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
     replay_test_support::set_position_ms(&status, status.reading().start_ms + 7_000);
     run_frame(&mut app, &ctx);
     hover_bar(&mut app, &ctx, 9);
-    app.take_mark(Some("this run".to_owned()));
+    hand_calls::take_mark(app.as_window(), Some("this run".to_owned()));
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert_eq!(

@@ -41,7 +41,6 @@ pub struct LockRow {
     pub script: String,
     pub title: String,
     pub state: &'static str,
-    pub hover: String,
 }
 
 /// The locks with inputs, as the tab lists them.
@@ -58,7 +57,6 @@ pub fn rows(locks: &WatchedLocks) -> Vec<LockRow> {
                 (true, false) => "counts on SIM",
                 (false, false) => "watched only",
             },
-            hover: lock.script.clone(),
         })
         .collect()
 }
@@ -252,7 +250,11 @@ impl LockInputsForm {
     }
 
     pub fn choose(&mut self, asset: Option<String>) {
-        if !self.dirty() && asset.as_ref().is_none_or(|asset| self.assets.contains(asset)) {
+        if !self.dirty()
+            && asset
+                .as_ref()
+                .is_none_or(|asset| self.assets.contains(asset))
+        {
             self.asset = asset;
         }
     }

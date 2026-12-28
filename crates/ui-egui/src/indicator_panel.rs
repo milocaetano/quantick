@@ -130,32 +130,23 @@ pub(crate) fn draw(
                 }
                 ui.separator();
             }
-            let order = row_order(specs);
-            egui::Grid::new("indicator-settings-grid")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    let mut current_section: Option<&str> = None;
-                    for &index in &order {
-                        let spec = &specs[index];
-                        let (section, label) = split_section(spec.title());
-                        if !section.is_empty() && current_section != Some(section) {
-                            current_section = Some(section);
-                            ui.label(egui::RichText::new(section).strong().color(muted));
-                            ui.label("");
-                            ui.end_row();
-                        }
-                        let Some((draft, committed)) = session.state().values_at(index) else {
-                            continue;
-                        };
-                        let mut value = draft.clone();
-                        changed |= input_row(ui, spec, &mut value, committed, label);
-                        if value != *draft {
-                            session.update(Intent::EditInput { index, value });
-                        }
-                        ui.end_row();
+            sections(
+                ui,
+                "indicator-settings-grid",
+                2,
+                specs,
+                |ui, index, label| {
+                    let Some((draft, committed)) = session.state().values_at(index) else {
+                        return;
+                    };
+                    let mut value = draft.clone();
+                    ui.label(label);
+                    changed |= input_row(ui, &specs[index], &mut value, committed);
+                    if value != *draft {
+                        session.update(Intent::EditInput { index, value });
                     }
-                });
+                },
+            );
             if specs.is_empty() {
                 ui.label(egui::RichText::new("this indicator declares no settings").color(muted));
             }
@@ -169,6 +160,35 @@ pub(crate) fn draw(
         // Read after fields have consumed Escape to cancel their own edits.
         escape: crate::popup::take_escape(ctx, id),
     }
+}
+
+/// A grid of `specs`, each under its section's heading; `row` paints one, by its
+/// index and its title without the section.
+pub(crate) fn sections(
+    ui: &mut egui::Ui,
+    id: &str,
+    columns: usize,
+    specs: &[InputSpec],
+    mut row: impl FnMut(&mut egui::Ui, usize, &str),
+) {
+    let muted = theme::get(ui.ctx()).text_muted();
+    egui::Grid::new(id)
+        .num_columns(columns)
+        .spacing([12.0, 8.0])
+        .show(ui, |ui| {
+            let mut current_section: Option<&str> = None;
+            for &index in &row_order(specs) {
+                let (section, label) = split_section(specs[index].title());
+                if !section.is_empty() && current_section != Some(section) {
+                    current_section = Some(section);
+                    ui.label(egui::RichText::new(section).strong().color(muted));
+                    ui.label("");
+                    ui.end_row();
+                }
+                row(ui, index, label);
+                ui.end_row();
+            }
+        });
 }
 
 /// The button row, shared by both tabs so the way out of the dialog is in the
@@ -452,27 +472,24 @@ fn preset_row(
     }
 }
 
-/// One label + widget row. The value enum always matches its spec variant
-/// (both come from the same declaration); a mismatch draws nothing rather
-/// than panicking a frame. Returns whether the value changed this frame —
+/// One input's widget, its label painted by the caller. The value enum always
+/// matches its spec variant (both come from the same declaration); a mismatch
+/// says so rather than panicking a frame. Returns whether the value changed this frame —
 /// the signal the caller turns into a live preview. Free text is the one
 /// widget that never reports a change: its intermediate states ("E", "EM")
 /// are not values anyone asked to run. `applied` is the last committed
 /// value: double-clicking a slider snaps back to it — the per-parameter
-/// undo a live preview owes the hand that slipped. `label` is the title
-/// with its section prefix stripped; widget ids keep using the full title,
-/// which is the stable name.
-fn input_row(
+/// undo a live preview owes the hand that slipped. Widget ids use the full
+/// title, which is the stable name.
+pub(crate) fn input_row(
     ui: &mut egui::Ui,
     spec: &InputSpec,
     value: &mut InputValue,
     applied: &InputValue,
-    label: &str,
 ) -> bool {
     let palette = theme::get(ui.ctx());
     match (spec, value) {
         (InputSpec::Int { title, .. }, InputValue::Int(current)) => {
-            ui.label(label);
             let applied = match applied {
                 InputValue::Int(applied) => Some(*applied),
                 _ => None,
@@ -480,19 +497,14 @@ fn input_row(
             numeric_row(ui, spec, ("input-int", title), current, applied)
         }
         (InputSpec::Float { title, .. }, InputValue::Float(current)) => {
-            ui.label(label);
             let applied = match applied {
                 InputValue::Float(applied) => Some(*applied),
                 _ => None,
             };
             numeric_row(ui, spec, ("input-float", title), current, applied)
         }
-        (InputSpec::Bool { .. }, InputValue::Bool(current)) => {
-            ui.label(label);
-            ui.checkbox(current, "").changed()
-        }
+        (InputSpec::Bool { .. }, InputValue::Bool(current)) => ui.checkbox(current, "").changed(),
         (InputSpec::Color { .. }, InputValue::Color(current)) => {
-            ui.label(label);
             let mut rgba = [current.r, current.g, current.b, current.a];
             if ui.color_edit_button_srgba_unmultiplied(&mut rgba).changed() {
                 *current = Rgba8::new(rgba[0], rgba[1], rgba[2], rgba[3]);
@@ -502,7 +514,6 @@ fn input_row(
             }
         }
         (InputSpec::Str { title, options, .. }, InputValue::Str(current)) => {
-            ui.label(label);
             if options.is_empty() {
                 ui.text_edit_singleline(current);
                 false
@@ -521,7 +532,6 @@ fn input_row(
             }
         }
         (InputSpec::Time { .. }, InputValue::Str(current)) => {
-            ui.label(label);
             let mut minutes = parse_time_of_day(current).unwrap_or_default();
             // The field takes only what reads as a time, so "9:30" becomes 09:30.
             let field = egui::DragValue::new(&mut minutes)
@@ -535,7 +545,6 @@ fn input_row(
             changed
         }
         (InputSpec::Source { title, .. }, InputValue::Source(current)) => {
-            ui.label(label);
             let mut changed = false;
             egui::ComboBox::from_id_salt(("input-source", title))
                 .selected_text(current.as_str())
@@ -552,7 +561,6 @@ fn input_row(
         // plumbing; drawing nothing beats panicking the frame.
         _ => {
             ui.label(egui::RichText::new("(unrenderable input)").color(palette.text_muted()));
-            ui.label("");
             false
         }
     }
