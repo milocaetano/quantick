@@ -187,6 +187,7 @@ pub struct WatchedLock {
     /// Its last change starts at the next session date.
     pub waits_until_next_session: bool,
     /// What it last said of any entry, without an order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<String>,
 }
 

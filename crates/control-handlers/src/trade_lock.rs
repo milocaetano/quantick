@@ -76,7 +76,8 @@ pub struct LockRead {
     #[serde(flatten)]
     pub lock: LockReport,
     /// The counting lock scripts asked what stands against any entry of the
-    /// active chart now; none on a broker's route.
+    /// active chart now; absent while there is none, and on a broker's route.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scripts: Vec<ScriptStanding>,
 }
 

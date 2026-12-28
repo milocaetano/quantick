@@ -825,7 +825,7 @@ fn the_read_lists_what_a_lock_script_says_stands_and_not_its_words() {
         read.output.validate(&answer).expect("the published result");
         answer["scripts"].clone()
     };
-    assert_eq!(scripts(&mut window), json!([]));
+    assert_eq!(scripts(&mut window), Value::Null);
 
     let scratch = crate::scratch::ScratchDir::new("trade-lock-scripts");
     let mut locks = WatchedLocks::new(LockWatch::new(&Shut, std::time::Instant::now), &Shut);
