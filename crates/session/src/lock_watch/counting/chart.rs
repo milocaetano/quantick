@@ -1,0 +1,241 @@
+//! One chart's place at the counting locks: the door its account asks
+//! ([`OrderLocks`]), the prints a lock reads bars from and the days of the
+//! recordings it plays.
+//!
+//! Contract: the prints are the chart's as [`ChartLocks::tell`] last found them,
+//! of one market and one trading lock's day; an order on another reads no bars of
+//! theirs. Between two calls nothing is copied but the prints that are new, and
+//! while no lock reads bars nothing at all. The last two recordings' days are
+//! kept, so a jump ahead goes on with its own; a jump back is a new day.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use quantick_chart::state::ChartState;
+use quantick_indicators::javascript::{JsError, Missing, QUESTION_LIMIT, ask_together};
+use quantick_paper::account::{Became, LockQuestion, OrderLocks};
+use quantick_paper::plugin_api::{Answer, Failure, Question, Route};
+use quantick_paper::trading_lock::LockHandle;
+use quantick_trading::VenueEvent;
+use rust_decimal::Decimal;
+
+use super::day::{DayList, InForce};
+use super::{Counted, CountingLocks, Decided, Outcome, strictest};
+use crate::lock_watch::bars::Prints;
+use crate::lock_watch::facts;
+
+/// The recordings' days kept: the one played and the one a jump left.
+const RECORDINGS: usize = 2;
+
+/// One chart's place. See the module docs.
+pub struct ChartLocks {
+    all: Rc<CountingLocks>,
+    number: u64,
+    chart: RefCell<Chart>,
+    /// Oldest first.
+    recordings: RefCell<Vec<(LockHandle, DayList)>>,
+}
+
+/// What the chart held when it was last told.
+#[derive(Default)]
+struct Chart {
+    symbol: String,
+    /// The trading lock its simulator answered to then.
+    day: Option<LockHandle>,
+    step: Option<Decimal>,
+    prints: Prints,
+}
+
+impl std::fmt::Debug for ChartLocks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChartLocks").finish_non_exhaustive()
+    }
+}
+
+impl ChartLocks {
+    pub(super) fn new(all: Rc<CountingLocks>, number: u64) -> Self {
+        Self {
+            all,
+            number,
+            chart: RefCell::default(),
+            recordings: RefCell::default(),
+        }
+    }
+
+    /// The chart holds `state` of `symbol` now, a market traded in steps of
+    /// `step`, and its simulator answers to `day`.
+    pub fn tell(
+        &self,
+        symbol: &str,
+        step: Option<Decimal>,
+        day: Option<&LockHandle>,
+        state: &ChartState,
+    ) {
+        if !self.any() {
+            return;
+        }
+        let mut chart = self.chart.borrow_mut();
+        if chart.symbol != symbol {
+            symbol.clone_into(&mut chart.symbol);
+        }
+        chart.step = step;
+        chart.day = day.cloned();
+        if self.reads_bars() {
+            (chart.prints).follow(state.trades(), state.print_ranges());
+        } else {
+            chart.prints = Prints::default();
+        }
+    }
+
+    /// Whether a lock counts on the live day, on a recording's here, or will.
+    fn any(&self) -> bool {
+        let recordings = self.recordings.borrow();
+        let mut lists = recordings.iter();
+        self.all.any() || lists.any(|(_, list)| list.locks().next().is_some())
+    }
+
+    /// Whether any of them reads bars.
+    fn reads_bars(&self) -> bool {
+        let recordings = self.recordings.borrow();
+        let mut played = recordings.iter().flat_map(|(_, list)| list.locks());
+        self.all.reads_bars() || played.any(|lock| lock.reads_bars())
+    }
+
+    /// Ask every lock of `list` about `order`.
+    fn ask(
+        &self,
+        list: &mut DayList,
+        question: &Question<'_>,
+        order: &LockQuestion,
+        day: &LockHandle,
+        replay: bool,
+    ) -> Answer {
+        if list.locks().next().is_none() {
+            return Answer::Pass;
+        }
+        let (runtime, clock) = (self.all.runtime, self.all.clock);
+        let started = clock();
+        list.prepare(runtime);
+        let chart = self.chart.borrow();
+        let here = chart.symbol == order.symbol
+            && (chart.day.as_ref()).is_some_and(|known| known.same(day));
+        let mut ask = facts::ask(order.clone(), chart.step.filter(|_| here));
+        for (timeframe, (interval_ms, most)) in reads(list) {
+            let bars = if here {
+                chart.prints.newest(interval_ms, most)
+            } else {
+                Err(Missing::new("the chart's prints are read a moment later"))
+            };
+            ask.bars.insert(timeframe, bars);
+        }
+        let mut locks: Vec<Counted> = (list.each())
+            .map(|held| Counted {
+                lock: Rc::clone(&held.lock),
+                answer: Err(held.fault.clone().unwrap_or_else(not_begun)),
+                spent: None,
+            })
+            .collect();
+        let before = clock().saturating_duration_since(started);
+        let engines = (list.each().zip(&mut locks)).filter_map(|(held, counted)| {
+            let InForce { engine, fault, .. } = held;
+            let engine = engine.as_mut().filter(|_| fault.is_none())?;
+            Some((engine, counted))
+        });
+        let (engines, asked): (Vec<_>, Vec<_>) = engines.unzip();
+        let engines = engines.into_iter().map(|engine| (engine, &ask)).collect();
+        let answers = ask_together(engines, QUESTION_LIMIT.saturating_sub(before), clock);
+        for (counted, (answer, spent)) in asked.into_iter().zip(answers) {
+            (counted.answer, counted.spent) = (answer, Some(before + spent));
+        }
+        // The next order may come before the next tick.
+        list.prepare(runtime);
+        let answer = strictest(&locks, question.ask);
+        let outcome = if matches!(answer, Answer::Refuse(_)) {
+            Outcome::Refused
+        } else {
+            Outcome::NotSent
+        };
+        self.all.decided.borrow_mut().push(Decided {
+            order: (self.number, order.id),
+            utc_ms: self.all.now_ms.get(),
+            replay,
+            ask,
+            locks,
+            answer: answer.clone(),
+            outcome,
+        });
+        answer
+    }
+}
+
+/// The bars the locks of `list` read between them: each timeframe once, with its
+/// interval and as many as the one that reads most.
+fn reads(list: &DayList) -> BTreeMap<String, (i64, usize)> {
+    let mut reads = BTreeMap::new();
+    let declared = (list.locks()).filter_map(|lock| lock.loaded.as_ref().ok());
+    for read in declared.flat_map(|(declaration, _)| &declaration.reads) {
+        let (_, most) = (reads.entry(read.timeframe.clone())).or_insert((read.interval_ms, 0));
+        *most = read.bars.max(*most);
+    }
+    reads
+}
+
+fn not_begun() -> JsError {
+    JsError {
+        code: crate::lock_watch::NOT_RUN,
+        line: None,
+        message: "no engine was begun for it".to_owned(),
+    }
+}
+
+impl OrderLocks for ChartLocks {
+    fn asks(&self, route: Route) -> bool {
+        route == Route::Sim && self.any()
+    }
+
+    fn judge(
+        &self,
+        question: &Question<'_>,
+        order: &LockQuestion,
+        day: &LockHandle,
+    ) -> Result<Answer, Failure> {
+        let mut lists = self.all.lists.borrow_mut();
+        if (lists.live_lock.as_ref()).is_some_and(|live| live.same(day)) {
+            lists.follow_live();
+            return Ok(self.ask(&mut lists.live, question, order, day, false));
+        }
+        let mut recordings = self.recordings.borrow_mut();
+        let known = recordings.iter().position(|(known, _)| known.same(day));
+        let at = known.unwrap_or_else(|| {
+            if recordings.len() == RECORDINGS {
+                recordings.remove(0);
+            }
+            recordings.push((day.clone(), DayList::default()));
+            recordings.len() - 1
+        });
+        let list = &mut recordings[at].1;
+        list.follow(&lists.for_recordings(), &day.edit_day());
+        Ok(self.ask(list, question, order, day, true))
+    }
+
+    fn became(&self, order: u64, what: Became<'_>) {
+        let mut decided = self.all.decided.borrow_mut();
+        let mut newest = decided.iter_mut().rev();
+        let Some(decided) = newest.find(|decided| decided.order == (self.number, order)) else {
+            return;
+        };
+        decided.outcome = match what {
+            Became::Refused(why) => Outcome::RefusedAfter(why.sentence.clone()),
+            Became::Sent { quantity, events } => {
+                let rejected = events.iter().find_map(|event| match event {
+                    VenueEvent::Rejected(why) => Some(why.to_string()),
+                    _ => None,
+                });
+                rejected.map_or(Outcome::Sent(quantity), |why| {
+                    Outcome::Rejected(quantity, why)
+                })
+            }
+        };
+    }
+}

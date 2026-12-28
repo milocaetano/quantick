@@ -27,11 +27,15 @@
 //!   ([`MAX_TIMEOUTS`]) until it is watched again: a script stuck inside the
 //!   engine holds a core. One that is only late ([`QUESTION_LIMIT`]) is not
 //!   counted, as a busy machine makes any lock late.
+//! - **A lock that counts** ([`counting`]) is asked about a simulator order
+//!   before it goes, so the watch does not ask it again and keeps that answer
+//!   ([`LockWatch::keep_counted`]). A broker's order it only watches.
 //! - No lock watched, nothing here runs: the accounts record no question.
 //!
 //! Told the time; the clock an answer is timed by is handed in.
 
 pub mod bars;
+pub mod counting;
 pub mod facts;
 pub mod saved;
 
@@ -50,6 +54,7 @@ use quantick_paper::PaperAccount;
 use quantick_paper::route::Route;
 
 use bars::Prints;
+use counting::{Decided, Outcome};
 
 /// The answers kept; the oldest goes first.
 pub const ANSWERS_KEPT: usize = 256;
@@ -118,6 +123,15 @@ pub struct WatchedLock {
     pub inputs: Vec<InputValue>,
     /// Time-outs in a row; [`MAX_TIMEOUTS`] of them and it is no longer asked.
     pub timeouts: u32,
+    /// Orders on the simulator are asked about before they go, not here.
+    pub counts: bool,
+}
+
+impl WatchedLock {
+    /// Whether the watch asks it about an order on `route`.
+    fn asked_on(&self, route: Route) -> bool {
+        !(self.counts && route == Route::Sim)
+    }
 }
 
 /// What one lock would have answered about one order.
@@ -142,6 +156,8 @@ pub struct Answered {
     /// answer was taken, without loading; `None` when it did not load or was
     /// not asked.
     pub spent: Option<Duration>,
+    /// What became of the order it counted for; `None` for one only watched.
+    pub outcome: Option<Outcome>,
 }
 
 /// The watched locks, the questions waiting for them and their answers.
@@ -202,6 +218,7 @@ impl LockWatch {
                 .collect(),
             declaration,
             timeouts: 0,
+            counts: false,
         })
     }
 
@@ -241,11 +258,9 @@ impl LockWatch {
     /// Take the questions of one tab.
     pub fn hear(&mut self, asks: &mut LockAsks) {
         self.lose(std::mem::take(&mut asks.lost));
-        if self.watching() {
-            self.waiting.extend(asks.waiting.drain(..));
-        } else {
-            asks.waiting.clear();
-        }
+        let locks = &self.locks;
+        let watched = |asked: &Asked| locks.iter().any(|lock| lock.asked_on(asked.route));
+        self.waiting.extend(asks.waiting.drain(..).filter(watched));
     }
 
     /// Keep the answers that are in and ask about what waits, on a job of its
@@ -260,8 +275,8 @@ impl LockWatch {
                 break;
             };
             let why = "too many orders were waiting to be asked about";
-            let answers = self.locks.iter();
-            let answers = answers.map(|lock| not_asked(lock, &asked, why)).collect();
+            let locks = (self.locks.iter()).filter(|lock| lock.asked_on(asked.route));
+            let answers = locks.map(|lock| not_asked(lock, &asked, why)).collect();
             self.keep(answers, now_ms);
         }
         if self.running.is_none() && !self.waiting.is_empty() {
@@ -271,7 +286,7 @@ impl LockWatch {
             let all = (Arc::clone(&asked), Arc::clone(&locks));
             let lost = move || {
                 let pairs = all.0.iter().flat_map(|asked| {
-                    let locks = all.1.iter();
+                    let locks = (all.1.iter()).filter(|lock| lock.asked_on(asked.route));
                     locks.map(move |lock| not_asked(lock, asked, "its thread ended early"))
                 });
                 pairs.collect()
@@ -285,6 +300,31 @@ impl LockWatch {
     /// The kept answers with a sequence above `after`, oldest first.
     pub fn after(&self, after: u64) -> impl Iterator<Item = &Answered> {
         (self.answers.iter()).filter(move |answer| answer.sequence > after)
+    }
+
+    /// Keep what each counting lock said of the orders `decided`.
+    pub fn keep_counted(&mut self, decided: &[Decided]) {
+        for decided in decided {
+            let answers = (decided.locks.iter()).map(|counted| {
+                let mut ask = decided.ask.clone();
+                ask.bars
+                    .retain(|timeframe, _| counted.lock.reads(timeframe));
+                Answered {
+                    sequence: 0,
+                    utc_ms: 0,
+                    script: counted.lock.saved.script.clone(),
+                    source: Arc::clone(&counted.lock.source),
+                    missing: facts::missing(&ask),
+                    ask,
+                    route: Route::Sim,
+                    replay: decided.replay,
+                    answer: counted.answer.clone(),
+                    spent: counted.spent,
+                    outcome: Some(decided.outcome.clone()),
+                }
+            });
+            self.keep(answers.collect(), decided.utc_ms);
+        }
     }
 
     /// The questions that got no answer because they came too fast.
@@ -313,7 +353,9 @@ impl LockWatch {
             log(&answer);
             // Not one watched again since: that is another text, asked nothing yet.
             let mut locks = self.locks.iter_mut();
-            if let Some(lock) = locks.find(|lock| Arc::ptr_eq(&lock.source, &answer.source)) {
+            if let Some(lock) = locks.find(|lock| Arc::ptr_eq(&lock.source, &answer.source))
+                && answer.outcome.is_none()
+            {
                 lock.timeouts = after(lock.timeouts, &answer.answer);
             }
             if self.answers.len() == ANSWERS_KEPT {
@@ -361,6 +403,9 @@ fn judge(
         let from = answers.len();
         // Loaded here, off every order's path, so only the asking is timed.
         for ((lock, script), timeouts) in locks.iter().zip(&mut scripts).zip(&timeouts) {
+            if !lock.asked_on(asked.route) {
+                continue;
+            }
             if *timeouts >= MAX_TIMEOUTS {
                 let why = format!("it ran out of time {MAX_TIMEOUTS} times in a row");
                 answers.push(not_asked(lock, asked, &why));
@@ -379,8 +424,10 @@ fn judge(
             }
             answers.push(answered);
         }
-        let mut put: Vec<_> = (scripts.iter_mut().zip(&mut answers[from..]))
-            .filter_map(|(script, answered)| Some((script.as_mut()?, answered)))
+        let scripts = scripts.iter_mut().zip(locks);
+        let scripts = scripts.filter(|(_, lock)| lock.asked_on(asked.route));
+        let mut put: Vec<_> = (scripts.zip(&mut answers[from..]))
+            .filter_map(|((script, _), answered)| Some((script.as_mut()?, answered)))
             .collect();
         let questions = put.iter_mut();
         let questions = questions.map(|(script, answered)| (&mut **script, &answered.ask));
@@ -388,7 +435,9 @@ fn judge(
         for ((_, answered), (answer, spent)) in put.into_iter().zip(said) {
             (answered.answer, answered.spent) = (answer, Some(spent));
         }
-        for (timeouts, answered) in timeouts.iter_mut().zip(&answers[from..]) {
+        let timeouts = timeouts.iter_mut().zip(locks);
+        let timeouts = timeouts.filter(|(_, lock)| lock.asked_on(asked.route));
+        for ((timeouts, _), answered) in timeouts.zip(&answers[from..]) {
             *timeouts = after(*timeouts, &answered.answer);
         }
     }
@@ -428,6 +477,7 @@ fn not_asked(lock: &WatchedLock, asked: &Asked, why: &str) -> Answered {
             message: why.to_owned(),
         }),
         spent: None,
+        outcome: None,
     }
 }
 
@@ -442,6 +492,7 @@ fn log(answered: &Answered) {
         missing,
         answer,
         spent,
+        outcome,
         ..
     } = answered;
     let (answer, words) = match answer {
@@ -455,7 +506,7 @@ fn log(answered: &Answered) {
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,
-        event_code = "LOCK_WATCH_ANSWER",
+        event_code = if outcome.is_some() { "LOCK_COUNT_ANSWER" } else { "LOCK_WATCH_ANSWER" },
         sequence,
         script,
         route = route.id(),
@@ -468,7 +519,8 @@ fn log(answered: &Answered) {
         words,
         missing = missing.join(","),
         micros = spent.map(|spent| u64::try_from(spent.as_micros()).unwrap_or(u64::MAX)),
-        "a watched lock was asked about an order the account had already answered"
+        outcome = outcome.as_ref().map(tracing::field::debug),
+        "a lock script was asked about an order"
     );
 }
 

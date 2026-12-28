@@ -1,8 +1,10 @@
 //! `trade.lock.script.*`: the lock scripts watched beside the trading lock,
-//! and what each would have answered about every order.
+//! and what each answered about every order.
 //!
 //! Watching only reads: an answer comes after its order went and changes
-//! nothing, on any route. The answers never name an account or a server.
+//! nothing, on any route. One that counts is asked before an order on the
+//! simulator goes, and heard; a broker's order it only watches. The answers
+//! never name an account or a server.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +27,8 @@ pub const WATCHED_EVENT_KIND: &str = "trade.lock.script.watched";
 pub const STOPPED_EVENT_KIND: &str = "trade.lock.script.stopped";
 /// Journaled by every change of inputs, with its answer.
 pub const INPUTS_EVENT_KIND: &str = "trade.lock.script.inputs_changed";
+/// Journaled by every change of whether one counts, with its answer.
+pub const COUNTED_EVENT_KIND: &str = "trade.lock.script.count_changed";
 
 /// The answers one read carries when it does not say.
 pub const ANSWERS_READ: u32 = 50;
@@ -41,9 +45,36 @@ crate::define_capability! {
     spec: WATCH = {
         module: TRADE_MODULE_ID,
         title: "Watch a lock script",
-        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings. The text watched is the file's now, not one edited later; watch it again to take an edit, which puts every input back at its default; the same text keeps them. Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
+        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings, until trade.lock.script.count has it count. The text watched is the file's now, not one edited later; watch it again to take an edit, which puts every input back at its default; the same text keeps them. One that counts goes on counting, and takes the new text at once while today has no trade, lock or open position, else at the next session date (waits_until_next_session). Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants watched; repeating it watches the file as it is then, under the same name."),
+        posture: SCRIPT,
+    },
+}
+
+crate::define_capability! {
+    call;
+    pub const COUNT_CAPABILITY_ID: &str = "trade.lock.script.count";
+    input: struct CountInput {
+        /// The name it is watched under.
+        #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
+        pub script: String,
+        /// Whether it counts, or is only watched.
+        pub counts: bool,
+    },
+    result: struct CountResult {
+        pub script: String,
+        pub counts: bool,
+        /// Today it goes on as before; the change starts at the next session
+        /// date.
+        pub waits_until_next_session: bool,
+    },
+    spec: COUNT = {
+        module: TRADE_MODULE_ID,
+        title: "Have a lock script count, or only watch",
+        description: "Switches one watched lock script (trade.lock.script.watch) between watching and counting. One that counts is asked before each order the trading lock let go that opens or grows a position on the simulator, live or on a recording, and before a stop there is moved away or taken off; all of them are asked at once and the strictest answer stands: a refusal, the smallest trim, a warning, nothing. One that is late, broken, stuck or does not load refuses new entries, naming itself. Closing, reducing, cancelling, tightening a stop, a flatten and the kill switch never ask. On a demo or real account it is only watched. Counting starts at once. Ending it takes effect at once while today has no trade, lock or open position, else at the next session date; waits_until_next_session says which. Kept across restarts. Each order asked about is kept in lock-decisions.jsonl with its question and answers. Journaled as trade.lock.script.count_changed.",
+        permissions: SCRIPT_PERMISSIONS,
+        stale_input_safety: Some("The call names the lock and what it wants of it; repeating it leaves the same."),
         posture: SCRIPT,
     },
 }
@@ -60,11 +91,13 @@ crate::define_capability! {
         pub script: String,
         /// False when no lock was watched under that name.
         pub stopped: bool,
+        /// It counted, and does so until the next session date.
+        pub waits_until_next_session: bool,
     },
     spec: STOP = {
         module: TRADE_MODULE_ID,
         title: "Stop watching a lock script",
-        description: "Takes one lock script off the watched list, also after a restart; the answers it gave stay readable. A name nothing is watched under answers stopped: false. A stop that took one off is journaled as trade.lock.script.stopped.",
+        description: "Takes one lock script off the watched list, also after a restart; the answers it gave stay readable. One that counts ends at once while today has no trade, lock or open position, else it counts until the next session date (waits_until_next_session). A name nothing is watched under answers stopped: false. A stop that took one off is journaled as trade.lock.script.stopped.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants off the list; repeating it answers stopped: false."),
         posture: SCRIPT,
@@ -84,7 +117,7 @@ crate::define_capability! {
     spec: INPUTS = {
         module: TRADE_MODULE_ID,
         title: "Set a watched lock script's inputs",
-        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list with what each takes, a value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. Used from the next order asked about; an order that already went is not asked again. An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
+        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list with what each takes, a value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. Used from the next order asked about; an order that already went is not asked again. One that counts takes them at once while today has no trade, lock or open position, else at the next session date (waits_until_next_session). An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the values it wants; repeating it leaves the same ones."),
         posture: SCRIPT,
@@ -110,6 +143,11 @@ crate::define_capability! {
         /// Why the saved list was not used, when it was not. While a newer
         /// quantick's file stands there, every change is refused.
         pub list_problem: Option<String>,
+        /// The locks asked on the live simulator today, which a waiting change
+        /// is not in yet. A recording keeps its own list.
+        pub counting_today: Vec<String>,
+        /// Why the newest decision is not in lock-decisions.jsonl.
+        pub decisions_problem: Option<String>,
         /// In the order they were taken.
         pub answers: Vec<Answer>,
         /// The newest sequence of the session (0: none yet).
@@ -123,7 +161,7 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script (its title, its inputs, whether its file still is the text watched, and why one is not asked) and what each would have answered about the orders since the app started: the question as it stood before the order went, with each fact either known or missing with its reason, then nothing, warn, trim, refuse or a fault, and the time the script took. None of it touched an order, and an answer does not say whether the broker then refused the order. The newest 256 answers are kept, not saved; each is also one LOCK_WATCH_ANSWER line in the run log. Pass after = the last sequence read for only newer ones. Needs observe.paper, since a question holds the position and the day. Changes nothing.",
+        description: "Reads every watched lock script and what each answered, or would have answered, about the orders since the app started: the question as it stood before the order went, with each fact either known or missing with its reason, then nothing, warn, trim, refuse or a fault, and the time the script took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker then refused it. The newest 256 answers are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Pass after = the last sequence read for only newer ones. Needs observe.paper, since a question holds the position and the day. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
@@ -144,6 +182,10 @@ pub struct WatchedLock {
     pub file: LockFile,
     /// Why it is asked about no order; absent while it is.
     pub not_asked: Option<String>,
+    /// False for one only watched.
+    pub counts: bool,
+    /// Its last change starts at the next session date.
+    pub waits_until_next_session: bool,
 }
 
 /// One input a lock declares.
@@ -192,6 +234,30 @@ pub struct Answer {
     /// Microseconds until its answer was taken; the locks are asked about one
     /// order at the same time. Absent when it was not asked.
     pub took_us: Option<WireU64>,
+    /// What became of the order; absent for a lock only watched.
+    pub order: Option<Became>,
+}
+
+/// What became of an order counting locks were asked about.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "became", rename_all = "snake_case")]
+pub enum Became {
+    /// The counting locks refused it.
+    Refused,
+    /// The trading lock refused it at the size they left.
+    RefusedByTradingLock {
+        reason: String,
+    },
+    /// They let it go, and something else kept it from being sent.
+    NotSent,
+    Sent {
+        quantity: String,
+    },
+    /// It was sent, and the venue rejected it.
+    Rejected {
+        quantity: String,
+        reason: String,
+    },
 }
 
 /// A fact, or why it was not known.
@@ -465,6 +531,19 @@ pub const READBACKS: &[Readback] = &[
         &[EVERY_FORBIDDEN_TEST],
     )
     .replays(1, Expect::Stays, r#"{"script": "keyed.js"}"#),
+    journal(
+        COUNT_CAPABILITY_ID,
+        IdempotencyPolicy::Forbidden,
+        COUNTED_EVENT_KIND,
+        "payload.counts",
+        "an event after the pre-call cursor names the script and what was asked of it",
+        &[EVERY_FORBIDDEN_TEST],
+    )
+    .replays(
+        1,
+        Expect::Stays,
+        r#"{"script": "keyed.js", "counts": true}"#,
+    ),
     journal(
         STOP_CAPABILITY_ID,
         IdempotencyPolicy::Forbidden,

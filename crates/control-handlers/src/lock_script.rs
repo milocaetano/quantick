@@ -1,5 +1,5 @@
-//! `trade.lock.script.watch`, `.stop`, `.inputs.set` and `.answers`: the
-//! watched lock scripts as named calls. The session's list decides
+//! `trade.lock.script.watch`, `.count`, `.stop`, `.inputs.set` and `.answers`:
+//! the watched lock scripts as named calls. The session's list decides
 //! (`quantick_session::lock_watch::saved`); what is here is the file read from
 //! the strategy library, the inputs by name and the answer's shape.
 
@@ -10,10 +10,12 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::TRADE_MODULE_ID;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::lock_script::{
-    self as wire, ANSWERS_READ, Answer, AnswersInput, AnswersResult, InputsInput, LockFile,
-    LockInput, StopInput, StopResult, WatchInput,
+    self as wire, ANSWERS_READ, Answer, AnswersInput, AnswersResult, Became, CountInput,
+    CountResult, InputsInput, LockFile, LockInput, StopInput, StopResult, WatchInput,
 };
 use quantick_control_wire::native_indicator::{Value, accepted};
+use quantick_paper::route::Actor;
+use quantick_session::lock_watch::counting::Outcome;
 use quantick_session::lock_watch::saved::{WatchRefusal, WatchedLocks};
 use quantick_session::lock_watch::{ANSWERS_KEPT, Answered, MAX_TIMEOUTS, NOT_RUN, WatchedLock};
 use quantick_stores::StoreError;
@@ -24,6 +26,7 @@ use crate::call::{Call, CallCx, CallSpec, answer, dock_call, write_failed};
 use crate::invalid;
 use crate::lend::{Family, Lend};
 use crate::script_strategy::{library_of, load_source};
+use crate::trade_account::actor_of;
 
 /// The watched locks' family: every call borrows the window's [`LockDesk`].
 pub struct LockScripts;
@@ -45,6 +48,7 @@ pub fn register<H: Lend<LockScripts> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call::<WatchInput, H, A>(registry)?;
+    dock_call::<CountInput, H, A>(registry)?;
     dock_call::<StopInput, H, A>(registry)?;
     dock_call::<InputsInput, H, A>(registry)?;
     dock_call::<AnswersInput, H, A>(registry)
@@ -59,6 +63,31 @@ const fn journaled(spec: quantick_control_host::authority::Spec, kind: &'static 
     }
 }
 
+fn by_agent<A>(cx: &CallCx<'_, A>) -> bool {
+    actor_of(cx.actor) == Actor::Agent
+}
+
+impl<H: Lend<LockScripts> + ?Sized> Call<H> for CountInput {
+    type Input = Self;
+    type Answer = CountResult;
+    const SPEC: CallSpec = journaled(wire::COUNT, wire::COUNTED_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<CountResult, ControlError> {
+        let CountInput { script, counts } = input;
+        let locks = host.lend().locks;
+        (locks.count(&script, counts, by_agent(cx))).map_err(refused)?;
+        Ok(CountResult {
+            waits_until_next_session: locks.counting().waits(&script),
+            script,
+            counts,
+        })
+    }
+}
+
 impl<H: Lend<LockScripts> + ?Sized> Call<H> for WatchInput {
     type Input = Self;
     type Answer = wire::WatchedLock;
@@ -67,12 +96,14 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for WatchInput {
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
-        _: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<wire::WatchedLock, ControlError> {
         let LockDesk { locks, library } = host.lend();
         let source = load_source(library, &input.script)?;
-        let lock = locks.watch(&input.script, &source).map_err(refused)?;
-        Ok(watched(lock, LockFile::Same))
+        let lock = (locks.watch(&input.script, &source, by_agent(cx)))
+            .map_err(refused)?
+            .clone();
+        Ok(watched(locks, &lock, LockFile::Same))
     }
 }
 
@@ -86,8 +117,10 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for StopInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<StopResult, ControlError> {
-        let stopped = host.lend().locks.stop(&input.script).map_err(refused)?;
+        let locks = host.lend().locks;
+        let stopped = (locks.stop(&input.script, by_agent(cx))).map_err(refused)?;
         let result = StopResult {
+            waits_until_next_session: locks.counting().waits(&input.script),
             script: input.script,
             stopped,
         };
@@ -112,7 +145,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
-        _: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<wire::WatchedLock, ControlError> {
         let LockDesk { locks, library } = host.lend();
         let lock = (locks.watch.locks().iter())
@@ -137,9 +170,11 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
                 })?;
             values[at] = value.validate(&declared[at]).map_err(invalid)?;
         }
-        let lock = locks.set_inputs(&input.script, values).map_err(refused)?;
+        let lock = (locks.set_inputs(&input.script, values, by_agent(cx)))
+            .map_err(refused)?
+            .clone();
         let file = file_state(&library_of(library), &lock.script, &lock.source);
-        Ok(watched(lock, file))
+        Ok(watched(locks, &lock, file))
     }
 }
 
@@ -161,7 +196,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
         let library = library_of(library);
         let file = |script: &str, source: &str| file_state(&library, script, source);
         let mut listed: Vec<_> = (locks.watch.locks().iter())
-            .map(|lock| watched(lock, file(&lock.script, &lock.source)))
+            .map(|lock| watched(locks, lock, file(&lock.script, &lock.source)))
             .collect();
         listed.extend(locks.broken().map(|(saved, fault)| wire::WatchedLock {
             script: saved.script.clone(),
@@ -169,6 +204,8 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             inputs: None,
             file: file(&saved.script, &saved.source),
             not_asked: Some(format!("it does not load: {fault}")),
+            counts: saved.counts,
+            waits_until_next_session: locks.counting().waits(&saved.script),
         }));
         let kept: Vec<&Answered> = locks.watch.after(0).collect();
         let sequence = |answer: Option<&&Answered>| {
@@ -184,6 +221,10 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
         Ok(AnswersResult {
             locks: listed,
             list_problem: locks.problem(),
+            counting_today: (locks.counting().in_force().iter())
+                .map(|lock| lock.saved.script.clone())
+                .collect(),
+            decisions_problem: locks.not_kept().map(str::to_owned),
             answers: new.iter().map(|answered| told(answered)).collect(),
             last_sequence: sequence(kept.last()),
             oldest_sequence: sequence(kept.first()),
@@ -224,7 +265,7 @@ fn file_state<E>(
     }
 }
 
-fn watched(lock: &WatchedLock, file: LockFile) -> wire::WatchedLock {
+fn watched(locks: &WatchedLocks, lock: &WatchedLock, file: LockFile) -> wire::WatchedLock {
     let inputs = lock.declaration.inputs.iter().zip(&lock.inputs);
     wire::WatchedLock {
         script: lock.script.clone(),
@@ -243,6 +284,8 @@ fn watched(lock: &WatchedLock, file: LockFile) -> wire::WatchedLock {
         not_asked: (lock.timeouts >= MAX_TIMEOUTS).then(|| {
             format!("it ran out of time {MAX_TIMEOUTS} times in a row; watch it again to ask it")
         }),
+        counts: lock.counts,
+        waits_until_next_session: locks.counting().waits(&lock.script),
     }
 }
 
@@ -260,5 +303,24 @@ fn told(answered: &Answered) -> Answer {
         answer: (&answered.answer).into(),
         took_us: (answered.spent)
             .map(|spent| WireU64::new(u64::try_from(spent.as_micros()).unwrap_or(u64::MAX))),
+        order: answered.outcome.as_ref().map(became),
+    }
+}
+
+fn became(outcome: &Outcome) -> Became {
+    let text = |quantity: &rust_decimal::Decimal| quantity.normalize().to_string();
+    match outcome {
+        Outcome::Refused => Became::Refused,
+        Outcome::RefusedAfter(reason) => Became::RefusedByTradingLock {
+            reason: reason.clone(),
+        },
+        Outcome::NotSent => Became::NotSent,
+        Outcome::Sent(quantity) => Became::Sent {
+            quantity: text(quantity),
+        },
+        Outcome::Rejected(quantity, reason) => Became::Rejected {
+            quantity: text(quantity),
+            reason: reason.clone(),
+        },
     }
 }

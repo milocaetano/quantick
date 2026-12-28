@@ -169,6 +169,8 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
             }],
             "file": "same",
             "not_asked": null,
+            "counts": false,
+            "waits_until_next_session": false,
         })
     );
     host.prints(8, 1);
@@ -259,6 +261,77 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
             .watch
             .locks()
             .is_empty()
+    );
+}
+
+#[test]
+fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
+    let home = ScratchDir::new("lock-calls-count");
+    home.write("library/range.js", RANGE);
+    let mut host = Host::open(&home);
+    let count = |counts: bool| json!({ "script": "range.js", "counts": counts });
+    let unknown = host
+        .call("count", &count(true))
+        .expect_err("not watched yet");
+    assert!(
+        unknown.0.contains("trade.lock.script.answers"),
+        "{unknown:?}"
+    );
+    host.call("watch", &json!({ "script": "range.js" }))
+        .expect("a lock");
+    host.prints(1, 6);
+    let counted = host.call("count", &count(true)).expect("counts");
+    let expected = |counts: bool, waits: bool| json!({ "script": "range.js", "counts": counts, "waits_until_next_session": waits });
+    assert_eq!(counted, expected(true, false));
+
+    // Nothing was traded: off and on again at once.
+    assert_eq!(
+        host.call("count", &count(false)),
+        Ok(expected(false, false))
+    );
+    host.buy();
+    host.prints(7, 1);
+    assert_eq!(host.answers(0, 1)[0]["order"], json!(null), "only watched");
+    let _ = host.account().close_position();
+    host.prints(8, 1);
+    host.call("count", &count(true)).expect("counts");
+    let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
+    let refused = host
+        .account()
+        .try_place_intent(one.clone())
+        .expect_err("no stop");
+    assert!(
+        refused.sentence().contains("Range: needs a stop of"),
+        "{}",
+        refused.sentence()
+    );
+    let stop = quantick_trading::Bracket::whole(Some(Decimal::from(50)), None);
+    host.account()
+        .try_place_intent(one.with_bracket(stop))
+        .expect("it has one");
+    let answers = host.answers(1, 2);
+    assert_eq!(answers[0]["order"], json!({ "became": "refused" }));
+    assert_eq!(
+        answers[1]["order"],
+        json!({ "became": "sent", "quantity": "1" })
+    );
+    assert_eq!(answers[1]["answer"]["says"], "nothing");
+
+    // The day has a trade: it counts until the next session date.
+    for (call, input) in [
+        ("count", count(false)),
+        ("stop", json!({ "script": "range.js" })),
+    ] {
+        let answer = host.call(call, &input).expect("answers");
+        assert_eq!(answer["waits_until_next_session"], true, "{call}");
+        let read = host.call("answers", &json!({})).expect("reads");
+        assert_eq!(read["counting_today"], json!(["range.js"]), "{call}");
+        assert_eq!(read["decisions_problem"], json!(null));
+    }
+    let kinds = host.journal.iter().map(|(kind, _)| kind.as_str());
+    assert_eq!(
+        kinds.filter(|kind| kind.ends_with("count_changed")).count(),
+        4
     );
 }
 

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use quantick_chart::print_ranges::PrintRanges;
 use quantick_engine::time_bucket::TimeBucketLaw;
-use quantick_engine::trade_tape::TradeTape;
+use quantick_engine::trade_tape::{CHUNK_TRADES, TradeTape};
 use quantick_engine::{Bar, BarBuilder, TimeBarBuilder};
 use quantick_indicators::javascript::{BarsRead, Fact, LockBar, Missing};
 use quantick_indicators::script_flow::touches_gap;
@@ -39,6 +39,23 @@ impl Prints {
         }
     }
 
+    /// [`Self::of`] again, copying only the prints that are new. Its older
+    /// chunks stay the chart's own.
+    pub fn follow(&mut self, tape: &TradeTape, ranges: &PrintRanges) {
+        let had = self.tape.len();
+        let grew = had > 0
+            && had / CHUNK_TRADES == tape.len() / CHUNK_TRADES
+            && self.tape.first() == tape.first()
+            && self.tape.last() == tape.get(had - 1);
+        let same_gaps =
+            *self.gaps == *ranges.gaps() && self.whole_from_ms == ranges.whole_from_ms();
+        if !(grew && same_gaps) {
+            *self = Self::of(tape, ranges);
+        } else if had < tape.len() {
+            Arc::make_mut(&mut self.tape).extend(tape.since(had));
+        }
+    }
+
     /// The newest bars of `read`, oldest first, the forming one last: at least
     /// as many as it asks for.
     ///
@@ -46,19 +63,30 @@ impl Prints {
     ///
     /// The prints do not reach that far back, or hold no whole bar at all.
     pub fn bars(&self, read: &BarsRead) -> Fact<Vec<LockBar>> {
-        let law = TimeBucketLaw::of(read.interval_ms)
-            .ok_or_else(|| Missing::new("it is not a timeframe"))?;
-        let mut wanted = read.bars;
+        let bars = self.newest(read.interval_ms, read.bars)?;
+        read.short_of(bars.len()).map_or(Ok(bars), Err)
+    }
+
+    /// [`Self::bars`] of `interval_ms`, at least `most` of them where the prints
+    /// reach that far back.
+    ///
+    /// # Errors
+    ///
+    /// The prints hold no whole bar at all.
+    pub fn newest(&self, interval_ms: i64, most: usize) -> Fact<Vec<LockBar>> {
+        let law =
+            TimeBucketLaw::of(interval_ms).ok_or_else(|| Missing::new("it is not a timeframe"))?;
+        let mut wanted = most;
         let bars = loop {
             let start = self.start(law, wanted);
-            let mut builder = TimeBarBuilder::new(read.interval_ms);
+            let mut builder = TimeBarBuilder::new(interval_ms);
             let mut bars: Vec<Bar> = (self.tape.since(start))
                 .filter_map(|trade| builder.push(trade))
                 .collect();
             bars.extend(builder.partial().cloned());
             // Fewer than counted: a bucket held only late prints, which fold
             // into the bar after it.
-            if bars.len() > read.bars || start == 0 {
+            if bars.len() > most || start == 0 {
                 break bars;
             }
             wanted = wanted.saturating_mul(2);
@@ -67,9 +95,6 @@ impl Prints {
             return Err(Missing::new("the chart holds no whole bar of it yet"));
         }
         let forming = bars.len() - 1;
-        if let Some(why) = read.short_of(forming) {
-            return Err(why);
-        }
         Ok((bars.into_iter().enumerate().skip(1))
             .map(|(at, bar)| LockBar {
                 gap: self.gap_in(law, &bar),

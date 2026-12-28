@@ -203,6 +203,53 @@ pub struct LockAsk {
     pub bars: BTreeMap<String, Fact<Vec<LockBar>>>,
 }
 
+impl LockAsk {
+    /// The question as a script that reads `reads` gets it: a fact that is not
+    /// known carries its reason.
+    #[must_use]
+    pub fn to_json(&self, reads: &[BarsRead]) -> Value {
+        let bars: Map<_, _> = (reads.iter())
+            .map(|read| (read.timeframe.clone(), bars_json(read, &self.bars)))
+            .collect();
+        json!({
+            "kind": self.kind.as_str(),
+            "symbol": self.symbol,
+            "side": side(self.side),
+            "quantity": decimal(self.quantity),
+            "step": scalar(&self.step, |step| decimal(*step)),
+            "price": scalar(&self.price, |price| decimal(*price)),
+            "stops": stops_json(&self.stops),
+            "last": scalar(&self.last, |last| decimal(*last)),
+            "time": scalar(&self.time, |time| json!(time)),
+            "clock": scalar(&self.clock, |clock| json!(clock)),
+            "position": fields(
+                &self.position,
+                &["side", "quantity", "entry", "stops"],
+                |position| position_json(position.as_ref()),
+            ),
+            "orders": fields(
+                &self.orders,
+                &["side", "quantity", "price", "stops"],
+                |orders| orders.iter().map(order_json).collect(),
+            ),
+            "closing": scalar(&self.closing, |closing| json!(closing)),
+            "day": fields(
+                &self.day,
+                &["date", "result", "lost", "best", "losingStreak", "closes"],
+                |day| json!({
+                    "date": day.date,
+                    "result": decimal(day.result),
+                    "lost": decimal(day.lost),
+                    "best": decimal(day.best),
+                    "losingStreak": day.losing_streak,
+                    "closes": closes_json(&day.closes),
+                }),
+            ),
+            "bars": bars,
+        })
+    }
+}
+
 /// The bars of one timeframe a lock reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarsRead {
@@ -232,6 +279,14 @@ pub struct LockDeclaration {
     /// Each `input.*`, in call order: the edit form.
     pub inputs: Vec<InputSpec>,
     pub reads: Vec<BarsRead>,
+}
+
+impl LockDeclaration {
+    /// `values`, one per declared input in order, as the script reads them.
+    #[must_use]
+    pub fn inputs_json(&self, values: &[InputValue]) -> Value {
+        inputs_json(&self.inputs, values)
+    }
 }
 
 /// What a lock says about one order.
@@ -294,7 +349,7 @@ impl LockScript {
             source,
             lines,
             ready: None,
-            inputs: inputs_json(&declaration.inputs, &defaults),
+            inputs: declaration.inputs_json(&defaults),
             declaration,
         }
     }
@@ -307,7 +362,7 @@ impl LockScript {
     /// The lock reads `values`, one per declared input in order, as
     /// [`crate::bind_by_position`] binds them.
     pub fn set_inputs(&mut self, values: &[InputValue]) {
-        self.inputs = inputs_json(&self.declaration.inputs, values);
+        self.inputs = self.declaration.inputs_json(values);
     }
 
     /// Load the engine the next question runs on, if none waits. Call it once
@@ -362,7 +417,7 @@ impl LockScript {
     }
 
     fn input(&self, ask: &LockAsk) -> Value {
-        json!({ "inputs": self.inputs, "ask": self.ask_json(ask) })
+        json!({ "inputs": self.inputs, "ask": ask.to_json(&self.declaration.reads) })
     }
 
     fn read(
@@ -395,48 +450,6 @@ impl LockScript {
         // The wrapper opens with a line of its own.
         let mut body = self.source.lines().skip(1).take(self.lines);
         body.position(writes).map(|at| at + 1)
-    }
-
-    fn ask_json(&self, ask: &LockAsk) -> Value {
-        let bars: Map<_, _> = (self.declaration.reads.iter())
-            .map(|read| (read.timeframe.clone(), bars_json(read, &ask.bars)))
-            .collect();
-        json!({
-            "kind": ask.kind.as_str(),
-            "symbol": ask.symbol,
-            "side": side(ask.side),
-            "quantity": decimal(ask.quantity),
-            "step": scalar(&ask.step, |step| decimal(*step)),
-            "price": scalar(&ask.price, |price| decimal(*price)),
-            "stops": stops_json(&ask.stops),
-            "last": scalar(&ask.last, |last| decimal(*last)),
-            "time": scalar(&ask.time, |time| json!(time)),
-            "clock": scalar(&ask.clock, |clock| json!(clock)),
-            "position": fields(
-                &ask.position,
-                &["side", "quantity", "entry", "stops"],
-                |position| position_json(position.as_ref()),
-            ),
-            "orders": fields(
-                &ask.orders,
-                &["side", "quantity", "price", "stops"],
-                |orders| orders.iter().map(order_json).collect(),
-            ),
-            "closing": scalar(&ask.closing, |closing| json!(closing)),
-            "day": fields(
-                &ask.day,
-                &["date", "result", "lost", "best", "losingStreak", "closes"],
-                |day| json!({
-                    "date": day.date,
-                    "result": decimal(day.result),
-                    "lost": decimal(day.lost),
-                    "best": decimal(day.best),
-                    "losingStreak": day.losing_streak,
-                    "closes": closes_json(&day.closes),
-                }),
-            ),
-            "bars": bars,
-        })
     }
 }
 
