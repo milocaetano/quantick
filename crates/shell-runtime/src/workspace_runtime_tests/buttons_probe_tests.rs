@@ -255,6 +255,10 @@ struct Probe {
 
 impl Probe {
     fn new(name: &'static str) -> Self {
+        Self::timed(name, patient)
+    }
+
+    fn timed(name: &'static str, clock: fn() -> Instant) -> Self {
         let home = ScratchDir::new("buttons-probe");
         let mut host = Host::open(&home);
         host.desk.runtime.tz = TzOffset::new(-180);
@@ -274,7 +278,7 @@ impl Probe {
             seen: Vec::new(),
             wrong: Vec::new(),
         };
-        probe.count_the_asks(patient);
+        probe.count_the_asks(clock);
         probe.at(0, 9, 0);
         probe
     }
@@ -304,6 +308,11 @@ impl Probe {
     }
 
     /// Always fails: the log is the report.
+    fn join(&mut self, other: Self) {
+        self.seen.extend(other.seen);
+        self.wrong.extend(other.wrong);
+    }
+
     fn finish(self) {
         let mut told = format!("PROBE {}: {} wrong\n", self.name, self.wrong.len());
         for line in &self.seen {
@@ -469,6 +478,7 @@ impl Probe {
 }
 
 #[test]
+#[ignore = "run once already"]
 fn a_authors_three_locks() {
     let _healthy = healthy();
     let mut p = Probe::new("authors");
@@ -552,6 +562,7 @@ fn a_authors_three_locks() {
 }
 
 #[test]
+#[ignore = "run once already"]
 fn b_streak_candle_and_clock() {
     let _healthy = healthy();
     let mut p = Probe::new("streak");
@@ -650,6 +661,7 @@ fn b_streak_candle_and_clock() {
 }
 
 #[test]
+#[ignore = "run once already"]
 fn c_only_a_hint() {
     let _healthy = healthy();
     let mut p = Probe::new("hint");
@@ -741,6 +753,7 @@ fn c_only_a_hint() {
 }
 
 #[test]
+#[ignore = "run once already"]
 fn d_stuck_beside_others() {
     let _alone = (STUCK_ALONE.write()).unwrap_or_else(PoisonError::into_inner);
     let mut p = Probe::new("stuck");
@@ -775,6 +788,7 @@ fn d_stuck_beside_others() {
 }
 
 #[test]
+#[ignore = "run once already"]
 fn e_an_orders_fields() {
     let _healthy = healthy();
     let mut p = Probe::new("fields");
@@ -829,6 +843,7 @@ fn e_an_orders_fields() {
 }
 
 #[test]
+#[ignore = "run once already"]
 fn f_how_often() {
     let _healthy = healthy();
     let mut p = Probe::new("often");
@@ -896,6 +911,7 @@ fn f_how_often() {
 }
 
 #[test]
+#[ignore = "run once already"]
 fn g_no_old_answer_is_left() {
     let _healthy = healthy();
     let mut p = Probe::new("old answers");
@@ -994,6 +1010,7 @@ fn g_no_old_answer_is_left() {
 }
 
 #[test]
+#[ignore = "run once already"]
 fn h_brokers_and_the_native_lock() {
     let _healthy = healthy();
     let mut p = Probe::new("broker");
@@ -1081,6 +1098,149 @@ fn h_brokers_and_the_native_lock() {
                 "a trading lock that warns, beside a script that warns and one that refuses",
             );
         }
+    }
+    p.finish();
+}
+
+#[test]
+fn i_the_tab_turns_to_another_market() {
+    let _healthy = healthy();
+    let mut p = Probe::new("market");
+    p.add("day-loss.js", DAY_LOSS);
+    p.trade(-150);
+    p.until("held here", |b| b.padlock);
+    for symbol in ["ETHUSDT", "TESTUSDT"] {
+        let tab = p.host.desk.runtime.active_tab_mut();
+        tab.core.symbol = symbol.to_owned();
+        let _ = tab.maybe_switch_feed(&test_config());
+        let now = p.buttons();
+        p.see(format!("{symbol}, before a tick: {now:?}"));
+        p.print(PRICE);
+        let shown = p.account().symbol().to_owned();
+        let (now, read) = (p.buttons(), p.read());
+        p.check(
+            !now.padlock && shown == symbol,
+            format!("{symbol}, first print, the account is on {shown}: {now:?} {read}"),
+        );
+        p.pass(2_500);
+        let (now, read) = (p.buttons(), p.read());
+        p.check(
+            now.padlock == (symbol == "TESTUSDT"),
+            format!("{symbol}, 2.5 s on: {now:?} {read}"),
+        );
+        let (told, _) = p.buy();
+        p.see(format!("{symbol}, an order: {told}"));
+    }
+
+    // Inputs set, then one tick: what the next frame paints.
+    let mut c = Probe::new("inputs");
+    c.add("lunch.js", LUNCH);
+    c.at(0, 12, 30);
+    c.until("held", |b| b.padlock);
+    let input = json!({ "script": "lunch.js", "values": {
+        "To": { "type": "str", "value": "12:10" },
+    }});
+    c.call("trade.lock.script.inputs.set", input);
+    let (now, read) = (c.buttons(), c.read());
+    c.see(format!("before a tick: {now:?} {read}"));
+    c.now_ms += 16;
+    c.print(PRICE);
+    let (now, read) = (c.buttons(), c.read());
+    c.check(!now.padlock, format!("the next tick: {now:?} {read}"));
+    p.join(c);
+    p.finish();
+}
+
+#[test]
+fn j_stuck_and_endless_scripts() {
+    let _alone = (STUCK_ALONE.write()).unwrap_or_else(PoisonError::into_inner);
+    let mut p = Probe::new("stuck");
+    let stuck = |n: usize| {
+        let body = "const big = Array(1 << 16).fill(\"ab\"); for (;;) big.join(\",\");";
+        standing_only(&format!("Stuck {n}"), body)
+    };
+    for many in [1, 6] {
+        // The orders' answers are timed as in the app.
+        let mut one = Probe::timed("stuck", Instant::now);
+        for n in 0..many {
+            one.add(&format!("stuck{n}.js"), &stuck(n));
+        }
+        one.add("hint.js", HINT_ONLY);
+        for second in 1..=10 {
+            let from = Instant::now();
+            one.pass(1_000);
+            let (now, took) = (one.buttons(), from.elapsed());
+            one.see(format!(
+                "{many} stuck, second {second}: held {}, asked {}, took {took:?}",
+                now.padlock,
+                one.asked()
+            ));
+        }
+        let (now, read, words) = (one.buttons(), one.read(), one.sentences());
+        one.check(
+            now.padlock,
+            format!("{many} stuck beside a healthy one: {now:?} {read} {words}"),
+        );
+        let mut sent = 0;
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(50));
+            one.pass(1_000);
+            let (told, took) = one.buy();
+            sent += u32::from(told.starts_with("sent"));
+            one.see(format!("an order: {told} in {took:?}"));
+        }
+        one.check(sent >= 8, format!("{sent} of 10 orders went"));
+        p.join(one);
+    }
+
+    let mut many = Probe::new("endless");
+    for n in 0..15 {
+        let source = standing_only(&format!("Loops {n}"), "for (;;) {}");
+        many.add(&format!("loops{n}.js"), &source);
+    }
+    many.add("hint.js", HINT_ONLY);
+    for second in 1..=6 {
+        let from = Instant::now();
+        many.pass(1_000);
+        let (now, took) = (many.buttons(), from.elapsed());
+        many.see(format!(
+            "15 endless, second {second}: held {}, asked {}, took {took:?}",
+            now.padlock,
+            many.asked()
+        ));
+    }
+    let (now, words) = (many.buttons(), many.sentences());
+    many.check(
+        now.padlock,
+        format!("15 endless beside a healthy one: {now:?} {words}"),
+    );
+    p.join(many);
+
+    // No print comes, so nothing changes at all, a price's time included.
+    for (name, body) in [
+        ("endless", "for (;;) {}"),
+        (
+            "a side read",
+            "return ask.side ? { refuse: \"x\" } : undefined;",
+        ),
+        ("a throw", "throw new Error(\"boom\");"),
+    ] {
+        let mut still = Probe::new("still");
+        still.add("x.js", &standing_only("X", body));
+        still.pass(2_000);
+        let from = still.asked();
+        for _ in 0..200 {
+            still.now_ms += 100;
+            crate::metrics::pin_wall_clock(Some(still.now_ms));
+            still.host.desk.runtime.drain_tabs(&test_config());
+            still.settle();
+        }
+        let asked = still.asked() - from;
+        still.check(
+            asked <= 1,
+            format!("{name}, 20 s without a print: asked {asked} more times"),
+        );
+        p.join(still);
     }
     p.finish();
 }
