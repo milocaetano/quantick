@@ -377,6 +377,45 @@ fn at_a_broker_an_exit_stays_until_a_fill_shows_that_its_position_closed() {
     assert!(said.contains("the trading lock cancels order #2"), "{said}");
 }
 
+/// Said while a position on its own side is listed, and again once that one is
+/// gone too: nobody may take the first word for the second. A second exit is
+/// named as well.
+#[test]
+fn an_exit_that_stays_is_said_again_when_the_next_position_goes() {
+    let dir = ScratchDir::new("reducing-unproven-again");
+    let (mut account, script) = long_four(&dir, LockMode::Warn, LOCKED, true, Bracket::none());
+    rest(&mut account, 4, 95);
+    rest(&mut account, 1, 105);
+    let turn = OrderIntent::market(Side::Sell, Decimal::from(6));
+    account.try_place_intent(turn).expect("a lock that warns");
+    script.borrow_mut().unproven = true;
+    shown(&mut account, print(2, 100));
+    assert_eq!(net(&account), Decimal::from(-2));
+    let mut now = 2_000;
+    let mut stays = |account: &mut PaperAccount| {
+        let mut said = Vec::new();
+        for _ in 0..12 {
+            now += 1;
+            account.poll_broker(now);
+            said.extend(account.take_toast().filter(|said| said.contains("stays")));
+        }
+        said
+    };
+    for (hidden, why) in [
+        (false, "a position these exits only add to"),
+        (true, "lists no position"),
+    ] {
+        script.borrow_mut().flat = hidden;
+        let said = stays(&mut account);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains(why), "{said:?}");
+        for exit in ["sell 4 @ 95", "sell 1 @ 105"] {
+            assert!(said[0].contains(exit), "{said:?}");
+        }
+    }
+    assert_eq!(account.working_orders().len(), 2);
+}
+
 fn refuse_a_cancel(account: &mut PaperAccount, script: &RefCell<Script>) {
     let no = RejectReason::Venue {
         code: None,
