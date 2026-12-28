@@ -12,6 +12,7 @@ fn lock(script: &str) -> SavedLock {
             SavedInput::Bool(true),
             SavedInput::Str("a\nb".to_owned()),
         ],
+        unset: vec!["x".to_owned()],
         counts: false,
         assets: BTreeMap::new(),
     }
@@ -132,6 +133,7 @@ fn a_list_from_before_names_reads_and_is_the_same_lock() {
     let path = dir.join(FILE);
     let unnamed = SavedLock {
         names: Vec::new(),
+        unset: Vec::new(),
         ..counting("a.js")
     };
     let file = WatchedLocksFile::open(&path).0;
@@ -139,7 +141,7 @@ fn a_list_from_before_names_reads_and_is_the_same_lock() {
         .expect("saves");
     let text = std::fs::read_to_string(&path).expect("written");
     assert!(
-        !text.contains("names"),
+        !text.contains("names") && !text.contains("unset"),
         "as an older build wrote it: {text}"
     );
     let kept = WatchedLocksFile::open(&path).1.locks;

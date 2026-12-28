@@ -410,7 +410,7 @@ fn each_chart_goes_by_the_value_of_its_own_asset() {
     let of_btc = most(9, Some("BTC"));
     let why = desk.locks.set_inputs("A", &of_btc, false).map(|_| ());
     let why = why.expect_err("no chart traded it").to_string();
-    assert!(why.contains("no chart traded BTC"), "{why}");
+    assert!(why.contains("no chart traded \"BTC\""), "{why}");
     desk.locks.trades("BTC");
     desk.locks.set_inputs("A", &of_btc, false).expect("listed");
     // The values of each, also after a restart; the common one follows alone.

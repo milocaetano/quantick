@@ -53,6 +53,7 @@ fn saved(inputs: &LockInputs, lock: &LockDeclaration) -> SavedLock {
         source: String::new(),
         names: Vec::new(),
         inputs: Vec::new(),
+        unset: Vec::new(),
         counts: false,
         assets: BTreeMap::new(),
     };
@@ -176,18 +177,64 @@ fn a_value_never_changed_follows_the_default_and_a_first_key_keeps_the_rest() {
         vec![number("most", "Most", 9, 100), number("few", "Few", 3, 100)],
         &[],
     );
-    let kept = |saved: &SavedLock, was| {
+    let kept = |saved: &SavedLock, was: Option<&LockDeclaration>| {
         let (kept, dropped) = LockInputs::bind(saved, was, &new);
         (kept.common, dropped.len())
     };
     let values = |values: [i64; 2]| values.map(InputValue::Int).to_vec();
     assert_eq!(kept(&saved, Some(&old)), (values([9, 2]), 0));
-    // The old text does not load, so what its defaults were is not known.
-    assert_eq!(kept(&saved, None), (values([5, 2]), 0));
+    assert_eq!(
+        kept(&saved, None),
+        (values([9, 2]), 0),
+        "it no longer loads"
+    );
     // From before names: the old text says them, else nothing does.
     saved.names.clear();
+    saved.unset.clear();
     assert_eq!(kept(&saved, Some(&old)), (values([9, 2]), 0));
     assert_eq!(kept(&saved, None), (values([9, 3]), 2));
+
+    // Two values for one input: the one under its key, wherever it stands.
+    let both = [
+        number("few", "Few now", 1, 100),
+        number("Few", "Few", 1, 100),
+    ];
+    for inputs in [both.clone().to_vec(), both.into_iter().rev().collect()] {
+        let old = lock(inputs, &[]);
+        let mut inputs = LockInputs::defaults(&old);
+        for (name, value) in [("few", 7), ("Few", 50)] {
+            let change = change(name, None, Some(InputValue::Int(value)));
+            inputs.change(&old, &change).expect("it takes it");
+        }
+        let saved = self::saved(&inputs, &old);
+        assert_eq!(kept(&saved, Some(&old)), (values([9, 7]), 1));
+    }
+}
+
+#[test]
+fn a_value_that_was_set_stays_when_the_default_passes_through_it() {
+    let text = |default| lock(vec![number("most", "Most", default, 100)], &[]);
+    let set = |value: Option<i64>| change("most", None, value.map(InputValue::Int));
+    // What is set at a default of 40, and what holds once it was 50 and is 90.
+    let rows = [
+        (vec![], 90),
+        (vec![set(Some(50))], 50),
+        (vec![set(Some(40))], 40),
+        (vec![set(Some(50)), set(None)], 90),
+    ];
+    for (changes, wants) in rows {
+        let mut inputs = LockInputs::defaults(&text(40));
+        for change in &changes {
+            inputs.change(&text(40), change).expect("it takes it");
+        }
+        for [old, new] in [[40, 50], [50, 50], [50, 90]].map(|both| both.map(text)) {
+            let saved = saved(&inputs, &old);
+            let (kept, dropped) = LockInputs::bind(&saved, Some(&old), &new);
+            assert!(dropped.is_empty(), "{dropped:?}");
+            inputs = kept;
+        }
+        assert_eq!(inputs.common, [InputValue::Int(wants)], "{changes:?}");
+    }
 }
 
 #[test]

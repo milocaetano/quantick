@@ -103,7 +103,8 @@ function __options(call, options, allowed) {
     __fail(call + ": the options must be an object");
   }
   for (const key of Object.keys(options)) {
-    if (!allowed.includes(key)) __fail(call + ": `" + key + "` is not an option; use " + allowed.join(", "));
+    const use = allowed.length === 0 ? "it takes none here" : "use " + allowed.join(", ");
+    if (!allowed.includes(key)) __fail(call + ": `" + key + "` is not an option; " + use);
   }
   return options;
 }
@@ -432,11 +433,11 @@ function __input(type, title, defval, options, valid, what) {
   if (__declared.kind === "lock") {
     allowed.push("key", "hint", "perAsset");
     if (numeric) allowed.push("unit");
-    // A text has no order, so neither way lets more through.
-    if (type !== "string") allowed.push("looser");
+    // A text or a colour has no order, so neither way lets more through.
+    if (type !== "string" && type !== "color") allowed.push("looser");
   }
   const { min, max, step, unit, hint, looser, perAsset = false } = __options(call, options, allowed);
-  if (options?.key !== undefined && !(typeof key === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(key))) {
+  if (options?.key !== undefined && !(typeof options.key === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(options.key))) {
     __fail(call + ": key must be 1 to 40 letters, digits, _ or -");
   }
   if (__inputs.some((input) => input.key === key)) __fail(call + ": two inputs share the key " + key);
@@ -504,8 +505,9 @@ const input = Object.freeze({
     __barsOnly("input.source()");
     return __source(__input("source", title, defval, undefined, (value) => __SOURCES.includes(value), "one of " + __SOURCES.join(", ")));
   },
-  color: (title, defval) =>
-    __input("color", title, __color('input.color("' + title + '")', defval), undefined, (value) => typeof value === "string", "a colour"),
+  // Only a lock's takes options; elsewhere they were always passed over.
+  color: (title, defval, options) =>
+    __input("color", title, __color('input.color("' + title + '")', defval), __declared?.kind === "lock" ? options : undefined, (value) => typeof value === "string", "a colour"),
 });
 
 const __STYLES = ["line", "histogram"];
