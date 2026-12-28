@@ -67,6 +67,20 @@ fn declared() -> Vec<(String, String)> {
     ids
 }
 
+/// A plugin's button reaches a call that is there.
+#[test]
+fn every_call_a_built_in_plugin_names_is_registered() {
+    let contract = super::contract();
+    let known: Vec<&str> = (contract.registry().capabilities())
+        .map(|call| call.id.as_str())
+        .collect();
+    for plugin in crate::built_in::PLUGINS {
+        for call in plugin.calls {
+            assert!(known.contains(call), "{}: {call}", plugin.id);
+        }
+    }
+}
+
 #[test]
 fn every_capability_id_constant_is_registered() {
     let contract = super::contract();

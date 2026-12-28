@@ -14,7 +14,7 @@ use crate::manifest;
 use crate::walk;
 
 /// The one crate that links the built-in plugins, a line each.
-const REGISTERS_THEM: &str = "ui-model";
+const REGISTERS_THEM: &str = "control-handlers";
 
 /// The contract, as a manifest under `plugins/` spells its path.
 const CONTRACT: &str = "../crates/plugin-api";

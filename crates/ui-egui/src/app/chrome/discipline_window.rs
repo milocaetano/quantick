@@ -213,7 +213,7 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
             if ui.checkbox(&mut on, "").changed() {
                 form.set_enabled(row.rule, on);
             }
-            for part in row.parts {
+            for part in row.row.parts {
                 match *part {
                     Part::Words(words) => _ = ui.label(words),
                     Part::Number(field) => {
@@ -222,7 +222,8 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
                             form.touched();
                         }
                     }
-                    Part::Basis => basis(ui, form),
+                    // The rows' one choice, which the form's test holds.
+                    Part::Choice(_) => basis(ui, form),
                     Part::Flag(key, words) => {
                         let flag = form.flag_mut(key);
                         if flag.is_some_and(|on| ui.checkbox(on, words).changed()) {
@@ -234,7 +235,7 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
         });
         ui.horizontal_wrapped(|ui| {
             ui.add_space(24.0);
-            ui.label(faint(row.hint));
+            ui.label(faint(row.row.hint));
         });
     }
     ui.separator();

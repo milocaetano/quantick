@@ -8,9 +8,6 @@ pub const LOCK_OPEN: &str = "\u{e306}";
 
 /// A plugin with a lamp in the top bar.
 pub trait TopBar {
-    /// The named calls its card may send. Quantick shows no button for another.
-    fn calls(&self) -> &'static [&'static str];
-
     /// The lamp now, the same for the same facts; `None` shows nothing. Asked
     /// at every frame.
     fn lamp(&self, facts: &Facts) -> Option<Lamp>;
@@ -125,7 +122,7 @@ pub struct Row {
     pub detail: String,
 }
 
-/// A button: the named call it sends, with the texts it takes by name.
+/// A button: the named call it sends, one of [`crate::plugin::Plugin::calls`], with the texts it takes by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Act {
     pub label: &'static str,

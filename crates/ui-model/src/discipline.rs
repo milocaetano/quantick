@@ -2,7 +2,8 @@
 //! rules file does not read (`unreadable.rs`).
 //!
 //! Presentation only. Every decision is `quantick_paper::trading_lock`'s. The
-//! top bar's lamp and its day card are `plugins/trading-lock`'s.
+//! words of the rules, the top bar's lamp and its day card are
+//! `plugins/trading-lock`'s.
 
 use quantick_paper::trading_lock::{LockMode, LossBasis};
 
@@ -14,7 +15,8 @@ pub mod unreadable;
 pub(crate) mod tests;
 
 pub use change::{Change, NOT_RESTORED, NOT_SAVED, RESTORE_UNREAD, SAVE_UNREAD};
-pub use form::{Part, RuleRow, RulesForm};
+pub use form::{RuleRow, RulesForm};
+pub use quantick_paper::plugin_api::settings::Part;
 pub use unreadable::UnreadableBanner;
 
 /// The Discipline window's footer.

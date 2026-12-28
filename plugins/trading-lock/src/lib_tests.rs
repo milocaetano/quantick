@@ -152,5 +152,5 @@ fn without_a_day_there_is_no_lamp_and_every_button_sends_a_listed_call() {
     assert_eq!(DayLamp.lamp(&Facts::default()), None);
     let card = shown(|_| ()).card.expect("a card");
     let sent: Vec<&str> = card.acts.iter().map(|act| act.call).collect();
-    assert_eq!(sent, DayLamp.calls());
+    assert_eq!(sent, PLUGIN.calls[..2]);
 }

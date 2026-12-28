@@ -7,6 +7,8 @@
 
 use super::change::{Change, NOT_SAVED, SAVE_UNREAD};
 use crate::error::ModelError;
+use quantick_control_handlers::built_in::TRADING_LOCK;
+use quantick_paper::plugin_api::settings::Row;
 use quantick_paper::trading_lock::{
     LockHandle, LockMode, LockRule, LockRules, LossBasis, Preset, RULE_FIELDS,
 };
@@ -15,25 +17,22 @@ use std::collections::BTreeMap;
 const DAY_NEGATIVE: &str = "cutoff.when_day_negative";
 const LAST_LOST: &str = "cutoff.when_last_trade_lost";
 
-/// A piece of a rule's sentence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Part {
-    Words(&'static str),
-    /// The number keyed so in the lock's [`RULE_FIELDS`].
-    Number(&'static str),
-    /// The loss basis picker.
-    Basis,
-    /// A condition's switch keyed so in [`RulesForm::flag_mut`], and its words.
-    Flag(&'static str, &'static str),
-}
+/// The rules with a switch.
+const SWITCHES: [LockRule; 6] = [
+    LockRule::DailyLoss,
+    LockRule::AutoFlatten,
+    LockRule::MaxSize,
+    LockRule::Stop,
+    LockRule::Pause,
+    LockRule::Cutoff,
+];
 
-/// One rule as the window lays it out: its switch, its sentence and a hint.
+/// One rule as the window lays it out: its switch and the plugin's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleRow {
     pub rule: LockRule,
     pub enabled: bool,
-    pub parts: &'static [Part],
-    pub hint: &'static str,
+    pub row: &'static Row,
 }
 
 /// The window's draft. See the module docs.
@@ -98,90 +97,16 @@ impl RulesForm {
         self.rules().ok().as_ref().and_then(Preset::of)
     }
 
-    /// The rules, in the window's order.
+    /// The rules, in the plugin's order and words.
     #[must_use]
-    pub fn rows(&self) -> [RuleRow; 6] {
-        use Part::{Basis, Flag, Number, Words};
-        let rules = &self.draft;
-        [
-            RuleRow {
-                rule: LockRule::DailyLoss,
-                enabled: rules.is_on(LockRule::DailyLoss),
-                parts: &[
-                    Words("Lock the day at a loss of"),
-                    Number("daily_loss.limit_points"),
-                    Words("pts, counted as"),
-                    Basis,
-                    Words("- size each entry at"),
-                    Number("daily_loss.contract_margin_points"),
-                    Words("pts a contract, a last one while"),
-                    Number("daily_loss.final_contract_points"),
-                    Words("pts are left"),
-                ],
-                hint: "Points times contracts, open positions included. An entry over the size \
-                       left is trimmed to it; a stop that would lose more than is left, \
-                       overshoot included, is refused. Entries stop until tomorrow.",
-            },
-            RuleRow {
-                rule: LockRule::AutoFlatten,
-                enabled: rules.is_on(LockRule::AutoFlatten),
-                parts: &[
-                    Words(
-                        "Flatten everything once the day, open positions included, passes the limit by",
-                    ),
-                    Number("auto_flatten.overshoot_points"),
-                    Words("pts"),
-                ],
-                hint: "Needs the day loss limit on. Fires once per session date on SIM, DEMO \
-                       and REAL; the day stays locked. Warn mode only says so.",
-            },
-            RuleRow {
-                rule: LockRule::MaxSize,
-                enabled: rules.is_on(LockRule::MaxSize),
-                parts: &[
-                    Words("Hold at most"),
-                    Number("max_size.contracts"),
-                    Words("contracts"),
-                ],
-                hint: "Open, working and in-flight orders count. A larger order is trimmed \
-                       to fit; a close is never cut.",
-            },
-            RuleRow {
-                rule: LockRule::Stop,
-                enabled: rules.is_on(LockRule::Stop),
-                parts: &[
-                    Words("Every entry carries a stop, at most"),
-                    Number("stop.max_points_per_contract"),
-                    Words("pts per contract away"),
-                ],
-                hint: "An entry without a stop is refused.",
-            },
-            RuleRow {
-                rule: LockRule::Pause,
-                enabled: rules.is_on(LockRule::Pause),
-                parts: &[
-                    Words("After"),
-                    Number("pause.after_losses"),
-                    Words("losing positions in a row, pause entries for"),
-                    Number("pause.minutes"),
-                    Words("min"),
-                ],
-                hint: "Reversals wait too. Closing, reducing and cancelling never wait.",
-            },
-            RuleRow {
-                rule: LockRule::Cutoff,
-                enabled: rules.is_on(LockRule::Cutoff),
-                parts: &[
-                    Words("From"),
-                    Number("cutoff.at"),
-                    Words("no entries while"),
-                    Flag(DAY_NEGATIVE, "the day is negative"),
-                    Flag(LAST_LOST, "or the last position lost"),
-                ],
-                hint: "Local time. Once it trips, entries stop until tomorrow, \
-                       whatever closes later; closing and reducing never wait.",
-            },
-        ]
+    pub fn rows(&self) -> Vec<RuleRow> {
+        (TRADING_LOCK.settings.iter())
+            .filter_map(|row| {
+                let rule = *(SWITCHES.iter()).find(|rule| rule.id() == row.switch)?;
+                let enabled = self.draft.is_on(rule);
+                Some(RuleRow { rule, enabled, row })
+            })
+            .collect()
     }
 
     /// Switch `rule` on or off.

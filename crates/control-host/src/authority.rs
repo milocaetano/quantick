@@ -198,7 +198,7 @@ pub const TAB_MODULE_ID: &str = "tab";
 pub const MARKET_MODULE_ID: &str = "market";
 /// The venues' lists of markets.
 pub const CATALOG_MODULE_ID: &str = "catalog";
-/// What a plugin says and asks on a chart.
+/// The built-in plugins, and what a lock says and asks on a chart.
 pub const PLUGIN_MODULE_ID: &str = "plugin";
 /// The widget panes' floating windows: Depth, Big Trades and the rest.
 pub const WIDGET_MODULE_ID: &str = "widget";
@@ -714,7 +714,8 @@ pub fn modules() -> Vec<ModuleDescriptor> {
         ModuleDescriptor {
             id: module(PLUGIN_MODULE_ID),
             title: "Plugin".to_owned(),
-            description: "What a lock script says and asks on the strip at the top of a chart."
+            description: "The plugins built into this build, and what a lock script says and \
+                          asks on the strip at the top of a chart."
                 .to_owned(),
         },
         ModuleDescriptor {

@@ -1,8 +1,9 @@
 //! The form and the banner over a real lock, whose day is its saved day file.
 
+use quantick_control_handlers::built_in::TRADING_LOCK;
 use quantick_engine::civil::CivilDate;
 use quantick_paper::trading_lock::{
-    ClockTime, LockDay, LockHandle, LockMode, LockRule, LockRules, Preset, TradingLock,
+    ClockTime, LockDay, LockHandle, LockMode, LockRule, LockRules, Preset, RULE_FIELDS, TradingLock,
 };
 
 use super::*;
@@ -112,6 +113,24 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
         Ok(wanted),
         "a draft reads back"
     );
+}
+
+/// A name of the plugin's that the lock does not know would leave a rule or a
+/// value out of the window without a word.
+#[test]
+fn every_name_in_the_plugins_rows_is_one_the_form_keeps() {
+    let mut form = RulesForm::new(&LockRules::default());
+    let rows = form.rows();
+    assert_eq!(rows.len(), TRADING_LOCK.settings.len());
+    for part in rows.iter().flat_map(|row| row.row.parts) {
+        let known = match *part {
+            Part::Words(_) => true,
+            Part::Number(key) => RULE_FIELDS.iter().any(|field| field.key == key),
+            Part::Choice(key) => key == "daily_loss.basis",
+            Part::Flag(key, _) => form.flag_mut(key).is_some(),
+        };
+        assert!(known, "{part:?}");
+    }
 }
 
 #[test]

@@ -4,12 +4,11 @@ use std::cmp::Reverse;
 
 use quantick_appearance::chrome_scene::LAMP_WIDTH_PX;
 use quantick_chart::toolbar_collapse::SEPARATOR_AIR_PX;
+use quantick_control_handlers::built_in::PLUGINS;
 use quantick_paper::PaperAccount;
-use quantick_paper::plugin_api::top_bar::{Facts, LOCK, Lamp, Tone, TopBar};
+use quantick_paper::plugin_api::plugin::Plugin;
+use quantick_paper::plugin_api::top_bar::{Facts, LOCK, Lamp, Tone};
 use quantick_paper::route::{KillNotice, RouteTone};
-
-/// The plugins with a lamp, one line each.
-const PLUGINS: &[&dyn TopBar] = &[&quantick_trading_lock::DayLamp];
 
 /// What a lamp and its air take from the row.
 const RUN_PX: f32 = LAMP_WIDTH_PX + SEPARATOR_AIR_PX;
@@ -26,11 +25,11 @@ pub fn lit(account: &PaperAccount, kill: Option<&KillNotice>) -> Vec<Lamp> {
     of(PLUGINS, &Facts { day }, kill)
 }
 
-fn of(plugins: &[&dyn TopBar], facts: &Facts, kill: Option<&KillNotice>) -> Vec<Lamp> {
+fn of(plugins: &[Plugin], facts: &Facts, kill: Option<&KillNotice>) -> Vec<Lamp> {
     let lamps = plugins.iter().filter_map(|plugin| {
-        let mut lamp = plugin.lamp(facts)?;
+        let mut lamp = plugin.top_bar?.lamp(facts)?;
         if let Some(card) = &mut lamp.card {
-            card.acts.retain(|act| plugin.calls().contains(&act.call));
+            card.acts.retain(|act| plugin.calls.contains(&act.call));
         }
         Some(lamp)
     });
