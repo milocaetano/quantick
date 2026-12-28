@@ -431,6 +431,19 @@ declare const ta: {
  * 200 characters. Always write `return { ... }`: `(ask) => { refuse: "no" }`
  * and a `return` alone on its line are JavaScript for answering nothing.
  *
+ * **Before any order.** With `{ standing: true }` the same function is also asked
+ * `ask.kind === "standing"`: does it stand against any new entry now? A lock that
+ * counts (`trade.lock.script.count`) and answers `{ refuse }` then has the entry
+ * buttons of the chart in view held and says why there; `{ warn }` is said on
+ * them. Leave `standing` out when the rule needs an order to answer. There is no
+ * order in that question, so reading `side`, `quantity`, `price` or `stops` stops
+ * the lock, and `{ trim }` is a fault. It is only a hint: a fault or a late answer
+ * holds no button, and every order is still asked about. It is asked again when a
+ * field of `ask` it read changed, at most once a second. A rule on entries alone
+ * leaves out the two kinds of moved stop, not every kind but `"entry"`:
+ *
+ *   if (ask.kind === "position_stop" || ask.kind === "order_stop") return;
+ *
  * **Decimals.** Every price and quantity is exact decimal text. `-`, `*` and
  * `/` read it as a number, and so does comparing it with a number. Turn it
  * into one with `Number()` before `+`, which joins texts (`"1" + "1"` is
@@ -471,7 +484,7 @@ declare const ta: {
  */
 declare function lock(
   title: string,
-  reads: { bars?: { readonly [timeframe: string]: number } },
+  reads: { bars?: { readonly [timeframe: string]: number }; standing?: boolean },
   answer: (ask: Ask) => LockAnswer,
 ): void;
 
@@ -537,9 +550,9 @@ type Ask = {
    * or of a resting order, moved away or taken off; these cannot be trimmed.
    * `"order_stop"` can also be a first stop farther than the one its fill would
    * replace. Not every move is asked about: `trade.lock.script.count` says which
-   * are not.
+   * are not. `"standing"`: no order yet, only for a lock with `standing: true`.
    */
-  readonly kind: "entry" | "reprice" | "position_stop" | "order_stop";
+  readonly kind: "entry" | "reprice" | "position_stop" | "order_stop" | "standing";
   readonly symbol: string;
   readonly side: Side;
   readonly quantity: Decimal;

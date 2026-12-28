@@ -1,7 +1,8 @@
 //! The sample questions `script.check` asks a lock: each kind of order, buy and
 //! sell, flat and holding; a new order on days a rule on the day tells apart;
 //! then a new order and a moved stop of the position with each fact not known,
-//! one at a time.
+//! one at a time. A lock that declares `standing` is also asked that, without an
+//! order.
 //!
 //! Contract: the figures are made up and always the same, so a script gets the
 //! same answers every time; they show that a lock answers, never that its rule
@@ -36,6 +37,8 @@ const NOW_MS: i64 = 1_798_459_200_000;
 pub struct Sampled {
     /// `buy entry, flat, price not known`.
     pub question: String,
+    /// It was asked what stands against any entry.
+    pub standing: bool,
     pub answer: Result<LockAnswer, JsError>,
     /// The fact left out, when using it unchecked is what stopped the lock.
     pub unchecked: Option<String>,
@@ -54,10 +57,24 @@ impl LockScript {
     /// is not the script's answer, such as one out of time, ends it: asking on
     /// would only wait for the next.
     pub fn ask_samples(&mut self) -> Samples {
-        let mut questions = samples(&self.declaration().reads).into_iter();
+        let mut questions = samples(&self.declaration().reads);
+        if self.declaration().standing {
+            questions.extend(standing(&self.declaration().reads));
+        }
+        let mut questions = questions.into_iter();
         let mut asked = Vec::new();
-        for Question { name, hidden, ask } in questions.by_ref() {
-            let answer = self.ask(&ask);
+        for question in questions.by_ref() {
+            let Question {
+                name,
+                hidden,
+                standing,
+                ask,
+            } = question;
+            let answer = if standing {
+                self.stands(&ask, None).answer
+            } else {
+                self.ask(&ask)
+            };
             let ended = (answer.as_ref().err())
                 .is_some_and(|fault| ![super::JS_THROWN, JS_LOCK_ANSWER].contains(&fault.code));
             let stopped = (answer.as_ref().err()).is_some_and(|fault| {
@@ -65,6 +82,7 @@ impl LockScript {
             });
             asked.push(Sampled {
                 question: name,
+                standing,
                 answer,
                 unchecked: hidden.filter(|_| stopped),
             });
@@ -83,6 +101,7 @@ struct Question {
     name: String,
     /// The fact it leaves out.
     hidden: Option<String>,
+    standing: bool,
     ask: LockAsk,
 }
 
@@ -223,6 +242,7 @@ fn samples(reads: &[BarsRead]) -> Vec<Question> {
             all.extend(DAYS.iter().map(|day| Question {
                 name: format!("buy {}, {}", CASES[0].name, day.name),
                 hidden: None,
+                standing: false,
                 ask: LockAsk {
                     clock: Ok(day.clock.to_owned()),
                     day: Ok(day.known()),
@@ -240,12 +260,46 @@ fn samples(reads: &[BarsRead]) -> Vec<Question> {
                     all.push(Question {
                         name,
                         hidden: None,
+                        standing: false,
                         ask,
                     });
                 }
             }
         }
     }
+    all
+}
+
+/// The question without an order, on each day and holding, then with each fact
+/// not known.
+fn standing(reads: &[BarsRead]) -> Vec<Question> {
+    let holding = known(&CASES[1], Side::Buy, reads);
+    let asked = |name: String, ask| Question {
+        name,
+        hidden: None,
+        standing: true,
+        ask,
+    };
+    let mut all: Vec<_> = (DAYS.iter())
+        .map(|day| {
+            let ask = LockAsk {
+                clock: Ok(day.clock.to_owned()),
+                day: Ok(day.known()),
+                ..known(&CASES[0], Side::Buy, reads)
+            };
+            asked(format!("standing, {}", day.name), ask)
+        })
+        .collect();
+    all.push(asked("standing, holding".to_owned(), holding.clone()));
+    let without = hidden("standing, holding", &holding).into_iter();
+    all.extend(
+        (without.filter(|question| question.hidden.as_deref() != Some("price"))).map(|question| {
+            Question {
+                standing: true,
+                ..question
+            }
+        }),
+    );
     all
 }
 
@@ -261,6 +315,7 @@ fn hidden(name: &str, ask: &LockAsk) -> Vec<Question> {
         all.push(Question {
             name: format!("{name}, {fact} not known"),
             hidden: Some(fact.to_owned()),
+            standing: false,
             ask,
         });
     };

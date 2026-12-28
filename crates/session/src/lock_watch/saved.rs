@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use quantick_indicators::InputValue;
 use quantick_indicators::javascript::JsError;
+use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_stores::StoreError;
 use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::lock_decisions::{self, LockDecisions};
@@ -66,11 +67,12 @@ pub struct WatchedLocks {
 }
 
 impl WatchedLocks {
-    /// None watched and none kept until [`Self::open`].
+    /// None watched and none kept until [`Self::open`]. The counting ones are asked
+    /// without an order on `hints`.
     #[must_use]
-    pub fn new(watch: LockWatch) -> Self {
+    pub fn new(watch: LockWatch, hints: &'static dyn ScriptRuntime) -> Self {
         Self {
-            counting: Rc::new(CountingLocks::new(watch.runtime, watch.clock)),
+            counting: Rc::new(CountingLocks::new(watch.runtime, hints, watch.clock)),
             watch,
             broken: Vec::new(),
             file: None,

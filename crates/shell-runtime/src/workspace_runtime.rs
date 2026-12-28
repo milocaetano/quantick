@@ -152,10 +152,10 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             broker: broker_session(config, path),
             lock,
             lock_day: LatestRead::default(),
-            watched_locks: WatchedLocks::new(LockWatch::new(
-                crate::scripts::lock_script_runtime(),
-                instant_now,
-            )),
+            watched_locks: WatchedLocks::new(
+                LockWatch::new(crate::scripts::lock_script_runtime(), instant_now),
+                crate::scripts::lock_hint_runtime(),
+            ),
             stage: |_, _| Some((None, None)),
             home,
         }
@@ -207,6 +207,9 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             // The drain's end, read once: each live print it carried records
             // its drain time.
             tab.link.end_drain(wall_clock_ms());
+            if tab_id == active {
+                tab.paper.ask_standing();
+            }
             self.watched_locks.watch.hear(&mut tab.core.lock_asks);
             trades += tab.link.live_trades - before;
         }

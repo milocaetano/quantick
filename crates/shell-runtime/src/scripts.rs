@@ -125,6 +125,10 @@ static STOPPING: Stopping = Stopping::new();
 /// never stop an alarm or a strategy from loading, nor these a lock.
 static LOCKS_STOPPING: Stopping = Stopping::new();
 
+/// The same for the lock scripts asked without an order: one stuck there never
+/// stops a lock an order waits for from loading.
+static HINTS_STOPPING: Stopping = Stopping::new();
+
 /// A script thread's state.
 const RUNNING: u8 = 0;
 const ABANDONED_BY_TAB: u8 = 1;
@@ -154,6 +158,13 @@ pub fn lock_script_runtime() -> &'static dyn ScriptRuntime {
     &LOCKS
 }
 
+/// [`lock_script_runtime`] for a question without an order, its stuck scripts
+/// counted apart too.
+#[must_use]
+pub fn lock_hint_runtime() -> &'static dyn ScriptRuntime {
+    &HINTS
+}
+
 /// QuickJS, each script on its own thread, every load and call under
 /// [`DEADLINE`].
 struct Deadlined {
@@ -170,6 +181,11 @@ static SCRIPTS: Deadlined = Deadlined {
 
 static LOCKS: Deadlined = Deadlined {
     stopping: &LOCKS_STOPPING,
+    in_line: false,
+};
+
+static HINTS: Deadlined = Deadlined {
+    stopping: &HINTS_STOPPING,
     in_line: false,
 };
 

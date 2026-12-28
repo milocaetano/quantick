@@ -51,7 +51,10 @@ fn counting(clock: fn() -> Instant, texts: &[&str]) -> Desk {
 /// Have `desk` keep its locks at `file` and time their answers by `clock`.
 pub(super) fn timed_by(desk: &mut Desk, clock: fn() -> Instant, file: &Path) {
     let runtime = crate::scripts::lock_script_runtime();
-    desk.runtime.watched_locks = WatchedLocks::new(LockWatch::new(runtime, clock));
+    desk.runtime.watched_locks = WatchedLocks::new(
+        LockWatch::new(runtime, clock),
+        crate::scripts::lock_hint_runtime(),
+    );
     desk.runtime.watched_locks.open(file);
 }
 
@@ -247,6 +250,33 @@ fn a_stuck_lock_refuses_entries_soon_and_no_exit_waits_for_it() {
     for at in 0..EXITS.len() {
         count(&mut desk, "stuck.js", &format!("{STUCK} // {at}"));
     }
+}
+
+#[test]
+fn a_lock_stuck_without_an_order_keeps_no_order_waiting() {
+    let _alone = (STUCK_ALONE.write()).unwrap_or_else(PoisonError::into_inner);
+    let text = STUCK.replace(
+        "{}, () => {",
+        "{ standing: true }, (ask) => {\n  if (ask.kind !== \"standing\") return;",
+    );
+    let mut desk = counting(patient, &[text.as_str()]);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut print = 4;
+    while !matches!(
+        desk.runtime.watched_locks.counting().standing()[..],
+        [(_, Some(Err(_)))]
+    ) {
+        assert!(Instant::now() < deadline, "no answer came");
+        print += 1;
+        live(&mut desk, print..=print);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Its own text still runs there; an order's engine of it loads and answers.
+    for press in 0..3 {
+        assert_eq!(buy(&mut desk, 1), Ok(Decimal::ONE), "press {press}");
+    }
+    let bar = desk.runtime.active_tab().paper.trade_bar("");
+    assert_eq!(bar.blocked, None);
 }
 
 #[test]

@@ -187,7 +187,7 @@ impl Desk {
     pub fn position_actions(&self, account: &PaperAccount) -> PositionActions {
         let position = account.venue().position();
         let (state, locked) = self.risk_report(account);
-        let standing = account.lock_standing();
+        let standing = account.entry_standing();
         PositionActions {
             reverse_block: opening_block(account, &standing, locked, || state.sentence())
                 .or_else(|| reverse_waits(account).map(str::to_owned)),
@@ -205,7 +205,7 @@ impl Desk {
         let quantity = state
             .derived_quantity()
             .or_else(|| self.ticket.quantity_preview());
-        let standing = account.lock_standing();
+        let standing = account.entry_standing();
         let blocked = opening_block(account, &standing, locked, || state.sentence());
         let rule_locked = blocked.is_some()
             && account.entry_block().is_none()

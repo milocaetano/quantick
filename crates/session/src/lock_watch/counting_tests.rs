@@ -30,14 +30,37 @@ const DAY: i64 = 86_400_000;
 struct Engine;
 struct Lock(Value);
 
+type Job = Box<dyn FnOnce() + Send>;
+
+thread_local! {
+    /// How often a lock ran to say what stands.
+    static LOOKS: Cell<u32> = const { Cell::new(0) };
+    /// The jobs begun while they are held back.
+    static HELD: RefCell<Option<Vec<Job>>> = const { RefCell::new(None) };
+}
+
+/// Let the jobs held back run.
+fn release() {
+    let jobs = HELD.with(|held| held.borrow_mut().take());
+    jobs.into_iter().flatten().for_each(|job| job());
+}
+
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
         let text = source.lines().find(|line| line.starts_with('{'));
         let lock = text.and_then(|text| serde_json::from_str(text).ok());
         Ok(Box::new(Lock(lock.ok_or(ScriptFault::OutOfMemory)?)))
     }
-    fn detach(&self, job: Box<dyn FnOnce() + Send>) {
-        job();
+    fn detach(&self, job: Job) {
+        let mut job = Some(job);
+        HELD.with(|held| {
+            if let Some(held) = held.borrow_mut().as_mut() {
+                held.extend(job.take());
+            }
+        });
+        if let Some(job) = job {
+            job();
+        }
     }
 }
 
@@ -46,9 +69,25 @@ impl Script for Lock {
         if hook != "__quantickAsk" {
             let bars = self.0.get("bars").cloned().unwrap_or(json!([]));
             return Ok(json!({
-                "declared": {"kind": "lock", "title": self.0["title"], "bars": bars},
+                "declared": {
+                    "kind": "lock", "title": self.0["title"], "bars": bars,
+                    "standing": self.0.get("stands").is_some(),
+                },
                 "inputs": [{"type": "int", "title": "Most", "default": "3"}],
             }));
+        }
+        if input["standing"] == true {
+            assert!(input["ask"].get("side").is_none(), "there is no order");
+            LOOKS.with(|looks| looks.set(looks.get() + 1));
+            return match self.0["stands"].as_str() {
+                Some("late") => Err(ScriptFault::Late),
+                Some("stuck") => Err(ScriptFault::OutOfTime { measured: None }),
+                Some("throws") => Err(ScriptFault::Thrown {
+                    message: "boom".to_owned(),
+                    lines: Vec::new(),
+                }),
+                _ => Ok(json!({ "said": self.0["stands"], "read": ["day"] })),
+            };
         }
         match self.0["says"].as_str() {
             Some("late") => Err(ScriptFault::Late),
@@ -76,7 +115,7 @@ struct Desk {
 }
 
 fn list(dir: &ScratchDir) -> WatchedLocks {
-    let mut locks = WatchedLocks::new(LockWatch::new(&Engine, Instant::now));
+    let mut locks = WatchedLocks::new(LockWatch::new(&Engine, Instant::now), &Engine);
     locks.open(&dir.join(FILE));
     locks
 }
@@ -120,6 +159,23 @@ impl Desk {
             .watch(title, &text(title, says), false)
             .expect("a lock");
         self.locks.count(title, true, false).expect("it counts");
+    }
+
+    /// Count a lock that lets every order go and says `stands` without one.
+    fn stand(&mut self, title: &str, stands: Value) {
+        let text = json!({ "title": title, "says": ["nothing"], "stands": stands });
+        self.locks
+            .watch(title, &text.to_string(), false)
+            .expect("a lock");
+        self.locks.count(title, true, false).expect("it counts");
+    }
+
+    /// What holds the entry buttons of `paper`, in view, `later` milliseconds on.
+    fn look(&mut self, paper: &TabPaper, later: i64) -> String {
+        self.tick(later);
+        paper.tell_locks(&prints(0));
+        paper.ask_standing();
+        paper.trade_bar("").blocked.unwrap_or_default()
     }
 
     /// A chart whose account is marked at 100, on a live market or a recording.
@@ -606,4 +662,168 @@ fn a_lock_that_does_not_load_and_a_lost_list_refuse_until_they_are_stopped() {
     desk.locks.stop(LOST_LIST, false).expect("listed");
     let mut paper = desk.chart(SessionSource::Live);
     assert_eq!(buy(&mut paper, 1).0, 1);
+}
+
+const SHUT: &str = "locked by your lock script rule - A: shut";
+
+#[test]
+fn what_stands_holds_the_buttons_and_no_order() {
+    let shut = || json!(["refuse", "shut"]);
+    let warns = "lock warning - your lock script rule - A: careful; B: slow";
+    let cases = [
+        (vec![shut()], SHUT, ""),
+        (vec![json!(["nothing"])], "", ""),
+        (
+            vec![json!(["warn", "careful"]), json!(["warn", "slow"])],
+            "",
+            warns,
+        ),
+        (vec![shut(), json!(["warn", "slow"])], SHUT, ""),
+        // None of these is an answer.
+        (vec![json!("late")], "", ""),
+        (vec![json!("stuck")], "", ""),
+        (vec![json!(["what"])], "", ""),
+        (vec![json!(["trim", "1", "less"])], "", ""),
+        (vec![shut(), json!("late")], SHUT, ""),
+    ];
+    for source in [SessionSource::Live, SessionSource::Replay] {
+        for (locks, held, warned) in &cases {
+            let mut desk = Desk::new();
+            for (stands, title) in locks.iter().zip(["A", "B"]) {
+                desk.stand(title, stands.clone());
+            }
+            let mut paper = desk.chart(source);
+            assert_eq!(desk.look(&paper, 0), "", "nothing was said yet");
+            assert_eq!(&desk.look(&paper, 0), held, "{locks:?}");
+            let bar = paper.trade_bar("");
+            assert_eq!(bar.rule_locked, !held.is_empty(), "{locks:?}");
+            assert!(
+                bar.buy.hover.starts_with(warned),
+                "{locks:?}: {}",
+                bar.buy.hover
+            );
+            assert_eq!(buy(&mut paper, 1), (1, String::new()), "{locks:?}");
+        }
+    }
+}
+
+#[test]
+fn a_lock_is_asked_what_stands_once_a_second_and_when_what_it_read_changed() {
+    let looks = || LOOKS.with(Cell::get);
+    let mut desk = Desk::new();
+    desk.count("quiet", json!(["refuse", "not asked without an order"]));
+    let mut paper = desk.chart(SessionSource::Live);
+    desk.look(&paper, 0);
+    assert!(paper.scripts_standing().is_empty(), "it declares nothing");
+    desk.locks.stop("quiet", false).expect("saves");
+    let from = looks();
+    desk.stand("A", json!(["refuse", "shut"]));
+    for (later, runs) in [(0, 1), (999, 1), (1, 1), (5_000, 1)] {
+        desk.look(&paper, later);
+        assert_eq!(looks() - from, runs, "{later} ms later");
+    }
+    // The day has another close.
+    assert_eq!(buy(&mut paper, 1).0, 1);
+    paper.account_mut().close_position();
+    paper.account_mut().on_trade(&print(2));
+    for (later, runs) in [(999, 1), (1, 2), (1_000, 2)] {
+        assert_eq!(desk.look(&paper, later), SHUT);
+        assert_eq!(looks() - from, runs, "{later} ms after the close");
+    }
+    // The clock set back: the next look is not an hour away.
+    assert_eq!(buy(&mut paper, 1).0, 1);
+    paper.account_mut().close_position();
+    paper.account_mut().on_trade(&print(3));
+    desk.look(&paper, -3_600_000);
+    assert_eq!(looks() - from, 3);
+}
+
+#[test]
+fn an_answer_that_is_late_or_of_another_chart_holds_nothing() {
+    let mut desk = Desk::new();
+    desk.stand("A", json!(["refuse", "shut"]));
+    let (here, there) = (
+        desk.chart(SessionSource::Live),
+        desk.chart(SessionSource::Live),
+    );
+    desk.look(&here, 0);
+    assert_eq!(desk.look(&here, 0), SHUT);
+
+    HELD.with(|held| *held.borrow_mut() = Some(Vec::new()));
+    assert_eq!(desk.look(&here, 1_000), SHUT, "a second old at most");
+    assert_eq!(desk.look(&here, 1_000), "", "and no older");
+    release();
+    assert_eq!(desk.look(&here, 0), "", "what comes then is as old");
+    desk.look(&here, 1_000);
+    assert_eq!(desk.look(&here, 0), SHUT);
+
+    // In view there: what was said here is of here, and back here nothing is.
+    HELD.with(|held| *held.borrow_mut() = Some(Vec::new()));
+    assert_eq!(desk.look(&there, 1_000), "");
+    assert_eq!(desk.look(&here, 0), "");
+    release();
+    assert_eq!(desk.look(&here, 0), "", "that look was of there");
+    desk.look(&here, 1_000);
+    assert_eq!(desk.look(&here, 0), SHUT);
+
+    // Another market on the same chart.
+    let mut here = here;
+    here.account_mut().set_symbol("OTHER");
+    here.account_mut().on_trade(&print(0));
+    assert_eq!(desk.look(&here, 0), "");
+    desk.look(&here, 1_000);
+    assert_eq!(desk.look(&here, 0), SHUT);
+
+    // Taken off, it holds nothing from the same tick on.
+    desk.locks.stop("A", false).expect("saves");
+    assert_eq!(desk.look(&here, 0), "");
+}
+
+#[test]
+fn a_fault_without_an_order_is_not_asked_for_again_and_again() {
+    let from = LOOKS.with(Cell::get);
+    let mut thrown = Desk::new();
+    thrown.stand("A", json!("throws"));
+    let paper = thrown.chart(SessionSource::Live);
+    for _ in 0..8 {
+        assert_eq!(thrown.look(&paper, 1_000), "");
+    }
+    assert_eq!(LOOKS.with(Cell::get) - from, 1, "no fact changed");
+
+    let from = LOOKS.with(Cell::get);
+    let mut desk = Desk::new();
+    desk.stand("A", json!("stuck"));
+    let mut paper = desk.chart(SessionSource::Live);
+    for _ in 0..8 {
+        assert_eq!(desk.look(&paper, 1_000), "");
+    }
+    assert_eq!(LOOKS.with(Cell::get) - from, 3);
+    let said = paper.scripts_standing();
+    let Some(Err(fault)) = &said[0].1 else {
+        panic!("{said:?}");
+    };
+    assert!(fault.message.contains("3 times in a row"), "{fault:?}");
+    assert_eq!(
+        buy(&mut paper, 1),
+        (1, String::new()),
+        "it still judges orders"
+    );
+}
+
+#[test]
+fn a_brokers_buttons_are_never_held_by_a_script() {
+    for mode in [TradeMode::Demo, TradeMode::Real] {
+        let mut desk = Desk::new();
+        desk.stand("A", json!(["refuse", "shut"]));
+        let mut paper = desk.chart(SessionSource::Live);
+        desk.look(&paper, 0);
+        assert_eq!(desk.look(&paper, 0), SHUT);
+        let (venue, _script) = broker(mode);
+        paper.account_mut().attach_broker(venue);
+        for later in [0, 1_000, 1_000] {
+            desk.look(&paper, later);
+            assert!(!paper.trade_bar("").rule_locked, "{mode:?}");
+            assert!(paper.scripts_standing().is_empty(), "{mode:?}");
+        }
+    }
 }
