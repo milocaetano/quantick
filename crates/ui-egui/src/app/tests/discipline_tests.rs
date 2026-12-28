@@ -274,3 +274,6 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
     let _ends = adopt_second_tab(&mut app, "ETHUSDT");
     assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "another chart");
 }
+
+#[path = "lock_notices_independent_tests.rs"]
+mod independent;

@@ -203,3 +203,7 @@ fn place(pane: PixelRect, card: Option<PixelRect>, above: &[PixelRect]) -> [f32;
 #[cfg(test)]
 #[path = "lock_strip_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "lock_strip_independent_tests.rs"]
+mod independent_tests;

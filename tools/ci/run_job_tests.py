@@ -45,7 +45,7 @@ FEATURES = {"harness": "quantick-ui-egui/harness,quantick-drawings/harness"}
 
 def command(job):
     """The `cargo test` command of one job; KeyError when the list has no such job."""
-    cargo = ["cargo", "test", "--config", "tools/ci/test-profile.toml"]
+    cargo = ["cargo", "test", "--config", "tools/ci/test-profile.toml", "--no-fail-fast"]
     for platform, rows in JOB_OF.items():
         if job == REST[platform]:
             others = [crate for crate, owner in rows.items() if owner != job]
@@ -57,6 +57,6 @@ def command(job):
 
 
 if __name__ == "__main__":
-    arguments = command(os.environ["GITHUB_JOB"])
+    arguments = command(os.environ["GITHUB_JOB"]) + ["--", "--show-output"]
     print(" ".join(arguments), flush=True)
     sys.exit(subprocess.run(arguments).returncode)

@@ -115,3 +115,7 @@ impl LockNotices {
 #[cfg(test)]
 #[path = "lock_notices_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "lock_notices_independent_tests.rs"]
+mod independent_tests;
