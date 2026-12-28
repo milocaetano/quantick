@@ -54,6 +54,7 @@ use super::frame_layout::{
     snapshot_live_ladder,
 };
 use super::frame_stages::{FlowFrame, HistoryStage, refresh_drawing_folds};
+use super::primary_button::on_scaled_plot;
 use super::render_registry::*;
 use super::{
     ChartPane, DrawPass, PaneChrome, PointerCompass, PriceAxisClaims, PriceAxisLevel,
@@ -753,7 +754,8 @@ impl ChartPane {
             scale: lines,
             aim_scale,
             reserved_chip_y,
-            pointer: self.hover_pos.map(pos).filter(|_| !drawing),
+            pointer: (self.hover_pos.map(pos))
+                .filter(|at| !drawing && !on_scaled_plot(frame.areas, *at)),
             takes_input: chrome.paper_takes_input,
             hud_here: chrome.paper_hud_here,
             hud_anchor: &mut hud_anchor,

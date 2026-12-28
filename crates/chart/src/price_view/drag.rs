@@ -142,15 +142,13 @@ impl PriceView {
                 return free;
             }
             drag.sideways |= leans && across >= PLOT_PAN_PX;
-            let pan = drag.sideways.then(|| {
+            let mut step = AxisDragStep::default();
+            if drag.sideways && !hand.released {
                 let [x, y] = std::mem::replace(panned, travel);
-                (drag.press, [travel[0] - x, travel[1] - y])
-            });
+                step.pan = Some((drag.press, [travel[0] - x, travel[1] - y]));
+            }
             self.drag = (!hand.released).then_some(drag);
-            return AxisDragStep {
-                pan: pan.filter(|_| !hand.released),
-                ..AxisDragStep::default()
-            };
+            return step;
         }
         if !drag.sideways {
             // One press, so one identity.

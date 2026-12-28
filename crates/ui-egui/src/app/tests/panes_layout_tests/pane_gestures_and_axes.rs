@@ -338,6 +338,67 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     assert!(view.is_axis_open() && !view.is_auto(), "opened, not refit");
 }
 
+/// The part of the chart a closed axis is scaled from keeps the chart's own marks and
+/// menu: the pointer reads there, but not with a ticket armed or the aim key held, and
+/// a right click opens the chart's menu on the price under it, the axis's from the column.
+#[test]
+fn the_chart_beside_a_closed_axis_keeps_its_pointer_and_its_menu() {
+    let (mut app, _cmd_rx) = app_with_history(50);
+    let ctx = egui::Context::default();
+    app.active_tab_mut()
+        .flow_pane
+        .price_view
+        .set_axis_open(false);
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx);
+    }
+    let frame = &app.active_tab().flow_pane.frame;
+    let plot = frame.chart_area.expect("drawn").egui();
+    let at = plot.right_bottom() - egui::vec2(20.0, 60.0);
+    let reads = |app: &mut QuantickApp, at, keys| {
+        for _ in 0..2 {
+            let onto = vec![egui::Event::PointerMoved(at)];
+            run_frame_sized(app, &ctx, TEST_WINDOW, onto, keys);
+        }
+        app.active_tab().flow_pane.hover_pos.is_some()
+    };
+    assert!(reads(&mut app, at, egui::Modifiers::NONE));
+    assert!(!reads(&mut app, at, egui::Modifiers::SHIFT), "the aim key");
+    app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
+        side: quantick_engine::Side::Buy,
+        kind: quantick_trading::EntryKind::Limit,
+    });
+    assert!(!reads(&mut app, at, egui::Modifiers::NONE), "a ticket");
+    app.active_tab_mut().paper.desk.armed = None;
+    assert!(reads(&mut app, at, egui::Modifiers::NONE));
+
+    let mut menu_at = |spot: egui::Pos2| {
+        app.active_tab_mut().flow_pane.model.menu.price = None;
+        for down in [true, false] {
+            let events = vec![
+                egui::Event::PointerMoved(spot),
+                secondary_button(spot, down),
+            ];
+            run_frame_with_events(&mut app, &ctx, events);
+        }
+        let texts = painted_text(&run_frame(&mut app, &ctx)).concat();
+        let pane = &app.active_tab().flow_pane;
+        let range = pane
+            .price_view
+            .resolve(pane.frame.auto_range.expect("fitted"));
+        let scale = pane.price_view.scale(range, plot.top(), plot.bottom());
+        let off = pane
+            .model
+            .menu
+            .price
+            .map(|price| (scale.y(price) - spot.y).abs());
+        eprintln!("MENU {spot:?} {off:?} {texts}");
+        off
+    };
+    assert!(menu_at(at).is_some_and(|off| off < 0.5));
+    assert_eq!(menu_at(egui::pos2(plot.right() + 5.0, at.y)), None);
+}
+
 /// The divider dragged to the wall says what a release would do, moves nothing
 /// before it, and closes the axis on it; Esc and an up-and-down drag do not. The
 /// strip pulled off the wall opens it. An armed ticket and a held aim key get no
