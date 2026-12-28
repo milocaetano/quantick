@@ -114,6 +114,8 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
     form.window = 3;
     form.min_range = "0".to_owned();
     form.alarm = true;
+    // The default clip would open the real audio device.
+    app.audio.alerts = Box::new(quantick_shell_runtime::audio::RecordingAlerts::default());
     app.runtime
         .tabs
         .runtime_mut(app.runtime.tabs.active_index())

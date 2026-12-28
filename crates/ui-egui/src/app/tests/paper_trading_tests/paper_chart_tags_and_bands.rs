@@ -373,6 +373,8 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
     form.window = 7;
     form.min_range = "0".to_owned();
     form.alarm = true;
+    // The default clip would open the real audio device.
+    app.audio.alerts = Box::new(quantick_shell_runtime::audio::RecordingAlerts::default());
     let active = app.runtime.tabs.active_index();
     (app.runtime.tabs.runtime_mut(active))
         .arm_strategy_instance(
