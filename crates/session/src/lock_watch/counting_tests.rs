@@ -890,3 +890,6 @@ fn a_refused_press_answers_why_and_is_said_on_the_strip_or_from_a_hidden_chart_a
         assert_eq!(paper.take_toast(), toast);
     }
 }
+
+#[path = "counting_independent_tests.rs"]
+mod independent;
