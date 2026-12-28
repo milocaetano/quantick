@@ -95,6 +95,9 @@ pub const COCKPIT_JOURNAL_DELETE_PERMISSION_ID: &str = "cockpit.journal.delete";
 /// `cockpit.layout` and sensitive: rearranging charts on screen must not silently
 /// also let a connection overwrite what the trader comes back to.
 pub const COCKPIT_DESK_PERMISSION_ID: &str = "cockpit.desk";
+/// Permission for the calls that write, change or delete the words the trader
+/// keeps through a built-in plugin: neither `cockpit` nor `cockpit.desk` says so.
+pub const COCKPIT_PLUGIN_TEXTS_PERMISSION_ID: &str = "cockpit.plugin_texts";
 /// The effect for deleting a journal session.
 pub const JOURNAL_DELETE_EFFECT_ID: &str = "cockpit.journal.delete";
 /// What a capability under [`JOURNAL_DELETE_EFFECT_ID`] declares it may
@@ -489,6 +492,14 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
                           saved workspace. What is overwritten or forgotten this way does not \
                           come back."
                 .to_owned(),
+            sensitive: true,
+            default_grant: DefaultGrant::Prompt,
+            profile_ceilings: BTreeSet::from([cockpit.clone()]),
+        },
+        PermissionDescriptor {
+            id: permission(COCKPIT_PLUGIN_TEXTS_PERMISSION_ID),
+            label: "Change a plugin's texts".to_owned(),
+            description: "Write, change or delete the texts a built-in plugin keeps for you. A text changed or deleted is only in the answer of the call that did it.".to_owned(),
             sensitive: true,
             default_grant: DefaultGrant::Prompt,
             profile_ceilings: BTreeSet::from([cockpit.clone()]),

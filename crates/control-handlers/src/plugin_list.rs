@@ -31,7 +31,8 @@ pub struct PluginView {
     pub name: String,
     pub version: String,
     /// What it gives quantick: `top_bar`, a lamp and its card; `settings`, a
-    /// form's rows; `calls`, the ones it sends.
+    /// form's rows; `calls`, the ones it sends; `storage`, the texts quantick
+    /// keeps for it, which the `plugin.storage` calls read and change.
     pub doors: Vec<String>,
     /// The calls its card and its settings may send, by id.
     pub calls: Vec<String>,

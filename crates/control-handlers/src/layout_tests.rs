@@ -342,7 +342,7 @@ fn opening_the_layout_strip_answers_its_layouts_or_says_why_not() {
     let refused = call(&mut layout, OPEN_STRIP_CAPABILITY_ID, 1, json!({})).unwrap_err();
     assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST);
     assert!(
-        refused.message.contains("no layout label"),
+        refused.message.contains("no layout button"),
         "{}",
         refused.message
     );

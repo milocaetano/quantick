@@ -166,7 +166,7 @@ pub fn spec_schema() -> Value {
         ],
     );
     schema["description"] = json!(
-        "Version 1. All conditions evaluate together against actual price; no OR, indicators or orders. Decimal prices are canonical strings that round-trip through finite f64 precision; values needing rounding are refused. Expiration is an absolute UTC millisecond cutoff and display offset, so reconnect never extends it. Bar aggregation is the canonical chart token, e.g. tick:50 or time:60000."
+        "Version 1. All conditions evaluate together against actual price; no OR, indicators or orders. Decimal prices are canonical strings that round-trip through finite f64 precision; values needing rounding are refused. Expiration is an absolute UTC millisecond cutoff and display offset, so reconnect never extends it. Bar aggregation is the canonical chart token, e.g. tick:50 or time:60000. On alerts.create, an omitted notification.sound plays short-beep cut at 2 seconds; null is silent."
     );
     schema["x-operator-targets"] = json!({"Crossing":["Value","Line"],"CrossingUp":["Value","Line"],"CrossingDown":["Value","Line"],"GreaterThan":["Value","Line","Rectangle"],"LessThan":["Value","Line","Rectangle"],"Entering":["Channel","Rectangle"],"Exiting":["Channel","Rectangle"],"Inside":["Channel","Rectangle"],"Outside":["Channel","Rectangle"]});
     schema["x-frequency-semantics"] = json!({"Once":"Complete after the first qualifying event; rearm explicitly.","PerBar":"At most once per actual bar identity.","PerBarClose":"Only each distinct committed close.","PerMinute":"At most once per monotonic session minute."});

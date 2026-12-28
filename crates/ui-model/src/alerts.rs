@@ -3,7 +3,7 @@
 //! which the shell runs as the trader's hand, every other ask as a
 //! [`Request`], and the clock arrives inside the host's [`Context`].
 use crate::error::ModelError;
-use quantick_alerts::sound::Cue;
+use quantick_alerts::sound::{Cue, DEFAULT_ALARM_PLAY_SECS, DEFAULT_ALARM_SOUND};
 use quantick_alerts::{
     AlertBook, AlertCommand, AlertError, AlertEvent, AlertId, AlertSpec, AlertStatus, AlertView,
     DurableDrawingRef, Expiration, ExpirationChoice, FORMAT_VERSION, Frequency, MAX_CONDITIONS,
@@ -655,8 +655,8 @@ fn create(state: &mut State, context: &Context, target: Option<DurableDrawingRef
             notification: Notification {
                 popup: false,
                 toast: true,
-                sound: None,
-                sound_seconds: None,
+                sound: Some(DEFAULT_ALARM_SOUND.to_owned()),
+                sound_seconds: Some(DEFAULT_ALARM_PLAY_SECS),
             },
         },
         revision: None,

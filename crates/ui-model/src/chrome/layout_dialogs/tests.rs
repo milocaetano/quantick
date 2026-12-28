@@ -217,12 +217,21 @@ const CHART: PixelRect = PixelRect {
 const ON: [f32; 2] = [50.0, 290.0];
 const OFF: [f32; 2] = [50.0, 100.0];
 const AXIS: [f32; 2] = [50.0, 310.0];
+/// The layout button in that axis, and a point on it.
+const BUTTON: PixelRect = PixelRect {
+    left: 15.0,
+    top: 303.0,
+    right: 40.0,
+    bottom: 321.0,
+};
+const ON_BUTTON: [f32; 2] = [20.0, 312.0];
 
 /// A frame at `now` with the pointer at `at`, `held` there or not.
 fn frame(now: f64, at: [f32; 2], held: bool) -> StripFrame {
     StripFrame {
         now,
-        strips: vec![(PANE, strip_rect(CHART), LayoutId(1))],
+        strips: vec![(PANE, strip_rect(CHART, None), LayoutId(1))],
+        buttons: vec![(PANE, BUTTON)],
         axes: vec![PixelRect {
             top: 300.0,
             bottom: 326.0,
@@ -264,18 +273,21 @@ fn opened() -> State {
 }
 
 #[test]
-fn the_strip_and_its_label_lie_at_the_charts_foot_above_the_time_axis() {
-    let strip = strip_rect(CHART);
+fn the_strip_lies_right_above_the_time_axis() {
+    let strip = strip_rect(CHART, None);
     assert_eq!((strip.top, strip.bottom), (272.0, 300.0));
-    let label = label_rect(strip, 80.0);
-    assert_eq!([label.left, label.top], [10.0, 278.0]);
-    assert_eq!([label.right, label.bottom], [90.0, 300.0]);
-    assert_eq!(label_rect(strip, 900.0).right, 410.0, "inside the chart");
+    let under_panes = PixelRect {
+        top: 380.0,
+        bottom: 406.0,
+        ..CHART
+    };
+    let strip = strip_rect(CHART, Some(under_panes));
+    assert_eq!((strip.top, strip.bottom), (352.0, 380.0));
     let tiny = PixelRect {
         bottom: 5.0,
         ..CHART
     };
-    assert_eq!(strip_rect(tiny), tiny, "a tiny chart never inverts");
+    assert_eq!(strip_rect(tiny, None), tiny, "a tiny chart never inverts");
 
     let foot = PixelRect {
         top: 326.0,
@@ -355,7 +367,7 @@ fn a_strip_opened_by_a_key_waits_for_the_pointer() {
 /// `frame` once the pane shows layout 2.
 fn switched(now: f64, at: [f32; 2]) -> StripFrame {
     StripFrame {
-        strips: vec![(PANE, strip_rect(CHART), LayoutId(2))],
+        strips: vec![(PANE, strip_rect(CHART, None), LayoutId(2))],
         ..frame(now, at, false)
     }
 }
@@ -471,4 +483,25 @@ fn a_rename_shows_the_strip_of_its_own_pane() {
     Model::update(&mut state, finish(false, false, true));
     assert!(show(&mut state, frame(5.1, OFF, false)));
     assert!(!show(&mut state, frame(5.6, OFF, false)));
+}
+
+/// The button stands in the time row but a press on it drags no axis: it opens the
+/// strip, holds it open under the pointer, and a later press closes it. A double
+/// click leaves it open.
+#[test]
+fn the_button_in_the_time_row_opens_and_closes_the_strip() {
+    let press = |state: &mut State| Model::update(state, Intent::PressButton(PANE));
+    let mut state = State::default();
+    show(&mut state, frame(1.0, ON_BUTTON, true));
+    show(&mut state, frame(1.1, ON_BUTTON, false));
+    assert_ne!(
+        press(&mut state),
+        Effects::None,
+        "opens and focuses its pane"
+    );
+    assert_eq!(press(&mut state), Effects::None);
+    assert!(state.strip_open(PANE), "the second click of a double click");
+    assert!(show(&mut state, frame(9.0, ON_BUTTON, false)), "held open");
+    assert_eq!(press(&mut state), Effects::None);
+    assert!(!state.strip_open(PANE));
 }

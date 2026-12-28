@@ -3360,6 +3360,7 @@ dependencies = [
  "quantick-sources",
  "quantick-stores",
  "quantick-test-support",
+ "quantick-trade-notes",
  "quantick-trading",
  "quantick-trading-lock",
  "quantick-workspace",
@@ -3857,6 +3858,7 @@ dependencies = [
  "quantick-layers",
  "quantick-orderbook",
  "quantick-orderflow",
+ "quantick-plugin-api",
  "quantick-sources",
  "quantick-strategy",
  "quantick-test-support",
@@ -3893,6 +3895,13 @@ dependencies = [
 [[package]]
 name = "quantick-test-support"
 version = "0.1.0"
+
+[[package]]
+name = "quantick-trade-notes"
+version = "0.1.0"
+dependencies = [
+ "quantick-plugin-api",
+]
 
 [[package]]
 name = "quantick-trading"

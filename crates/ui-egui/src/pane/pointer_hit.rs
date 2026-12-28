@@ -22,8 +22,8 @@ use crate::scene_painter::EguiRect;
 use quantick_chart::indicator_session::SlotId;
 use quantick_drawings::DrawingBand;
 
+use super::PaneFrame;
 use super::SharedSource;
-use super::frame::PaneFrame;
 use super::render_registry::{TextFonts, paint_scene};
 use quantick_chart_interaction::pane::CanvasHit;
 use quantick_drawings::gesture::DrawingProjection;

@@ -58,7 +58,7 @@ fn charted_harness() -> (AppHarness, impl Sized) {
 }
 
 fn control_rect(app: &QuantickApp, side: PaneSide, control: HeaderControl) -> Option<egui::Rect> {
-    (app.active_tab().pane(side).frame.header_controls.iter())
+    (app.active_tab().pane(side).header_controls.iter())
         .find_map(|(painted, rect)| (*painted == control).then_some(*rect))
 }
 

@@ -7,12 +7,8 @@ use quantick_workspace::layout_document::LayoutId;
 
 use crate::layout_ops::PaneAt;
 
-/// Size of the resting label's text: the info line's it leads.
-pub const LABEL_SIZE_PX: f32 = 10.5;
-/// The label's margin from the chart's edges, the info line's.
-pub const LABEL_PAD_PX: f32 = 6.0;
-/// Height of the row the resting label stands in, at the chart's foot.
-const LABEL_ROW_PX: f32 = 22.0;
+/// What a folded chart's handle keeps clear of above the time axis.
+const HANDLE_CLEAR_PX: f32 = 22.0;
 /// How long the open strip outlives the pointer or a pick, and how long after
 /// an axis drag it stays shut, in seconds.
 const LINGER_S: f64 = 0.4;
@@ -27,27 +23,20 @@ fn foot(chart: PixelRect, height: f32) -> PixelRect {
     }
 }
 
-/// Where the open strip lies: over the foot of `chart`, above the time strip.
+/// Where the open strip lies: over the foot of `chart` or of the indicator panes
+/// under it, right above the `time` row its button stands in.
 #[must_use]
-pub fn strip_rect(chart: PixelRect) -> PixelRect {
-    foot(chart, STRIP_HEIGHT)
-}
-
-/// Where the label `width` wide rests: at the start of the open `strip`'s foot.
-#[must_use]
-pub fn label_rect(strip: PixelRect, width: f32) -> PixelRect {
-    PixelRect {
-        right: (strip.left + width).min(strip.right),
-        ..foot(strip, LABEL_ROW_PX)
-    }
+pub fn strip_rect(chart: PixelRect, time: Option<PixelRect>) -> PixelRect {
+    let bottom = time.map_or(chart.bottom, |time| time.top);
+    foot(PixelRect { bottom, ..chart }, STRIP_HEIGHT)
 }
 
 /// The band a folded chart's handle keeps clear of along the foot of `pane`:
-/// from a label's row above the `time` axis down, so it stands above that axis.
+/// from a little above the `time` axis down, so it stands above that axis.
 #[must_use]
 pub fn handle_row(pane: PixelRect, time: Option<PixelRect>) -> PixelRect {
     PixelRect {
-        top: time.map_or(pane.bottom, |time| time.top - LABEL_ROW_PX),
+        top: time.map_or(pane.bottom, |time| time.top - HANDLE_CLEAR_PX),
         ..pane
     }
 }
@@ -89,6 +78,8 @@ pub struct StripFrame {
     pub now: f64,
     /// Each drawn pane's: where it opens, and the layout it lights.
     pub strips: Vec<(PaneAt, PixelRect, LayoutId)>,
+    /// Each of those panes' layout button.
+    pub buttons: Vec<(PaneAt, PixelRect)>,
     /// Every pane's price and time axes.
     pub axes: Vec<PixelRect>,
     pub pointer: Option<[f32; 2]>,
@@ -108,10 +99,18 @@ impl StripFrame {
         found.map(|(_, rect, lit)| (*rect, *lit))
     }
 
-    /// Whether the button held went down on an axis.
+    /// Whether `at` is on the layout button of `pane`, or of any.
+    fn on_button(&self, at: [f32; 2], pane: Option<PaneAt>) -> bool {
+        let mut buttons = self.buttons.iter();
+        buttons.any(|(own, rect)| pane.is_none_or(|pane| pane == *own) && holds(*rect, at))
+    }
+
+    /// Whether the button held went down on an axis, and not on a layout button there.
     fn on_axis(&self) -> bool {
         let press = self.press.filter(|_| self.held);
-        press.is_some_and(|at| self.axes.iter().any(|axis| holds(*axis, at)))
+        press.is_some_and(|at| {
+            self.axes.iter().any(|axis| holds(*axis, at)) && !self.on_button(at, None)
+        })
     }
 }
 
@@ -152,6 +151,20 @@ impl Door {
         true
     }
 
+    /// A press on the layout button of `at`: opens its strip, or closes it, unless it
+    /// only just opened and this is the second click of a double click.
+    fn press(&mut self, at: PaneAt) -> bool {
+        match &self.open {
+            Some(open) if open.at == at => {
+                if self.frame.now - open.since >= LINGER_S {
+                    self.open = None;
+                }
+                false
+            }
+            _ => self.open(at),
+        }
+    }
+
     fn stands(&self, at: PaneAt) -> bool {
         self.open.as_ref().is_some_and(|open| open.at == at)
     }
@@ -173,7 +186,9 @@ impl Door {
         }
         if let Some(open) = &mut self.open {
             let strip = frame.strip(open.at);
-            let over = (frame.pointer.zip(strip)).is_some_and(|(at, (rect, _))| holds(rect, at));
+            let over = (frame.pointer.zip(strip)).is_some_and(|(at, (rect, _))| {
+                holds(rect, at) || frame.on_button(at, Some(open.at))
+            });
             open.entered |= over;
             let lit = |frame: &StripFrame| frame.strip(open.at).map(|(_, lit)| lit);
             let switched = lit(&frame) != lit(&self.frame);
@@ -207,8 +222,7 @@ impl State {
     }
 
     /// What the `actions` of the strip of `at` come to, each with its pane: just
-    /// after it opened, the second click of a double click on the label renames
-    /// and adds nothing.
+    /// after it opened, a second quick click renames and adds nothing.
     pub fn take_strip(
         &mut self,
         (tab, side): PaneAt,
@@ -264,6 +278,9 @@ pub enum Intent {
     /// Open the strip of this pane; answers [`Effects::Focus`] when it stands
     /// open, [`Effects::None`] when it may not open now.
     OpenStrip(PaneAt),
+    /// The hand clicked this pane's layout button: it opens the strip as
+    /// [`Self::OpenStrip`] does, or closes it.
+    PressButton(PaneAt),
     CloseStrip,
 }
 
@@ -373,6 +390,11 @@ impl crate::Model for Model {
             Intent::StripFrame(frame) => state.door.follow(frame, state.rename.is_some()),
             Intent::OpenStrip((tab, pane)) => {
                 if state.door.open((tab, pane)) {
+                    return Effects::Focus { tab, pane };
+                }
+            }
+            Intent::PressButton((tab, pane)) => {
+                if state.door.press((tab, pane)) {
                     return Effects::Focus { tab, pane };
                 }
             }

@@ -170,6 +170,42 @@ fn draft() -> Value {
     json!({"version":1,"id":0,"name":"Price threshold","market":{"source":{"Live":{"feed":"fixture"}},"symbol":"ABC","aggregation":"tick:2"},"conditions":[{"operator":"GreaterThan","target":{"Value":"100.25"}}],"frequency":"Once","expiration":"Never","message":"Threshold reached","notification":{"popup":true,"toast":true,"sound":"beep","sound_seconds":null}})
 }
 #[test]
+fn a_created_alert_naming_no_sound_gets_the_default_and_null_stays_silent() {
+    let directory = scratch::thread_dir("alert-default-sound");
+    let mut host = Host {
+        runtime: quantick_stores::alerts::AlertRuntime::open(directory.join("alerts.toml"), 100),
+        resolutions: 0,
+    };
+    let client = Client::new();
+    for (key, sent, sound, seconds) in [
+        ("omitted", json!({}), json!("short-beep"), json!(2)),
+        (
+            "whole",
+            json!({"sound_seconds":null}),
+            json!("short-beep"),
+            json!(null),
+        ),
+        ("silent", json!({"sound":null}), json!(null), json!(null)),
+        ("named", json!({"sound":"rain"}), json!("rain"), json!(null)),
+    ] {
+        let mut spec = draft();
+        spec["notification"] = sent;
+        spec["notification"]["popup"] = json!(true);
+        spec["notification"]["toast"] = json!(true);
+        let id = client
+            .call(&mut host, schema::CREATE, json!({"spec":spec}), Some(key))
+            .unwrap()["id"]
+            .clone();
+        let saved = client
+            .call(&mut host, schema::READ, json!({"id":id}), None)
+            .unwrap();
+        let notification = &saved["spec"]["notification"];
+        assert_eq!(notification["sound"], sound, "{key}");
+        assert_eq!(notification["sound_seconds"], seconds, "{key}");
+    }
+}
+
+#[test]
 fn alert_crud_and_history() {
     let directory = scratch::thread_dir("alert-admission");
     let path = directory.join("alerts.toml");

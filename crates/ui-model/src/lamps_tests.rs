@@ -9,10 +9,13 @@ use quantick_paper::trading_lock::{LockMode, LockReport, LockRules, Preset, Rout
 use super::*;
 use crate::discipline::tests::{OPEN_MS, lock};
 
+/// The lock alone, whatever else is built in.
+const LOCK_ONLY: &[Plugin] = &[TRADING_LOCK];
+
 /// The lock's lamp on a simulator chart of `asset`.
 pub(crate) fn lamp_of(report: &LockReport, asset: &str) -> Option<Lamp> {
     let day = report.day_on("sim", asset);
-    of(PLUGINS, &Facts { day }, None).pop()
+    of(LOCK_ONLY, &Facts { day }, None).pop()
 }
 
 fn view(rules: &LockRules, sim: &str) -> Option<Lamp> {
@@ -274,11 +277,11 @@ fn the_kill_switch_takes_the_lamp_with_or_without_a_day() {
     let mut day = report.day_on("sim", "").expect("rules on");
     day.here.why = Some("The day is locked.".to_owned());
     let facts = Facts { day: Some(day) };
-    assert_eq!(of(PLUGINS, &Facts::default(), None), []);
+    assert_eq!(of(LOCK_ONLY, &Facts::default(), None), []);
     let both = "Kill switch on: orders are blocked. The day is locked.";
     for (plugins, facts, id, why) in [
-        (PLUGINS, &facts, "trading-lock", Some(both)),
-        (PLUGINS, &Facts::default(), "kill-switch", None),
+        (LOCK_ONLY, &facts, "trading-lock", Some(both)),
+        (LOCK_ONLY, &Facts::default(), "kill-switch", None),
         (&[], &facts, "kill-switch", None),
     ] {
         let shown = of(plugins, facts, Some(&kill()));

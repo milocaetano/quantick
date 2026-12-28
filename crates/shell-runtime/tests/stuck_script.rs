@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use quantick_engine::{Bar, Side};
 use quantick_indicators::javascript::{
-    AskKind, DAY_CLOSES, JsError, JsScript, LockAnswer, LockAsk, LockBar, LockClose, LockDay,
-    LockScript, Missing, QUESTION_LIMIT, TEMPLATES, ask_together,
+    AskKind, DAY_CLOSES, JsError, JsScript, LOCK_TEMPLATE, LockAnswer, LockAsk, LockBar, LockClose,
+    LockDay, LockScript, Missing, QUESTION_LIMIT, TEMPLATES, ask_together,
 };
 use quantick_shell_runtime::scripts::{lock_script_runtime, script_runtime};
 use quantick_strategy::script::Script;
@@ -165,7 +165,7 @@ fn measure_a_whole_question() {
             (16, 5, DAY_CLOSES),
         ];
         for (count, bars, closes) in sizes.into_iter().chain([(4, 500, 0), (16, 100, 0)]) {
-            let candle = include_str!("fixtures/candle_risk.js");
+            let candle = LOCK_TEMPLATE;
             let candle = candle.replace("\"1m\": 5", &format!("\"1m\": {bars}"));
             // Every close is read, as a cutoff does.
             let reads = "if (!ask.day.unknown && ask.day.closes.some((one) => one.until >= '24' && Number(one.dayResult) < 0)) return;\n  ";

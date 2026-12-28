@@ -519,7 +519,7 @@ impl<H: Lend<Layouts> + ?Sized> Call<H> for OpenLayoutStripInput {
         ..layout(
             OPEN_STRIP_CAPABILITY_ID,
             "Open the layout strip",
-            "Opens the layout strip over the foot of the focused chart, as a click on the chart's layout label and Alt+0 do, and answers the layouts it lists. It closes on Escape, on a pick, or shortly after the pointer leaves it; nothing is saved. While Home covers the chart nothing shows: the call is refused, or the strip opens for when Home leaves, so leave Home first. Refused while the focused chart has no label (it floats or is folded), while a mouse button is down and just after an axis drag. Pick with layout.tab.switch.",
+            "Opens the layout strip over the foot of the focused chart, as a click on the chart's layout button and Alt+0 do, and answers the layouts it lists. It closes on Escape, on a pick, or shortly after the pointer leaves it; nothing is saved. While Home covers the chart nothing shows: the call is refused, or the strip opens for when Home leaves, so leave Home first. Refused while the focused chart has no button (it floats or is folded), while a mouse button is down and just after an axis drag. Pick with layout.tab.switch.",
             Some("Opening the strip changes no layout and no chart."),
         )
         .spec
@@ -533,7 +533,7 @@ impl<H: Lend<Layouts> + ?Sized> Call<H> for OpenLayoutStripInput {
         let app = &mut *host.lend();
         if !app.open_layout_strip() {
             return Err(ControlError::invalid_request(
-                "the focused chart shows no layout label, a mouse button is down, or an axis was just dragged",
+                "the focused chart shows no layout button, a mouse button is down, or an axis was just dragged",
             ));
         }
         let index = app.active_tab_index();

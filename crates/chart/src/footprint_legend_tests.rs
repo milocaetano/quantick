@@ -1,5 +1,4 @@
 use super::*;
-use crate::footprint_style::FootprintStyle;
 
 fn facts() -> LegendFacts<'static> {
     LegendFacts {
@@ -14,7 +13,6 @@ fn facts() -> LegendFacts<'static> {
         min_qty: Decimal::ZERO,
         heat_cells: false,
         aggregated_any: false,
-        side_inferred: false,
         plate_over_map: false,
         capped: false,
         zone_cap: None,
@@ -49,31 +47,45 @@ fn a_hand_over_and_the_filters_are_spoken() {
     );
 }
 
-/// `ui-egui` tests that the label font draws `·` and `×`; every font draws ASCII.
+/// The mark is lit by missing data and a swapped style, never by a setting's
+/// steady effect, routine words or `auto` doing what it was asked to.
 #[test]
-fn the_note_writes_only_characters_the_label_font_has() {
-    for drawn in FootprintStyle::ALL {
-        for level in [
-            DetailLevel::Off,
-            DetailLevel::Profile,
-            DetailLevel::Detailed,
-        ] {
-            let text = legend_text(&LegendFacts {
-                requested_style: "auto",
-                drawn_style: drawn.id(),
-                detailed_legend: drawn.detailed_legend(),
-                level,
-                min_qty: Decimal::from(20),
-                heat_cells: true,
-                aggregated_any: true,
-                side_inferred: true,
-                plate_over_map: true,
-                capped: true,
-                zone_cap: Some(24),
-                ..facts()
-            });
-            let known = |glyph: char| glyph.is_ascii() || matches!(glyph, '·' | '×');
-            assert!(text.chars().all(known), "{text}");
-        }
+fn only_missing_data_or_a_swapped_style_warns() {
+    let quiet = [
+        facts(),
+        LegendFacts {
+            plate_over_map: true,
+            debug: Some(" · [w20]"),
+            ..facts()
+        },
+        LegendFacts {
+            requested_style: "auto",
+            drawn_style: "bidask",
+            ..facts()
+        },
+        LegendFacts {
+            requested_style: "cluster",
+            drawn_style: "bidask",
+            level: DetailLevel::Marks,
+            ..facts()
+        },
+    ];
+    for facts in quiet {
+        assert_eq!(warning_text(&facts), None, "{facts:?}");
     }
+    let lit = LegendFacts {
+        capped: true,
+        aggregated_any: true,
+        zone_cap: Some(24),
+        requested_style: "cluster",
+        drawn_style: "bidask",
+        ..facts()
+    };
+    assert_eq!(
+        warning_text(&lit).expect("four notes"),
+        "Footprint cut short: too many rows for one screen\n\
+         Footprint hidden on bars with coarser rows\n\
+         Only the strongest 24 zones are marked\n\
+         Footprint drawn as bidask: no room for cluster at this zoom"
+    );
 }

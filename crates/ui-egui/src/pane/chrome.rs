@@ -77,9 +77,7 @@ pub struct PaneChrome<'a> {
     pub capabilities: FeedCapabilities,
     /// Whether the running feed *infers* the aggressor side (MT5 tick rule,
     /// or a replay of such a session) instead of the venue reporting it. The
-    /// footprint layer's content is entirely buyer-vs-seller, so it carries
-    /// this label in its own legend — the status bar's note is not enough
-    /// there (data honesty).
+    /// status bar says so, and a range profile in its own words.
     pub side_inferred: bool,
     /// The last-price tag's second line: the market's setting and the tab's
     /// market clock (the replay's playhead while replaying), one for every

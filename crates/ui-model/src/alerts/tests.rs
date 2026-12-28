@@ -44,6 +44,14 @@ fn edit(state: &mut State, change: impl FnOnce(&mut Draft)) {
 }
 
 #[test]
+fn a_new_alert_sounds_the_default_clip_cut() {
+    let state = opened_draft();
+    let cue = state.draft().unwrap().spec.notification.cue();
+    let clip = sound::AlertSound::from_token("short-beep").unwrap();
+    assert_eq!(cue, Some(sound::Cue::cut_after(clip, 2)));
+}
+
+#[test]
 fn alert_editor_workflows() {
     let book = AlertBook::default();
     let mut state = opened_draft();

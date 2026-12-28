@@ -222,8 +222,8 @@ fn alert_target_kind_names_every_addressable_tool() {
     }
 }
 
-/// The alarm clock sits on the drawing, inside the chart, clear of the grab
-/// points.
+/// The alarm clock sits on the drawing, inside the chart, with a gap to the
+/// right border and to the grab points.
 #[test]
 fn the_alarm_mark_sits_on_the_drawing_and_clear_of_its_handles() {
     let area = PxRect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 300.0));
@@ -232,37 +232,43 @@ fn the_alarm_mark_sits_on_the_drawing_and_clear_of_its_handles() {
             "level",
             "horizontal-line",
             &[(100.0, 50.0)][..],
-            Some((391.0, 50.0)),
+            Some((385.0, 50.0)),
         ),
         (
             "level, anchor at the end",
             "horizontal-line",
             &[(390.0, 50.0)],
-            Some((375.0, 50.0)),
+            Some((371.0, 50.0)),
         ),
         (
             "falling segment",
             "trend-line",
             &[(100.0, 100.0), (200.0, 200.0)],
-            Some((185.0, 185.0)),
+            Some((181.0, 181.0)),
         ),
         (
             "ray to the edge",
             "ray",
             &[(100.0, 100.0), (200.0, 100.0)],
-            Some((391.0, 100.0)),
+            Some((385.0, 100.0)),
         ),
         (
             "past the axis",
             "trend-line",
             &[(300.0, 100.0), (600.0, 100.0)],
-            Some((391.0, 100.0)),
+            Some((385.0, 100.0)),
         ),
         (
             "rectangle top",
             "rectangle",
             &[(100.0, 200.0), (300.0, 80.0)],
-            Some((285.0, 80.0)),
+            Some((281.0, 80.0)),
+        ),
+        (
+            "channel",
+            "parallel-channel",
+            &[(100.0, 100.0), (300.0, 100.0), (200.0, 60.0)],
+            Some((281.0, 100.0)),
         ),
         ("off screen", "horizontal-line", &[(100.0, 900.0)], None),
         (

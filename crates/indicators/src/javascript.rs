@@ -223,6 +223,10 @@ pub const TEMPLATES: [(&str, &str); 3] = [
 /// The template of a `lock()`, which no place that takes [`TEMPLATES`] loads.
 pub const LOCK_TEMPLATE: &str = include_str!("javascript/templates/lock.js");
 
+/// A lock to count as it stands: an entry's risk to the extreme of the last
+/// candles, in the total with what is held and resting.
+pub const ENTRY_RISK_LOCK: &str = include_str!("javascript/templates/entry_risk.js");
+
 /// One loaded script and its window.
 pub struct JsScript {
     runtime: &'static dyn ScriptRuntime,
