@@ -223,12 +223,14 @@ const EXITS: [(&str, Door); 10] = [
         )
     }),
     ("a close", |account| {
-        let went = !account.close_position().is_empty();
-        toasted(account, went)
+        let _ = account.close_position();
+        account.on_trade(&print(3, 100));
+        toasted(account, held(account) == 0)
     }),
     ("a flatten", |account| {
-        let went = !account.flatten().is_empty();
-        toasted(account, went)
+        let _ = account.flatten();
+        account.on_trade(&print(3, 100));
+        toasted(account, held(account) == 0)
     }),
     ("a cancel", |account| {
         let went = !account.cancel_order(working(account)).is_empty();
@@ -328,14 +330,9 @@ fn the_order_told_is_the_one_the_trading_lock_let_go() {
     rules.max_size.contracts = Decimal::from(3);
     let (mut account, _) = account_under(&dir, rules);
     let locks = beside(&mut account, Ok(Answer::Pass));
-    let five = OrderIntent::market(Side::Buy, Decimal::from(5)).with_bracket(rungs(&[
-        None,
-        None,
-        Some(90),
-        Some(91),
-        Some(92),
-    ]));
-    account.try_place_intent(five).expect("it goes trimmed");
+    let stops = [None, Some(90), Some(91), Some(92)];
+    let four = OrderIntent::market(Side::Buy, Decimal::from(4)).with_bracket(rungs(&stops));
+    account.try_place_intent(four).expect("it goes trimmed");
     let asked = locks.asked.borrow();
     let (Ask::Entry(entry), order) = &asked[0] else {
         panic!("{asked:?}")
@@ -344,18 +341,17 @@ fn the_order_told_is_the_one_the_trading_lock_let_go() {
     assert_eq!(entry.stop_points, Some(Decimal::TEN));
     assert_eq!(
         (order.asked, order.admitted),
-        (Decimal::from(5), Decimal::from(3))
+        (Decimal::from(4), Decimal::from(3))
     );
-    assert_eq!(order.bracket.parts().count(), 3, "the bare ones are gone");
+    assert_eq!(order.bracket.parts().count(), 3, "the bare one is gone");
     assert_eq!(*locks.told.borrow(), [(order.id, "sent 3 1".to_owned())]);
 }
 
 #[test]
 fn a_trim_keeps_the_stops_and_is_judged_again() {
-    // Six asked, a bare contract first; the trading lock leaves `native`, the
+    // Four asked, a bare contract first; the trading lock leaves `native`, the
     // locks beside it `to`, and `rests` are the stops that go with it.
-    let cases: [(i64, i64, &[i64]); 3] =
-        [(6, 4, &[92, 93, 94, 95]), (5, 2, &[94, 95]), (3, 1, &[95])];
+    let cases: [(i64, i64, &[i64]); 3] = [(4, 3, &[93, 94, 95]), (3, 2, &[94, 95]), (3, 1, &[95])];
     for (native, to, rests) in cases {
         let dir = ScratchDir::new("order-locks-trim");
         let mut rules = LockRules::default();
@@ -363,9 +359,9 @@ fn a_trim_keeps_the_stops_and_is_judged_again() {
         rules.max_size.contracts = Decimal::from(native);
         let (mut account, _) = account_under(&dir, rules);
         let _locks = beside(&mut account, trim(to));
-        let stops = [None, Some(91), Some(92), Some(93), Some(94), Some(95)];
-        let six = OrderIntent::market(Side::Buy, Decimal::from(6)).with_bracket(rungs(&stops));
-        account.try_place_intent(six).expect("it goes trimmed");
+        let stops = [None, Some(93), Some(94), Some(95)];
+        let four = OrderIntent::market(Side::Buy, Decimal::from(4)).with_bracket(rungs(&stops));
+        account.try_place_intent(four).expect("it goes trimmed");
         let toast = account.take_toast().unwrap_or_default();
         assert_eq!(toast, format!("SIM: only {to}"));
         account.on_trade(&print(1, 100));

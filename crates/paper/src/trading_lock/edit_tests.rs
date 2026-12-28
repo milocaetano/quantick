@@ -565,7 +565,11 @@ fn an_edit_is_todays_only_on_a_dated_quiet_day_with_a_seat() {
     assert_eq!(lock.edit_day(), day(false), "nobody told what it holds");
     let _seat = seated(&lock, Seat::Flat);
     assert_eq!(lock.edit_day(), day(true));
-    lock.lock_now(Route::Sim).expect("a date is told");
+    let market = RouteAsset {
+        route: Route::Sim,
+        asset: "WIN",
+    };
+    lock.lock_now(market).expect("a date is told");
     assert_eq!(lock.edit_day(), day(false), "locked");
     lock.tell(OPEN_MS, tomorrow(), ClockTime::hm(9, 0));
     let next = lock.edit_day();
