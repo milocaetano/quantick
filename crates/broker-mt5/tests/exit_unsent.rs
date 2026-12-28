@@ -1,5 +1,5 @@
 //! An exit that was refused, dropped by the broker or ended unsent stands in the
-//! Trading panel until the trader presses again or acknowledges it.
+//! Trading panel until the trader acknowledges it or a later exit is carried out.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
@@ -231,6 +231,30 @@ fn a_close_refused_after_a_refused_flatten_still_says_that_the_stop_may_be_gone(
     let report = desk.venue.reconcile();
     let line = report.unacked().next().unwrap().to_string();
     assert!(line.contains("may have no stop now"), "{line}");
+}
+
+/// A Close refused on one symbol, a flatten on the next: the first line does not
+/// take over that orders were cancelled.
+#[test]
+fn a_flatten_on_another_symbol_does_not_change_the_line() {
+    let mut desk = Desk::new(false);
+    desk.finds_nothing = true;
+    let events = desk.venue.close(CloseAmount::All);
+    desk.said.extend(events);
+    desk.answer();
+    desk.finds_nothing = false;
+    let events = desk.venue.set_symbol("WDOF27");
+    desk.said.extend(events);
+    desk.answer();
+    let mut other = Snapshot::new().position(position(88, "buy", 2, 5_000, MAGIC));
+    other.symbol = "WDOF27".to_owned();
+    desk.read(&other);
+    desk.flatten(true);
+    assert_eq!(desk.closed(), [(77, "2"), (88, "2")]);
+    let report = desk.venue.reconcile();
+    let line = report.unacked().find(|m| m.is_unsent());
+    let line = line.expect("still there").to_string();
+    assert!(!line.contains("may have no stop now"), "{line}");
 }
 
 /// Accepted, and dropped by the broker: the line says so, and that the stop a
