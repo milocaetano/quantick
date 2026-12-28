@@ -132,8 +132,8 @@ fn left(strip: &Strip) -> Option<u64> {
 #[test]
 fn a_question_stands_for_its_seconds_with_its_message_and_runs_out_once() {
     let mut strip = Strip::new();
-    strip.say(Block, "three losses");
     assert!(ask(&mut strip, "a.js"));
+    strip.say(Block, "three losses");
     assert_eq!(left(&strip), Some(30));
     assert_eq!(ended(&mut strip, 29), None);
     assert_eq!(left(&strip), Some(1));
@@ -144,16 +144,51 @@ fn a_question_stands_for_its_seconds_with_its_message_and_runs_out_once() {
 }
 
 #[test]
+fn the_sentence_said_with_a_question_stands_above_it_and_another_for_its_eight_seconds() {
+    let mut strip = Strip::new();
+    strip.say(Block, "too big");
+    strip.at(3);
+    assert!(ask(&mut strip, "a.js"));
+    strip.say(Warn, "two losses");
+    assert_eq!(strip.at(4), Some(("two losses", 1, 3_000)));
+    strip.say(Block, "too far");
+    assert_eq!(strip.at(5), Some(("too far", 1, 4_000)));
+    assert_eq!(strip.at(12), Some(("two losses", 1, 3_000)));
+    strip.say(Warn, "two losses");
+    assert_eq!(strip.at(32), Some(("two losses", 2, 12_000)));
+    assert_eq!(ended(&mut strip, 33).as_deref(), Some("a.js"));
+    assert_eq!(strip.at(33), None);
+}
+
+#[test]
+fn an_answer_leaves_the_sentence_the_rest_of_its_time() {
+    let mut strip = Strip::new();
+    strip.say(Warn, "two losses");
+    strip.at(2);
+    assert!(ask(&mut strip, "a.js"));
+    strip.say(Warn, "two losses");
+    strip.at(4);
+    assert!(strip.notices.take_question("pause", "WINX").is_some());
+    assert_eq!(strip.at(9), Some(("two losses", 2, 2_000)));
+    assert_eq!(strip.at(10), None);
+}
+
+#[test]
 fn one_question_stands_and_the_same_one_waits_a_minute() {
     let mut strip = Strip::new();
     assert!(ask(&mut strip, "a.js"));
     assert!(!ask(&mut strip, "b.js"), "one at a time");
-    let (asked, day) = strip.notices.take_question("pause").expect("it stands");
+    let (asked, day) = strip
+        .notices
+        .take_question("pause", "WINX")
+        .expect("it stands");
     assert!(asked.by == "a.js" && day.same(&strip.day));
-    assert!(strip.notices.take_question("pause").is_none(), "once");
+    let mut take = |id, symbol| strip.notices.take_question(id, symbol).is_some();
+    assert!(!take("pause", "WINX"), "once");
     assert!(ask(&mut strip, "b.js"), "another lock's");
-    assert!(strip.notices.take_question("other").is_none());
-    assert!(strip.notices.take_question("pause").is_some());
+    let mut take = |id, symbol| strip.notices.take_question(id, symbol).is_some();
+    assert!(!take("other", "WINX") && !take("pause", "WDOX"));
+    assert!(take("pause", "WINX"));
     assert_eq!(ended(&mut strip, 59), None);
     assert!(!ask(&mut strip, "a.js"), "asked 59 s ago");
     assert_eq!(ended(&mut strip, 60), None);

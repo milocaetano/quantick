@@ -381,7 +381,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     ///
     /// No such question stands, or the day cannot be locked; nothing changed then.
     pub fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
-        let Some((asked, day)) = self.notices.take_question(id) else {
+        let symbol = self.core().symbol().to_owned();
+        let Some((asked, day)) = self.notices.take_question(id, &symbol) else {
             return Err(PaperError::refused(format!(
                 "no lock asks '{id}' on this chart now"
             )));

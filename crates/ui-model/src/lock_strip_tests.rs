@@ -149,14 +149,20 @@ fn a_question_has_two_buttons_inside_the_card_and_says_what_a_yes_does() {
             ..Around::default()
         };
         let laid = strip.scene(&around, theme, &FixedMeasure).expect("a pane");
-        let yes = if broker {
-            "Pause (simulator only)"
+        let note = "30 s · Pause: no new entries for 15 min";
+        let (yes, note) = if broker {
+            ("Pause (simulator only)", format!("Simulator only · {note}"))
         } else {
-            "Pause"
+            ("Pause", note.to_owned())
         };
         let said: Vec<_> = texts(&laid.prims).collect();
-        let note = "30 s · Pause: no new entries for 15 min";
-        for words in ["LOCK SCRIPT", "Pause for 15 minutes?", note, yes, "Not now"] {
+        for words in [
+            "LOCK SCRIPT",
+            "Pause for 15 minutes?",
+            &note,
+            yes,
+            "Not now",
+        ] {
             assert!(said.contains(&words), "{words}: {said:?}");
         }
         let [left, top, right, bottom] = laid.card;

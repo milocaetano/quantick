@@ -12,7 +12,9 @@
 //!   each level waits, the strongest shows first.
 //! - **One question at a time**, for as long as it says. Another is not asked
 //!   while one stands, nor is the same one of the same lock within
-//!   [`ASK_AGAIN_AFTER`]. Out of time, seen or not, it counts as a no. The message beside it stays as long as it does.
+//!   [`ASK_AGAIN_AFTER`]. Out of time, seen or not, it counts as a no.
+//!   The message said with it stands above it as long as it does, whatever stood
+//!   there; another shows in its place for [`MESSAGE_FOR`].
 //! - **About one market on one lock's day**: on another, everything is forgotten,
 //!   and a question that stood was not answered.
 //!
@@ -60,13 +62,17 @@ struct Standing {
     until: Instant,
     /// The day of the lock that asked.
     day: LockHandle,
+    asked: Instant,
+    /// The message said with it.
+    said: Option<Said>,
 }
 
 impl LockNotices {
     /// The message to show now.
     #[must_use]
     pub fn message(&self) -> Option<&Said> {
-        self.shown.as_ref().map(|(said, _)| said)
+        let own = || self.question.as_ref()?.said.as_ref();
+        self.shown.as_ref().map(|(said, _)| said).or_else(own)
     }
 
     /// The question that stands, and the whole seconds left to answer it.
@@ -107,13 +113,13 @@ impl LockNotices {
             .as_ref()
             .is_some_and(|asked| asked.until <= now)
         {
-            ended = self.question.take();
+            ended = self.end_question();
         }
         let over = |at| since(at) >= MESSAGE_FOR;
-        if self.question.is_none() && self.shown.as_ref().is_some_and(|(_, at)| over(*at)) {
+        if self.shown.as_ref().is_some_and(|(_, at)| over(*at)) {
             self.shown = None;
         }
-        if self.shown.is_none() {
+        if self.shown.is_none() && self.question.is_none() {
             let next = self.waiting.iter().enumerate();
             let next = next.max_by_key(|(_, said)| said.message.level);
             if let Some(at) = next.map(|(at, _)| at) {
@@ -136,16 +142,29 @@ impl LockNotices {
         self.question = Some(Standing {
             until: now + Duration::from_secs(asks.seconds.into()),
             day: day.clone(),
+            asked: now,
+            said: None,
             asks,
         });
         true
     }
 
-    /// Take the question `id`, which the trader answered, and the day it was asked
-    /// on; `None` when it does not stand, or no longer.
-    pub fn take_question(&mut self, id: &str) -> Option<(YesNo, LockHandle)> {
-        let asked = self.question.take_if(|asked| asked.asks.id == id)?;
+    /// Take the question `id`, which the trader of `symbol` answered, and the day it
+    /// was asked on; `None` when it does not stand, or no longer.
+    pub fn take_question(&mut self, id: &str, symbol: &str) -> Option<(YesNo, LockHandle)> {
+        let (about, _) = self.about.as_ref()?;
+        let stands = self.question.as_ref()?.asks.id == id && about == symbol;
+        let asked = stands.then(|| self.end_question())??;
         Some((asked.asks, asked.day))
+    }
+
+    /// The question leaves; the message said with it gets the rest of its time.
+    fn end_question(&mut self) -> Option<Standing> {
+        let mut asked = self.question.take()?;
+        if self.shown.is_none() {
+            self.shown = asked.said.take().map(|said| (said, asked.asked));
+        }
+        Some(asked)
     }
 
     /// `message` was said at `now`, which is `at_ms`. Call [`Self::tick`] first.
@@ -156,6 +175,17 @@ impl LockNotices {
             times: 1,
             at_ms,
         };
+        if let Some(asked) = &mut self.question {
+            let again = |own: &Said| own.message == said.message;
+            let repeats = asked.said.as_ref().is_some_and(again);
+            if repeats || (asked.said.is_none() && asked.asked == now) {
+                let before = self.shown.take().map(|(before, _)| before);
+                let own = asked.said.take().or(before).filter(again);
+                said.times += own.map_or(0, |own| own.times);
+                asked.said = Some(said);
+                return;
+            }
+        }
         match &mut self.shown {
             Some((shown, since)) if shown.message == said.message => {
                 (shown.times, shown.at_ms, *since) = (shown.times + 1, at_ms, now);

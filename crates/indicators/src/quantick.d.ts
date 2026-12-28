@@ -520,8 +520,8 @@ type LockAnswer =
  *
  * It is asked when its lock counts and its sentence is the one shown: of several
  * locks that refuse, the first one's; of several that warn, the first that asks.
- * One question stands at a time, and the same `id` of the same lock is asked at
- * most once a minute; one not asked leaves no answer. Asked before any order
+ * On one chart one question stands at a time, and the same `id` of the same lock
+ * is asked at most once a minute; one not asked leaves no answer. Asked before any order
  * (`"standing"`) or about a strategy's order, it is left out. All six fields are
  * needed, and a wrong one is a fault, not an answer.
  */
