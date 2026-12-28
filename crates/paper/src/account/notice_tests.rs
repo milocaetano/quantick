@@ -84,6 +84,7 @@ fn refusals() -> Vec<RejectReason> {
         RejectReason::CancelAtOnWrongSide(Side::Buy),
         RejectReason::StopLossOnWrongSide(Side::Buy),
         RejectReason::TakeProfitOnWrongSide(Side::Buy),
+        RejectReason::LadderWithoutStop,
         RejectReason::NoPosition,
         RejectReason::UnknownOrder(OrderId(1)),
         RejectReason::Venue {

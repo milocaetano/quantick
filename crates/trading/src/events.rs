@@ -189,6 +189,8 @@ pub enum RejectReason {
     StopLossOnWrongSide(Side),
     /// A take profit on the losing side of the reference price.
     TakeProfitOnWrongSide(Side),
+    /// An add's ladder has targets alone, and would replace working stops.
+    LadderWithoutStop,
     /// Close or bracket command with no open position.
     NoPosition,
     /// The order id does not name a pending order (it may have filled).
@@ -321,6 +323,10 @@ impl std::fmt::Display for RejectReason {
                     "a short's take profit must sit below the price it targets - above it, it would exit instantly"
                 )
             }
+            Self::LadderWithoutStop => write!(
+                f,
+                "the added order's targets: they came without a stop and would have removed the stops working now"
+            ),
             Self::NoPosition => write!(f, "there is no open position"),
             Self::UnknownOrder(id) => {
                 write!(
@@ -380,7 +386,8 @@ pub enum VenueEvent {
     /// An attached protective price was dropped at fill time: the market
     /// moved past it between the command and the fill, and a level that
     /// would exit instantly with a lying label is dropped and reported —
-    /// never silently kept.
+    /// never silently kept. Also a ladder of targets that would have
+    /// removed the stops of the position it adds to.
     BracketDropped { reason: RejectReason },
     /// Something the venue reports that is no order's fate: its link, its
     /// account, an acknowledgement, what a reset left alone.

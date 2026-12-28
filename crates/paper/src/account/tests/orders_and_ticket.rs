@@ -126,3 +126,29 @@ fn a_target_alone_never_removes_the_stops_of_a_ladder() {
         }
     }
 }
+
+/// A plain stop on the position and an add's ladder of targets beside it: the
+/// target is refused there too.
+#[test]
+fn a_target_alone_never_removes_the_stop_beside_a_ladder() {
+    let dir = ScratchDir::new("account-ladder-beside");
+    let mut account = account(&dir, "LEGX");
+    account.seed(&print(0, 100));
+    let part = |target: i64| quantick_trading::ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: None,
+        take_profit: Some(Decimal::from(target)),
+    };
+    let targets = Bracket::ladder(&[part(120), part(125)]).expect("two parts");
+    let stop = Some(Decimal::from(90));
+    for bracket in [Bracket::whole(stop, None), targets] {
+        let two = OrderIntent::market(Side::Buy, Decimal::from(2));
+        account.place_intent(two.with_bracket(bracket));
+        account.on_trade(&print(1, 100));
+    }
+    let owner = quantick_trading::BracketTarget::Position;
+    account.amend_leg(owner, Leg::TakeProfit, Some(Decimal::from(130)));
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(toast.contains("would remove its stops"), "{toast}");
+    assert_eq!(account.venue.position().expect("long").stop_loss, stop);
+}

@@ -289,8 +289,15 @@ impl Simulator {
                 // A bracketed add re-protects the whole position: a ladder's
                 // parts are slices of one entry, and old legs left beside
                 // new ones would protect some quantity twice and some not at
-                // all. An add carrying no ladder leaves the legs alone.
-                if bracket.is_laddered() {
+                // all. An add carrying no ladder leaves the legs alone, and so
+                // does one whose ladder would take working stops away.
+                let stopless = bracket.parts().all(|part| part.stop_loss.is_none());
+                let guarded = (self.resting.iter()).any(|leg| leg.role == OrderRole::StopLoss);
+                if bracket.is_laddered() && stopless && guarded {
+                    events.push(VenueEvent::BracketDropped {
+                        reason: RejectReason::LadderWithoutStop,
+                    });
+                } else if bracket.is_laddered() {
                     self.sweep_protective(CancelReason::BracketReplaced, events);
                     self.install_protection(order.side, open, print.timestamp_ms, bracket, events);
                 }

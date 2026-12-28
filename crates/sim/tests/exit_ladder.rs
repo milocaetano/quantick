@@ -14,7 +14,8 @@
 use quantick_engine::{Side, Trade};
 use quantick_sim::Simulator;
 use quantick_trading::{
-    Bracket, CancelReason, Command, ExitPart, Fill, FillRole, Order, OrderId, OrderRole, VenueEvent,
+    Bracket, CancelReason, Command, ExitPart, Fill, FillRole, Order, OrderId, OrderRole,
+    RejectReason, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -376,6 +377,14 @@ fn one_print_leaves_no_leg_of_a_position_it_ended() {
             bracket,
         });
     }
+    fn targets_alone() -> Bracket {
+        let part = |target| ExitPart {
+            quantity: Some(dec(1)),
+            take_profit: Some(dec(target)),
+            stop_loss: None,
+        };
+        Bracket::ladder(&[part(5020), part(5030)]).expect("two parts")
+    }
     fn limit(sim: &mut Simulator, side: Side, quantity: i64, bracket: Bracket) {
         sim.apply(Command::PlaceLimit {
             side,
@@ -388,7 +397,7 @@ fn one_print_leaves_no_leg_of_a_position_it_ended() {
     }
     // The orders beside a laddered long of 2 at 4990, the print, what is open
     // after it, and the contracts its stops cover.
-    let cases: [(&str, Act, i64, Side, i64, i64); 5] = [
+    let cases: [(&str, Act, i64, Side, i64, i64); 7] = [
         (
             "a close, then a sell at market",
             |sim| {
@@ -428,6 +437,22 @@ fn one_print_leaves_no_leg_of_a_position_it_ended() {
             3,
         ),
         (
+            "a resting add with targets alone",
+            |sim| limit(sim, Side::Buy, 1, targets_alone()),
+            4987,
+            Side::Buy,
+            3,
+            2,
+        ),
+        (
+            "a market add with targets alone",
+            |sim| market(sim, Side::Buy, 1, targets_alone()),
+            4990,
+            Side::Buy,
+            3,
+            2,
+        ),
+        (
             "a resting add without one",
             |sim| limit(sim, Side::Buy, 1, Bracket::none()),
             4987,
@@ -441,7 +466,11 @@ fn one_print_leaves_no_leg_of_a_position_it_ended() {
         place_laddered_entry(&mut sim);
         sim.on_trade(&print(1, 4990));
         act(&mut sim);
-        sim.on_trade(&print(2, price));
+        let events = sim.on_trade(&print(2, price));
+        let dropped = events.contains(&VenueEvent::BracketDropped {
+            reason: RejectReason::LadderWithoutStop,
+        });
+        assert_eq!(dropped, name.ends_with("targets alone"), "{name}");
         let open = sim.position().map(|open| (open.side, open.quantity));
         assert_eq!(open, Some((side, dec(quantity))), "{name}");
         let legs = protective(&sim);

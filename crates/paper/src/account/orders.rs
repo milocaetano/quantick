@@ -307,15 +307,17 @@ impl PaperAccount {
     }
 
     /// Set or clear one protective leg, keeping the other. A ladder has no one
-    /// stop to keep, so its target is refused aloud while it has any.
+    /// stop to keep, so its target is refused aloud while there is any, a stop
+    /// for the whole position beside the ladder included.
     pub fn amend_leg(&mut self, owner: BracketTarget, leg: Leg, level: Option<Decimal>) {
         let Some((.., bracket, _)) = self.bracket_owner(owner) else {
             return;
         };
-        if leg == Leg::TakeProfit
-            && bracket.is_laddered()
-            && bracket.parts().any(|part| part.stop_loss.is_some())
-        {
+        let beside = (owner == BracketTarget::Position)
+            .then(|| self.venue.position()?.stop_loss)
+            .flatten();
+        let stopped = beside.is_some() || bracket.parts().any(|part| part.stop_loss.is_some());
+        if leg == Leg::TakeProfit && bracket.is_laddered() && stopped {
             let word = self.route_kind().word();
             self.set_toast(format!("{word}: {TARGET_KEEPS_STOPS}"));
             return;
