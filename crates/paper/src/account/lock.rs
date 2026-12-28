@@ -239,18 +239,23 @@ impl PaperAccount {
     /// what is left of it once every close on its way and every order on that
     /// side already working or in flight — `except` the one being judged — has
     /// filled. The position's own stops and targets are not ahead of it: they
-    /// close, never open, and moving one never grows. An unknown size is
-    /// treated as growing.
+    /// close, never open, and moving one never grows. One that is `flat_only`
+    /// never reduces: it waits for the position to go, and then opens. An
+    /// unknown size is treated as growing.
     #[must_use]
     pub fn grows_exposure(
         &self,
         side: Side,
         quantity: Option<Decimal>,
         except: Option<OrderId>,
+        flat_only: bool,
     ) -> bool {
         let (Some(open), Some(quantity)) = (self.venue().position(), quantity) else {
             return true;
         };
+        if flat_only {
+            return true;
+        }
         let mut legs = (self.venue().working_orders().iter()).filter(|order| order.is_protective());
         !legs.any(|leg| Some(leg.id) == except)
             && (open.side == side || quantity + self.pending(side, except) > self.kept(open))
@@ -275,7 +280,8 @@ impl PaperAccount {
         let mut admit = self.judge_new(side, quantity, reference, bracket, flat_only)?;
         let sizes = (quantity, admit.quantity);
         let bracket = &admit.protection(side, bracket);
-        admit.question = self.lock_question(QuestionKind::Entry, side, sizes, reference, bracket);
+        let kind = QuestionKind::Entry;
+        admit.question = self.lock_question(kind, side, sizes, reference, bracket, flat_only);
         Ok(admit)
     }
 
@@ -358,6 +364,7 @@ impl PaperAccount {
                     (order.quantity, admit.quantity),
                     price,
                     &order.bracket,
+                    order.flat_only,
                 );
                 Ok(admit)
             }
@@ -392,6 +399,7 @@ impl PaperAccount {
                 (leg.quantity, leg.quantity),
                 open.avg_price,
                 &bracket,
+                false,
             )
         });
         Ok(admit)
@@ -410,16 +418,19 @@ impl PaperAccount {
             exposure: open.quantity,
             stop_points,
         };
+        let own = self.open_points().unwrap_or_default();
         gate(
             open.quantity,
-            lock.judge_stop(self.lock_at(), &entry, stop_points),
+            lock.judge_stop(self.lock_at(), &entry, stop_points, own),
         )
     }
 
     /// The lock's word on giving working order `id` `bracket`: when it
     /// grows exposure and the edit loosens its stop ([`loosens`]), the new
-    /// stop judged by the stop rules alone at the order's size. A tighter
-    /// stop, a stop where there was none, and a target never ask.
+    /// stop judged by the stop rules alone at the order's size. One without a
+    /// stop is judged as if it had the one its fill would replace
+    /// ([`Self::stop_beside`]). A tighter stop, a stop where there was none, and
+    /// a target never ask.
     pub(super) fn lock_rebracket(&self, id: OrderId, bracket: &Bracket) -> LockGate {
         let orders = self.venue().working_orders();
         let Some(order) = orders.iter().find(|order| order.id == id) else {
@@ -429,18 +440,29 @@ impl PaperAccount {
         let reference = (order.price)
             .or_else(|| self.mark_price())
             .unwrap_or_default();
-        let away = Away::Around(reference);
-        if !loosens(&order.bracket, bracket, away, order.quantity) {
+        // Without a stop of its own it fills under the one beside it.
+        let beside = (order.bracket.parts().all(|part| part.stop_loss.is_none()))
+            .then(|| self.stop_beside(id, order.side, reference))
+            .flatten()
+            .filter(|_| bracket.parts().any(|part| part.stop_loss.is_some()));
+        let (from, away) = match beside {
+            None => (order.bracket, Away::Around(reference)),
+            Some(_) => (
+                Bracket::whole(beside, None),
+                Away::Losing(order.side, reference),
+            ),
+        };
+        if !loosens(&from, bracket, away, order.quantity) {
             return Ok(Admit::whole(order.quantity));
         }
-        let kept = !strips(&order.bracket, bracket, order.quantity);
+        let kept = !strips(&from, bracket, order.quantity);
         let farthest = reach(bracket, away).filter(|_| kept);
         let stop = stop_points(bracket, Away::Around(reference));
         let entry = self.growing_entry(order.side, order.quantity, Some(id), stop, order.flat_only);
         let mut admit = match entry {
             Some((lock, entry)) => gate(
                 order.quantity,
-                lock.judge_stop(self.lock_at(), &entry, farthest),
+                lock.judge_stop(self.lock_at(), &entry, farthest, Decimal::ZERO),
             )?,
             None => Admit::whole(order.quantity),
         };
@@ -450,8 +472,31 @@ impl PaperAccount {
             (order.quantity, admit.quantity),
             reference,
             bracket,
+            order.flat_only,
         );
         Ok(admit)
+    }
+
+    /// The farthest stop on the loss side of `reference` that a fill of entry
+    /// `id` on `side` would replace: of the open position there, or of another
+    /// entry there that may fill before it.
+    fn stop_beside(&self, id: OrderId, side: Side, reference: Decimal) -> Option<Decimal> {
+        let held = (self.venue().position()).filter(|open| open.side == side);
+        let entries = self.entries(side, Some(id));
+        let parts = entries.iter().flat_map(|order| order.bracket.parts());
+        (held.and_then(|open| self.held_stop(open)).into_iter())
+            .chain(parts.filter_map(|part| part.stop_loss))
+            .max_by_key(|stop| Away::Losing(side, reference).of(*stop))
+    }
+
+    /// The stop that guards `open`: a whole one the position holds covers every
+    /// rung; without one, the farthest rung is, however many there are.
+    fn held_stop(&self, open: &Position) -> Option<Decimal> {
+        let away = Away::Losing(open.side, open.avg_price);
+        let legs = self.venue().working_orders().iter();
+        let stops = legs.filter(|leg| leg.role == OrderRole::StopLoss);
+        let farthest = (stops.filter_map(|leg| leg.price)).max_by_key(|stop| away.of(*stop));
+        open.stop_loss.or(farthest)
     }
 
     /// The lock's word on giving the open position the stop of `bracket`:
@@ -466,12 +511,7 @@ impl PaperAccount {
             return Ok(Admit::whole(Decimal::ZERO));
         };
         let away = Away::Losing(open.side, open.avg_price);
-        // A whole stop the position holds covers every rung; without one, the
-        // farthest rung is what guards it, however many there are.
-        let legs = self.venue().working_orders().iter();
-        let stops = legs.filter(|leg| leg.role == OrderRole::StopLoss);
-        let farthest = (stops.filter_map(|leg| leg.price)).max_by_key(|stop| away.of(*stop));
-        let from = Bracket::whole(open.stop_loss.or(farthest), None);
+        let from = Bracket::whole(self.held_stop(open), None);
         let to = Bracket::whole(bracket.stop_loss(), None);
         if !loosens(&from, &to, away, open.quantity) {
             return Ok(Admit::whole(open.quantity));
@@ -483,6 +523,7 @@ impl PaperAccount {
             (open.quantity, open.quantity),
             open.avg_price,
             bracket,
+            false,
         );
         Ok(admit)
     }
@@ -528,7 +569,7 @@ impl PaperAccount {
             };
             return Some((lock, entry));
         }
-        if !self.grows_exposure(side, Some(quantity), except) {
+        if !self.grows_exposure(side, Some(quantity), except, flat_only) {
             return None;
         }
         let held = open
@@ -604,6 +645,13 @@ impl PaperAccount {
     /// The quantity of every entry on `side` working or in flight, but
     /// `except`.
     pub(super) fn pending(&self, side: Side, except: Option<OrderId>) -> Decimal {
+        (self.entries(side, except).iter())
+            .map(|order| order.quantity)
+            .fold(Decimal::ZERO, Decimal::saturating_add)
+    }
+
+    /// Every entry on `side` working or in flight, but `except`.
+    fn entries(&self, side: Side, except: Option<OrderId>) -> Vec<&Order> {
         let venue = self.venue();
         let mut in_flight = Vec::new();
         venue.in_flight_entries(&mut in_flight);
@@ -613,8 +661,7 @@ impl PaperAccount {
         (venue.working_orders().iter().chain(in_flight))
             .filter(|order| !order.is_protective())
             .filter(|order| order.side == side && Some(order.id) != except)
-            .map(|order| order.quantity)
-            .fold(Decimal::ZERO, Decimal::saturating_add)
+            .collect()
     }
 }
 

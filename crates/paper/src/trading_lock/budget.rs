@@ -124,7 +124,8 @@ pub(super) fn judge_entry(
 /// rules alone, at its whole size. What stands against new entries and the size never ask,
 /// so a day locked by a pause or its loss judges the stop all the same.
 /// `farthest` is the farthest stop the edit leaves, `None` when it takes one
-/// off: that risks more than any distance, so a day limit answers it as it
+/// off, and `open` what is open beside the position the stop is of. Taken off
+/// risks more than any distance, so a day limit answers it as it
 /// answers one moved too far.
 pub(super) fn judge_stop(
     rules: &LockRules,

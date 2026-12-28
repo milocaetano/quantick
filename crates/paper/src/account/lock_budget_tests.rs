@@ -722,3 +722,6 @@ mod position_unknown_tests;
 
 #[path = "lock_question_tests.rs"]
 mod lock_question_tests;
+
+#[path = "lock_stop_edit_tests.rs"]
+mod lock_stop_edit_tests;

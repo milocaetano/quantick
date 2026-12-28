@@ -192,6 +192,31 @@ fn closes_either_side_of_an_account_change_name_their_own_account() {
     assert!(notices(&events).contains(&VenueNotice::AccountChanged));
 }
 
+/// MetaTrader reads a zero as "no stop", so none leaves this side: the stop
+/// held stays, on a long and a short, and an entry with one is not sent.
+#[test]
+fn a_stop_or_target_of_zero_is_refused_and_nothing_is_sent() {
+    let refused = vec![VenueEvent::Rejected(RejectReason::PriceNotPositive)];
+    let zero = Some(dec(0));
+    for side in ["buy", "sell"] {
+        let (mut venue, bridge) = connected();
+        let held = position(77, side, 1, 125_000, MAGIC);
+        bridge.push(&Snapshot::new().position(held).line());
+        venue.poll();
+        let _ = bridge.take_sent();
+        for bracket in [Bracket::whole(zero, None), Bracket::whole(None, zero)] {
+            let before = venue.position().cloned();
+            assert!(before.is_some(), "{side}: held");
+            let events = venue.amend_bracket(BracketTarget::Position, bracket);
+            assert_eq!(events, refused, "{side}");
+            assert_eq!(venue.position().cloned(), before, "{side}");
+            let entry = OrderIntent::market(Side::Buy, dec(1)).with_bracket(bracket);
+            assert_eq!(venue.submit(entry), refused, "{side}");
+        }
+        assert!(bridge.take_sent().is_empty(), "{side}: nothing is sent");
+    }
+}
+
 #[test]
 fn moving_the_stop_is_a_native_sltp_on_the_position() {
     let (mut venue, bridge) = long(1);

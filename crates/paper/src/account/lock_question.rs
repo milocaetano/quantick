@@ -12,7 +12,8 @@
 //! the entry and moved back short of it is not.
 //! A close, a cancel (of a ladder's own stop too), a tighter stop and an order
 //! that only reduces leave none; while a close is on its way or the venue is not
-//! known, an opposite order may open, and asks. A fact the account does not know
+//! known, an opposite order may open, and asks; one that fills only while flat
+//! always does. A fact the account does not know
 //! carries its reason ([`Unknown`]), never a zero or an empty list. Off until
 //! asked, and then nothing is built.
 
@@ -153,10 +154,12 @@ impl PaperAccount {
         (asked, admitted): (Decimal, Decimal),
         reference: Decimal,
         bracket: &Bracket,
+        flat_only: bool,
     ) -> Option<Box<LockQuestion>> {
         // On a chart standing by for a broker armed elsewhere no entry is sent.
+        let opens = flat_only || self.leaves_contracts_open(kind, side, admitted);
         let unsent = kind == QuestionKind::Entry && self.venue.standing_by().is_some();
-        if !self.lock_questions.on || unsent || !self.leaves_contracts_open(kind, side, admitted) {
+        if !self.lock_questions.on || unsent || !opens {
             return None;
         }
         let venue = self.venue();

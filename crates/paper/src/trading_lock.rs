@@ -728,13 +728,15 @@ impl TradingLock {
     /// its open position, is edited to, by the stop rules alone: an edit that
     /// loosens it.
     /// Nothing the day holds against new entries asks. `farthest` is the
-    /// farthest stop it leaves, `None` when it takes one off.
+    /// farthest stop it leaves, `None` when it takes one off. `own` is that
+    /// position's open points, which its stop would replace.
     #[must_use]
     pub fn judge_stop<'a>(
         &self,
         at: impl Into<RouteAsset<'a>>,
         entry: &Entry,
         farthest: Option<Decimal>,
+        own: Decimal,
     ) -> Answer {
         let at = at.into();
         let day = self.day.as_ref();
@@ -746,7 +748,7 @@ impl TradingLock {
         };
         let empty = RouteDay::default();
         let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
-        budget::judge_stop(rules, ledger, self.open_points(at), entry, farthest)
+        budget::judge_stop(rules, ledger, self.open_points(at) - own, entry, farthest)
     }
 
     /// The open points every seat on `at` last told, summed.
@@ -1064,7 +1066,11 @@ impl OrderGate for TradingLock {
         Ok(match &question.ask {
             Ask::Standing => self.judge(at, None),
             Ask::Entry(entry) => self.judge(at, Some(entry)),
-            Ask::LooserStop { entry, farthest } => self.judge_stop(at, entry, *farthest),
+            Ask::LooserStop {
+                entry,
+                farthest,
+                own,
+            } => self.judge_stop(at, entry, *farthest, *own),
         })
     }
 }
@@ -1152,9 +1158,14 @@ impl LockHandle {
         at: impl Into<RouteAsset<'a>>,
         entry: &Entry,
         farthest: Option<Decimal>,
+        own: Decimal,
     ) -> Answer {
-        let entry = *entry;
-        self.ask(at.into(), Ask::LooserStop { entry, farthest })
+        let ask = Ask::LooserStop {
+            entry: *entry,
+            farthest,
+            own,
+        };
+        self.ask(at.into(), ask)
     }
 
     /// [`TradingLock::report`].
