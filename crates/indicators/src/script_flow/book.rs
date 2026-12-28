@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::{BarFlow, Kind};
+use super::{BarFlow, BookEvents, EventsMissing, Kind};
 
 /// The most book facts a host keeps for the bars it replays into a script
 /// added later. Past it the oldest read `evicted` until a rebuild reads them
-/// again from the book.
+/// again from the book: their events first, then the rest.
 pub const MAX_KEPT_BOOK_BYTES: usize = 8 * 1024 * 1024;
 
 pub(super) const KIND: Kind = Kind {
@@ -176,6 +176,9 @@ pub struct ScriptBook {
     pub open: Option<BookSnapshot>,
     pub close: Option<BookSnapshot>,
     pub drops: Option<Vec<BookDrop>>,
+    /// The bar's events, or why they are not known. Never read by a script
+    /// that does not name `events`.
+    pub events: Result<Arc<BookEvents>, EventsMissing>,
     pub gaps: Vec<BookGap>,
     pub levels_truncated: bool,
     pub drops_truncated: bool,
@@ -194,6 +197,7 @@ impl ScriptBook {
             open: None,
             close: None,
             drops: None,
+            events: Err(EventsMissing::Book(state)),
             gaps: Vec::new(),
             levels_truncated: false,
             drops_truncated: false,
@@ -214,8 +218,25 @@ impl ScriptBook {
         }
     }
 
+    /// Say what the trade feed knows of the bar ([`BarFlow::gap`]): the book's
+    /// own record cannot tell a lost print from a quiet market, so its events
+    /// stand only where the feed lost none.
+    pub fn check_trade_feed(&mut self, gap: Option<bool>) {
+        match gap {
+            Some(false) => {}
+            Some(true) => self.events = Err(EventsMissing::TradesLost),
+            None => match self.events {
+                Ok(_) | Err(EventsMissing::Book(BookState::Pending)) => {
+                    self.events = Err(EventsMissing::TradesUnknown);
+                }
+                // The book's own reason is a known fact.
+                Err(_) => {}
+            },
+        }
+    }
+
     /// About how many bytes the host keeps for it.
-    fn bytes(&self) -> usize {
+    pub(super) fn bytes(&self) -> usize {
         let levels = |snapshot: &Option<BookSnapshot>| {
             snapshot
                 .as_ref()
@@ -225,6 +246,7 @@ impl ScriptBook {
         std::mem::size_of::<Self>()
             + (levels(&self.open) + levels(&self.close)) * std::mem::size_of::<BookLevel>()
             + drops * std::mem::size_of::<BookDrop>()
+            + self.events.as_ref().map_or(0, |events| events.bytes())
             + self.gaps.len() * std::mem::size_of::<BookGap>()
     }
 
@@ -271,16 +293,22 @@ impl ScriptBook {
             "gaps": gaps,
             "levelsTruncated": self.levels_truncated,
             "dropsTruncated": self.drops_truncated,
+            // `events` fills both for a script that names that kind.
             "events": Value::Null,
+            "eventsMissing": "not_named",
         })
     }
 }
 
-/// The book facts a host keeps under [`MAX_KEPT_BOOK_BYTES`], oldest dropped
-/// first: a running sum, so a bar costs the same however long the session.
+/// The book facts a host keeps under [`MAX_KEPT_BOOK_BYTES`]: a running sum,
+/// so a bar costs the same however long the session. The oldest events go
+/// first, and a whole book only once no events are left: it is dropped when it
+/// would be without them, whatever another script names.
 #[derive(Debug, Default)]
 pub(crate) struct KeptBooks {
     bytes: usize,
+    /// Every bar before it holds no events.
+    events_from: usize,
     /// Every bar before it holds no facts.
     from: usize,
 }
@@ -306,6 +334,15 @@ impl KeptBooks {
     }
 
     fn trim(&mut self, bars: &mut [impl AsMut<Book>]) {
+        while self.bytes > MAX_KEPT_BOOK_BYTES && self.events_from < bars.len() {
+            if let Book::Given(book) = bars[self.events_from].as_mut()
+                && let Ok(events) = &book.events
+            {
+                self.bytes = self.bytes.saturating_sub(events.bytes());
+                Arc::make_mut(book).events = Err(EventsMissing::Book(BookState::Evicted));
+            }
+            self.events_from += 1;
+        }
         while self.bytes > MAX_KEPT_BOOK_BYTES && self.from < bars.len() {
             let book = bars[self.from].as_mut();
             if let Book::Given(given) = book {

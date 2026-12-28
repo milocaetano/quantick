@@ -269,6 +269,11 @@ fn a_fault_names_its_line_and_the_chart_keeps_plotting() {
             "indicator('x');\nstate = () => 1;",
             "TypeError: state must stay JSON",
         ),
+        (
+            "unnamed.js",
+            "indicator('x');\nplot(book.events === null ? 0 : 1, 'x');",
+            "{ data: [\"book\"] }), or [\"events\"] for book.events",
+        ),
     ];
     let started = Instant::now();
     let views = run(&rows.map(|(name, text, _)| (name, text)));

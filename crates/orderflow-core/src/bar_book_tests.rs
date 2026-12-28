@@ -7,11 +7,11 @@ use super::*;
 use crate::capture::CaptureConfig;
 use crate::history::{LiquidityHistory, PRINTS_OFF};
 
-fn level(price: &str, quantity: &str) -> BookLevel {
+pub(super) fn level(price: &str, quantity: &str) -> BookLevel {
     BookLevel::new(dec(price), dec(quantity)).unwrap()
 }
 
-fn config() -> CaptureConfig {
+pub(super) fn config() -> CaptureConfig {
     CaptureConfig {
         price_grouping: Decimal::ONE,
         liquidity_correlation_ms: 10,
@@ -19,7 +19,7 @@ fn config() -> CaptureConfig {
     }
 }
 
-fn print(agg_id: u64, timestamp_ms: i64, price: &str, side: Side) -> Trade {
+pub(super) fn print(agg_id: u64, timestamp_ms: i64, price: &str, side: Side) -> Trade {
     Trade {
         agg_id,
         timestamp_ms,
@@ -29,7 +29,7 @@ fn print(agg_id: u64, timestamp_ms: i64, price: &str, side: Side) -> Trade {
     }
 }
 
-fn snapshot() -> BookSnapshot {
+pub(super) fn snapshot() -> BookSnapshot {
     BookSnapshot::new(
         10,
         vec![level("99", "2"), level("100", "3")],
@@ -40,7 +40,7 @@ fn snapshot() -> BookSnapshot {
 
 /// One stream's event, at its own event time.
 #[derive(Clone)]
-enum Event {
+pub(super) enum Event {
     Snapshot(i64),
     Depth(i64, BookDelta),
     Print(Trade),
@@ -49,7 +49,7 @@ enum Event {
 /// The depth stream: the snapshot at 100, then bid 100 falls 3 -> 1 at 200, ask
 /// 101 falls 4 -> 1 at 300, bid 99 grows 2 -> 8 at 400, and ask 110 (outside
 /// every span) appears at 700.
-fn depth() -> Vec<Event> {
+pub(super) fn depth() -> Vec<Event> {
     let delta = |id, bids, asks| BookDelta::new(id, id, bids, asks);
     vec![
         Event::Snapshot(100),
@@ -83,7 +83,7 @@ fn apply(history: &mut LiquidityHistory, event: &Event) {
 }
 
 /// `events` in the order given.
-fn history_of(events: &[Event]) -> LiquidityHistory {
+pub(super) fn history_of(events: &[Event]) -> LiquidityHistory {
     let mut history = LiquidityHistory::new(config());
     for event in events {
         apply(&mut history, event);
@@ -92,7 +92,7 @@ fn history_of(events: &[Event]) -> LiquidityHistory {
 }
 
 /// Depth first at each instant, then prints: the base fixture.
-fn history() -> LiquidityHistory {
+pub(super) fn history() -> LiquidityHistory {
     let mut events = depth();
     events.extend(prints());
     events.sort_by_key(|event| match event {
@@ -102,7 +102,7 @@ fn history() -> LiquidityHistory {
     history_of(&events)
 }
 
-fn span() -> std::ops::RangeInclusive<Decimal> {
+pub(super) fn span() -> std::ops::RangeInclusive<Decimal> {
     dec("99")..=dec("102")
 }
 
@@ -165,6 +165,7 @@ fn a_bar_whose_span_changed_is_observed_with_both_books_and_labelled_drops() {
                 ),
                 drop_at(300, "101", BookSide::Ask, "4", "1", DropEvidence::DepthOnly),
             ]),
+            events: None,
             gaps: Vec::new(),
             levels_truncated: false,
             drops_truncated: false,
@@ -226,6 +227,7 @@ fn a_gap_inside_the_bar_reads_gap_with_no_values() {
             open: None,
             close: None,
             drops: None,
+            events: None,
             gaps: vec![BarGap {
                 from_ms: 250,
                 to_ms: Some(320),
@@ -340,7 +342,7 @@ fn a_bar_is_final_only_once_both_streams_pass_its_close_plus_the_window() {
 
 /// Merge the two streams, each in its own time order, by `pattern`: true
 /// takes the next depth event, false the next print, the rest after.
-fn interleave(pattern: &[bool]) -> Vec<Event> {
+pub(super) fn interleave(pattern: &[bool]) -> Vec<Event> {
     let (mut depth, mut prints) = (depth().into_iter(), prints().into_iter());
     let mut events = Vec::new();
     for take_depth in pattern {

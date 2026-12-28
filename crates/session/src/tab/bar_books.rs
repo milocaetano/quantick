@@ -10,8 +10,9 @@ use crate::tab_shell::TabShell;
 impl<S: TabShell> Tab<S> {
     /// Join every pane's closed bars with their book facts: a pane holds its
     /// bars only while one of its scripts reads `book`, and one that starts
-    /// reading it replays its bars once to read them. While any script on the
-    /// tab reads the book, its tape records prints with every layer off.
+    /// reading it, or its events, replays its bars once to read them. While
+    /// any script on the tab reads the book, its tape records prints with
+    /// every layer off.
     pub(super) fn join_bar_books(&mut self, book_capture: bool) {
         let mut reads = false;
         let (mut asks, mut settle) = (Vec::new(), false);
@@ -21,11 +22,12 @@ impl<S: TabShell> Tab<S> {
             let mode = match (wants, book_capture) {
                 (false, _) => BookJoin::Off,
                 (true, false) => BookJoin::NoBook,
+                (true, true) if pane.indicators.reads("events") => BookJoin::AskEvents,
                 (true, true) => BookJoin::Ask,
             };
             let was = pane.indicator_worker.book_join();
             pane.indicator_worker.set_book_join(mode);
-            if was == BookJoin::Off && mode != BookJoin::Off {
+            if mode.replays_after(was) {
                 pane.replay_indicators();
             }
             asks.extend(pane.indicator_worker.take_book_asks());

@@ -73,8 +73,8 @@ declare const input: {
 
 // A script over bars.
 
-/** Order-flow data a script reads only once it names it in `data`. */
-type DataKind = "footprint" | "prints" | "book";
+/** Order-flow data a script reads only once it names it in `data`; `"events"` names `"book"` too. */
+type DataKind = "footprint" | "prints" | "book" | "events";
 
 /** What a new drawing does when its kind already holds 500: see `draw`. */
 type AtLimit = "refuse" | "replace_oldest";
@@ -222,6 +222,71 @@ type BookLevels = {
 };
 
 /**
+ * One entry of `book.events`. `tied` is `true` when the other stream has an
+ * event in the same millisecond: which came first is not known.
+ *
+ * A `"depth_change"` is a price bucket's new total: `price` is the bucket's
+ * lower edge, `size` is 0 only when the book reported it empty, and `null`
+ * with `leftView: true` when it slid out of a ladder that shows a limited
+ * number of levels, so what rests there is not known. In such a ladder a size
+ * can also appear only because its level came into view.
+ */
+type BookEvent =
+  | {
+      readonly time: number;
+      readonly stream: "trade";
+      readonly id: number;
+      readonly price: number;
+      readonly size: number;
+      readonly side: Side;
+      readonly tied: boolean;
+    }
+  | {
+      readonly time: number;
+      readonly stream: "depth_change";
+      readonly price: number;
+      readonly size: number | null;
+      readonly side: "bid" | "ask";
+      readonly leftView: boolean;
+      readonly tied: boolean;
+    };
+
+/**
+ * The bar's trades and recorded depth changes one by one, in its price range,
+ * with `data: ["events"]`.
+ *
+ * - **By time, never market order.** The two streams share no sequence
+ *   number, and some venues' depth is stamped on arrival. In one millisecond
+ *   trades come first, by id, then depth by side and price: a fixed order, not
+ *   what happened first.
+ * - **Not every book update.** A bucket (`bucket` wide) is listed when its
+ *   total appears, vanishes or moves by more than `precision`, a fraction of
+ *   the larger, since its last listed size. Smaller moves are not recorded.
+ *   A bucket that empties and refills in one millisecond does not list the
+ *   emptying, nor the refill where that is the size it had.
+ * - **Changes only.** The book at the open is `book.open`, which already holds
+ *   what changed in the open's own millisecond: such a change is not listed,
+ *   but still makes that millisecond's trades `tied`.
+ * - **Between two bars.** A bar ends at its last print: a depth change between
+ *   it and the next bar's first print is in neither list, and only its net
+ *   effect shows in the next `book.open`.
+ * - **By time stamp.** Two bars that share a millisecond may both list a trade
+ *   of that millisecond.
+ * - At most 4,096 entries, the first by time; past that, `truncated` is true:
+ *   on a busy bar the list covers only its start.
+ * - The list is this call's own copy and not frozen: sort `[...list]`. Keep the
+ *   numbers you need in `state`, not the list: some 3,000 entries there can
+ *   spend the script's memory.
+ */
+type BookEvents = {
+  readonly order: "by_time";
+  readonly truncated: boolean;
+  readonly bucket: number;
+  readonly precision: number;
+  readonly list: readonly BookEvent[];
+};
+
+/**
  * The book facts of the current bar's time span, with `data: ["book"]`, read
  * from the book's own history by event time. Never `null`: values the state
  * cannot give are `null`, never 0. A closed bar waits for its facts to be
@@ -260,8 +325,47 @@ declare const book: {
   }[];
   readonly levelsTruncated: boolean;
   readonly dropsTruncated: boolean;
-  /** The bar's prints and depth updates by time; not given yet. */
-  readonly events: null;
+  /**
+   * `null` unless `data` names `"events"` and both streams were recorded for
+   * the whole bar, and on the declaring run; `eventsMissing` says why. An empty
+   * `list` means both were recorded and nothing changed. So guard it:
+   *
+   *   for (const event of book.events?.list ?? []) { ... }
+   *
+   * On the forming bar it is what had arrived by the preview before, and it is
+   * provisional: the closed bar reads its own whole list.
+   */
+  readonly events: BookEvents | null;
+  /**
+   * Why `events` is `null`; `null` when there is a list. A bar the trade
+   * feed lost data in reads `"trades_lost"` before any other reason, except
+   * where the feed has no book or the chart has dropped the bar's facts.
+   *
+   * - `"not_named"`: `data` does not name `"events"`, or this is the declaring
+   *   run;
+   * - `"trades_lost"`: the trade feed lost data in the time the bar answers
+   *   for, so trades are missing; a loss the feed does not report cannot be
+   *   seen here;
+   * - `"trades_unknown"`: whether trades were lost is not known: a venue
+   *   candle, or a bar older than the feed gaps the chart still remembers;
+   * - `"prints_off"`: trades were not recorded for the whole bar;
+   * - `"pending"`: the events had not arrived for the whole bar, or on the
+   *   forming bar none had yet; an armed alarm or strategy reads it on every
+   *   bar, and a forming bar does on a feed with no book;
+   * - `"evicted"`: also where the chart kept the bar's book but not its events;
+   * - else the book has no whole record of the bar, as `BookState` says.
+   */
+  readonly eventsMissing:
+    | null
+    | "not_named"
+    | "trades_lost"
+    | "trades_unknown"
+    | "prints_off"
+    | "pending"
+    | "gap"
+    | "evicted"
+    | "unrecorded"
+    | "none";
   sizeAt(when: "open" | "close", price: number, width: number, side: "bid" | "ask"): number | null;
 };
 

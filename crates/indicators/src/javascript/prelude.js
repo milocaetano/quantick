@@ -136,7 +136,9 @@ function __declare(kind, title, options) {
     if (!known.includes(name)) __fail(kind + '(): "' + name + '" is not data a script can read; use ' + known.join(", "));
   }
   if (new Set(data).size !== data.length) __fail(kind + "(): data names each kind once");
-  __declared = { kind, title, overlay, data, drawings };
+  // `events` fills a field of `book`.
+  const implied = data.includes("events") && !data.includes("book") ? ["book"] : [];
+  __declared = { kind, title, overlay, data: [...data, ...implied], drawings };
 }
 
 // Each kind's globals read the current bar's value once the script names
@@ -151,7 +153,8 @@ function __defineFlow(kinds) {
         get() {
           __barsOnly(name);
           if (__declared === null || !__declared.data.includes(kind)) {
-            __fail(name + ' is order-flow data: name it in indicator(title, { data: ["' + kind + '"] })');
+            const more = kind === "book" ? ', or ["events"] for book.events' : "";
+            __fail(name + ' is order-flow data: name it in indicator(title, { data: ["' + kind + '"] })' + more);
           }
           return name in __flowNow ? __flowNow[name] : kinds[kind][name];
         },
@@ -187,16 +190,44 @@ const __BOOK = {
   },
 };
 
+const __EVENT_SIDES = ["buy", "sell", "bid", "ask"];
+
+// The list of the bar being run, left out of the freeze, which would add
+// about a third to the cost of a full one: a script that writes to it changes
+// only what it reads itself, on that bar.
+let __listed;
+
+// `book.events` from the flat rows it crosses as: time, side, price, size,
+// id and whether it is tied.
+function __events({ truncated, bucket, precision, rows }) {
+  const list = [];
+  for (let at = 0; at < rows.length; at += 6) {
+    const time = rows[at];
+    const side = __EVENT_SIDES[rows[at + 1]];
+    const price = rows[at + 2];
+    const size = rows[at + 3];
+    const tied = rows[at + 5] === 1;
+    list.push(rows[at + 1] < 2
+      ? { time, stream: "trade", id: rows[at + 4], price, size, side, tied }
+      : { time, stream: "depth_change", price, size, side, leftView: size === null, tied });
+  }
+  __listed = list;
+  return { order: "by_time", truncated, bucket, precision, list };
+}
+
 // A kind's globals for one bar, with the methods JSON cannot carry.
 function __flowGlobals(globals) {
-  if (globals.book !== undefined && globals.book !== null) Object.setPrototypeOf(globals.book, __BOOK);
+  if (globals.book !== undefined && globals.book !== null) {
+    if (globals.book.events !== null) globals.book.events = __events(globals.book.events);
+    Object.setPrototypeOf(globals.book, __BOOK);
+  }
   return globals;
 }
 
 // `value` and everything in it, read-only. A list of numbers is frozen
 // whole, without a visit per number.
 function __frozen(value) {
-  if (value === null || typeof value !== "object") return value;
+  if (value === null || typeof value !== "object" || value === __listed) return value;
   if (!Array.isArray(value) || (value.length > 0 && typeof value[0] === "object")) {
     for (const inner of Object.values(value)) __frozen(inner);
   }
@@ -811,6 +842,9 @@ function __quantickRun(input) {
     const drawn = __drawCalls.length > 0 || __drawDropped > 0 ? [__drawCalls, __drawDropped] : null;
     results.push([plots, __alerts, __paint, drawn]);
   }
+  // Let go before the next call's data is read into the same heap.
+  __flowNow = {};
+  __listed = undefined;
   // A preview before the first closed bar has no state yet; its text is not kept.
   return { state: text ?? "", results };
 }
