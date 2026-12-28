@@ -988,7 +988,7 @@ function __standing(ask, read) {
     Object.defineProperty(asked, key, { get, enumerable: true });
   }
   for (const key of ["side", "quantity", "price", "stops"]) {
-    const get = () => __fail("ask." + key + ' was read, and there is no order yet: ask.kind is "standing"');
+    const get = () => __fail("ask." + key + ' was read, and there is no order yet: answer ask.kind "standing" before that line');
     Object.defineProperty(asked, key, { get, enumerable: true });
   }
   __named.set(asked, "ask");
