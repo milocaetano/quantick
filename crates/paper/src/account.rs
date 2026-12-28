@@ -397,6 +397,7 @@ impl PaperAccount {
         let arriving = self.symbol.is_empty();
         self.symbol = symbol.to_owned();
         self.outbox.lock_words.clear();
+        self.outbox.lock_asks.clear();
         // Hook money lands on the symbol the tab opens with: nothing names it until
         // now. Spent once; a later switch is a real switch.
         if let Some(money) = self.hook_money.take() {
@@ -613,10 +614,15 @@ impl PaperAccount {
     /// replay, and the journal's header records which; a change retargets the journal.
     /// Told at every attach: a recording gets a lock day of its own each time.
     pub fn set_session_source(&mut self, source: history::SessionSource) {
-        if self.session_source != source {
+        let changed = self.session_source != source;
+        if changed {
             self.session_source = source;
             self.journal_path = None;
+        }
+        // Another recording is another day, also of the same market.
+        if changed || source == history::SessionSource::Replay {
             self.outbox.lock_words.clear();
+            self.outbox.lock_asks.clear();
         }
         self.renew_replay_lock();
     }

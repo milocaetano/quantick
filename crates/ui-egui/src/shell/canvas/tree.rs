@@ -352,7 +352,7 @@ fn draw_solo(
     tab.stack_mut().apply_shared_interactions(&edits);
     draw_layer_capsules(tab, ui, chrome, |drawn| drawn == side);
     draw_flow_sides(tab, ui, rects.flow_side_row, chrome);
-    if tab.focus == side {
+    if tab.focused_side() == side {
         let answered = crate::lock_strip::draw(ui, tab, chrome.tz);
         tab.ui.floats.answered.set(answered);
     }
