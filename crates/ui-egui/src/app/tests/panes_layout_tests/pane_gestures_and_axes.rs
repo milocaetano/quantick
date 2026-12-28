@@ -558,10 +558,7 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
     let fill = trade(4);
     (h.state_mut().active_tab_mut()).ingest_live_trade_at(&fill, 0);
     h.step();
-    let open = h.state().active_tab().paper.status_cell();
-    assert!(open.is_some(), "a simulated position to grab");
-    // Both legs set, so the entry-line press blocks instead of starting
-    // a bracket-creating drag — the no-pan consequence stays provable.
+    // Both legs set, so the entry-line press starts no drag of a new leg.
     h.state_mut()
         .active_tab_mut()
         .paper

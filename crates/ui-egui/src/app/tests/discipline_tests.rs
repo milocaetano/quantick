@@ -249,25 +249,25 @@ fn a_lock_scripts_message_stands_on_the_chart_that_sent_the_order() {
     for (sender, focus) in [(docked, floating), (floating, docked)] {
         let (mut h, _commands) = super::canvas_support::split_harness(200);
         float_flow(h.state_mut(), 60.0);
-        h.state_mut().active_tab_mut().focus = focus;
+        let tab = h.state_mut().active_tab_mut();
+        // A price, for an order to rest beside.
+        tab.ingest_live_trade_at(&trade(4), 0);
+        tab.focus = focus;
         h.run_steps(2);
-        let area = |h: &AppHarness| {
-            h.state()
-                .active_tab()
-                .pane(sender)
-                .frame
-                .chart_area
-                .unwrap()
+        let area = |app: &QuantickApp| {
+            let chart = app.active_tab().pane(sender).frame.chart_area;
+            chart.expect("drawn").egui()
         };
-        let at = egui::pos2(area(&h).left + 150.0, area(&h).bottom - 60.0);
+        let at = area(h.state()).left_center() + egui::vec2(150.0, 40.0);
         click_with(&mut h, at, egui::Modifiers::SHIFT);
         let tab = h.state_mut().active_tab_mut();
-        assert_eq!(tab.paper.working_orders().len(), 1);
+        let resting = tab.paper.working_orders().len();
+        assert_eq!(resting, 1, "{sender:?} at {at}");
         tab.focus = focus;
         tab.paper.say_on_strip("too far", Instant::now());
         let output = move_with(&mut h, at, egui::Modifiers::NONE);
         let said = painted_text_center(&output, "too far").unwrap();
-        assert!(area(&h).egui().contains(said) && on_top(&output, said));
+        assert!(area(h.state()).contains(said) && on_top(&output, said));
         let tab = h.state().active_tab();
         assert_eq!((tab.strip_side(), tab.focused_side()), (sender, focus));
     }
