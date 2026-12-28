@@ -53,6 +53,8 @@ pub enum TradingTabAction {
     /// app-wide (every tab journals there) and remembered, so the app
     /// owns the dialog and the fan-out.
     PickTradesDir,
+    /// The row that clears the kill switch has the button down on it.
+    Route(quantick_paper::route::RoutePress),
 }
 
 /// Everything `handle_chart_input` needs from the frame, gathered by the

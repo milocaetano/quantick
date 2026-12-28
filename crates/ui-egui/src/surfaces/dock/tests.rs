@@ -12,7 +12,7 @@ mod cases {
     /// Lay the whole dock out for real, off-screen, on every tab — a broken
     /// nested layout, a duplicated panel id or a body that panics fails here
     /// instead of on the chart. Two frames per tab so the second one re-uses
-    /// the ids the first allocated.
+    /// the ids the first allocated. Untouched, it asks the app for nothing.
     #[test]
     fn the_dock_draws_every_tab_against_a_real_context() {
         let ctx = egui::Context::default();
@@ -22,34 +22,17 @@ mod cases {
             dock.dock.open_tab(tab);
             for _ in 0..2 {
                 let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-                    let response =
-                        draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
-                    assert!(!response.close_replay);
+                    let effects = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
+                    assert_eq!(effects, PaperPanelEffects::default(), "{tab:?}");
                 });
             }
         }
         // Hidden dock: drawing is a no-op that asks nothing of the app.
         dock.dock.toggle_visible();
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            let response = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
-            assert!(!response.close_replay);
+            let effects = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
+            assert_eq!(effects, PaperPanelEffects::default());
         });
-    }
-
-    /// A frame that fills no dock facts — the frame tail's report pass — still
-    /// lays out every tab and asks the app for nothing.
-    #[test]
-    fn a_dock_with_default_facts_draws_every_tab_and_asks_nothing() {
-        let ctx = egui::Context::default();
-        let mut dock = Surfaces::default();
-        let mut paper = PaperTrading::new();
-        for tab in DockTab::ALL {
-            dock.dock.open_tab(tab);
-            let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-                let effects = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
-                assert_eq!(effects, PaperPanelEffects::default(), "{tab:?}");
-            });
-        }
     }
 
     /// The strip wears a badge exactly while a position is open — the one
