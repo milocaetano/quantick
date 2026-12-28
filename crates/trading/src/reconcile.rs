@@ -10,8 +10,6 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::events::VenueNotice;
-
 /// Why entries wait: a persisting mismatch unacknowledged, or the account unread.
 pub const UNRECONCILED: &str = "the broker and the book disagree - the trader must acknowledge it in the Trading panel (trade.reconcile.ack)";
 /// Why entries wait: a new order got no clear answer, so it may be live.
@@ -111,9 +109,6 @@ pub enum MismatchKind {
         volume: Decimal,
         price: Option<Decimal>,
     },
-    /// An exit waits for a position the broker does not list and no fill shows
-    /// closed. An ack ends it unsent. If it `cancels`, resting orders went first.
-    ExitUnlisted { cancels: bool },
     /// An exit was refused, or its wait ended without sending it: `said` tells
     /// which. If it `cancels`, resting orders went first.
     ExitUnsent {
@@ -134,8 +129,7 @@ impl Mismatch {
             MismatchKind::OrderUnknown(_) => 4,
             MismatchKind::ExposureElsewhere(_) => 5,
             MismatchKind::OrderInDoubt { .. } => 6,
-            MismatchKind::ExitUnlisted { .. } => 7,
-            MismatchKind::ExitUnsent { .. } => 8,
+            MismatchKind::ExitUnsent { .. } => 7,
         };
         MismatchKey(self.symbol.clone(), rank, self.ticket)
     }
@@ -144,15 +138,6 @@ impl Mismatch {
     #[must_use]
     pub fn is_doubt(&self) -> bool {
         matches!(self.kind, MismatchKind::OrderInDoubt { .. })
-    }
-
-    /// Whether it is an exit not carried out: an ack ends one that waits.
-    #[must_use]
-    pub fn is_exit(&self) -> bool {
-        matches!(
-            self.kind,
-            MismatchKind::ExitUnlisted { .. } | MismatchKind::ExitUnsent { .. }
-        )
     }
 
     /// Whether it is an exit that was refused or not sent.
@@ -201,10 +186,6 @@ impl std::fmt::Display for Mismatch {
                     f,
                     "order may be live: {side} {volume} {s} {at} - check the terminal ({ticket}comment {tag})"
                 );
-            }
-            K::ExitUnlisted { cancels } => {
-                let waits = VenueNotice::ExitUnlisted { cancels: *cancels };
-                return write!(f, "{waits}; acknowledging ends the wait, the exit unsent");
             }
             K::ExitUnsent {
                 account,

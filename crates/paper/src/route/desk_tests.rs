@@ -29,13 +29,11 @@ fn a_waiting_exit_is_on_screen_until_it_is_done() {
     let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
     assert_eq!((sheet.notice.lead, sheet.status), (NOTICE_LEAD, None));
 }
-/// It stays in the Trading panel, where the broker and the book are compared,
-/// as does one that was refused or ended unsent.
+/// One that was refused or ended unsent stays in the Trading panel.
 #[test]
 fn an_exit_not_carried_out_is_on_screen_until_it_is_settled() {
     use quantick_trading::reconcile::MismatchKind;
     let (desk, tabs, script) = armed(TradeMode::Real);
-    let unlisted = MismatchKind::ExitUnlisted { cancels: true };
     let unsent = |cancels| MismatchKind::ExitUnsent {
         account: None,
         said: "the broker refused".to_owned(),
@@ -46,38 +44,21 @@ fn an_exit_not_carried_out_is_on_screen_until_it_is_settled() {
         "no stop now",
         "no new order until you acknowledge this",
     ];
-    for (kind, waits, words) in [
-        (
-            unlisted,
-            Some("exit waits for a position the broker does not list"),
-            [
-                "no fill shows that it closed",
-                "acknowledging ends the wait",
-                "a stop too",
-            ],
-        ),
-        (unsent(true), None, of_flatten),
-        (
-            unsent(false),
-            None,
-            ["last exit on", "the broker refused", "press again"],
-        ),
-    ] {
+    let of_close = ["last exit on", "the broker refused", "press again"];
+    for (kind, words) in [(unsent(true), of_flatten), (unsent(false), of_close)] {
         let stands = quantick_trading::reconcile::Mismatch {
             symbol: String::new(),
             ticket: None,
             kind,
         };
-        script.borrow_mut().exit_waits = waits.is_some();
         script.borrow_mut().reconcile.mismatches = vec![stands.clone()];
         let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
-        assert_eq!(sheet.status.as_deref(), waits);
+        assert_eq!(sheet.status, None);
         let said = stands.to_string();
         assert!(words.iter().all(|word| said.contains(word)), "{said}");
         let shown = script.borrow().reconcile.revision;
         assert_eq!(sheet.reconcile, Some((said, Some(shown))));
     }
-    script.borrow_mut().exit_waits = false;
     script.borrow_mut().reconcile.mismatches.clear();
     let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
     assert_eq!(sheet.reconcile, None);

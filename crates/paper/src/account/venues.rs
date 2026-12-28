@@ -1090,7 +1090,7 @@ impl PaperAccount {
         let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
         report.ack_block(revision).map_or(Ok(()), Err)?;
         let (exits, rest): (Vec<_>, Vec<_>) =
-            (report.unacked().filter(|m| !m.is_doubt())).partition(|m| m.is_exit());
+            (report.unacked().filter(|m| !m.is_doubt())).partition(|m| m.is_unsent());
         let rows =
             journal_rows(ADJUSTED, rest.into_iter()) + &journal_rows(EXIT_ENDED, exits.into_iter());
         let stamp_ms = stamp_ms.ok_or("no broker time yet to name the journal by")?;

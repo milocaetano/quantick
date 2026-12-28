@@ -22,7 +22,6 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::unlisted::Bound;
 use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted, unclear};
 use crate::wire::{DealLine, KILL_HALTED, OrderLine, Reply, Request};
 
@@ -58,16 +57,11 @@ pub(super) struct WaitingExit {
     pub(super) unclear: bool,
     /// Pressed over unclear closes: their share is not this exit's to send.
     pub(super) over: Option<unclear::Over>,
-    pub(super) bound: Bound,
-    /// Its position was not listed once: it goes by [`Self::bound`] since.
-    pub(super) missed: bool,
-    pub(super) unlisted_reads: u8,
 }
 
 impl WaitingExit {
-    pub(super) fn pressed_at(now: Option<i64>, sent: Decimal, bound: Bound) -> Self {
+    pub(super) fn pressed_at(now: Option<i64>, sent: Decimal) -> Self {
         Self {
-            bound,
             pressed: now,
             seen: now,
             sent,
@@ -143,7 +137,7 @@ pub(super) struct Loose {
     /// Orders cancelled since the position was read: it may lack a last fill.
     pub(super) just_cancelled: Vec<Unsettled>,
     /// An exit dropped while nothing could be pressed: said again on return.
-    pub(super) dropped: Option<VenueNotice>,
+    dropped: Option<VenueNotice>,
 }
 
 impl BrokerCore {
@@ -222,10 +216,7 @@ impl BrokerCore {
     /// Whether a flatten pressed now must wait. While the kill switch is
     /// latched its sweep finishes the waiting exit, and a press goes through.
     pub(super) fn exit_must_wait(&self) -> bool {
-        (self.exit_waits() && !self.sweeps_here())
-            || self.torn
-            || self.is_unlisted()
-            || self.unsettled().next().is_some()
+        (self.exit_waits() && !self.sweeps_here()) || self.torn || self.unsettled().next().is_some()
     }
 
     /// Ask for the cancel of every own resting order, once each.
@@ -266,13 +257,10 @@ impl BrokerCore {
         }
     }
 
-    /// Close what no unsettled order can take, and let the rest wait: of a
-    /// Flatten if it takes the `orders` too.
-    pub(super) fn exit_in_parts(&mut self, orders: bool) -> Vec<VenueEvent> {
-        let (bound, missing) = (self.bound(), self.is_unlisted());
+    /// Close what no unsettled order can take, and let the rest wait.
+    pub(super) fn exit_in_parts(&mut self) -> Vec<VenueEvent> {
         // With nothing unsettled the last close is about to be sent.
         let last = !self.torn && self.unsettled().next().is_none();
-        let missed = missing || (self.bounded && !last);
         let doubt = self.exit.as_ref().is_some_and(|exit| exit.doubt);
         let part = match (self.book.position(), self.position_ticket) {
             (Some(open), Some(ticket)) if !last && !doubt => {
@@ -287,28 +275,11 @@ impl BrokerCore {
         let sent = part.map_or(Decimal::ZERO, |(.., volume)| volume);
         let now = self.silence.clock;
         let Some(exit) = &mut self.exit else {
-            let exit = WaitingExit::pressed_at(now, sent, bound);
-            self.exit = Some(WaitingExit {
-                orders,
-                missed,
-                ..exit
-            });
-            if last && missing {
-                return self.tell_unlisted();
-            }
+            self.exit = Some(WaitingExit::pressed_at(now, sent));
             return vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
         };
         exit.sent += sent;
-        exit.orders |= orders;
-        if last && missing {
-            // All that was unclear is settled: this press is for the whole.
-            (exit.unclear, exit.over) = (false, None);
-        }
         (exit.pressed, exit.seen) = (now, now);
-        (exit.bound, exit.missed) = (bound, exit.missed || missed);
-        if last && missing {
-            return self.tell_unlisted();
-        }
         if part.is_none() {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(EXIT_WAITS))];
         }
@@ -317,8 +288,7 @@ impl BrokerCore {
 
     /// Drop a waiting exit too old to be sent after a gap: the account out of
     /// reach with the press [`STALE_AFTER_MS`] old, or that long between two
-    /// told times. One that waits for its position to be listed is dropped once
-    /// away that long. With every line, before it is read, and every tick. While
+    /// told times. With every line, before it is read, and every tick. While
     /// the account is in reach an exit has no age.
     pub(crate) fn drop_old_exit(&mut self) -> Vec<VenueEvent> {
         let away = self.write_block().is_some();
@@ -326,9 +296,7 @@ impl BrokerCore {
             return Vec::new();
         };
         let mut events = Vec::new();
-        // One that waits for the list knows what it may close, however late.
-        let ages = away && !exit.missed;
-        if self.is_overdue(if ages { exit.pressed } else { exit.seen }) {
+        if self.is_overdue(if away { exit.pressed } else { exit.seen }) {
             self.drop_exit(&mut events);
             if let (true, [VenueEvent::Notice(said)]) = (away, events.as_slice()) {
                 self.loose.dropped = Some(said.clone());
@@ -344,7 +312,7 @@ impl BrokerCore {
     pub(super) fn say_dropped(&mut self) -> Option<VenueEvent> {
         self.write_block().is_none().then_some(())?;
         let said = self.loose.dropped.take()?;
-        (self.may_be_open() || self.is_unlisted()).then_some(VenueEvent::Notice(said))
+        self.may_be_open().then_some(VenueEvent::Notice(said))
     }
 
     /// Send the rest of a waiting exit, if it is time. After every line; only
@@ -360,7 +328,7 @@ impl BrokerCore {
         let (reads, swept) = (self.state_reads, self.sweeps_here());
         let (open, unknown) = (self.may_be_open(), self.position_unknown());
         let unclear = self.unclear().next().is_some();
-        let (once_more, held) = (self.reads_once_more(), self.shown_net().abs());
+        let once_more = self.reads_once_more();
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
@@ -380,12 +348,6 @@ impl BrokerCore {
         if !read || (exit.doubt && !read_again) {
             return Vec::new();
         }
-        if let Some(events) = self.wait_for_the_list() {
-            return events;
-        }
-        let Some(exit) = &mut self.exit else {
-            return Vec::new();
-        };
         if open && swept {
             // The bridge's sweep closes it; if the latch is cleared first,
             // the exit is still here.
@@ -396,17 +358,10 @@ impl BrokerCore {
         if open && once_more && exit.over.is_some() {
             return Vec::new();
         }
-        self.bounded = exit.missed;
-        let most = exit.missed.then(|| exit.bound.net.abs());
-        // Something came after the press, and stays.
-        let added = !unknown && most.is_some_and(|most| held > most);
+        self.flattens |= exit.orders;
         if let (true, false, Some(over)) = (open, unknown, exit.over.take()) {
             let mut events = Vec::new();
-            let rest = self.finish_over(&over, most);
-            if let (Some(rest), Some(exit)) = (rest, &mut self.exit) {
-                exit.sent += rest;
-            }
-            if rest.is_none() || added {
+            if !self.finish_over(&over) {
                 self.drop_exit(&mut events);
             }
             self.exit = None;
@@ -419,33 +374,23 @@ impl BrokerCore {
             self.drop_exit(&mut events);
             return events;
         }
-        exit.sent += most.unwrap_or_default();
-        self.flattens |= exit.orders;
-        let mut said = Vec::new();
-        if added {
-            self.drop_exit(&mut said);
-        }
         self.exit = None;
-        let mut events = self.close_whatever_is_open(most);
-        events.append(&mut said);
-        events
+        self.close_whatever_is_open()
     }
 
     /// The close of a flatten once nothing is unsettled. A position that could
-    /// not be read is closed by its ticket alone. `most` bounds it.
-    pub(super) fn close_whatever_is_open(&mut self, most: Option<Decimal>) -> Vec<VenueEvent> {
+    /// not be read is closed by its ticket alone.
+    pub(super) fn close_whatever_is_open(&mut self) -> Vec<VenueEvent> {
         match self.position_ticket {
             Some(ticket) if self.position_unknown() => {
                 // The side is for the record only: the bridge takes the
                 // position's own.
                 let short = self.recon.booked.is_sign_negative();
                 let side = if short { Side::Buy } else { Side::Sell };
-                self.send_close(ticket, side, most.unwrap_or(WHOLE));
+                self.send_close(ticket, side, WHOLE);
                 Vec::new()
             }
-            _ if self.book.position().is_some() => {
-                self.close(most.map_or(CloseAmount::All, CloseAmount::Partial))
-            }
+            _ if self.book.position().is_some() => self.close(CloseAmount::All),
             _ => self.say_if_changing(),
         }
     }

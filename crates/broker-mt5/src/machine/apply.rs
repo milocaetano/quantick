@@ -15,6 +15,7 @@ use super::{
     OwnElsewhere, Pending, Unanswered, accepted,
     exit::{Closing, is_whole, unsure},
     kill::name_of,
+    proof::Proof,
     signed,
 };
 use crate::account::facts_from_line;
@@ -401,16 +402,10 @@ impl BrokerCore {
             self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
             let news = self.unread_deals(&state.deals);
-            let old = |deal: &&DealLine| news.iter().all(|new| new.ticket != deal.ticket);
-            let before = state.deals.iter().filter(old).map(|deal| deal.order);
-            self.deals.before.extend(before);
-            if self.exit_waits() {
-                self.recon.proof.count_listed();
-            }
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
-            self.prove_from(self.recon.booked, None);
+            self.recon.proof = Proof::first(self.recon.booked);
         }
         if self.account.is_some() {
             self.closes_read();
@@ -428,7 +423,7 @@ impl BrokerCore {
             self.apply_orders(&state.orders, &state.deals);
         }
         if baseline {
-            self.deals.before.append(&mut self.ids.adopted);
+            self.ids.adopted.clear();
         } else if back {
             // The orders shown again are expected from here on; one known by a
             // deal alone still has a rest of unknown size.
@@ -445,11 +440,7 @@ impl BrokerCore {
         } else if baseline || (self.deals.unbased && whole && !self.position_unknown()) {
             if std::mem::take(&mut self.deals.unbased) {
                 self.recon.booked = self.shown_net();
-                self.prove_from(self.recon.booked, self.position_ticket);
-                if self.position_ticket.is_none() && !self.is_unlisted() {
-                    // Its size was never read, so nothing can show that it closed.
-                    self.drop_exit(&mut events);
-                }
+                self.recon.proof = Proof::first(self.recon.booked);
             }
             self.recon.made = self.book.position().cloned();
             let (net, orders) = (self.recon.booked, self.working.len());
@@ -728,8 +719,7 @@ impl BrokerCore {
         if let Some(identifier) = line.identifier {
             self.recon.held.insert(identifier, avg_price);
         }
-        let (shown, booked) = (self.shown_net(), self.recon.booked);
-        self.recon.proof.listed_as(line.ticket, shown, booked);
+        (self.recon.proof).listed(self.shown_net(), self.recon.booked);
     }
 
     pub(super) fn apply_orders(&mut self, lines: &[OrderLine], deals: &[DealLine]) {
@@ -776,7 +766,6 @@ impl BrokerCore {
                 if self.entries.iter().any(|order| order.id == id) {
                     continue;
                 }
-                self.ids.left.entry(id).or_insert(quantity);
                 self.working.push(broker_order(
                     id, side, kind, price, quantity, bracket, placed_ms,
                 ));
@@ -1038,16 +1027,12 @@ impl BrokerCore {
         }
         self.recon.booked += signed(side, quantity);
         // Of the order a position is named after, not one that adds to it, and
-        // no part of its fill was read as history.
+        // sent here: no part of its fill was read as history.
         let sent = order.is_some_and(|id| self.ids.sent.contains(&id));
-        let whole = sent || !self.deals.before.contains(&deal.order);
-        if whole && deal.entry == "in" && deal.order == deal.position_id {
+        if sent && deal.entry == "in" && deal.order == deal.position_id {
             self.recon.proof.opens();
         }
-        // Sent from here or listed before: not one that a hand opens with now.
-        let known = order.is_some_and(|id| self.ids.left.contains_key(&id));
-        let own = !is_own_close && (known || request.is_some());
-        self.prove(signed(side, quantity), deal.order, own);
+        self.recon.proof.deal(signed(side, quantity));
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }
