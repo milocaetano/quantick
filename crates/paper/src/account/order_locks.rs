@@ -20,6 +20,9 @@
 //!   order is not trimmed, so its new price is refused.
 //! - **What became of the order is told** ([`Became`]) under the number it was
 //!   judged by. Nothing told: it was refused here, or never went.
+//! - **What stands against any entry is only shown** ([`OrderLocks::standing`],
+//!   [`PaperAccount::entry_standing`]): on the entry buttons, never to an order or
+//!   to an exit left resting.
 //! - Without a door, or while it asks nothing about the route, nothing is built.
 
 use std::cell::Cell;
@@ -53,6 +56,10 @@ pub trait OrderLocks: std::fmt::Debug {
         order: &LockQuestion,
         day: &LockHandle,
     ) -> Result<Answer, Failure>;
+
+    /// What these locks last said stands against any entry on `day`: read at every
+    /// frame, so it asks none of them. No answer is [`Answer::Pass`].
+    fn standing(&self, day: &LockHandle) -> Answer;
 
     /// What became of the order judged as number `order` ([`LockQuestion::id`]).
     fn became(&self, order: u64, what: Became<'_>);
@@ -115,6 +122,39 @@ impl PaperAccount {
     pub(super) fn locks_beside(&self) -> Option<&Rc<dyn OrderLocks>> {
         let locks = self.order_locks.locks.as_ref()?;
         locks.asks(self.route_kind()).then_some(locks)
+    }
+
+    /// Whether the locks beside the trading lock are asked about orders here now.
+    #[must_use]
+    pub fn asks_beside(&self) -> bool {
+        self.locks_beside().is_some()
+    }
+
+    /// The facts of a question without an order, for [`OrderLocks::standing`];
+    /// `None` while [`Self::asks_beside`] is false. What it says of an order
+    /// means nothing.
+    #[must_use]
+    pub fn standing_question(&self) -> Option<LockQuestion> {
+        let (kind, side, none) = (QuestionKind::Entry, Side::Buy, Decimal::ZERO);
+        (self.asks_beside())
+            .then(|| self.whole_question(0, kind, side, (none, none), none, &Bracket::none()))
+    }
+
+    /// [`Self::lock_standing`], and what the locks beside it said last: what the
+    /// entry buttons show. No order goes by it.
+    #[must_use]
+    pub fn entry_standing(&self) -> Answer {
+        let own = self.lock_standing();
+        let beside = (self.locks_beside().zip(self.trading_lock()))
+            .map_or(Answer::Pass, |(locks, day)| locks.standing(day));
+        match (own, beside) {
+            (Answer::Refuse(own), _) => Answer::Refuse(own),
+            (own, Answer::Pass | Answer::Trim { .. }) => own,
+            (Answer::Warn(own), Answer::Warn(beside)) => {
+                both(Some(own), Some(beside)).map_or(Answer::Pass, Answer::Warn)
+            }
+            (_, beside) => beside,
+        }
     }
 
     /// `admit`, the trading lock's word on `asked`, once the locks beside it were

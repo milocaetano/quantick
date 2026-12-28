@@ -15,6 +15,10 @@
 //! - **A field the question does not have stops the script** too, naming the
 //!   nearest one it has, so a misspelt name never reads as nothing to say.
 //! - **Prices and quantities are decimal text**, as a strategy's position is.
+//! - **What stands against any entry** ([`LockScript::stands`]) is asked without
+//!   an order, only of a lock that declares `standing`. The names it read come
+//!   with the answer, so the next look runs nothing while those facts are the
+//!   same.
 //! - **Anything else it answers is a fault** ([`JsError`]): the host decides
 //!   what a fault does to the order.
 //! - **One limit for all the locks asked about an order** ([`ask_together`]):
@@ -279,6 +283,8 @@ pub struct LockDeclaration {
     /// Each `input.*`, in call order: the edit form.
     pub inputs: Vec<InputSpec>,
     pub reads: Vec<BarsRead>,
+    /// It is also asked what stands against any entry.
+    pub standing: bool,
 }
 
 impl LockDeclaration {
@@ -300,6 +306,32 @@ pub enum LockAnswer {
     Trim { quantity: Decimal, reason: String },
     /// The order does not go, for this reason.
     Refuse(String),
+}
+
+/// What a lock said stands against any entry.
+#[derive(Debug, Clone)]
+pub struct Stood {
+    /// Never a trim: there is no order to trim.
+    pub answer: Result<LockAnswer, JsError>,
+    ask: Value,
+    /// The fields of `ask` it read; `None` when it stopped, as they are not known
+    /// then.
+    read: Option<Vec<String>>,
+}
+
+impl Stood {
+    /// Whether a lock that read only what this one did reads the same in `ask`.
+    /// A fault that is not the script's own, such as no time, says nothing of it.
+    fn stays(&self, ask: &Value) -> bool {
+        let own = |fault: &JsError| [super::JS_THROWN, JS_LOCK_ANSWER].contains(&fault.code);
+        if self.answer.as_ref().is_err_and(|fault| !own(fault)) {
+            return false;
+        }
+        let read = self.read.as_ref();
+        read.map_or(self.ask == *ask, |read| {
+            read.iter().all(|name| self.ask.get(name) == ask.get(name))
+        })
+    }
 }
 
 /// One loaded lock.
@@ -407,6 +439,51 @@ impl LockScript {
         let input = self.input(ask);
         let answered = (self.engine()).and_then(|mut engine| engine.call(ASK, &input, BAR_FUEL));
         self.read(answered, ask)
+    }
+
+    /// Ask what stands against any entry now. What `ask` says of an order is not
+    /// told. `last`, this lock's answer with the same inputs, is given back and
+    /// nothing runs while no fact it read changed.
+    pub fn stands(&mut self, ask: &LockAsk, last: Option<Stood>) -> Stood {
+        let mut told = ask.to_json(&self.declaration.reads);
+        if let Some(fields) = told.as_object_mut() {
+            for order in ["side", "quantity", "price", "stops"] {
+                fields.remove(order);
+            }
+            fields.insert("kind".to_owned(), json!("standing"));
+        }
+        if let Some(last) = last.filter(|last| last.stays(&told)) {
+            return last;
+        }
+        let input = json!({ "inputs": self.inputs, "ask": told, "standing": true });
+        let answered = self.prepare().map(|()| {
+            let answered = self.engine();
+            answered.and_then(|mut engine| engine.call(ASK, &input, BAR_FUEL))
+        });
+        let (answer, read) = match answered {
+            Ok(Ok(mut answered)) => {
+                let names = answered.get("read").and_then(Value::as_array);
+                let names = names.into_iter().flatten().filter_map(Value::as_str);
+                let read = names.map(str::to_owned).collect();
+                let said = (answered.get_mut("said")).map_or(Value::Null, Value::take);
+                let trims = said.get(0).and_then(Value::as_str) == Some("trim");
+                let answer = if trims {
+                    Err(faulted(
+                        "there is no order to trim yet; answer { warn } or { refuse }",
+                    ))
+                } else {
+                    self.read(Ok(said), ask)
+                };
+                (answer, Some(read))
+            }
+            Ok(Err(fault)) => (self.read(Err(fault), ask), None),
+            Err(fault) => (Err(fault), None),
+        };
+        Stood {
+            answer,
+            ask: told,
+            read,
+        }
     }
 
     /// The engine loaded ahead; it answers one question.
@@ -556,6 +633,7 @@ fn declaration(declared: &Value) -> Result<LockDeclaration, JsError> {
             .collect::<Option<_>>()
             .ok_or_else(unread)?,
         reads,
+        standing: opened.get("standing").and_then(Value::as_bool) == Some(true),
     })
 }
 

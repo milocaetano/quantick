@@ -290,3 +290,26 @@ fn defaults_seed_matching_values() {
     };
     assert_eq!(spec.default_value(), InputValue::Source(SourceId::Close));
 }
+
+/// A text saved before the script asked for a time of day stays when it is one.
+#[test]
+fn a_text_binds_to_a_time_of_day_only_as_one_that_compares_in_order() {
+    let spec = InputSpec::Time {
+        name: "from".into(),
+        title: "From".into(),
+        default: "12:00".into(),
+    };
+    for (saved, bound) in [
+        ("09:30", "09:30"),
+        ("9:30", "12:00"),
+        ("+9:30", "12:00"),
+        (" 09:30", "12:00"),
+        ("25:00", "12:00"),
+        ("noon", "12:00"),
+    ] {
+        let saved_value = Some(InputValue::Str(saved.into()));
+        let binding = bind_by_position(std::slice::from_ref(&spec), &[saved_value]);
+        assert_eq!(binding.values, [InputValue::Str(bound.into())], "{saved:?}");
+        assert_eq!(binding.kept, usize::from(saved == bound), "{saved:?}");
+    }
+}

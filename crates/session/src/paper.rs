@@ -38,7 +38,7 @@ use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};
 use rust_decimal::Decimal;
 
-use crate::lock_watch::counting::{ChartLocks, CountingLocks};
+use crate::lock_watch::counting::{ChartLocks, CountingLocks, StandingAnswer};
 
 #[path = "paper_command.rs"]
 mod command;
@@ -218,6 +218,42 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             let step = account.symbol_money().map(|money| money.size_step);
             locks.tell(account.symbol(), step, account.lock_on(Route::Sim), state);
         }
+    }
+
+    /// [`Self::tell_locks`] for one print of a tick: no lock is looked up unless
+    /// the list changed.
+    pub fn tell_locks_print(&self, state: &ChartState) {
+        let Some(locks) = &self.locks else {
+            return;
+        };
+        if locks.out_of_date() {
+            self.tell_locks(state);
+        } else if locks.told() {
+            let account = self.account.borrow();
+            let step = account.symbol_money().map(|money| money.size_step);
+            locks.hold(account.symbol(), step, account.lock_on(Route::Sim), state);
+        }
+    }
+
+    /// Ask the counting locks what stands against any entry here, once a look is
+    /// due: call it each tick for the chart in view, after [`Self::tell_locks`].
+    pub fn ask_standing(&self) {
+        let account = self.account.borrow();
+        if let (Some(locks), Some(day)) = (&self.locks, account.lock_on(Route::Sim)) {
+            locks.look(day, || account.standing_question());
+        }
+    }
+
+    /// Each lock asked [`Self::ask_standing`] by its file, and what it said;
+    /// `None`, nothing yet.
+    #[must_use]
+    pub fn scripts_standing(&self) -> Vec<(String, Option<StandingAnswer>)> {
+        let account = self.account.borrow();
+        let locks = self.locks.as_ref().filter(|_| account.asks_beside());
+        let said = (locks.zip(account.lock_on(Route::Sim))).map(|(locks, day)| locks.stood(day));
+        (said.into_iter().flatten())
+            .map(|(lock, said)| (lock.saved.script.clone(), said))
+            .collect()
     }
 
     /// Stage a capture run's hooks over the fresh desk. A value a hook

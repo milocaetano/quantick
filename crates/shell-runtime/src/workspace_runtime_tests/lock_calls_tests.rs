@@ -488,3 +488,43 @@ fn a_call_that_cannot_be_carried_out_says_why() {
     let kept = std::fs::read_to_string(home.join(FILE)).expect("there");
     assert_eq!(kept, "version = 9\n");
 }
+
+#[test]
+fn what_stands_without_an_order_is_checked_and_read_by_name() {
+    let _healthy = super::lock_count_tests::healthy();
+    let home = ScratchDir::new("lock-standing");
+    let mut host = Host::open(&home);
+    let summary = |host: &mut Host, name: &str, source: &str| {
+        let save = json!({ "name": name, "source": source, "role": "lock" });
+        let saved = host.invoke("script.save", &save).expect("saved");
+        saved["summary"].as_str().expect("a summary").to_owned()
+    };
+    let silent = r#"lock("Silent", { standing: true }, (ask) => {
+  if (ask.kind === "entry") return { warn: "careful" };
+});"#;
+    let said = summary(&mut host, "silent.js", silent);
+    assert!(said.contains("kind \"standing\""), "{said}");
+    let shut = r#"lock("Shut", { standing: true }, () => ({ refuse: "shut" }));"#;
+    let said = summary(&mut host, "shut.js", shut);
+    assert!(!said.contains("WARNING"), "{said}");
+    let shut = json!({ "script": "shut.js" });
+    host.call("watch", &shut).expect("watched");
+    host.call("count", &json!({ "script": "shut.js", "counts": true }))
+        .expect("counts");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut first = 1;
+    let standing = loop {
+        assert!(Instant::now() < deadline, "no answer came");
+        crate::metrics::pin_wall_clock(Some(
+            1_798_460_000_000 + i64::try_from(first).expect("small") * 500,
+        ));
+        host.prints(first, 1);
+        first += 1;
+        let read = host.call("answers", &json!({})).expect("reads");
+        if let Some(said) = read["locks"][0]["standing"].as_str() {
+            break said.to_owned();
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(standing, "refuse: shut");
+}
