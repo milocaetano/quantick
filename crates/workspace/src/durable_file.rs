@@ -7,6 +7,9 @@
 //! leave a half file; a rename without a sync first can, after a power loss,
 //! leave the renamed file empty. Syncing the temp before the rename keeps
 //! either the old document or the new one whole.
+//!
+//! A folder of the trader's is moved into place the same way
+//! ([`rename_folder`]): after the gate, its files already synced.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -27,6 +30,19 @@ pub fn replace(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
             let _ = std::fs::remove_file(&temp);
         })?;
     sync_parent(path);
+    Ok(())
+}
+
+/// Move the folder `from` to `to`, unless this session writes no store. The
+/// caller syncs the files inside first and keeps `to` free.
+///
+/// # Errors
+///
+/// The gate refused or the rename failed: both folders are then as they were.
+pub fn rename_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    crate::write_refusal::guard_write(to).map_err(std::io::Error::other)?;
+    std::fs::rename(from, to)?;
+    sync_parent(to);
     Ok(())
 }
 

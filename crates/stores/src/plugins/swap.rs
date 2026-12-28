@@ -5,6 +5,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use quantick_workspace::durable_file::rename_folder;
+
 use super::*;
 
 /// The folder a new version is copied into before it is swapped in.
@@ -37,7 +39,7 @@ pub(super) fn restore(plugins_root: &Path) -> Vec<PluginDiagnostic> {
         };
         let installed = plugins_root.join(id);
         if !installed.exists()
-            && let Err(error) = fs::rename(&dir, &installed)
+            && let Err(error) = rename_folder(&dir, &installed)
         {
             failed.push(PluginDiagnostic {
                 error: format!("could not put back the version set aside: {error}"),
@@ -117,7 +119,7 @@ fn replace(plugins_root: &Path, new: &Path, id: &str) -> Result<(), StoreError> 
     // With nothing installed, a version set aside is the only one: leave it.
     if had_one {
         clear(&old)?;
-        fs::rename(&installed, &old).map_err(|e| {
+        rename_folder(&installed, &old).map_err(|e| {
             StoreError::io(
                 format!(
                     "could not move '{}' aside; close the feed that uses this plugin and try again",
@@ -127,7 +129,7 @@ fn replace(plugins_root: &Path, new: &Path, id: &str) -> Result<(), StoreError> 
             )
         })?;
     }
-    if let Err(e) = fs::rename(new, &installed) {
+    if let Err(e) = rename_folder(new, &installed) {
         if had_one {
             restore(plugins_root);
         }
