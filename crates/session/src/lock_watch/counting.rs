@@ -14,8 +14,8 @@
 //! - **Two lists.** The wanted one is the trader's; the one in force is a day's
 //!   ([`day`]), and an order is judged by the second. A lock added counts at
 //!   once. One taken off or with another text stays as it was until the day's
-//!   next session date, unless the trading lock still takes an edit today; values
-//!   set after such a text wait with it.
+//!   next session date, unless the trading lock still takes an edit today; of the
+//!   values set after such a text, the tighter ones reach the one in force.
 //! - **An input that is tightened counts at once, on any day.** One that is
 //!   loosened, or does not say which way is looser, waits for the next session
 //!   date: an agent's always, the trader's unless the trading lock still takes an

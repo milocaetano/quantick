@@ -80,7 +80,9 @@ impl DayList {
             let held = waiting(own, lock, |asset, name| {
                 (places.iter()).any(|(of, input)| of.as_deref() == asset && input == name)
             });
-            held.unwrap_or_else(|| Rc::clone(lock))
+            // One that does not load stays as strict too, for when it does.
+            let there = if lock.loaded.is_ok() { lock } else { own };
+            held.unwrap_or_else(|| Rc::clone(there))
         });
         locks.collect()
     }

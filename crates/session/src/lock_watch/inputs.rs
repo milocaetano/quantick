@@ -286,8 +286,15 @@ impl LockInputs {
             if let Some(value) = common.filter(|value| spec.allows(value)) {
                 wants.common[at] = value.clone();
             }
-            if !lock.details.get(at).is_some_and(|input| input.per_asset) {
+            let by_asset = |lock: &LockDeclaration, at: usize| {
+                lock.details.get(at).is_some_and(|input| input.per_asset)
+            };
+            if !by_asset(lock, at) || !by_asset(edited, there) {
                 continue;
+            }
+            // One without a value of its own there goes by the common one.
+            for own in wants.assets.values_mut() {
+                own.remove(spec.name());
             }
             for (asset, own) in &wanted.assets {
                 let own = own.get(edited.inputs[there].name());
