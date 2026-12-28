@@ -277,6 +277,9 @@ pub struct BrokerCore {
     exit: Option<exit::WaitingExit>,
     /// An exit that was refused or not sent, and not acknowledged ([`unlisted`]).
     unsent: Option<Mismatch>,
+    /// The last close of a waiting exit was for its position alone: a press
+    /// beside it is too.
+    bounded: bool,
     /// The last exit pressed was a flatten.
     flattens: bool,
     loose: exit::Loose,
@@ -473,6 +476,7 @@ impl BrokerCore {
             close_tickets: BTreeSet::new(),
             exit: None,
             unsent: None,
+            bounded: false,
             flattens: false,
             loose: exit::Loose::default(),
             closes: BTreeMap::new(),

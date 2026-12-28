@@ -28,7 +28,7 @@ pub(super) struct Bound {
 
 impl Bound {
     /// One more deal. An `own` order was sent before the press and counts in
-    /// full; what anyone else opens or adds came later, and stays.
+    /// full. A close only takes off, and what a hand opens or adds came later.
     fn deal(&mut self, signed: Decimal, order: u64, own: bool) {
         let net = self.net + signed;
         let against = (self.net * signed).is_sign_negative();

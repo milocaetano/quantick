@@ -371,7 +371,7 @@ impl BrokerCore {
         unclear: Vec<u64>,
     ) -> Vec<VenueEvent> {
         let (here, bound) = (self.view_key(), self.bound());
-        let missed = self.exit.as_ref().is_some_and(|exit| exit.missed);
+        let missed = self.bounded || self.exit.as_ref().is_some_and(|exit| exit.missed);
         let sent_before = (self.closes.iter())
             .filter(|(_, sent)| sent.of == here && sent.takes_off(open))
             .map(|(number, _)| *number)
