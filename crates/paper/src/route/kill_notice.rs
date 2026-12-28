@@ -200,8 +200,14 @@ fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, Strin
         );
     }
     let report = venue.reconcile();
-    let elsewhere = |kind: &MismatchKind| matches!(kind, MismatchKind::ExposureElsewhere(_));
-    let disagrees = report.mismatches.iter().any(|m| !elsewhere(&m.kind));
+    // An exit that was refused before says nothing of what is open now.
+    let known = |kind: &MismatchKind| {
+        matches!(
+            kind,
+            MismatchKind::ExposureElsewhere(_) | MismatchKind::ExitUnsent { .. }
+        )
+    };
+    let disagrees = report.mismatches.iter().any(|m| !known(&m.kind));
     let unread = !venue.is_read() || venue.position_unknown() || report.account_unread;
     let open = !venue.is_idle() || kill.open_elsewhere;
     let unknown = unread || kill.own_elsewhere_unknown || disagrees || (report.paused && !open);

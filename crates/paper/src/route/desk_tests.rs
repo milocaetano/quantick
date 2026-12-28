@@ -29,30 +29,55 @@ fn a_waiting_exit_is_on_screen_until_it_is_done() {
     let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
     assert_eq!((sheet.notice.lead, sheet.status), (NOTICE_LEAD, None));
 }
-/// It stays in the Trading panel, where the broker and the book are compared.
+/// It stays in the Trading panel, where the broker and the book are compared,
+/// as does one that was refused or ended unsent.
 #[test]
-fn an_exit_whose_position_is_not_listed_is_on_screen_until_it_is_settled() {
+fn an_exit_not_carried_out_is_on_screen_until_it_is_settled() {
+    use quantick_trading::reconcile::MismatchKind;
     let (desk, tabs, script) = armed(TradeMode::Real);
-    let waits = quantick_trading::reconcile::Mismatch {
-        symbol: String::new(),
-        ticket: None,
-        kind: quantick_trading::reconcile::MismatchKind::ExitUnlisted { cancels: true },
+    let unlisted = MismatchKind::ExitUnlisted { cancels: true };
+    let unsent = |cancels| MismatchKind::ExitUnsent {
+        said: "the broker refused".to_owned(),
+        cancels,
     };
-    let set = |on: bool| {
-        let mut script = script.borrow_mut();
-        script.exit_waits = on;
-        script.reconcile.mismatches = Vec::from_iter(on.then(|| waits.clone()));
-    };
-    set(true);
-    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
-    let short = "exit waits for a position the broker does not list";
-    assert_eq!(sheet.status.as_deref(), Some(short));
-    let said = waits.to_string();
-    assert!(said.contains("no fill shows that it closed"), "{said}");
-    assert!(said.contains("acknowledging ends the wait"), "{said}");
-    let shown = script.borrow().reconcile.revision;
-    assert_eq!(sheet.reconcile, Some((said, Some(shown))));
-    set(false);
+    let of_flatten = [
+        "the broker refused",
+        "no stop now",
+        "no new order until you acknowledge this",
+    ];
+    for (kind, waits, words) in [
+        (
+            unlisted,
+            Some("exit waits for a position the broker does not list"),
+            [
+                "no fill shows that it closed",
+                "acknowledging ends the wait",
+                "a stop too",
+            ],
+        ),
+        (unsent(true), None, of_flatten),
+        (
+            unsent(false),
+            None,
+            ["last exit on", "the broker refused", "press again"],
+        ),
+    ] {
+        let stands = quantick_trading::reconcile::Mismatch {
+            symbol: String::new(),
+            ticket: None,
+            kind,
+        };
+        script.borrow_mut().exit_waits = waits.is_some();
+        script.borrow_mut().reconcile.mismatches = vec![stands.clone()];
+        let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+        assert_eq!(sheet.status.as_deref(), waits);
+        let said = stands.to_string();
+        assert!(words.iter().all(|word| said.contains(word)), "{said}");
+        let shown = script.borrow().reconcile.revision;
+        assert_eq!(sheet.reconcile, Some((said, Some(shown))));
+    }
+    script.borrow_mut().exit_waits = false;
+    script.borrow_mut().reconcile.mismatches.clear();
     let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
     assert_eq!(sheet.reconcile, None);
 }

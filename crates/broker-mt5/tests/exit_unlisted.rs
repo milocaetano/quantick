@@ -238,7 +238,7 @@ fn what_an_own_order_fills_counts_and_what_a_hand_adds_does_not() {
     let target = |kind, quantity| deal(910, 501, 77, "sell", kind, "expert", quantity, 125_000);
     let bought = deal(911, 911, 77, "buy", "in", "client", 1, 124_000);
     let mut desk = Desk::new(false);
-    desk.read(&long(2).order(sells(1)));
+    desk.read(&long(2).order(sells(2)));
     desk.flatten(true);
     desk.read(&long(0));
     desk.read(&long(0).deal(target("out", 1)).deal(bought));
