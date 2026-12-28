@@ -17,7 +17,8 @@ impl Desk {
     /// Tripped on a broker that confirmed it, holds nothing and answers a
     /// clear only once `clears` says so.
     fn tripped() -> Self {
-        let (mut session, wiring) = session(Some(TradeMode::Real), None);
+        let (session, wiring) = session(Some(TradeMode::Real), None);
+        let mut session = session.halt_file(Some("no-such-folder/kill-switch.halt".into()));
         let mut host = Host::new(LIVE);
         session
             .kill(&mut host, true, Actor::Trader)
@@ -215,7 +216,7 @@ fn without_a_broker_the_hold_clears_at_once_and_says_what_stays() {
         notice.and_then(|notice| notice.row)
     };
     let before = row(&session, &host).expect("on since an earlier run");
-    assert_eq!(before.subs, ["Orders can go again at once."]);
+    assert_eq!(before.subs, ["After it, the kill switch blocks no orders."]);
     session
         .kill(&mut host, true, Actor::Trader)
         .expect("tripped");
@@ -235,12 +236,15 @@ fn without_a_broker_the_hold_clears_at_once_and_says_what_stays() {
 /// how to go on instead.
 #[test]
 fn a_halt_the_window_cannot_clear_says_what_the_trader_can_do() {
-    let way_out = "An account that can no longer be logged in to: ask its broker that nothing is open there, then close quantick and delete kill-switch.halt.";
+    let way_out = "An account that can no longer be logged in to: once its broker and every other account here have nothing open, close quantick and delete kill-switch.halt.";
     let desk = Desk::tripped();
     desk.script.borrow_mut().halted_on = vec![account(7)];
     desk.script.borrow_mut().kill.held_here = false;
     let first = "Log in to that account first: it is not confirmed flat.";
     assert_eq!(desk.row().subs, [first, way_out]);
+    desk.script.borrow_mut().kill.open_elsewhere = true;
+    let here = "Something of quantick's is open on the account logged in. The kill switch does not close it: close it yourself.";
+    assert_eq!(desk.row().subs, [first, here, way_out]);
 
     let mut desk = Desk::tripped();
     desk.script.borrow_mut().halted_on.push(account(7));
@@ -251,11 +255,15 @@ fn a_halt_the_window_cannot_clear_says_what_the_trader_can_do() {
     desk.session.frame(&mut desk.host);
     let refused = format!("Still on: the bridge could not clear it: {why}.");
     assert_eq!(desk.row().subs, [refused.as_str(), way_out]);
+    desk.script.borrow_mut().kill.open_elsewhere = true;
+    let closing = "Not yet: positions are still being closed.";
+    assert_eq!(desk.row().subs, [closing], "no file to delete meanwhile");
 
     let desk = Desk::tripped();
     desk.script.borrow_mut().halted_on.clear();
     desk.script.borrow_mut().kill.held_here = false;
     let unknown = "Not yet: what is open at the broker is not known. Check the terminal.";
-    let again = "Press the kill switch again on this account, then clear it.";
+    let again =
+        "Press the kill switch again on this account, which locks the day too, then clear it.";
     assert_eq!(desk.row().subs, [unknown, again]);
 }

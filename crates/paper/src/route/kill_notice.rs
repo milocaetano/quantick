@@ -3,14 +3,15 @@
 //! what is still open there.
 //!
 //! It only reads. A window paints these words, and the row that clears the
-//! switch; nothing here is sent or cleared. Closed is said only of what was read: not of a broker that is
-//! away, that has not confirmed the halt or that disagrees with the book.
+//! switch; nothing here is sent or cleared. Closed is said only of what was
+//! read: not of a broker that is away, that has not confirmed the halt or that
+//! disagrees with the book.
 
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::MismatchKind;
 use quantick_trading::{BrokerVenue, LinkState};
 
-use super::clear_hold::{self, NO_ACCOUNT};
+use super::clear_hold::{self, NO_ACCOUNT, OPEN_HERE};
 use super::{AccountRow, Route};
 use crate::PaperAccount;
 
@@ -148,6 +149,9 @@ impl KillNotice {
         let for_nobody = kill.accounts.is_empty() && !kill.held_here;
         if row.subs == [clear_hold::NOT_KNOWN] && facts.is_some() && for_nobody {
             row.subs.push(NO_ACCOUNT.to_owned());
+        }
+        if state == KillState::OtherAccount && venue.is_some_and(clear_hold::open_there) {
+            row.subs.push(OPEN_HERE.to_owned());
         }
         let words = parts.into_iter().map(|(_, words)| words);
         Some(Self {

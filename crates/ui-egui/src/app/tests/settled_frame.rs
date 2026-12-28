@@ -13,7 +13,7 @@ use super::*;
 /// The fixed step a pinned context's frames advance: one 60 Hz frame.
 const SETTLED_FRAME_STEP: std::time::Duration = std::time::Duration::from_millis(16);
 
-fn frame_clock_id() -> egui::Id {
+pub(super) fn frame_clock_id() -> egui::Id {
     egui::Id::unique("quantick-test-fixed-frame-clock")
 }
 

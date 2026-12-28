@@ -21,7 +21,8 @@ pub(super) const NOT_KNOWN: &str =
 pub(super) const NO_LINK: &str = "Not yet: there is no link with the broker.";
 pub(super) const OTHER_ACCOUNT: &str = "Log in to that account first: it is not confirmed flat.";
 /// A halt for no account closes nothing, so it never ends by itself.
-pub(super) const NO_ACCOUNT: &str = "Press the kill switch again on this account, then clear it.";
+pub(super) const NO_ACCOUNT: &str =
+    "Press the kill switch again on this account, which locks the day too, then clear it.";
 
 /// Why the switch may not be cleared while `state` is what stands, if it may
 /// not. Another account the halt is for too is left to the bridge: only it
@@ -34,12 +35,7 @@ pub(super) fn refusal(
     match state {
         KillState::Today | KillState::Flat | KillState::NothingOpen => None,
         KillState::Closing | KillState::NotClosed => {
-            let open = sims_open
-                || venue.is_some_and(|venue| {
-                    venue.position().is_some()
-                        || !venue.working_orders().is_empty()
-                        || venue.kill_bridge().open_elsewhere
-                });
+            let open = sims_open || venue.is_some_and(open_there);
             Some(if open { CLOSING } else { MAY_FILL })
         }
         KillState::OtherAccount => Some(OTHER_ACCOUNT),
@@ -50,10 +46,22 @@ pub(super) fn refusal(
     }
 }
 
-/// What to do about an account nobody can log in to any more.
+/// Said beside [`OTHER_ACCOUNT`] while something is open where the switch
+/// closes nothing.
+pub(super) const OPEN_HERE: &str = "Something of quantick's is open on the account logged in. The kill switch does not close it: close it yourself.";
+
+/// Whether something of quantick's own is open at the broker, on any symbol.
+pub(super) fn open_there(venue: &dyn BrokerVenue) -> bool {
+    venue.position().is_some()
+        || !venue.working_orders().is_empty()
+        || venue.kill_bridge().open_elsewhere
+}
+
+/// What to do about an account nobody can log in to any more. The file holds
+/// the switch for every account, so none may have anything open.
 pub(super) fn way_out(halt_file: &str) -> String {
     format!(
-        "An account that can no longer be logged in to: ask its broker that nothing is open there, then close quantick and delete {halt_file}."
+        "An account that can no longer be logged in to: once its broker and every other account here have nothing open, close quantick and delete {halt_file}."
     )
 }
 

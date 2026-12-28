@@ -20,7 +20,6 @@ use super::scene::Scene;
 use super::sheet::{RowState, Sheet};
 use super::{AccountKey, AccountRoute, Actor, Refusal, Route, RouteRequest};
 use crate::PaperAccount;
-use crate::trading_lock::store::HALT_FILE;
 
 /// The host as the session reaches it: its tabs' accounts, and what only a
 /// window reads.
@@ -123,7 +122,7 @@ const CLEARING: &str = "Clearing…";
 /// What holding the row does to the orders, the day locked by the same press
 /// or not, as on a day after it.
 const DAY_STAYS: &str = "Entries stay locked until the next session.";
-const ORDERS_GO: &str = "Orders can go again at once.";
+const ORDERS_GO: &str = "After it, the kill switch blocks no orders.";
 
 impl BrokerSession {
     /// A session that builds its venue through `connector` when a route
@@ -389,7 +388,9 @@ impl BrokerSession {
         let Some(mut on) = on else {
             return today.then(KillNotice::today);
         };
+        let mut stuck = on.state == KillState::OtherAccount;
         if let Some(row) = on.row.as_mut().filter(|row| row.state != RowState::Off) {
+            stuck = self.refused_beside_another(venue);
             match self.clear_words.as_deref() {
                 Some(CLEARING) => *row = clear_hold::row(Some(CLEARING)),
                 Some(refused) => row.subs.push(refused.to_owned()),
@@ -398,13 +399,12 @@ impl BrokerSession {
             }
             row.progress = self.hold.progress();
         }
-        if on.state == KillState::OtherAccount || self.refused_beside_another(venue) {
-            let file = self
-                .halt_file
-                .as_deref()
-                .and_then(std::path::Path::file_name);
-            let file = file.map_or(HALT_FILE.into(), |name| name.to_string_lossy());
-            (on.row.iter_mut()).for_each(|row| row.subs.push(clear_hold::way_out(&file)));
+        let file = self
+            .halt_file
+            .as_deref()
+            .and_then(std::path::Path::file_name);
+        if let Some((row, file)) = on.row.as_mut().zip(file).filter(|_| stuck) {
+            (row.subs).push(clear_hold::way_out(&file.to_string_lossy()));
         }
         Some(on)
     }
