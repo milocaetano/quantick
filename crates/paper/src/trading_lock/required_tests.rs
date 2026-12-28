@@ -284,6 +284,90 @@ fn a_lost_day_stays_not_known_after_the_next_start_with_or_without_a_lock() {
     }
 }
 
+/// A file of yesterday's that cannot be opened for a moment, with a close counted
+/// before it reads: nothing of today was in it.
+#[test]
+fn a_close_before_yesterdays_file_reads_does_not_make_it_todays() {
+    for file in DAY {
+        for recorded in [true, false] {
+            let home = traded(&on());
+            if !recorded {
+                home.remove(&[store::REQUIRED_FILE]);
+            }
+            let (path, aside) = (home.file(file), home.file("hidden"));
+            std::fs::rename(&path, &aside).expect("moved");
+            std::fs::create_dir(&path).expect("a folder in its place");
+            let hosted = home.open();
+            let tell = |minute| {
+                let time = ClockTime::hm(9, 0);
+                hosted.handle.tell(at(minute), tomorrow(), time);
+            };
+            tell(1440);
+            assert_eq!(told(&hosted.handle), None, "{file} {recorded}");
+            lose(&hosted.handle, 1440, 40);
+            hosted.save();
+            assert_eq!(told(&hosted.handle), None, "{file} {recorded}: a close");
+            std::fs::remove_dir(&path).expect("empty");
+            std::fs::rename(&aside, &path).expect("moved back");
+            tell(1441);
+            read_again(&hosted);
+            hosted.save();
+            assert_eq!(told(&hosted.handle), None, "{file} {recorded}: it reads");
+            let report = home.start(tomorrow()).handle.report();
+            assert_eq!(report.day_unread, None, "{file} {recorded}");
+            assert_eq!(report.routes[0].result_points, "-40", "{file} {recorded}");
+        }
+    }
+}
+
+/// The stricter rules of a day whose loosening waits are in the day files alone.
+#[test]
+fn a_loosening_that_waits_is_not_todays_when_the_day_is_lost() {
+    for actor in [Actor::Agent, Actor::Trader] {
+        let home = Home::new("trading-lock-required-wait");
+        write_rules(&home.rules, &on());
+        let hosted = home.start(today());
+        let seat = hosted.handle.seat();
+        let held = (actor == Actor::Trader).then(|| Decimal::from(5));
+        seat.tell_open(Route::Sim, held);
+        hosted
+            .handle
+            .set_rules_by(LockRules::default(), actor)
+            .expect("valid");
+        hosted.save();
+        home.remove(&DAY);
+        for _ in 0..2 {
+            assert!(told(&home.start(today()).handle).is_some(), "{actor:?}");
+        }
+        assert_eq!(told(&home.start(tomorrow()).handle), None, "{actor:?}");
+    }
+}
+
+/// A day traded on an older build, which leaves the record behind.
+#[test]
+fn two_files_damaged_after_an_older_build_ran_may_be_todays() {
+    let home = traded(&on());
+    home.damage(&DAY);
+    let why = told(&home.start(tomorrow()).handle);
+    assert!(
+        why.is_some(),
+        "the record says only yesterday had something"
+    );
+}
+
+/// A copy with no rule on, older than the record of rules that were: not the
+/// trader's last ones, so nobody can put it back.
+#[test]
+fn a_stale_copy_does_not_switch_the_lock_off() {
+    let home = traded(&on());
+    home.damage(&[store::RULES_FILE]);
+    write_rules(&home.file(store::LAST_GOOD_FILE), &LockRules::default());
+    let hosted = home.start(today());
+    let why = told(&hosted.handle).expect("refused");
+    assert!(why.ends_with("Save the rules again in the lock settings"));
+    assert!(hosted.handle.restore_last_good(Actor::Agent).is_err());
+}
+
 /// Without a lock nothing was guarded when the day was lost, so one switched on
 /// after that counts from there.
 #[test]
@@ -398,7 +482,7 @@ fn a_lock_this_build_does_not_have_stands_until_the_trader_saves_his_own() {
         }
         std::fs::write(
             home.file(store::REQUIRED_FILE),
-            "version = 1\nlock = \"another\"\nrules = false\nlater = 1\n",
+            "version = 2\nlock = \"another\"\nrules = false\nlater = 1\n",
         )
         .expect("written");
         for _ in 0..2 {
@@ -464,6 +548,8 @@ fn a_kill_switch_tripped_refuses_whatever_the_lock_says() {
             panic!("{answer:?}")
         };
         assert!(why.sentence.starts_with("kill switch tripped"), "{why:?}");
+        let said = hosted.handle.report().routes[0].why.clone();
+        assert_eq!(said, Some(why.sentence), "the report says the same");
     }
     home.remove(&DAY);
     assert!(told(&home.start(today()).handle).is_some(), "files lost");

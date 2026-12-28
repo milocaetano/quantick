@@ -93,7 +93,7 @@ use required::MustAnswer;
 use unread_day::{Counted, DayFiles};
 
 /// What is said of a day a lost file held some of, once that file is no more.
-const LOST_DAY: &str = "a file with some of today's losses and locks was damaged or lost";
+const LOST_DAY: &str = "a file with some of today's rules, losses or locks was damaged or lost";
 
 /// Every route a day is kept for, in the order the read lists them.
 pub const ROUTES: [Route; 3] = [Route::Sim, Route::Demo, Route::Real];
@@ -871,18 +871,24 @@ impl TradingLock {
     #[must_use]
     pub fn report(&self) -> LockReport {
         let no_answer = self.no_answer();
+        // As an order hears it: a tripped kill switch first.
+        let refusal = no_answer.map(|why| match self.kill_refusal() {
+            Some(Answer::Refuse(killed)) => killed.sentence,
+            _ => why.of_entry().sentence,
+        });
         LockReport {
             rules_file: self.rules_file.clone(),
             not_saved: self.not_saved.clone(),
             day_unread: self.day_unread(),
             day_disagreement: self.files.disagreement(),
+            no_answer,
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
                 self.quiet_now(),
                 self.now_ms,
                 &self.told,
-                no_answer,
+                refusal.as_deref(),
                 &|at| self.open_points(at),
             )
         }

@@ -198,7 +198,7 @@ pub(super) fn of(
     today: bool,
     now_ms: i64,
     told: &BTreeMap<u64, String>,
-    no_answer: Option<NoAnswer>,
+    refusal: Option<&str>,
     open: &dyn Fn(RouteAsset<'_>) -> Decimal,
 ) -> LockReport {
     let rules = day.map_or(wanted, |day| &day.rules);
@@ -230,11 +230,11 @@ pub(super) fn of(
             let at = RouteAsset::from(route);
             rows.push(route_view(at, rules, &empty, None, now_ms, open(at)));
         }
-        if let Some(why) = no_answer {
+        if let Some(why) = refusal {
             for row in &mut rows {
                 row.locked = true;
                 row.rule = None;
-                row.why = Some(why.of_entry().sentence);
+                row.why = Some(why.to_owned());
                 row.size_allowed_now = Some(fmt(Decimal::ZERO));
             }
         }
@@ -257,7 +257,7 @@ pub(super) fn of(
         not_saved: NotSaved::default(),
         day_unread: None,
         day_disagreement: None,
-        no_answer,
+        no_answer: None,
     }
 }
 

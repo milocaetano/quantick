@@ -81,7 +81,7 @@ impl NoAnswer {
                 "Save the rules again in the lock settings",
             ],
             Self::Day { lost: true } => [
-                "the files with today's losses and locks were damaged or lost",
+                "today's rules, losses or locks were lost with their files",
                 "Entries come back at the next session",
             ],
             Self::Day { lost: false } => [
@@ -90,11 +90,11 @@ impl NoAnswer {
             ],
             Self::Gate(Failure::Missing) => [
                 "this version of Quantick does not have it",
-                "Start the version that has it, or save the rules in the lock settings",
+                "Start the version that has it, or save the rules in the lock settings; after a trade today that starts at the next session",
             ],
             Self::Gate(Failure::Crashed) => [
                 "it stopped working",
-                "Restart Quantick; if it stops again, switch the rules off in the lock settings",
+                "Restart Quantick; if it stops again, switch the rules off in the lock settings; after a trade today that starts at the next session",
             ],
             Self::Gate(Failure::Late) => [
                 "it did not answer in time",
@@ -102,11 +102,11 @@ impl NoAnswer {
             ],
             Self::Gate(Failure::WrongVersion) => [
                 "it was made for another version of Quantick",
-                "Update it, or switch the rules off in the lock settings",
+                "Update it, or switch the rules off in the lock settings; after a trade today that starts at the next session",
             ],
             Self::Gate(Failure::Nonsense) => [
                 "its answer makes no sense",
-                "Press again; if it stays, switch the rules off in the lock settings",
+                "Press again; if it stays, switch the rules off in the lock settings; after a trade today that starts at the next session",
             ],
         }
     }

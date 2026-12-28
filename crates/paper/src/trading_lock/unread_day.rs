@@ -103,9 +103,9 @@ impl DayFiles {
         self.day.fault.is_some() || self.record.fault.is_some()
     }
 
-    /// Neither was there at the start.
-    pub(super) const fn none_there(&self) -> bool {
-        !self.day_read && !self.record_read && !self.any_unread()
+    /// Neither gave a day, not even an earlier one's.
+    pub(super) const fn none_read(&self) -> bool {
+        !self.day_read && !self.record_read
     }
 
     pub(super) const fn awaits(&self) -> bool {
@@ -334,10 +334,12 @@ impl TradingLock {
                 self.day_is_known();
             }
         }
-        if let Some(kept) = self.files.record.take(read.record)
-            && self.join(self.recorded(kept))
-        {
-            self.day_is_known();
+        if let Some(kept) = self.files.record.take(read.record) {
+            self.files.record_read = true;
+            let todays = self.join(self.recorded(kept));
+            if todays {
+                self.day_is_known();
+            }
         }
         if !self.files.awaits() {
             self.files.since.clear();

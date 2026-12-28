@@ -8,11 +8,12 @@
 //! refused and no file is written. An exit is not asked about at all
 //! (`account/lock.rs`).
 //!
-//! The record names the lock, whether a rule was on, and the session date while
-//! anything happened on it. The date tells a lost day from a new one: files that
-//! are gone hold nothing of today unless the record says today had something. A
-//! build from before the record leaves none; then a file of the day that does not
-//! read may be today's. The rules file wins over the record whenever it reads.
+//! The record names the lock, whether a rule wanted was on, and the session date
+//! while its files held something of it. The date tells a lost day from a new one:
+//! files that are gone hold nothing of today unless the record says so. Two that
+//! are there and do not read may be today's whatever it says: an older build, which
+//! leaves no record, may have run since. The rules file wins over the record
+//! whenever it reads.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -23,7 +24,8 @@ use super::{LockRules, LockRulesState, TradingLock};
 use crate::order_gate::{self, NoAnswer};
 use crate::plugin_api::{Answer, Ask, Failure, OrderGate, Question, Route};
 
-/// Bumped on a breaking change to the record; another version does not read.
+/// Bumped on a change to the record. A later one that still parses is read, so
+/// that the lock it names is not forgotten.
 pub(super) const REQUIRED_VERSION: u32 = 1;
 /// The trader's own lock, as the record names it.
 const OWN: &str = "trading_lock";
@@ -38,9 +40,10 @@ pub(super) struct Required {
     /// the trader saved the rules of his own over it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lock_until: Option<String>,
-    /// A rule wanted or in force was on.
+    /// A rule wanted was on.
     pub rules: bool,
-    /// The session date in force, once something happened on it.
+    /// The session date in force, once its files held something of it: activity, a
+    /// lock, or rules other than the ones wanted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     active_day: Option<String>,
     /// The session date whose rules were never known.
@@ -60,8 +63,11 @@ pub(super) struct MustAnswer {
     pub unruled: bool,
     /// The record's `unruled_day`, until the saved day is known.
     unruled_day: Option<String>,
-    /// The record's `active_day`; `None` while no record said.
-    active_day: Option<Option<String>>,
+    /// The record's `active_day`, as last written.
+    active_day: Option<String>,
+    /// The same as the start found it, which tells what the files there held;
+    /// `None` when no record read.
+    found: Option<Option<String>>,
     /// The session date some of which was lost while a lock should have been on:
     /// no entry goes on it. Lost without one, the day is only said not to be
     /// known, so a rule switched on afterwards counts from there.
@@ -88,7 +94,8 @@ impl MustAnswer {
             Err(_) => must.damaged = true,
             Ok(Some(record)) => {
                 must.other = (record.lock != OWN).then_some((record.lock, record.lock_until));
-                must.active_day = Some(record.active_day);
+                must.active_day = record.active_day.clone();
+                must.found = Some(record.active_day);
                 must.unruled_day = record.unruled_day;
                 must.lost_day = record.lost_day;
             }
@@ -113,7 +120,7 @@ impl TradingLock {
     fn should_be_on(&self) -> bool {
         let day = self.day.as_ref();
         // Switched off on a day with activity, it is on until the next one.
-        let active = self.must.active_day.as_ref().and_then(Option::as_deref);
+        let active = self.must.active_day.as_deref();
         self.must.rules
             || self.wanted.any_on()
             || day.is_some_and(|day| day.rules.any_on() || day.kept.shut())
@@ -135,13 +142,11 @@ impl TradingLock {
 
     /// Whether the day in force lacks what was kept of it, as far as is known now.
     fn day_is_gone(&self) -> bool {
+        let files = &self.files;
+        let found = self.must.found.as_ref().and_then(Option::as_deref);
         self.must.undecided
-            && match (&self.must.active_day, self.date()) {
-                (Some(active), Some(date)) => {
-                    (active.as_deref()).is_some_and(|active| active >= date)
-                }
-                _ => self.files.any_unread() || (self.must.damaged && self.files.none_there()),
-            }
+            && ((found.zip(self.date())).is_some_and(|(active, date)| active >= date)
+                || (files.none_read() && (files.any_unread() || self.must.damaged)))
     }
 
     /// Settle it once no file is awaited any more: a day that lacks something is
@@ -152,16 +157,20 @@ impl TradingLock {
         }
         let gone = self.day_is_gone();
         self.must.undecided = false;
-        if gone {
-            self.lose_day();
+        // One file read as an earlier date's: today's was hardly in the other, but
+        // without a record nothing says so.
+        if gone || (self.must.found.is_none() && self.files.any_unread()) {
+            self.lose_day(gone);
         }
     }
 
-    fn lose_day(&mut self) {
-        let on = self.should_be_on();
+    /// Some of the day in force is not known; no entry goes on it if it is `gone`
+    /// while a lock should be on.
+    fn lose_day(&mut self, gone: bool) {
+        let refuse = gone && self.should_be_on();
         let Some(day) = self.day.as_mut() else { return };
         day.kept.lose();
-        if on {
+        if refuse {
             self.must.lost_day = Some(day.kept.session_date().to_owned());
         }
         self.changed = true;
@@ -177,7 +186,7 @@ impl TradingLock {
     /// takes the ones known now.
     pub(super) fn rule_saved_day(&mut self) {
         if self.must.damaged && self.day.as_ref().is_some_and(|day| day.kept.lost()) {
-            self.lose_day();
+            self.lose_day(true);
         }
         let unruled = self.must.unruled_day.take();
         self.must.unruled = unruled.is_some() && unruled.as_deref() == self.date();
@@ -200,7 +209,7 @@ impl TradingLock {
     /// every rule off, what stood today stays not known once the day has activity.
     pub(super) fn rule_the_day_by_hand(&mut self) {
         if self.must.unruled && !self.wanted.any_on() && !self.edits_today() {
-            self.lose_day();
+            self.lose_day(true);
         }
         self.must.rules = false;
         self.rule_the_day();
@@ -231,19 +240,21 @@ impl TradingLock {
             return Err(());
         };
         if !self.should_be_on() {
-            self.must.active_day = Some(None);
+            self.must.active_day = None;
             self.must.other = None;
             return Ok(None);
         }
         let date = day.kept.session_date().to_owned();
-        let active = !day.kept.quiet() || day.kept.killed() || self.day_is_unknown();
-        let rules = self.must.rules || self.wanted.any_on() || day.rules.any_on();
+        // Lost, rules only the day file holds would let the looser ones in today.
+        let own_rules = self.wait || day.rules != self.wanted;
+        let active = !day.kept.quiet() || day.kept.killed() || own_rules || self.day_is_unknown();
+        let rules = self.must.rules || self.wanted.any_on();
         let other = self.other_lock().map(str::to_owned);
         if other.is_none() {
             self.must.other = None;
         }
         let active_day = active.then(|| date.clone());
-        self.must.active_day = Some(active_day.clone());
+        self.must.active_day.clone_from(&active_day);
         Ok(Some(Required {
             version: REQUIRED_VERSION,
             lock: other.unwrap_or_else(|| OWN.to_owned()),

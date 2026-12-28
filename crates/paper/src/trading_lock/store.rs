@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::required::{MustAnswer, REQUIRED_VERSION, Required};
+use super::required::{MustAnswer, Required};
 use super::{
     DayRead, DayRetry, LockDay, LockHandle, LockMode, LockRules, LockRulesState, TradingLock,
 };
@@ -169,11 +169,7 @@ fn read_required(path: &Path) -> Result<Option<Required>, PaperError> {
         return Ok(None);
     };
     match toml::from_str::<Required>(&text) {
-        Ok(record) if record.version == REQUIRED_VERSION => Ok(Some(record)),
-        Ok(record) => Err(PaperError::unreadable(format!(
-            "record version {}",
-            record.version
-        ))),
+        Ok(record) => Ok(Some(record)),
         Err(error) => Err(PaperError::unreadable(one_line(&error.to_string()))),
     }
 }
@@ -296,10 +292,12 @@ impl HostedLock {
                 let copy = read_rules(&last_good)
                     .ok()
                     .flatten()
-                    .map(|(rules, _)| rules);
+                    .map(|(rules, _)| rules)
+                    // One with no rule on is older than a record of one that was.
+                    .filter(|copy| copy.any_on() || !matches!(should, Ok(Some(_))) || !ruled);
                 // Without a copy or a record nothing says that no rule was on.
-                waits_for_rules =
-                    (copy.as_ref()).map_or(ruled || matches!(should, Ok(None)), LockRules::any_on);
+                let unknown = ruled || matches!(should, Ok(None));
+                waits_for_rules = copy.as_ref().map_or(unknown, LockRules::any_on);
                 lock.unreadable(rules.display().to_string(), reason.to_string(), copy);
                 unreadable = Some(reason.to_string());
                 lock
