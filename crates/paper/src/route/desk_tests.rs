@@ -29,6 +29,25 @@ fn a_waiting_exit_is_on_screen_until_it_is_done() {
     let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
     assert_eq!((sheet.notice.lead, sheet.status), (NOTICE_LEAD, None));
 }
+/// It stays in the Trading panel, where the broker and the book are compared.
+#[test]
+fn an_exit_whose_position_is_not_listed_is_on_screen_until_it_is_settled() {
+    let (desk, tabs, script) = armed(TradeMode::Real);
+    let set = |on: bool| {
+        let mut script = script.borrow_mut();
+        (script.exit_waits, script.exit_unlisted) = (on, on);
+    };
+    set(true);
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    let short = "exit waits for a position the broker does not list";
+    assert_eq!(sheet.status.as_deref(), Some(short));
+    let said = quantick_trading::VenueNotice::ExitUnlisted { cancels: true }.to_string();
+    assert!(said.contains("no fill shows that it closed"), "{said}");
+    assert_eq!(sheet.reconcile, Some((said, None)));
+    set(false);
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    assert_eq!(sheet.reconcile, None);
+}
 #[test]
 fn a_position_that_does_not_read_is_on_screen_until_it_does() {
     let (desk, tabs, script) = armed(TradeMode::Real);

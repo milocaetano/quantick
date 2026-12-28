@@ -1,0 +1,310 @@
+//! #2776: an exit does not end because the terminal lists no position. It ends
+//! once the deals show that the position closed, or goes out once that position
+//! is listed again, for no more than was open at the press.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use quantick_broker_mt5::Mt5Venue;
+use quantick_broker_mt5::fake::FakeBridgeHandle;
+use quantick_broker_mt5::machine::EXIT_WAITS;
+use quantick_engine::Side;
+use quantick_trading::reconcile::UNRECONCILED;
+use quantick_trading::{
+    BrokerVenue, CloseAmount, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
+};
+use serde_json::{Value, json};
+use support::{MAGIC, Snapshot, deal, dec, notices, order, position, reply, venue};
+
+/// What a flatten says while its position is not listed.
+const UNLISTED: VenueNotice = VenueNotice::ExitUnlisted { cancels: true };
+
+struct Desk {
+    venue: Mt5Venue,
+    bridge: FakeBridgeHandle,
+    /// Every close sent: its ticket and volume.
+    closes: Vec<(u64, String)>,
+    /// The bridge finds no position to close.
+    finds_nothing: bool,
+    said: Vec<VenueEvent>,
+    now: i64,
+}
+
+fn holding(ticket: u64, net: i64) -> Snapshot {
+    let side = if net > 0 { "buy" } else { "sell" };
+    match net {
+        0 => Snapshot::new(),
+        _ => Snapshot::new().position(position(ticket, side, net.abs(), 124_000, MAGIC)),
+    }
+}
+
+fn long(net: i64) -> Snapshot {
+    holding(77, net)
+}
+
+fn sold(ticket: u64, quantity: i64) -> Value {
+    deal(ticket, ticket, 77, "sell", "out", "sl", quantity, 124_050)
+}
+
+impl Desk {
+    /// Long 2, its stop resting or not.
+    fn new(stop: bool) -> Self {
+        let (mut venue, bridge) = venue();
+        bridge.connect("bridge-1");
+        let first = if stop {
+            long(2).order(order(501, "sell", "stop", 2, 123_000, MAGIC))
+        } else {
+            long(2)
+        };
+        bridge.push(&first.line());
+        venue.poll();
+        venue.tick(0);
+        bridge.take_sent();
+        assert!(venue.position_proven());
+        Self {
+            venue,
+            bridge,
+            closes: Vec::new(),
+            finds_nothing: false,
+            said: Vec::new(),
+            now: 0,
+        }
+    }
+
+    fn poll(&mut self) {
+        let events = self.venue.poll();
+        self.said.extend(events);
+    }
+
+    /// The bridge answers what was sent.
+    fn answer(&mut self) {
+        for line in self.bridge.take_sent() {
+            let id = line["id"].as_str().unwrap();
+            let close = line["type"] == "close";
+            if close {
+                let volume = line["volume"].as_str().unwrap().to_owned();
+                (self.closes).push((line["position"].as_u64().unwrap(), volume));
+            }
+            let answer = if close && self.finds_nothing {
+                json!({
+                    "type": "reply", "id": id, "retcode": null,
+                    "error": "position 77 is not open: nothing to close", "cached": false,
+                })
+            } else {
+                reply(id, 10009, "done", line["order"].as_u64().unwrap_or(900))
+            };
+            self.bridge.push(&answer);
+        }
+        self.poll();
+    }
+
+    /// Two seconds later the bridge says `state`, and answers what it leads to.
+    fn read(&mut self, state: &Snapshot) {
+        self.now += 2_000;
+        let events = self.venue.tick(self.now);
+        self.said.extend(events);
+        self.bridge.push(&state.line());
+        self.poll();
+        self.answer();
+    }
+
+    fn flatten(&mut self, by_hand: bool) {
+        let events = if by_hand {
+            self.venue.flatten_by_hand(&TradeOrigin::Trader, &[])
+        } else {
+            self.venue.flatten()
+        };
+        self.said.extend(events);
+        self.answer();
+    }
+
+    fn told(&self, what: &VenueNotice) -> usize {
+        let said = notices(&self.said);
+        said.iter().filter(|said| *said == what).count()
+    }
+
+    fn refused(&self) -> bool {
+        let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
+        self.said.iter().any(refused)
+    }
+
+    /// What was closed: ticket and volume.
+    fn closed(&self) -> Vec<(u64, &str)> {
+        let closes = self.closes.iter();
+        closes.map(|(of, volume)| (*of, volume.as_str())).collect()
+    }
+}
+
+/// The lock's flatten is the one that no hand pressed.
+#[test]
+fn a_flatten_waits_for_its_position_and_closes_it_once_listed() {
+    for by_hand in [false, true] {
+        let mut desk = Desk::new(true);
+        desk.flatten(by_hand);
+        for read in 1..=6 {
+            desk.read(&long(0));
+            assert!(desk.closes.is_empty(), "read {read}");
+            assert!(desk.venue.exit_waits(), "read {read}");
+            assert_eq!(desk.told(&UNLISTED), usize::from(read >= 3), "read {read}");
+            let shown = desk.venue.exit_unlisted();
+            assert_eq!(shown, (read >= 3).then_some(UNLISTED), "read {read}");
+        }
+        desk.read(&long(2));
+        assert_eq!(desk.closed(), [(77, "2")], "by hand {by_hand}");
+        assert!(!desk.venue.exit_waits());
+        assert_eq!(desk.venue.exit_unlisted(), None);
+    }
+}
+
+#[test]
+fn the_wait_ends_with_the_deals_that_closed_the_position() {
+    for wrong in 0..5 {
+        let mut desk = Desk::new(true);
+        desk.flatten(true);
+        for _ in 0..wrong {
+            desk.read(&long(0));
+        }
+        desk.read(&long(0).deal(sold(910, 2)));
+        desk.read(&long(0));
+        assert!(!desk.venue.exit_waits(), "after {wrong}");
+        assert!(desk.closes.is_empty() && !desk.refused(), "after {wrong}");
+        assert_eq!(desk.venue.entry_block(), None, "after {wrong}");
+        assert_eq!(desk.told(&VenueNotice::ExitDropped), 0, "after {wrong}");
+    }
+}
+
+#[test]
+fn never_more_is_closed_than_was_open_nor_another_position() {
+    let bought = deal(911, 911, 77, "buy", "in", "client", 1, 124_000);
+    let part = long(0).deal(sold(910, 1));
+    let cases: [(&str, Snapshot, Snapshot, &[(u64, &str)]); 5] = [
+        ("added to", long(0).deal(bought), long(3), &[(77, "2")]),
+        ("closed in part", part, long(1), &[(77, "1")]),
+        ("less is listed", long(0), long(1), &[(77, "1")]),
+        ("another ticket", long(0), holding(88, 2), &[]),
+        ("the other side", long(0), long(-2), &[]),
+    ];
+    for (name, missing, back, closed) in cases {
+        let mut desk = Desk::new(true);
+        desk.flatten(true);
+        desk.read(&long(0));
+        desk.read(&missing);
+        for _ in 0..3 {
+            desk.read(&long(0));
+        }
+        desk.read(&back);
+        desk.read(&back);
+        assert_eq!(desk.closed(), closed, "{name}");
+        let dropped = desk.told(&VenueNotice::ExitDropped);
+        assert_eq!(dropped, usize::from(closed.is_empty()), "{name}");
+    }
+}
+
+/// Nothing is listed already as he presses: he is told at once, each time.
+#[test]
+fn pressed_while_nothing_is_listed_it_waits_too() {
+    let mut desk = Desk::new(false);
+    desk.read(&long(0));
+    for press in 1..=3 {
+        desk.flatten(true);
+        assert_eq!(desk.told(&UNLISTED), press);
+        assert!(!desk.refused());
+        desk.read(&long(0));
+    }
+    desk.read(&long(2));
+    assert_eq!(desk.closed(), [(77, "2")]);
+}
+
+/// The list was right when the close went out, and wrong as the bridge looked.
+#[test]
+fn a_close_the_bridge_found_no_position_for_goes_out_again() {
+    for (stop, really_closed) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut desk = Desk::new(stop);
+        desk.finds_nothing = true;
+        desk.flatten(true);
+        if stop {
+            desk.read(&long(2));
+        }
+        assert_eq!(desk.closed(), [(77, "2")]);
+        assert!(desk.venue.exit_waits() && !desk.refused());
+        desk.finds_nothing = false;
+        if really_closed {
+            desk.read(&long(0).deal(sold(910, 2)));
+            desk.read(&long(0));
+            assert!(!desk.venue.exit_waits());
+            assert_eq!(desk.closes.len(), 1);
+        } else {
+            desk.read(&long(0));
+            desk.read(&long(3));
+            assert_eq!(desk.closed(), [(77, "2"), (77, "2")]);
+        }
+    }
+}
+
+/// A Close takes no order off, and says none was. Long 2 with a sale of 1 on its
+/// way, it closes 1 at once; the sale is refused.
+#[test]
+fn a_waiting_close_does_not_end_on_a_wrong_list_either() {
+    let mut desk = Desk::new(false);
+    let _ = (desk.venue).submit(OrderIntent::market(Side::Sell, dec(1)));
+    let sale = desk.bridge.take_sent();
+    let _ = desk.venue.close(CloseAmount::All);
+    desk.answer();
+    assert_eq!(desk.closed(), [(77, "1")]);
+    let id = sale[0]["id"].as_str().unwrap();
+    desk.bridge.push(&reply(id, 10006, "Request rejected", 0));
+    let half = deal(910, 900, 77, "sell", "out", "expert", 1, 124_050);
+    desk.read(&long(0).deal(half).closed(900, "filled"));
+    for _ in 0..4 {
+        desk.read(&long(0));
+    }
+    assert_eq!(desk.closes.len(), 1);
+    let waits = VenueNotice::ExitUnlisted { cancels: false };
+    assert_eq!((desk.told(&waits), desk.told(&UNLISTED)), (1, 0));
+    desk.read(&long(1));
+    assert_eq!(desk.closed(), [(77, "1"), (77, "1")]);
+}
+
+/// Told, and the difference accepted, the trader may trade on; the exit waits on.
+#[test]
+fn an_accepted_difference_frees_the_entries_and_ends_no_exit() {
+    let mut desk = Desk::new(true);
+    desk.flatten(true);
+    desk.read(&long(0));
+    assert_eq!(desk.venue.entry_block(), Some(EXIT_WAITS));
+    for _ in 0..3 {
+        desk.read(&long(0));
+    }
+    assert_eq!(desk.venue.entry_block(), Some(UNRECONCILED));
+    let revision = desk.venue.reconcile().revision;
+    desk.venue.ack_reconcile(revision).unwrap();
+    assert_eq!(desk.venue.entry_block(), None);
+    assert!(desk.venue.exit_waits());
+    desk.read(&long(2));
+    assert_eq!(desk.closed(), [(77, "2")]);
+}
+
+/// The bridge's link drops while it waits.
+#[test]
+fn a_short_gap_does_not_end_the_wait_and_a_long_one_is_said() {
+    for (gap, closed) in [(1_000, true), (7_000, false)] {
+        let mut desk = Desk::new(true);
+        desk.flatten(true);
+        for _ in 0..5 {
+            desk.read(&long(0));
+        }
+        desk.bridge.disconnect();
+        desk.poll();
+        desk.now += gap;
+        let events = desk.venue.tick(desk.now);
+        desk.said.extend(events);
+        desk.bridge.connect("bridge-1");
+        desk.poll();
+        desk.answer();
+        desk.read(&long(0));
+        desk.read(&long(2));
+        desk.read(&long(2));
+        assert_eq!(!desk.closes.is_empty(), closed, "{gap}");
+        assert_eq!(desk.told(&VenueNotice::ExitDropped) > 0, !closed, "{gap}");
+    }
+}

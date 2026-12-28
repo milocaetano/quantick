@@ -72,11 +72,7 @@ impl WaitingExit {
         (self.doubt, self.quiet_at, self.seen) = (false, None, now);
     }
 
-    pub(super) fn pressed_at(
-        now: Option<i64>,
-        sent: Decimal,
-        reach: (Decimal, Decimal),
-    ) -> Self {
+    pub(super) fn pressed_at(now: Option<i64>, sent: Decimal, reach: (Decimal, Decimal)) -> Self {
         Self {
             reach,
             pressed: now,
@@ -320,7 +316,8 @@ impl BrokerCore {
 
     /// Drop a waiting exit too old to be sent after a gap: the account out of
     /// reach with the press [`STALE_AFTER_MS`] old, or that long between two
-    /// told times. With every line, before it is read, and every tick. While
+    /// told times. One that waits for its position to be listed is dropped once
+    /// away that long. With every line, before it is read, and every tick. While
     /// the account is in reach an exit has no age.
     pub(crate) fn drop_old_exit(&mut self) -> Vec<VenueEvent> {
         let away = self.write_block().is_some();
@@ -328,7 +325,9 @@ impl BrokerCore {
             return Vec::new();
         };
         let mut events = Vec::new();
-        if self.is_overdue(if away { exit.pressed } else { exit.seen }) {
+        // One that waits for the list knows what it may close, however late.
+        let ages = away && exit.unlisted.is_none();
+        if self.is_overdue(if ages { exit.pressed } else { exit.seen }) {
             self.drop_exit(&mut events);
             if let (true, [VenueEvent::Notice(said)]) = (away, events.as_slice()) {
                 self.loose.dropped = Some(said.clone());

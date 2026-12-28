@@ -807,7 +807,8 @@ impl BrokerCore {
             }
             return events;
         }
-        let mut exit = exit::WaitingExit::pressed_at(self.silence.clock, Decimal::ZERO, self.reach());
+        let mut exit =
+            exit::WaitingExit::pressed_at(self.silence.clock, Decimal::ZERO, self.reach());
         exit.orders = true;
         self.send_last(exit, |core| core.close_whatever_is_open(None))
     }

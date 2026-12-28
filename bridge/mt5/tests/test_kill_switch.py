@@ -121,6 +121,30 @@ def test_a_failed_read_is_never_taken_as_flat():
     check("the next read sweeps", [t["position"] for t in broker.sent] == [77], broker.sent)
 
 
+def test_a_position_missing_from_the_list_is_closed_once_it_is_back():
+    for hidden_from, passes in ((0, 1), (0, 40), (1, 1), (1, 40)):
+        broker = FakeBroker()
+        broker.orders, broker.positions = [order(601)], [held(77)]
+        listed, hidden = broker.positions_get, []
+        broker.positions_get = lambda symbol=None, ticket=None: () if hidden else listed(symbol=symbol, ticket=ticket)
+        s = latched_session(broker, None)
+        s.answer({"type": "halt", "id": "h-0"})
+        for at in range(hidden_from + passes):
+            if at == hidden_from:
+                hidden.append(True)
+            again(s)
+            broker.orders = []
+        case = f"hidden from pass {hidden_from} for {passes}"
+        check(f"the order is cancelled, nothing closed: {case}", [t["action"] for t in broker.sent] == [8], broker.sent)
+        hidden.clear()
+        again(s)
+        closes = [t["position"] for t in broker.sent if t["action"] == 1]
+        check(f"listed again, it is closed: {case}", closes == [77], broker.sent)
+        broker.positions = []
+        again(s)
+        check(f"and once: {case}", len(broker.sent) == 2, broker.sent)
+
+
 def test_exposure_that_appears_later_is_swept_and_a_second_halt_looks_at_once():
     broker = FakeBroker()
     s = latched_session(broker, None)
