@@ -252,3 +252,23 @@ fn an_iso_date_is_read_only_with_a_four_digit_year() {
         assert_eq!(parse_iso_date(text), None, "{text}");
     }
 }
+
+/// Written back, every time of day is five characters, so it compares in order.
+#[test]
+fn a_time_of_day_reads_as_typed_and_is_written_one_way() {
+    let written = |typed: &str| parse_time_of_day(typed).map(fmt_time_of_day);
+    for (typed, want) in [
+        ("00:00", Some("00:00")),
+        ("9:30", Some("09:30")),
+        (" 12:00 ", Some("12:00")),
+        ("23:59", Some("23:59")),
+        ("24:00", None),
+        ("25:00", None),
+        ("12:60", None),
+        ("noon", None),
+        ("12", None),
+        ("", None),
+    ] {
+        assert_eq!(written(typed).as_deref(), want, "{typed:?}");
+    }
+}

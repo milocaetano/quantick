@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 
 use quantick_engine::Side;
-use quantick_engine::civil::{TzOffset, civil_utc};
+use quantick_engine::civil::{TzOffset, civil_utc, fmt_time_of_day, parse_time_of_day};
 use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -174,7 +174,7 @@ impl ClockTime {
 
 impl std::fmt::Display for ClockTime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
+        f.write_str(&fmt_time_of_day(self.0))
     }
 }
 
@@ -182,11 +182,8 @@ impl std::str::FromStr for ClockTime {
     type Err = String;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let (hour, minute) = text.trim().split_once(':').unwrap_or_default();
-        match (hour.parse::<u16>(), minute.parse::<u16>()) {
-            (Ok(hour), Ok(minute)) if hour < 24 && minute < 60 => Ok(Self::hm(hour, minute)),
-            _ => Err(format!("'{text}' is not a time of day like 12:00")),
-        }
+        (parse_time_of_day(text).map(Self))
+            .ok_or_else(|| format!("'{text}' is not a time of day like 12:00"))
     }
 }
 
