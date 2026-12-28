@@ -10,14 +10,14 @@ fn rect(left: f32, top: f32, right: f32, bottom: f32) -> FlowRect {
 }
 
 /// The chip's click region is its paint: right-aligned inside the strip,
-/// inset on every side, so the click can never miss the pixels.
+/// on the row's plate height, so the click can never miss the pixels.
 #[test]
 fn the_live_chip_sits_inside_the_strips_right_end() {
     let strip = rect(0.0, 576.0, 800.0, 600.0);
     assert_eq!(
         live_chip_rect(strip),
-        rect(738.0, 579.0, 794.0, 597.0),
-        "margin {LIVE_CHIP_MARGIN_PX}, width {LIVE_CHIP_WIDTH_PX}, inset {LIVE_CHIP_VPAD_PX}"
+        rect(758.0, 578.0, 794.0, 596.0),
+        "margin {LIVE_CHIP_MARGIN_PX}, width {LIVE_CHIP_WIDTH_PX}"
     );
 }
 
@@ -41,7 +41,7 @@ fn the_last_price_leaves_a_live_chip_its_room_in_a_narrow_strip() {
     };
     let free = chip(None).expect("a wide row holds it");
     let mut seen = Vec::new();
-    for width in [400.0, 160.0, 130.0, 100.0] {
+    for width in [400.0, 160.0, 130.0, 80.0] {
         let strip = row.right - width..row.right;
         let strip = rect(strip.start, row.top, strip.end, row.bottom);
         let shown = chip(Some(strip));
