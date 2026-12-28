@@ -142,10 +142,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         crate::launch::window::HOOKS,
     ),
     (
-        "crates/ui-egui/src/paper_account.rs",
-        crate::paper_account::HOOKS,
-    ),
-    (
         "crates/ui-egui/src/paper_trading.rs",
         crate::paper_trading::HOOKS,
     ),

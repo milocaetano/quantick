@@ -174,3 +174,38 @@ fn a_question_has_two_buttons_inside_the_card_and_says_what_a_yes_does() {
         assert!(!laid.is_over(Some([left + 1.0, top + 1.0])) && !laid.is_over(None));
     }
 }
+
+#[test]
+fn a_low_chart_takes_the_lines_it_has_room_for() {
+    let theme = ResolvedTheme::bundled(true);
+    let strip = LockStrip {
+        from: "LOCK SCRIPT  14:03:22".to_owned(),
+        text: "a word and ".repeat(40),
+        level: Level::Block,
+        asks: None,
+    };
+    let lines = |height: f32| {
+        let around = Around {
+            pane: Some(rect(0.0, 80.0, 400.0, 80.0 + height)),
+            ..Around::default()
+        };
+        let laid = strip.scene(&around, theme, &FixedMeasure).expect("a pane");
+        let bottom = laid.card[3];
+        let lines = texts(&laid.prims).count() - 1;
+        assert!(lines == 1 || bottom <= 80.0 + height, "{height}: {bottom}");
+        lines
+    };
+    assert_eq!(lines(600.0), MAX_LINES);
+    let low: Vec<_> = (30..130).map(|height| lines(height as f32)).collect();
+    assert!(low.is_sorted() && low[0] == 1 && low.contains(&2) && low.contains(&3));
+    let both = LockStrip {
+        text: strip.text.clone(),
+        ..asking(false)
+    };
+    let around = Around {
+        pane: Some(rect(0.0, 80.0, 400.0, 200.0)),
+        ..Around::default()
+    };
+    let laid = both.scene(&around, theme, &FixedMeasure).expect("a pane");
+    assert!(laid.card[3] <= 200.0 && laid.buttons.is_some(), "{laid:?}");
+}

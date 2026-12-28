@@ -36,7 +36,8 @@ const MAX_WIDTH: f32 = 560.0;
 const CARD_ROOM: f32 = 320.0;
 /// Narrower than this beside that room, it goes under the card.
 const LEAST_BESIDE: f32 = 320.0;
-/// The most lines of a long sentence; the last one ends in an ellipsis.
+/// The most lines of a long sentence, fewer in a chart too low for them; the
+/// last one ends in an ellipsis.
 const MAX_LINES: usize = 4;
 /// The coloured edge at its left.
 const RAIL: f32 = 4.0;
@@ -151,7 +152,8 @@ impl LockStrip {
         theme: &ResolvedTheme,
         measure: &dyn TextMeasure,
     ) -> Option<Laid> {
-        let [left, top, width] = place(around.pane?, around.card, &around.above);
+        let pane = around.pane?;
+        let [left, top, width] = place(pane, around.card, &around.above);
         let room = (width - RAIL - 2.0 * PAD[0]).max(0.0);
         let size = |font, points: f32| points / theme.typography.scale(font);
         let (small, body) = (
@@ -163,12 +165,26 @@ impl LockStrip {
         let wide = |text: &str| measure.measure(text, FontRole::Body, body)[0];
         let quiet = |text: &str| (text.to_owned(), Token::TextSupport, FontRole::Small, small);
         let strong = |line| (line, Token::TextPrimary, FontRole::Body, body);
-        let mut rows = vec![quiet(&self.from)];
-        rows.extend(wrapped(&self.text, room, wide).into_iter().map(strong));
-        if let Some(asks) = &self.asks {
-            rows.extend(wrapped(&asks.text, room, wide).into_iter().map(strong));
-            rows.push(quiet(&asks.note));
+        let tall = |font, size| measure.measure("Ag", font, size)[1];
+        let mut free = pane.bottom - GAP - top - 2.0 * PAD[1] - tall(FontRole::Small, small);
+        if self.asks.is_some() {
+            free -= tall(FontRole::Small, small) + GAP / 2.0 + BUTTON[0];
         }
+        // What is left of a low chart goes to the question first.
+        let free = (free / tall(FontRole::Body, body)).max(0.0) as usize;
+        let asked = self.asks.as_ref().map_or_else(Vec::new, |asks| {
+            let most = free.saturating_sub(1).clamp(1, MAX_LINES);
+            wrapped(&asks.text, room, most, wide)
+        });
+        let most = free.saturating_sub(asked.len()).clamp(1, MAX_LINES);
+        let mut rows = vec![quiet(&self.from)];
+        rows.extend(
+            wrapped(&self.text, room, most, wide)
+                .into_iter()
+                .map(strong),
+        );
+        rows.extend(asked.into_iter().map(strong));
+        rows.extend(self.asks.as_ref().map(|asks| quiet(&asks.note)));
         let mut words = Vec::new();
         for (text, ink, font, size) in rows {
             let height = measure.measure(&text, font, size)[1];
@@ -259,14 +275,14 @@ fn button(at: [f32; 4], word: &str, size: f32, pointer: Option<[f32; 2]>) -> [Sc
 }
 
 /// `text` broken between words into lines of at most `room`, the rest of it on
-/// the last of [`MAX_LINES`].
-fn wrapped(text: &str, room: f32, wide: impl Fn(&str) -> f32) -> Vec<String> {
+/// the last of `most`.
+fn wrapped(text: &str, room: f32, most: usize, wide: impl Fn(&str) -> f32) -> Vec<String> {
     if text.is_empty() {
         return Vec::new();
     }
     let mut lines = vec![String::new()];
     for word in text.split_whitespace() {
-        let full = lines.len() == MAX_LINES;
+        let full = lines.len() == most;
         let Some(line) = lines.last_mut() else { break };
         let longer = if line.is_empty() {
             word.to_owned()

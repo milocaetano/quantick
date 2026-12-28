@@ -442,7 +442,12 @@ impl QuantickApp {
                     (stall, now_ms),
                     &mut answers,
                 );
-                answered = crate::lock_strip::draw(ui, tab, self.runtime.tz);
+                // One of its own layer or window painted it there, over its bars.
+                answered = if tab.focused_pane().frame.docked {
+                    crate::lock_strip::draw(ui, tab, self.runtime.tz)
+                } else {
+                    tab.ui.floats.answered.take()
+                };
             });
         scratch.canvas = answers;
         if let Some((question, yes)) = answered {

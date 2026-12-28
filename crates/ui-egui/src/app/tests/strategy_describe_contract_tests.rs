@@ -1,5 +1,7 @@
 use crate::app::control_host::tests::fake::FakeWindow;
 use crate::control::ControlAccess;
+use quantick_control::error::codes::CAPABILITY_UNAVAILABLE;
+use quantick_control::registry::AvailabilityStatus;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::strategy_describe as wire;
 use quantick_ui_model::Slot;
@@ -22,47 +24,29 @@ fn registered_contracts_are_inert() {
     quantick_control_handlers::strategy_describe::register(&mut registry, false).unwrap();
     let mut access = crate::control::new_access();
     let actor = FakeWindow::assistant();
+    let submit = json!({"revision":"0","text":"Alert on a reversal"});
+    let save = json!({"revision":"0","id":"reversal.js"});
     for (id, input) in [
         (wire::OPEN_CAPABILITY_ID, json!({})),
         (wire::READ_CAPABILITY_ID, json!({})),
-        (
-            wire::SUBMIT_CAPABILITY_ID,
-            json!({"revision":"0","text":"Alert on a reversal"}),
-        ),
+        (wire::SUBMIT_CAPABILITY_ID, submit),
         (wire::CANCEL_CAPABILITY_ID, json!({"revision":"0"})),
-        (
-            wire::SAVE_CAPABILITY_ID,
-            json!({"revision":"0","id":"reversal.js"}),
-        ),
+        (wire::SAVE_CAPABILITY_ID, save),
     ] {
         let action = registry.lookup(id, 1).unwrap();
-        use quantick_control::registry::AvailabilityStatus;
-        assert_eq!(
-            action.descriptor.availability.status,
-            if id == wire::READ_CAPABILITY_ID {
-                AvailabilityStatus::Available
-            } else {
-                AvailabilityStatus::Unavailable
-            }
-        );
+        let availability = &action.descriptor.availability;
         let answer = (action.handler)(&mut host, &mut access, &actor, &input);
         if id == wire::READ_CAPABILITY_ID {
+            assert_eq!(availability.status, AvailabilityStatus::Available);
             assert_eq!(answer.unwrap()["phase"], "unavailable");
-        } else {
-            let error = answer.unwrap_err();
-            let availability = &action.descriptor.availability;
-            assert_eq!(
-                error.context.details.unwrap()["reason_code"],
-                availability.reason_code.as_ref().unwrap().as_str()
-            );
-            assert_eq!(
-                error.context.next_steps,
-                [availability.next_step.clone().unwrap()]
-            );
-            assert_eq!(
-                error.code.as_str(),
-                quantick_control::error::codes::CAPABILITY_UNAVAILABLE
-            );
+            continue;
         }
+        assert_eq!(availability.status, AvailabilityStatus::Unavailable);
+        let error = answer.unwrap_err();
+        let reason = availability.reason_code.as_ref().unwrap().as_str();
+        assert_eq!(error.context.details.unwrap()["reason_code"], reason);
+        let next = availability.next_step.clone().unwrap();
+        assert_eq!(error.context.next_steps, [next]);
+        assert_eq!(error.code.as_str(), CAPABILITY_UNAVAILABLE);
     }
 }

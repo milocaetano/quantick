@@ -8,8 +8,11 @@ use quantick_control_wire::trade_lock::{CHANGED_EVENT_KIND, RESTORED_EVENT_KIND}
 use quantick_paper::trading_lock::store::{HostedLock, beside, load_rules, save_rules};
 use quantick_paper::trading_lock::{LockMode, LockRulesState, Preset};
 use quantick_shell_runtime::hand_calls::Hand as _;
+use quantick_workspace::canvas::{CanvasRect, PaneKind};
 
 use super::*;
+use crate::canvas_layout::preset;
+use egui::Shape;
 
 #[test]
 fn the_menu_row_opens_the_window_and_its_lock_now_and_save_are_the_hands_named_calls() {
@@ -235,7 +238,18 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
     // With the drawn orders and position off, orders go on being sent.
     let mut out = quantick_layers::LayerActions::default();
     (app.focused_pane_mut()).set_layer_visible(ChartLayer::PaperTrading, false, &mut out);
-    for size in [TEST_WINDOW, MIN_WINDOW] {
+    let (big, small) = (TEST_WINDOW, MIN_WINDOW);
+    for (size, floats) in [(big, false), (small, false), (big, true)] {
+        if floats {
+            let tab = app.active_tab_mut();
+            _ = quantick_session::tab::layout::pick(tab, preset("time+flow").unwrap());
+            run_frame_at(&mut app, &ctx, size);
+            let canvas = &mut app.active_tab_mut().canvas;
+            let panes = canvas.state.panes();
+            let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
+            let over = CanvasRect::new(300.0, 300.0, 700.0, 400.0);
+            canvas.state.float(flow.unwrap().0, over).unwrap();
+        }
         run_frame_at(&mut app, &ctx, size);
         let output = run_frame_sized(&mut app, &ctx, size, vec![], egui::Modifiers::NONE);
         let at = painted_text_center(&output, "too far").expect("painted");
@@ -244,6 +258,12 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
         let chart = app.active_tab().focused_pane().frame.chart_area;
         assert!(at.y > chart.expect("a chart").top, "{at}");
         assert!(at.y > banner.bottom() && at.x < size.x, "{at} {banner}");
+        assert_eq!(app.active_tab().focused_pane().frame.docked, !floats);
+        let says = |shape: &Shape| matches!(shape, Shape::Text(t) if t.galley.text() == "too far");
+        let hides = |shape: &Shape| matches!(shape, Shape::Rect(r) if r.fill.is_opaque() && r.rect.contains(at));
+        let shapes = output.shapes.iter().map(|clipped| &clipped.shape);
+        let mut after = shapes.skip_while(|shape| !says(shape));
+        assert!(!after.any(hides), "nothing is painted over it");
     }
     let _ends = adopt_second_tab(&mut app, "ETHUSDT");
     assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "another chart");

@@ -11,8 +11,9 @@ use quantick_ui_model::lock_strip::{Around, BANNER_AREA, CARD_AREA, LockStrip};
 use crate::scene_painter::{FontMeasure, paint, pixel_rect};
 use crate::shell::Tab;
 
-/// Paint it on the chart of `tab` in `ui`, once everything it keeps clear of was
-/// drawn this frame. The question answered just now, and whether with a yes.
+/// Paint it on the focused chart of `tab`, once that chart is painted, with the
+/// `ui` it stands in: the canvas, a floating chart's layer or its own window. The
+/// question answered just now, and whether with a yes.
 pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bool)> {
     let broker = tab.paper.account().route_kind() != Route::Sim;
     let strip = LockStrip::read(tab.paper.lock_notices(), tz, broker)?;
@@ -36,6 +37,10 @@ pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bo
     // A place of its own over the chart, so a press on it is none on the chart.
     let (id, card) = (egui::Id::unique("lock_question"), rect(laid.card));
     let area = egui::Area::new(id).fixed_pos(card.min).constrain(false);
+    if ui.layer_id().order == egui::Order::Middle {
+        // Above the floating chart it belongs to, whichever was pressed last.
+        ctx.set_sublayer(ui.layer_id(), area.layer());
+    }
     let shown = area.show(ctx, |ui| {
         ui.allocate_rect(card, egui::Sense::hover());
         paint(ui.painter(), egui::Pos2::ZERO, &laid.prims, &palette);
