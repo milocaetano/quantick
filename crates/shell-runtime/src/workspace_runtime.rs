@@ -76,8 +76,8 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub lock: HostedLock,
     /// Its saved day read again, while it does not read.
     pub lock_day: LatestRead<DayRetry>,
-    /// The lock scripts asked about each order after it went, their answers and
-    /// the file that keeps the list.
+    /// The lock scripts asked about each order, before it goes or after it went,
+    /// their answers and the files that keep them.
     pub watched_locks: WatchedLocks,
     /// What a capture staged for the route.
     pub stage: RouteStage,
@@ -184,6 +184,8 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         if let Some(found) = self.lock_day.poll() {
             self.lock.join_day(found);
         }
+        let counting = self.watched_locks.counting();
+        counting.follow_live(&self.lock.handle, now);
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
             let (venue, symbol) = quantick_ui_model::tab_layout::market_of(tab);
             let asset = config.market_asset(venue, symbol);
@@ -192,6 +194,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             account.set_trading_lock(lock.clone());
             account.set_lock_asset(&asset);
             account.record_lock_questions(self.watched_locks.watch.watching());
+            tab.paper.count_with(self.watched_locks.counting());
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the
@@ -207,13 +210,19 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             self.watched_locks.watch.hear(&mut tab.core.lock_asks);
             trades += tab.link.live_trades - before;
         }
-        self.watched_locks.watch.tick(now);
+        self.watched_locks.tick(now);
         self.hidden.prepare(&mut self.tabs, now);
         self.alerts.end_frame();
         self.paper_settings().share_pending();
         self.route(config).frame();
         self.lock.save();
         trades
+    }
+
+    /// Write down what the app must find again, as it closes.
+    pub fn save_at_exit(&mut self) {
+        self.lock.save_at_exit();
+        self.watched_locks.keep_decided();
     }
 
     /// The route session, joined with the tabs it routes for.

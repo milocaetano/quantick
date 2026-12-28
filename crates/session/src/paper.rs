@@ -20,9 +20,11 @@
 
 use std::borrow::{Borrow, BorrowMut};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
+use quantick_chart::state::ChartState;
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
 use quantick_paper::account::{AccountEnv, AccountNotice, TimelineReset, ToastKind};
@@ -30,10 +32,13 @@ use quantick_paper::desk::geometry::{self, Bounds, Point};
 use quantick_paper::desk::{CmdTradingSettings, Desk, PriceAxis, TradeBar};
 use quantick_paper::format::PositionSummary;
 use quantick_paper::risk_sizing::RiskState;
+use quantick_paper::route::Route;
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};
 use rust_decimal::Decimal;
+
+use crate::lock_watch::counting::{ChartLocks, CountingLocks};
 
 #[path = "paper_command.rs"]
 mod command;
@@ -134,6 +139,8 @@ pub struct TabPaper<A = PaperAccount> {
     /// The shared settings this tab's own surfaces changed, oldest first and
     /// each once, until the host fans them out (`Self::take_shared`).
     shared: Vec<SharedChange>,
+    /// The counting lock scripts its orders are asked about, once there are any.
+    locks: Option<Rc<ChartLocks>>,
     /// A capture run's resting orders, rested on the first print that has a
     /// mark (`Self::on_trade`); `None` once they rest.
     #[cfg(any(feature = "harness", feature = "test-support", test))]
@@ -188,8 +195,28 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             account,
             gate: None,
             shared: Vec::new(),
+            locks: None,
             #[cfg(any(feature = "harness", feature = "test-support", test))]
             capture_orders: None,
+        }
+    }
+
+    /// Have this tab's orders asked about at `locks` from here on.
+    pub fn count_with(&mut self, locks: &Rc<CountingLocks>) {
+        if self.locks.is_none() {
+            let chart = Rc::new(locks.chart());
+            let account = self.account.borrow_mut();
+            account.set_order_locks(Some(Rc::clone(&chart) as _));
+            self.locks = Some(chart);
+        }
+    }
+
+    /// The flow chart holds `state` now: what the counting locks read bars from.
+    pub fn tell_locks(&self, state: &ChartState) {
+        if let Some(locks) = self.locks.as_ref().filter(|locks| !locks.idle()) {
+            let account = self.account.borrow();
+            let step = account.symbol_money().map(|money| money.size_step);
+            locks.tell(account.symbol(), step, account.lock_on(Route::Sim), state);
         }
     }
 

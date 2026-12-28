@@ -77,3 +77,17 @@ A call given n bars' fuel now gets n deadlines, at most 200 ms. One 20 ms for a 
 | 4, 500 | 177 | 21 ms | 36.7 ms | 11 |
 
 With nothing else running, 16 locks of 500 bars take 42 ms, so they never fit. A shorter limit would drop healthy answers: waiting for a core alone costs up to 28 ms. Loading the engines for the next question takes 2 ms a lock, and about 25 ms on the busy cores.
+
+## Addendum, 2026-12-28: a lock script can count
+
+**Where it is asked.** After the trading lock let an order go, and before the order leaves: on the simulator, live or on a recording. The strictest answer stands, and a trim goes through the trading lock again. A broker's order is never held back by a script; there it is only watched. The close and flatten calls, a cancel, a tighter stop and the kill switch do not reach the question, so nothing of a script can delay them. What grows or loosens is the trading lock's measure, with its gaps (#2758): an exit left resting after a close can open a position unasked, some stops can be moved away unasked, and an order that would close is asked about while other exits rest.
+
+**No answer refuses.** A lock that is late, broken, stuck, missing or answers nonsense refuses a new entry and leaves a loosened stop where it was, naming itself and the way back. The order path waits at most the 30 ms above, for all locks together.
+
+**Loosening waits, as the trading lock's does.** Counting starts at once. Ending it, a new text or new inputs start with the next session date once the day has a trade, a lock or an open position. The list in force is kept in `watched-locks.toml`, so a restart changes nothing.
+
+**Grant.** Switching it asks for the script grant, as watching does, since it only ever holds orders back on the simulator. A broker account would need a grant of its own.
+
+**Record.** `lock-decisions.jsonl` keeps each question, what every lock read and said, and what became of the order; each script text stands in it once. Two files of 4 MiB at most.
+
+**What an order costs.** Placing one on the simulator with 0, 1, 4 and 16 counting locks takes 0.02, 0.6, 0.9 and 2.0 ms in the median when they read no bars, and 0.03, 1.1, 1.9 and 5.3 ms when each reads fifty; the worst of 1,600 took 7.2 ms (`what_an_order_costs`, development build, Core i5-12400F).

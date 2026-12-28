@@ -3,12 +3,12 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_indicators::javascript::LIMITS;
-use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, TimeSpent};
+use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, ScriptRuntime as _, TimeSpent};
 use serde_json::{Value, json};
 
 use super::{
-    DEADLINE, LOCKS, MAX_CALL_DEADLINE, MAX_STUCK, RUNNING, STOP_GRACE, Stopping, StoppingThread,
-    script_runtime,
+    DEADLINE, LOCKS, MAX_CALL_DEADLINE, MAX_STUCK, OWN_THREAD_STUCK, RUNNING, STOP_GRACE, Stopping,
+    StoppingThread, script_runtime,
 };
 
 /// A runaway every branch of which is a long builtin: fuel alone let it run
@@ -67,6 +67,24 @@ fn a_load_that_ended_too_late_and_one_dropped_early_leave_no_thread_unwatched() 
     let state = Arc::clone(&dropped.state);
     drop(dropped);
     assert!(told(&state), "the load nobody waits for");
+
+    // One that is loaded only waits for calls: its text may be begun again.
+    let source = "function ok() { return 1; } // this test's second";
+    let mut idle = LOCKS.start(source, LIMITS).expect("a thread");
+    let answer = idle.answers.recv_timeout(Duration::from_secs(60));
+    let (outbox, answers) = std::sync::mpsc::channel();
+    outbox
+        .send(answer.expect("it loads"))
+        .expect("this end reads");
+    idle.answers = answers;
+    drop(idle);
+    // Another test's stuck texts may leave no room for any, for a moment.
+    let until = Instant::now() + Duration::from_secs(60);
+    while let Err(refused) = LOCKS.load_ahead(source, LIMITS) {
+        assert!(!refused.to_string().contains(OWN_THREAD_STUCK), "{refused}");
+        assert!(Instant::now() < until, "{refused}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// A call given n loads' fuel, such as a batch of n bars, gets n deadlines
@@ -91,11 +109,28 @@ fn a_call_gets_one_deadline_per_loads_fuel_up_to_the_cap() {
 
 /// A thread that never ends, told to stop `ago`.
 fn stuck(stopping: &Stopping, source: &str, ago: Duration) {
+    stopped(stopping, source, ago, false);
+}
+
+fn stopped(stopping: &Stopping, source: &str, ago: Duration, dropped: bool) {
     stopping.threads().push(StoppingThread {
         source: source.into(),
         since: Instant::now().checked_sub(ago).expect("a recent time"),
         state: Arc::default(),
+        dropped,
     });
+}
+
+#[test]
+fn a_load_dropped_a_moment_ago_holds_nothing_back_until_it_does_not_end() {
+    for (ago, held) in [(Duration::ZERO, false), (STOP_GRACE, true)] {
+        let stopping = Stopping::new();
+        for text in ["a", "b", "c", "d"] {
+            stopped(&stopping, text, ago, true);
+        }
+        assert_eq!(stopping.refusal("a").is_some(), held, "its own text");
+        assert_eq!(stopping.refusal("e").is_some(), held, "another");
+    }
 }
 
 #[test]

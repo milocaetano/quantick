@@ -379,6 +379,7 @@ impl<S: TabShell> Tab<S> {
         // What was pressed since the last drain, before a print is folded in.
         self.take_lock_questions();
         self.drain_frame_with_stages(tab_id, config, policy, TabDrainPlan::stages(), observer);
+        self.paper.tell_locks(&self.flow_pane.series.state);
         super::alerts::observe_alert_lifecycle(self, observer);
         let offline = self.core.connection.is_offline();
         let limits = config.sync_limits(&self.core.feed_id);

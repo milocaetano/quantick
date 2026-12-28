@@ -14,15 +14,16 @@ use quantick_sources::feed_event::FeedEvent;
 use quantick_trading::{Bracket, OrderIntent};
 use rust_decimal::Decimal;
 
+use super::lock_count_tests::{healthy, patient, timed_by};
 use super::*;
 
 /// Answers the newest one-second bar's close, so it tells which prints it saw.
-const CLOSE: &str = r#"lock("Close", { bars: { "1s": 1 } }, (ask) => {
+pub(super) const CLOSE: &str = r#"lock("Close", { bars: { "1s": 1 } }, (ask) => {
   return { refuse: `close ${ask.bars["1s"][0].close}` };
 });"#;
 
 /// Every way a lock can answer or fail, and what its answers begin with.
-const LOCKS: [(&str, &str, &str); 6] = [
+pub(super) const LOCKS: [(&str, &str, &str); 6] = [
     ("refuses", CLOSE, "Refuse"),
     (
         "trims",
@@ -70,7 +71,7 @@ fn print(id: u64) -> Trade {
     }
 }
 
-fn account(desk: &mut Desk) -> &mut PaperAccount {
+pub(super) fn account(desk: &mut Desk) -> &mut PaperAccount {
     let tab = desk.runtime.active_tab_mut();
     tab.paper.account_mut().borrow_mut()
 }
@@ -80,13 +81,13 @@ fn watch(desk: &mut Desk, source: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
     let file = desk.dir.join(quantick_stores::watched_locks::FILE);
     desk.runtime.watched_locks.open(&file);
-    while let Err(error) = desk.runtime.watched_locks.watch("watched.js", source) {
+    while let Err(error) = (desk.runtime.watched_locks).watch("watched.js", source, false) {
         assert!(Instant::now() < deadline, "{source}: {error}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
 
-fn live(desk: &mut Desk, ids: std::ops::RangeInclusive<u64>) {
+pub(super) fn live(desk: &mut Desk, ids: std::ops::RangeInclusive<u64>) {
     crate::metrics::pin_wall_clock(Some(print(*ids.end()).timestamp_ms));
     let batch = FeedEvent::LiveBatch(ids.map(print).collect());
     let tab = desk.runtime.active_tab_mut();
@@ -97,7 +98,7 @@ fn live(desk: &mut Desk, ids: std::ops::RangeInclusive<u64>) {
 }
 
 /// A strategy that buys one on every closed bar of one print.
-fn arm(desk: &mut Desk) {
+pub(super) fn arm(desk: &mut Desk) {
     let tab = desk.runtime.active_tab_mut();
     tab.flow_pane.spec.retain(TICK.of(1));
     tab.apply_spec_changes();
@@ -124,12 +125,22 @@ fn arm(desk: &mut Desk) {
     }
 }
 
-/// Orders by every hand on `route` with `lock` watched, and all that came of
-/// them, print by print.
-fn session(route: Option<TradeMode>, lock: Option<&str>) -> (Desk, Vec<String>) {
+/// Orders by every hand on `route` with `lock` watched, or counting, and all that
+/// came of them, print by print.
+pub(super) fn session(route: Option<TradeMode>, lock: Option<(&str, bool)>) -> (Desk, Vec<String>) {
     let mut desk = Desk::new();
-    if let Some(source) = lock {
+    if let Some((source, counts)) = lock {
+        if counts && route.is_none() {
+            // Heard there, so a busy machine must not make it late.
+            let file = desk.dir.join(quantick_stores::watched_locks::FILE);
+            timed_by(&mut desk, patient, &file);
+        }
         watch(&mut desk, source);
+        let counted = desk
+            .runtime
+            .watched_locks
+            .count("watched.js", counts, false);
+        counted.expect("it is listed");
     }
     live(&mut desk, 1..=4);
     let script = route.map(|mode| {
@@ -206,10 +217,11 @@ fn answered(desk: &mut Desk, count: usize) {
 
 #[test]
 fn no_watched_lock_changes_an_order_a_message_or_the_day() {
+    let _healthy = healthy();
     for route in [None, Some(TradeMode::Demo), Some(TradeMode::Real)] {
         let (_, without) = session(route, None);
         for (name, source, expected) in LOCKS {
-            let (mut desk, with) = session(route, Some(source));
+            let (mut desk, with) = session(route, Some((source, false)));
             for (with, without) in with.iter().zip(&without) {
                 assert_eq!(with, without, "{name} on {route:?}");
             }
@@ -234,6 +246,7 @@ fn no_watched_lock_changes_an_order_a_message_or_the_day() {
 
 #[test]
 fn a_strategys_order_is_asked_on_the_print_that_sent_it() {
+    let _healthy = healthy();
     let mut desk = Desk::new();
     watch(&mut desk, CLOSE);
     live(&mut desk, 1..=8);
