@@ -369,14 +369,12 @@ fn probe_say(h: &mut AppHarness) -> (PaneSide, PaneSide) {
 
 fn probe_menu_order(floats: bool, sender: PaneSide, focus: PaneSide) {
     let (mut h, _commands) = probe_harness(floats, focus);
-    let mut tried = Vec::new();
+    let at = probe_area(&h, sender).left_center() + egui::vec2(150.0, 40.0);
+    secondary_click(&mut h, at);
+    let tried = probe_texts(&mut h);
     for entry in ["BUY 1 limit", "BUY 1 stop", "SELL 1 limit", "SELL 1 stop"] {
-        let at = probe_area(&h, sender).left_center() + egui::vec2(150.0, 40.0);
-        secondary_click(&mut h, at);
-        let texts = probe_texts(&mut h);
-        let Some(row) = texts.iter().find(|(text, _)| text.starts_with(entry)) else {
-            tried = texts;
-            break;
+        let Some(row) = tried.iter().find(|(text, _)| text.starts_with(entry)) else {
+            continue;
         };
         let row = row.1;
         h.state_mut().active_tab_mut().focus = focus;
@@ -419,13 +417,15 @@ fn probe_toolbar_with_menu_open(floats: bool, menu_on: PaneSide, focus: PaneSide
         .1;
     h.state_mut().active_tab_mut().focus = focus;
     click_at(&mut h, buy);
-    let sent = h.state().active_tab().paper.working_orders().len();
-    let open = h.state().active_tab().paper.status_cell().is_some();
     let said = probe_say(&mut h);
+    let tab = h.state_mut().active_tab_mut();
+    tab.ingest_live_trade_at(&trade(5), 0);
+    let open = tab.paper.status_cell().is_some();
+    assert!(open, "the toolbar BUY at {buy} of {buys:?} opened nothing");
     assert_eq!(
         said,
         (focus, focus),
-        "toolbar BUY at {buy} of {buys:?}, menu on {menu_on:?}; orders={sent} position={open}"
+        "toolbar BUY at {buy} of {buys:?}, menu on {menu_on:?}"
     );
 }
 
@@ -508,6 +508,9 @@ fn probe_toolbar_buy_right_after_a_hand_order_on_the_other_chart() {
         .1;
     click_at(&mut h, buy);
     assert_eq!(probe_say(&mut h), (PaneSide::Flow, PaneSide::Flow));
+    let tab = h.state_mut().active_tab_mut();
+    tab.ingest_live_trade_at(&trade(5), 0);
+    assert!(tab.paper.status_cell().is_some(), "no position from {buy}");
 }
 
 #[test]
@@ -556,7 +559,7 @@ fn probe_message_over_window(floats: bool) {
     let window = window.unwrap_or_else(|| panic!("window words: {texts:?}"));
     assert!(
         message < window,
-        "the message (shape {message}) is painted over the window (shape {window}), floats={floats}"
+        "the message (shape {message}) is painted over the window (shape {window}), floats={floats} at={at} nothing_over={clear} texts={texts:?}"
     );
 }
 
