@@ -39,12 +39,8 @@ fn an_exit_not_carried_out_is_on_screen_until_it_is_settled() {
         said: "the broker refused".to_owned(),
         cancels,
     };
-    let of_flatten = [
-        "the broker refused",
-        "no stop now",
-        "no new order until you acknowledge this",
-    ];
-    let of_close = ["last exit on", "the broker refused", "press again"];
+    let of_flatten = ["the broker refused", "no stop now", "or acknowledge this"];
+    let of_close = ["last exit on", "the broker refused", "press it again"];
     for (kind, words) in [(unsent(true), of_flatten), (unsent(false), of_close)] {
         let stands = quantick_trading::reconcile::Mismatch {
             symbol: String::new(),
