@@ -83,12 +83,12 @@ impl Today {
         any
     }
 
-    /// What stands against any entry on `at` now: its own ledger's lock,
+    /// What stands against any entry on `at` by its own name: its own ledger's lock,
     /// else its route's bare ledger's - a day saved before assets, whose
     /// trades name no asset - which stands for every asset that date. With
     /// whether it refuses in warn mode too: the trader's own lock and pause do,
     /// and so does one set in refuse mode whose rules only the lost day file held.
-    pub(super) fn breach(
+    pub(super) fn breach_here(
         &self,
         at: RouteAsset<'_>,
         rules: &LockRules,

@@ -1,0 +1,238 @@
+//! A family took over `WINFUT`: what stood on its day stands on `WIN*`, and a
+//! section written for it is named.
+
+use super::super::*;
+use crate::scratch::ScratchDir;
+use LockRule::{Cutoff, DailyLoss, Manual, Pause};
+use quantick_engine::Side;
+
+const OLD: RouteAsset<'static> = real("WINFUT");
+const NOW: RouteAsset<'static> = real("WIN*");
+
+const fn real(asset: &str) -> RouteAsset<'_> {
+    RouteAsset {
+        route: Route::Real,
+        asset,
+    }
+}
+
+fn rules(text: &str) -> LockRules {
+    toml::from_str(text).expect("the rules read")
+}
+
+fn lock_under(text: &str) -> LockHandle {
+    let lock = LockHandle::new(TradingLock::new(rules(text), None));
+    tell(&lock, 9);
+    lock
+}
+
+fn tell(lock: &LockHandle, hour: u16) {
+    lock.tell(
+        i64::from(hour) * 3_600_000,
+        CivilDate::from_ymd(2026, 12, 28),
+        ClockTime::hm(hour, 0),
+    );
+}
+
+/// `WIN*` took `WINFUT` over; `still_used` as another feed says it.
+fn moved(lock: &LockHandle, still_used: bool) {
+    lock.tell_moves(|asset| {
+        (asset == "WINFUT").then(|| AssetMove {
+            families: vec!["WIN*".to_owned()],
+            still_used,
+        })
+    });
+}
+
+fn lose(lock: &LockHandle, at: RouteAsset<'_>, points: i64) {
+    let [one, entry, exit] = [1, 10_000, 10_000 - points].map(Decimal::from);
+    let trade = ClosedTrade::new(Side::Buy, one, entry, exit, 0, 1);
+    lock.record_close(at, &trade);
+}
+
+const LIMIT: &str = "[daily_loss]\nenabled = true\nlimit_points = \"1200\"\n";
+
+/// Each way the old name's day may stand: the family refuses with its rule and
+/// names the old one, other assets and routes do not, and no close is due.
+#[test]
+fn what_stands_on_the_old_names_day_stands_on_the_family() {
+    type Way = fn(&LockHandle);
+    let cases: [(&str, &str, Way, &str); 7] = [
+        (
+            "by hand",
+            "",
+            |lock| lock.lock_now(OLD).unwrap(),
+            Manual.id(),
+        ),
+        (
+            "by hand, warn mode",
+            "mode = \"warn\"\n",
+            |lock| lock.lock_now(OLD).unwrap(),
+            Manual.id(),
+        ),
+        (
+            "a pause by hand",
+            "",
+            |lock| lock.pause_now(OLD, 10).unwrap(),
+            Pause.id(),
+        ),
+        (
+            "limit reached",
+            LIMIT,
+            |lock| lose(lock, OLD, 1_200),
+            DailyLoss.id(),
+        ),
+        (
+            "too little left for one contract",
+            LIMIT,
+            |lock| lose(lock, OLD, 1_150),
+            DailyLoss.id(),
+        ),
+        (
+            "its own section's limit",
+            "[daily_loss]\nenabled = true\nlimit_points = \"1200\"\n[assets.WINFUT.daily_loss]\nenabled = true\nlimit_points = \"300\"\n",
+            |lock| lose(lock, OLD, 300),
+            DailyLoss.id(),
+        ),
+        (
+            "the cutoff reached after the move",
+            "[cutoff]\nenabled = true\nat = \"12:00\"\n",
+            |lock| {
+                lose(lock, OLD, 10);
+                moved(lock, false);
+                assert_eq!(lock.judge(NOW, None), Answer::Pass, "before noon");
+                tell(lock, 12);
+            },
+            Cutoff.id(),
+        ),
+    ];
+    for (row, text, shut, rule) in cases {
+        let lock = lock_under(text);
+        shut(&lock);
+        moved(&lock, false);
+        let Answer::Refuse(why) = lock.judge(NOW, None) else {
+            panic!("{row}: entries go on the family");
+        };
+        assert_eq!(why.rule.id, rule, "{row}");
+        let named = "WINFUT is part of WIN* now, and its day stands: ";
+        assert!(why.sentence.starts_with(named), "{row}: {}", why.sentence);
+        let sim = RouteAsset {
+            route: Route::Sim,
+            ..NOW
+        };
+        for free in [real("WDO*"), sim] {
+            assert_eq!(lock.judge(free, None), Answer::Pass, "{row}: {free:?}");
+        }
+        assert_eq!(lock.check_flatten(NOW), None, "{row}");
+        assert_eq!(lock.flatten_due(NOW), None, "{row}");
+        let seat = lock.seat();
+        seat.tell_open(NOW, None);
+        let report = lock.report();
+        let view = (report.routes.iter()).find(|view| view.asset.as_deref() == Some("WIN*"));
+        let view = view.expect("the family's row");
+        assert!(view.locked, "{row}");
+        assert_eq!(view.why.as_deref(), Some(why.sentence.as_str()), "{row}");
+        assert_eq!(view.size_allowed_now.as_deref(), Some("0"), "{row}");
+    }
+}
+
+/// Its losses open no position's close: only the family's own count.
+#[test]
+fn the_old_names_losses_are_not_the_familys() {
+    let lock = lock_under(LIMIT);
+    lose(&lock, OLD, 900);
+    moved(&lock, false);
+    lose(&lock, NOW, 900);
+    let seat = lock.seat();
+    seat.tell_open(NOW, Some(Decimal::from(-200)));
+    assert_eq!(lock.check_flatten(NOW), None, "1100 of its own, not 2000");
+    assert_eq!(lock.judge(NOW, None), Answer::Pass);
+}
+
+/// The stricter of the two holds, and neither lifts the other.
+#[test]
+fn a_refusal_of_either_name_stands_before_a_warning_of_the_other() {
+    let text = "[daily_loss]\nenabled = true\nlimit_points = \"100\"\n\
+                [assets.\"WIN*\"]\nmode = \"warn\"\n\
+                [assets.\"WIN*\".daily_loss]\nenabled = true\nlimit_points = \"100\"\n";
+    let lock = lock_under(text);
+    lose(&lock, NOW, 100);
+    assert!(matches!(lock.judge(NOW, None), Answer::Warn(_)));
+    lose(&lock, OLD, 100);
+    moved(&lock, false);
+    let Answer::Refuse(why) = lock.judge(NOW, None) else {
+        panic!("the old name's day refuses");
+    };
+    assert!(why.sentence.starts_with("WINFUT"), "{}", why.sentence);
+    lock.lock_now(NOW).unwrap();
+    let Answer::Refuse(own) = lock.judge(NOW, None) else {
+        panic!("its own lock refuses");
+    };
+    assert!(own.sentence.starts_with("you locked"), "{}", own.sentence);
+}
+
+/// The lock of the old name is found again after a restart, and ends with its
+/// date.
+#[test]
+fn the_old_names_lock_holds_the_family_after_a_restart_until_the_next_date() {
+    let dir = ScratchDir::new("trading-lock-moved");
+    let open = || {
+        let [rules, day] = [store::RULES_FILE, store::DAY_FILE].map(|file| dir.path().join(file));
+        let hosted = store::HostedLock::open(rules, day);
+        tell(&hosted.handle, 9);
+        moved(&hosted.handle, false);
+        hosted
+    };
+    let hosted = open();
+    hosted.handle.lock_now(OLD).unwrap();
+    hosted.save();
+    let hosted = open();
+    assert!(matches!(hosted.handle.judge(NOW, None), Answer::Refuse(_)));
+    let next = CivilDate::from_ymd(2026, 12, 29);
+    hosted.handle.tell(90_000_000, next, ClockTime::hm(9, 0));
+    moved(&hosted.handle, false);
+    assert_eq!(hosted.handle.judge(NOW, None), Answer::Pass);
+}
+
+#[test]
+fn a_section_of_the_old_name_is_named_with_the_one_to_use() {
+    let old = "[assets.WINFUT.max_size]\nenabled = true\n";
+    let both = &format!("{old}[assets.\"WIN*\".max_size]\nenabled = true\n");
+    let cases = [
+        (old, false, Some("Rename it to [assets.\"WIN*\"]")),
+        (old, true, Some("Add [assets.\"WIN*\"]")),
+        (both.as_str(), false, Some("then remove [assets.WINFUT]")),
+        (both.as_str(), true, None),
+        ("[assets.WDOFUT]\nenabled = false\n", false, None),
+    ];
+    for (text, still_used, wanted) in cases {
+        let lock = lock_under(text);
+        assert!(!lock.files_fault(), "{text}: no family is known yet");
+        moved(&lock, still_used);
+        assert_eq!(lock.files_fault(), wanted.is_some(), "{text}");
+        let named = lock.report().moved_sections;
+        let Some(wanted) = wanted else {
+            assert_eq!(named, [], "{text}");
+            continue;
+        };
+        let [section] = named.as_slice() else {
+            panic!("{text}: {named:?}");
+        };
+        assert_eq!(section.section, "WINFUT");
+        assert_eq!(section.use_instead, "WIN*");
+        assert!(section.why.starts_with("[assets.WINFUT]"), "{section:?}");
+        assert!(section.why.contains(wanted), "{section:?}");
+    }
+}
+
+/// Renamed by a set, it is named no more.
+#[test]
+fn a_renamed_section_is_named_no_more() {
+    let lock = lock_under("[assets.WINFUT.max_size]\nenabled = true\n");
+    moved(&lock, false);
+    assert_eq!(lock.report().moved_sections.len(), 1);
+    lock.set_rules(rules("[assets.\"WIN*\".max_size]\nenabled = true\n"))
+        .unwrap();
+    assert_eq!(lock.report().moved_sections, []);
+    assert!(!lock.files_fault());
+}

@@ -37,7 +37,8 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::PaperAccount;
 use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::trading_lock::{
-    LockHandle, LockMarks, LockReport, LockRules, MarkDisplay, Preset, ROUTES, Reason, RouteAsset,
+    LockHandle, LockMarks, LockReport, LockRules, MarkDisplay, MovedSection, Preset, ROUTES,
+    Reason, RouteAsset,
 };
 use quantick_session::lock_watch::counting::StandingAnswer;
 use quantick_session::paper::SharedChange;
@@ -80,6 +81,9 @@ pub struct LockRead {
     /// active chart now; absent while there is none, and on a broker's route.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scripts: Vec<ScriptStanding>,
+    /// Rules sections that no longer apply, as a family holds their symbol now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_sections: Vec<MovedSection>,
 }
 
 /// One lock script's hint on the entry buttons.
@@ -172,7 +176,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read the trading lock",
-            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules tomorrow starts with (from midnight in the app's time zone), if they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (0 while no entry goes; an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why (with no rule named, why alone says it: the cutoff, the trader's own lock, or a lock that should be on and cannot answer, with what to do), and when an edit made now would take effect (today while the day has no activity and no position is held, else tomorrow; an agent's loosening waits for tomorrow whatever it says), and whether the trader's rules file read: while rules_file is unreadable it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). While the disk refuses a write, not_saved names the file and why: rules are in use but a restart would lose them, day is today's losses and locks a restart would forget. While day_unread is there, the saved day did not read, and today's earlier losses and locks may be missing. day_disagreement: its two files differ; the stricter answer stands. While replay is true the chart plays a recording and this is that recording's own day and clock, the simulator only: the live day is read on a live chart. scripts lists the lock scripts that count and say, without an order, what stands against any entry of the active chart: refuse holds its entry buttons, a hint only, as each order is still asked about; trade.lock.script.answers has their sentences. Changes nothing.",
+            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules tomorrow starts with (from midnight in the app's time zone), if they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (0 while no entry goes; an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why (with no rule named, why alone says it: the cutoff, the trader's own lock, or a lock that should be on and cannot answer, with what to do), and when an edit made now would take effect (today while the day has no activity and no position is held, else tomorrow; an agent's loosening waits for tomorrow whatever it says), and whether the trader's rules file read: while rules_file is unreadable it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). While the disk refuses a write, not_saved names the file and why: rules are in use but a restart would lose them, day is today's losses and locks a restart would forget. While day_unread is there, the saved day did not read, and today's earlier losses and locks may be missing. day_disagreement: its two files differ; the stricter answer stands. While replay is true the chart plays a recording and this is that recording's own day and clock, the simulator only: the live day is read on a live chart. moved_sections names each assets section that no longer applies because its symbol now belongs to a family, and the section to use instead. scripts lists the lock scripts that count and say, without an order, what stands against any entry of the active chart: refuse holds its entry buttons, a hint only, as each order is still asked about; trade.lock.script.answers has their sentences. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -196,7 +200,11 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
                 says: said.as_ref().map(StandingWord::of),
             })
             .collect();
-        Ok(LockRead { lock, scripts })
+        Ok(LockRead {
+            moved_sections: lock.moved_sections.clone(),
+            lock,
+            scripts,
+        })
     }
 }
 

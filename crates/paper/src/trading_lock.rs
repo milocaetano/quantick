@@ -70,6 +70,7 @@ mod budget;
 mod day;
 mod edit;
 mod mark;
+mod moved;
 mod replay;
 mod report;
 mod required;
@@ -85,6 +86,7 @@ pub use crate::kept_day::{Flattened, RouteAsset, RouteDay};
 pub use crate::plugin_api::{Answer, Entry, Reason};
 pub use edit::{EditDay, Preset};
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
+pub use moved::{AssetMove, MovedSection};
 pub use report::{AssetDay, DayUnknown, EditTakesEffect, LockReport, RouteLockView};
 pub use rule_fields::{RULE_FIELDS, RuleField};
 pub use rules_file::{LockRulesState, NotSaved};
@@ -548,6 +550,8 @@ pub struct TradingLock {
     must: MustAnswer,
     /// A recording's own (`replay.rs`): its day is no live one and has no file.
     replay: bool,
+    /// The assets a family took over (`moved.rs`).
+    moves: moved::Moves,
 }
 
 impl TradingLock {
@@ -582,6 +586,7 @@ impl TradingLock {
             files: DayFiles::default(),
             must: MustAnswer::default(),
             replay: false,
+            moves: BTreeMap::new(),
         }
     }
 
@@ -713,7 +718,7 @@ impl TradingLock {
         if let Some(killed) = self.kill_refusal() {
             return killed;
         }
-        if let Some((refusal, always)) = day.breach(at, rules, self.now_ms) {
+        if let Some((refusal, always)) = day.breach(at, rules, self.now_ms, &self.moves) {
             return if always {
                 Answer::Refuse(refusal.into())
             } else {
@@ -931,10 +936,12 @@ impl TradingLock {
             day_unread: self.day_unread(),
             day_disagreement: self.files.disagreement(),
             no_answer,
+            moved_sections: self.moved_sections().collect(),
+            edit_takes_effect: EditTakesEffect::of(self.quiet_now()),
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
-                self.quiet_now(),
+                &self.moves,
                 self.now_ms,
                 &self.told,
                 refusal.as_deref(),
@@ -1310,7 +1317,7 @@ impl LockHandle {
     }
 
     /// Whether a file of the lock did not read or could not be written, or no
-    /// entry goes for want of its answer.
+    /// entry goes for want of its answer, or a section judges nothing of its family.
     #[must_use]
     pub fn files_fault(&self) -> bool {
         let lock = self.0.borrow();
@@ -1318,6 +1325,7 @@ impl LockHandle {
             || lock.not_saved.any()
             || lock.files.fault()
             || lock.no_answer().is_some()
+            || lock.moved_sections().next().is_some()
     }
 
     /// [`TradingLock::restorable`].

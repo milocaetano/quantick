@@ -8,9 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     ClockTime, Flattened, LockHandle, LockMode, LockRefusal, LockRule, LockRules, LockRulesState,
-    NotSaved, ROUTES, RouteAsset, RouteDay, Today, budget, fmt,
+    MovedSection, NotSaved, ROUTES, RouteAsset, RouteDay, Today, budget, fmt,
 };
 
+use super::moved::Moves;
 use crate::kept_day::DayClose;
 use crate::order_gate::NoAnswer;
 use crate::plugin_api::top_bar::{Day, RouteToday};
@@ -52,6 +53,9 @@ pub struct LockReport {
     // Every row says it in `why`, which is what the wire carries.
     #[serde(skip)]
     pub no_answer: Option<NoAnswer>,
+    // `trade.lock.read` lists them beside this.
+    #[serde(skip)]
+    pub moved_sections: Vec<MovedSection>,
 }
 
 /// One route's day.
@@ -119,6 +123,16 @@ pub enum EditTakesEffect {
     /// is held. A set answers it too for its own rules while they wait as
     /// an agent's loosening.
     NextSession,
+}
+
+impl EditTakesEffect {
+    pub(super) const fn of(quiet: bool) -> Self {
+        if quiet {
+            Self::Today
+        } else {
+            Self::NextSession
+        }
+    }
 }
 
 impl LockReport {
@@ -253,7 +267,7 @@ impl LockHandle {
 pub(super) fn of(
     wanted: &LockRules,
     day: Option<&Today>,
-    today: bool,
+    moves: &Moves,
     now_ms: i64,
     told: &BTreeMap<u64, String>,
     refusal: Option<&str>,
@@ -280,7 +294,7 @@ pub(super) fn of(
                 let at = RouteAsset { route, asset };
                 let rules = rules.for_asset(asset);
                 let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
-                let breach = day.and_then(|day| day.breach(at, rules, now_ms));
+                let breach = day.and_then(|day| day.breach(at, rules, now_ms, moves));
                 let breach = breach.map(|(breach, _)| breach);
                 route_view(at, rules, ledger, breach, now_ms, open(at))
             })
@@ -307,17 +321,14 @@ pub(super) fn of(
         replay: false,
         rules: rules.clone(),
         next_rules: (wanted != rules).then(|| wanted.clone()),
-        edit_takes_effect: if today {
-            EditTakesEffect::Today
-        } else {
-            EditTakesEffect::NextSession
-        },
+        edit_takes_effect: EditTakesEffect::Today,
         routes,
         rules_file: LockRulesState::Read,
         not_saved: NotSaved::default(),
         day_unread: None,
         day_disagreement: None,
         no_answer: None,
+        moved_sections: Vec::new(),
     }
 }
 

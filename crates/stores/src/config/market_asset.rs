@@ -1,6 +1,8 @@
 //! The asset a market is keyed by: an explicit declaration, never a guess at a
 //! symbol's name.
-use super::{AppConfig, FeedConfig, ProviderKind, key_matches};
+use std::collections::BTreeSet;
+
+use super::{AppConfig, FeedConfig, ProviderKind, declared, key_matches};
 use crate::StoreError;
 use crate::symbols_file::AddedSymbols;
 use quantick_sources::config::{MapRefusal, VenueGrant};
@@ -63,6 +65,36 @@ impl AppConfig {
             .max_by_key(|family| family.len())
             .cloned()
             .unwrap_or_else(|| self.plain_bubble_asset(venue, symbol).key)
+    }
+
+    /// The families that took over the asset named `asset`, and whether a feed's
+    /// symbol still goes by that name; `None` while no family did. A family
+    /// takes it on the feed that offers it, and one no feed offers any more, such
+    /// as an expired contract, by its prefix; never a symbol only another venue
+    /// offers under its own name.
+    #[must_use]
+    pub fn asset_moved(&self, asset: &str) -> Option<(Vec<String>, bool)> {
+        let (mut families, mut still_used) = (BTreeSet::new(), false);
+        for feed in &self.feeds {
+            for symbol in &feed.symbols {
+                let plain = declared(&feed.symbol_bubble_presets, symbol)
+                    .map_or(symbol.as_str(), |(key, _)| key);
+                let family = feed.asset_family(symbol);
+                if family.map_or(plain, String::as_str) == asset {
+                    still_used = true;
+                } else if plain == asset {
+                    families.extend(family.cloned());
+                }
+            }
+        }
+        if !still_used {
+            let matching = self
+                .feeds
+                .iter()
+                .filter_map(|feed| feed.asset_family(asset));
+            families.extend(matching.filter(|family| *family != asset).cloned());
+        }
+        (!families.is_empty()).then(|| (families.into_iter().collect(), still_used))
     }
 
     /// Why the enabled execution plugin takes no order for `chart_symbol` on
