@@ -33,7 +33,8 @@ use crate::order_gate::{NoAnswer, checked};
 use crate::plugin_api::{Answer, Ask, Entry, Failure, Question, Reason, Route};
 use crate::trading_lock::LockHandle;
 
-/// Locks a host keeps beside the trading lock. See the module docs.
+/// Locks a host keeps beside the trading lock, as one account asks them: two
+/// accounts number their orders alike. See the module docs.
 pub trait OrderLocks: std::fmt::Debug {
     /// Whether an order on `route` is asked about at all now.
     fn asks(&self, route: Route) -> bool;
@@ -60,7 +61,8 @@ pub trait OrderLocks: std::fmt::Debug {
 pub enum Became<'a> {
     /// At the size these locks left, the trading lock refused it.
     Refused(&'a Reason),
-    /// It was sent at `quantity`, and the venue said `events`.
+    /// It was sent at `quantity`, and the venue said `events`: it may have
+    /// rejected it there and then.
     Sent {
         quantity: Decimal,
         events: &'a [VenueEvent],

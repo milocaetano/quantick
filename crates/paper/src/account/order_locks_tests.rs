@@ -8,7 +8,7 @@ use quantick_trading::{BracketTarget, Command, EntryKind, ExitPart, OrderIntent,
 
 use super::super::lock_tests::{account_under, env, print};
 use super::*;
-use crate::account::{EntryRefusal, LockQuestion, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
+use crate::account::{LockQuestion, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
 use crate::plugin_api::Rule;
 use crate::scratch::ScratchDir;
 use crate::trading_lock::{LockMode, LockRules};
@@ -198,7 +198,11 @@ const LOOSER_STOPS: [(&str, Door); 4] = [
 ];
 
 /// Everything that closes or protects, and the door it must not reach.
-const EXITS: [(&str, Door); 9] = [
+const EXITS: [(&str, Door); 10] = [
+    ("the kill switch", |account| {
+        account.halt_all();
+        toasted(account, true)
+    }),
     ("a sell of what is held", |account| {
         let went = account.market(Side::Sell, Decimal::from(100), Bracket::none(), &env(2));
         toasted(account, went)
@@ -376,8 +380,7 @@ fn a_trim_keeps_the_stops_and_is_judged_again() {
 }
 
 #[test]
-fn the_trading_lock_may_still_refuse_or_trim_what_a_trim_left() {
-    // Each contract needs 250 of the 1000 a day; a stop over 100 is too far.
+fn both_locks_words_on_a_trimmed_order_are_read() {
     let dir = ScratchDir::new("order-locks-again");
     let mut rules = LockRules::default();
     rules.stop.enabled = true;
@@ -412,7 +415,9 @@ fn a_reversal_trimmed_to_what_it_closes_closes() {
     account.set_trading_lock(lock);
     let locks = beside(&mut account, Err(Failure::Late));
     let sent = account.try_reverse_position(Bracket::none());
-    assert!(!matches!(sent, Err(EntryRefusal::ReverseWaits)));
+    let went = sent.map(drop).map_err(|why| why.sentence());
+    account.on_trade(&print(3, 100));
+    assert_eq!((went, held(&account)), (Ok(()), 0));
     assert!(locks.asked.borrow().is_empty());
 }
 
