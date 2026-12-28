@@ -1,6 +1,6 @@
 //! `QuantickApp`'s adapter onto the control-plane port families.
 
-use super::{ChromeDrawn, ChromePort, ChromeReads, GatewayPort, TabReads, TabsPort};
+use super::{ChromeDrawn, ChromePort, ChromeReads, TabReads, TabsPort};
 use crate::app::QuantickApp;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 
