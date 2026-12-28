@@ -7,6 +7,9 @@ use quantick_trading::broker::HaltedAccount;
 
 use super::*;
 
+#[path = "clear_hold_tests.rs"]
+mod clear_hold_tests;
+
 /// The tabs as a window hands them to the session: the config and chart
 /// facts, a clock the test sets, and the toasts it was told.
 struct Host {
@@ -1003,6 +1006,7 @@ fn a_clear_lets_go_only_once_the_bridge_confirmed() {
         .kill(&mut host, true, Actor::Trader)
         .expect("tripped");
     let script = wiring.borrow().script.clone().expect("built");
+    script.borrow_mut().kill.held_here = true;
     let clear = |session: &mut BrokerSession, host: &mut Host| {
         script.borrow_mut().clears = Some(false);
         session
@@ -1015,7 +1019,7 @@ fn a_clear_lets_go_only_once_the_bridge_confirmed() {
         assert_eq!(kill.clear.as_deref(), Some(words));
         let view = &host.tabs.accounts[&1];
         let notice = session.kill_notice(view, &[view]).expect("on");
-        assert!(notice.sentence.ends_with(words), "{}", notice.sentence);
+        assert_eq!(notice.row.expect("on").subs, [words]);
     };
     clear(&mut session, &mut host);
     for (now_ms, words) in [
@@ -1030,7 +1034,7 @@ fn a_clear_lets_go_only_once_the_bridge_confirmed() {
     clear(&mut session, &mut host);
     script.borrow_mut().kill.kept = Some("1 position is open".to_owned());
     session.frame(&mut host);
-    let refused = "Still on: the bridge could not clear it: 1 position is open.";
+    let refused = "Still on: at the last try the bridge could not clear it: 1 position is open.";
     still_on(&session, &host, refused);
 
     script.borrow_mut().kill.kept = None;

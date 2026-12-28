@@ -28,21 +28,32 @@ fn mismatch(kind: MismatchKind) -> Mismatch {
     }
 }
 
-/// What a script does to the broker, and what is then said of it.
-type Case = (&'static str, fn(&mut Script), KillState, &'static str);
+/// What a script does to the broker, what is then said of it, and why the
+/// switch may not be cleared.
+type Case = (
+    &'static str,
+    fn(&mut Script),
+    KillState,
+    &'static str,
+    Option<&'static str>,
+);
 
 #[test]
 fn the_broker_is_called_closed_only_when_it_was_read_there() {
     use KillState::{Closing, NotClosed, NotConfirmed, NotKnown, NothingOpen, OtherAccount};
     let nothing = "Quantick has nothing open on the REAL account.";
     let unknown = "What is open on the REAL account is not known: check the terminal.";
+    let closing = Some("Not yet: positions are still being closed.");
+    let other = Some("Log in to that account first: it is not confirmed flat.");
+    let not_known = Some("Not yet: what is open at the broker is not known. Check the terminal.");
     let cases: [Case; 15] = [
-        ("done", |_| {}, NothingOpen, nothing),
+        ("done", |_| {}, NothingOpen, nothing, None),
         (
             "an older bridge, which sweeps any account",
             |script| script.halted_on.clear(),
             NothingOpen,
             nothing,
+            None,
         ),
         (
             "not closed in time",
@@ -52,18 +63,21 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
             },
             NotClosed,
             "Something on the REAL account is still not closed: check the terminal.",
+            closing,
         ),
         (
             "two accounts",
             |script| script.halted_on.push(account(7)),
             NothingOpen,
             "Quantick has nothing open on the REAL account. It is on for another account too.",
+            None,
         ),
         (
             "not confirmed",
             |script| script.kill.held_here = false,
             NotConfirmed,
             "The REAL account has not confirmed it yet: check the terminal.",
+            not_known,
         ),
         (
             "another account",
@@ -73,6 +87,7 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
             },
             OtherAccount,
             "At the broker it is for another account, not the REAL account logged in.",
+            other,
         ),
         (
             "no account named",
@@ -82,31 +97,42 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
             },
             NotKnown,
             "The broker account it is for is not known.",
+            not_known,
         ),
         (
             "link lost",
             |script| script.link = Some(LinkState::Lost),
             NotKnown,
             "No link with the broker, what is open there is not known: check the terminal.",
+            Some("Not yet: there is no link with the broker."),
         ),
         (
             "logged out",
             |script| script.logged_out = true,
             NotKnown,
             "No broker account can be read: what is open there is not known.",
+            not_known,
         ),
-        ("not read", |script| script.unread = true, NotKnown, unknown),
+        (
+            "not read",
+            |script| script.unread = true,
+            NotKnown,
+            unknown,
+            not_known,
+        ),
         (
             "position unknown",
             |script| script.position_unknown = true,
             NotKnown,
             unknown,
+            not_known,
         ),
         (
             "account unread",
             |script| script.reconcile.account_unread = true,
             NotKnown,
             unknown,
+            not_known,
         ),
         (
             "the book disagrees",
@@ -118,23 +144,26 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
             },
             NotKnown,
             unknown,
+            not_known,
         ),
         (
             "the comparison waits",
             |script| script.reconcile.paused = true,
             NotKnown,
             unknown,
+            not_known,
         ),
         (
             "open on another symbol",
             |script| script.kill.open_elsewhere = true,
             Closing,
             "Positions and orders on the REAL account are being closed.",
+            closing,
         ),
     ];
     let tabs = Tabs::new();
     let charts: Vec<_> = tabs.accounts.values().collect();
-    for (name, change, state, words) in cases {
+    for (name, change, state, words, refused) in cases {
         let (mut venue, script) = broker(TradeMode::Real);
         let _ = venue.halt();
         done(&mut script.borrow_mut());
@@ -144,6 +173,10 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
         assert_eq!(notice.state, state, "{name}");
         let lead = "Kill switch on: orders are blocked. Simulated is flat.";
         assert_eq!(notice.sentence, format!("{lead} {words}"), "{name}");
+        let row = notice.row.expect("on");
+        let off = refused.map_or(RowState::Enabled, |_| RowState::Off);
+        assert_eq!(row.state, off, "{name}");
+        assert_eq!(row.subs.first().map(String::as_str), refused, "{name}");
     }
 }
 
@@ -159,6 +192,8 @@ fn the_simulator_alone_says_closing_until_the_next_trade_then_flat() {
     tabs.active().halt_sim();
     let closing = read(&tabs, true).expect("on");
     assert_eq!(closing.state, KillState::Closing, "of any chart");
+    let row = closing.row.expect("on");
+    assert_eq!(row.subs, ["Not yet: positions are still being closed."]);
     assert_eq!(
         closing.sentence,
         "Kill switch on: orders are blocked. Simulated positions close at the next trade."
@@ -202,6 +237,19 @@ fn a_broker_chart_says_closing_then_flat_and_names_the_simulator_only_while_open
     };
     let closing = read(&tabs);
     assert_eq!(closing.state, KillState::Closing);
+    let why = |notice: KillNotice| notice.row.expect("on").subs;
+    assert_eq!(
+        why(closing.clone()),
+        ["Not yet: positions are still being closed."]
+    );
+    script.borrow_mut().flat = true;
+    let sent = ["Not yet: a close may still fill. Check the terminal."];
+    assert_eq!(
+        why(read(&tabs)),
+        sent,
+        "gone from the list, the close not done"
+    );
+    script.borrow_mut().flat = false;
     assert_eq!(
         closing.sentence,
         "Kill switch on: orders are blocked. Positions and orders on the DEMO account are being closed."

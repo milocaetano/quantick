@@ -232,9 +232,11 @@ class KillSwitch:
             return "the halt file cannot be read, so the accounts it is for are not known"
         if here is None or orders is None or positions is None or account_of(terminal) != here:
             return "what is open at the broker cannot be read"
-        count = [sum(int(one.magic) == self.magic for one in lines) for lines in (positions, orders)]
-        if any(count):
-            return f"still open at the broker: {count[0]} position(s), {count[1]} order(s)"
+        own = [[one for one in lines if int(one.magic) == self.magic] for lines in (positions, orders)]
+        if any(own):
+            where = ", ".join(sorted({one.symbol for lines in own for one in lines}))
+            left = "" if self.covers(here) else "; the kill switch is not for this account, close them yourself"
+            return f"still open at the broker: {len(own[0])} position(s), {len(own[1])} order(s) on {where}{left}"
         if not self.is_flat(here):
             return f"nothing is open, but not for {UNSEEN_REST_S:g} seconds yet: a close or an order sent before may still fill"
         unseen = next((a for a in self.accounts if a != here and not self.is_flat(a)), None)

@@ -160,8 +160,12 @@ fn draw(
                                 }
                                 env.paper.draw_trading_tab(ui, env.facts.kill)
                             });
-                        if scrolled.inner == Some(TradingTabAction::PickTradesDir) {
-                            response.pick_trades_dir = true;
+                        match scrolled.inner {
+                            Some(TradingTabAction::PickTradesDir) => {
+                                response.pick_trades_dir = true;
+                            }
+                            Some(TradingTabAction::Route(press)) => response.route = Some(press),
+                            None => {}
                         }
                     }
                     // The ledger manages its own scroll (a virtualised
