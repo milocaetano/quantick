@@ -1,15 +1,17 @@
 //! The trading lock's cutoff written as a lock script, saved and switched on
 //! through the named calls alone, beside the cutoff itself: two apps live the
-//! same day of real simulator orders, and every order, exit and sentence is the
-//! same in both.
+//! same day of real simulator orders. Every order, exit and sentence is the same
+//! in both, but for the lock's name before the script's sentences and the one
+//! order of [`an_exit_left_resting_opens_a_position_only_under_the_script`].
 //!
 //! The rows are the decisions of `crates/paper/src/trading_lock/cutoff_tests.rs`.
-//! Its other two cases decide no order. A rules file that lacks the cutoff or
-//! holds no time: a script's list has a file of its own
+//! What it reads in the lock's report, the rule and the size allowed now, a
+//! script has no place for. Its other two cases decide no order. A rules file
+//! that lacks the cutoff or holds no time: a script's list has a file of its own
 //! (`crates/stores/src/watched_locks_tests.rs`), and a time it cannot read is
-//! below. A later time that loosens: every change of a script that counts waits
-//! for the next session date, an earlier time too
-//! (`crates/session/src/lock_watch/counting_tests.rs`).
+//! below. A later time that loosens: once the day has a trade, every change of a
+//! script that counts waits for the next session date, an earlier time too;
+//! before that it holds at once (`crates/session/src/lock_watch/counting_tests.rs`).
 
 use quantick_engine::civil::TzOffset;
 use quantick_engine::{Side, Trade};
@@ -469,6 +471,123 @@ fn a_day_ends_at_midnight_in_its_zone_and_a_recording_has_its_own() {
     }
 }
 
+/// What is done to an account, and whether it was.
+type Exit = (
+    &'static str,
+    fn(&mut PaperAccount),
+    fn(&PaperAccount) -> bool,
+);
+
+fn held(account: &PaperAccount) -> Decimal {
+    let open = account.venue().position();
+    open.map_or(Decimal::ZERO, |open| open.quantity)
+}
+
+/// The one entry resting.
+fn resting(account: &PaperAccount) -> Option<&quantick_trading::Order> {
+    (account.working_orders().iter()).find(|order| !order.is_protective())
+}
+
+fn stop_position(account: &mut PaperAccount, away: Option<i64>) {
+    let stop = away.map(|away| Decimal::from(PRICE - away));
+    (account.set_position_bracket(stop, None)).expect("a stop is no entry");
+}
+
+fn position_stop(account: &PaperAccount) -> Option<Decimal> {
+    account.venue().position()?.stop_loss
+}
+
+fn stop_order(account: &mut PaperAccount, away: i64) {
+    let id = resting(account).expect("it rests").id;
+    let stop = Bracket::whole(Some(Decimal::from(PRICE - away)), None);
+    (account.set_order_bracket(id, stop)).expect("a stop is no entry");
+}
+
+fn order_stop(account: &PaperAccount) -> Option<Decimal> {
+    resting(account)?.bracket.stop_loss()
+}
+
+fn sell(account: &mut PaperAccount, quantity: i64) {
+    let order = OrderIntent::market(Side::Sell, Decimal::from(quantity));
+    account.try_place_intent(order).expect("it only reduces");
+}
+
+/// Two contracts are held, stopped 500 away, and an entry rests 1,000 away,
+/// stopped at 1,200.
+const EXITS: [Exit; 11] = [
+    (
+        "a close",
+        |a| drop(a.close_position()),
+        |a| held(a).is_zero(),
+    ),
+    (
+        "a flatten",
+        |a| drop(a.flatten()),
+        |a| held(a).is_zero() && resting(a).is_none(),
+    ),
+    (
+        "a part closed",
+        |a| drop(a.close_half(Decimal::ONE)),
+        |a| held(a) == Decimal::ONE,
+    ),
+    ("a sell of one", |a| sell(a, 1), |a| held(a) == Decimal::ONE),
+    ("a sell of all", |a| sell(a, 2), |a| held(a).is_zero()),
+    (
+        "a cancel",
+        |a| drop(a.cancel_all_orders()),
+        |a| resting(a).is_none() && held(a) == Decimal::TWO,
+    ),
+    (
+        "a closer stop",
+        |a| stop_position(a, Some(200)),
+        |a| position_stop(a) == Some(Decimal::from(PRICE - 200)),
+    ),
+    (
+        "a farther stop",
+        |a| stop_position(a, Some(800)),
+        |a| position_stop(a) == Some(Decimal::from(PRICE - 800)),
+    ),
+    (
+        "no stop",
+        |a| stop_position(a, None),
+        |a| position_stop(a).is_none(),
+    ),
+    (
+        "a closer stop on the order",
+        |a| stop_order(a, 1_100),
+        |a| order_stop(a) == Some(Decimal::from(PRICE - 1_100)),
+    ),
+    (
+        "a farther stop on the order",
+        |a| stop_order(a, 1_300),
+        |a| order_stop(a) == Some(Decimal::from(PRICE - 1_300)),
+    ),
+];
+
+#[test]
+fn every_exit_and_every_stop_goes_while_it_stands() {
+    let _healthy = healthy();
+    for (name, exit, done) in EXITS {
+        both(name, BOTH, HOME_ZONE, |app| {
+            app.at(0, 11, 0);
+            assert!(!app.market(Side::Buy, 3).refused);
+            stop_position(app.account(), Some(500));
+            let entry = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(PRICE - 1_000))
+                .with_bracket(Bracket::whole(Some(Decimal::from(PRICE - 1_200)), None));
+            assert!(!app.send(|account| account.try_place_intent(entry)).refused);
+            app.at(0, 12, 5);
+            app.close_one(-300);
+            app.print(PRICE);
+            assert!(app.market(Side::Buy, 1).refused);
+            assert!(!done(app.account()), "{name}: not yet");
+            exit(app.account());
+            app.print(PRICE);
+            assert!(done(app.account()), "{name}");
+            app.state()
+        });
+    }
+}
+
 /// One step of a random day.
 #[derive(Debug, Clone, Copy)]
 enum Step {
@@ -581,13 +700,24 @@ impl App {
                 let stop = entry + Decimal::from(away(side, points));
                 let set = self.account().set_position_bracket(Some(stop), None);
                 assert!(set.is_ok(), "a stop is no entry: {set:?}");
+                // The market may be past it already: then the venue rejects it.
+                let took = position_stop(self.account()) == Some(stop);
+                let price = Decimal::from(self.price);
+                let ahead = if side == Side::Buy {
+                    stop < price
+                } else {
+                    stop > price
+                };
+                assert!(took || !ahead, "{step:?}: {set:?}");
                 self.print(self.price);
-                went
+                went.filter(|_| took)
             }
         }
     }
 }
 
+/// Each kind of exit is held one by one in
+/// [`every_exit_and_every_stop_goes_while_it_stands`]; here they come as they come.
 /// An opposite limit placed or moved beside a position is left out: see
 /// [`an_exit_left_resting_opens_a_position_only_under_the_script`].
 #[test]
