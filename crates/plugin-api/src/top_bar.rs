@@ -35,7 +35,7 @@ pub struct Day {
     pub edits_today: bool,
     /// A breach only warns.
     pub warns: bool,
-    /// The daily loss limit; this and the next two are `None` while off.
+    /// The daily loss limit; this, the stop and the pause are `None` while off.
     pub loss_limit: Option<String>,
     /// How the loss is counted against it.
     pub loss_basis: &'static str,
@@ -58,6 +58,7 @@ pub struct RouteToday {
     pub result: String,
     /// The loss the daily limit counts, without a sign.
     pub loss: String,
+    /// What is left of the limit; `None` while it is off.
     pub loss_left: Option<String>,
     /// The largest position an entry may leave; `None` while nothing caps it.
     pub size_allowed: Option<String>,
@@ -67,6 +68,7 @@ pub struct RouteToday {
     pub locked: bool,
     /// The [`crate::Rule::id`] that stands; `None` while the lock cannot answer.
     pub rule: Option<&'static str>,
+    /// The sentence of what stands.
     pub why: Option<String>,
 }
 
