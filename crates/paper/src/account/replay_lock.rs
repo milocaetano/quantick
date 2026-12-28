@@ -84,7 +84,7 @@ impl PaperAccount {
         // Told nothing since the last jump, which landed before the first
         // print: that one was back.
         let told = seat.handle().told_ms().is_ok();
-        self.replay_lock.left = Some(seat).filter(|_| told);
+        self.replay_lock.left = told.then_some(seat);
         self.follow_host_lock();
     }
 

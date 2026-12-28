@@ -111,11 +111,14 @@ fn a_pause_in_a_recording_lasts_its_minutes_of_market_time() {
     assert_eq!(host.take_changed(), None, "nothing to save");
 }
 
+/// A name, where each jump lands and the pause left after the last.
+type Jump<'a> = (&'a str, &'a [Option<i64>], Option<i64>);
+
 #[test]
 fn a_jump_back_starts_the_day_again_and_a_jump_ahead_goes_on_with_it() {
     let last = OPEN + MINUTE + 2_000;
     // Where each jump lands; `None` before the first print.
-    let rows: [(&str, &[Option<i64>], Option<i64>); 5] = [
+    let rows: [Jump<'_>; 5] = [
         ("ahead", &[Some(last + 5 * MINUTE)], Some(10 * MINUTE)),
         ("to the same print", &[Some(last)], Some(15 * MINUTE)),
         ("back", &[Some(last - 1)], None),
