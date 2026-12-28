@@ -86,15 +86,18 @@ pub(super) fn bind_failure_notice(symbol: &str, error: &Mt5Error) -> FeedNotice 
 }
 
 /// What to tell the user when `listen_addr` is not this machine's alone:
-/// what is wrong, which setting, and what to write instead.
+/// what is wrong, which setting, and what to write instead. The headline
+/// carries all three, being what an empty chart shows without a click.
 pub(super) fn not_local_notice(symbol: &str, listen_addr: &str) -> FeedNotice {
     let port = split_host_port(listen_addr).map_or(9100, |(_, port)| port);
     FeedNotice::attention(
-        format!("quantick did not open the MetaTrader port for {symbol}"),
         format!(
-            "listen_addr under [metatrader] is \"{listen_addr}\", which is not this machine \
-             alone. Write listen_addr = \"127.0.0.1:{port}\", run the bridge on this machine \
-             and restart quantick."
+            "listen_addr \"{listen_addr}\" is not this machine alone: set listen_addr \
+             under [metatrader] to \"127.0.0.1:{port}\" and restart quantick"
+        ),
+        format!(
+            "quantick did not open the MetaTrader port for {symbol}. Prices come from a \
+             bridge on this machine only, so run it here."
         ),
     )
 }
