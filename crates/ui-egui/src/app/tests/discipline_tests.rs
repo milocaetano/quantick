@@ -6,7 +6,7 @@
 
 use quantick_control_wire::trade_lock::{CHANGED_EVENT_KIND, RESTORED_EVENT_KIND};
 use quantick_paper::trading_lock::store::{HostedLock, beside, load_rules, save_rules};
-use quantick_paper::trading_lock::{LockMode, LockRules, LockRulesState, Preset};
+use quantick_paper::trading_lock::{LockMode, LockRulesState, Preset};
 use quantick_shell_runtime::hand_calls::Hand as _;
 
 use super::*;
@@ -134,7 +134,8 @@ fn save_keeps_the_rules_only_when_the_app_takes_them_or_has_no_control_access() 
             assert!(app.chrome.discipline.is_none(), "{answers:?}: closed");
             continue;
         }
-        assert_eq!(report.wanted(), &LockRules::default(), "nothing kept");
+        let copy = Preset::Standard.rules(LockMode::Refuse);
+        assert_eq!(report.wanted(), &copy, "nothing kept");
         assert_ne!(report.rules_file, LockRulesState::Read, "nor replaced");
         let form = app.chrome.discipline.as_mut().expect("still open");
         assert_eq!(form.text_mut("max_size.contracts"), "7", "as typed");
@@ -159,10 +160,10 @@ fn restore_puts_the_rules_back_only_when_the_app_does_or_has_no_control_access()
         press(&mut app, &ctx, "Restore last rules");
 
         let refused = answers == App::Refuses;
-        let restored = app.runtime.lock.handle.report().wanted().max_size.enabled;
+        let restored = app.runtime.lock.handle.rules_file() == LockRulesState::Read;
         assert_eq!(restored, !refused, "{answers:?}: what is stored");
         assert_eq!(says(&mut app, &ctx, REFUSED), refused, "{answers:?}");
-        let banner = says(&mut app, &ctx, "could not be read");
+        let banner = says(&mut app, &ctx, "its rules file cannot be read");
         assert_eq!(banner, refused, "{answers:?}: the banner stands");
         let rows: &[&str] = match answers {
             App::Takes => &[RESTORED_EVENT_KIND],
