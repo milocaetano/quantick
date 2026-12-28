@@ -221,3 +221,59 @@ fn alert_target_kind_names_every_addressable_tool() {
         );
     }
 }
+
+/// The alarm clock sits on the drawing, inside the chart, clear of the grab
+/// points.
+#[test]
+fn the_alarm_mark_sits_on_the_drawing_and_clear_of_its_handles() {
+    let area = PxRect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 300.0));
+    for (row, tool, anchors, mark) in [
+        (
+            "level",
+            "horizontal-line",
+            &[(100.0, 50.0)][..],
+            Some((391.0, 50.0)),
+        ),
+        (
+            "level, anchor at the end",
+            "horizontal-line",
+            &[(390.0, 50.0)],
+            Some((375.0, 50.0)),
+        ),
+        (
+            "falling segment",
+            "trend-line",
+            &[(100.0, 100.0), (200.0, 200.0)],
+            Some((185.0, 185.0)),
+        ),
+        (
+            "ray to the edge",
+            "ray",
+            &[(100.0, 100.0), (200.0, 100.0)],
+            Some((391.0, 100.0)),
+        ),
+        (
+            "past the axis",
+            "trend-line",
+            &[(300.0, 100.0), (600.0, 100.0)],
+            Some((391.0, 100.0)),
+        ),
+        (
+            "rectangle top",
+            "rectangle",
+            &[(100.0, 200.0), (300.0, 80.0)],
+            Some((285.0, 80.0)),
+        ),
+        ("off screen", "horizontal-line", &[(100.0, 900.0)], None),
+        (
+            "all handle",
+            "trend-line",
+            &[(100.0, 100.0), (110.0, 100.0)],
+            None,
+        ),
+    ] {
+        let points: Vec<Px> = anchors.iter().map(|&(x, y)| pos2(x, y)).collect();
+        let at = mark_point(tool, &points, &points, area);
+        assert_eq!(at, mark.map(|(x, y)| pos2(x, y)), "{row}");
+    }
+}

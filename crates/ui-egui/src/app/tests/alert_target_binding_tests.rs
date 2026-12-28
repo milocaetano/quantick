@@ -48,7 +48,7 @@ fn alert_target_binding_bridge() {
 }
 
 /// `anchors` placed as `tool`, selected under the pointer tool, two frames
-/// later; answers its index and where its "Create alert" action sits.
+/// later; answers its index and where its alarm button sits.
 fn selected_with_alert(
     h: &mut AppHarness,
     tool: &str,
@@ -63,7 +63,7 @@ fn selected_with_alert(
         app.surfaces.drawing_chrome.context_bar_mut().set_manual(at);
     }
     h.run_steps(2);
-    (index, painted_text_center(h.output(), "Create alert"))
+    (index, painted_text_center(h.output(), ALARM))
 }
 
 #[test]
