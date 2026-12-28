@@ -95,13 +95,55 @@ impl Reply {
     }
 }
 
+/// Why quantick cannot ask a [`YesNo`]; its words name the field as a script
+/// writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrongQuestion {
+    NoWords(&'static str),
+    TooLong {
+        name: &'static str,
+        long: usize,
+        most: usize,
+    },
+    Seconds(u8),
+    Pause(u16),
+}
+
+impl std::fmt::Display for WrongQuestion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoWords(name) => write!(f, "`question.{name}` has no words"),
+            Self::TooLong { name, long, most } => write!(
+                f,
+                "`question.{name}` has {long} characters, and at most {most} fit"
+            ),
+            Self::Seconds(seconds) => {
+                let (least, most) = SECONDS.into_inner();
+                write!(
+                    f,
+                    "`question.seconds` is {seconds}, and it takes {least} to {most}"
+                )
+            }
+            Self::Pause(minutes) => {
+                let (least, most) = PAUSE_MINUTES.into_inner();
+                write!(
+                    f,
+                    "`question.onYes.pause` is {minutes} minutes, and it takes {least} to {most}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for WrongQuestion {}
+
 impl YesNo {
     /// Whether quantick can ask it.
     ///
     /// # Errors
     ///
     /// The first thing wrong with it, as its author reads it.
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), WrongQuestion> {
         let texts = [
             ("id", &self.id, ID_CHARS),
             ("text", &self.text, TEXT_CHARS),
@@ -110,28 +152,19 @@ impl YesNo {
         ];
         for (name, text, most) in texts {
             if !text.chars().any(char::is_alphanumeric) {
-                return Err(format!("`question.{name}` has no words"));
+                return Err(WrongQuestion::NoWords(name));
             }
             let long = text.chars().count();
             if long > most {
-                return Err(format!(
-                    "`question.{name}` has {long} characters, and at most {most} fit"
-                ));
+                return Err(WrongQuestion::TooLong { name, long, most });
             }
         }
         if !SECONDS.contains(&self.seconds) {
-            let (least, most) = SECONDS.into_inner();
-            return Err(format!(
-                "`question.seconds` is {}, and it takes {least} to {most}",
-                self.seconds
-            ));
+            return Err(WrongQuestion::Seconds(self.seconds));
         }
         match self.on_yes {
             Tighten::Pause { minutes } if !PAUSE_MINUTES.contains(&minutes) => {
-                let (least, most) = PAUSE_MINUTES.into_inner();
-                Err(format!(
-                    "`question.onYes.pause` is {minutes} minutes, and it takes {least} to {most}"
-                ))
+                Err(WrongQuestion::Pause(minutes))
             }
             Tighten::Pause { .. } | Tighten::LockDay => Ok(()),
         }
