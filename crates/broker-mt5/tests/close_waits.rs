@@ -71,6 +71,8 @@ struct Ex {
     /// Closes that turned or opened a position when they filled.
     crossed: usize,
     last_deal: usize,
+    /// The position last listed to the app.
+    listed: Option<Pos>,
 }
 
 impl Ex {
@@ -78,7 +80,7 @@ impl Ex {
         Self {
             bridge, now: 0, pos: Pos { net, ticket: 77, identity: 77, life: 1 }, lives: 1, tickets: 900, queue: vec![], deals: vec![], deals_sent: 0,
             ended: vec![], states: 0, hist: vec![], list_late: 0, deal_late: 0, wrong: 0, blind: 0, answers: VecDeque::new(), late: vec![],
-            logged_out: false, other: false, linked: true, watching: None, cache: BTreeMap::new(), inbox: VecDeque::new(), processes: 1, log: vec![], closes: vec![], crossed: 0, last_deal: 0,
+            logged_out: false, other: false, linked: true, watching: None, cache: BTreeMap::new(), inbox: VecDeque::new(), processes: 1, log: vec![], closes: vec![], crossed: 0, last_deal: 0, listed: None,
         }
     }
     fn ticket(&mut self) -> u64 { self.tickets += 1; self.tickets }
@@ -181,6 +183,10 @@ impl Ex {
         if !same { self.cache.clear(); self.processes += 1 }
         format!("bridge-{}", self.processes)
     }
+    fn told_net(&self) -> i64 {
+        let late: i64 = self.deals[self.deals_sent..].iter().map(|x| { let v: i64 = x.line["volume"].as_str().unwrap().parse().unwrap(); if x.line["side"] == "buy" { v } else { -v } }).sum();
+        self.pos.net - late
+    }
     /// Every deal made so far was in a state already.
     fn all_told(&self) -> bool { self.deals_sent == self.deals.len() }
     fn state(&mut self) {
@@ -201,6 +207,7 @@ impl Ex {
         let positions = if p.net == 0 || self.wrong > 0 { vec![] } else { vec![json!({
             "ticket": p.ticket, "identifier": p.identity, "side": if p.net > 0 { "buy" } else { "sell" }, "volume": p.net.abs().to_string(),
             "price_open": "10000", "sl": null, "tp": null, "magic": MAGIC, "time_msc": 0 })] };
+        if self.wrong == 0 && p.net != 0 { self.listed = Some(p) }
         let shown: Vec<Ord> = if self.wrong == 2 { vec![] } else { self.queue.clone() };
         let orders: Vec<Value> = shown.iter().map(|o| json!({
             "ticket": o.ticket, "side": if o.left > 0 { "buy" } else { "sell" }, "kind": o.kind, "volume": o.left.abs().to_string(), "price": o.price.to_string(),
@@ -236,7 +243,7 @@ fn words(s: &Script) -> String {
 
 /// What a press asked for, till something newer replaces it.
 #[derive(Debug, Clone)]
-struct Press { all: bool, net: i64, life: u32, pending: i64, owed: i64, closed: i64, toasts: usize, lock: bool, ended_well: bool }
+struct Press { shown_life: Option<u32>, more: i64, unknown: i64, all: bool, net: i64, life: u32, pending: i64, owed: i64, closed: i64, toasts: usize, lock: bool, ended_well: bool }
 
 struct S {
     a: PaperAccount, x: Ex, lock: LockHandle, dir: std::path::PathBuf, now: i64, run: u32,
@@ -316,6 +323,19 @@ impl S {
                 }
             }
             if kind == "close" && !hand && self.x.pos.net == 0 && told && self.x.list_late == 0 && self.right_clean > 0 { self.bad("CLOSE of nothing sent by itself", String::new()) }
+            if kind != "watch" { self.clean = 0 }
+            if kind == "close" && line["position"].as_u64() == Some(self.x.pos.ticket) && self.x.pos.net != 0 && !self.auto {
+                let pos = self.x.pos;
+                let v = line["volume"].as_str().unwrap().parse::<Decimal>().unwrap().to_i64().unwrap_or(i64::MAX).min(pos.net.abs());
+                let unanswered: i64 = self.x.inbox.iter().filter(|r| r["type"] == "close").map(|r| r["volume"].as_str().unwrap().parse::<Decimal>().unwrap().to_i64().unwrap_or(0)).sum();
+                match self.press.clone() {
+                    None => self.bad("OTHER a close nobody pressed for", format!("{v}")),
+                    Some(p) if p.shown_life.is_some_and(|life| life != pos.life) => self.bad("OTHER position's close sent than the one on screen at the press", format!("{v} of {}, life {}, pressed at {:?}", pos.net, pos.life, p)),
+                    Some(p) if p.life != pos.life && p.shown_life.is_none() => self.bad("OTHER position's close sent than the one open at the press, none on screen", format!("{v} of {}, life {}, pressed at {:?}", pos.net, pos.life, p)),
+                    Some(p) if p.closed + p.pending + unanswered + v > p.net.abs() + p.more => self.bad("OVER more sent to close than was open or on its way at the press", format!("{v} of {}, pressed at {:?}, unanswered {unanswered}", pos.net, p)),
+                    _ => {}
+                }
+            }
             self.x.inbox.push_back(line);
         }
         if let Some(t) = self.a.take_toast() {
@@ -330,17 +350,18 @@ impl S {
         while self.closes_seen < self.x.closes.len() {
             let (volume, life, net, waiting) = self.x.closes[self.closes_seen];
             self.closes_seen += 1;
+            let confirmed = self.press.as_ref().is_some_and(|p| self.said[p.toasts.min(self.said.len())..].iter().any(|t| t.contains("a second close was sent")));
             self.hit("closes that reached the exchange");
-            if waiting + volume > net.abs() { self.bad("DOUBLE closes on their way for more than is open", format!("{volume} beside {waiting} with {net} open")) }
+            if waiting + volume > net.abs() { self.bad(if confirmed { "double, asked for by a second press" } else { "DOUBLE closes on their way for more than is open" }, format!("{volume} beside {waiting} with {net} open")) }
             if self.auto { continue }
             match self.press.as_mut() {
-                None => self.bad("OTHER a close nobody pressed for", format!("{volume} of life {life}")),
+                None => self.bad("executed: a close nobody pressed for", format!("{volume} of life {life}")),
                 Some(p) => {
                     p.closed += volume;
                     p.owed = (p.owed - volume).max(0);
                     let p = p.clone();
-                    if p.life != life || p.net == 0 { self.bad("OTHER position closed", format!("{volume} of life {life}, pressed for life {} with {}", p.life, p.net)) }
-                    else if p.closed + p.pending > p.net.abs() { self.bad("OVER more closed than was open at the press", format!("{} and {} from before, {} open at the press", p.closed, p.pending, p.net)) }
+                    if p.life != life || p.net == 0 { self.bad("executed: another position closed", format!("{volume} of life {life}, pressed for life {} with {}", p.life, p.net)) }
+                    else if p.closed + p.pending > p.net.abs() + p.more { self.bad("executed: more closed than was open at the press", format!("{} and {} from before, {} open at the press", p.closed, p.pending, p.net)) }
                 }
             }
         }
@@ -357,7 +378,7 @@ impl S {
             let left = self.x.pos.net.abs() - self.x.queue.iter().filter(|o| o.close).map(|o| o.left.abs()).sum::<i64>();
             p.owed = p.owed.min(left.max(0));
         }
-        if self.x.crossed > 0 { self.bad("a close filled against nothing (race)", format!("{:?}", self.x.log.last())) }
+        if std::mem::take(&mut self.x.crossed) > 0 { self.bad("a close filled against nothing (race)", format!("{:?}", self.x.log.last())) }
     }
     fn poll(&mut self) {
         self.x.now = self.now;
@@ -381,6 +402,7 @@ impl S {
             self.right_clean = if settled && self.x.wrong == 0 { self.right_clean + 1 } else { 0 };
             if self.waits() { self.hit("states with an exit that waits") } else if self.x.inbox.is_empty() { self.flat_takes = self.flat_takes && !self.x.queue.iter().all(|o| o.kind == "market") && self.clean == 0 && self.right_clean < 2 }
             if self.shown() != 0 || self.proven() { self.missing_from = None } else if self.missing_from.is_none() { self.missing_from = Some(self.said.len()) }
+            if self.right_clean >= 5 && self.x.pos.net == 0 && self.waits() { self.bad("P4 still waits after a real close", format!("{} settled states", self.right_clean)) }
             if NEW { self.promises() }
         }
     }
@@ -388,20 +410,19 @@ impl S {
     fn promises(&mut self) {
         let panel = unlisted_on_panel(&self.a);
         if self.waits() && self.clean > 0 { self.hit("states with an exit that waits for the list") }
-        if self.waits() && self.clean >= 5 && !panel { self.bad(if self.clean >= 9 { "P3 not told in 9 states" } else { "P3 late: not told in 5 states" }, format!("list empty for {} settled states", self.clean)) }
+        if self.waits() && self.clean >= 4 && !panel { self.bad(if self.clean >= 8 { "P3 not told in 8 states" } else { "P3 late: not told in 4 states" }, format!("list empty for {} settled states", self.clean)) }
         if panel {
             self.hit("states with the panel's word");
             if self.shown() != 0 { self.bad("P3 the panel says so beside a listed position", String::new()) }
             let from = self.press.as_ref().map_or(0, |p| p.toasts);
-            if !self.said[from.min(self.said.len())..].iter().any(|t| t.contains("the exit still waits")) { self.bad("P3 on the panel and in no toast since the press", String::new()) }
+            if self.clean >= 4 && !self.said[from.min(self.said.len())..].iter().any(|t| t.contains("the exit still waits")) { self.bad("P3 on the panel and in no toast since the press", String::new()) }
         }
-        if self.right_clean >= 5 && self.x.pos.net == 0 && (self.waits() || panel) { self.bad("P4 still waits after a real close", format!("{} settled states", self.right_clean)) }
         // 5: under the lock each exit that stays is named.
         if self.locked && self.clean >= 7 && !self.waits() && !self.proven() && self.shown() == 0 && self.x.wrong == 1 && let Some(from) = self.missing_from {
             let rests: Vec<(OrderId, String)> = self.a.working_orders().iter().filter(|o| self.ids.get(&o.id).is_some_and(|t| self.exits.contains(t) && self.x.queue.iter().any(|q| &q.tag == t))).map(|o| (o.id, format!("{} {} @", if o.side == Side::Buy { "buy" } else { "sell" }, o.quantity.normalize()))).collect();
             for (id, name) in rests {
                 let number = self.a.venue_ref(BracketTarget::Order(id)).unwrap_or(id.0);
-                let named = self.said[from.saturating_sub(2)..].iter().filter(|t| t.contains("stays, as it may be your protection") && t.contains(&format!("#{number} ")) && t.contains(&name) && t.contains("check the position in the terminal")).count();
+                let named = self.said[from.min(self.said.len())..].iter().filter(|t| t.contains("stays, as it may be your protection") && t.contains(&format!("#{number} ")) && t.contains(&name) && t.contains("check the position in the terminal")).count();
                 self.hit("exits looked for in a toast");
                 if named == 0 { self.bad("P5 an exit that stays is not named", format!("{name} after {} settled states", self.clean)) }
                 if named > 1 { self.bad("P5 named again and again", format!("{name} {named} times")) }
@@ -428,11 +449,19 @@ impl S {
         // One not there yet counts once it reaches the exchange.
         let pending = queued.min(pos.net.abs());
         let all = how != 6;
-        let (panel, toasts, from) = (NEW && unlisted_on_panel(&self.a), self.said.len(), self.sent.len());
+        let (panel, toasts, from) = (NEW && unlisted_on_panel(&self.a) && self.clean >= 1 && self.x.inbox.is_empty(), self.said.len(), self.sent.len());
         // Which orders a flatten can cancel at once: known, and no cancel sent yet.
         let ready = self.a.broker().is_some_and(|b| b.account().is_some() && b.is_read()) && self.x.linked && !self.x.logged_out && !self.x.other;
         let resting: Vec<u64> = self.a.working_orders().iter().filter_map(|o| self.a.venue_ref(BracketTarget::Order(o.id))).filter(|t| !self.sent.iter().any(|s| s == &format!("cancel  order #{t}") || s == &format!("cancel order #{t}"))).collect();
-        self.press = Some(Press { all, net: pos.net, life: pos.life, pending, closed: 0, owed: if all { pos.net.abs() } else { part.min(pos.net.abs()) }, toasts, lock: how == 8, ended_well: false });
+        // What the app may count in: its own orders on their way, on the position's side.
+        let on_way = |tag: &str| self.ids.values().any(|t| t == tag);
+        let more: i64 = self.x.queue.iter().filter(|o| !o.close && on_way(&o.tag) && o.left.signum() == pos.net.signum()).map(|o| o.left.abs()).sum::<i64>()
+            + self.x.inbox.iter().filter(|r| r["type"] == "submit" && (r["side"] == "buy") == (pos.net > 0)).map(|r| r["volume"].as_str().unwrap().parse::<i64>().unwrap_or(0)).sum::<i64>()
+            + self.x.late.iter().filter(|l| !l.2 && l.1.signum() == pos.net.signum()).map(|l| l.1.abs()).sum::<i64>();
+        let shown_life = (self.shown() != 0).then(|| self.x.listed.map(|p| p.life)).flatten();
+        let unknown = (pos.net.abs() - self.x.told_net().abs()).max(0);
+        self.clean = 0;
+        self.press = Some(Press { shown_life, more, unknown, all, net: pos.net, life: pos.life, pending, closed: 0, owed: if all { pos.net.abs() } else { part.min(pos.net.abs()) }, toasts, lock: how == 8, ended_well: false });
         let events = match how {
             5 => self.hand(|a| a.close_position()),
             6 => self.hand(|a| a.close_half(d(part))),
@@ -472,10 +501,10 @@ impl S {
             19 => {
                 self.x.bridge.disconnect(); self.x.linked = false;
                 for _ in 0..a / 500 { self.now += 500; self.poll(); }
-                let i = self.x.new_session(b == 1); self.x.bridge.connect(&i); self.poll(); self.clean = 0; self.right_clean = 0; self.missing_from = None;
+                let i = self.x.new_session(b == 1); self.x.bridge.connect(&i); self.poll(); self.clean = 0; self.right_clean = 0;
             }
-            20 => { self.x.logged_out = true; self.states(a as usize); self.x.logged_out = false; self.clean = 0; self.missing_from = None }
-            21 => { self.x.other = true; self.states(a as usize); self.x.other = false; self.clean = 0; self.missing_from = None }
+            20 => { self.x.logged_out = true; self.states(a as usize); self.x.logged_out = false; self.clean = 0 }
+            21 => { self.x.other = true; self.states(a as usize); self.x.other = false; self.clean = 0 }
             22 => {
                 self.judge();
                 self.run += 1;
@@ -502,9 +531,9 @@ impl S {
             }
             25 => self.x.blind = a as usize,
             26 => self.answer(),
-            27 => { let _ = self.lock.lock_now(self.a.lock_at()); self.locked = true }
+            27 => { let _ = self.lock.lock_now(self.a.lock_at()); self.locked = true; self.clean = 0 }
             28 => self.x.answers.push_back(a),
-            31 => { let at = self.a.lock_at(); self.lock.record_close(at, &lost(1_200)); self.auto = true; self.locked = true }
+            31 => { let at = self.a.lock_at(); self.lock.record_close(at, &lost(1_200)); self.auto = true; self.locked = true; self.clean = 0 }
             _ => {}
         }
         self.judge();
@@ -518,7 +547,7 @@ impl S {
             let since: Vec<String> = self.said[p.toasts.min(self.said.len())..].to_vec();
             let word = since.iter().any(|t| WORD.iter().any(|w| t.contains(w)) && !t.contains("the exit still waits") && !t.contains("stays, as it may"));
             let still = since.iter().any(|t| t.contains("the exit still waits"));
-            self.bad(if word { "left open, and said" } else { "LOST a close without a word" }, format!("{} of {} not closed, pressed all {} by the lock {}, told that it waits {still}; {since:?}", p.owed, p.net, p.all, p.lock));
+            self.bad(if word { "left open, and said" } else if p.shown_life.is_some_and(|l| l != p.life) { "left open without a word: the one on screen at the press closed, this is a later one" } else if p.owed <= p.unknown { "left open without a word: what was added before the press and not told yet" } else if p.closed > 0 { "LOST a part of a close without a word" } else { "LOST a close without a word" }, format!("{} of {} not closed, pressed all {} by the lock {}, told that it waits {still}; {since:?}", p.owed, p.net, p.all, p.lock));
         }
         if self.auto && self.x.pos.net != 0 { self.bad("left open after the day's loss", format!("{}", self.x.pos.net)) }
         for _ in 0..3 { self.step(Op(23, 0, 0)); self.states(2); self.x.fill_market(); }
@@ -529,7 +558,7 @@ impl S {
         self.states(14);
         self.x.fill_market();
         for _ in 0..2 { self.step(Op(23, 0, 0)); self.states(2); }
-        if self.waits() { self.bad("P4 the exit waits for ever", String::new()) }
+        if self.waits() { let why = format!("position proven {} shown {}", self.proven(), self.shown()); self.bad("P4 the exit waits for ever", why) }
         if NEW && unlisted_on_panel(&self.a) { self.bad("P4 the panel's word stays for ever", String::new()) }
         if let Some(why) = self.a.entry_block() { self.bad("BLOCKED entries for ever", why.to_owned()) }
         if self.sent[before..].iter().any(|s| s.starts_with("close") || s.starts_with("submit")) { self.bad("P4 something sent after the end", format!("{:?}", &self.sent[before..])) }
@@ -595,8 +624,7 @@ impl Drop for Old { fn drop(&mut self) { let _ = self.child.kill(); let _ = self
 
 const REQUESTS: &str = "DIFFERENT requests";
 /// The shortest script that still shows it: steps left out, then numbers made smaller.
-fn cut(mut s: Script, holds: &mut dyn FnMut(&Script) -> bool) -> Script {
-    let mut left = 700;
+fn cut(mut s: Script, mut left: i32, holds: &mut dyn FnMut(&Script) -> bool) -> Script {
     loop {
         let mut better = false;
         let mut size = (s.len() / 2).max(1);
@@ -677,6 +705,7 @@ fn compare(name: &str, scripts: impl Iterator<Item = (String, Script)>, right: b
     let mut count = BTreeMap::<&'static str, usize>::new();
     let (mut both, mut only_new, mut only_old) = (BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new());
     let mut shown = BTreeMap::<(String, bool), usize>::new();
+    let mut texts = BTreeSet::new();
     let (mut n, mut same) = (0usize, 0usize);
     for (label, s) in scripts {
         n += 1;
@@ -685,20 +714,21 @@ fn compare(name: &str, scripts: impl Iterator<Item = (String, Script)>, right: b
         let (hash, o, _) = old.ask(&s, false);
         same += usize::from(hash == v.hash);
         let mut kinds: Vec<String> = v.kinds.keys().cloned().collect();
-        if right && hash != v.hash { kinds.push(REQUESTS.to_owned()) }
+        if right && hash != v.hash { kinds.push(if v.log.contains("found nothing") { "different requests after a close the bridge refused, the position just closed" } else { REQUESTS }.to_owned()) }
         for k in o.keys().filter(|k| !v.kinds.contains_key(*k)) { *only_old.entry(k.clone()).or_default() += 1 }
         for k in kinds {
             let has = o.contains_key(&k);
             *(if has { &mut both } else { &mut only_new }).entry(k.clone()).or_default() += 1;
             let c = shown.entry((k.clone(), has)).or_default();
             *c += 1;
-            if *c > if has { 1 } else if matters(&k) { 5 } else { 2 } { continue }
+            if *c > if has { 1 } else if matters(&k) { 8 } else { 2 } { continue }
             let mut holds = |t: &Script| {
                 let v = run(t, false);
-                if k == REQUESTS { return old.ask(t, false).0 != v.hash }
+                if k == REQUESTS || k.starts_with("different") { return old.ask(t, false).0 != v.hash && (k == REQUESTS) != v.log.contains("found nothing") }
                 v.kinds.contains_key(&k) && old.ask(t, false).1.contains_key(&k) == has
             };
-            let small = cut(s.clone(), &mut holds);
+            let small = cut(s.clone(), if has { 80 } else { 400 }, &mut holds);
+            if !texts.insert((k.clone(), has, words(&small).replace('-', ""))) { continue }
             let v = run(&small, true);
             let (_, o, story) = old.ask(&small, true);
             println!("EXAMPLE {name} {label} {} {k}\n   short: {}\n   script: {}\n   why: {:?}\n   exchange: {}\n   main says: {o:?}", if has { "MAIN TOO" } else { "ONLY HERE" }, words(&small), text(&small), v.kinds.get(&k), v.log);

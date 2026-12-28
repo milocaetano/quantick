@@ -19,6 +19,6 @@ cmp /tmp/old /tmp/new && { echo "both the same"; exit 1; }
 export OLD_BIN=/tmp/old
 /tmp/new --nocapture --test-threads=4 >out.txt 2>&1; echo "exit $?"
 grep -E '^test |test result|panicked' out.txt | tail -30
-echo "=========== NAMED"; sed -n '/^NAMED/,/^test /p' out.txt | cut -c1-600
-echo "=========== EXAMPLES"; grep -vE '^test |^(SESSIONS|COUNT|KIND) |^NAMED' out.txt | cut -c1-420 | head -9000
 echo "=========== SUMMARY"; grep -E '^(SESSIONS|COUNT|KIND) ' out.txt | sort
+echo "=========== NAMED"; sed -n '/^NAMED/,/^test /p' out.txt | cut -c1-600
+echo "=========== EXAMPLES"; grep -vE '^(SESSIONS|COUNT|KIND) |^NAMED|own exposure at the broker at|sent: watch|--- acknowledge$' out.txt | cut -c1-330 | head -45000

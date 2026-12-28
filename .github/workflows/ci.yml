@@ -25,4 +25,4 @@ jobs:
           cache-key: gate
       - name: Close waits on this tree and on the one before
         shell: bash
-        run: SESSIONS=12000 bash crates/broker-mt5/tests/close_waits_run.sh
+        run: SESSIONS=40000 bash crates/broker-mt5/tests/close_waits_run.sh
