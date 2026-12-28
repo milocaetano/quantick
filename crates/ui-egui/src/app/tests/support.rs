@@ -209,7 +209,7 @@ pub(super) fn test_app_with_workspace_and_launch(
     // counters used to give, kept even under `--test-threads=1`.
     quantick_stores::home::next_test_home();
     let (feed, ends) = stub_feed();
-    let app = QuantickApp::new_with_workspace(
+    let mut app = QuantickApp::new_with_workspace(
         test_config(),
         "binance",
         "TESTUSDT",
@@ -218,6 +218,7 @@ pub(super) fn test_app_with_workspace_and_launch(
         workspace,
         with_control(launch),
     );
+    app.audio.alerts = Box::new(quantick_shell_runtime::audio::RecordingAlerts::default());
     (app, ends.events, ends.commands, ends.book)
 }
 

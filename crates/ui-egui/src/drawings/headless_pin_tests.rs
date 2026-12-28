@@ -65,6 +65,7 @@ fn the_tool_glyphs_are_the_icon_font_s() {
         (icons::EYE, phosphor::EYE),
         (icons::EYE_SLASH, phosphor::EYE_SLASH),
         (icons::GEAR, phosphor::GEAR),
+        (icons::ALARM, phosphor::ALARM),
         (icons::GRID_FOUR, phosphor::GRID_FOUR),
         (icons::LOCK_SIMPLE, phosphor::LOCK_SIMPLE),
         (icons::LOCK_SIMPLE_OPEN, phosphor::LOCK_SIMPLE_OPEN),
@@ -98,10 +99,6 @@ fn the_tool_glyphs_are_the_icon_font_s() {
         (
             quantick_ui_model::drawing_chrome::scene::DOTS_SIX_VERTICAL,
             phosphor::DOTS_SIX_VERTICAL,
-        ),
-        (
-            quantick_ui_model::drawing_chrome::scene::BELL,
-            phosphor::BELL,
         ),
     ] {
         assert_eq!(mark, font);

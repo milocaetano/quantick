@@ -29,7 +29,7 @@ pub enum PressLayer {
     Background,
     /// The layer the bar's popover was last laid out under.
     Popover,
-    /// The "Create alert" action below the bar: part of the bar for a press.
+    /// The lone alarm button shown where the inspector displaces the bar.
     AlertAction,
     /// Any other layer, or none.
     #[default]

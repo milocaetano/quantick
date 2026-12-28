@@ -241,7 +241,7 @@ fn painted_sound_test_routes_the_current_cue_without_closing() {
     assert_eq!(
         response.late().test_alert,
         Some(quantick_strategy::sound::Cue::new(
-            AlertSound::default(),
+            AlertSound::from_token(quantick_strategy::sound::DEFAULT_ALARM_SOUND).unwrap(),
             Some(presets::DEFAULT_ALARM_PLAY_SECS)
         ))
     );

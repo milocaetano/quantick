@@ -77,6 +77,31 @@ impl RequestHost for FakeHost {
     fn note(&mut self, message: String) {
         self.notes.push(message);
     }
+    fn held_drawings(&mut self) -> Vec<DurableDrawingRef> {
+        let shown = self.panes.iter().flat_map(|pane| &pane.drawings);
+        shown
+            .filter_map(|drawing| drawing.identity.clone())
+            .collect()
+    }
+}
+
+/// Saved alerts, one per list of watched drawings, as the book answers them.
+fn saved(watched: &[&[&DurableDrawingRef]]) -> Vec<AlertView> {
+    let mut book = quantick_alerts::AlertBook::default();
+    let draft = crate::alerts::tests::opened_draft();
+    for targets in watched {
+        let mut spec = draft.draft().unwrap().spec.clone();
+        spec.conditions = targets
+            .iter()
+            .map(|target| quantick_alerts::Predicate {
+                operator: quantick_alerts::Operator::Crossing,
+                target: quantick_alerts::TargetRef::Drawing((*target).clone()),
+            })
+            .collect();
+        book.command(quantick_alerts::AlertCommand::Create(spec), 0)
+            .expect("a valid alert");
+    }
+    book.views().unwrap()
 }
 
 const SELECTOR: DrawingSelector = DrawingSelector {
@@ -257,11 +282,11 @@ fn apply_settles_a_resolve_on_the_waiting_condition() {
 fn open_drawing_opens_the_editor_or_notes_the_refusal() {
     let mut host = FakeHost::new();
     let mut state = State::default();
-    open_drawing(&mut state, &mut host, SELECTOR);
+    open_drawing(&mut state, &mut host, SELECTOR, Vec::new());
     assert_eq!(host.notes, ["Alert target unavailable: Missing"]);
     assert!(!state.has_pending_drawing());
     host.resolved = Ok(identity(&key("A"), 3));
-    open_drawing(&mut state, &mut host, SELECTOR);
+    open_drawing(&mut state, &mut host, SELECTOR, Vec::new());
     assert!(state.is_open());
     assert!(state.has_pending_drawing());
     assert_eq!(host.notes.len(), 1);
@@ -301,4 +326,68 @@ fn of_drawings_offers_only_targetable_drawings() {
         name: placed.display_label(1),
     };
     assert_eq!(choices, vec![expected], "the note is skipped");
+}
+
+/// The clock opens a new alert, the only one, or the list, by how many the
+/// drawing has.
+#[test]
+fn the_clock_opens_by_how_many_alerts_the_drawing_has() {
+    let key = key("A");
+    let (target, other) = (identity(&key, 3), identity(&key, 4));
+    let (one, two): (&[&DurableDrawingRef], _) = (&[&target], [&target, &other]);
+    for (row, alerts, name, listed, revealed) in [
+        (
+            "none",
+            saved(&[&[&other]]),
+            Some("TEST price alert"),
+            false,
+            0,
+        ),
+        (
+            "one",
+            saved(&[one, &[&other]]),
+            Some("TEST price alert"),
+            false,
+            0,
+        ),
+        ("several", saved(&[one, &two]), None, true, 1),
+    ] {
+        let mut host = FakeHost::new();
+        host.resolved = Ok(target.clone());
+        let mut state = State::default();
+        open_drawing(&mut state, &mut host, SELECTOR, alerts);
+        let context = crate::alerts::tests::context();
+        Model::update(&mut state, Intent::ConsumePending(Some(Box::new(context))));
+        let draft = state.draft();
+        assert_eq!(draft.map(|draft| draft.spec.name.as_str()), name, "{row}");
+        let saved_alert = draft.is_some_and(|draft| draft.revision.is_some());
+        assert_eq!(saved_alert, row == "one", "{row}");
+        assert_eq!(state.lists_one_drawing(), listed, "{row}");
+        assert_eq!(host.revealed, revealed, "{row}");
+    }
+}
+
+/// A delete takes the alerts on what went, multi-condition ones too, and
+/// spares a drawing another pane still holds.
+#[test]
+fn a_delete_takes_only_the_alerts_of_drawings_no_pane_holds() {
+    let key = key("A");
+    let (gone, held) = (identity(&key, 3), identity(&key, 4));
+    let alerts = saved(&[&[&gone], &[&held], &[&held, &gone]]);
+    let ids: Vec<_> = alerts.iter().map(|view| (view.spec.id, 1)).collect();
+    let mut host = FakeHost::new();
+    let mut holder = pane(0, 7, Some(key.clone()), true);
+    holder.drawings = vec![shown(0, Some(held.clone()))];
+    host.panes = vec![holder];
+    let deleted = [gone, held];
+    assert_eq!(orphaned(&mut host, &alerts, &deleted), [ids[0], ids[2]]);
+    assert_eq!(orphaned(&mut host, &alerts, &deleted[1..]), []);
+    assert_eq!(
+        removed_note(1),
+        "1 alert removed by the delete; Undo does not restore it."
+    );
+    assert_eq!(
+        removed_note(2),
+        "2 alerts removed by the delete; Undo does not restore them."
+    );
 }

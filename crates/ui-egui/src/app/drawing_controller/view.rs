@@ -78,6 +78,7 @@ fn drawing_env<'a>(
         facts: host.chrome_facts(),
         store,
         linked_alerts: read.linked_alerts,
+        alarm_mark: read.alarm_mark,
         selected,
         automatic_bar_area,
         selected_bbox: read.selected_bbox,
@@ -102,6 +103,7 @@ fn drawing_env<'a>(
 struct DrawingViewCosts<'a> {
     context_bar: bool,
     linked_alerts: usize,
+    alarm_mark: Option<(quantick_drawings::Px, quantick_drawings::PxRect)>,
     selected_bbox: Option<egui::Rect>,
     selected_band: Option<String>,
     authored_objects: usize,
@@ -181,14 +183,19 @@ impl DrawingControllerAccess<'_> {
         // it — and `band_label` scans the pane's indicator views and `chip`
         // allocates, every frame, for a value nothing would read.
         let inspector_showing = self.chrome.inspector_open() || self.chrome.inspector_pinned();
+        let selected = host
+            .drawings()
+            .selected()
+            .and_then(|index| host.drawings().items().get(index));
+        let linked_alerts = selected
+            .and_then(|drawing| drawing.durable_identity.as_ref())
+            .map_or(0, |target| alerts.drawing_alert_count(target));
         let read = DrawingViewCosts {
             context_bar: true,
-            linked_alerts: host
-                .drawings()
-                .selected()
-                .and_then(|index| host.drawings().items().get(index))
-                .and_then(|drawing| drawing.durable_identity.as_ref())
-                .map_or(0, |target| alerts.drawing_alert_count(target)),
+            linked_alerts,
+            alarm_mark: selected
+                .filter(|_| linked_alerts > 0)
+                .and_then(|drawing| host.alarm_mark(drawing)),
             selected_bbox: self.selected_drawing_bbox(host),
             selected_band: inspector_showing
                 .then(|| self.selected_drawing_band(host))

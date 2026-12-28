@@ -9,7 +9,7 @@ use quantick_alerts::sound::{AlertSound, SoundCategory};
 use quantick_drawings::ChartPoint;
 use quantick_engine::Side;
 use quantick_engine::invariant::Invariant as _;
-use quantick_strategy::presets::{DEFAULT_ALARM_PLAY_SECS, StoredPreset};
+use quantick_strategy::presets::StoredPreset;
 
 use super::StrategyDemoMode;
 
@@ -158,7 +158,6 @@ fn form(alarm: bool, alarm_only: bool) -> StoredPreset {
             .next()
             .invariant("the shipped library has a standard clip");
         form.alarm_sound = clip.token().to_owned();
-        form.alarm_play_secs = Some(DEFAULT_ALARM_PLAY_SECS);
     }
     form.alarm_only = alarm_only;
     form

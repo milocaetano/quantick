@@ -29,7 +29,7 @@ macro_rules! entries {
 /// Types serde reads and writes.
 const ROUND_TRIPS: &[WireType] = entries! {
     round_trip;
-    alerts: DrawingSelector SpecInput EditInput RevisionInput;
+    alerts: DrawingSelector SpecInput EditInput RevisionInput RemoveManyInput;
     analysis: IndicatorsSnapshot TabIndicatorsSnapshot PaneIndicatorsSnapshot IndicatorSnapshot
         PlotSnapshot IndicatorInputSnapshot IndicatorFailureSnapshot DrawingsSnapshot
         TabDrawingsSnapshot PaneDrawingsSnapshot DrawingSnapshot DrawingOriginSnapshot

@@ -3,8 +3,8 @@
 //! notices land on, the dock it reveals, and the manager panel it paints
 //! after the dock.
 use quantick_control_wire::alerts::DrawingSelector;
-use quantick_shell_runtime::alerts_host::{RequestAdapter, context};
-use quantick_shell_runtime::metrics::instant_now;
+use quantick_shell_runtime::alerts_host::{RequestAdapter, context, take_deleted_targets};
+use quantick_shell_runtime::metrics::{instant_now, wall_clock_ms};
 use quantick_ui_model::alerts::requests;
 
 pub(super) type Popup = crate::surfaces::Adapter<
@@ -94,11 +94,35 @@ pub(super) fn after_dock(
     quantick_ui_model::late_effects::LateEffects::fold(response.model_effects).alert_invokes
 }
 
-/// The context bar's Create alert: open the editor on the resolved drawing.
+/// The context bar's alarm clock on the selected drawing.
 pub(super) fn open_drawing_target(
     selector: DrawingSelector,
     wiring: super::indicator_wiring::IndicatorWiring<'_>,
 ) {
+    let alerts = wiring.runtime.alerts.core.book.views().unwrap_or_default();
     let (mut host, model) = request_adapter(wiring);
-    requests::open_drawing(model, &mut host, selector);
+    requests::open_drawing(model, &mut host, selector, alerts);
+}
+
+/// Remove the alerts of the drawings the trader or a call deleted.
+pub(super) fn drop_deleted_drawing_alerts(app: &mut crate::app::QuantickApp) {
+    let deleted = take_deleted_targets(&mut app.runtime.tabs);
+    if deleted.is_empty() {
+        return;
+    }
+    let alerts = app.runtime.alerts.core.book.views().unwrap_or_default();
+    let named = {
+        let (mut host, _) = request_adapter(app.indicator_wiring());
+        requests::orphaned(&mut host, &alerts, &deleted)
+    };
+    if named.is_empty() {
+        return;
+    }
+    let count = named.len();
+    let command = quantick_alerts::AlertCommand::DeleteMany(named);
+    let note = match app.runtime.alerts.core.command(command, wall_clock_ms()) {
+        Ok(_) => requests::removed_note(count),
+        Err(error) => format!("Alerts on the deleted drawing were not removed: {error:?}"),
+    };
+    crate::surfaces::toast::append(&mut app.surfaces.toast, note, instant_now());
 }

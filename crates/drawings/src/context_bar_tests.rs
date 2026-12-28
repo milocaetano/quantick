@@ -11,6 +11,7 @@ const PLAIN: Capabilities = Capabilities {
     position: false,
     draw_again: false,
     preset: false,
+    alarm: false,
 };
 
 #[test]
@@ -34,6 +35,7 @@ fn an_unsupported_property_is_absent_not_disabled() {
         position: false,
         draw_again: false,
         preset: false,
+        alarm: false,
     });
     assert!(!glyph_tool.contains(&Slot::Width));
     assert!(glyph_tool.contains(&Slot::GlyphSize));
@@ -432,7 +434,7 @@ fn the_bar_holds_at_most_its_ceiling_of_functional_slots() {
     // ask for: width and glyph size are one or the other, everything else
     // may come or go. The fullest is an assistant's pointer-anchored
     // object, author chip and all.
-    let functional = (0..128_u8)
+    let functional = (0..256_u16)
         .map(|bits| {
             let caps = Capabilities {
                 stroke_width: bits & 1 != 0,
@@ -444,6 +446,7 @@ fn the_bar_holds_at_most_its_ceiling_of_functional_slots() {
                 draw_again: bits & 32 != 0,
                 preset: false,
                 position: bits & 64 != 0,
+                alarm: bits & 128 != 0,
             };
             slots(caps)
                 .into_iter()
@@ -456,9 +459,10 @@ fn the_bar_holds_at_most_its_ceiling_of_functional_slots() {
     // flips on the object under their eye mid-session, on a bar that
     // already carried an assistant's author chip. Eleven: the pencil's
     // own draw-again, so a trader sketching stroke after stroke never
-    // goes back to the rail between them. The ceiling is the fullest
-    // bar today; a new slot has to argue past it here.
-    const CEILING: usize = 11;
+    // goes back to the rail between them. Twelve: the alarm clock, which
+    // replaced a second floating area under the bar. The ceiling is the
+    // fullest bar today; a new slot has to argue past it here.
+    const CEILING: usize = 12;
     assert!(
         functional <= CEILING,
         "the bar holds at most {CEILING} functional slots; found {functional}"
@@ -497,4 +501,23 @@ fn the_magnet_sits_beside_lock_and_only_where_it_snaps() {
         !own_rule.contains(&Slot::Magnet),
         "a tool that snaps by its own rule has no dead magnet"
     );
+}
+
+#[test]
+fn the_alarm_clock_is_offered_to_alert_targets_and_lit_by_their_alerts() {
+    assert!(capabilities(&facts(&placed("trend-line"))).alarm);
+    assert!(!capabilities(&facts(&placed("text"))).alarm);
+    let mut bar = facts(&placed("trend-line"));
+    for (count, lit, hover) in [
+        (0, false, "Create alert"),
+        (1, true, "1 alert on this drawing - click to edit"),
+        (2, true, "2 alerts on this drawing - click to list them"),
+    ] {
+        bar.alarms = Some(count);
+        let shown = button(Slot::Alarm, &bar).expect("an alert target");
+        assert_eq!(shown.glyph, icons::ALARM, "{count}");
+        assert_eq!(shown.active, lit, "{count}");
+        assert_eq!(shown.hover, hover, "{count}");
+        assert_eq!(shown.press, Some(BarPress::Alarm), "{count}");
+    }
 }

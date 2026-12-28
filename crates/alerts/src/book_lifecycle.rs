@@ -16,6 +16,31 @@ impl AlertBook {
                     revision: 0,
                 })
             }
+            AlertCommand::DeleteMany(named) => {
+                let mut doomed = std::collections::BTreeSet::new();
+                for (id, expected) in named {
+                    let entry = (self.entries.iter())
+                        .find(|entry| entry.saved.spec.id == id)
+                        .ok_or(AlertError::UnknownId)?;
+                    if entry.saved.revision != expected {
+                        return Err(AlertError::StaleRevision {
+                            actual: entry.saved.revision,
+                        });
+                    }
+                    if !doomed.insert(id) {
+                        return Err(editor::invalid("alerts", "an alert is named twice"));
+                    }
+                }
+                if doomed.is_empty() {
+                    return Err(editor::invalid("alerts", "name at least one alert"));
+                }
+                self.entries
+                    .retain(|entry| !doomed.contains(&entry.saved.spec.id));
+                Ok(CommandResult {
+                    id: None,
+                    revision: 0,
+                })
+            }
             AlertCommand::Create(mut spec) => {
                 self.validate(&spec)?;
                 if self.entries.len() == MAX_ALERTS {

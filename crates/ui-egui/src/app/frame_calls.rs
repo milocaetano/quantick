@@ -322,6 +322,7 @@ pub(super) fn drawing_chrome(
 /// Every alarm raised this tick sounds, and the script alarms among them
 /// are journaled as the trader's hand.
 pub(super) fn play_alerts(app: &mut QuantickApp) {
+    super::alerts_runtime::drop_deleted_drawing_alerts(app);
     let surfaces = &mut app.surfaces;
     let (toast, popup) = (&mut surfaces.toast, &mut surfaces.agent_popup);
     let (alerts, tabs) = (&mut app.runtime.alerts, &mut app.runtime.tabs);
