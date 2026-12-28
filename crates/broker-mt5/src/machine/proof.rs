@@ -97,7 +97,11 @@ impl Proof {
             (self.accepted, self.explained) = (!agrees, !agrees);
         } else if open {
             let older = passed && (self.explained || !(self.accepted || agrees));
-            self.unexplained = (!older).then_some(shown);
+            // Lists come in order: a net passed before the unexplained position
+            // does not explain it.
+            if self.explained || !older || self.unexplained.is_none() {
+                self.unexplained = (!older).then_some(shown);
+            }
         }
     }
 
