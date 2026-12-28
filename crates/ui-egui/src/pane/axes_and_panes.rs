@@ -313,6 +313,11 @@ pub(super) fn handle_axis_gestures(
     if step.scales {
         pane.core.navigate(intent);
     }
+    if let Some((press, by)) = step.pan {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
+        let tape = pane.side_at(areas.chart.clamp(press.into())) == Some(LaneSide::Tape);
+        pane.pan_canvas(by.into(), pane.slots(), [tape && pane.tape_modes().1, tape]);
+    }
     // The menu row's own command, so the drag and the double click write as it does.
     if let Some(on) = step.set_open {
         let id = quantick_stores::pane_setting::PRICE_AXIS.id.to_owned();

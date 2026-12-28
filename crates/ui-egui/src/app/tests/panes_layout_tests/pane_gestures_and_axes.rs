@@ -259,7 +259,7 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
 /// A right click on the price gutter the draw published opens the axis's
 /// own menu, whose "Price axis" row closes the axis. The grid's numbers then
 /// show only while the pointer is where the axis is grabbed. Beside the strip an
-/// armed click places nothing and its drag scales; a double click opens the axis.
+/// armed click places nothing and its drag scales or pans; a double click opens it.
 /// Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
 /// land on the published strips is `quantick_ui_model::harness`'s
 /// `the_axis_and_time_hooks_land_on_their_published_strips`.
@@ -309,11 +309,8 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
         prices(run_frame_with_events(&mut app, &ctx, events))
     };
     let [strip_shows, chart_shows] = [strip.center(), wide.center()].map(&mut at);
-    let only_on_the_strip = strip_shows.difference(&chart_shows).count();
-    assert!(
-        only_on_the_strip >= 3,
-        "{strip_shows:?} against {chart_shows:?}"
-    );
+    let only = strip_shows.difference(&chart_shows).count();
+    assert!(only >= 3, "{strip_shows:?} against {chart_shows:?}");
 
     app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
         side: quantick_engine::Side::Buy,
@@ -321,8 +318,11 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     });
     let edge = egui::pos2(wide.right() - 1.0, wide.bottom() - 40.0);
     drag_chart(&mut app, &ctx, edge, edge - egui::vec2(0.0, 20.0));
+    assert!(app.active_tab().flow_pane.model.viewport.follows_live());
+    drag_chart(&mut app, &ctx, edge, edge - egui::vec2(80.0, 0.0));
     let tab = app.active_tab();
     assert!(!tab.flow_pane.price_view.is_auto(), "the drag scaled");
+    assert!(!tab.flow_pane.model.viewport.follows_live(), "it panned");
     assert!(tab.paper.desk.armed.is_some() && tab.paper.working_orders().is_empty());
     click_chart(&mut app, &ctx, edge - egui::vec2(100.0, 0.0));
     let resting = app.active_tab().paper.working_orders().len();
