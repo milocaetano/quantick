@@ -133,7 +133,7 @@ pub enum DayLock {
 
 /// What a trader's own lock says.
 pub(crate) const MANUAL_SENTENCE: &str =
-    "you locked entries here for the rest of the day - no entries until the next session";
+    "you locked entries here for the rest of the day - no entries until tomorrow";
 
 impl DayLock {
     fn why(&self) -> &str {

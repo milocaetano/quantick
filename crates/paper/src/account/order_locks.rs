@@ -185,7 +185,7 @@ impl PaperAccount {
         let refusal = Reason {
             rule: note.rule,
             sentence: format!(
-                "a working order of {} is not trimmed{instead} ({})",
+                "a working order of {} goes whole or not at all{instead} ({})",
                 quantick_engine::display::display_decimal(whole),
                 note.sentence,
             ),

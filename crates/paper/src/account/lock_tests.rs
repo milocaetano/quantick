@@ -680,7 +680,7 @@ fn a_warned_entry_goes_and_says_the_breach_over_its_fill() {
     assert_eq!(
         account.take_toast().as_deref(),
         Some(
-            "SIM: lock warning - day loss -10 passed your limit of -5 pts - no entries until the next session"
+            "SIM: lock warning - day loss -10 passed your limit of -5 pts - no entries until tomorrow"
         ),
     );
 }
@@ -803,7 +803,7 @@ fn the_entry_buttons_wear_the_rule_that_stands_or_say_its_warning() {
     assert_eq!(
         bar.blocked.as_deref(),
         Some(
-            "locked by your day loss limit rule - day loss -10 passed your limit of -5 pts - no entries until the next session"
+            "locked by your day loss limit rule - day loss -10 passed your limit of -5 pts - no entries until tomorrow"
         ),
     );
     let actions = desk.position_actions(&account);

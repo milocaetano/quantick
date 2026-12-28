@@ -63,7 +63,7 @@ impl KillState {
     /// The same where there is room, for the status line.
     const fn words(self) -> &'static str {
         match self {
-            Self::Today => "no entries until the next session",
+            Self::Today => "no entries until tomorrow",
             Self::NothingOpen => "quantick has nothing open",
             Self::NotConfirmed => "not confirmed by the broker",
             Self::OtherAccount => "for another broker account",

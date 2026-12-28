@@ -48,7 +48,7 @@ pub fn lock_mark_entries(fact: &LockMarkFact) -> Vec<Entry> {
     out.push(button(
         "Discipline rules\u{2026}",
         MenuIntent::OpenDiscipline,
-        "the trading lock's rules, from the next session",
+        "the trading lock's rules, from tomorrow",
         "discipline rules",
     ));
     out

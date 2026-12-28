@@ -719,7 +719,7 @@ impl TradingLock {
     /// What a kill switch tripped today says to every entry.
     fn kill_refusal(&self) -> Option<Answer> {
         self.tripped_today().then(|| {
-            let sentence = "kill switch tripped today - no entries until the next session".into();
+            let sentence = "kill switch tripped today - no entries until tomorrow".into();
             let rule = LockRule::Manual;
             Answer::Refuse(LockRefusal { rule, sentence }.into())
         })

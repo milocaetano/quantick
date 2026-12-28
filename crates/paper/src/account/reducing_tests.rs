@@ -392,7 +392,7 @@ fn a_broker_that_fills_first_or_refuses_the_cancel_is_said_and_no_close_goes() {
             shown(&mut account, print(3, 105));
             assert_eq!(net(&account), Decimal::from(-4), "the broker was first");
             let toast = account.take_toast().unwrap_or_default();
-            let words = "order #2 (sell 4 @ 105) filled before its cancel took effect, and a sell position is open";
+            let words = "order #2 (sell 4 @ 105) filled before its cancel took effect, and a short position is open";
             assert!(toast.contains(words), "{toast}");
         }
         assert_eq!(account.venue().in_flight(), 0, "no close was sent");
@@ -474,7 +474,7 @@ fn a_reduction_that_opened_a_position_before_a_cancel_went_is_said_once() {
             let _ = account.close_position();
             shown(&mut account, print(2, 90));
             let (end, words) = if at_broker {
-                let words = "order #2 (sell 4 @ 95) filled, and a sell position is open against";
+                let words = "order #2 (sell 4 @ 95) filled, and a short position is open against";
                 (-4, words)
             } else {
                 (0, "the trading lock cancels order #2 (sell 4 @ 95)")
@@ -512,7 +512,7 @@ fn an_exit_left_resting_is_judged_as_the_entry_it_has_become() {
             "too large",
             at_most(3),
             true,
-            Some("nothing left to reduce: a working order of 4 is not trimmed ("),
+            Some("nothing left to reduce: a working order of 4 goes whole or not at all ("),
         ),
         ("the size allowed", at_most(4), false, None),
         ("no rule", LockRules::default(), false, None),
