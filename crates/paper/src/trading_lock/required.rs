@@ -64,6 +64,10 @@ pub(super) struct Required {
     /// says.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     waits: bool,
+    /// The date on which a file that may hold the day did not read: what does not
+    /// read later is hardly of a later date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unread_day: Option<String>,
 }
 
 fn if_they_read<'de, D: Deserializer<'de>>(rules: D) -> Result<Option<LockRules>, D::Error> {
@@ -88,6 +92,8 @@ pub(super) struct MustAnswer {
     day_rules: Option<(String, LockRules)>,
     /// The date the record says an agent's loosening waits out.
     wait_day: Option<String>,
+    /// The record's `unread_day` as the start found it.
+    unread_day: Option<String>,
     /// The session date some of which was lost while a lock should have been on:
     /// no entry goes on it. Lost without one, the day is only said not to be
     /// known, so a rule switched on afterwards counts from there.
@@ -114,6 +120,7 @@ impl MustAnswer {
             Err(_) => must.damaged = true,
             Ok(Some(record)) => {
                 must.other = (record.lock != OWN).then_some((record.lock, record.lock_until));
+                must.unread_day = record.unread_day;
                 must.wait_day = record.active_day.clone().filter(|_| record.waits);
                 must.day_rules = record.active_day.clone().zip(record.day_rules);
                 must.active_day = record.active_day.clone();
@@ -166,9 +173,15 @@ impl TradingLock {
     fn day_is_gone(&self) -> bool {
         let files = &self.files;
         let found = self.must.found.as_ref().and_then(Option::as_deref);
+        let may_hold =
+            |iso: Option<&str>| iso.zip(self.date()).is_some_and(|(iso, date)| iso >= date);
+        let unread = self.must.unread_day.as_deref();
         self.must.undecided
-            && ((found.zip(self.date())).is_some_and(|(active, date)| active >= date)
-                || (files.none_read() && (files.any_unread() || self.must.damaged)))
+            && (may_hold(found)
+                || (files.none_read()
+                    && (may_hold(unread)
+                        || ((files.any_unread() || self.must.damaged)
+                            && (unread.is_none() || files.awaits())))))
     }
 
     /// Settle it once no file is awaited any more: a day that lacks something is
@@ -178,10 +191,11 @@ impl TradingLock {
             return;
         }
         let gone = self.day_is_gone();
+        let unsure = self.must.found.is_none() || self.must.unread_day.as_deref() == self.date();
         self.must.undecided = false;
         // One file read as an earlier date's: today's was hardly in the other, but
         // without a record nothing says so.
-        if gone || (self.must.found.is_none() && self.files.any_unread()) {
+        if gone || (unsure && self.files.any_unread()) {
             self.lose_day(gone);
         }
     }
@@ -219,6 +233,11 @@ impl TradingLock {
     pub(super) fn rules_on_record(&self, iso: &str) -> Option<&LockRules> {
         let (date, rules) = self.must.day_rules.as_ref()?;
         (date == iso).then_some(rules)
+    }
+
+    /// The trader's own rules end the wait of an agent's.
+    pub(super) fn end_wait_on_record(&mut self) {
+        self.must.wait_day = None;
     }
 
     /// Whether the record says an agent's loosening waits out the date `iso`.
@@ -298,7 +317,9 @@ impl TradingLock {
         };
         // Until a file awaited reads, what the record found says of the day stands.
         let pending = self.day_is_gone();
-        if pending && !(self.should_be_on() && self.must.found.is_some()) {
+        // Not saved meanwhile, what happens on the day is gone if this run ends first.
+        let since = pending && (!day.kept.quiet() || day.kept.shut() || self.wait);
+        if pending && !self.should_be_on() {
             return Err(());
         }
         if !self.should_be_on() {
@@ -322,13 +343,16 @@ impl TradingLock {
         let mut unruled_day = self.must.unruled.then_some(date.clone());
         let mut lost_day = self.must.lost_day.clone().filter(|lost| *lost == date);
         if pending {
-            // Not saved meanwhile: gone, should this run end before the file reads.
-            let since = !day.kept.quiet() || day.kept.shut();
-            lost_day = lost_day.or_else(|| since.then(|| date.clone()));
-            waits = self.must.wait_day.is_some();
             unruled_day.clone_from(&self.must.unruled_day);
-            active_day = self.must.found.clone().flatten();
-            day_rules.clone_from(&self.must.day_rules);
+            let found = self.must.found.clone().flatten();
+            if !since || found.as_ref().is_some_and(|found| *found >= date) {
+                active_day = found;
+                waits |= self.must.wait_day.is_some();
+                day_rules = (self.must.day_rules.clone()).or(day_rules.filter(|_| since));
+            }
+            if since {
+                lost_day = Some(date.clone());
+            }
         }
         self.must.active_day.clone_from(&active_day);
         Ok(Some(Required {
@@ -341,6 +365,7 @@ impl TradingLock {
             unruled_day,
             day_rules: day_rules.map(|(_, rules)| rules),
             waits,
+            unread_day: pending.then_some(date),
         }))
     }
 

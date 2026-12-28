@@ -470,6 +470,75 @@ fn what_happened_while_the_day_was_awaited_is_not_forgotten() {
     }
 }
 
+/// Also when both files prove to be yesterday's, with or without a record from the
+/// start, and when an agent's looser rules began to wait then.
+#[test]
+fn a_day_begun_beside_yesterdays_files_leaves_its_events_behind() {
+    type Act = fn(&LockHandle);
+    let acts: [(&str, LockRules, Act); 4] = [
+        ("kill switch", on(), |lock| lock.trip_day().expect("dated")),
+        ("no rule on", LockRules::default(), |lock| {
+            lock.trip_day().expect("dated");
+        }),
+        ("a loss", on(), |lock| lose(lock, 32, 1300)),
+        ("an agent's rules", on(), |lock| {
+            (lock.set_rules_by(LockRules::default(), Actor::Agent)).expect("waits");
+        }),
+    ];
+    for (row, rules, act) in acts {
+        for recorded in [true, false] {
+            let home = traded(&rules);
+            if !recorded && rules.any_on() {
+                home.remove(&[store::REQUIRED_FILE]);
+            }
+            let back = DAY.map(|name| hide(&home, name));
+            let hosted = home.start(tomorrow());
+            act(&hosted.handle);
+            hosted.save();
+            hosted.save_at_exit();
+            back.into_iter().for_each(|back| back());
+            for _ in 0..2 {
+                let hosted = home.start(tomorrow());
+                let why = told(&hosted.handle);
+                assert!(why.is_some(), "{row}, recorded {recorded}");
+                hosted.save_at_exit();
+            }
+            let next = tomorrow().offset_days(1);
+            assert_eq!(told(&home.start(next).handle), None, "{row}");
+        }
+    }
+}
+
+/// Moving the file that does not open brings entries back at the next session, as the
+/// trader is told, though the damaged one beside it stays; not on the same day.
+#[test]
+fn moving_the_file_away_brings_the_next_session_back() {
+    for [damaged, hidden] in [DAY, [store::RECORD_FILE, store::DAY_FILE]] {
+        for required in ["kept", "gone", "damaged"] {
+            for moved_on in [today(), tomorrow()] {
+                let row = format!("{hidden} hidden, record {required}, {moved_on:?}");
+                let home = traded(&on());
+                match required {
+                    "gone" => home.remove(&[store::REQUIRED_FILE]),
+                    "damaged" => home.damage(&[store::REQUIRED_FILE]),
+                    _ => {}
+                }
+                home.damage(&[damaged]);
+                home.remove(&[hidden]);
+                std::fs::create_dir(home.file(hidden)).expect("a folder in its place");
+                let hosted = home.start(today());
+                let why = told(&hosted.handle).expect("refused");
+                assert!(why.contains("move that file elsewhere"), "{row}: {why}");
+                hosted.save_at_exit();
+                std::fs::remove_dir(home.file(hidden)).expect("empty");
+                let why = told(&home.start(moved_on).handle);
+                assert_eq!(why.is_some(), moved_on == today(), "{row}: {why:?}");
+                assert_eq!(told(&home.start(tomorrow()).handle), None, "{row}");
+            }
+        }
+    }
+}
+
 /// Today's rules, and that an agent's looser ones wait, are found again without the
 /// day file or the mark: also when the day's record reads late, or at a later start.
 #[test]

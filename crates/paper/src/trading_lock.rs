@@ -1020,6 +1020,7 @@ impl TradingLock {
         }
         if !agent {
             self.replace_other_lock();
+            self.end_wait_on_record();
         }
         let Some(day) = &self.day else {
             return self.want(rules);
