@@ -75,7 +75,7 @@ impl DayList {
             let held = (locks.iter_mut()).find(|held| held.saved.script == lock.saved.script);
             match held {
                 None => locks.push(Rc::clone(lock)),
-                Some(held) if held.saved == lock.saved && held.loaded.is_err() => {
+                Some(held) if held.saved.same(&lock.saved) && held.loaded.is_err() => {
                     *held = Rc::clone(lock);
                 }
                 Some(_) => {}
@@ -165,7 +165,7 @@ impl InForce {
 
     /// Begin its next engine, if none waits. Waits for nothing itself.
     pub fn prepare(&mut self, runtime: &'static dyn ScriptRuntime) {
-        let (declaration, inputs) = match &self.lock.loaded {
+        let (declaration, _) = match &self.lock.loaded {
             Ok(loaded) => loaded,
             Err(fault) => {
                 self.fault.get_or_insert_with(|| fault.clone());
@@ -174,9 +174,7 @@ impl InForce {
         };
         let engine = self.engine.get_or_insert_with(|| {
             let source = &self.lock.saved.source;
-            let mut engine = LockScript::declared(runtime, source, declaration.clone());
-            engine.set_inputs(inputs);
-            engine
+            LockScript::declared(runtime, source, declaration.clone())
         });
         self.fault = engine.prepare_ahead().err();
     }

@@ -234,6 +234,55 @@ impl InputSpec {
             _ => std::mem::discriminant(&self.default_value()) == std::mem::discriminant(value),
         }
     }
+
+    /// Whether this input takes `value`: its type, limits and options.
+    #[must_use]
+    pub fn allows(&self, value: &InputValue) -> bool {
+        fn within<T: PartialOrd>(value: &T, min: Option<&T>, max: Option<&T>, of: &[T]) -> bool {
+            min.is_none_or(|min| value >= min)
+                && max.is_none_or(|max| value <= max)
+                && (of.is_empty() || of.contains(value))
+        }
+        match (self, value) {
+            (
+                InputSpec::Int {
+                    min, max, options, ..
+                },
+                InputValue::Int(value),
+            ) => within(value, min.as_ref(), max.as_ref(), options),
+            (
+                InputSpec::Float {
+                    min, max, options, ..
+                },
+                InputValue::Float(value),
+            ) => value.is_finite() && within(value, min.as_ref(), max.as_ref(), options),
+            (InputSpec::Str { options, .. }, InputValue::Str(value)) => {
+                options.is_empty() || options.contains(value)
+            }
+            _ => self.takes_type_of(value),
+        }
+    }
+}
+
+/// Which way a value of an input lets more orders through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Looser {
+    /// A larger number, a later time, or `true`.
+    Up,
+    Down,
+}
+
+/// What a lock says of one of its inputs besides its [`InputSpec`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InputDetails {
+    /// Written after the value, such as `pts`.
+    pub unit: Option<String>,
+    /// A sentence about it.
+    pub hint: Option<String>,
+    /// `None`: any change may let more through.
+    pub looser: Option<Looser>,
+    /// It may have a value of its own for each asset.
+    pub per_asset: bool,
 }
 
 /// Whether `text` is a time of day in the one spelling that compares in order:
