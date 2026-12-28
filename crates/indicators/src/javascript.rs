@@ -662,7 +662,7 @@ pub(crate) fn hex_color(text: &str) -> Option<Rgba8> {
 fn input_spec(declared: &Value) -> Option<InputSpec> {
     let title = declared.get("title")?.as_str()?.to_owned();
     let name = match declared.get("key") {
-        None => title.clone(),
+        None | Some(Value::Null) => title.clone(),
         Some(key) => key.as_str()?.to_owned(),
     };
     let default = declared.get("default")?;

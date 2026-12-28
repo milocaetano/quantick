@@ -564,6 +564,16 @@ fn lock_checked(lock: &mut LockScript) -> CheckResult {
     if samples.left > 0 {
         summary += &format!("; the last fault ended it with {} left", samples.left);
     }
+    let silent_on = (declared.inputs.iter().zip(&declared.details))
+        .filter(|(_, input)| input.looser.is_none())
+        .map(|(spec, _)| spec.name());
+    let silent_on: Vec<_> = silent_on.collect();
+    if !silent_on.is_empty() {
+        let names = silent_on.join(", ");
+        summary += &format!(
+            "; while it counts, any change of these waits as a looser one: {names}. Name looser, which a string input does not take, where one way is stricter"
+        );
+    }
     if !unchecked.is_empty() {
         let facts = unchecked.join(", ");
         summary += &format!("; stops when these are not known: {facts}. Check .unknown of each");

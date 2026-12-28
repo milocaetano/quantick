@@ -41,7 +41,9 @@ type Color = string;
 type LockInput = { key?: string; hint?: string; perAsset?: boolean };
 /**
  * Which way lets more orders through: `"up"` is a larger number, a later time or
- * `true`. Shown beside the value; when a change starts does not go by it yet.
+ * `true`. While the lock counts, a change the other way starts at once, also on
+ * a day with a trade; a change this way may wait for the next session date.
+ * Without it, or for a text, every change counts as this way.
  */
 type Looser = { looser?: "up" | "down" };
 /** Written after the number, at most 12 characters: `"pts"`. */

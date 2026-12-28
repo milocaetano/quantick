@@ -27,7 +27,7 @@ use quantick_paper::trading_lock::LockHandle;
 use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
 
-use super::day::{DayList, InForce, Replies};
+use super::day::{DayList, Held, InForce, Replies};
 use super::standing::{About, StandingAnswer};
 use super::{Counted, CountingLock, CountingLocks, Decided, Lists, Outcome, strictest};
 use crate::lock_watch::bars::Prints;
@@ -168,7 +168,7 @@ impl ChartLocks {
         recordings.push(entry);
         let (_, list) = &mut recordings[at];
         let wanted = lists.for_recordings();
-        list.follow(&wanted, &day.edit_day());
+        list.follow(&wanted, &day.edit_day(), &Held::new());
         list.make_room(&wanted, MAX_WATCHED);
         with(list)
     }
