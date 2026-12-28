@@ -338,3 +338,217 @@ fn what_an_order_costs() {
         }
     }
 }
+
+/// Throwaway probe of pull request 2771.
+mod probe {
+    use quantick_engine::Trade;
+    use quantick_indicators::javascript::LockAnswer;
+    use quantick_paper::report::SessionSource;
+    use quantick_sources::feed_event::FeedEvent;
+
+    use super::*;
+
+    const EDITED: &str = r#"lock("Close", { bars: { "1s": 1 } }, (ask) => {
+  return { refuse: `edited ${ask.bars["1s"][0].close}` };
+});"#;
+
+    /// The refused order of a strategy armed now, as `(script, said, last,
+    /// replay)` by lock: a refusal disarms it. It goes with the very next print.
+    fn judged(desk: &mut Desk, id: &mut u64) -> Vec<(String, String, String, bool)> {
+        arm(desk);
+        let warming = |desk: &Desk| {
+            let strategies = &desk.runtime.active_tab().core.market.strategies;
+            let readings = strategies.script_readings();
+            readings.iter().any(|one| one.warming_up)
+        };
+        while warming(desk) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let next = (101 + *id).to_string();
+        let watch = &desk.runtime.watched_locks.watch;
+        let before = watch.after(0).last().map_or(0, |last| last.sequence);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            live(desk, *id + 1..=*id + 3);
+            *id += 3;
+            let answers = desk.runtime.watched_locks.watch.after(before);
+            let answers: Vec<_> = answers
+                .map(|answered| {
+                    let said = match &answered.answer {
+                        Ok(LockAnswer::Refuse(why)) => why.clone(),
+                        other => format!("{other:?}"),
+                    };
+                    let last = answered.ask.last.clone().map(|last| last.to_string());
+                    let last = last.unwrap_or_else(|missing| format!("{missing:?}"));
+                    (answered.script.clone(), said, last, answered.replay)
+                })
+                .collect();
+            if !answers.is_empty() {
+                let at_once = answers.iter().all(|one| one.2 == next);
+                assert!(at_once, "not at the print at {next}: {answers:?}");
+                return answers;
+            }
+            assert!(Instant::now() < deadline, "no order in time: {answers:?}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_strategy_is_judged_by_the_locks_of_the_first_print_after_each_change() {
+        let _healthy = healthy();
+        let mut desk = counting(patient, &[REFUSES]);
+        let mut id = 4;
+        let first = judged(&mut desk, &mut id);
+        assert!(first.iter().all(|one| one.1 == "not now"), "{first:?}");
+
+        count(&mut desk, "close.js", CLOSE);
+        let both = judged(&mut desk, &mut id);
+        let from: Vec<_> = both.iter().filter(|one| one.0 == "close.js").collect();
+        assert_eq!(from.len() * 2, both.len(), "each order by both: {both:?}");
+        for one in &from {
+            assert_eq!(one.1, format!("close {}", one.2), "{both:?}");
+        }
+
+        let locks = &mut desk.runtime.watched_locks;
+        locks.count("0.js", false, false).expect("listed");
+        locks.watch("close.js", EDITED, false).expect("a lock");
+        let edited = judged(&mut desk, &mut id);
+        for one in &edited {
+            let expected = format!("edited {}", one.2);
+            assert_eq!(
+                (one.0.as_str(), &one.1),
+                ("close.js", &expected),
+                "{edited:?}"
+            );
+        }
+
+        for source in [SessionSource::Replay, SessionSource::Live] {
+            account(&mut desk).set_session_source(source);
+            let switched = judged(&mut desk, &mut id);
+            for one in &switched {
+                assert_eq!(
+                    one.1,
+                    format!("edited {}", one.2),
+                    "{source:?}: {switched:?}"
+                );
+                assert_eq!(one.3, source == SessionSource::Replay, "{switched:?}");
+            }
+        }
+        assert!(account(&mut desk).is_flat());
+    }
+
+    fn at(id: u64, base: i64) -> Trade {
+        let n = i64::try_from(id).expect("small");
+        Trade {
+            agg_id: id,
+            timestamp_ms: 1_798_460_000_000 + n * 400,
+            price: Decimal::from(base + n),
+            quantity: Decimal::ONE,
+            side: Side::Buy,
+        }
+    }
+
+    fn with_recording(texts: &[&str]) -> Desk {
+        let mut desk = counting(patient, texts);
+        let plan = desk.runtime.tabs.plan_open();
+        let mut tab = tab_in(&desk.dir, "recording", 20);
+        let account: &mut PaperAccount = tab.paper.account_mut().borrow_mut();
+        account.set_session_source(SessionSource::Replay);
+        desk.runtime.tabs.append(plan, tab);
+        desk
+    }
+
+    /// Both charts get `ids` in one drain, the recording at other prices.
+    fn play_both(desk: &mut Desk, ids: std::ops::RangeInclusive<u64>) {
+        crate::metrics::pin_wall_clock(Some(at(*ids.end(), 0).timestamp_ms));
+        for (tab, base) in [(0, 100), (1, 5_000)] {
+            let batch = ids.clone().map(|id| at(id, base)).collect();
+            let tab = desk.runtime.tabs.runtime_mut(tab);
+            tab.port.events.push_back(FeedEvent::LiveBatch(batch));
+            tab.paper.set_trade_gate(None);
+        }
+        desk.runtime.drain_tabs(&test_config());
+    }
+
+    fn press(desk: &mut Desk, tab: usize) -> Result<(), String> {
+        let tab = desk.runtime.tabs.runtime_mut(tab);
+        let account: &mut PaperAccount = tab.paper.account_mut().borrow_mut();
+        let one = OrderIntent::market(Side::Buy, Decimal::ONE);
+        match account.try_place_intent(one) {
+            Ok(_) => Ok(()),
+            Err(refusal) => Err(refusal.sentence()),
+        }
+    }
+
+    #[test]
+    fn a_live_chart_and_a_recording_at_once_each_read_their_own_bars() {
+        let _healthy = healthy();
+        let mut desk = with_recording(&[CLOSE]);
+        for last in [12, 13, 20] {
+            play_both(&mut desk, last - 3..=last);
+            let said = [press(&mut desk, 1), press(&mut desk, 0)];
+            let expected =
+                [5_000 + last, 100 + last].map(|close| Err(format!("Close: close {close}")));
+            assert_eq!(said, expected);
+        }
+        // The live chart becomes a recording and goes back, an order at once each time.
+        let mut told = Vec::new();
+        for (source, last) in [(SessionSource::Replay, 24), (SessionSource::Live, 28)] {
+            account(&mut desk).set_session_source(source);
+            told.push(press(&mut desk, 0));
+            play_both(&mut desk, last - 3..=last);
+            assert_eq!(
+                press(&mut desk, 0),
+                Err(format!("Close: close {}", 100 + last))
+            );
+            assert_eq!(
+                press(&mut desk, 1),
+                Err(format!("Close: close {}", 5_000 + last))
+            );
+        }
+        // Before the first print of the other source no bar is taken for the present.
+        assert!(
+            told.iter().all(|one| one
+                .as_ref()
+                .is_err_and(|why| why.contains("a moment later"))),
+            "{told:?}"
+        );
+    }
+
+    #[test]
+    fn a_recording_asks_sixteen_real_scripts_at_most() {
+        let _healthy = healthy();
+        let mut desk = with_recording(&[NOTHING; 16]);
+        play_both(&mut desk, 5..=12);
+        let names = |desk: &Desk| -> Vec<String> {
+            let decided = desk.runtime.watched_locks.counting().take_decided();
+            let locks = &decided.last().expect("asked").locks;
+            assert!(locks.iter().all(|one| one.answer.is_ok()), "{locks:?}");
+            locks
+                .iter()
+                .map(|one| one.lock.saved.script.clone())
+                .collect()
+        };
+        assert_eq!(press(&mut desk, 1), Ok(()));
+        assert_eq!(names(&desk).len(), 16);
+        play_both(&mut desk, 13..=14);
+        for round in 0..20_u64 {
+            let locks = &mut desk.runtime.watched_locks;
+            let off = locks.watch.locks()[0].script.clone();
+            assert!(locks.stop(&off, false).expect("saves"));
+            let new = format!("new-{round}.js");
+            count(&mut desk, &new, NOTHING);
+            // By hand in the same frame, then after a print.
+            for printed in [false, true] {
+                if printed {
+                    play_both(&mut desk, 15 + round..=15 + round);
+                }
+                assert_eq!(press(&mut desk, 1), Ok(()), "round {round}");
+                let asked = names(&desk);
+                assert_eq!(asked.len(), 16, "round {round}: {asked:?}");
+                assert!(asked.contains(&new), "round {round}: {asked:?}");
+                assert!(!asked.contains(&off), "round {round}: {asked:?}");
+            }
+        }
+    }
+}

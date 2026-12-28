@@ -488,3 +488,60 @@ fn a_call_that_cannot_be_carried_out_says_why() {
     let kept = std::fs::read_to_string(home.join(FILE)).expect("there");
     assert_eq!(kept, "version = 9\n");
 }
+
+/// Throwaway probe of pull request 2771: the answers an agent reads.
+#[test]
+fn probe_a_seventeenth_is_refused_live_in_words_and_a_recording_goes_on() {
+    let _healthy = super::lock_count_tests::healthy();
+    let home = ScratchDir::new("lock-calls-probe");
+    let mut host = Host::open(&home);
+    let patient = super::lock_count_tests::patient;
+    super::lock_count_tests::timed_by(&mut host.desk, patient, &home.join(FILE));
+    for at in 0..17 {
+        let text = format!("lock(\"Lock {at}\", {{}}, () => {{}});");
+        home.write(&format!("library/l{at}.js"), &text);
+    }
+    let named = |at: usize| json!({ "script": format!("l{at}.js") });
+    let on = |at: usize| json!({ "script": format!("l{at}.js"), "counts": true });
+    for at in 0..16 {
+        host.call("watch", &named(at)).expect("a lock");
+        host.call("count", &on(at)).expect("counts");
+    }
+    host.prints(1, 6);
+    host.buy();
+    host.prints(7, 1);
+    let stopped = host.call("stop", &named(0)).expect("stops");
+    assert_eq!(stopped["waits_until_next_session"], true, "{stopped}");
+    host.call("watch", &named(16)).expect("only watched");
+    let refused = host.call("count", &on(16)).expect_err("the 17th");
+    assert_eq!(
+        refused,
+        (
+            "16 locks count today already; one more can from the next session date".to_owned(),
+            false
+        )
+    );
+    let read = host.call("answers", &json!({})).expect("reads");
+    let today = read["counting_today"].as_array().expect("a list").len();
+    assert_eq!(today, 16, "{}", read["counting_today"]);
+
+    let runtime = &mut host.desk.runtime;
+    let plan = runtime.tabs.plan_open();
+    let mut tab = tab_in(&host.desk.dir, "recording", 20);
+    let account: &mut PaperAccount = tab.paper.account_mut().borrow_mut();
+    account.set_session_source(quantick_paper::report::SessionSource::Replay);
+    let print = quantick_session::tab::test_support::trade(1);
+    tab.port.events.push_back(FeedEvent::LiveBatch(vec![print]));
+    runtime.tabs.append(plan, tab);
+    runtime.drain_tabs(&test_config());
+    let _ = runtime.watched_locks.counting().take_decided();
+    let tab = runtime.tabs.runtime_mut(1);
+    let account: &mut PaperAccount = tab.paper.account_mut().borrow_mut();
+    let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
+    account.try_place_intent(one).expect("nobody minds");
+    let decided = runtime.watched_locks.counting().take_decided();
+    let asked: Vec<_> = (decided.last().expect("asked").locks.iter())
+        .map(|one| one.lock.saved.script.clone())
+        .collect();
+    assert_eq!(asked.len(), 16, "{asked:?}");
+}

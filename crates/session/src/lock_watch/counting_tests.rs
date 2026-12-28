@@ -607,3 +607,444 @@ fn a_lock_that_does_not_load_and_a_lost_list_refuse_until_they_are_stopped() {
     let mut paper = desk.chart(SessionSource::Live);
     assert_eq!(buy(&mut paper, 1).0, 1);
 }
+
+/// Throwaway probe of pull request 2771.
+mod probe {
+    use std::collections::BTreeSet;
+
+    use quantick_paper::route::Actor;
+
+    use super::*;
+
+    /// When a chart is told what it holds.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Told {
+        /// The whole lookup at every print, as before the change.
+        EachPrint,
+        /// The product's way.
+        OncePerTick,
+        /// Only at a tick: shows that the probe sees a stale chart.
+        Never,
+    }
+
+    struct Seat {
+        paper: TabPaper,
+        base: i64,
+        last: i64,
+    }
+
+    fn at(base: i64, last: i64) -> Trade {
+        Trade {
+            price: Decimal::from(base + last),
+            ..print(last)
+        }
+    }
+
+    impl Seat {
+        fn state(&self) -> ChartState {
+            let mut chart = ChartState::new(TICK.of(50));
+            let prints: Vec<Trade> = (0..=self.last).map(|n| at(self.base, n)).collect();
+            chart.ingest_backfill(&prints);
+            chart
+        }
+    }
+
+    #[derive(Default, Debug)]
+    struct Seen {
+        on_prints: usize,
+        with_bars: usize,
+        recorded: usize,
+        full: usize,
+        left_over: usize,
+        most: usize,
+        steps: BTreeSet<Decimal>,
+    }
+
+    struct World {
+        desk: Desk,
+        told: Told,
+        seats: Vec<Seat>,
+        random: u64,
+        trace: Vec<String>,
+        seen: Seen,
+    }
+
+    fn patient() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
+    fn patient_desk() -> Desk {
+        let mut desk = Desk::new();
+        desk.locks = WatchedLocks::new(LockWatch::new(&Engine, patient));
+        desk.locks.open(&desk.dir.join(FILE));
+        desk.tick(0);
+        desk
+    }
+
+    fn wanted(desk: &Desk) -> Vec<String> {
+        let locks = desk.locks.watch.locks().iter();
+        let counting = locks.filter(|lock| lock.counts);
+        counting.map(|lock| lock.script.clone()).collect()
+    }
+
+    impl World {
+        fn new(told: Told, seed: u64) -> Self {
+            let mut desk = patient_desk();
+            for at in 0..MAX_WATCHED {
+                desk.count(&format!("L{at}"), json!(["nothing"]));
+            }
+            let sources = [
+                SessionSource::Live,
+                SessionSource::Replay,
+                SessionSource::Live,
+                SessionSource::Replay,
+            ];
+            let seats = sources.into_iter().zip(1_i64..).map(|(source, n)| Seat {
+                paper: desk.chart(source),
+                base: n * 1_000,
+                last: 3,
+            });
+            let seats = seats.collect();
+            let mut world = Self {
+                desk,
+                told,
+                seats,
+                random: seed,
+                trace: Vec::new(),
+                seen: Seen::default(),
+            };
+            for seat in 0..world.seats.len() {
+                world.print(seat);
+            }
+            world.tick();
+            world
+        }
+
+        fn pick(&mut self, of: u64) -> u64 {
+            self.random = self
+                .random
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.random >> 33) % of
+        }
+
+        fn tick(&mut self) {
+            self.desk.tick(1);
+            for seat in &self.seats {
+                seat.paper.tell_locks(&seat.state());
+            }
+        }
+
+        fn print(&mut self, seat: usize) {
+            let told = self.told;
+            let seat = &mut self.seats[seat];
+            seat.last += 1;
+            let now = at(seat.base, seat.last);
+            seat.paper.account_mut().on_trade(&now);
+            match told {
+                Told::EachPrint => seat.paper.tell_locks(&seat.state()),
+                Told::OncePerTick => seat.paper.tell_locks_print(&seat.state()),
+                Told::Never => {}
+            }
+        }
+
+        /// One order; `fresh` when the chart's newest print came just before it.
+        fn order(&mut self, seat: usize, side: Side, fresh: bool) {
+            let step_no = self.trace.len();
+            let wanted = wanted(&self.desk);
+            let _ = self.desk.locks.counting().take_decided();
+            let Seat { paper, base, last } = &mut self.seats[seat];
+            let price = Decimal::from(*base + *last);
+            let account = paper.account_mut();
+            let step = account.symbol_money().map(|money| money.size_step);
+            let _ = account.take_toast();
+            let was_flat = account.is_flat();
+            let said = match account.try_place_intent(OrderIntent::market(side, Decimal::ONE)) {
+                Ok(events) => format!("sent, {} events", events.len()),
+                Err(refusal) => refusal.sentence(),
+            };
+            let toast = account.take_toast();
+            let decided = self.desk.locks.counting().take_decided();
+            for one in &decided {
+                let names: Vec<&str> = (one.locks.iter())
+                    .map(|counted| counted.lock.saved.script.as_str())
+                    .collect();
+                let unique: BTreeSet<&str> = names.iter().copied().collect();
+                let place = format!("{:?}, order {step_no}, chart {seat}", self.told);
+                assert_eq!(unique.len(), names.len(), "{place}: twice in {names:?}");
+                assert!(names.len() <= MAX_WATCHED, "{place}: {names:?}");
+                for lock in &wanted {
+                    let asked = unique.contains(lock.as_str());
+                    assert!(asked, "{place}: {lock} is wanted, asked {names:?}");
+                }
+                self.seen.most = self.seen.most.max(names.len());
+                if one.replay {
+                    self.seen.recorded += 1;
+                    self.seen.full += usize::from(names.len() == MAX_WATCHED);
+                    self.seen.left_over += usize::from(names.len() > wanted.len());
+                }
+                if fresh && self.told != Told::Never {
+                    self.seen.on_prints += 1;
+                    assert_eq!(one.ask.last, Ok(price), "{place}: the last price");
+                    assert_eq!(one.ask.step.clone().ok(), step, "{place}: the step");
+                    self.seen.steps.extend(step);
+                    if let Some(bars) = one.ask.bars.get("1m") {
+                        self.seen.with_bars += 1;
+                        let bars = bars.as_ref();
+                        let close = bars.map(|bars| bars.last().map(|bar| bar.bar.close));
+                        assert_eq!(close, Ok(Some(price)), "{place}: the newest bar");
+                    }
+                }
+            }
+            // An order that only reduces is asked of nobody.
+            if decided.is_empty() && fresh && was_flat {
+                assert!(wanted.is_empty(), "{seat}: nobody asked, wanted {wanted:?}");
+            }
+            let mut told = format!("chart {seat} {side:?}: {said}, {toast:?}");
+            for one in &decided {
+                told += &format!(
+                    "\n  {:?} replay {} {:?}\n  = {:?} {:?}",
+                    one.order, one.replay, one.ask, one.answer, one.outcome
+                );
+                for counted in &one.locks {
+                    let saved = &counted.lock.saved;
+                    told += &format!("\n  {saved:?} {:?}", counted.answer);
+                }
+            }
+            self.trace.push(told);
+        }
+
+        fn change(&mut self, what: u64) {
+            let by_agent = self.pick(4) == 0;
+            let script = format!("L{}", self.pick(24));
+            let seat = usize::try_from(self.pick(4)).expect("small");
+            match what {
+                0..=2 | 5 => {
+                    let version = self.pick(1_000);
+                    let source = match self.pick(4) {
+                        0 => json!({"title": script, "says": "close", "bars": [["1m", 1]]}),
+                        1 => json!({
+                            "title": script,
+                            "says": ["warn", format!("v{version}")],
+                            "bars": [["5m", 2]],
+                        }),
+                        2 => json!({"title": script, "says": "most"}),
+                        _ => json!({"title": script, "says": ["warn", format!("v{version}")]}),
+                    };
+                    let watched = self
+                        .desk
+                        .locks
+                        .watch(&script, &source.to_string(), by_agent);
+                    if watched.is_ok() {
+                        let _ = self.desk.locks.count(&script, true, by_agent);
+                    }
+                }
+                3 => _ = self.desk.locks.count(&script, false, by_agent),
+                4 => _ = self.desk.locks.stop(&script, by_agent),
+                6 => {
+                    let most = vec![InputValue::Int(self.pick(9).cast_signed())];
+                    _ = self.desk.locks.set_inputs(&script, most, by_agent);
+                }
+                7 | 8 => {
+                    let step = ["1", "0.5", "0.1", "0.01"][self.pick(4) as usize];
+                    let account = self.seats[seat].paper.account_mut();
+                    let edit = account
+                        .money_edit(None, Some("1"), Some(step), Some("BRL"))
+                        .expect("a step");
+                    account
+                        .apply_money_edit(edit, Actor::Trader)
+                        .expect("the trader's");
+                }
+                9 => {
+                    let symbol = ["LOCKX", "OTHER"][self.pick(2) as usize];
+                    let _ = self.seats[seat].paper.account_mut().set_symbol(symbol);
+                }
+                10 => {
+                    let account = self.seats[seat].paper.account_mut();
+                    let next = match account.session_source() {
+                        SessionSource::Live => SessionSource::Replay,
+                        _ => SessionSource::Live,
+                    };
+                    let _ = account.reset_timeline();
+                    account.set_session_source(next);
+                }
+                11 | 12 => {
+                    let ahead = self.pick(2) == 0;
+                    let seat = &mut self.seats[seat];
+                    let account = seat.paper.account_mut();
+                    if account.session_source() == SessionSource::Replay {
+                        let _ = account.reset_timeline();
+                        seat.last = if ahead { seat.last + 3 } else { 3 };
+                        account.seed(&at(seat.base, seat.last));
+                    }
+                }
+                _ => self.desk.tick(DAY),
+            }
+        }
+
+        fn run(mut self, steps: usize) -> (Vec<String>, Seen) {
+            for _ in 0..steps {
+                let seat = usize::try_from(self.pick(4)).expect("small");
+                let side = [Side::Buy, Side::Sell][self.pick(2) as usize];
+                match self.pick(12) {
+                    0..=3 => {
+                        self.print(seat);
+                        if self.pick(2) == 0 {
+                            self.order(seat, side, true);
+                        }
+                    }
+                    4 => self.order(seat, side, false),
+                    5 => self.tick(),
+                    _ => {
+                        let what = self.pick(14);
+                        self.change(what);
+                        match self.pick(3) {
+                            // The very next print, on every chart.
+                            0 => {
+                                for seat in 0..self.seats.len() {
+                                    self.print(seat);
+                                    self.order(seat, side, true);
+                                }
+                            }
+                            // By hand, before any print.
+                            1 => self.order(seat, side, false),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            (self.trace, self.seen)
+        }
+    }
+
+    #[test]
+    fn told_once_a_tick_every_order_is_judged_as_when_told_at_each_print() {
+        let mut stale = 0;
+        for seed in 1..=8 {
+            let (before, _) = World::new(Told::EachPrint, seed).run(500);
+            let (now, seen) = World::new(Told::OncePerTick, seed).run(500);
+            for (at, (before, now)) in before.iter().zip(&now).enumerate() {
+                assert!(
+                    before == now,
+                    "seed {seed}, order {at}\n{before}\n---\n{now}"
+                );
+            }
+            assert_eq!(before.len(), now.len());
+            assert!(
+                seen.on_prints > 50
+                    && seen.with_bars > 20
+                    && seen.recorded > 50
+                    && seen.full > 10
+                    && seen.left_over > 5
+                    && seen.most == MAX_WATCHED
+                    && seen.steps.len() > 2,
+                "seed {seed} tried too little: {seen:?}"
+            );
+            let (never, _) = World::new(Told::Never, seed).run(500);
+            stale += usize::from(never != now);
+        }
+        assert_eq!(stale, 8, "a chart that is not told at a print is seen");
+    }
+
+    /// The scripts asked about one order of `paper`, and that it went.
+    fn asked(desk: &Desk, paper: &mut TabPaper) -> Vec<String> {
+        assert_eq!(buy(paper, 1).1, "");
+        let decided = desk.locks.counting().take_decided();
+        assert_eq!(decided.len(), 1);
+        let locks = decided[0].locks.iter();
+        locks.map(|one| one.lock.saved.script.clone()).collect()
+    }
+
+    fn named(names: impl IntoIterator<Item = usize>, more: &[&str]) -> Vec<String> {
+        let names = names.into_iter().map(|at| format!("L{at}"));
+        names
+            .chain(more.iter().map(|&one| one.to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn the_oldest_taken_off_go_first_and_only_as_many_as_needed() {
+        let mut desk = patient_desk();
+        for at in 0..MAX_WATCHED {
+            desk.count(&format!("L{at}"), json!(["nothing"]));
+        }
+        let mut played = desk.chart(SessionSource::Replay);
+        let mut fresh = desk.chart(SessionSource::Replay);
+        assert_eq!(asked(&desk, &mut played), named(0..16, &[]));
+        for at in [5, 0, 2] {
+            desk.locks.stop(&format!("L{at}"), false).expect("saves");
+        }
+        assert_eq!(asked(&desk, &mut played), named(0..16, &[]), "all stay");
+        let mut seen = Vec::new();
+        for new in ["N1", "N2", "N3"] {
+            desk.count(new, json!(["nothing"]));
+            seen.push(asked(&desk, &mut played));
+        }
+        assert_eq!(seen[0], named(1..16, &["N1"]));
+        assert_eq!(seen[1], named((1..16).filter(|at| *at != 2), &["N1", "N2"]));
+        let all = named(
+            (1..16).filter(|at| ![2, 5].contains(at)),
+            &["N1", "N2", "N3"],
+        );
+        assert_eq!(seen[2], all);
+        // One nothing was traded on yet goes by the wanted list alone.
+        let mut wanted_now = wanted(&desk);
+        wanted_now.sort();
+        let mut there = asked(&desk, &mut fresh);
+        there.sort();
+        assert_eq!(there, wanted_now);
+        // One that went, added again, takes the place of another taken off.
+        desk.locks.stop("L1", false).expect("saves");
+        desk.count("L0", json!(["nothing"]));
+        let back = asked(&desk, &mut played);
+        assert_eq!(back.len(), 16);
+        assert!(!back.contains(&"L1".to_owned()) && back.contains(&"L0".to_owned()));
+    }
+
+    #[test]
+    fn the_live_day_refuses_a_seventeenth_beside_a_recording_and_after_an_agent() {
+        for by_agent in [false, true] {
+            let mut desk = patient_desk();
+            let mut live = desk.chart(SessionSource::Live);
+            for at in 0..MAX_WATCHED {
+                desk.count(&format!("L{at}"), json!(["nothing"]));
+            }
+            let mut played = desk.chart(SessionSource::Replay);
+            assert_eq!(asked(&desk, &mut live).len(), 16);
+            assert_eq!(asked(&desk, &mut played).len(), 16);
+            desk.locks.stop("L3", by_agent).expect("saves");
+            desk.locks
+                .watch("M", &text("M", json!(["nothing"])), by_agent)
+                .expect("watched");
+            let refused = desk.locks.count("M", true, by_agent).expect_err("17th");
+            assert_eq!(
+                refused.to_string(),
+                "16 locks count today already; one more can from the next session date"
+            );
+            for paper in [&mut live, &mut played] {
+                assert_eq!(asked(&desk, paper), named(0..16, &[]), "{by_agent}");
+            }
+            // The next session date it can, on both.
+            desk.tick(DAY);
+            desk.locks.count("M", true, by_agent).expect("a new day");
+            let now = asked(&desk, &mut live);
+            assert!(now.len() == 16 && now.contains(&"M".to_owned()), "{now:?}");
+            assert!(!now.contains(&"L3".to_owned()), "{now:?}");
+            assert_eq!(asked(&desk, &mut played), now, "{by_agent}");
+        }
+    }
+
+    #[test]
+    fn a_chart_no_lock_counts_on_settles_and_holds_nothing() {
+        let mut desk = patient_desk();
+        let chart = desk.locks.counting().chart();
+        let mut paper = desk.chart(SessionSource::Live);
+        assert!(chart.idle() && !chart.out_of_date() && !chart.told());
+        let source = text("A", json!(["refuse", "no"]));
+        desk.locks.watch("A", &source, false).expect("watched");
+        assert!(chart.idle() && !chart.out_of_date() && !chart.told());
+        paper.tell_locks_print(&prints(4));
+        assert_eq!(buy(&mut paper, 1), (1, String::new()));
+        assert!(desk.locks.counting().take_decided().is_empty());
+    }
+}
