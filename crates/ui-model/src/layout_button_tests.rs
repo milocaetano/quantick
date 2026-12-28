@@ -145,6 +145,60 @@ fn the_name_leaves_the_live_chip_its_room() {
     assert_eq!(closed.name.as_deref(), Some("Layout 1"));
 }
 
+/// On a narrow pane that is all tape, its price axis closed, a stale tape's warning reads
+/// whole after the button: the last price's chip, which would fit, leaves it the room.
+#[test]
+fn a_stale_tapes_warning_comes_before_the_last_price() {
+    use quantick_chart::axis_scene::{LaneAxis, LastPrice, lane_axis, past_lag_warning};
+    use quantick_chart::{flow_geometry::FlowRect, price_tag::RowChip};
+    let strip = FlowRect {
+        left: 10.0,
+        top: 400.0,
+        right: 250.0,
+        bottom: 426.0,
+    };
+    let at = Foot {
+        time: rect(10.0, 400.0, 10.0, 426.0),
+        ..foot(240.0)
+    };
+    let lag = (60_000, Some(quantick_orderflow::TapeAge::Behind(90_000)));
+    for name in ["Layout 1", "Abertura WIN com fluxo"] {
+        let mut frame = crate::pane_frame::PaneFrame {
+            area: Some(at.pane),
+            button_px: LayoutButton::at(at, name, false, (1.0, 1.0), &Half).takes(at.pane),
+            ..Default::default()
+        };
+        let free = frame.past_button(strip);
+        let ink = quantick_appearance::PremultipliedRgba::from_rgb(1, 2, 3);
+        let chip = |row| RowChip::in_row(row, ("187250".into(), None), [ink; 2], 1.0, &Half);
+        assert!(chip(free).is_some(), "{name}: it fits with no warning up");
+        frame.last_price = Some(LastPrice {
+            claims: Vec::new(),
+            chip: chip(past_lag_warning(free, Some(free), lag, &Half)),
+            prims: Vec::new(),
+            repaint_after_ms: None,
+        });
+        let lane = LaneAxis {
+            strip: FlowRect {
+                left: strip.left,
+                ..frame.time_text(strip)
+            },
+            window_ms: lag.0,
+            tape_age: lag.1,
+            clock: None,
+            free_from: free.left,
+        };
+        let layer = lane_axis(&lane, &ResolvedTheme::default(), &Half);
+        let [ScenePrim::Text(warning)] = &layer.prims[..] else {
+            panic!("the warning alone: {:?}", layer.prims);
+        };
+        assert_eq!(warning.text, "no print for 1 min 30 s");
+        let end = warning.at[0] + Half.measure(&warning.text, warning.font, warning.size)[0];
+        assert!(warning.at[0] >= free.left, "{name}: under the button");
+        assert!(end <= lane.strip.right, "{name}: cut at {end}");
+    }
+}
+
 /// It looks pressable with no pointer near: the plate has an edge that stands out of
 /// the row, the hand changes it, and open it is filled. Every state reads.
 #[test]

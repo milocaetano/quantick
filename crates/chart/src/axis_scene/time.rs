@@ -6,7 +6,7 @@ use crate::constants::TIME_LABEL_FONT_PX;
 use crate::flow_geometry::FlowRect;
 use crate::flow_scene::uncovered::BookStart;
 use crate::indicator_scene::SceneLayer;
-use crate::price_tag::{TimeChip, time_claimed};
+use crate::price_tag::{TAG_PAD_X_PX, TimeChip, time_claimed};
 use crate::style::ChartStyle;
 use crate::time_marks::{
     TimeMark, fmt_time,
@@ -126,6 +126,26 @@ pub struct LaneAxis {
     pub clock: Option<(i64, TzOffset, TapeHorizontalGeometry)>,
     /// Where the row is free from, as [`TimeStrip::free_from`].
     pub free_from: f32,
+}
+
+/// What the last price may take of the time `row` while the tape over `strip`, a free part of
+/// it, is `lag`ging, its window and its age: the warning keeps its whole width.
+#[must_use]
+pub fn past_lag_warning(
+    row: FlowRect,
+    strip: Option<FlowRect>,
+    lag: (i64, Option<TapeAge>),
+    measure: &dyn TextMeasure,
+) -> FlowRect {
+    let words = quantick_orderflow::lane_lag_label(lag.0, lag.1);
+    let end = strip.zip(words).map_or(row.left, |(strip, words)| {
+        let width = measure.measure(&words, FontRole::ChartAxis, LANE_AXIS_FONT_PX)[0];
+        strip.left + width + 2.0 * LANE_AXIS_GAP_PX + TAG_PAD_X_PX
+    });
+    FlowRect {
+        left: row.left.max(end),
+        ..row
+    }
 }
 
 /// The lane's axis: the window caption centred on the strip, the tape's

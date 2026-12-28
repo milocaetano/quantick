@@ -99,8 +99,12 @@ fn draw_button(
     }
     let lit = foot.open || hand.is_pointer_button_down_on();
     let mut prims = button.prims(hand.hovered(), lit, icons::LAYOUT);
+    let mut words = button.hover_text(foot.name, "Layouts · Alt+0");
+    if button.mark.is_none() && !foot.warning.is_empty() {
+        words = format!("{words}\n{}", foot.warning);
+    }
     hand.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(button.hover_text(foot.name, "Layouts · Alt+0"));
+        .on_hover_text(words);
     if let Some(mark) = button.mark {
         prims.extend(button.mark_prims(icons::WARNING));
         ui.allocate_rect(mark.egui(), egui::Sense::click_and_drag())

@@ -35,7 +35,7 @@ use crate::plot_area::{PlotAreas, split_time_strip};
 use crate::scene_painter::{EguiRect, FontMeasure, flow_rect, pixel_rect};
 use crate::theme;
 use crate::toolrail::Tool;
-use quantick_chart::axis_scene::{LastPrice, PriceAxis, strip_numbers};
+use quantick_chart::axis_scene::{LastPrice, PriceAxis, past_lag_warning, strip_numbers};
 use quantick_chart::day_turn::DayTurn;
 use quantick_chart::pane_split::{self, PaneSplit};
 use quantick_chart::pointer_compass;
@@ -670,16 +670,31 @@ impl ChartPane {
         let away = !self.tape_modes().0 && !self.model.viewport.follows_live();
         let held = super::lane_rail::held_tape_strip(self);
         let held = held.or(away.then_some(frame.areas.time_strip)).map(past);
+        let row = quantick_chart::pane_bands::past_live_chip(row, held);
+        // So does the warning of a stale tape.
+        let lag = (self.orderflow.as_ref()).map_or((0, None), |flow| {
+            (flow.live_lane_window_ms(frame.closed), flow.tape_age())
+        });
+        let measure = FontMeasure(ctx, &axes);
+        let row = past_lag_warning(row, self.tape_strip(frame).map(past), lag, &measure);
         let progress = (chrome.price_tag).reading(|at| self.series.state.bar_progress_at(at));
         Some(LastPrice::of(
             &axis,
-            quantick_chart::pane_bands::past_live_chip(row, held),
+            row,
             (bar, progress),
             &chrome.style.candles,
             &surface.resolved,
             ctx.pixels_per_point(),
-            &FontMeasure(ctx, &axes),
+            &measure,
         ))
+    }
+
+    /// The tape's part of the time row; a closed tape leaves it to the rail: no labels.
+    fn tape_strip(&self, frame: &DrawFrame<'_>) -> Option<egui::Rect> {
+        let view = (self.orderflow.as_ref()?.cached_config().live_lane).shown_view();
+        split_time_strip(frame.areas.time_strip, self.frame.lane_divider_x)
+            .1
+            .filter(|_| view != LaneView::CandlesOnly)
     }
 
     /// A closed axis's prices, in `slot` under every tag and clear of the `heights` they take,
@@ -777,10 +792,7 @@ impl ChartPane {
         clock: Option<(i64, quantick_engine::civil::TzOffset)>,
     ) -> Option<i64> {
         let orderflow = self.orderflow.as_ref()?;
-        // A closed tape leaves its strip to the rail: no labels.
-        let closed = orderflow.cached_config().live_lane.shown_view() == LaneView::CandlesOnly;
-        let lane_strip = split_time_strip(frame.areas.time_strip, self.frame.lane_divider_x).1;
-        let lane_strip = lane_strip.filter(|_| !closed);
+        let lane_strip = self.tape_strip(frame);
         // Its left end stays the tape's own, which the clock is laid out from.
         let free_from = lane_strip.map_or(0.0, |at| self.frame.past_button(flow_rect(at)).left);
         let lane_strip = lane_strip.map(|at| {

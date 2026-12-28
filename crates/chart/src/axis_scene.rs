@@ -19,7 +19,7 @@ use quantick_appearance::{color, contrast};
 use rust_decimal::prelude::ToPrimitive as _;
 
 mod time;
-pub use time::{LaneAxis, TimeStrip, lane_axis, time_label_size, time_strip};
+pub use time::{LaneAxis, TimeStrip, lane_axis, past_lag_warning, time_label_size, time_strip};
 
 /// Alpha of the last-price line: legible at a glance without competing with a
 /// candle or a bubble for attention.
