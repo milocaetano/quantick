@@ -7,9 +7,10 @@ mod support;
 use proptest::prelude::*;
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_trading::{BrokerVenue, TradingVenue};
+use quantick_engine::Side;
+use quantick_trading::{BrokerVenue, OrderIntent, TradingVenue};
 use serde_json::{Value, json};
-use support::{MAGIC, Snapshot, connected, deal, log_in, order, position, venue};
+use support::{MAGIC, Snapshot, connected, deal, dec, log_in, only, order, position, reply, venue};
 
 /// The exit that rests in every state.
 fn listed(net: i64) -> Snapshot {
@@ -112,18 +113,45 @@ fn an_acknowledgement_of_nothing_leaves_a_real_close_proven() {
     assert!(read(&mut venue, &bridge, &listed(0)));
 }
 
-/// Opened and closed between two states after a flat start, it was never listed.
-/// One that is only added to may have been open all along.
+/// Opened by an order sent here and closed between two states after a flat
+/// start, it was never listed. One only added to, or opened by an order from
+/// before, of which a part may be history, may still be open.
 #[test]
 fn a_position_seen_to_open_and_close_is_proven_closed() {
-    for (order, proven) in [(900, true), (901, false)] {
+    for (sent, position, proven) in [(true, 900, true), (true, 899, false), (false, 900, false)] {
         let (mut venue, bridge) = connected();
-        let bought = deal(910, order, 900, "buy", "in", "expert", 2, 124_000);
+        if sent {
+            let _ = venue.submit(OrderIntent::market(Side::Buy, dec(2)));
+            let asked = only(&bridge.take_sent(), "submit");
+            let id = asked["id"].as_str().expect("an id");
+            bridge.push(&reply(id, 10009, "done", 900));
+            venue.poll();
+        }
+        let bought = deal(910, 900, position, "buy", "in", "expert", 2, 124_000);
         let mut sold = out(911, -2, "sl", MAGIC);
-        sold["position_id"] = json!(900);
+        sold["position_id"] = json!(position);
         let both = listed(0).deal(bought).deal(sold);
         read(&mut venue, &bridge, &both);
-        assert_eq!(read(&mut venue, &bridge, &listed(0)), proven, "{order}");
+        let shown = read(&mut venue, &bridge, &listed(0));
+        assert_eq!(shown, proven, "sent {sent}, position {position}");
+    }
+}
+
+/// A part of the opening order was history already as the first list was wrong.
+#[test]
+fn the_rest_of_an_opening_order_does_not_prove_that_nothing_was_open() {
+    let (mut venue, bridge) = venue();
+    bridge.connect("bridge-1");
+    let part = |ticket| deal(ticket, 900, 900, "buy", "in", "expert", 1, 124_000);
+    bridge.push(&listed(0).deal(part(910)).line());
+    venue.poll();
+    venue.tick(0);
+    read(&mut venue, &bridge, &listed(0).deal(part(911)));
+    let mut sold = out(912, -1, "sl", MAGIC);
+    sold["position_id"] = json!(900);
+    read(&mut venue, &bridge, &listed(0).deal(sold));
+    for _ in 0..3 {
+        assert!(!read(&mut venue, &bridge, &listed(0)), "one is still open");
     }
 }
 
