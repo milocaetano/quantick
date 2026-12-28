@@ -217,6 +217,16 @@ impl<S: TabShell> Tab<S> {
         self.pane(self.focused_side())
     }
 
+    /// The chart the lock scripts' strip stands on: the one that sent the order,
+    /// or the focused one once that is not drawn.
+    pub fn strip_side(&self) -> PaneSide {
+        let (sender, drawn) = (self.paper.lock_notices().chart(), self.drawn_panes());
+        let sent = |side: &PaneSide| drawn.shows(*side) && Some(self.pane(*side).id) == sender;
+        self.sides()
+            .find(sent)
+            .unwrap_or_else(|| self.focused_side())
+    }
+
     /// See [`Self::focused_pane`].
     pub fn focused_pane_mut(&mut self) -> &mut S::Pane {
         self.pane_mut(self.focused_side())

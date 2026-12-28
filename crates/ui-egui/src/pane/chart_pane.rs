@@ -667,6 +667,7 @@ impl ChartPane {
             let strategies = chrome.strategies.pane(self.id);
             let (menu, model, view) =
                 self.menu_parts(chrome.capabilities, chrome.style, strategies, chrome.market);
+            chrome.paper.sends_from(chrome.side.index());
             let hosts = PaneMenuHosts {
                 paper: &mut *chrome.paper,
             };

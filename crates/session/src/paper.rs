@@ -151,6 +151,8 @@ pub struct TabPaper<A = PaperAccount> {
     locks: Option<Rc<ChartLocks>>,
     /// What lock scripts said of its orders, for the strip on the chart.
     notices: LockNotices,
+    /// The chart whose hand sent an order since the last [`Self::settle_lock_words`].
+    sent_from: Option<usize>,
     /// A capture run's resting orders, rested on the first print that has a
     /// mark (`Self::on_trade`); `None` once they rest.
     #[cfg(any(feature = "harness", feature = "test-support", test))]
@@ -194,6 +196,22 @@ impl<A> TabPaper<A> {
     pub fn desk_and_account(&mut self) -> (&mut Desk, &mut A) {
         (&mut self.desk, &mut self.account)
     }
+
+    /// The hand sends an order from the chart at `pane`, whichever has the focus.
+    pub fn sends_from(&mut self, pane: usize) {
+        self.sent_from = Some(pane);
+    }
+
+    /// The chart that did, once.
+    pub fn take_sent_from(&mut self) -> Option<usize> {
+        self.sent_from.take()
+    }
+
+    /// What the strip on the chart shows.
+    #[must_use]
+    pub const fn lock_notices(&self) -> &LockNotices {
+        &self.notices
+    }
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
@@ -207,6 +225,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             shared: Vec::new(),
             locks: None,
             notices: LockNotices::default(),
+            sent_from: None,
             #[cfg(any(feature = "harness", feature = "test-support", test))]
             capture_orders: None,
         }
@@ -340,15 +359,16 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     }
 
     /// Take what lock scripts said and asked about this chart's orders, now that it
-    /// is `now`, `wall_ms` in UTC. `shown`, the trader sees the chart: its strip
-    /// says it. Else the strongest, the newest of them, becomes the toast of a chart
+    /// is `now`, `wall_ms` in UTC. `shown`, the trader sees them on the chart with
+    /// that id: its strip says it. Else the strongest, the newest of them, becomes the toast of a chart
     /// in the background. A question stands either way, and runs out of time.
-    pub fn settle_lock_words(&mut self, now: Instant, wall_ms: i64, shown: bool) {
+    pub fn settle_lock_words(&mut self, now: Instant, wall_ms: i64, shown: Option<u64>) {
         let account: &mut PaperAccount = self.account.borrow_mut();
         let words = account.take_lock_words();
         let asks = account.take_lock_asks();
         let day = account.lock_on(Route::Sim);
         let ended = self.notices.tick(account.symbol(), day, now);
+        self.notices.from_chart(shown);
         for asks in asks {
             let (lock, id) = (asks.by.clone(), asks.id.clone());
             if !self.notices.ask(asks, now) {
@@ -362,7 +382,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 );
             }
         }
-        if shown {
+        if shown.is_some() {
             for message in words {
                 self.notices.hear(message, now, wall_ms);
             }
@@ -431,12 +451,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             level: Level::Block,
         };
         self.notices.hear(message, now, 0);
-    }
-
-    /// What the strip on the chart shows.
-    #[must_use]
-    pub const fn lock_notices(&self) -> &LockNotices {
-        &self.notices
     }
 
     /// The words of [`Self::take_notice`] alone, for a test.

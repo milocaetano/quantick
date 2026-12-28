@@ -225,6 +225,38 @@ fn rules_saved_but_refused_by_the_disk_are_said_once_the_window_closed_and_writt
     assert!(!says(&mut app, &ctx, "not saved to disk"), "gone");
 }
 
+fn float_flow(app: &mut QuantickApp) {
+    let canvas = &mut app.active_tab_mut().canvas;
+    let panes = canvas.state.panes();
+    let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
+    let over = CanvasRect::new(300.0, 300.0, 700.0, 400.0);
+    canvas.state.float(flow.unwrap().0, over).unwrap();
+}
+
+/// Sent by hand on the docked one, while the floating one has the focus.
+#[test]
+fn a_lock_scripts_message_stands_on_the_chart_that_sent_the_order() {
+    let (mut h, _commands) = super::canvas_support::split_harness(200);
+    float_flow(h.state_mut());
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
+    h.run_steps(2);
+    let areas = |h: &AppHarness| {
+        let tab = h.state().active_tab();
+        [PaneSide::Time(0), PaneSide::Flow].map(|side| tab.pane(side).frame.chart_area.unwrap())
+    };
+    let at = areas(&h)[0];
+    let at = egui::pos2(at.left + 150.0, at.bottom - 60.0);
+    click_with(&mut h, at, egui::Modifiers::SHIFT);
+    let tab = h.state_mut().active_tab_mut();
+    let sent = (tab.paper.working_orders().len(), tab.focused_side());
+    assert_eq!(sent, (1, PaneSide::Flow));
+    tab.paper.say_on_strip("too far", Instant::now());
+    let output = move_with(&mut h, at, egui::Modifiers::NONE);
+    let said = painted_text_center(&output, "too far").unwrap();
+    let [docked, floating] = areas(&h).map(|area| area.egui().contains(said));
+    assert!(docked && !floating, "{said}");
+}
+
 /// Where the frame painted the strip's sentence: on its own chart, below what
 /// hangs over the window's top.
 #[test]
@@ -245,11 +277,7 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
             _ = quantick_session::tab::layout::pick(tab, preset("time+flow").unwrap());
             run_frame_at(&mut app, &ctx, size);
             app.active_tab_mut().focus = PaneSide::Flow;
-            let canvas = &mut app.active_tab_mut().canvas;
-            let panes = canvas.state.panes();
-            let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
-            let over = CanvasRect::new(300.0, 300.0, 700.0, 400.0);
-            canvas.state.float(flow.unwrap().0, over).unwrap();
+            float_flow(&mut app);
         }
         run_frame_at(&mut app, &ctx, size);
         let output = run_frame_sized(&mut app, &ctx, size, vec![], egui::Modifiers::NONE);

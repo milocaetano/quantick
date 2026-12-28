@@ -11,7 +11,7 @@ use quantick_ui_model::lock_strip::{Around, BANNER_AREA, CARD_AREA, LockStrip};
 use crate::scene_painter::{FontMeasure, paint, pixel_rect};
 use crate::shell::Tab;
 
-/// Paint it on the focused chart of `tab`, once that chart is painted, with the
+/// Paint it on the chart of `tab` that sent the order, once that chart is painted, with the
 /// `ui` it stands in: the canvas, a floating chart's layer or its own window. The
 /// question answered just now, and whether with a yes.
 pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bool)> {
@@ -19,7 +19,7 @@ pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bo
     let strip = LockStrip::read(tab.paper.lock_notices(), tz, broker)?;
     let ctx = ui.ctx();
     let above = [BANNER_AREA, crate::surfaces::agent_popup::ID];
-    let frame = &tab.focused_pane().frame;
+    let frame = &tab.pane(tab.strip_side()).frame;
     let hangs = above.into_iter().filter_map(|id| shown(ctx, id));
     let around = Around {
         // Never the position card's anchor: that one goes with its layer.

@@ -88,6 +88,7 @@ impl PaperTrading {
             axis.as_ref().map(|axis| axis as &dyn PriceAxis),
         );
         if let Some(command) = outcome.command {
+            self.paper.sends_from(input.pane);
             self.apply(command);
         }
         outcome.owned

@@ -104,6 +104,23 @@ fn another_market_or_another_day_forgets_everything() {
     assert_eq!(strip.notices.message(), None);
 }
 
+#[test]
+fn the_strip_is_about_the_chart_that_sent_the_order() {
+    let mut strip = Strip::new();
+    assert_eq!(strip.notices.chart(), None);
+    strip.notices.from_chart(Some(1));
+    strip.say(Warn, "careful");
+    strip.notices.from_chart(Some(2));
+    assert_eq!(strip.notices.chart(), Some(1), "said of the first");
+    strip.say(Warn, "careful");
+    assert_eq!(strip.notices.chart(), Some(2), "said again of the other");
+    strip.notices.from_chart(Some(3));
+    assert!(ask(&mut strip, "risk.js"));
+    assert_eq!(strip.notices.chart(), Some(3), "the question leads");
+    assert!(strip.notices.take_question("pause").is_some());
+    assert_eq!(strip.notices.chart(), Some(2));
+}
+
 /// Ask the pause question, by `by`, for 30 seconds from now.
 fn ask(strip: &mut Strip, by: &str) -> bool {
     let asks = YesNo {
