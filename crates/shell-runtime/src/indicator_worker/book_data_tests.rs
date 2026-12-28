@@ -145,7 +145,7 @@ plot(events !== null && Object.isFrozen(events) ? 1 : 0, "read-only");
 
 /// A bar with as many events as the store gives one: a buy of 2 tied with a
 /// bucket that left the view, over and over.
-fn full_bar() -> ScriptBook {
+pub(super) fn full_bar() -> ScriptBook {
     let list = (0..quantick_orderflow::bar_book::MAX_BAR_EVENTS)
         .map(|n| BookEvent {
             time_ms: 1_700_000_000_000 + (n / 2) as i64,

@@ -13,6 +13,12 @@ pub(crate) fn publish_deltas(
 ) {
     for (&slot, mirror) in slots.iter_mut() {
         let Some(host_id) = mirror.host_id else {
+            // Nothing runs here, so the pane need not ask for its data.
+            if !mirror.reads.is_empty() {
+                mirror.reads.clear();
+                let kinds = Vec::new();
+                effects.event(IndicatorEvent::Reads { slot, kinds });
+            }
             continue;
         };
         // The host registers a descriptor with every instance that has plots.

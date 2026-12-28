@@ -67,6 +67,8 @@ fn the_contract_is_cut_into_bars_and_lock() {
     }
     for name in [
         "declare const close:",
+        "declare const book:",
+        "type DataKind =",
         "declare const ta:",
         "declare let state:",
     ] {

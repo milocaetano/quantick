@@ -1033,6 +1033,16 @@ fn a_lock_that_does_not_load_says_why() {
             "`candles` is not an option; use bars",
         ),
         (
+            "lock('x', { data: ['events'] }, () => {});",
+            "JS_THROWN",
+            "`data` is not an option; use bars",
+        ),
+        (
+            "lock('x', {}, () => {}); book.events;",
+            "JS_THROWN",
+            "book is not for a lock",
+        ),
+        (
             "lock('x', { bars: 5 }, () => {});",
             "JS_THROWN",
             "bars must be an object",
@@ -1128,6 +1138,8 @@ fn a_lock_that_does_not_load_says_why() {
             "a lock has no `high` of its own",
         ),
         ("lock('x', {}, () => { footprint; });", "footprint is not"),
+        ("lock('x', {}, () => { book.events; });", "book is not"),
+        ("lock('x', {}, () => { events; });", "events is not"),
         ("lock('x', {}, () => { throw new Error('no'); });", "no"),
         (
             "lock('x', {}, () => { if (position?.quantity > 0) return; });",
