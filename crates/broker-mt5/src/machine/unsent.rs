@@ -29,10 +29,11 @@ impl BrokerCore {
         self.recon.revision += u64::from(self.stopless.insert(here));
     }
 
-    /// With proof that nothing is open here, no stop is missing.
+    /// Whether there is proof that nothing is open here: no stop is missing
+    /// then, unless an order still on its way may open something.
     pub(super) fn note_flat(&mut self) -> bool {
         let flat = !self.may_be_open() && self.position_proven();
-        if flat {
+        if flat && !self.exit_waits() && self.unsettled().next().is_none() {
             let here = self.exit_key(self.view_key());
             self.stopless.remove(&here);
         }

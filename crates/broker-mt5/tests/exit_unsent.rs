@@ -11,7 +11,7 @@ use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::json;
-use support::{LOGIN, MAGIC, Snapshot, deal, dec, notices, order, position, reply, venue};
+use support::{LOGIN, MAGIC, SYMBOL, Snapshot, deal, dec, notices, order, position, reply, venue};
 
 struct Desk {
     venue: Mt5Venue,
@@ -31,13 +31,17 @@ fn long(net: i64) -> Snapshot {
 impl Desk {
     /// Long 2, its stop resting or not.
     fn new(stop: bool) -> Self {
+        let first = long(2);
+        Self::at(if stop {
+            first.order(order(501, "sell", "stop", 2, 123_000, MAGIC))
+        } else {
+            first
+        })
+    }
+
+    fn at(first: Snapshot) -> Self {
         let (mut venue, bridge) = venue();
         bridge.connect("bridge-1");
-        let first = if stop {
-            long(2).order(order(501, "sell", "stop", 2, 123_000, MAGIC))
-        } else {
-            long(2)
-        };
         bridge.push(&first.line());
         venue.poll();
         venue.tick(0);
@@ -302,6 +306,59 @@ fn a_refusal_that_comes_late_stands_too() {
         desk.poll();
         assert_eq!(desk.lines().len(), 1, "late {late}, unknown {unknown}");
     }
+}
+
+/// The deal of his stop is taken for the close's own while the symbol was left
+/// and shown again. The close is refused all the same.
+#[test]
+fn a_refusal_after_a_deal_was_counted_for_the_close_stands_too() {
+    let mut desk = Desk::new(true);
+    let events = desk.venue.close(CloseAmount::All);
+    desk.said.extend(events);
+    let sent = desk.bridge.take_sent();
+    let id = sent.iter().find(|line| line["type"] == "close").unwrap()["id"].clone();
+    for symbol in ["WDOF27", SYMBOL] {
+        let events = desk.venue.set_symbol(symbol);
+        desk.said.extend(events);
+    }
+    let sold = deal(910, 501, 77, "sell", "out", "expert", 2, 123_000);
+    desk.bridge.push(&Snapshot::new().deal(sold).line());
+    desk.poll();
+    desk.bridge.push(&json!({
+        "type": "reply", "id": id, "retcode": null,
+        "error": "position 77 is not open: nothing to close", "cached": false,
+    }));
+    desk.poll();
+    assert_eq!(desk.lines().len(), 1);
+}
+
+/// Flat, an entry and its stop resting: the flatten takes the stop, the entry
+/// fills before its cancel, and the close of what it opened is refused.
+#[test]
+fn a_stop_taken_off_while_flat_is_missing_once_the_entry_fills() {
+    let entry = order(501, "buy", "limit", 1, 123_500, MAGIC);
+    let stop = order(502, "sell", "stop", 1, 123_000, MAGIC);
+    let mut desk = Desk::at(Snapshot::new().order(entry).order(stop));
+    let events = desk.venue.flatten();
+    desk.said.extend(events);
+    let bought = deal(910, 501, 501, "buy", "in", "expert", 1, 123_500);
+    let open = || Snapshot::new().position(position(501, "buy", 1, 123_500, MAGIC));
+    desk.bridge.push(&open().deal(bought).line());
+    for line in desk.bridge.take_sent() {
+        let id = line["id"].as_str().unwrap();
+        let code = if line["order"] == 501 { 10013 } else { 10009 };
+        desk.bridge.push(&reply(id, code, "answered", 502));
+    }
+    desk.poll();
+    desk.finds_nothing = true;
+    for _ in 0..4 {
+        desk.read(&open());
+    }
+    let lines = desk.lines();
+    assert!(
+        lines.len() == 1 && lines[0].contains("no stop now"),
+        "{lines:?}"
+    );
 }
 
 /// His stop filled first: refused, and pressed again with nothing open.

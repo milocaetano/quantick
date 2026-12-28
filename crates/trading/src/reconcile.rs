@@ -107,7 +107,7 @@ pub enum MismatchKind {
         price: Option<Decimal>,
     },
     /// An exit was refused, or its wait ended without sending it: `said` tells
-    /// which. If it `cancels`, resting orders went first.
+    /// which. If it `cancels`, a flatten asked to cancel the orders there.
     ExitUnsent {
         account: Option<u64>,
         said: String,
@@ -191,7 +191,7 @@ impl std::fmt::Display for Mismatch {
             } => {
                 let of = account.map_or(String::new(), |login| format!(", account {login}"));
                 let stop = if *cancels {
-                    "; the orders resting there were cancelled first, so the position may have no stop now"
+                    "; a flatten asked to cancel the orders resting there, so the position may have no stop now"
                 } else {
                     ""
                 };
