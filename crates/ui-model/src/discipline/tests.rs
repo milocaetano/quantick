@@ -1,5 +1,4 @@
-//! The signal, the card and the form, read from the lock's own report: each
-//! day is the lock's saved day file, so the figures are the lock's.
+//! The form and the banner over a real lock, whose day is its saved day file.
 
 use quantick_engine::civil::CivilDate;
 use quantick_paper::trading_lock::{
@@ -8,13 +7,15 @@ use quantick_paper::trading_lock::{
 
 use super::*;
 use crate::error::ModelError;
+use crate::lamps::lamps_tests::lamp_of;
+use quantick_paper::plugin_api::top_bar::Tone;
 
 /// 09:00 at -03:00 on 2026-12-03.
-const OPEN_MS: i64 = 1_764_763_200_000;
+pub(crate) const OPEN_MS: i64 = 1_764_763_200_000;
 
 /// The lock on 2026-12-03 under `rules`, SIM's day as `sim` (its table in
 /// the lock's day file), asked at the open.
-fn lock(rules: &LockRules, sim: &str) -> LockHandle {
+pub(crate) fn lock(rules: &LockRules, sim: &str) -> LockHandle {
     let day = LockDay {
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
@@ -38,187 +39,6 @@ fn lock(rules: &LockRules, sim: &str) -> LockHandle {
 fn set(lock: &LockHandle, rules: LockRules) -> Result<(), ModelError> {
     lock.set_rules(rules)
         .map_err(|error| ModelError::invalid(error.to_string()))
-}
-
-fn view(rules: &LockRules, sim: &str) -> Option<DayView> {
-    DayView::of(&lock(rules, sim).report(), "sim", "")
-}
-
-/// A day's name, rules and SIM table, then the signal's tone, label, fill
-/// and figures.
-type Case<'a> = (
-    &'a str,
-    &'a LockRules,
-    &'a str,
-    Tone,
-    &'a str,
-    Option<f32>,
-    &'a str,
-);
-
-#[test]
-fn the_signal_follows_the_day_through_its_four_states() {
-    let standard = Preset::Standard.rules(LockMode::Refuse);
-    let warn = Preset::Standard.rules(LockMode::Warn);
-    let pause = format!("losing_streak = 0\npause_until_ms = {}", OPEN_MS + 161_000);
-    let locked =
-        "net_points = \"-1240\"\nlocked = \"day loss -1240 passed your limit of -1200 pts\"";
-    let both = format!("{locked}\n{pause}");
-    let cases: [Case<'_>; 7] = [
-        (
-            "calm",
-            &standard,
-            "net_points = \"-300\"",
-            Tone::Calm,
-            "DAY",
-            Some(0.3),
-            "-300 / -1000",
-        ),
-        (
-            "untouched",
-            &standard,
-            "",
-            Tone::Calm,
-            "DAY",
-            Some(0.0),
-            "0 / -1000",
-        ),
-        (
-            "near",
-            &standard,
-            "net_points = \"-900\"",
-            Tone::Near,
-            "DAY",
-            Some(0.9),
-            "-900 / -1000",
-        ),
-        (
-            "pause",
-            &standard,
-            &pause,
-            Tone::Pause,
-            "PAUSE 02:41",
-            Some(0.0),
-            "0 / -1000",
-        ),
-        (
-            "locked",
-            &standard,
-            locked,
-            Tone::Locked,
-            "LOCKED",
-            None,
-            "day -1240 / -1000",
-        ),
-        (
-            "locked while a pause runs",
-            &standard,
-            &both,
-            Tone::Locked,
-            "LOCKED",
-            None,
-            "day -1240 / -1000",
-        ),
-        (
-            "warned",
-            &warn,
-            locked,
-            Tone::Locked,
-            "WARNING",
-            None,
-            "day -1240 / -1000",
-        ),
-    ];
-    for (name, rules, sim, tone, label, fill, figures) in cases {
-        let signal = view(rules, sim).expect("a rule is on").signal;
-        assert_eq!(signal.tone, tone, "{name}");
-        assert_eq!(signal.label, label, "{name}");
-        assert_eq!(signal.fill, fill, "{name}");
-        assert_eq!(signal.figures, figures, "{name}");
-    }
-}
-
-#[test]
-fn the_signal_hides_only_while_every_rule_is_off_today_and_next() {
-    let off = LockRules::default();
-    assert_eq!(view(&off, ""), None);
-
-    let edited = lock(&off, "net_points = \"120\"");
-    edited
-        .set_rules(Preset::Light.rules(LockMode::Refuse))
-        .expect("valid rules");
-    let shown = DayView::of(&edited.report(), "sim", "").expect("the next session has a rule");
-    assert_eq!(shown.signal.tone, Tone::Calm);
-    assert_eq!(shown.signal.figures, "day +120", "no limit in force today");
-    assert!(shown.card.expect("rules on").note.starts_with(EDITED_NOTE));
-
-    let mut size_only = LockRules::default();
-    size_only.max_size.enabled = true;
-    let signal = view(&size_only, "net_points = \"-50\"")
-        .expect("shown")
-        .signal;
-    assert_eq!((signal.fill, signal.figures.as_str()), (None, "day -50"));
-}
-
-#[test]
-fn the_card_says_the_day_rule_by_rule_and_every_route() {
-    let standard = Preset::Standard.rules(LockMode::Refuse);
-    let card = view(
-        &standard,
-        "net_points = \"-1240\"\nlosing_streak = 1\nlocked = \"day loss -1240 passed your limit of -1200 pts\"",
-    )
-    .expect("shown")
-    .card
-    .expect("rules on");
-    assert_eq!(card.route, "SIM");
-    let rows: Vec<(&str, &str, &str)> = (card.rows.iter())
-        .map(|row| (row.label, row.value.as_str(), row.detail.as_str()))
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            ("Result", "-1240", "pts x contracts, today"),
-            (
-                "Day loss",
-                "-1240 of -1000 pts",
-                "0 pts left before the day locks - counted as net result"
-            ),
-            (
-                "Size now",
-                "no entries",
-                "a rule stands against every entry"
-            ),
-            (
-                "Stop",
-                "required, at most 500 pts per contract",
-                "an entry without one is refused"
-            ),
-            (
-                "Pause after losses",
-                "10 min after 2 losing positions",
-                "none running"
-            ),
-            (
-                "Losing run",
-                "1 in a row",
-                "losing closes in a row; a win or a pause starts it over"
-            ),
-            (
-                "When a rule trips",
-                "refuse the order",
-                "a breach refuses the order whole"
-            ),
-        ]
-    );
-    assert_eq!(
-        card.why.as_deref(),
-        Some("day loss -1240 passed your limit of -1200 pts")
-    );
-    assert_eq!(
-        card.routes,
-        ["SIM  day -1240 - locked", "DEMO  day 0", "REAL  day 0"]
-    );
-    assert_eq!(card.note, NEXT_SESSION_NOTE);
 }
 
 #[test]
@@ -284,15 +104,9 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     wanted.cutoff.enabled = true;
     wanted.cutoff.at = ClockTime::hm(11, 30);
     wanted.cutoff.when_last_trade_lost = false;
-    let mut report = lock.report();
+    let report = lock.report();
     assert_eq!(report.rules, wanted, "a quiet day takes the edit today");
     assert_eq!(report.next_rules, None);
-    let card = DayView::of(&report, "sim", "").expect("rules on");
-    let card = card.card.expect("rules on");
-    assert_eq!(card.note, TODAY_NOTE, "until the day's first trade");
-    report.replay = true;
-    let card = DayView::of(&report, "sim", "").and_then(|view| view.card);
-    assert_eq!(card.expect("rules on").route, "SIM · replay");
     assert_eq!(
         RulesForm::new(&wanted).rules(),
         Ok(wanted),
@@ -362,87 +176,6 @@ fn two_unreadable_numbers_name_the_first_in_the_locks_table_order() {
             .as_deref(),
         Some("the contract margin is not a number: 'y'")
     );
-}
-
-#[test]
-fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
-    // Warn mode: the trader's own lock still refuses, so it reads LOCKED.
-    let mut rules = LockRules {
-        mode: LockMode::Warn,
-        ..LockRules::default()
-    };
-    let mut btc = LockRules::default();
-    btc.daily_loss.enabled = true;
-    rules.assets.insert("BTC".to_owned(), btc);
-    let lock = lock(&rules, "");
-    lock.lock_now(quantick_paper::trading_lock::RouteAsset {
-        route: quantick_paper::route::Route::Sim,
-        asset: "WIN",
-    })
-    .expect("a date is told");
-    // A tab showing BTC holds a seat there.
-    let seat = lock.seat();
-    seat.tell_open(
-        quantick_paper::trading_lock::RouteAsset {
-            route: quantick_paper::route::Route::Sim,
-            asset: "BTC",
-        },
-        None,
-    );
-    let report = lock.report();
-    let btc = DayView::of(&report, "sim", "BTC").expect("BTC's rules are on");
-    let card = btc.card.expect("rules on");
-    assert_eq!(card.route, "SIM BTC");
-    assert_ne!(card.rows[1].value, "off", "BTC's day loss limit");
-    let win = DayView::of(&report, "sim", "WIN").expect("locked by the trader");
-    assert_eq!(
-        (win.signal.tone, win.signal.label.as_str()),
-        (Tone::Locked, "LOCKED")
-    );
-    let card = win.card.expect("rules on");
-    assert!(card.why.is_some_and(|why| why.contains("you locked")));
-    assert!(
-        card.routes
-            .iter()
-            .any(|line| line.starts_with("SIM WIN") && line.ends_with("locked"))
-    );
-}
-
-/// The kill switch stands over a day and over none, the day's own rows kept.
-#[test]
-fn the_kill_switch_takes_the_signal_with_or_without_a_day() {
-    let kill = KillNotice {
-        state: quantick_paper::route::KillState::Closing,
-        status: "kill switch on · orders blocked · closing".to_owned(),
-        sentence: "Kill switch on: orders are blocked.".to_owned(),
-        row: None,
-    };
-    let mut day = view(&Preset::Standard.rules(LockMode::Refuse), "").expect("rules on");
-    let card = day.card.as_mut().expect("a day");
-    card.why = Some("The day is locked.".to_owned());
-    assert_eq!(
-        DayView::under_kill(Some(day.clone()), None),
-        Some(day.clone())
-    );
-    assert_eq!(DayView::under_kill(None, None), None);
-    for (before, rows) in [(Some(day), Some(7)), (None, None)] {
-        let shown = DayView::under_kill(before, Some(&kill)).expect("on");
-        let signal = shown.signal;
-        assert_eq!((signal.tone, signal.fill), (Tone::Locked, None));
-        assert_eq!(
-            (&*signal.label, &*signal.figures),
-            ("KILL SWITCH", "closing")
-        );
-        assert_eq!(signal.hover, kill.sentence);
-        assert_eq!(shown.card.as_ref().map(|card| card.rows.len()), rows);
-        let why = shown.card.and_then(|card| card.why);
-        let both = "Kill switch on: orders are blocked. The day is locked.";
-        assert_eq!(
-            why.as_deref(),
-            rows.map(|_| both),
-            "the lock's reason stays"
-        );
-    }
 }
 
 /// Standard under edit, sent by `send`: whether it saved, the form after,
@@ -549,10 +282,10 @@ fn the_banner_says_what_the_disk_refused_and_what_a_restart_would_do() {
     );
 }
 
-/// A lock that should be on and cannot answer: the signal is locked though no
+/// A lock that should be on and cannot answer: the lamp is locked though no
 /// rule is known, and the banner says why and what to do.
 #[test]
-fn a_lock_that_cannot_answer_is_locked_on_the_signal_and_said_by_the_banner() {
+fn a_lock_that_cannot_answer_is_locked_on_the_lamp_and_said_by_the_banner() {
     let home = crate::scratch::ScratchDir::new("discipline-no-answer");
     let rules = home.path().join("trading-lock.toml");
     std::fs::write(&rules, "[max_size]\nenabled = \"yes\"\n").expect("damaged");
@@ -563,18 +296,15 @@ fn a_lock_that_cannot_answer_is_locked_on_the_signal_and_said_by_the_banner() {
     let date = CivilDate::from_ymd(2026, 12, 3);
     hosted.handle.tell(OPEN_MS, date, ClockTime::hm(9, 0));
 
-    let day = DayView::of(&hosted.handle.report(), "sim", "").expect("a signal");
-    assert_eq!(
-        (day.signal.tone, &*day.signal.label),
-        (Tone::Locked, "LOCKED")
-    );
+    let lamp = lamp_of(&hosted.handle.report(), "").expect("a lamp");
+    assert_eq!((lamp.tone, &*lamp.word), (Tone::Stop, "LOCKED"));
     let why = "our trading lock should be on, but its rules file cannot be read - no new \
                entries; closing and reducing work. Save the rules again in the lock settings";
-    assert_eq!(day.signal.hover, format!("y{why}"));
-    let card = day.card.expect("a card");
+    assert_eq!(lamp.hover, format!("y{why}"));
+    let card = lamp.card.expect("a card");
     assert_eq!(card.rows[2].value, "no entries");
     assert_eq!(card.rows[2].detail, "the lock cannot answer");
-    assert_eq!(card.routes[0], "SIM  day 0 - locked");
+    assert_eq!(card.lines[0], "SIM  day 0 - locked");
 
     let banner = UnreadableBanner::read(&hosted.handle).expect("a banner");
     let text = format!("{}\nY{why}.\n{}: ", unreadable::NO_ENTRIES, rules.display());

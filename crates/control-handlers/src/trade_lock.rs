@@ -477,16 +477,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.lock.rules.edit",
         title: "Choose the trading lock's rules",
-        keys: &[
-            (Source::ToolbarAction, "OpenDiscipline"),
-            (Source::MenuEntry, "Discipline rules…"),
-        ],
+        keys: &[(Source::MenuEntry, "Discipline rules…")],
         mapping: Mapping::Capabilities(&["trade.lock.set"]),
     },
     UiBehaviour {
         id: "trade.lock.lock_now",
         title: "Lock the chart's route and asset for the rest of the day",
-        keys: &[(Source::ToolbarAction, "LockNow")],
+        keys: &[(Source::ToolbarAction, "LampAct")],
         mapping: Mapping::Capabilities(&["trade.lock.lock_now"]),
     },
 ];

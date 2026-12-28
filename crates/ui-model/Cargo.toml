@@ -48,6 +48,8 @@ quantick-orderflow = { path = "../orderflow" }
 quantick-paper = { path = "../paper" }
 # `LedgerAction::centre` names the closed trade it centres on.
 quantick-trading = { path = "../trading" }
+# The top bar's registered plugin (`lamps`).
+quantick-trading-lock = { path = "../../plugins/trading-lock" }
 # The Discipline form reads the numbers the trader types.
 rust_decimal.workspace = true
 quantick-replay = { path = "../replay" }

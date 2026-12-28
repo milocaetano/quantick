@@ -2,7 +2,7 @@
 /// nothing else of quantick.
 #[test]
 fn the_contract_names_nothing_else_of_quantick() {
-    let source = include_str!("lib.rs");
+    let source = [include_str!("lib.rs"), include_str!("top_bar.rs")].concat();
     let code: Vec<&str> = (source.lines().map(str::trim))
         .filter(|line| !line.starts_with("//"))
         .collect();

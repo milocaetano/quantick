@@ -3,6 +3,7 @@ use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_engine::bar_registry::definitions::TICK;
+use quantick_paper::plugin_api::top_bar::{Card, LOCK, LOCK_OPEN, Lamp, Tone};
 
 fn test_capsule() -> quantick_ui_model::chrome_toolbar::Capsule {
     quantick_ui_model::chrome_toolbar::Capsule {
@@ -267,7 +268,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         },
                         dock_visible: true,
                         paper: flat_trade(true),
-                        discipline: None,
+                        lamps: Vec::new(),
                     },
                 };
                 let actions = ctx.root_ui(|ui| draw(ui, &mut model));
@@ -318,7 +319,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     // Not yet ready: the TRADE pair must lay out in its
                     // disabled state without asking anything of the app.
                     paper: flat_trade(false),
-                    discipline: None,
+                    lamps: Vec::new(),
                 },
             };
             let actions = ctx.root_ui(|ui| draw(ui, &mut model));
@@ -374,6 +375,14 @@ fn flat_trade(ready: bool) -> PaperTradeModel {
 
 /// The whole toolbar painted at `width`, settled, over a tick chart.
 fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::ClippedShape> {
+    toolbar_with(paper, &[], width)
+}
+
+fn toolbar_with(
+    paper: PaperTradeModel,
+    lamps: &[Lamp],
+    width: f32,
+) -> Vec<egui::epaint::ClippedShape> {
     let ctx = egui::Context::default();
     theme::apply(&ctx);
     let mut history_menu_rect = None;
@@ -421,7 +430,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     },
                     dock_visible: true,
                     paper: paper.clone(),
-                    discipline: None,
+                    lamps: lamps.to_vec(),
                 },
             };
             let actions = ctx.root_ui(|ui| draw(ui, &mut model));
@@ -665,11 +674,51 @@ fn the_collapse_tests_widths_are_the_toolbar_s() {
     assert_eq!(W_TRADE, 450.0, "W_TRADE");
 }
 
-/// The lamp's padlocks, which its headless builder names by code point,
-/// are the icon font's.
+/// The first lamp keeps its room, a second shows only in free room and is
+/// counted without it, so BUY and SELL fold no earlier for it than its count.
+#[test]
+fn a_second_lamp_takes_free_room_or_is_counted() {
+    let lamp = |word: &str| Lamp {
+        id: "test",
+        tone: Tone::Calm,
+        icon: LOCK,
+        word: word.to_owned(),
+        figures: String::new(),
+        fill: None,
+        hover: String::new(),
+        card: Some(Card {
+            title: "",
+            place: String::new(),
+            rows: Vec::new(),
+            why: None,
+            lines: Vec::new(),
+            note: String::new(),
+            acts: Vec::new(),
+        }),
+    };
+    let lamps = [lamp("FIRST"), lamp("SECOND")];
+    for (width, shown) in [
+        (2400.0, ["FIRST", "SECOND"].as_slice()),
+        (700.0, &["FIRST", "+1"]),
+    ] {
+        let mut painted = Vec::new();
+        for shape in toolbar_with(flat_trade(true), &lamps, width) {
+            if let egui::epaint::Shape::Text(text) = shape.shape {
+                painted.push(text.galley.text().to_owned());
+            }
+        }
+        painted.retain(|text| ["FIRST", "SECOND", "+1"].contains(&text.as_str()));
+        painted.sort();
+        let mut shown = shown.to_vec();
+        shown.sort_unstable();
+        assert_eq!(painted, shown, "{width}");
+    }
+}
+
+/// The lamp's padlocks, which the contract names by code point, are the icon
+/// font's.
 #[test]
 fn the_lamp_padlocks_are_the_icon_fonts() {
-    use quantick_appearance::chrome_scene::{LOCK, LOCK_OPEN};
     assert_eq!(
         [LOCK, LOCK_OPEN],
         [
