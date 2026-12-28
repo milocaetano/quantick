@@ -8,7 +8,8 @@ use super::{SurfaceResponse, ViewContext};
 use crate::theme;
 use quantick_ui_model::agent_popup::{Intent, Model, State};
 
-const ID: &str = "agent_popup";
+/// The area it opens in; the lock strip keeps clear of it.
+pub(crate) const ID: &str = "agent_popup";
 /// How far below the top edge the assistant's popup opens, clear of the menu
 /// row and the toolbar.
 const TOP_MARGIN_PX: f32 = 96.0;

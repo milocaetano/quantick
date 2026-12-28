@@ -131,6 +131,8 @@ where
         .filter(|(_, (id, _))| include(*id))
         .filter_map(|(index, (_, tab))| {
             settle_panel(&mut tab.paper);
+            let now = tab.core.now;
+            (tab.paper).settle_lock_words(now.at, now.wall_ms, index == active);
             let notice = tab.paper.take_notice()?;
             Some((index, tab.core.symbol.as_str(), notice))
         });
