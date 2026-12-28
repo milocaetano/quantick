@@ -517,6 +517,31 @@ fn probes() {
     } }
 }
 
+/// An acknowledgement while the list still shows what the deals already closed.
+#[test]
+fn acknowledged_behind_its_deals() {
+    for h in [1, -1] { for behind in 1..=5usize { for at in 0..=behind { for after_wrong in [false, true] {
+        let dir = ScratchDir::new("s10c-7");
+        let mut t = protected(&dir, h, Lock::Day, false, false);
+        if after_wrong { t.x.wrong = 1; t.pump(4); t.x.wrong = 0; t.pump(1); }
+        t.x.lag = Some((t.x.net, t.x.position, t.x.average));
+        t.x.elsewhere(-2 * h, "client", 0);
+        let mut pressed = String::new();
+        for k in 0..=behind {
+            if k == at {
+                let report = t.a.broker().unwrap().reconcile();
+                let open = report.mismatches.iter().filter(|m| !report.acked.contains(m)).count();
+                let ok = t.ack();
+                pressed = format!("{open} mismatches shown, taken {ok}");
+            }
+            if k < behind { t.pump(1) }
+        }
+        t.x.lag = None;
+        t.pump(40);
+        println!("ACK side {h}, list {behind} states behind a real close, acknowledged after {at} ({pressed}), wrong list before {after_wrong}: exits left {} after 80 s, told {}, block {:?}", t.rests(false), t.told(STAYS), t.a.entry_block().is_some());
+    } } } }
+}
+
 /// 5. Random sequences.
 fn random(part: u64) {
     let sessions: u64 = std::env::var("SESSIONS").ok().map_or(20_000, |s| s.parse().unwrap());
@@ -539,6 +564,7 @@ fn random(part: u64) {
                 if !s.auto_cancel() { continue }
                 if s.wrong() {
                     let kind = if s.unseen { "RACE: opened or turned after the last state" } else if s.told == 0 { "KNOWN GAP: the deals told say closed, a new position's deal is late" } else if s.told.signum() != s.net.signum() { "GAP: the deals told say the other side" } else { "VIOLATION" };
+                    if kind == "VIOLATION" { println!("EVERY seed {seed}: {}; then cancelled {} with {} open", log.join("; "), s.left, s.net); }
                     let e = found.entry(format!("{kind} (wrong list {}, lag {})", t.x.wrong > 0, t.x.lag.is_some())).or_insert((0, String::new()));
                     e.0 += 1;
                     let l = format!("seed {seed}: {}; then cancelled {} with {} open, told {} || {}", log.join("; "), s.left, s.net, s.told, t.x.log.join(", "));
@@ -624,7 +650,8 @@ fn random(part: u64) {
         if t.x.net != 0 { end.push(format!("OPEN AT THE END")) }
         if !left.is_empty() { {
             let text = log.join("; ");
-            let why = if text.contains("another login") { "NOT WATCHED since another login: exit left" } else if text.contains("list wrong 2") && (text.contains("logged") || text.contains("link back")) { "NOT WATCHED since a log-in that listed no order either: exit left" } else { "EXIT LEFT AFTER A REAL CLOSE" };
+            let why = if text.contains("another login") { "NOT WATCHED since another login: exit left" } else if text.contains("list wrong 2") && (text.contains("logged") || text.contains("link back")) { "NOT WATCHED since a log-in that listed no order either: exit left" } else if text.contains("acknowledged") { "ACKNOWLEDGED EARLIER, EXIT LEFT AFTER A REAL CLOSE" } else { "EXIT LEFT AFTER A REAL CLOSE" };
+            if why.starts_with("EXIT") { println!("EVERY LEFT seed {seed}: {text}"); }
             end.push(format!("{why}, blocked {}, shown by the app {}", t.a.entry_block().is_some(), t.a.working_orders().len() > 0))
         } }
         if t.shown() != t.x.net { end.push("SHOWN WRONG AT THE END".into()) }

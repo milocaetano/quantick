@@ -8,6 +8,8 @@ show() {
   grep -E '^PROBE (flat|restart)' "$1.txt" | cut -c1-700
   grep -E '^COUNT|^RESULT random' "$1.txt" | sed -E 's/^COUNT [0-9] //' | awk -F': ' '{n[$1]+=$2} END{for(k in n) print "TOTAL "k": "n[k]}' | sort
   grep '^FOUND' "$1.txt" | awk '{c=$3; sub(/x/,"",c); $1=$2=$3=""; n[$0]+=c} END{for(k in n) print "ALLFOUND "n[k]" "k}' | sort
+  grep -oE 'ACK side .*' "$1.txt"
+  grep -oE 'EVERY .*' "$1.txt" | head -25 | cut -c1-1200
   grep -E '^PROBE (after|flatten)' "$1.txt" | sed -E 's/side -?1|(for|wrong) [0-9]+//g' | cut -c1-200 | sort | uniq -c | sort -rn | head -40
   grep '^FAIL' "$1.txt" | sed -E 's/side -?1, |, both (true|false)|[0-9]+ (cancels|left)|, [A-Z][a-z]+, locked first (true|false)//g; s/(block|\[).*//; s/ for [0-9]+//; s/rests.*/rests/;s/told.*/told/' | sort | uniq -c
   echo "FAIL lines: $(grep -c '^FAIL' "$1.txt")"
