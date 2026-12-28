@@ -49,6 +49,7 @@ mod indicators;
 mod launch;
 mod layout_strip;
 mod loading;
+mod lock_strip;
 mod operability;
 mod orderflow_panel;
 mod orderflow_view;

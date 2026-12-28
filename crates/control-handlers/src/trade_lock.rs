@@ -35,10 +35,11 @@ use quantick_control_host::journal::NewEvent;
 use quantick_indicators::javascript::LockAnswer;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::PaperAccount;
+use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::trading_lock::{
     LockHandle, LockMarks, LockReport, LockRules, MarkDisplay, Preset, ROUTES, Reason, RouteAsset,
 };
-use quantick_session::lock_watch::counting::{SCRIPT_LOCK, StandingAnswer};
+use quantick_session::lock_watch::counting::StandingAnswer;
 use quantick_session::paper::SharedChange;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

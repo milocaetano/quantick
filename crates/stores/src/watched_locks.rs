@@ -54,6 +54,10 @@ pub struct SavedLock {
     /// One value per input it declares, in order.
     #[serde(default)]
     pub inputs: Vec<SavedInput>,
+    /// The names of the inputs nobody set, which go by the default of whichever
+    /// text it has; without `names` it is not known which.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unset: Vec<String>,
     /// It is asked before each order it judges, not after it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub counts: bool,
@@ -64,7 +68,7 @@ pub struct SavedLock {
 
 impl SavedLock {
     /// Whether both ask the same. One of them may be from before names, which
-    /// the text implies.
+    /// the text implies; a value set to the default asks what the default does.
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
         let Self {
@@ -72,6 +76,7 @@ impl SavedLock {
             source,
             names: _,
             inputs,
+            unset: _,
             counts,
             assets,
         } = self;

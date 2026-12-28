@@ -68,7 +68,7 @@ declare const input: {
   /** The series the trader picks; `defval` names it. Not in a lock, which has none. */
   source(title: string, defval: SourceName): Series;
   /** Returns the colour as `"#RRGGBBAA"`. */
-  color(title: string, defval: Color): Color;
+  color(title: string, defval: Color, options?: LockInput): Color;
 };
 
 // A script over bars.

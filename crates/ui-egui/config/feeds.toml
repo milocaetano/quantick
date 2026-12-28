@@ -297,7 +297,8 @@ record_deals = true
 
 # MetaTrader bridge settings (defaults shown; the section is optional).
 #   listen_addr — where quantick listens for any symbol `ports` does not name;
-#                 an EA dials this address.
+#                 an EA dials this address. This machine only: 127.0.0.1, ::1
+#                 or localhost; any other address is refused.
 #   side_source — "tick_rule" (safe default) or "flags". MT5 aggressor flags
 #                 are broker-dependent: the B3 broker probed on 2026-07-23
 #                 stamped BUY on every tick, so flags there would chart 100%

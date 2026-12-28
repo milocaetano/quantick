@@ -21,12 +21,22 @@ use quantick_stores::watched_locks::SavedLock;
 pub const MAX_ASSETS: usize = 32;
 
 /// See the module docs.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct LockInputs {
     /// One per declared input, in order.
     pub common: Vec<InputValue>,
     /// By asset, then by input name.
     pub assets: BTreeMap<String, BTreeMap<String, InputValue>>,
+    /// The inputs whose common value was set, also to what is the default. The
+    /// others go by the default of whichever text the lock has.
+    set: BTreeSet<String>,
+}
+
+/// The same values, however they came about.
+impl PartialEq for LockInputs {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.common, &self.assets) == (&other.common, &other.assets)
+    }
 }
 
 /// One value to set.
@@ -122,13 +132,14 @@ impl LockInputs {
                 .map(quantick_indicators::InputSpec::default_value)
                 .collect(),
             assets: BTreeMap::new(),
+            set: BTreeSet::new(),
         }
     }
 
     /// The values `saved` holds, for `lock`; `was` is what the text saved with
-    /// them declares, `None` when that does not load. A value that was that
-    /// text's default follows the default, and an input given its first key
-    /// under the same title keeps the value saved under the title.
+    /// them declares, `None` when that does not load. An input nobody set goes
+    /// by the default of `lock`, and one given its first key under the same title
+    /// keeps the value saved under the title.
     #[must_use]
     pub fn bind(
         saved: &SavedLock,
@@ -145,12 +156,21 @@ impl LockInputs {
         let mut dropped = Vec::new();
         for (at, cell) in saved.inputs.iter().enumerate() {
             let (name, value) = (names.get(at).copied(), cell.to_value());
-            let old = was.iter().find(|spec| Some(spec.name()) == name);
-            if value.is_some() && old.map(|spec| spec.default_value()) == value {
+            let unset = if saved.names.is_empty() {
+                // From before it was kept: one at its default counts as not set.
+                let old = was.iter().find(|spec| Some(spec.name()) == name);
+                value.is_some() && old.map(|spec| spec.default_value()) == value
+            } else {
+                saved.unset.iter().any(|unset| Some(unset.as_str()) == name)
+            };
+            if unset {
                 continue;
             }
             match taken(lock, &names, name, value.as_ref()) {
-                Ok((at, value)) => inputs.common[at] = value,
+                Ok((at, value)) => {
+                    inputs.common[at] = value;
+                    inputs.set.insert(lock.inputs[at].name().to_owned());
+                }
                 Err(why) => dropped.push(Dropped {
                     name: name.map(str::to_owned),
                     asset: None,
@@ -191,6 +211,12 @@ impl LockInputs {
             .map(|spec| spec.name().to_owned())
             .collect();
         saved.inputs = self.common.iter().map(SavedInput::from_value).collect();
+        saved.unset = (lock.inputs.iter().zip(&self.common))
+            .filter(|(spec, value)| {
+                !self.set.contains(spec.name()) && **value == spec.default_value()
+            })
+            .map(|(spec, _)| spec.name().to_owned())
+            .collect();
         let own = |own: &BTreeMap<String, InputValue>| {
             (own.iter())
                 .map(|(name, value)| (name.clone(), SavedInput::from_value(value)))
@@ -325,6 +351,11 @@ impl LockInputs {
         }
         let Some(asset) = asset else {
             self.common[at] = value.clone().unwrap_or_else(|| spec.default_value());
+            if value.is_some() {
+                self.set.insert(name.clone());
+            } else {
+                self.set.remove(name);
+            }
             return Ok(());
         };
         if !(lock.details.get(at)).is_some_and(|input| input.per_asset) {
