@@ -4,7 +4,7 @@
 use quantick_engine::Trade;
 use quantick_trading::{
     Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, Order, OrderId, OrderIntent,
-    TradeOrigin, TradingVenue, VenueEvent,
+    TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 

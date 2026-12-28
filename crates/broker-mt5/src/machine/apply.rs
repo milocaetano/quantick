@@ -15,7 +15,6 @@ use super::{
     OwnElsewhere, Pending, Unanswered, accepted,
     exit::{Closing, is_whole, unsure},
     kill::name_of,
-    proof::Proof,
     signed,
 };
 use crate::account::facts_from_line;
@@ -400,10 +399,13 @@ impl BrokerCore {
             self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
             let news = self.unread_deals(&state.deals);
+            if self.exit_waits() {
+                self.recon.proof.count_listed();
+            }
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
-            self.recon.proof = Proof::first(self.recon.booked, None);
+            self.prove_from(self.recon.booked, None);
         }
         if self.account.is_some() {
             self.closes_read();
@@ -438,7 +440,11 @@ impl BrokerCore {
         } else if baseline || (self.deals.unbased && whole && !self.position_unknown()) {
             if std::mem::take(&mut self.deals.unbased) {
                 self.recon.booked = self.shown_net();
-                self.recon.proof = Proof::first(self.recon.booked, self.position_ticket);
+                self.prove_from(self.recon.booked, self.position_ticket);
+                if self.position_ticket.is_none() && !self.is_unlisted() {
+                    // Its size was never read, so nothing can show that it closed.
+                    self.drop_exit(&mut events);
+                }
             }
             self.recon.made = self.book.position().cloned();
             let (net, orders) = (self.recon.booked, self.working.len());

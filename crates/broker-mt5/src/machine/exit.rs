@@ -64,6 +64,8 @@ pub(super) struct WaitingExit {
     /// The position, once it was not listed. See [`super::unlisted`].
     pub(super) unlisted: Option<Unlisted>,
     pub(super) unlisted_reads: u8,
+    /// How often the bridge did not find the position while it was listed.
+    pub(super) not_found: u8,
 }
 
 impl WaitingExit {

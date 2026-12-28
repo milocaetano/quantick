@@ -37,10 +37,18 @@ impl Proof {
         (self.passed, self.unexplained) = (vec![net], None);
     }
 
-    /// The next deal opens a position: nothing was open before it.
+    /// The next deal opens a position: nothing was open before it. A position
+    /// listed already is the one it opens, or an older one no deal explains.
     pub(super) fn opens(&mut self) {
-        if self.passed.is_empty() && self.unexplained.is_none() {
-            self.start(Decimal::ZERO);
+        if self.passed.is_empty() {
+            self.passed.push(Decimal::ZERO);
+        }
+    }
+
+    /// Count the next deals from what was listed, though none explains it.
+    pub(super) fn count_listed(&mut self) {
+        if self.passed.is_empty() {
+            self.passed.extend(self.unexplained.take());
         }
     }
 

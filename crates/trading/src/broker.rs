@@ -15,7 +15,7 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::events::VenueEvent;
+use crate::events::{VenueEvent, VenueNotice};
 use crate::order::OrderId;
 use crate::venue::TradingVenue;
 use crate::{CloseAmount, OrderIntent, TradeOrigin};

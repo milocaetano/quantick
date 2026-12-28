@@ -7,14 +7,14 @@ mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_broker_mt5::machine::EXIT_WAITS;
+use quantick_broker_mt5::machine::{EXIT_WAITS, EXIT_WAITS_MS};
 use quantick_engine::Side;
 use quantick_trading::reconcile::UNRECONCILED;
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::{Value, json};
-use support::{MAGIC, Snapshot, deal, dec, notices, order, position, reply, venue};
+use support::{MAGIC, Snapshot, connected, deal, dec, ids, notices, order, position, reply, venue};
 
 /// What a flatten says while its position is not listed.
 const UNLISTED: VenueNotice = VenueNotice::ExitUnlisted { cancels: true };
@@ -61,6 +61,10 @@ impl Desk {
         venue.tick(0);
         bridge.take_sent();
         assert!(venue.position_proven());
+        Self::of(venue, bridge)
+    }
+
+    fn of(venue: Mt5Venue, bridge: FakeBridgeHandle) -> Self {
         Self {
             venue,
             bridge,
@@ -241,6 +245,105 @@ fn a_close_the_bridge_found_no_position_for_goes_out_again() {
     }
 }
 
+/// Said to be closed while it is listed, time after time: not asked without end.
+#[test]
+fn a_listed_position_the_bridge_never_finds_ends_in_a_refusal() {
+    let mut desk = Desk::new(false);
+    desk.finds_nothing = true;
+    desk.flatten(true);
+    for _ in 0..4 {
+        desk.read(&long(2));
+    }
+    assert_eq!(desk.closes.len(), 3);
+    assert!(desk.refused() && !desk.venue.exit_waits());
+    assert_eq!(desk.told(&UNLISTED), 0);
+}
+
+/// Told, he buys before the next read: that is not what he pressed for.
+#[test]
+fn a_position_opened_after_the_press_is_left_alone() {
+    for (ticket, net, closed) in [(950, 1, None), (77, 3, Some((77, "2")))] {
+        let mut desk = Desk::new(false);
+        for _ in 0..4 {
+            desk.read(&long(0));
+        }
+        let revision = desk.venue.reconcile().revision;
+        desk.venue.ack_reconcile(revision).unwrap();
+        desk.flatten(true);
+        assert_eq!(desk.told(&UNLISTED), 1);
+        let _ = (desk.venue).submit(OrderIntent::market(Side::Buy, dec(1)));
+        let sent = desk.bridge.take_sent();
+        assert_eq!(sent[0]["type"], "submit", "{sent:?}");
+        let id = sent[0]["id"].as_str().unwrap();
+        desk.bridge.push(&reply(id, 10009, "done", 950));
+        let bought = deal(950, 950, ticket, "buy", "in", "expert", 1, 124_000);
+        let state = holding(ticket, net);
+        desk.read(&state.clone().deal(bought).closed(950, "filled"));
+        for _ in 0..3 {
+            desk.read(&state);
+        }
+        assert_eq!(desk.closed(), closed.as_slice(), "{ticket}");
+        let dropped = desk.told(&VenueNotice::ExitDropped);
+        assert_eq!(dropped, usize::from(closed.is_none()), "{ticket}");
+    }
+}
+
+/// Listed before its deals, which then come together with those that closed it.
+#[test]
+fn a_position_opened_and_closed_between_two_deals_reads_ends_the_wait() {
+    let (venue, bridge) = connected();
+    let mut desk = Desk::of(venue, bridge);
+    let _ = (desk.venue).submit(OrderIntent::market(Side::Buy, dec(1)));
+    let sent = desk.bridge.take_sent();
+    let id = sent[0]["id"].as_str().unwrap();
+    desk.bridge.push(&reply(id, 10009, "done", 77));
+    desk.read(&long(1));
+    let bought = deal(909, 77, 77, "buy", "in", "expert", 1, 124_000);
+    desk.read(&long(0).deal(bought).deal(sold(910, 1)).closed(77, "filled"));
+    desk.flatten(true);
+    desk.read(&long(0));
+    assert!(!desk.venue.exit_waits());
+    assert!(desk.closes.is_empty());
+    assert_eq!(desk.told(&UNLISTED), 0);
+}
+
+/// Listed before the bridge read the account again, and missing in the first
+/// state after that.
+#[test]
+fn the_first_whole_state_of_a_log_in_does_not_end_the_wait() {
+    for really_closed in [false, true] {
+        let (mut venue, bridge) = venue();
+        bridge.connect("bridge-1");
+        bridge.push(&Snapshot::new().account(Value::Null).line());
+        venue.poll();
+        venue.tick(0);
+        bridge.take_sent();
+        let stop = order(501, "sell", "stop", 2, 123_000, MAGIC);
+        bridge.push(&long(2).order(stop).line());
+        venue.poll();
+        let watches = ids(&bridge.take_sent());
+        venue.tick(EXIT_WAITS_MS);
+        let mut desk = Desk::of(venue, bridge);
+        desk.flatten(true);
+        assert!(desk.venue.exit_waits() && desk.closes.is_empty());
+        for id in watches {
+            (desk.bridge).push(&json!({"type": "reply", "id": id, "retcode": null}));
+        }
+        for _ in 0..4 {
+            desk.read(&long(0));
+        }
+        assert_eq!(desk.told(&UNLISTED), 1);
+        if really_closed {
+            desk.read(&long(0).deal(sold(910, 2)));
+            desk.read(&long(0));
+        } else {
+            desk.read(&long(2));
+        }
+        assert_eq!(desk.closes.len(), usize::from(!really_closed));
+        assert!(!desk.venue.exit_waits());
+    }
+}
+
 /// A Close takes no order off, and says none was. Long 2 with a sale of 1 on its
 /// way, it closes 1 at once; the sale is refused.
 #[test]
@@ -261,6 +364,8 @@ fn a_waiting_close_does_not_end_on_a_wrong_list_either() {
     assert_eq!(desk.closes.len(), 1);
     let waits = VenueNotice::ExitUnlisted { cancels: false };
     assert_eq!((desk.told(&waits), desk.told(&UNLISTED)), (1, 0));
+    let again = desk.venue.close(CloseAmount::All);
+    assert_eq!(notices(&again), [waits], "pressed again");
     desk.read(&long(1));
     assert_eq!(desk.closed(), [(77, "1"), (77, "1")]);
 }

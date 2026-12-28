@@ -556,7 +556,7 @@ impl std::fmt::Display for VenueNotice {
                 f,
                 "the exit still waits: the broker lists no position, but no fill shows that it closed - {}check the terminal",
                 if *cancels {
-                    "orders resting here were cancelled, a stop too: "
+                    "a flatten cancels the orders resting here, a stop too: "
                 } else {
                     ""
                 }

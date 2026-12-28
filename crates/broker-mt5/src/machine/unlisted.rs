@@ -8,11 +8,12 @@ use quantick_trading::{VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
 use super::exit::WaitingExit;
+use super::proof::Proof;
 use super::{BrokerCore, signed};
 use crate::wire::Reply;
 
-/// How many reads without the position, or refusals of its close, before the
-/// trader is told: the deal of a real close may come a read or two late.
+/// How many reads without the position, or refusals of its close while listed,
+/// before the trader is told: the deal of a real close may come a read or two late.
 const TELL_AFTER: u8 = 3;
 
 /// The bridge found no such position: nothing was sent.
@@ -73,14 +74,29 @@ impl BrokerCore {
     #[must_use]
     pub fn exit_unlisted(&self) -> Option<VenueNotice> {
         let exit = self.exit.as_ref();
-        exit.filter(|exit| exit.unlisted_reads >= TELL_AFTER && self.is_unlisted())
+        exit.filter(|exit| exit.unlisted.is_some() && exit.unlisted_reads >= TELL_AFTER)
+            .filter(|_| self.is_unlisted())
             .map(Self::unlisted_notice)
+    }
+
+    /// What a press with these limits is for, not listed: it takes no position
+    /// opened later. `None` if what the deals leave open was not there then.
+    fn known_at_press(&self, (least, most): (Decimal, Decimal)) -> Option<Unlisted> {
+        let net = self.recon.proof.net();
+        let kept = net.min(most).max(least);
+        let short = net.is_sign_negative();
+        (!kept.is_zero() && kept.is_sign_negative() == short).then(|| Unlisted {
+            ticket: self.recon.proof.ticket(),
+            side: if short { Side::Sell } else { Side::Buy },
+            left: kept.abs(),
+        })
     }
 
     /// The answer to a press while only the list is waited for.
     pub(super) fn tell_unlisted(&mut self) -> Vec<VenueEvent> {
+        let known = self.known_at_press(self.reach());
         let told = self.exit.as_mut().map(|exit| {
-            exit.unlisted_reads = TELL_AFTER;
+            (exit.unlisted, exit.unlisted_reads) = (known, TELL_AFTER);
             VenueEvent::Notice(Self::unlisted_notice(exit))
         });
         told.into_iter().collect()
@@ -103,30 +119,18 @@ impl BrokerCore {
     /// With nothing else on its way and the position just read: `None` if the
     /// waiting exit may go out, else what is to be said.
     pub(super) fn wait_for_the_list(&mut self) -> Option<Vec<VenueEvent>> {
-        let (missing, net) = (self.is_unlisted(), self.recon.proof.net());
-        let ticket = self.recon.proof.ticket();
+        let missing = self.is_unlisted();
+        let known = self.known_at_press(self.exit.as_ref()?.reach);
         let exit = self.exit.as_mut()?;
         let Some(of) = exit.unlisted else {
             if !missing {
                 return None;
             }
-            let (least, most) = exit.reach;
-            let kept = net.min(most).max(least);
-            if kept.is_zero() || kept.is_sign_negative() != net.is_sign_negative() {
-                // What the deals leave open was not there at the press.
-                return Some(self.dropped());
-            }
-            let side = if net.is_sign_negative() {
-                Side::Sell
-            } else {
-                Side::Buy
-            };
-            exit.unlisted = Some(Unlisted {
-                ticket,
-                side,
-                left: kept.abs(),
+            exit.unlisted = known;
+            return Some(match known {
+                Some(_) => self.count_unlisted(),
+                None => self.dropped(),
             });
-            return Some(self.count_unlisted());
         };
         if of.left.is_zero() || (self.position_ticket.is_none() && !missing) {
             // The deals show that it closed. What is open now is another.
@@ -191,9 +195,25 @@ impl BrokerCore {
             return None;
         }
         let mut exit = last.exit;
+        if self.position_ticket.is_some() {
+            // Listed, and not found to be closed: not asked without end.
+            exit.not_found += 1;
+            if exit.not_found >= TELL_AFTER {
+                return None;
+            }
+        }
         exit.wait_again(self.silence.clock);
         self.exit = Some(exit);
-        Some(self.count_unlisted())
+        Some(Vec::new())
+    }
+
+    /// Prove from `net`, the first list that can be read, on. An empty one takes
+    /// nothing from a waiting exit whose position was listed before it.
+    pub(super) fn prove_from(&mut self, net: Decimal, ticket: Option<u64>) {
+        let kept = (self.recon.proof.net(), self.recon.proof.ticket());
+        let keeps = net.is_zero() && self.exit_waits();
+        let (net, ticket) = if keeps { kept } else { (net, ticket) };
+        self.recon.proof = Proof::first(net, ticket);
     }
 
     /// The own net position by the deals, bought positive, after one more.

@@ -759,6 +759,10 @@ impl BrokerCore {
             return Self::blocked(POSITION_UNKNOWN);
         }
         let (Some(open), Some(ticket)) = (self.book.position(), self.position_ticket) else {
+            if self.exit_unlisted().is_some() {
+                // Told to press again.
+                return self.exit_in_parts(false);
+            }
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
         let side = open.side.opposite();
