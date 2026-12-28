@@ -14,7 +14,7 @@ use super::super::lock_tests::{account_under, held_ladder, print};
 use super::*;
 use crate::fake_broker::{Script, broker};
 use crate::scratch::ScratchDir;
-use crate::trading_lock::LockRules;
+use crate::trading_lock::{LockMode, LockRules};
 
 const LOCKED: bool = true;
 
@@ -57,6 +57,32 @@ fn shown(account: &mut PaperAccount, trade: Trade) {
     account.on_trade(&trade);
     account.poll_broker(ms);
     account.poll_broker(ms + 1);
+}
+
+/// `account` answers to a new lock under `rules` from here on.
+fn under(account: &mut PaperAccount, dir: &ScratchDir, rules: LockRules) -> LockHandle {
+    let (_, lock) = account_under(dir, rules);
+    account.set_trading_lock(lock.clone());
+    account.set_lock_asset("LOCKX");
+    lock
+}
+
+/// Every entry needs a stop within 10 points, or may be of `contracts` at most.
+fn stop_rule(mode: LockMode) -> LockRules {
+    let mut rules = LockRules {
+        mode,
+        ..LockRules::default()
+    };
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::TEN;
+    rules
+}
+
+fn at_most(contracts: i64) -> LockRules {
+    let mut rules = LockRules::default();
+    rules.max_size.enabled = true;
+    rules.max_size.contracts = Decimal::from(contracts);
+    rules
 }
 
 fn rest(account: &mut PaperAccount, quantity: i64, price: i64) {
@@ -199,7 +225,7 @@ fn an_order_larger_than_what_is_left_stays_and_never_opens_on_the_simulator() {
     assert_eq!(net(&account), Decimal::ZERO, "it closed the 3 and no more");
     let toast = account.take_toast().unwrap_or_default();
     assert!(
-        toast.contains("cancelled order #2 (sell 1 @ 95)"),
+        toast.contains("cancels order #2 (sell 1 @ 95), with nothing left to reduce"),
         "{toast}"
     );
 }
@@ -284,8 +310,12 @@ fn at_a_broker_nothing_is_cancelled_before_a_second_read_or_in_doubt() {
             submits: sent,
             ..Script::default()
         };
-        account.poll_broker(3_000);
-        account.poll_broker(3_001);
+        for ms in 0..READS_AFTER_DOUBT {
+            let left = account.working_orders().len();
+            assert_eq!(left, 1, "{name}: {ms} reads may still be of a log-in");
+            account.poll_broker(3_000 + i64::try_from(ms).expect("a few"));
+        }
+        account.poll_broker(3_100);
         assert!(account.working_orders().is_empty(), "{name}: read again");
     }
     let dir = ScratchDir::new("reducing-second-read");
@@ -315,42 +345,28 @@ fn refuse_a_cancel(account: &mut PaperAccount, script: &RefCell<Script>) {
 /// that was refused goes again, and an order only named in warn mode goes.
 #[test]
 fn an_order_still_resting_when_the_day_is_locked_again_is_cancelled() {
-    // The locks one after the other: the mode, and whether the day is locked.
-    let warned = [(LockMode::Warn, LOCKED), (LockMode::Refuse, LOCKED)];
-    let refused = [
-        (LockMode::Refuse, LOCKED),
-        (LockMode::Refuse, !LOCKED),
-        (LockMode::Refuse, LOCKED),
-    ];
-    for locks in [&warned[..], &refused[..]] {
+    // The mode of the first lock, and whether the day is locked under each after.
+    for (first, locks) in [
+        (LockMode::Warn, &[LOCKED][..]),
+        (LockMode::Refuse, &[!LOCKED, LOCKED][..]),
+    ] {
         let dir = ScratchDir::new("reducing-again");
-        let (mut account, script) =
-            long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
+        let (mut account, script) = long_four(&dir, first, LOCKED, true, Bracket::none());
         rest(&mut account, 4, 105);
         script.borrow_mut().loses_cancels = true;
         let _ = account.close_position();
-        for (index, (mode, locked)) in locks.iter().enumerate() {
-            assert_eq!(account.working_orders().len(), 1, "{locks:?}: it rests");
-            let last = index + 1 == locks.len();
-            script.borrow_mut().loses_cancels = !last;
-            let (_, lock) = account_under(
-                &dir,
-                LockRules {
-                    mode: *mode,
-                    ..LockRules::default()
-                },
-            );
-            account.set_trading_lock(lock.clone());
-            account.set_lock_asset("LOCKX");
+        shown(&mut account, print(2, 99));
+        refuse_a_cancel(&mut account, &script);
+        script.borrow_mut().loses_cancels = false;
+        for (index, locked) in locks.iter().enumerate() {
+            assert_eq!(account.working_orders().len(), 1, "{first:?}: it rests");
+            let lock = under(&mut account, &dir, LockRules::default());
             if *locked {
                 lock.lock_now(account.lock_at()).expect("a date is told");
             }
-            shown(&mut account, print(2 + index as u64, 100));
-            if !last {
-                refuse_a_cancel(&mut account, &script);
-            }
+            shown(&mut account, print(4 + index as u64, 99));
         }
-        assert!(account.working_orders().is_empty(), "{locks:?}");
+        assert!(account.working_orders().is_empty(), "{first:?}");
     }
 }
 
@@ -439,39 +455,174 @@ fn a_reduction_beside_others_is_withdrawn_too() {
     }
 }
 
-/// The broker, or the print that locks the day, may be faster than any cancel.
+/// A broker may be faster than any cancel; the simulator waits for the lock's word.
 #[test]
 fn a_reduction_that_opened_a_position_before_a_cancel_went_is_said_once() {
-    for at_broker in [false, true] {
-        let dir = ScratchDir::new("reducing-first");
-        let (mut account, _script) = long_four(
-            &dir,
-            LockMode::Refuse,
-            at_broker,
-            at_broker,
-            Bracket::none(),
-        );
-        if !at_broker {
-            let mut rules = LockRules::default();
-            rules.daily_loss.enabled = true;
-            rules.daily_loss.limit_points = Decimal::from(30);
-            rules.daily_loss.contract_margin_points = Decimal::ONE;
-            rules.daily_loss.final_contract_points = Decimal::ONE;
-            rules.auto_flatten.enabled = false;
-            let (_, lock) = account_under(&dir, rules);
-            account.set_trading_lock(lock);
-            account.set_lock_asset("LOCKX");
+    for (locked, why) in [
+        (LOCKED, "against the trading lock"),
+        (!LOCKED, "this entry carries no stop"),
+    ] {
+        for at_broker in [false, true] {
+            let name = format!("locked {locked} broker {at_broker}");
+            let dir = ScratchDir::new("reducing-first");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, locked, at_broker, Bracket::none());
+            if !locked {
+                under(&mut account, &dir, stop_rule(LockMode::Refuse));
+            }
+            rest(&mut account, 4, 95);
+            let _ = account.close_position();
+            shown(&mut account, print(2, 90));
+            let (end, words) = if at_broker {
+                let words = "order #2 (sell 4 @ 95) filled, and a sell position is open against";
+                (-4, words)
+            } else {
+                (0, "the trading lock cancels order #2 (sell 4 @ 95)")
+            };
+            assert_eq!(net(&account), Decimal::from(end), "{name}");
+            let toast = account.take_toast().unwrap_or_default();
+            assert!(toast.contains(words), "{name}: {toast}");
+            assert!(!at_broker || toast.contains(why), "{name}: {toast}");
+            shown(&mut account, print(3, 90));
+            assert_eq!(account.take_toast(), None, "{name}: said once");
         }
-        rest(&mut account, 4, 95);
+    }
+}
+
+/// #2758: the day is open, and the order's own terms decide.
+#[test]
+fn an_exit_left_resting_is_judged_as_the_entry_it_has_become() {
+    // The rules, whether it goes, and what is said.
+    let cases = [
+        (
+            "no stop",
+            stop_rule(LockMode::Refuse),
+            true,
+            Some(
+                "cancels order #2 (sell 4 @ 105), with nothing left to reduce: this entry carries no stop",
+            ),
+        ),
+        (
+            "no stop, only a warning",
+            stop_rule(LockMode::Warn),
+            false,
+            Some("lock warning - order #2 (sell 4 @ 105) has nothing left"),
+        ),
+        (
+            "too large",
+            at_most(3),
+            true,
+            Some("nothing left to reduce: a working order of 4 is not trimmed ("),
+        ),
+        ("the size allowed", at_most(4), false, None),
+        ("no rule", LockRules::default(), false, None),
+    ];
+    for (name, rules, goes, words) in cases {
+        for at_broker in [false, true] {
+            let name = format!("{name}, broker {at_broker}");
+            let dir = ScratchDir::new("reducing-judged");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+            under(&mut account, &dir, rules.clone());
+            rest(&mut account, 4, 105);
+            close(&mut account, 1);
+            shown(&mut account, print(2, 100));
+            assert_eq!(account.working_orders().len(), 1, "{name}: 3 are held");
+            let _ = account.take_toast();
+            close(&mut account, 3);
+            shown(&mut account, print(3, 100));
+            assert_eq!(account.working_orders().is_empty(), goes, "{name}");
+            let toast = account.take_toast().unwrap_or_default();
+            match words {
+                Some(words) => assert!(toast.contains(words), "{name}: {toast}"),
+                None => assert!(!toast.contains("nothing left"), "{name}: {toast}"),
+            }
+            shown(&mut account, print(4, 100));
+            assert_eq!(account.take_toast(), None, "{name}: said once");
+            shown(&mut account, print(5, 105));
+            let end = if goes { 0 } else { -4 };
+            assert_eq!(net(&account), Decimal::from(end), "{name}");
+        }
+    }
+}
+
+/// A reversal resting was allowed to open for what the position leaves of it: an
+/// exit that would take the position first is still judged beside it.
+#[test]
+fn an_exit_beside_a_resting_reversal_is_judged_with_it() {
+    for at_broker in [false, true] {
+        for (resting, goes) in [(8, false), (4, true)] {
+            let dir = ScratchDir::new("reducing-reversal");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+            under(&mut account, &dir, at_most(4));
+            rest(&mut account, resting, 110);
+            let stop = OrderIntent::stop(Side::Sell, Decimal::from(4), Decimal::from(95));
+            let went = account.try_place_intent(stop).is_ok();
+            assert_eq!(went, goes, "beside {resting}, broker {at_broker}");
+        }
+    }
+}
+
+/// Let go by its own terms, it goes once no entry does.
+#[test]
+fn an_exit_the_lock_left_resting_goes_when_the_day_is_locked() {
+    for at_broker in [false, true] {
+        let dir = ScratchDir::new("reducing-later");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+        let lock = under(&mut account, &dir, at_most(4));
+        rest(&mut account, 4, 105);
         let _ = account.close_position();
-        shown(&mut account, print(2, 90));
-        assert_eq!(net(&account), Decimal::from(-4), "one print took both");
-        let toast = account.take_toast().unwrap_or_default();
-        let words =
-            "order #2 (sell 4 @ 95) filled, and a sell position is open while no entries go";
-        assert!(toast.contains(words), "broker {at_broker}: {toast}");
-        shown(&mut account, print(3, 90));
-        assert_eq!(account.take_toast(), None, "said once");
+        shown(&mut account, print(2, 100));
+        assert_eq!(account.working_orders().len(), 1, "it may open");
+        lock.lock_now(account.lock_at()).expect("a date is told");
+        shown(&mut account, print(3, 100));
+        assert!(account.working_orders().is_empty(), "broker {at_broker}");
+    }
+}
+
+/// A print that takes the position and reaches the order opens nothing before
+/// the lock was asked; with no lock on it fills as it always did.
+#[test]
+fn one_print_past_the_close_and_the_exit_waits_for_the_lock_on_the_simulator() {
+    // The rules, and what is held after that print and after the next.
+    for (rules, held) in [
+        (stop_rule(LockMode::Refuse), [0, 0]),
+        (at_most(4), [0, -4]),
+        (LockRules::default(), [-4, -4]),
+    ] {
+        let dir = ScratchDir::new("reducing-same-print");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, false, Bracket::none());
+        under(&mut account, &dir, rules);
+        rest(&mut account, 4, 105);
+        let _ = account.close_position();
+        for (index, held) in held.into_iter().enumerate() {
+            account.on_trade(&print(2 + index as u64, 106));
+            assert_eq!(net(&account), Decimal::from(held), "print {index}");
+        }
+    }
+}
+
+/// A target and a stop placed by hand, each for the whole position: both go on a
+/// day no entry does, and the one left never opens.
+#[test]
+fn a_stop_and_a_target_by_hand_rest_beside_each_other_on_a_locked_day() {
+    for at_broker in [false, true] {
+        for hit in [111, 89] {
+            let name = format!("broker {at_broker}, {hit}");
+            let dir = ScratchDir::new("reducing-both");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, LOCKED, at_broker, Bracket::none());
+            rest(&mut account, 4, 110);
+            rest(&mut account, 4, 90);
+            shown(&mut account, print(2, hit));
+            assert_eq!(net(&account), Decimal::ZERO, "{name}");
+            assert!(account.working_orders().is_empty(), "{name}");
+            shown(&mut account, print(3, 200 - hit));
+            assert_eq!(net(&account), Decimal::ZERO, "{name}");
+        }
     }
 }
 

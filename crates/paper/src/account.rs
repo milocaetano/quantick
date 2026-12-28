@@ -947,14 +947,10 @@ impl PaperAccount {
                     order,
                     reason: quantick_trading::CancelReason::PositionClosed,
                 } => {
-                    if order.is_protective() {
-                        self.set_toast(format!(
-                            "{word} cancelled {}: the position it protected is closed",
-                            order.id
-                        ));
-                    } else {
-                        self.note_rest_cancelled(&order);
-                    }
+                    self.set_toast(format!(
+                        "{word} cancelled {}: the position it protected is closed",
+                        order.id
+                    ));
                 }
                 VenueEvent::Cancelled {
                     order,

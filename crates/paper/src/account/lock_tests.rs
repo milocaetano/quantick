@@ -480,14 +480,21 @@ fn a_ladders_stop_moved_farther_is_held_to_what_is_left_of_the_day() {
     }
 }
 
-/// Beside a ladder an opposite entry already working still counts.
+/// Beside a ladder an opposite market order on its way still counts; one resting
+/// is one more way out, judged once it has nothing left to reduce.
 #[test]
 fn beside_a_ladder_opposite_orders_go_for_what_they_leave_together() {
-    for (second, goes) in [(2, true), (3, false)] {
+    let doors: [(Send, i64, bool); 4] = [
+        (MARKET, 2, true),
+        (MARKET, 3, false),
+        (RESTING, 3, true),
+        (RESTING, 5, false),
+    ];
+    for (first, second, goes) in doors {
         let dir = ScratchDir::new("account-lock-ladder-together");
         let ladder = held_ladder(Side::Buy, 2, true);
         let mut account = four_held(&dir, LockMode::Refuse, Side::Buy, false, ladder);
-        assert!(RESTING(&mut account, Side::Sell, 2), "it only reduces");
+        assert!(first(&mut account, Side::Sell, 2), "it only reduces");
         assert_eq!(NAMED(&mut account, Side::Sell, second), goes, "{second}");
     }
 }

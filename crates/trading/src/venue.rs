@@ -91,8 +91,8 @@ pub trait TradingVenue {
     }
 
     /// From now on `orders`, and no others, may only reduce the position: one
-    /// reached fills for no more than is open and its rest is cancelled
-    /// ([`CancelReason::PositionClosed`](crate::CancelReason::PositionClosed)).
+    /// reached fills for no more than is open, and its rest goes on working at
+    /// what is left of its size.
     /// A venue whose orders fill elsewhere cannot promise it and ignores it.
     fn only_reduce(&mut self, orders: Vec<OrderId>) {
         let _ = orders;

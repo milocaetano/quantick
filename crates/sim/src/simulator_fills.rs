@@ -204,32 +204,38 @@ impl Simulator {
     }
 
     /// Execute a placed order: whole, or for what is open on the other side
-    /// when it may only reduce ([`Simulator::only_reduce`]).
+    /// when it may only reduce ([`Simulator::only_reduce`]). Answers what of it
+    /// goes on working.
     pub(super) fn fill_order_at(
         &mut self,
-        order: &Order,
+        order: Order,
         at: Decimal,
         print: &Trade,
         events: &mut Vec<VenueEvent>,
-    ) {
+    ) -> Option<Order> {
         if !self.only_reduce.contains(&order.id) {
-            return self.fill_entry_at(order, at, print, events);
+            self.fill_entry_at(&order, at, print, events);
+            return None;
         }
         let against = (self.book.position()).filter(|open| open.side != order.side);
-        let quantity = against.map_or(Decimal::ZERO, |open| open.quantity.min(order.quantity));
-        let part = |quantity| Order {
+        let Some(quantity) = against.map(|open| open.quantity.min(order.quantity)) else {
+            return Some(order);
+        };
+        let part = Order {
             quantity,
             ..order.clone()
         };
-        if quantity > Decimal::ZERO {
-            self.fill_entry_at(&part(quantity), at, print, events);
+        self.fill_entry_at(&part, at, print, events);
+        let rest = Order {
+            quantity: order.quantity - quantity,
+            bracket: order.bracket.cut(order.side, order.quantity, quantity),
+            ..order
+        };
+        if rest.quantity.is_zero() {
+            return None;
         }
-        if quantity < order.quantity {
-            events.push(VenueEvent::Cancelled {
-                order: part(order.quantity - quantity),
-                reason: CancelReason::PositionClosed,
-            });
-        }
+        events.push(VenueEvent::Updated(rest.clone()));
+        Some(rest)
     }
 
     /// Execute an entry order at `at` against the print that caused it,

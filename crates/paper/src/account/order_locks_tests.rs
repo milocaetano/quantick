@@ -489,6 +489,108 @@ fn a_trimmed_new_price_is_refused_and_told() {
     );
 }
 
+/// #2758: an exit still resting once the position is gone is asked about, once.
+#[test]
+fn an_exit_left_resting_asks_as_the_entry_it_has_become() {
+    for (said, stays) in [
+        (Ok(Answer::Pass), true),
+        (refuse(), false),
+        (trim(1), false),
+        (Err(Failure::Late), false),
+    ] {
+        let dir = ScratchDir::new("order-locks-left");
+        let mut account = long_two(&dir, LockRules::default());
+        let _ = account.cancel_order(working(&account));
+        let locks = beside(&mut account, said.clone());
+        let sell = OrderIntent::limit(Side::Sell, Decimal::TWO, Decimal::from(105));
+        account.try_place_intent(sell).expect("it only reduces");
+        let id = working(&account);
+        let _ = account.close_position();
+        // The same print takes the position and reaches the order.
+        account.on_trade(&print(2, 106));
+        assert_eq!(held(&account), 0, "{said:?}: it waits for the answer");
+        assert_eq!(account.working_orders().len(), usize::from(stays));
+        {
+            let asked = locks.asked.borrow();
+            assert_eq!(asked.len(), 1, "{said:?}");
+            assert_eq!(asked[0].1.kind, QuestionKind::Reprice(id));
+            let told = locks.told.borrow();
+            let sent = told.first().is_some_and(|(_, what)| what == "sent 2 0");
+            assert_eq!(sent, stays, "{said:?}: {told:?}");
+        }
+        account.on_trade(&print(3, 106));
+        assert_eq!(held(&account), if stays { -2 } else { 0 }, "{said:?}");
+        assert_eq!(locks.asked.borrow().len(), 1, "{said:?}: asked once");
+    }
+}
+
+/// Asked about beside a close on its way, it opens on the print of that close.
+#[test]
+fn an_order_beside_a_close_is_asked_about_once_and_fills_with_it() {
+    let dir = ScratchDir::new("order-locks-beside-close");
+    let mut account = long_two(&dir, LockRules::default());
+    let locks = beside(&mut account, Ok(Answer::Pass));
+    let _ = account.close_position();
+    let sell = OrderIntent::market(Side::Sell, Decimal::TWO);
+    account.try_place_intent(sell).expect("it may open");
+    account.on_trade(&print(2, 100));
+    assert_eq!(held(&account), -2);
+    account.on_trade(&print(3, 100));
+    assert_eq!(locks.asked.borrow().len(), 1);
+}
+
+/// #2758: a stop moved back within a profit risks nothing of the day, so the
+/// trading lock leaves it alone; the locks beside are asked.
+#[test]
+fn a_stop_moved_back_within_a_profit_asks_here_alone() {
+    let mut rules = LockRules::default();
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::ONE;
+    let one: Door = |account| {
+        let sent = account.set_position_bracket(Some(Decimal::from(105)), None);
+        sent.map(drop).map_err(|why| why.sentence)
+    };
+    let rung: Door = |account| {
+        let mut legs = account.working_orders().iter();
+        let stop = legs.find(|leg| leg.role == quantick_trading::OrderRole::StopLoss);
+        let id = stop.expect("a rung").id;
+        let went = !account.amend_order_price(id, Decimal::from(105)).is_empty();
+        toasted(account, went)
+    };
+    for (name, bracket, door) in [
+        ("one stop", stopped(90), one),
+        ("a rung", rungs(&[Some(90), Some(95)]), rung),
+    ] {
+        for said in [None, Some(Ok(Answer::Pass)), Some(refuse())] {
+            let dir = ScratchDir::new("order-locks-profit");
+            let (mut account, _) = account_under(&dir, LockRules::default());
+            let two = OrderIntent::market(Side::Buy, Decimal::TWO).with_bracket(bracket);
+            account.try_place_intent(two).expect("it goes");
+            account.on_trade(&print(1, 100));
+            account.on_trade(&print(2, 120));
+            let trailed = Some(Decimal::from(115));
+            let legs: Vec<_> = (account.working_orders().iter())
+                .filter(|leg| leg.role == quantick_trading::OrderRole::StopLoss)
+                .map(|leg| leg.id)
+                .collect();
+            if legs.is_empty() {
+                (account.set_position_bracket(trailed, None)).expect("closer");
+            }
+            for leg in legs {
+                let _ = account.amend_order_price(leg, Decimal::from(115));
+            }
+            let (_, lock) = account_under(&dir, rules.clone());
+            account.set_trading_lock(lock);
+            let locks = said.clone().map(|said| beside(&mut account, said));
+            let went = door(&mut account);
+            assert_eq!(went.is_ok(), said != Some(refuse()), "{name}: {went:?}");
+            if let Some(locks) = locks {
+                assert_eq!(locks.asked.borrow().len(), 1, "{name}");
+            }
+        }
+    }
+}
+
 /// Neither the close of a contract whose stop the price had passed when it
 /// filled, nor the one stop that then guards the rest, waits for a word here.
 #[test]

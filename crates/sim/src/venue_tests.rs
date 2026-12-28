@@ -198,12 +198,12 @@ fn what_queued_closes_take_off_is_never_more_than_is_open() {
     assert_eq!(sim.closing(), dec(0));
 }
 
-/// An order told to only reduce fills for what is open and drops the rest;
-/// any other fills whole.
+/// An order told to only reduce fills for what is open, and its rest goes on
+/// working; any other fills whole.
 #[test]
 fn an_order_that_may_only_reduce_never_opens() {
     // What is held at its price, whether it was told, and what is held after.
-    for (held, told, after, dropped) in [
+    for (held, told, after, left) in [
         (3, true, None, Some(1)),
         (4, true, None, None),
         (5, true, Some((Side::Buy, 1)), None),
@@ -226,14 +226,33 @@ fn an_order_that_may_only_reduce_never_opens() {
         let open = sim.position().map(|open| (open.side, open.quantity));
         let name = format!("held {held}, told {told}");
         assert_eq!(open, after.map(|(side, size)| (side, dec(size))), "{name}");
-        let rest = events.iter().find_map(|event| match event {
-            VenueEvent::Cancelled {
-                order,
-                reason: quantick_trading::CancelReason::PositionClosed,
-            } => Some(order.quantity),
-            _ => None,
-        });
-        assert_eq!(rest, dropped.map(dec), "{name}");
+        let rests: Vec<_> = sim.orders().iter().map(|order| order.quantity).collect();
+        assert_eq!(rests, Vec::from_iter(left.map(dec)), "{name}");
+        let cancelled = |event: &VenueEvent| matches!(event, VenueEvent::Cancelled { .. });
+        assert!(!events.iter().any(cancelled), "{name}");
+        // Told so no more, it fills as any order does.
+        TradingVenue::only_reduce(&mut sim, Vec::new());
+        sim.on_trade(&print_at(3, dec(106), 3));
         assert!(sim.orders().is_empty(), "{name}");
     }
+}
+
+/// A market order that may only reduce waits for the next print with its rest.
+#[test]
+fn a_market_order_that_may_only_reduce_keeps_its_rest_waiting() {
+    let mut sim = Simulator::new();
+    sim.seed(&print_at(0, dec(100), 0));
+    TradingVenue::submit(&mut sim, OrderIntent::market(Side::Buy, dec(3)));
+    sim.on_trade(&print_at(1, dec(100), 1));
+    TradingVenue::submit(&mut sim, OrderIntent::market(Side::Sell, dec(4)));
+    let mut waits = Vec::new();
+    TradingVenue::in_flight_entries(&sim, &mut waits);
+    TradingVenue::only_reduce(&mut sim, waits.clone());
+    sim.on_trade(&print_at(2, dec(100), 2));
+    assert!(sim.position().is_none());
+    let rest = TradingVenue::in_flight_entry(&sim, waits[0]).map(|order| order.quantity);
+    assert_eq!(rest, Some(dec(1)));
+    TradingVenue::cancel(&mut sim, waits[0]);
+    sim.on_trade(&print_at(3, dec(100), 3));
+    assert!(sim.position().is_none());
 }
