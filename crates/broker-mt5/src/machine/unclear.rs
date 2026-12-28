@@ -450,13 +450,10 @@ impl BrokerCore {
 
     /// The exit a second press of a flatten is: its close goes out at once.
     fn pressed_again(&self, hand: &TradeOrigin) -> WaitingExit {
-        WaitingExit {
-            orders: true,
-            by_hand: true,
-            hand: Some(hand.clone()),
-            unclear: true,
-            ..WaitingExit::pressed_at(self.silence.clock, Decimal::ZERO, self.reach())
-        }
+        let mut exit = WaitingExit::pressed_at(self.silence.clock, Decimal::ZERO, self.reach());
+        (exit.orders, exit.by_hand, exit.unclear) = (true, true, true);
+        exit.hand = Some(hand.clone());
+        exit
     }
 
     /// A second press is on its way: nothing of the first one follows it.
