@@ -73,6 +73,8 @@ struct Ex {
     last_deal: usize,
     /// The position last listed to the app.
     listed: Option<Pos>,
+    /// Which of `hist` was listed last: lists come in order.
+    at: usize,
 }
 
 impl Ex {
@@ -80,7 +82,7 @@ impl Ex {
         Self {
             bridge, now: 0, pos: Pos { net, ticket: 77, identity: 77, life: 1 }, lives: 1, tickets: 900, queue: vec![], deals: vec![], deals_sent: 0,
             ended: vec![], states: 0, hist: vec![], list_late: 0, deal_late: 0, wrong: 0, blind: 0, answers: VecDeque::new(), late: vec![],
-            logged_out: false, other: false, linked: true, watching: None, cache: BTreeMap::new(), inbox: VecDeque::new(), processes: 1, log: vec![], closes: vec![], crossed: 0, last_deal: 0, listed: None,
+            logged_out: false, other: false, linked: true, watching: None, cache: BTreeMap::new(), inbox: VecDeque::new(), processes: 1, log: vec![], closes: vec![], crossed: 0, last_deal: 0, listed: None, at: 0,
         }
     }
     fn ticket(&mut self) -> u64 { self.tickets += 1; self.tickets }
@@ -203,7 +205,8 @@ impl Ex {
                 "positions": [], "orders": [], "deals": [], "closed_orders": [], "own_elsewhere": []}));
             return;
         }
-        let p = self.hist[self.hist.len().saturating_sub(1 + self.list_late)];
+        self.at = self.at.max(self.hist.len().saturating_sub(1 + self.list_late));
+        let p = self.hist[self.at];
         let positions = if p.net == 0 || self.wrong > 0 { vec![] } else { vec![json!({
             "ticket": p.ticket, "identifier": p.identity, "side": if p.net > 0 { "buy" } else { "sell" }, "volume": p.net.abs().to_string(),
             "price_open": "10000", "sl": null, "tp": null, "magic": MAGIC, "time_msc": 0 })] };
@@ -557,11 +560,22 @@ impl S {
         self.press = None;
         self.states(14);
         self.x.fill_market();
+        if let Some(why) = self.a.entry_block() { self.bad("entries wait for an acknowledgement after a real close", why.to_owned()) }
         for _ in 0..2 { self.step(Op(23, 0, 0)); self.states(2); }
         if self.waits() { let why = format!("position proven {} shown {}", self.proven(), self.shown()); self.bad("P4 the exit waits for ever", why) }
         if NEW && unlisted_on_panel(&self.a) { self.bad("P4 the panel's word stays for ever", String::new()) }
         if let Some(why) = self.a.entry_block() { self.bad("BLOCKED entries for ever", why.to_owned()) }
         if self.sent[before..].iter().any(|s| s.starts_with("close") || s.starts_with("submit")) { self.bad("P4 something sent after the end", format!("{:?}", &self.sent[before..])) }
+        // A later position is nobody's to close.
+        if self.x.pos.net == 0 && !self.locked && self.a.entry_block().is_none() {
+            let from = self.sent.len();
+            self.place(OrderIntent::market(Side::Buy, d(2)));
+            for _ in 0..2 { self.states(1); self.x.fill_market(); }
+            self.states(6);
+            if self.sent[from..].iter().any(|s| s.starts_with("close")) { self.bad("OTHER the wait closed a position opened long after it", String::new()) }
+            if self.x.pos.net != 2 { self.bad("a later entry did not go or did not stay", format!("{}", self.x.pos.net)) }
+            if self.waits() { self.bad("P4 the exit waits beside a later position", String::new()) }
+        }
         if self.shown() != self.x.pos.net { self.bad("SHOWN wrong at the end", format!("{} of {}", self.shown(), self.x.pos.net)) }
     }
 }
