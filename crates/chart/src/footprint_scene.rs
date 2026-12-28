@@ -29,7 +29,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::flow_geometry::FlowRect;
-use crate::footprint_legend::{FootprintWords, LegendFacts};
+use crate::footprint_legend::{FootprintWords, LegendFacts, legend_text, warning_text};
 use crate::footprint_lod::typography::FootprintText;
 use crate::footprint_lod::{DetailLevel, GROUP_SNAP, height_to_split, with_poc_floor};
 use crate::footprint_projection::{
@@ -494,7 +494,7 @@ impl Legend {
             zones_dropped,
             debug,
         } = self;
-        FootprintWords::of(&LegendFacts {
+        let facts = LegendFacts {
             requested_style: frame.config.style.id(),
             drawn_style: style.id(),
             detailed_legend: style.detailed_legend(),
@@ -510,6 +510,10 @@ impl Legend {
             capped,
             zone_cap: zones_dropped.then_some(MAX_ZONE_MARKS),
             debug: debug.as_deref(),
-        })
+        };
+        FootprintWords {
+            legend: legend_text(&facts),
+            warning: warning_text(&facts),
+        }
     }
 }

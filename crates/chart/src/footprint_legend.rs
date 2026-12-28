@@ -53,16 +53,6 @@ pub struct FootprintWords {
     pub warning: Option<String>,
 }
 
-impl FootprintWords {
-    #[must_use]
-    pub fn of(facts: &LegendFacts<'_>) -> Self {
-        Self {
-            legend: legend_text(facts),
-            warning: warning_text(facts),
-        }
-    }
-}
-
 /// What the pane's warning mark says, a line per note, and only while the drawing
 /// leaves data out or is not the style asked for. The map hidden behind the bars is
 /// not here: with both layers on it always is, and a mark always lit says nothing.

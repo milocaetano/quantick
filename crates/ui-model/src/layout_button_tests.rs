@@ -27,8 +27,7 @@ fn rect(left: f32, top: f32, right: f32, bottom: f32) -> PixelRect {
 fn foot(wide: f32) -> Foot {
     Foot {
         pane: rect(10.0, 0.0, 10.0 + wide, 426.0),
-        plot: rect(10.0, 0.0, wide - 40.0, 300.0),
-        time: Some(rect(10.0, 400.0, wide - 20.0, 426.0)),
+        time: rect(10.0, 400.0, wide - 20.0, 426.0),
         free_to: wide - 20.0,
     }
 }
@@ -91,7 +90,8 @@ fn a_long_name_is_cut_and_a_narrow_pane_shows_the_icon() {
         );
     }
     let icon = button(foot(159.0), "Layout 1", 1.0);
-    assert_eq!((icon.name.as_ref(), icon.cut), (None, true));
+    assert_eq!(icon.name, None);
+    assert_eq!(icon.hover_text("Layout 1", "Layouts"), "Layout 1\nLayouts");
     assert_eq!(icon.rect[2] - icon.rect[0], 22.0);
     // Three letters are the least a cut name keeps.
     for free_to in 120..190 {
@@ -113,13 +113,13 @@ fn a_long_name_is_cut_and_a_narrow_pane_shows_the_icon() {
 #[test]
 fn the_name_leaves_the_live_chip_its_room() {
     let squeezed = |right: f32| Foot {
-        time: Some(rect(10.0, 400.0, right, 426.0)),
+        time: rect(10.0, 400.0, right, 426.0),
         free_to: right,
         ..foot(800.0)
     };
     for free_to in [140.0, 150.0, 170.0, 190.0] {
         let priced = Foot {
-            time: Some(rect(10.0, 400.0, 210.0, 426.0)),
+            time: rect(10.0, 400.0, 210.0, 426.0),
             ..squeezed(free_to)
         };
         for foot in [squeezed(free_to), priced] {
@@ -128,22 +128,13 @@ fn the_name_leaves_the_live_chip_its_room() {
             // What the button takes and the live chip end where the price began, so a
             // price that fitted keeps fitting.
             let taken = foot.pane.left + button.takes(foot.pane);
-            assert!(taken + 68.0 <= free_to + 1e-3, "{free_to}: {button:?}");
+            let live = LIVE_CHIP_WIDTH_PX + 2.0 * LIVE_CHIP_MARGIN_PX;
+            assert!(taken + live <= free_to + 1e-3, "{free_to}: {button:?}");
             assert!(end < taken);
         }
     }
     let closed = button(squeezed(10.0), "Layout 1", 1.0);
     assert_eq!(closed.name.as_deref(), Some("Layout 1"));
-}
-
-#[test]
-fn without_a_time_row_the_button_stands_in_the_plots_corner() {
-    let foot = Foot {
-        time: None,
-        ..foot(800.0)
-    };
-    let [left, top, _, bottom] = button(foot, "Layout 1", 1.0).rect;
-    assert_eq!([left, top, bottom], [14.0, 278.0, 296.0]);
 }
 
 /// It looks pressable with no pointer near: the plate has an edge that stands out of

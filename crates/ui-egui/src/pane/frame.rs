@@ -127,16 +127,13 @@ impl PaneFrame {
 
     /// What the layout button is placed by, once the pane was drawn.
     pub(crate) fn foot(&self) -> Option<Foot> {
-        let (time, pane) = (self.time_strip, self.area?);
+        let (time, pane) = (self.time_strip?, self.area?);
         let chip = self.last_price.as_ref().and_then(|last| last.chip.as_ref());
-        let free = |strip: PixelRect| {
-            RowChip::beside(chip, crate::scene_painter::flow_rect(strip.egui())).right
-        };
+        let free = RowChip::beside(chip, crate::scene_painter::flow_rect(time.egui()));
         Some(Foot {
             pane,
-            plot: self.chart_rect?,
             time,
-            free_to: time.map_or(pane.right, free),
+            free_to: free.right,
         })
     }
 }
