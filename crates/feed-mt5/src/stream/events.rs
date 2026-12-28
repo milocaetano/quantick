@@ -197,6 +197,13 @@ pub enum Mt5Error {
         /// The OS error text.
         message: String,
     },
+    /// The listen address is not this machine's alone, so nothing was opened:
+    /// the bridge feeds prices from this machine only.
+    #[error("will not listen on {addr} for the MT5 bridge: only a loopback address is accepted")]
+    NotThisMachine {
+        /// The address refused.
+        addr: String,
+    },
 }
 
 /// Why one bridge connection ended.

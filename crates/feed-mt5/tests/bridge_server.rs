@@ -12,8 +12,8 @@ use tokio::sync::mpsc;
 
 use quantick_engine::Side;
 use quantick_feed_mt5::{
-    BookCaptureSwitch, HistoryPager, Mt5Event, Mt5Status, ServerConfig, SideMode, TapeKind,
-    run_bridge_server,
+    BookCaptureSwitch, HistoryPager, Mt5Error, Mt5Event, Mt5Status, ServerConfig, SideMode,
+    TapeKind, run_bridge_server,
 };
 use quantick_orderbook::{DepthEvent, DepthStatus};
 
@@ -1569,5 +1569,44 @@ async fn a_redial_behind_a_backlog_is_still_the_next_session() {
             Mt5Event::SessionBusy { .. } => panic!("refused as busy"),
             _ => {}
         }
+    }
+}
+
+#[tokio::test]
+async fn only_this_machines_addresses_are_listened_on() {
+    for addr in [
+        "127.0.0.1:0",
+        "127.5.0.1:0",
+        "[::1]:0",
+        "::1:0",
+        "localhost:0",
+    ] {
+        let mut config = test_config("WIN$N");
+        config.listen_addr = addr.to_owned();
+        let (bound, _events) = start_server_from(config).await;
+        let bound: std::net::SocketAddr = bound.parse().expect("an address");
+        assert!(bound.ip().is_loopback(), "{addr} bound {bound}");
+        if addr.starts_with("localhost") {
+            assert!(bound.is_ipv4(), "the address an EA dials: {bound}");
+        }
+        tokio::net::TcpStream::connect(bound).await.expect(addr);
+    }
+    for addr in [
+        "0.0.0.0:0",
+        "[::]:0",
+        "192.0.2.1:0",
+        "10.0.0.1:0",
+        "no-such-host.invalid:0",
+    ] {
+        let mut config = test_config("WIN$N");
+        config.listen_addr = addr.to_owned();
+        let (tx, _rx) = mpsc::channel(4);
+        let ended = tokio::time::timeout(Duration::from_secs(30), run_bridge_server(config, tx));
+        assert_eq!(
+            ended.await.expect(addr),
+            Err(Mt5Error::NotThisMachine {
+                addr: addr.to_owned()
+            })
+        );
     }
 }
