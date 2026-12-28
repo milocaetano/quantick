@@ -521,10 +521,13 @@ type DayClose = {
 /** One order about to be sent, read-only. */
 type Ask = {
   /**
-   * `"entry"`: a new order. `"reprice"`: a resting order given another price.
-   * `"position_stop"` and `"order_stop"`: the stop of the open position, or of
-   * a resting order, moved away or taken off; these cannot be trimmed. Not
-   * every move is asked about: `trade.lock.script.count` says which are not.
+   * `"entry"`: a new order. `"reprice"`: a resting order given another price, or
+   * an exit still resting once the position it reduced is gone, cancelled if
+   * refused. `"position_stop"` and `"order_stop"`: the stop of the open position,
+   * or of a resting order, moved away or taken off; these cannot be trimmed.
+   * `"order_stop"` can also be a first stop farther than the one its fill would
+   * replace. Not every move is asked about: `trade.lock.script.count` says which
+   * are not.
    */
   readonly kind: "entry" | "reprice" | "position_stop" | "order_stop";
   readonly symbol: string;

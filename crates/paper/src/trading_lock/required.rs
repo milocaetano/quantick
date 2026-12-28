@@ -510,6 +510,13 @@ impl TradingLock {
     }
 }
 
+impl super::LockHandle {
+    /// Whether a lock should be on now, by any rule or for the day.
+    pub(crate) fn should_be_on(&self) -> bool {
+        self.0.borrow().should_be_on()
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 impl super::LockHandle {
     /// Let `gate` answer in the lock's place, to see what a failure does.

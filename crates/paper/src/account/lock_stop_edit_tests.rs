@@ -165,6 +165,60 @@ fn a_held_stop_gets_the_same_answer_at_any_price() {
     }
 }
 
+/// #2758: what a ladder risks is what its contracts risk together, not what its
+/// farthest stop does: 80 of the 100 left at first, 2 at 10 points and 2 at 30.
+#[test]
+fn a_ladders_nearer_stop_moved_away_is_judged_by_the_whole_risk() {
+    type Edit = fn(&mut PaperAccount, Side, i64) -> bool;
+    let whole: Edit = |account, side, stop| {
+        let stop = Some(at(side, stop));
+        account.set_position_bracket(stop, None).is_ok()
+    };
+    let rung: Edit = |account, side, stop| {
+        let mut legs = account.working_orders().iter();
+        let near = legs.find(|leg| leg.price == Some(at(side, 990)));
+        let id = near.expect("the nearer stop").id;
+        !account.amend_order_price(id, at(side, stop)).is_empty()
+    };
+    let resting: Edit = |account, side, stop| {
+        let id = account.working_orders()[0].id;
+        let bracket = Bracket::whole(Some(at(side, stop)), None);
+        account.set_order_bracket(id, bracket).is_ok()
+    };
+    let rows = [
+        ("one stop for all", whole, 976, true),
+        ("one stop for all", whole, 972, false),
+        ("the nearer rung", rung, 980, true),
+        ("the nearer rung", rung, 979, false),
+        ("one stop for all of an order", resting, 976, true),
+        ("one stop for all of an order", resting, 972, false),
+    ];
+    for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
+        let &(name, edit, stop, goes) = row;
+        let name = format!("{side:?}, {name} to {stop}");
+        let dir = ScratchDir::new("account-lock-whole-risk");
+        let (mut account, _) = account_under(&dir, LockRules::default());
+        account.on_trade(&print(1, level(side, 1001)));
+        let part = |stop| quantick_trading::ExitPart {
+            quantity: Some(Decimal::TWO),
+            stop_loss: Some(at(side, stop)),
+            take_profit: None,
+        };
+        let ladder = Bracket::ladder(&[part(990), part(970)]).expect("two rungs");
+        let four = OrderIntent::limit(side, Decimal::from(4), at(side, 1000));
+        let sent = account.try_place_intent(four.with_bracket(ladder));
+        assert!(sent.is_ok(), "{name}");
+        if !name.contains("of an order") {
+            account.on_trade(&print(2, 1000));
+        }
+        let mut rules = forty_left();
+        rules.daily_loss.limit_points = Decimal::from(98);
+        let (_, lock) = account_under(&dir, rules);
+        account.set_trading_lock(lock);
+        assert_eq!(edit(&mut account, side, stop), goes, "{name}");
+    }
+}
+
 /// A ladder with one bare part, given to an add: beside a whole stop, which
 /// stays and covers all, it goes; over a ladder, which it would replace, it is
 /// refused in words that say why.

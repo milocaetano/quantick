@@ -3,8 +3,10 @@
 //!
 //! Contract:
 //! - **After the trading lock, and only where it was asked** (`account/lock.rs`):
-//!   an order that opens or grows a position at the size it let go, and a stop
-//!   moved away or taken off. Closing, reducing, cancelling, tightening a stop,
+//!   an order that opens or grows a position at the size it let go, an exit left
+//!   resting without a position to reduce (`account/reducing.rs`), and a stop
+//!   moved away or taken off; here alone also one of the position moved away
+//!   within a profit. Closing, reducing, cancelling, tightening a stop,
 //!   flattening and the kill switch never reach this door, whatever stands
 //!   behind it. Capture orders and the scripted demo ask no lock at all.
 //! - **The order's terms are the ones of [`crate::plugin_api`]**: the same
@@ -88,7 +90,7 @@ pub(super) struct AskedEntry<'a> {
     pub flat_only: bool,
 }
 
-/// A stop about to be moved away or taken off, as the trading lock measured it.
+/// A stop about to be moved away or taken off, as the trading lock measures it.
 #[derive(Clone, Copy)]
 pub(super) struct LooserStop<'a> {
     pub kind: QuestionKind,
@@ -110,7 +112,7 @@ impl PaperAccount {
     }
 
     /// The locks to ask about an order on this account's route now.
-    fn locks_beside(&self) -> Option<&Rc<dyn OrderLocks>> {
+    pub(super) fn locks_beside(&self) -> Option<&Rc<dyn OrderLocks>> {
         let locks = self.order_locks.locks.as_ref()?;
         locks.asks(self.route_kind()).then_some(locks)
     }
@@ -174,8 +176,8 @@ impl PaperAccount {
     }
 
     /// A working order goes whole or not at all: `admit`, or the refusal of one
-    /// that was trimmed.
-    pub(super) fn untrimmed(&self, admit: Admit) -> LockGate {
+    /// that was trimmed, with what to do `instead`.
+    pub(super) fn untrimmed(&self, admit: Admit, instead: &str) -> LockGate {
         let whole = admit.quantity + admit.cut;
         let Some(note) = admit.note.as_ref().filter(|_| !admit.cut.is_zero()) else {
             return Ok(admit);
@@ -183,8 +185,7 @@ impl PaperAccount {
         let refusal = Reason {
             rule: note.rule,
             sentence: format!(
-                "a working order of {} is not trimmed - cancel it and place the size \
-                 allowed ({})",
+                "a working order of {} is not trimmed{instead} ({})",
                 quantick_engine::display::display_decimal(whole),
                 note.sentence,
             ),

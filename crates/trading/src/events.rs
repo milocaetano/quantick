@@ -32,8 +32,7 @@ pub enum CancelReason {
     OcoFilled,
     /// The position this leg protected is gone - taken by another part, by
     /// a hand close, or reversed by an opposite entry. Protection never
-    /// outlives what it protects. Also the rest of a placed order that may
-    /// only reduce ([`TradingVenue::only_reduce`](crate::TradingVenue::only_reduce)).
+    /// outlives what it protects.
     PositionClosed,
     /// The trader replaced the protection wholesale: a new bracket, or a
     /// bracketed entry averaging into the same position.

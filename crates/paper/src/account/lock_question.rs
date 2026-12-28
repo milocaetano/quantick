@@ -6,12 +6,12 @@
 //! Its facts are copied before the order is sent and it is queued after, so
 //! nothing here delays, changes or refuses an order; what the order is answered
 //! is not part of it, so one refused after the lock let it go has left one too.
-//! A bracket's stop is farther away when its farthest one is, on the side that
-//! loses, or when a part is left without one, as the lock measures it; a
-//! ladder's own stop dragged by its price, when it is itself. One trailed past
-//! the entry and moved back short of it is not.
+//! A working order's stop is farther away when its farthest one is, when its
+//! stops risk more together or when a part is left without one, as the lock
+//! measures it; the position's, when any contract's is, within a profit too.
 //! A close, a cancel (of a ladder's own stop too), a tighter stop and an order
-//! that only reduces leave none; while a close is on its way or the venue is not
+//! that only reduces leave none; one still working when the position it reduced
+//! is gone leaves one then, if the lock lets it stay. While a close is on its way or the venue is not
 //! known, an opposite order may open, and asks; one that fills only while flat
 //! always does. A fact the account does not know
 //! carries its reason ([`Unknown`]), never a zero or an empty list. Off until
@@ -58,7 +58,7 @@ pub enum Unknown {
 pub enum QuestionKind {
     /// A new order.
     Entry,
-    /// This working order given a price.
+    /// This working order given a price, or left without the position it reduced.
     Reprice(OrderId),
     /// The stop of the open position or of a working entry moved away or
     /// removed; or the order is a ladder's own stop, found in
@@ -233,7 +233,7 @@ impl PaperAccount {
         questions.waiting.push_back(question.clone());
     }
 
-    /// Whether `quantity` on `side` leaves contracts open once the entries
+    /// Whether `quantity` on `side` leaves contracts open once the market orders
     /// ahead of it filled. A position not known as it stands now, or with a
     /// close or an order in doubt on its way, may be gone, so then it does.
     fn leaves_contracts_open(&self, kind: QuestionKind, side: Side, quantity: Decimal) -> bool {
@@ -244,7 +244,7 @@ impl PaperAccount {
             }
             QuestionKind::StopLoosened(BracketTarget::Position) => return true,
         };
-        let entries = self.pending(side, except);
+        let entries = self.leaving(side, except);
         let known = (self.venue().position())
             .filter(|_| self.orders_read().is_ok() && self.closes_in_flight() == 0);
         quantity > Decimal::ZERO

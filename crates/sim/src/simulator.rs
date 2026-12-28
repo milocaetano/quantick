@@ -210,7 +210,9 @@ impl Simulator {
             match action {
                 QueuedAction::Entry(order) => {
                     let at = self.book.costs().slipped(order.side, price);
-                    self.fill_order_at(&order, at, trade, &mut events);
+                    if let Some(rest) = self.fill_order_at(*order, at, trade, &mut events) {
+                        self.queue.push(QueuedAction::Entry(Box::new(rest)));
+                    }
                 }
                 QueuedAction::Close(reason) => {
                     if let Some(side) = self.book.position().map(|open| open.side.opposite()) {
@@ -284,7 +286,7 @@ impl Simulator {
                         reason: CancelReason::AccountOccupied,
                     });
                 }
-                Some(at) => self.fill_order_at(&order, at, trade, &mut events),
+                Some(at) => kept.extend(self.fill_order_at(order, at, trade, &mut events)),
                 None => kept.push(order),
             }
         }
