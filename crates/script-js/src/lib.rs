@@ -25,7 +25,8 @@
 //!   the call with `OutOfTime`. A builtin does not poll, so one that
 //!   allocates as it runs, such as `join`, ends at its next large
 //!   allocation; one that does not, such as a long search, runs to its end,
-//!   so the shell runtime pairs the check with a thread and a deadline.
+//!   so the shell runtime pairs the check with a thread and a deadline. A
+//!   stop asked for while the engine itself is built holds once it is.
 //! - Values cross as JSON text, through `JSON.parse` and `JSON.stringify`.
 //! - A thrown or syntax error's lines are read off the exception's stack:
 //!   the frames in the loaded source, whose file QuickJS names `eval_script`.
@@ -101,7 +102,11 @@ impl QuickJs {
                 lines: vec![usize::try_from(found.line).unwrap_or(usize::MAX)],
             });
         }
-        let fuel = Fuel::new(Rc::new(stop));
+        // A refused allocation ends the process while QuickJS builds its own
+        // objects, which is bounded work: a stop waits until they are there.
+        let built = Rc::new(Cell::new(false));
+        let ready = Rc::clone(&built);
+        let fuel = Fuel::new(Rc::new(move || ready.get() && stop()));
         let runtime = Runtime::new_with_alloc(Stoppable(fuel.clone()))
             .map_err(|_| ScriptFault::OutOfMemory)?;
         runtime.set_memory_limit(limits.memory_bytes);
@@ -118,7 +123,11 @@ impl QuickJs {
             Promise,
         )>(&runtime)
         .map_err(|_| ScriptFault::OutOfMemory)?;
+        built.set(true);
         fuel.refill(limits.fuel);
+        if fuel.halted() {
+            return Err(ScriptFault::OutOfTime { measured: None });
+        }
         context.with(|ctx| {
             ctx.eval::<(), _>(REMOVED_GLOBALS)
                 .and_then(|()| ctx.eval::<(), _>(source))

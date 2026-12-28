@@ -3855,6 +3855,8 @@ dependencies = [
  "rust_decimal",
  "schemars",
  "serde",
+ "serde_json",
+ "sha2",
  "thiserror 2.0.19",
  "toml 0.8.20",
  "tracing",

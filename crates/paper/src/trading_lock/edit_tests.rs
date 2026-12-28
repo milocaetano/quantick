@@ -551,3 +551,28 @@ fn before_any_date_an_agent_may_tighten_but_not_loosen_the_first_days_rules() {
         assert_eq!(lock.report().rules, strict, "{name}");
     }
 }
+
+#[test]
+fn an_edit_is_todays_only_on_a_dated_quiet_day_with_a_seat() {
+    let lock = LockHandle::new(TradingLock::new(profile(), None));
+    assert_eq!(lock.edit_day(), EditDay::default(), "no date is told");
+    lock.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
+    let date = Some("2026-12-03".to_owned());
+    let day = |takes_edits| EditDay {
+        date: date.clone(),
+        takes_edits,
+    };
+    assert_eq!(lock.edit_day(), day(false), "nobody told what it holds");
+    let _seat = seated(&lock, Seat::Flat);
+    assert_eq!(lock.edit_day(), day(true));
+    let market = RouteAsset {
+        route: Route::Sim,
+        asset: "WIN",
+    };
+    lock.lock_now(market).expect("a date is told");
+    assert_eq!(lock.edit_day(), day(false), "locked");
+    lock.tell(OPEN_MS, tomorrow(), ClockTime::hm(9, 0));
+    let next = lock.edit_day();
+    assert_eq!(next.date.as_deref(), Some("2026-12-04"));
+    assert!(next.takes_edits, "the next date is open again");
+}

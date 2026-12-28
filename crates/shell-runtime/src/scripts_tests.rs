@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_indicators::javascript::LIMITS;
@@ -6,7 +7,8 @@ use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, TimeSpent};
 use serde_json::{Value, json};
 
 use super::{
-    DEADLINE, MAX_CALL_DEADLINE, MAX_STUCK, STOP_GRACE, Stopping, StoppingThread, script_runtime,
+    DEADLINE, LOCKS, MAX_CALL_DEADLINE, MAX_STUCK, RUNNING, STOP_GRACE, Stopping, StoppingThread,
+    script_runtime,
 };
 
 /// A runaway every branch of which is a long builtin: fuel alone let it run
@@ -41,6 +43,30 @@ fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
         time,
         "a script that missed stays out of time"
     );
+}
+
+/// The thread goes on to the call queued behind the load: unless it is told to
+/// stop, that call has nobody to end it.
+#[test]
+fn a_load_that_ended_too_late_and_one_dropped_early_leave_no_thread_unwatched() {
+    let source = format!("function spin() {{ {JOINS} }} // this test's own");
+    let before = Instant::now();
+    let mut late = LOCKS.start(&source, LIMITS).expect("a thread");
+    let answer = late.answers.recv_timeout(Duration::from_secs(60));
+    let (outbox, answers) = std::sync::mpsc::channel();
+    outbox
+        .send(answer.expect("it loads"))
+        .expect("this end reads");
+    late.answers = answers;
+    late.send("spin", Value::Null, LIMITS.fuel).expect("queued");
+    let fault = late.loaded(Some(before));
+    assert!(matches!(fault, Err(ScriptFault::Late)), "{fault:?}");
+    let told = |state: &AtomicU8| state.load(Ordering::SeqCst) != RUNNING;
+    assert!(told(&late.state), "the runaway behind the load");
+    let dropped = LOCKS.start(&source, LIMITS).expect("a thread");
+    let state = Arc::clone(&dropped.state);
+    drop(dropped);
+    assert!(told(&state), "the load nobody waits for");
 }
 
 /// A call given n loads' fuel, such as a batch of n bars, gets n deadlines
