@@ -11,7 +11,7 @@ use quantick_chart::pane_header::{PaneHeader, PaneIdentity};
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_workspace::canvas::{
     CanvasRect, FloatHost, PaneKind, PaneSlot, SeamAddress, SeamDrag, SeenWindow, SplitAxis,
-    slot_seat, strip_label, tree_bands, tree_rails, tree_seams,
+    seams_to_press, slot_seat, strip_label, tree_bands, tree_rails,
 };
 use smallvec::SmallVec;
 
@@ -166,7 +166,7 @@ pub(super) fn draw_tree_seams(
     let id = |seam: &SeamAddress| egui::Id::unique(("tree_seam", tab_id, seam));
     let rails = tree_rails(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX);
     let strips = super::closed_axes(tab);
-    for seam in tree_seams(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX) {
+    for seam in seams_to_press(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX) {
         if !seam.is_line() {
             continue;
         }

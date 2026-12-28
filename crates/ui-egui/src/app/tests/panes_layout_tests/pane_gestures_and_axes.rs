@@ -426,7 +426,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
 
 /// A closed axis that ends at the split answers on every pixel of its strip: a
 /// drag off it and a double click open it, and the split stays where it is. The
-/// split still moves from its line and from its far margin. The two painters of
+/// split still moves from its whole band, the time row's too. The two painters of
 /// a split agree, and none of it gives an armed ticket an order.
 #[test]
 fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves() {
@@ -477,7 +477,7 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
             assert!(is_open(&app), "{preset}: a double click at {into} opens it");
             assert_eq!(close(&mut app), strip, "{preset}: the split stood");
         }
-        for past in [0.5, 6.0] {
+        for (past, y) in [(0.5, y), (CANVAS_DIVIDER_PX - 0.5, strip.bottom() + 5.0)] {
             let from = close(&mut app);
             let press = egui::pos2(from.right() + past, y);
             // The hand gets there before it presses.

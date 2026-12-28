@@ -23,6 +23,8 @@ pub const HANDLE_SHORT_PX: (f32, f32) = (14.0, 20.0);
 pub const HANDLE_OUTLINE_PX: f32 = 1.0;
 /// The gap a handle between two panes cuts in their line at its ends.
 pub const HANDLE_GAP_PX: f32 = 2.0;
+/// The line painted along the canvas's edge, where no divider stands.
+const EDGE_LINE_PX: f32 = 1.0;
 /// The stretch of line a lit handle needs.
 const LIT_ROOM_PX: f32 = HANDLE_LIT_PX.1 + 2.0 * HANDLE_GAP_PX;
 
@@ -87,8 +89,8 @@ pub struct RailHandle {
 /// What is drawn beside the lines of a canvas, for [`Rail::stand`].
 #[derive(Clone, Debug, Default)]
 pub struct Beside {
-    /// The focused pane's band and the width of the outline inside it.
-    pub focus: Option<(CanvasRect, f32)>,
+    /// The focused pane's band, outlined inside it.
+    pub focus: Option<CanvasRect>,
     /// Pane headers and other handles.
     pub taken: Vec<CanvasRect>,
     /// The order flow's band.
@@ -179,13 +181,12 @@ impl Rail {
     /// Where it stands on `canvas` among what is drawn `beside` it. On an edge
     /// its line is the canvas's outermost pixels, but over a row of layout tabs
     /// at the bottom the tabs' own top. More than one pane folded to the right
-    /// writes a count, and stands off the prices. Between two panes it covers
-    /// the focus outline along with the divider.
+    /// writes a count, and stands off the prices.
     #[must_use]
     pub fn stand(&self, canvas: CanvasRect, beside: &Beside) -> RailStand {
         let (mut rail, mut line) = (self.clone(), None);
         let edge = self.edge(canvas);
-        let outlined = |at: CanvasRect, (focus, _): (CanvasRect, f32)| {
+        let outlined = |at: CanvasRect, focus: CanvasRect| {
             let (at, focus) = (self.upright(at), self.upright(focus));
             at.x >= focus.x && at.right() <= focus.right()
         };
@@ -220,9 +221,9 @@ impl Rail {
         }
         if let Some(edge) = edge {
             let area = self.upright(canvas);
-            let at = [area.x, area.right() - CANVAS_DIVIDER_PX][edge];
+            let at = [area.x, area.right() - EDGE_LINE_PX][edge];
             let own = self.upright(self.line);
-            rail.line = self.upright(CanvasRect::new(at, own.y, CANVAS_DIVIDER_PX, own.h));
+            rail.line = self.upright(CanvasRect::new(at, own.y, EDGE_LINE_PX, own.h));
             let bare = beside.focus.is_none_or(|focus| !outlined(rail.line, focus));
             line = bare.then_some(rail.line);
         }
@@ -235,19 +236,6 @@ impl Rail {
             }
         }
         let area = rail.stretch(canvas, &taken);
-        if let (None, Some((focus, width))) = (edge, beside.focus) {
-            let mut at = self.upright(self.line);
-            let (focus, area) = (self.upright(focus), self.upright(area));
-            let middle = area.y + area.h / 2.0;
-            let along = (focus.y..focus.bottom()).contains(&middle);
-            let before = along && (focus.right() - at.x).abs() < 1.0;
-            let after = along && (focus.x - at.right()).abs() < 1.0;
-            if before || after {
-                at.w += width;
-                at.x -= if before { width } else { 0.0 };
-            }
-            rail.line = self.upright(at);
-        }
         let area = rail.clear_of(area, &beside.closed);
         let middle = area.x + area.w / 2.0;
         let on_flow = self.flat
@@ -335,8 +323,8 @@ impl Rail {
         let radius = if panes > 1 { 4.0 } else { thick / 2.0 };
         let thin = thick.min(area.w - 2.0 * rim).max(0.0);
         let x = match edge {
-            Some(0) => area.x + CANVAS_DIVIDER_PX,
-            Some(_) => area.right() - CANVAS_DIVIDER_PX - thin,
+            Some(0) => area.x + EDGE_LINE_PX,
+            Some(_) => area.right() - EDGE_LINE_PX - thin,
             None => (line.x + (line.w - thin) / 2.0)
                 .max(area.x + rim)
                 .min(area.right() - rim - thin),

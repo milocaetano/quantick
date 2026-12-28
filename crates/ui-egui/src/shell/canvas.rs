@@ -996,7 +996,7 @@ pub(crate) fn rail_stand(
     canvas: egui::Rect,
 ) -> RailStand {
     let mut beside = Beside {
-        focus: focus_band(tab).map(|band| (model_rect(band), FOCUS_FRAME_PX)),
+        focus: focus_band(tab).map(model_rect),
         closed: closed_axes(tab).into_vec(),
         ..Beside::default()
     };
@@ -1060,9 +1060,9 @@ fn draw_canvas_divider(
 
 /// The line between two panes at `at`, where one is `shown`.
 fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
-    if let Some(prim) = canvas_chrome_scene::divider(boxed(at), shown) {
+    if let Some(prims) = canvas_chrome_scene::divider(boxed(at), shown) {
         let palette = theme::get(ui.ctx());
-        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
 }
 

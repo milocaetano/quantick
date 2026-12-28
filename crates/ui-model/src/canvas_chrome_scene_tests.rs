@@ -16,8 +16,21 @@ fn surface_fill_and_divider_emit_sharp_rects() {
         &["rect 0,0 400,300 r0 FlowSurface*1"],
     );
     assert_eq!(divider([100.0, 0.0, 101.0, 300.0], false), None);
-    let shown = divider([100.0, 0.0, 101.0, 300.0], true).expect("visible divider");
-    assert_golden(&[shown], &["rect 100,0 101,300 r0 Border*1"]);
+    let shown = |band| divider(band, true).expect("visible divider");
+    assert_golden(
+        &shown([100.0, 0.0, 106.0, 300.0]),
+        &[
+            "rect 100,0 106,300 r0 Chrome*1",
+            "rect 100,0 101,300 r0 Border*1",
+        ],
+    );
+    assert_golden(
+        &shown([0.0, 100.0, 300.0, 106.0]),
+        &[
+            "rect 0,100 300,106 r0 Chrome*1",
+            "rect 0,100 300,101 r0 Border*1",
+        ],
+    );
 }
 
 #[test]
