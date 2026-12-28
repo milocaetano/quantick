@@ -74,9 +74,10 @@ fn one(answer: &Result<LockAnswer, JsError>) -> Value {
         Ok(LockAnswer::Trim { quantity, reason }) => {
             json!({ "says": "trim", "quantity": quantity.normalize().to_string(), "reason": reason })
         }
-        Ok(LockAnswer::Refuse(reason, asks)) => {
-            with_question(json!({ "says": "refuse", "reason": reason }), asks.as_deref())
-        }
+        Ok(LockAnswer::Refuse(reason, asks)) => with_question(
+            json!({ "says": "refuse", "reason": reason }),
+            asks.as_deref(),
+        ),
         Err(fault) => json!({ "says": "fault", "code": fault.code, "reason": fault.to_string() }),
     }
 }

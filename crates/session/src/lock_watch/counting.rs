@@ -45,9 +45,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quantick_indicators::InputValue;
-use quantick_indicators::javascript::{
-    JsError, LockAnswer, LockAsk, LockDeclaration, LockReply,
-};
+use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclaration, LockReply};
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::plugin_api::notices::YesNo;

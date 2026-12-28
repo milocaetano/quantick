@@ -44,7 +44,7 @@ pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bo
     });
     let [yes, no] = shown.inner;
     let (now, down) = ctx.input(|i| (i.time, i.pointer.any_down()));
-    let over = yes.contains_pointer() || no.contains_pointer();
+    let over = laid.is_over(around.pointer);
     let mut guard: PressGuard = ctx.data(|data| data.get_temp(id)).unwrap_or_default();
     let admits = guard.admits(&asks.id, card.min.into(), now, over, down);
     ctx.data_mut(|data| data.insert_temp(id, guard));

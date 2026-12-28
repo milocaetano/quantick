@@ -502,7 +502,8 @@ type LockAnswer =
 
 /**
  * One question with two buttons, on the strip below the sentence beside it. The
- * order is already decided: no answer sends it, and no answer in time is a no.
+ * order is already decided and neither button sends it. Left alone, the question
+ * goes and changes nothing, as a no does; `ask.answers` tells the two apart.
  *
  *   return {
  *     refuse: "three losses in a row",
@@ -512,9 +513,10 @@ type LockAnswer =
  *
  * A yes only takes something away: `pause`, no new entries for that many minutes,
  * 1 to 240, or `lockDay`, none until the next session date. Both hold on the
- * simulator alone, for this market's asset, also after a restart; closing and
- * reducing still go, and nothing ends them sooner. A pause ends with the day too,
- * and runs on the market's time while a recording plays.
+ * simulator alone, also when the chart is on a broker, for this market's asset,
+ * and stand after a restart; closing and reducing still go, and nothing ends them
+ * sooner. A pause ends with the day too, and runs on the market's time while a
+ * recording plays.
  *
  * It is asked when its lock counts and its sentence is the one shown: of several
  * locks that refuse, the first one's; of several that warn, the first that asks.
@@ -646,8 +648,8 @@ type Ask = {
     readonly closes: Known<readonly DayClose[]>;
   }>;
   /**
-   * What the trader answered this lock's own questions today, oldest first, since
-   * quantick started: the last 20. `"none"` is no answer in time. `time` is
+   * What the trader answered this lock's own questions on `day.date`, oldest first,
+   * since quantick started: the last 20. `"none"` is no answer in time. `time` is
    * written as `clock` is. Not to ask again after a no:
    * `ask.answers.some((a) => a.id === "pause" && a.answer === "no")`.
    */

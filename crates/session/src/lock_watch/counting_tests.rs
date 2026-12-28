@@ -98,7 +98,10 @@ impl Script for Lock {
                 let close = &input["ask"]["bars"]["1m"][0]["close"];
                 Ok(json!(["warn", format!("close {close}")]))
             }
-            Some("answers") => Ok(json!(["warn", format!("told {}", input["ask"]["answers"])])),
+            Some("answers") => {
+                let told = format!("told {}", input["ask"]["answers"]);
+                Ok(asking_that("warn", &told, "pause"))
+            }
             Some("most") => Ok(json!(["warn", format!("most {}", input["inputs"]["Most"])])),
             _ => Ok(self.0["says"].clone()),
         }
@@ -895,11 +898,15 @@ fn a_refused_press_answers_why_and_is_said_on_the_strip_or_from_a_hidden_chart_a
 
 /// `says` with the pause question named `id` beside it.
 fn asking(says: &str, id: &str) -> Value {
+    asking_that(says, "three losses", id)
+}
+
+fn asking_that(says: &str, sentence: &str, id: &str) -> Value {
     let question = json!({
         "id": id, "text": "Pause for 15 minutes?", "seconds": 10,
         "yes": "Pause", "no": "Not now", "onYes": { "pause": 15 },
     });
-    json!([says, "three losses", question])
+    json!([says, sentence, question])
 }
 
 /// Settle the strip of `paper`, `after` seconds from `from`; the question on it.
@@ -994,4 +1001,21 @@ fn a_no_and_no_answer_change_nothing_and_the_lock_reads_every_answer() {
         json!([]),
         "another lock's are its own"
     );
+}
+
+#[test]
+fn a_lock_in_force_on_two_days_is_told_the_answers_of_its_own() {
+    let mut desk = Desk::new();
+    desk.count("A", json!("answers"));
+    let mut paper = desk.chart(SessionSource::Live);
+    assert!(buy(&mut paper, 1).1.contains("told []"));
+    let _ = settled(&mut paper, Instant::now(), 0).expect("it asks");
+    paper
+        .answer_lock_question("pause", Reply::No)
+        .expect("it stands");
+    let said = buy(&mut paper, 1).1;
+    assert!(said.contains(r#""answer":"no""#), "{said}");
+    desk.tick(DAY);
+    let said = buy(&mut paper, 1).1;
+    assert!(said.contains("told []"), "{said}");
 }

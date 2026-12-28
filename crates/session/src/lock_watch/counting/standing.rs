@@ -146,7 +146,13 @@ impl Standing {
                 let source = Arc::clone(&kept.lock.source);
                 let replies = replies.get(&kept.lock.saved.script).cloned();
                 let last = kept.stood.clone();
-                let script = (source, declaration, inputs, last, replies.unwrap_or_default());
+                let script = (
+                    source,
+                    declaration,
+                    inputs,
+                    last,
+                    replies.unwrap_or_default(),
+                );
                 Some((Rc::clone(&kept.lock), script))
             })
             .unzip();

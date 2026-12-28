@@ -110,8 +110,10 @@ impl DayList {
     /// Tell every engine the answers so far, for the question it runs next.
     pub fn tell_replies(&mut self) {
         for InForce { lock, engine, .. } in &mut self.locks {
-            if let (Some(engine), Some(replies)) = (engine, self.replies.get(&lock.saved.script)) {
-                engine.tell_replies(replies);
+            // Also with none: the engine may hold those of the day before.
+            let replies = self.replies.get(&lock.saved.script);
+            if let Some(engine) = engine {
+                engine.tell_replies(replies.map(Vec::as_slice).unwrap_or_default());
             }
         }
     }

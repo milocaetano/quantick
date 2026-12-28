@@ -27,7 +27,6 @@ use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
 use quantick_chart::state::ChartState;
 use quantick_engine::{Side, Trade};
-use quantick_paper::PaperAccount;
 #[cfg(any(test, feature = "test-support"))]
 use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::account::{AccountEnv, AccountNotice, TimelineReset, ToastKind};
@@ -40,6 +39,7 @@ use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::risk_sizing::RiskState;
 use quantick_paper::route::Route;
 use quantick_paper::trading_lock::{LockHandle, RouteAsset};
+use quantick_paper::{PaperAccount, PaperError};
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};

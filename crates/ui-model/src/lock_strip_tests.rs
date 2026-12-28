@@ -170,5 +170,7 @@ fn a_question_has_two_buttons_inside_the_card_and_says_what_a_yes_does() {
         let lit = strip.scene(&around, theme, &FixedMeasure).expect("a pane");
         assert_eq!((lit.card, lit.buttons), (laid.card, laid.buttons));
         assert_ne!(lit.prims, laid.prims, "the one under the pointer is lit");
+        assert!(laid.is_over(around.pointer), "on the frame they come up");
+        assert!(!laid.is_over(Some([left + 1.0, top + 1.0])) && !laid.is_over(None));
     }
 }

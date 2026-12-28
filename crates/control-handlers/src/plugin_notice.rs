@@ -93,15 +93,17 @@ impl NoticeView {
                 times: said.times,
                 at_ms: said.at_ms,
             }),
-            question: notices.question().map(|(asks, seconds_left)| NoticeQuestion {
-                id: asks.id.clone(),
-                lock: asks.by.clone(),
-                text: asks.text.clone(),
-                yes: asks.yes.clone(),
-                no: asks.no.clone(),
-                on_yes: asks.on_yes.to_string(),
-                seconds_left,
-            }),
+            question: notices
+                .question()
+                .map(|(asks, seconds_left)| NoticeQuestion {
+                    id: asks.id.clone(),
+                    lock: asks.by.clone(),
+                    text: asks.text.clone(),
+                    yes: asks.yes.clone(),
+                    no: asks.no.clone(),
+                    on_yes: asks.on_yes.to_string(),
+                    seconds_left,
+                }),
         }
     }
 }

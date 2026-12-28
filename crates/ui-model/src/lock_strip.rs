@@ -78,6 +78,15 @@ pub struct Laid {
     pub buttons: Option<[[f32; 4]; 2]>,
 }
 
+impl Laid {
+    /// Whether the `pointer` is on a button as they are laid out now, not as they
+    /// were painted before.
+    #[must_use]
+    pub fn is_over(&self, pointer: Option<[f32; 2]>) -> bool {
+        (self.buttons.iter().flatten()).any(|button| holds(*button, pointer))
+    }
+}
+
 impl LockStrip {
     /// What `notices` calls for now, times in `tz`, on a chart whose orders go to a
     /// `broker` or not; `None` paints nothing.
@@ -217,11 +226,15 @@ impl LockStrip {
     }
 }
 
+/// Whether the `pointer` is in the box `at`.
+fn holds([left, top, right, bottom]: [f32; 4], pointer: Option<[f32; 2]>) -> bool {
+    pointer.is_some_and(|[x, y]| (left..=right).contains(&x) && (top..=bottom).contains(&y))
+}
+
 /// A button saying `word` in `at`, lit under the `pointer`.
 fn button(at: [f32; 4], word: &str, size: f32, pointer: Option<[f32; 2]>) -> [ScenePrim; 2] {
     let [left, top, right, bottom] = at;
-    let lit =
-        pointer.is_some_and(|[x, y]| (left..=right).contains(&x) && (top..=bottom).contains(&y));
+    let lit = holds(at, pointer);
     let fill = if lit {
         Token::BareHover
     } else {

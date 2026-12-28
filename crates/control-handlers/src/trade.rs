@@ -51,16 +51,14 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_paper::plugin_api::notices::Reply;
 /// The ledger pick a [`PaperOwner`] takes, named where its hosts import it.
 pub use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
-use quantick_paper::plugin_api::notices::Reply;
-use quantick_paper::{
-    PaperAccount, PaperError, format::PositionSummary, risk_sizing::RiskState,
-};
+use quantick_paper::{PaperAccount, PaperError, format::PositionSummary, risk_sizing::RiskState};
 use quantick_session::lock_notices::LockNotices;
 use quantick_session::lock_watch::counting::StandingAnswer;
 use quantick_session::paper::{
