@@ -79,7 +79,7 @@ impl ScriptStrategyHost for Host {
 
 impl Lend<Indicators> for Host {
     fn lend(&mut self) -> Box<dyn IndicatorOwner + '_> {
-        unreachable!("a lock is no indicator")
+        panic!("a lock is no indicator")
     }
 }
 
