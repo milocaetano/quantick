@@ -180,7 +180,6 @@ impl LockInputs {
             }
         }
         for (asset, own) in &saved.assets {
-            let names: Vec<&str> = own.keys().map(String::as_str).collect();
             for (name, cell) in own {
                 let value = cell.to_value();
                 let found =
