@@ -103,3 +103,80 @@ fn another_market_or_another_day_forgets_everything() {
     strip.notices.tick("WDOX", Some(&strip.day), now);
     assert_eq!(strip.notices.message(), None);
 }
+
+/// Ask the pause question, by `by`, for 30 seconds from now.
+fn ask(strip: &mut Strip, by: &str) -> bool {
+    let asks = YesNo {
+        by: by.to_owned(),
+        ..pause_question()
+    };
+    let now = strip.now();
+    strip.notices.ask(asks, now)
+}
+
+/// The second it is, and the lock whose question ended unanswered then.
+fn ended(strip: &mut Strip, second: u64) -> Option<String> {
+    strip.second = second;
+    let now = strip.now();
+    let ended = strip.notices.tick("WINX", Some(&strip.day), now);
+    ended.map(|(asks, day)| {
+        assert!(day.same(&strip.day));
+        asks.by
+    })
+}
+
+fn left(strip: &Strip) -> Option<u64> {
+    strip.notices.question().map(|(_, left)| left)
+}
+
+#[test]
+fn a_question_stands_for_its_seconds_with_its_message_and_runs_out_once() {
+    let mut strip = Strip::new();
+    strip.say(Block, "three losses");
+    assert!(ask(&mut strip, "a.js"));
+    assert_eq!(left(&strip), Some(30));
+    assert_eq!(ended(&mut strip, 29), None);
+    assert_eq!(left(&strip), Some(1));
+    assert!(strip.at(29).is_some(), "its message stays beside it");
+    assert_eq!(ended(&mut strip, 30).as_deref(), Some("a.js"));
+    assert_eq!((left(&strip), strip.at(30)), (None, None), "both left");
+    assert_eq!(ended(&mut strip, 31), None);
+}
+
+#[test]
+fn one_question_stands_and_the_same_one_waits_a_minute() {
+    let mut strip = Strip::new();
+    assert!(ask(&mut strip, "a.js"));
+    assert!(!ask(&mut strip, "b.js"), "one at a time");
+    let (asked, day) = strip.notices.take_question("pause").expect("it stands");
+    assert!(asked.by == "a.js" && day.same(&strip.day));
+    assert!(strip.notices.take_question("pause").is_none(), "once");
+    assert!(ask(&mut strip, "b.js"), "another lock's");
+    assert!(strip.notices.take_question("other").is_none());
+    assert!(strip.notices.take_question("pause").is_some());
+    assert_eq!(ended(&mut strip, 59), None);
+    assert!(!ask(&mut strip, "a.js"), "asked 59 s ago");
+    assert_eq!(ended(&mut strip, 60), None);
+    assert!(ask(&mut strip, "a.js"));
+}
+
+#[test]
+fn on_another_market_or_day_a_question_ends_unanswered() {
+    for other_day in [false, true] {
+        let mut strip = Strip::new();
+        assert!(ask(&mut strip, "a.js"));
+        let now = strip.now();
+        let (symbol, day) = if other_day {
+            ("WINX", day())
+        } else {
+            ("WDOX", strip.day.clone())
+        };
+        let ended = strip.notices.tick(symbol, Some(&day), now);
+        assert!(ended.is_some_and(|(_, day)| day.same(&strip.day)));
+        assert_eq!(left(&strip), None);
+    }
+    let mut none = LockNotices::default();
+    let now = Instant::now();
+    let _ = none.tick("WINX", None, now);
+    assert!(!none.ask(pause_question(), now), "no day to keep a yes on");
+}

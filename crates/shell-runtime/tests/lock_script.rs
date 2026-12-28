@@ -1334,3 +1334,75 @@ fn measure_one_question() {
         }
     }
 }
+
+/// The question of a lock as the contract writes one, `with` in place of a field.
+fn asks(beside: &str, with: &str) -> String {
+    format!(
+        "lock(\"Pause\", {{}}, (ask) => ({{ {beside}, question: Object.assign({{ \
+         id: \"pause\", text: \"Pause for 15 minutes?\", seconds: 10, yes: \"Pause\", \
+         no: \"Not now\", onYes: {{ pause: 15 }} }}, {with}) }}));"
+    )
+}
+
+#[test]
+fn a_lock_asks_beside_its_warning_or_its_refusal() {
+    for (beside, refuses) in [("refuse: \"three\"", true), ("warn: \"three\"", false)] {
+        let question = match ask(&asks(beside, "{}"), &buy(1, 5)) {
+            Ok(LockAnswer::Refuse(why, question)) if refuses => (why, question),
+            Ok(LockAnswer::Warn(why, question)) if !refuses => (why, question),
+            other => panic!("{beside}: {other:?}"),
+        };
+        assert_eq!(question.0, "three");
+        let question = question.1.expect("it asks");
+        assert_eq!(question.on_yes.to_string(), "no new entries for 15 min");
+    }
+}
+
+#[test]
+fn a_wrong_question_is_a_fault_that_says_what_it_takes() {
+    let refuse = "refuse: \"no\"";
+    let rows = [
+        (asks(refuse, "{ second: 5 }"), "nearest name is `seconds`"),
+        (asks(refuse, "{ seconds: 2 }"), "3 to 30"),
+        (asks(refuse, "{ seconds: \"5\" }"), "must be a number"),
+        (asks(refuse, "{ no: undefined }"), "it is missing"),
+        (asks(refuse, "{ onYes: {} }"), "{ pause: minutes }"),
+        (
+            asks(refuse, "{ onYes: { pause: 5, lockDay: true } }"),
+            "{ pause: minutes }",
+        ),
+        (
+            asks(refuse, "{ onYes: { pauze: 5 } }"),
+            "nearest name is `pause`",
+        ),
+        (
+            asks("trim: 1, reason: \"x\"", "{}"),
+            "beside `warn` or `refuse`",
+        ),
+        (
+            "lock(\"Q\", {}, () => ({ refuse: \"no\", question: \"Pause?\" }));".to_owned(),
+            "`question` is string",
+        ),
+    ];
+    for (source, says) in rows {
+        let fault = told(ask(&source, &buy(2, 5)));
+        assert!(fault.starts_with("fault"), "{source}: {fault}");
+        assert!(fault.contains(says), "{source}: {fault}");
+    }
+}
+
+#[test]
+fn a_lock_reads_what_the_trader_answered_before() {
+    use quantick_indicators::javascript::LockReply;
+    use quantick_paper::plugin_api::notices::Reply;
+    let source = "lock(\"Asked\", {}, (ask) => ({ \
+                  warn: \"told \" + ask.answers.map((a) => a.id + a.answer + a.time).join() }));";
+    let mut lock = load(source);
+    assert_eq!(told(lock.ask(&buy(1, 5))), "warn: told ");
+    lock.tell_replies(&[LockReply {
+        id: "pause".to_owned(),
+        reply: Reply::No,
+        time: "10:15".to_owned(),
+    }]);
+    assert_eq!(told(lock.ask(&buy(1, 5))), "warn: told pauseno10:15");
+}

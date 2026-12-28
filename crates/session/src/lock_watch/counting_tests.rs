@@ -9,6 +9,7 @@ use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits};
 use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
 use quantick_paper::fake_broker::{TradeMode, broker};
+use quantick_paper::plugin_api::notices::Reply;
 use quantick_paper::report::SessionSource;
 use quantick_paper::route::Route;
 use quantick_paper::trading_lock::{ClockTime, LockMode, LockRules, RouteAsset, TradingLock};
@@ -97,6 +98,7 @@ impl Script for Lock {
                 let close = &input["ask"]["bars"]["1m"][0]["close"];
                 Ok(json!(["warn", format!("close {close}")]))
             }
+            Some("answers") => Ok(json!(["warn", format!("told {}", input["ask"]["answers"])])),
             Some("most") => Ok(json!(["warn", format!("most {}", input["inputs"]["Most"])])),
             _ => Ok(self.0["says"].clone()),
         }
@@ -889,4 +891,107 @@ fn a_refused_press_answers_why_and_is_said_on_the_strip_or_from_a_hidden_chart_a
         let toast = (!shown).then(|| "SIM: Far: too far".to_owned());
         assert_eq!(paper.take_toast(), toast);
     }
+}
+
+/// `says` with the pause question named `id` beside it.
+fn asking(says: &str, id: &str) -> Value {
+    let question = json!({
+        "id": id, "text": "Pause for 15 minutes?", "seconds": 10,
+        "yes": "Pause", "no": "Not now", "onYes": { "pause": 15 },
+    });
+    json!([says, "three losses", question])
+}
+
+/// Settle the strip of `paper`, `after` seconds from `from`; the question on it.
+fn settled(paper: &mut TabPaper, from: Instant, after: u64) -> Option<(String, String)> {
+    paper.settle_lock_words(from + Duration::from_secs(after), 0, true);
+    let (asks, _) = paper.lock_notices().question()?;
+    Some((asks.by.clone(), asks.id.clone()))
+}
+
+fn buy_one(paper: &mut TabPaper) -> bool {
+    let one = OrderIntent::market(Side::Buy, Decimal::ONE);
+    paper.account_mut().try_place_intent(one).is_ok()
+}
+
+#[test]
+fn the_question_of_the_sentence_that_stands_is_the_one_asked() {
+    let refuse = || json!(["refuse", "no"]);
+    let cases = [
+        (vec![asking("refuse", "a")], Some("a")),
+        (vec![asking("warn", "a"), asking("refuse", "b")], Some("b")),
+        (vec![refuse(), asking("refuse", "b")], None),
+        (vec![json!(["warn", "x"]), asking("warn", "b")], Some("b")),
+        (vec![asking("warn", "a"), asking("warn", "b")], Some("a")),
+        (vec![asking("warn", "a"), json!(["trim", "1", "x"])], None),
+        (vec![asking("warn", "a"), json!("late")], None),
+    ];
+    for (locks, asked) in cases {
+        let mut desk = Desk::new();
+        for (says, title) in locks.iter().zip(["A", "B"]) {
+            desk.count(title, says.clone());
+        }
+        let mut paper = desk.chart(SessionSource::Live);
+        let two = OrderIntent::market(Side::Buy, Decimal::TWO);
+        let _ = paper.account_mut().try_place_intent(two);
+        let stands = settled(&mut paper, Instant::now(), 0);
+        assert_eq!(stands.map(|(_, id)| id).as_deref(), asked, "{locks:?}");
+    }
+}
+
+#[test]
+fn a_yes_pauses_the_day_of_the_lock_and_sends_nothing() {
+    for source in [SessionSource::Live, SessionSource::Replay] {
+        let mut desk = Desk::new();
+        desk.count("A", asking("refuse", "pause"));
+        let mut paper = desk.chart(source);
+        assert!(!buy_one(&mut paper));
+        let now = Instant::now();
+        assert!(settled(&mut paper, now, 0).is_some());
+        paper
+            .answer_lock_question("pause", Reply::Yes)
+            .expect("it stands");
+        assert!(paper.account().is_flat(), "the order stays refused");
+        assert_eq!(settled(&mut paper, now, 1), None);
+        let sentence = match paper.account().lock_standing() {
+            Answer::Refuse(why) => why.sentence,
+            other => panic!("{other:?}"),
+        };
+        assert!(sentence.contains("you paused entries here"), "{sentence}");
+        let again = paper.answer_lock_question("pause", Reply::Yes);
+        assert!(again.is_err(), "once");
+    }
+}
+
+#[test]
+fn a_no_and_no_answer_change_nothing_and_the_lock_reads_every_answer() {
+    let mut desk = Desk::new();
+    desk.count("A", asking("warn", "pause"));
+    desk.count("B", json!("answers"));
+    let mut paper = desk.chart(SessionSource::Live);
+    let now = Instant::now();
+    assert!(buy_one(&mut paper));
+    assert!(settled(&mut paper, now, 0).is_some());
+    paper
+        .answer_lock_question("pause", Reply::No)
+        .expect("it stands");
+    assert!(buy_one(&mut paper), "a no pauses nothing");
+    assert_eq!(settled(&mut paper, now, 30), None, "asked within a minute");
+    assert!(buy_one(&mut paper));
+    assert!(settled(&mut paper, now, 61).is_some());
+    assert_eq!(settled(&mut paper, now, 71), None, "out of time");
+    let _ = desk.locks.counting().take_decided();
+    assert!(buy_one(&mut paper), "nor does no answer");
+    let decided = desk.locks.counting().take_decided();
+    let row = decided[0].row();
+    let answers: Vec<_> = (row.locks[0].answers.as_array().expect("a list").iter())
+        .map(|told| told["answer"].as_str().expect("a word").to_owned())
+        .collect();
+    assert_eq!(answers, ["no", "none"]);
+    assert_eq!(row.locks[0].answer["question"]["id"], "pause");
+    assert_eq!(
+        row.locks[1].answers,
+        json!([]),
+        "another lock's are its own"
+    );
 }

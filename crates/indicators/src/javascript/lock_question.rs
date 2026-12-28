@@ -25,7 +25,9 @@ pub struct LockReply {
 #[must_use]
 pub fn replies_json(replies: &[LockReply]) -> Value {
     (replies.iter())
-        .map(|LockReply { id, reply, time }| json!({ "id": id, "answer": reply.id(), "time": time }))
+        .map(
+            |LockReply { id, reply, time }| json!({ "id": id, "answer": reply.id(), "time": time }),
+        )
         .collect()
 }
 
