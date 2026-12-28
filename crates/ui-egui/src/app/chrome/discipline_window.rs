@@ -5,10 +5,12 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_paper::error::PaperError;
+use quantick_paper::plugin_api::top_bar::Tone;
 use quantick_paper::route::Actor;
 use quantick_paper::trading_lock::Preset;
-use quantick_ui_model::discipline::{self, Change, Part, RulesForm, Tone};
+use quantick_ui_model::discipline::{self, Change, Part, RulesForm};
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::lamps::rgb;
 
 use crate::app::{GatewayPort as _, QuantickApp};
 use quantick_control_handlers::{notify, trade_lock};
@@ -27,7 +29,7 @@ const DEFAULT_POSITION: [f32; 2] = [16.0, BANNER_TOP + 128.0];
 #[cfg(any(feature = "harness", test))]
 pub(in crate::app) fn harness(window: &mut QuantickApp, ctx: &egui::Context) {
     if window.chrome.harness.take_discipline_card() {
-        egui::Popup::open_id(ctx, crate::toolbar::discipline_signal::card_id());
+        egui::Popup::open_id(ctx, crate::toolbar::lamps::card_id("trading-lock"));
     }
     let acts = window.chrome.harness.take_windows();
     for act in acts {
@@ -125,7 +127,7 @@ fn banner_body(
     refused: Option<&str>,
 ) -> [bool; 2] {
     use discipline::unreadable::{RESTORE, SETTINGS};
-    let [r, g, b] = Tone::Locked.rgb(ui.visuals().dark_mode).unwrap_or_default();
+    let [r, g, b] = rgb(Tone::Stop, ui.visuals().dark_mode).unwrap_or_default();
     let frame = egui::Frame::popup(ui.style()).fill(egui::Color32::from_rgb(r, g, b));
     let ink = egui::Color32::WHITE;
     let body = frame.show(ui, |ui| {
@@ -226,7 +228,7 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
         ui.label(faint(discipline::ROUTES_NOTE));
     });
     if let Some(error) = &form.error {
-        let [r, g, b] = Tone::Near.rgb(palette.resolved.dark).unwrap_or_default();
+        let [r, g, b] = rgb(Tone::Near, palette.resolved.dark).unwrap_or_default();
         ui.colored_label(egui::Color32::from_rgb(r, g, b), error);
     }
     // The footer on its own line: a button beside it covers its end.
@@ -245,14 +247,11 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
 /// The loss basis picker.
 fn basis(ui: &mut egui::Ui, form: &mut RulesForm) {
     egui::ComboBox::from_id_salt("discipline-loss-basis")
-        .selected_text(discipline::basis(form.basis()))
+        .selected_text(form.basis().words())
         .show_ui(ui, |ui| {
             for basis in discipline::BASES {
                 let chosen = form.basis() == basis;
-                if ui
-                    .selectable_label(chosen, discipline::basis(basis))
-                    .clicked()
-                {
+                if ui.selectable_label(chosen, basis.words()).clicked() {
                     form.set_basis(basis);
                 }
             }

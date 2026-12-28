@@ -60,6 +60,11 @@ impl Dependency {
         self.is_non_dev() && !self.table.ends_with("build-dependencies]")
     }
 
+    /// Whether it takes its source from the root manifest.
+    pub(crate) fn inherits(&self) -> bool {
+        flag_is_true(&self.value, "workspace")
+    }
+
     /// Whether it is `optional = true`. Read from the crate's own entry:
     /// cargo does not inherit `optional`.
     pub(crate) fn is_optional(&self) -> bool {
