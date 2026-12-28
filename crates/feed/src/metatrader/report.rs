@@ -1,6 +1,7 @@
 //! What a session reports: its capabilities, its bind-failure notice and its status log lines.
 
 use super::*;
+use quantick_sources::config::split_host_port;
 
 /// What a session that just said hello can really offer.
 ///
