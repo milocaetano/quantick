@@ -225,36 +225,52 @@ fn rules_saved_but_refused_by_the_disk_are_said_once_the_window_closed_and_writt
     assert!(!says(&mut app, &ctx, "not saved to disk"), "gone");
 }
 
-fn float_flow(app: &mut QuantickApp) {
+fn float_flow(app: &mut QuantickApp, top: f32) {
     let canvas = &mut app.active_tab_mut().canvas;
     let panes = canvas.state.panes();
     let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
-    let over = CanvasRect::new(300.0, 300.0, 700.0, 400.0);
+    let over = CanvasRect::new(300.0, top, 700.0, 400.0);
     canvas.state.float(flow.unwrap().0, over).unwrap();
 }
 
-/// Sent by hand on the docked one, while the floating one has the focus.
+/// Whether nothing opaque is painted over the strip's "too far" at `at`.
+fn on_top(output: &egui::FullOutput, at: egui::Pos2) -> bool {
+    let says = |shape: &Shape| matches!(shape, Shape::Text(t) if t.galley.text() == "too far");
+    let hides = |shape: &Shape| matches!(shape, Shape::Rect(r) if r.fill.is_opaque() && r.rect.contains(at));
+    let shapes = output.shapes.iter().map(|clipped| &clipped.shape);
+    !shapes.skip_while(|shape| !says(shape)).any(hides)
+}
+
+/// Sent by hand on one, while the other has the focus; the floating one stands
+/// over the docked one's top.
 #[test]
 fn a_lock_scripts_message_stands_on_the_chart_that_sent_the_order() {
-    let (mut h, _commands) = super::canvas_support::split_harness(200);
-    float_flow(h.state_mut());
-    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
-    h.run_steps(2);
-    let areas = |h: &AppHarness| {
+    let (docked, floating) = (PaneSide::Time(0), PaneSide::Flow);
+    for (sender, focus) in [(docked, floating), (floating, docked)] {
+        let (mut h, _commands) = super::canvas_support::split_harness(200);
+        float_flow(h.state_mut(), 60.0);
+        h.state_mut().active_tab_mut().focus = focus;
+        h.run_steps(2);
+        let area = |h: &AppHarness| {
+            h.state()
+                .active_tab()
+                .pane(sender)
+                .frame
+                .chart_area
+                .unwrap()
+        };
+        let at = egui::pos2(area(&h).left + 150.0, area(&h).bottom - 60.0);
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
+        let tab = h.state_mut().active_tab_mut();
+        assert_eq!(tab.paper.working_orders().len(), 1);
+        tab.focus = focus;
+        tab.paper.say_on_strip("too far", Instant::now());
+        let output = move_with(&mut h, at, egui::Modifiers::NONE);
+        let said = painted_text_center(&output, "too far").unwrap();
+        assert!(area(&h).egui().contains(said) && on_top(&output, said));
         let tab = h.state().active_tab();
-        [PaneSide::Time(0), PaneSide::Flow].map(|side| tab.pane(side).frame.chart_area.unwrap())
-    };
-    let at = areas(&h)[0];
-    let at = egui::pos2(at.left + 150.0, at.bottom - 60.0);
-    click_with(&mut h, at, egui::Modifiers::SHIFT);
-    let tab = h.state_mut().active_tab_mut();
-    let sent = (tab.paper.working_orders().len(), tab.focused_side());
-    assert_eq!(sent, (1, PaneSide::Flow));
-    tab.paper.say_on_strip("too far", Instant::now());
-    let output = move_with(&mut h, at, egui::Modifiers::NONE);
-    let said = painted_text_center(&output, "too far").unwrap();
-    let [docked, floating] = areas(&h).map(|area| area.egui().contains(said));
-    assert!(docked && !floating, "{said}");
+        assert_eq!((tab.strip_side(), tab.focused_side()), (sender, focus));
+    }
 }
 
 /// Where the frame painted the strip's sentence: on its own chart, below what
@@ -277,7 +293,7 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
             _ = quantick_session::tab::layout::pick(tab, preset("time+flow").unwrap());
             run_frame_at(&mut app, &ctx, size);
             app.active_tab_mut().focus = PaneSide::Flow;
-            float_flow(&mut app);
+            float_flow(&mut app, 300.0);
         }
         run_frame_at(&mut app, &ctx, size);
         let output = run_frame_sized(&mut app, &ctx, size, vec![], egui::Modifiers::NONE);
@@ -288,11 +304,7 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
         assert!(at.y > chart.expect("a chart").top, "{at}");
         assert!(at.y > banner.bottom() && at.x < size.x, "{at} {banner}");
         assert_eq!(app.active_tab().focused_pane().frame.docked, !floats);
-        let says = |shape: &Shape| matches!(shape, Shape::Text(t) if t.galley.text() == "too far");
-        let hides = |shape: &Shape| matches!(shape, Shape::Rect(r) if r.fill.is_opaque() && r.rect.contains(at));
-        let shapes = output.shapes.iter().map(|clipped| &clipped.shape);
-        let mut after = shapes.skip_while(|shape| !says(shape));
-        assert!(!after.any(hides), "nothing is painted over it");
+        assert!(on_top(&output, at), "nothing is painted over it");
     }
     let _ends = adopt_second_tab(&mut app, "ETHUSDT");
     assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "another chart");

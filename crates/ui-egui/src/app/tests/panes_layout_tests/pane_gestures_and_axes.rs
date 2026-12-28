@@ -558,10 +558,8 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
     let fill = trade(4);
     (h.state_mut().active_tab_mut()).ingest_live_trade_at(&fill, 0);
     h.step();
-    assert!(
-        h.state().active_tab().paper.status_cell().is_some(),
-        "this proof needs an open simulated position to grab"
-    );
+    let open = h.state().active_tab().paper.status_cell();
+    assert!(open.is_some(), "a simulated position to grab");
     // Both legs set, so the entry-line press blocks instead of starting
     // a bracket-creating drag — the no-pan consequence stays provable.
     h.state_mut()
@@ -579,16 +577,10 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
             .expect("the pane reported its rect")
             .egui();
         let start = egui::pos2(chart.center().x, price_y(h.state(), side, entry));
-        assert!(
-            chart.contains(start),
-            "{side:?}: the entry line must cross this pane to be grabbed"
-        );
+        assert!(chart.contains(start), "{side:?}: the line crosses it");
         drag_on(&mut h, start, start + egui::vec2(0.0, 40.0));
-        assert!(
-            h.state().active_tab().pane(side).price_view.is_auto(),
-            "{side:?}: the entry line owns the gesture on the pane the \
-             press focused — the chart must not pan under it"
-        );
+        let view = &h.state().active_tab().pane(side).price_view;
+        assert!(view.is_auto(), "{side:?}: the entry line owns the gesture");
         assert_eq!(focused(&h), side, "the press that traded focused");
     }
 }
