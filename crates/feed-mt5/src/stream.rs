@@ -135,7 +135,7 @@ impl ServerConfig {
 /// [`Mt5Error::NotThisMachine`] for a wildcard, a network address, or a name
 /// that does not resolve to loopback alone.
 pub async fn loopback_addrs(addr: &str) -> Result<Vec<SocketAddr>, Mt5Error> {
-    let found: Vec<SocketAddr> = lookup_host(addr)
+    let mut found: Vec<SocketAddr> = lookup_host(addr)
         .await
         .map(Iterator::collect)
         .unwrap_or_default();
@@ -145,6 +145,9 @@ pub async fn loopback_addrs(addr: &str) -> Result<Vec<SocketAddr>, Mt5Error> {
             addr: addr.to_owned(),
         });
     }
+    // One listener takes the first that binds, and a bridge's default is
+    // 127.0.0.1: a name standing for both loopbacks listens on that one.
+    found.sort_by_key(SocketAddr::is_ipv6);
     Ok(found)
 }
 

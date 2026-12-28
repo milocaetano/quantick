@@ -1586,6 +1586,9 @@ async fn only_this_machines_addresses_are_listened_on() {
         let (bound, _events) = start_server_from(config).await;
         let bound: std::net::SocketAddr = bound.parse().expect("an address");
         assert!(bound.ip().is_loopback(), "{addr} bound {bound}");
+        if addr.starts_with("localhost") {
+            assert!(bound.is_ipv4(), "the address an EA dials: {bound}");
+        }
         tokio::net::TcpStream::connect(bound).await.expect(addr);
     }
     for addr in [

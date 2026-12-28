@@ -986,7 +986,7 @@ impl Mt5Feed {
                     listen_addr = %self.endpoint.listen_addr,
                     %e,
                     action = "feed_stays_closed",
-                    "set [metatrader] listen_addr to 127.0.0.1 and the same port"
+                    "change only the host of [metatrader] listen_addr to 127.0.0.1"
                 );
                 let notice = not_local_notice(&self.symbol, &self.listen_setting);
                 let _ = self.notice_tx.send(notice).await;
