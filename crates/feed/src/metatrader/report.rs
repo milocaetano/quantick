@@ -69,7 +69,9 @@ pub(super) fn session_capabilities(
 /// that the bind failed, not what else the app has open. Naming the causes in
 /// likelihood order is the honest version of that.
 pub(super) fn bind_failure_notice(symbol: &str, error: &Mt5Error) -> FeedNotice {
-    let Mt5Error::Bind { addr, .. } = error;
+    let addr = match error {
+        Mt5Error::Bind { addr, .. } | Mt5Error::NotThisMachine { addr } => addr,
+    };
     FeedNotice::attention(
         format!("quantick could not open the MetaTrader port for {symbol}"),
         format!(
@@ -78,6 +80,20 @@ pub(super) fn bind_failure_notice(symbol: &str, error: &Mt5Error) -> FeedNotice 
              over. Otherwise: another quantick instance is holding {addr}, or a different \
              symbol is mapped to that port under [metatrader.ports]. quantick keeps \
              retrying, so freeing the port is enough — the chart reconnects on its own."
+        ),
+    )
+}
+
+/// What to tell the user when `listen_addr` is not this machine's alone:
+/// what is wrong, which setting, and what to write instead.
+pub(super) fn not_local_notice(symbol: &str, listen_addr: &str) -> FeedNotice {
+    let port = split_host_port(listen_addr).map_or(9100, |(_, port)| port);
+    FeedNotice::attention(
+        format!("quantick did not open the MetaTrader port for {symbol}"),
+        format!(
+            "listen_addr under [metatrader] is \"{listen_addr}\", which is not this machine \
+             alone. Write listen_addr = \"127.0.0.1:{port}\", run the bridge on this machine \
+             and restart quantick."
         ),
     )
 }

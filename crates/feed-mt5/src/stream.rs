@@ -25,7 +25,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, lookup_host};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -125,6 +125,29 @@ impl ServerConfig {
     }
 }
 
+/// The addresses `addr` names, when every one of them is this machine's
+/// loopback: any `127.x`, `::1`, or a name such as `localhost` that resolves
+/// to them. What is returned is what gets bound, so no second lookup can
+/// answer differently.
+///
+/// # Errors
+///
+/// [`Mt5Error::NotThisMachine`] for a wildcard, a network address, or a name
+/// that does not resolve to loopback alone.
+pub async fn loopback_addrs(addr: &str) -> Result<Vec<SocketAddr>, Mt5Error> {
+    let found: Vec<SocketAddr> = lookup_host(addr)
+        .await
+        .map(Iterator::collect)
+        .unwrap_or_default();
+    let local = |found: &SocketAddr| found.ip().to_canonical().is_loopback();
+    if found.is_empty() || !found.iter().all(local) {
+        return Err(Mt5Error::NotThisMachine {
+            addr: addr.to_owned(),
+        });
+    }
+    Ok(found)
+}
+
 /// Listen for the bridge and stream events until the consumer goes away.
 ///
 /// Runs forever (accept → serve → back to waiting), returning `Ok(())` only
@@ -132,12 +155,14 @@ impl ServerConfig {
 ///
 /// # Errors
 ///
-/// Returns [`Mt5Error::Bind`] if the listen address cannot be bound.
+/// Returns [`Mt5Error::NotThisMachine`] if the listen address is not loopback,
+/// and [`Mt5Error::Bind`] if it cannot be bound.
 pub async fn run_bridge_server(
     config: ServerConfig,
     tx: mpsc::Sender<Mt5Event>,
 ) -> Result<(), Mt5Error> {
-    let listener = TcpListener::bind(&config.listen_addr).await.map_err(|e| {
+    let local = loopback_addrs(&config.listen_addr).await?;
+    let listener = TcpListener::bind(local.as_slice()).await.map_err(|e| {
         warn!(
             target: "quantick::feed",
             schema_version = 1_u8,

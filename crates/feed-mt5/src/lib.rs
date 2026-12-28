@@ -45,6 +45,7 @@
 //! | event_code | Meaning | Likely cause / fix |
 //! |---|---|---|
 //! | `MT5_LISTENING` | feed is up, waiting | attach the EA to a chart |
+//! | `MT5_LISTEN_REFUSED` | `listen_addr` is not this machine's alone | write `127.0.0.1` and the same port |
 //! | `MT5_BIND_FAILED` | can't open the port | another quantick, or another symbol on the same port; see `listen_addr` / `[metatrader.ports]` |
 //! | `MT5_ACCEPT_FAILED` | one accept failed; still listening | transient OS error |
 //! | `MT5_BRIDGE_CONNECTED` | socket open, no hello yet | — |
@@ -118,5 +119,5 @@ pub use rates::{RateMapper, RateStats};
 pub use session::{SeqAnomaly, SeqTracker};
 pub use stream::{
     BookCaptureSwitch, BoundedLine, BoundedLineReader, DEFAULT_LISTEN_ADDR, HistoryPager,
-    MAX_LINE_BYTES, Mt5Error, Mt5Event, Mt5Status, ServerConfig, run_bridge_server,
+    MAX_LINE_BYTES, Mt5Error, Mt5Event, Mt5Status, ServerConfig, loopback_addrs, run_bridge_server,
 };

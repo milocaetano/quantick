@@ -492,6 +492,49 @@ fn a_port_that_will_not_open_names_the_port_and_the_way_out() {
     );
 }
 
+#[tokio::test]
+async fn an_address_other_machines_could_reach_is_refused_and_named() {
+    let settings = MetaTraderSettings {
+        listen_addr: "0.0.0.0:19245".to_string(),
+        side_source: Mt5SideSource::TickRule,
+        ..MetaTraderSettings::default()
+    };
+    let mut feed = spawn("WIN$N", &settings, None);
+    let Some(FeedEvent::Backfilled(_)) = tape_event(&mut feed.events).await else {
+        panic!("expected the immediate empty backfill");
+    };
+    let notice = notice_matching(&mut feed.notices, |notice| {
+        matches!(notice, FeedNotice::Attention { .. })
+    })
+    .await;
+    let FeedNotice::Attention { next_step, .. } = notice else {
+        unreachable!("the predicate matched an attention notice");
+    };
+    for part in ["listen_addr", "0.0.0.0:19245", "\"127.0.0.1:19245\""] {
+        assert!(next_step.contains(part), "{part}: {next_step}");
+    }
+    let dialled = tokio::net::TcpStream::connect("127.0.0.1:19245").await;
+    assert!(dialled.is_err(), "nothing was opened");
+
+    // The closed feed still answers, so no loader hangs on it.
+    feed.commands
+        .send(FeedCommand::LoadOlder { count: 10 })
+        .await
+        .expect("the feed is listening");
+    let answered = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match tape_event(&mut feed.events).await {
+                Some(FeedEvent::HistoryPrepended(trades)) => return trades,
+                Some(_) => {}
+                None => panic!("feed closed"),
+            }
+        }
+    })
+    .await
+    .expect("a loader would hang here");
+    assert!(answered.is_empty());
+}
+
 /// The failure behind "I picked the new contract and it never connects":
 /// the port is briefly held — an old tab tearing down, a stale instance —
 /// and the feed used to give up on it forever. Now it retries until the
