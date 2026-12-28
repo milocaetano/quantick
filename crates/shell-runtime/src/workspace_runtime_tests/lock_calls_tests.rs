@@ -145,6 +145,7 @@ impl Host {
 
 #[test]
 fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() {
+    let _healthy = super::lock_count_tests::healthy();
     let home = ScratchDir::new("lock-calls");
     home.write("library/range.js", RANGE);
     let mut host = Host::open(&home);
@@ -338,6 +339,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
 
 #[test]
 fn a_fact_the_broker_cannot_say_is_missing_with_its_reason_and_no_account_is_named() {
+    let _healthy = super::lock_count_tests::healthy();
     let home = ScratchDir::new("lock-calls-broker");
     home.write("library/blind.js", BLIND);
     let mut host = Host::open(&home);
@@ -384,6 +386,7 @@ fn a_fact_the_broker_cannot_say_is_missing_with_its_reason_and_no_account_is_nam
 
 #[test]
 fn a_call_that_cannot_be_carried_out_says_why() {
+    let _healthy = super::lock_count_tests::healthy();
     let home = ScratchDir::new("lock-calls-refused");
     home.write("library/chart.js", "indicator(\"not a lock\");");
     home.write("library/range.js", RANGE);

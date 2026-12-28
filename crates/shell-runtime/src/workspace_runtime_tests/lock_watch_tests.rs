@@ -14,7 +14,7 @@ use quantick_sources::feed_event::FeedEvent;
 use quantick_trading::{Bracket, OrderIntent};
 use rust_decimal::Decimal;
 
-use super::lock_count_tests::{patient, timed_by};
+use super::lock_count_tests::{healthy, patient, timed_by};
 use super::*;
 
 /// Answers the newest one-second bar's close, so it tells which prints it saw.
@@ -217,6 +217,7 @@ fn answered(desk: &mut Desk, count: usize) {
 
 #[test]
 fn no_watched_lock_changes_an_order_a_message_or_the_day() {
+    let _healthy = healthy();
     for route in [None, Some(TradeMode::Demo), Some(TradeMode::Real)] {
         let (_, without) = session(route, None);
         for (name, source, expected) in LOCKS {
@@ -245,6 +246,7 @@ fn no_watched_lock_changes_an_order_a_message_or_the_day() {
 
 #[test]
 fn a_strategys_order_is_asked_on_the_print_that_sent_it() {
+    let _healthy = healthy();
     let mut desk = Desk::new();
     watch(&mut desk, CLOSE);
     live(&mut desk, 1..=8);
