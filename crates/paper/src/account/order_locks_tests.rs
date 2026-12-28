@@ -444,6 +444,7 @@ fn a_ladders_own_stop_asks_when_it_is_moved_away_alone() {
         OrderIntent::market(Side::Buy, Decimal::TWO).with_bracket(rungs(&[Some(90), Some(95)]));
     account.try_place_intent(two).expect("it goes");
     account.on_trade(&print(1, 100));
+    account.on_trade(&print(2, 98));
     let leg = |account: &PaperAccount, at: i64| {
         let mut orders = account.working_orders().iter();
         let leg = orders.find(|order| order.price == Some(Decimal::from(at)));
@@ -458,6 +459,11 @@ fn a_ladders_own_stop_asks_when_it_is_moved_away_alone() {
     let _ = account.amend_order_price(farther, Decimal::from(85));
     assert!(leg(&account, 95).is_some(), "it stays");
     let asked = locks.asked.borrow();
+    let own = Decimal::from(-4);
+    assert!(
+        matches!(asked[0].0, Ask::LooserStop { own: told, .. } if told == own),
+        "told what the position is losing, as the trading lock is"
+    );
     assert_eq!(asked[0].1.bracket.parts().count(), 1);
     let target = BracketTarget::Order(farther);
     assert_eq!(asked[0].1.kind, QuestionKind::StopLoosened(target));

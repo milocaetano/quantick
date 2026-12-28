@@ -66,7 +66,7 @@ fn every_door_asks_once_with_its_kind_side_and_quantities() {
     let order_stop = |id| QuestionKind::StopLoosened(BracketTarget::Order(id));
     let position_stop = |_: OrderId| STOP_LOOSENED;
     type Kind = fn(OrderId) -> QuestionKind;
-    let cases: [(&str, Door, Kind, Side, i64); 19] = [
+    let cases: [(&str, Door, Kind, Side, i64); 20] = [
         (
             "a market buy",
             |account| account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)),
@@ -144,6 +144,16 @@ fn every_door_asks_once_with_its_kind_side_and_quantities() {
             },
             entry,
             Buy,
+            1,
+        ),
+        (
+            "an opposite order that fills only while flat",
+            |account| {
+                let sell = OrderIntent::limit(Side::Sell, Decimal::ONE, Decimal::from(110));
+                account.try_place_intent(sell.only_when_flat()).is_ok()
+            },
+            entry,
+            Sell,
             1,
         ),
         (

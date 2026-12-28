@@ -205,6 +205,43 @@ fn a_paused_real_route_refuses_what_grows_exposure_and_takes_what_reduces_it() {
     reducing_orders_go(&mut paper, resting);
 }
 
+/// An order that fills only while flat waits for the long to go and opens then,
+/// so it never reduces: not placed, not armed and not moved during a pause.
+#[test]
+fn a_paused_order_that_fills_only_while_flat_waits() {
+    let mut paper = sim();
+    exposed(&mut paper);
+    let price = Decimal::from(110);
+    let sell = || OrderIntent::limit(Side::Sell, Decimal::ONE, price).only_when_flat();
+    let place = || TradeCommand::Place {
+        intent: Box::new(sell()),
+    };
+    goes(&mut paper, place());
+    let orders = paper.working_orders().to_vec();
+    paper.set_trade_gate(Some(late()));
+    refused(&mut paper, place());
+    let armed = Command::PlaceLimit {
+        side: Side::Sell,
+        quantity: Decimal::ONE,
+        price,
+        bracket: Bracket::none(),
+        cancel_at: None,
+        flat_only: true,
+    };
+    let moved = Command::ModifyOrder {
+        id: orders[1].id,
+        price: Decimal::from(105),
+    };
+    for command in [armed, moved] {
+        let events = paper.apply(command);
+        assert!(
+            matches!(events[..], [VenueEvent::Rejected(_)]),
+            "{events:?}"
+        );
+    }
+    assert_eq!(paper.working_orders(), orders);
+}
+
 /// A ladder's stop and target close the long: each may be moved, and neither
 /// stands before an order that only reduces it.
 #[test]

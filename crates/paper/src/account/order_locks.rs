@@ -99,6 +99,8 @@ pub(super) struct LooserStop<'a> {
     pub bracket: &'a Bracket,
     pub entry: Entry,
     pub farthest: Option<Decimal>,
+    /// What the position the stop is on already adds to the open result.
+    pub own: Decimal,
 }
 
 impl PaperAccount {
@@ -166,6 +168,7 @@ impl PaperAccount {
         let ask = Ask::LooserStop {
             entry: stop.entry,
             farthest: stop.farthest,
+            own: stop.own,
         };
         admit.answered(self.ask_beside(locks, ask, &order, day), order.id)
     }

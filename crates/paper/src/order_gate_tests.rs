@@ -72,6 +72,7 @@ fn only_an_answer_that_fits_the_question_is_taken() {
     let stop = Ask::LooserStop {
         entry,
         farthest: None,
+        own: Decimal::ZERO,
     };
     let entry = Ask::Entry(entry);
     let nonsense = Err(Failure::Nonsense);

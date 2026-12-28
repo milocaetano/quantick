@@ -6,7 +6,8 @@
 //! chart placement or reprice, an armed strategy — is asked one question:
 //! would it open or grow exposure? An order on the other side of the open
 //! position goes while the position still covers it after every close on
-//! its way and every order against it already working or in flight;
+//! its way and every order against it already working or in flight, unless
+//! it fills only while flat;
 //! everything else is refused whole, never trimmed to its reducing part,
 //! and a reversal always opens the other side. Protective legs, cancels
 //! and closes are not orders that open anything and never wait.
@@ -61,8 +62,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     pub(super) fn entry_paused(&mut self, command: &TradeCommand) -> Option<Desync> {
         self.gate.as_ref()?;
         let grows = match command {
-            TradeCommand::Market { side } => self.grows(*side, self.ticket_quantity(), None),
-            TradeCommand::Place { intent } => self.grows(intent.side, Some(intent.quantity), None),
+            TradeCommand::Market { side } => self.grows(*side, self.ticket_quantity(), None, false),
+            TradeCommand::Place { intent } => {
+                let quantity = Some(intent.quantity);
+                self.grows(intent.side, quantity, None, intent.flat_only)
+            }
             TradeCommand::Reverse => true,
             TradeCommand::Amend { .. }
             | TradeCommand::Cancel { .. }
@@ -80,7 +84,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// Whether a ticket entry on `side` waits out a pause; toasts when it
     /// does.
     pub(super) fn pauses_ticket_entry(&mut self, side: Side) -> bool {
-        self.grows(side, self.ticket_quantity(), None) && self.refuse()
+        self.grows(side, self.ticket_quantity(), None, false) && self.refuse()
     }
 
     /// A print reaching the desk is the tape arriving: a pause for its age
@@ -108,9 +112,16 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             return false;
         }
         match command {
+            Command::PlaceLimit {
+                side,
+                quantity,
+                flat_only,
+                ..
+            } => self.grows(*side, Some(*quantity), None, *flat_only),
             Command::PlaceMarket { side, quantity, .. }
-            | Command::PlaceLimit { side, quantity, .. }
-            | Command::PlaceStop { side, quantity, .. } => self.grows(*side, Some(*quantity), None),
+            | Command::PlaceStop { side, quantity, .. } => {
+                self.grows(*side, Some(*quantity), None, false)
+            }
             Command::ModifyOrder { id, .. } => self.order_grows(*id),
             _ => false,
         }
@@ -118,8 +129,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
 
     /// Whether an order of `quantity` on `side` would open or grow exposure;
     /// the account's judgement (`PaperAccount::grows_exposure`).
-    fn grows(&self, side: Side, quantity: Option<Decimal>, except: Option<OrderId>) -> bool {
-        self.core().grows_exposure(side, quantity, except)
+    fn grows(
+        &self,
+        side: Side,
+        quantity: Option<Decimal>,
+        except: Option<OrderId>,
+        flat_only: bool,
+    ) -> bool {
+        (self.core()).grows_exposure(side, quantity, except, flat_only)
     }
 
     /// Whether the working order `id` would grow exposure if it filled.
@@ -127,7 +144,9 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let orders = self.core().working_orders();
         let order = orders.iter().find(|order| order.id == id);
         self.gate.is_some()
-            && order.is_some_and(|order| self.grows(order.side, Some(order.quantity), Some(id)))
+            && order.is_some_and(|order| {
+                self.grows(order.side, Some(order.quantity), Some(id), order.flat_only)
+            })
     }
 
     fn ticket_quantity(&self) -> Option<Decimal> {

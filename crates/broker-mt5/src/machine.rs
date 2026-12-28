@@ -538,7 +538,8 @@ impl BrokerCore {
         if intent.quantity <= Decimal::ZERO {
             return Some(RejectReason::QuantityNotPositive);
         }
-        if intent.price.is_some_and(|price| price <= Decimal::ZERO) {
+        if intent.price.is_some_and(|price| price <= Decimal::ZERO) || not_a_price(&intent.bracket)
+        {
             return Some(RejectReason::PriceNotPositive);
         }
         let blocked = if intent.bracket.is_laddered() {
@@ -619,6 +620,9 @@ impl BrokerCore {
         }
         if bracket.is_laddered() {
             return Self::blocked(NO_LADDER);
+        }
+        if not_a_price(&bracket) {
+            return vec![VenueEvent::Rejected(RejectReason::PriceNotPositive)];
         }
         if self.kill.latched && self.loosens(target, &bracket) {
             return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
@@ -1270,4 +1274,11 @@ fn signed(side: Side, quantity: Decimal) -> Decimal {
 
 fn net_of(position: Option<&Position>) -> Decimal {
     position.map_or(Decimal::ZERO, |open| signed(open.side, open.quantity))
+}
+
+/// Whether `bracket` asks for a level of zero or less: to MetaTrader zero is
+/// "no stop", never a price.
+fn not_a_price(bracket: &Bracket) -> bool {
+    let mut levels = (bracket.parts()).flat_map(|part| [part.stop_loss, part.take_profit]);
+    levels.any(|level| level.is_some_and(|level| level <= Decimal::ZERO))
 }

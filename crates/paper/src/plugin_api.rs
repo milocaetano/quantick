@@ -84,9 +84,12 @@ pub enum Ask {
     Entry(Entry),
     /// The stop of a working entry or of the open position is about to be moved
     /// away; `farthest` is the farthest one left, `None` when one is taken off.
+    /// `own` is the open result of that position, in points times contracts: it
+    /// goes with the position when the stop fills. Zero for an entry.
     LooserStop {
         entry: Entry,
         farthest: Option<Decimal>,
+        own: Decimal,
     },
 }
 

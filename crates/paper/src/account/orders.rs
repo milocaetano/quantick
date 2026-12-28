@@ -191,8 +191,9 @@ impl PaperAccount {
     }
 
     /// Replace a working order's protective prices. A working entry's stop
-    /// removed or moved farther from its price is judged by the trading
-    /// lock's stop rules first, with nothing sent when refused.
+    /// removed or moved farther from its price, or a first one farther than the
+    /// stop its fill would replace, is judged by the trading lock's stop rules
+    /// first, with nothing sent when refused.
     ///
     /// # Errors
     ///
