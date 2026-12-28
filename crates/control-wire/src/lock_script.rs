@@ -143,8 +143,8 @@ crate::define_capability! {
         /// Why the saved list was not used, when it was not. While a newer
         /// quantick's file stands there, every change is refused.
         pub list_problem: Option<String>,
-        /// The locks asked on the live simulator today, which a waiting change
-        /// is not in yet. A recording keeps its own list.
+        /// The locks asked on the live simulator today, without a change that
+        /// waits.
         pub counting_today: Vec<String>,
         /// Why the newest decision is not in lock-decisions.jsonl.
         pub decisions_problem: Option<String>,
@@ -161,7 +161,7 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script and what each answered, or would have answered, about the orders since the app started: the question as it stood before the order went, with each fact either known or missing with its reason, then nothing, warn, trim, refuse or a fault, and the time the script took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker then refused it. The newest 256 answers are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Pass after = the last sequence read for only newer ones. Needs observe.paper, since a question holds the position and the day. Changes nothing.",
+        description: "Reads every watched lock script and what each answered, or would have answered, about the orders since the app started: the question as it stood before the order went, with each fact either known or missing with its reason, then nothing, warn, trim, refuse or a fault, and the time the script took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker then refused it. The newest 256 answers are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Pass after = the last sequence read for only newer ones. Needs observe.paper. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
@@ -180,9 +180,9 @@ pub struct WatchedLock {
     pub inputs: Option<Vec<LockInput>>,
     /// Whether its file still is the text being watched.
     pub file: LockFile,
-    /// Why it is asked about no order; absent while it is.
+    /// Why it is not watched; one that counts is still asked.
     pub not_asked: Option<String>,
-    /// False for one only watched.
+    /// On the simulator only; false for one only watched.
     pub counts: bool,
     /// Its last change starts at the next session date.
     pub waits_until_next_session: bool,

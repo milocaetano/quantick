@@ -455,7 +455,8 @@ impl Script for OnItsThread {
 /// One dropped inside its load is told to stop, and listed until it does.
 impl Drop for OnItsThread {
     fn drop(&mut self) {
-        if self.loading {
+        // One whose load is done waits for calls, and ends by itself now.
+        if self.loading && self.answers.try_recv().is_err() {
             self.abandon();
         }
     }

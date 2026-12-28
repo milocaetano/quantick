@@ -2,7 +2,6 @@
 //! answers: what several come to together, whose list an order is judged by, and
 //! what is kept of it. The orders go through a real account.
 
-
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_engine::{Side, Trade};
@@ -19,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::lock_watch::LockWatch;
-use crate::lock_watch::saved::{LOST_LIST, WatchedLocks};
+use crate::lock_watch::saved::{LOST_LIST, MAX_WATCHED, WatchRefusal, WatchedLocks};
 use crate::paper::TabPaper;
 use crate::scratch::ScratchDir;
 use quantick_chart::state::ChartState;
@@ -340,6 +339,38 @@ fn switching_on_holds_at_once_and_off_waits_once_the_day_has_a_trade() {
 }
 
 #[test]
+fn a_change_that_waited_is_kept_once_the_day_takes_it() {
+    let mut desk = Desk::new();
+    let _flat = desk.chart(SessionSource::Live);
+    let mut open = desk.chart(SessionSource::Live);
+    desk.count("A", json!(["nothing"]));
+    assert_eq!(buy(&mut open, 1).0, 1);
+    desk.locks.stop("A", false).expect("saves");
+    assert_eq!(desk.in_force(), ["A"], "a position is open");
+    drop(open);
+    desk.tick(1);
+    assert!(desk.in_force().is_empty());
+    desk.locks = list(&desk.dir);
+    assert!(desk.in_force().is_empty(), "as the file has it");
+}
+
+#[test]
+fn a_traded_day_counts_no_more_locks_than_may_be_watched() {
+    let mut desk = Desk::new();
+    let mut paper = desk.chart(SessionSource::Live);
+    for at in 0..MAX_WATCHED {
+        desk.count(&format!("L{at}"), json!(["nothing"]));
+    }
+    assert_eq!(buy(&mut paper, 1).0, 1);
+    desk.locks.stop("L0", false).expect("saves");
+    let one_more = text("M", json!(["nothing"]));
+    desk.locks.watch("M", &one_more, false).expect("a lock");
+    let refused = desk.locks.count("M", true, false);
+    assert!(matches!(refused, Err(WatchRefusal::TooManyToday)));
+    assert_eq!(desk.in_force().len(), MAX_WATCHED);
+}
+
+#[test]
 fn a_lock_on_a_locked_day_goes_on_until_the_next() {
     let mut desk = Desk::new();
     let _paper = desk.chart(SessionSource::Live);
@@ -400,6 +431,11 @@ fn each_recording_has_a_day_of_its_own_beside_the_live_one() {
     for paper in [&mut live, &mut first, &mut second] {
         assert!(buy(paper, 1).1.contains("B: new"));
     }
+    // On and off again between two orders: a day with a trade keeps it.
+    desk.count("C", json!(["warn", "brief"]));
+    first.tell_locks(&prints(2));
+    desk.locks.stop("C", false).expect("saves");
+    assert!(buy(&mut first, 1).1.contains("C: brief"));
     // A jump back starts the first one's day again, without A.
     let account = first.account_mut();
     account.reset_timeline();
@@ -442,6 +478,17 @@ fn a_lock_reads_the_charts_bars_as_it_was_last_told() {
             "{said}"
         );
     }
+    // Off for a while, then on in the frame of the order: no old bar is read.
+    paper.account_mut().close_position();
+    paper.account_mut().on_trade(&print(2));
+    desk.tick(DAY);
+    desk.locks.count("A", false, false).expect("listed");
+    paper.tell_locks(&prints(9));
+    desk.locks.count("A", true, false).expect("listed");
+    let _ = buy(&mut paper, 1);
+    let decided = desk.locks.counting().take_decided();
+    assert!(decided.last().expect("asked").ask.bars["1m"].is_err());
+    paper.tell_locks(&prints(9));
     // Another market's order never reads these.
     paper.account_mut().set_symbol("OTHER");
     paper.account_mut().on_trade(&print(0));
@@ -453,8 +500,10 @@ fn a_lock_reads_the_charts_bars_as_it_was_last_told() {
 
 #[test]
 fn what_was_decided_is_kept_and_answered() {
-    let mut rules = LockRules::default();
-    rules.mode = LockMode::Refuse;
+    let mut rules = LockRules {
+        mode: LockMode::Refuse,
+        ..LockRules::default()
+    };
     rules.max_size.enabled = true;
     rules.max_size.contracts = 3.into();
     let mut desk = Desk::under(rules);

@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_indicators::javascript::LIMITS;
-use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, TimeSpent};
+use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, ScriptRuntime as _, TimeSpent};
 use serde_json::{Value, json};
 
 use super::{
@@ -67,6 +67,18 @@ fn a_load_that_ended_too_late_and_one_dropped_early_leave_no_thread_unwatched() 
     let state = Arc::clone(&dropped.state);
     drop(dropped);
     assert!(told(&state), "the load nobody waits for");
+
+    // One that is loaded only waits for calls: its text may be begun again.
+    let source = "function ok() { return 1; } // this test's second";
+    let mut idle = LOCKS.start(source, LIMITS).expect("a thread");
+    let answer = idle.answers.recv_timeout(Duration::from_secs(60));
+    let (outbox, answers) = std::sync::mpsc::channel();
+    outbox
+        .send(answer.expect("it loads"))
+        .expect("this end reads");
+    idle.answers = answers;
+    drop(idle);
+    assert!(LOCKS.load_ahead(source, LIMITS).is_ok());
 }
 
 /// A call given n loads' fuel, such as a batch of n bars, gets n deadlines

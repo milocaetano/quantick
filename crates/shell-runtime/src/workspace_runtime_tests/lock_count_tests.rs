@@ -2,6 +2,8 @@
 //! each answer does on the simulator, sixteen of them, one that is stuck, and
 //! that a broker's orders and every close go as without any.
 
+use std::path::Path;
+
 use quantick_engine::Side;
 use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
@@ -13,7 +15,7 @@ use rust_decimal::Decimal;
 use super::lock_watch_tests::{CLOSE, LOCKS, account, arm, live, session};
 use super::*;
 
-const NOTHING: &str = r#"lock("Nothing", {}, () => null);"#;
+const NOTHING: &str = r#"lock("Nothing", {}, () => {});"#;
 const WARNS: &str = r#"lock("Warns", {}, () => ({ warn: "careful" }));"#;
 const TO_TWO: &str = r#"lock("Two", {}, () => ({ trim: 2, reason: "enough" }));"#;
 const TO_ONE: &str = r#"lock("One", {}, () => ({ trim: 1, reason: "less" }));"#;
@@ -27,15 +29,20 @@ const STUCK: &str = r#"lock("Stuck", {}, () => {
 /// `desk` with each of `texts` counting. `clock` times their answers.
 fn counting(clock: fn() -> Instant, texts: &[&str]) -> Desk {
     let mut desk = Desk::new();
-    let runtime = crate::scripts::lock_script_runtime();
-    desk.runtime.watched_locks = WatchedLocks::new(LockWatch::new(runtime, clock));
     let file = desk.dir.join(quantick_stores::watched_locks::FILE);
-    desk.runtime.watched_locks.open(&file);
+    timed_by(&mut desk, clock, &file);
     live(&mut desk, 1..=4);
     for (at, text) in texts.iter().enumerate() {
         count(&mut desk, &format!("{at}.js"), text);
     }
     desk
+}
+
+/// Have `desk` keep its locks at `file` and time their answers by `clock`.
+pub(super) fn timed_by(desk: &mut Desk, clock: fn() -> Instant, file: &Path) {
+    let runtime = crate::scripts::lock_script_runtime();
+    desk.runtime.watched_locks = WatchedLocks::new(LockWatch::new(runtime, clock));
+    desk.runtime.watched_locks.open(file);
 }
 
 /// Watch `source` and have it count, waiting out what an earlier test left stuck.
@@ -50,7 +57,7 @@ fn count(desk: &mut Desk, script: &str, source: &str) {
 }
 
 /// A minute ahead of the engine's clock: a busy machine makes no lock late.
-fn patient() -> Instant {
+pub(super) fn patient() -> Instant {
     Instant::now() + Duration::from_secs(60)
 }
 
@@ -126,10 +133,8 @@ fn sixteen_locks_are_all_asked_and_a_restart_asks_them_again() {
     assert_eq!(decided.last().map(|decided| decided.locks.len()), Some(16));
 
     let file = desk.dir.join(quantick_stores::watched_locks::FILE);
-    let runtime = crate::scripts::lock_script_runtime();
     let mut again = Desk::new();
-    again.runtime.watched_locks = WatchedLocks::new(LockWatch::new(runtime, patient));
-    again.runtime.watched_locks.open(&file);
+    timed_by(&mut again, patient, &file);
     live(&mut again, 1..=8);
     assert_eq!(buy(&mut again, 1), Err("Close: close 108".to_owned()));
 }
@@ -149,8 +154,16 @@ fn holding(desk: &mut Desk) {
 type Exit = fn(&mut PaperAccount) -> bool;
 
 const EXITS: [(&str, Exit); 6] = [
-    ("a close", |account| !account.close_position().is_empty()),
-    ("a flatten", |account| !account.flatten().is_empty()),
+    ("a close", |account| {
+        let _ = account.close_position();
+        account.on_trade(&quantick_session::tab::test_support::trade(6));
+        account.position_summary().is_none()
+    }),
+    ("a flatten", |account| {
+        let _ = account.flatten();
+        account.on_trade(&quantick_session::tab::test_support::trade(6));
+        account.position_summary().is_none()
+    }),
     ("a sell of one held", |account| {
         let one = OrderIntent::market(Side::Sell, Decimal::ONE);
         account.try_place_intent(one).is_ok()
@@ -175,8 +188,8 @@ const EXITS: [(&str, Exit); 6] = [
 fn a_stuck_lock_refuses_entries_soon_and_no_exit_waits_for_it() {
     let mut desk = counting(Instant::now, &[]);
     holding(&mut desk);
-    count(&mut desk, "nothing.js", NOTHING);
     count(&mut desk, "stuck.js", STUCK);
+    count(&mut desk, "nothing.js", NOTHING);
     for press in 0..3 {
         let from = Instant::now();
         let refused = buy(&mut desk, 1).expect_err("nobody answers");
@@ -196,29 +209,18 @@ fn a_stuck_lock_refuses_entries_soon_and_no_exit_waits_for_it() {
     assert!(loosened.is_err());
     let _ = desk.runtime.watched_locks.counting().take_decided();
 
-    // Each exit from the same position, with the lock still stuck.
-    for (name, exit) in EXITS {
+    // Each exit from the same position, with a lock whose step is still stuck.
+    for (at, (name, exit)) in EXITS.into_iter().enumerate() {
         let mut desk = counting(Instant::now, &[]);
         holding(&mut desk);
-        count(&mut desk, "refuses.js", REFUSES);
+        // A text of its own: the one before may not have ended yet.
+        count(&mut desk, "stuck.js", &format!("{STUCK} // {at}"));
         assert!(buy(&mut desk, 1).is_err(), "{name}: it counts");
         let _ = desk.runtime.watched_locks.counting().take_decided();
         assert!(exit(account(&mut desk)), "{name}");
         let asked = desk.runtime.watched_locks.counting().take_decided();
         assert!(asked.is_empty(), "{name}: {asked:?}");
     }
-    for (name, exit) in EXITS {
-        if ["a flatten", "a cancel"].contains(&name) {
-            assert!(exit(account(&mut desk)), "{name}, while one is stuck");
-        }
-    }
-    assert!(
-        desk.runtime
-            .watched_locks
-            .counting()
-            .take_decided()
-            .is_empty()
-    );
 }
 
 #[test]
@@ -294,7 +296,7 @@ fn what_an_order_costs() {
                 let sent = account(&mut desk).try_place_intent(resting);
                 spent.push(from.elapsed());
                 assert!(sent.is_ok(), "{sent:?}");
-                let _ = account(&mut desk).cancel_all();
+                let _ = account(&mut desk).cancel_all_orders();
                 live(&mut desk, 401 + order..=401 + order);
             }
             spent.sort_unstable();

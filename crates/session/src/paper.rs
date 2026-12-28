@@ -213,7 +213,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
 
     /// The flow chart holds `state` now: what the counting locks read bars from.
     pub fn tell_locks(&self, state: &ChartState) {
-        if let Some(locks) = &self.locks {
+        if let Some(locks) = self.locks.as_ref().filter(|locks| !locks.idle()) {
             let account = self.account.borrow();
             let step = account.symbol_money().map(|money| money.size_step);
             locks.tell(account.symbol(), step, account.lock_on(Route::Sim), state);

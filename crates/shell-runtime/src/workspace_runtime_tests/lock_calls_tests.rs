@@ -269,6 +269,8 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     let home = ScratchDir::new("lock-calls-count");
     home.write("library/range.js", RANGE);
     let mut host = Host::open(&home);
+    let patient = super::lock_count_tests::patient;
+    super::lock_count_tests::timed_by(&mut host.desk, patient, &home.join(FILE));
     let count = |counts: bool| json!({ "script": "range.js", "counts": counts });
     let unknown = host
         .call("count", &count(true))
@@ -295,6 +297,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     let _ = host.account().close_position();
     host.prints(8, 1);
     host.call("count", &count(true)).expect("counts");
+    host.prints(9, 1);
     let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
     let refused = host
         .account()

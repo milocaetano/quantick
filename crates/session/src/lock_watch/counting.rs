@@ -45,6 +45,7 @@ use quantick_paper::trading_lock::{EditDay, LockHandle};
 use quantick_stores::watched_locks::{CountsToday, SavedLock};
 use rust_decimal::Decimal;
 
+use super::saved::LOST_LIST;
 use super::{LATE, NOT_RUN, OUT_OF_TIME};
 pub use chart::ChartLocks;
 use day::DayList;
@@ -146,6 +147,8 @@ struct Lists {
     live: DayList,
     /// The lock whose day is the live one.
     live_lock: Option<LockHandle>,
+    /// A change that waited took effect, and the file does not say so yet.
+    adopted: bool,
 }
 
 impl std::fmt::Debug for CountingLocks {
@@ -166,6 +169,7 @@ impl CountingLocks {
                 by_agent: false,
                 live: DayList::default(),
                 live_lock: None,
+                adopted: false,
             }),
             decided: RefCell::default(),
             charts: Cell::new(0),
@@ -196,7 +200,7 @@ impl CountingLocks {
     pub fn follow_live(&self, lock: &LockHandle, now_ms: i64) {
         self.now_ms.set(now_ms);
         let mut lists = self.lists.borrow_mut();
-        if !(lists.live_lock.as_ref()).is_some_and(|known| known.same(lock)) {
+        if !lists.is_live(lock) {
             lists.live_lock = Some(lock.clone());
         }
         lists.follow_live();
@@ -222,7 +226,13 @@ impl CountingLocks {
         lists.wanted = wanted;
         lists.by_agent = by_agent;
         lists.follow_live();
+        lists.adopted = false;
         lists.live.prepare(self.runtime);
+    }
+
+    /// Whether a change that waited took effect since the last take or change.
+    pub(super) fn take_adopted(&self) -> bool {
+        std::mem::take(&mut self.lists.borrow_mut().adopted)
     }
 
     /// The locks that count on the live day now.
@@ -295,9 +305,15 @@ impl Lists {
         (self.live_lock.as_ref()).map_or_else(EditDay::default, LockHandle::edit_day)
     }
 
+    fn is_live(&self, day: &LockHandle) -> bool {
+        (self.live_lock.as_ref()).is_some_and(|live| live.same(day))
+    }
+
     fn follow_live(&mut self) {
+        let waited = self.waits();
         let day = self.live_day();
         self.live.follow(&self.wanted, &day);
+        self.adopted |= waited && !self.waits();
     }
 
     /// The list a recording's day starts with.
@@ -388,6 +404,13 @@ fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
     } else {
         "the stop stays where it is; closing and moving it closer work"
     };
+    if name == LOST_LIST {
+        return format!(
+            "the list of lock scripts was lost while one counted - {what}. Count yours \
+             again and stop {LOST_LIST} with trade.lock.script.stop, or start the newer \
+             Quantick that wrote the list"
+        );
+    }
     let first = if passing {
         "Press again, or restart Quantick if it stays"
     } else {

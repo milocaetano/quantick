@@ -42,6 +42,8 @@ pub enum WatchRefusal {
     Script(#[from] JsError),
     #[error("{MAX_WATCHED} locks are watched already; stop one first with trade.lock.script.stop")]
     TooMany,
+    #[error("{MAX_WATCHED} locks count today already; one more can from the next session date")]
+    TooManyToday,
     #[error("no lock that loads is watched as {0}; trade.lock.script.answers lists them")]
     NotWatched(String),
     #[error("the watched locks have no file to be kept in")]
@@ -92,6 +94,17 @@ impl WatchedLocks {
     /// Keep what was decided since the last tick, then [`LockWatch::tick`].
     pub fn tick(&mut self, now_ms: i64) {
         self.keep_decided();
+        if self.counting.take_adopted()
+            && let Err(error) = self.save(&self.kept(), None, false)
+        {
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "COUNTING_LOCKS_NOT_SAVED",
+                %error,
+                "a change that waited took effect; a restart today would undo it"
+            );
+        }
         self.watch.tick(now_ms);
     }
 
@@ -389,6 +402,12 @@ impl WatchedLocks {
         let wanted = kept.iter().filter(|lock| lock.counts);
         let wanted: Vec<_> = wanted.map(|lock| self.resolved(lock, fresh)).collect();
         let today = self.counting.today(&wanted, by_agent);
+        if (today.as_ref()).is_some_and(|today| {
+            let count = today.locks.len();
+            count > MAX_WATCHED && count > self.counting.in_force().len()
+        }) {
+            return Err(WatchRefusal::TooManyToday);
+        }
         file.save(kept, today.as_ref())?;
         self.counting.want(wanted, by_agent);
         Ok(())

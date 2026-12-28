@@ -5,8 +5,10 @@
 //! Contract: the prints are the chart's as [`ChartLocks::tell`] last found them,
 //! of one market and one trading lock's day; an order on another reads no bars of
 //! theirs. Between two calls nothing is copied but the prints that are new, and
-//! while no lock reads bars nothing at all. The last two recordings' days are
-//! kept, so a jump ahead goes on with its own; a jump back is a new day.
+//! while no lock reads bars nothing at all. The day of the recording it plays
+//! has its engines begun there too, before the first order. The last two
+//! recordings' days are kept, so a jump ahead goes on with its own; a jump back
+//! is a new day.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -21,7 +23,7 @@ use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
 
 use super::day::{DayList, InForce};
-use super::{Counted, CountingLocks, Decided, Outcome, strictest};
+use super::{Counted, CountingLocks, Decided, Lists, Outcome, strictest};
 use crate::lock_watch::bars::Prints;
 use crate::lock_watch::facts;
 
@@ -63,6 +65,19 @@ impl ChartLocks {
         }
     }
 
+    /// Whether no lock counts; what the chart held is forgotten then, so none
+    /// that counts later takes it for the present.
+    pub fn idle(&self) -> bool {
+        if self.any() {
+            return false;
+        }
+        let mut chart = self.chart.borrow_mut();
+        if chart.day.is_some() {
+            *chart = Chart::default();
+        }
+        true
+    }
+
     /// The chart holds `state` of `symbol` now, a market traded in steps of
     /// `step`, and its simulator answers to `day`.
     pub fn tell(
@@ -72,8 +87,10 @@ impl ChartLocks {
         day: Option<&LockHandle>,
         state: &ChartState,
     ) {
-        if !self.any() {
-            return;
+        let lists = self.all.lists.borrow();
+        let known = lists.live_lock.is_some();
+        if let Some(day) = day.filter(|day| known && !lists.is_live(day)) {
+            self.on_recording(&lists, day, |list| list.prepare(self.all.runtime));
         }
         let mut chart = self.chart.borrow_mut();
         if chart.symbol != symbol {
@@ -86,6 +103,27 @@ impl ChartLocks {
         } else {
             chart.prints = Prints::default();
         }
+    }
+
+    /// `with` the list of the recording's day `day`, which follows `lists` first.
+    fn on_recording<T>(
+        &self,
+        lists: &Lists,
+        day: &LockHandle,
+        with: impl FnOnce(&mut DayList) -> T,
+    ) -> T {
+        let mut recordings = self.recordings.borrow_mut();
+        let known = recordings.iter().position(|(known, _)| known.same(day));
+        let at = known.unwrap_or_else(|| {
+            if recordings.len() == RECORDINGS {
+                recordings.remove(0);
+            }
+            recordings.push((day.clone(), DayList::default()));
+            recordings.len() - 1
+        });
+        let list = &mut recordings[at].1;
+        list.follow(&lists.for_recordings(), &day.edit_day());
+        with(list)
     }
 
     /// Whether a lock counts on the live day, on a recording's here, or will.
@@ -201,22 +239,13 @@ impl OrderLocks for ChartLocks {
         day: &LockHandle,
     ) -> Result<Answer, Failure> {
         let mut lists = self.all.lists.borrow_mut();
-        if (lists.live_lock.as_ref()).is_some_and(|live| live.same(day)) {
+        if lists.is_live(day) {
             lists.follow_live();
             return Ok(self.ask(&mut lists.live, question, order, day, false));
         }
-        let mut recordings = self.recordings.borrow_mut();
-        let known = recordings.iter().position(|(known, _)| known.same(day));
-        let at = known.unwrap_or_else(|| {
-            if recordings.len() == RECORDINGS {
-                recordings.remove(0);
-            }
-            recordings.push((day.clone(), DayList::default()));
-            recordings.len() - 1
-        });
-        let list = &mut recordings[at].1;
-        list.follow(&lists.for_recordings(), &day.edit_day());
-        Ok(self.ask(list, question, order, day, true))
+        Ok(self.on_recording(&lists, day, |list| {
+            self.ask(list, question, order, day, true)
+        }))
     }
 
     fn became(&self, order: u64, what: Became<'_>) {
@@ -228,6 +257,8 @@ impl OrderLocks for ChartLocks {
         decided.outcome = match what {
             Became::Refused(why) => Outcome::RefusedAfter(why.sentence.clone()),
             Became::Sent { quantity, events } => {
+                // One rung's stop goes with the whole position's quantity.
+                let quantity = quantity.min(decided.ask.quantity);
                 let rejected = events.iter().find_map(|event| match event {
                     VenueEvent::Rejected(why) => Some(why.to_string()),
                     _ => None,

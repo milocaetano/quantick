@@ -14,6 +14,7 @@ use quantick_sources::feed_event::FeedEvent;
 use quantick_trading::{Bracket, OrderIntent};
 use rust_decimal::Decimal;
 
+use super::lock_count_tests::{patient, timed_by};
 use super::*;
 
 /// Answers the newest one-second bar's close, so it tells which prints it saw.
@@ -129,6 +130,11 @@ pub(super) fn arm(desk: &mut Desk) {
 pub(super) fn session(route: Option<TradeMode>, lock: Option<(&str, bool)>) -> (Desk, Vec<String>) {
     let mut desk = Desk::new();
     if let Some((source, counts)) = lock {
+        if counts && route.is_none() {
+            // Heard there, so a busy machine must not make it late.
+            let file = desk.dir.join(quantick_stores::watched_locks::FILE);
+            timed_by(&mut desk, patient, &file);
+        }
         watch(&mut desk, source);
         let counted = desk
             .runtime
