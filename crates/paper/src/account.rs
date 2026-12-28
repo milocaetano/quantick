@@ -15,7 +15,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use crate::format::{PositionSummary, exit_reason_word, fmt_decimal, position_word};
+use crate::format::{PositionSummary, fmt_decimal, position_word};
 use crate::order_strategies::OrderStrategy;
 use crate::report::sessions::JournaledTrade;
 use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
@@ -31,6 +31,7 @@ mod notice;
 mod order_locks;
 mod orders;
 mod other_account;
+mod passed_stop;
 mod readout;
 mod reducing;
 mod replay_lock;
@@ -290,6 +291,10 @@ pub struct PaperAccount {
     /// What this module asked its host to do. Drained by the ticket
     /// after every call; see [`AccountResponse`].
     outbox: AccountResponse,
+    /// Contracts the next print closes: the price had passed their stop at the fill.
+    passed_stop: Decimal,
+    /// The ladder part that covers some of them too, and how many.
+    passed_on: Option<(quantick_trading::OcoId, Decimal)>,
     /// This account's seat at the host's trading lock, judging entries,
     /// counting closes and holding its open result; `None` until a host
     /// hands one (`lock.rs`).
@@ -353,8 +358,13 @@ impl PaperAccount {
         self.replay_played(trade.timestamp_ms);
         let route = self.route_kind();
         self.hold_to_reducing();
+        self.leave_to_ladder(trade.price);
+        let before = self.before_print();
+        self.send_passed_close(trade.price);
         let events = self.venue.on_trade(trade);
+        let passed = before.and_then(|before| before.after(&events));
         self.handle_events_from(events, route);
+        self.close_passed_stop(passed);
         self.watch_lock();
         self.watch_reductions();
         if self.demo.is_some() {
@@ -433,6 +443,8 @@ impl PaperAccount {
             bot_listening: false,
             bot_events: Vec::new(),
             outbox: AccountResponse::default(),
+            passed_stop: Decimal::ZERO,
+            passed_on: None,
             lock: None,
             replay_lock: replay_lock::ReplayLock::default(),
             asked: unclear_close::Asked::default(),
@@ -900,7 +912,7 @@ impl PaperAccount {
                             position_word(trade.side),
                             fmt_decimal(trade.quantity),
                             self.trade_pnl_text(&trade),
-                            exit_reason_word(trade.exit_reason),
+                            self.exit_words(&trade),
                         ));
                     }
                 }
@@ -984,5 +996,7 @@ pub fn utc_compact(timestamp_ms: i64) -> String {
 mod home_tests;
 #[cfg(test)]
 mod lock_tests;
+#[cfg(test)]
+mod passed_stop_tests;
 #[cfg(test)]
 mod tests;
