@@ -423,7 +423,7 @@ fn over_the_most_it_asks_for_a_pause_and_goes_by_the_answer() {
         assert!(app.tell(Market(Buy, 1, None)).starts_with("refuse: "));
         let (now, now_ms) = (Instant::now(), app.now_ms);
         let paper = &mut app.host.desk.runtime.active_tab_mut().paper;
-        paper.settle_lock_words(now, now_ms, true);
+        paper.settle_lock_words(now, now_ms, Some(0));
         let (asks, left) = paper.lock_notices().question().expect("it asks");
         assert_eq!(
             (asks.text.as_str(), asks.yes.as_str(), asks.no.as_str()),
@@ -431,7 +431,7 @@ fn over_the_most_it_asks_for_a_pause_and_goes_by_the_answer() {
         );
         assert_eq!(left, 10, "seconds to answer");
         if reply == Reply::None {
-            paper.settle_lock_words(now + Duration::from_secs(10), now_ms, true);
+            paper.settle_lock_words(now + Duration::from_secs(10), now_ms, Some(0));
         } else {
             (paper.answer_lock_question("pause", reply)).expect("it stands");
         }

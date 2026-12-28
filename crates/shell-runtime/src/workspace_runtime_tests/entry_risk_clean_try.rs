@@ -538,7 +538,7 @@ fn e_question_and_restart() {
         );
         let (now, now_ms) = (Instant::now(), app.now_ms);
         let paper = &mut app.host.desk.runtime.active_tab_mut().paper;
-        paper.settle_lock_words(now, now_ms, true);
+        paper.settle_lock_words(now, now_ms, Some(0));
         let asked = paper
             .lock_notices()
             .question()
@@ -549,7 +549,7 @@ fn e_question_and_restart() {
             &format!("{asked:?}"),
         );
         if reply == Reply::None {
-            paper.settle_lock_words(now + Duration::from_secs(10), now_ms, true);
+            paper.settle_lock_words(now + Duration::from_secs(10), now_ms, Some(0));
         } else if let Err(error) = paper.answer_lock_question("pause", reply) {
             t.note("answer refused", &format!("{error:?}"));
         }
@@ -602,7 +602,7 @@ fn e_question_and_restart() {
     t.row("a far stop entry", &["refuse"], &got);
     let (now, now_ms) = (Instant::now(), app.now_ms);
     let paper = &mut app.host.desk.runtime.active_tab_mut().paper;
-    paper.settle_lock_words(now, now_ms, true);
+    paper.settle_lock_words(now, now_ms, Some(0));
     let answered = paper.answer_lock_question("pause", Reply::Yes);
     t.row("yes", &["Ok"], &format!("{answered:?}"));
     t.row(
