@@ -43,74 +43,6 @@ fn held(account: &PaperAccount) -> Decimal {
         .map_or(Decimal::ZERO, |open| open.quantity)
 }
 
-#[test]
-fn an_entry_over_what_the_day_has_left_goes_trimmed_at_every_door() {
-    // Each row at day -600, 2 asked: 400 left allows 1.
-    let cases: [(&str, LockMode, Door, i64, &str); 5] = [
-        (
-            "a market buy",
-            LockMode::Refuse,
-            |account| account.market(Side::Buy, Decimal::from(9400), Bracket::none(), &env(2)),
-            1,
-            "SIM: trimmed to 1 by the lock",
-        ),
-        (
-            "a named buy",
-            LockMode::Refuse,
-            |account| {
-                let intent = OrderIntent::market(Side::Buy, Decimal::TWO);
-                account.try_place_intent(intent).is_ok()
-            },
-            1,
-            "SIM: trimmed to 1 by the lock",
-        ),
-        (
-            "a resting buy",
-            LockMode::Refuse,
-            |account| {
-                let price = Decimal::from(9300);
-                account.place_resting(Side::Buy, EntryKind::Limit, price, Bracket::none(), &env(2))
-            },
-            1,
-            "SIM: trimmed to 1 by the lock",
-        ),
-        (
-            "a strategy's buy",
-            LockMode::Refuse,
-            |account| {
-                let events = account.apply_strategy_command(Command::PlaceMarket {
-                    side: Side::Buy,
-                    quantity: Decimal::TWO,
-                    bracket: Bracket::none(),
-                });
-                !matches!(events.as_slice(), [VenueEvent::Rejected(_)])
-            },
-            1,
-            "SIM: trimmed to 1 by the lock",
-        ),
-        (
-            "a market buy in warn mode goes whole",
-            LockMode::Warn,
-            |account| account.market(Side::Buy, Decimal::from(9400), Bracket::none(), &env(2)),
-            2,
-            "SIM: lock warning - would be trimmed to 1 by the lock",
-        ),
-    ];
-    for (name, mode, door, quantity, said) in cases {
-        let dir = ScratchDir::new("account-lock-trim");
-        let (mut account, _lock) = account_at_10000(&dir, budget_rules(mode));
-        lose(&mut account, 600);
-        assert!(door(&mut account), "{name} goes");
-        let toast = account.take_toast().unwrap_or_default();
-        assert!(toast.starts_with(said), "{name}: {toast}");
-        account.on_trade(&print(4, 9400));
-        let working: Decimal = (account.working_orders().iter())
-            .map(|order| order.quantity)
-            .sum();
-        assert_eq!(held(&account) + working, Decimal::from(quantity), "{name}");
-    }
-}
-
 /// One contract with a target alone, then one with a stop at `stop`.
 fn half_stopped(target: i64, stop: i64) -> Bracket {
     let part = |stop: Option<i64>| quantick_trading::ExitPart {
@@ -123,57 +55,100 @@ fn half_stopped(target: i64, stop: i64) -> Bracket {
 
 /// #2741: the contract trimmed off is the one without a stop.
 #[test]
-fn a_trimmed_ladder_keeps_its_stop_at_every_door() {
-    let doors: [(&str, Door); 4] = [
-        ("a market buy", |account| {
-            let price = Decimal::from(9400);
-            account.market(Side::Buy, price, half_stopped(9900, 9200), &env(2))
-        }),
-        ("a named buy", |account| {
-            let intent = OrderIntent::market(Side::Buy, Decimal::TWO);
-            let intent = intent.with_bracket(half_stopped(9900, 9200));
-            account.try_place_intent(intent).is_ok()
-        }),
-        ("a resting buy", |account| {
-            let (price, ladder) = (Decimal::from(9300), half_stopped(9900, 9200));
-            let shown = account.entry_as_sent(Side::Buy, price, ladder, &env(2));
-            let went = account.place_resting(Side::Buy, EntryKind::Limit, price, ladder, &env(2));
-            let rests = account.working_orders()[0].clone();
-            assert_eq!(shown, Some((rests.quantity, rests.bracket)), "as shown");
-            went
-        }),
-        ("a strategy's buy", |account| {
-            let events = account.apply_strategy_command(Command::PlaceMarket {
-                side: Side::Buy,
-                quantity: Decimal::TWO,
-                bracket: half_stopped(9900, 9200),
-            });
-            !matches!(events.as_slice(), [VenueEvent::Rejected(_)])
-        }),
+fn an_entry_over_what_the_day_has_left_goes_trimmed_at_every_door() {
+    // Each row at day -600, 2 asked: 400 left allows 1.
+    let cases: [(&str, LockMode, Door, i64, &str); 5] = [
+        (
+            "a market buy",
+            LockMode::Refuse,
+            |account| {
+                account.market(
+                    Side::Buy,
+                    Decimal::from(9400),
+                    half_stopped(9900, 9200),
+                    &env(2),
+                )
+            },
+            1,
+            "SIM: trimmed to 1 by the lock",
+        ),
+        (
+            "a named buy",
+            LockMode::Refuse,
+            |account| {
+                let intent = OrderIntent::market(Side::Buy, Decimal::TWO)
+                    .with_bracket(half_stopped(9900, 9200));
+                account.try_place_intent(intent).is_ok()
+            },
+            1,
+            "SIM: trimmed to 1 by the lock",
+        ),
+        (
+            "a resting buy",
+            LockMode::Refuse,
+            |account| {
+                let (price, ladder) = (Decimal::from(9300), half_stopped(9900, 9200));
+                let shown = account.entry_as_sent(Side::Buy, price, ladder, &env(2));
+                let kind = EntryKind::Limit;
+                let went = account.place_resting(Side::Buy, kind, price, ladder, &env(2));
+                let rests = account.working_orders()[0].clone();
+                assert_eq!(shown, Some((rests.quantity, rests.bracket)), "as shown");
+                went
+            },
+            1,
+            "SIM: trimmed to 1 by the lock",
+        ),
+        (
+            "a strategy's buy",
+            LockMode::Refuse,
+            |account| {
+                let events = account.apply_strategy_command(Command::PlaceMarket {
+                    side: Side::Buy,
+                    quantity: Decimal::TWO,
+                    bracket: half_stopped(9900, 9200),
+                });
+                !matches!(events.as_slice(), [VenueEvent::Rejected(_)])
+            },
+            1,
+            "SIM: trimmed to 1 by the lock",
+        ),
+        (
+            "a market buy in warn mode goes whole",
+            LockMode::Warn,
+            |account| {
+                account.market(
+                    Side::Buy,
+                    Decimal::from(9400),
+                    half_stopped(9900, 9200),
+                    &env(2),
+                )
+            },
+            2,
+            "SIM: lock warning - would be trimmed to 1 by the lock",
+        ),
     ];
-    for (name, door) in doors {
-        let dir = ScratchDir::new("account-lock-trim-ladder");
-        let (mut account, _lock) = account_at_10000(&dir, budget_rules(LockMode::Refuse));
+    for (name, mode, door, quantity, said) in cases {
+        let dir = ScratchDir::new("account-lock-trim");
+        let (mut account, _lock) = account_at_10000(&dir, budget_rules(mode));
         lose(&mut account, 600);
         account.record_lock_questions(true);
         assert!(door(&mut account), "{name} goes");
         let toast = account.take_toast().unwrap_or_default();
-        assert!(
-            toast.starts_with("SIM: trimmed to 1 by the lock"),
-            "{toast}"
-        );
+        assert!(toast.starts_with(said), "{name}: {toast}");
+        let quantity = Decimal::from(quantity);
         let asked = account.take_lock_questions().0.remove(0);
-        let stops: Vec<_> = asked.bracket.parts().map(|part| part.stop_loss).collect();
-        assert_eq!(
-            stops,
-            [Some(Decimal::from(9200))],
-            "{name}: as a script reads it"
-        );
+        let stops = asked
+            .bracket
+            .parts()
+            .filter(|part| part.stop_loss.is_some());
+        let bare = asked.bracket.parts().count() - stops.count();
+        assert_eq!(bare, usize::from(quantity == Decimal::TWO), "{name}: read");
         account.on_trade(&print(4, 9300));
         account.on_trade(&print(5, 9290));
-        assert_eq!(held(&account), Decimal::ONE, "{name}");
+        assert_eq!(held(&account), quantity, "{name}");
         account.on_trade(&print(6, 9190));
-        assert_eq!(held(&account), Decimal::ZERO, "{name} is stopped out");
+        let left = quantity - Decimal::ONE;
+        assert_eq!(held(&account), left, "{name}: one is stopped out");
     }
 }
 

@@ -312,6 +312,12 @@ impl Bracket {
             }
         }
         parts.retain(|part| part.quantity != Some(Decimal::ZERO));
+        // Without a size, a last part left alone would read as a plain bracket.
+        if let [only] = &mut parts[..]
+            && self.is_laddered()
+        {
+            only.quantity.get_or_insert(total - cut);
+        }
         Self::ladder(&parts).unwrap_or(*self)
     }
 

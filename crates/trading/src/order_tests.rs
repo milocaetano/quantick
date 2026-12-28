@@ -57,7 +57,7 @@ fn fitted_parts_size_each_rung_by_what_the_venue_protects() {
 
 /// Every ladder of up to three parts, cut by every amount: whatever position
 /// it fills on, no more contracts are left without a stop than before, and
-/// none has a farther stop; an opposite position may only take the near ones.
+/// none has a farther stop. A ladder stays one.
 #[test]
 fn a_cut_ladder_never_leaves_a_contract_with_less_than_it_had() {
     let (bare, far, near) = (None, Some(50), Some(90));
@@ -89,6 +89,11 @@ fn a_cut_ladder_never_leaves_a_contract_with_less_than_it_had() {
                 let sent = Bracket::ladder(&parts).expect("a valid ladder");
                 for (total, cut) in [(4, 1), (4, 2), (4, 3), (6, 2)] {
                     let goes = sent.cut(Side::Buy, Decimal::from(total), Decimal::from(cut));
+                    assert_eq!(
+                        goes.is_laddered(),
+                        sent.is_laddered(),
+                        "{parts:?}: {goes:?}"
+                    );
                     for held in (cut - total + 1)..4 {
                         let row = format!("{parts:?} {total} less {cut} on {held}: {goes:?}");
                         let (was, now) = (total + held, total - cut + held);
@@ -96,12 +101,10 @@ fn a_cut_ladder_never_leaves_a_contract_with_less_than_it_had() {
                             worse_than(&goes, now, bare) <= worse_than(&sent, was, bare),
                             "{row}"
                         );
-                        if held >= 0 {
-                            assert!(
-                                worse_than(&goes, now, near) <= worse_than(&sent, was, near),
-                                "{row}"
-                            );
-                        }
+                        assert!(
+                            worse_than(&goes, now, near) <= worse_than(&sent, was, near),
+                            "{row}"
+                        );
                     }
                 }
             }
