@@ -215,7 +215,11 @@ impl LockHandle {
     }
 
     /// The local time of day the host told last.
-    pub(crate) fn told_time(&self) -> Result<ClockTime, DayUnknown> {
+    ///
+    /// # Errors
+    ///
+    /// No time was told yet.
+    pub fn told_time(&self) -> Result<ClockTime, DayUnknown> {
         let lock = self.0.borrow();
         lock.dated.then_some(lock.time).ok_or(DayUnknown::NotTold)
     }

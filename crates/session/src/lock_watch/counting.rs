@@ -26,6 +26,9 @@
 //! - Nothing here waits for an engine to load: a load is begun ahead, after each
 //!   order and when a lock is switched on, and an order waits for what is left of
 //!   it within its own limit.
+//! - **A question** beside the sentence that stands goes to the trader with it. The
+//!   answer changes nothing here: the lock it was given to reads it in the next
+//!   question, for the rest of that day while Quantick runs.
 //! - Every order asked about is kept with its question, its answers and what
 //!   became of it, until [`CountingLocks::take_decided`].
 //!
@@ -42,9 +45,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quantick_indicators::InputValue;
-use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclaration};
+use quantick_indicators::javascript::{
+    JsError, LockAnswer, LockAsk, LockDeclaration, LockReply,
+};
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::account::SCRIPT_LOCK;
+use quantick_paper::plugin_api::notices::YesNo;
 use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason};
 use quantick_paper::trading_lock::{EditDay, LockHandle};
 use quantick_stores::watched_locks::{CountsToday, SavedLock};
@@ -102,6 +108,8 @@ pub struct Counted {
     /// The time from the order's question until this answer was taken; `None`
     /// when it was not asked.
     pub spent: Option<Duration>,
+    /// The answers to its earlier questions it was told.
+    pub replies: Vec<LockReply>,
 }
 
 /// One order the counting locks were asked about.
@@ -369,9 +377,10 @@ fn same(one: &[Rc<CountingLock>], other: &[Rc<CountingLock>]) -> bool {
 
 /// What the answers come to together on `ask`.
 fn strictest(locks: &[Counted], ask: Ask) -> Answer {
-    let say = |sentence| Reason {
+    let say = |sentence, question| Reason {
         rule: SCRIPT_LOCK,
         sentence,
+        question,
     };
     let entry = match ask {
         Ask::Entry(entry) => Some(entry),
@@ -380,37 +389,55 @@ fn strictest(locks: &[Counted], ask: Ask) -> Answer {
     let refused = locks.iter().find_map(|counted| {
         let name = counted.lock.name();
         match &counted.answer {
-            Ok(LockAnswer::Refuse(why)) => Some(format!("{name}: {why}")),
+            Ok(LockAnswer::Refuse(why, asks)) => {
+                Some((format!("{name}: {why}"), asked(counted, asks.as_deref())))
+            }
             _ => None,
         }
     });
     let failed = || {
         (locks.iter()).find_map(|counted| {
             let fault = counted.answer.as_ref().err()?;
-            Some(no_answer(counted.lock.name(), fault, entry.is_some()))
+            let why = no_answer(counted.lock.name(), fault, entry.is_some());
+            Some((why, None))
         })
     };
-    if let Some(sentence) = refused.or_else(failed) {
-        return Answer::Refuse(say(sentence));
+    if let Some((sentence, asks)) = refused.or_else(failed) {
+        return Answer::Refuse(say(sentence, asks));
     }
     if let Some(entry) = entry
         && let Some((to, note)) = smallest_trim(locks, &entry)
     {
         return Answer::Trim {
             to,
-            note: say(note),
+            note: say(note, None),
         };
     }
     let warnings = locks.iter().filter_map(|counted| match &counted.answer {
-        Ok(LockAnswer::Warn(why)) => Some(format!("{}: {why}", counted.lock.name())),
+        Ok(LockAnswer::Warn(why, asks)) => Some((
+            format!("{}: {why}", counted.lock.name()),
+            asked(counted, asks.as_deref()),
+        )),
         _ => None,
     });
-    let warnings: Vec<_> = warnings.collect();
+    let (warnings, asks): (Vec<_>, Vec<_>) = warnings.unzip();
     if warnings.is_empty() {
         Answer::Pass
     } else {
-        Answer::Warn(say(warnings.join("; ")))
+        // One question at a time: the first lock's that asks.
+        let first = asks.into_iter().flatten().next();
+        Answer::Warn(say(warnings.join("; "), first))
     }
+}
+
+/// The question of the lock that `counted` is, in its name.
+fn asked(counted: &Counted, asks: Option<&YesNo>) -> Option<Box<YesNo>> {
+    asks.map(|asks| {
+        Box::new(YesNo {
+            by: counted.lock.saved.script.clone(),
+            ..asks.clone()
+        })
+    })
 }
 
 /// The smallest size a lock trims `entry` to, never below the part that only

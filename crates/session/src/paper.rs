@@ -34,8 +34,10 @@ use quantick_paper::desk::{CmdTradingSettings, Desk, PriceAxis, TradeBar};
 use quantick_paper::format::PositionSummary;
 #[cfg(any(test, feature = "test-support"))]
 use quantick_paper::plugin_api::notices::Message;
+use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::risk_sizing::RiskState;
 use quantick_paper::route::Route;
+use quantick_paper::trading_lock::{LockHandle, RouteAsset};
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};
@@ -335,14 +337,29 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.core_mut().take_notice()
     }
 
-    /// Take what lock scripts said of this chart's orders, now that it is `now`,
-    /// `wall_ms` in UTC. `shown`, the trader sees the chart: its strip says it.
-    /// Else the strongest, the newest of them, becomes the toast of a chart in the
-    /// background.
+    /// Take what lock scripts said and asked about this chart's orders, now that it
+    /// is `now`, `wall_ms` in UTC. `shown`, the trader sees the chart: its strip
+    /// says it. Else the strongest, the newest of them, becomes the toast of a chart
+    /// in the background. A question stands either way, and runs out of time.
     pub fn settle_lock_words(&mut self, now: Instant, wall_ms: i64, shown: bool) {
         let account: &mut PaperAccount = self.account.borrow_mut();
         let words = account.take_lock_words();
-        (self.notices).tick(account.symbol(), account.lock_on(Route::Sim), now);
+        let asks = account.take_lock_asks();
+        let day = account.lock_on(Route::Sim);
+        let ended = self.notices.tick(account.symbol(), day, now);
+        for asks in asks {
+            let (lock, id) = (asks.by.clone(), asks.id.clone());
+            if !self.notices.ask(asks, now) {
+                tracing::info!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "LOCK_QUESTION_NOT_SHOWN",
+                    lock,
+                    id,
+                    "another question stands, or this one was asked within a minute"
+                );
+            }
+        }
         if shown {
             for message in words {
                 self.notices.hear(message, now, wall_ms);
@@ -350,6 +367,56 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         } else if let Some(message) = words.into_iter().max_by_key(|word| word.level) {
             account.set_toast(format!("{}: {}", Route::Sim.word(), message.text));
         }
+        if let Some((asked, day)) = ended {
+            self.lock_question_ended(&asked, Reply::None, &day);
+        }
+    }
+
+    /// The trader answers `reply` to the question `id` on this chart: a yes does at
+    /// once what the question says, on the simulator, and no answer sends an order.
+    ///
+    /// # Errors
+    ///
+    /// No such question stands, or the day cannot be locked; nothing changed then.
+    pub fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
+        let Some((asked, day)) = self.notices.take_question(id) else {
+            return Err(PaperError::refused(format!(
+                "no lock asks '{id}' on this chart now"
+            )));
+        };
+        let at = RouteAsset {
+            route: Route::Sim,
+            ..self.core().lock_at()
+        };
+        let done = match reply {
+            Reply::Yes => day.tighten(at, asked.on_yes),
+            Reply::No | Reply::None => Ok(()),
+        };
+        let reply = if done.is_ok() { reply } else { Reply::None };
+        self.lock_question_ended(&asked, reply, &day);
+        done
+    }
+
+    fn lock_question_ended(&self, asked: &YesNo, reply: Reply, day: &LockHandle) {
+        tracing::info!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "LOCK_QUESTION_ANSWERED",
+            lock = asked.by,
+            id = asked.id,
+            answer = reply.id(),
+            on_yes = %asked.on_yes,
+            "a lock script's question ended"
+        );
+        if let Some(locks) = &self.locks {
+            locks.replied(asked, reply, day);
+        }
+    }
+
+    /// Have a lock ask `asks` now, for a test of what paints it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn ask_on_strip(&mut self, asks: YesNo, now: Instant) -> bool {
+        self.notices.ask(asks, now)
     }
 
     /// Have the strip say `message` now, for a test of what paints it.

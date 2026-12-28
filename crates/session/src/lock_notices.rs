@@ -1,5 +1,5 @@
-//! What the lock scripts said of one chart's orders, as the strip at its top
-//! shows it.
+//! What the lock scripts said and asked about one chart's orders, as the strip at
+//! its top shows it.
 //!
 //! # Contract
 //!
@@ -10,18 +10,25 @@
 //! - **A weaker one never replaces a stronger one.** It waits, and shows once the
 //!   stronger one left; so does one a stronger one took the place of. The newest of
 //!   each level waits, the strongest shows first.
-//! - **About one market on one lock's day**: on another, everything is forgotten.
+//! - **One question at a time**, for as long as it says. Another is not asked
+//!   while one stands, nor is the same one of the same lock within
+//!   [`ASK_AGAIN_AFTER`]. Out of time, seen or not, it counts as a no. The message beside it stays as long as it does.
+//! - **About one market on one lock's day**: on another, everything is forgotten,
+//!   and a question that stood was not answered.
 //!
 //! Told the time: the machine's, also while a recording plays, as these are the
 //! trader's seconds. It comes as the monotonic instant and UTC milliseconds.
 
 use std::time::{Duration, Instant};
 
-use quantick_paper::plugin_api::notices::Message;
+use quantick_paper::plugin_api::notices::{Message, YesNo};
 use quantick_paper::trading_lock::LockHandle;
 
 /// How long a message shows.
 pub const MESSAGE_FOR: Duration = Duration::from_secs(8);
+
+/// How long until a lock may ask the same question again.
+pub const ASK_AGAIN_AFTER: Duration = Duration::from_secs(60);
 
 /// A message and how often it was said.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +46,20 @@ pub struct LockNotices {
     about: Option<(String, Option<LockHandle>)>,
     shown: Option<(Said, Instant)>,
     waiting: Vec<Said>,
+    question: Option<Standing>,
+    /// By lock and id, when it was asked: those of the last [`ASK_AGAIN_AFTER`].
+    asked: Vec<(String, String, Instant)>,
+    /// When [`Self::tick`] was called last.
+    now: Option<Instant>,
+}
+
+/// The question that stands.
+#[derive(Debug)]
+struct Standing {
+    asks: YesNo,
+    until: Instant,
+    /// The day of the lock that asked.
+    day: LockHandle,
 }
 
 impl LockNotices {
@@ -48,21 +69,44 @@ impl LockNotices {
         self.shown.as_ref().map(|(said, _)| said)
     }
 
-    /// The chart trades `symbol` on the day `day` keeps, and it is `now`.
-    pub fn tick(&mut self, symbol: &str, day: Option<&LockHandle>, now: Instant) {
+    /// The question that stands, and the whole seconds left to answer it.
+    #[must_use]
+    pub fn question(&self) -> Option<(&YesNo, u64)> {
+        let Standing { asks, until, .. } = self.question.as_ref()?;
+        let left = until.saturating_duration_since(self.now?);
+        Some((asks, left.as_millis().div_ceil(1_000).try_into().ok()?))
+    }
+
+    /// The chart trades `symbol` on the day `day` keeps, and it is `now`. Answers
+    /// the question that ended without an answer, and the day it was asked on.
+    pub fn tick(
+        &mut self,
+        symbol: &str,
+        day: Option<&LockHandle>,
+        now: Instant,
+    ) -> Option<(YesNo, LockHandle)> {
+        let mut ended = None;
+        self.now = Some(now);
         let same_day = |known: Option<&LockHandle>| match (known, day) {
             (Some(known), Some(day)) => known.same(day),
             (known, day) => known.is_none() && day.is_none(),
         };
         let about = self.about.as_ref();
         if !about.is_some_and(|(known, on)| known == symbol && same_day(on.as_ref())) {
+            ended = self.question.take();
             *self = Self {
                 about: Some((symbol.to_owned(), day.cloned())),
+                now: self.now,
                 ..Self::default()
             };
         }
-        let over = |since: Instant| now.saturating_duration_since(since) >= MESSAGE_FOR;
-        if (self.shown.as_ref()).is_some_and(|(_, since)| over(*since)) {
+        let since = |at: Instant| now.saturating_duration_since(at);
+        self.asked.retain(|(.., at)| since(*at) < ASK_AGAIN_AFTER);
+        if self.question.as_ref().is_some_and(|asked| asked.until <= now) {
+            ended = self.question.take();
+        }
+        let over = |at: Instant| since(at) >= MESSAGE_FOR;
+        if self.question.is_none() && self.shown.as_ref().is_some_and(|(_, at)| over(*at)) {
             self.shown = None;
         }
         if self.shown.is_none() {
@@ -72,6 +116,32 @@ impl LockNotices {
                 self.shown = Some((self.waiting.remove(at), now));
             }
         }
+        ended.map(|asked| (asked.asks, asked.day))
+    }
+
+    /// A lock asks `asks` at `now`; whether it stands. Call [`Self::tick`] first.
+    pub fn ask(&mut self, asks: YesNo, now: Instant) -> bool {
+        let known = |(by, id, _): &(String, String, Instant)| *by == asks.by && *id == asks.id;
+        let Some((_, Some(day))) = &self.about else {
+            return false;
+        };
+        if self.question.is_some() || self.asked.iter().any(known) {
+            return false;
+        }
+        (self.asked).push((asks.by.clone(), asks.id.clone(), now));
+        self.question = Some(Standing {
+            until: now + Duration::from_secs(asks.seconds.into()),
+            day: day.clone(),
+            asks,
+        });
+        true
+    }
+
+    /// Take the question `id`, which the trader answered, and the day it was asked
+    /// on; `None` when it does not stand, or no longer.
+    pub fn take_question(&mut self, id: &str) -> Option<(YesNo, LockHandle)> {
+        let asked = self.question.take_if(|asked| asked.asks.id == id)?;
+        Some((asked.asks, asked.day))
     }
 
     /// `message` was said at `now`, which is `at_ms`. Call [`Self::tick`] first.

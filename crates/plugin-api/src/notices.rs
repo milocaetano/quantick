@@ -65,6 +65,15 @@ pub enum Tighten {
     LockDay,
 }
 
+impl std::fmt::Display for Tighten {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Pause { minutes } => write!(f, "no new entries for {minutes} min"),
+            Self::LockDay => f.write_str("no new entries until tomorrow"),
+        }
+    }
+}
+
 /// The answer to a [`YesNo`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reply {

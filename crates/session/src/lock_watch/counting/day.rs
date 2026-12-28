@@ -6,9 +6,10 @@
 //! once, one that is gone or changed stays as it was. The same text and inputs
 //! that load again take the place of a lock that did not load.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use quantick_indicators::javascript::{JsError, LockScript};
+use quantick_indicators::javascript::{JsError, LockReply, LockScript};
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::trading_lock::EditDay;
 
@@ -28,7 +29,14 @@ pub(super) struct DayList {
     /// `YYYY-MM-DD`; empty until a date is known.
     date: String,
     locks: Vec<InForce>,
+    replies: Replies,
 }
+
+/// What the trader answered on one day, by the script that asked, oldest first.
+pub(super) type Replies = BTreeMap<String, Vec<LockReply>>;
+
+/// The answers of one script kept; the oldest goes first.
+const MAX_REPLIES: usize = 20;
 
 impl DayList {
     /// `locks` in force on `date`, as the last run left them.
@@ -36,6 +44,7 @@ impl DayList {
         let mut list = Self {
             date,
             locks: Vec::new(),
+            replies: Replies::new(),
         };
         list.put(locks);
         list
@@ -81,6 +90,29 @@ impl DayList {
         self.put(locks);
         if let Some(date) = day.date.as_ref().filter(|date| **date > self.date) {
             self.date.clone_from(date);
+            self.replies.clear();
+        }
+    }
+
+    pub const fn replies(&self) -> &Replies {
+        &self.replies
+    }
+
+    /// The trader answered a question of `script`.
+    pub fn replied(&mut self, script: &str, reply: LockReply) {
+        let replies = self.replies.entry(script.to_owned()).or_default();
+        if replies.len() == MAX_REPLIES {
+            replies.remove(0);
+        }
+        replies.push(reply);
+    }
+
+    /// Tell every engine the answers so far, for the question it runs next.
+    pub fn tell_replies(&mut self) {
+        for InForce { lock, engine, .. } in &mut self.locks {
+            if let (Some(engine), Some(replies)) = (engine, self.replies.get(&lock.saved.script)) {
+                engine.tell_replies(replies);
+            }
         }
     }
 

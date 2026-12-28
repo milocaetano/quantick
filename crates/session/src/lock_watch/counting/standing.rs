@@ -25,6 +25,7 @@ use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::plugin_api::{Answer, Ask};
 use quantick_paper::trading_lock::LockHandle;
 
+use super::day::Replies;
 use super::{Counted, CountingLock, strictest};
 use crate::lock_watch::{MAX_TIMEOUTS, NOT_ASKED, OUT_OF_FUEL, after};
 
@@ -90,12 +91,13 @@ pub(super) struct Standing {
 impl Standing {
     /// Take what came in, and begin the next look at `locks` once one is due.
     /// `facts` are built only then; `None`, nothing is asked about this chart's
-    /// orders. It is `now_ms`.
+    /// orders. The locks come with the answers to their questions so far. It is
+    /// `now_ms`.
     pub fn look(
         &mut self,
         runtime: &'static dyn ScriptRuntime,
         about: About,
-        locks: &[Rc<CountingLock>],
+        (locks, replies): (&[Rc<CountingLock>], &Replies),
         facts: impl FnOnce() -> Option<LockAsk>,
         now_ms: i64,
     ) {
@@ -142,7 +144,9 @@ impl Standing {
             .filter_map(|kept| {
                 let (declaration, inputs) = kept.lock.loaded.clone().ok()?;
                 let source = Arc::clone(&kept.lock.source);
-                let script = (source, declaration, inputs, kept.stood.clone());
+                let replies = replies.get(&kept.lock.saved.script).cloned();
+                let last = kept.stood.clone();
+                let script = (source, declaration, inputs, last, replies.unwrap_or_default());
                 Some((Rc::clone(&kept.lock), script))
             })
             .unzip();
@@ -151,12 +155,13 @@ impl Standing {
         }
         let job = Detached::start(runtime, Vec::new, move |progress| {
             let mut said = Vec::with_capacity(scripts.len());
-            for (source, declaration, inputs, last) in scripts {
+            for (source, declaration, inputs, last, replies) in scripts {
                 if progress.cancelled() {
                     break;
                 }
                 let mut script = LockScript::declared(runtime, &source, declaration);
                 script.set_inputs(&inputs);
+                script.tell_replies(&replies);
                 said.push(script.stands(&ask, last));
             }
             Some(said)
@@ -237,6 +242,7 @@ impl Standing {
                 lock,
                 answer: Ok(answer?.ok()?),
                 spent: None,
+                replies: Vec::new(),
             })
         });
         strictest(&said.collect::<Vec<_>>(), Ask::Standing)

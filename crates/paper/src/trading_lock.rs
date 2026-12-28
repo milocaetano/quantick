@@ -62,6 +62,7 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::kept_day::ClockTime;
 use crate::kept_day::{DayLock, KeptDay};
+use crate::plugin_api::notices::Tighten;
 use crate::plugin_api::{Ask, Failure, OrderGate, Question, Rule};
 use crate::route::{AccountKey, Actor, Route};
 
@@ -1242,6 +1243,18 @@ impl LockHandle {
     /// No session date is told yet.
     pub fn pause_now(&self, at: RouteAsset<'_>, minutes: u16) -> Result<(), PaperError> {
         self.0.borrow_mut().pause_now(at, minutes)
+    }
+
+    /// Do what a trader's yes to a lock's question does, on `at`.
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet.
+    pub fn tighten(&self, at: RouteAsset<'_>, what: Tighten) -> Result<(), PaperError> {
+        match what {
+            Tighten::Pause { minutes } => self.pause_now(at, minutes),
+            Tighten::LockDay => self.lock_now(at),
+        }
     }
 
     /// [`TradingLock::trip_day`].

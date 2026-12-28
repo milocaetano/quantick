@@ -57,7 +57,11 @@ use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
-use quantick_paper::{PaperAccount, format::PositionSummary, risk_sizing::RiskState};
+use quantick_paper::plugin_api::notices::Reply;
+use quantick_paper::{
+    PaperAccount, PaperError, format::PositionSummary, risk_sizing::RiskState,
+};
+use quantick_session::lock_notices::LockNotices;
 use quantick_session::lock_watch::counting::StandingAnswer;
 use quantick_session::paper::{
     BRACKET_EVENT_KIND, BracketInput, CANCEL_EVENT_KIND, CancelInput, FLATTEN_EVENT_KIND,
@@ -361,6 +365,11 @@ pub trait TradeDesk: DeskReport {
     /// Where the trading lock's price-axis marks stand:
     /// `quantick_session::paper::TabPaper::lock_marks`.
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks>;
+    /// What a lock script says and asks on the chart:
+    /// `quantick_session::paper::TabPaper::lock_notices`.
+    fn lock_notices(&self) -> &LockNotices;
+    /// Answer its question: `quantick_session::paper::TabPaper::answer_lock_question`.
+    fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError>;
 }
 
 impl<D, A> TradeDesk for D
@@ -397,6 +406,12 @@ where
     }
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
         (**self).lock_marks()
+    }
+    fn lock_notices(&self) -> &LockNotices {
+        (**self).lock_notices()
+    }
+    fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
+        (**self).answer_lock_question(id, reply)
     }
 }
 

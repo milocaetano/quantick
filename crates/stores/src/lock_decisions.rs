@@ -41,9 +41,17 @@ pub struct LockSaid {
     pub inputs: Value,
     /// How many of the decision's bars it read, by timeframe, the newest.
     pub reads: Value,
+    /// What the trader answered its earlier questions, as it was told; left out
+    /// while there is none.
+    #[serde(skip_serializing_if = "none")]
+    pub answers: Value,
     pub answer: Value,
     /// Until its answer was taken; none when it was not asked.
     pub took_us: Option<u64>,
+}
+
+fn none(answers: &Value) -> bool {
+    answers.as_array().is_none_or(Vec::is_empty)
 }
 
 /// One order, and what every counting lock said of it.
