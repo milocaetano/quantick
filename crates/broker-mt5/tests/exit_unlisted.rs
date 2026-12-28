@@ -124,6 +124,13 @@ impl Desk {
         self.answer();
     }
 
+    /// A flatten pressed while the list is wrong.
+    fn flatten_unlisted(&mut self) {
+        self.read(&long(0));
+        self.flatten(true);
+        assert!(self.venue.exit_waits() && self.closes.is_empty());
+    }
+
     fn told(&self, what: &VenueNotice) -> usize {
         let said = notices(&self.said);
         said.iter().filter(|said| *said == what).count()
@@ -230,6 +237,40 @@ fn a_deal_the_list_was_ahead_of_leaves_the_flatten_what_is_open() {
     }
     desk.read(&long(1));
     assert_eq!(desk.closed(), [(77, "1")]);
+}
+
+/// The list shows what the first part of the flatten closed before its deal
+/// comes, and what a hand adds then is not taken for the rest.
+#[test]
+fn a_part_listed_as_closed_before_its_deal_leaves_only_the_rest_to_close() {
+    let mut desk = Desk::new(false);
+    desk.read(&long(2).order(order(501, "sell", "stop", 1, 123_000, MAGIC)));
+    desk.flatten(true);
+    desk.read(&long(1));
+    let closed = deal(910, 900, 77, "sell", "out", "expert", 1, 124_000);
+    let bought = deal(911, 911, 77, "buy", "in", "client", 1, 124_000);
+    desk.read(&long(0).deal(closed).deal(bought));
+    desk.read(&long(0));
+    desk.read(&long(2));
+    assert_eq!(desk.closed(), [(77, "1"), (77, "1")]);
+    assert_eq!(desk.told(&VenueNotice::ExitCut { sent: dec(2) }), 1);
+}
+
+/// Two presses one after the other, the first one's close on its way after a
+/// wait: the second takes nothing that a hand adds after it either.
+#[test]
+fn a_press_beside_the_close_of_a_wait_takes_nothing_added_since() {
+    let mut desk = Desk::new(false);
+    desk.flatten_unlisted();
+    desk.read(&long(2));
+    desk.flatten(true);
+    assert_eq!(desk.closed(), [(77, "2")]);
+    let closed = deal(910, 900, 77, "sell", "out", "expert", 2, 124_000);
+    let bought = deal(911, 77, 77, "buy", "in", "client", 1, 124_000);
+    desk.read(&long(1).deal(bought).deal(closed));
+    desk.read(&long(1));
+    assert_eq!(desk.closes.len(), 1, "{:?}", desk.closed());
+    assert_eq!(desk.told(&VenueNotice::ExitDropped), 1);
 }
 
 /// While the list is wrong his own limit fills, and he buys 1 at the terminal:

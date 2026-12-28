@@ -155,6 +155,12 @@ impl Proof {
             .unwrap_or_default()
     }
 
+    /// What of that is listed with its deal still to come, bought positive.
+    pub(super) fn ahead(&self) -> Decimal {
+        let listed = self.unexplained.zip(self.passed.last());
+        listed.map_or(Decimal::ZERO, |(listed, dealt)| listed - *dealt)
+    }
+
     pub(super) fn ticket(&self) -> Option<u64> {
         self.ticket
     }
