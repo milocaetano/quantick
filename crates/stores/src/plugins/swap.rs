@@ -13,16 +13,20 @@ const NEW: &str = ".new";
 const OLD: &str = ".old";
 
 pub(super) fn is_working_folder(dir: &Path) -> bool {
-    dir.file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    dir.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy();
+        name.starts_with('.') && (name.ends_with(NEW) || name.ends_with(OLD))
+    })
 }
 
 fn beside(plugins_root: &Path, id: &str, suffix: &str) -> PathBuf {
     plugins_root.join(format!(".{id}{suffix}"))
 }
 
-/// Put back a version set aside by a swap that never finished.
-pub(super) fn restore(plugins_root: &Path) {
+/// Put back a version set aside by a swap that never finished, and say which
+/// could not be.
+pub(super) fn restore(plugins_root: &Path) -> Vec<PluginDiagnostic> {
+    let mut failed = Vec::new();
     for dir in list_subdirectories(plugins_root).unwrap_or_default() {
         let Some(id) = dir
             .file_name()
@@ -35,17 +39,19 @@ pub(super) fn restore(plugins_root: &Path) {
         if !installed.exists()
             && let Err(error) = fs::rename(&dir, &installed)
         {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "PLUGIN_RESTORE_FAILED",
-                path = %dir.display(),
-                %error,
-                action = "left_set_aside",
-                "cannot put back a plugin whose replacement did not finish"
-            );
+            failed.push(PluginDiagnostic {
+                error: format!("could not put back the version set aside: {error}"),
+                path: dir,
+            });
         }
     }
+    failed
+}
+
+/// Remove what a swap of `id` may have left beside it.
+pub(super) fn discard(plugins_root: &Path, id: &str) -> Result<(), StoreError> {
+    clear(&beside(plugins_root, id, NEW))?;
+    clear(&beside(plugins_root, id, OLD))
 }
 
 /// Install `source_dir` as the plugin `id` and return its on/off state.
@@ -54,15 +60,15 @@ pub(super) fn install(
     source_dir: &Path,
     id: &str,
 ) -> Result<bool, StoreError> {
-    restore(plugins_root);
     let installed = plugins_root.join(id);
+    let replacing = installed.exists();
     if same_directory(source_dir, &installed) {
-        return record(plugins_root, id);
+        return record(plugins_root, id, replacing);
     }
     let new = beside(plugins_root, id, NEW);
     clear(&new)?;
     let enabled = build(source_dir, &new, id)
-        .and_then(|()| record(plugins_root, id))
+        .and_then(|()| record(plugins_root, id, replacing))
         .and_then(|enabled| replace(plugins_root, &new, id).map(|()| enabled));
     if enabled.is_err() {
         let _ = fs::remove_dir_all(&new);
@@ -83,11 +89,13 @@ fn build(source_dir: &Path, new: &Path, id: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// The on/off state of `id`, written down as enabled when it has none.
-fn record(plugins_root: &Path, id: &str) -> Result<bool, StoreError> {
+/// The on/off state `id` keeps when it replaces a version; a new one is on.
+fn record(plugins_root: &Path, id: &str, replacing: bool) -> Result<bool, StoreError> {
     let mut ignored = Vec::new();
     let mut state = load_state_file(plugins_root, &mut ignored);
-    let enabled = *state.enabled.entry(id.to_owned()).or_insert(true);
+    let kept = state.enabled.get(id).copied().filter(|_| replacing);
+    let enabled = kept.unwrap_or(true);
+    state.enabled.insert(id.to_owned(), enabled);
     save_state_file(plugins_root, &state)?;
     Ok(enabled)
 }
@@ -95,9 +103,10 @@ fn record(plugins_root: &Path, id: &str) -> Result<bool, StoreError> {
 fn replace(plugins_root: &Path, new: &Path, id: &str) -> Result<(), StoreError> {
     let installed = plugins_root.join(id);
     let old = beside(plugins_root, id, OLD);
-    clear(&old)?;
     let had_one = installed.exists();
+    // With nothing installed, a version set aside is the only one: leave it.
     if had_one {
+        clear(&old)?;
         fs::rename(&installed, &old).map_err(|e| {
             StoreError::io(
                 format!(
@@ -118,7 +127,9 @@ fn replace(plugins_root: &Path, new: &Path, id: &str) -> Result<(), StoreError> 
         ));
     }
     // The new version is in; a leftover is cleared by the next install.
-    let _ = fs::remove_dir_all(&old);
+    if had_one {
+        let _ = fs::remove_dir_all(&old);
+    }
     Ok(())
 }
 

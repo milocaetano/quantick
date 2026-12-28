@@ -306,3 +306,21 @@ fn a_swap_that_never_finished_is_undone_on_the_next_look() {
     .expect("set aside");
     installed_is(&plugins_root, "Old", "old");
 }
+
+#[test]
+fn an_uninstalled_plugin_does_not_come_back_from_a_leftover() {
+    let (_root, _source, plugins_root) = installed_and_off("plugins-leftover");
+    write_plugin_manifest(
+        &plugins_root.join(".cedro-b3.old"),
+        "cedro-b3",
+        "Older",
+        "CED",
+        'C',
+    );
+    PluginRegistry::uninstall(&plugins_root, "cedro-b3").expect("uninstall");
+    assert!(
+        PluginRegistry::discover(&plugins_root)
+            .installed()
+            .is_empty()
+    );
+}

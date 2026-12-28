@@ -84,7 +84,7 @@ impl PluginRegistry {
             };
         }
 
-        swap::restore(plugins_root);
+        diagnostics.extend(swap::restore(plugins_root));
         let mut subdirs = match list_subdirectories(plugins_root) {
             Ok(dirs) => dirs,
             Err(error) => {
@@ -182,6 +182,8 @@ impl PluginRegistry {
         })?;
 
         let dest_dir = plugins_root.join(&manifest.id);
+        // First, so that a version set aside counts as installed.
+        swap::restore(plugins_root);
         let replacing = dest_dir.exists();
         let enabled = swap::install(plugins_root, source_dir, &manifest.id).map_err(|error| {
             if replacing {
@@ -235,12 +237,15 @@ impl PluginRegistry {
     /// or removal / state persistence fails.
     pub fn uninstall(plugins_root: &Path, plugin_id: &str) -> Result<(), StoreError> {
         validate_plugin_id(plugin_id)?;
+        swap::restore(plugins_root);
         let plugin_dir = plugins_root.join(plugin_id);
         if !plugin_dir.exists() {
             return Err(StoreError::invalid(format!(
                 "plugin '{plugin_id}' is not installed"
             )));
         }
+        // Before the folder: a version left aside would be put back later.
+        swap::discard(plugins_root, plugin_id)?;
         fs::remove_dir_all(&plugin_dir).map_err(|e| {
             StoreError::io(
                 format!(
