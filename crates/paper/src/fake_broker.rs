@@ -78,6 +78,8 @@ pub struct Script {
     pub flat: bool,
     /// The position is listed, but its line does not read.
     pub position_unknown: bool,
+    /// With `flat`: no fill shows why, as when a terminal's list is wrong.
+    pub unproven: bool,
     /// The account named was not read yet.
     pub unread: bool,
     /// The other symbols the account has something open on.
@@ -92,6 +94,11 @@ pub struct Script {
 }
 
 impl Script {
+    /// The position, open all the same, is listed no more, or again.
+    pub fn hide_position(&mut self, hidden: bool) {
+        (self.flat, self.unproven) = (hidden, hidden);
+    }
+
     fn hear(&self, what: &str) {
         let (name, heard) = &self.heard;
         heard.borrow_mut().push(format!("{what} {name}"));
@@ -368,6 +375,9 @@ impl BrokerVenue for FakeBroker {
             exit_unread: listed(&script.unread_on),
             fill_to_fetch: listed(&script.filled_on),
         })
+    }
+    fn position_proven(&self) -> bool {
+        !self.script.borrow().unproven
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)

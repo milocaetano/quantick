@@ -144,6 +144,46 @@ fn a_close_due_waits_for_the_position_when_only_an_order_is_listed() {
     }
 }
 
+/// #2767: the account read again lists the order and wrongly no position. The
+/// lock's flatten would cancel the order and find nothing to close.
+#[test]
+fn a_close_due_waits_while_no_fill_shows_why_the_position_is_gone() {
+    let dir = ScratchDir::new("account-lock-due-unproven");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    assert!(rest_buy(&mut account, 8_000, Bracket::none()));
+    account.on_trade(&print(3, 10_000));
+    script.borrow_mut().link = Some(LinkState::Lost);
+    account.on_trade(&print(4, 8_900));
+    script.borrow_mut().link = None;
+    script.borrow_mut().hide_position(true);
+    for at in 1..20 {
+        let said = second(&mut account, at);
+        let closed = said.iter().any(|said| said.title.contains("is closed"));
+        assert!(!closed, "{said:?}");
+    }
+    assert_eq!(script.borrow().flattens, 0, "its order stays");
+    script.borrow_mut().hide_position(false);
+    for at in 20..40 {
+        let _ = second(&mut account, at);
+        assert_eq!(script.borrow().flattens, 1, "listed again, it is closed");
+    }
+}
+
+/// The same with the loss closed and nothing listed since: that orders stay is
+/// said.
+#[test]
+fn a_flatten_that_waits_for_a_fill_says_that_the_orders_stay() {
+    let dir = ScratchDir::new("account-lock-due-orders-stay");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    assert!(rest_buy(&mut account, 8_000, Bracket::none()));
+    let _ = account.close_position();
+    script.borrow_mut().hide_position(true);
+    account.on_trade(&print(3, 8_900));
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(toast.contains("none of them is cancelled"), "{toast}");
+    assert_eq!(script.borrow().flattens, 0);
+}
+
 /// Back with a position line that does not read: the close goes out, and is
 /// not taken as done until the broker says what is open.
 #[test]
