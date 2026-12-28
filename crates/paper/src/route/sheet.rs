@@ -303,7 +303,7 @@ impl BrokerDesk {
             ),
             (Route::Sim, Some(account)) if shown => {
                 if link_up {
-                    let kind = Route::of_mode(account.trade_mode);
+                    let kind = crate::route::of_mode(account.trade_mode);
                     (
                         tone_of(kind),
                         format!(
@@ -474,7 +474,7 @@ fn rows(
         });
         return (rows, AccountRoute::availability(facts, Route::Real).err());
     };
-    let kind = Route::of_mode(account.trade_mode);
+    let kind = crate::route::of_mode(account.trade_mode);
     let available = AccountRoute::availability(facts, kind);
     let progress = route.hold_progress(now_ms);
     let selected = route.route() == kind;

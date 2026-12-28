@@ -13,7 +13,7 @@ use quantick_paper::PaperAccount;
 use quantick_paper::kept_day::RouteAsset;
 use quantick_paper::route::Route;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE, save_rules};
-use quantick_paper::trading_lock::{ClockTime, LockMode, LockRule, LockRules, Verdict};
+use quantick_paper::trading_lock::{Answer, ClockTime, LockMode, LockRule, LockRules};
 use quantick_session::lock_watch::facts;
 use quantick_shell_runtime::scripts::lock_script_runtime;
 use quantick_trading::{Bracket, ClosedTrade, OrderIntent};
@@ -190,9 +190,9 @@ impl Desk {
         let day = ask.day.as_ref().expect("told");
         assert!(day.closes.is_ok(), "{name}: {:?}", day.closes);
         let native = match self.native.handle.judge(SIM, None) {
-            Verdict::Pass => false,
-            Verdict::Warn(refusal) => {
-                assert_eq!(refusal.rule, LockRule::Cutoff, "{name}");
+            Answer::Pass => false,
+            Answer::Warn(refusal) => {
+                assert_eq!(refusal.rule.id, LockRule::Cutoff.id(), "{name}");
                 true
             }
             other => panic!("{name}: {other:?}"),

@@ -19,7 +19,7 @@ fn record_of(home: &Home) -> std::path::PathBuf {
 }
 
 fn shut(lock: &LockHandle, at: RouteAsset<'_>) -> bool {
-    matches!(lock.judge(at, None), Verdict::Refuse(_))
+    matches!(lock.judge(at, None), Answer::Refuse(_))
 }
 
 /// The day an older build finds: it reads the day file alone.

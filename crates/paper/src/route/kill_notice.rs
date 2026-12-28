@@ -10,7 +10,6 @@ use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::MismatchKind;
 use quantick_trading::{BrokerVenue, LinkState};
 
-use super::Route;
 use crate::PaperAccount;
 
 /// What is open where the kill switch is on, the state to act on last.
@@ -119,7 +118,7 @@ impl KillNotice {
         let facts = venue.and_then(BrokerVenue::account);
         let name = facts.map_or_else(
             || "broker account".to_owned(),
-            |facts| format!("{} account", Route::of_mode(facts.trade_mode).word()),
+            |facts| format!("{} account", crate::route::of_mode(facts.trade_mode).word()),
         );
         let mut parts = Vec::new();
         let sims_open = charts.iter().any(|chart| !chart.sim_idle());

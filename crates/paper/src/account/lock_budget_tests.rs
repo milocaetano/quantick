@@ -161,10 +161,10 @@ fn an_open_loss_past_the_overshoot_flattens_once_and_locks() {
         "the loss and one flatten"
     );
     assert_eq!(account.venue().in_flight(), 0, "nothing more was sent");
-    let Verdict::Refuse(refusal) = account.lock_standing() else {
+    let Answer::Refuse(refusal) = account.lock_standing() else {
         panic!("the day is locked");
     };
-    assert_eq!(refusal.rule, LockRule::AutoFlatten);
+    assert_eq!(refusal.rule.id, LockRule::AutoFlatten.id());
 }
 
 #[test]

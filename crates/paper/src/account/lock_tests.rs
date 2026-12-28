@@ -12,7 +12,7 @@ use quantick_trading::{BracketTarget, EntryKind, OrderId, RejectReason, TradeMod
 use super::*;
 use crate::scratch::ScratchDir;
 use crate::trading_lock::{
-    ClockTime, LockHandle, LockMode, LockRules, RouteDay, TradingLock, Verdict,
+    Answer, ClockTime, LockHandle, LockMode, LockRule, LockRules, RouteDay, TradingLock,
 };
 
 pub(super) fn print(agg_id: u64, price: i64) -> Trade {
@@ -733,7 +733,7 @@ fn a_losing_unattributed_close_at_the_broker_trips_the_daily_limit_and_is_journa
     };
     let verdict = lock.judge(at, None);
     assert!(
-        matches!(verdict, Verdict::Refuse(_)),
+        matches!(verdict, Answer::Refuse(_)),
         "the limit stands: {verdict:?}"
     );
     assert!(
@@ -781,7 +781,7 @@ fn deleting_the_journal_leaves_the_day_as_it_was() {
     assert_eq!(lock.report(), before);
     assert!(matches!(
         lock.judge(crate::route::Route::Sim, None),
-        Verdict::Refuse(_)
+        Answer::Refuse(_)
     ));
     assert!(!account.market(Side::Buy, Decimal::from(90), Bracket::none(), &env(1)));
 }
@@ -988,13 +988,13 @@ fn a_bracket_edit_asks_only_when_it_loosens_the_stop_and_never_meets_the_day_rul
         for ((day_name, day), refused) in bracket_days().into_iter().zip(refused) {
             let dir = ScratchDir::new("account-lock-bracket");
             let mut account = working_entry(&dir, day, from);
-            let locked = matches!(account.lock_standing(), Verdict::Refuse(_));
+            let locked = matches!(account.lock_standing(), Answer::Refuse(_));
             assert_eq!(locked, day_name != "a clean day", "{name} on {day_name}");
             let id = account.working_orders()[0].id;
             let answer = account.set_order_bracket(id, to);
             assert_eq!(
-                answer.as_ref().err().map(|refusal| refusal.rule),
-                refused,
+                answer.as_ref().err().map(|refusal| refusal.rule.id),
+                refused.map(LockRule::id),
                 "{name} on {day_name}: {answer:?}"
             );
             let kept = if refused.is_some() { from } else { to };
@@ -1229,8 +1229,8 @@ fn a_position_stop_edit_asks_only_when_it_loosens_and_never_meets_the_day_rules(
             });
             let answer = account.set_position_bracket(to, Some(Decimal::from(target)));
             assert_eq!(
-                answer.as_ref().err().map(|refusal| refusal.rule),
-                refused,
+                answer.as_ref().err().map(|refusal| refusal.rule.id),
+                refused.map(LockRule::id),
                 "{name} on {day_name}: {answer:?}"
             );
             let position = account.venue().position().expect("still long");
@@ -1261,8 +1261,8 @@ fn a_position_stop_past_the_entry_is_measured_on_the_loss_side() {
     for (name, stop, refused) in steps {
         let answer = account.set_position_bracket(Some(Decimal::from(stop)), None);
         assert_eq!(
-            answer.as_ref().err().map(|refusal| refusal.rule),
-            refused,
+            answer.as_ref().err().map(|refusal| refusal.rule.id),
+            refused.map(LockRule::id),
             "{name}: {answer:?}"
         );
     }
@@ -1290,7 +1290,10 @@ fn a_laddered_position_is_judged_by_its_rungs_and_reads_as_a_ladder() {
     assert!(summary.laddered, "{summary:?}");
     assert_eq!((summary.stop_loss, summary.take_profit), (None, None));
     let stripped = account.set_position_bracket(None, Some(Decimal::from(110)));
-    assert_eq!(stripped.err().map(|refusal| refusal.rule), Some(Stop));
+    assert_eq!(
+        stripped.err().map(|refusal| refusal.rule.id),
+        Some(Stop.id())
+    );
     assert!(account.position_summary().expect("long").laddered, "kept");
 }
 
@@ -1315,7 +1318,10 @@ fn a_whole_stop_beside_rungs_is_still_read_and_judged() {
         "{summary:?}"
     );
     let widened = account.set_position_bracket(Some(Decimal::from(85)), None);
-    assert_eq!(widened.err().map(|refusal| refusal.rule), Some(Stop));
+    assert_eq!(
+        widened.err().map(|refusal| refusal.rule.id),
+        Some(Stop.id())
+    );
 }
 
 /// However the stops are held and whoever moves them, a stop taken off or moved

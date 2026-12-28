@@ -17,6 +17,7 @@ mod sheet;
 #[cfg(test)]
 mod tests;
 
+pub use crate::plugin_api::Route;
 pub use desk::{AccountsPort, BrokerDesk, EXIT_READ_MS, RoutePress, SourceFacts};
 pub use kill_notice::{KillNotice, KillState};
 pub use scene::Scene;
@@ -52,53 +53,14 @@ pub const READING_BLOCK: &str =
 pub const UNREAD_BLOCK: &str =
     "nothing sent: the broker has not said yet what is open here - wait a moment and press again";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Route {
-    /// The deterministic paper simulator, filling from the tape.
-    #[default]
-    Sim,
-    /// The broker account the terminal reports as demo.
-    Demo,
-    /// The broker account the terminal reports as real money.
-    Real,
-}
-
-impl Route {
-    /// The word every label leads with: `SIM`, `DEMO`, `REAL`.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::Sim => "SIM",
-            Self::Demo => "DEMO",
-            Self::Real => "REAL",
-        }
-    }
-
-    /// Whether orders on this route reach a broker.
-    #[must_use]
-    pub const fn is_broker(self) -> bool {
-        !matches!(self, Self::Sim)
-    }
-
-    /// The broker route a terminal's trade mode allows: anything that may be
-    /// real money is REAL.
-    #[must_use]
-    pub fn of_mode(mode: TradeMode) -> Self {
-        if mode.is_real_money() {
-            Self::Real
-        } else {
-            Self::Demo
-        }
-    }
-
-    /// The stable wire name (`sim`, `demo`, `real`).
-    #[must_use]
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::Sim => "sim",
-            Self::Demo => "demo",
-            Self::Real => "real",
-        }
+/// The broker route a terminal's trade mode allows: anything that may be
+/// real money is REAL.
+#[must_use]
+pub fn of_mode(mode: TradeMode) -> Route {
+    if mode.is_real_money() {
+        Route::Real
+    } else {
+        Route::Demo
     }
 }
 

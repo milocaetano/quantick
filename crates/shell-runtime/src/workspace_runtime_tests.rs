@@ -28,7 +28,7 @@ use quantick_drawings::presets::PresetStore;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
 use quantick_paper::route::Route;
-use quantick_paper::trading_lock::Verdict;
+use quantick_paper::trading_lock::Answer;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RECORD_FILE, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
 use quantick_session::lock_watch::LockWatch;
@@ -555,7 +555,7 @@ fn a_lock_day_that_opens_late_is_read_beside_the_frames() {
         std::thread::yield_now();
     }
     let refused = desk.runtime.lock.handle.judge(Route::Sim, None);
-    assert!(matches!(refused, Verdict::Refuse(_)), "the kill switch");
+    assert!(matches!(refused, Answer::Refuse(_)), "the kill switch");
 }
 
 /// Something open at the broker keeps the tab open and on its asset, and the
