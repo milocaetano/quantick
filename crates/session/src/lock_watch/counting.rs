@@ -19,7 +19,8 @@
 //! - **Each trading lock's day has a list of its own**: the live one, shared by
 //!   every chart, and one for each recording, which starts from what is wanted.
 //!   While an agent's change waits on the live day, a recording takes the live
-//!   list, as it does the trading lock's rules.
+//!   list, as it does the trading lock's rules. A recording's day refuses no
+//!   change, so to stay within [`super::saved::MAX_WATCHED`] it lets the ones taken off go early.
 //! - Nothing here waits for an engine to load: a load is begun ahead, after each
 //!   order and when a lock is switched on, and an order waits for what is left of
 //!   it within its own limit.
@@ -137,6 +138,8 @@ pub struct CountingLocks {
     lists: RefCell<Lists>,
     decided: RefCell<Vec<Decided>>,
     charts: Cell<u64>,
+    /// How often the wanted list was set.
+    changes: Cell<u64>,
     now_ms: Cell<i64>,
 }
 
@@ -173,6 +176,7 @@ impl CountingLocks {
             }),
             decided: RefCell::default(),
             charts: Cell::new(0),
+            changes: Cell::new(0),
             now_ms: Cell::new(0),
         }
     }
@@ -183,6 +187,7 @@ impl CountingLocks {
         wanted: Vec<Rc<CountingLock>>,
         today: Option<(CountsToday, Vec<Rc<CountingLock>>)>,
     ) {
+        self.changes.update(|changes| changes + 1);
         let mut lists = self.lists.borrow_mut();
         lists.live = match today {
             Some((today, locks)) => {
@@ -222,6 +227,7 @@ impl CountingLocks {
 
     /// Want `wanted` from now on, an agent's change or the trader's.
     pub(super) fn want(&self, wanted: Vec<Rc<CountingLock>>, by_agent: bool) {
+        self.changes.update(|changes| changes + 1);
         let mut lists = self.lists.borrow_mut();
         lists.wanted = wanted;
         lists.by_agent = by_agent;

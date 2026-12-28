@@ -5,8 +5,10 @@
 //! Contract: the prints are the chart's as [`ChartLocks::tell`] last found them,
 //! of one market and one trading lock's day; an order on another reads no bars of
 //! theirs. Between two calls nothing is copied but the prints that are new, and
-//! while no lock reads bars nothing at all. The day of the recording it plays
-//! has its engines begun there too, before the first order. The last two
+//! while no lock reads bars nothing at all. Whether one does is looked up once a
+//! tick and after a change of the list, as are the locks of the recording it
+//! plays, whose engines are begun there too, before the first order; any other
+//! print ([`ChartLocks::hold`]) looks nothing up. The last two
 //! recordings' days are kept, so a jump ahead goes on with its own; a jump back
 //! is a new day.
 
@@ -26,6 +28,7 @@ use super::day::{DayList, InForce};
 use super::{Counted, CountingLocks, Decided, Lists, Outcome, strictest};
 use crate::lock_watch::bars::Prints;
 use crate::lock_watch::facts;
+use crate::lock_watch::saved::MAX_WATCHED;
 
 /// The recordings' days kept: the one played and the one a jump left.
 const RECORDINGS: usize = 2;
@@ -46,6 +49,10 @@ struct Chart {
     /// The trading lock its simulator answered to then.
     day: Option<LockHandle>,
     step: Option<Decimal>,
+    /// The [`CountingLocks::changes`] it was told under.
+    changes: u64,
+    /// A lock read bars then.
+    reads: bool,
     prints: Prints,
 }
 
@@ -71,9 +78,13 @@ impl ChartLocks {
         if self.any() {
             return false;
         }
+        let changes = self.all.changes.get();
         let mut chart = self.chart.borrow_mut();
-        if chart.day.is_some() {
-            *chart = Chart::default();
+        if chart.day.is_some() || chart.changes != changes {
+            *chart = Chart {
+                changes,
+                ..Chart::default()
+            };
         }
         true
     }
@@ -92,13 +103,39 @@ impl ChartLocks {
         if let Some(day) = day.filter(|day| known && !lists.is_live(day)) {
             self.on_recording(&lists, day, |list| list.prepare(self.all.runtime));
         }
+        let reads = self.reads_bars();
+        let mut chart = self.chart.borrow_mut();
+        (chart.changes, chart.reads) = (self.all.changes.get(), reads);
+        drop(chart);
+        self.hold(symbol, step, day, state);
+    }
+
+    /// Whether the list changed since [`Self::tell`].
+    pub fn out_of_date(&self) -> bool {
+        self.chart.borrow().changes != self.all.changes.get()
+    }
+
+    /// Whether a lock read bars at the last [`Self::tell`].
+    pub fn follows_prints(&self) -> bool {
+        self.chart.borrow().reads
+    }
+
+    /// What the chart holds now, as [`Self::tell`] says it, for the locks it
+    /// found then.
+    pub fn hold(
+        &self,
+        symbol: &str,
+        step: Option<Decimal>,
+        day: Option<&LockHandle>,
+        state: &ChartState,
+    ) {
         let mut chart = self.chart.borrow_mut();
         if chart.symbol != symbol {
             symbol.clone_into(&mut chart.symbol);
         }
         chart.step = step;
         chart.day = day.cloned();
-        if self.reads_bars() {
+        if chart.reads {
             (chart.prints).follow(state.trades(), state.print_ranges());
         } else {
             chart.prints = Prints::default();
@@ -126,7 +163,9 @@ impl ChartLocks {
         let at = recordings.len();
         recordings.push(entry);
         let (_, list) = &mut recordings[at];
-        list.follow(&lists.for_recordings(), &day.edit_day());
+        let wanted = lists.for_recordings();
+        list.follow(&wanted, &day.edit_day());
+        list.make_room(&wanted, MAX_WATCHED);
         with(list)
     }
 
