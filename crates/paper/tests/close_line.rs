@@ -1182,6 +1182,13 @@ impl World {
                 }
             }
         }
+        let line = self.line().get(&format!("last exit on {}, account {}", SYMS[self.sym], LOGINS[0])).cloned();
+        let sym = self.sym;
+        if self.new && self.ex.stop_gone[0][sym] && self.ex.accts[0].net[sym] != 0 && !self.stop_rests(0, sym)
+            && line.is_some_and(|l| !l.contains("no stop now")) {
+            let kind = if self.ex.was_stop[0][sym] { "a stop" } else { "orders, none a stop" };
+            self.bad(format!("V4 END: a flatten cancelled {kind}, no stop rests, still not said 12 s later"));
+        }
         if self.new && matches!(self.sut, Sut::Venue(_)) && !self.ex.dropped.is_empty() && self.b().unclear_closes().is_empty() {
             self.bad("V1 a close the broker dropped was never on the line".into());
         }
@@ -1391,8 +1398,9 @@ fn named() {
     ]);
     for (name, _, ops) in cases {
         // A seed whose first position is long 2 with its stop resting.
-        let seed = (0..999).find(|s| { let w = World::new(*s, false, new); w.ex.accts[0].net == [2, 1] && w.ex.accts[0].orders.len() == 1 }).unwrap();
-        println!("NAMED {name}");
+        for names in [true, false] {
+        let seed = (0..9999).find(|s| { let w = World::new(*s, false, new); w.ex.names == names && w.ex.accts[0].net == [2, 1] && w.ex.accts[0].orders.len() == 1 }).unwrap();
+        println!("NAMED {name}, deals name their request {names}");
         let out = play(seed, &ops, false, new);
         let mut start = false;
         for l in &out.sent {
@@ -1401,5 +1409,6 @@ fn named() {
             if start && !l.contains("\"type\":\"watch\"") { println!("  {}", l.chars().take(420).collect::<String>()); }
         }
         println!("NAMED-BAD {:?}", out.bad);
+        }
     }
 }
