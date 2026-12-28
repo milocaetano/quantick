@@ -60,6 +60,10 @@ pub(super) struct Required {
         deserialize_with = "if_they_read"
     )]
     day_rules: Option<LockRules>,
+    /// An agent's loosening waits `active_day` out, as [`super::store::WAIT_FILE`]
+    /// says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    waits: bool,
 }
 
 fn if_they_read<'de, D: Deserializer<'de>>(rules: D) -> Result<Option<LockRules>, D::Error> {
@@ -82,6 +86,8 @@ pub(super) struct MustAnswer {
     found: Option<Option<String>>,
     /// The date the record's `day_rules` are of, and those rules.
     day_rules: Option<(String, LockRules)>,
+    /// The date the record says an agent's loosening waits out.
+    wait_day: Option<String>,
     /// The session date some of which was lost while a lock should have been on:
     /// no entry goes on it. Lost without one, the day is only said not to be
     /// known, so a rule switched on afterwards counts from there.
@@ -108,6 +114,7 @@ impl MustAnswer {
             Err(_) => must.damaged = true,
             Ok(Some(record)) => {
                 must.other = (record.lock != OWN).then_some((record.lock, record.lock_until));
+                must.wait_day = record.active_day.clone().filter(|_| record.waits);
                 must.day_rules = record.active_day.clone().zip(record.day_rules);
                 must.active_day = record.active_day.clone();
                 must.found = Some(record.active_day);
@@ -191,16 +198,32 @@ impl TradingLock {
         self.changed = true;
     }
 
+    /// Whether the day in force lacks what a file still awaited may hold while a
+    /// lock should be on: saved now, it would be taken for the whole day at the
+    /// next start.
+    pub(super) fn day_is_pending(&self) -> bool {
+        self.day_is_gone() && self.should_be_on()
+    }
+
+    /// Whether some of the day in force was lost while a lock should have been on.
+    pub(super) fn day_is_lost(&self) -> bool {
+        self.must.lost_day.is_some() && self.must.lost_day.as_deref() == self.date()
+    }
+
     /// Whether today's losses and locks may be missing while a lock should be on.
     pub(super) fn day_is_unknown(&self) -> bool {
-        let lost = self.must.lost_day.is_some() && self.must.lost_day.as_deref() == self.date();
-        lost || (self.day_is_gone() && self.should_be_on())
+        self.day_is_lost() || self.day_is_pending()
     }
 
     /// The rules the record kept of the date `iso`, apart from the ones wanted.
     pub(super) fn rules_on_record(&self, iso: &str) -> Option<&LockRules> {
         let (date, rules) = self.must.day_rules.as_ref()?;
         (date == iso).then_some(rules)
+    }
+
+    /// Whether the record says an agent's loosening waits out the date `iso`.
+    pub(super) fn waits_on_record(&self, iso: &str) -> bool {
+        self.must.wait_day.as_deref() == Some(iso)
     }
 
     /// The saved day in force may have begun while no rules were known: then it
@@ -295,8 +318,14 @@ impl TradingLock {
         let day_rules = own_rules.then(|| day.rules.clone());
         let mut active_day = active.then(|| date.clone());
         let mut day_rules = active_day.clone().zip(day_rules);
+        let mut waits = self.wait;
         let mut unruled_day = self.must.unruled.then_some(date.clone());
+        let mut lost_day = self.must.lost_day.clone().filter(|lost| *lost == date);
         if pending {
+            // Not saved meanwhile: gone, should this run end before the file reads.
+            let since = !day.kept.quiet() || day.kept.shut();
+            lost_day = lost_day.or_else(|| since.then(|| date.clone()));
+            waits = self.must.wait_day.is_some();
             unruled_day.clone_from(&self.must.unruled_day);
             active_day = self.must.found.clone().flatten();
             day_rules.clone_from(&self.must.day_rules);
@@ -308,9 +337,10 @@ impl TradingLock {
             lock_until: (self.must.other.as_ref()).and_then(|(_, until)| until.clone()),
             rules,
             active_day,
-            lost_day: self.must.lost_day.clone().filter(|lost| *lost == date),
+            lost_day,
             unruled_day,
             day_rules: day_rules.map(|(_, rules)| rules),
+            waits,
         }))
     }
 

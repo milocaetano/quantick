@@ -982,8 +982,8 @@ impl TradingLock {
 
     /// Why today's earlier losses and locks may be missing.
     fn day_unread(&self) -> Option<String> {
-        let lost = (self.day.as_ref()).is_some_and(|day| day.kept.lost());
-        (self.files.unread()).or_else(|| lost.then(|| LOST_DAY.to_owned()))
+        let lost = self.day_is_lost() || self.day.as_ref().is_some_and(|day| day.kept.lost());
+        (self.files.unread(self.day_is_pending())).or_else(|| lost.then(|| LOST_DAY.to_owned()))
     }
 
     /// [`Self::set_rules`] by `actor`: an agent's set that loosens today's

@@ -310,7 +310,10 @@ impl HostedLock {
         lock.files.name(&day, &record);
         lock.start(kept, [day_fault.as_ref(), record_fault.as_ref()]);
         lock.rule_saved_day();
-        lock.wait = (lock.kept_day()).is_some_and(|day| waits(&wait, day.session_date()));
+        lock.wait = (lock.kept_day()).is_some_and(|day| {
+            let date = day.session_date();
+            waits(&wait, date) || lock.waits_on_record(date)
+        });
         let unreadable = RefCell::new(unreadable);
         Self {
             handle: LockHandle::new(lock),
@@ -402,7 +405,10 @@ impl HostedLock {
         if let Some(day) = self.handle.take_changed() {
             // A day not written here is saved once the file's place is free:
             // that counts as a change.
-            let held = self.handle.0.borrow().files.holds_day();
+            let held = {
+                let lock = self.handle.0.borrow();
+                lock.files.holds_day() || lock.day_is_pending()
+            };
             let mut saved = if held { Ok(()) } else { self.replace_day(&day) };
             saved = saved.and(self.replace_record());
             if self.handle.0.borrow().wait {

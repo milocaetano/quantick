@@ -167,9 +167,10 @@ impl DayFiles {
     }
 
     /// Why today's earlier losses and locks may be missing.
-    pub(super) fn unread(&self) -> Option<String> {
-        let why = (self.faults()).filter(|_| !self.one_read())?;
-        Some(if self.day.awaited {
+    /// `held`: the day in force is not saved meanwhile.
+    pub(super) fn unread(&self, held: bool) -> Option<String> {
+        let why = (self.faults()).filter(|_| held || !self.one_read())?;
+        Some(if self.day.awaited || held {
             format!(
                 "{why}; Quantick tries again every few seconds, and until it reads \
                  no loss or lock since the start is saved"
@@ -220,7 +221,7 @@ pub struct DayRead {
     pub(super) rules: Option<(LockRules, String)>,
     /// The day, and whether an agent's loosening waits on it.
     pub(super) day: Option<Found<(LockDay, bool)>>,
-    pub(super) record: Option<Found<KeptDay>>,
+    pub(super) record: Option<Found<(KeptDay, bool)>>,
 }
 
 /// What a file awaited held.
@@ -267,8 +268,15 @@ impl DayRetry {
             });
             Found::of(path, read, self.now_ms)
         });
-        let record = (self.record.as_deref())
-            .map(|path| Found::of(path, store::read_record(path), self.now_ms));
+        let record = self.record.as_deref().map(|path| {
+            let read = store::read_record(path).map(|kept| {
+                kept.map(|kept| {
+                    let waits = store::waits(&self.wait, kept.session_date());
+                    (kept, waits)
+                })
+            });
+            Found::of(path, read, self.now_ms)
+        });
         let rules = (self.rules.as_deref()).and_then(|path| store::read_rules(path).ok().flatten());
         DayRead { rules, day, record }
     }
@@ -329,15 +337,18 @@ impl TradingLock {
         }
         if let Some((day, waits)) = self.files.day.take(read.day) {
             self.files.day_read = Some(day.session_date.clone());
+            let waits = waits || self.waits_on_record(&day.session_date);
             let todays = self.join(Today::from(day));
             self.wait |= todays && waits;
             if todays {
                 self.day_is_known();
             }
         }
-        if let Some(kept) = self.files.record.take(read.record) {
+        if let Some((kept, waits)) = self.files.record.take(read.record) {
             self.files.record_read = true;
+            let waits = waits || self.waits_on_record(kept.session_date());
             let todays = self.join(self.recorded(kept));
+            self.wait |= todays && waits;
             if todays {
                 self.day_is_known();
             }

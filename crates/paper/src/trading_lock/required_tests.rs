@@ -387,6 +387,141 @@ fn todays_rules_outlive_the_day_file() {
     }
 }
 
+/// Puts a folder where the file is, which no read gets past, and answers how to put
+/// the file back.
+fn hide(home: &Home, name: &str) -> impl FnOnce() {
+    let (path, aside) = (home.file(name), home.file(&format!("hidden-{name}")));
+    std::fs::rename(&path, &aside).expect("moved");
+    std::fs::create_dir(&path).expect("a folder in its place");
+    move || {
+        std::fs::remove_dir(&path).expect("empty");
+        std::fs::rename(&aside, &path).expect("moved back");
+    }
+}
+
+/// While one file may still hold today, the day begun without it is not saved in
+/// the place of the other, where the next start would take it for the whole.
+#[test]
+fn a_day_awaited_stays_awaited_over_restarts_and_comes_back_whole() {
+    let lost: [(&str, Harm); 3] = [
+        ("damaged", |home| home.damage(&[store::DAY_FILE])),
+        ("empty", |home| {
+            std::fs::write(&home.day, "").expect("written")
+        }),
+        ("gone", |home| home.remove(&[store::DAY_FILE])),
+    ];
+    for (row, harm) in lost {
+        let home = traded(&on());
+        let hosted = home.start(today());
+        lose(&hosted.handle, 31, 1300);
+        hosted.save();
+        harm(&home);
+        let back = hide(&home, store::RECORD_FILE);
+        for _ in 0..3 {
+            let hosted = home.start(today());
+            let why = told(&hosted.handle).expect("refused");
+            assert!(why.contains("does not read yet"), "{row}: {why}");
+            let said = hosted.handle.report().day_unread.expect("said");
+            assert!(said.contains("no loss or lock since the start is saved"));
+            hosted.save_at_exit();
+        }
+        back();
+        let report = home.start(today()).handle.report();
+        assert_eq!(report.routes[0].result_points, "-1340", "{row}");
+        assert_eq!(report.routes[0].rule, Some(LockRule::DailyLoss), "{row}");
+    }
+}
+
+/// What happens on such a day is not saved, so a run that ends before the file reads
+/// leaves the day lost: a kill switch tripped then is not forgotten.
+#[test]
+fn what_happened_while_the_day_was_awaited_is_not_forgotten() {
+    type Act = fn(&LockHandle);
+    let acts: [(&str, Act); 2] = [
+        ("kill switch", |lock| lock.trip_day().expect("dated")),
+        ("a loss", |lock| lose(lock, 32, 1300)),
+    ];
+    for (row, act) in acts {
+        for reads in ["in the run", "at the next start"] {
+            let home = traded(&on());
+            home.remove(&[store::DAY_FILE]);
+            let back = hide(&home, store::RECORD_FILE);
+            let hosted = home.start(today());
+            act(&hosted.handle);
+            hosted.save();
+            if reads == "at the next start" {
+                hosted.save_at_exit();
+                back();
+                let next = home.start(today());
+                assert!(told(&next.handle).is_some(), "{row}");
+                assert!(next.handle.report().day_unread.is_some(), "{row}");
+            } else {
+                back();
+                hosted.save_at_exit();
+                let next = home.start(today());
+                let answer = next.handle.judge(Route::Sim, None);
+                let Answer::Refuse(why) = answer else {
+                    panic!("{row}: {answer:?}")
+                };
+                assert_ne!(why.rule, NO_ANSWER, "{row}: its own lock again");
+            }
+            assert_eq!(told(&home.start(tomorrow()).handle), None, "{row}");
+        }
+    }
+}
+
+/// Today's rules, and that an agent's looser ones wait, are found again without the
+/// day file or the mark: also when the day's record reads late, or at a later start.
+#[test]
+fn a_loosening_still_waits_when_the_day_comes_back_from_its_record() {
+    let yesterdays: Harm = |home| {
+        let mut day = store::read_day(&home.day).expect("reads").expect("there");
+        day.session_date = "2025-01-02".to_owned();
+        store::save_day(&home.day, &day).expect("saved");
+    };
+    for (row, late, restarted) in [
+        ("only the mark lost", false, false),
+        ("in the same run", true, false),
+        ("at the next start", true, true),
+    ] {
+        let home = Home::new("trading-lock-required-late");
+        write_rules(&home.rules, &profile());
+        let first = home.start(today());
+        (first.handle)
+            .set_rules_by(LockRules::default(), Actor::Agent)
+            .expect("waits");
+        first.save();
+        if late {
+            yesterdays(&home);
+        } else {
+            home.remove(&[store::WAIT_FILE]);
+        }
+        let back = late.then(|| hide(&home, store::RECORD_FILE));
+        let mut hosted = home.start(today());
+        assert_eq!(told(&hosted.handle).is_some(), late, "{row}");
+        if let Some(back) = back {
+            back();
+        }
+        if restarted {
+            hosted = home.start(today());
+        } else if late {
+            hosted.handle.tell(at(40), today(), ClockTime::hm(9, 40));
+            read_again(&hosted);
+        }
+        let seat = hosted.handle.seat();
+        seat.tell_open(Route::Sim, None);
+        hosted.handle.tell(at(41), today(), ClockTime::hm(9, 41));
+        let report = hosted.handle.report();
+        assert_eq!(report.rules, profile(), "{row}");
+        assert_eq!(report.next_rules, Some(LockRules::default()), "{row}");
+        let bare = hosted.handle.judge(Route::Sim, Some(&flat_entry(1, None)));
+        let Answer::Refuse(why) = bare else {
+            panic!("{row}: {bare:?}")
+        };
+        assert_eq!(why.rule.id, LockRule::Stop.id(), "{row}: it answers");
+    }
+}
+
 /// A rule switched on while the day files do not open is on the record at once.
 #[test]
 fn a_rule_switched_on_while_the_day_is_awaited_is_on_the_record() {
