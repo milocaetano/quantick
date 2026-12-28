@@ -7,7 +7,7 @@
 //!   points are rounded;
 //! - the two cases of [`the_script_is_stricter_past_200_closes_and_switched_on_late`];
 //! - an exit left with nothing to reduce, not compared here (#2758);
-//! - a broker's orders, which no script is asked about.
+//! - a broker's orders, which a script is asked about but never holds back.
 //!
 //! The rows are the decisions of `crates/paper/src/trading_lock/cutoff_tests.rs`.
 //! What it reads in the lock's report, the rule and the size allowed now, a
@@ -807,7 +807,9 @@ fn the_script_is_stricter_past_200_closes_and_switched_on_late() {
         }
         assert!(!app.probe().refused, "200 closes");
         app.close_one(1);
-        assert_eq!(app.probe().refused, !native, "201 closes");
+        let told = app.probe();
+        assert_eq!(told.refused, !native, "201 closes");
+        assert_eq!(told.said.contains("the closes are not known"), !native);
 
         let off = Setting { on: false, ..BOTH };
         let mut app = App::open(native, off, HOME_ZONE);
@@ -815,6 +817,12 @@ fn the_script_is_stricter_past_200_closes_and_switched_on_late() {
         app.at(0, 12, 30);
         app.set(BOTH);
         assert_eq!(app.probe().refused, !native, "switched on after a loss");
+        app.at(1, 9, 0);
+        app.print(PRICE);
+        assert!(!app.market(Side::Buy, 1).refused);
+        app.close_one(-100);
+        app.at(1, 12, 0);
+        assert!(app.probe().refused, "the next date");
     }
 }
 
