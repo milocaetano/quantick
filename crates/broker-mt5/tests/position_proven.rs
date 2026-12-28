@@ -99,6 +99,34 @@ fn an_acknowledgement_is_no_proof_but_the_late_deal_is() {
     assert!(read(&mut venue, &bridge, &listed(0)));
 }
 
+/// The list is one state behind a real close when the trader acknowledges:
+/// nothing differs yet for him to accept, so nothing is moved.
+#[test]
+fn an_acknowledgement_of_nothing_leaves_a_real_close_proven() {
+    let (mut venue, bridge) = long_two();
+    let behind = listed(2).deal(out(901, -2, "client", 0));
+    read(&mut venue, &bridge, &behind);
+    let revision = venue.reconcile().revision;
+    venue.ack_reconcile(revision).expect("the one shown");
+    read(&mut venue, &bridge, &listed(0));
+    assert!(read(&mut venue, &bridge, &listed(0)));
+}
+
+/// Opened and closed between two states after a flat start, it was never listed.
+/// One that is only added to may have been open all along.
+#[test]
+fn a_position_seen_to_open_and_close_is_proven_closed() {
+    for (order, proven) in [(900, true), (901, false)] {
+        let (mut venue, bridge) = connected();
+        let bought = deal(910, order, 900, "buy", "in", "expert", 2, 124_000);
+        let mut sold = out(911, -2, "sl", MAGIC);
+        sold["position_id"] = json!(900);
+        let both = listed(0).deal(bought).deal(sold);
+        read(&mut venue, &bridge, &both);
+        assert_eq!(read(&mut venue, &bridge, &listed(0)), proven, "{order}");
+    }
+}
+
 /// After a start the first list may be the wrong one too.
 #[test]
 fn a_first_list_of_nothing_proves_nothing() {

@@ -1022,6 +1022,10 @@ impl BrokerCore {
             events.push(VenueEvent::Filled(fill));
         }
         self.recon.booked += signed(side, quantity);
+        // Of the order a position is named after, not one that adds to it.
+        if deal.entry == "in" && deal.order == deal.position_id {
+            self.recon.proof.opens();
+        }
         self.prove(side, quantity, deal.order);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);

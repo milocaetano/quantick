@@ -1249,12 +1249,14 @@ impl BrokerCore {
         report.ack_block(revision).map_or(Ok(()), Err)?;
         let fresh: Vec<_> = (report.unacked().filter(|m| !m.is_doubt()).cloned()).collect();
         let mut deltas = fresh.iter().filter_map(Mismatch::delta).peekable();
-        if deltas.peek().is_some() {
+        let moved = deltas.peek().is_some();
+        if moved {
             self.recon.made = self.book.position().cloned();
         }
         self.recon.booked += deltas.sum::<Decimal>();
-        if self.book.position().is_some() {
-            // Of a position listed, never of one gone: that is no fill.
+        if moved && self.book.position().is_some() {
+            // Of a position listed, never of one gone: that is no fill. With
+            // nothing accepted, the list may only be behind its deals.
             self.recon.proof.start(self.shown_net());
         }
         self.recon.acked.extend(fresh);
