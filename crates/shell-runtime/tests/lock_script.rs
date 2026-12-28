@@ -1,6 +1,6 @@
-//! Lock scripts on the real engine: the "Candle risk" lock answers its table,
-//! a fact that is not known never reads as allowed, nothing is remembered from
-//! one question to the next, and only a place that takes a lock loads one.
+//! Lock scripts on the real engine: a fact that is not known never reads as
+//! allowed, nothing is remembered from one question to the next, and only a place
+//! that takes a lock loads one.
 
 #![allow(clippy::expect_used, clippy::panic)]
 
@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Bar, Side};
 use quantick_indicators::javascript::{
-    AskKind, BarsRead, DAY_CLOSES, JS_LOCK, JsError, JsIndicator, JsScript, LOCK_TEMPLATE,
+    AskKind, DAY_CLOSES, ENTRY_RISK_LOCK, JS_LOCK, JsError, JsIndicator, JsScript, LOCK_TEMPLATE,
     LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockOrder, LockPosition, LockScript,
     LockStop, Missing, Samples,
 };
@@ -16,8 +16,6 @@ use quantick_indicators::{InputDetails, InputSpec, InputValue, Looser};
 use quantick_shell_runtime::scripts::script_runtime;
 use quantick_strategy::script::Script;
 use rust_decimal::Decimal;
-
-const CANDLE_RISK: &str = include_str!("fixtures/candle_risk.js");
 
 fn points(value: i64) -> Decimal {
     Decimal::from(value)
@@ -153,226 +151,146 @@ fn told(answer: Result<LockAnswer, JsError>) -> String {
     }
 }
 
+/// `question` with ten one-minute candles, the lowest and the highest of the
+/// last five `away` points from 100,000.
+fn ten_candles(question: LockAsk, away: i64) -> LockAsk {
+    let candles = (0..10).map(|at| {
+        let away = if at == 6 { away } else { 1 };
+        candle(at, 100_000 - away, 100_000 + away, at == 9)
+    });
+    with_candles(question, candles.collect())
+}
+
+/// What the simulator always knows and a broker may not, and the sizes of a
+/// market traded in parts; the rules themselves are asked about real orders in
+/// `workspace_runtime_tests/entry_risk_script_tests.rs`.
 #[test]
-fn the_candle_risk_lock_answers_its_table() {
-    let mut lock = load(CANDLE_RISK);
-    let declared = lock.declaration();
-    assert_eq!(declared.title, "Candle risk");
-    assert_eq!(
-        declared.reads,
-        [BarsRead {
-            timeframe: "1m".to_owned(),
-            interval_ms: 60_000,
-            bars: 5
-        }]
-    );
-    let inputs: Vec<_> = (declared.inputs.iter())
-        .map(|input| (input.name(), input.default_value()))
-        .collect();
-    assert_eq!(
-        inputs,
-        [
-            ("Contracts in the total", InputValue::Int(2)),
-            ("Most points, each contract", InputValue::Float(250.0)),
-            ("Most points, a single contract", InputValue::Float(400.0)),
-        ]
-    );
-
-    let mut formed = buy(2, 200);
-    if let Some(Ok(candles)) = formed.bars.get_mut("1m") {
-        candles[5].bar.low = points(99_700);
-    }
-    let unknown_stop = {
-        let mut question = holding(buy(1, 100), 1, 100);
+fn the_entry_risk_lock_lets_nothing_unknown_grow_the_risk() {
+    let why = || Missing::new("no link");
+    let near = |quantity| ten_candles(buy(quantity, 1), 100);
+    let held = |stops| {
+        let mut question = holding(near(1), 1, 100);
         if let Ok(Some(position)) = &mut question.position {
-            position.stops = Err(Missing::new("an order is in doubt"));
+            position.stops = stops;
         }
         question
     };
-    let bare = {
-        let mut question = holding(buy(1, 100), 2, 100);
-        if let Ok(Some(position)) = &mut question.position {
-            position.stops = Ok(vec![LockStop {
-                quantity: Decimal::ONE,
-                price: points(99_900),
-            }]);
-        }
-        question
-    };
-    let resting = LockAsk {
-        orders: Ok(vec![LockOrder {
-            side: Side::Buy,
-            quantity: Decimal::ONE,
-            price: Ok(points(99_900)),
-            stops: vec![LockStop {
-                quantity: Decimal::ONE,
-                price: points(99_500),
-            }],
-        }]),
-        ..buy(1, 100)
-    };
-    let crowded = LockAsk {
-        price: Ok(points(100_001)),
-        ..resting.clone()
-    };
-    let reversing = |quantity| LockAsk {
+    // A sell of one over one held, 450 points under the high.
+    let closing = |closing, orders| LockAsk {
         side: Side::Sell,
-        ..holding(buy(quantity, 300), 1, 100)
-    };
-    let sell_resting = |question: LockAsk| LockAsk {
-        orders: Ok(vec![LockOrder {
-            side: Side::Sell,
-            quantity: Decimal::ONE,
-            price: Ok(points(100_600)),
-            stops: vec![LockStop {
-                quantity: Decimal::ONE,
-                price: points(100_700),
-            }],
-        }]),
-        ..question
-    };
-    let closing = |closing| LockAsk {
         closing,
-        ..LockAsk {
-            side: Side::Sell,
-            ..holding(buy(1, 450), 1, 100)
-        }
+        orders,
+        ..ten_candles(holding(buy(1, 1), 1, 100), 450)
     };
-    let far = "refuse: risk too high: the stop is 450 points away, over 400 for a single contract";
-    let four: Vec<_> = (2..6)
-        .map(|at| candle(at, 99_900, 100_001, at == 5))
-        .collect();
-    let mut lost = sell(1, 100);
-    lost.position = Err(Missing::new(
-        "the broker cannot say now, as it is not connected",
-    ));
-
+    let sell_resting = |price| LockOrder {
+        side: Side::Sell,
+        quantity: Decimal::ONE,
+        price,
+        stops: Vec::new(),
+    };
+    let gapped = |at: usize| {
+        let mut question = near(1);
+        if let Some(Ok(candles)) = question.bars.get_mut("1m") {
+            candles[at].gap = true;
+        }
+        question
+    };
+    let parts = |quantity: &str, step| LockAsk {
+        quantity: decimal(quantity),
+        step,
+        ..ten_candles(buy(1, 1), 300)
+    };
+    let far = "refuse: risk too high: the high of the last 5 candles is 450 points away, over 400";
     let rows = [
-        ("2 contracts at the limit", buy(2, 250), "nothing"),
-        (
-            "2 contracts over it",
-            buy(2, 251),
-            "trim 1: the stop is 251 points away: sending 1 of 2",
-        ),
-        ("1 contract at its limit", buy(1, 400), "nothing"),
-        (
-            "1 contract over it",
-            buy(1, 401),
-            "refuse: risk too high: the stop is 401 points away, over 400 for a single contract",
-        ),
-        (
-            "2 contracts, neither fits",
-            buy(2, 401),
-            "refuse: risk too high: the stop is 401 points away, over 400 for a single contract",
-        ),
-        (
-            "adding what is left of the total",
-            holding(buy(1, 100), 1, 400),
-            "nothing",
-        ),
-        (
-            "adding more than is left",
-            holding(buy(1, 101), 1, 400),
-            "refuse: risk too high: the stop is 101 points away and only 100 points are left of 500",
-        ),
-        (
-            "adding 2, one fits",
-            holding(buy(2, 60), 1, 400),
-            "trim 1: the stop is 60 points away: sending 1 of 2",
-        ),
-        ("the resting order counts, within", resting, "nothing"),
-        (
-            "the resting order counts, beyond",
-            crowded,
-            "refuse: risk too high: the stop is 101 points away and only 100 points are left of 500",
-        ),
-        ("a sell at the limit", sell(2, 250), "nothing"),
-        (
-            "a sell over it",
-            sell(2, 251),
-            "trim 1: the stop is 251 points away: sending 1 of 2",
-        ),
-        (
-            "a sell that adds beyond",
-            holding(sell(1, 101), 1, 400),
-            "refuse: risk too high: the stop is 101 points away and only 100 points are left of 500",
-        ),
-        (
-            "the forming candle holds the low",
-            formed,
-            "trim 1: the stop is 300 points away: sending 1 of 2",
-        ),
-        (
-            "four candles",
-            with_candles(buy(1, 100), four),
-            "refuse: cannot measure the risk, candles not known: only 4 of the 5 bars it reads are there yet",
-        ),
         (
             "position not known",
-            lost,
-            "refuse: cannot measure the risk, position not known: the broker cannot say now, as it is not connected",
-        ),
-        (
-            "stop of the held position not known",
-            unknown_stop,
-            "refuse: the stop of the open position is not known: an order is in doubt",
-        ),
-        (
-            "a held contract without a stop",
-            bare,
-            "refuse: the open position has contracts without a stop",
-        ),
-        ("only closing", reversing(1), "nothing"),
-        (
-            "only closing, past the candles",
             LockAsk {
-                price: Ok(points(101_000)),
-                ..reversing(1)
+                position: Err(why()),
+                ..near(1)
             },
-            "nothing",
+            "refuse: the position is not known: no link",
         ),
-        ("a close already on its way", closing(Ok(1)), far),
+        (
+            "the position's stops not known",
+            held(Err(why())),
+            "refuse: the stop of the position is not known: no link",
+        ),
+        (
+            "a part of the position without a stop",
+            held(Ok(Vec::new())),
+            "refuse: the position has contracts without a stop, so its risk is not known",
+        ),
+        (
+            "resting orders not known",
+            LockAsk {
+                orders: Err(why()),
+                ..near(1)
+            },
+            "refuse: the resting orders are not known: no link",
+        ),
+        (
+            "an order on its way without a price",
+            LockAsk {
+                side: Side::Sell,
+                orders: Ok(vec![sell_resting(Err(why()))]),
+                ..near(1)
+            },
+            "refuse: the price of an order on its way is not known: no link",
+        ),
+        (
+            "price not known",
+            LockAsk {
+                price: Err(why()),
+                ..near(1)
+            },
+            "refuse: the price is not known: no link",
+        ),
+        (
+            "candles not known",
+            LockAsk {
+                bars: BTreeMap::from([("1m".to_owned(), Err(why()))]),
+                ..near(1)
+            },
+            "refuse: the last candles are not known: no link",
+        ),
+        (
+            "data lost in one of the last five",
+            gapped(5),
+            "refuse: the low of the last 5 candles is not known: the feed lost data in them",
+        ),
+        ("data lost before them", gapped(4), "nothing"),
+        ("it only closes", closing(Ok(0), Ok(Vec::new())), "nothing"),
+        (
+            "a close already on its way",
+            closing(Ok(1), Ok(Vec::new())),
+            far,
+        ),
         (
             "closes on their way not known",
-            closing(Err(Missing::new("no link"))),
+            closing(Err(why()), Ok(Vec::new())),
             far,
         ),
         (
             "another order may close it first",
-            sell_resting(closing(Ok(0))),
-            "refuse: risk too high: the stop is 450 points away and only 400 points are left of 500",
+            closing(Ok(0), Ok(vec![sell_resting(Ok(points(100_600)))])),
+            "refuse: a resting order has contracts without a stop, so its risk is not known",
         ),
         (
-            "an order of the other side changes nothing",
-            sell_resting(buy(1, 450)),
-            far,
+            "a market traded in tenths",
+            parts("1.5", Ok(decimal("0.1"))),
+            "trim 1: risk too high: the low of the last 5 candles is 300 points away, over 250",
         ),
         (
-            "nor for two",
-            sell_resting(buy(2, 251)),
-            "trim 1: the stop is 251 points away: sending 1 of 2",
+            "a step not known counts as one",
+            parts("1.5", Err(why())),
+            "trim 1: risk too high: the low of the last 5 candles is 300 points away, over 250",
         ),
-        (
-            "closing 1 and opening 2",
-            reversing(3),
-            "trim 2: the stop is 300 points away: sending 2 of 3",
-        ),
+        ("less than one", parts("0.5", Err(why())), "nothing"),
     ];
-    // Twice over one script, the second time backwards: the same answers.
-    for (row, question, expected) in rows.iter().chain(rows.iter().rev()) {
-        assert_eq!(told(lock.ask(question)), *expected, "{row}");
+    let mut lock = load(ENTRY_RISK_LOCK);
+    for (row, question, expected) in rows {
+        assert_eq!(told(lock.ask(&question)), expected, "{row}");
     }
-
-    lock.set_inputs(&[
-        InputValue::Int(1),
-        InputValue::Float(50.0),
-        InputValue::Float(60.0),
-    ]);
-    assert_eq!(told(lock.ask(&buy(1, 60))), "nothing", "the inputs set");
-    assert!(
-        matches!(lock.ask(&buy(1, 61)), Ok(LockAnswer::Refuse(..))),
-        "past the inputs set"
-    );
 }
 
 /// Each way of using a fact without checking it is a fault that names it and
@@ -873,7 +791,7 @@ fn the_samples_reach_each_branch_and_tell_what_stops_a_lock() {
         let faults = faults.filter_map(|one| Some(one.answer.as_ref().err()?.to_string()));
         faults.collect()
     };
-    let candle = asked(CANDLE_RISK);
+    let candle = asked(ENTRY_RISK_LOCK);
     assert_eq!((faults(&candle).len(), candle.left), (0, 0), "{candle:?}");
     assert!(candle.asked.iter().all(|one| one.unchecked.is_none()));
     let known: Vec<_> = (candle.asked.iter())
@@ -1305,16 +1223,18 @@ const plain = input.string("Plain", "a");"#,
 fn a_lock_is_refused_wherever_a_script_over_bars_is_loaded() {
     let runtime = script_runtime();
     let words = "JS_LOCK: a lock() answers about one order; this place takes an indicator() or a strategy()";
-    let refused = JsScript::load(runtime, CANDLE_RISK).err().expect("no lock");
+    let refused = JsScript::load(runtime, LOCK_TEMPLATE)
+        .err()
+        .expect("no lock");
     assert_eq!(
         (refused.code, refused.to_string().as_str()),
         (JS_LOCK, words)
     );
-    let chart = JsIndicator::load(runtime, CANDLE_RISK)
+    let chart = JsIndicator::load(runtime, LOCK_TEMPLATE)
         .err()
         .expect("no lock");
     assert_eq!(chart.to_string(), words);
-    let armed = Script::open("candle_risk.js", CANDLE_RISK, Some(runtime)).expect_err("no lock");
+    let armed = Script::open("lock.js", LOCK_TEMPLATE, Some(runtime)).expect_err("no lock");
     assert!(armed.to_string().contains(words), "{armed}");
 }
 
@@ -1399,7 +1319,7 @@ fn what_stands_is_asked_again_only_when_a_field_it_read_changed() {
 #[ignore = "a measurement; prints its numbers"]
 fn measure_one_question() {
     let started = std::time::Instant::now();
-    let asked = load(CANDLE_RISK).ask_samples().asked.len();
+    let asked = load(LOCK_TEMPLATE).ask_samples().asked.len();
     println!("{asked} samples: {} ms", started.elapsed().as_millis());
     let known = holding(buy(1, 100), 1, 400);
     let lost = LockAsk {
@@ -1408,16 +1328,16 @@ fn measure_one_question() {
     };
     let bars = (0..500).map(|at| candle(at, 99_900, 100_001, at == 499));
     let long = with_candles(known.clone(), bars.collect());
-    let most = CANDLE_RISK.replace("\"1m\": 5", "\"1m\": 500");
+    let most = LOCK_TEMPLATE.replace("\"1m\": 5", "\"1m\": 500");
     let mut whole = known.clone();
     if let Ok(day) = &mut whole.day {
         day.closes = Ok(closes(DAY_CLOSES));
     }
     for (row, source, question) in [
-        ("known", CANDLE_RISK, &known),
-        ("position not known", CANDLE_RISK, &lost),
+        ("known", LOCK_TEMPLATE, &known),
+        ("position not known", LOCK_TEMPLATE, &lost),
         ("500 bars", &most, &long),
-        ("a day of the most closes", CANDLE_RISK, &whole),
+        ("a day of the most closes", LOCK_TEMPLATE, &whole),
     ] {
         let mut lock = load(source);
         let (mut asks, mut loads) = (Vec::new(), Vec::new());
