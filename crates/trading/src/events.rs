@@ -325,7 +325,7 @@ impl std::fmt::Display for RejectReason {
             }
             Self::LadderWithoutStop => write!(
                 f,
-                "the added order's targets: they came without a stop and would have removed the stops working now"
+                "the added order's targets: they bring no stop of their own and would have removed the stops working now"
             ),
             Self::NoPosition => write!(f, "there is no open position"),
             Self::UnknownOrder(id) => {

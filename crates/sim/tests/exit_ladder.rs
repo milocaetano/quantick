@@ -397,7 +397,7 @@ fn one_print_leaves_no_leg_of_a_position_it_ended() {
     }
     // The orders beside a laddered long of 2 at 4990, the print, what is open
     // after it, and the contracts its stops cover.
-    let cases: [(&str, Act, i64, Side, i64, i64); 7] = [
+    let cases: [(&str, Act, i64, Side, i64, i64); 8] = [
         (
             "a close, then a sell at market",
             |sim| {
@@ -439,6 +439,23 @@ fn one_print_leaves_no_leg_of_a_position_it_ended() {
         (
             "a resting add with targets alone",
             |sim| limit(sim, Side::Buy, 1, targets_alone()),
+            4987,
+            Side::Buy,
+            3,
+            2,
+        ),
+        (
+            "a resting add whose stop covers nothing, so targets alone",
+            |sim| {
+                let part = |quantity, target: Option<i64>, stop: Option<i64>| ExitPart {
+                    quantity: Some(dec(quantity)),
+                    take_profit: target.map(dec),
+                    stop_loss: stop.map(dec),
+                };
+                let parts = [part(3, Some(5020), None), part(1, None, Some(4970))];
+                let ladder = Bracket::ladder(&parts).expect("two parts");
+                limit(sim, Side::Buy, 1, ladder);
+            },
             4987,
             Side::Buy,
             3,

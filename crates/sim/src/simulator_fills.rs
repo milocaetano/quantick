@@ -291,7 +291,9 @@ impl Simulator {
                 // new ones would protect some quantity twice and some not at
                 // all. An add carrying no ladder leaves the legs alone, and so
                 // does one whose ladder would take working stops away.
-                let stopless = bracket.parts().all(|part| part.stop_loss.is_none());
+                // A part too many for the position covers nothing.
+                let stopless = (bracket.fitted_parts(open).into_iter())
+                    .all(|part| part.stop_loss.is_none() || part.quantity.is_none());
                 let guarded = (self.resting.iter()).any(|leg| leg.role == OrderRole::StopLoss);
                 if bracket.is_laddered() && stopless && guarded {
                     events.push(VenueEvent::BracketDropped {
