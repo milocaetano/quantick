@@ -6,7 +6,9 @@
 //! the account trades; every close is counted as it is journaled. An order
 //! that only reduces the position, a close and a cancel never ask; what a
 //! close on its way takes off is gone for that, so an opposite order beside one
-//! that may open the other side asks as the entry it is.
+//! that may open the other side asks as the entry it is, and so does one that
+//! fills only while flat. What becomes of a reduction once the position it
+//! reduces is gone is `reducing.rs`.
 //!
 //! A protective-leg edit asks only when it loosens, and then the stop rules
 //! alone: no pause or day loss stands in the way of protection. A working
@@ -247,15 +249,17 @@ impl PaperAccount {
     }
 
     /// The lock's word on an order of `quantity` on `side` at `reference`,
-    /// protected by `bracket`. One that only reduces always goes.
+    /// protected by `bracket`. One that only reduces always goes; `flat_only`,
+    /// it never reduces.
     pub(super) fn lock_entry(
         &self,
         side: Side,
         quantity: Decimal,
         reference: Decimal,
         bracket: &Bracket,
+        flat_only: bool,
     ) -> LockGate {
-        let mut admit = self.judge_new(side, quantity, reference, bracket)?;
+        let mut admit = self.judge_new(side, quantity, reference, bracket, flat_only)?;
         let sizes = (quantity, admit.quantity);
         admit.question = self.lock_question(QuestionKind::Entry, side, sizes, reference, bracket);
         Ok(admit)
@@ -268,12 +272,14 @@ impl PaperAccount {
         quantity: Decimal,
         reference: Decimal,
         bracket: &Bracket,
+        flat_only: bool,
     ) -> LockGate {
         self.judge_entry(
             side,
             quantity,
             None,
             stop_points(bracket, Away::Around(reference)),
+            flat_only,
         )
     }
 
@@ -300,7 +306,7 @@ impl PaperAccount {
                 (quantity, bracket)
             }
         };
-        let admit = self.judge_new(side, quantity, price, &bracket).ok()?;
+        let admit = (self.judge_new(side, quantity, price, &bracket, false)).ok()?;
         Some((admit.quantity, bracket))
     }
 
@@ -319,7 +325,8 @@ impl PaperAccount {
             return self.lock_moved_leg(order, price);
         }
         let stop = stop_points(&order.bracket, Away::Around(price));
-        let mut admit = self.judge_entry(order.side, order.quantity, Some(id), stop)?;
+        let mut admit =
+            self.judge_entry(order.side, order.quantity, Some(id), stop, order.flat_only)?;
         match admit.note {
             Some(note) if admit.trimmed => Err(LockRefusal {
                 rule: note.rule,
@@ -409,7 +416,7 @@ impl PaperAccount {
             return Ok(Admit::whole(order.quantity));
         }
         let stop = stop_points(bracket, Away::Around(reference));
-        let entry = self.growing_entry(order.side, order.quantity, Some(id), stop);
+        let entry = self.growing_entry(order.side, order.quantity, Some(id), stop, order.flat_only);
         let mut admit = match entry {
             Some((lock, entry)) => gate(order.quantity, lock.judge_stop(self.lock_at(), &entry))?,
             None => Admit::whole(order.quantity),
@@ -463,8 +470,10 @@ impl PaperAccount {
         quantity: Decimal,
         except: Option<OrderId>,
         stop_points: Option<Decimal>,
+        flat_only: bool,
     ) -> LockGate {
-        let Some((lock, entry)) = self.growing_entry(side, quantity, except, stop_points) else {
+        let growing = self.growing_entry(side, quantity, except, stop_points, flat_only);
+        let Some((lock, entry)) = growing else {
             return Ok(Admit::whole(quantity));
         };
         gate(quantity, lock.judge(self.lock_at(), Some(&entry)))
@@ -472,19 +481,33 @@ impl PaperAccount {
 
     /// The lock to ask and what an order of `quantity` on `side` would do,
     /// as it measures it; `None` without a lock, or when the order would not
-    /// open or grow exposure.
+    /// open or grow exposure. One that is `flat_only` fills once the position on
+    /// the other side is gone, and opens all of it.
     fn growing_entry(
         &self,
         side: Side,
         quantity: Decimal,
         except: Option<OrderId>,
         stop_points: Option<Decimal>,
+        flat_only: bool,
     ) -> Option<(&LockHandle, Entry)> {
         let lock = self.told_lock()?;
+        let open = self.venue().position();
+        if let Some(open) = open.filter(|open| flat_only && open.side != side) {
+            // The others on this side close what is open first.
+            let beside = (self.pending(side, except) - open.quantity).max(Decimal::ZERO);
+            let entry = Entry {
+                quantity,
+                reducing: Decimal::ZERO,
+                held: Decimal::ZERO,
+                exposure: quantity + beside,
+                stop_points,
+            };
+            return Some((lock, entry));
+        }
         if !self.grows_exposure(side, Some(quantity), except) {
             return None;
         }
-        let open = self.venue().position();
         let held = open
             .filter(|open| open.side == side)
             .map_or(Decimal::ZERO, |open| open.quantity);

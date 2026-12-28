@@ -90,6 +90,14 @@ pub trait TradingVenue {
         let _ = origin;
     }
 
+    /// From now on `orders`, and no others, may only reduce the position: one
+    /// reached fills for no more than is open and its rest is cancelled
+    /// ([`CancelReason::PositionClosed`](crate::CancelReason::PositionClosed)).
+    /// A venue whose orders fill elsewhere cannot promise it and ignores it.
+    fn only_reduce(&mut self, orders: Vec<OrderId>) {
+        let _ = orders;
+    }
+
     // --- the market ---------------------------------------------------
 
     /// Show the venue a trade. See the module doc for why this is not

@@ -197,3 +197,43 @@ fn what_queued_closes_take_off_is_never_more_than_is_open() {
     sim.on_trade(&print_at(3, dec(100), 3_000));
     assert_eq!(sim.closing(), dec(0));
 }
+
+/// An order told to only reduce fills for what is open and drops the rest;
+/// any other fills whole.
+#[test]
+fn an_order_that_may_only_reduce_never_opens() {
+    // What is held at its price, whether it was told, and what is held after.
+    for (held, told, after, dropped) in [
+        (3, true, None, Some(1)),
+        (4, true, None, None),
+        (5, true, Some((Side::Buy, 1)), None),
+        (0, true, None, Some(4)),
+        (3, false, Some((Side::Sell, 1)), None),
+        (0, false, Some((Side::Sell, 4)), None),
+    ] {
+        let mut sim = Simulator::new();
+        sim.seed(&print_at(0, dec(100), 0));
+        if held > 0 {
+            TradingVenue::submit(&mut sim, OrderIntent::market(Side::Buy, dec(held)));
+            sim.on_trade(&print_at(1, dec(100), 1));
+        }
+        TradingVenue::submit(&mut sim, OrderIntent::limit(Side::Sell, dec(4), dec(105)));
+        if told {
+            let id = sim.orders()[0].id;
+            TradingVenue::only_reduce(&mut sim, vec![id]);
+        }
+        let events = sim.on_trade(&print_at(2, dec(106), 2));
+        let open = sim.position().map(|open| (open.side, open.quantity));
+        let name = format!("held {held}, told {told}");
+        assert_eq!(open, after.map(|(side, size)| (side, dec(size))), "{name}");
+        let rest = events.iter().find_map(|event| match event {
+            VenueEvent::Cancelled {
+                order,
+                reason: quantick_trading::CancelReason::PositionClosed,
+            } => Some(order.quantity),
+            _ => None,
+        });
+        assert_eq!(rest, dropped.map(dec), "{name}");
+        assert!(sim.orders().is_empty(), "{name}");
+    }
+}
