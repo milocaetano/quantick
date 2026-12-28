@@ -113,6 +113,40 @@ fn an_acknowledgement_of_nothing_leaves_a_real_close_proven() {
     assert!(read(&mut venue, &bridge, &listed(0)));
 }
 
+/// The trader accepts a difference while a deal or the list is late.
+#[test]
+fn an_acknowledged_difference_neither_hides_a_real_close_nor_makes_one() {
+    // Closed, the list three states behind: each difference is accepted.
+    let (mut venue, bridge) = long_two();
+    let accept = |venue: &mut Mt5Venue| {
+        let revision = venue.reconcile().revision;
+        venue.ack_reconcile(revision).expect("shown twice");
+        assert!(venue.reconcile().unacked().next().is_none());
+    };
+    let closed = listed(2).deal(out(901, -2, "client", 0));
+    for state in [closed, listed(2), listed(2)] {
+        read(&mut venue, &bridge, &state);
+    }
+    accept(&mut venue);
+    for _ in 0..3 {
+        read(&mut venue, &bridge, &listed(0));
+    }
+    accept(&mut venue);
+    assert!(read(&mut venue, &bridge, &listed(0)), "it closed");
+
+    // One of two taken off, its deal late, and then a wrong list.
+    let (mut venue, bridge) = long_two();
+    for _ in 0..3 {
+        read(&mut venue, &bridge, &listed(1));
+    }
+    accept(&mut venue);
+    let late = out(901, -1, "client", 0);
+    read(&mut venue, &bridge, &listed(1).deal(late));
+    for _ in 0..8 {
+        assert!(!read(&mut venue, &bridge, &listed(0)), "one is open");
+    }
+}
+
 /// Opened by an order sent here and closed between two states after a flat
 /// start, it was never listed. One only added to, or opened by an order from
 /// before, of which a part may be history, may still be open.

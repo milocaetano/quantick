@@ -1249,9 +1249,8 @@ impl BrokerCore {
         }
         self.recon.booked += deltas.sum::<Decimal>();
         if moved && self.book.position().is_some() {
-            // Of a position listed, never of one gone: that is no fill. With
-            // nothing accepted, the list may only be behind its deals.
-            self.recon.proof.start(self.shown_net());
+            // Of a position listed, never of one gone: that is no fill.
+            self.recon.proof.accept();
         }
         self.recon.acked.extend(fresh);
         Ok(())
