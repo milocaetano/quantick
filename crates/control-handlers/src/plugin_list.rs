@@ -33,7 +33,7 @@ pub struct PluginView {
     /// What it gives quantick: `top_bar`, a lamp and its card; `settings`, a
     /// form's rows; `calls`, the ones it sends.
     pub doors: Vec<String>,
-    /// The calls its buttons send, by id.
+    /// The calls its card and its settings may send, by id.
     pub calls: Vec<String>,
 }
 
@@ -46,7 +46,7 @@ impl<H: ?Sized> Call<H> for PluginListInput {
             id: LIST_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "List the built-in plugins",
-            description: "Reads the plugins built into this build: each one's id, name and version, the doors it answers at and the calls its buttons send. A lock script is no plugin; trade.lock.script.answers lists those. Changes nothing.",
+            description: "Reads the plugins built into this build: each one's id, name and version, the doors it answers at and the calls its card and its settings may send. A lock script is no plugin; trade.lock.script.answers lists those. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,

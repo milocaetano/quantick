@@ -1,5 +1,6 @@
 //! The settings' door: a plugin says which settings it has and in what words;
-//! quantick draws the form, holds the draft and keeps the values.
+//! quantick draws the form, holds the draft and keeps the values. The one form
+//! it draws from them today is the Discipline window, for the trading lock.
 
 /// One setting with a switch, laid out as a sentence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

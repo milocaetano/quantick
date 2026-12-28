@@ -222,6 +222,7 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
                             form.touched();
                         }
                     }
+                    // The rows' one choice, which the form's test holds.
                     Part::Choice(_) => basis(ui, form),
                     Part::Flag(key, words) => {
                         let flag = form.flag_mut(key);

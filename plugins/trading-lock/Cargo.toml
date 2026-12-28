@@ -1,6 +1,6 @@
 [package]
 name = "quantick-trading-lock"
-description = "The trading lock as a plugin built into quantick: its lamp and day card"
+description = "The trading lock as a plugin built into quantick: its lamp, day card and the words of its rules"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
