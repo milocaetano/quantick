@@ -264,6 +264,8 @@ fn a_time_of_day_reads_as_typed_and_is_written_one_way() {
         ("23:59", Some("23:59")),
         ("24:00", None),
         ("25:00", None),
+        // Its minutes are more than fit.
+        ("2000:00", None),
         ("12:60", None),
         ("noon", None),
         ("12", None),
