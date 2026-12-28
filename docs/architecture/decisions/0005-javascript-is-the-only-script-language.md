@@ -80,7 +80,7 @@ With nothing else running, 16 locks of 500 bars take 42 ms, so they never fit. A
 
 ## Addendum, 2026-12-28: a lock script can count
 
-**Where it is asked.** After the trading lock let an order go, and before the order leaves: on the simulator, live or on a recording. The strictest answer stands, and a trim goes through the trading lock again. A broker's order is never held back by a script; there it is only watched. What closes, reduces, cancels or tightens does not reach the question, so nothing of a script can delay it. Which is which is the trading lock's measure, with its gaps: an exit left resting after a close can open a position unasked.
+**Where it is asked.** After the trading lock let an order go, and before the order leaves: on the simulator, live or on a recording. The strictest answer stands, and a trim goes through the trading lock again. A broker's order is never held back by a script; there it is only watched. The close and flatten calls, a cancel, a tighter stop and the kill switch do not reach the question, so nothing of a script can delay them. What grows or loosens is the trading lock's measure, with its gaps (#2758): an exit left resting after a close can open a position unasked, some stops can be moved away unasked, and an order that would close is asked about while other exits rest.
 
 **No answer refuses.** A lock that is late, broken, stuck, missing or answers nonsense refuses a new entry and leaves a loosened stop where it was, naming itself and the way back. The order path waits at most the 30 ms above, for all locks together.
 

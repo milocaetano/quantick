@@ -75,12 +75,11 @@ pub struct LockReadInput {}
 pub fn locked_error(refusal: &Reason) -> ControlError {
     let mut error = ControlError::known(codes::PERMISSION_DENIED, &refusal.sentence, false);
     error.context.details = Some(json!({ "trading_lock": refusal.rule.id }));
-    let read = if refusal.rule == SCRIPT_LOCK {
-        ANSWERS_CAPABILITY_ID
+    error.context.next_steps = vec![if refusal.rule == SCRIPT_LOCK {
+        format!("call {ANSWERS_CAPABILITY_ID} to see which locks count and what each said")
     } else {
-        READ_CAPABILITY_ID
-    };
-    error.context.next_steps = vec![format!("call {read} to see what stands and until when")];
+        format!("call {READ_CAPABILITY_ID} to see what stands and until when")
+    }];
     error
 }
 

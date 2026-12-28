@@ -414,7 +414,7 @@ fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
     let first = if passing {
         "Press again, or restart Quantick if it stays"
     } else {
-        "Correct it and count it again"
+        "Correct it and watch it again"
     };
     format!(
         "{name} counts, but it {wrong} - {what}. {first}, or stop it with \
