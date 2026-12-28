@@ -33,6 +33,9 @@ use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
 /// What the lock's notice adds on a broker route.
 const IF_REFUSED: &str = " - if the broker refuses it, close the position by hand";
 
+/// The same while orders rest and what they protect may only not be listed.
+const UNSEEN: &str = " - orders rest, but whether a position is open beside them is not known: none of them is cancelled until it is; check the terminal and cancel there by hand what is not needed";
+
 /// What a refused close adds while the position is shown open.
 const NOT_RESENT: &str =
     " - this close is not sent again: if the position is still open, close it by hand";
@@ -190,7 +193,9 @@ impl PaperAccount {
             && broker.closes_in_flight() == 0;
         let wait_ms = RESULT_WAIT_MS * if quiet { 2 } else { 1 };
         let (reads, open) = (broker.state_reads(), broker.position().is_some());
-        let read_since = quiet && close.quiet_at.is_some_and(|at| at != reads);
+        // Listed as gone with no fill that closed it: not confirmed.
+        let known = open || broker.position_proven();
+        let read_since = quiet && known && close.quiet_at.is_some_and(|at| at != reads);
         close.quiet_at = if quiet {
             close.quiet_at.or(Some(reads))
         } else {
@@ -299,8 +304,11 @@ impl PaperAccount {
         let held = route.is_broker() && self.may_be_open();
         // Asked first: it is what notes that the link is down.
         let unread = route.is_broker() && self.unread(false);
-        // Orders alone, before a new log-in is read, may hide a position.
-        let unseen = route.is_broker() && !held && !self.broker().is_some_and(BrokerVenue::is_read);
+        // Orders alone may hide a position: its stop is not to be cancelled
+        // with nothing closed.
+        let unseen = route.is_broker()
+            && !held
+            && !(self.broker()).is_some_and(|broker| broker.is_read() && broker.position_proven());
         let waits = unread || unseen || self.cannot_write();
         if let Some(sentence) = lock.check_flatten(at) {
             tracing::warn!(
@@ -320,7 +328,7 @@ impl PaperAccount {
             }
             let if_refused =
                 if route.is_broker() && !self.is_flat() && lock.flatten_due(at).is_some() {
-                    IF_REFUSED
+                    if unseen { UNSEEN } else { IF_REFUSED }
                 } else {
                     ""
                 };

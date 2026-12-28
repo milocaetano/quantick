@@ -331,6 +331,52 @@ fn at_a_broker_nothing_is_cancelled_before_a_second_read_or_in_doubt() {
     assert!(account.working_orders().is_empty(), "the second did too");
 }
 
+/// #2767: a broker's list lacks the position with no fill that closed it, once,
+/// twice, for a minute, across a lost link and a log-in: the exit stays, and
+/// that is said once. The fill read, it goes.
+#[test]
+fn at_a_broker_an_exit_stays_until_a_fill_shows_that_its_position_closed() {
+    let dir = ScratchDir::new("reducing-unproven");
+    let (mut account, script) = long_four(&dir, LockMode::Refuse, LOCKED, true, Bracket::none());
+    rest(&mut account, 4, 95);
+    let mut now = 2_000;
+    let mut reads = |account: &mut PaperAccount, count: u64| {
+        (0..count)
+            .filter_map(|_| {
+                now += 1;
+                account.poll_broker(now);
+                account.take_toast()
+            })
+            .collect::<Vec<_>>()
+    };
+    for wrong in [1, 2, 30] {
+        script.borrow_mut().hide_position(true);
+        let said = reads(&mut account, wrong);
+        assert_eq!(said.len(), usize::from(wrong > READS_FOR_FILL), "{said:?}");
+        for words in &said {
+            assert!(
+                words.contains("no fill shows that it closed: order #2 (sell 4 @ 95) stays"),
+                "{words}"
+            );
+        }
+        let resting = account.working_orders()[0].clone();
+        assert_eq!(account.would_open(&resting), None, "not known");
+        script.borrow_mut().hide_position(false);
+        reads(&mut account, 2);
+        assert_eq!(account.working_orders().len(), 1, "after {wrong}");
+    }
+    script.borrow_mut().hide_position(true);
+    script.borrow_mut().link = Some(quantick_trading::LinkState::Lost);
+    reads(&mut account, 5);
+    script.borrow_mut().link = None;
+    reads(&mut account, 10);
+    assert_eq!(account.working_orders().len(), 1, "back, and still wrong");
+    script.borrow_mut().unproven = false;
+    let said = reads(&mut account, 5).join(" ");
+    assert!(account.working_orders().is_empty(), "its fill was read");
+    assert!(said.contains("the trading lock cancels order #2"), "{said}");
+}
+
 fn refuse_a_cancel(account: &mut PaperAccount, script: &RefCell<Script>) {
     let no = RejectReason::Venue {
         code: None,

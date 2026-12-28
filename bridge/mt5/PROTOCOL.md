@@ -2,7 +2,8 @@
 
 Newline-delimited JSON (NDJSON, UTF-8) over a local TCP socket. The **bridge
 dials out** (MQL5 sockets are client-only); the quantick feed listens
-(default `127.0.0.1:9100`). One connection = one session.
+(default `127.0.0.1:9100`, loopback only: any other address is refused). One
+connection = one session.
 
 Almost everything travels bridge → feed: the terminal volunteers ticks, book
 images, candles and heartbeats, and the feed only listens. The one exception is
@@ -898,9 +899,10 @@ One line holds everything about the watched symbol, so quantick applies it as
 one fact — deals before positions. Pushed when anything in it changes, after
 every reply, and at least every two seconds.
 
-- `account` — `null` when the terminal is logged out, or could not list its
-  positions or orders. The lists beside it say nothing: quantick keeps showing
-  what it read last, marked as such, and sends nothing. `trade_mode` is
+- `account` — `null` when the terminal is logged out, could not list its
+  positions or orders, or changed login before new deals were read. The lists
+  beside it say nothing: quantick keeps showing what it read last, marked as
+  such, and sends nothing. `trade_mode` is
   `demo`, `contest` or `real`, read from `account_info().trade_mode`.
   `margin_mode` is `netting`, `exchange` or `hedging`; quantick refuses a
   hedging account (the bridge reports it, it does not refuse it).
@@ -908,6 +910,11 @@ every reply, and at least every two seconds.
   quantick treats any magic other than its own as another program's, shows it,
   never touches it, and refuses new entries while it exists. An order's `kind`
   is `market`, `limit`, `stop`, `stop_limit` or `close_by`.
+- An empty `positions` proves nothing: a terminal that is connecting, just
+  logged in or slow may answer so with a position open. Quantick cancels an
+  exit left resting only once the `deals` took off all that was listed.
+- A position's `identifier`, sent when it is not the `ticket`, is what its
+  deals' `position_id` names: a fill that turns a position changes the ticket.
 - An order and a deal carry their `comment`, the id of the request that placed
   them: how an order with no clear answer is found again. Optional: without it
   such an order is found by its ticket, or acknowledged by the trader.

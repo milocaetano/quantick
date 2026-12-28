@@ -630,6 +630,11 @@ class ExecSession(TransportMixin):
         state["orders"] = [self.order_line(o) for o in orders]
         state["deals"] = self.new_deals()
         state["closed_orders"] = self.closed_orders({int(o.ticket) for o in orders})
+        here = account_of(self.terminal) if state["deals"] else None
+        if here and state["account"] and [here] != accounts_in([state["account"]]):
+            # Another log-in came between these reads: the deals may be of its
+            # account. Quantick asks for all of them again after it.
+            state.update(account=None, positions=[], orders=[], deals=[], closed_orders=[])
         return state
 
     def shows_halt(self) -> bool:
@@ -653,7 +658,9 @@ class ExecSession(TransportMixin):
         }
 
     def position_line(self, p) -> dict:
+        identifier = int(getattr(p, "identifier", p.ticket))
         return {
+            **({} if identifier == int(p.ticket) else {"identifier": identifier}),
             "ticket": int(p.ticket),
             "side": "buy" if int(p.type) == const(self.terminal, "POSITION_TYPE_BUY", 0) else "sell",
             "volume": _volume_text(float(p.volume)),
