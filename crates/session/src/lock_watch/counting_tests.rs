@@ -76,7 +76,7 @@ impl Script for Lock {
                 },
                 "inputs": [{
                     "type": "int", "title": "Most", "default": "3", "perAsset": true,
-                    "looser": self.0["looser"],
+                    "looser": self.0["looser"], "key": self.0["key"],
                 }],
             }));
         }
@@ -112,6 +112,11 @@ impl Script for Lock {
 /// A lock titled `title` that answers `says`.
 fn text(title: &str, says: Value) -> String {
     json!({ "title": title, "says": says }).to_string()
+}
+
+/// The lock A that answers `says`, whose input is looser as it grows.
+fn looser_up(says: &str) -> String {
+    json!({ "title": "A", "says": says, "looser": "up" }).to_string()
 }
 
 struct Desk {
@@ -166,6 +171,12 @@ impl Desk {
             .watch(title, &text(title, says), false)
             .expect("a lock");
         self.locks.count(title, true, false).expect("it counts");
+    }
+
+    /// Have the lock A of `text` count.
+    fn count_text(&mut self, text: &str) {
+        self.locks.watch("A", text, false).expect("a lock");
+        self.locks.count("A", true, false).expect("it counts");
     }
 
     /// Count a lock that lets every order go and says `stands` without one.
@@ -582,7 +593,9 @@ fn a_tighter_input_counts_at_once_and_a_looser_one_waits() {
 #[test]
 fn what_an_agent_loosened_waits_until_the_trader_sets_it() {
     let mut desk = Desk::new();
-    desk.count("A", json!("most"));
+    // A chart whose day is quiet.
+    let _flat = desk.chart(SessionSource::Live);
+    desk.count_text(&looser_up("most"));
     let mut undated = list(&desk.dir);
     let refused = undated.set_inputs("A", &most(7, None), true).map(|_| ());
     assert!(matches!(refused, Err(WatchRefusal::NoDate)));
@@ -611,6 +624,78 @@ fn what_an_agent_loosened_waits_until_the_trader_sets_it() {
     assert!(!set(&mut desk, 2, false), "his own, on a quiet day");
     let mut live = desk.chart(SessionSource::Live);
     assert_eq!(asked_most(&mut live, "his"), 2);
+}
+
+/// A traded day keeps the text that counts. A value set in the edited one counts
+/// today where it is tighter, and nothing the agent loosened slips through a
+/// quiet day's edit that gives the input its first key.
+#[test]
+fn an_edited_text_that_waits_lets_a_tighter_value_through() {
+    let mut desk = Desk::new();
+    let mut live = desk.chart(SessionSource::Live);
+    desk.count_text(&looser_up("most"));
+    (desk.locks.set_inputs("A", &most(5, None), false)).expect("listed");
+    assert_eq!(asked_most(&mut live, "first"), 5);
+    let edited = looser_up("most").replace("\"title\":\"A\"", "\"title\":\"A2\"");
+    (desk.locks.watch("A", &edited, false)).expect("a lock");
+    for (value, asset, now) in [
+        (8, None, 5),
+        (4, None, 4),
+        (6, None, 4),
+        (2, Some("LOCKX"), 2),
+    ] {
+        (desk.locks.set_inputs("A", &most(value, asset), false)).expect("listed");
+        desk.tick(1);
+        assert_eq!(asked_most(&mut live, "edited"), now, "{value}");
+        assert_eq!(desk.in_force(), ["A"], "the text waits");
+        assert!(desk.locks.counting().waits("A"));
+    }
+    desk.tick(DAY);
+    assert_eq!(desk.in_force(), ["A2"]);
+    assert_eq!(asked_most(&mut live, "next day"), 2);
+}
+
+#[test]
+fn an_agents_looser_value_still_waits_under_the_inputs_first_key() {
+    let mut desk = Desk::new();
+    let _flat = desk.chart(SessionSource::Live);
+    desk.count_text(&looser_up("most"));
+    (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+    let keyed = json!({ "title": "A", "says": "most", "looser": "up", "key": "most" });
+    (desk.locks.watch("A", &keyed.to_string(), false)).expect("a lock");
+    desk.tick(1);
+    assert!(desk.locks.counting().waits("A"));
+    let in_force = desk.locks.counting().in_force();
+    let (_, inputs) = in_force[0].loaded.as_ref().expect("loads");
+    assert_eq!(inputs.common, [InputValue::Int(3)]);
+}
+
+/// The live day is traded, one input is the agent's and another the trader's:
+/// a recording goes by a mix that is in neither list, made once.
+#[test]
+fn a_quiet_recording_keeps_the_engine_it_began() {
+    let mut desk = Desk::new();
+    desk.count_text(&looser_up("late"));
+    desk.locks.trades("LOCKX");
+    let mut live = desk.chart(SessionSource::Live);
+    let locked = RouteAsset {
+        route: Route::Sim,
+        asset: "ELSEWHERE",
+    };
+    desk.host.lock_now(locked).expect("a date is told");
+    (desk.locks.set_inputs("A", &most(9, Some("LOCKX")), true)).expect("listed");
+    (desk.locks.set_inputs("A", &most(7, None), false)).expect("listed");
+    let mut played = desk.chart(SessionSource::Replay);
+    // Refused, so the recording's day stays quiet.
+    let locks = [(); 2].map(|()| {
+        assert_eq!(buy(&mut played, 1).0, 0);
+        let mut decided = desk.locks.counting().take_decided();
+        desk.tick(1);
+        decided.remove(0).locks.remove(0)
+    });
+    assert_eq!(locks[0].inputs, Some(vec![InputValue::Int(3)]));
+    assert!(Rc::ptr_eq(&locks[0].lock, &locks[1].lock));
+    assert_eq!(buy(&mut live, 1).0, 0);
 }
 
 /// A recording's day refuses no change, so a lock taken off makes room early.

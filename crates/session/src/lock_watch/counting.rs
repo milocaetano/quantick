@@ -54,7 +54,7 @@ use quantick_paper::trading_lock::{EditDay, LockHandle};
 use quantick_stores::watched_locks::{AgentInput, CountsToday, SavedLock};
 use rust_decimal::Decimal;
 
-use super::inputs::{InputChange, LockInputs};
+use super::inputs::{InputChange, LockInputs, renamed};
 use super::saved::LOST_LIST;
 use super::{LATE, NOT_ASKED, NOT_RUN, no_asset};
 pub use chart::ChartLocks;
@@ -426,9 +426,17 @@ impl Lists {
 
     /// The inputs an agent set last, once `edit` made `wanted` the list. What the
     /// trader sets is his again, and one of a lock that no longer counts is
-    /// forgotten.
+    /// forgotten. Each goes by the name `wanted`'s text gives it.
     fn held_after(&self, wanted: &[Rc<CountingLock>], edit: &Edit<'_>) -> Held {
         let mut held = self.agent.clone();
+        for lock in wanted {
+            if let Some(inputs) = held.get_mut(&lock.saved.script)
+                && let Ok((declaration, _)) = &lock.loaded
+            {
+                let named = std::mem::take(inputs).into_iter();
+                inputs.extend(named.map(|(asset, name)| (asset, renamed(declaration, &name))));
+            }
+        }
         if let Some((script, changes)) = edit.inputs {
             let of = held.entry(script.to_owned()).or_default();
             for change in changes {

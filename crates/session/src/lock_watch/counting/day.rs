@@ -4,15 +4,15 @@
 //! Contract: a later session date goes by the wanted list as it is, and so does a
 //! day that still takes an edit, but for the inputs an agent set ([`Held`]). Any
 //! other day only gains: a lock that is new counts at once, one that is gone or
-//! has another text stays as it was, and an input takes a new value as far as it
-//! is stricter ([`LockInputs::waiting`]). The same text and inputs that load
+//! has another text stays as it was, and an input takes a new value, one of
+//! another text too, as far as it is stricter ([`LockInputs::waiting`]). The same text and inputs that load
 //! again take the place of a lock that did not load.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use quantick_indicators::javascript::{JsError, LockScript};
+use quantick_indicators::javascript::{JsError, LockDeclaration, LockScript};
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::trading_lock::EditDay;
 
@@ -112,7 +112,11 @@ impl DayList {
                         *held = strict;
                     }
                 }
-                Some(_) => {}
+                Some(held) => {
+                    if let Some(strict) = tightened(held, lock) {
+                        *held = strict;
+                    }
+                }
             }
         }
         locks
@@ -139,8 +143,15 @@ impl DayList {
         });
     }
 
-    /// `locks` in force from here on; the ones already there keep their engine.
-    fn put(&mut self, locks: Vec<Rc<CountingLock>>) {
+    /// `locks` in force from here on; the ones already there keep their engine,
+    /// also where `locks` has one made anew that asks the same.
+    fn put(&mut self, mut locks: Vec<Rc<CountingLock>>) {
+        for lock in &mut locks {
+            let mut own = self.locks().filter(|own| own.loaded.is_ok());
+            if let Some(own) = own.find(|own| own.saved.same(&lock.saved)) {
+                *lock = Rc::clone(own);
+            }
+        }
         let same = |(own, other): (&Rc<_>, &Rc<_>)| Rc::ptr_eq(own, other);
         if self.locks.len() == locks.len() && self.locks().zip(&locks).all(same) {
             return;
@@ -164,33 +175,61 @@ impl DayList {
 }
 
 /// `wanted` with the inputs that `wait` as strict as `own`, the same lock in
-/// force, has them; `None` when either does not load.
+/// force, has them; `None` when `wanted` does not load, or `own` does not and has
+/// another text.
 fn waiting(
     own: &Rc<CountingLock>,
     wanted: &Rc<CountingLock>,
     wait: impl Fn(Option<&str>, &str) -> bool,
 ) -> Option<Rc<CountingLock>> {
-    let (Ok((old, was)), Ok((declaration, wants))) = (&own.loaded, &wanted.loaded) else {
-        return None;
-    };
+    let (declaration, wants) = wanted.loaded.as_ref().ok()?;
     if Rc::ptr_eq(own, wanted) {
         return Some(Rc::clone(own));
     }
+    let same_text = own.saved.source == wanted.saved.source;
+    let read;
+    let (old, was) = match &own.loaded {
+        Ok((old, was)) => (old, was),
+        // It did not load, but its text does now, and says what its values are.
+        Err(_) if same_text => {
+            read = LockInputs::bind(&own.saved, Some(declaration), declaration).0;
+            (declaration, &read)
+        }
+        Err(_) => return None,
+    };
     let inputs = LockInputs::waiting((was, old), (wants, declaration), wait);
     // The one there, whose engine is ready.
-    if inputs == *was && own.saved.source == wanted.saved.source {
+    if own.loaded.is_ok() && same_text && inputs == *was {
         return Some(Rc::clone(own));
     }
     if inputs == *wants {
         return Some(Rc::clone(wanted));
     }
-    let mut saved = wanted.saved.clone();
+    Some(with_inputs(wanted, declaration, inputs))
+}
+
+/// `own`, in force while the edited text of `wanted` waits, with the values of
+/// `wanted` that are stricter; `None` when there is none, or one does not load.
+fn tightened(own: &Rc<CountingLock>, wanted: &CountingLock) -> Option<Rc<CountingLock>> {
+    let (old, was) = own.loaded.as_ref().ok()?;
+    let (edited, wants) = wanted.loaded.as_ref().ok()?;
+    let inputs = was.tightened(old, (wants, edited));
+    (inputs != *was).then(|| with_inputs(own, old, inputs))
+}
+
+/// `lock`, which declares `declaration`, with other `inputs`.
+fn with_inputs(
+    lock: &CountingLock,
+    declaration: &LockDeclaration,
+    inputs: LockInputs,
+) -> Rc<CountingLock> {
+    let mut saved = lock.saved.clone();
     inputs.save(declaration, &mut saved);
-    Some(Rc::new(CountingLock {
+    Rc::new(CountingLock {
         saved,
-        source: Arc::clone(&wanted.source),
+        source: Arc::clone(&lock.source),
         loaded: Ok((declaration.clone(), inputs)),
-    }))
+    })
 }
 
 impl InForce {
