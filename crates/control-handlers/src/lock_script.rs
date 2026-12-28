@@ -11,9 +11,10 @@ use quantick_control_host::authority::TRADE_MODULE_ID;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::lock_script::{
     self as wire, ANSWERS_READ, Answer, AnswersInput, AnswersResult, Became, CountInput,
-    CountResult, InputsInput, LockFile, LockInput, StandingLock, StopInput, StopResult, WatchInput,
+    CountResult, InputsInput, LockFile, LockInput, StopInput, StopResult, WatchInput,
 };
 use quantick_control_wire::native_indicator::{Value, accepted};
+use quantick_indicators::javascript::LockAnswer;
 use quantick_paper::route::Actor;
 use quantick_session::lock_watch::counting::Outcome;
 use quantick_session::lock_watch::saved::{WatchRefusal, WatchedLocks};
@@ -206,6 +207,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             not_asked: Some(format!("it does not load: {fault}")),
             counts: saved.counts,
             waits_until_next_session: locks.counting().waits(&saved.script),
+            standing: standing(locks, &saved.script),
         }));
         let kept: Vec<&Answered> = locks.watch.after(0).collect();
         let sequence = |answer: Option<&&Answered>| {
@@ -223,12 +225,6 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             list_problem: locks.problem(),
             counting_today: (locks.counting().in_force().iter())
                 .map(|lock| lock.saved.script.clone())
-                .collect(),
-            standing: (locks.counting().standing().iter())
-                .map(|(lock, said)| StandingLock {
-                    script: lock.saved.script.clone(),
-                    answer: said.as_ref().map(Into::into),
-                })
                 .collect(),
             decisions_problem: locks.not_kept().map(str::to_owned),
             answers: new.iter().map(|answered| told(answered)).collect(),
@@ -292,7 +288,20 @@ fn watched(locks: &WatchedLocks, lock: &WatchedLock, file: LockFile) -> wire::Wa
         }),
         counts: lock.counts,
         waits_until_next_session: locks.counting().waits(&lock.script),
+        standing: standing(locks, &lock.script),
     }
+}
+
+/// What `script` last said stands against any entry on the chart in view.
+fn standing(locks: &WatchedLocks, script: &str) -> Option<String> {
+    let asked = locks.counting().standing();
+    let (_, said) = (asked.into_iter()).find(|(lock, _)| lock.saved.script == script)?;
+    Some(match said? {
+        Ok(LockAnswer::Refuse(why)) => format!("refuse: {why}"),
+        Ok(LockAnswer::Warn(why)) => format!("warn: {why}"),
+        Ok(LockAnswer::Nothing | LockAnswer::Trim { .. }) => "nothing".to_owned(),
+        Err(fault) => format!("fault: {fault}"),
+    })
 }
 
 fn told(answered: &Answered) -> Answer {

@@ -218,18 +218,21 @@ impl ChartLocks {
     /// order; `None`, no lock is asked about this chart's orders.
     pub fn look(&self, day: &LockHandle, question: impl FnOnce() -> Option<LockQuestion>) {
         let lists = self.all.lists.borrow();
-        let look = |list: &DayList| {
-            let locks: Vec<_> = list.locks().filter(|lock| lock.stands()).cloned().collect();
-            let facts = || Some(self.facts(question()?, day, locks.iter()));
-            let (hints, now_ms) = (self.all.hints, self.all.now_ms.get());
-            let mut standing = self.all.standing.borrow_mut();
-            standing.look(hints, self.about(day), &locks, facts, now_ms);
+        let asked = |list: &DayList| -> Vec<_> {
+            list.locks().filter(|lock| lock.stands()).cloned().collect()
         };
-        if lists.is_live(day) {
-            look(&lists.live);
+        let locks = if lists.is_live(day) {
+            asked(&lists.live)
         } else if lists.live_lock.is_some() {
-            self.on_recording(&lists, day, |list| look(list));
-        }
+            self.on_recording(&lists, day, |list| asked(list))
+        } else {
+            return;
+        };
+        // Asked out here: the question looks the recordings' lists up again.
+        let facts = || Some(self.facts(question()?, day, locks.iter()));
+        let (hints, now_ms) = (self.all.hints, self.all.now_ms.get());
+        let mut standing = self.all.standing.borrow_mut();
+        standing.look(hints, self.about(day), &locks, facts, now_ms);
     }
 
     /// Each lock asked what stands against any entry on `day`, and what it said;

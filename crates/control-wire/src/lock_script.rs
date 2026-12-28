@@ -146,10 +146,6 @@ crate::define_capability! {
         /// The locks asked on the live simulator today, without a change that
         /// waits.
         pub counting_today: Vec<String>,
-        /// What the locks with `standing: true` last said without an order, about
-        /// the chart in view: what holds its entry buttons, never an order.
-        #[serde(default)]
-        pub standing: Vec<StandingLock>,
         /// Why the newest decision is not in lock-decisions.jsonl.
         pub decisions_problem: Option<String>,
         /// In the order they were taken.
@@ -165,7 +161,7 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script and what each answered, or would have answered, about the orders since the app started: the question as it stood before the order went, with each fact either known or missing with its reason, then nothing, warn, trim, refuse or a fault, and the time the script took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker then refused it. The newest 256 answers are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Pass after = the last sequence read for only newer ones. Needs observe.paper. Changes nothing.",
+        description: "Reads every watched lock script and what each answered, or would have answered, about the orders since the app started: the question as it stood before the order went, with each fact either known or missing with its reason, then nothing, warn, trim, refuse or a fault, and the time the script took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker then refused it. The newest 256 answers are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
@@ -190,15 +186,8 @@ pub struct WatchedLock {
     pub counts: bool,
     /// Its last change starts at the next session date.
     pub waits_until_next_session: bool,
-}
-
-/// What one lock says stands against any new entry.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct StandingLock {
-    /// The file name it counts under.
-    pub script: String,
-    /// Absent until it answered; a fault holds no button.
-    pub answer: Option<Verdict>,
+    /// What it last said of any entry, without an order.
+    pub standing: Option<String>,
 }
 
 /// One input a lock declares.

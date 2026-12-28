@@ -819,7 +819,7 @@ fn the_read_lists_what_a_lock_script_says_stands_and_not_its_words() {
         .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
         .unwrap();
     let mut window = desk_under(LockRules::default());
-    let mut scripts = |window: &mut DeskWindow| {
+    let scripts = |window: &mut DeskWindow| {
         let (agent, mut access) = (FakeWindow::assistant(), FakeAccess::with_budget(0));
         let answer = (read.handler)(window, &mut access, &agent, &json!({})).expect("read");
         read.output.validate(&answer).expect("the published result");

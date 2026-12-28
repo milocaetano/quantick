@@ -521,11 +521,10 @@ fn what_stands_without_an_order_is_checked_and_read_by_name() {
         host.prints(first, 1);
         first += 1;
         let read = host.call("answers", &json!({})).expect("reads");
-        if read["standing"][0]["answer"]["says"] == "refuse" {
-            break read["standing"].clone();
+        if let Some(said) = read["locks"][0]["standing"].as_str() {
+            break said.to_owned();
         }
         std::thread::sleep(Duration::from_millis(1));
     };
-    let answer = json!({ "says": "refuse", "reason": "shut" });
-    assert_eq!(standing, json!([{ "script": "shut.js", "answer": answer }]));
+    assert_eq!(standing, "refuse: shut");
 }
