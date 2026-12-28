@@ -1,0 +1,483 @@
+// The door for locks beside the trading lock, with a stand-in behind it: where
+// it asks, what each answer and failure does to the order, and that nothing
+// that closes or protects ever gets there.
+
+use std::cell::RefCell;
+
+use quantick_trading::{BracketTarget, Command, EntryKind, ExitPart, OrderIntent, TradeMode};
+
+use super::super::lock_tests::{account_under, env, print};
+use super::*;
+use crate::account::{EntryRefusal, LockQuestion, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
+use crate::plugin_api::Rule;
+use crate::scratch::ScratchDir;
+use crate::trading_lock::{LockMode, LockRules};
+
+type Said = Result<Answer, Failure>;
+
+/// Answers every question the same, and keeps what it was asked and told.
+#[derive(Debug)]
+struct StandIn {
+    said: Said,
+    asked: RefCell<Vec<(Ask, LockQuestion)>>,
+    told: RefCell<Vec<(u64, String)>>,
+}
+
+impl OrderLocks for StandIn {
+    fn asks(&self, route: Route) -> bool {
+        route == Route::Sim
+    }
+
+    fn judge(&self, question: &Question<'_>, order: &LockQuestion, _: &LockHandle) -> Said {
+        self.asked.borrow_mut().push((question.ask, order.clone()));
+        self.said.clone()
+    }
+
+    fn became(&self, order: u64, what: Became<'_>) {
+        let what = match what {
+            Became::Refused(why) => format!("refused: {}", why.sentence),
+            Became::Sent { quantity, events } => format!("sent {quantity} {}", events.len()),
+        };
+        self.told.borrow_mut().push((order, what));
+    }
+}
+
+fn beside(account: &mut PaperAccount, said: Said) -> Rc<StandIn> {
+    let locks = Rc::new(StandIn {
+        said,
+        asked: RefCell::default(),
+        told: RefCell::default(),
+    });
+    account.set_order_locks(Some(Rc::clone(&locks) as _));
+    locks
+}
+
+fn reason(sentence: &str) -> Reason {
+    Reason {
+        rule: Rule {
+            id: "stand_in",
+            name: "stand-in",
+        },
+        sentence: sentence.to_owned(),
+    }
+}
+
+fn trim(to: i64) -> Said {
+    Ok(Answer::Trim {
+        to: Decimal::from(to),
+        note: reason(&format!("only {to}")),
+    })
+}
+
+fn refuse() -> Said {
+    Ok(Answer::Refuse(reason("not now")))
+}
+
+/// One contract a rung, each with its stop.
+fn rungs(stops: &[Option<i64>]) -> Bracket {
+    let part = |stop: &Option<i64>| ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: stop.map(Decimal::from),
+        take_profit: Some(Decimal::from(150)),
+    };
+    let parts: Vec<_> = stops.iter().map(part).collect();
+    Bracket::ladder(&parts).expect("rungs")
+}
+
+fn stopped(stop: i64) -> Bracket {
+    Bracket::whole(Some(Decimal::from(stop)), None)
+}
+
+/// Long 2 at 100 stopped at 90, with a buy limit of 2 at 80 stopped at 70.
+fn long_two(dir: &ScratchDir, rules: LockRules) -> PaperAccount {
+    let (mut account, _) = account_under(dir, rules);
+    account.set_lock_asset("LOCKX");
+    assert!(account.market(Side::Buy, Decimal::from(100), stopped(90), &env(2)));
+    account.on_trade(&print(1, 100));
+    let price = Decimal::from(80);
+    assert!(account.place_resting(Side::Buy, EntryKind::Limit, price, stopped(70), &env(2)));
+    let _ = account.take_toast();
+    account
+}
+
+fn working(account: &PaperAccount) -> OrderId {
+    let mut orders = account.working_orders().iter();
+    orders
+        .find(|order| !order.is_protective())
+        .expect("it rests")
+        .id
+}
+
+fn held(account: &PaperAccount) -> i64 {
+    account.position_summary().map_or(0, |open| {
+        let quantity = i64::try_from(open.quantity).expect("whole");
+        if open.side == Side::Buy {
+            quantity
+        } else {
+            -quantity
+        }
+    })
+}
+
+/// What the door did: sent something, or gave the refusal's sentence.
+type Door = fn(&mut PaperAccount) -> Result<(), String>;
+
+fn toasted(account: &mut PaperAccount, went: bool) -> Result<(), String> {
+    if went {
+        return Ok(());
+    }
+    Err(account.take_toast().unwrap_or_default())
+}
+
+fn by_strategy(account: &mut PaperAccount, command: Command) -> Result<(), String> {
+    let events = account.apply_strategy_command(command);
+    match events.as_slice() {
+        [VenueEvent::Rejected(why)] => Err(why.to_string()),
+        _ => Ok(()),
+    }
+}
+
+const ENTRIES: [(&str, Door); 6] = [
+    ("a market buy", |account| {
+        let went = account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(3));
+        toasted(account, went)
+    }),
+    ("a resting buy", |account| {
+        let (price, limit) = (Decimal::from(85), EntryKind::Limit);
+        let went = account.place_resting(Side::Buy, limit, price, Bracket::none(), &env(3));
+        toasted(account, went)
+    }),
+    ("a named buy", |account| {
+        let buy = OrderIntent::market(Side::Buy, Decimal::from(3));
+        let sent = account.try_place_intent(buy);
+        sent.map(drop).map_err(|why| why.sentence())
+    }),
+    ("a strategy's buy", |account| {
+        by_strategy(
+            account,
+            Command::PlaceMarket {
+                side: Side::Buy,
+                quantity: Decimal::from(3),
+                bracket: Bracket::none(),
+            },
+        )
+    }),
+    ("a reversal", |account| {
+        let sent = account.try_reverse_position(Bracket::none());
+        sent.map(drop).map_err(|why| why.sentence())
+    }),
+    ("a reprice", |account| {
+        let id = working(account);
+        let went = !account.amend_order_price(id, Decimal::from(81)).is_empty();
+        toasted(account, went)
+    }),
+];
+
+const LOOSER_STOPS: [(&str, Door); 4] = [
+    ("the position's stop farther", |account| {
+        let sent = account.set_position_bracket(Some(Decimal::from(85)), None);
+        sent.map(drop).map_err(|why| why.sentence)
+    }),
+    ("the position's stop off", |account| {
+        let sent = account.set_position_bracket(None, None);
+        sent.map(drop).map_err(|why| why.sentence)
+    }),
+    ("the order's stop farther", |account| {
+        let sent = account.set_order_bracket(working(account), stopped(60));
+        sent.map(drop).map_err(|why| why.sentence)
+    }),
+    ("a strategy's stop farther", |account| {
+        by_strategy(
+            account,
+            Command::SetBracket {
+                stop_loss: Some(Decimal::from(85)),
+                take_profit: None,
+            },
+        )
+    }),
+];
+
+/// Everything that closes or protects, and the door it must not reach.
+const EXITS: [(&str, Door); 9] = [
+    ("a sell of what is held", |account| {
+        let went = account.market(Side::Sell, Decimal::from(100), Bracket::none(), &env(2));
+        toasted(account, went)
+    }),
+    ("a named sell of a part", |account| {
+        let sell = OrderIntent::market(Side::Sell, Decimal::ONE);
+        let sent = account.try_place_intent(sell);
+        sent.map(drop).map_err(|why| why.sentence())
+    }),
+    ("a strategy's sell of a part", |account| {
+        by_strategy(
+            account,
+            Command::PlaceMarket {
+                side: Side::Sell,
+                quantity: Decimal::ONE,
+                bracket: Bracket::none(),
+            },
+        )
+    }),
+    ("a close", |account| {
+        let went = !account.close_position().is_empty();
+        toasted(account, went)
+    }),
+    ("a flatten", |account| {
+        let went = !account.flatten().is_empty();
+        toasted(account, went)
+    }),
+    ("a cancel", |account| {
+        let went = !account.cancel_order(working(account)).is_empty();
+        toasted(account, went)
+    }),
+    ("the position's stop closer", |account| {
+        let sent = account.set_position_bracket(Some(Decimal::from(95)), None);
+        sent.map(drop).map_err(|why| why.sentence)
+    }),
+    ("the order's stop closer", |account| {
+        let sent = account.set_order_bracket(working(account), stopped(75));
+        sent.map(drop).map_err(|why| why.sentence)
+    }),
+    ("a target", |account| {
+        let sent = account.set_position_bracket(Some(Decimal::from(90)), Some(Decimal::from(130)));
+        sent.map(drop).map_err(|why| why.sentence)
+    }),
+];
+
+#[test]
+fn every_entry_and_looser_stop_waits_for_the_answer_and_a_failure_refuses() {
+    let failures = [
+        Failure::Missing,
+        Failure::Crashed,
+        Failure::Late,
+        Failure::WrongVersion,
+        Failure::Nonsense,
+    ];
+    let mut answers = vec![refuse(), Ok(Answer::Pass)];
+    answers.push(Ok(Answer::Warn(reason("careful"))));
+    answers.extend(failures.map(Err));
+    for said in answers {
+        for (name, door) in ENTRIES.iter().chain(&LOOSER_STOPS) {
+            let name = format!("{name}: {said:?}");
+            let dir = ScratchDir::new("order-locks-doors");
+            let mut account = long_two(&dir, LockRules::default());
+            let locks = beside(&mut account, said.clone());
+            let went = door(&mut account);
+            assert_eq!(locks.asked.borrow().len(), 1, "{name}: asked once");
+            let told = locks.told.borrow();
+            match &said {
+                Ok(Answer::Pass | Answer::Warn(_)) => {
+                    assert_eq!(went, Ok(()), "{name}");
+                    assert_eq!(told.len(), 1, "{name}: {told:?}");
+                    assert!(told[0].1.starts_with("sent "), "{name}: {told:?}");
+                    let toast = account.take_toast().unwrap_or_default();
+                    let warned = toast.contains("lock warning - careful");
+                    assert_eq!(warned, said != Ok(Answer::Pass), "{name}: {toast}");
+                }
+                _ => {
+                    let why = went.expect_err(&name);
+                    let by_strategy = [STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED];
+                    let says = match &said {
+                        Err(_) => why.contains("your trading lock should be on, but"),
+                        _ => why.contains("not now"),
+                    };
+                    let says = says || by_strategy.iter().any(|fixed| why.contains(fixed));
+                    assert!(says, "{name}: {why}");
+                    assert!(told.is_empty(), "{name}: {told:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn what_closes_or_protects_never_gets_there() {
+    for (name, door) in EXITS {
+        let dir = ScratchDir::new("order-locks-exits");
+        let mut account = long_two(&dir, LockRules::default());
+        let locks = beside(&mut account, Err(Failure::Late));
+        assert_eq!(door(&mut account), Ok(()), "{name}");
+        assert!(locks.asked.borrow().is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_route_nothing_is_asked_about_builds_and_changes_nothing() {
+    let dir = ScratchDir::new("order-locks-broker");
+    let (mut account, _) = account_under(&dir, LockRules::default());
+    let (venue, _script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.seed(&print(0, 100));
+    let locks = beside(&mut account, refuse());
+    let buy = OrderIntent::market(Side::Buy, Decimal::ONE);
+    account
+        .try_place_intent(buy)
+        .expect("a broker's order goes");
+    assert!(locks.asked.borrow().is_empty() && locks.told.borrow().is_empty());
+}
+
+#[test]
+fn the_order_told_is_the_one_the_trading_lock_let_go() {
+    let dir = ScratchDir::new("order-locks-order");
+    let mut rules = LockRules::default();
+    rules.max_size.enabled = true;
+    rules.max_size.contracts = Decimal::from(3);
+    let (mut account, _) = account_under(&dir, rules);
+    let locks = beside(&mut account, Ok(Answer::Pass));
+    let five = OrderIntent::market(Side::Buy, Decimal::from(5)).with_bracket(rungs(&[
+        None,
+        None,
+        Some(90),
+        Some(91),
+        Some(92),
+    ]));
+    account.try_place_intent(five).expect("it goes trimmed");
+    let asked = locks.asked.borrow();
+    let (Ask::Entry(entry), order) = &asked[0] else {
+        panic!("{asked:?}")
+    };
+    assert_eq!(entry.quantity, Decimal::from(3));
+    assert_eq!(entry.stop_points, Some(Decimal::TEN));
+    assert_eq!(
+        (order.asked, order.admitted),
+        (Decimal::from(5), Decimal::from(3))
+    );
+    assert_eq!(order.bracket.parts().count(), 3, "the bare ones are gone");
+    assert_eq!(*locks.told.borrow(), [(order.id, "sent 3 1".to_owned())]);
+}
+
+#[test]
+fn a_trim_keeps_the_stops_and_is_judged_again() {
+    // Six asked, a bare contract first; the trading lock leaves `native`, the
+    // locks beside it `to`, and `rests` are the stops that go with it.
+    let cases: [(i64, i64, &[i64]); 3] =
+        [(6, 4, &[92, 93, 94, 95]), (5, 2, &[94, 95]), (3, 1, &[95])];
+    for (native, to, rests) in cases {
+        let dir = ScratchDir::new("order-locks-trim");
+        let mut rules = LockRules::default();
+        rules.max_size.enabled = true;
+        rules.max_size.contracts = Decimal::from(native);
+        let (mut account, _) = account_under(&dir, rules);
+        let _locks = beside(&mut account, trim(to));
+        let stops = [None, Some(91), Some(92), Some(93), Some(94), Some(95)];
+        let six = OrderIntent::market(Side::Buy, Decimal::from(6)).with_bracket(rungs(&stops));
+        account.try_place_intent(six).expect("it goes trimmed");
+        let toast = account.take_toast().unwrap_or_default();
+        assert_eq!(toast, format!("SIM: only {to}"));
+        account.on_trade(&print(1, 100));
+        assert_eq!(held(&account), to);
+        let mut left: Vec<i64> = (account.working_orders().iter())
+            .filter(|order| order.role == quantick_trading::OrderRole::StopLoss)
+            .map(|order| i64::try_from(order.price.expect("priced")).expect("whole"))
+            .collect();
+        left.sort_unstable();
+        assert_eq!(left, rests, "{native} then {to}");
+    }
+}
+
+#[test]
+fn the_trading_lock_may_still_refuse_or_trim_what_a_trim_left() {
+    // Each contract needs 250 of the 1000 a day; a stop over 100 is too far.
+    let dir = ScratchDir::new("order-locks-again");
+    let mut rules = LockRules::default();
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::TEN;
+    rules.mode = LockMode::Warn;
+    let (mut account, _) = account_under(&dir, rules);
+    let locks = beside(&mut account, trim(1));
+    let two = OrderIntent::market(Side::Buy, Decimal::TWO).with_bracket(stopped(80));
+    account.try_place_intent(two).expect("it only warns");
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(toast.starts_with("SIM: only 1; "), "both are read: {toast}");
+    assert_eq!(locks.told.borrow()[0].1, "sent 1 1");
+}
+
+#[test]
+fn a_reversal_trimmed_to_what_it_closes_closes() {
+    let dir = ScratchDir::new("order-locks-reverse");
+    let mut account = long_two(&dir, LockRules::default());
+    let locks = beside(&mut account, trim(2));
+    (account.try_reverse_position(Bracket::none())).expect("the close goes");
+    account.on_trade(&print(2, 100));
+    assert_eq!(held(&account), 0);
+    assert!(locks.told.borrow()[0].1.starts_with("sent 2 "));
+    // The trading lock leaves only the close: nobody is asked about it.
+    let mut account = long_two(&dir, LockRules::default());
+    let mut rules = LockRules::default();
+    rules.max_size.enabled = true;
+    rules.max_size.contracts = Decimal::ZERO;
+    let lock = LockHandle::new(crate::trading_lock::TradingLock::new(rules, None));
+    let day = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 3);
+    lock.tell(0, day, crate::trading_lock::ClockTime::hm(9, 0));
+    account.set_trading_lock(lock);
+    let locks = beside(&mut account, Err(Failure::Late));
+    let sent = account.try_reverse_position(Bracket::none());
+    assert!(!matches!(sent, Err(EntryRefusal::ReverseWaits)));
+    assert!(locks.asked.borrow().is_empty());
+}
+
+#[test]
+fn a_flat_only_order_against_the_position_asks() {
+    let dir = ScratchDir::new("order-locks-flat-only");
+    let mut account = long_two(&dir, LockRules::default());
+    let locks = beside(&mut account, refuse());
+    let order = Command::PlaceLimit {
+        side: Side::Sell,
+        quantity: Decimal::ONE,
+        price: Decimal::from(120),
+        bracket: Bracket::none(),
+        cancel_at: None,
+        flat_only: true,
+    };
+    let refused = by_strategy(&mut account, order).expect_err("it opens once flat");
+    assert!(refused.contains(STRATEGY_ENTRY_LOCKED), "{refused}");
+    let asked = locks.asked.borrow();
+    assert!(matches!(asked[0].0, Ask::Entry(entry) if entry.reducing.is_zero()));
+}
+
+#[test]
+fn a_ladders_own_stop_asks_when_it_is_moved_away_alone() {
+    let dir = ScratchDir::new("order-locks-leg");
+    let (mut account, _) = account_under(&dir, LockRules::default());
+    let two =
+        OrderIntent::market(Side::Buy, Decimal::TWO).with_bracket(rungs(&[Some(90), Some(95)]));
+    account.try_place_intent(two).expect("it goes");
+    account.on_trade(&print(1, 100));
+    let leg = |account: &PaperAccount, at: i64| {
+        let mut orders = account.working_orders().iter();
+        let leg = orders.find(|order| order.price == Some(Decimal::from(at)));
+        leg.map(|leg| leg.id)
+    };
+    let locks = beside(&mut account, refuse());
+    let nearer = leg(&account, 90).expect("a rung");
+    let _ = account.amend_order_price(nearer, Decimal::from(92));
+    assert!(locks.asked.borrow().is_empty(), "closer never asks");
+    assert!(leg(&account, 92).is_some());
+    let farther = leg(&account, 95).expect("a rung");
+    let _ = account.amend_order_price(farther, Decimal::from(85));
+    assert!(leg(&account, 95).is_some(), "it stays");
+    let asked = locks.asked.borrow();
+    assert_eq!(asked[0].1.bracket.parts().count(), 1);
+    let target = BracketTarget::Order(farther);
+    assert_eq!(asked[0].1.kind, QuestionKind::StopLoosened(target));
+}
+
+#[test]
+fn a_trimmed_new_price_is_refused_and_told() {
+    let dir = ScratchDir::new("order-locks-reprice");
+    let mut account = long_two(&dir, LockRules::default());
+    let locks = beside(&mut account, trim(1));
+    let id = working(&account);
+    assert!(account.amend_order_price(id, Decimal::from(81)).is_empty());
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(
+        toast.contains("a working order of 2 is not trimmed"),
+        "{toast}"
+    );
+    assert!(toast.contains("only 1"), "{toast}");
+    let told = locks.told.borrow();
+    assert!(
+        told.len() == 1 && told[0].1.starts_with("refused: "),
+        "{told:?}"
+    );
+}

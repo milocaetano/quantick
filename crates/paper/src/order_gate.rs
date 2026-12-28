@@ -23,15 +23,26 @@ pub const NO_ANSWER: Rule = Rule {
 ///
 /// Why there is no answer to go by.
 pub(crate) fn ask(gate: &dyn OrderGate, question: &Question<'_>) -> Result<Answer, Failure> {
-    // A gate only reads: a crash leaves nothing of it half written.
-    let answer = catch_unwind(AssertUnwindSafe(|| {
+    checked(question.ask, || {
         if gate.contract() != CONTRACT {
             return Err(Failure::WrongVersion);
         }
         gate.judge(question)
-    }))
-    .map_err(|_| Failure::Crashed)??;
-    if fits(&answer, question.ask) {
+    })
+}
+
+/// What `judge` answers `ask`, once it fits.
+///
+/// # Errors
+///
+/// Why there is no answer to go by.
+pub(crate) fn checked(
+    ask: Ask,
+    judge: impl FnOnce() -> Result<Answer, Failure>,
+) -> Result<Answer, Failure> {
+    // A gate only reads: a crash leaves nothing of it half written.
+    let answer = catch_unwind(AssertUnwindSafe(judge)).map_err(|_| Failure::Crashed)??;
+    if fits(&answer, ask) {
         Ok(answer)
     } else {
         Err(Failure::Nonsense)
