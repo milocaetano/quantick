@@ -611,9 +611,13 @@ impl PaperAccount {
     /// replay, and the journal's header records which; a change retargets the journal.
     /// Told at every attach: a recording gets a lock day of its own each time.
     pub fn set_session_source(&mut self, source: history::SessionSource) {
-        if self.session_source != source {
+        let changed = self.session_source != source;
+        if changed {
             self.session_source = source;
             self.journal_path = None;
+        }
+        // Another recording is another day, also of the same market.
+        if changed || source == history::SessionSource::Replay {
             self.outbox.lock_words.clear();
         }
         self.renew_replay_lock();

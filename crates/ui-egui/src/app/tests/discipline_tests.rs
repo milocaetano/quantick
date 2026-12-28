@@ -249,6 +249,7 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
             let tab = app.active_tab_mut();
             _ = quantick_session::tab::layout::pick(tab, preset("time+flow").unwrap());
             run_frame_at(&mut app, &ctx, size);
+            app.active_tab_mut().focus = PaneSide::Flow;
             let canvas = &mut app.active_tab_mut().canvas;
             let panes = canvas.state.panes();
             let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);

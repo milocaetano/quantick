@@ -739,15 +739,16 @@ fn a_word_of_both_locks_is_the_scripts_and_the_oldest_of_many_goes_first() {
 
 #[test]
 fn what_a_lock_script_said_of_the_market_before_is_not_said_on_the_next() {
-    for recording in [false, true] {
+    use crate::report::SessionSource::{Live, Replay};
+    for (before, after) in [(Live, None), (Live, Some(Replay)), (Replay, Some(Replay))] {
         let dir = ScratchDir::new("order-locks-moved-on");
         let mut account = long_two(&dir, LockRules::default());
+        account.set_session_source(before);
         let _ = beside(&mut account, by_script(refuse()));
         let _ = ENTRIES[0].1(&mut account);
-        if recording {
-            account.set_session_source(crate::report::SessionSource::Replay);
-        } else {
-            account.set_symbol("OTHER");
+        match after {
+            Some(source) => account.set_session_source(source),
+            None => _ = account.set_symbol("OTHER"),
         }
         assert!(strip(&mut account).is_empty());
     }
