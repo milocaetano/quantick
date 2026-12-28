@@ -100,7 +100,7 @@ impl LockNotices {
                 ..Self::default()
             };
         }
-        let since = |at: Instant| now.saturating_duration_since(at);
+        let since = |at| now.saturating_duration_since(at);
         self.asked.retain(|(.., at)| since(*at) < ASK_AGAIN_AFTER);
         if self
             .question
@@ -109,7 +109,7 @@ impl LockNotices {
         {
             ended = self.question.take();
         }
-        let over = |at: Instant| since(at) >= MESSAGE_FOR;
+        let over = |at| since(at) >= MESSAGE_FOR;
         if self.question.is_none() && self.shown.as_ref().is_some_and(|(_, at)| over(*at)) {
             self.shown = None;
         }

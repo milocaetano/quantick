@@ -66,8 +66,10 @@ fn a_pause_of_the_traders_own_refuses_in_warn_mode_and_ends_as_it_said() {
         other => format!("{other:?}"),
     };
     let home = Home::new("day-record-asked-pause");
-    let mut rules = LockRules::default();
-    rules.mode = LockMode::Warn;
+    let rules = LockRules {
+        mode: LockMode::Warn,
+        ..LockRules::default()
+    };
     write_rules(&home.rules, &rules);
     let hosted = home.open();
     hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
