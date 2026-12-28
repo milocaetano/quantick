@@ -27,6 +27,7 @@ pub const SHAPES: &str = "\u{EC5E}";
 pub const TEXT_T: &str = "\u{E48A}";
 pub const TREND_UP: &str = "\u{E4AE}";
 pub const TRIANGLE: &str = "\u{E4B0}";
+pub const ALARM: &str = "\u{E006}";
 pub const COPY_SIMPLE: &str = "\u{E1CC}";
 pub const EYE: &str = "\u{E220}";
 pub const EYE_SLASH: &str = "\u{E224}";

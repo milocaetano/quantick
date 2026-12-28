@@ -105,20 +105,25 @@ fn empty_view_centres_muted_notice() {
 }
 
 #[test]
-fn live_chip_paints_rounded_accent_plate_and_label() {
+fn live_chip_is_a_quiet_plate_lit_under_the_pointer() {
     let chip = FlowRect {
         left: 100.0,
         top: 200.0,
         right: 150.0,
         bottom: 220.0,
     };
-    assert_golden(
-        &live_chip_prims(chip),
-        &[
-            "rect 100,200 150,220 r3 Accent*1",
-            "text \"» live\" 125,210 Centre ChartLabel@11 ChipInk*1",
-        ],
-    );
+    for (hovered, fill, ink) in [
+        (false, "TagBg", "CrosshairInk"),
+        (true, "Accent", "ChipInk"),
+    ] {
+        assert_golden(
+            &live_chip_prims(chip, hovered),
+            &[
+                &format!("rect 100,200 150,220 r2 {fill}*1"),
+                &format!("text \"» live\" 125,210 Centre ChartLabel@11 {ink}*1"),
+            ],
+        );
+    }
 }
 
 #[test]

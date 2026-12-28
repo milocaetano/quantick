@@ -263,8 +263,8 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
 fn a_double_click_opens_a_strip_and_is_the_scales_on_an_open_axis() {
     for (open, left, wall) in [
         (true, 956.0, WALL),
-        (false, 995.0, WALL),
-        (false, 995.0, 1044.0),
+        (false, WALL - CLOSED_GUTTER_PX, WALL),
+        (false, WALL - CLOSED_GUTTER_PX, 1044.0),
     ] {
         let mut view = PriceView::new();
         view.set_axis_open(open);
@@ -313,9 +313,10 @@ fn the_preview_stands_where_the_release_leaves_the_axis() {
         ..AxisMetrics::default()
     };
     view.measure_inside_tags(&metrics);
+    let strip = WALL - CLOSED_GUTTER_PX;
     for (open, left, edge, says) in [
-        (true, 940.0, 995.0, "Release to close"),
-        (false, 995.0, 940.0, "Release to open"),
+        (true, 940.0, strip, "Release to close"),
+        (false, strip, 940.0, "Release to open"),
     ] {
         view.set_axis_open(open);
         for y in [2.0, 200.0] {

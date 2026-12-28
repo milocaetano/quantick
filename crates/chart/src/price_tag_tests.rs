@@ -146,3 +146,23 @@ fn a_closed_gutter_keeps_the_order_tags_clear_of_its_grab_band() {
     assert_eq!(open.tag_column(900.0, 960.0), (900.0, 960.0));
     assert_eq!(closed.tag_column(955.0, 960.0), (895.0, 955.0));
 }
+
+/// The newest candle ends with the plot at every zoom, so an arrow that starts
+/// past the plot never covers it. The arrow ends with the strip.
+#[test]
+fn a_closed_gutter_arrow_never_reaches_the_newest_candle() {
+    let plot = FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right: 900.0,
+        bottom: 300.0,
+    };
+    let ink = Ink::Rgba(PremultipliedRgba::from_rgb(1, 2, 3));
+    let ScenePrim::Polygon(points, _) = strip_arrow(plot.right, 150.0, plot, ink) else {
+        panic!("the arrow is one polygon");
+    };
+    let tip = points.iter().map(|at| at[0]).fold(f32::INFINITY, f32::min);
+    let end = points.iter().map(|at| at[0]).fold(0.0, f32::max);
+    assert_eq!(end, plot.right + CLOSED_GUTTER_PX);
+    assert!(tip > plot.right, "the tip at {tip} is over the plot");
+}

@@ -9,7 +9,6 @@ use std::borrow::Cow;
 use crate::arming::DrawAgain;
 use crate::position_edit::{PositionAsk, PositionFace, edited_position, position_face};
 use crate::{Drawing, DrawingStyle, DrawingTool, GlyphSize, Px, icons};
-use quantick_chart_interaction::tool_rail::BUTTON_HIT_PX;
 use smallvec::SmallVec;
 
 /// One cell of the bar, in paint order.
@@ -31,6 +30,8 @@ pub enum Slot {
     /// Type/glyph size, for the tools drawn as glyphs rather than strokes.
     GlyphSize,
     Separator,
+    /// Arm an alert on this drawing; lit while it has one.
+    Alarm,
     Duplicate,
     Lock,
     /// This object's own OHLC magnet, for the tools the magnet moves.
@@ -62,6 +63,8 @@ pub struct Capabilities {
     /// The bar edits the armed pencil's preset, not a placed object: nothing
     /// past its colour and width acts on anything.
     pub preset: bool,
+    /// Alerts can target this object.
+    pub alarm: bool,
 }
 
 /// Why a drawing cannot show on other charts, wherever its sharing control
@@ -99,6 +102,9 @@ pub fn slots(caps: Capabilities) -> SmallVec<[Slot; 14]> {
         return slots;
     }
     slots.push(Slot::Separator);
+    if caps.alarm {
+        slots.push(Slot::Alarm);
+    }
     slots.push(Slot::Duplicate);
     // A position is a plan to reshape, not a level: no lock, no magnet.
     if !caps.position {
@@ -119,14 +125,17 @@ pub fn slots(caps: Capabilities) -> SmallVec<[Slot; 14]> {
     slots
 }
 
-/// Height of the bar: the rail's 32 px touch target with 4 px of air.
-pub const BAR_HEIGHT_PX: f32 = 2.0 * BAR_PAD_Y_PX + BUTTON_HIT_PX;
+/// Side of one button: the toolbar's target, smaller than the rail's so the
+/// bar stays short over the candles.
+pub const BAR_BUTTON_PX: f32 = 28.0;
+/// Height of the bar: one button with 4 px of air.
+pub const BAR_HEIGHT_PX: f32 = 2.0 * BAR_PAD_Y_PX + BAR_BUTTON_PX;
 /// The bar's horizontal padding.
 pub const BAR_PAD_X_PX: f32 = 6.0;
 /// The bar's vertical padding.
 pub const BAR_PAD_Y_PX: f32 = 4.0;
 /// Gap between two neighbouring slots.
-pub const ITEM_GAP_PX: f32 = 4.0;
+pub const ITEM_GAP_PX: f32 = 2.0;
 /// Width of the hairline that isolates a group.
 pub const SEPARATOR_WIDTH_PX: f32 = 1.0;
 /// Width of the drag grip.
@@ -141,7 +150,7 @@ pub fn slot_width(slot: Slot) -> f32 {
         Slot::Grip => GRIP_WIDTH_PX,
         Slot::Separator => SEPARATOR_WIDTH_PX,
         Slot::RiskReward => RISK_REWARD_WIDTH_PX,
-        _ => BUTTON_HIT_PX,
+        _ => BAR_BUTTON_PX,
     }
 }
 
@@ -194,6 +203,10 @@ pub struct BarFacts {
     pub position: Option<PositionFace>,
     /// The armed pencil's preset rather than an object ([`Self::preset`]).
     pub preset: bool,
+    /// How many alerts watch this object; `None` where no alert can target
+    /// it. [`Self::of`] answers zero and the host, which owns the alert book,
+    /// states the count.
+    pub alarms: Option<usize>,
 }
 
 impl BarFacts {
@@ -231,6 +244,7 @@ impl BarFacts {
             draw_again,
             position: position_face(drawing),
             preset: false,
+            alarms: drawing.supports_alert_target().then_some(0),
         }
     }
 
@@ -255,6 +269,7 @@ impl BarFacts {
             draw_again,
             position: None,
             preset: true,
+            alarms: None,
         }
     }
 }
@@ -279,6 +294,7 @@ pub fn capabilities(facts: &BarFacts) -> Capabilities {
         draw_again: facts.draw_again.is_some(),
         position: facts.position.is_some(),
         preset: facts.preset,
+        alarm: facts.alarms.is_some(),
     }
 }
 
@@ -287,6 +303,8 @@ pub fn capabilities(facts: &BarFacts) -> Capabilities {
 pub enum BarPress {
     /// Arm this object's tool again: the pencil after a finished stroke.
     DrawAgain,
+    /// Open the alert editor on this object.
+    Alarm,
     Duplicate,
     ToggleLock,
     ToggleMagnet,
@@ -355,6 +373,18 @@ pub fn button(slot: Slot, facts: &BarFacts) -> Option<BarButton> {
         Slot::DrawAgain => {
             let face = facts.draw_again?;
             BarButton::plain(face.glyph, face.hover, BarPress::DrawAgain).lit(face.active)
+        }
+        Slot::Alarm => {
+            let count = facts.alarms?;
+            let hover = match count {
+                0 => Cow::Borrowed("Create alert"),
+                1 => Cow::Borrowed("1 alert on this drawing - create another"),
+                _ => Cow::Owned(format!("{count} alerts on this drawing - create another")),
+            };
+            BarButton {
+                hover,
+                ..BarButton::plain(icons::ALARM, "", BarPress::Alarm).lit(count > 0)
+            }
         }
         Slot::Duplicate => BarButton::plain(
             icons::COPY_SIMPLE,

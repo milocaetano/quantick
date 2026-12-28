@@ -72,6 +72,23 @@ impl DrawingReadAccess<'_> {
         pane.drawing_projection()
             .painted_bounds(drawing, bands, history_right, pane.slots())
     }
+    /// Where `drawing` wears its alarm clock, and the band that cuts it.
+    pub(super) fn alarm_mark(
+        &self,
+        drawing: &drawings::Drawing,
+    ) -> Option<(quantick_drawings::Px, quantick_drawings::PxRect)> {
+        let pane = self.pane();
+        let history_right = pane
+            .frame
+            .candles_right
+            .or_else(|| self.chart_area().map(|chart| chart.right()))?;
+        pane.drawing_projection().alarm_mark(
+            drawing,
+            pane.frame.cached_bands(),
+            history_right,
+            pane.slots(),
+        )
+    }
     pub(super) fn band(&self, drawing: &drawings::Drawing) -> Option<&crate::bands::Band> {
         crate::bands::band_of(self.pane().frame.cached_bands(), drawing)
     }

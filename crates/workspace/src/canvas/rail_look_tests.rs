@@ -153,7 +153,7 @@ fn a_handle_stands_clear_of_the_chrome_beside_its_line() {
 }
 
 /// One, two and three charts folded side by side: one line, one handle that
-/// names them all, 1 px between the open neighbours, and nothing at all when
+/// names them all, one divider between the open neighbours, and nothing at all when
 /// they folded against the canvas's edge.
 #[test]
 fn adjacent_folds_share_one_handle_and_one_divider() {
@@ -302,7 +302,7 @@ fn on_an_edge_the_handle_is_flush_with_a_line_along_it() {
             assert_eq!(reached, [left, top, right, bottom][bare]);
         }
     }
-    let focus = Some((CANVAS, 2.0));
+    let focus = Some(CANVAS);
     let beside = Beside {
         focus,
         ..Beside::default()
@@ -419,26 +419,22 @@ fn a_handle_at_the_bottom_stands_on_the_tabs_row_and_never_on_a_tab() {
     }
 }
 
-/// Beside the focused pane the handle is centred on its outline and the
-/// divider together and covers both, and cuts the line at each end.
+/// Between two panes the handle stands on the divider with its outline, off
+/// the focused pane's own, and cuts the line at each end.
 #[test]
-fn between_panes_the_handle_covers_the_focus_outline_too() {
+fn between_panes_the_handle_stays_off_the_focus_outline() {
     let line = rail(1, false, 400.0, [true, true]).line;
     let before = CanvasRect::new(CANVAS.x, CANVAS.y, line.x - CANVAS.x, CANVAS.h);
     let after = CanvasRect::new(line.right(), CANVAS.y, 300.0, CANVAS.h);
-    for (focus, from, to) in [
-        (None, line.x, line.right()),
-        (Some(before), line.x - 2.0, line.right()),
-        (Some(after), line.x, line.right() + 2.0),
-    ] {
+    for focus in [None, Some(before), Some(after)] {
         let beside = Beside {
-            focus: focus.map(|band| (band, 2.0)),
+            focus,
             ..Beside::default()
         };
         let stand = rail(1, false, 400.0, [true, true]).stand(CANVAS, &beside);
         let RailHandle { rect, outline, .. } = stand.rail.handle(stand.area, false);
-        assert_eq!(rect.x + rect.w / 2.0, (from + to) / 2.0, "{focus:?}");
-        assert!(rect.x <= from && rect.right() >= to, "{focus:?}");
+        let covered = (rect.x - outline[0], rect.right() + outline[2]);
+        assert_eq!(covered, (line.x, line.right()), "{focus:?}");
         assert_eq!((rect.w, rect.h), HANDLE_PX);
         assert_eq!(outline, [1.0, 2.0, 1.0, 2.0]);
         assert_eq!(stand.line, None);

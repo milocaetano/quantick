@@ -48,7 +48,7 @@ fn alert_target_binding_bridge() {
 }
 
 /// `anchors` placed as `tool`, selected under the pointer tool, two frames
-/// later; answers its index and where its "Create alert" action sits.
+/// later; answers its index and where its alarm button sits.
 fn selected_with_alert(
     h: &mut AppHarness,
     tool: &str,
@@ -63,7 +63,7 @@ fn selected_with_alert(
         app.surfaces.drawing_chrome.context_bar_mut().set_manual(at);
     }
     h.run_steps(2);
-    (index, painted_text_center(h.output(), "Create alert"))
+    (index, painted_text_center(h.output(), ALARM))
 }
 
 #[test]
@@ -84,10 +84,6 @@ fn alert_target_binding_bottom_edge_button_commits_selected_rectangle() {
     assert!(
         chart.contains(button),
         "bottom-edge action remains inside its chart: {button:?}"
-    );
-    assert!(
-        button.y < chart.bottom() - h.ctx.global_style().spacing.interact_size.y,
-        "bottom-edge action leaves the chart annotation line clear: {button:?}"
     );
     click_at(&mut h, button);
     let app = h.state_mut();

@@ -410,6 +410,28 @@ impl DrawingProjection<'_> {
         Some(bounds.expand(DRAWING_ANCHOR_RADIUS_PX))
     }
 
+    /// Where the alarm clock sits on `drawing`, left of `history_right` so it
+    /// stays off the live lane, and the band that clips it
+    /// ([`crate::alerts::mark_point`]).
+    #[must_use]
+    pub fn alarm_mark(
+        &self,
+        drawing: &Mark,
+        bands: &[Band],
+        history_right: f32,
+        total: usize,
+    ) -> Option<(Px, PxRect)> {
+        let band = band::band_of(bands, drawing)?;
+        let scale = band.scale.as_ref()?;
+        let points = self.projected_drawing_points(drawing, history_right, total, scale);
+        let ctxt = self.draw_context(drawing, scale, band, true);
+        let handles = drawing.tool.handles(band.rect, &points, &ctxt);
+        let right = band.rect.right().min(history_right);
+        let area = PxRect::from_min_max(band.rect.min, Px::new(right, band.rect.bottom()));
+        let at = crate::alerts::mark_point(drawing.tool.id(), &points, &handles, area)?;
+        Some((at, band.rect))
+    }
+
     /// What a double click at `pos` lands on in the candles' price `band`, left
     /// of `history_right`: a candle opens the chart settings, open canvas
     /// (also a band with no price scale yet) returns to live. `None` on a
