@@ -313,7 +313,12 @@ impl HostedLock {
     /// either, what the disk refused before. Nothing changed writes nothing,
     /// so a disk that keeps refusing is not asked every frame.
     pub fn save(&self) {
+        self.save_all(false);
+    }
+
+    fn save_all(&self, at_exit: bool) {
         self.handle.0.borrow_mut().retry_with_changes();
+        let stood_later = self.handle.0.borrow_mut().take_stood_later(at_exit);
         if let Some(day) = self.handle.take_changed() {
             // A day not written here is saved once the file's place is free:
             // that counts as a change.
@@ -327,6 +332,8 @@ impl HostedLock {
                 let _ = std::fs::remove_file(&self.wait);
             }
             self.handle.0.borrow_mut().not_saved.day = refusal(saved);
+        } else if stood_later && let Some(why) = refusal(self.replace_record()) {
+            self.handle.0.borrow_mut().not_saved.day = Some(why);
         }
         let Some(rules) = self.handle.take_rules_changed() else {
             return;
@@ -390,7 +397,7 @@ impl HostedLock {
             self.join_day(retry.read());
         }
         self.handle.0.borrow_mut().retry_not_saved();
-        self.save();
+        self.save_all(true);
     }
 
     /// Read a sidecar's retired risk-per-trade switch, `refused`, into this

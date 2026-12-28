@@ -1,6 +1,7 @@
 //! The sample questions `script.check` asks a lock: each kind of order, buy and
-//! sell, flat and holding, then a new order and a moved stop of the position
-//! with each fact not known, one at a time.
+//! sell, flat and holding; a new order on days a rule on the day tells apart;
+//! then a new order and a moved stop of the position with each fact not known,
+//! one at a time.
 //!
 //! Contract: the figures are made up and always the same, so a script gets the
 //! same answers every time; they show that a lock answers, never that its rule
@@ -13,7 +14,7 @@ use rust_decimal::Decimal;
 
 use super::lock::JS_LOCK_ANSWER;
 use super::{
-    AskKind, BarsRead, Fact, JsError, LockAnswer, LockAsk, LockBar, LockDay, LockOrder,
+    AskKind, BarsRead, Fact, JsError, LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockOrder,
     LockPosition, LockScript, LockStop, Missing,
 };
 
@@ -24,7 +25,7 @@ const FRAMES_HIDDEN: usize = 8;
 const HIDDEN: &str = "script.check left it out";
 
 /// The figures below, for who reads why a lock said nothing to them.
-pub const SAMPLE_FIGURES: &str = "2 contracts in steps of 1 at 100000, every bar from 50 below that to 50 above, the day at -120";
+pub const SAMPLE_FIGURES: &str = "2 contracts in steps of 1 at 100000, every bar from 50 below that to 50 above, the day at -120 at 12:00 after two closes; also a day with no close, up, down, and back up after a loss, from 00:00 to 23:59";
 
 const PRICE: i64 = 100_000;
 /// 2026-12-28 at noon, in epoch milliseconds.
@@ -139,9 +140,96 @@ const CASES: [Case; 8] = [
     case("position_stop taken off", AskKind::PositionStop, Held::SameSide, None, false),
 ];
 
+/// A day so far: its date, the local time, and each close with its points.
+struct Day {
+    name: &'static str,
+    date: &'static str,
+    clock: &'static str,
+    closes: &'static [(&'static str, i64)],
+}
+
+const fn day(
+    name: &'static str,
+    clock: &'static str,
+    closes: &'static [(&'static str, i64)],
+) -> Day {
+    Day {
+        name,
+        date: "2026-12-28",
+        clock,
+        closes,
+    }
+}
+
+/// The day of every other sample: down from its second close on.
+const DAY: Day = day("down", "12:00", &[("09:30", 80), ("10:15", -200)]);
+
+const DOWN: &[(&str, i64)] = &[("10:00", -120)];
+
+/// Asked for a new buy on a flat account.
+#[rustfmt::skip]
+const DAYS: [Day; 7] = [
+    day("no close yet, 09:05", "09:05", &[]),
+    day("a day in gain, 14:00", "14:00", &[("10:00", 150)]),
+    day("a day in loss, 11:59", "11:59", DOWN),
+    day("a day in loss, 12:00", "12:00", DOWN),
+    day("up, down past 12:00, up again, 15:00", "15:00", &[("09:30", 100), ("11:30", -300), ("14:00", 400)]),
+    day("a day in loss, 23:59", "23:59", DOWN),
+    Day { date: "2026-12-29", ..day("the next day, 00:00", "00:00", &[]) },
+];
+
+impl Day {
+    /// The day as a question carries it: each close is a position of its own.
+    fn known(&self) -> LockDay {
+        let mut day = LockDay {
+            date: self.date.to_owned(),
+            result: Decimal::ZERO,
+            lost: Decimal::ZERO,
+            best: Decimal::ZERO,
+            losing_streak: 0,
+            closes: Err(Missing::new(HIDDEN)),
+        };
+        let mut closes = Vec::new();
+        for (at, (time, points)) in self.closes.iter().enumerate() {
+            let result = Decimal::from(*points);
+            day.result += result;
+            day.best = day.best.max(day.result);
+            day.losing_streak = if *points < 0 {
+                day.losing_streak + 1
+            } else {
+                0
+            };
+            if *points < 0 {
+                day.lost -= result;
+            }
+            let until = self.closes.get(at + 1).map_or(self.clock, |next| next.0);
+            closes.push(LockClose {
+                time: (*time).to_owned(),
+                until: until.to_owned(),
+                result,
+                day_result: day.result,
+                position_result: result,
+            });
+        }
+        day.closes = Ok(closes);
+        day
+    }
+}
+
 fn samples(reads: &[BarsRead]) -> Vec<Question> {
     let mut all = Vec::new();
     for hide in [false, true] {
+        if hide {
+            all.extend(DAYS.iter().map(|day| Question {
+                name: format!("buy {}, {}", CASES[0].name, day.name),
+                hidden: None,
+                ask: LockAsk {
+                    clock: Ok(day.clock.to_owned()),
+                    day: Ok(day.known()),
+                    ..known(&CASES[0], Side::Buy, reads)
+                },
+            }));
+        }
         for case in CASES.iter().filter(|case| case.hide || !hide) {
             for (side, word) in [(Side::Buy, "buy"), (Side::Sell, "sell")] {
                 let ask = known(case, side, reads);
@@ -181,7 +269,13 @@ fn hidden(name: &str, ask: &LockAsk) -> Vec<Question> {
     without("last", &|ask| hide(&mut ask.last));
     without("time", &|ask| hide(&mut ask.time));
     without("closing", &|ask| hide(&mut ask.closing));
+    without("clock", &|ask| hide(&mut ask.clock));
     without("day", &|ask| hide(&mut ask.day));
+    without("day.closes", &|ask| {
+        if let Ok(day) = &mut ask.day {
+            hide(&mut day.closes);
+        }
+    });
     without("position", &|ask| hide(&mut ask.position));
     if matches!(ask.position, Ok(Some(_))) {
         without("position.stops", &|ask| {
@@ -245,13 +339,8 @@ fn known(case: &Case, side: Side, reads: &[BarsRead]) -> LockAsk {
         })),
         orders: Ok(if bare { Vec::new() } else { vec![beside] }),
         closing: Ok(0),
-        day: Ok(LockDay {
-            date: "2026-12-28".to_owned(),
-            result: Decimal::from(-120),
-            lost: Decimal::from(200),
-            best: Decimal::from(80),
-            losing_streak: 1,
-        }),
+        clock: Ok(DAY.clock.to_owned()),
+        day: Ok(DAY.known()),
         bars: (reads.iter())
             .map(|read| (read.timeframe.clone(), Ok(bars(read))))
             .collect::<BTreeMap<_, _>>(),

@@ -226,7 +226,7 @@ fn a_lock_an_older_build_took_outlives_its_day_file() {
             write_rules(&home.rules, &every_rule());
             if stale {
                 let mut yesterday = KeptDay::new("2000-01-03".to_owned());
-                yesterday.points("sim", Decimal::from(-10), 1);
+                yesterday.points("sim", Decimal::from(-10), 1, ClockTime::hm(9, 0));
                 let text = yesterday.to_text().expect("text");
                 std::fs::write(record_of(&home), text).expect("yesterday's");
             }
@@ -264,7 +264,8 @@ fn the_record_keeps_each_close_and_since_when_and_why_a_route_is_locked() {
     write_rules(&home.rules, &every_rule());
     let hosted = home.open();
     let tell = |hosted: &store::HostedLock, minutes: i64| {
-        (hosted.handle).tell(at(minutes), today(), ClockTime::hm(9, 0));
+        let time = ClockTime::hm(9, u16::try_from(minutes).expect("small"));
+        (hosted.handle).tell(at(minutes), today(), time);
     };
     tell(&hosted, 1);
     (hosted.handle).record_close(REAL, &closed(at(0), 1, 200));
@@ -281,9 +282,26 @@ fn the_record_keeps_each_close_and_since_when_and_why_a_route_is_locked() {
     let closes = day.closes(REAL).expect("all of them");
     let closes: Vec<_> = closes
         .iter()
-        .map(|close| (close.at_ms, fmt(close.points)))
+        .map(|close| {
+            let stood = close.stood.expect("kept");
+            let [from, until] = [stood.from, stood.until].map(|time| time.to_string());
+            let points = [close.points, stood.position].map(fmt);
+            (close.at_ms, points, from, until)
+        })
         .collect();
-    let expected = [(at(1), "200".to_owned()), (at(7), "-1500".to_owned())];
+    let row = |minutes, points: [&str; 2], from: &str, until: &str| {
+        (
+            at(minutes),
+            points.map(str::to_owned),
+            from.to_owned(),
+            until.to_owned(),
+        )
+    };
+    // Points of no position leave the last position's result as it was.
+    let expected = [
+        row(1, ["200", "200"], "09:01", "09:07"),
+        row(7, ["-1500", "200"], "09:07", "09:09"),
+    ];
     assert_eq!(closes, expected);
     assert_eq!(day.closes(SIM), Some(&[][..]), "none, and that is known");
     let held = day.held(REAL).expect("locked");
@@ -291,7 +309,17 @@ fn the_record_keeps_each_close_and_since_when_and_why_a_route_is_locked() {
     assert!(held.why.contains("day loss -1300"), "{}", held.why);
     assert_eq!(day.killed_ms(), Some(at(8)));
 
-    std::fs::remove_file(record_of(&home)).expect("saved");
+    let record = record_of(&home);
+    let text = std::fs::read_to_string(&record).expect("saved");
+    let mut table: toml::Table = text.parse().expect("it reads");
+    let closes = &mut table["day"]["routes"]["real:WIN"]["closes"];
+    for close in closes.as_array_mut().expect("a list") {
+        close.as_table_mut().expect("a close").remove("stood");
+    }
+    let older = KeptDay::from_text(&table.to_string()).expect("it still reads");
+    assert_eq!(older.closes(REAL), None, "kept without how each stood");
+
+    std::fs::remove_file(record).expect("saved");
     let older = home.open();
     let lock = older.handle.0.borrow();
     let day = lock.kept_day().expect("a day");
@@ -335,6 +363,94 @@ fn a_record_that_reads_late_joins_the_day() {
     let lock = again.handle.0.borrow();
     let day = lock.kept_day().expect("a day");
     assert_eq!(day.closes(REAL).map(<[_]>::len), Some(2));
+}
+
+/// Until when a close stood reaches the record as the clock is set back or the
+/// app closes, never minute by minute.
+#[test]
+fn until_when_a_close_stood_is_saved_as_the_clock_goes_back_and_at_exit() {
+    for at_exit in [false, true] {
+        let home = Home::new("day-record-stood");
+        let hosted = home.open();
+        hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+        (hosted.handle).record_close(REAL, &closed(at(0), 1, -100));
+        hosted.save();
+        let files =
+            || [&home.day, &record_of(&home)].map(|path| std::fs::read(path).expect("read"));
+        let before = files();
+        hosted.handle.tell(at(1), today(), ClockTime::hm(12, 10));
+        hosted.save();
+        assert_eq!(files(), before, "nothing happened");
+        if at_exit {
+            hosted.save_at_exit();
+        } else {
+            hosted.handle.tell(at(2), today(), ClockTime::hm(11, 10));
+            hosted.save();
+        }
+        assert_eq!(files()[0], before[0], "the day file has no place for it");
+        let again = home.open();
+        assert!(!again.handle.files_fault(), "the two agree");
+        let lock = again.handle.0.borrow();
+        let closes = lock.kept_day().expect("a day").closes(REAL).expect("all");
+        let until = closes[0].stood.expect("kept").until;
+        assert_eq!(until, ClockTime::hm(12, 10), "at exit: {at_exit}");
+    }
+}
+
+/// Two windows on the same files: one where nothing happened since it opened
+/// never takes a lock the other saved off the day.
+#[test]
+fn an_idle_window_frees_nothing_another_one_locked() {
+    let home = Home::new("day-record-two");
+    write_rules(&home.rules, &every_rule());
+    let acting = home.open();
+    acting.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    (acting.handle).record_close(REAL, &closed(at(0), 1, 10));
+    acting.save();
+    let idle = home.open();
+    idle.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    (acting.handle).record_close(REAL, &closed(at(1), 1, -5000));
+    acting.save();
+    assert!(shut(&acting.handle, REAL));
+
+    idle.handle.tell(at(1), today(), ClockTime::hm(9, 10));
+    idle.save();
+    idle.handle.tell(at(2), today(), ClockTime::hm(9, 5));
+    idle.save();
+    idle.save_at_exit();
+    let again = home.open();
+    again.handle.tell(at(3), today(), ClockTime::hm(9, 11));
+    assert!(shut(&again.handle, REAL), "the day file still holds it");
+}
+
+/// A record awaited while the clock passes noon and is set back: its close
+/// stood until the latest time told, not until the next close.
+#[test]
+fn a_record_that_reads_late_stood_until_the_latest_time_told() {
+    let home = Home::new("day-record-late-clock");
+    let hosted = home.open();
+    hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    (hosted.handle).record_close(REAL, &closed(at(0), 1, -100));
+    hosted.save();
+    let (record, aside) = (record_of(&home), home.day.with_extension("hidden"));
+    std::fs::rename(&record, &aside).expect("saved");
+    std::fs::create_dir_all(&record).expect("a folder never reads as a file");
+
+    let hosted = home.open();
+    hosted.handle.tell(at(1), today(), ClockTime::hm(12, 10));
+    hosted.handle.tell(at(2), today(), ClockTime::hm(11, 10));
+    (hosted.handle).record_close(REAL, &closed(at(1), 1, 300));
+    hosted.handle.tell(at(3), today(), ClockTime::hm(12, 40));
+    hosted.handle.tell(at(4), today(), ClockTime::hm(11, 40));
+    std::fs::remove_dir(&record).expect("empty");
+    std::fs::rename(&aside, &record).expect("moved back");
+    hosted.join_day(hosted.day_to_read().expect("due").read());
+
+    let lock = hosted.handle.0.borrow();
+    let closes = (lock.kept_day().expect("a day").closes(REAL)).expect("all of them");
+    let until = |close: &crate::kept_day::DayClose| close.stood.expect("kept").until;
+    let until: Vec<_> = closes.iter().map(until).collect();
+    assert_eq!(until, [ClockTime::hm(12, 10), ClockTime::hm(12, 40)]);
 }
 
 #[test]

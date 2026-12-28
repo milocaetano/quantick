@@ -7,9 +7,11 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Flattened, LockHandle, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved, ROUTES,
-    RouteAsset, RouteDay, Today, budget, fmt,
+    ClockTime, Flattened, LockHandle, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved,
+    ROUTES, RouteAsset, RouteDay, Today, budget, fmt,
 };
+
+use crate::kept_day::DayClose;
 
 // Its docs are published in `trade.lock.set`'s descriptor, which is near its
 // size limit.
@@ -127,6 +129,8 @@ pub struct AssetDay {
     /// `YYYY-MM-DD`.
     pub session_date: String,
     pub ledger: RouteDay,
+    /// Every close on `ledger`, oldest first, each with how it stood.
+    pub closes: Result<Vec<DayClose>, DayUnknown>,
 }
 
 /// Why the day is not known.
@@ -138,6 +142,11 @@ pub enum DayUnknown {
     /// The saved day did not read, for this reason: losses may be missing.
     #[error("the saved day could not be read: {0}")]
     Unread(String),
+    #[error("some of today's closes may be missing from the list")]
+    ClosesMissing,
+    /// They are on the route's own ledger, whose cutoff stands for every asset.
+    #[error("some of today's closes named no asset")]
+    ClosesUnnamed,
 }
 
 impl LockHandle {
@@ -145,6 +154,12 @@ impl LockHandle {
     pub(crate) fn told_ms(&self) -> Result<i64, DayUnknown> {
         let lock = self.0.borrow();
         lock.dated.then_some(lock.now_ms).ok_or(DayUnknown::NotTold)
+    }
+
+    /// The local time of day the host told last.
+    pub(crate) fn told_time(&self) -> Result<ClockTime, DayUnknown> {
+        let lock = self.0.borrow();
+        lock.dated.then_some(lock.time).ok_or(DayUnknown::NotTold)
     }
 
     /// `at`'s day as it stands.
@@ -155,9 +170,20 @@ impl LockHandle {
         }
         let day = (lock.day.as_ref()).filter(|_| lock.dated);
         let day = day.ok_or(DayUnknown::NotTold)?;
+        // A close that named no asset may be this one's.
+        let unnamed = day.kept.closes(at.route.into());
+        let closes = match day.kept.closes(at) {
+            Some(closes) if !lock.files.may_miss_closes() => match unnamed {
+                Some([]) => Ok(closes.to_vec()),
+                Some(_) => Err(DayUnknown::ClosesUnnamed),
+                None => Err(DayUnknown::ClosesMissing),
+            },
+            _ => Err(DayUnknown::ClosesMissing),
+        };
         Ok(AssetDay {
             session_date: day.kept.session_date().to_owned(),
             ledger: day.kept.ledger(at).cloned().unwrap_or_default(),
+            closes,
         })
     }
 }

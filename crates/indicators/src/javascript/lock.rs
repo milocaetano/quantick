@@ -46,6 +46,10 @@ const ASK: &str = "__quantickAsk";
 /// they are.
 pub const QUESTION_LIMIT: Duration = Duration::from_millis(30);
 
+/// The most closes of a day a question carries. A longer day's are not known:
+/// a part of them would read as the whole day.
+pub const DAY_CLOSES: usize = 200;
+
 /// The most characters of a reason kept; the rest is cut, with an ellipsis.
 const REASON_CHARS: usize = 200;
 
@@ -136,6 +140,24 @@ pub struct LockDay {
     /// The best the result has been.
     pub best: Decimal,
     pub losing_streak: u32,
+    /// Every close, oldest first; at most [`DAY_CLOSES`].
+    pub closes: Fact<Vec<LockClose>>,
+}
+
+/// One close of the day, and how the day stood until the next one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockClose {
+    /// The local time it was counted at, as [`LockAsk::clock`] writes one.
+    pub time: String,
+    /// The latest local time told before the next close.
+    pub until: String,
+    /// What this close alone added.
+    pub result: Decimal,
+    /// The day's result after it.
+    pub day_result: Decimal,
+    /// The result so far of the last position closed, its earlier parts
+    /// included.
+    pub position_result: Decimal,
 }
 
 /// One bar of a timeframe the lock reads.
@@ -165,6 +187,9 @@ pub struct LockAsk {
     pub last: Fact<Decimal>,
     /// The market's own time of `last`, in epoch milliseconds.
     pub time: Fact<i64>,
+    /// The local time of day, `HH:MM` in the app's time zone, as its host told
+    /// it.
+    pub clock: Fact<String>,
     /// `Ok(None)` is known flat.
     pub position: Fact<Option<LockPosition>>,
     /// The other entries, never the one asked about.
@@ -360,6 +385,7 @@ impl LockScript {
             "stops": stops_json(&ask.stops),
             "last": scalar(&ask.last, |last| decimal(*last)),
             "time": scalar(&ask.time, |time| json!(time)),
+            "clock": scalar(&ask.clock, |clock| json!(clock)),
             "position": fields(
                 &ask.position,
                 &["side", "quantity", "entry", "stops"],
@@ -373,13 +399,14 @@ impl LockScript {
             "closing": scalar(&ask.closing, |closing| json!(closing)),
             "day": fields(
                 &ask.day,
-                &["date", "result", "lost", "best", "losingStreak"],
+                &["date", "result", "lost", "best", "losingStreak", "closes"],
                 |day| json!({
                     "date": day.date,
                     "result": decimal(day.result),
                     "lost": decimal(day.lost),
                     "best": decimal(day.best),
                     "losingStreak": day.losing_streak,
+                    "closes": closes_json(&day.closes),
                 }),
             ),
             "bars": bars,
@@ -649,6 +676,23 @@ fn bar_json(LockBar { bar, forming, gap }: &LockBar) -> Value {
         "forming": forming,
         "gap": gap,
     })
+}
+
+fn closes_json(closes: &Fact<Vec<LockClose>>) -> Value {
+    let close = |close: &LockClose| {
+        json!({
+            "time": close.time,
+            "until": close.until,
+            "result": decimal(close.result),
+            "dayResult": decimal(close.day_result),
+            "positionResult": decimal(close.position_result),
+        })
+    };
+    fields(
+        closes,
+        &["time", "until", "result", "dayResult", "positionResult"],
+        |closes| closes.iter().map(close).collect(),
+    )
 }
 
 /// The position as a strategy reads its own, with its stops.
