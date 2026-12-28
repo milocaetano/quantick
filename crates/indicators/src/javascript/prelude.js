@@ -103,7 +103,8 @@ function __options(call, options, allowed) {
     __fail(call + ": the options must be an object");
   }
   for (const key of Object.keys(options)) {
-    if (!allowed.includes(key)) __fail(call + ": `" + key + "` is not an option; use " + allowed.join(", "));
+    const use = allowed.length === 0 ? "it takes none here" : "use " + allowed.join(", ");
+    if (!allowed.includes(key)) __fail(call + ": `" + key + "` is not an option; " + use);
   }
   return options;
 }
@@ -445,13 +446,14 @@ function lock(title, reads, answer) {
 
 function __input(type, title, defval, options, valid, what) {
   const call = "input." + type + '("' + title + '")';
+  const key = options?.key ?? title;
   if (!__declaring) {
-    if (!(title in __values)) {
+    if (!(key in __values)) {
       __fail(call + " was not declared on the first run: declare inputs at the top of the script, outside any if");
     }
     // The host's JSON has no NaN; `null` would compare as 0.
-    if (__values[title] === null && __declared.kind === "lock") __fail(call + ": its value is not a finite number");
-    return __values[title];
+    if (__values[key] === null && __declared.kind === "lock") __fail(call + ": its value is not a finite number");
+    return __values[key];
   }
   __first("input." + type + "()");
   if (typeof title !== "string" || title === "") __fail("input." + type + "(title, default): the title must be a non-empty string");
@@ -459,7 +461,24 @@ function __input(type, title, defval, options, valid, what) {
   if (!valid(defval)) __fail(call + ": the default must be " + what);
   const numeric = type === "int" || type === "float";
   const allowed = type === "float" ? ["min", "max", "step"] : numeric ? ["min", "max"] : [];
-  const { min, max, step } = __options(call, options, allowed);
+  if (__declared.kind === "lock") {
+    allowed.push("key", "hint", "perAsset");
+    if (numeric) allowed.push("unit");
+    // A text or a colour has no order, so neither way lets more through.
+    if (type !== "string" && type !== "color") allowed.push("looser");
+  }
+  const { min, max, step, unit, hint, looser, perAsset = false } = __options(call, options, allowed);
+  if (options?.key !== undefined && !(typeof options.key === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(options.key))) {
+    __fail(call + ": key must be 1 to 40 letters, digits, _ or -");
+  }
+  if (__inputs.some((input) => input.key === key)) __fail(call + ": two inputs share the key " + key);
+  const words = (value, most) => value === undefined || (typeof value === "string" && value.trim() !== "" && value.length <= most);
+  if (!words(unit, 12)) __fail(call + ": unit must be a text of 1 to 12 characters");
+  if (!words(hint, 200)) __fail(call + ": hint must be a text of 1 to 200 characters");
+  if (looser !== undefined && looser !== "up" && looser !== "down") {
+    __fail(call + ': looser must be "up" or "down", the way that lets more through');
+  }
+  if (typeof perAsset !== "boolean") __fail(call + ": perAsset must be true or false");
   if (step !== undefined && !(valid(step) && step > 0)) __fail(call + ": step must be " + what + " above 0");
   for (const bound of [min, max]) {
     if (bound !== undefined && !valid(bound)) __fail(call + ": min and max must be " + what);
@@ -468,7 +487,7 @@ function __input(type, title, defval, options, valid, what) {
     __fail(call + ": the default must lie between min and max");
   }
   const text = (value) => (value === undefined ? null : String(value));
-  __inputs.push({ type, title, default: numeric ? String(defval) : defval, min: text(min), max: text(max), step: text(step) });
+  __inputs.push({ type, title, key, default: numeric ? String(defval) : defval, min: text(min), max: text(max), step: text(step), unit, hint, looser, perAsset });
   return defval;
 }
 
@@ -517,8 +536,9 @@ const input = Object.freeze({
     __barsOnly("input.source()");
     return __source(__input("source", title, defval, undefined, (value) => __SOURCES.includes(value), "one of " + __SOURCES.join(", ")));
   },
-  color: (title, defval) =>
-    __input("color", title, __color('input.color("' + title + '")', defval), undefined, (value) => typeof value === "string", "a colour"),
+  // Only a lock's takes options; elsewhere they were always passed over.
+  color: (title, defval, options) =>
+    __input("color", title, __color('input.color("' + title + '")', defval), __declared?.kind === "lock" ? options : undefined, (value) => typeof value === "string", "a colour"),
 });
 
 const __STYLES = ["line", "histogram"];
@@ -984,7 +1004,10 @@ function __answered(answer) {
     return ["fault", "the lock answered " + what + say];
   }
   if ("then" in answer && typeof answer.then === "function") return ["fault", "the lock answered a promise" + say];
-  const keys = Object.keys(answer).sort();
+  // Asked with `in`: a part of `ask` handed back stops at a name it does not have.
+  const question = "question" in answer ? answer.question : undefined;
+  const asks = question !== undefined;
+  const keys = Object.keys(answer).filter((key) => asks || key !== "question").sort();
   const text = (key, value) =>
     typeof value === "string" ? null : ["fault", "the lock's `" + key + "` must be a sentence, not " + (value === null ? "null" : typeof value)];
   switch (keys.join()) {
@@ -992,6 +1015,10 @@ function __answered(answer) {
       return text("warn", answer.warn) ?? ["warn", answer.warn];
     case "refuse":
       return text("refuse", answer.refuse) ?? ["refuse", answer.refuse];
+    case "question,warn":
+      return text("warn", answer.warn) ?? __question(question) ?? ["warn", answer.warn, question];
+    case "question,refuse":
+      return text("refuse", answer.refuse) ?? __question(question) ?? ["refuse", answer.refuse, question];
     case "reason,trim": {
       const { trim, reason } = answer;
       if (typeof trim !== "number" && typeof trim !== "string") {
@@ -1001,13 +1028,45 @@ function __answered(answer) {
     }
   }
   const told = "the lock answered { " + keys.slice(0, 8).join(", ") + " }";
-  const words = ["warn", "trim", "reason", "refuse"];
+  const words = ["warn", "trim", "reason", "refuse", "question"];
   for (const key of keys) {
     const near = words.includes(key) ? null : __nearest(key, words);
     // The host finds the line that writes `key`.
     if (near !== null) return ["fault", told + ": the nearest name to `" + key + "` is `" + near + "`" + say, key];
   }
-  return ["fault", told + say];
+  return ["fault", told + (asks ? ": a `question` goes beside `warn` or `refuse` alone" : "") + say];
+}
+
+// Why the host cannot ask `question`, as `["fault", why]`, or null. The host
+// checks the numbers and the lengths.
+function __question(question) {
+  const shape = (name, value, words) => {
+    const say = "; it takes { " + words.join(", ") + " }";
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      const what = value === null ? "null" : Array.isArray(value) ? "a list" : typeof value;
+      return ["fault", "the lock's `" + name + "` is " + what + say];
+    }
+    for (const key of Object.keys(value)) {
+      if (words.includes(key)) continue;
+      const near = __nearest(key, words);
+      return ["fault", "the lock's `" + name + "` has `" + key + "`" + (near === null ? "" : ": the nearest name is `" + near + "`") + say, key];
+    }
+    return null;
+  };
+  const wrong = shape("question", question, ["id", "text", "seconds", "yes", "no", "onYes"]);
+  if (wrong !== null) return wrong;
+  const kinds = { id: "string", text: "string", seconds: "number", yes: "string", no: "string", onYes: "object" };
+  for (const [key, kind] of Object.entries(kinds)) {
+    const value = question[key];
+    const what = value === undefined ? "missing" : typeof value;
+    if (what !== kind) return ["fault", "the lock's `question." + key + "` must be " + (kind === "string" ? "text" : "a " + kind) + ", and it is " + what];
+  }
+  const { onYes } = question;
+  const does = shape("question.onYes", onYes, ["pause", "lockDay"]);
+  if (does !== null) return does;
+  const { pause, lockDay } = onYes;
+  const one = lockDay === undefined ? typeof pause === "number" : lockDay === true && pause === undefined;
+  return one ? null : ["fault", "the lock's `question.onYes` must be { pause: minutes } or { lockDay: true }"];
 }
 
 // `ask` without an order: a field of one stops the script, whatever it is used

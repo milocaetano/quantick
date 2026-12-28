@@ -8,8 +8,11 @@ use quantick_control_wire::trade_lock::{CHANGED_EVENT_KIND, RESTORED_EVENT_KIND}
 use quantick_paper::trading_lock::store::{HostedLock, beside, load_rules, save_rules};
 use quantick_paper::trading_lock::{LockMode, LockRulesState, Preset};
 use quantick_shell_runtime::hand_calls::Hand as _;
+use quantick_workspace::canvas::{CanvasRect, PaneKind};
 
 use super::*;
+use crate::canvas_layout::preset;
+use egui::Shape;
 
 #[test]
 fn the_menu_row_opens_the_window_and_its_lock_now_and_save_are_the_hands_named_calls() {
@@ -220,4 +223,118 @@ fn rules_saved_but_refused_by_the_disk_are_said_once_the_window_closed_and_writt
     eframe::App::on_exit(&mut app, None);
     assert_eq!(load_rules(&rules).max_size.contracts, 7.into());
     assert!(!says(&mut app, &ctx, "not saved to disk"), "gone");
+}
+
+fn float_flow(app: &mut QuantickApp, top: f32) {
+    let canvas = &mut app.active_tab_mut().canvas;
+    let panes = canvas.state.panes();
+    let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
+    let over = CanvasRect::new(300.0, top, 700.0, 400.0);
+    canvas.state.float(flow.unwrap().0, over).unwrap();
+}
+
+/// Whether nothing opaque is painted over the strip's "too far" at `at`.
+fn on_top(output: &egui::FullOutput, at: egui::Pos2) -> bool {
+    let says = |shape: &Shape| matches!(shape, Shape::Text(t) if t.galley.text() == "too far");
+    let hides = |shape: &Shape| matches!(shape, Shape::Rect(r) if r.fill.is_opaque() && r.rect.contains(at));
+    let shapes = output.shapes.iter().map(|clipped| &clipped.shape);
+    !shapes.skip_while(|shape| !says(shape)).any(hides)
+}
+
+/// Sent by hand on one, while the other has the focus; the floating one stands
+/// over the docked one's top.
+#[test]
+fn a_lock_scripts_message_stands_on_the_chart_that_sent_the_order() {
+    let (docked, floating) = (PaneSide::Time(0), PaneSide::Flow);
+    for (sender, focus) in [(docked, floating), (floating, docked)] {
+        let (mut h, _commands) = super::canvas_support::split_harness(200);
+        float_flow(h.state_mut(), 60.0);
+        let tab = h.state_mut().active_tab_mut();
+        // A price, for an order to rest beside.
+        tab.ingest_live_trade_at(&trade(4), 0);
+        tab.focus = focus;
+        h.run_steps(2);
+        let area = |app: &QuantickApp| {
+            let chart = app.active_tab().pane(sender).frame.chart_area;
+            chart.expect("drawn").egui()
+        };
+        let at = area(h.state()).left_center() + egui::vec2(150.0, 40.0);
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
+        let tab = h.state_mut().active_tab_mut();
+        let resting = tab.paper.working_orders().len();
+        assert_eq!(resting, 1, "{sender:?} at {at}");
+        tab.focus = focus;
+        tab.paper.say_on_strip("too far", Instant::now());
+        let output = move_with(&mut h, at, egui::Modifiers::NONE);
+        let said = painted_text_center(&output, "too far").unwrap();
+        assert!(area(h.state()).contains(said) && on_top(&output, said));
+        let tab = h.state().active_tab();
+        assert_eq!((tab.strip_side(), tab.focused_side()), (sender, focus));
+    }
+}
+
+/// Where the frame painted the strip's sentence: on its own chart, below what
+/// hangs over the window's top.
+#[test]
+fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
+    let dir = crate::scratch::ScratchDir::new("discipline-strip");
+    let (mut app, ctx) = broken_rules(dir.path(), App::Takes);
+    app.chrome.discipline = None;
+    assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "nothing said");
+    let paper = &mut app.active_tab_mut().paper;
+    paper.say_on_strip("too far", Instant::now());
+    // With the drawn orders and position off, orders go on being sent.
+    let mut out = quantick_layers::LayerActions::default();
+    (app.focused_pane_mut()).set_layer_visible(ChartLayer::PaperTrading, false, &mut out);
+    let (big, small) = (TEST_WINDOW, MIN_WINDOW);
+    for (size, floats) in [(big, false), (small, false), (big, true)] {
+        if floats {
+            let tab = app.active_tab_mut();
+            _ = quantick_session::tab::layout::pick(tab, preset("time+flow").unwrap());
+            run_frame_at(&mut app, &ctx, size);
+            app.active_tab_mut().focus = PaneSide::Flow;
+            float_flow(&mut app, 300.0);
+        }
+        run_frame_at(&mut app, &ctx, size);
+        let output = run_frame_sized(&mut app, &ctx, size, vec![], egui::Modifiers::NONE);
+        let at = painted_text_center(&output, "too far").expect("painted");
+        let id = egui::Id::unique("lock-unreadable");
+        let banner = ctx.memory(|memory| memory.area_rect(id)).expect("up");
+        let chart = app.active_tab().focused_pane().frame.chart_area;
+        assert!(at.y > chart.expect("a chart").top, "{at}");
+        assert!(at.y > banner.bottom() && at.x < size.x, "{at} {banner}");
+        assert_eq!(app.active_tab().focused_pane().frame.docked, !floats);
+        assert!(on_top(&output, at), "nothing is painted over it");
+    }
+    let _ends = adopt_second_tab(&mut app, "ETHUSDT");
+    assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "another chart");
+}
+
+/// Pressed at once a button does nothing; later the one pressed answers through the
+/// hand's call, and Enter never does.
+#[test]
+fn a_locks_question_is_answered_by_its_button_and_by_no_key() {
+    let (mut app, _commands) = app_with_history(4);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    app.runtime.drain_tabs(&app.config);
+    let asks = quantick_session::lock_notices::pause_question();
+    let paper = &mut app.active_tab_mut().paper;
+    assert!(paper.ask_on_strip(asks, Instant::now()));
+    run_frame(&mut app, &ctx);
+    press(&mut app, &ctx, "Pause");
+    let none = egui::Modifiers::NONE;
+    let enter = vec![key_press_with(egui::Key::Enter, none)];
+    run_frame_with_modifiers(&mut app, &ctx, enter, none);
+    assert!(says(&mut app, &ctx, "Pause for 15 minutes?"), "it stands");
+    let off = vec![egui::Event::PointerMoved(egui::pos2(5.0, 5.0))];
+    run_frame_sized(&mut app, &ctx, TEST_WINDOW, off, none);
+    for _ in 0..60 {
+        run_frame(&mut app, &ctx);
+    }
+    press(&mut app, &ctx, "Pause");
+    assert!(!says(&mut app, &ctx, "Pause for 15 minutes?"), "answered");
+    use quantick_paper::plugin_api::Answer::Refuse;
+    let standing = app.active_tab().paper.account().entry_standing();
+    assert!(matches!(standing, Refuse(_)), "{standing:?}");
 }

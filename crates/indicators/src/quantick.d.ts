@@ -32,25 +32,43 @@ type Decimal = string;
 type Color = string;
 
 /**
+ * What only an input of a `lock()` also takes. `key`, 1 to 40 letters, digits,
+ * `_` or `-`, is the name its value is kept and set under, so a new `title` or
+ * place keeps the value; without one the title is that name. `hint` is a
+ * sentence about it. `perAsset: true` lets each asset have a value of its own;
+ * one without goes by the common value.
+ */
+type LockInput = { key?: string; hint?: string; perAsset?: boolean };
+/**
+ * Which way lets more orders through: `"up"` is a larger number, a later time or
+ * `true`. While the lock counts, a change the other way starts at once, also on
+ * a day with a trade; a change this way may wait for the next session date.
+ * Without it, or for a text, every change counts as this way.
+ */
+type Looser = { looser?: "up" | "down" };
+/** Written after the number, at most 12 characters: `"pts"`. */
+type Unit = { unit?: string };
+
+/**
  * Each input is a field of the script's edit form, titled `title`, and
  * returns the value the trader set; the default until they change it.
  */
 declare const input: {
-  int(title: string, defval: number, options?: { min?: number; max?: number }): number;
+  int(title: string, defval: number, options?: { min?: number; max?: number } & LockInput & Looser & Unit): number;
   /** `step` is how far one drag moves the value. */
-  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
-  bool(title: string, defval: boolean): boolean;
-  string(title: string, defval: string): string;
+  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number } & LockInput & Looser & Unit): number;
+  bool(title: string, defval: boolean, options?: LockInput & Looser): boolean;
+  string(title: string, defval: string, options?: LockInput): string;
   /**
    * A time of day, always `"HH:MM"`, such as `"09:30"`; any other text, `"9:30"`
    * too, is refused when it is set. It compares as text, in a lock with
    * `ask.clock`.
    */
-  time(title: string, defval: string): string;
+  time(title: string, defval: string, options?: LockInput & Looser): string;
   /** The series the trader picks; `defval` names it. Not in a lock, which has none. */
   source(title: string, defval: SourceName): Series;
   /** Returns the colour as `"#RRGGBBAA"`. */
-  color(title: string, defval: Color): Color;
+  color(title: string, defval: Color, options?: LockInput): Color;
 };
 
 // A script over bars.
@@ -595,14 +613,52 @@ declare function lock(
 
 /**
  * `trim` is the quantity to send in place of the one asked, a number or
- * decimal text, not how much to cut. `trim`, `reason`, `warn` and `refuse`
- * are what the trader reads.
+ * decimal text, not how much to cut. `reason`, `warn` and `refuse` are what the
+ * trader reads, on a strip at the top of the chart that sent the order.
  */
 type LockAnswer =
   | void
-  | { warn: string }
+  | { warn: string; question?: Question }
   | { trim: number | Decimal; reason: string }
-  | { refuse: string };
+  | { refuse: string; question?: Question };
+
+/**
+ * One question with two buttons, on the strip below the sentence beside it. The
+ * order is already decided and neither button sends it. Left alone, the question
+ * goes and changes nothing, as a no does; `ask.answers` tells the two apart.
+ *
+ *   return {
+ *     refuse: "three losses in a row",
+ *     question: { id: "pause", text: "Pause for 15 minutes?", seconds: 10,
+ *       yes: "Pause", no: "Not now", onYes: { pause: 15 } },
+ *   };
+ *
+ * A yes only takes something away: `pause`, no new entries for that many minutes,
+ * 1 to 240, or `lockDay`, none until the next session date. Both hold on the
+ * simulator alone, also when the chart is on a broker, for this market's asset,
+ * and stand after a restart; closing and reducing still go, and nothing ends them
+ * sooner. A pause ends with the day too, and runs on the market's time while a
+ * recording plays.
+ *
+ * It is asked when its lock counts and its sentence is the one shown: of several
+ * locks that refuse, the first one's; of several that warn, the first that asks.
+ * On one chart one question stands at a time, and the same `id` of the same lock
+ * is asked at most once a minute; one not asked leaves no answer. Asked before any order
+ * (`"standing"`) or about a strategy's order, it is left out. All six fields are
+ * needed, and a wrong one is a fault, not an answer.
+ */
+type Question = {
+  /** The script's own name for it, at most 40 characters: `ask.answers` has it. */
+  id: string;
+  /** At most 200 characters. */
+  text: string;
+  /** How long it stands: a whole number, 3 to 30. */
+  seconds: number;
+  /** The two buttons, at most 24 characters each. */
+  yes: string;
+  no: string;
+  onYes: { pause: number } | { lockDay: true };
+};
 
 /** A fact, or why it is not known. A known one has no `unknown`. */
 type Known<T> = (T & { readonly unknown?: undefined }) | { readonly unknown: string };
@@ -713,6 +769,17 @@ type Ask = {
      */
     readonly closes: Known<readonly DayClose[]>;
   }>;
+  /**
+   * What the trader answered this lock's own questions on `day.date`, oldest first,
+   * since quantick started: the last 20. `"none"` is no answer in time. `time` is
+   * written as `clock` is. Not to ask again after a no:
+   * `ask.answers.some((a) => a.id === "pause" && a.answer === "no")`.
+   */
+  readonly answers: readonly {
+    readonly id: string;
+    readonly answer: "yes" | "no" | "none";
+    readonly time: string;
+  }[];
   /**
    * Each timeframe named in `bars`, with exactly as many bars as asked, newest
    * first, the forming one included. While there are fewer it is not known.

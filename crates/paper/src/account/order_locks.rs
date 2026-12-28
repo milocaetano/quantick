@@ -35,8 +35,15 @@ use rust_decimal::Decimal;
 use super::lock::{Admit, Away, LockGate, stop_points};
 use super::{LockQuestion, PaperAccount, QuestionKind};
 use crate::order_gate::{NoAnswer, checked};
-use crate::plugin_api::{Answer, Ask, Entry, Failure, Question, Reason, Route};
+use crate::plugin_api::{Answer, Ask, Entry, Failure, Question, Reason, Route, Rule};
 use crate::trading_lock::LockHandle;
+
+/// The rule a lock script's word stands on. What it says is shown on the strip of
+/// the chart whose order it was, never as the toast.
+pub const SCRIPT_LOCK: Rule = Rule {
+    id: "script_lock",
+    name: "lock script",
+};
 
 /// Locks a host keeps beside the trading lock, as one account asks them: two
 /// accounts number their orders alike. See the module docs.
@@ -193,7 +200,8 @@ impl PaperAccount {
         Ok(Admit {
             quantity: again.quantity,
             cut: whole - again.quantity,
-            note: both(Some(note), again.note),
+            note: spoken(Some(note), again.note),
+            warns: again.warns,
             question: None,
             order: Some(order.id),
         })
@@ -229,6 +237,7 @@ impl PaperAccount {
                 quantick_engine::display::display_decimal(whole),
                 note.sentence,
             ),
+            question: note.question.clone(),
         };
         self.order_became(&admit, Became::Refused(&refusal));
         Err(refusal)
@@ -287,11 +296,24 @@ impl Admit {
             Answer::Pass | Answer::Trim { .. } => None,
         };
         Ok(Self {
-            note: both(self.note, note),
+            warns: self.warns || note.is_some(),
+            note: spoken(self.note, note),
             order: Some(order),
             ..self
         })
     }
+}
+
+/// [`both`], standing on [`SCRIPT_LOCK`] when a lock script spoke: one message, on
+/// its strip.
+fn spoken(first: Option<Reason>, second: Option<Reason>) -> Option<Reason> {
+    let of_script = |said: &Option<Reason>| said.as_ref().is_some_and(|r| r.rule == SCRIPT_LOCK);
+    let script = of_script(&first) || of_script(&second);
+    let mut said = both(first, second)?;
+    if script {
+        said.rule = SCRIPT_LOCK;
+    }
+    Some(said)
 }
 
 /// Two locks' words on one order: the message shows one text, so it holds both.
@@ -300,6 +322,7 @@ fn both(first: Option<Reason>, second: Option<Reason>) -> Option<Reason> {
         (Some(first), Some(second)) => Some(Reason {
             rule: first.rule,
             sentence: format!("{}; {}", first.sentence, second.sentence),
+            question: first.question.or(second.question),
         }),
         (first, second) => first.or(second),
     }

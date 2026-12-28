@@ -21,23 +21,31 @@
 use std::borrow::{Borrow, BorrowMut};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::time::Instant;
 
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
 use quantick_chart::state::ChartState;
 use quantick_engine::{Side, Trade};
-use quantick_paper::PaperAccount;
+#[cfg(any(test, feature = "test-support"))]
+use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::account::{AccountEnv, AccountNotice, TimelineReset, ToastKind};
 use quantick_paper::desk::geometry::{self, Bounds, Point};
 use quantick_paper::desk::{CmdTradingSettings, Desk, PriceAxis, TradeBar};
 use quantick_paper::format::PositionSummary;
+#[cfg(any(test, feature = "test-support"))]
+use quantick_paper::plugin_api::notices::{Level, Message};
+use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::risk_sizing::RiskState;
 use quantick_paper::route::Route;
+use quantick_paper::trading_lock::{LockHandle, RouteAsset};
+use quantick_paper::{PaperAccount, PaperError};
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};
 use rust_decimal::Decimal;
 
+use crate::lock_notices::LockNotices;
 use crate::lock_watch::counting::{ChartLocks, CountingLocks, StandingAnswer};
 
 #[path = "paper_command.rs"]
@@ -141,6 +149,10 @@ pub struct TabPaper<A = PaperAccount> {
     shared: Vec<SharedChange>,
     /// The counting lock scripts its orders are asked about, once there are any.
     locks: Option<Rc<ChartLocks>>,
+    /// What lock scripts said of its orders, for the strip on the chart.
+    notices: LockNotices,
+    /// The chart whose hand sent an order since the last [`Self::settle_lock_words`].
+    sent_from: Option<usize>,
     /// A capture run's resting orders, rested on the first print that has a
     /// mark (`Self::on_trade`); `None` once they rest.
     #[cfg(any(feature = "harness", feature = "test-support", test))]
@@ -184,6 +196,22 @@ impl<A> TabPaper<A> {
     pub fn desk_and_account(&mut self) -> (&mut Desk, &mut A) {
         (&mut self.desk, &mut self.account)
     }
+
+    /// The hand sends an order from the chart at `pane`, whichever has the focus.
+    pub fn sends_from(&mut self, pane: usize) {
+        self.sent_from = Some(pane);
+    }
+
+    /// The chart that did, once.
+    pub fn take_sent_from(&mut self) -> Option<usize> {
+        self.sent_from.take()
+    }
+
+    /// What the strip on the chart shows.
+    #[must_use]
+    pub const fn lock_notices(&self) -> &LockNotices {
+        &self.notices
+    }
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
@@ -196,6 +224,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             gate: None,
             shared: Vec::new(),
             locks: None,
+            notices: LockNotices::default(),
+            sent_from: None,
             #[cfg(any(feature = "harness", feature = "test-support", test))]
             capture_orders: None,
         }
@@ -326,6 +356,102 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// Take the acknowledgement waiting to be shown, once.
     pub fn take_notice(&mut self) -> Option<AccountNotice> {
         self.core_mut().take_notice()
+    }
+
+    /// Take what lock scripts said and asked about this chart's orders, now that it
+    /// is `now`, `wall_ms` in UTC. `shown`, the trader sees them on the chart with
+    /// that id: its strip says it. Else the strongest, the newest of them, becomes the toast of a chart
+    /// in the background. A question stands either way, and runs out of time.
+    pub fn settle_lock_words(&mut self, now: Instant, wall_ms: i64, shown: Option<u64>) {
+        let account: &mut PaperAccount = self.account.borrow_mut();
+        let words = account.take_lock_words();
+        let asks = account.take_lock_asks();
+        let day = account.lock_on(Route::Sim);
+        let ended = self.notices.tick(account.symbol(), day, now);
+        self.notices.from_chart(shown);
+        for asks in asks {
+            let (lock, id) = (asks.by.clone(), asks.id.clone());
+            if !self.notices.ask(asks, now) {
+                tracing::info!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "LOCK_QUESTION_NOT_SHOWN",
+                    lock,
+                    id,
+                    "another question stands, or this one was asked within a minute"
+                );
+            }
+        }
+        if shown.is_some() {
+            for message in words {
+                self.notices.hear(message, now, wall_ms);
+            }
+        } else if let Some(message) = words.into_iter().max_by_key(|word| word.level) {
+            account.set_toast(format!("{}: {}", Route::Sim.word(), message.text));
+        }
+        if let Some((asked, day)) = ended {
+            self.lock_question_ended(&asked, Reply::None, &day);
+        }
+    }
+
+    /// The trader answers `reply` to the question `id` on this chart: a yes does at
+    /// once what the question says, on the simulator, and no answer sends an order.
+    ///
+    /// # Errors
+    ///
+    /// No such question stands, or the day cannot be locked; nothing changed then.
+    pub fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
+        let symbol = self.core().symbol().to_owned();
+        let Some((asked, day)) = self.notices.take_question(id, &symbol) else {
+            return Err(PaperError::refused(format!(
+                "no lock asks '{id}' on this chart now"
+            )));
+        };
+        let at = RouteAsset {
+            route: Route::Sim,
+            ..self.core().lock_at()
+        };
+        let done = match reply {
+            Reply::Yes => day.tighten(at, asked.on_yes),
+            Reply::No | Reply::None => Ok(()),
+        };
+        let reply = if done.is_ok() { reply } else { Reply::None };
+        self.lock_question_ended(&asked, reply, &day);
+        done
+    }
+
+    fn lock_question_ended(&self, asked: &YesNo, reply: Reply, day: &LockHandle) {
+        tracing::info!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "LOCK_QUESTION_ANSWERED",
+            lock = asked.by,
+            id = asked.id,
+            answer = reply.id(),
+            on_yes = %asked.on_yes,
+            "a lock script's question ended"
+        );
+        if let Some(locks) = &self.locks {
+            locks.replied(asked, reply, day);
+        }
+    }
+
+    /// Have a lock ask `asks` now, for a test of what paints it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn ask_on_strip(&mut self, asks: YesNo, now: Instant) -> bool {
+        self.notices.ask(asks, now)
+    }
+
+    /// Have the strip say that a lock script refused, in the words `text`, for a
+    /// test of what paints it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn say_on_strip(&mut self, text: &str, now: Instant) {
+        let message = Message {
+            from: SCRIPT_LOCK.name,
+            text: text.to_owned(),
+            level: Level::Block,
+        };
+        self.notices.hear(message, now, 0);
     }
 
     /// The words of [`Self::take_notice`] alone, for a test.

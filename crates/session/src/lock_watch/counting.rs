@@ -13,19 +13,27 @@
 //!   something else. One lock's failure takes no time from another's answer.
 //! - **Two lists.** The wanted one is the trader's; the one in force is a day's
 //!   ([`day`]), and an order is judged by the second. A lock added counts at
-//!   once. One taken off, or with another text or other inputs, stays as it was
-//!   until the day's next session date, unless the trading lock still takes an
+//!   once. One taken off or with another text stays as it was until the day's
+//!   next session date, unless the trading lock still takes an edit today; of the
+//!   values set after such a text, the tighter ones reach the one in force.
+//! - **An input that is tightened counts at once, on any day.** One that is
+//!   loosened, or does not say which way is looser, waits for the next session
+//!   date: an agent's always, the trader's unless the trading lock still takes an
 //!   edit today.
 //! - **Each trading lock's day has a list of its own**: the live one, shared by
 //!   every chart, and one for each recording, which starts from what is wanted.
 //!   While an agent's change waits on the live day, a recording takes the live
-//!   list, as it does the trading lock's rules. A recording's day refuses no
-//!   change, so to stay within [`super::saved::MAX_WATCHED`] it lets the ones taken off go early.
+//!   list, as it does the trading lock's rules, and what an agent loosened waits
+//!   there too. A recording's day refuses no change, so to stay within
+//!   [`super::saved::MAX_WATCHED`] it lets the ones taken off go early.
 //! - **What stands against any entry** ([`standing`]) is asked apart, for the
 //!   chart in view, and no order goes by it.
 //! - Nothing here waits for an engine to load: a load is begun ahead, after each
 //!   order and when a lock is switched on, and an order waits for what is left of
 //!   it within its own limit.
+//! - **A question** beside the sentence that stands goes to the trader with it. The
+//!   answer changes nothing here: the lock it was given to reads it in the next
+//!   question, for the rest of that day while Quantick runs.
 //! - Every order asked about is kept with its question, its answers and what
 //!   became of it, until [`CountingLocks::take_decided`].
 //!
@@ -42,25 +50,22 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quantick_indicators::InputValue;
-use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclaration};
+use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclaration, LockReply};
 use quantick_indicators::script_runtime::ScriptRuntime;
-use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason, Rule};
+use quantick_paper::account::SCRIPT_LOCK;
+use quantick_paper::plugin_api::notices::YesNo;
+use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason};
 use quantick_paper::trading_lock::{EditDay, LockHandle};
-use quantick_stores::watched_locks::{CountsToday, SavedLock};
+use quantick_stores::watched_locks::{AgentInput, CountsToday, SavedLock};
 use rust_decimal::Decimal;
 
+use super::inputs::{InputChange, LockInputs, renamed};
 use super::saved::LOST_LIST;
-use super::{LATE, NOT_RUN};
+use super::{LATE, NOT_ASKED, NOT_RUN, no_asset};
 pub use chart::ChartLocks;
-use day::DayList;
+use day::{DayList, Held};
 use standing::Standing;
 pub use standing::StandingAnswer;
-
-/// The rule a counting lock's word stands on.
-pub const SCRIPT_LOCK: Rule = Rule {
-    id: "script_lock",
-    name: "lock script",
-};
 
 /// One counting lock: the text, the inputs, and what it declares.
 #[derive(Debug, Clone)]
@@ -68,9 +73,8 @@ pub struct CountingLock {
     /// As the list keeps it.
     pub saved: SavedLock,
     pub source: Arc<str>,
-    /// Its declaration and one value per declared input, or why it does not
-    /// load.
-    pub loaded: Result<(LockDeclaration, Vec<InputValue>), JsError>,
+    /// Its declaration and its inputs' values, or why it does not load.
+    pub loaded: Result<(LockDeclaration, LockInputs), JsError>,
 }
 
 impl CountingLock {
@@ -94,6 +98,12 @@ impl CountingLock {
         (self.loaded.as_ref()).is_ok_and(|(declaration, _)| declaration.standing)
     }
 
+    /// What its inputs are for an order on `asset`, or why it cannot be asked.
+    fn inputs_on(&self, asset: Option<&str>) -> Result<Vec<InputValue>, JsError> {
+        let (declaration, inputs) = self.loaded.as_ref().map_err(Clone::clone)?;
+        inputs.on(declaration, asset).ok_or_else(no_asset)
+    }
+
     fn reads_bars(&self) -> bool {
         (self.loaded.as_ref()).is_ok_and(|(declaration, _)| !declaration.reads.is_empty())
     }
@@ -103,10 +113,14 @@ impl CountingLock {
 #[derive(Debug, Clone)]
 pub struct Counted {
     pub lock: Rc<CountingLock>,
+    /// The inputs it was asked with; `None` when it could not be.
+    pub inputs: Option<Vec<InputValue>>,
     pub answer: Result<LockAnswer, JsError>,
     /// The time from the order's question until this answer was taken; `None`
     /// when it was not asked.
     pub spent: Option<Duration>,
+    /// The answers to its earlier questions it was told.
+    pub replies: Vec<LockReply>,
 }
 
 /// One order the counting locks were asked about.
@@ -156,10 +170,31 @@ pub struct CountingLocks {
     now_ms: Cell<i64>,
 }
 
+/// A change of the list.
+#[derive(Default)]
+pub(super) struct Edit<'a> {
+    /// An agent's, not the trader's.
+    pub by_agent: bool,
+    /// The inputs it sets, and of which lock.
+    pub inputs: Option<(&'a str, &'a [InputChange])>,
+}
+
+impl Edit<'_> {
+    /// One that sets no input.
+    pub fn by(by_agent: bool) -> Self {
+        Self {
+            by_agent,
+            inputs: None,
+        }
+    }
+}
+
 struct Lists {
     wanted: Vec<Rc<CountingLock>>,
     /// The last change that waits is an agent's.
     by_agent: bool,
+    /// The inputs an agent set last, since the live date began.
+    agent: Held,
     live: DayList,
     /// The lock whose day is the live one.
     live_lock: Option<LockHandle>,
@@ -190,6 +225,7 @@ impl CountingLocks {
             lists: RefCell::new(Lists {
                 wanted: Vec::new(),
                 by_agent: false,
+                agent: Held::new(),
                 live: DayList::default(),
                 live_lock: None,
                 adopted: false,
@@ -212,6 +248,10 @@ impl CountingLocks {
         lists.live = match today {
             Some((today, locks)) => {
                 lists.by_agent = today.by_agent;
+                for input in today.agent {
+                    let of = lists.agent.entry(input.script).or_default();
+                    of.insert((input.asset, input.name));
+                }
                 DayList::kept(today.date, locks)
             }
             None => DayList::kept(String::new(), wanted.clone()),
@@ -234,23 +274,43 @@ impl CountingLocks {
 
     /// What the live day would count besides `wanted`, were that the list from
     /// now on: nothing changes yet.
-    pub(super) fn today(&self, wanted: &[Rc<CountingLock>], by_agent: bool) -> Option<CountsToday> {
+    pub(super) fn today(
+        &self,
+        wanted: &[Rc<CountingLock>],
+        edit: &Edit<'_>,
+    ) -> Option<CountsToday> {
         let lists = self.lists.borrow();
         let day = lists.live_day();
-        let locks = lists.live.after(wanted, &day);
+        let agent = lists.held_after(wanted, edit);
+        let locks = lists.live.after(wanted, &day, &agent);
         (!same(&locks, wanted)).then(|| CountsToday {
             date: day.date.unwrap_or_else(|| lists.live.date().to_owned()),
-            by_agent,
+            by_agent: edit.by_agent,
+            agent: (agent.into_iter())
+                .flat_map(|(script, inputs)| {
+                    inputs.into_iter().map(move |(asset, name)| AgentInput {
+                        script: script.clone(),
+                        asset,
+                        name,
+                    })
+                })
+                .collect(),
             locks: locks.iter().map(|lock| lock.saved.clone()).collect(),
         })
     }
 
-    /// Want `wanted` from now on, an agent's change or the trader's.
-    pub(super) fn want(&self, wanted: Vec<Rc<CountingLock>>, by_agent: bool) {
+    /// Whether the live day's session date was told in this run.
+    pub(super) fn dated(&self) -> bool {
+        self.lists.borrow().live_day().date.is_some()
+    }
+
+    /// Want `wanted` from now on, which `edit` made of the last list.
+    pub(super) fn want(&self, wanted: Vec<Rc<CountingLock>>, edit: &Edit<'_>) {
         self.changes.update(|changes| changes + 1);
         let mut lists = self.lists.borrow_mut();
+        lists.agent = lists.held_after(&wanted, edit);
         lists.wanted = wanted;
-        lists.by_agent = by_agent;
+        lists.by_agent = edit.by_agent;
         lists.follow_live();
         lists.adopted = false;
         lists.live.prepare(self.runtime);
@@ -293,7 +353,13 @@ impl CountingLocks {
             Some(&lock.saved)
         }
         let lists = self.lists.borrow();
-        of(lists.live.locks(), script) != of(lists.wanted.iter(), script)
+        match (
+            of(lists.live.locks(), script),
+            of(lists.wanted.iter(), script),
+        ) {
+            (Some(live), Some(wanted)) => !live.same(wanted),
+            (live, wanted) => live.is_some() || wanted.is_some(),
+        }
     }
 
     /// Every lock wanted or in force on the live day.
@@ -352,8 +418,41 @@ impl Lists {
     fn follow_live(&mut self) {
         let waited = self.waits();
         let day = self.live_day();
-        self.live.follow(&self.wanted, &day);
+        if self.live.ends(&day) {
+            self.agent.clear();
+        }
+        self.live.follow(&self.wanted, &day, &self.agent);
         self.adopted |= waited && !self.waits();
+    }
+
+    /// The inputs an agent set last, once `edit` made `wanted` the list. What the
+    /// trader sets is his again, and one of a lock that no longer counts is
+    /// forgotten. Each goes by the name `wanted`'s text gives it.
+    fn held_after(&self, wanted: &[Rc<CountingLock>], edit: &Edit<'_>) -> Held {
+        let mut held = self.agent.clone();
+        for lock in wanted {
+            if let Some(inputs) = held.get_mut(&lock.saved.script)
+                && let Ok((declaration, _)) = &lock.loaded
+            {
+                let named = std::mem::take(inputs).into_iter();
+                inputs.extend(named.map(|(asset, name)| (asset, renamed(declaration, &name))));
+            }
+        }
+        if let Some((script, changes)) = edit.inputs {
+            let of = held.entry(script.to_owned()).or_default();
+            for change in changes {
+                let input = (change.asset.clone(), change.name.clone());
+                if edit.by_agent {
+                    of.insert(input);
+                } else {
+                    of.remove(&input);
+                }
+            }
+        }
+        held.retain(|script, inputs| {
+            !inputs.is_empty() && wanted.iter().any(|lock| lock.saved.script == *script)
+        });
+        held
     }
 
     /// The list a recording's day starts with.
@@ -361,22 +460,23 @@ impl Lists {
         if self.by_agent && self.waits() {
             self.live.locks().cloned().collect()
         } else {
-            self.wanted.clone()
+            self.live.holding(&self.wanted, &self.agent)
         }
     }
 }
 
 /// Whether two lists count the same locks, in whatever order.
 fn same(one: &[Rc<CountingLock>], other: &[Rc<CountingLock>]) -> bool {
-    let held = |lock: &Rc<CountingLock>| other.iter().any(|other| other.saved == lock.saved);
+    let held = |lock: &Rc<CountingLock>| other.iter().any(|other| other.saved.same(&lock.saved));
     one.len() == other.len() && one.iter().all(held)
 }
 
 /// What the answers come to together on `ask`.
 fn strictest(locks: &[Counted], ask: Ask) -> Answer {
-    let say = |sentence| Reason {
+    let say = |sentence, question| Reason {
         rule: SCRIPT_LOCK,
         sentence,
+        question,
     };
     let entry = match ask {
         Ask::Entry(entry) => Some(entry),
@@ -385,37 +485,55 @@ fn strictest(locks: &[Counted], ask: Ask) -> Answer {
     let refused = locks.iter().find_map(|counted| {
         let name = counted.lock.name();
         match &counted.answer {
-            Ok(LockAnswer::Refuse(why)) => Some(format!("{name}: {why}")),
+            Ok(LockAnswer::Refuse(why, asks)) => {
+                Some((format!("{name}: {why}"), asked(counted, asks.as_deref())))
+            }
             _ => None,
         }
     });
     let failed = || {
         (locks.iter()).find_map(|counted| {
             let fault = counted.answer.as_ref().err()?;
-            Some(no_answer(counted.lock.name(), fault, entry.is_some()))
+            let why = no_answer(counted.lock.name(), fault, entry.is_some());
+            Some((why, None))
         })
     };
-    if let Some(sentence) = refused.or_else(failed) {
-        return Answer::Refuse(say(sentence));
+    if let Some((sentence, asks)) = refused.or_else(failed) {
+        return Answer::Refuse(say(sentence, asks));
     }
     if let Some(entry) = entry
         && let Some((to, note)) = smallest_trim(locks, &entry)
     {
         return Answer::Trim {
             to,
-            note: say(note),
+            note: say(note, None),
         };
     }
     let warnings = locks.iter().filter_map(|counted| match &counted.answer {
-        Ok(LockAnswer::Warn(why)) => Some(format!("{}: {why}", counted.lock.name())),
+        Ok(LockAnswer::Warn(why, asks)) => Some((
+            format!("{}: {why}", counted.lock.name()),
+            asked(counted, asks.as_deref()),
+        )),
         _ => None,
     });
-    let warnings: Vec<_> = warnings.collect();
+    let (warnings, asks): (Vec<_>, Vec<_>) = warnings.unzip();
     if warnings.is_empty() {
         Answer::Pass
     } else {
-        Answer::Warn(say(warnings.join("; ")))
+        // One question at a time: the first lock's that asks.
+        let first = asks.into_iter().flatten().next();
+        Answer::Warn(say(warnings.join("; "), first))
     }
+}
+
+/// The question of the lock that `counted` is, in its name.
+fn asked(counted: &Counted, asks: Option<&YesNo>) -> Option<Box<YesNo>> {
+    asks.map(|asks| {
+        Box::new(YesNo {
+            by: counted.lock.saved.script.clone(),
+            ..asks.clone()
+        })
+    })
 }
 
 /// The smallest size a lock trims `entry` to, never below the part that only
@@ -433,7 +551,7 @@ fn smallest_trim(locks: &[Counted], entry: &Entry) -> Option<(Decimal, String)> 
 
 /// Why `name`, which gave no answer, refuses, and the way back.
 fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
-    let passing = [LATE, NOT_RUN].contains(&fault.code);
+    let passing = [LATE, NOT_RUN, NOT_ASKED].contains(&fault.code);
     let wrong = if fault.code == LATE {
         "did not answer in time".to_owned()
     } else {

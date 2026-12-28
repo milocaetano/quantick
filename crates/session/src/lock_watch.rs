@@ -37,6 +37,7 @@
 pub mod bars;
 pub mod counting;
 pub mod facts;
+pub mod inputs;
 pub mod saved;
 
 use std::collections::VecDeque;
@@ -44,7 +45,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quantick_chart::state::ChartState;
-use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{
     Detached, JsError, LockAnswer, LockAsk, LockDeclaration, LockScript, Missing, QUESTION_LIMIT,
     ask_together,
@@ -55,6 +55,7 @@ use quantick_paper::route::Route;
 
 use bars::Prints;
 use counting::{Decided, Outcome};
+use inputs::LockInputs;
 
 /// The answers kept; the oldest goes first.
 pub const ANSWERS_KEPT: usize = 256;
@@ -119,8 +120,7 @@ pub struct WatchedLock {
     pub script: String,
     pub source: Arc<str>,
     pub declaration: LockDeclaration,
-    /// One value per declared input, in order.
-    pub inputs: Vec<InputValue>,
+    pub inputs: LockInputs,
     /// Time-outs in a row; [`MAX_TIMEOUTS`] of them and it is no longer asked.
     pub timeouts: u32,
     /// Orders on the simulator are asked about before they go, not here.
@@ -213,9 +213,7 @@ impl LockWatch {
         Ok(WatchedLock {
             script: script.to_owned(),
             source: source.into(),
-            inputs: (declaration.inputs.iter())
-                .map(quantick_indicators::InputSpec::default_value)
-                .collect(),
+            inputs: LockInputs::defaults(&declaration),
             declaration,
             timeouts: 0,
             counts: false,
@@ -232,14 +230,6 @@ impl LockWatch {
             self.locks[at] = lock;
         }
         &self.locks[at]
-    }
-
-    /// Ask `script` with `inputs` from the next job on; `None` when it is not
-    /// watched.
-    fn set_inputs(&mut self, script: &str, inputs: Vec<InputValue>) -> Option<&WatchedLock> {
-        let at = self.at(script)?;
-        self.locks[at].inputs = inputs;
-        Some(&self.locks[at])
     }
 
     /// Stop watching `script`; whether it was watched. Its answers stay.
@@ -421,7 +411,16 @@ fn judge(
                 answered.ask.bars.insert(read.timeframe.clone(), bars);
             }
             answered.missing = facts::missing(&answered.ask);
-            if let Err(fault) = ready(runtime, lock, script) {
+            let asset = asked.ask.asset.as_deref().ok();
+            let inputs = lock
+                .inputs
+                .on(&lock.declaration, asset)
+                .ok_or_else(no_asset);
+            let put = inputs.and_then(|inputs| {
+                ready(runtime, lock, script)?.set_inputs(&inputs);
+                Ok(())
+            });
+            if let Err(fault) = put {
                 answered.answer = Err(fault);
                 *script = None;
             }
@@ -448,18 +447,26 @@ fn judge(
 }
 
 /// Have `lock` in `script`, loaded and waiting for its next question.
-fn ready(
+fn ready<'a>(
     runtime: &'static dyn ScriptRuntime,
     lock: &WatchedLock,
-    script: &mut Option<LockScript>,
-) -> Result<(), JsError> {
+    script: &'a mut Option<LockScript>,
+) -> Result<&'a mut LockScript, JsError> {
     match script {
-        Some(loaded) => loaded.prepare(),
-        None => {
-            let loaded = script.insert(LockScript::load(runtime, &lock.source)?);
-            loaded.set_inputs(&lock.inputs);
-            Ok(())
+        Some(loaded) => {
+            loaded.prepare()?;
+            Ok(loaded)
         }
+        None => Ok(script.insert(LockScript::load(runtime, &lock.source)?)),
+    }
+}
+
+/// Why a lock with values by asset is not asked while the asset is not known.
+fn no_asset() -> JsError {
+    JsError {
+        code: NOT_ASKED,
+        line: None,
+        message: "the chart has named no asset yet, and it has values by asset".to_owned(),
     }
 }
 
@@ -500,9 +507,9 @@ fn log(answered: &Answered) {
     } = answered;
     let (answer, words) = match answer {
         Ok(LockAnswer::Nothing) => ("nothing", String::new()),
-        Ok(LockAnswer::Warn(why)) => ("warn", why.clone()),
+        Ok(LockAnswer::Warn(why, _)) => ("warn", why.clone()),
         Ok(LockAnswer::Trim { quantity, reason }) => ("trim", format!("to {quantity}: {reason}")),
-        Ok(LockAnswer::Refuse(why)) => ("refuse", why.clone()),
+        Ok(LockAnswer::Refuse(why, _)) => ("refuse", why.clone()),
         Err(fault) => ("fault", fault.to_string()),
     };
     let missing: Vec<&str> = missing.iter().map(|(name, _)| name.as_str()).collect();

@@ -17,14 +17,17 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use quantick_chart::state::ChartState;
-use quantick_indicators::javascript::{JsError, LockAsk, Missing, QUESTION_LIMIT, ask_together};
+use quantick_indicators::javascript::{
+    JsError, LockAsk, LockReply, Missing, QUESTION_LIMIT, ask_together,
+};
 use quantick_paper::account::{Became, LockQuestion, OrderLocks};
+use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::plugin_api::{Answer, Failure, Question, Route};
 use quantick_paper::trading_lock::LockHandle;
 use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
 
-use super::day::{DayList, InForce};
+use super::day::{DayList, Held, InForce, Replies};
 use super::standing::{About, StandingAnswer};
 use super::{Counted, CountingLock, CountingLocks, Decided, Lists, Outcome, strictest};
 use crate::lock_watch::bars::Prints;
@@ -165,7 +168,7 @@ impl ChartLocks {
         recordings.push(entry);
         let (_, list) = &mut recordings[at];
         let wanted = lists.for_recordings();
-        list.follow(&wanted, &day.edit_day());
+        list.follow(&wanted, &day.edit_day(), &Held::new());
         list.make_room(&wanted, MAX_WATCHED);
         with(list)
     }
@@ -219,10 +222,11 @@ impl ChartLocks {
     /// order; `None`, no lock is asked about this chart's orders.
     pub fn look(&self, day: &LockHandle, question: impl FnOnce() -> Option<LockQuestion>) {
         let lists = self.all.lists.borrow();
-        let asked = |list: &DayList| -> Vec<_> {
-            list.locks().filter(|lock| lock.stands()).cloned().collect()
+        let asked = |list: &DayList| -> (Vec<_>, Replies) {
+            let stands = list.locks().filter(|lock| lock.stands());
+            (stands.cloned().collect(), list.replies().clone())
         };
-        let locks = if lists.is_live(day) {
+        let (locks, replies) = if lists.is_live(day) {
             asked(&lists.live)
         } else if lists.live_lock.is_some() {
             self.on_recording(&lists, day, |list| asked(list))
@@ -233,7 +237,23 @@ impl ChartLocks {
         let facts = || Some(self.facts(question()?, day, locks.iter()));
         let (hints, now_ms) = (self.all.hints, self.all.now_ms.get());
         let mut standing = self.all.standing.borrow_mut();
-        standing.look(hints, self.about(day), &locks, facts, now_ms);
+        standing.look(hints, self.about(day), (&locks, &replies), facts, now_ms);
+    }
+
+    /// The trader answered `asked`, a question of a lock on `day`.
+    pub fn replied(&self, asked: &YesNo, reply: Reply, day: &LockHandle) {
+        let time = (day.told_time()).map_or_else(|_| String::new(), |time| time.to_string());
+        let reply = LockReply {
+            id: asked.id.clone(),
+            reply,
+            time,
+        };
+        let mut lists = self.all.lists.borrow_mut();
+        if lists.is_live(day) {
+            lists.live.replied(&asked.by, reply);
+        } else {
+            self.on_recording(&lists, day, |list| list.replied(&asked.by, reply));
+        }
     }
 
     /// Each lock asked what stands against any entry on `day`, and what it said;
@@ -257,18 +277,29 @@ impl ChartLocks {
         let (runtime, clock) = (self.all.runtime, self.all.clock);
         let started = clock();
         list.prepare(runtime);
+        list.tell_replies();
+        let replies = list.replies().clone();
         let ask = self.facts(order.clone(), day, list.locks());
+        let asset = ask.asset.as_deref().ok();
         let mut locks: Vec<Counted> = (list.each())
-            .map(|held| Counted {
-                lock: Rc::clone(&held.lock),
-                answer: Err(held.fault.clone().unwrap_or_else(not_begun)),
-                spent: None,
+            .map(|held| {
+                let inputs = held.lock.inputs_on(asset);
+                let fault = (held.fault.clone()).or(inputs.as_ref().err().cloned());
+                let replies = replies.get(&held.lock.saved.script).cloned();
+                Counted {
+                    lock: Rc::clone(&held.lock),
+                    inputs: inputs.ok(),
+                    answer: Err(fault.unwrap_or_else(not_begun)),
+                    spent: None,
+                    replies: replies.unwrap_or_default(),
+                }
             })
             .collect();
         let before = clock().saturating_duration_since(started);
         let engines = (list.each().zip(&mut locks)).filter_map(|(held, counted)| {
             let InForce { engine, fault, .. } = held;
             let engine = engine.as_mut().filter(|_| fault.is_none())?;
+            engine.set_inputs(counted.inputs.as_ref()?);
             Some((engine, counted))
         });
         let (engines, asked): (Vec<_>, Vec<_>) = engines.unzip();

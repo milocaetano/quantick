@@ -17,6 +17,8 @@ use rust_decimal::Decimal;
 
 use crate::format::{PositionSummary, fmt_decimal, position_word};
 use crate::order_strategies::OrderStrategy;
+use crate::plugin_api::Reason;
+use crate::plugin_api::notices::{Message, YesNo};
 use crate::report::sessions::JournaledTrade;
 use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
 use quantick_engine::civil::civil_utc;
@@ -46,7 +48,7 @@ pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
 pub use lock_question::{HeldPosition, LockQuestion, MAX_LOCK_QUESTIONS, QuestionKind, Unknown};
 pub use notice::{AccountNotice, ToastKind};
-pub use order_locks::{Became, OrderLocks};
+pub use order_locks::{Became, OrderLocks, SCRIPT_LOCK};
 pub use orders::STRATEGIES_SIM_ONLY;
 pub use other_account::{EXIT_NOT_SENT, POSITION_TURNED};
 pub use quantick_trading::broker::UNCLEAR_CLOSE;
@@ -118,6 +120,11 @@ pub struct AccountResponse {
     ///
     /// One slot on purpose: a queue would change which message a trader sees.
     pub toast: Option<AccountNotice>,
+    /// What the lock scripts said, oldest first, for the strip on the chart; at
+    /// most [`lock::MAX_LOCK_WORDS`].
+    lock_words: Vec<Message>,
+    /// What they asked beside it, oldest first, as many at most.
+    lock_asks: Vec<YesNo>,
     /// A venue close attempted to change the journal since the host last asked.
     ///
     /// Raised for each Closed event journaled by [`PaperAccount::handle_events`]
@@ -322,26 +329,32 @@ impl PaperAccount {
         ticket: Bracket,
         env: &AccountEnv,
     ) -> bool {
-        self.market_events(side, reference, ticket, env).is_some()
+        self.market_events(side, reference, ticket, env).is_ok()
     }
 
-    /// [`Self::market`], answering with what the venue did: `None` when the
-    /// entry was refused before it reached the venue, the reason posted.
+    /// [`Self::market`], answering with what the venue did.
+    ///
+    /// # Errors
+    ///
+    /// The entry was refused before it reached the venue, the reason posted: a
+    /// lock's comes with it, any other is `None`.
     pub fn market_events(
         &mut self,
         side: Side,
         reference: Decimal,
         ticket: Bracket,
         env: &AccountEnv,
-    ) -> Option<Vec<VenueEvent>> {
+    ) -> Result<Vec<VenueEvent>, Option<Reason>> {
         // The same sources the aim reads, in the same order, so an armed ladder and the
         // risk per trade govern a toolbar press as much as the aim.
-        let (quantity, bracket) = self.entry_size(side, reference, ticket, env)?;
+        let Some((quantity, bracket)) = self.entry_size(side, reference, ticket, env) else {
+            return Err(None);
+        };
         let admit = match self.lock_entry(side, quantity, reference, &bracket, false) {
             Ok(admit) => admit,
             Err(refusal) => {
                 self.say_lock_refusal(&refusal);
-                return None;
+                return Err(Some(refusal));
             }
         };
         let intent = OrderIntent::market(side, admit.quantity)
@@ -349,7 +362,7 @@ impl PaperAccount {
         let events = self.venue.submit(intent);
         self.handle_events(events.clone());
         self.say_lock_note(&admit, &events);
-        Some(events)
+        Ok(events)
     }
 
     /// Feed one live print through the simulator and act on what it did.
@@ -383,6 +396,8 @@ impl PaperAccount {
         }
         let arriving = self.symbol.is_empty();
         self.symbol = symbol.to_owned();
+        self.outbox.lock_words.clear();
+        self.outbox.lock_asks.clear();
         // Hook money lands on the symbol the tab opens with: nothing names it until
         // now. Spent once; a later switch is a real switch.
         if let Some(money) = self.hook_money.take() {
@@ -599,9 +614,15 @@ impl PaperAccount {
     /// replay, and the journal's header records which; a change retargets the journal.
     /// Told at every attach: a recording gets a lock day of its own each time.
     pub fn set_session_source(&mut self, source: history::SessionSource) {
-        if self.session_source != source {
+        let changed = self.session_source != source;
+        if changed {
             self.session_source = source;
             self.journal_path = None;
+        }
+        // Another recording is another day, also of the same market.
+        if changed || source == history::SessionSource::Replay {
+            self.outbox.lock_words.clear();
+            self.outbox.lock_asks.clear();
         }
         self.renew_replay_lock();
     }

@@ -49,7 +49,7 @@ pub fn draw(
         None => Token::Warn,
     };
     let side_color = *palette.get(side);
-    egui::Area::new(egui::Id::unique("paper_position_hud"))
+    egui::Area::new(egui::Id::unique(quantick_ui_model::lock_strip::CARD_AREA))
         .fixed_pos(chart_rect.left_top() + egui::vec2(HUD_MARGIN_PX, HUD_MARGIN_PX))
         .order(egui::Order::Middle)
         .show(ctx, |ui| {

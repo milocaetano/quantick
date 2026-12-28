@@ -186,8 +186,7 @@ pub const RANK: &[Crate] = &[
     Crate::new("operability", 0, Headless, Wasm),
     Crate::new("orderbook", 0, Headless, Wasm),
     Crate::new("platform", 0, Unscanned, Native).consumed_only_by(Shell),
-    Crate::new("plugin-api", 0, Headless, Wasm)
-        .one_consumer("the one crate a built-in plugin links; its other consumers are the plugins"),
+    Crate::new("plugin-api", 0, Headless, Wasm),
     Crate::new("plugin-protocol", 0, Headless, Native),
     Crate::new("test-support", 0, DevOnly, Native),
 ];

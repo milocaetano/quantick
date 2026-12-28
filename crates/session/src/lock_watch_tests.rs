@@ -1,18 +1,22 @@
 //! The watch over an engine double: each source answers as its words say, and
 //! the detached jobs wait until the test runs them.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Side, Trade};
+use quantick_indicators::InputValue;
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits};
+use quantick_paper::trading_lock::{LockHandle, LockRules, TradingLock};
 use quantick_sources::feed_event::FeedEvent;
 use quantick_trading::OrderIntent;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
+use super::inputs::InputChange;
 use super::*;
 use crate::tab::test_support::{TestTab, tab};
 
@@ -90,6 +94,15 @@ impl Script for Lock {
     }
 }
 
+/// The change that sets `Most` to `value`, for `asset` alone when it is named.
+pub(super) fn most(value: i64, asset: Option<&str>) -> [InputChange; 1] {
+    [InputChange {
+        name: "Most".to_owned(),
+        asset: asset.map(str::to_owned),
+        value: Some(InputValue::Int(value)),
+    }]
+}
+
 impl LockWatch {
     /// Load `source` and watch it at once.
     fn watch(&mut self, script: &str, source: &str) -> Result<&WatchedLock, JsError> {
@@ -138,7 +151,16 @@ fn chart(last: u64) -> ChartState {
 
 /// `count` orders, one at a time, heard by `watch`.
 fn orders(watch: &mut LockWatch, count: usize) {
+    orders_on(watch, "LOCKX", count);
+}
+
+/// [`orders`] of a chart that trades `asset`.
+fn orders_on(watch: &mut LockWatch, asset: &str, count: usize) {
     let mut account = account(watch);
+    // The asset is kept by the account's seat at the trading lock.
+    let lock = TradingLock::new(LockRules::default(), None);
+    account.set_trading_lock(LockHandle::new(lock));
+    account.set_lock_asset(asset);
     let mut asks = LockAsks::default();
     for _ in 0..count {
         buy(&mut account);
@@ -199,10 +221,31 @@ fn a_question_sees_the_prints_before_the_order_and_none_after() {
     let asked = &tab.core.lock_asks.waiting;
     assert_eq!(asked.len(), 1);
     let answers = judge(watch.runtime, watch.clock, watch.locks(), asked);
-    let Ok(LockAnswer::Refuse(why)) = &answers[0].answer else {
+    let Ok(LockAnswer::Refuse(why, _)) = &answers[0].answer else {
         panic!("{answers:?}");
     };
     assert_eq!(why, "close \"200\" most 3");
+}
+
+#[test]
+fn each_order_is_asked_about_with_the_value_of_its_asset() {
+    let engine = Engine::new();
+    let mut watch = watch(engine);
+    watch.watch("a.js", REFUSES).expect("a lock");
+    let own = BTreeMap::from([("Most".to_owned(), InputValue::Int(9))]);
+    (watch.locks[0].inputs.assets).insert("BTC".to_owned(), own);
+    for asset in ["LOCKX", "BTC", "", "LOCKX"] {
+        orders_on(&mut watch, asset, 1);
+    }
+    watch.tick(1);
+    engine.run();
+    watch.tick(2);
+    let told = told(&watch);
+    let says = ["most 3", "most 9", "named no asset yet", "most 3"];
+    assert_eq!(told.len(), says.len());
+    for (told, says) in told.iter().zip(says) {
+        assert!(told.contains(says), "{told}");
+    }
 }
 
 #[test]
@@ -210,7 +253,7 @@ fn answers_come_in_order_with_the_inputs_set_and_never_wait_for_the_job() {
     let engine = Engine::new();
     let mut watch = watch(engine);
     watch.watch("a.js", REFUSES).expect("a lock");
-    watch.locks[0].inputs = vec![InputValue::Int(7)];
+    watch.locks[0].inputs.common = vec![InputValue::Int(7)];
     orders(&mut watch, 2);
     watch.tick(10);
     orders(&mut watch, 1);
@@ -218,7 +261,7 @@ fn answers_come_in_order_with_the_inputs_set_and_never_wait_for_the_job() {
     assert_eq!(told(&watch).len(), 0, "the job has not run");
     assert_eq!(engine.run(), 1, "one job at a time");
     watch.tick(30);
-    assert_eq!(told(&watch), [r#"Refuse("close \"109\" most 7")"#; 2]);
+    assert_eq!(told(&watch), [r#"Refuse("close \"109\" most 7", None)"#; 2]);
     assert_eq!(engine.run(), 1, "and the order that waited");
     watch.tick(40);
     let kept: Vec<_> = (watch.after(1))

@@ -11,12 +11,14 @@ use quantick_control_host::authority::TRADE_MODULE_ID;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::lock_script::{
     self as wire, ANSWERS_READ, Answer, AnswersInput, AnswersResult, Became, CountInput,
-    CountResult, InputsInput, LockFile, LockInput, StopInput, StopResult, WatchInput,
+    CountResult, InputsInput, LockFile, LockInput, StopInput, StopResult, WatchInput, WatchResult,
 };
 use quantick_control_wire::native_indicator::{Value, accepted};
-use quantick_indicators::javascript::LockAnswer;
+use quantick_indicators::Looser;
+use quantick_indicators::javascript::{LockAnswer, LockDeclaration};
 use quantick_paper::route::Actor;
 use quantick_session::lock_watch::counting::Outcome;
+use quantick_session::lock_watch::inputs::{InputChange, place};
 use quantick_session::lock_watch::saved::{WatchRefusal, WatchedLocks};
 use quantick_session::lock_watch::{ANSWERS_KEPT, Answered, MAX_TIMEOUTS, NOT_RUN, WatchedLock};
 use quantick_stores::StoreError;
@@ -91,20 +93,23 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for CountInput {
 
 impl<H: Lend<LockScripts> + ?Sized> Call<H> for WatchInput {
     type Input = Self;
-    type Answer = wire::WatchedLock;
+    type Answer = WatchResult;
     const SPEC: CallSpec = journaled(wire::WATCH, wire::WATCHED_EVENT_KIND);
 
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
-    ) -> Result<wire::WatchedLock, ControlError> {
+    ) -> Result<WatchResult, ControlError> {
         let LockDesk { locks, library } = host.lend();
         let source = load_source(library, &input.script)?;
-        let lock = (locks.watch(&input.script, &source, by_agent(cx)))
-            .map_err(refused)?
-            .clone();
-        Ok(watched(locks, &lock, LockFile::Same))
+        let (lock, dropped) =
+            (locks.watch(&input.script, &source, by_agent(cx))).map_err(refused)?;
+        let lock = lock.clone();
+        Ok(WatchResult {
+            lock: watched(locks, &lock, LockFile::Same),
+            inputs_dropped: dropped.iter().map(ToString::to_string).collect(),
+        })
     }
 }
 
@@ -152,26 +157,19 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
         let lock = (locks.watch.locks().iter())
             .find(|lock| lock.script == input.script)
             .ok_or_else(|| refused(locks.unlisted(&input.script)))?;
-        let declared = &lock.declaration.inputs;
-        let mut values = lock.inputs.clone();
-        for (name, value) in &input.values {
-            let at = (declared.iter())
-                .position(|spec| spec.name() == name)
-                .ok_or_else(|| {
-                    let names: Vec<_> = declared.iter().map(|spec| spec.name()).collect();
-                    let has = if names.is_empty() {
-                        "none".to_owned()
-                    } else {
-                        names.join("; ")
-                    };
-                    invalid(format!(
-                        "{} has no input {name}; it has {has}",
-                        input.script
-                    ))
-                })?;
-            values[at] = value.validate(&declared[at]).map_err(invalid)?;
+        let mut changes = Vec::with_capacity(input.values.len());
+        for (name, value) in input.values {
+            let at = place(&lock.declaration, &name)
+                .map_err(|refusal| invalid(format!("{}: {refusal}", input.script)))?;
+            let spec = &lock.declaration.inputs[at];
+            let value = value.map(|value| value.validate(spec)).transpose();
+            changes.push(InputChange {
+                name,
+                asset: input.asset.clone(),
+                value: value.map_err(invalid)?,
+            });
         }
-        let lock = (locks.set_inputs(&input.script, values, by_agent(cx)))
+        let lock = (locks.set_inputs(&input.script, &changes, by_agent(cx)))
             .map_err(refused)?
             .clone();
         let file = file_state(&library_of(library), &lock.script, &lock.source);
@@ -268,17 +266,36 @@ fn file_state<E>(
 }
 
 fn watched(locks: &WatchedLocks, lock: &WatchedLock, file: LockFile) -> wire::WatchedLock {
-    let inputs = lock.declaration.inputs.iter().zip(&lock.inputs);
+    let LockDeclaration {
+        inputs, details, ..
+    } = &lock.declaration;
+    let inputs = inputs.iter().zip(details).zip(&lock.inputs.common);
     wire::WatchedLock {
         script: lock.script.clone(),
         title: Some(lock.declaration.title.clone()),
         inputs: Some(
             inputs
-                .map(|(spec, value)| LockInput {
+                .map(|((spec, details), value)| LockInput {
                     name: spec.name().to_owned(),
                     title: spec.title().to_owned(),
                     value: Value::from_input(value),
                     takes: accepted(spec),
+                    unit: details.unit.clone(),
+                    hint: details.hint.clone(),
+                    looser: details.looser.map(|looser| {
+                        let way = match looser {
+                            Looser::Up => "up",
+                            Looser::Down => "down",
+                        };
+                        way.to_owned()
+                    }),
+                    assets: details.per_asset.then(|| {
+                        let own = lock.inputs.assets.iter();
+                        own.filter_map(|(asset, own)| {
+                            Some((asset.clone(), Value::from_input(own.get(spec.name())?)))
+                        })
+                        .collect()
+                    }),
                 })
                 .collect(),
         ),
@@ -297,8 +314,8 @@ fn standing(locks: &WatchedLocks, script: &str) -> Option<String> {
     let asked = locks.counting().standing();
     let (_, said) = (asked.into_iter()).find(|(lock, _)| lock.saved.script == script)?;
     Some(match said? {
-        Ok(LockAnswer::Refuse(why)) => format!("refuse: {why}"),
-        Ok(LockAnswer::Warn(why)) => format!("warn: {why}"),
+        Ok(LockAnswer::Refuse(why, _)) => format!("refuse: {why}"),
+        Ok(LockAnswer::Warn(why, _)) => format!("warn: {why}"),
         Ok(LockAnswer::Nothing | LockAnswer::Trim { .. }) => "nothing".to_owned(),
         Err(fault) => format!("fault: {fault}"),
     })

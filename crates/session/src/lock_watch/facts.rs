@@ -23,6 +23,7 @@ pub fn ask(question: LockQuestion, step: Option<Decimal>) -> LockAsk {
         kind,
         stops: stops(&question.bracket, question.admitted),
         symbol: question.symbol,
+        asset: known(question.asset),
         side: question.side,
         quantity: question.admitted,
         step: step.ok_or_else(|| Missing::new("no size step is set for this market")),

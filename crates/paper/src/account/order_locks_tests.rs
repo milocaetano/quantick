@@ -9,7 +9,7 @@ use quantick_trading::{BracketTarget, Command, EntryKind, ExitPart, OrderIntent,
 use super::super::lock_tests::{account_under, env, print};
 use super::*;
 use crate::account::{LockQuestion, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
-use crate::plugin_api::Rule;
+use crate::plugin_api::notices::{Level, Tighten, YesNo};
 use crate::scratch::ScratchDir;
 use crate::trading_lock::{LockMode, LockRules};
 
@@ -63,6 +63,7 @@ fn reason(sentence: &str) -> Reason {
             name: "stand-in",
         },
         sentence: sentence.to_owned(),
+        question: None,
     }
 }
 
@@ -666,5 +667,131 @@ fn what_stands_beside_the_trading_lock_is_only_on_the_buttons() {
         );
         assert!(matches!(account.lock_standing(), Answer::Pass));
         assert!(locks.asked.borrow().is_empty(), "no order");
+    }
+}
+
+/// `said`, by a lock script.
+fn by_script(mut said: Said) -> Said {
+    if let Ok(Answer::Refuse(said) | Answer::Warn(said) | Answer::Trim { note: said, .. }) =
+        &mut said
+    {
+        said.rule = SCRIPT_LOCK;
+    }
+    said
+}
+
+/// The strip's words since the last take.
+fn strip(account: &mut PaperAccount) -> Vec<(String, Level)> {
+    let words = account.take_lock_words().into_iter();
+    words.map(|word| (word.text, word.level)).collect()
+}
+
+#[test]
+fn a_lock_scripts_word_is_said_once_on_the_strip_and_never_as_the_toast() {
+    let warn = || Ok(Answer::Warn(reason("careful")));
+    for (said, text, level) in [
+        (refuse(), "not now", Level::Block),
+        (warn(), "careful", Level::Warn),
+    ] {
+        for (name, door) in ENTRIES.iter().chain(&LOOSER_STOPS) {
+            let dir = ScratchDir::new("order-locks-strip");
+            let mut account = long_two(&dir, LockRules::default());
+            let _ = beside(&mut account, by_script(said.clone()));
+            let _ = door(&mut account);
+            let words = strip(&mut account);
+            // A strategy tries again at every print: its refusal stays silent.
+            if name.contains("strategy") && level == Level::Block {
+                assert!(words.is_empty(), "{name}: {words:?}");
+            } else {
+                assert_eq!(words, [(text.to_owned(), level)], "{name}");
+            }
+            let toast = account.take_toast().unwrap_or_default();
+            assert!(!toast.contains(text), "{name}: {toast}");
+        }
+    }
+}
+
+#[test]
+fn a_toasting_door_leaves_a_scripts_refusal_to_the_strip() {
+    let dir = ScratchDir::new("order-locks-strip-doors");
+    let mut account = long_two(&dir, LockRules::default());
+    let _ = beside(&mut account, by_script(refuse()));
+    account.reverse_position(Bracket::none());
+    let _ = account.place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    let once = ("not now".to_owned(), Level::Block);
+    assert_eq!(strip(&mut account), [once.clone(), once]);
+    assert_eq!(account.take_toast(), None);
+}
+
+#[test]
+fn a_scripts_trim_leaves_the_fill_its_toast_and_is_dropped_with_a_rejected_order() {
+    let dir = ScratchDir::new("order-locks-strip-trim");
+    let mut account = long_two(&dir, LockRules::default());
+    let _ = beside(&mut account, by_script(trim(1)));
+    let two = || OrderIntent::market(Side::Buy, Decimal::TWO);
+    account.try_place_intent(two()).expect("one goes");
+    assert_eq!(strip(&mut account), [("only 1".to_owned(), Level::Info)]);
+    account.on_trade(&print(2, 100));
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(!toast.is_empty() && !toast.contains("only 1"), "{toast}");
+    // A buy limit above the market is on the wrong side.
+    let wrong = OrderIntent::limit(Side::Buy, Decimal::TWO, Decimal::from(200));
+    let events = account.try_place_intent(wrong).expect("the venue answers");
+    assert!(matches!(events[..], [VenueEvent::Rejected(_)]));
+    assert!(strip(&mut account).is_empty());
+    assert!(account.take_toast().is_some(), "the venue's reason");
+}
+
+#[test]
+fn a_word_of_both_locks_is_the_scripts_and_the_oldest_of_many_goes_first() {
+    let dir = ScratchDir::new("order-locks-strip-both");
+    let mut rules = LockRules::default();
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::TEN;
+    rules.mode = LockMode::Warn;
+    let (mut account, _) = account_under(&dir, rules);
+    let _ = beside(&mut account, by_script(trim(1)));
+    let two = OrderIntent::market(Side::Buy, Decimal::TWO).with_bracket(stopped(80));
+    account.try_place_intent(two).expect("it only warns");
+    let words = strip(&mut account);
+    assert!(words[0].0.starts_with("only 1; "), "{words:?}");
+    assert_eq!(words[0].1, Level::Warn, "the stronger of the two");
+    let _ = beside(&mut account, by_script(refuse()));
+    for quantity in 1..=9 {
+        let buy = OrderIntent::market(Side::Buy, Decimal::from(quantity));
+        assert!(account.try_place_intent(buy).is_err());
+    }
+    assert_eq!(strip(&mut account).len(), 8);
+}
+
+#[test]
+fn what_a_lock_script_said_of_the_market_before_is_not_said_on_the_next() {
+    use crate::report::SessionSource::{Live, Replay};
+    let asks = YesNo {
+        by: "risk.js".to_owned(),
+        id: "pause".to_owned(),
+        text: "Pause?".to_owned(),
+        seconds: 10,
+        yes: "Pause".to_owned(),
+        no: "Not now".to_owned(),
+        on_yes: Tighten::LockDay,
+    };
+    for (before, after) in [(Live, None), (Live, Some(Replay)), (Replay, Some(Replay))] {
+        let dir = ScratchDir::new("order-locks-moved-on");
+        let mut account = long_two(&dir, LockRules::default());
+        account.set_session_source(before);
+        let mut said = by_script(refuse());
+        if let Ok(Answer::Refuse(why)) = &mut said {
+            why.question = Some(Box::new(asks.clone()));
+        }
+        let _ = beside(&mut account, said);
+        let _ = ENTRIES[0].1(&mut account);
+        assert_eq!(account.outbox.lock_asks.len(), 1);
+        match after {
+            Some(source) => account.set_session_source(source),
+            None => _ = account.set_symbol("OTHER"),
+        }
+        assert!(strip(&mut account).is_empty());
+        assert!(account.take_lock_asks().is_empty());
     }
 }

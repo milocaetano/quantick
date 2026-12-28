@@ -85,8 +85,7 @@ impl PaperAccount {
     /// open is the close it still is.
     pub fn reverse_position(&mut self, bracket: Bracket) {
         if let Err(refusal) = self.try_reverse_position(bracket) {
-            let word = self.route_kind().word();
-            self.set_toast(format!("{word}: {}", refusal.sentence()));
+            self.toast_refusal(&refusal);
         }
     }
 
@@ -120,6 +119,7 @@ impl PaperAccount {
         let whole = position.quantity.saturating_add(position.quantity);
         let mark = self.venue.mark_price().unwrap_or_default();
         let admit = (self.lock_entry(side, whole, mark, &bracket, false))
+            .inspect_err(|refusal| self.strip_refusal(refusal))
             .map_err(super::EntryRefusal::Lock)?;
         let opens = admit.quantity - position.quantity;
         if opens <= Decimal::ZERO {
@@ -150,8 +150,7 @@ impl PaperAccount {
             Err(refusal) => {
                 // Nothing is fabricated onto the venue's event stream: the lock is
                 // this application's policy, not a fact the venue reported.
-                let word = self.route_kind().word();
-                self.set_toast(format!("{word}: {}", refusal.sentence()));
+                self.toast_refusal(&refusal);
                 Vec::new()
             }
         }
@@ -181,6 +180,7 @@ impl PaperAccount {
                 &intent.bracket,
                 intent.flat_only,
             )
+            .inspect_err(|refusal| self.strip_refusal(refusal))
             .map_err(super::EntryRefusal::Lock)?;
         intent.quantity = admit.quantity;
         intent.bracket = admit.protection(intent.side, &intent.bracket);
@@ -203,7 +203,8 @@ impl PaperAccount {
         id: OrderId,
         bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, Reason> {
-        let admit = self.lock_rebracket(id, &bracket)?;
+        let admit = (self.lock_rebracket(id, &bracket))
+            .inspect_err(|refusal| self.strip_refusal(refusal))?;
         let events =
             (self.venue).act(|venue| venue.amend_bracket(BracketTarget::Order(id), bracket));
         self.handle_events(events.clone());
@@ -224,7 +225,8 @@ impl PaperAccount {
         stop_loss: Option<Decimal>,
         take_profit: Option<Decimal>,
     ) -> Result<Vec<VenueEvent>, Reason> {
-        let admit = self.lock_position_stop(&Bracket::whole(stop_loss, take_profit))?;
+        let admit = (self.lock_position_stop(&Bracket::whole(stop_loss, take_profit)))
+            .inspect_err(|refusal| self.strip_refusal(refusal))?;
         let events = self.dispatch(Command::SetBracket {
             stop_loss,
             take_profit,
@@ -236,7 +238,7 @@ impl PaperAccount {
 
     /// A chart gesture's bracket for `owner`, asking the lock as
     /// [`Self::set_order_bracket`] or [`Self::set_position_bracket`] does;
-    /// a refusal is toasted and nothing is sent.
+    /// a refusal is said and nothing is sent.
     fn send_bracket(&mut self, owner: BracketTarget, bracket: Bracket) {
         let judged = match owner {
             BracketTarget::Order(id) => self.lock_rebracket(id, &bracket),
@@ -482,7 +484,11 @@ impl PaperAccount {
             self.note_repriced(id, &events);
         }
         self.handle_events(events.clone());
-        if let Some(admit) = admit {
+        if let Some(mut admit) = admit {
+            // Nobody pressed anything: a strategy's order asks the trader nothing.
+            if let Some(note) = &mut admit.note {
+                note.question = None;
+            }
             self.say_edit_note(&admit, &events);
         }
         events

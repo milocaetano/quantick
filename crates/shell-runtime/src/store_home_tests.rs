@@ -41,3 +41,19 @@ fn only_a_newer_file_is_dealt_with() {
         );
     }
 }
+
+/// The shipped home is `<documents>/Quantick/<file>`.
+#[test]
+fn the_paper_files_ship_on_the_documents_shelf() {
+    use quantick_paper::trading_lock::store::{DAY_FILE, RULES_FILE};
+    for file in [STATE_FILE, RULES_FILE, DAY_FILE] {
+        assert_eq!(
+            quantick_stores::home::resolve_in(crate::paper_home::shelf_dir(), file),
+            quantick_platform::folders::documents_dir().map_or_else(
+                || std::path::PathBuf::from(file),
+                |documents| documents.join("Quantick").join(file)
+            ),
+            "{file}"
+        );
+    }
+}

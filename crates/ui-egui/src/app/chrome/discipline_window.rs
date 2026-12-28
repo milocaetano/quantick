@@ -5,6 +5,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_paper::error::PaperError;
+use quantick_paper::plugin_api::notices::Reply;
 use quantick_paper::plugin_api::top_bar::Tone;
 use quantick_paper::route::Actor;
 use quantick_paper::trading_lock::Preset;
@@ -67,6 +68,27 @@ pub(in crate::app) fn settle(window: &mut QuantickApp, ctx: &egui::Context) {
     }
 }
 
+/// The trader pressed a button of the strip's `question`: `plugin.notice.answer`.
+pub(in crate::app) fn answer(window: &mut QuantickApp, question: &str, yes: bool) {
+    let refused = if signs(window) {
+        let call = quantick_control_handlers::plugin_notice::answer(question, yes);
+        window.as_window().invoke(call).err().map(|why| why.message)
+    } else {
+        let reply = if yes { Reply::Yes } else { Reply::No };
+        let answered = (window.active_tab_mut().paper).answer_lock_question(question, reply);
+        answered.err().map(|why| why.to_string())
+    };
+    if let Some(why) = refused {
+        notify::toast(window.as_window(), why);
+    }
+}
+
+/// Whether there is a control access to send a call of the hand's through.
+fn signs(window: &mut QuantickApp) -> bool {
+    let access = window.gateway_slot().as_ref();
+    access.is_some_and(|access| access.seat().identity().is_some())
+}
+
 /// Send `call` as the trader's hand. Only a window with no control access to
 /// send it through runs `by_hand` on the lock instead: a refusal is final.
 /// That way leaves no journal row, for the journal and the name it signs
@@ -76,8 +98,7 @@ fn send(
     call: Invoke,
     by_hand: impl FnOnce() -> Result<(), PaperError>,
 ) -> Result<(), ModelError> {
-    let access = window.gateway_slot().as_ref();
-    if access.is_some_and(|access| access.seat().identity().is_some()) {
+    if signs(window) {
         let answer = window.as_window().invoke(call);
         return answer
             .map(drop)
@@ -94,7 +115,7 @@ fn unreadable(window: &mut QuantickApp, ctx: &egui::Context) {
         *refused = None;
         return;
     };
-    let area = egui::Area::new(egui::Id::unique("lock-unreadable"));
+    let area = egui::Area::new(egui::Id::unique(quantick_ui_model::lock_strip::BANNER_AREA));
     let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, BANNER_TOP]);
     let shown = area.show(ctx, |ui| banner_body(ui, &banner, refused.as_deref()));
     let [restore, settings] = shown.inner;

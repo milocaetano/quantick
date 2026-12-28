@@ -7,12 +7,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Bar, Side};
-use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{
     AskKind, BarsRead, DAY_CLOSES, JS_LOCK, JsError, JsIndicator, JsScript, LOCK_TEMPLATE,
     LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockOrder, LockPosition, LockScript,
     LockStop, Missing, Samples,
 };
+use quantick_indicators::{InputDetails, InputSpec, InputValue, Looser};
 use quantick_shell_runtime::scripts::script_runtime;
 use quantick_strategy::script::Script;
 use rust_decimal::Decimal;
@@ -82,6 +82,7 @@ fn buy(quantity: i64, away: i64) -> LockAsk {
     LockAsk {
         kind: AskKind::Entry,
         symbol: "WINZ26".to_owned(),
+        asset: Ok("WIN".to_owned()),
         side: Side::Buy,
         quantity: points(quantity),
         step: Ok(Decimal::ONE),
@@ -145,9 +146,9 @@ fn with_candles(question: LockAsk, candles: Vec<LockBar>) -> LockAsk {
 fn told(answer: Result<LockAnswer, JsError>) -> String {
     match answer {
         Ok(LockAnswer::Nothing) => "nothing".to_owned(),
-        Ok(LockAnswer::Warn(why)) => format!("warn: {why}"),
+        Ok(LockAnswer::Warn(why, _)) => format!("warn: {why}"),
         Ok(LockAnswer::Trim { quantity, reason }) => format!("trim {quantity}: {reason}"),
-        Ok(LockAnswer::Refuse(why)) => format!("refuse: {why}"),
+        Ok(LockAnswer::Refuse(why, _)) => format!("refuse: {why}"),
         Err(error) => format!("fault {error}"),
     }
 }
@@ -369,7 +370,7 @@ fn the_candle_risk_lock_answers_its_table() {
     ]);
     assert_eq!(told(lock.ask(&buy(1, 60))), "nothing", "the inputs set");
     assert!(
-        matches!(lock.ask(&buy(1, 61)), Ok(LockAnswer::Refuse(_))),
+        matches!(lock.ask(&buy(1, 61)), Ok(LockAnswer::Refuse(..))),
         "past the inputs set"
     );
 }
@@ -710,10 +711,14 @@ fn a_misspelt_field_stops_a_lock_and_names_the_nearest() {
         (
             "ask.quantiy > 5",
             &known,
-            "ask has no `quantiy`: the nearest name is `quantity`; it has bars, clock, closing",
+            "ask has no `quantiy`: the nearest name is `quantity`; it has answers, bars, clock, closing",
         ),
         ("ask.Side === 'buy'", &known, "nearest name is `side`"),
-        ("ask.colour", &known, "ask has no `colour`; it has bars"),
+        (
+            "ask.colour",
+            &known,
+            "ask has no `colour`; it has answers, bars",
+        ),
         (
             "ask.position?.qantity > 5",
             &known,
@@ -1117,6 +1122,61 @@ fn a_lock_that_does_not_load_says_why() {
             "JS_THROWN",
             "a lock has no `close` of its own",
         ),
+        (
+            "lock('x', {}, () => {}); input.int('n', 1, { key: 'a b' });",
+            "JS_THROWN",
+            "key must be 1 to 40 letters",
+        ),
+        (
+            "lock('x', {}, () => {}); input.int('n', 1, { key: null });",
+            "JS_THROWN",
+            "key must be 1 to 40 letters",
+        ),
+        (
+            "lock('x', {}, () => {}); input.int('a', 1); input.color('c', '#ff0000', { key: 'a' });",
+            "JS_THROWN",
+            "two inputs share the key a",
+        ),
+        (
+            "indicator('x'); input.bool('b', true, { key: 'a' });",
+            "JS_THROWN",
+            "`key` is not an option; it takes none here",
+        ),
+        (
+            "lock('x', {}, () => {}); input.int('n', 1, { key: 'a' }); input.int('m', 1, { key: 'a' });",
+            "JS_THROWN",
+            "two inputs share the key a",
+        ),
+        (
+            "lock('x', {}, () => {}); input.int('n', 1, { looser: 'higher' });",
+            "JS_THROWN",
+            "looser must be \"up\" or \"down\"",
+        ),
+        (
+            "lock('x', {}, () => {}); input.string('s', 'a', { looser: 'up' });",
+            "JS_THROWN",
+            "`looser` is not an option; use key, hint, perAsset",
+        ),
+        (
+            "lock('x', {}, () => {}); input.bool('b', true, { unit: 'pts' });",
+            "JS_THROWN",
+            "`unit` is not an option",
+        ),
+        (
+            "lock('x', {}, () => {}); input.float('f', 1, { unit: '' });",
+            "JS_THROWN",
+            "unit must be a text of 1 to 12 characters",
+        ),
+        (
+            "lock('x', {}, () => {}); input.float('f', 1, { hint: 5 });",
+            "JS_THROWN",
+            "hint must be a text of 1 to 200",
+        ),
+        (
+            "lock('x', {}, () => {}); input.float('f', 1, { perAsset: 'yes' });",
+            "JS_THROWN",
+            "perAsset must be true or false",
+        ),
         ("lock('x', {}, async () => {});", "JS_SYNTAX", "`async`"),
     ];
     for (source, code, words) in rows {
@@ -1202,6 +1262,53 @@ fn long_faults_are_cut_and_an_input_that_is_no_number_stops_a_lock() {
     lock.set_inputs(&[InputValue::Float(f64::NAN)]);
     let error = lock.ask(&buy(1, 100)).expect_err("no number");
     assert!(error.message.contains("not a finite number"), "{error}");
+}
+
+/// What an input says of itself is read, and its value goes by its key.
+#[test]
+fn an_input_is_read_by_its_key_and_says_what_it_is() {
+    let mut lock = load(
+        r#"lock("x", {}, () => ({ refuse: `${most} ${from} ${on} ${plain}` }));
+const most = input.float("Most points", 5, { key: "most", unit: "pts", hint: "From the candle.", looser: "up", perAsset: true });
+const from = input.time("From", "09:00", { key: "from", looser: "down" });
+const on = input.bool("On", true, { looser: "down" });
+const plain = input.string("Plain", "a");"#,
+    );
+    let declared = lock.declaration();
+    let names: Vec<_> = declared.inputs.iter().map(InputSpec::name).collect();
+    assert_eq!(names, ["most", "from", "On", "Plain"]);
+    assert_eq!(declared.inputs[0].title(), "Most points");
+    let said = |unit: Option<&str>, hint: Option<&str>, looser, per_asset| InputDetails {
+        unit: unit.map(str::to_owned),
+        hint: hint.map(str::to_owned),
+        looser,
+        per_asset,
+    };
+    assert_eq!(
+        declared.details,
+        [
+            said(
+                Some("pts"),
+                Some("From the candle."),
+                Some(Looser::Up),
+                true
+            ),
+            said(None, None, Some(Looser::Down), false),
+            said(None, None, Some(Looser::Down), false),
+            said(None, None, None, false),
+        ]
+    );
+    lock.set_inputs(&[
+        InputValue::Float(7.5),
+        InputValue::Str("10:00".to_owned()),
+        InputValue::Bool(false),
+        InputValue::Str("b".to_owned()),
+    ]);
+    assert_eq!(told(lock.ask(&buy(1, 100))), "refuse: 7.5 10:00 false b");
+    // Their values go by position, so a key would promise what it does not do.
+    let chart = "indicator('x'); plot(input.int('n', 1, { key: 'n' }), 'p');";
+    let error = JsScript::load(script_runtime(), chart).err().expect("none");
+    assert!(error.message.contains("`key` is not an option"), "{error}");
 }
 
 /// Charts, alarms, strategies and the editor's check load through these, and
@@ -1345,4 +1452,76 @@ fn measure_one_question() {
             );
         }
     }
+}
+
+/// The question of a lock as the contract writes one, `with` in place of a field.
+fn asks(beside: &str, with: &str) -> String {
+    format!(
+        "lock(\"Pause\", {{}}, (ask) => ({{ {beside}, question: Object.assign({{ \
+         id: \"pause\", text: \"Pause for 15 minutes?\", seconds: 10, yes: \"Pause\", \
+         no: \"Not now\", onYes: {{ pause: 15 }} }}, {with}) }}));"
+    )
+}
+
+#[test]
+fn a_lock_asks_beside_its_warning_or_its_refusal() {
+    for (beside, refuses) in [("refuse: \"three\"", true), ("warn: \"three\"", false)] {
+        let question = match ask(&asks(beside, "{}"), &buy(1, 5)) {
+            Ok(LockAnswer::Refuse(why, question)) if refuses => (why, question),
+            Ok(LockAnswer::Warn(why, question)) if !refuses => (why, question),
+            other => panic!("{beside}: {other:?}"),
+        };
+        assert_eq!(question.0, "three");
+        let question = question.1.expect("it asks");
+        assert_eq!(question.on_yes.to_string(), "no new entries for 15 min");
+    }
+}
+
+#[test]
+fn a_wrong_question_is_a_fault_that_says_what_it_takes() {
+    let refuse = "refuse: \"no\"";
+    let rows = [
+        (asks(refuse, "{ second: 5 }"), "nearest name is `seconds`"),
+        (asks(refuse, "{ seconds: 2 }"), "3 to 30"),
+        (asks(refuse, "{ seconds: \"5\" }"), "must be a number"),
+        (asks(refuse, "{ no: undefined }"), "it is missing"),
+        (asks(refuse, "{ onYes: {} }"), "{ pause: minutes }"),
+        (
+            asks(refuse, "{ onYes: { pause: 5, lockDay: true } }"),
+            "{ pause: minutes }",
+        ),
+        (
+            asks(refuse, "{ onYes: { pauze: 5 } }"),
+            "nearest name is `pause`",
+        ),
+        (
+            asks("trim: 1, reason: \"x\"", "{}"),
+            "beside `warn` or `refuse`",
+        ),
+        (
+            "lock(\"Q\", {}, () => ({ refuse: \"no\", question: \"Pause?\" }));".to_owned(),
+            "`question` is string",
+        ),
+    ];
+    for (source, says) in rows {
+        let fault = told(ask(&source, &buy(2, 5)));
+        assert!(fault.starts_with("fault"), "{source}: {fault}");
+        assert!(fault.contains(says), "{source}: {fault}");
+    }
+}
+
+#[test]
+fn a_lock_reads_what_the_trader_answered_before() {
+    use quantick_indicators::javascript::LockReply;
+    use quantick_paper::plugin_api::notices::Reply;
+    let source = "lock(\"Asked\", {}, (ask) => ({ \
+                  warn: \"told \" + ask.answers.map((a) => a.id + a.answer + a.time).join() }));";
+    let mut lock = load(source);
+    assert_eq!(told(lock.ask(&buy(1, 5))), "warn: told");
+    lock.tell_replies(&[LockReply {
+        id: "pause".to_owned(),
+        reply: Reply::No,
+        time: "10:15".to_owned(),
+    }]);
+    assert_eq!(told(lock.ask(&buy(1, 5))), "warn: told pauseno10:15");
 }

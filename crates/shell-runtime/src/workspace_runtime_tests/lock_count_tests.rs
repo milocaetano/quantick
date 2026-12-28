@@ -9,6 +9,7 @@ use quantick_engine::Side;
 use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
 use quantick_paper::fake_broker::TradeMode;
+use quantick_paper::plugin_api::notices::Level;
 use quantick_session::lock_watch::counting::Outcome;
 use quantick_trading::{Bracket, OrderIntent};
 use rust_decimal::Decimal;
@@ -74,6 +75,20 @@ pub(super) fn patient() -> Instant {
     Instant::now() + Duration::from_secs(60)
 }
 
+/// What was said of the last order: a lock script's word, else the toast, as the
+/// trading lock would have said it.
+pub(super) fn said(account: &mut PaperAccount) -> String {
+    let toast = account.take_toast().unwrap_or_default();
+    account.take_lock_words().pop().map_or(toast, |word| {
+        let lead = if word.level == Level::Warn {
+            "lock warning - "
+        } else {
+            ""
+        };
+        format!("SIM: {lead}{}", word.text)
+    })
+}
+
 /// Buy `quantity` at the market: what went, or the refusal's sentence.
 fn buy(desk: &mut Desk, quantity: i64) -> Result<Decimal, String> {
     buy_told(desk, quantity).map(|(went, _)| went)
@@ -92,7 +107,7 @@ fn buy_told(desk: &mut Desk, quantity: i64) -> Result<(Decimal, String), String>
         Err(EntryRefusal::Lock(why)) => return Err(why.sentence),
         Err(other) => panic!("{other:?}"),
     }
-    let said = account(desk).take_toast().unwrap_or_default();
+    let said = said(account(desk));
     account(desk).on_trade(&quantick_session::tab::test_support::trade(1));
     Ok((held(desk) - before, said))
 }
@@ -317,7 +332,8 @@ fn a_strategys_order_is_judged_by_the_print_that_sent_it() {
     assert!(!answers.is_empty());
     for answered in answers {
         assert_eq!(answered.outcome, Some(Outcome::Refused));
-        let Ok(quantick_indicators::javascript::LockAnswer::Refuse(why)) = &answered.answer else {
+        let Ok(quantick_indicators::javascript::LockAnswer::Refuse(why, _)) = &answered.answer
+        else {
             panic!("{answered:?}");
         };
         let last = answered.ask.last.clone().expect("a price");

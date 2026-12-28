@@ -12,7 +12,10 @@
 //!
 //! It is written as version 1, which older builds read, until a lock counts:
 //! then as version 2, which they leave alone, as they would drop what counts.
+//! With a value of one asset, or an input an agent loosened that waits, it is
+//! version 3 for the same reason.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -26,10 +29,12 @@ pub const FILE: &str = "watched-locks.toml";
 const STORE: &str = "Watched locks";
 /// The version of a list in which nothing counts.
 const WATCHED_ONLY: u32 = 1;
+/// The version of one in which a lock counts and no asset has its own values.
+const COUNTED: u32 = 2;
 const FORMAT: Format = Format {
-    current: 2,
+    current: 3,
     oldest: WATCHED_ONLY,
-    // Nothing counts there, and nothing else differs.
+    // What an older one cannot hold is not there, and nothing else differs.
     migrate: |_, _| Ok(()),
 };
 /// Beside [`FILE`] while a lock counts.
@@ -42,12 +47,48 @@ pub struct SavedLock {
     pub script: String,
     /// The text it was enabled with.
     pub source: String,
+    /// The name of each value of `inputs`; empty in a list from before names,
+    /// where they stand in the order `source` declares them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
     /// One value per input it declares, in order.
     #[serde(default)]
     pub inputs: Vec<SavedInput>,
+    /// The names of the inputs nobody set, which go by the default of whichever
+    /// text it has; without `names` it is not known which.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unset: Vec<String>,
     /// It is asked before each order it judges, not after it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub counts: bool,
+    /// The values an asset has of its own, by asset and input name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub assets: BTreeMap<String, BTreeMap<String, SavedInput>>,
+}
+
+impl SavedLock {
+    /// Whether both ask the same. One of them may be from before names, which
+    /// the text implies; a value set to the default asks what the default does.
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        let Self {
+            script,
+            source,
+            names: _,
+            inputs,
+            unset: _,
+            counts,
+            assets,
+        } = self;
+        (script, source, inputs, counts, assets)
+            == (
+                &other.script,
+                &other.source,
+                &other.inputs,
+                &other.counts,
+                &other.assets,
+            )
+    }
 }
 
 /// The locks that count on one session date, while they are not the ones of the
@@ -59,8 +100,20 @@ pub struct CountsToday {
     /// The change that waits is an agent's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub by_agent: bool,
+    /// The inputs an agent set last on that date: they are looser no earlier.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent: Vec<AgentInput>,
     #[serde(default)]
     pub locks: Vec<SavedLock>,
+}
+
+/// One input of a lock in the list, for one asset or in common.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInput {
+    pub script: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    pub name: String,
 }
 
 /// What [`WatchedLocksFile`] keeps.
@@ -94,8 +147,9 @@ impl WatchedLocksFile {
     #[must_use]
     pub fn open(path: &Path) -> (Self, Kept) {
         let opened = versioned_store::open(path, STORE, |text| {
-            // Tried first as it is written while nothing counts: no migration.
+            // Tried first as each is still written: no migration.
             (versioned_store::parse_versioned(text, &Format::only(WATCHED_ONLY)))
+                .or_else(|_| versioned_store::parse_versioned(text, &Format::only(COUNTED)))
                 .or_else(|_| versioned_store::parse_versioned::<Document>(text, &FORMAT))
         });
         let kept = match opened.loaded() {
@@ -140,8 +194,16 @@ impl WatchedLocksFile {
             return Err(refusal);
         }
         let counts = today.is_some() || locks.iter().any(|lock| lock.counts);
+        let waiting = today.iter().flat_map(|today| &today.locks);
+        let mut all = locks.iter().chain(waiting);
+        let version = match counts {
+            _ if today.is_some_and(|today| !today.agent.is_empty()) => FORMAT.current,
+            _ if all.any(|lock| !lock.assets.is_empty()) => FORMAT.current,
+            true => COUNTED,
+            false => WATCHED_ONLY,
+        };
         let document = Document {
-            version: if counts { FORMAT.current } else { WATCHED_ONLY },
+            version,
             locks: locks.to_vec(),
             today: today.cloned(),
         };
