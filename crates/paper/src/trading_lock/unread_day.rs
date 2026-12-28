@@ -2,9 +2,9 @@
 //! [`super::store::RECORD_FILE`]) when they are missing, do not read, or
 //! differ.
 //!
-//! Contract: no order waits on any of this, and a lock either file holds
-//! stands. Only one there: it is the day; that is said if it was the record,
-//! and nothing is said of a missing record, which an older build never wrote.
+//! Contract: a lock either file holds stands. Only one there:
+//! it is the day; that is said if it was the record, and nothing is said of a
+//! missing record, which an older build never wrote.
 //! Both read and differ: the stricter of each answer stands, said
 //! ([`super::LockReport::day_disagreement`]). One that does not read is said
 //! and never written over while it may still read; if the other gave no day
@@ -15,14 +15,15 @@
 //! in order, as if it had read at the start, and joins the one in force. A
 //! damaged one is kept aside first and its place is free. From the next
 //! session date a file that never read is an earlier day's: nothing waits on
-//! it, and it is kept aside too.
+//! it, and it is kept aside too. Whether an order goes while they gave no day is
+//! `required.rs`'s to say.
 
 use std::path::{Path, PathBuf};
 
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
-use super::{ClockTime, LockDay, Today, TradingLock, store};
+use super::{ClockTime, LockDay, LockRules, Today, TradingLock, store};
 use crate::error::PaperError;
 use crate::kept_day::KeptDay;
 
@@ -63,6 +64,8 @@ pub(super) struct DayFiles {
     differ: bool,
     /// The day file gave a day, today's or an earlier one's.
     day_read: bool,
+    /// The record did.
+    record_read: bool,
     /// The day in force while the record's is a later date's, until the
     /// first date told says which is today's.
     earlier: Option<Today>,
@@ -95,7 +98,17 @@ impl DayFiles {
         self.record.awaited || (self.day.awaited && !self.resumed)
     }
 
-    const fn awaits(&self) -> bool {
+    /// Either did not read, so far or for good.
+    pub(super) const fn any_unread(&self) -> bool {
+        self.day.fault.is_some() || self.record.fault.is_some()
+    }
+
+    /// Neither was there at the start.
+    pub(super) const fn none_there(&self) -> bool {
+        !self.day_read && !self.record_read && !self.any_unread()
+    }
+
+    pub(super) const fn awaits(&self) -> bool {
         self.day.awaited || self.record.awaited
     }
 
@@ -138,7 +151,7 @@ impl DayFiles {
     }
 
     pub(super) const fn fault(&self) -> bool {
-        self.differ || self.day.fault.is_some() || self.record.fault.is_some()
+        self.differ || self.any_unread()
     }
 
     fn faults(&self) -> Option<String> {
@@ -191,6 +204,8 @@ impl DayFiles {
 /// thread.
 #[derive(Debug)]
 pub struct DayRetry {
+    /// The trader's rules, while they do not read.
+    pub(super) rules: Option<PathBuf>,
     pub(super) day: Option<PathBuf>,
     pub(super) record: Option<PathBuf>,
     pub(super) wait: PathBuf,
@@ -201,6 +216,8 @@ pub struct DayRetry {
 /// What a [`DayRetry`] found in each file it read.
 #[derive(Debug)]
 pub struct DayRead {
+    /// The rules, and the text they read from.
+    pub(super) rules: Option<(LockRules, String)>,
     /// The day, and whether an agent's loosening waits on it.
     pub(super) day: Option<Found<(LockDay, bool)>>,
     pub(super) record: Option<Found<KeptDay>>,
@@ -252,7 +269,8 @@ impl DayRetry {
         });
         let record = (self.record.as_deref())
             .map(|path| Found::of(path, store::read_record(path), self.now_ms));
-        DayRead { day, record }
+        let rules = (self.rules.as_deref()).and_then(|path| store::read_rules(path).ok().flatten());
+        DayRead { rules, day, record }
     }
 }
 
@@ -277,6 +295,7 @@ impl TradingLock {
     pub(super) fn start(&mut self, kept: Option<KeptDay>, [day, record]: [Option<&PaperError>; 2]) {
         self.files.resumed = self.day.is_some();
         self.files.day_read = self.day.is_some();
+        self.files.record_read = kept.is_some();
         for (file, error) in [(&mut self.files.day, day), (&mut self.files.record, record)] {
             file.awaited = error.is_some();
             file.fault = error.map(|error| format!("{}: {error}", file.path));
@@ -289,7 +308,7 @@ impl TradingLock {
             return;
         };
         if self.day.is_none() && self.files.day.fault.is_none() {
-            if kept.quiet() && !kept.killed() {
+            if kept.quiet() && !kept.killed() && !kept.lost() {
                 return;
             }
             let path = &self.files.day.path;
@@ -309,15 +328,22 @@ impl TradingLock {
         }
         if let Some((day, waits)) = self.files.day.take(read.day) {
             self.files.day_read = true;
-            self.wait |= self.join(Today::from(day)) && waits;
+            let todays = self.join(Today::from(day));
+            self.wait |= todays && waits;
+            if todays {
+                self.day_is_known();
+            }
         }
-        if let Some(kept) = self.files.record.take(read.record) {
-            self.join(self.recorded(kept));
+        if let Some(kept) = self.files.record.take(read.record)
+            && self.join(self.recorded(kept))
+        {
+            self.day_is_known();
         }
         if !self.files.awaits() {
             self.files.since.clear();
             self.files.latest = None;
         }
+        self.decide_day();
         self.keep_doubt();
         self.changed = true;
         self.trip_cutoff();

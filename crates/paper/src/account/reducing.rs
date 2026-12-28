@@ -30,6 +30,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::{PaperAccount, fmt_decimal, side_word};
+use crate::order_gate::NO_ANSWER;
 use crate::trading_lock::{Answer, LockMode};
 
 /// What an order would do, filled whole.
@@ -366,9 +367,13 @@ impl PaperAccount {
         ));
     }
 
-    /// Whether the lock refuses every entry now, in refuse mode alone.
+    /// Whether the lock refuses every entry now, in refuse mode alone, or has no
+    /// answer to go by though it should be on.
     fn refuses_entries(&self) -> bool {
-        self.lock_mode() == LockMode::Refuse && matches!(self.lock_standing(), Answer::Refuse(_))
+        match self.lock_standing() {
+            Answer::Refuse(why) => self.lock_mode() == LockMode::Refuse || why.rule == NO_ANSWER,
+            _ => false,
+        }
     }
 
     /// Whether the position and the orders shown are the venue's as they stand:

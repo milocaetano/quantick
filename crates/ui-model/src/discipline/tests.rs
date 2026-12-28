@@ -544,3 +544,36 @@ fn the_banner_says_what_the_disk_refused_and_what_a_restart_would_do() {
         ]
     );
 }
+
+/// A lock that should be on and cannot answer: the signal is locked though no
+/// rule is known, and the banner says why and what to do.
+#[test]
+fn a_lock_that_cannot_answer_is_locked_on_the_signal_and_said_by_the_banner() {
+    let home = crate::scratch::ScratchDir::new("discipline-no-answer");
+    let rules = home.path().join("trading-lock.toml");
+    std::fs::write(&rules, "[max_size]\nenabled = \"yes\"\n").expect("damaged");
+    let hosted = quantick_paper::trading_lock::store::HostedLock::open(
+        rules.clone(),
+        home.path().join("trading-lock-day.toml"),
+    );
+    let date = CivilDate::from_ymd(2026, 12, 3);
+    hosted.handle.tell(OPEN_MS, date, ClockTime::hm(9, 0));
+
+    let day = DayView::of(&hosted.handle.report(), "sim", "").expect("a signal");
+    assert_eq!(
+        (day.signal.tone, &*day.signal.label),
+        (Tone::Locked, "LOCKED")
+    );
+    let why = "our trading lock should be on, but its rules file cannot be read - no new \
+               entries; closing and reducing work. Save the rules again in the lock settings";
+    assert_eq!(day.signal.hover, format!("y{why}"));
+    let card = day.card.expect("a card");
+    assert_eq!(card.rows[2].value, "no entries");
+    assert_eq!(card.rows[2].detail, "the lock cannot answer");
+    assert_eq!(card.routes[0], "SIM  day 0 - locked");
+
+    let banner = UnreadableBanner::read(&hosted.handle).expect("a banner");
+    let text = format!("{}\nY{why}.\n{}: ", unreadable::NO_ENTRIES, rules.display());
+    assert!(banner.text.starts_with(&text), "{}", banner.text);
+    assert!(!banner.text.contains("No order is blocked"));
+}

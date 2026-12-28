@@ -1,11 +1,11 @@
 //! Whether the trader's rules file read, putting back the last rules that
 //! did, and what the disk refused to keep ([`NotSaved`]).
 //!
-//! Contract: a rules file that is there but does not read leaves every rule
-//! off (from the next session when a saved day already stands under its
-//! own), so no order waits on rules nobody can see - and the lock says so
-//! ([`LockRulesState::Unreadable`], in every [`super::LockReport`]) until
-//! the trader replaces the file. A missing file is no rules, said nowhere.
+//! Contract: while a rules file does not read, the last rules that did are the
+//! rules wanted, and entries wait if a rule should be on (`required.rs`). The lock
+//! says so ([`LockRulesState::Unreadable`], in every [`super::LockReport`]) until
+//! the file reads again or the trader replaces it. A missing file is no rules,
+//! said nowhere, unless a rule was on: then it does not read either.
 //! [`super::store`] keeps a copy of the last rules that read; restoring it
 //! ([`TradingLock::restore_last_good`]) puts the trader's own rules back,
 //! today's too unless that loosens them, so an agent may ask for it. Any
@@ -85,6 +85,8 @@ impl TradingLock {
             reason,
             last_good: last_good.is_some(),
         };
+        // They are the rules wanted meanwhile; nothing is written of them.
+        self.wanted = last_good.clone().unwrap_or_default();
         self.last_good = last_good;
     }
 

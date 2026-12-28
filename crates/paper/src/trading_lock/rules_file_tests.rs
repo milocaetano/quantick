@@ -1,6 +1,6 @@
-//! A rules file that does not read: every rule off and orders free, as
-//! before, but said aloud; a copy of the last rules that read, and putting
-//! them back without losing the broken file.
+//! A rules file that does not read: said aloud; a copy of the last rules that
+//! read, and putting them back without losing the broken file. What an order is
+//! told meanwhile is in `required_tests.rs`.
 
 use super::*;
 
@@ -68,7 +68,7 @@ fn refuse_writes(path: &std::path::Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn an_unreadable_rules_file_leaves_every_rule_off_and_says_so() {
+fn an_unreadable_rules_file_says_so_and_is_never_touched() {
     let home = Home::new("trading-lock-unreadable-state");
     std::fs::write(&home.rules, BROKEN).expect("written");
 
@@ -95,11 +95,6 @@ fn an_unreadable_rules_file_leaves_every_rule_off_and_says_so() {
     );
     assert!(!reason.contains('\n'), "the reason is one line: {reason}");
     assert!(!last_good, "no copy was ever kept");
-    assert_eq!(
-        hosted.handle.judge(Route::Sim, Some(&flat_entry(9, None))),
-        Answer::Pass,
-        "orders are not blocked"
-    );
     hosted.save();
     assert_eq!(
         std::fs::read_to_string(&home.rules).expect("still there"),
@@ -240,11 +235,6 @@ fn restore_on_a_day_with_activity_still_puts_the_rules_back_today() {
     hosted
         .handle
         .record_close(Route::Sim, &closed(OPEN_MS, 3, -1300));
-    assert_eq!(
-        hosted.handle.judge(Route::Sim, Some(&flat_entry(1, None))),
-        Answer::Pass,
-        "off while unreadable"
-    );
     hosted
         .handle
         .restore_last_good(Actor::Trader)
@@ -433,7 +423,7 @@ fn rules_refused_over_a_broken_file_are_said_until_a_later_write_lands() {
 }
 
 #[test]
-fn restore_waits_for_tomorrow_while_a_position_is_open() {
+fn the_last_rules_are_todays_from_the_start_of_a_day_they_do_not_read() {
     let home = Home::new("trading-lock-restore-open");
     write_rules(&home.rules, &loss_on(LossBasis::Net, 1200));
     drop(home.open());
@@ -451,8 +441,8 @@ fn restore_waits_for_tomorrow_while_a_position_is_open() {
         .restore_last_good(Actor::Trader)
         .expect("restored");
     let report = hosted.handle.report();
-    assert_eq!(report.rules, LockRules::default(), "today unchanged");
-    assert_eq!(report.next_rules, Some(loss_on(LossBasis::Net, 1200)));
+    assert_eq!(report.rules, loss_on(LossBasis::Net, 1200));
+    assert_eq!(report.next_rules, None, "though a position is open");
 }
 
 /// A sidecar's retired risk-per-trade switch is read into the mode once,
@@ -597,3 +587,6 @@ fn a_tripped_day_the_disk_refuses_is_said_and_a_later_write_keeps_the_lock() {
 
 #[path = "unread_day_tests.rs"]
 mod unread_day_tests;
+
+#[path = "required_tests.rs"]
+mod required_tests;

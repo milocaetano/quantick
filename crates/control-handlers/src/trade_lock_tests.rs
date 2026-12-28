@@ -580,10 +580,15 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
             .as_str()
             .is_some_and(|reason| !reason.is_empty())
     );
+    assert_eq!(before["rules"]["max_size"]["enabled"], true, "the copy's");
+    let row = &before["routes"][0];
+    assert_eq!(row["locked"], true, "no entry goes meanwhile");
     assert_eq!(
-        before["rules"]["max_size"]["enabled"], false,
-        "every rule off"
+        (&row["rule"], &row["size_allowed_now"]),
+        (&json!(null), &json!("0"))
     );
+    let why = row["why"].as_str().expect("said");
+    assert!(why.contains("its rules file cannot be read"), "{why}");
 
     let answer = (restore.handler)(&mut window, &mut access, &agent, &json!({})).expect("restored");
     restore

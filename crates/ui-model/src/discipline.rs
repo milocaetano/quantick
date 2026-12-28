@@ -155,14 +155,14 @@ impl DayView {
 
     /// The day on `route` (`sim`, `demo`, `real`) and `asset` (empty for the
     /// route's own row); `None` hides the signal: every rule is off today
-    /// and for the next session, and the trader did not lock it.
+    /// and for the next session, and nothing locks it.
     #[must_use]
     pub fn of(report: &LockReport, route: &str, asset: &str) -> Option<Self> {
         let view = (report.routes.iter()).find(|view| {
             view.route == route && view.asset.as_deref().unwrap_or_default() == asset
         })?;
         let next_on = report.next_rules.as_ref().is_some_and(LockRules::any_on);
-        if !report.rules.any_on() && !next_on && !view.manual {
+        if !report.rules.any_on() && !next_on && !view.locked && !view.manual {
             return None;
         }
         let rules = report.rules.for_asset(asset);
@@ -208,6 +208,8 @@ fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
         (Some(LockRule::Manual), _) => (Tone::Locked, "LOCKED".to_owned()),
         (Some(_), _) if rules.mode == LockMode::Warn => (Tone::Locked, "WARNING".to_owned()),
         (Some(_), _) => (Tone::Locked, "LOCKED".to_owned()),
+        // The lock cannot answer: it names no rule.
+        (None, _) if view.locked => (Tone::Locked, "LOCKED".to_owned()),
         (None, _) if share.is_some_and(|share| share >= NEAR_SHARE) => {
             (Tone::Near, "DAY".to_owned())
         }
@@ -259,7 +261,12 @@ fn card(report: &LockReport, rules: &LockRules, view: &RouteLockView) -> DayCard
     let (size_value, size_detail) = match view.size_allowed_now.as_deref() {
         Some("0") => (
             "no entries".to_owned(),
-            "a rule stands against every entry".to_owned(),
+            if view.rule.is_some() {
+                "a rule stands against every entry"
+            } else {
+                "the lock cannot answer"
+            }
+            .to_owned(),
         ),
         Some(contracts) => (
             format!("up to {contracts} contracts"),
@@ -353,6 +360,7 @@ fn route_line(view: &RouteLockView) -> String {
     let state = match (view.rule, view.pause_left_ms) {
         (Some(LockRule::Pause), Some(left)) => format!(" - pause {}", clock(left)),
         (Some(_), _) => " - locked".to_owned(),
+        (None, _) if view.locked => " - locked".to_owned(),
         (None, _) => String::new(),
     };
     format!(

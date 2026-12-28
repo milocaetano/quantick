@@ -12,6 +12,7 @@ use super::{
 };
 
 use crate::kept_day::DayClose;
+use crate::order_gate::NoAnswer;
 
 // Its docs are published in `trade.lock.set`'s descriptor, which is near its
 // size limit.
@@ -43,6 +44,9 @@ pub struct LockReport {
     // Its two files differ, or one did not read: the stricter answer stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_disagreement: Option<String>,
+    // Every row says it in `why`, which is what the wire carries.
+    #[serde(skip)]
+    pub no_answer: Option<NoAnswer>,
 }
 
 /// One route's day.
@@ -165,7 +169,7 @@ impl LockHandle {
     /// `at`'s day as it stands.
     pub(crate) fn asset_day(&self, at: RouteAsset<'_>) -> Result<AssetDay, DayUnknown> {
         let lock = self.0.borrow();
-        if let Some(why) = lock.files.unread() {
+        if let Some(why) = lock.day_unread() {
             return Err(DayUnknown::Unread(why));
         }
         let day = (lock.day.as_ref()).filter(|_| lock.dated);
@@ -194,6 +198,7 @@ pub(super) fn of(
     today: bool,
     now_ms: i64,
     told: &BTreeMap<u64, String>,
+    no_answer: Option<NoAnswer>,
     open: &dyn Fn(RouteAsset<'_>) -> Decimal,
 ) -> LockReport {
     let rules = day.map_or(wanted, |day| &day.rules);
@@ -225,6 +230,14 @@ pub(super) fn of(
             let at = RouteAsset::from(route);
             rows.push(route_view(at, rules, &empty, None, now_ms, open(at)));
         }
+        if let Some(why) = no_answer {
+            for row in &mut rows {
+                row.locked = true;
+                row.rule = None;
+                row.why = Some(why.of_entry().sentence);
+                row.size_allowed_now = Some(fmt(Decimal::ZERO));
+            }
+        }
         // A locked row first: a reader taking the route's first row sees
         // the lock if any asset of it stands under one.
         rows.sort_by_key(|row| !row.locked);
@@ -244,6 +257,7 @@ pub(super) fn of(
         not_saved: NotSaved::default(),
         day_unread: None,
         day_disagreement: None,
+        no_answer,
     }
 }
 

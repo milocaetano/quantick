@@ -806,7 +806,7 @@ fn the_entry_buttons_wear_the_rule_that_stands_or_say_its_warning() {
     );
 
     let dir = ScratchDir::new("account-lock-bar-warn");
-    let (account, _lock) = locked_account(&dir, LockMode::Warn);
+    let (account, lock) = locked_account(&dir, LockMode::Warn);
     let bar = desk.trade_bar(&account, "Shift+R");
     assert_eq!(
         (bar.blocked, bar.rule_locked),
@@ -820,6 +820,15 @@ fn the_entry_buttons_wear_the_rule_that_stands_or_say_its_warning() {
         "{}",
         bar.buy.hover
     );
+
+    let [(gate, words), ..] = crate::order_gate::tests::failing();
+    lock.answer_by(std::rc::Rc::new(gate));
+    let blocked = desk
+        .trade_bar(&account, "Shift+R")
+        .blocked
+        .expect("blocked");
+    let start = format!("your trading lock should be on, but {words} - ");
+    assert!(blocked.starts_with(&start), "in warn mode too: {blocked}");
 }
 
 /// Every rule a bracket edit can meet: a stop within 10 pts, a day limit of
@@ -1467,6 +1476,8 @@ fn a_dragged_position_leg_asks_only_when_it_loosens_the_stop() {
 
 #[path = "lock_budget_tests.rs"]
 mod lock_budget_tests;
+#[path = "lock_no_answer_tests.rs"]
+mod lock_no_answer_tests;
 
 #[test]
 fn a_kill_switch_trip_refuses_every_asset_for_the_rest_of_the_day_and_the_next_allows() {

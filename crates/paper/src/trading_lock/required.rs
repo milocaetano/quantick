@@ -1,0 +1,339 @@
+//! The lock that should be on ([`super::store::REQUIRED_FILE`]) and what an order
+//! is told when it cannot answer.
+//!
+//! Contract: a lock should be on while a rule wanted or in force is on, while the
+//! day holds a lock, or while the record says so and nothing better is known. Then
+//! an entry, or a stop moved away, is refused as long as there is no answer to go
+//! by ([`NoAnswer`]), in warn mode too. With no lock that should be on nothing is
+//! refused and no file is written. An exit is not asked about at all
+//! (`account/lock.rs`).
+//!
+//! The record names the lock, whether a rule was on, and the session date while
+//! anything happened on it. The date tells a lost day from a new one: files that
+//! are gone hold nothing of today unless the record says today had something. A
+//! build from before the record leaves none; then a file of the day that does not
+//! read may be today's. The rules file wins over the record whenever it reads.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use serde::{Deserialize, Serialize};
+
+use super::{LockRules, LockRulesState, TradingLock};
+use crate::order_gate::{self, NoAnswer};
+use crate::plugin_api::{Answer, Ask, Failure, OrderGate, Question, Route};
+
+/// Bumped on a breaking change to the record; another version does not read.
+pub(super) const REQUIRED_VERSION: u32 = 1;
+/// The trader's own lock, as the record names it.
+const OWN: &str = "trading_lock";
+
+/// The record as its file holds it. A field a later build adds is skipped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Required {
+    pub version: u32,
+    /// The lock that should be on.
+    lock: String,
+    /// The last session date a lock this build does not have stands for, once
+    /// the trader saved the rules of his own over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lock_until: Option<String>,
+    /// A rule wanted or in force was on.
+    pub rules: bool,
+    /// The session date in force, once something happened on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    active_day: Option<String>,
+    /// The session date whose rules were never known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unruled_day: Option<String>,
+    /// The session date some of which was lost while a lock should have been on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lost_day: Option<String>,
+}
+
+/// What is known of the lock that should be on.
+#[derive(Debug, Default)]
+pub(super) struct MustAnswer {
+    /// The rules file gave no rules though a rule should be on.
+    pub rules: bool,
+    /// The rules of the day in force are the fallback: no copy told which.
+    pub unruled: bool,
+    /// The record's `unruled_day`, until the saved day is known.
+    unruled_day: Option<String>,
+    /// The record's `active_day`; `None` while no record said.
+    active_day: Option<Option<String>>,
+    /// The session date some of which was lost while a lock should have been on:
+    /// no entry goes on it. Lost without one, the day is only said not to be
+    /// known, so a rule switched on afterwards counts from there.
+    lost_day: Option<String>,
+    /// The record is there and does not read.
+    damaged: bool,
+    /// The first date told began a new day, and whether a lost file held some of
+    /// it is still open.
+    undecided: bool,
+    /// Another lock the record names, and the last date it stands for.
+    other: Option<(String, Option<String>)>,
+    /// The lock crashed in this run: it is not asked again.
+    crashed: Cell<bool>,
+    /// Who answers in the lock's place.
+    gate: Option<Rc<dyn OrderGate>>,
+}
+
+impl MustAnswer {
+    /// What the record held at the start; `Err` when it is there and does not read.
+    pub(super) fn new<E>(record: Result<Option<Required>, E>) -> Self {
+        let mut must = Self::default();
+        match record {
+            Ok(None) => {}
+            Err(_) => must.damaged = true,
+            Ok(Some(record)) => {
+                must.other = (record.lock != OWN).then_some((record.lock, record.lock_until));
+                must.active_day = Some(record.active_day);
+                must.unruled_day = record.unruled_day;
+                must.lost_day = record.lost_day;
+            }
+        }
+        must
+    }
+}
+
+impl TradingLock {
+    fn date(&self) -> Option<&str> {
+        self.day.as_ref().map(|day| day.kept.session_date())
+    }
+
+    /// Another lock the record names, while it stands.
+    fn other_lock(&self) -> Option<&str> {
+        let (name, until) = self.must.other.as_ref()?;
+        let over = (until.as_deref().zip(self.date())).is_some_and(|(until, date)| until < date);
+        (!over).then_some(name)
+    }
+
+    /// Whether a lock should be on now.
+    fn should_be_on(&self) -> bool {
+        let day = self.day.as_ref();
+        // Switched off on a day with activity, it is on until the next one.
+        let active = self.must.active_day.as_ref().and_then(Option::as_deref);
+        self.must.rules
+            || self.wanted.any_on()
+            || day.is_some_and(|day| day.rules.any_on() || day.kept.shut())
+            || (active.zip(self.date())).is_some_and(|(active, date)| active >= date)
+            || self.other_lock().is_some()
+    }
+
+    /// The first date told began a new day: whether files that are gone held some
+    /// of it is to be decided ([`Self::decide_day`]).
+    pub(super) fn open_day(&mut self) {
+        self.must.undecided = true;
+        self.decide_day();
+    }
+
+    /// The day in force holds what a file kept of it, or no file ever did.
+    pub(super) const fn day_is_known(&mut self) {
+        self.must.undecided = false;
+    }
+
+    /// Whether the day in force lacks what was kept of it, as far as is known now.
+    fn day_is_gone(&self) -> bool {
+        self.must.undecided
+            && match (&self.must.active_day, self.date()) {
+                (Some(active), Some(date)) => {
+                    (active.as_deref()).is_some_and(|active| active >= date)
+                }
+                _ => self.files.any_unread() || (self.must.damaged && self.files.none_there()),
+            }
+    }
+
+    /// Settle it once no file is awaited any more: a day that lacks something is
+    /// said to, also after a restart.
+    pub(super) fn decide_day(&mut self) {
+        if !self.must.undecided || self.files.awaits() {
+            return;
+        }
+        let gone = self.day_is_gone();
+        self.must.undecided = false;
+        if gone {
+            self.lose_day();
+        }
+    }
+
+    fn lose_day(&mut self) {
+        let on = self.should_be_on();
+        let Some(day) = self.day.as_mut() else { return };
+        day.kept.lose();
+        if on {
+            self.must.lost_day = Some(day.kept.session_date().to_owned());
+        }
+        self.changed = true;
+    }
+
+    /// Whether today's losses and locks may be missing while a lock should be on.
+    pub(super) fn day_is_unknown(&self) -> bool {
+        let lost = self.must.lost_day.is_some() && self.must.lost_day.as_deref() == self.date();
+        lost || (self.day_is_gone() && self.should_be_on())
+    }
+
+    /// The saved day in force may have begun while no rules were known: then it
+    /// takes the ones known now.
+    pub(super) fn rule_saved_day(&mut self) {
+        if self.must.damaged && self.day.as_ref().is_some_and(|day| day.kept.lost()) {
+            self.lose_day();
+        }
+        let unruled = self.must.unruled_day.take();
+        self.must.unruled = unruled.is_some() && unruled.as_deref() == self.date();
+        if !self.must.rules {
+            self.rule_the_day();
+        }
+    }
+
+    /// Rules are known: a day that began without any takes them at once.
+    pub(super) fn rule_the_day(&mut self) {
+        if std::mem::take(&mut self.must.unruled)
+            && let Some(day) = self.day.as_mut()
+        {
+            day.rules = self.wanted.clone();
+            self.changed = true;
+        }
+    }
+
+    /// The trader saved the rules now wanted over ones nobody could read. With
+    /// every rule off, what stood today stays not known once the day has activity.
+    pub(super) fn rule_the_day_by_hand(&mut self) {
+        if self.must.unruled && !self.wanted.any_on() && !self.edits_today() {
+            self.lose_day();
+        }
+        self.must.rules = false;
+        self.rule_the_day();
+    }
+
+    /// Whether nobody can tell which rules an edit would replace.
+    pub(super) const fn rules_unknown(&self) -> bool {
+        self.must.unruled || (self.must.rules && self.last_good.is_none())
+    }
+
+    /// The trader saved the rules of his own: another lock the record named
+    /// stands no more, or until the next session once the day has activity.
+    pub(super) fn replace_other_lock(&mut self) {
+        if self.must.other.is_none() {
+            return;
+        }
+        let until = (!self.quiet_now()).then(|| self.date().map(str::to_owned));
+        match (until.flatten(), &mut self.must.other) {
+            (Some(date), Some((_, until))) => _ = until.get_or_insert(date),
+            _ => self.must.other = None,
+        }
+    }
+
+    /// The record to keep now, `None` for none; `Err` while nobody can tell yet
+    /// what it should say.
+    pub(super) fn required(&mut self) -> Result<Option<Required>, ()> {
+        let Some(day) = (self.day.as_ref()).filter(|_| self.dated && !self.day_is_gone()) else {
+            return Err(());
+        };
+        if !self.should_be_on() {
+            self.must.active_day = Some(None);
+            self.must.other = None;
+            return Ok(None);
+        }
+        let date = day.kept.session_date().to_owned();
+        let active = !day.kept.quiet() || day.kept.killed() || self.day_is_unknown();
+        let rules = self.must.rules || self.wanted.any_on() || day.rules.any_on();
+        let other = self.other_lock().map(str::to_owned);
+        if other.is_none() {
+            self.must.other = None;
+        }
+        let active_day = active.then(|| date.clone());
+        self.must.active_day = Some(active_day.clone());
+        Ok(Some(Required {
+            version: REQUIRED_VERSION,
+            lock: other.unwrap_or_else(|| OWN.to_owned()),
+            lock_until: (self.must.other.as_ref()).and_then(|(_, until)| until.clone()),
+            rules,
+            active_day,
+            lost_day: self.must.lost_day.clone().filter(|lost| *lost == date),
+            unruled_day: self.must.unruled.then_some(date),
+        }))
+    }
+
+    /// Why the lock cannot answer, by what is known without asking it.
+    fn known_failure(&self) -> Option<NoAnswer> {
+        if !self.should_be_on() {
+            None
+        } else if self.other_lock().is_some() {
+            Some(NoAnswer::Gate(Failure::Missing))
+        } else if self.must.rules {
+            let copy = self.last_good.is_some();
+            Some(NoAnswer::Rules { copy })
+        } else if self.day_is_unknown() {
+            let lost = !self.day_is_gone();
+            Some(NoAnswer::Day { lost })
+        } else {
+            None
+        }
+    }
+
+    /// Why no entry goes now for want of an answer, if it is so.
+    pub(super) fn no_answer(&self) -> Option<NoAnswer> {
+        self.known_failure().or_else(|| {
+            let any = Question {
+                route: Route::Sim,
+                asset: "",
+                ask: Ask::Standing,
+            };
+            let failure = self.ask_gate(&any).err()?;
+            self.should_be_on().then_some(NoAnswer::Gate(failure))
+        })
+    }
+
+    fn ask_gate(&self, question: &Question<'_>) -> Result<Answer, Failure> {
+        if self.must.crashed.get() {
+            return Err(Failure::Crashed);
+        }
+        let answer = order_gate::ask(self.must.gate.as_deref().unwrap_or(self), question);
+        if answer == Err(Failure::Crashed) {
+            self.must.crashed.set(true);
+        }
+        answer
+    }
+
+    /// The word on `question`: a kill switch tripped today first, which no lock
+    /// can lift; then the lock's, or a refusal while one that should be on has none.
+    pub(super) fn answer(&self, question: &Question<'_>) -> Answer {
+        let entry = !matches!(question.ask, Ask::LooserStop { .. });
+        if let Some(killed) = self.kill_refusal().filter(|_| entry) {
+            return killed;
+        }
+        let failure = match self.known_failure() {
+            Some(why) => why,
+            None => match self.ask_gate(question) {
+                Ok(answer) => return answer,
+                Err(failure) if self.should_be_on() => NoAnswer::Gate(failure),
+                Err(_) => return Answer::Pass,
+            },
+        };
+        Answer::Refuse(if entry {
+            failure.of_entry()
+        } else {
+            failure.of_stop()
+        })
+    }
+
+    /// The rules file reads again, without a save.
+    pub(super) fn rules_back(&mut self, rules: LockRules) {
+        self.rules_file = LockRulesState::Read;
+        self.must.rules = false;
+        self.last_good = None;
+        self.wanted = rules;
+        self.rule_the_day();
+        self.adopt_while_quiet();
+        self.changed = true;
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl super::LockHandle {
+    /// Let `gate` answer in the lock's place, to see what a failure does.
+    pub fn answer_by(&self, gate: Rc<dyn OrderGate>) {
+        self.0.borrow_mut().must.gate = Some(gate);
+    }
+}

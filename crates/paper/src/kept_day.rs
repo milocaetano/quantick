@@ -432,6 +432,10 @@ pub struct KeptDay {
     /// A file that may have held more closes, on any route, was lost.
     #[serde(default)]
     closes_lost: bool,
+    /// The files that held some of this date were lost: what else happened on
+    /// it, on any route, is not known.
+    #[serde(default)]
+    lost: bool,
     #[serde(default)]
     routes: BTreeMap<String, RouteRecord>,
 }
@@ -469,6 +473,7 @@ impl KeptDay {
             killed,
             killed_ms: None,
             closes_lost: false,
+            lost: false,
             routes: routes.collect(),
         }
     }
@@ -535,7 +540,7 @@ impl KeptDay {
     #[must_use]
     pub fn closes(&self, at: RouteAsset<'_>) -> Option<&[DayClose]> {
         match self.routes.get(&at.key()) {
-            _ if self.closes_lost => None,
+            _ if self.closes_lost || self.lost => None,
             None => Some(&[]),
             Some(route) => {
                 let whole = !route.partial && route.closes.iter().all(|one| one.stood.is_some());
@@ -589,6 +594,25 @@ impl KeptDay {
     /// restart.
     pub const fn lose_closes(&mut self) {
         self.closes_lost = true;
+    }
+
+    /// Some of this date is not known, until the next one and also after a
+    /// restart: a file that held it was lost.
+    pub const fn lose(&mut self) {
+        self.lost = true;
+    }
+
+    /// Whether some of this date is not known ([`Self::lose`]).
+    #[must_use]
+    pub const fn lost(&self) -> bool {
+        self.lost
+    }
+
+    /// Whether the kill switch or a lock shuts any ledger for the date, or a
+    /// pause did for a while.
+    #[must_use]
+    pub fn shut(&self) -> bool {
+        self.killed || (self.routes()).any(|(_, day)| day.manual || day.shut_by_rule())
     }
 
     /// The local time is `time`: every ledger stands as it does until then.
@@ -698,6 +722,7 @@ impl KeptDay {
     /// agree.
     pub fn strictest(&mut self, mut other: Self) {
         self.closes_lost |= other.closes_lost;
+        self.lost |= other.lost;
         for key in other.routes.keys() {
             self.routes.entry(key.clone()).or_default();
         }

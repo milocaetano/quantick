@@ -1,6 +1,5 @@
-//! The banner while the trader's rules file does not read: every rule is
-//! off (from the next session when a saved day still stands under its own),
-//! and the window must say so until he puts the lock back. What it says and
+//! The banner while the trader's rules file does not read, and while a lock that
+//! should be on cannot answer, so no entry goes. What it says and
 //! which actions it offers come from the lock's read
 //! ([`LockRulesState::Unreadable`]); the app paints them. It also stands
 //! while the disk refuses the rules or the day ([`NotSaved`]): a restart
@@ -15,6 +14,8 @@ pub const TITLE: &str = "Trading lock is OFF — the rules file could not be rea
 /// its rules.
 pub const TITLE_TODAY: &str =
     "Trading lock rules file could not be read — today's rules still stand.";
+/// The headline while entries wait for the lock's answer.
+pub const NO_ENTRIES: &str = "Trading lock cannot answer — no new entries.";
 /// The headline while the rules in use are not in their file.
 pub const RULES_NOT_SAVED: &str =
     "Trading lock rules are in use but not saved to disk — a restart would lose them.";
@@ -60,10 +61,20 @@ impl UnreadableBanner {
     /// took every write.
     #[must_use]
     pub fn of(report: &LockReport) -> Option<Self> {
+        let mut parts = Vec::new();
+        if let Some(why) = report.no_answer {
+            let sentence = why.of_entry().sentence;
+            let sentence = sentence.strip_prefix("your").unwrap_or(&sentence);
+            parts.push(format!("{NO_ENTRIES}\nYour{sentence}."));
+        }
         let (unreadable, restore) = unreadable(report).unzip();
-        let mut parts: Vec<String> = unreadable.into_iter().collect();
+        parts.extend(unreadable);
         if let Some(why) = &report.day_unread {
-            parts.push(format!("{DAY_UNREAD}\n{why}."));
+            parts.push(if report.no_answer.is_some() {
+                format!("{why}.")
+            } else {
+                format!("{DAY_UNREAD}\n{why}.")
+            });
         }
         if let Some(why) = &report.day_disagreement {
             parts.push(format!("{DAY_DISAGREES}\n{why}."));
@@ -105,7 +116,9 @@ fn unreadable(report: &LockReport) -> Option<(String, bool)> {
     } else {
         "save new rules"
     };
-    let text = if report.rules.any_on() {
+    let text = if report.no_answer.is_some() {
+        format!("{path}: {reason}.")
+    } else if report.rules.any_on() {
         format!(
             "{TITLE_TODAY}\n{path}: {reason}. \
              From the next session every rule is off until you {next}."

@@ -2,7 +2,8 @@
 //!
 //! Contract: a gate that was written for another contract is not asked, a crash
 //! inside one ends the question and not quantick, and an answer that does not fit
-//! what was asked is none.
+//! what was asked is none. What an order is told then is [`NoAnswer`]; whether it
+//! is refused is `trading_lock/required.rs`'s to say.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -55,21 +56,82 @@ fn says(reason: &Reason) -> bool {
     !reason.sentence.trim().is_empty()
 }
 
-/// The refusal of an order whose question failed.
-pub(crate) fn refusal(failure: Failure) -> Reason {
-    let why = match failure {
-        Failure::Missing => "this version of Quantick does not have it",
-        Failure::Crashed => "it stopped working",
-        Failure::Late => "it did not answer in time",
-        Failure::WrongVersion => "it was made for another version of Quantick",
-        Failure::Nonsense => "its answer makes no sense",
-    };
-    Reason {
-        rule: NO_ANSWER,
-        sentence: format!("your trading lock cannot answer: {why} - no new entries, closing works"),
+/// Why a lock that should be on has no answer to go by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoAnswer {
+    /// Its rules file is damaged or gone; `copy` of the last rules is kept.
+    Rules { copy: bool },
+    /// Today's losses and locks are not known: `lost`, or a file of theirs may
+    /// still read.
+    Day { lost: bool },
+    /// It was asked and failed, or this build does not have it.
+    Gate(Failure),
+}
+
+impl NoAnswer {
+    /// What is wrong and what to do about it, as the trader reads it.
+    const fn words(self) -> [&'static str; 2] {
+        match self {
+            Self::Rules { copy: true } => [
+                "its rules file cannot be read",
+                "Press Restore last rules, or save the rules in the lock settings",
+            ],
+            Self::Rules { copy: false } => [
+                "its rules file cannot be read",
+                "Save the rules again in the lock settings",
+            ],
+            Self::Day { lost: true } => [
+                "the files with today's losses and locks were damaged or lost",
+                "Entries come back at the next session",
+            ],
+            Self::Day { lost: false } => [
+                "a file with today's losses and locks does not read yet",
+                "Quantick tries again every few seconds",
+            ],
+            Self::Gate(Failure::Missing) => [
+                "this version of Quantick does not have it",
+                "Start the version that has it, or save the rules in the lock settings",
+            ],
+            Self::Gate(Failure::Crashed) => [
+                "it stopped working",
+                "Restart Quantick; if it stops again, switch the rules off in the lock settings",
+            ],
+            Self::Gate(Failure::Late) => [
+                "it did not answer in time",
+                "Press again; if it stays, restart Quantick",
+            ],
+            Self::Gate(Failure::WrongVersion) => [
+                "it was made for another version of Quantick",
+                "Update it, or switch the rules off in the lock settings",
+            ],
+            Self::Gate(Failure::Nonsense) => [
+                "its answer makes no sense",
+                "Press again; if it stays, switch the rules off in the lock settings",
+            ],
+        }
+    }
+
+    /// The refusal of an entry.
+    #[must_use]
+    pub fn of_entry(self) -> Reason {
+        self.refusal("no new entries; closing and reducing work")
+    }
+
+    /// The refusal of a stop moved away or taken off.
+    #[must_use]
+    pub fn of_stop(self) -> Reason {
+        self.refusal("the stop stays where it is; closing and moving it closer work")
+    }
+
+    fn refusal(self, what: &str) -> Reason {
+        let [wrong, remedy] = self.words();
+        Reason {
+            rule: NO_ANSWER,
+            sentence: format!("your trading lock should be on, but {wrong} - {what}. {remedy}"),
+        }
     }
 }
 
 #[cfg(test)]
 #[path = "order_gate_tests.rs"]
-mod tests;
+pub(crate) mod tests;
