@@ -488,15 +488,49 @@ fn an_entry_of_the_same_print_keeps_a_stop() {
 }
 
 #[test]
-fn a_stop_that_covers_the_lost_contracts_too_closes_them_once() {
-    // The 90 also covers the two that lost their stop, and fires first.
-    let dir = ScratchDir::new("passed-stop-stretched");
-    let mut account = free(&dir);
-    let parts = [(1, 80, 0), (1, 90, 0), (2, 98, 0)];
-    enter(&mut account, Side::Buy, 4, &parts);
-    account.on_trade(&print(2, 93));
-    account.on_trade(&print(3, 89));
-    let (quantity, stops, _) = left(&account);
-    let one = Decimal::ONE;
-    assert_eq!((quantity, stops), (one, vec![(one, Decimal::from(80))]));
+fn a_part_that_covers_lost_contracts_too_closes_them_once() {
+    /// The parts bought at 93, the stop of one more bought meanwhile, the next
+    /// print, and the contracts and stop that stay.
+    type Row = (&'static [Part], i64, i64, i64, &'static [(i64, i64)]);
+    let two_beside: &[Part] = &[(1, 80, 0), (1, 90, 0), (2, 98, 0)];
+    let rows: [Row; 5] = [
+        (two_beside, 0, 89, 1, &[(1, 80)]),
+        // The 80 covers one of the two lost ones; the other had a target.
+        (&[(1, 95, 110), (1, 96, 0), (1, 80, 0)], 0, 79, 0, &[]),
+        // Its target covers them as its stop does, and so does one without a stop.
+        (
+            &[(1, 80, 120), (1, 85, 101), (2, 98, 0)],
+            0,
+            102,
+            1,
+            &[(1, 80)],
+        ),
+        (
+            &[(1, 80, 120), (1, 0, 101), (2, 98, 0)],
+            0,
+            102,
+            1,
+            &[(1, 80)],
+        ),
+        // The new buy loses its stop too, and only it goes.
+        (two_beside, 92, 89, 1, &[(1, 80)]),
+    ];
+    for (parts, meanwhile, next, stay, stops) in rows {
+        let name = format!("{parts:?}, then {meanwhile}");
+        let dir = ScratchDir::new("passed-stop-stretched");
+        let mut account = free(&dir);
+        let quantity = parts.iter().map(|part| part.0).sum();
+        enter(&mut account, Side::Buy, quantity, parts);
+        account.on_trade(&print(2, 93));
+        if meanwhile != 0 {
+            enter(&mut account, Side::Buy, 1, &[(0, meanwhile, 0)]);
+        }
+        account.on_trade(&print(3, next));
+        account.on_trade(&print(4, next));
+        let (open, stands, _) = left(&account);
+        let want: Vec<_> = (stops.iter())
+            .map(|stop| (Decimal::from(stop.0), Decimal::from(stop.1)))
+            .collect();
+        assert_eq!((open, stands), (Decimal::from(stay), want), "{name}");
+    }
 }

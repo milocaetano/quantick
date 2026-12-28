@@ -293,8 +293,8 @@ pub struct PaperAccount {
     outbox: AccountResponse,
     /// Contracts the next print closes: the price had passed their stop at the fill.
     passed_stop: Decimal,
-    /// The ladder stop that covers them too, until then.
-    passed_on: Option<quantick_trading::OrderId>,
+    /// The ladder part that covers some of them too, and how many.
+    passed_on: Option<(quantick_trading::OcoId, Decimal)>,
     /// This account's seat at the host's trading lock, judging entries,
     /// counting closes and holding its open result; `None` until a host
     /// hands one (`lock.rs`).
@@ -358,6 +358,7 @@ impl PaperAccount {
         self.replay_played(trade.timestamp_ms);
         let route = self.route_kind();
         self.hold_to_reducing();
+        self.leave_to_ladder(trade.price);
         let before = self.before_print();
         self.send_passed_close(trade.price);
         let events = self.venue.on_trade(trade);

@@ -10,7 +10,7 @@
 use quantick_engine::Side;
 use quantick_trading::{
     Bracket, BracketTarget, CancelReason, CloseAmount, ClosedTrade, ExitPart, ExitReason, Fill,
-    FillRole, Order, OrderId, OrderRole, VenueEvent,
+    FillRole, OcoId, Order, OrderId, OrderRole, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -34,6 +34,8 @@ struct Walk {
     held: Decimal,
     /// Contracts that were given a stop still ahead of the price.
     stopped: Decimal,
+    /// Contracts whose stop or target stands.
+    fitted: Decimal,
     /// The stops those of this print came with.
     stops: Vec<Decimal>,
     /// Contracts whose stop the price had passed at their fill.
@@ -58,10 +60,18 @@ fn ahead(side: Side, level: Decimal, price: Decimal) -> bool {
     }
 }
 
-/// How much of `total` the parts of `bracket` stop.
-fn covered(bracket: &Bracket, total: Decimal) -> Decimal {
-    let stopped = (bracket.parts()).filter(|part| part.stop_loss.is_some());
-    stopped
+fn has_stop(part: &ExitPart) -> bool {
+    part.stop_loss.is_some()
+}
+
+fn has_exit(part: &ExitPart) -> bool {
+    !part.is_empty()
+}
+
+/// How much of `total` the parts of `bracket` that pass `counts` take.
+fn covered(bracket: &Bracket, total: Decimal, counts: fn(&ExitPart) -> bool) -> Decimal {
+    (bracket.parts())
+        .filter(|part| counts(part))
         .map(|part| part.quantity.unwrap_or(total))
         .fold(Decimal::ZERO, Decimal::saturating_add)
         .min(total)
@@ -106,7 +116,11 @@ impl Walk {
                 // It took its own contracts, not those that stay.
                 self.stopped = (self.stopped - leaves).max(Decimal::ZERO);
             }
+            if matches!(fill.role, FillRole::StopLoss | FillRole::TakeProfit) {
+                self.fitted = (self.fitted - leaves).max(Decimal::ZERO);
+            }
             self.stopped = self.stopped.min(self.open - self.lost);
+            self.fitted = self.fitted.min(self.open - self.lost);
             self.held = self.held.min(self.open - self.lost);
         }
         if opens <= Decimal::ZERO {
@@ -120,12 +134,17 @@ impl Walk {
         }
         self.open = self.open.saturating_add(opens);
         for part in bracket.map_or_else(Vec::new, |bracket| bracket.fitted_parts(opens)) {
-            let (Some(stop), Some(quantity)) = (part.stop_loss, part.quantity) else {
+            let Some(quantity) = part.quantity else {
+                continue;
+            };
+            let Some(stop) = part.stop_loss else {
+                self.fitted += quantity;
                 continue;
             };
             // A stop exactly at the fill stays: the simulator keeps it.
             if stop == fill.price || ahead(fill.side, stop, fill.price) {
                 self.stopped += quantity;
+                self.fitted += quantity;
                 self.stops.push(stop);
             } else {
                 self.lost += quantity;
@@ -169,8 +188,9 @@ impl PaperAccount {
             stopped: if open.stop_loss.is_some() {
                 open.quantity
             } else {
-                covered(&held, open.quantity)
+                covered(&held, open.quantity, has_stop)
             },
+            fitted: covered(&held, open.quantity, has_exit),
             ..Walk::default()
         });
         Some(Before {
@@ -178,6 +198,32 @@ impl PaperAccount {
             walk,
             held,
         })
+    }
+
+    /// The ladder legs a print at `price` reaches.
+    fn legs_reached(&self, price: Decimal) -> impl Iterator<Item = &Order> {
+        let venue = self.venue();
+        let (side, costs) = (venue.position().map(|open| open.side), venue.book().costs());
+        (venue.working_orders().iter()).filter(move |leg| {
+            let (Some(side), Some(level)) = (side, leg.price) else {
+                return false;
+            };
+            match leg.role {
+                OrderRole::StopLoss => !ahead(side, level, price),
+                OrderRole::TakeProfit => costs.limit_reached(leg.side, level, price),
+                OrderRole::Entry => false,
+            }
+        })
+    }
+
+    /// Leave to a ladder part that fires at `price` the contracts it covers too.
+    pub(super) fn leave_to_ladder(&mut self, price: Decimal) {
+        let Some((part, covered)) = self.passed_on else {
+            return;
+        };
+        if self.legs_reached(price).any(|leg| leg.oco == Some(part)) {
+            self.passed_stop = (self.passed_stop - covered).max(Decimal::ZERO);
+        }
     }
 
     /// Send the close [`Self::close_passed_stop`] left for the print at `price`,
@@ -196,21 +242,10 @@ impl PaperAccount {
         let costs = venue.book().costs();
         let stopped = |level| !ahead(open.side, level, price);
         let taken = |level| costs.limit_reached(out, level, price);
-        let fires = |leg: &&Order| match leg.role {
-            OrderRole::StopLoss => leg.price.is_some_and(stopped),
-            OrderRole::TakeProfit => leg.price.is_some_and(taken),
-            OrderRole::Entry => false,
-        };
-        let firing = venue.working_orders().iter().filter(fires);
-        // The stop that covered these contracts too takes them itself.
-        let covered = firing.clone().any(|leg| Some(leg.id) == self.passed_on);
-        let stays = if covered
-            || open.stop_loss.is_some_and(stopped)
-            || open.take_profit.is_some_and(taken)
-        {
+        let stays = if open.stop_loss.is_some_and(stopped) || open.take_profit.is_some_and(taken) {
             Decimal::ZERO
         } else {
-            firing.fold(open.quantity, |stays, leg| stays - leg.quantity)
+            (self.legs_reached(price)).fold(open.quantity, |stays, leg| stays - leg.quantity)
         };
         let mut queued = Vec::new();
         venue.in_flight_entries(&mut queued);
@@ -233,6 +268,7 @@ impl PaperAccount {
             return;
         }
         self.passed_stop = Decimal::ZERO;
+        self.passed_on = None;
         let Some(passed) = passed else {
             return;
         };
@@ -265,7 +301,7 @@ impl PaperAccount {
         };
         self.handle_events(events);
         self.passed_stop = lost;
-        self.passed_on = self.stretched_over(passed.walk.stopped);
+        self.passed_on = self.stretched_over(passed.walk.fitted);
         let (route, quantity) = (self.route_kind(), fmt_decimal(lost));
         tracing::warn!(
             target: "quantick::app",
@@ -286,13 +322,14 @@ impl PaperAccount {
     }
 
     /// The simulator gives the last part of an entry what the dropped parts leave.
-    /// That part's stop, where the stops cover more than the `stopped` contracts.
-    fn stretched_over(&self, stopped: Decimal) -> Option<OrderId> {
+    /// That part, and how many contracts it covers beyond the `fitted`.
+    fn stretched_over(&self, fitted: Decimal) -> Option<(OcoId, Decimal)> {
         let venue = self.venue();
         let open = venue.position()?;
-        let mut orders = venue.working_orders().iter();
-        let last = orders.rfind(|leg| leg.role == OrderRole::StopLoss)?;
-        (covered(&self.position_bracket(open), open.quantity) > stopped).then_some(last.id)
+        let mut legs = venue.working_orders().iter();
+        let last = legs.rfind(|leg| leg.role != OrderRole::Entry)?.oco?;
+        let all = covered(&self.position_bracket(open), open.quantity, has_exit);
+        (all > fitted).then(|| (last, all - fitted))
     }
 
     /// Take the targets of the contracts that go, and leave the `rest` with the
@@ -338,7 +375,7 @@ impl PaperAccount {
         let stopped = if open.stop_loss.is_some() {
             rest
         } else {
-            covered(&now, rest)
+            covered(&now, rest, has_stop)
         };
         let keep = if stopped < walk.stopped.min(rest) {
             // The simulator gives a position no ladder, so one stop covers it
