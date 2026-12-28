@@ -24,6 +24,7 @@ use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::indicator_manager::IndicatorManager;
+use quantick_ui_model::lock_inputs_form::LockInputsForm;
 use quantick_ui_model::tab_layout::LayoutRead;
 use quantick_workspace::arrangement::{Arrangement, TabId};
 use quantick_workspace::layout_store::LayoutStore;

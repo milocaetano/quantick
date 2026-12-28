@@ -26,7 +26,7 @@ pub struct LockForm<'a> {
     pub open: &'a mut Option<LockInputsForm>,
 }
 
-impl<'a, S: TabShell, C> From<WorkspaceOwners<'a, S, C>> for LockForm<'a> {
+impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockForm<'a> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
         LockForm {
             locks: &owners.runtime.watched_locks,

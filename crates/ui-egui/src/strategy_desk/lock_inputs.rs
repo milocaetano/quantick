@@ -43,7 +43,8 @@ fn body(ui: &mut egui::Ui, form: &mut LockInputsForm) -> [bool; 2] {
         let (unit, hint) = form.details(at);
         let title = ui.add_enabled_ui(form.editable(at), |ui| ui.label(label));
         if let Some(hint) = hint {
-            title.inner.on_hover_text(hint);
+            let title = title.inner.on_hover_text(hint);
+            title.on_disabled_hover_text(hint);
         }
         ui.add_enabled_ui(form.editable(at), |ui| {
             input_row(ui, &specs[at], &mut value, &kept);

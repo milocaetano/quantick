@@ -31,8 +31,9 @@ pub const RESET: &str = "Reset";
 pub const RESET_HOVER: &str = "each value back to the script's own";
 pub const RESET_ASSET_HOVER: &str = "this asset goes by the common values again";
 /// Under the values of a lock that counts.
-const COUNTS_NOTE: &str = "A tighter value counts at once. A looser one waits for tomorrow once \
-     today has a trade, a lock or an open position.";
+const COUNTS_NOTE: &str = "A tighter value counts at once. Once today has a trade, a lock or an \
+     open position, a looser one waits for tomorrow, and so does any change of an input that does \
+     not say which way is looser.";
 const WAITS_NOTE: &str = "A change starts tomorrow; until then the lock is as strict as it was.";
 
 /// One lock in the Strategies tab.
@@ -146,7 +147,7 @@ impl LockInputsForm {
 
     #[must_use]
     pub fn title(&self) -> String {
-        format!("Settings - {}", self.declaration.title)
+        format!("Settings — {}", self.declaration.title)
     }
 
     #[must_use]
@@ -199,8 +200,11 @@ impl LockInputsForm {
         }
     }
 
+    /// The input at `at` reads `value` now; the one already shown is no edit, as
+    /// the window sends each at every frame.
     pub fn edit(&mut self, at: usize, value: InputValue) {
-        let Some((_, kept)) = self.values(at).filter(|_| self.editable(at)) else {
+        let shown = self.values(at).filter(|_| self.editable(at));
+        let Some((_, kept)) = shown.filter(|(shown, _)| *shown != value) else {
             return;
         };
         let name = self.declaration.inputs[at].name().to_owned();
@@ -215,7 +219,10 @@ impl LockInputsForm {
     /// Take every value shown back: to its default, or for one asset to the
     /// common one. Nothing is sent before Apply.
     pub fn reset(&mut self) {
-        for at in (0..self.specs().len()).filter(|at| self.editable(*at)) {
+        for at in 0..self.specs().len() {
+            if !self.editable(at) {
+                continue;
+            }
             let name = self.declaration.inputs[at].name();
             let back = match self.asset {
                 Some(_) => self.own(name).is_some(),
