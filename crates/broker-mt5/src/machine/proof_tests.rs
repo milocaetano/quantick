@@ -257,3 +257,37 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
         assert_eq!(proof.holds(shown), gone, "{name}");
     }
 }
+
+/// After a first list of nothing no close is proven, but a waiting close goes by
+/// what the deals most likely left.
+#[test]
+fn what_a_waiting_close_takes_as_open_after_an_empty_first_list() {
+    let cases: [(&str, &[Step], i64); 6] = [
+        ("listed", &[List(2), List(0)], 2),
+        ("closed", &[List(2), Deal(-2), List(0)], 0),
+        (
+            "closed, the list behind",
+            &[List(2), Deal(-2), List(2), List(0)],
+            0,
+        ),
+        ("closed in part", &[List(-3), Deal(1), List(0)], -2),
+        ("turned", &[List(1), Deal(-3), List(0)], 0),
+        ("listed anew", &[List(1), Deal(-1), List(-2), List(0)], -2),
+    ];
+    for (name, steps, open) in cases {
+        let mut proof = Proof::first(Decimal::ZERO, None);
+        let mut booked = Decimal::ZERO;
+        for step in steps {
+            match *step {
+                List(net) => proof.listed(Decimal::from(net), booked),
+                Deal(quantity) => {
+                    booked += Decimal::from(quantity);
+                    proof.deal(Decimal::from(quantity), 1);
+                }
+                Open(_) | Accept => unreachable!("not used here"),
+            }
+        }
+        assert_eq!(proof.net(), Decimal::from(open), "{name}");
+        assert!(!proof.holds(Decimal::ZERO), "{name}");
+    }
+}

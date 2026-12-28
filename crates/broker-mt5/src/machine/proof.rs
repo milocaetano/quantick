@@ -17,6 +17,10 @@ pub(super) struct Proof {
     /// Empty until a position was listed or seen to open: a first list of
     /// nothing may be wrong.
     passed: Vec<Decimal>,
+    /// While that is empty, the position listed and each net that closing deals
+    /// then left. No proof, as such a deal may be off the list already, but
+    /// enough to end a waiting close.
+    likely: Vec<Decimal>,
     /// The last position listed, while no deal explains it.
     unexplained: Option<Decimal>,
     /// The ticket of that position: as listed, or the order that opened or
@@ -84,6 +88,13 @@ impl Proof {
     pub(super) fn deal(&mut self, signed: Decimal, order: u64) {
         self.steady = 0;
         let Some(last) = self.passed.last() else {
+            if let Some(open) = self.likely.last().copied()
+                && (open * signed).is_sign_negative()
+            {
+                let turned = signed.abs() >= open.abs();
+                let left = if turned { Decimal::ZERO } else { open + signed };
+                self.likely.push(left);
+            }
             return;
         };
         let net = *last + signed;
@@ -120,6 +131,9 @@ impl Proof {
             if self.explained || !older || self.unexplained.is_none() {
                 self.unexplained = (!older).then_some(shown);
             }
+            if self.passed.is_empty() && !self.likely.contains(&shown) {
+                self.likely = vec![shown];
+            }
         }
     }
 
@@ -135,7 +149,10 @@ impl Proof {
     /// What is open by the deals, or was listed last without one.
     pub(super) fn net(&self) -> Decimal {
         let dealt = self.passed.last().copied();
-        self.unexplained.or(dealt).unwrap_or_default()
+        let likely = || self.likely.last().copied();
+        dealt
+            .map_or_else(likely, |dealt| self.unexplained.or(Some(dealt)))
+            .unwrap_or_default()
     }
 
     pub(super) fn ticket(&self) -> Option<u64> {

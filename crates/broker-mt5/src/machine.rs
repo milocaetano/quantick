@@ -422,8 +422,7 @@ impl Tickets {
 #[derive(Debug, Default)]
 struct DealCursor {
     seen: BTreeSet<u64>,
-    /// The orders of that history, those the same state listed, and those a deal
-    /// came of before they were known: a part of their fill is not counted.
+    /// The orders of that history, and those the same state listed.
     before: BTreeSet<u64>,
     /// The first logged-in state's deals are history from before this session
     /// and produce no events; after it, every unseen deal is news.

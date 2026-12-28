@@ -229,6 +229,71 @@ fn a_deal_the_list_was_ahead_of_leaves_the_flatten_what_is_open() {
     }
 }
 
+/// The first list of the session was wrong, so no deal proves anything: the deal
+/// of a real close ends the wait all the same.
+#[test]
+fn after_a_wrong_first_list_a_real_close_leaves_no_flatten_waiting() {
+    let opened = deal(900, 77, 77, "buy", "in", "expert", 2, 124_000);
+    for lists_behind in 0..3 {
+        let (mut venue, bridge) = venue();
+        bridge.connect("bridge-1");
+        bridge.push(&long(0).deal(opened.clone()).line());
+        venue.poll();
+        venue.tick(0);
+        bridge.take_sent();
+        let mut desk = Desk::of(venue, bridge);
+        desk.read(&long(2));
+        let mut state = if lists_behind > 0 { long(2) } else { long(0) };
+        state = state.deal(sold(910, 2));
+        desk.read(&state);
+        for _ in 1..lists_behind {
+            desk.read(&long(2));
+        }
+        desk.read(&long(0));
+        desk.flatten(true);
+        for _ in 0..4 {
+            desk.read(&long(0));
+        }
+        assert!(!desk.venue.exit_waits(), "{lists_behind} behind");
+        assert_eq!(desk.told(&UNLISTED), 0, "{lists_behind} behind");
+    }
+}
+
+/// The bridge found no position, as it turned meanwhile. Pressed again before
+/// the next read, the flatten is still for the one he saw.
+#[test]
+fn a_second_press_after_a_refused_close_takes_no_other_position() {
+    for by_hand in [true, false] {
+        let mut desk = Desk::new(false);
+        desk.finds_nothing = true;
+        desk.flatten(by_hand);
+        desk.flatten(by_hand);
+        desk.finds_nothing = false;
+        desk.closes.clear();
+        desk.read(&holding(88, -1).deal(deal(910, 88, 77, "sell", "inout", "client", 3, 124_000)));
+        desk.read(&holding(88, -1));
+        assert!(desk.closes.is_empty(), "{:?}", desk.closed());
+        assert!(!desk.venue.exit_waits());
+        assert_eq!(desk.told(&VenueNotice::ExitDropped), 1);
+    }
+}
+
+/// 2 were open at the press; 1 was added since and 1 taken off. Only what is
+/// left of the 2 goes, and that the rest stays is said.
+#[test]
+fn a_flatten_that_leaves_what_was_added_says_so() {
+    let mut desk = Desk::new(false);
+    desk.finds_nothing = true;
+    desk.flatten(true);
+    desk.finds_nothing = false;
+    desk.closes.clear();
+    let bought = deal(911, 911, 77, "buy", "in", "client", 1, 124_000);
+    desk.read(&long(2).deal(bought).deal(sold(912, 1)));
+    desk.read(&long(2));
+    assert_eq!(desk.closed(), [(77, "1")]);
+    assert_eq!(desk.told(&VenueNotice::ExitCut { sent: dec(1) }), 1);
+}
+
 /// What was open at the press is taken off, but he added to it meanwhile: the
 /// rest is not closed, and that is said.
 #[test]

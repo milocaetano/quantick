@@ -29,6 +29,13 @@ pub(super) struct Unlisted {
 }
 
 impl Unlisted {
+    /// The same while its ticket is listed, for all that is open there now.
+    pub(super) fn pressed_again(mut self, listed: Option<(Option<u64>, Decimal)>) -> Option<Self> {
+        let (_, open) = listed.filter(|(ticket, _)| *ticket == self.ticket)?;
+        self.left = open;
+        Some(self)
+    }
+
     fn deal(&mut self, side: Side, quantity: Decimal) {
         if side != self.side {
             self.left = self.left.saturating_sub(quantity).max(Decimal::ZERO);
@@ -121,7 +128,7 @@ impl BrokerCore {
     pub(super) fn wait_for_the_list(&mut self) -> Option<Vec<VenueEvent>> {
         let missing = self.is_unlisted();
         let known = self.known_at_press(self.exit.as_ref()?.reach);
-        let (net, ticket) = (self.recon.proof.net(), self.recon.proof.ticket());
+        let flat = self.recon.proof.net().is_zero();
         let exit = self.exit.as_mut()?;
         let Some(of) = exit.unlisted else {
             if !missing {
@@ -134,12 +141,10 @@ impl BrokerCore {
             });
         };
         if of.left.is_zero() || (self.position_ticket.is_none() && !missing) {
-            let short = of.side == Side::Sell;
-            if !net.is_zero() && ticket == of.ticket && net.is_sign_negative() == short {
-                // What was open at the press is off; what was added since is not.
+            // The deals show that it closed. What is open now came later.
+            if !flat {
                 return Some(self.dropped());
             }
-            // The deals show that it closed. What is open now is another.
             self.exit = None;
             return Some(Vec::new());
         }
@@ -174,9 +179,15 @@ impl BrokerCore {
         send: impl FnOnce(&mut Self) -> Vec<VenueEvent>,
     ) -> Vec<VenueEvent> {
         let request = self.next_request;
-        let events = send(self);
+        let mut events = send(self);
+        let open = self.book.position().map(|open| open.quantity);
         let sent = self.requests.get(&request).map(|sent| &sent.pending);
         if let Some(super::Pending::Close { side, volume, .. }) = sent {
+            let most = exit.unlisted.map(|of| of.left);
+            if most == Some(*volume) && open > most {
+                // The rest came after the press.
+                events.push(VenueEvent::Notice(VenueNotice::ExitCut { sent: *volume }));
+            }
             exit.unlisted = Some(Unlisted {
                 ticket: self.position_ticket,
                 side: side.opposite(),
