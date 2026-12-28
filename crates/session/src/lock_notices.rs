@@ -15,6 +15,8 @@
 //!   [`ASK_AGAIN_AFTER`]. Out of time, seen or not, it counts as a no.
 //!   The message said with it stands above it as long as it does, whatever stood
 //!   there; another shows in its place for [`MESSAGE_FOR`].
+//! - **On the chart that sent the order**, whichever has the focus by then
+//!   ([`LockNotices::chart`]). A message beside a question goes where that stands.
 //! - **About one market on one lock's day**: on another, everything is forgotten,
 //!   and a question that stood was not answered.
 //!
@@ -39,6 +41,8 @@ pub struct Said {
     pub times: u32,
     /// When it was last said, UTC milliseconds.
     pub at_ms: i64,
+    /// The id of the chart whose order it was said about.
+    chart: Option<u64>,
 }
 
 /// The words of one chart. See the module docs.
@@ -53,6 +57,8 @@ pub struct LockNotices {
     asked: Vec<(String, String, Instant)>,
     /// When [`Self::tick`] was called last.
     now: Option<Instant>,
+    /// See [`Self::from_chart`].
+    from: Option<u64>,
 }
 
 /// The question that stands.
@@ -62,6 +68,8 @@ struct Standing {
     until: Instant,
     /// The day of the lock that asked.
     day: LockHandle,
+    /// The id of the chart whose order it was asked about.
+    chart: Option<u64>,
     asked: Instant,
     /// The message said with it.
     said: Option<Said>,
@@ -81,6 +89,21 @@ impl LockNotices {
         let Standing { asks, until, .. } = self.question.as_ref()?;
         let left = until.saturating_duration_since(self.now?);
         Some((asks, left.as_millis().div_ceil(1_000).try_into().ok()?))
+    }
+
+    /// What is heard and asked from here on is about orders of the chart with the
+    /// id `chart`; `None` when no chart sent them.
+    pub fn from_chart(&mut self, chart: Option<u64>) {
+        self.from = chart;
+    }
+
+    /// The id of the chart that sent the order the strip is about.
+    #[must_use]
+    pub fn chart(&self) -> Option<u64> {
+        match &self.question {
+            Some(asked) => asked.chart,
+            None => self.message()?.chart,
+        }
     }
 
     /// The chart trades `symbol` on the day `day` keeps, and it is `now`. Answers
@@ -103,6 +126,7 @@ impl LockNotices {
             *self = Self {
                 about: Some((symbol.to_owned(), day.cloned())),
                 now: self.now,
+                from: self.from,
                 ..Self::default()
             };
         }
@@ -142,6 +166,7 @@ impl LockNotices {
         self.question = Some(Standing {
             until: now + Duration::from_secs(asks.seconds.into()),
             day: day.clone(),
+            chart: self.from,
             asked: now,
             said: None,
             asks,
@@ -174,6 +199,7 @@ impl LockNotices {
             message,
             times: 1,
             at_ms,
+            chart: self.from,
         };
         if let Some(asked) = &mut self.question {
             let again = |own: &Said| own.message == said.message;
@@ -189,6 +215,7 @@ impl LockNotices {
         match &mut self.shown {
             Some((shown, since)) if shown.message == said.message => {
                 (shown.times, shown.at_ms, *since) = (shown.times + 1, at_ms, now);
+                shown.chart = said.chart;
             }
             Some((shown, _)) if shown.message.level > level => self.wait(said),
             shown => {

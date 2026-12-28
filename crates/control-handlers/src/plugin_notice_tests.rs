@@ -39,7 +39,7 @@ fn an_agent_reads_the_question_and_answers_it_once_as_the_buttons_do() {
     for (press, paused) in [("yes", true), ("no", false)] {
         let mut window = desk();
         let now = Instant::now();
-        window.desk.paper.settle_lock_words(now, 0, true);
+        window.desk.paper.settle_lock_words(now, 0, Some(0));
         let nothing = call(&mut window, READ_CAPABILITY_ID, json!({})).unwrap();
         assert_eq!(nothing, json!({}));
         assert!(window.desk.paper.ask_on_strip(pause_question(), now));

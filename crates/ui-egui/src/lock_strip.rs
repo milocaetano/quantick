@@ -11,7 +11,7 @@ use quantick_ui_model::lock_strip::{Around, BANNER_AREA, CARD_AREA, LockStrip};
 use crate::scene_painter::{FontMeasure, paint, pixel_rect};
 use crate::shell::Tab;
 
-/// Paint it on the focused chart of `tab`, once that chart is painted, with the
+/// Paint it on the chart of `tab` that sent the order, once that chart is painted, with the
 /// `ui` it stands in: the canvas, a floating chart's layer or its own window. The
 /// question answered just now, and whether with a yes.
 pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bool)> {
@@ -19,7 +19,7 @@ pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bo
     let strip = LockStrip::read(tab.paper.lock_notices(), tz, broker)?;
     let ctx = ui.ctx();
     let above = [BANNER_AREA, crate::surfaces::agent_popup::ID];
-    let frame = &tab.focused_pane().frame;
+    let frame = &tab.pane(tab.strip_side()).frame;
     let hangs = above.into_iter().filter_map(|id| shown(ctx, id));
     let around = Around {
         // Never the position card's anchor: that one goes with its layer.
@@ -31,7 +31,13 @@ pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bo
     let palette = crate::theme::get(ctx);
     let laid = strip.scene(&around, &palette.resolved, &FontMeasure(ctx, &palette))?;
     let (Some(asks), Some(buttons)) = (strip.asks, laid.buttons) else {
-        paint(ui.painter(), egui::Pos2::ZERO, &laid.prims, &palette);
+        let mut painter = ui.painter().clone();
+        if frame.docked && !tab.canvas.state.floating().is_empty() {
+            // One of those may cover the docked chart's top; no press meets the strip.
+            let id = egui::Id::unique("lock_message");
+            painter.set_layer_id(egui::LayerId::new(egui::Order::Middle, id));
+        }
+        paint(&painter, egui::Pos2::ZERO, &laid.prims, &palette);
         return None;
     };
     // A place of its own over the chart, so a press on it is none on the chart.

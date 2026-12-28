@@ -443,7 +443,7 @@ impl QuantickApp {
                     &mut answers,
                 );
                 // One of its own layer or window painted it there, over its bars.
-                answered = if tab.focused_pane().frame.docked {
+                answered = if tab.pane(tab.strip_side()).frame.docked {
                     crate::lock_strip::draw(ui, tab, self.runtime.tz)
                 } else {
                     tab.ui.floats.answered.take()
