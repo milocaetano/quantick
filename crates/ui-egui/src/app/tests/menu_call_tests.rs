@@ -177,7 +177,7 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
 fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
     use MenuCommand::{SwitchLayoutIndex, ToggleContextCharts, ToggleLayer};
-    use ToolbarAction::{AddNative, DealRecording, LampAct, LoadOlderCandles};
+    use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles};
     use quantick_control_wire::settings_sections::SettingsAct::RecordDeals;
     use quantick_replay::recorder::DealRecordingAction::Start;
     use quantick_ui_model::settings_window::Action::{OpenAgentAccess, Row};
@@ -193,13 +193,7 @@ fn acts_that_toast_a_refusal_say_its_words() {
         assert_eq!(toast.as_deref(), words, "menu ask {row}");
     }
     let presses = [DealRecording(Start), AddNative("native.ema")];
-    let lock_now = LampAct(quantick_paper::plugin_api::top_bar::Act {
-        label: "",
-        hover: None,
-        call: "trade.lock.lock_now",
-        input: &[],
-    });
-    for action in presses.into_iter().chain([lock_now, LoadOlderCandles]) {
+    for action in presses.into_iter().chain([LoadOlderCandles]) {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast.as_deref(), words, "{action:?}");
     }

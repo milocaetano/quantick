@@ -370,7 +370,7 @@ fn a_second_lamp_takes_free_room_or_is_counted() {
     let two = [card.clone(), card.clone()];
     let rows = [
         reserved(&[]),
-        reserved(&[bare.clone()]),
+        reserved(std::slice::from_ref(&bare)),
         reserved(&two[..1]),
     ];
     assert_eq!(rows, [0.0, 0.0, 206.0]);
