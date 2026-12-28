@@ -1,4 +1,4 @@
-//! The Home tab through its owner, which the window lends ([`HomeTabHost`]).
+//! The Home tab through its owner, which the window lends ([`HomeTab`]).
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
@@ -11,14 +11,11 @@ use quantick_control_wire::scene::ActiveSurfaceDto;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::arrangement::strip::{MarketShown, StripSurface};
 
-const NO_HOME: &str = "the Home tab is unavailable";
-
-/// Home's family: every call borrows the strip's [`HomeTab`], `None` for a
-/// window without a strip.
+/// Home's family: every call borrows the strip's [`HomeTab`].
 pub struct Home;
 
 impl Family for Home {
-    type Lent<'a> = Option<HomeTab<'a>>;
+    type Lent<'a> = HomeTab<'a>;
 }
 
 /// Home's owner for one call: the strip's surface and the market on screen,
@@ -44,23 +41,13 @@ impl<'a> HomeTab<'a> {
 }
 
 /// Bring Home over the market on screen.
-///
-/// # Errors
-/// A window that lends no Home.
-pub fn show_home<H: Lend<Home> + ?Sized>(app: &mut H) -> Result<(), ControlError> {
-    lent(app).map(HomeTab::show)
+pub fn show_home<H: Lend<Home> + ?Sized>(app: &mut H) {
+    app.lend().show();
 }
 
 /// Put the market Home hid back on screen.
-///
-/// # Errors
-/// A window that lends no Home.
-pub fn leave_home<H: Lend<Home> + ?Sized>(app: &mut H) -> Result<(), ControlError> {
-    lent(app).map(HomeTab::leave)
-}
-
-fn lent<H: Lend<Home> + ?Sized>(app: &mut H) -> Result<HomeTab<'_>, ControlError> {
-    (app.lend()).ok_or_else(|| ControlError::invalid_request(NO_HOME))
+pub fn leave_home<H: Lend<Home> + ?Sized>(app: &mut H) {
+    app.lend().leave();
 }
 
 /// Outside the replay trace: Home works during a replay because it changes no
@@ -82,7 +69,7 @@ impl<H: Lend<Home> + ?Sized> Call<H> for HomeShowInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<HomeShowResult, ControlError> {
-        show_home(host)?;
+        show_home(host);
         Ok(HomeShowResult {
             active_surface: ActiveSurfaceDto::Home,
         })
@@ -99,7 +86,7 @@ impl<H: Lend<Home> + ?Sized> Call<H> for HomeLeaveInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<HomeLeaveResult, ControlError> {
-        leave_home(host)?;
+        leave_home(host);
         Ok(HomeLeaveResult {
             active_surface: ActiveSurfaceDto::Market,
         })

@@ -89,6 +89,8 @@ pub struct CanvasChrome<'a> {
     ),
     /// Which order-flow panel sections are open, per asset.
     pub panel_folds: &'a mut quantick_workspace::orderflow_panel::AssetFolds,
+    /// The kill switch's words, for a chart in its own OS window.
+    pub kill: Option<String>,
 }
 
 /// How one frame of the canvas is carved up: which columns show, where the
@@ -995,6 +997,7 @@ pub(crate) fn rail_stand(
 ) -> RailStand {
     let mut beside = Beside {
         focus: focus_band(tab).map(|band| (model_rect(band), FOCUS_FRAME_PX)),
+        closed: closed_axes(tab).into_vec(),
         ..Beside::default()
     };
     for (side, band) in &tab.ui.drawn_bands {
@@ -1063,7 +1066,7 @@ fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
     }
 }
 
-/// The strips of the docked panes' closed price axes, which a seam's margin leaves to the hand.
+/// The strips of the docked panes' closed price axes, which a seam or a fold leaves to the hand.
 fn closed_axes(tab: &Tab) -> SmallVec<[CanvasRect; MAX_CANVAS_PANES]> {
     let closed = |at: &egui::Rect| quantick_chart::price_tag::is_closed(flow_rect(*at));
     let docked = tab.panes().filter(|(pane, _)| pane.frame.docked);

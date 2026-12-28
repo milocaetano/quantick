@@ -118,8 +118,7 @@ pub fn apply_startup_selection(
         });
     }
 
-    config.default_feed = feed;
-    config.default_symbol = symbol;
+    config.open_on(feed, symbol);
     Ok(())
 }
 

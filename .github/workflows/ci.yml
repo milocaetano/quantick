@@ -179,6 +179,9 @@ jobs:
             | tar -xJ -C "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP/wasmtime-${WASMTIME_VERSION}-x86_64-linux:$PATH"
           cargo test --target wasm32-wasip1 -p quantick-engine --test '*'
+      # Alone, so the plugin gets no feature or crate another member turns on.
+      - name: Built-in plugin builds and tests alone
+        run: cargo test -p quantick-trading-lock
       # The fuzz targets live outside the workspace, so nothing else builds
       # them on a pull request. A type-check on the pinned toolchain keeps a
       # decoder change from breaking them; supply-chain.yml runs every target
@@ -353,7 +356,7 @@ jobs:
           # job still runs and fails rather than skipping, because a branch
           # rule reads a skipped required check as passing.
           if [ "$UNLABELLED_DRAFT" = true ]; then
-            echo "::notice::Draft without the full-ci label: the full jobs did not run, so ci-ok stays red. Mark the PR ready, or add the full-ci label, for the full verdict."
+            echo "::notice::Draft without the full-ci label: this run skips the full jobs. Mark the PR ready, or add the full-ci label, for the full verdict."
           fi
           if echo "$NEEDS" | jq -e 'any(.[]; .result == "failure")' >/dev/null; then
             echo "A job this run needs failed." >&2

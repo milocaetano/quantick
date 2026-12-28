@@ -269,10 +269,13 @@ pub(super) fn draw_floating(
         };
         let placed = tab.ui.floats.placed.entry(slot);
         let mut at = *placed.or_insert((window, SeenWindow::new(window)));
-        let events = floating_panes::os_window(&ctx, (tab_id, slot), (window, &mut at), |ui| {
+        let (kill, at_window) = (chrome.kill.clone(), (window, &mut at));
+        let mut draw = |ui: &mut egui::Ui| {
             let content = ui.max_rect();
             draw_solo(tab, tab_id, ui, chrome, (side, content, true));
-        });
+        };
+        let key = (tab_id, slot);
+        let events = floating_panes::os_window(&ctx, key, at_window, kill.as_deref(), &mut draw);
         tab.ui.floats.placed.insert(slot, at);
         tab.ui.floats.windows.push((slot, events));
     }
@@ -349,6 +352,9 @@ fn draw_solo(
     tab.stack_mut().apply_shared_interactions(&edits);
     draw_layer_capsules(tab, ui, chrome, |drawn| drawn == side);
     draw_flow_sides(tab, ui, rects.flow_side_row, chrome);
+    if tab.focused_side() == side {
+        crate::lock_strip::draw(ui, tab, chrome.tz);
+    }
     let frame = &mut tab.pane_mut(side).frame;
     frame.area = frame.area.filter(|_| !windowed);
 }

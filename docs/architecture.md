@@ -13,6 +13,15 @@ Higher crates use lower ones, never the reverse. Each crate's rank is in
 dependency edge must point to a strictly lower rank, so no cycle can form; the
 `guards` crate fails the build on a reverse edge or a module cycle.
 
+Top to bottom, with examples; the table is the authority:
+
+- **Shell** (ranks 9 and 8): `ui-egui` paints and reads input, `shell-runtime` wires it to threads and the OS.
+- **Commands and window models** (7 and 6): for example `ui-model`, `control-handlers`.
+- **The tab and the call types** (5): `session`, `control-wire`.
+- **Charts, saved state and feeds** (4 and 3): for example `stores`, `chart`, `feed`.
+- **Parts they build on** (2 and 1): for example `sim`, `indicators`, `feed-binance`.
+- **Base** (0): for example `engine`, `orderbook`, `control`.
+
 ## Where a feature goes
 
 A feature docks at a port; [what each addition costs](architecture/docking-shape.md#what-each-addition-costs)
@@ -77,10 +86,10 @@ read the number there, because it moves with every merge.
 - **Panics.** `[workspace.lints.clippy]` in `Cargo.toml` denies
   `unwrap_used`, `expect_used`, `panic` and `unreachable`; `clippy.toml` lets
   tests use the first three. Outside tests and test-support modules, only the
-  dev-only `guards` and `test-support` crates opt out of `unwrap_used`. At 3fa607dca, 84 attributes
-  in 50 production files opted out of one of the other three, each with a
-  `reason`. Most crates now share `crates/engine/src/invariant.rs` instead. To
-  list them:
+  dev-only `guards` and `test-support` crates opt out of `unwrap_used`. Some
+  attributes in production files opt out of one of the other three, each with a
+  `reason`. Eleven crates share `crates/engine/src/invariant.rs`; `appearance`,
+  `control-local` and `workspace` keep their own. To list the attributes:
   `git grep -nE 'clippy::(expect_used|panic|unreachable)\b' -- 'crates/*/src/*.rs' ':!*_tests.rs' ':!*/tests.rs' ':!*/tests/*' ':!*test_support*' ':!crates/guards' ':!crates/test-support' | grep -v 'deny('`.
 - **Dependencies of one crate.** A crate's `Cargo.toml` entries are not its
   dependency count: dev-only entries, and normal ones re-listed with a test

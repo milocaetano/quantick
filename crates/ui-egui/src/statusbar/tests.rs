@@ -6,29 +6,16 @@ use crate::panel_test_support::TestPass as _;
 #[test]
 fn the_status_bar_lays_out_against_a_real_context() {
     let ctx = egui::Context::default();
-    let tz = TzOffset::default();
     for replaying in [false, true] {
         let model = StatusModel {
             venue: "Binance".to_owned(),
             symbol: "BTCUSDT".to_owned(),
-            replay: replaying.then_some(ReplayFigures {
-                speed: 10.0,
-                progress: 0.4,
-            }),
             feed_arrival_ms: (!replaying).then_some(120),
-            feed_latency: None,
             tape_age_ms: (!replaying).then_some(200),
-            deal_recording: None,
-            deal_chip: None,
             side_note: replaying.then(|| "side: inferred (tick rule)".to_owned()),
-            side_detail: None,
             sim_pnl: Some(("SIM +12.5 pts".to_owned(), std::cmp::Ordering::Greater)),
             price_auto: false,
-            fps: Some(60.0),
-            frame_avg_ms: Some(16.7),
-            frame_cpu_ms: Some(4.2),
-            show_perf: true,
-            saves_off: None,
+            ..super::native_layout_tests::model(replaying)
         };
         for width in [650.0, 1000.0, 1500.0] {
             for frame in 0..2 {
@@ -41,8 +28,9 @@ fn the_status_bar_lays_out_against_a_real_context() {
                         ..Default::default()
                     },
                     |ctx| {
-                        let response =
-                            ctx.root_ui(|ui| draw(ui, &model, tz, &StatusLead::default()));
+                        let response = ctx.root_ui(|ui| {
+                            draw(ui, &model, TzOffset::default(), &StatusLead::default())
+                        });
                         assert_eq!(
                             response,
                             StatusResponse::default(),
@@ -90,11 +78,6 @@ fn the_status_bar_lays_out_against_a_real_context() {
             }
         }
     }
-    assert_eq!(
-        tz,
-        TzOffset::default(),
-        "an un-clicked frame changes nothing"
-    );
 }
 
 /// The quote-driven disclosure has to reach actual pixels, not just the
@@ -106,24 +89,15 @@ fn the_quote_driven_disclosure_is_really_painted() {
     let model = StatusModel {
             venue: "MetaTrader 5".to_owned(),
             symbol: "US500".to_owned(),
-            replay: None,
             feed_arrival_ms: Some(106),
-            feed_latency: None,
             tape_age_ms: Some(150),
-            deal_recording: None,
-            deal_chip: None,
             side_note: Some("prints: quote-derived".to_owned()),
             side_detail: Some(
                 "this venue quotes prices but prints no trades: every candle is built \n                 from one synthetic print per tick"
                     .to_owned(),
             ),
-            sim_pnl: None,
-            price_auto: true,
-            fps: Some(60.0),
-            frame_avg_ms: Some(16.7),
-            frame_cpu_ms: Some(4.2),
             show_perf: false,
-            saves_off: None,
+            ..super::native_layout_tests::model(false)
         };
     let painted = bar_text(&ctx, &model);
     assert!(

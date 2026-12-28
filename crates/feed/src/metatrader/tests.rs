@@ -492,6 +492,52 @@ fn a_port_that_will_not_open_names_the_port_and_the_way_out() {
     );
 }
 
+#[tokio::test]
+async fn an_address_other_machines_could_reach_is_refused_and_named() {
+    let settings = MetaTraderSettings {
+        listen_addr: "0.0.0.0:19245".to_string(),
+        side_source: Mt5SideSource::TickRule,
+        // Autostart stays on; a command that cannot launch keeps a real
+        // bridge out of the test whatever the listener decides.
+        bridge_command: vec!["no-such-bridge".to_string()],
+        ..MetaTraderSettings::default()
+    };
+    let mut feed = spawn("WIN$N", &settings, None);
+    let Some(FeedEvent::Backfilled(_)) = tape_event(&mut feed.events).await else {
+        panic!("expected the immediate empty backfill");
+    };
+    let notice = notice_matching(&mut feed.notices, |notice| {
+        matches!(notice, FeedNotice::Attention { .. })
+    })
+    .await;
+    let FeedNotice::Attention { next_step, .. } = notice else {
+        unreachable!("the predicate matched an attention notice");
+    };
+    for part in ["listen_addr", "0.0.0.0:19245", "\"127.0.0.1:19245\""] {
+        assert!(next_step.contains(part), "{part}: {next_step}");
+    }
+    let dialled = tokio::net::TcpStream::connect("127.0.0.1:19245").await;
+    assert!(dialled.is_err(), "nothing was opened");
+
+    // The closed feed still answers, so no loader hangs on it.
+    feed.commands
+        .send(FeedCommand::LoadOlder { count: 10 })
+        .await
+        .expect("the feed is listening");
+    let answered = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match tape_event(&mut feed.events).await {
+                Some(FeedEvent::HistoryPrepended(trades)) => return trades,
+                Some(_) => {}
+                None => panic!("feed closed"),
+            }
+        }
+    })
+    .await
+    .expect("a loader would hang here");
+    assert!(answered.is_empty());
+}
+
 /// The failure behind "I picked the new contract and it never connects":
 /// the port is briefly held — an old tab tearing down, a stale instance —
 /// and the feed used to give up on it forever. Now it retries until the
@@ -770,6 +816,72 @@ async fn a_first_session_keeps_the_slices_that_fill_it_in() {
         remaining,
         Some(2),
         "and it says how much of the session is still coming"
+    );
+}
+
+/// The tab keeps the newest notice, and the listener's "waiting" follows the
+/// supervisor's report: a missing script must still be what the tab shows until
+/// a bridge connects, also once a port that was taken frees.
+#[tokio::test]
+async fn a_missing_bridge_script_outlasts_the_wait_for_a_bridge() {
+    let scratch = crate::scratch::ScratchDir::new("missing-bridge-script");
+    let script = scratch.path().join("quantick_bridge.py");
+    let settings = MetaTraderSettings {
+        listen_addr: "127.0.0.1:19243".to_string(),
+        bridge_autostart: true,
+        // Never spawned: the script is looked for first.
+        bridge_command: vec![
+            "quantick-test-no-such-interpreter".to_string(),
+            script.to_string_lossy().into_owned(),
+        ],
+        ..MetaTraderSettings::default()
+    };
+    let holder = tokio::net::TcpListener::bind("127.0.0.1:19243")
+        .await
+        .expect("the test port is free");
+    let mut feed = spawn("WIN$N", &settings, None);
+    async fn next(feed: &mut FeedHandle) -> FeedNotice {
+        tokio::time::timeout(Duration::from_secs(5), feed.notices.recv())
+            .await
+            .expect("timed out waiting for a notice")
+            .expect("feed closed")
+    }
+    // The supervisor's report and the taken port, in either order.
+    for _ in 0..2 {
+        let notice = next(&mut feed).await;
+        assert!(matches!(notice, FeedNotice::Attention { .. }), "{notice:?}");
+    }
+    drop(holder);
+
+    // A bridge started by hand: "waiting" was said before it could connect.
+    let mut bridge = None;
+    for _ in 0..500 {
+        bridge = tokio::net::TcpStream::connect("127.0.0.1:19243").await.ok();
+        if bridge.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut bridge = bridge.expect("the feed listens");
+    let hello = concat!(
+        "{\"type\":\"hello\",\"schema\":1,\"bridge\":\"test\",\"bridge_version\":\"0\",",
+        "\"symbol\":\"WIN$N\",\"broker_symbol\":\"WINQ26\",\"digits\":0,",
+        "\"server_utc_offset_s\":0}\n",
+    );
+    bridge.write_all(hello.as_bytes()).await.unwrap();
+    bridge.flush().await.unwrap();
+    let mut shown = None;
+    loop {
+        let notice = next(&mut feed).await;
+        if notice == FeedNotice::Connected {
+            break;
+        }
+        shown = Some(notice);
+    }
+    assert!(
+        matches!(&shown, Some(FeedNotice::Attention { headline, .. })
+            if headline == "The MetaTrader bridge script was not found"),
+        "{shown:?}"
     );
 }
 

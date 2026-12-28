@@ -27,6 +27,7 @@ use quantick_feed_binance::{
     fetch_history, fetch_missing, run_with_reconnect,
 };
 use quantick_sources::reconnect::Backoff;
+use quantick_sources::seams::ResumeSeam;
 use quantick_sources::trade_admission::{RecentTradeIds, TradeAdmission};
 
 use super::{FeedCommand, FeedHandle, connection_notice, initial_backfill_target};
@@ -64,6 +65,13 @@ pub fn spawn(symbol: &str) -> FeedHandle {
     spawn_market(symbol, BinanceMarket::Spot)
 }
 
+const fn provider_of(market: BinanceMarket) -> ProviderKind {
+    match market {
+        BinanceMarket::Spot => ProviderKind::Binance,
+        BinanceMarket::UsdM => ProviderKind::BinanceFutures,
+    }
+}
+
 /// Start an independent Spot or USD-M market session.
 #[must_use]
 pub fn spawn_market(symbol: &str, market: BinanceMarket) -> FeedHandle {
@@ -73,10 +81,7 @@ pub fn spawn_market(symbol: &str, market: BinanceMarket) -> FeedHandle {
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
     // Every aggTrade is an execution carrying its real size, and the venue
     // answers the same for every symbol it lists.
-    let provider = match market {
-        BinanceMarket::Spot => ProviderKind::Binance,
-        BinanceMarket::UsdM => ProviderKind::BinanceFutures,
-    };
+    let provider = provider_of(market);
     let (caps_tx, caps_rx) = watch::channel(provider.capabilities());
     let symbol = market.display_symbol(symbol);
     let source = BinanceSource {
@@ -160,6 +165,7 @@ pub(crate) async fn feed_task(
     // websocket read loop behind it stalls, and pongs stop going out. The task
     // sends its result back here and the loop keeps turning meanwhile.
     let (ohlcv_tx, mut ohlcv_rx) = mpsc::channel::<OhlcvReply>(1);
+    let (older_retry, mut older_due) = mpsc::channel(1);
     let day_open = {
         let (klines, symbol) = (BinanceKlineHttp::for_market(market), symbol.clone());
         crate::day_reference::spawn_daily_open(tx.clone(), move |day_start, now| {
@@ -198,6 +204,7 @@ pub(crate) async fn feed_task(
         capabilities,
         earliest_id,
         history_retention_limited,
+        older_retry,
         snapshot_limit: initial_book_depth(),
         book_capture: None,
         ohlcv_tx,
@@ -209,14 +216,14 @@ pub(crate) async fn feed_task(
     };
 
     loop {
+        // Commands before trades: a kept chart's seam is known before the first
+        // live print is judged against it.
         let flow = tokio::select! {
+            biased;
             Some((interval_ms, bars, slice)) = ohlcv_rx.recv() => {
                 feed.on_ohlcv_reply(interval_ms, bars, slice).await
             }
-            maybe_trade = live_rx.recv() => match maybe_trade {
-                Some(trade) => feed.on_trade(trade).await,
-                None => ControlFlow::Break(()), // stream ended
-            },
+            maybe_cmd = cmd_rx.recv() => feed.on_command(maybe_cmd).await,
             changed = connected_rx.changed() => match changed {
                 Ok(()) => {
                     // Copied out first: the watch guard is not `Send` and must
@@ -226,7 +233,11 @@ pub(crate) async fn feed_task(
                 }
                 Err(_) => ControlFlow::Break(()),
             },
-            maybe_cmd = cmd_rx.recv() => feed.on_command(maybe_cmd).await,
+            Some((count, attempt)) = older_due.recv() => feed.load_older(count, attempt).await,
+            maybe_trade = live_rx.recv() => match maybe_trade {
+                Some(trade) => feed.on_trade(trade).await,
+                None => ControlFlow::Break(()), // stream ended
+            },
         };
         if flow.is_break() {
             break;
@@ -301,6 +312,9 @@ struct BinanceLoop {
     earliest_id: Option<u64>,
     /// The venue retains nothing older than `earliest_id`.
     history_retention_limited: bool,
+    /// Brings back a *load older* the venue asked to wait with: its trade
+    /// count and which attempt comes next.
+    older_retry: mpsc::Sender<(usize, u32)>,
     snapshot_limit: u16,
     book_capture: Option<BookCaptureTask>,
     ohlcv_tx: mpsc::Sender<OhlcvReply>,
@@ -367,9 +381,10 @@ impl BinanceLoop {
         send_or_break(&self.tx, FeedEvent::Live(trade)).await // UI gone
     }
 
-    /// Fetch by id what traded between the opening history and `next`, the
-    /// first live trade past it. They reach the chart as history. What the
-    /// venue does not return stays missing, and `next` marks it as a gap.
+    /// Fetch by id what traded between the opening history, or the kept chart
+    /// when none came, and `next`, the first live trade past it. They reach
+    /// the chart as history. What the venue does not return stays missing, and
+    /// `next` marks it as a gap.
     async fn close_opening_hole(&mut self, next: &Trade) -> ControlFlow<()> {
         let missing = self.continuity.missing_before(next);
         let Some(missing) = missing.filter(|ids| ids.end - ids.start <= OPENING_PRINTS as u64)
@@ -396,24 +411,96 @@ impl BinanceLoop {
         send_or_break(&self.notice_tx, notice).await
     }
 
+    /// Continue a chart kept across a reconnect.
+    fn resume(&mut self, seam: ResumeSeam) {
+        if let Some(last_id) = seam.last_id {
+            self.continuity.resume_at(last_id, seam.last_ms);
+        }
+        if let Some(oldest_id) = seam.oldest_id {
+            self.page_from(oldest_id);
+        }
+    }
+
+    /// Page older from the chart's oldest print. This session's opening may
+    /// start earlier, but the chart dropped that part as already covered. A
+    /// boundary the opening met below the chart leaves trades to page there.
+    fn page_from(&mut self, oldest_id: u64) {
+        let opened_at = self.earliest_id.replace(oldest_id);
+        if self.history_retention_limited && opened_at.is_some_and(|id| id < oldest_id) {
+            self.history_retention_limited = false;
+            self.capabilities.send_modify(|caps| {
+                caps.history_paging = true;
+                caps.history_boundary = None;
+            });
+        }
+    }
+
+    /// Fetch `count` trades older than the chart's oldest and send them to the
+    /// UI, moving the cursor back to where they start.
+    ///
+    /// Every call answers the UI with exactly one [`FeedEvent::HistoryPrepended`]
+    /// — empty when nothing older exists or the fetch failed — mirroring how a
+    /// failed initial backfill still sends an empty [`FeedEvent::Backfilled`].
+    /// The UI keys its loading indicator on that reply, so a silent no-answer
+    /// would leave a spinner running forever. While the venue asks for a short
+    /// silence the answer waits it out, off this loop: an empty page then would
+    /// tell a history run there is nothing older.
+    ///
+    /// Neither the boundary nor a failed fetch is the feed going offline, so
+    /// neither raises a [`FeedNotice`]: the boundary withdraws paging before the
+    /// page goes out, so the run judging it ends on the venue having nothing
+    /// older, and a failure is logged and answered with an empty page, as
+    /// Hyperliquid answers every request.
+    async fn load_older(&mut self, count: usize, attempt: u32) -> ControlFlow<()> {
+        let symbol = &self.symbol;
+        let older = match self.earliest_id {
+            // Paging is already withdrawn; a request queued before that is
+            // answered without another HTTP request.
+            _ if self.history_retention_limited => Vec::new(),
+            None => {
+                warn!(target: "quantick::app", "load older ignored: no history to page back from");
+                Vec::new()
+            }
+            Some(before) => {
+                match backfill_before_with_boundary(&self.http, symbol, before, count).await {
+                    Ok(batch) => {
+                        if let Some(first) = batch.trades.first() {
+                            self.earliest_id = Some(first.agg_id);
+                        }
+                        self.history_retention_limited = batch.retention_limited;
+                        if batch.retention_limited {
+                            withdraw_paging(&self.capabilities, symbol);
+                        }
+                        info!(target: "quantick::app", symbol, count = batch.trades.len(),
+                            retention_limited = batch.retention_limited, "older history ready");
+                        batch.trades
+                    }
+                    Err(error) => {
+                        if let Some(wait) = error.retry_wait(attempt) {
+                            let retry = self.older_retry.clone();
+                            tokio::spawn(async move {
+                                tokio::time::sleep(wait).await;
+                                let _ = retry.send((count, attempt + 1)).await;
+                            });
+                            return ControlFlow::Continue(());
+                        }
+                        error!(target: "quantick::app", schema_version = 1_u8,
+                            event_code = "BINANCE_HISTORY_FETCH_FAILED", symbol, %error,
+                            action = "answer_empty", "load older failed");
+                        Vec::new()
+                    }
+                }
+            }
+        };
+        send_or_break(&self.tx, FeedEvent::HistoryPrepended(older)).await // UI gone
+    }
+
     async fn on_command(&mut self, cmd: Option<FeedCommand>) -> ControlFlow<()> {
         let book = Slot::observe(self.book_capture.as_ref().map(|t| t.handle.is_finished()));
         let ohlcv = Slot::observe(self.ohlcv_task.as_ref().map(JoinHandle::is_finished));
         match plan_command(cmd, book, ohlcv) {
             CommandPlan::LoadOlder { count } => {
-                (self.earliest_id, self.history_retention_limited) = load_older(
-                    &self.http,
-                    &self.symbol,
-                    self.earliest_id,
-                    self.history_retention_limited,
-                    count,
-                    &self.tx,
-                    &self.capabilities,
-                )
-                .await;
-                if self.tx.is_closed() {
-                    return ControlFlow::Break(()); // UI gone
-                }
+                self.load_older(count, 1).await?;
             }
             CommandPlan::RefuseOhlcv {
                 interval_ms,
@@ -439,12 +526,15 @@ impl BinanceLoop {
                 // `load_older` never returns silence either. `Refused` rather
                 // than a short answer: nothing was fetched because nobody
                 // looked, which is not a statement about the venue's record.
-                let refused = (
+                // Straight to the UI: the reply channel holds one message and
+                // only this loop empties it, so a send there could wait forever.
+                // The running fetch keeps its slot.
+                let refused = FeedEvent::OhlcvHistory {
                     interval_ms,
-                    Vec::new(),
-                    quantick_sources::ohlcv::OhlcvSlice::Refused,
-                );
-                send_or_break(&self.ohlcv_tx, refused).await?; // UI gone
+                    bars: Vec::new(),
+                    slice: quantick_sources::ohlcv::OhlcvSlice::Refused,
+                };
+                send_or_break(&self.tx, refused).await?; // UI gone
             }
             CommandPlan::StartOhlcv {
                 interval_ms,
@@ -489,6 +579,7 @@ impl BinanceLoop {
             CommandPlan::StopBook { reason } => {
                 stop_book_capture(&mut self.book_capture, &self.symbol, reason).await;
             }
+            CommandPlan::Resume(seam) => self.resume(seam),
             CommandPlan::Ignore => {}
             // UI dropped the command sender: it's gone.
             CommandPlan::Shutdown => return ControlFlow::Break(()),
@@ -527,6 +618,7 @@ fn start_book_capture(
         market,
         snapshot_limit,
         initial_generation,
+        idle_timeout: crate::idle_timeout::idle_timeout(provider_of(market)),
         ..DepthSessionConfig::default()
     };
     // Keep retry jitter reproducible while giving replacement generations a
@@ -735,63 +827,6 @@ fn spawn_ohlcv(
             }
         }
     })
-}
-
-/// Fetch `count` trades older than `earliest`, send them to the UI, and return
-/// the new earliest agg_id (unchanged if nothing older was available or a fetch
-/// failed) and whether the venue's retention boundary is reached. `None`
-/// earliest means there is no history to page back from.
-///
-/// Every call answers the UI with exactly one [`FeedEvent::HistoryPrepended`] —
-/// empty when nothing older exists or the fetch failed — mirroring how a failed
-/// initial backfill still sends an empty [`FeedEvent::Backfilled`]. The UI keys
-/// its loading indicator on that reply, so a silent no-answer would leave a
-/// spinner running forever.
-///
-/// Neither the boundary nor a failed fetch is the feed going offline, so
-/// neither raises a [`FeedNotice`]: the boundary withdraws paging before the
-/// page goes out, so the run judging it ends on the venue having nothing
-/// older, and a failure is logged and answered with an empty page, as
-/// Hyperliquid answers every request.
-async fn load_older(
-    http: &BinanceHttp,
-    symbol: &str,
-    earliest: Option<u64>,
-    retention_limited: bool,
-    count: usize,
-    tx: &mpsc::Sender<FeedEvent>,
-    capabilities: &watch::Sender<FeedCapabilities>,
-) -> (Option<u64>, bool) {
-    if retention_limited {
-        // Paging is already withdrawn; a request queued before that is
-        // answered without another HTTP request.
-        let _ = tx.send(FeedEvent::HistoryPrepended(Vec::new())).await;
-        return (earliest, true);
-    }
-    let Some(before) = earliest else {
-        warn!(target: "quantick::app", "load older ignored: no history to page back from");
-        let _ = tx.send(FeedEvent::HistoryPrepended(Vec::new())).await;
-        return (None, false);
-    };
-    match backfill_before_with_boundary(http, symbol, before, count).await {
-        Ok(batch) => {
-            let new_earliest = batch.trades.first().map(|trade| trade.agg_id).or(earliest);
-            if batch.retention_limited {
-                withdraw_paging(capabilities, symbol);
-            }
-            info!(target: "quantick::app", symbol, count = batch.trades.len(),
-                retention_limited = batch.retention_limited, "older history ready");
-            let _ = tx.send(FeedEvent::HistoryPrepended(batch.trades)).await;
-            (new_earliest, batch.retention_limited)
-        }
-        Err(error) => {
-            error!(target: "quantick::app", schema_version = 1_u8,
-                event_code = "BINANCE_HISTORY_FETCH_FAILED", symbol, %error,
-                action = "answer_empty", "load older failed");
-            let _ = tx.send(FeedEvent::HistoryPrepended(Vec::new())).await;
-            (earliest, false)
-        }
-    }
 }
 
 /// The venue retains no executions older than the chart holds — USD-M keeps

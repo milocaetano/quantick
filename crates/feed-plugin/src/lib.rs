@@ -10,6 +10,7 @@
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod child_console;
 mod deal_tally;
 mod error;
 pub mod exec_session;
@@ -18,6 +19,7 @@ pub mod supervisor;
 mod tape_cache;
 mod tape_out;
 
+pub use child_console::hide_console;
 pub use error::PluginError;
 pub use exec_session::{ExecEvent, ExecSession, SendRefused, exec_session};
 pub use hub::{

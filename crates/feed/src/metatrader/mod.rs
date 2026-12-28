@@ -61,7 +61,7 @@ use tracing::{error, info, warn};
 use quantick_feed_mt5::LatencyHop;
 use quantick_feed_mt5::{
     BookCaptureSwitch, HistoryPager, LatencySample, Mt5Error, Mt5Event, Mt5Status, ServerConfig,
-    SideMode, TapeKind, run_bridge_server,
+    SideMode, TapeKind, loopback_addrs, run_bridge_server,
 };
 
 use quantick_sources::config::{
@@ -96,7 +96,7 @@ use commands::{
 };
 pub use latency::forced_latency_split;
 use latency::neutral_latency;
-use report::{bind_failure_notice, log_status, session_capabilities};
+use report::{bind_failure_notice, log_status, not_local_notice, session_capabilities};
 
 #[cfg(any(test, feature = "harness"))]
 quantick_operability::declare_hooks![
@@ -252,7 +252,9 @@ async fn feed_task(
     // until it is sure nobody else is already feeding us.
     let bridge_connected = Arc::new(AtomicBool::new(false));
     let latch = Arc::new(NoticeLatch::default());
-    let autostart = settings.bridge_autostart.then(|| {
+    // No bridge is started toward an address the listener is going to refuse.
+    let local = loopback_addrs(&endpoint.listen_addr).await.is_ok();
+    let autostart = (settings.bridge_autostart && local).then(|| {
         tokio::spawn(supervise(
             settings.clone(),
             Supervision {
@@ -265,7 +267,7 @@ async fn feed_task(
             },
         ))
     });
-    if !settings.bridge_autostart {
+    if !settings.bridge_autostart && local {
         // Nothing is coming unless the user brings it: say so rather than
         // leaving an empty chart to be interpreted.
         let _ = notice_tx
@@ -290,6 +292,7 @@ async fn feed_task(
     let mut feed = Mt5Feed {
         symbol,
         endpoint,
+        listen_setting: settings.listen_addr.clone(),
         tx,
         book_tx,
         notice_tx,
@@ -428,6 +431,8 @@ struct OhlcvBlock {
 struct Mt5Feed {
     symbol: String,
     endpoint: Mt5Endpoint,
+    /// `[metatrader] listen_addr` as written, for the refusal that names it.
+    listen_setting: String,
     tx: mpsc::Sender<FeedEvent>,
     book_tx: mpsc::Sender<DepthEvent>,
     notice_tx: mpsc::Sender<FeedNotice>,
@@ -654,9 +659,16 @@ impl Mt5Feed {
                 FeedNotice::reconnecting("the MetaTrader bridge disconnected — reconnecting")
             }
         };
-        // A terminal that is down stays the notice until a session connects.
+        // A held notice stays until a session connects.
         for notice in self.latch.admit(notice) {
             let _ = self.notice_tx.send(notice).await;
+        }
+        // The port is open: a missing script goes last, over the line above
+        // and over a bind failure that is now past.
+        if let Mt5Status::Waiting { .. } = status
+            && let Some(held) = self.latch.repeat_when_waiting()
+        {
+            let _ = self.notice_tx.send(held).await;
         }
         log_status(&self.symbol, &status);
         EventFlow::Handled
@@ -838,7 +850,7 @@ impl Mt5Feed {
         // produces one per attempt. Awaiting a full channel would stall the
         // feed itself, and losing a duplicate of a message already on screen
         // costs nothing.
-        self.latch.raise(false, None);
+        self.latch.raise(None, None);
         let _ = self
             .notice_tx
             .try_send(FeedNotice::attention(headline, advice));
@@ -965,6 +977,21 @@ impl Mt5Feed {
             }
         }
         let (exit, bind_error) = match server.await {
+            Ok(Err(e @ Mt5Error::NotThisMachine { .. })) => {
+                error!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "MT5_LISTEN_REFUSED",
+                    symbol = %self.symbol,
+                    listen_addr = %self.endpoint.listen_addr,
+                    %e,
+                    action = "feed_stays_closed",
+                    "change only the host of [metatrader] listen_addr to 127.0.0.1"
+                );
+                let notice = not_local_notice(&self.symbol, &self.listen_setting);
+                let _ = self.notice_tx.send(notice).await;
+                (ListenerExit::Refused, None)
+            }
             Ok(Err(e)) => {
                 error!(
                     target: "quantick::app",

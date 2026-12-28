@@ -72,6 +72,17 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for RecordedEvents {
 }
 
 impl RecordedEvents {
+    /// The recorded event codes out of `wanted`, in order, a repeat once.
+    pub(super) fn order_of(&self, wanted: &[&str]) -> Vec<String> {
+        let events = self.0.lock().unwrap();
+        let codes = events.iter().filter_map(|fields| fields.get("event_code"));
+        let mut order: Vec<_> = (codes.filter(|code| wanted.contains(&code.as_str())))
+            .cloned()
+            .collect();
+        order.dedup();
+        order
+    }
+
     pub(super) fn named(&self, code: &str) -> Vec<BTreeMap<String, String>> {
         self.0
             .lock()

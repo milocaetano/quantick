@@ -13,7 +13,7 @@ use crate::config::theme::OrderflowRenderStyle;
 use crate::pane_tape::PaneTape;
 use crate::projection::{
     AggressionPrimitive, DotSizing, TapeDotFrame, TapeDotGeometry, TapeDotMemory, TapeFacts,
-    draws_bubble, project_tape_frame, project_tape_frame_with_overlay,
+    draws_bubble, project_tape_frame_with_overlay,
 };
 use quantick_engine::work_meter;
 
@@ -234,7 +234,7 @@ fn paint_both(
         seal: None,
         ..facts.clone()
     });
-    let reference = project_tape_frame(
+    let reference = project_tape_frame_with_overlay(
         marks(whole),
         Some(complete),
         &style,
@@ -242,6 +242,7 @@ fn paint_both(
         time,
         prices,
         unsealed.as_ref(),
+        None,
     )
     .expect("the complete projection paints");
     (overlaid, reference)

@@ -28,8 +28,7 @@ proptest = { workspace = true }
 # pages, each paying the inter-page delay, which is thirteen real seconds of
 # waiting for a scripted source that does no I/O at all. It is the one
 # feature the workspace entry deliberately withholds — a paused clock must
-# never reach a production build — so this is the only place in the
-# workspace where a feature is still added by hand.
+# never reach a production build — so a crate adds it here by hand.
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true }
 

@@ -106,10 +106,10 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ClosePosition {
             id: CLOSE_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Close the simulated position, or part of it",
-            description: "Exits the open position at the next print, or at most `quantity` of it - the position card's Close and Close 50%. It never reverses, and the part left keeps its average entry and protection. Risk-reducing: neither the trading lock nor a chart out of sync with its feed holds it.",
+            description: "Exits the open position at the next print, or at most `quantity` of it - the position card's Close and Close 50%. It never reverses, and the part left keeps its average entry and protection. Risk-reducing: neither the trading lock nor a chart out of sync with its feed holds it. On a broker, while an earlier close got no answer, the first call sends nothing and says why; a second call within 10 seconds of that answer sends one more close, and if both fill the other side may open. A call with `quantity` and one without each count for themselves; the answer names the first `close 50%`.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
-                "The position closed is the account's when the call lands; a quantity over it closes it all and never opens the other side. Not safe to retry with a quantity: a second call closes that much again.",
+                "The position closed is the account's when the call lands; a quantity over it closes it all and never opens the other side. Not safe to retry with a quantity once accepted: a second call closes that much again.",
             ),
             posture: RISK_REDUCING,
             pagination: None,

@@ -116,10 +116,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
     ("crates/ui-egui/src/feed_notice.rs", crate::feed_notice::HOOKS),
     ("crates/ui-egui/src/loading.rs", crate::loading::HOOKS),
     (
-        "crates/ui-egui/src/widget_surfaces/mod.rs",
-        crate::widget_surfaces::HOOKS,
-    ),
-    (
         "crates/ui-egui/src/app/canvas_wiring.rs",
         crate::app::canvas_wiring::HOOKS,
     ),
@@ -137,7 +133,10 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         "crates/ui-model/src/harness.rs",
         quantick_ui_model::harness::HOOKS,
     ),
-    ("crates/ui-egui/src/store_home.rs", crate::store_home::HOOKS),
+    (
+        "crates/ui-model/src/store_home.rs",
+        quantick_ui_model::store_home::HOOKS,
+    ),
     (
         "crates/ui-egui/src/launch/window.rs",
         crate::launch::window::HOOKS,
@@ -155,10 +154,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         crate::paper_trading::account_route::HOOKS,
     ),
     ("crates/ui-egui/src/replay_view.rs", crate::replay_view::HOOKS),
-    (
-        "crates/ui-egui/src/surfaces/agent_popup.rs",
-        crate::surfaces::agent_popup::HOOKS,
-    ),
     (
         "crates/ui-egui/src/surfaces/bar_switch.rs",
         crate::surfaces::bar_switch::HOOKS,

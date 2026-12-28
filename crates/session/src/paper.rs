@@ -20,20 +20,29 @@
 
 use std::borrow::{Borrow, BorrowMut};
 use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::time::Instant;
 
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
+use quantick_chart::state::ChartState;
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
-use quantick_paper::account::{AccountEnv, TimelineReset};
+use quantick_paper::account::{AccountEnv, AccountNotice, TimelineReset, ToastKind};
 use quantick_paper::desk::geometry::{self, Bounds, Point};
 use quantick_paper::desk::{CmdTradingSettings, Desk, PriceAxis, TradeBar};
 use quantick_paper::format::PositionSummary;
+#[cfg(any(test, feature = "test-support"))]
+use quantick_paper::plugin_api::notices::Message;
 use quantick_paper::risk_sizing::RiskState;
+use quantick_paper::route::Route;
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};
 use rust_decimal::Decimal;
+
+use crate::lock_notices::LockNotices;
+use crate::lock_watch::counting::{ChartLocks, CountingLocks, StandingAnswer};
 
 #[path = "paper_command.rs"]
 mod command;
@@ -134,6 +143,10 @@ pub struct TabPaper<A = PaperAccount> {
     /// The shared settings this tab's own surfaces changed, oldest first and
     /// each once, until the host fans them out (`Self::take_shared`).
     shared: Vec<SharedChange>,
+    /// The counting lock scripts its orders are asked about, once there are any.
+    locks: Option<Rc<ChartLocks>>,
+    /// What lock scripts said of its orders, for the strip on the chart.
+    notices: LockNotices,
     /// A capture run's resting orders, rested on the first print that has a
     /// mark (`Self::on_trade`); `None` once they rest.
     #[cfg(any(feature = "harness", feature = "test-support", test))]
@@ -188,9 +201,66 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             account,
             gate: None,
             shared: Vec::new(),
+            locks: None,
+            notices: LockNotices::default(),
             #[cfg(any(feature = "harness", feature = "test-support", test))]
             capture_orders: None,
         }
+    }
+
+    /// Have this tab's orders asked about at `locks` from here on.
+    pub fn count_with(&mut self, locks: &Rc<CountingLocks>) {
+        if self.locks.is_none() {
+            let chart = Rc::new(locks.chart());
+            let account = self.account.borrow_mut();
+            account.set_order_locks(Some(Rc::clone(&chart) as _));
+            self.locks = Some(chart);
+        }
+    }
+
+    /// The flow chart holds `state` now: what the counting locks read bars from.
+    pub fn tell_locks(&self, state: &ChartState) {
+        if let Some(locks) = self.locks.as_ref().filter(|locks| !locks.idle()) {
+            let account = self.account.borrow();
+            let step = account.symbol_money().map(|money| money.size_step);
+            locks.tell(account.symbol(), step, account.lock_on(Route::Sim), state);
+        }
+    }
+
+    /// [`Self::tell_locks`] for one print of a tick: no lock is looked up unless
+    /// the list changed.
+    pub fn tell_locks_print(&self, state: &ChartState) {
+        let Some(locks) = &self.locks else {
+            return;
+        };
+        if locks.out_of_date() {
+            self.tell_locks(state);
+        } else if locks.told() {
+            let account = self.account.borrow();
+            let step = account.symbol_money().map(|money| money.size_step);
+            locks.hold(account.symbol(), step, account.lock_on(Route::Sim), state);
+        }
+    }
+
+    /// Ask the counting locks what stands against any entry here, once a look is
+    /// due: call it each tick for the chart in view, after [`Self::tell_locks`].
+    pub fn ask_standing(&self) {
+        let account = self.account.borrow();
+        if let (Some(locks), Some(day)) = (&self.locks, account.lock_on(Route::Sim)) {
+            locks.look(day, || account.standing_question());
+        }
+    }
+
+    /// Each lock asked [`Self::ask_standing`] by its file, and what it said;
+    /// `None`, nothing yet.
+    #[must_use]
+    pub fn scripts_standing(&self) -> Vec<(String, Option<StandingAnswer>)> {
+        let account = self.account.borrow();
+        let locks = self.locks.as_ref().filter(|_| account.asks_beside());
+        let said = (locks.zip(account.lock_on(Route::Sim))).map(|(locks, day)| locks.stood(day));
+        (said.into_iter().flatten())
+            .map(|(lock, said)| (lock.saved.script.clone(), said))
+            .collect()
     }
 
     /// Stage a capture run's hooks over the fresh desk. A value a hook
@@ -261,8 +331,48 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     }
 
     /// Take the acknowledgement waiting to be shown, once.
+    pub fn take_notice(&mut self) -> Option<AccountNotice> {
+        self.core_mut().take_notice()
+    }
+
+    /// Take what lock scripts said of this chart's orders, now that it is `now`,
+    /// `wall_ms` in UTC. `shown`, the trader sees the chart: its strip says it.
+    /// Else the strongest, the newest of them, becomes the toast of a chart in the
+    /// background.
+    pub fn settle_lock_words(&mut self, now: Instant, wall_ms: i64, shown: bool) {
+        let account: &mut PaperAccount = self.account.borrow_mut();
+        let words = account.take_lock_words();
+        (self.notices).tick(account.symbol(), account.lock_on(Route::Sim), now);
+        if shown {
+            for message in words {
+                self.notices.hear(message, now, wall_ms);
+            }
+        } else if let Some(message) = words.into_iter().max_by_key(|word| word.level) {
+            account.set_toast(format!("{}: {}", Route::Sim.word(), message.text));
+        }
+    }
+
+    /// Have the strip say `message` now, for a test of what paints it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn say_on_strip(&mut self, message: Message, now: Instant) {
+        self.notices.hear(message, now, 0);
+    }
+
+    /// What the strip on the chart shows.
+    #[must_use]
+    pub const fn lock_notices(&self) -> &LockNotices {
+        &self.notices
+    }
+
+    /// The words of [`Self::take_notice`] alone, for a test.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take_toast(&mut self) -> Option<String> {
-        self.core_mut().take_toast()
+        self.take_notice().map(|notice| notice.words)
+    }
+
+    /// The window painted `words` as a toast of `kind`.
+    pub fn toast_painted(&mut self, kind: ToastKind, words: &str) {
+        self.core_mut().toast_painted(kind, words);
     }
 
     /// Rest a limit/stop entry at `raw_price` with the ticket's quantity
@@ -463,14 +573,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let Self { desk, account, .. } = self;
         desk.ruler
             .set_steps(steps, Borrow::<PaperAccount>::borrow(account).symbol());
-    }
-
-    /// Name this instrument's step, in points; `None` puts it back on the
-    /// derived default.
-    pub fn set_ruler_step(&mut self, step: Option<Decimal>) {
-        let Self { desk, account, .. } = self;
-        desk.ruler
-            .set_step(Borrow::<PaperAccount>::borrow(account).symbol(), step);
     }
 
     /// Install cmd-trading settings — the host's fan-out on boot and on a

@@ -3,20 +3,7 @@ use crate::{chart::PriceScale, orderflow_view::OrderflowView, viewport::Viewport
 use eframe::egui;
 use quantick_orderflow::engine::VisibleOrderflow;
 pub(super) const PACKAGE: Package = Package {
-    layers: &[
-        quantick_layers::ChartLayer::TapeChart,
-        quantick_layers::ChartLayer::TapeHeatmap,
-        quantick_layers::ChartLayer::TapeBubbles,
-        quantick_layers::ChartLayer::Heatmap,
-        quantick_layers::ChartLayer::Bubbles,
-        quantick_layers::ChartLayer::LiveStrip,
-        quantick_layers::ChartLayer::LaneMarks,
-        quantick_layers::ChartLayer::DepthGaps,
-        quantick_layers::ChartLayer::BubbleOverlapMerge,
-        quantick_layers::ChartLayer::TapeOnly,
-        quantick_layers::ChartLayer::NativeTape,
-        quantick_layers::ChartLayer::TapeBboLines,
-    ],
+    layers: &[],
     contributions: &[
         Contribution::Heatmap(background),
         Contribution::Aggressions(aggressions),

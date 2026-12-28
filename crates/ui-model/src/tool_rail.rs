@@ -31,10 +31,8 @@ pub struct State {
     pub dock: ToolboxDock,
     pub repeat: bool,
     pub magnet: bool,
-    pub magnet_request: Option<bool>,
     pub last_family_member: BTreeMap<&'static str, DrawingTool>,
     pub favorites: Vec<DrawingTool>,
-    pub favorites_changed: bool,
     pub reveal_armed: bool,
     pub drag_preview: Option<ToolboxDock>,
     pub dragging: bool,
@@ -53,10 +51,8 @@ impl Default for State {
             dock: ToolboxDock::Left,
             repeat: false,
             magnet: false,
-            magnet_request: None,
             last_family_member: BTreeMap::new(),
             favorites: Vec::new(),
-            favorites_changed: false,
             reveal_armed: false,
             drag_preview: None,
             dragging: false,
@@ -344,10 +340,8 @@ pub enum Intent {
     SetRepeat(bool),
     ToggleFavorite(DrawingTool),
     RestoreFavorites(Vec<String>),
-    AcknowledgeFavorites,
     RequestMagnet,
     ConfirmMagnet(bool),
-    AcknowledgeMagnet,
     AcknowledgeReveal,
     BeginDrag,
     CancelDrag,
@@ -368,6 +362,25 @@ pub enum Effect {
     SetAllLocked(bool),
     SetManagerOpen(bool),
     UnknownFavorites(Vec<String>),
+    /// The trader starred or unstarred a tool: the pins are to be saved.
+    FavoritesChanged,
+    /// The magnet asked for; it flips only when the call answers.
+    RequestMagnet(bool),
+}
+impl Effect {
+    /// One pass's effects as they land: as asked, then one save of the pins,
+    /// then one magnet call.
+    #[must_use]
+    pub fn settled(mut pass: Vec<Self>) -> Vec<Self> {
+        let turn = |effect: &Self| match effect {
+            Self::FavoritesChanged => 1,
+            Self::RequestMagnet(_) => 2,
+            _ => 0,
+        };
+        pass.sort_by_key(turn);
+        pass.dedup_by(|later, kept| turn(later) > 0 && later == kept);
+        pass
+    }
 }
 pub struct Model;
 impl crate::Model for Model {
@@ -402,7 +415,7 @@ impl crate::Model for Model {
                 } else {
                     state.favorites.push(tool);
                 }
-                state.favorites_changed = true;
+                return vec![Effect::FavoritesChanged];
             }
             Intent::RestoreFavorites(ids) => {
                 state.favorites.clear();
@@ -418,10 +431,8 @@ impl crate::Model for Model {
                 }
                 return vec![Effect::UnknownFavorites(unknown)];
             }
-            Intent::AcknowledgeFavorites => state.favorites_changed = false,
-            Intent::RequestMagnet => state.magnet_request = Some(!state.magnet),
+            Intent::RequestMagnet => return vec![Effect::RequestMagnet(!state.magnet)],
             Intent::ConfirmMagnet(on) => state.magnet = on,
-            Intent::AcknowledgeMagnet => state.magnet_request = None,
             Intent::AcknowledgeReveal => state.reveal_armed = false,
             Intent::BeginDrag => {
                 state.dragging = true;

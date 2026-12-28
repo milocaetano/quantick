@@ -75,7 +75,8 @@ key_env = "OPENAI_API_KEY"
 #   default_layout — optional: the canvas layout a tab on this feed opens
 #                   showing — "flow" (the default), "time" (a full-window
 #                   timeframe chart) or "time+flow" (the split). Startup-only:
-#                   it never overrides a layout chosen from View → Layout.
+#                   it never overrides a layout chosen from
+#                   window menu > Workspace > Layout.
 #   default_bars  — optional: the bar spec a tab on this feed opens on, as
 #                   "kind:parameter" — time:1m, tick:50, volume:5,
 #                   dollar:500000, imbalance:100 (also imbalance:volume:500 /
@@ -167,11 +168,11 @@ key_env = "OPENAI_API_KEY"
 #                   arrived; max_connecting_ms is how long a connect or
 #                   reconnect may run first. An offline link always pauses;
 #                   a replay never does.
-#   idle_timeout_secs — optional, websocket venues: seconds the trade stream may
-#                   deliver no frame at all (not even a pong) before it is
-#                   dropped and reconnected with the usual backoff; 1 to 3600,
-#                   default 30, read once at launch. Feeds on one provider share the
-#                   shortest value any of them sets.
+#   idle_timeout_secs — optional, websocket venues: seconds the trade stream, and
+#                   Binance's book stream, may deliver no frame at all (not
+#                   even a pong) before it is dropped and reconnected with the
+#                   usual backoff; 1 to 3600, default 30, read once at launch.
+#                   Feeds on one provider share the shortest value any of them sets.
 [[feeds]]
 id = "binance"
 name = "Binance"
@@ -185,14 +186,14 @@ symbol_bubble_presets = { "BTCUSDT" = "Crypto default", "ETHUSDT" = "Crypto defa
 symbol_asset_modes = { "BTCUSDT" = { quantity_unit = "BTC", look_key = "BTCUSDT" }, "ETHUSDT" = { quantity_unit = "ETH" } }
 symbol_widgets = { "BTCUSDT" = { tick = "0.50", notional_unit = "usd", big_trade_min = 250000 } }
 symbol_icons = { "BTC*" = { glyph = "B", colour = "#F7931A" }, "ETHUSDT" = { glyph = "Ξ", colour = "#627EEA" } }
-# The default open: timeframe context beside the flow chart, side by side
-# (user decision 2026-08-06). Remove the key to open on the flow pane alone.
+# The default open: timeframe context beside the flow chart, side by side.
+# Remove the key to open on the flow pane alone.
 default_layout = "time+flow"
-# ...and the flow chart beside it reads the tape by tick (user decision
-# 2026-08-07): two charts, one measuring the clock and one measuring the tape,
-# which is the comparison quantick exists to make. The timeframe pane keeps its
-# own 1m default — `default_bars` names a time pane's interval only when it is
-# itself a time spec.
+# ...and the flow chart beside it reads the tape by tick: two charts, one
+# measuring the clock and one measuring the tape, which is the comparison
+# quantick exists to make. The timeframe pane keeps its own 1m default —
+# `default_bars` names a time pane's interval only when it is itself a time
+# spec.
 default_bars = "tick:50"
 
 # Optional USDT-margined perpetual. The .p suffix identifies this independent
@@ -290,13 +291,14 @@ symbol_icons = { "WIN*" = { glyph = "W", colour = "#3B4250" }, "WDO*" = { glyph 
 # MetaTrader folds several B3 deals into one tick and keeps no count per
 # tick, so a chart cut by deals — the Trades chart the trader reads on
 # ProfitChart — exists only for days somebody recorded the counter. Record
-# by default here (user decision 2026-09-03): opening quantick before the
-# session covers the whole day without a click.
+# by default here: opening quantick before the session covers the whole day
+# without a click.
 record_deals = true
 
 # MetaTrader bridge settings (defaults shown; the section is optional).
 #   listen_addr — where quantick listens for any symbol `ports` does not name;
-#                 an EA dials this address.
+#                 an EA dials this address. This machine only: 127.0.0.1, ::1
+#                 or localhost; any other address is refused.
 #   side_source — "tick_rule" (safe default) or "flags". MT5 aggressor flags
 #                 are broker-dependent: the B3 broker probed on 2026-07-23
 #                 stamped BUY on every tick, so flags there would chart 100%
@@ -310,9 +312,9 @@ side_source = "tick_rule"
 # two. It waits a few seconds first, so a bridge you already started by hand —
 # or the Expert Advisor sitting on a chart — is left alone and used instead.
 #   bridge_autostart — set false to always start the bridge yourself.
-#   bridge_command   — program plus arguments; --symbol/--host/--port are
-#                      appended from the running feed. Resolved against
-#                      quantick's working directory.
+#   bridge_command   — program, its flags, the script (looked for beside
+#                      quantick, then from the working directory up), then the
+#                      script's arguments; --symbol/--host/--port are appended.
 bridge_autostart = true
 bridge_command = ["python", "bridge/mt5/quantick_bridge.py"]
 

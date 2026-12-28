@@ -27,8 +27,8 @@ use quantick_control::descriptor::{
 use quantick_control::envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::handshake::{
-    BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeGrant, HandshakeReply, HandshakeResponse,
-    ProtocolLimits, ProtocolVersionRange, accept_handshake,
+    BearerToken, HandshakeGrant, HandshakeReply, HandshakeResponse, ProtocolLimits,
+    ProtocolVersionRange, accept_handshake,
 };
 use quantick_control::id::{ConnectionId, PermissionId, PrincipalId, ProfileId};
 use quantick_control::limits::{
@@ -49,7 +49,6 @@ use quantick_control_host::rate::TokenBucket;
 use quantick_control_local::discovery::publish_descriptor;
 #[cfg(feature = "test-support")]
 use quantick_control_local::discovery::publish_descriptor_in;
-use quantick_engine::invariant::Invariant as _;
 
 // Everything the gateway thread shares with the UI-thread host, named rather
 // than globbed: the options it was started with, the channels and counters it
@@ -168,11 +167,7 @@ fn gateway_run(
         process_started_at_unix_ms: start.identity.process_started_at_unix_ms,
         application_version: start.build.application_version.to_owned(),
         application_commit: start.build.git_commit.unwrap_or("unknown").to_owned(),
-        protocol_versions: ProtocolVersionRange::new(
-            CURRENT_PROTOCOL_VERSION,
-            CURRENT_PROTOCOL_VERSION,
-        )
-        .invariant("current protocol range is valid"),
+        protocol_versions: ProtocolVersionRange::CURRENT,
         transport: INSTANCE_DESCRIPTOR_TRANSPORT.to_owned(),
         host: INSTANCE_DESCRIPTOR_HOST.to_owned(),
         port: address.port(),
@@ -895,11 +890,7 @@ fn handshake_grant(
     principal_id: PrincipalId,
 ) -> HandshakeGrant {
     HandshakeGrant {
-        protocol_versions: ProtocolVersionRange::new(
-            CURRENT_PROTOCOL_VERSION,
-            CURRENT_PROTOCOL_VERSION,
-        )
-        .invariant("current protocol range is valid"),
+        protocol_versions: ProtocolVersionRange::CURRENT,
         instance_id: authority.identity.instance_id.clone(),
         process_nonce: authority.identity.process_nonce.clone(),
         bearer_token: authority.bearer_token.clone(),

@@ -17,7 +17,7 @@ use tracing::{info, warn};
 
 use quantick_engine::Trade;
 use quantick_feed_hyperliquid::{
-    CANDLE_INTERVAL_1D, HYPERLIQUID_WS_URL, TradeMapper,
+    CANDLE_INTERVAL_1D, HYPERLIQUID_WS_URL, MappedBatch, TradeMapper,
     depth::{DepthEvent, HYPERLIQUID_LEVELS_PER_SIDE, run_depth_with_reconnect},
     fetch_candle_history, run_trades_with_reconnect,
 };
@@ -29,7 +29,7 @@ use crate::venue_loop::{
     send_or_break,
 };
 use quantick_sources::config::ProviderKind;
-use quantick_sources::feed_event::{FeedEvent, FeedNotice};
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedNotice};
 
 const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
 const FEED_EVENT_CHANNEL_CAPACITY: usize = 4_096;
@@ -83,7 +83,7 @@ async fn feed_task(
 ) {
     let symbol = symbol.to_uppercase();
     let mapper = TradeMapper::new(&symbol);
-    let (live_tx, mut live_rx) = mpsc::channel::<Vec<Trade>>(TRADE_BATCH_CHANNEL_CAPACITY);
+    let (live_tx, mut live_rx) = mpsc::channel::<MappedBatch>(TRADE_BATCH_CHANNEL_CAPACITY);
     let stream_symbol = symbol.clone();
     let trade_backoff = Backoff::for_feed(TRADE_RECONNECT_SEED);
     let (connected_tx, mut connected_rx) = watch::channel(false);
@@ -126,6 +126,7 @@ async fn feed_task(
         ohlcv_task: None,
         ever_connected: false,
         recovery_pending: true,
+        resumed: false,
     };
     let recovery_timeout = tokio::time::sleep(STARTUP_RECOVERY_TIMEOUT);
     tokio::pin!(recovery_timeout);
@@ -136,7 +137,7 @@ async fn feed_task(
                 feed.on_ohlcv_reply(interval_ms, bars, slice).await
             }
             maybe_batch = live_rx.recv() => match maybe_batch {
-                Some(trades) => feed.on_batch(trades).await,
+                Some(batch) => feed.on_batch(batch).await,
                 None => ControlFlow::Break(()),
             },
             changed = connected_rx.changed() => match changed {
@@ -148,7 +149,7 @@ async fn feed_task(
                 }
                 Err(_) => ControlFlow::Break(()),
             },
-            () = &mut recovery_timeout, if feed.recovery_pending => feed.on_recovery_timeout().await,
+            () = &mut recovery_timeout, if feed.may_give_recovery_up() => feed.on_recovery_timeout().await,
             maybe_cmd = cmd_rx.recv() => feed.on_command(maybe_cmd).await,
         };
         if flow.is_break() {
@@ -185,9 +186,18 @@ struct HyperliquidLoop {
     /// The first batch is the venue's recovery batch and resolves the UI's
     /// backfill; cleared by that batch or by the startup timeout.
     recovery_pending: bool,
+    /// The chart kept its prints across a reconnect.
+    resumed: bool,
 }
 
 impl HyperliquidLoop {
+    /// Whether the startup timeout may stand in for the recovery batch. Not on
+    /// a kept chart: it drops the overlap and marks the gap on the first batch
+    /// it is handed, so an empty one would spend both.
+    fn may_give_recovery_up(&self) -> bool {
+        self.recovery_pending && !self.resumed
+    }
+
     async fn on_ohlcv_reply(
         &mut self,
         interval_ms: i64,
@@ -207,7 +217,14 @@ impl HyperliquidLoop {
         send_or_break(&self.tx, event).await // UI gone
     }
 
-    async fn on_batch(&mut self, trades: Vec<Trade>) -> ControlFlow<()> {
+    /// Put one venue batch on the tape, after the gaps where trades may be
+    /// missing around it: how many is unknown.
+    async fn on_batch(&mut self, batch: MappedBatch) -> ControlFlow<()> {
+        let trades = batch.trades;
+        for gap in batch.losses {
+            let lost = FeedContinuity::unrecorded(gap);
+            send_or_break(&self.tx, FeedEvent::Continuity(lost)).await?;
+        }
         let is_recovery = self.recovery_pending;
         let count = trades.len();
         let event = classify_trade_batch(trades, &mut self.recovery_pending);
@@ -268,12 +285,15 @@ impl HyperliquidLoop {
                 // `load_older` never returns silence either. `Refused` rather
                 // than a short answer: nothing was fetched because nobody
                 // looked, which is not a statement about the venue's record.
-                let refused = (
+                // Straight to the UI: the reply channel holds one message and
+                // only this loop empties it, so a send there could wait forever.
+                // The running fetch keeps its slot.
+                let refused = FeedEvent::OhlcvHistory {
                     interval_ms,
-                    Vec::new(),
-                    quantick_sources::ohlcv::OhlcvSlice::Refused,
-                );
-                send_or_break(&self.ohlcv_tx, refused).await?; // UI gone
+                    bars: Vec::new(),
+                    slice: quantick_sources::ohlcv::OhlcvSlice::Refused,
+                };
+                send_or_break(&self.tx, refused).await?; // UI gone
             }
             CommandPlan::StartOhlcv {
                 interval_ms,
@@ -324,6 +344,7 @@ impl HyperliquidLoop {
             CommandPlan::StopBook { reason } => {
                 stop_book_capture(&mut self.book_capture, &self.symbol, reason).await;
             }
+            CommandPlan::Resume(_) => self.resumed = true,
             CommandPlan::Ignore => {}
             CommandPlan::Shutdown => return ControlFlow::Break(()),
         }

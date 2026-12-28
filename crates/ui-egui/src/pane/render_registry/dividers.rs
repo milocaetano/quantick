@@ -7,10 +7,7 @@ use eframe::egui;
 use quantick_appearance::{ResolvedTheme, scene::ScenePrim};
 use quantick_chart::divider_scene::{self as scene, DividerFrame};
 pub(super) const PACKAGE: Package = Package {
-    layers: &[
-        quantick_layers::ChartLayer::BackfillDivider,
-        quantick_layers::ChartLayer::SeamDivider,
-    ],
+    layers: &[],
     contributions: &[
         Contribution::Seam(seam),
         Contribution::Backfill(backfill),

@@ -1,8 +1,13 @@
 //! Toolbar state and availability, independent of painting and host effects.
+use std::collections::BTreeMap;
+
 use quantick_control_handlers::trade_position::CLOSE_COMMAND;
-use quantick_control_handlers::{trade, trade_lock, window_surface};
-use quantick_control_wire::{command::Invoke, history, market_palette, windows, workspace};
+use quantick_control_handlers::{trade, window_surface};
+use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::window_surface::WINDOW_OPEN;
+use quantick_control_wire::{history, market_palette, workspace};
 use quantick_engine::Side;
+use quantick_paper::plugin_api::top_bar::{Act, Lamp};
 use quantick_session::paper::ClosePositionInput;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
@@ -77,10 +82,8 @@ pub enum ToolbarAction {
     /// The read-only `orders →` notice: open the Trading panel on its
     /// account list.
     OpenAccountList,
-    /// The day card's "Discipline rules…": open the Discipline window.
-    OpenDiscipline,
-    /// The day card's "Lock now": `trade.lock.lock_now` on the active chart.
-    LockNow,
+    /// A button of a lamp's card: the named call it sends.
+    LampAct(Act),
 }
 
 pub use ToolbarAction as Action;
@@ -112,19 +115,38 @@ impl ToolbarAction {
             Self::PaperSell => Some(trade::market_by_ticket(Side::Sell)),
             Self::PaperClose => Some(Invoke::new(CLOSE_COMMAND, &ClosePositionInput::default())),
             Self::PaperReverse => Some(trade::reverse()),
-            Self::LockNow => Some(trade_lock::lock_now()),
+            Self::LampAct(act) => {
+                let input: BTreeMap<_, _> = act.input.iter().copied().collect();
+                Some(Invoke::new(CommandId::new(act.call), &input))
+            }
             Self::ToggleDock => window(WindowAct::ToggleDock),
             Self::OpenIndicatorSettings(slot) => window(WindowAct::OpenIndicatorSettings(slot)),
-            Self::OpenDiscipline => window(WindowAct::Open(windows::DISCIPLINE)),
-            _ => None,
+            // Popovers and menus: the window's own state, toggled as the toolbar draws.
+            Self::ToggleWindowMenu
+            | Self::ToggleLayoutPopover
+            | Self::ToggleAddMenu
+            | Self::ToggleWorkspaceMenu => None,
+            // Run by the capsule, through `workspace_command`.
+            Self::SaveWorkspace | Self::RevertWorkspace | Self::UndoRevertWorkspace => None,
+            // Need the active tab or the desk: the window's `apply_toolbar_action`.
+            Self::DealRecording(_)
+            | Self::ShowAsTrades
+            | Self::OpenAccountList
+            | Self::AddNative(_)
+            | Self::ToggleIndicatorHidden(_)
+            | Self::RemoveIndicator(_)
+            | Self::AddScriptIndicator(_) => None,
         }
     }
 
     /// Whether the window toasts why the call of [`Self::invoke`] was refused.
-    /// The desk toasts a refused trade, but never a refused lock.
+    /// The desk toasts a refused trade itself; a window call stays silent.
     #[must_use]
     pub fn toasts_refusal(self) -> bool {
-        matches!(self, Self::LockNow | Self::LoadOlderCandles)
+        match self {
+            Self::LampAct(act) => act.call != WINDOW_OPEN.id,
+            action => action == Self::LoadOlderCandles,
+        }
     }
 }
 
@@ -253,8 +275,8 @@ pub struct Snapshot {
     pub capabilities: FeedCapabilities,
     pub dock_visible: bool,
     pub paper: quantick_paper::desk::TradeBar,
-    /// The trading lock's day signal and card; `None` hides them.
-    pub discipline: Option<crate::discipline::DayView>,
+    /// The lamps, worst first.
+    pub lamps: Vec<Lamp>,
 }
 #[derive(Default)]
 pub struct State {
@@ -264,12 +286,8 @@ pub enum Intent {
     Refresh(Box<Snapshot>),
     Actions(Vec<Action>),
 }
-#[derive(Debug, PartialEq)]
-pub enum Effect {
-    Action(Action),
-}
 #[derive(Debug, Default, PartialEq)]
-pub struct Effects(pub Vec<Effect>);
+pub struct Effects(pub Vec<Action>);
 pub struct Model;
 impl crate::Model for Model {
     type State = State;
@@ -290,12 +308,7 @@ impl crate::Model for Model {
                 Effects(
                     actions
                         .into_iter()
-                        .filter_map(|action| {
-                            if !snapshot.available(action) {
-                                return None;
-                            }
-                            Some(Effect::Action(action))
-                        })
+                        .filter(|action| snapshot.available(*action))
                         .collect(),
                 )
             }
@@ -314,7 +327,10 @@ impl Snapshot {
             Action::PaperReverse => self.paper.blocked.is_none() && self.paper.close.is_some(),
             Action::PaperClose => self.paper.close.is_some(),
             Action::OpenAccountList => self.paper.notice.is_some(),
-            Action::OpenDiscipline => self.discipline.is_some(),
+            Action::LampAct(act) => {
+                let mut cards = self.lamps.iter().filter_map(|lamp| lamp.card.as_ref());
+                cards.any(|card| card.acts.contains(&act))
+            }
             _ => true,
         }
     }

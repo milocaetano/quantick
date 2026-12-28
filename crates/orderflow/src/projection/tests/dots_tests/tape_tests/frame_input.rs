@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::config::theme::OrderflowRenderStyle;
-use crate::projection::{TapeDotFrame, TapeDotMemory, project_tape_frame};
+use crate::projection::{TapeDotFrame, TapeDotMemory, project_tape_frame_with_overlay};
 use std::borrow::Cow;
 
 fn assert_same_frame(actual: &TapeDotFrame, expected: &TapeDotFrame) {
@@ -45,7 +45,7 @@ fn borrowed_and_owned_tape_input_keep_the_same_complete_retained_frame() {
     let mut borrowed_memory = TapeDotMemory::default();
     for now_ms in [3_060, 3_070, 3_110, 3_400] {
         let edge = crate::LiveEdge::new(now_ms, 1_500);
-        let owned = project_tape_frame(
+        let owned = project_tape_frame_with_overlay(
             native.aggressions.clone(),
             Some(&mut owned_memory),
             &style,
@@ -53,9 +53,10 @@ fn borrowed_and_owned_tape_input_keep_the_same_complete_retained_frame() {
             Some((edge, 100)),
             Some(prices),
             native.tape_facts.as_deref(),
+            None,
         )
         .unwrap();
-        let borrowed = project_tape_frame(
+        let borrowed = project_tape_frame_with_overlay(
             native.aggressions.as_slice(),
             Some(&mut borrowed_memory),
             &style,
@@ -63,6 +64,7 @@ fn borrowed_and_owned_tape_input_keep_the_same_complete_retained_frame() {
             Some((edge, 100)),
             Some(prices),
             native.tape_facts.as_deref(),
+            None,
         )
         .unwrap();
         assert_same_frame(&borrowed, &owned);
@@ -72,7 +74,7 @@ fn borrowed_and_owned_tape_input_keep_the_same_complete_retained_frame() {
         );
     }
     let cow: Cow<'_, [AggressionPrimitive]> = Cow::Borrowed(&native.aggressions);
-    let from_cow = project_tape_frame(
+    let from_cow = project_tape_frame_with_overlay(
         cow,
         Some(&mut borrowed_memory),
         &style,
@@ -80,9 +82,10 @@ fn borrowed_and_owned_tape_input_keep_the_same_complete_retained_frame() {
         None,
         Some(prices),
         native.tape_facts.as_deref(),
+        None,
     )
     .unwrap();
-    let from_vec = project_tape_frame(
+    let from_vec = project_tape_frame_with_overlay(
         native.aggressions.clone(),
         None,
         &style,
@@ -90,6 +93,7 @@ fn borrowed_and_owned_tape_input_keep_the_same_complete_retained_frame() {
         None,
         Some(prices),
         native.tape_facts.as_deref(),
+        None,
     )
     .unwrap();
     assert_same_frame(&from_cow, &from_vec);
@@ -116,7 +120,7 @@ fn stateless_tape_preview_copies_borrowed_input_before_repositioning() {
     };
     let edge = crate::LiveEdge::new(3_400, 1_500);
     let current_prices = prices("0", "200");
-    let owned = project_tape_frame(
+    let owned = project_tape_frame_with_overlay(
         marks.clone(),
         None,
         &style,
@@ -124,15 +128,17 @@ fn stateless_tape_preview_copies_borrowed_input_before_repositioning() {
         Some((edge, 250)),
         Some(current_prices),
         None,
+        None,
     )
     .unwrap();
-    let borrowed = project_tape_frame(
+    let borrowed = project_tape_frame_with_overlay(
         marks.as_slice(),
         None,
         &style,
         geometry,
         Some((edge, 250)),
         Some(current_prices),
+        None,
         None,
     )
     .unwrap();
@@ -144,6 +150,16 @@ fn stateless_tape_preview_copies_borrowed_input_before_repositioning() {
     assert_eq!(marks, original);
     style.dot_sizing = None;
     assert!(
-        project_tape_frame(marks.as_slice(), None, &style, geometry, None, None, None).is_none()
+        project_tape_frame_with_overlay(
+            marks.as_slice(),
+            None,
+            &style,
+            geometry,
+            None,
+            None,
+            None,
+            None
+        )
+        .is_none()
     );
 }

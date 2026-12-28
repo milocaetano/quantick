@@ -22,14 +22,14 @@ pub(crate) trait ToolRailExt {
     #[cfg(test)]
     fn is_favorite(&self, tool: DrawingTool) -> bool;
     #[cfg(test)]
-    fn toggle_favorite(&mut self, tool: DrawingTool);
-    fn take_favorites_change(&mut self) -> bool;
+    fn toggle_favorite(&mut self, tool: DrawingTool) -> crate::surfaces::SurfaceResponse;
     fn set_favorites(&mut self, ids: &[String]) -> Vec<String>;
     fn repeat(&self) -> bool;
     fn magnet(&self) -> bool;
-    fn take_magnet_request(&mut self) -> Option<bool>;
     fn magnet_painted(&self) -> bool;
-    fn handle_keys(&mut self, ctx: &egui::Context);
+    /// Arm the tool whose key was pressed; `is_new` tells a press from a repeat
+    /// egui did not mark.
+    fn handle_keys(&mut self, ctx: &egui::Context, is_new: impl Fn(egui::Key) -> bool);
     #[cfg(test)]
     fn set_repeat(&mut self, repeat: bool);
     #[cfg(test)]
@@ -96,13 +96,8 @@ impl ToolRailExt for ToolRail {
         self.model_state.favorites.contains(&tool)
     }
     #[cfg(test)]
-    fn toggle_favorite(&mut self, tool: DrawingTool) {
-        self.update(Intent::ToggleFavorite(tool));
-    }
-    fn take_favorites_change(&mut self) -> bool {
-        let changed = self.model_state.favorites_changed;
-        self.update(Intent::AcknowledgeFavorites);
-        changed
+    fn toggle_favorite(&mut self, tool: DrawingTool) -> crate::surfaces::SurfaceResponse {
+        self.update(Intent::ToggleFavorite(tool))
     }
     fn set_favorites(&mut self, ids: &[String]) -> Vec<String> {
         let response = self.update(Intent::RestoreFavorites(ids.to_vec()));
@@ -127,33 +122,35 @@ impl ToolRailExt for ToolRail {
     fn magnet(&self) -> bool {
         self.model_state.magnet
     }
-    fn take_magnet_request(&mut self) -> Option<bool> {
-        let request = self.model_state.magnet_request;
-        self.update(Intent::AcknowledgeMagnet);
-        request
-    }
     fn magnet_painted(&self) -> bool {
         self.model_state.magnet_painted(self.view.last_stage)
     }
-    fn handle_keys(&mut self, ctx: &egui::Context) {
+    fn handle_keys(&mut self, ctx: &egui::Context, is_new: impl Fn(egui::Key) -> bool) {
         if ctx.memory(|memory| memory.focused().is_some()) {
             return;
         }
-        let armed = ctx.input(|input| {
-            let held = input.modifiers;
-            let chord = quantick_ui_model::tool_rail::Chord {
-                shift: held.shift,
-                ctrl: held.ctrl,
-                command: held.command,
-                alt: held.alt,
-            };
-            self.model_state.keyed_tool(chord, |shortcut| {
-                crate::drawings::shortcut_key(shortcut).is_some_and(|key| {
-                    input.events.iter().any(|event| {
-                        matches!(event, egui::Event::Key { key: pressed, pressed: true, repeat: false, .. } if *pressed == key)
-                    })
-                })
-            })
+        let press = |event: &egui::Event| match event {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                ..
+            } => Some(*key),
+            _ => None,
+        };
+        let (held, pressed): (_, Vec<_>) = ctx.input(|input| {
+            let pressed = input.events.iter().filter_map(press);
+            (input.modifiers, pressed.collect())
+        });
+        let chord = quantick_ui_model::tool_rail::Chord {
+            shift: held.shift,
+            ctrl: held.ctrl,
+            command: held.command,
+            alt: held.alt,
+        };
+        let armed = self.model_state.keyed_tool(chord, |shortcut| {
+            let key = crate::drawings::shortcut_key(shortcut);
+            key.is_some_and(|key| pressed.contains(&key) && is_new(key))
         });
         if let Some(tool) = armed {
             self.update(Intent::Pick(tool));

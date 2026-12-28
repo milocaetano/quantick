@@ -22,6 +22,8 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+# A pausable clock, so the connect-limit tests wait no real time.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

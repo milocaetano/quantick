@@ -494,6 +494,11 @@ Timeline honesty on rebuilds:
 - Backfill and paged history only *seed* the last-seen price; they never
   fill orders — trading against the past would be look-ahead.
 
+A recording's simulated orders answer to a trading lock day of their own: the
+same rules, its own closes and pauses, on the market time its prints tell. A
+jump back starts that day again from there; a jump ahead goes on with it. The
+live day neither counts nor is changed by any of it, and no file keeps it.
+
 ## 7. History on disk, and the export
 
 Closed trades append to `<trades_dir>/<SYMBOL>/<session>.csv`, in the
@@ -535,8 +540,8 @@ failure; the journal stays the machine-readable source of truth.
 
 ## 8. The performance report
 
-A resizable, non-modal `egui::Window` titled **"Simulated performance"**,
-opened from the Trading tab (and the View menu). The filter row picks the
+A resizable, non-modal `egui::Window` titled **"Trading performance"**,
+opened from the Trading tab's **Report…** button. The filter row picks the
 symbol (any folder on disk, or all) and the period — `Today / 7d / 30d /
 90d / All` — **measured back from the newest saved trade in scope, never a
 wall clock**: the engine has none, and a replayed session's trades may be
@@ -565,6 +570,14 @@ offsets; `Shift+R` reverses; `Shift+F` flattens (close + cancel all);
 `Shift+X` cancels every working order without trading. All of them stand
 down while any text field owns the keyboard — a capital letter typed into
 a symbol box must never become an order.
+
+On a broker, a flatten pressed while an earlier close got no answer closes
+at once what that close does not cover, and says what still waits on it;
+pressed again within 10 seconds of that warning, it sends one more close for
+the rest. Nothing sends that second close by itself. Close, Close 50% and
+Reverse send nothing at such a first press, say why, and send when the same
+one is pressed again. Each button, and the trader and each agent, has its own
+first press.
 
 The pane's right-click menu (on the pane that owns order entry) starts with
 anchored VWAP, then groups display switches under the right-opening **chart

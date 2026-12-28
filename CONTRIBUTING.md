@@ -16,7 +16,7 @@ It checks formatting, runs the repository guards, then runs clippy and the tests
 
 ## Set up
 
-You need [rustup](https://rustup.rs/), `git`, and `sh` (on Windows, Git Bash provides it). The Rust version is pinned in `rust-toolchain.toml`; rustup installs it, with `clippy` and `rustfmt`, on your first cargo command. CI builds and tests Linux and Windows; macOS is untested.
+You need [rustup](https://rustup.rs/), `git`, Python 3 (the verify command uses it), and `sh` (on Windows, Git Bash provides it). The Rust version is pinned in `rust-toolchain.toml`; rustup installs it, with `clippy` and `rustfmt`, on your first cargo command. CI builds and tests Linux and Windows; macOS is untested.
 
 ```sh
 git clone https://github.com/milocaetano/quantick.git
@@ -24,7 +24,7 @@ cd quantick
 cargo build --workspace
 ```
 
-The first build is long, because the workspace has many crates and a large graphics stack. On Linux the window needs a desktop session; if a build stops on a missing system library, install the development package its error names. Several builds at once can starve a machine: see [docs/dev-machine.md](docs/dev-machine.md).
+The first build is long, because the workspace has many crates and a large graphics stack. On Linux the window needs a desktop session and the packages in the [README](README.md#quick-start). Several builds at once can starve a machine: see [docs/dev-machine.md](docs/dev-machine.md).
 
 ## Run the app
 
@@ -32,7 +32,7 @@ The first build is long, because the workspace has many crates and a large graph
 cargo run --release -p quantick-ui-egui
 ```
 
-The window opens on Binance's public `BTCUSDT` feed; no account or key is needed. To open on another market, or to use your own list of feeds, give it a config file. This one offers two Binance symbols:
+The window opens on Binance's public `BTCUSDT` feed; no account or key is needed. On Windows a release build has no console, so read its log in `Documents/Quantick/logs`; without `--release` the log also shows in the terminal. To open on another market, or to use your own list of feeds, give it a config file. This one offers two Binance symbols:
 
 ```toml
 default_feed = "binance"
@@ -45,7 +45,7 @@ provider = "binance"
 symbols = ["BTCUSDT", "ETHUSDT"]
 ```
 
-Save it as `quantick.toml` in the folder you run from, or point `QUANTICK_CONFIG` at it. It replaces the built-in catalog, [`feeds.toml`](crates/ui-egui/config/feeds.toml), which documents every option. The other programs are `quantick-cli` (bars and replays with no window), `quantick-backtest` and `quantick-mcp`.
+Save it as `quantick.toml` in the folder you run from, or point `QUANTICK_CONFIG` at it. It replaces the built-in catalog, [`feeds.toml`](crates/ui-egui/config/feeds.toml), whose comments explain the options. The other programs are `quantick-cli` (bars and replays with no window), `quantick-backtest` and `quantick-mcp`.
 
 ## Run the tests
 
@@ -74,11 +74,13 @@ A feature docks at a port, and [the files it touches](docs/architecture/docking-
 
 ## Your first change: add an indicator
 
+Small starter tasks carry the [`good first issue`](https://github.com/milocaetano/quantick/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) label.
+
 A bundled script is a new file plus one registration line; [other additions touch more](docs/architecture/docking-shape.md#what-each-addition-costs). Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-is-the-only-script-language.md)), so a JavaScript indicator is the smallest real change:
 
 1. Create `crates/ui-egui/scripts/<name>.js`. Copy `renko_poc_flip.js` and change the logic; the script API is `crates/indicators/src/quantick.d.ts`.
 2. Add one `(name, include_str!(...))` pair to `EMBEDDED_SCRIPTS` in `crates/stores/src/script_library/catalog.rs`. The menu title comes from the script's `indicator("...")` line.
-3. Run `cargo test -p quantick-stores`, then `cargo run --release -p quantick-ui-egui` and add it from the **INDICATORS** menu; the `script.check` call reports a script's errors by line.
+3. Run `cargo test -p quantick-stores`, then `cargo run --release -p quantick-ui-egui` and add it with the **Indicators** button above the chart; the `script.check` call reports a script's errors by line.
 
 If no port fits your feature, say so in the PR rather than editing across the app.
 
@@ -86,10 +88,10 @@ If no port fits your feature, say so in the PR rather than editing across the ap
 
 1. **Branch** off `main`: `feat/<what>`, `fix/<what>` or `docs/<what>`.
 2. **Engine code is test-first**: write fixture trades and the bars you expect, then implement until green.
-3. **Run** `sh tools/verify.sh --no-ci`.
-4. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
+3. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
+4. **Run** `sh tools/verify.sh --no-ci`. It picks the crates for clippy and tests from your commits only.
 5. **Open a pull request** and fill in the template. `Closes #N` links the issue.
-6. **CI runs.** A PR merges by itself once the required `ci-ok` check is green. Never force-push a branch under review.
+6. **CI runs, then the maintainer reviews and merges your PR.** Auto-merge is what the maintainer's agents use on their own PRs. Never force-push a branch under review.
 
 Everything in the repository is English: code, comments, messages, UI text, docs and commit messages.
 
@@ -123,7 +125,7 @@ Some limits are **caps** with room above them: `ui-egui`'s production lines and 
 
 - **Classify.** Decides what a change needs: a full build, or only prose checks for a docs-only change.
 - **Gate.** Checks on every push, drafts included: formatting, then clippy over the whole workspace and its tests (warnings are errors), so a draft says whether the code compiles; then the guards, generated files, workflow rules, and the Python tests.
-- **Rust build.** Build and test the whole workspace on Linux, the command-line goldens among the tests. A draft runs only the gate until it is ready or labelled `full-ci`.
+- **Rust build.** Build and test the whole workspace on Linux, the command-line goldens among the tests. A draft runs only the gate until it is ready or labelled `full-ci`, so a draft that changes code shows a red `ci-ok` by design; mark it ready for the full verdict.
 - **Extras.** The headless core builds for `wasm32` and the fuzz targets type-check; the fuzz targets run daily.
 - **Windows.** The workspace tests on Windows.
 - **Supply chain.** `cargo deny` checks licenses, bans and advisories.
@@ -142,4 +144,4 @@ Lint levels live in `[workspace.lints]` in the root `Cargo.toml`. Fix a lint tha
 
 The repository has many automatic checks for a reason: one engine feeds the chart, the backtest and live trading, so a bug in it lands everywhere at once, and the maintainer trades with it. [docs/agentic-development.md](docs/agentic-development.md#why-this-much-process) explains each gate and the risk it covers.
 
-Contributors who work with AI agents follow a longer process, described in [AGENTS.md](AGENTS.md). You do not need it to send a PR.
+Contributors who work with AI agents follow a longer process, described in [AGENTS.md](AGENTS.md). You do not need it to send a PR. The hooks in `.claude/` act on agent tools; they never run on your own git commands.

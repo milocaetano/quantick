@@ -123,7 +123,7 @@ fn reverse_says_why_it_is_off_while_an_order_is_on_its_way() {
         Err(EntryRefusal::ReverseWaits)
     );
     account.reverse_position(Bracket::none());
-    let said = account.take_toast().unwrap();
+    let said = account.take_notice().unwrap().words;
     assert!(said.contains(REVERSE_WAITS), "{said}");
     print(&mut account, 3);
     assert_eq!(net(&account), -1);

@@ -9,6 +9,8 @@
 //!   The user hears about it once per distinct error, not once per retry,
 //!   and any status from a later listener proves the port opened, so the
 //!   same error repeating after that deserves a fresh report;
+//! - **the address was refused** — not this machine's alone; the setting has
+//!   to change, so nothing is retried;
 //! - **it finished cleanly** (shutdown) or **it panicked** — nothing will
 //!   listen again, and the feed spends the rest of its life answering
 //!   commands empty so no loader spins against a dead feed.
@@ -21,6 +23,8 @@
 pub(super) enum ListenerExit {
     /// The listen address would not bind; `message` is the error's text.
     BindFailed { message: String },
+    /// The listen address is not this machine's: a setting, so no retry.
+    Refused,
     /// The task returned without error: shutdown.
     Finished,
     /// The task panicked.
@@ -62,7 +66,9 @@ impl Listener {
                 }
                 AfterExit::RetryBind { report }
             }
-            ListenerExit::Finished | ListenerExit::Panicked => AfterExit::ServeUntilGone,
+            ListenerExit::Refused | ListenerExit::Finished | ListenerExit::Panicked => {
+                AfterExit::ServeUntilGone
+            }
         }
     }
 }

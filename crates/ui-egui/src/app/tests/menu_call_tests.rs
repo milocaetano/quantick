@@ -10,7 +10,7 @@ use crate::layout_strip::StripAction::Create;
 use quantick_control_handlers::trade::market_by_ticket;
 use quantick_control_wire::alerts::open as open_alerts;
 use quantick_control_wire::local_invoke::ActionOrigin;
-use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_session::tab::layout::pick;
 use serde_json::{Value, json};
 
@@ -58,7 +58,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
         ),
         // The desk door; its pickers would raise a native dialog.
         (
-            MenuCommand::Desk(DeskAct::OpenSettings(SettingsSection::Display)),
+            MenuCommand::settings(SettingsSection::Display),
             "settings.open",
             json!({ "section": SettingsSection::Display }),
             |a| format!("{:?}", a.surfaces.settings_window.model_state.shown()),
@@ -146,12 +146,12 @@ fn refused(act: impl FnOnce(&mut QuantickApp)) -> Option<String> {
 fn acts_that_never_toast_a_refusal_stay_silent() {
     use crate::app::{control_host::close_widget, drawing_magnet::flip_rail_magnet};
     use crate::replay_view::ReplayAction::{Close, Control};
-    use ToolbarAction::{CancelHistory, LoadHistory, OpenDiscipline, OpenIndicatorSettings};
+    use ToolbarAction::{CancelHistory, LoadHistory, OpenIndicatorSettings};
     use ToolbarAction::{SetLayout, SwitchMarket, ToggleDock};
     use quantick_sources::history_reach::HistoryReach::Hours;
     let preset = SetLayout(&LAYOUT_PRESETS[2]);
     let calls = [preset, LoadHistory(Hours(2)), CancelHistory, SwitchMarket];
-    let windows = [ToggleDock, OpenIndicatorSettings(7), OpenDiscipline];
+    let windows = [ToggleDock, OpenIndicatorSettings(7)];
     for action in calls.into_iter().chain(windows) {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast, None, "{action:?}");
@@ -161,7 +161,7 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     }
     for action in [Control(ReplayControl::Pause), Close] {
         assert_eq!(
-            refused(|a| frame_calls::settle_replay_browser(a, Some(action))),
+            refused(|a| frame_calls::settle_replay_browser(a, (Some(action), Default::default()))),
             None
         );
     }
@@ -177,7 +177,7 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
 fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
     use MenuCommand::{SwitchLayoutIndex, ToggleContextCharts, ToggleLayer};
-    use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles, LockNow};
+    use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles};
     use quantick_control_wire::settings_sections::SettingsAct::RecordDeals;
     use quantick_replay::recorder::DealRecordingAction::Start;
     use quantick_ui_model::settings_window::Action::{OpenAgentAccess, Row};
@@ -193,7 +193,7 @@ fn acts_that_toast_a_refusal_say_its_words() {
         assert_eq!(toast.as_deref(), words, "menu ask {row}");
     }
     let presses = [DealRecording(Start), AddNative("native.ema")];
-    for action in presses.into_iter().chain([LockNow, LoadOlderCandles]) {
+    for action in presses.into_iter().chain([LoadOlderCandles]) {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast.as_deref(), words, "{action:?}");
     }

@@ -44,7 +44,11 @@ fn new_package_reaches_production_discovery_operation_and_persistence() {
     let mut pane = installed();
     let style = ChartStyle::default();
     let catalog = pane.layers.registry();
-    assert_eq!(catalog.layers().len(), 26);
+    assert_eq!(
+        catalog.layers().split_last(),
+        Some((&LAYER, &ChartLayer::ALL[..])),
+        "the built-in layers in menu order, then the new one"
+    );
     let discovered = catalog.resolve("test_probe").unwrap();
     assert_eq!(discovered.label(), "Probe");
     assert!(!pane.layer_visible(discovered, &style));
@@ -61,9 +65,21 @@ fn new_package_reaches_production_discovery_operation_and_persistence() {
     assert!(!second.layer_visible(discovered, &style));
 }
 #[test]
-fn registration_rejects_duplicate_packages_without_painting() {
-    assert!(matches!(
-        RenderRegistry::new(&[PACKAGE, PACKAGE]),
-        Err(RegistrationError::DuplicateId)
-    ));
+fn registration_rejects_a_layer_listed_twice_without_painting() {
+    const BUILT_IN: Package = Package {
+        layers: &[ChartLayer::Grid],
+        contributions: &[],
+    };
+    for (row, packages) in [
+        ("one package twice", &[PACKAGE, PACKAGE][..]),
+        ("a package listing a built-in layer", &[BUILT_IN][..]),
+    ] {
+        assert!(
+            matches!(
+                RenderRegistry::new(packages),
+                Err(RegistrationError::DuplicateId)
+            ),
+            "{row}"
+        );
+    }
 }

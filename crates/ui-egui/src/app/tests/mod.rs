@@ -153,6 +153,7 @@ mod paper_trading_tests;
 mod pencil_bar_tests;
 mod profile_grid_tests;
 mod profile_pointer_tests;
+mod question_keys_tests;
 mod quick_range_band_tests;
 mod quick_range_control_tests;
 mod quick_range_shape_tests;

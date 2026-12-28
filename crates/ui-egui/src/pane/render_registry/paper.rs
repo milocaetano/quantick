@@ -4,7 +4,7 @@ use crate::{chart::PriceScale, paper_trading::PaperTrading, scene_painter};
 use eframe::egui;
 use quantick_session::trade_scene::{ShownTrade, TradeAxes, TradeFrame, trade_scene};
 pub(super) const PACKAGE: Package = Package {
-    layers: &[quantick_layers::ChartLayer::PaperTrading],
+    layers: &[],
     contributions: &[Contribution::Trades(trades), Contribution::Paper(paper)],
 };
 pub(in crate::pane) struct PaperPass<'a> {

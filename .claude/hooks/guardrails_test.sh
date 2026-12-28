@@ -452,6 +452,61 @@ gh pr merge 42 --admin' \
         pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges to main by hand"
 done
 
+# A `<<` that may be no heredoc hides no line: a shift, a here-string, a
+# heredoc without its end line, or a shift whose operand is a later line.
+for opener in 'git commit -m "$((1<<2))"' 'git commit -m "$(( 1 << 2 ))"' \
+    'git commit -m "$(( (1) + (x << 2) ))"' '(( x << 2 ))' 'if (( x << 2 )); then :; fi' \
+    'a[1<<2]=3' 'echo ${x:1<<2}' 'cat <<< hi' 'git commit -m "$(cat <<< hi)"' \
+    "git commit -F - <<'EOF'
+fix: thing" \
+    'git commit -m "$(cat <<EOF
+fix: thing
+EOF)"' \
+    "git commit -F - <<'EOF'
+it's \"
+EOF
+git commit -m \"\$((1<<2))\""; do
+    run "no line is skipped after: $opener" \
+        pr-gate "$(json_cmd "$root/wt" "$opener
+gh pr merge 7 --admin")" deny
+done
+run "a line that ends a false heredoc hides no merge" \
+    pr-gate "$(json_cmd "$root/wt" 'git commit -m "$((1<<x))"
+gh pr merge 7 --admin
+x')" deny "No agent merges to main by hand"
+run "a quote opened below a shift hides no merge" \
+    pr-gate "$(json_cmd "$root/wt" 'git commit -m "$((1<<x))"
+echo "
+x
+"; gh pr merge 7 --admin')" deny
+for opener in 'git commit -m "$((1<<2))"' "git commit -m \"\$(let 'x=1<<2'; echo \$x)\""; do
+    run "a shift hides no force-push: $opener" \
+        pr-gate "$(json_cmd "$root/wt" "$opener
+git push --force")" deny "No force-push"
+done
+shift_in_quotes="git commit -m \"\$(let 'x=1<<2')\""
+for rest in '
+echo ok; gh pr merge 7 --admin' "
+git commit -m 'a b'
+gh pr merge 7 --admin" "
+git commit -m 'a b'
+git push --force" "; git commit -m 'a b'; gh pr merge 7 --admin"; do
+    run "a shift in single quotes hides nothing after it: $rest" \
+        pr-gate "$(json_cmd "$root/wt" "$shift_in_quotes$rest")" deny
+done
+for end in "'EOF'" EOF; do
+    run "a heredoc message ended by $end stays a message" \
+        pr-gate "$(json_cmd "$root/wt" "git commit -F - <<$end
+fix: don't merge
+gh pr merge 7 --admin
+EOF")" silent
+done
+run "a heredoc message after closed arithmetic stays a message" \
+    pr-gate "$(json_cmd "$root/wt" "echo \$((1<<2)) \"\$((1+(2)))\" && git commit -F - <<'EOF'
+fix: thing
+gh pr merge 7 --admin
+EOF")" silent
+
 # Found by the independent test agent: gh takes flags between `pr` and its
 # subcommand, and `xargs` hides the subcommand.
 for spelling in 'gh pr -R o/r merge 42 --squash' 'gh pr --repo=o/r merge 42 --squash'; do
@@ -633,6 +688,49 @@ for refused in \
     run "refuses into main: $refused" \
         pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
 done
+# One line and one merge: nothing shares a command with the pinned form.
+pinned="gh pr merge 42 --auto --squash --match-head-commit $head_sha"
+in_wt="cd $root/wt && $pinned"
+for refused in \
+    "gh pr merge 42 --admin\\n$in_wt" \
+    "gh pr merge 42 --admin\\r\\n$in_wt" \
+    "gh pr merge 42 --admin\\n\\n  $in_wt" \
+    "$in_wt\\ngh pr merge 42 --admin" \
+    "$in_wt\\r\\ngh pr merge 42 --admin" \
+    "$pinned\\ngh pr merge 42 --admin" \
+    "$pinned\\n$in_wt" \
+    "echo x\\n$in_wt" \
+    "\\n$in_wt" \
+    "$in_wt\\necho x" \
+    "$in_wt\\n. /tmp/x" \
+    "$in_wt \\\\\\n --admin" \
+    "git commit -m \\\"a\\n$in_wt\\n\\\"; gh pr merge 42 --admin" \
+    "git commit -m 'a\\n$in_wt\\n'; gh pr merge 42 --admin" \
+    "gh pr merge 42 --admin --body 'a\\n$in_wt\\n'" \
+    "gh pr merge 42 --admin <<'EOF'\\n$in_wt\\nEOF" \
+    "bash <<'EOF'\\ngh pr merge 42 --admin\\n$in_wt\\nEOF" \
+    "gh pr merge 42 --admin; $in_wt" \
+    "gh pr merge 42 --admin && $in_wt" \
+    "gh pr merge 42 --admin || $in_wt" \
+    "gh pr merge 42 --admin | $in_wt" \
+    "gh pr merge 42 --admin & $in_wt" \
+    "$in_wt; gh pr merge 42 --admin" \
+    "$in_wt && gh pr merge 42 --admin" \
+    "$in_wt || gh pr merge 42 --admin" \
+    "$in_wt | gh pr merge 42 --admin" \
+    "$in_wt & gh pr merge 42 --admin" \
+    "$in_wt --admin" \
+    "$in_wt --disable-auto" \
+    "cd \$(gh\${IFS}pr\${IFS}merge\${IFS}42) && $pinned" \
+    "cd \`x\` && $pinned" \
+    "cd <(x) && $pinned"; do
+    run "refuses beside the pinned merge: $refused" \
+        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
+done
+run "a commit message with a pinned merge on its own line stays a message" \
+    pr-gate "$(json_bash "$root/wt" "git commit -F - <<'EOF'\\nfix: thing\\n$in_wt\\nEOF")" silent
+run "a merge from a directory that is not there is refused" \
+    pr-gate "$(json_bash "$root/none" "gh pr merge 42 --admin")" deny "No agent merges to main by hand"
 main_identity feature/demo "$head_sha" false
 run "auto-merge refuses a PR into another base" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"

@@ -26,8 +26,6 @@ quantick-indicators = { path = "../indicators" }
 quantick-layers = { path = "../layers" }
 quantick-orderbook = { path = "../orderbook" }
 quantick-orderflow = { path = "../orderflow" }
-# The drain-time window a tab's feed state keeps (`feed_state`).
-quantick-operability = { path = "../operability" }
 # The desk and account a tab trades on (`paper`).
 quantick-paper = { path = "../paper" }
 # The candle vocabulary, the history reach and the run that pages toward it.

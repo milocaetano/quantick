@@ -2,9 +2,8 @@
 //! channels and default chrome.
 //!
 //! It implements the families a handler can be driven through without the
-//! window — tabs, chrome, health, scripts and the deal-recording default —
-//! and deliberately not the layer or gateway families, which hand
-//! out the window's own owners. A handler whose
+//! window — tabs, chrome and the strategy conversation — and deliberately
+//! not the gateway's, which hands out the window's own owners. A handler whose
 //! signature names only the implemented families runs against it; one that
 //! names more does not compile against it, which is the port's point.
 
@@ -25,9 +24,7 @@ use quantick_engine::civil::TzOffset;
 use quantick_stores::config::{AppConfig, FeedConfig, ProviderKind};
 
 use super::super::super::arrangement_host::ArrangementHost;
-use super::super::{
-    ChromeDrawn, ChromePort, ChromeReads, HealthPort, HealthReads, TabReads, TabsPort,
-};
+use super::super::{ChromeDrawn, ChromePort, ChromeReads, TabReads, TabsPort};
 
 /// The feed and symbol the fake's one tab shows.
 pub(crate) const FAKE_FEED_ID: &str = "binance";
@@ -40,8 +37,6 @@ pub(crate) struct FakeWindow {
     style: ChartStyle,
     tool_rail: ToolRail,
     drawing_chrome: crate::surfaces::drawing_chrome::DrawingChromeSurface,
-    health: quantick_shell_runtime::health::HealthCounters,
-    history: quantick_session::HistorySettings,
     /// The surfaces the strategy conversation runs on.
     pub(crate) surfaces: crate::surfaces::Surfaces,
 }
@@ -87,13 +82,6 @@ impl FakeWindow {
             style: ChartStyle::default(),
             tool_rail: ToolRail::new_rail(),
             drawing_chrome: crate::surfaces::drawing_chrome::new_owner(),
-            health: Default::default(),
-            history: quantick_session::HistorySettings {
-                progressive_history: true,
-                history_reach: Default::default(),
-                history_reach_span_minutes: 60,
-                venue_lead_in: false,
-            },
             surfaces: Default::default(),
         }
     }
@@ -139,13 +127,6 @@ impl Lend<StrategyDescribe> for FakeWindow {
 }
 
 impl quantick_control_handlers::market_windows::NativeWindowHost for FakeWindow {}
-impl Lend<quantick_control_handlers::market_palette::MarketPalette> for FakeWindow {
-    fn lend(
-        &mut self,
-    ) -> Option<Box<dyn quantick_control_handlers::market_palette::MarketPaletteOwner + '_>> {
-        None
-    }
-}
 
 impl ChromePort for FakeWindow {
     fn chrome_reads(&self) -> ChromeReads<'_> {
@@ -158,11 +139,5 @@ impl ChromePort for FakeWindow {
             &self.drawing_chrome,
             ChromeDrawn::default(),
         )
-    }
-}
-
-impl HealthPort for FakeWindow {
-    fn health_reads(&self) -> HealthReads<'_> {
-        HealthReads::new(false, &self.health, &self.history)
     }
 }

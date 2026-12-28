@@ -841,14 +841,10 @@ pub(crate) struct View {
     pub painted: PaintedControls,
 }
 impl crate::surfaces::View<quantick_ui_model::pane_header::Model> for View {
-    fn id(&self) -> &'static str {
-        "pane-header"
-    }
     fn paint(
         &mut self,
         state: &quantick_ui_model::pane_header::State,
         target: &mut crate::surfaces::ViewContext<'_>,
-        _: Option<&crate::surfaces::SurfaceEnv<'_>>,
     ) -> Option<quantick_ui_model::pane_header::Intent> {
         let ui = target.ui.as_deref_mut()?;
         draw_marked(ui, ui.max_rect(), state, self.salt, &mut self.painted)
@@ -872,7 +868,7 @@ pub(crate) fn draw(
     target: &mut crate::surfaces::ViewContext<'_>,
 ) -> quantick_ui_model::pane_header::Effects {
     let (state, view) = surfaces.pane_header.scoped(scope);
-    let intent = crate::surfaces::View::paint(view, state, target, None);
+    let intent = crate::surfaces::View::paint(view, state, target);
     resolve(surfaces, scope, intent)
 }
 

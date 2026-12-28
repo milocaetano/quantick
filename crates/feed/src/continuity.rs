@@ -50,6 +50,15 @@ impl BinanceContinuity {
         self.highest_id.is_none_or(|highest| trade.agg_id > highest)
     }
 
+    /// Continue a chart that ends at print `id`, when this session has seen
+    /// none itself: its opening never came.
+    pub(crate) fn resume_at(&mut self, id: u64, ms: i64) {
+        if self.highest_id.is_none() {
+            self.highest_id = Some(id);
+            self.highest_ms = Some(ms);
+        }
+    }
+
     #[inline]
     pub(crate) fn observe(&mut self, trade: &Trade) -> Option<FeedContinuity> {
         let got = trade.agg_id;

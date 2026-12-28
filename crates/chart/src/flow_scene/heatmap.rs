@@ -12,9 +12,7 @@ use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_orderbook::BookSide;
 use quantick_orderflow::config::painting::{GAP_EDGE_EPSILON, GAP_HOVER_PX};
-use quantick_orderflow::config::theme::{
-    OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
-};
+use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, heat_fill_parts};
 use quantick_orderflow::projection::{
     BEFORE_CAPTURE, CARRIED_BOOK_ALPHA, GapMarks, book_age_caption,
 };
@@ -180,11 +178,11 @@ pub(super) fn arriving_veil(frame: FlowFrame<'_>, weight: f32) -> Option<SceneLa
     (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
 }
 
-/// How far past the clip a sealed bar's band is still built: more than a
-/// glow and the least height of a row can bring back inside.
+/// How far past the clip a sealed bar's band is still built: more than
+/// the least height of a row can bring back inside.
 const CLIP_MARGIN_PX: f32 = 8.0;
 
-/// One mesh of the fill, the glow and the current book's preview of every
+/// One mesh of the fill and the current book's preview of every
 /// cell `clip` may show.
 fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle, clip: FlowRect) -> Quads {
     let layout = frame.layout;
@@ -335,7 +333,7 @@ pub(super) fn read_layout(layout: ProjectedLayout<'_>) -> ProjectedLayout<'_> {
     layout.with_transform(layout.transform.time_only())
 }
 
-/// One heat band's fill, its glow and the current book's preview onto
+/// One heat band's fill and the current book's preview onto
 /// `mesh`, where `layout` places it; `(previews, to_edge)` are the frame's
 /// preview switch and whether its current rows run to the tape's edge.
 pub(super) fn push_heat_cell(
@@ -358,17 +356,6 @@ pub(super) fn push_heat_cell(
         mesh.gradient_rect(corners(rect), color, color);
     };
     let seamed = in_lane.then(|| level_seam(rect)).flatten();
-    if in_lane && seamed.is_none() && style.edge_glow > 0.0 {
-        let spread = 0.55 + quantize_heat(style.heat_position(cell.intensity)) * 0.85;
-        let glow_rect = FlowRect {
-            left: rect.left,
-            top: rect.top - spread,
-            right: rect.right,
-            bottom: rect.bottom + spread,
-        }
-        .intersect(union(layout.span_pane(cell.x0, cell.x1), rect));
-        solid(mesh, glow_rect, rgba(rgb, alpha * style.edge_glow));
-    }
     // Solid fill (no horizontal gradient), so a short run is a clean block
     // rather than a bright-headed streak.
     if in_lane {
@@ -593,14 +580,4 @@ pub(super) fn text_with_shadow(
 /// `[left, top, right, bottom]` of `rect`.
 pub(super) fn corners(rect: FlowRect) -> [f32; 4] {
     [rect.left, rect.top, rect.right, rect.bottom]
-}
-
-/// The box holding both.
-fn union(a: FlowRect, b: FlowRect) -> FlowRect {
-    FlowRect {
-        left: a.left.min(b.left),
-        top: a.top.min(b.top),
-        right: a.right.max(b.right),
-        bottom: a.bottom.max(b.bottom),
-    }
 }

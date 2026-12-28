@@ -82,17 +82,11 @@ pub(crate) trait ChromePort:
     fn chrome_reads(&self) -> ChromeReads<'_>;
 }
 
-/// Health and history: what the window measures, how far it reaches back,
-/// and the session flags an operator reads back after setting them.
-pub(crate) trait HealthPort {
-    fn health_reads(&self) -> HealthReads<'_>;
-}
-
 /// The gateway's own seat on the window, and the doors every in-window
 /// caller (the hotkey, the launch hooks, the tests) invokes an action by.
 /// It brings every family, since the gateway dispatches any capability; name
 /// the narrower ports where they are enough.
-pub(crate) trait GatewayPort: TabsPort + ChromePort + HealthPort {
+pub(crate) trait GatewayPort: TabsPort + ChromePort {
     /// Where the gateway lives between calls: taken out for the length of
     /// one action, so the action can borrow the window.
     fn gateway_slot(&mut self) -> &mut Option<ControlAccess>;
@@ -100,6 +94,9 @@ pub(crate) trait GatewayPort: TabsPort + ChromePort + HealthPort {
     fn as_window(&mut self) -> &mut ControlWindow;
     /// The workspace this window shows, to read: its layouts and its book.
     fn workspace(&self) -> &WorkspaceRuntime;
+    /// Health and history: what the window measures, how far it reaches back,
+    /// and the session flags an operator reads back after setting them.
+    fn health_reads(&self) -> HealthReads<'_>;
     /// The owners that paint nothing, over the bound workspace, lent for one act.
     fn owners(&mut self) -> WorkspaceOwners<'_>;
     /// Tabs and panes, changed: the tab or pane an action targets.

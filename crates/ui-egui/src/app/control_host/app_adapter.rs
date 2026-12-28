@@ -1,8 +1,6 @@
 //! `QuantickApp`'s adapter onto the control-plane port families.
 
-use super::{
-    ChromeDrawn, ChromePort, ChromeReads, GatewayPort, HealthPort, HealthReads, TabReads, TabsPort,
-};
+use super::{ChromeDrawn, ChromePort, ChromeReads, GatewayPort, TabReads, TabsPort};
 use crate::app::QuantickApp;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use quantick_control_wire::widget::{WIDGET_CLOSE_COMMAND, WidgetInput};
@@ -46,12 +44,5 @@ impl ChromePort for QuantickApp {
         reads.toolbar = &self.chrome.toolbar_controls;
         reads.route = self.runtime.broker.sheet();
         reads
-    }
-}
-
-impl HealthPort for QuantickApp {
-    fn health_reads(&self) -> HealthReads<'_> {
-        let save_on_exit = self.runtime.workspace.files.session().save_on_exit();
-        HealthReads::new(save_on_exit, &self.health, &self.runtime.history)
     }
 }

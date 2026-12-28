@@ -9,8 +9,8 @@ use quantick_broker_mt5::LinkState;
 use quantick_broker_mt5::machine::STALE_AFTER_MS;
 use quantick_engine::Side;
 use quantick_trading::{
-    Bracket, BracketTarget, CloseAmount, ExitReason, FillRole, OrderIntent, RejectReason,
-    TradingVenue, VenueEvent, VenueNotice,
+    Bracket, BracketTarget, BrokerVenue, CloseAmount, ExitReason, FillRole, OrderIntent,
+    RejectReason, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::{Value, json};
 use support::{MAGIC, Snapshot, connected, deal, dec, only, order, position, with_stops};
@@ -145,11 +145,14 @@ fn a_halt_goes_out_at_once_and_a_resume_clears_only_once_a_state_confirms() {
         "error": "the halt file could not be removed: still halted",
     }));
     venue.poll();
+    let why = "the halt file could not be removed: still halted";
+    assert_eq!(venue.kill_bridge().kept.as_deref(), Some(why));
     bridge.push(&halted(&Snapshot::new(), false));
     venue.poll();
     assert!(venue.halted());
 
     venue.resume();
+    assert_eq!(venue.kill_bridge().kept, None, "asked again");
     let id = only(&bridge.take_sent(), "resume")["id"].clone();
     bridge.push(&halted(&Snapshot::new(), false));
     venue.poll();
@@ -228,6 +231,35 @@ fn a_resume_answered_after_a_newer_halt_clears_nothing() {
     bridge.push(&halted(&Snapshot::new(), false));
     venue.poll();
     assert!(venue.halted(), "the second halt still holds");
+}
+
+/// The link drops with the answer of a clear on its way; back, the halt that
+/// is asked for again latches the bridge anew. A state from before that one
+/// must not pass for the clear.
+#[test]
+fn a_halt_asked_again_after_a_lost_link_outlives_the_clear_before_it() {
+    let (mut venue, bridge) = connected();
+    venue.halt();
+    let first = only(&bridge.take_sent(), "halt")["id"].clone();
+    bridge.push(&json!({"type": "reply", "id": first, "retcode": null, "halted": true}));
+    bridge.push(&halted(&Snapshot::new(), true));
+    venue.poll();
+    venue.resume();
+    let resume = only(&bridge.take_sent(), "resume")["id"].clone();
+    bridge.disconnect();
+    venue.poll();
+    bridge.connect("bridge-1");
+    venue.poll();
+    bridge.push(&halted(&Snapshot::new(), false));
+    venue.poll();
+    let again = only(&bridge.take_sent(), "halt")["id"].clone();
+    for (id, latched) in [(resume, false), (again, true)] {
+        bridge.push(&json!({"type": "reply", "id": id, "retcode": null, "halted": latched}));
+        venue.poll();
+    }
+    bridge.push(&halted(&Snapshot::new(), false));
+    venue.poll();
+    assert!(venue.halted(), "the bridge said it is halted");
 }
 
 #[test]

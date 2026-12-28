@@ -22,7 +22,7 @@ A bare key at the right end of the order-flow band, beside the gear and the lamp
 A new family also needs:
 
 - an owner port, the trait its calls act through;
-- a marker with `impl Family`, whose `Lent<'a>` is `Box<dyn Port + 'a>`, or an `Option` of it where a window may have none;
+- a marker with `impl Family`, whose `Lent<'a>` is `Box<dyn Port + 'a>`, never an `Option`: a window has every owner it lends;
 - the port's impl on what the shell lends, and its conversion into `Lent`;
 - one row in `control_families!` (`crates/control-wire/src/manifest.rs`);
 - one `+ Lend<MyFamily>` line in `StandardHost` (`crates/control-handlers/src/standard.rs`), the list of what the whole registry needs.
@@ -40,45 +40,31 @@ Production files, tests aside; paths are under `crates/`, here and in the next s
 | Any other Settings row on state the window owns, on the existing `settings.set` call | 8 files in 5 crates: `control-wire` (`settings_sections.rs`), `control-handlers` (`settings.rs`, `desk.rs`), `shell-runtime` (the field, `workspace_owners.rs`, `workspace_owners/desk.rs`), `ui-model` (`settings_window.rs`), `ui-egui` (`app.rs`). Saving it adds 3 files: `arrangement_adapter.rs`, `tab_record.rs`, `arrangement_document.rs` | `git grep -nE 'record_deals\|RecordDeals' -- 'crates/*.rs'` |
 | A new call on state the window owns | the first row, plus a method on the owner port, its impl under `shell-runtime/src/workspace_owners/`, the field lent in `workspace_owners.rs` and in `ui-egui/src/app.rs` | the same grep |
 | A bare key on the order-flow band whose call exists | 3 files when it sets the panel directly, 6 when it sends the call; [Dock one](#dock-one) names them | `BAND_KEYS` in `ui-model/src/pane_header/scene.rs` |
-| A toolbar button whose call exists | 3 files: a `ToolbarAction` variant and its `invoke` arm in `ui-model/src/chrome/toolbar.rs`, the button in `ui-egui/src/toolbar.rs` or under `toolbar/`, its key in the call's `BEHAVIOURS` row in `control-handlers` | `git grep -n LockNow -- crates` |
+| A toolbar button whose call exists | 3 files: a `ToolbarAction` variant and its `invoke` arm in `ui-model/src/chrome/toolbar.rs`, the button in `ui-egui/src/toolbar.rs` or under `toolbar/`, its key in the call's `BEHAVIOURS` row in `control-handlers` | `git grep -n PaperReverse -- crates` |
 | A pane setting on the price view or footprint | 1 file, `stores/src/pane_setting.rs`: the setting and its entry in `PANE_SETTINGS` (and `SETTABLE_SETTINGS`), plus the behaviour it sets | `PRICE_AXIS` |
 | A bar type | a definition file and one `register!` line in `engine/src/bar_registry/definitions/`; a new `BarBuilder` is its own file, exported in `lib.rs` | `definitions/renko.rs`, `renko.rs` |
 
 ## Why a command travels this path
 
-One layer switch from a pane's menu, line numbers at `d951514d0`:
+One layer switch from a pane's menu:
 
 | Step | Where | What it is for |
 | --- | --- | --- |
-| The menu's choice becomes a typed call | `ui-egui/src/app/canvas_wiring.rs:183`, `control-wire/src/layers.rs:55` | the input type and the id cannot disagree |
-| `run_all` sends it as `Human` | `shell-runtime/src/hand_calls.rs:57`, `ui-egui/src/app/control_host/mod.rs:52` | a refusal reaches the toast |
-| `invoke_local_action` calls `prepare` | `shell-runtime/src/control_hosting/gateway/local_action.rs:82` and `:111` | the one entry for every origin |
-| Look up, validate | `control-handlers/src/local_invoke.rs:127` and `:158` | an unknown id or a bad input stops here |
-| Resolve | `local_invoke.rs:160` | "the bar under the pointer" becomes a named bar; only `dock_resolved` calls change their input |
-| Write the intent | `local_invoke.rs:204` | the trace has the act before it happens; only for a traced call on a replaying tab |
-| Run | `control-handlers/src/layers.rs:131` | refuse a blocked layer, journal the result |
-| Lend the owner | `layers.rs:144`, `lend.rs:33`, `shell-runtime/src/workspace_owners/style.rs:105` | the window is borrowed for one call |
-| Finish | `local_invoke.rs:239` | check the answer, write the result line |
+| The menu's choice becomes a typed call | `settle_pane_asks` in `ui-egui/src/app/canvas_wiring.rs`, `layer_call` in `control-wire/src/layers.rs` | the input type and the id cannot disagree |
+| `run_all` sends it as `Human` | `run_all` in `shell-runtime/src/hand_calls.rs`, `invoke` in `ui-egui/src/app/control_host/mod.rs` | a refusal reaches the toast |
+| `invoke_local_action` calls `prepare` | `invoke_local_action` in `shell-runtime/src/control_hosting/gateway/local_action.rs` | the one entry for every origin |
+| Look up, validate | `prepare` in `control-handlers/src/local_invoke.rs` | an unknown id or a bad input stops here |
+| Resolve | `prepare` in `local_invoke.rs` | "the bar under the pointer" becomes a named bar; only `dock_resolved` calls change their input |
+| Write the intent | `prepare` in `local_invoke.rs` | the trace has the act before it happens; only for a traced call on a replaying tab |
+| Run | `run` for `SetVisibilityInput` in `control-handlers/src/layers.rs` | refuse a blocked layer, journal the result |
+| Lend the owner | `run` in `layers.rs`, `lend` in `lend.rs`, `switch_chart_layer` in `shell-runtime/src/workspace_owners/style.rs` | the window is borrowed for one call |
+| Finish | `finish` in `local_invoke.rs` | check the answer, write the result line |
 
-The hand, MCP and a replay share it from `invoke_local_action` on: an agent's request enters at `gateway.rs:335`, after its permission check, and a replayed trace at `local_action.rs:55`.
+The hand, MCP and a replay share it from `invoke_local_action` on: an agent's request enters at `execute_on_ui` in `shell-runtime/src/control_hosting/gateway.rs`, after its permission check, and a replayed trace at `service_replay_trace` in `local_action.rs`.
 
-**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. On 2026-12-26, of the traits declared in production code, 163 have one production impl, and tests implement 123 of those; in `control-handlers`, 68 and 60. Of those 68, `shell-runtime` and `ui-egui` implement 41, for types `control-handlers` cannot name. It implements the other 27 itself: 22 have a fake that runs a handler without a window or a session tab, and `Aliased`, `IndicatorOwner`, `StandardHost`, `TradeDesk` and `WorkerReadPort` name a set of bounds or hide a type parameter. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
+**Traits.** `Lend` has one production impl, the blanket in `lend.rs`; other `impl` headers name `Lend` only as a bound. A `control-handlers` trait with one production impl is not by itself a spare layer. `shell-runtime` or `ui-egui` implements it for a type `control-handlers` cannot name, or `control-handlers` does: a fake then runs a handler without a window or a session tab, or the trait names a set of bounds or hides a type parameter, as `Aliased`, `IndicatorOwner`, `StandardHost`, `TradeDesk` and `WorkerReadPort` do.
 
-```sh
-git ls-files 'crates/*.rs' | perl -ne '
-chomp; $test = m{(_tests?|/tests)\.rs$|/fake|/tests/|_tests/|test_support|test-support|/benches/} ? 1 : 0;
-open F, $_; { local $/; $s = <F> }
-unless ($test) { $home{$1} = $_ while $s =~ /^\s*(?:pub(?:\(.*?\))? )?trait (\w+)/mg }
-while ($s =~ /^\s*(?:unsafe )?impl\b([^{;]*?)\sfor\s/mg) {
-  $h = $1; $h =~ s/->//g; 1 while $h =~ s/<[^<>]*>//g;
-  if ($h =~ /(\w+)\s*$/) { $n{$1}[$test]++; $at{$1} = $_ unless $test } }
-END { for $c ("", "control-handlers/") {
-  @one = grep { $home{$_} =~ /$c/ && $n{$_}[0] == 1 } keys %home;
-  printf "%s %d, in tests too %d\n", $c, scalar @one, scalar grep { $n{$_}[1] } @one }
-  printf "implemented there too %d\n", scalar grep { $at{$_} =~ /control-handlers/ } @one }'
-```
-
-**Launch hooks.** At `6c455343d`, 165 `QUANTICK_*` names are declared with `declare_hooks!`. The 14 in `ui-egui/src/launch.rs` are operator settings that every build reads; the other 151 exist only in harness builds, for scripted captures. 14 of the 151 run a registered call as an agent, through `run_hook_action`: 12 as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Others act as the hand, among them `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW`, `QUANTICK_DISCIPLINE=window`, `QUANTICK_STRATEGY_DESCRIBE` and a row picked by `QUANTICK_PANE_MENU`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. Most others set a path, a fault, a budget, scripted input or what the first frames show; each row describes its hook.
+**Launch hooks.** `QUANTICK_*` names are declared with `declare_hooks!`; `python tools/ci/hook_declarations.py [word]...` lists them with their owner files. Those in `ui-egui/src/launch.rs` are operator settings that every build reads; the others exist only in harness builds, for scripted captures. Some of those run a registered call as an agent, through `run_hook_action`: as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Others act as the hand, among them `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW`, `QUANTICK_DISCIPLINE=window`, `QUANTICK_STRATEGY_DESCRIBE` and a row picked by `QUANTICK_PANE_MENU`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. Most others set a path, a fault, a budget, scripted input or what the first frames show; each row describes its hook.
 
 ## One path from the hand
 
@@ -88,13 +74,13 @@ The caller decides what becomes of the answer, and the code shows which it chose
 
 - **The trader is told.** `run_all` runs calls and toasts each refusal. `toast_refusal` does the same for one answer, for a caller that also uses it.
 - **The caller stays silent.** It writes `_ = window.invoke(call)`. Most toolbar buttons, the trade buttons and keys (the desk toasts its own refusal), replay transport, the palette's shortcuts and Esc on a running history drop the answer, refusal included. Silence is a choice at that call, not something the entry does.
-- **Another place shows it.** The alert editor shows its own refusal, and the Settings window's theme menu keeps one that `settings_call` also toasts; the mark logs its own.
-- **The act happens another way.** When Save or Restore in the discipline window is refused, the window applies it to the lock directly and shows no toast.
+- **Another place shows it.** The alert editor shows its own refusal, and the Settings window's theme menu keeps one that `settings_call` also toasts; the mark logs its own; the discipline window shows why a Save or Restore was refused, and saves nothing.
+- **There is no access to call through.** With control access not installed, or without an identity, the discipline window applies Save and Restore to the lock itself, with no journal row.
 
 The other names a reader meets are not second paths:
 
 - `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
-- `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `window_act` and `desk_act` always have a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
+- `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `window_act` always has a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
 - An agent's request and a replayed trace are not the hand; nor is a launch hook, except those that act as the hand, such as the ones named under [launch hooks](#why-a-command-travels-this-path). Hooks that run a call as an agent go through `run_hook_action` to `control_action`; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
@@ -146,4 +132,6 @@ Convert one of these only when the call matches in effect, target, order, toast,
 
 - **Providers** are implementations picked from a table: drawing tools, bar types, indicators, render packages, alert operators, feeds and venues. Each kind keeps its own trait and table, named in `.claude/skills/new-extension/SKILL.md`.
 - **Order-flow history lives on a worker thread.** A read of it must come from a snapshot the worker published, never from a request to the worker: `run` answers in the same call, and an answer that depended on when the worker replied would not be reproducible. `FlowRead` in `orderflow-core` is the contract for such a read and has no production reader yet.
+- **The order gate** (`OrderGate` in `crates/plugin-api/src/lib.rs`) is the question a trading lock answers before an entry goes. Any other extension that is late or absent is skipped; this one is not. While a lock that should be on has no answer, an entry, or a stop moved away, is refused with the reason and what to do (`crates/paper/src/trading_lock/required.rs`). An exit never asks. The gate answers in the same call, so it must never wait.
+- **A lamp in the top bar** (`TopBar` in `crates/plugin-api/src/top_bar.rs`) is a built-in plugin's folder under `plugins/`, a workspace member that `ui-model` links, and one line in `crates/ui-model/src/lamps.rs`. It answers with plain data; quantick draws it, lays the kill switch over it and sends the card's buttons as the trader's hand, only the calls the plugin lists.
 - **A plugin's commands**, if they come, are known only at run time, so they cannot be `Call` impls. They must still enter the same registry and pass the same grants, and a plugin must never hold more than an agent may or arm trading.

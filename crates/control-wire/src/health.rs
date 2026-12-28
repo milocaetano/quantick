@@ -265,18 +265,6 @@ pub struct DrainTimeSnapshot {
     pub clamped: WireU64,
 }
 
-impl From<quantick_operability::drain_time::DrainTimeSummary> for DrainTimeSnapshot {
-    fn from(span: quantick_operability::drain_time::DrainTimeSummary) -> Self {
-        Self {
-            p50_ms: span.p50_ms,
-            p99_ms: span.p99_ms,
-            max_ms: span.max_ms,
-            samples: WireU64::new(span.samples),
-            clamped: WireU64::new(span.clamped),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LoadingTaskSnapshot {
     pub task: String,

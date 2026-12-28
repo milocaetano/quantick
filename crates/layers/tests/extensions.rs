@@ -78,19 +78,22 @@ fn independent_headless_consumer_keeps_all_external_owners_authoritative() {
             external[&layer.0.source]
         }
     };
-    // Every layer the chart-layers file persists: preset-owned layers,
-    // candle aggression and the aggression bubbles among them, are saved
-    // per asset instead.
-    assert_eq!(state.requested_mask(read).count_ones(), 17);
+    // The mask holds the layers the chart-layers file saves and no other:
+    // preset-owned layers are saved per asset instead.
+    let all_on = state.requested_mask(read);
+    for layer in ChartLayer::ALL {
+        let bit = state.registry().bit(layer).unwrap();
+        let saved_here = layer.0.persistence == Persistence::Layers;
+        assert_eq!(all_on & bit != 0, saved_here, "{}", layer.id());
+    }
     external.insert(LayerSource::Orderflow(OrderflowSwitch::Depth), false);
-    assert_eq!(
-        state
-            .requested_mask(|layer| if layer.0.source == LayerSource::Local {
-                state.requested(layer)
-            } else {
-                external[&layer.0.source]
-            })
-            .count_ones(),
-        16
-    );
+    let depth_off = state.requested_mask(|layer| {
+        if layer.0.source == LayerSource::Local {
+            state.requested(layer)
+        } else {
+            external[&layer.0.source]
+        }
+    });
+    let heatmap = state.registry().bit(ChartLayer::Heatmap).unwrap();
+    assert_eq!(all_on ^ depth_off, heatmap, "only the heatmap follows");
 }

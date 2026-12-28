@@ -83,7 +83,7 @@ fn a_dropped_handle_stops_the_job() {
 }
 
 #[test]
-fn a_job_that_unwinds_answers_what_lost_gives() {
+fn a_job_that_unwinds_or_is_dropped_answers_what_lost_gives() {
     let job = Detached::start(
         &Held,
         || 42,
@@ -93,4 +93,8 @@ fn a_job_that_unwinds_answers_what_lost_gives() {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(held));
     }
     assert_eq!(job.take(), Some(42));
+
+    let job = Detached::start(&Held, || 43, |_| -> Option<i32> { None });
+    HELD.with(|held| held.borrow_mut().clear());
+    assert_eq!(job.take(), Some(43), "dropped before it ran");
 }

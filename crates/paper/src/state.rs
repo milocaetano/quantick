@@ -3,7 +3,8 @@
 //! The config holds the shipped base and env vars the per-run overrides; this
 //! sidecar records in-app changes without rewriting the user's commented `quantick.toml`.
 //! A versioned TOML (override with `QUANTICK_PAPER_STATE`), read at startup and written
-//! by temp-file-and-rename; anything unreadable is ignored entirely.
+//! by temp-file-and-rename; anything unreadable is ignored entirely. A file a newer
+//! build wrote is never written over.
 
 use crate::error::PaperError;
 use std::path::Path;
@@ -168,10 +169,34 @@ pub fn load(path: &Path) -> PaperState {
     }
 }
 
-/// Write the whole state back. Callers read-modify-write, so one changed
-/// choice never erases another.
+/// Whether the file at `path` names a format version newer than this build's,
+/// whatever else it holds.
+fn newer_on_disk(path: &Path) -> bool {
+    #[derive(Deserialize)]
+    struct Stamp {
+        version: u32,
+    }
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| toml::from_str::<Stamp>(&text).ok())
+        .is_some_and(|stamp| stamp.version > FORMAT_VERSION)
+}
+
+/// Write the whole state back, unless a newer build wrote the file there.
+/// Callers read-modify-write, so one changed choice never erases another.
 pub fn save(path: &Path, state: &PaperState) {
     if quantick_workspace::write_refusal::guard_write(path).is_err() {
+        return;
+    }
+    if newer_on_disk(path) {
+        tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "PAPER_STATE_NEWER_KEPT",
+            path = %path.display(),
+            action = "choice_not_saved",
+            "a newer quantick wrote the paper state file, so it is not overwritten"
+        );
         return;
     }
     let file = PaperStateFile {

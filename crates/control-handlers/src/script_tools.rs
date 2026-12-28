@@ -1,8 +1,9 @@
-//! The `script.*` family: an agent writes a JavaScript indicator, alarm or
-//! strategy without a mouse. `script.api` hands it the contract and three
-//! templates, `script.check` runs a source over the chart's closed bars,
-//! `script.save` keeps it in a library, and `script.enable` arms or disarms
-//! an alarm or strategy by its file name.
+//! The `script.*` family: an agent writes a JavaScript indicator, alarm,
+//! strategy or lock without a mouse. `script.api` hands it the contract and a
+//! template of one kind ([`api`]), `script.check` runs a source over the
+//! chart's closed bars or asks a lock sample questions, `script.save` keeps it
+//! in a library, and `script.enable` arms or disarms an alarm or strategy by
+//! its file name. `trade.lock.script.watch` watches a saved lock.
 //!
 //! How often an armed script may ring is the arm's [`Repeat`], never the
 //! script's.
@@ -11,6 +12,8 @@
 //! [`ScriptStrategyHost`], the indicator library through [`Lend<Indicators>`].
 //! The arm and the library read are `strategy.script.arm`'s own
 //! ([`arm_on`], [`load_source`]).
+
+pub mod api;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
@@ -31,11 +34,11 @@ use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, jo
 use quantick_control_wire::script::{SCRIPT, SCRIPT_MAX_BYTES, SCRIPT_PERMISSIONS};
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
-use quantick_indicators::javascript::TEMPLATES;
-use quantick_indicators::script_runtime::{CONTRACT, is_javascript};
+use quantick_indicators::javascript::{JS_LOCK, LockAnswer, LockScript, SAMPLE_FIGURES, TEMPLATES};
+use quantick_indicators::script_runtime::{CONTRACT, ScriptRuntime, is_javascript, not_javascript};
 use quantick_script_lint::{Diagnostic, Severity};
 use quantick_session::script_draft::{self, Diagnostic as DraftDiagnostic, DraftInput, PlotStats};
-use quantick_session::script_strategies::{ArmSpec, NOT_JAVASCRIPT, RepeatPolicy, ScriptPlacement};
+use quantick_session::script_strategies::{ArmSpec, RepeatPolicy, ScriptPlacement};
 use quantick_trading::ActionSide;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -111,6 +114,8 @@ pub enum ScriptRole {
     Alarm,
     /// `strategy()`: the strategy library.
     Strategy,
+    /// `lock()`: the strategy library, watched by `trade.lock.script.watch`.
+    Lock,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -191,10 +196,29 @@ pub struct Mark {
     pub side: ActionSide,
 }
 
+/// The bars of one timeframe a lock reads for each order.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LockReads {
+    /// As the chart writes it: `1m`.
+    pub timeframe: String,
+    pub bars: u32,
+}
+
+/// One thing a lock said, and every sample question it said it to.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SampleAnswer {
+    /// `nothing`, `warn: why`, `trim 1: why`, `refuse: why` or
+    /// `fault CODE line N: what`.
+    pub answer: String,
+    /// Such as `buy entry, flat, price not known`.
+    pub questions: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CheckResult {
-    /// True when the script loaded, ran on every bar and reading it found no
-    /// error.
+    /// True when the script loaded, ran on every bar, or answered every sample
+    /// question of a lock, and reading it found no error. A fact in
+    /// `unchecked` alone leaves it true.
     pub ok: bool,
     /// Each problem as `CODE line N: what. Fix: how.`, those found by
     /// reading the source (`JS_CHECK`) before those of the run.
@@ -204,10 +228,20 @@ pub struct CheckResult {
     pub diagnostics: Vec<Diagnostic>,
     /// The declared title; absent when it did not load.
     pub title: Option<String>,
-    /// The role its declaration allows: `strategy` for `strategy()`, else
-    /// `indicator` (an alarm is an indicator that is armed).
+    /// The role its declaration allows: `strategy` for `strategy()`, `lock`
+    /// for `lock()`, else `indicator` (an alarm is an indicator that is armed).
     pub declared: Option<ScriptRole>,
     pub inputs: Vec<String>,
+    /// The bars a lock reads, by timeframe; empty for every other role.
+    pub reads: Vec<LockReads>,
+    /// What a lock said to the sample questions, each distinct answer once;
+    /// empty for every other role.
+    #[serde(default)]
+    pub answers: Vec<SampleAnswer>,
+    /// The facts that stop a lock when they are not known, because it uses
+    /// them without checking `.unknown`; such as `price` or `bars["1m"]`.
+    #[serde(default)]
+    pub unchecked: Vec<String>,
     /// Closed bars it ran over, oldest first, at most 500.
     pub bars: u32,
     pub plots: Vec<PlotSummary>,
@@ -247,6 +281,9 @@ pub struct SaveResult {
     /// `indicators` or `strategies`: the library it went to.
     pub library: String,
     pub attached: bool,
+    /// What the sample questions showed of a lock; absent for every other role.
+    #[serde(default)]
+    pub summary: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -291,13 +328,14 @@ where
     A: JournalAccess,
 {
     dock_call::<ApiInput, _, _>(registry)?;
+    dock_call::<api::KindInput, _, _>(registry)?;
     dock_call::<CheckInput, _, _>(registry)?;
     dock_call::<SaveInput, _, _>(registry)?;
     dock_call::<EnableInput, _, _>(registry)
 }
 
 const STEPS: [&str; 4] = [
-    "script.check: run the source over the chart's bars; fix every error it names",
+    "script.check: run the source over the chart's bars, or ask a lock() sample questions about orders; fix every error it names",
     "script.save: keep it as a .js file, role indicator, alarm or strategy",
     "script.enable: arm an alarm or strategy by file name, with its repeat rule",
     "strategy.script.list: read what is armed",
@@ -311,7 +349,7 @@ impl<H: ?Sized> Call<H> for ApiInput {
         id: API_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Read the script contract",
-        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm and strategy is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role, and the calls that take a script from text to armed: script.check, script.save, script.enable. Changes nothing.",
+        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm, strategy and lock is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template for each role over bars, and the calls that take a script from text to armed: script.check, script.save, script.enable. Version 2 answers one kind at a time, locks included. Changes nothing.",
         permissions: &["observe"],
         stale_input_safety: None,
         posture: READ,
@@ -349,7 +387,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
         id: CHECK_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Check a script on the chart",
-        description: "Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
+        description: "Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). A lock() runs over no bars: it is asked sample questions with its inputs at their defaults (entry, reprice, a stop moved away or taken off; buy and sell; flat and holding; then a new order and the position's moved stop with one fact not known at a time), and answers says what it told each; a fault, such as a misspelt field, makes ok false and is in errors, and unchecked names the facts that stop it when they are not known. Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -379,9 +417,15 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
             repeat,
         });
         let bars = u32::try_from(history.len()).unwrap_or(u32::MAX);
-        let answer = match checked {
-            Err(errors) => refused(&errors, bars),
-            Ok(checked) => {
+        let answer = match (checked, tab.runtime) {
+            (Err(errors), Some(runtime)) if errors.iter().any(|error| error.code == JS_LOCK) => {
+                match LockScript::load(runtime, &input.source) {
+                    Ok(mut lock) => lock_checked(&mut lock),
+                    Err(error) => refused(&[error.into()], 0),
+                }
+            }
+            (Err(errors), _) => refused(&errors, bars),
+            (Ok(checked), _) => {
                 let price = |slot: usize| {
                     (history.iter())
                         .find(|sample| sample.close.slot == slot)
@@ -401,6 +445,9 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                         ScriptRole::Indicator
                     }),
                     inputs: checked.inputs,
+                    reads: Vec::new(),
+                    answers: Vec::new(),
+                    unchecked: Vec::new(),
                     bars,
                     plots: checked.plots.into_iter().map(PlotSummary::from).collect(),
                     rings,
@@ -457,11 +504,98 @@ fn refused(errors: &[DraftDiagnostic], bars: u32) -> CheckResult {
         title: None,
         declared: None,
         inputs: Vec::new(),
+        reads: Vec::new(),
+        answers: Vec::new(),
+        unchecked: Vec::new(),
         bars,
         plots: Vec::new(),
         rings: 0,
         summary: "did not run; fix the errors first".to_owned(),
         marks: Vec::new(),
+    }
+}
+
+/// A lock that loaded: what it declares, and what it says to the sample
+/// questions.
+fn lock_checked(lock: &mut LockScript) -> CheckResult {
+    let samples = lock.ask_samples();
+    let (mut answers, mut unchecked): (Vec<SampleAnswer>, Vec<String>) = Default::default();
+    let mut faults: Vec<DraftDiagnostic> = Vec::new();
+    let asked = samples.asked.len();
+    let mut standing = (samples.asked.iter().filter(|sample| sample.standing)).peekable();
+    let silent = standing.peek().is_some()
+        && standing.all(|sample| matches!(sample.answer, Ok(LockAnswer::Nothing)));
+    for sample in samples.asked {
+        let answer = match &sample.answer {
+            Ok(answer) => told(answer),
+            Err(fault) => format!("fault {fault}"),
+        };
+        match (sample.unchecked, sample.answer) {
+            (Some(fact), _) if !unchecked.contains(&fact) => unchecked.push(fact),
+            (None, Err(fault)) => {
+                let fault = fault.into();
+                if !faults.contains(&fault) {
+                    faults.push(fault);
+                }
+            }
+            _ => {}
+        }
+        match answers.iter_mut().find(|said| said.answer == answer) {
+            Some(said) => said.questions.push(sample.question),
+            None => answers.push(SampleAnswer {
+                answer,
+                questions: vec![sample.question],
+            }),
+        }
+    }
+    let declared = lock.declaration();
+    let title = declared.title.clone();
+    let mut summary = format!("asked {asked} sample questions");
+    if let [said] = answers.as_slice()
+        && said.answer == NOTHING
+    {
+        summary += &format!(
+            "; WARNING: \"{title}\" said nothing to any of them, so nothing shows that it works: a comparison may never hold, such as with a misspelt word, an answer may lack its return, or its limits may lie beyond the samples ({SAMPLE_FIGURES})"
+        );
+    } else if declared.standing && silent {
+        summary += "; WARNING: it said nothing to any question of the kind \"standing\", so nothing shows that it can hold the entry buttons";
+    }
+    if samples.left > 0 {
+        summary += &format!("; the last fault ended it with {} left", samples.left);
+    }
+    if !unchecked.is_empty() {
+        let facts = unchecked.join(", ");
+        summary += &format!("; stops when these are not known: {facts}. Check .unknown of each");
+    }
+    CheckResult {
+        ok: faults.is_empty(),
+        title: Some(title),
+        declared: Some(ScriptRole::Lock),
+        inputs: (declared.inputs.iter())
+            .map(|spec| spec.name().to_owned())
+            .collect(),
+        reads: (declared.reads.iter())
+            .map(|read| LockReads {
+                timeframe: read.timeframe.clone(),
+                bars: u32::try_from(read.bars).unwrap_or(u32::MAX),
+            })
+            .collect(),
+        answers,
+        unchecked,
+        summary,
+        ..refused(&faults, 0)
+    }
+}
+
+/// How [`told`] writes a lock with nothing to say.
+const NOTHING: &str = "nothing";
+
+fn told(answer: &LockAnswer) -> String {
+    match answer {
+        LockAnswer::Nothing => NOTHING.to_owned(),
+        LockAnswer::Warn(why) => format!("warn: {why}"),
+        LockAnswer::Trim { quantity, reason } => format!("trim {quantity}: {reason}"),
+        LockAnswer::Refuse(why) => format!("refuse: {why}"),
     }
 }
 
@@ -483,7 +617,7 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
             id: SAVE_CAPABILITY_ID,
             module: SCRIPT_TOOLS_MODULE_ID,
             title: "Save a script to the library",
-            description: "Runs a JavaScript source once over the flow chart's last 500 closed bars, oldest first, then saves it as a .js file. A slow source is run on fewer of them, so a later throw shows only on the chart, or once armed; script.check runs them all. A source that does not load or throws on a bar it ran is refused as `CODE line N: what. Fix: how.`, and nothing changes. Role indicator goes to the indicator library (attach adds it to the focused chart); roles alarm and strategy go to the strategy library that script.enable arms from. A strategy must declare strategy(); an indicator or alarm, indicator(). A name already taken needs replace; a built-in is never written. Replacing an indicator reloads it at once on every chart running it, keeping each input value by its name; a chart where the new version throws keeps drawing the old one and says why. A name that is not .js is refused. Journaled as script.saved.",
+            description: "Runs a JavaScript source once over the flow chart's last 500 closed bars, oldest first, then saves it as a .js file. A slow source is run on fewer of them, so a later throw shows only on the chart, or once armed; script.check runs them all. A source that does not load or throws on a bar it ran is refused as `CODE line N: what. Fix: how.`, and nothing changes. Role indicator goes to the indicator library (attach adds it to the focused chart); roles alarm and strategy go to the strategy library that script.enable arms from. Role lock goes to the strategy library too, after the sample questions of script.check: one that faults is refused, unless only over a fact a sample left out; summary names those facts and warns of a lock that said nothing to any sample. Saving a lock never watches it, and one watched under that name keeps the text it was watched with: trade.lock.script.watch takes the new one. A strategy must declare strategy(); an indicator or alarm, indicator(); a lock, lock(). A name already taken needs replace; a built-in is never written. Replacing an indicator reloads it at once on every chart running it, keeping each input value by its name; a chart where the new version throws keeps drawing the old one and says why. A name that is not .js is refused. Journaled as script.saved.",
             permissions: SCRIPT_PERMISSIONS,
             stale_input_safety: Some(SAVED_TWICE),
             posture: SCRIPT,
@@ -491,7 +625,7 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
         },
         SAVED_EVENT_KIND,
     )
-    // The script panel's Run saves by hand; a replay must not write the file again.
+    // A replay must not write the file again.
     .untraced_by_hand();
 
     fn run<A: JournalAccess>(
@@ -500,11 +634,11 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
         _: &mut CallCx<'_, A>,
     ) -> Result<SaveResult, ControlError> {
         if !is_javascript(&input.name) {
-            return Err(invalid(NOT_JAVASCRIPT));
+            return Err(invalid(not_javascript(&input.name)));
         }
         if input.attach && input.role != ScriptRole::Indicator {
             return Err(invalid(
-                "only an indicator attaches; arm an alarm or strategy with script.enable",
+                "only an indicator attaches; arm an alarm or strategy with script.enable, watch a lock with trade.lock.script.watch",
             ));
         }
         let index = tab_index(host, input.tab_id)?;
@@ -516,6 +650,9 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
         } = host.script_tab(index).ok_or_else(tab_closed)?;
         let folder = library.map(str::to_owned);
         let runtime = runtime.ok_or_else(|| invalid("this window runs no JavaScript"))?;
+        if input.role == ScriptRole::Lock {
+            return save_lock(input, folder.as_deref(), runtime);
+        }
         // With no bar loaded, the declaring run is the whole check.
         let history = (panes.first())
             .map(|pane| script_draft::read_history(&pane.series, 0, CHECK_BARS, |_| None))
@@ -549,8 +686,38 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
             role: input.role,
             library: library.to_owned(),
             attached: input.attach,
+            summary: None,
         })
     }
+}
+
+/// Keep `input` in the strategy library in `folder` once it answered every
+/// sample question. Whether one of that name is watched does not change.
+fn save_lock(
+    input: SaveInput,
+    folder: Option<&str>,
+    runtime: &'static dyn ScriptRuntime,
+) -> Result<SaveResult, ControlError> {
+    let mut lock = LockScript::load(runtime, &input.source)
+        .map_err(|error| invalid(DraftDiagnostic::from(error).to_string()))?;
+    let checked = lock_checked(&mut lock);
+    if let Some((first, more)) = checked.errors.split_first() {
+        return Err(invalid(if more.is_empty() {
+            first.clone()
+        } else {
+            format!("{first} And {} more: script.check lists them.", more.len())
+        }));
+    }
+    let (mut scripts, _) = library_of(folder);
+    (scripts.write(&input.name, &input.source, input.replace)).map_err(invalid)?;
+    Ok(SaveResult {
+        name: input.name,
+        title: lock.declaration().title.clone(),
+        role: input.role,
+        library: "strategies".to_owned(),
+        attached: false,
+        summary: Some(checked.summary),
+    })
 }
 
 const ENABLED_TWICE: &str = "Each enable arms new instances, so enabling twice rings twice; disabling names the script and removes every instance of it. Read strategy.script.list, or the script.enabled events after a cursor taken before the call, before retrying one whose answer was lost.";
@@ -579,7 +746,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for EnableInput {
         _: &mut CallCx<'_, A>,
     ) -> Result<EnableResult, ControlError> {
         if !is_javascript(&input.script) {
-            return Err(invalid(NOT_JAVASCRIPT));
+            return Err(invalid(not_javascript(&input.script)));
         }
         let repeat = input.repeat.unwrap_or_default().policy()?;
         if !input.enabled {

@@ -51,13 +51,8 @@ fn replay_browser_choice_and_staging_have_one_owner() {
     );
     assert_eq!(state.stored.as_deref(), Some("standing"));
     assert_eq!(
-        Model::update(&mut state, Intent::TakeFolderChange),
+        Model::update(&mut state, Intent::SetFolderDraft("  chosen  ".into())),
         Effects::default()
-    );
-    Model::update(&mut state, Intent::SetFolderDraft("  chosen  ".into()));
-    assert_eq!(
-        Model::update(&mut state, Intent::TakeFolderChange).folder_change,
-        None
     );
     let chosen = Model::update(&mut state, Intent::ChooseFolder);
     assert_eq!(
@@ -66,41 +61,59 @@ fn replay_browser_choice_and_staging_have_one_owner() {
             folder: "chosen".into()
         })
     );
-    Model::update(&mut state, Intent::SetFolderDraft("partial draft".into()));
+    assert_eq!(chosen.folder_change, Some(Some("chosen".into())));
     assert_eq!(
-        Model::update(&mut state, Intent::TakeFolderChange).folder_change,
-        Some(Some("chosen".into()))
+        Model::update(&mut state, Intent::ChooseFolder).folder_change,
+        Some(Some("chosen".into())),
+        "the same folder chosen again is written again"
     );
     assert_eq!(
-        Model::update(&mut state, Intent::TakeFolderChange).folder_change,
-        None,
-        "a choice persists once"
-    );
-    Model::update(&mut state, Intent::SetDayBefore(false));
-    Model::update(&mut state, Intent::StageDayBefore(true));
-    assert!(state.day_before);
-    assert_eq!(state.day_before_stored, Some(false));
-    assert_eq!(
-        Model::update(&mut state, Intent::TakeDayBeforeChange).day_before_change,
+        Model::update(&mut state, Intent::SetDayBefore(false)).day_before_change,
         Some(false)
     );
     assert_eq!(
-        Model::update(&mut state, Intent::TakeDayBeforeChange).day_before_change,
-        None
+        Model::update(&mut state, Intent::StageDayBefore(true)),
+        Effects::default()
     );
+    assert!(state.day_before);
+    assert_eq!(state.day_before_stored, Some(false));
     Model::update(&mut state, Intent::SetFolderDraft(String::new()));
-    Model::update(&mut state, Intent::ChooseFolder);
     assert_eq!(
-        Model::update(&mut state, Intent::TakeFolderChange).folder_change,
+        Model::update(&mut state, Intent::ChooseFolder).folder_change,
         Some(None),
         "an empty field forgets the pick"
     );
 }
 
 #[test]
+fn one_pass_keeps_its_last_choices_and_its_first_loaded_session() {
+    let mut pass = Effects::default();
+    for (folder, day, speed) in [("first", true, 1.0), ("last", false, 2.0)] {
+        pass.merge(Effects {
+            open_loaded: Some((speed, day)),
+            folder_change: Some(Some(folder.into())),
+            day_before_change: Some(day),
+            ..Effects::default()
+        });
+    }
+    pass.merge(Effects::default());
+    let expected = Effects {
+        open_loaded: Some((1.0, true)),
+        folder_change: Some(Some("last".into())),
+        day_before_change: Some(false),
+        ..Effects::default()
+    };
+    assert_eq!(pass, expected, "a later quiet update drops nothing");
+}
+
+#[test]
 fn replay_scan_completion_preserves_requested_selection() {
     let mut state = State::default();
-    Model::update(&mut state, Intent::Rescan);
+    assert_eq!(
+        Model::update(&mut state, Intent::Rescan).folder_change,
+        None,
+        "scanning is never a standing folder choice"
+    );
     let scanned = library(&["20260313", "20260316"]);
     let sessions = scanned.sessions.as_ptr();
     assert_eq!(
@@ -175,10 +188,6 @@ fn replay_scan_completion_preserves_requested_selection() {
     assert_eq!(
         state.selected, None,
         "an autostart miss cannot leave a different recording armed"
-    );
-    assert!(
-        !state.folder_dirty,
-        "scanning is never a standing folder choice"
     );
     Model::update(&mut state, Intent::Select(1));
     assert_eq!(state.selected, Some(1));
@@ -312,10 +321,9 @@ fn replay_picker_and_arrival_request_one_local_operation() {
         Effects::default()
     );
     assert!(!state.picker_pending);
-    assert!(matches!(
-        Model::update(&mut state, Intent::PickerCompleted(Some("selected".into()))).local,
-        Some(LocalEffect::Scan { .. })
-    ));
+    let picked = Model::update(&mut state, Intent::PickerCompleted(Some("selected".into())));
+    assert!(matches!(picked.local, Some(LocalEffect::Scan { .. })));
+    assert_eq!(picked.folder_change, Some(Some("selected".into())));
     assert_eq!(state.stored.as_deref(), Some("selected"));
     assert!(matches!(
         Model::update(
@@ -384,7 +392,8 @@ fn initialized(stored: Option<&str>, day_before: Option<bool>) -> State {
     );
     state
 }
-fn settle_scan(state: &mut State, intent: Intent) {
+/// Settles the scan `intent` asks for; answers the folder it asked to remember.
+fn settle_scan(state: &mut State, intent: Intent) -> Option<Option<String>> {
     let effect = Model::update(state, intent);
     let Some(LocalEffect::Scan { folder }) = effect.local else {
         panic!("the fixture must request a scan");
@@ -396,6 +405,7 @@ fn settle_scan(state: &mut State, intent: Intent) {
             ..library(&[])
         }),
     );
+    effect.folder_change
 }
 #[test]
 fn a_fresh_view_is_closed_paused_and_starts_at_one_times() {
@@ -419,33 +429,24 @@ fn a_fresh_view_is_closed_paused_and_starts_at_one_times() {
 fn a_tick_is_written_down_once_and_a_staged_hook_never_is() {
     let mut view = initialized(Some("D:/tape"), Some(true));
     assert!(view.day_before);
-    assert_eq!(
-        Model::update(&mut view, Intent::TakeDayBeforeChange).day_before_change,
-        None,
-        "nothing has changed"
-    );
-
-    Model::update(&mut view, Intent::SetDayBefore(false));
-    assert!(!view.day_before);
-    assert_eq!(
-        Model::update(&mut view, Intent::TakeDayBeforeChange).day_before_change,
-        Some(false)
-    );
-    assert_eq!(
-        Model::update(&mut view, Intent::TakeDayBeforeChange).day_before_change,
-        None,
-        "one choice is written once"
-    );
+    for (wanted, written, why) in [
+        (true, None, "nothing has changed"),
+        (false, Some(false), "the tick is written"),
+        (false, None, "one choice is written once"),
+    ] {
+        let effects = Model::update(&mut view, Intent::SetDayBefore(wanted));
+        assert_eq!(effects.day_before_change, written, "{why}");
+        assert_eq!(view.day_before, wanted, "{why}");
+    }
     assert_eq!(view.day_before_stored, Some(false));
 
     // A validation run wears the setting for that run and leaves the
     // trader's own cockpit exactly as it found it.
-    Model::update(&mut view, Intent::StageDayBefore(true));
-    assert!(view.day_before, "the run sees what the hook asked for");
     assert_eq!(
-        Model::update(&mut view, Intent::TakeDayBeforeChange).day_before_change,
-        None
+        Model::update(&mut view, Intent::StageDayBefore(true)),
+        Effects::default()
     );
+    assert!(view.day_before, "the run sees what the hook asked for");
     assert_eq!(
         view.day_before_stored,
         Some(false),
@@ -460,16 +461,10 @@ fn a_tick_is_written_down_once_and_a_staged_hook_never_is() {
 fn a_folder_the_trader_chose_is_offered_for_remembering_once() {
     let mut view = initialized(None, None);
     view.folder = "D:/tape".to_string();
-    settle_scan(&mut view, Intent::ChooseFolder);
     assert_eq!(
-        Model::update(&mut view, Intent::TakeFolderChange).folder_change,
+        settle_scan(&mut view, Intent::ChooseFolder),
         Some(Some("D:/tape".to_owned())),
         "the pick is written on the frame it was made"
-    );
-    assert_eq!(
-        Model::update(&mut view, Intent::TakeFolderChange).folder_change,
-        None,
-        "one pick is written once, not on every frame that follows it"
     );
     assert_eq!(view.stored.as_deref(), Some("D:/tape"));
 }
@@ -481,11 +476,7 @@ fn a_folder_the_trader_chose_is_offered_for_remembering_once() {
 #[test]
 fn a_scan_the_app_started_stores_nothing() {
     let mut view = initialized(None, None);
-    settle_scan(&mut view, Intent::Rescan);
-    assert_eq!(
-        Model::update(&mut view, Intent::TakeFolderChange).folder_change,
-        None
-    );
+    assert_eq!(settle_scan(&mut view, Intent::Rescan), None);
     assert_eq!(view.stored.as_deref(), None, "still never chosen");
 }
 
@@ -494,10 +485,9 @@ fn a_scan_the_app_started_stores_nothing() {
 #[test]
 fn typing_in_the_field_alone_changes_nothing() {
     let mut view = initialized(Some("D:/tape"), None);
-    view.folder = "D:/ta".to_string();
     assert_eq!(
-        Model::update(&mut view, Intent::TakeFolderChange).folder_change,
-        None
+        Model::update(&mut view, Intent::SetFolderDraft("D:/ta".into())),
+        Effects::default()
     );
     assert_eq!(view.stored.as_deref(), Some("D:/tape"));
 }
@@ -508,11 +498,7 @@ fn typing_in_the_field_alone_changes_nothing() {
 fn an_emptied_field_forgets_the_pick_rather_than_storing_nothing() {
     let mut view = initialized(Some("D:/tape"), None);
     view.folder = String::new();
-    settle_scan(&mut view, Intent::ChooseFolder);
-    assert_eq!(
-        Model::update(&mut view, Intent::TakeFolderChange).folder_change,
-        Some(None)
-    );
+    assert_eq!(settle_scan(&mut view, Intent::ChooseFolder), Some(None));
     assert_eq!(view.stored.as_deref(), None);
 }
 

@@ -135,7 +135,7 @@ fn opening_a_market_or_a_new_route_leaves_home_and_the_picker_opens_from_the_pag
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();
     frame(&mut app, &ctx);
-    show_home(app.as_window()).unwrap();
+    show_home(app.as_window());
     let output = frame(&mut app, &ctx);
     let open = painted_text_center(&output, "Open a market").expect("the page offers a market");
     assert!(painted_text_center(&output, "Market Shelf not built yet").is_some());
@@ -176,7 +176,7 @@ fn home_runs_feeds_stands_chart_keys_down_and_restores_the_same_canvas() {
     let layout = app.active_tab().canvas.layout;
     let live = app.active_tab().link.live_trades;
 
-    show_home(app.as_window()).unwrap();
+    show_home(app.as_window());
     for index in 1..=3 {
         events.try_send(FeedEvent::Live(trade(index))).unwrap();
         frame(&mut app, &ctx);
@@ -239,7 +239,7 @@ fn home_draws_no_toolbar_and_the_canvas_returns_at_its_full_size() {
         .update(quantick_ui_model::canvas_popovers::Intent::SetLayoutOpen(
             true,
         ));
-    show_home(app.as_window()).unwrap();
+    show_home(app.as_window());
     for _ in 0..3 {
         let output = frame(&mut app, &ctx);
         assert!(painted_text_center(&output, &buy).is_none(), "on Home");
@@ -276,7 +276,7 @@ fn home_draws_no_dock_so_its_ticket_cannot_trade_the_hidden_market() {
     let output = frame(&mut app, &ctx);
     assert!(painted_text_center(&output, title).is_some(), "on a market");
 
-    show_home(app.as_window()).unwrap();
+    show_home(app.as_window());
     for _ in 0..2 {
         let output = frame(&mut app, &ctx);
         assert!(painted_text_center(&output, title).is_none(), "on Home");
@@ -295,7 +295,7 @@ fn a_source_change_behind_home_still_relabels_the_chip_and_leaves_home() {
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();
     frame(&mut app, &ctx);
-    show_home(app.as_window()).unwrap();
+    show_home(app.as_window());
     frame(&mut app, &ctx);
     let before = app.active_tab().core.chip_label().to_owned();
 

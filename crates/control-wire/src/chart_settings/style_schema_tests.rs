@@ -1,8 +1,10 @@
+use super::super::style_wire::{encode, style_wire_tests::toml_style};
 use super::super::{CHART_SETTINGS, ChartSettingsInput, ChartSettingsResult};
 use quantick_control::limits::CONTROL_CAPABILITY_DESCRIPTOR_MAX_BYTES;
 use quantick_control::schema::{CompiledSchema, generated_schema};
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// The style document as each published schema carries it.
 fn style_of(schema: &Value) -> &Value {
@@ -19,6 +21,9 @@ fn style_of(schema: &Value) -> &Value {
 
 #[test]
 fn every_ownership_marker_states_its_explicit_default_and_the_descriptor_fits() {
+    let document = encode(&toml_style());
+    let owned = document["ownership"].as_object().expect("an ownership");
+    let owned: BTreeSet<_> = owned.keys().collect();
     for schema in [
         generated_schema::<ChartSettingsInput>(),
         generated_schema::<ChartSettingsResult>(),
@@ -29,7 +34,8 @@ fn every_ownership_marker_states_its_explicit_default_and_the_descriptor_fits() 
         let markers = style_of(&schema)["properties"]["ownership"]["properties"]
             .as_object()
             .expect("an ownership object");
-        assert_eq!(markers.len(), 12, "{markers:?}");
+        let published: BTreeSet<_> = markers.keys().collect();
+        assert_eq!(published, owned, "one marker per field of the document");
         for (field, value) in markers {
             assert_eq!(
                 value["$ref"],

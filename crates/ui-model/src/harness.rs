@@ -256,9 +256,6 @@ pub struct HookValues {
     /// the dialog on, and on which tab, once its view exists. Cleared by the
     /// first open, so a dialog the run then closes stays closed.
     settings_autostart: Option<(usize, SettingsTab)>,
-    /// `QUANTICK_INDICATOR_MOUSE_LINE=<index>`: enable the guide once the
-    /// named worker-created view exists.
-    indicator_mouse_line: Option<usize>,
     /// `QUANTICK_POINTER`: where to park the mouse, as a fraction of the flow
     /// pane's candle area. Re-delivered every frame, because a pointer is a
     /// position the app is *told* about continuously.
@@ -356,8 +353,6 @@ impl HookValues {
                 .is_some_and(|value| value == "1"),
             settings_autostart: read("QUANTICK_INDICATOR_SETTINGS")
                 .and_then(|value| SettingsTab::hook(&value)),
-            indicator_mouse_line: read("QUANTICK_INDICATOR_MOUSE_LINE")
-                .and_then(|value| value.trim().parse().ok()),
             pointer: read("QUANTICK_POINTER").and_then(|value| {
                 let parsed = parse_pointer_fraction(&value);
                 if parsed.is_none() {
@@ -491,15 +486,6 @@ impl HookValues {
     /// That dialog opened: disarm, for the same reason.
     pub fn settings_autostart_opened(&mut self) {
         self.settings_autostart = None;
-    }
-
-    #[must_use]
-    pub fn indicator_mouse_line(&self) -> Option<usize> {
-        self.indicator_mouse_line
-    }
-
-    pub fn indicator_mouse_line_opened(&mut self) {
-        self.indicator_mouse_line = None;
     }
 
     /// Where the pointer is parked, as a fraction of the flow pane's candle
@@ -885,8 +871,6 @@ quantick_operability::declare_hooks![
     /// opened by double-clicking the indicator — the legend row, the pane header, a collapsed
     /// pane's strip, or the plotted line itself — none of which a scripted run can perform.
     "QUANTICK_INDICATOR_SETTINGS",
-    /// `=<index>`: enables the guide for non-price indicator `index`.
-    "QUANTICK_INDICATOR_MOUSE_LINE",
     /// `=1`: **layout picker** held open under the capsule's miniature on the first drawn frame;
     /// `pick=<preset id>` shows it after that pick; `focus=`, `hover=` or `press=<preset id>` puts
     /// that state on that cell. One-shot

@@ -738,6 +738,9 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
 /// assistant asked about "the second glyph" has to count the way the trader does.
 #[test]
 fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
+    use quantick_chart::pane_header::{CapsuleSide, HeaderControl, SideSegment};
+    use quantick_ui_model::pane_header::scene::{KeyStates, band_keys};
+
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(12);
     run_frame(&mut app, &ctx);
@@ -748,21 +751,19 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
         .filter_map(|id| id.strip_prefix(&prefix).map(str::to_owned))
         .filter(|id| !id.starts_with("sample."))
         .collect();
-    assert_eq!(
-        listed,
-        vec![
-            "side.trail",
-            "side.tape",
-            "help",
-            "settings",
-            "layer.bubbles",
-            "layer.heatmap",
-            "layer.footprint",
-            "tape.window",
-            "layer.tape_bubbles",
-            "layer.tape_heatmap",
-        ]
-    );
+    let flow = app.active_tab().flow_pane.flow_header_state();
+    let sides = SideSegment::pair(&flow.expect("the flow pane has a flow header"));
+    let keys = band_keys(KeyStates::default(), app.runtime.appearance.resolved());
+    let capsule = |side: CapsuleSide| side.toggles().iter().copied().map(HeaderControl::Layer);
+    let owned: Vec<String> = (sides.into_iter())
+        .map(|segment| HeaderControl::Side(segment.side))
+        .chain(keys.map(|(key, _)| HeaderControl::Settings(key.control)))
+        .chain(capsule(CapsuleSide::Candles))
+        .chain([HeaderControl::TapeWindow])
+        .chain(capsule(CapsuleSide::Tape))
+        .map(HeaderControl::id_in_header)
+        .collect();
+    assert_eq!(listed, owned);
 }
 
 #[test]
@@ -770,34 +771,28 @@ fn layer_shortcuts_toggle_candles_without_toggling_the_dock() {
     let (mut app, _events, _commands, _book) = test_app();
     let ctx = egui::Context::default();
     let dock = app.surfaces.dock.visible();
+    let ctrl = egui::Modifiers::CTRL;
+    let send = |app: &mut QuantickApp, event| {
+        run_frame_with_events(app, &ctx, vec![event]);
+    };
+    run_frame(&mut app, &ctx);
     for (key, layer) in [
         (egui::Key::B, ChartLayer::Bubbles),
         (egui::Key::F, ChartLayer::Footprint),
     ] {
         let before = layer_on(&app, layer);
-        run_frame_with_events(
-            &mut app,
-            &ctx,
-            vec![key_press_with(key, egui::Modifiers::CTRL)],
-        );
-        assert_eq!(layer_on(&app, layer), !before);
-        assert_eq!(app.surfaces.dock.visible(), dock);
-        run_frame_with_events(
-            &mut app,
-            &ctx,
-            vec![key_press_with(key, egui::Modifiers::CTRL)],
-        );
-        assert_eq!(layer_on(&app, layer), before);
+        for now in [!before, before] {
+            send(&mut app, key_press_with(key, ctrl));
+            assert_eq!(layer_on(&app, layer), now);
+            send(&mut app, key_press_with(key, ctrl));
+            assert_eq!(layer_on(&app, layer), now, "{key:?}: its repeat");
+            assert_eq!(app.surfaces.dock.visible(), dock);
+            send(&mut app, key_release_with(key, ctrl));
+        }
     }
     let bubbles = layer_on(&app, ChartLayer::Bubbles);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![key_press_with(
-            egui::Key::B,
-            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
-        )],
-    );
+    let both = ctrl | egui::Modifiers::SHIFT;
+    send(&mut app, key_press_with(egui::Key::B, both));
     assert_eq!(app.surfaces.dock.visible(), !dock);
     assert_eq!(layer_on(&app, ChartLayer::Bubbles), bubbles);
 }

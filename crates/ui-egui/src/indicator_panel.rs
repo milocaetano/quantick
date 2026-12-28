@@ -12,6 +12,7 @@
 
 use eframe::egui;
 use quantick_chart::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
+use quantick_engine::civil::{fmt_time_of_day, parse_time_of_day};
 
 use crate::indicator_style::{MAX_PLOT_WIDTH_PX, MIN_PLOT_WIDTH_PX, ResolvedPlot, StyleOverride};
 use crate::theme;
@@ -518,6 +519,20 @@ fn input_row(
                     });
                 changed
             }
+        }
+        (InputSpec::Time { .. }, InputValue::Str(current)) => {
+            ui.label(label);
+            let mut minutes = parse_time_of_day(current).unwrap_or_default();
+            // The field takes only what reads as a time, so "9:30" becomes 09:30.
+            let field = egui::DragValue::new(&mut minutes)
+                .range(0..=24 * 60 - 1)
+                .custom_formatter(|minutes, _| fmt_time_of_day(minutes as u16))
+                .custom_parser(|typed| parse_time_of_day(typed).map(f64::from));
+            let changed = ui.add(field).changed();
+            if changed {
+                *current = fmt_time_of_day(minutes);
+            }
+            changed
         }
         (InputSpec::Source { title, .. }, InputValue::Source(current)) => {
             ui.label(label);

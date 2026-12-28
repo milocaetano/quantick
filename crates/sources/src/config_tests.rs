@@ -46,11 +46,9 @@ fn the_bridge_dial_address_comes_from_the_listen_address() {
     let dialing = |addr: &str| at(addr).dial;
 
     assert_eq!(dialing("127.0.0.1:9100"), Some(("127.0.0.1".into(), 9100)));
-    // A wildcard bind is not something a bridge can dial.
-    assert_eq!(dialing("0.0.0.0:9100"), Some(("127.0.0.1".into(), 9100)));
-    assert_eq!(dialing("[::]:9100"), Some(("127.0.0.1".into(), 9100)));
-    // A bracketed IPv6 literal splits on the last colon, not the first.
-    assert_eq!(dialing("[::1]:9100"), Some(("[::1]".into(), 9100)));
+    // A bracketed IPv6 literal splits on the last colon, not the first, and
+    // is dialled without its brackets.
+    assert_eq!(dialing("[::1]:9100"), Some(("::1".into(), 9100)));
 
     // Nothing dial-able: the caller must not launch a bridge that cannot
     // reach us, so there is no address to hand it. The bind address is
@@ -86,15 +84,10 @@ fn a_mapped_symbol_gets_its_own_port_and_everyone_else_the_default() {
 
 #[test]
 fn a_mapped_symbol_inherits_the_default_addresss_host() {
-    // A deployment that binds a specific interface says so once.
-    let settings = listening("0.0.0.0:9100", &[("XAUUSD", 9101)]);
+    let settings = listening("localhost:9100", &[("XAUUSD", 9101)]);
     let gold = settings.endpoint_for("XAUUSD");
-    assert_eq!(gold.listen_addr, "0.0.0.0:9101", "the host carries over");
-    assert_eq!(
-        gold.dial,
-        Some(("127.0.0.1".into(), 9101)),
-        "and a wildcard is still not something a bridge can dial"
-    );
+    assert_eq!(gold.listen_addr, "localhost:9101", "the host carries over");
+    assert_eq!(gold.dial, Some(("localhost".into(), 9101)));
 }
 
 #[test]

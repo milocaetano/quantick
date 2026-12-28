@@ -26,11 +26,7 @@ fn set_inputs_binds_a_scripts_declared_input() {
     worker.send(IndicatorCommand::Backfilled(
         bars.clone().into_iter().map(Into::into).collect(),
     ));
-    worker.send(IndicatorCommand::SetInputs {
-        slot,
-        values: vec![InputValue::Int(3)],
-        declared: vec![],
-    });
+    worker.send(IndicatorCommand::set_inputs(slot, vec![InputValue::Int(3)]));
     worker.flush();
     for event in worker.drain_events() {
         views.apply(event);
@@ -71,11 +67,10 @@ fn set_inputs_recomputes_like_a_fresh_instance() {
     worker.send(IndicatorCommand::Backfilled(
         bars.clone().into_iter().map(Into::into).collect(),
     ));
-    worker.send(IndicatorCommand::SetInputs {
+    worker.send(IndicatorCommand::set_inputs(
         slot,
-        values: vec![InputValue::Int(2), InputValue::Source(SourceId::Hl2)],
-        declared: vec![],
-    });
+        vec![InputValue::Int(2), InputValue::Source(SourceId::Hl2)],
+    ));
     worker.flush();
     for event in worker.drain_events() {
         views.apply(event);

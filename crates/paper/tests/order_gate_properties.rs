@@ -15,6 +15,8 @@ use rust_decimal::Decimal;
 scratch!();
 
 const PRICE: i64 = 100;
+/// A stop no print here reaches.
+const FAR_STOP: i64 = 50;
 /// The farthest a stop may sit from the entry, in points per contract.
 const STOP_LIMIT: i64 = 10;
 /// The largest position the size rule allows.
@@ -140,6 +142,8 @@ enum Step {
     Order(bool, i64),
     Print(i64),
     Close(i64),
+    /// A sell resting above the last print, or a stop below it: how far, and its size.
+    Rest(bool, i64, i64),
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -147,6 +151,8 @@ fn step() -> impl Strategy<Value = Step> {
         (any::<bool>(), 1_i64..=5).prop_map(|(buy, quantity)| Step::Order(buy, quantity)),
         (80_i64..=120).prop_map(Step::Print),
         (1_i64..=3).prop_map(Step::Close),
+        (any::<bool>(), 1_i64..=15, 1_i64..=5)
+            .prop_map(|(above, away, quantity)| Step::Rest(above, away, quantity)),
     ]
 }
 
@@ -155,8 +161,9 @@ proptest! {
 
     /// Once the day's loss passes its limit the lock stands for good: from a
     /// long position with the day already lost, whichever orders, prints and
-    /// partial closes follow, no order that opens or grows is accepted and
-    /// no reduction is refused.
+    /// partial closes follow, no order that opens or grows is accepted, no
+    /// reduction is refused, what is held only shrinks and never turns, however
+    /// many exits rest, and it keeps its stop.
     #[test]
     fn a_standing_lock_refuses_growth_for_any_sequence_and_never_a_reduction(
         steps in prop::collection::vec(step(), 1..30),
@@ -175,6 +182,9 @@ proptest! {
         account.handle_events(events);
         account.on_trade(&print(2, PRICE - 10));
         prop_assert_eq!(account.session_trades().len(), 1, "the day lost 10 points");
+        let stop = Some(Decimal::from(FAR_STOP));
+        account.set_position_bracket(stop, None).expect("a first stop goes");
+        let mut mark = PRICE - 10;
         for (count, step) in (3_u64..).zip(steps) {
             let held = signed(&account);
             match step {
@@ -193,10 +203,24 @@ proptest! {
                     });
                     account.handle_events(events);
                 }
+                Step::Rest(above, away, quantity) => {
+                    let size = Decimal::from(quantity);
+                    let intent = if above {
+                        OrderIntent::limit(Side::Sell, size, Decimal::from(mark + away))
+                    } else {
+                        OrderIntent::stop(Side::Sell, size, Decimal::from(mark - away))
+                    };
+                    let went = account.try_place_intent(intent).is_ok();
+                    prop_assert_eq!(went, reduces(held, Side::Sell, quantity), "{:?} on {}", step, held);
+                }
                 Step::Print(_) => {}
             }
-            let price = if let Step::Print(price) = step { price } else { PRICE };
-            account.on_trade(&print(count, price));
+            mark = if let Step::Print(price) = step { price } else { PRICE };
+            account.on_trade(&print(count, mark));
+            let left = signed(&account);
+            prop_assert!((0..=held).contains(&left), "{step:?} took {held} to {left}");
+            let kept = account.venue().position().map(|open| open.stop_loss);
+            prop_assert!(kept.is_none_or(|kept| kept == stop), "{step:?} left {kept:?}");
         }
     }
 }

@@ -213,7 +213,10 @@ impl<S: TabShell> HealthTab for Tab<S> {
         self.link.latency_split()
     }
     fn drain_time(&self) -> Option<DrainTimeSnapshot> {
-        self.link.drain_time.summary().map(Into::into)
+        self.link
+            .drain_time
+            .summary()
+            .map(crate::health::drain_time_snapshot)
     }
     fn trade_gate(&self) -> Option<&Desync> {
         self.paper.trade_gate()

@@ -22,7 +22,7 @@ use eframe::egui;
 
 use crate::canvas_layout::PaneIdAllocator;
 use crate::{paper_state::INSTRUMENTS, store_home::TRADER_FILES as FILES};
-use quantick_shell_runtime::store_home::restore_money;
+use quantick_shell_runtime::store_home::{fallback_notice, load_paper_state, restore_money};
 
 pub(crate) mod alerts_runtime;
 mod arrangement_adapter;
@@ -66,7 +66,7 @@ pub(crate) mod title_bar;
 
 use crate::shell::Tab;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use quantick_feed::FeedHandle;
+use quantick_feed::{FeedHandle, frame_hang};
 use quantick_stores::config::AppConfig;
 use quantick_stores::symbols_file::{self, AddedSymbols};
 use quantick_stores::ui_state::set_aside_notices;
@@ -139,6 +139,10 @@ impl GatewayPort for QuantickApp {
     }
     fn workspace(&self) -> &workspace_runtime::WorkspaceRuntime {
         self.runtime.bound(&self.presentation.binding)
+    }
+    fn health_reads(&self) -> control_host::HealthReads<'_> {
+        let save_on_exit = self.runtime.workspace.files.session().save_on_exit();
+        control_host::HealthReads::new(save_on_exit, &self.health, &self.runtime.history)
     }
     fn owners(&mut self) -> arrangement_adapter::WorkspaceOwners<'_> {
         arrangement_adapter::WorkspaceOwners {
@@ -253,7 +257,7 @@ impl QuantickApp {
         // Read before `config` is moved into the struct below: this seeds the
         // window's own copy of the span, which the trader then edits.
         let reach_span_minutes = config.history.reach_span_minutes;
-        let paper_state = crate::paper_state::load(&state_path);
+        let paper_state = load_paper_state(&state_path);
         let (trades_dir, consolidated) = crate::store_home::journal_home(
             config.paper.trades_dir.as_deref(),
             paper_state.trades_dir.as_deref(),
@@ -347,7 +351,9 @@ impl QuantickApp {
         // One toast: a later note would replace an earlier one.
         let rescued = consolidated.filter(|summary| summary.imported() > 0);
         let notices = [
+            (!FILES.0).then(fallback_notice).flatten(),
             set_aside_notices(),
+            quantick_stores::plugins::launch_notice(),
             quantick_shell_runtime::store_home::rescue_notice(),
             rescued.map(|summary| quantick_paper::home::import_toast(&summary)),
         ];
@@ -375,11 +381,13 @@ impl eframe::App for QuantickApp {
     /// Runs before every `ui`, and alone while no window can be seen: the
     /// sources, the lock, the alerts and the saves never wait for a paint.
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let _under_way = frame_hang::FRAME.begin(frame_hang::Call::Logic);
         (self.health).begin_frame(ctx.current_pass_index(), frame.info().cpu_usage);
         native_windows::tick(self, ctx, instant_now());
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let _under_way = frame_hang::FRAME.begin(frame_hang::Call::Ui);
         native_windows::draw(self, ui, instant_now());
     }
 
@@ -391,6 +399,7 @@ impl eframe::App for QuantickApp {
         // Whatever the debounce was still holding: a level drawn a moment
         // before closing is a level the trader expects back.
         self.layout_adapter().flush_layouts();
+        self.runtime.save_at_exit();
         let _ = self.runtime.alerts.core.flush();
         let access = self.control.control_access.iter_mut();
         access.for_each(|access| access.shutdown_for_exit());

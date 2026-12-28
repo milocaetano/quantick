@@ -1,0 +1,158 @@
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+use quantick_indicators::InputValue;
+use quantick_stores::watched_locks::FILE;
+
+use super::*;
+use crate::lock_watch::tests::{Engine, NO_CORE, REFUSES};
+use crate::scratch::ScratchDir;
+
+fn open(path: &Path) -> WatchedLocks {
+    let mut locks = WatchedLocks::new(LockWatch::new(Engine::new(), Instant::now), Engine::new());
+    locks.open(path);
+    locks
+}
+
+fn file(label: &str) -> (ScratchDir, PathBuf) {
+    let dir = ScratchDir::new(label);
+    let path = dir.join(FILE);
+    (dir, path)
+}
+
+/// Each watched lock's name, text and inputs.
+fn list(locks: &WatchedLocks) -> Vec<(String, String, Vec<InputValue>)> {
+    (locks.watch.locks().iter())
+        .map(|lock| {
+            (
+                lock.script.clone(),
+                lock.source.to_string(),
+                lock.inputs.clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_restart_watches_the_same_texts_with_the_same_inputs() {
+    let (_dir, path) = file("watched-restart");
+    let mut locks = open(&path);
+    let edited = format!("{REFUSES} // edited");
+    locks.watch("a.js", REFUSES, false).expect("a lock");
+    locks.watch("b.js", REFUSES, false).expect("a lock");
+    locks
+        .set_inputs("a.js", vec![InputValue::Int(7)], false)
+        .expect("watched");
+    locks.watch("a.js", REFUSES, false).expect("the same text");
+    locks.watch("b.js", &edited, false).expect("the newer text");
+    let expected = [
+        (
+            "a.js".to_owned(),
+            REFUSES.to_owned(),
+            vec![InputValue::Int(7)],
+        ),
+        ("b.js".to_owned(), edited, vec![InputValue::Int(3)]),
+    ];
+    assert_eq!(list(&locks), expected);
+    assert_eq!(list(&open(&path)), expected);
+
+    assert!(locks.stop("a.js", false).expect("saves"));
+    assert!(!locks.stop("a.js", false).expect("nothing to do"));
+    assert_eq!(list(&open(&path)), expected[1..]);
+}
+
+#[test]
+fn a_kept_lock_that_no_longer_loads_stays_and_says_so() {
+    let (_dir, path) = file("watched-broken");
+    let lock = |script: &str, source: &str| SavedLock {
+        script: script.to_owned(),
+        source: source.to_owned(),
+        inputs: Vec::new(),
+        counts: false,
+    };
+    let (kept, _) = WatchedLocksFile::open(&path);
+    kept.save(
+        &[lock("old.js", "nothing of the kind"), lock("a.js", REFUSES)],
+        None,
+    )
+    .expect("saves");
+    let mut locks = open(&path);
+    let broken = |locks: &WatchedLocks| -> Vec<String> {
+        locks
+            .broken()
+            .map(|(lock, _)| lock.script.clone())
+            .collect()
+    };
+    assert_eq!(broken(&locks), ["old.js"]);
+    assert_eq!(list(&locks).len(), 1, "the other one is watched");
+    let refused = locks.set_inputs("old.js", Vec::new(), false).map(|_| ());
+    assert!(matches!(refused, Err(WatchRefusal::NotWatched(_))));
+    locks.watch("b.js", REFUSES, false).expect("a lock");
+    assert_eq!(broken(&open(&path)), ["old.js"], "no change drops it");
+
+    locks.watch("old.js", REFUSES, false).expect("a lock now");
+    assert!(broken(&locks).is_empty() && list(&locks).len() == 3);
+}
+
+#[test]
+fn an_engine_with_no_core_holds_the_launch_twice_and_loses_nothing() {
+    let (_dir, path) = file("watched-no-core");
+    let lock = |script: &str, source: &str| SavedLock {
+        script: script.to_owned(),
+        source: source.to_owned(),
+        inputs: vec![SavedInput::from_value(&InputValue::Int(7))],
+        counts: false,
+    };
+    let (kept, _) = WatchedLocksFile::open(&path);
+    kept.save(
+        &[NO_CORE, NO_CORE, REFUSES].map(|source| lock(source, source)),
+        None,
+    )
+    .expect("saves");
+    let engine = Engine::new();
+    let mut locks = WatchedLocks::new(LockWatch::new(engine, Instant::now), engine);
+    locks.open(&path);
+    assert_eq!(engine.loads.load(Ordering::Relaxed), 2);
+    assert!(locks.broken().all(|(_, fault)| fault.code == NOT_RUN));
+    assert_eq!(locks.broken().count(), 3);
+
+    let again = locks.watch(REFUSES, REFUSES, false).expect("a lock");
+    assert_eq!(again.inputs, [InputValue::Int(7)], "the inputs it had");
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_changes_nothing() {
+    let mut nowhere = WatchedLocks::new(LockWatch::new(Engine::new(), Instant::now), Engine::new());
+    assert!(matches!(
+        nowhere.watch("a.js", REFUSES, false),
+        Err(WatchRefusal::NoFile)
+    ));
+    assert!(!nowhere.watch.watching());
+
+    let (dir, path) = file("watched-unsaved");
+    let mut locks = open(&path);
+    for at in 0..MAX_WATCHED {
+        locks
+            .watch(&format!("{at}.js"), REFUSES, false)
+            .expect("a lock");
+    }
+    let many = locks.watch("more.js", REFUSES, false).map(|_| ());
+    assert!(matches!(many, Err(WatchRefusal::TooMany)));
+    locks
+        .watch("0.js", REFUSES, false)
+        .expect("no more than before");
+
+    // Nothing can be written once a folder stands where the file goes.
+    std::fs::remove_file(&path).expect("removes");
+    std::fs::create_dir(dir.join(FILE)).expect("a folder");
+    let before = list(&locks);
+    assert!(locks.stop("0.js", false).is_err());
+    assert!(
+        locks
+            .set_inputs("0.js", vec![InputValue::Int(9)], false)
+            .is_err()
+    );
+    assert!(locks.watch("0.js", &format!("{REFUSES} 2"), false).is_err());
+    assert_eq!(list(&locks), before);
+}

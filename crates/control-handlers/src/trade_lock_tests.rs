@@ -7,8 +7,11 @@
 
 use quantick_control_host::actions::ActionRegistry;
 use quantick_engine::civil::CivilDate;
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use quantick_paper::PaperAccount;
 use quantick_paper::trading_lock::{LockDay, LockHandle, LockRules, RouteDay, TradingLock};
+use quantick_session::lock_watch::LockWatch;
+use quantick_session::lock_watch::saved::WatchedLocks;
 use quantick_trading::{Bracket, OrderIntent};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -580,10 +583,15 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
             .as_str()
             .is_some_and(|reason| !reason.is_empty())
     );
+    assert_eq!(before["rules"]["max_size"]["enabled"], true, "the copy's");
+    let row = &before["routes"][0];
+    assert_eq!(row["locked"], true, "no entry goes meanwhile");
     assert_eq!(
-        before["rules"]["max_size"]["enabled"], false,
-        "every rule off"
+        (&row["rule"], &row["size_allowed_now"]),
+        (&json!(null), &json!("0"))
     );
+    let why = row["why"].as_str().expect("said");
+    assert!(why.contains("its rules file cannot be read"), "{why}");
 
     let answer = (restore.handler)(&mut window, &mut access, &agent, &json!({})).expect("restored");
     restore
@@ -657,6 +665,57 @@ fn lock_now_is_the_traders_and_locks_the_active_charts_asset_or_the_one_named() 
     );
 }
 
+/// On a chart playing a recording the read and a plain lock are that
+/// recording's own day; an edit of the rules, and a broker's route by name,
+/// are the live one's.
+#[test]
+fn on_a_recordings_chart_only_its_own_day_is_read_and_locked() {
+    use quantick_paper::report::SessionSource;
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let mut window = desk_with(LockRules::default(), None, |account| {
+        account.set_session_source(SessionSource::Replay);
+    });
+    window.desk.paper.account_mut().set_lock_asset("LOCKX");
+    window.desk.paper.on_trade(&print(1));
+    let (trader, mut access) = (FakeWindow::trader(), FakeAccess::with_budget(0));
+    let mut call = |window: &mut DeskWindow, id: &str, input: Value| {
+        let call = registry.lookup(id, CAPABILITY_VERSION).expect(id);
+        let answer = (call.handler)(window, &mut access, &trader, &input).expect(id);
+        call.output.validate(&answer).expect("the published result");
+        answer
+    };
+    let live = |window: &DeskWindow| {
+        let host = window.desk.paper.account().host_lock().expect("one");
+        serde_json::to_value(host.report()).expect("a report")
+    };
+    let before = live(&window);
+    assert_eq!(before.get("replay"), None, "said only of a recording");
+
+    call(&mut window, LOCK_NOW_CAPABILITY_ID, json!({}));
+    let read = call(&mut window, READ_CAPABILITY_ID, json!({}));
+    assert_eq!(read["replay"], true);
+    let locked = |report: &Value, route: &str| {
+        let rows = report["routes"].as_array().expect("rows").clone();
+        (rows.iter()).any(|row| row["route"] == route && row["manual"] == true)
+    };
+    assert!(locked(&read, "sim"), "{read}");
+    assert_eq!(live(&window)["routes"], before["routes"], "untouched");
+
+    let standard = json!({ "preset": "standard" });
+    let set = call(&mut window, SET_CAPABILITY_ID, standard);
+    assert_eq!(set.get("replay"), None);
+    assert_eq!(live(&window)["rules"]["daily_loss"]["enabled"], true);
+
+    call(
+        &mut window,
+        LOCK_NOW_CAPABILITY_ID,
+        json!({ "route": "real" }),
+    );
+    let after = live(&window);
+    assert!(locked(&after, "real") && !locked(&after, "sim"), "{after}");
+}
+
 #[test]
 fn a_preset_keeps_each_assets_own_rules() {
     let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
@@ -714,4 +773,72 @@ fn the_hands_lock_calls_are_the_agents_wire_calls() {
             "{name} is docked"
         );
     }
+}
+
+#[test]
+fn a_refusal_names_the_call_that_reads_the_lock_behind_it() {
+    let next = |rule| {
+        let sentence = "no".to_owned();
+        locked_error(&Reason { rule, sentence }).context.next_steps[0].clone()
+    };
+    let own = quantick_paper::plugin_api::Rule {
+        id: "max_size",
+        name: "size",
+    };
+    assert!(next(own).contains("trade.lock.read"));
+    assert!(next(SCRIPT_LOCK).contains("trade.lock.script.answers"));
+}
+
+/// A lock that says `shut` stands against any entry and lets every order go.
+struct Shut;
+
+impl ScriptRuntime for Shut {
+    fn load(&self, _: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        Ok(Box::new(Self))
+    }
+}
+
+impl Script for Shut {
+    fn call(&mut self, hook: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
+        Ok(if input["standing"] == true {
+            json!({ "said": ["refuse", "shut"], "read": [] })
+        } else if hook == "__quantickAsk" {
+            json!(["nothing"])
+        } else {
+            let declared = json!({ "kind": "lock", "title": "Mine", "bars": [], "standing": true });
+            json!({ "declared": declared, "inputs": [] })
+        })
+    }
+}
+
+#[test]
+fn the_read_lists_what_a_lock_script_says_stands_and_not_its_words() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut window = desk_under(LockRules::default());
+    let scripts = |window: &mut DeskWindow| {
+        let (agent, mut access) = (FakeWindow::assistant(), FakeAccess::with_budget(0));
+        let answer = (read.handler)(window, &mut access, &agent, &json!({})).expect("read");
+        read.output.validate(&answer).expect("the published result");
+        answer["scripts"].clone()
+    };
+    assert_eq!(scripts(&mut window), Value::Null);
+
+    let scratch = crate::scratch::ScratchDir::new("trade-lock-scripts");
+    let mut locks = WatchedLocks::new(LockWatch::new(&Shut, std::time::Instant::now), &Shut);
+    locks.open(&scratch.path().join("watched-locks.json"));
+    locks.watch("mine.js", "a lock", false).expect("a lock");
+    locks.count("mine.js", true, false).expect("listed");
+    let paper = &mut window.desk.paper;
+    let host = paper.account().host_lock().expect("a lock").clone();
+    locks.counting().follow_live(&host, 0);
+    paper.count_with(locks.counting());
+    paper.ask_standing();
+    assert_eq!(scripts(&mut window), json!([{ "script": "mine.js" }]));
+    window.desk.paper.ask_standing();
+    let said = json!([{ "script": "mine.js", "says": "refuse" }]);
+    assert_eq!(scripts(&mut window), said);
 }

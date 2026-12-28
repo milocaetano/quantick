@@ -49,7 +49,7 @@ pub fn chips_of<S: TabShell>(
             look: (book.tab_colour(id)).map(|colour| WorkspaceLook::of(colour, theme)),
             feed: TabFeed::of_link(
                 tab.link.replay.is_some(),
-                tab.link.feed_connection == FeedConnectionState::Connected,
+                tab.link.connected(),
                 tab.link.feed_connection == FeedConnectionState::Reconnecting,
                 matches!(tab.link.notice, FeedNotice::Attention { .. }),
             ),

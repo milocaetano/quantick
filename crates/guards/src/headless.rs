@@ -8,7 +8,8 @@
 //! # What is scanned, and what is deliberately not
 //!
 //! Only the [`Kind::Headless`] rows of [`graph::RANK`], which are the crates `CLAUDE.md` names
-//! (`the_scanned_crates_are_the_ones_the_rule_names` holds the two equal), and only their
+//! (`the_scanned_crates_are_the_ones_the_rule_names` holds the two equal), the built-in plugins
+//! ([`plugin_folders`]), and only their
 //! **production source**, [`size::production_source`]: a bench harness timing itself and a test that
 //! spells `Instant::now()` never ship.
 //!
@@ -49,6 +50,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::graph::{self, Kind};
+use crate::plugin_folders;
 use crate::walk::{self, Links, Listing};
 use crate::{Finding, lex, size};
 
@@ -261,7 +263,16 @@ struct Hit {
 /// order on every platform. A crate directory that will not list is reported, never skipped.
 fn sources(root: &Path, findings: &mut Vec<Finding>) -> Vec<String> {
     let crates = graph::names(|row| scanned(row.kind));
-    let listing = rust_sources(root, &crates, &in_scope);
+    let mut listing = rust_sources(root, &crates, &in_scope);
+    let (plugins, unread) = plugin_folders::built_in(root);
+    findings.extend(unread);
+    for (folder, _) in plugins {
+        let production = |path: &str| path.ends_with(".rs") && !lex::is_test_file(path);
+        let src = format!("{folder}/src");
+        let files = walk::files(root, &src, Links::Follow, &|_| true, &production);
+        listing.files.extend(files.files);
+        listing.missed.extend(files.missed);
+    }
     for missed in &listing.missed {
         findings.push(Finding::new(format!("{missed} — {RULE}"), REMEDY));
     }

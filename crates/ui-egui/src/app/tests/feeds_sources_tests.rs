@@ -59,7 +59,7 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
 
 /// Each live print a tab's drain carries lands one drain-time sample once the
 /// window ends that drain, and the diagnostics scope reads the window back;
-/// the window's own arithmetic is `quantick_operability::drain_time`'s to test.
+/// the window's own arithmetic is `quantick_sources::drain_time`'s to test.
 #[test]
 fn live_prints_reach_the_drain_time_window_and_health_diagnostics() {
     let (mut app, _notices, (events, _book)) = test_app_with_notices();

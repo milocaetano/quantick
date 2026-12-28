@@ -135,7 +135,7 @@ quantick_feed::hooks::declare_hooks![
     "QUANTICK_CONTROL_ACCESS",
     /// `=<dir>`: the folder that stands in for `Documents/Quantick` for one run, in every build:
     /// cockpit stores, trading lock and day, paper state, journal (`<dir>/paper-trades`), deals,
-    /// replay folder and broker clock cache. Nothing is rescued or consolidated into it. **Set it
+    /// replay folder, broker clock cache and run logs. Nothing is rescued or consolidated into it. **Set it
     /// on every test or harness launch**; the per-file hooks then only seed or move single files.
     "QUANTICK_DATA_DIR",
     /// `=<dir>`: redirects deal files to capture scratch

@@ -55,6 +55,22 @@ fn the_ruler_learns_its_notch_and_stays_in_range() {
     assert!(!ruler.clear(), "and a cleared one says so");
 }
 
+/// A short step keeps the field's width; a longer one widens it, as far as the
+/// row goes.
+#[test]
+fn the_step_field_grows_only_for_a_step_it_would_cut() {
+    for (row, text_px, available_px, width) in [
+        ("empty", 0.0, 300.0, 52.0),
+        ("the longest that fits", 36.0, 300.0, 52.0),
+        ("four decimals", 38.0, 300.0, 62.0),
+        ("eight decimals", 68.0, 300.0, 92.0),
+        ("a narrow dock", 68.0, 80.0, 80.0),
+    ] {
+        let got = crate::desk::ruler::step_field_px(text_px, available_px);
+        assert_eq!(got, width, "{row}");
+    }
+}
+
 /// The pair sits the same distance either side, mirrors for a sell, and
 /// stands down rather than pricing a stop through zero.
 #[test]
@@ -271,6 +287,21 @@ fn the_trade_bar_says_why_it_is_locked_and_keeps_faces_short() {
     let reason = bar.blocked.expect("the lock blocks");
     assert!(reason.starts_with("the risk lock is on"), "{reason}");
     assert!(!reason.contains("first print"), "{reason}");
+}
+
+/// On a day it did not trip on, and with no trading lock at all: the latch
+/// alone holds the entries, so the buttons say so.
+#[test]
+fn the_kill_switch_holds_the_trade_bar_without_a_day_lock() {
+    let dir = ScratchDir::new("desk-kill");
+    let mut account = marked_account(&dir);
+    let desk = Desk::default();
+    assert_eq!(desk.trade_bar(&account, "").blocked, None);
+    account.halt_all();
+    let why = "the kill switch is on - no entries until it is cleared";
+    assert_eq!(desk.trade_bar(&account, "").blocked.as_deref(), Some(why));
+    let reverse = desk.position_actions(&account).reverse_block;
+    assert_eq!(reverse.as_deref(), Some(why));
 }
 
 /// The editor opens on the armed strategy, follows the list through an

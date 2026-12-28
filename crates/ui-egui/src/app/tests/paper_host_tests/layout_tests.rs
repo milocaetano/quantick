@@ -118,7 +118,7 @@ fn paper_values_and_actions_fit_narrow_panels() {
                                         if ledger {
                                             paper.draw_trades_tab(ui, TzOffset::new(0), &[]);
                                         } else {
-                                            paper.draw_trading_tab(ui);
+                                            paper.draw_trading_tab(ui, None);
                                         }
                                     });
                             });
@@ -194,7 +194,7 @@ fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() 
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            paper.draw_trading_tab(ui);
+                            paper.draw_trading_tab(ui, None);
                         });
                 });
             });

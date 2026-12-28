@@ -15,6 +15,7 @@ use super::{
     OwnElsewhere, Pending, Unanswered, accepted,
     exit::{Closing, is_whole, unsure},
     kill::name_of,
+    proof::Proof,
     signed,
 };
 use crate::account::facts_from_line;
@@ -68,6 +69,8 @@ impl BrokerCore {
         let read = self.state_reads != reads;
         events.extend(self.finish_exit(read));
         events.extend(read.then(|| self.say_dropped()).flatten());
+        // Last: a surface with room for one notice shows that one.
+        events.extend(self.say_uncounted());
         events
     }
 
@@ -118,11 +121,11 @@ impl BrokerCore {
             );
         } else {
             // The old process may still be sending what it was asked.
-            let asked: Vec<Pending> = (self.requests.values())
-                .map(|request| request.pending.clone())
+            let asked: Vec<_> = (self.requests.iter())
+                .map(|(number, request)| (*number, request.pending.clone()))
                 .collect();
-            for pending in &asked {
-                self.doubt_answer(pending);
+            for (number, pending) in &asked {
+                self.doubt_answer(*number, pending);
             }
             self.abandon_unanswered(&mut events);
         }
@@ -199,6 +202,7 @@ impl BrokerCore {
         let Some(number) = (reply.id.as_deref()).and_then(|id| self.request_number(id)) else {
             return Vec::new();
         };
+        self.close_answered(number, reply);
         // A reply nobody is waiting for — a repeat of one already handled —
         // changes nothing but a doubt about its order. That is the other half
         // of the bridge's memory.
@@ -229,17 +233,23 @@ impl BrokerCore {
         let unticketed = ok && reply.order == 0;
         let unsure = unsure(reply);
         if unsure || (unticketed && matches!(request.pending, Pending::Close { .. })) {
-            self.doubt_answer(&request.pending);
+            self.doubt_answer(number, &request.pending);
         }
         match request.pending {
             Pending::Watch => {}
             Pending::Halt => {
-                self.kill.bridge |= reply.halted == Some(true);
+                if reply.halted == Some(true) {
+                    self.kill.bridge = true;
+                    // Halted again since, as a lost link asks for: not clear.
+                    self.kill.resume_answered.take_if(|resume| *resume < number);
+                }
                 self.kill.durable = reply.durable;
             }
             Pending::Resume if reply.halted == Some(false) => {
                 // A resume sent before the latest halt clears nothing.
-                self.kill.resume_answered |= number >= self.kill.halted_from;
+                if number >= self.kill.halted_from {
+                    self.kill.resume_answered = Some(number);
+                }
             }
             Pending::Submit(id) if ok => {
                 if reply.order != 0 {
@@ -277,6 +287,7 @@ impl BrokerCore {
             }
             Pending::Cancel { id, reason } if ok => {
                 if let Some(order) = self.remove_own(id) {
+                    self.note_cancelled(&order);
                     events.push(VenueEvent::Cancelled { order, reason });
                 }
             }
@@ -336,7 +347,13 @@ impl BrokerCore {
                     self.follow_unticketed(number, side, volume);
                 }
             }
-            Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
+            Pending::Resume => {
+                if number >= self.kill.halted_from {
+                    self.kill.kept = Some(reply.error.clone().unwrap_or_default());
+                }
+                events.push(VenueEvent::Rejected(refusal));
+            }
+            Pending::Cancel { .. } | Pending::Close { .. } => {
                 events.push(VenueEvent::Rejected(refusal));
             }
         }
@@ -371,7 +388,6 @@ impl BrokerCore {
         let seen = self.deals.seen.len();
         // Logged out, a state lists nothing: no baseline for the log-in.
         let baseline = !self.deals.baselined && self.account.is_some();
-        let mut uncounted = false;
         if self.deals.baselined && self.account.is_some() {
             let mut news: Vec<_> = state.deals.iter().collect();
             news.retain(|deal| self.deals.seen.insert(deal.ticket));
@@ -379,15 +395,15 @@ impl BrokerCore {
         } else if baseline {
             self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
-            let mut news: Vec<_> = state.deals.iter().collect();
-            news.retain(|deal| self.is_unread_close(deal));
-            uncounted = self.close_not_counted(&state.deals);
+            let news = self.unread_deals(&state.deals);
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
+            self.recon.proof = Proof::first(self.recon.booked);
         }
         if self.account.is_some() {
-            self.loose.unread_closes.clear();
+            self.closes_read();
+            self.loose.just_cancelled.clear();
             // Beside no account, a list says nothing: what was read last stays.
             self.foreign = ForeignExposure::default();
             self.apply_positions(&state.positions);
@@ -418,6 +434,7 @@ impl BrokerCore {
         } else if baseline || (self.deals.unbased && whole && !self.position_unknown()) {
             if std::mem::take(&mut self.deals.unbased) {
                 self.recon.booked = self.shown_net();
+                self.recon.proof = Proof::first(self.recon.booked);
             }
             self.recon.made = self.book.position().cloned();
             let (net, orders) = (self.recon.booked, self.working.len());
@@ -439,6 +456,7 @@ impl BrokerCore {
             self.apply_closed_orders(&gone, &mut events);
         }
         self.settle_doubts(state);
+        self.settle_closes(state);
         self.note_absent(&state.orders);
         self.note_torn(!baseline && self.deals.seen.len() != seen);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
@@ -476,8 +494,6 @@ impl BrokerCore {
             self.reconcile(state);
         }
         self.has_state = true;
-        // Last: a surface with room for one notice shows that one.
-        events.extend(uncounted.then_some(NOT_COUNTED));
         events
     }
 
@@ -557,7 +573,6 @@ impl BrokerCore {
             .known_account
             .as_ref()
             .is_some_and(|known| !known.same_account(&facts));
-        let uncounted = changed && self.leaves_unread_close();
         if changed {
             self.drop_exit(events);
             events.extend(self.cancels_not_sent());
@@ -573,7 +588,6 @@ impl BrokerCore {
         if !facts.margin_mode.nets() && (changed || !was_refused) {
             events.push(VenueEvent::Notice(VenueNotice::AccountRefused(NOT_NETTING)));
         }
-        events.extend(uncounted.then_some(NOT_COUNTED));
         self.known_account = Some(facts.clone());
         self.account = Some(facts);
         changed
@@ -659,6 +673,9 @@ impl BrokerCore {
             self.book.set_position(None);
             self.position_ticket = unread;
             self.stops_pending = false;
+            if unread.is_none() {
+                self.recon.proof.listed(Decimal::ZERO, self.recon.booked);
+            }
             return;
         };
         // Read again, it opened when the deals say it did.
@@ -692,6 +709,10 @@ impl BrokerCore {
         self.book.set_position(Some(position));
         self.position_ticket = Some(line.ticket);
         self.recon.held.insert(line.ticket, avg_price);
+        if let Some(identifier) = line.identifier {
+            self.recon.held.insert(identifier, avg_price);
+        }
+        (self.recon.proof).listed(self.shown_net(), self.recon.booked);
     }
 
     pub(super) fn apply_orders(&mut self, lines: &[OrderLine], deals: &[DealLine]) {
@@ -875,6 +896,7 @@ impl BrokerCore {
                 continue;
             };
             if let Some(order) = self.remove_own(id) {
+                self.note_cancelled(&order);
                 self.cancel_on_ack.remove(&id);
                 events.push(VenueEvent::Cancelled {
                     order,
@@ -924,6 +946,8 @@ impl BrokerCore {
             return;
         };
         let is_close = self.close_tickets.contains(&deal.order);
+        // Before the deal is taken off what follows its close.
+        let was_unclear = self.is_unclear_close(deal);
         *self.recon.filled.entry(deal.order).or_default() += quantity;
         if let Some(Closing { left, .. }) = self.closing.get_mut(&deal.order) {
             // Only what this deal filled stops closing: the rest of a
@@ -934,6 +958,7 @@ impl BrokerCore {
             }
         }
         let request = self.named_by(deal);
+        let is_own_close = is_close || self.is_sent_close(deal);
         let mut order = self.ids.order(deal.order);
         if order.is_none()
             && !is_close
@@ -953,7 +978,13 @@ impl BrokerCore {
             return;
         }
         if order.is_none() && !is_close && deal.reason == "expert" {
-            self.fill_unticketed(request, side, quantity);
+            self.fill_unticketed(
+                request.or(self.sent_close(deal)),
+                side,
+                quantity,
+                deal.ticket,
+            );
+            self.count_nameless(deal, side, quantity);
         }
         let (role, exit) = match deal.reason.as_str() {
             "sl" => (FillRole::StopLoss, ExitReason::StopLoss),
@@ -986,6 +1017,13 @@ impl BrokerCore {
             events.push(VenueEvent::Filled(fill));
         }
         self.recon.booked += signed(side, quantity);
+        // Of the order a position is named after, not one that adds to it, and
+        // sent here: no part of its fill was read as history.
+        let sent = order.is_some_and(|id| self.ids.sent.contains(&id));
+        if sent && deal.entry == "in" && deal.order == deal.position_id {
+            self.recon.proof.opens();
+        }
+        self.recon.proof.deal(signed(side, quantity));
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }
@@ -1021,10 +1059,12 @@ impl BrokerCore {
             // Of a position never read: closed, at a result nobody knows.
             events.push(unattributed(deal, side, rest, price, None));
         } else if rest > Decimal::ZERO
-            && let Some(&open) = self.recon.held.get(&deal.position_id)
+            && let Some(open) = self.entry_price(deal)
         {
             let points = signed_points(side.opposite(), open, price, rest);
             events.push(unattributed(deal, side, rest, price, Some(points)));
+        } else if rest > Decimal::ZERO {
+            events.extend(self.note_unpriced(deal, is_own_close));
         }
         if rest >= quantity {
             return;
@@ -1061,6 +1101,24 @@ impl BrokerCore {
         }
         if turned {
             last.dropped = false;
+        }
+        // A close that leaves its own side open turned the position, or added to
+        // one already turned.
+        if opened
+            && is_own_close
+            && let Some(open) = self.book.position()
+        {
+            let quantity = open.quantity;
+            events.push(VenueEvent::Notice(VenueNotice::CloseTurned {
+                side,
+                quantity,
+            }));
+            // A flatten still waiting would correct it; that is the hand's to ask.
+            let waits =
+                |exit: &super::exit::WaitingExit| exit.by_hand && (exit.unclear || was_unclear);
+            if self.exit.as_ref().is_some_and(waits) {
+                self.drop_exit(events);
+            }
         }
         if self.book.position().is_none() {
             self.position_ticket = None;

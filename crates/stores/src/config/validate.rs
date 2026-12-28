@@ -91,7 +91,9 @@ impl AppConfig {
                 }
                 (_, None) => {}
             }
-            if feed.symbols.is_empty() {
+            // Only an installed plugin's feed may wait for its first symbol: a
+            // manifest must not fail the checks of every other feed.
+            if feed.symbols.is_empty() && feed.plugin_chip.is_none() {
                 return Err(StoreError::invalid(format!(
                     "feed '{}' lists no symbols",
                     feed.id

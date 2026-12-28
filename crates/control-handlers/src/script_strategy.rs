@@ -26,6 +26,7 @@ use quantick_control_host::authority::{Posture, READ, STRATEGY_MODULE_ID, Spec};
 use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
+use quantick_indicators::script_runtime::is_javascript;
 use quantick_session::script_strategies::{
     ArmSpec, OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, ScriptRuntime, SignalAction,
     SignalOrder,
@@ -416,8 +417,9 @@ pub(crate) fn load_source(folder: Option<&str>, name: &str) -> Result<String, Co
         LoadedScript::Read { text, .. } => Ok(text),
         LoadedScript::Unreadable { message, .. } => Err(invalid(message)),
         LoadedScript::Missing { message } => Err(invalid(match read {
-            Err(folder) => format!("{message}; {folder}"),
-            Ok(_) => message,
+            _ if !is_javascript(name) => message,
+            Err(folder) => format!("{message}; {folder}; strategy.script.list names the folder"),
+            Ok(_) => format!("{message}; strategy.script.list names what is"),
         })),
     }
 }
@@ -517,7 +519,6 @@ pub(crate) fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, F
     let path = Path::new(folder.unwrap_or(DEFAULT_LIBRARY));
     let (library, read) = ScriptLibrary::scan_reporting(path, folder.is_none());
     let read = read.map_err(|error| FolderUnreadable {
-        folder: path.display().to_string(),
         cause: error.to_string(),
     });
     (library, read)
@@ -525,9 +526,8 @@ pub(crate) fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, F
 
 /// The strategy library folder exists but could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("the strategy library folder {folder} cannot be read: {cause}")]
+#[error("the strategy library folder cannot be read: {cause}")]
 pub(crate) struct FolderUnreadable {
-    folder: String,
     cause: String,
 }
 
@@ -538,7 +538,7 @@ fn listing(folder: Option<&str>) -> LibraryListing {
         found: read == Ok(true),
         error: read.err().map(|error| error.to_string()),
         scripts: (library.entries().iter())
-            .filter(|entry| quantick_indicators::script_runtime::is_javascript(&entry.name))
+            .filter(|entry| is_javascript(&entry.name))
             .map(|entry| entry.name.clone())
             .collect(),
     }

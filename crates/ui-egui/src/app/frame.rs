@@ -282,12 +282,13 @@ impl QuantickApp {
         }
     }
 
-    /// The chart background, then the keyboard claims: none under the close or switch
-    /// prompt, else the surfaces', then the tab keys, which may enter or leave Home.
+    /// The chart background, then the keyboard claims: none while the app asks a
+    /// question, else the surfaces', then the tab keys, which may enter or leave Home.
     fn tab_keys_stage(&mut self, ctx: &egui::Context, scratch: &mut FrameScratch) {
         scratch.background = Some(pane::background_color(&self.runtime.style));
         super::home_wiring::observe_market(&self.runtime.tabs, &mut self.chrome.title_bar.surface);
-        if !self.chrome.window_menu.tab_workspace.asking() {
+        if !super::native_windows::question_up(self) {
+            super::menu_bar::order_keys::drop_held_buttons(ctx);
             self.surfaces.capture_keyboard(ctx);
             self.handle_tab_keys(ctx);
         }
@@ -315,6 +316,10 @@ impl QuantickApp {
         let palette = &self.surfaces.market_palette.model_state;
         let markets = (self.surfaces.hooks_pending() || palette.is_open())
             .then(|| std::sync::Arc::new(listed_markets(self.as_window())));
+        // On Home too: a save over a version that lands under the quit
+        // question is refused once.
+        let close = &self.chrome.window_menu.tab_workspace.close;
+        self.surfaces.script_editor.model_state.covered = close.script_question().is_some();
         let late = surfaces::draw_surfaces(
             ui.ctx(),
             now,
@@ -390,6 +395,7 @@ impl QuantickApp {
             &self.runtime.style,
             scratch.background,
         );
+        let kill = self.runtime.kill_notice().map(|kill| kill.status);
         let (stall, now_ms) = (scratch.stall.as_ref(), scratch.now_ms);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(background))
@@ -413,6 +419,7 @@ impl QuantickApp {
                     footprint: &mut self.runtime.footprint_config,
                     settings: self.runtime.workspace.files.canvas_settings(),
                     panel_folds,
+                    kill,
                 };
                 let lines = draw_canvas(tab, popup_tab, ui, area, &mut chrome);
                 // Each docked chart published its rectangle during the canvas
@@ -434,6 +441,10 @@ impl QuantickApp {
                     (stall, now_ms),
                     &mut answers,
                 );
+                // One of its own layer or window painted it there, over its bars.
+                if tab.focused_pane().frame.docked {
+                    crate::lock_strip::draw(ui, tab, self.runtime.tz);
+                }
             });
         scratch.canvas = answers;
     }

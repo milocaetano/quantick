@@ -27,8 +27,12 @@ use quantick_control_wire::settings_sections::{
 use quantick_drawings::presets::PresetStore;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
-use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
+use quantick_paper::route::Route;
+use quantick_paper::trading_lock::Answer;
+use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RECORD_FILE, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
+use quantick_session::lock_watch::LockWatch;
+use quantick_session::lock_watch::saved::WatchedLocks;
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab, test_config};
@@ -56,8 +60,22 @@ use crate::window_capture::WindowCapture;
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_owners::WorkspaceOwners;
 
+#[path = "workspace_runtime_tests/cutoff_script_tests.rs"]
+mod cutoff_script_tests;
+#[path = "workspace_runtime_tests/ended_feed_tests.rs"]
+mod ended_feed_tests;
+#[path = "workspace_runtime_tests/lock_calls_tests.rs"]
+mod lock_calls_tests;
+#[path = "workspace_runtime_tests/lock_count_tests.rs"]
+mod lock_count_tests;
+#[path = "workspace_runtime_tests/lock_watch_tests.rs"]
+mod lock_watch_tests;
 #[path = "workspace_runtime_tests/price_decimals_tests.rs"]
 mod price_decimals_tests;
+#[path = "workspace_runtime_tests/replay_lock_tests.rs"]
+mod replay_lock_tests;
+#[path = "workspace_runtime_tests/script_library_contract_tests.rs"]
+mod script_library_contract_tests;
 #[path = "workspace_runtime_tests/script_replace_tests.rs"]
 mod script_replace_tests;
 
@@ -151,19 +169,32 @@ impl Lent {
     }
 }
 
+/// A workspace over what `dir` holds.
+fn runtime_in(dir: &ScratchDir) -> WorkspaceRuntime<TestShell> {
+    let book = LayoutBook::starter(Vec::new());
+    let layouts = LayoutStore::new(book, dir.join("layouts.toml"), false);
+    let lock = HostedLock::open(dir.join(RULES_FILE), dir.join(DAY_FILE));
+    let tab = tab_in(dir, "first", 10);
+    let opening = (dir.join("trades"), 60);
+    let home = (HOME, WorkspaceBookStore::open_beside as fn(&_) -> _);
+    let mut runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
+    // A minute ahead of the engine's clock, so a busy machine makes no
+    // watched lock late.
+    runtime.watched_locks = WatchedLocks::new(
+        LockWatch::new(crate::scripts::lock_script_runtime(), || {
+            Instant::now() + Duration::from_secs(60)
+        }),
+        crate::scripts::lock_hint_runtime(),
+    );
+    runtime
+}
+
 impl Desk {
     fn new() -> Self {
         let dir = ScratchDir::new("workspace-runtime");
-        let book = LayoutBook::starter(Vec::new());
-        let layouts = LayoutStore::new(book, dir.join("layouts.toml"), false);
-        let lock = HostedLock::open(dir.join(RULES_FILE), dir.join(DAY_FILE));
-        let tab = tab_in(&dir, "first", 10);
-        let opening = (dir.join("trades"), 60);
-        let home = (HOME, WorkspaceBookStore::open_beside as fn(&_) -> _);
-        let runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
         Self {
+            runtime: runtime_in(&dir),
             dir,
-            runtime,
             chrome: Chrome::default(),
         }
     }
@@ -509,6 +540,35 @@ fn a_drain_tells_the_broker_the_time_before_the_prints_that_waited() {
     desk.runtime.drain_tabs(&test_config());
     crate::metrics::pin_wall_clock(None);
     assert_eq!(script.borrow().prints_at, [Some(restored); 2]);
+}
+
+/// A saved day that could not be opened at the start is read again beside the
+/// frames and joins the day; the frames never write over it.
+#[test]
+fn a_lock_day_that_opens_late_is_read_beside_the_frames() {
+    let mut desk = Desk::new();
+    desk.runtime.drain_tabs(&test_config());
+    let handle = &desk.runtime.lock.handle;
+    handle.trip_day().expect("a day is told");
+    desk.runtime.lock.save();
+    // As an older build leaves it: the day file alone knows the lock.
+    std::fs::remove_file(desk.dir.join(RECORD_FILE)).unwrap();
+    let (day, hidden) = (desk.dir.join(DAY_FILE), desk.dir.join("hidden.toml"));
+    std::fs::rename(&day, &hidden).unwrap();
+    std::fs::create_dir(&day).unwrap();
+    desk.runtime.lock = HostedLock::open(desk.dir.join(RULES_FILE), day.clone());
+    let unread = |desk: &Desk| desk.runtime.lock.handle.report().day_unread.is_some();
+    assert!(unread(&desk));
+    std::fs::remove_dir(&day).unwrap();
+    std::fs::rename(&hidden, &day).unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(30);
+    while unread(&desk) {
+        assert!(Instant::now() < deadline, "never read again");
+        desk.runtime.drain_tabs(&test_config());
+        std::thread::yield_now();
+    }
+    let refused = desk.runtime.lock.handle.judge(Route::Sim, None);
+    assert!(matches!(refused, Answer::Refuse(_)), "the kill switch");
 }
 
 /// Something open at the broker keeps the tab open and on its asset, and the

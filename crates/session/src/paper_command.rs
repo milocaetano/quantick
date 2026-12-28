@@ -20,12 +20,10 @@ use std::borrow::BorrowMut;
 
 use quantick_engine::Side;
 use quantick_paper::PaperAccount;
-use quantick_paper::account::EntryRefusal;
-use quantick_paper::trading_lock::LockRefusal;
+use quantick_paper::account::{EntryRefusal, SCRIPT_LOCK};
+use quantick_paper::trading_lock::Reason;
 use quantick_sources::sync::Desync;
-use quantick_trading::{
-    Bracket, Command, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent,
-};
+use quantick_trading::{Bracket, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent};
 use rust_decimal::Decimal;
 
 use super::{ProtectInput, TabPaper};
@@ -146,7 +144,7 @@ pub enum TradeRefusal {
     /// entry's stop loosened past its stop rules: the rule and the number.
     /// Nothing was sent; a retry is refused the same way until the rule
     /// stops standing.
-    Locked(LockRefusal),
+    Locked(Reason),
 }
 
 impl TradeRefusal {
@@ -226,11 +224,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 take_profit,
             } => self.protect(stop_loss, take_profit),
             TradeCommand::ClosePartial { quantity } => {
-                self.dispatch(Command::ClosePartial { quantity })
+                TradeOutcome::sent(self.core_mut().close_half(quantity))
             }
             TradeCommand::Close => TradeOutcome::sent(self.core_mut().close_position()),
             TradeCommand::Reverse => self.reverse(),
-            TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten()),
+            TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten_by_hand()),
             // Every venue, every chart: the route session's (`BrokerSession::kill`).
             TradeCommand::Kill { .. } => TradeOutcome::refused(KILL_ELSEWHERE.to_owned()),
         }
@@ -261,11 +259,15 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         };
         let env = self.account_env(side, reference);
         match self.core_mut().market_events(side, reference, ticket, &env) {
-            Some(events) => {
+            Ok(events) => {
                 self.desk.ruler.clear();
                 TradeOutcome::sent(events)
             }
-            None => self.refused_by_toast(),
+            // On the chart's strip, not on the toast.
+            Err(Some(refusal)) if refusal.rule == SCRIPT_LOCK => {
+                TradeOutcome::refused_entry(EntryRefusal::Lock(refusal))
+            }
+            Err(_) => self.refused_by_toast(),
         }
     }
 
@@ -313,9 +315,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         match self.core_mut().try_reverse_position(bracket) {
             Ok(events) => TradeOutcome::sent(events),
             Err(refusal) => {
-                let sentence = refusal.sentence();
-                let word = self.core().route_kind().word();
-                self.show_toast(format!("{word}: {sentence}"));
+                self.core_mut().toast_refusal(&refusal);
                 TradeOutcome::refused_entry(refusal)
             }
         }
@@ -331,9 +331,9 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         match self.core_mut().set_position_bracket(stop_loss, take_profit) {
             Ok(events) => TradeOutcome::sent(events),
             Err(refusal) => {
-                let word = self.core().route_kind().word();
-                self.show_toast(format!("{word}: {}", refusal.sentence));
-                TradeOutcome::refused_entry(EntryRefusal::Lock(refusal))
+                let refusal = EntryRefusal::Lock(refusal);
+                self.core_mut().toast_refusal(&refusal);
+                TradeOutcome::refused_entry(refusal)
             }
         }
     }
@@ -344,14 +344,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let word = self.core().route_kind().word();
         self.show_toast(format!("{word}: {sentence}"));
         TradeOutcome::refused(sentence)
-    }
-
-    /// A command that only reduces the position, straight to
-    /// the venue; the account toasts its answer.
-    fn dispatch(&mut self, command: Command) -> TradeOutcome {
-        let events = self.core_mut().dispatch(command);
-        self.core_mut().handle_events(events.clone());
-        TradeOutcome::sent(events)
     }
 
     /// A refusal the account already posted as the toast, answered with the

@@ -16,8 +16,8 @@ pub trait WorkspaceLender {
 
 /// A family of commands over one owner port.
 pub trait Family {
-    /// What one call borrows of the owner: boxed, or an `Option` where a
-    /// window may have none.
+    /// What one call borrows of the owner, most often its port boxed. Never an
+    /// `Option`: a window has every owner it lends.
     type Lent<'a>;
 }
 

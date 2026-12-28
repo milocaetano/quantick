@@ -174,6 +174,78 @@ fn a_removal_the_feed_cannot_take_is_refused_and_writes_nothing() {
     assert!(!fx.file.exists(), "a refusal writes nothing");
 }
 
+/// The file may name a symbol only the sidecar offers. Taking that symbol out
+/// would leave a file the next launch refuses, so the removal is refused.
+#[test]
+fn a_removal_the_config_file_depends_on_is_refused_and_changes_nothing() {
+    type Name = fn(&mut AppConfig);
+    let rows: [(&str, Name, &str); 4] = [
+        (
+            "port",
+            |config| {
+                config.metatrader.ports.insert("WINQ26".to_owned(), 9103);
+            },
+            "[metatrader.ports]",
+        ),
+        (
+            "alias",
+            |config| {
+                let aliases = &mut config.feeds[0].asset_aliases;
+                aliases.insert("WINQ26".to_owned(), vec!["index".to_owned()]);
+            },
+            "names aliases",
+        ),
+        (
+            "default",
+            |config| config.default_symbol = "WINQ26".to_owned(),
+            "default_symbol",
+        ),
+        (
+            "default behind another opening",
+            |config| {
+                config.default_symbol = "WINQ26".to_owned();
+                config.open_on("b3".to_owned(), "WIN$N".to_owned());
+            },
+            "default_symbol",
+        ),
+    ];
+    for (row, name, said) in rows {
+        let mut fx = Fixture::new(&format!("needed-{}.toml", row.replace(' ', "-")));
+        fx.catalog().add("tickmill", "WINQ26").expect(row);
+        name(&mut fx.config);
+        fx.config.validate().expect(row);
+        let (config, added) = (fx.config.clone(), fx.added.clone());
+        let sidecar = std::fs::read(&fx.file).expect(row);
+
+        let refusal = fx.catalog().check_remove("tickmill", "WINQ26");
+        let reason = refusal.expect_err(row).to_string();
+        assert!(reason.contains(said), "{row}: {reason}");
+        assert!(reason.contains("WINQ26"), "{row}: {reason}");
+        assert_eq!(
+            fx.catalog().remove("tickmill", "WINQ26"),
+            Err(CatalogRefusal::Rule(reason)),
+            "{row}"
+        );
+        assert_eq!(fx.config, config, "{row}: the catalog is untouched");
+        assert_eq!(fx.added, added, "{row}: so is the record");
+        assert_eq!(std::fs::read(&fx.file).expect(row), sidecar, "{row}");
+    }
+}
+
+/// The market this launch opened on is not one the file names: it can go, and
+/// the catalog still takes edits after it.
+#[test]
+fn the_added_market_a_launch_opened_on_can_be_removed() {
+    let mut fx = Fixture::new("opened-on.toml");
+    fx.catalog().add("tickmill", "WINQ26").expect("added");
+    fx.config
+        .open_on("tickmill".to_owned(), "WINQ26".to_owned());
+
+    assert_eq!(fx.catalog().remove("tickmill", "WINQ26"), Ok(()));
+    assert_eq!(fx.config, two_metatrader_feeds());
+    assert_eq!(fx.catalog().add("tickmill", "WDOZ25"), Ok(()));
+}
+
 /// The sidecar records only additions, so a symbol the config file ships
 /// that was taken out came back at the next launch. It is refused instead,
 /// in the palette's words, and nothing changes in memory or on disk.

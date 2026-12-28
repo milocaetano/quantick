@@ -181,8 +181,6 @@ pub const NOTICE_LEAD: &str = "orders →";
 const EXIT_LEAD: &str = "exit waits for";
 const EXIT_WAITS_FOR: &str = "an order still on its way";
 const SIMULATED: &str = "Simulated";
-/// The status line while a halt stands that is not this account's alone.
-const HALT_ELSEWHERE: &str = "kill switch on, see the Trading panel";
 
 /// The toast a disarm leaves: `REAL: no link with the broker - disarmed,
 /// orders now go to Simulated`.
@@ -305,7 +303,7 @@ impl BrokerDesk {
             ),
             (Route::Sim, Some(account)) if shown => {
                 if link_up {
-                    let kind = Route::of_mode(account.trade_mode);
+                    let kind = crate::route::of_mode(account.trade_mode);
                     (
                         tone_of(kind),
                         format!(
@@ -352,8 +350,7 @@ impl BrokerDesk {
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
                 .flatten()
-                .map(|(reason, at)| lost_status(reason, at, now_ms))
-                .or_else(|| halt.is_some().then(|| HALT_ELSEWHERE.to_owned())),
+                .map(|(reason, at)| lost_status(reason, at, now_ms)),
         };
         let label = self.connector.label();
         let (rows, refusal) = rows(route, &facts, source, (venue, label), &ticket, now_ms);
@@ -477,7 +474,7 @@ fn rows(
         });
         return (rows, AccountRoute::availability(facts, Route::Real).err());
     };
-    let kind = Route::of_mode(account.trade_mode);
+    let kind = crate::route::of_mode(account.trade_mode);
     let available = AccountRoute::availability(facts, kind);
     let progress = route.hold_progress(now_ms);
     let selected = route.route() == kind;

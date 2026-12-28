@@ -124,8 +124,8 @@ fn an_edit_applies_today_only_while_quiet_and_flat() {
     let three = flat_entry(3, Some(100));
     for (name, happen, seat, quiet) in cases {
         let mut before = lock_on(LockRules::default());
-        happen(before.day.as_mut().expect("today was told"));
-        let day = before.day.clone().expect("today was told");
+        let mut day = before.take_changed().expect("today was told");
+        happen(&mut day);
         // At the edit, and when the app starts on the saved day.
         let edited = LockHandle::new(TradingLock::new(LockRules::default(), Some(day.clone())));
         edited.tell(at(30), today(), ClockTime::hm(9, 0));
@@ -185,7 +185,7 @@ fn close_on(day: &mut LockDay, route: &str, pnl: i64) {
         .find(|kind| kind.id() == route)
         .expect("a route");
     lock.record_close(route, &closed(at(1), 1, pnl));
-    *day = lock.day.expect("today was told");
+    *day = lock.take_changed().expect("a close");
 }
 #[test]
 fn a_loosening_edit_never_unlocks_today() {
@@ -216,7 +216,7 @@ type Breaker = fn(&mut LockRules);
 
 #[test]
 fn a_number_the_rules_cannot_hold_is_refused_and_changes_nothing() {
-    let cases: [(&str, Breaker, &str); 9] = [
+    let cases: [(&str, Breaker, &str); 11] = [
         (
             "contract margin",
             |rules| rules.daily_loss.contract_margin_points = Decimal::ZERO,
@@ -246,6 +246,20 @@ fn a_number_the_rules_cannot_hold_is_refused_and_changes_nothing() {
             "limit",
             |rules| rules.daily_loss.limit_points = Decimal::from(-5),
             "the day loss limit must be above 0 pts, not -5",
+        ),
+        (
+            "a limit the day cannot be computed with",
+            |rules| rules.daily_loss.limit_points = Decimal::MAX,
+            "the day loss limit must be at most 1000000000000 pts, not 79228162514264337593543950335",
+        ),
+        (
+            "an asset's own overshoot",
+            |rules| {
+                let mut win = LockRules::default();
+                win.auto_flatten.overshoot_points = Decimal::MAX;
+                rules.assets.insert("WIN".to_owned(), win);
+            },
+            "the auto-flatten overshoot must be at most 1000000000000 pts, not 79228162514264337593543950335",
         ),
         (
             "stop",
@@ -536,4 +550,29 @@ fn before_any_date_an_agent_may_tighten_but_not_loosen_the_first_days_rules() {
         lock.tell(OPEN_MS, tomorrow(), ClockTime::hm(9, 0));
         assert_eq!(lock.report().rules, strict, "{name}");
     }
+}
+
+#[test]
+fn an_edit_is_todays_only_on_a_dated_quiet_day_with_a_seat() {
+    let lock = LockHandle::new(TradingLock::new(profile(), None));
+    assert_eq!(lock.edit_day(), EditDay::default(), "no date is told");
+    lock.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
+    let date = Some("2026-12-03".to_owned());
+    let day = |takes_edits| EditDay {
+        date: date.clone(),
+        takes_edits,
+    };
+    assert_eq!(lock.edit_day(), day(false), "nobody told what it holds");
+    let _seat = seated(&lock, Seat::Flat);
+    assert_eq!(lock.edit_day(), day(true));
+    let market = RouteAsset {
+        route: Route::Sim,
+        asset: "WIN",
+    };
+    lock.lock_now(market).expect("a date is told");
+    assert_eq!(lock.edit_day(), day(false), "locked");
+    lock.tell(OPEN_MS, tomorrow(), ClockTime::hm(9, 0));
+    let next = lock.edit_day();
+    assert_eq!(next.date.as_deref(), Some("2026-12-04"));
+    assert!(next.takes_edits, "the next date is open again");
 }

@@ -36,6 +36,7 @@ pub mod indicator_presets;
 pub mod indicator_state;
 pub mod launch_env;
 pub mod layouts;
+pub mod lock_decisions;
 pub mod market_settings;
 pub mod pane_setting;
 pub mod pane_style;
@@ -59,6 +60,7 @@ pub mod ui_state;
 pub mod versioned_store;
 #[cfg(test)]
 mod versioned_store_tests;
+pub mod watched_locks;
 pub mod workspace_files;
 #[cfg(test)]
 mod workspace_files_tests;

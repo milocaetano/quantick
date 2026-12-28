@@ -1,16 +1,22 @@
 //! What a tab forgets when its source resets, reconnects or switches market,
 //! and how a split's venue prefix meets the bars the tape built.
 
+use std::sync::Arc;
+
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DrawingTool};
 use quantick_engine::bar_registry::definitions::{DOLLAR, IMBALANCE, TICK, TIME, VOLUME};
+use quantick_paper::instruments::InstrumentCatalog;
+use quantick_paper::pnl::PnlSettings;
 use quantick_sources::config::{
     BackfillState, FeedCapabilities, MetaTraderSettings, ProviderKind, TapeBackfill,
 };
 use quantick_sources::feed_event::{FeedEvent, FeedGap};
+use quantick_sources::link_request::LinkRequest;
 use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OhlcvSlice};
+use quantick_sources::seams::ResumeSeam;
 use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use rust_decimal::Decimal;
 
@@ -47,6 +53,35 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         tab.link.feed_integrity.last_refill, None,
         "the new feed refills from the chart's seam and reports for itself"
     );
+}
+
+/// Older pages still waiting to be put on the chart are the chart's already:
+/// the new feed pages from the oldest of them, or it sends them twice.
+#[test]
+fn a_reconnect_pages_from_the_oldest_page_still_waiting() {
+    let mut tab = tab();
+    let backfill = FeedEvent::Backfilled((101..=110).map(trade).collect());
+    tab.port.events.push_back(backfill);
+    tab.drain_feed(0);
+    for page in [91..=100, 81..=90] {
+        let page = Arc::new(page.map(trade).collect());
+        assert!(tab.flow_pane.receive_history(page, true), "the page waits");
+    }
+
+    let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+    assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
+    let sent = tab.port.requests.iter().find_map(|request| match request {
+        LinkRequest::ResumeAfter(seam) => Some(*seam),
+        _ => None,
+    });
+    let expected = ResumeSeam {
+        last_ms: trade(110).timestamp_ms,
+        held_at_last: 1,
+        last_id: Some(110),
+        oldest_ms: trade(81).timestamp_ms,
+        oldest_id: Some(81),
+    };
+    assert_eq!(sent, Some(expected));
 }
 
 #[test]
@@ -437,6 +472,42 @@ fn the_decimals_last_as_long_as_the_market() {
         assert_eq!(tab.link.quote.tape_decimals, kept, "{row}");
         let said = (kept > 0).then_some(2);
         assert_eq!(tab.link.quote.decimals, said, "{row}: the venue's");
+    }
+}
+
+/// A catalog entry that names its feeds prices a tab just opened as it does
+/// one whose feed was attached again.
+#[test]
+fn a_cold_tab_prices_a_point_as_a_reattached_one() {
+    fn point_value(tab: &mut TestTab) -> Option<Decimal> {
+        let money = tab.paper.account_mut().symbol_money();
+        money.map(|money| money.point_value)
+    }
+    fn attach(tab: &mut TestTab, feed: &str) {
+        tab.core.feed_id = feed.to_owned();
+        tab.attach_for_test(FakePort::default());
+    }
+    // The feed the entry names, and what a tab on `binance` reads.
+    for (named, worth) in [("binance", Some(Decimal::new(2, 1))), ("elsewhere", None)] {
+        let catalog = InstrumentCatalog::parse(&format!(
+            "version = 1\n[instruments.BTCUSDT]\nfeeds = [\"{named}\"]\n\
+             currency = \"BRL\"\npoint_value = \"0.2\"\nsize_step = \"1\"\n"
+        ))
+        .expect("catalog");
+        let mut tab = tab();
+        let account = tab.paper.account_mut();
+        account.set_symbol("BTCUSDT");
+        account.set_pnl_settings(PnlSettings {
+            catalog: Arc::new(catalog),
+            ..PnlSettings::default()
+        });
+        assert_eq!(point_value(&mut tab), worth, "{named}: cold");
+        attach(&mut tab, "binance");
+        assert_eq!(point_value(&mut tab), worth, "{named}: attached again");
+        attach(&mut tab, "third");
+        assert_eq!(point_value(&mut tab), None, "{named}: another feed");
+        attach(&mut tab, "binance");
+        assert_eq!(point_value(&mut tab), worth, "{named}: and back");
     }
 }
 

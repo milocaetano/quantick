@@ -77,9 +77,9 @@ pub use model::{
 };
 pub use native_cells::{CellRun, NativeCells};
 pub(crate) use past_book::read_book;
-pub use past_heat::{
-    FadingHeat, HELD_CROSSFADE_FRAMES, HeldHeat, PastHeat, PlacedPastHeat, project_past_heat,
-};
+#[cfg(test)]
+pub(crate) use past_heat::project_past_heat;
+pub use past_heat::{FadingHeat, HELD_CROSSFADE_FRAMES, HeldHeat, PastHeat, PlacedPastHeat};
 pub use past_tape::{PastBars, PastTape, past_span};
 pub(crate) use past_tape::{read_past_tape, tape_coverage};
 pub use pending::PendingTape;
@@ -88,7 +88,7 @@ pub use tape::{TapeDotGeometry, held_marks_at, merge_tape_dots, position_tape_at
 pub use tape_display::TapeBubbleDisplay;
 pub use tape_frame::{
     TapeFrameInputs, TapeRebuild, project_past_tape_frame, project_retained_tape_frame,
-    project_tape_frame, project_tape_frame_with_overlay, tape_frame_work,
+    project_tape_frame_with_overlay, tape_frame_work,
 };
 pub use tape_geometry::{
     LEAD_READ_MARGIN, MAX_LEAD_SHARE, TapeHorizontalGeometry, finite_unit_f64,

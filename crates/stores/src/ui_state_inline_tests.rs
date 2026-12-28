@@ -335,6 +335,60 @@ fn the_active_tab_never_points_past_what_survived() {
     assert_eq!(restore(workspace, &catalogue(), clamp).active_tab, 0);
 }
 
+/// Tabs parked or dropped before the active one never move the focus off it;
+/// when the active one goes, the next one kept takes its place.
+#[test]
+fn the_active_tab_keeps_the_focus_when_another_is_parked_or_dropped() {
+    let on = |feed: &str, symbol: &str, bars: &str| {
+        SavedTab::new(feed, symbol, DeclaredLayout::Flow, bars)
+    };
+    let (btc, eth) = (
+        on("binance", "BTCUSDT", "tick:50"),
+        on("binance", "ETHUSDT", "tick:50"),
+    );
+    let (parked, dropped) = (
+        on("gone", "X", "tick:50"),
+        on("binance", "BTCUSDT", "tick:0"),
+    );
+    for (name, tabs, active, focused) in [
+        ("parked before", [&btc, &parked, &eth, &btc], 2, 1),
+        ("dropped before", [&dropped, &btc, &eth, &btc], 1, 0),
+        ("parked after", [&btc, &eth, &parked, &btc], 1, 1),
+        ("itself parked", [&btc, &parked, &eth, &btc], 1, 1),
+        ("itself parked, last", [&btc, &eth, &btc, &parked], 3, 2),
+    ] {
+        let mut workspace = sample();
+        workspace.tabs = tabs.map(SavedTab::clone).to_vec();
+        workspace.active_tab = active;
+        let restored = restore(workspace, &catalogue(), clamp);
+        assert_eq!(restored.tabs.len(), 3, "{name}");
+        assert_eq!(restored.active_tab, focused, "{name}");
+    }
+}
+
+/// A parked tab whose market the trader opened again stays in the file, unnamed,
+/// and opens no second tab on it; without that tab it reopens.
+#[test]
+fn a_parked_tab_opens_no_second_tab_on_an_open_market() {
+    let parked = SavedTab::new("binance", "ETHUSDT", DeclaredLayout::Flow, "tick:9");
+    let mut workspace = sample();
+    workspace.tabs = vec![SavedTab::new(
+        "binance",
+        "ETHUSDT",
+        DeclaredLayout::Flow,
+        "tick:50",
+    )];
+    workspace.parked = vec![parked.clone(), parked.clone()];
+    let mut restored = restore(workspace, &catalogue(), clamp);
+    assert_eq!(restored.tabs.len(), 1, "one tab on the market");
+    assert_eq!(restored.parked.len(), 2, "nothing saved is lost");
+    assert_eq!(parked_notice(&restored), None, "it waits for no feed");
+    // A tab no control could produce opens nothing, so it shows no market.
+    restored.tabs[0].flow_bars = "tick:0".to_owned();
+    let restored = restore(restored, &catalogue(), clamp);
+    assert_eq!(restored.tabs, [parked.clone(), parked], "both reopen");
+}
+
 #[test]
 fn a_workspace_whose_every_market_is_stale_restores_as_nothing() {
     let mut workspace = sample();

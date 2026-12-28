@@ -66,4 +66,4 @@ pub fn decode(mut value: Value) -> Result<StyleFile, &'static str> {
 
 #[cfg(test)]
 #[path = "style_wire_tests.rs"]
-mod style_wire_tests;
+pub(super) mod style_wire_tests;

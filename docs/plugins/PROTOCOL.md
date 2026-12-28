@@ -11,7 +11,7 @@ JSON (NDJSON).
 - **Framing**: UTF-8 NDJSON — one complete JSON object per line, terminated by
   `\n` (`0x0A`). Empty lines are ignored.
 - **Authentication**: Quantick generates a per-run random secret and writes it
-  to a private, owner-readable file whose path is passed via `--secret-file`.
+  to a file whose path is passed via `--secret-file` (permissions below).
   The plugin reads the secret and includes it in its initial `hello` frame.
   Connections with a missing or mismatched secret are closed immediately.
 - **Data honesty**: Prices and quantities are exact decimal values (serialized
@@ -28,7 +28,7 @@ following arguments:
 | --- | --- | --- |
 | `--host <addr>` | Yes | Loopback host address the Quantick host listens on (e.g. `127.0.0.1`). |
 | `--port <u16>` | Yes | Ephemeral TCP port bound by the Quantick host for this plugin session. |
-| `--secret-file <path>` | Yes | Path to the owner-only file containing the per-run authentication secret. |
+| `--secret-file <path>` | Yes | Path to the file containing the per-run authentication secret: owner-only on Unix; on Windows it has the folder's permissions. |
 | `--config <path>` | No | Optional path to the plugin-specific configuration file, when configured. |
 
 ## Manifest Schema (`plugin.toml`, v1)
@@ -68,7 +68,8 @@ asset_families = []
 - `bridged`: `true` if the plugin bridges a local desktop terminal or external
   application.
 - `default_symbols`: Default symbols offered when adding a feed for this plugin
-  (each entry non-empty, no leading or trailing whitespace).
+  (each entry non-empty, no leading or trailing whitespace). With none, the
+  feed starts empty until the trader adds a symbol.
 - `asset_families`: Optional families of dated contracts that are one market,
   as `"PREFIX*"` (defaults to `[]`, each symbol its own market). Symbols of one
   family share drawings and one daily loss limit; an execution plugin may trade
@@ -88,7 +89,8 @@ asset_families = []
   family.
 
   A family must hold one market only: `W*` would join `WIN` and `WDO`, their
-  drawings and their loss limit.
+  drawings and their loss limit. One without `*`, or only `*`, joins nothing;
+  the launch notice says so and the plugin still loads.
 
 ## Message Framing
 
@@ -98,7 +100,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 
 | `type` | Fields | Description |
 | --- | --- | --- |
-| `ping` | `seq: u64` | Liveness check; plugin must reply with `pong` carrying the same `seq`. |
+| `ping` | `seq: u64` | Liveness check; plugin must reply with `pong` carrying the same `seq`, in order: after every frame it sent for earlier commands, before any for later ones. The host drops the tape of a symbol it subscribed again until that `pong`. |
 | `subscribe_tape` | `symbol: String`, `backfill_count?: usize` | Start streaming trades for `symbol`, optionally backfilling up to `backfill_count` recent prints. |
 | `unsubscribe_tape` | `symbol: String` | Stop streaming trades for `symbol`. |
 | `subscribe_book` | `symbol: String`, `depth?: u32` | Start streaming synchronized L2 depth for `symbol`. |
@@ -123,8 +125,8 @@ Every message carries a `"type"` discriminator in `snake_case`.
 | `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Complete L2 order-book image. `timestamp_ms` is on the clock of the symbol's trade prints, never a different one: a print and the book it traded against must share an axis. A venue whose book carries no time stamps it from its newest print carried forward (the Cedro plugin's `book_clock`). |
 | `book_delta` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Incremental L2 book update (`quantity == 0` removes a level). |
 | `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool` | Response slice to `fetch_ohlcv`. |
-| `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool` | Response to `load_older`. |
-| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. |
+| `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool` | Response to `load_older`, in timestamp order. The host drops trades at or after `before_ms` and refuses a page out of order. |
+| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
 | `deal_counter` | `symbol: String`, `timestamp_ms: i64`, `deals: u64` | Venue-reported running session deal counter. |
 | `symbols_list` | `request_id: u64`, `symbols: PluginSymbolInfoWire[]` | Response to `list_symbols`. |
 

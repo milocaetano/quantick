@@ -1,5 +1,6 @@
 //! Smoke tests for each control door on session's order-flow pane.
 use quantick_orderflow::ConfigDoor;
+use quantick_orderflow::config::test_support::{a_switch, flip_a_switch};
 use quantick_session::pane_flow::test_support::pane;
 
 use crate::bubble_pane::BubbleLook;
@@ -8,14 +9,15 @@ use crate::orderflow::OrderflowEngine;
 #[test]
 fn the_config_doors_read_and_write_the_one_config() {
     let mut pane = pane();
-    let shown = !ConfigDoor::config(&pane).show_gaps;
-    assert!(ConfigDoor::edit_config(&mut pane, &mut |config| {
-        config.show_gaps = shown;
-    }));
-    assert_eq!(ConfigDoor::config(&pane).show_gaps, shown);
+    let shown = !a_switch(ConfigDoor::config(&pane));
+    assert!(ConfigDoor::edit_config(&mut pane, &mut flip_a_switch));
+    assert_eq!(a_switch(ConfigDoor::config(&pane)), shown);
     assert_eq!(OrderflowEngine::config(&pane), ConfigDoor::config(&pane));
     assert!(
-        !ConfigDoor::edit_config(&mut pane, &mut |config| config.show_gaps = shown),
+        !ConfigDoor::edit_config(&mut pane, &mut |config| {
+            flip_a_switch(config);
+            flip_a_switch(config);
+        }),
         "a write that changes nothing commits nothing"
     );
     assert!(

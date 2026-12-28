@@ -23,11 +23,6 @@ harness = [
     "quantick-shell-runtime/harness",
     "quantick-ui-model/harness",
 ]
-# Old names, kept for old commands; code names `harness` only.
-quick-range-harness = ["harness"]
-drawing-harness = ["harness"]
-control-harness = ["harness"]
-scenario-harness = ["harness"]
 
 [dependencies]
 quantick-ui-model = { path = "../ui-model" }
@@ -67,8 +62,6 @@ quantick-replay = { path = "../replay" }
 quantick-stores = { path = "../stores" }
 quantick-strategy = { path = "../strategy" }
 rust_decimal = { workspace = true }
-# Bounded non-blocking queues between gateway workers and the application thread.
-crossbeam-channel = { workspace = true }
 # The replay exporter reports progress as NDJSON, the same shape the MT5
 # bridge already speaks — read with the same parser rather than a second,
 # hand-rolled one.
@@ -83,6 +76,8 @@ egui-phosphor = { workspace = true }
 # The recording alert sink, the wall-clock pin and the layouts redirect.
 quantick-shell-runtime = { path = "../shell-runtime", features = ["test-support", "harness"] }
 tokio = { workspace = true }
+# The channels tests build to stand in for gateway workers.
+crossbeam-channel = { workspace = true }
 # Drives the whole app frame by frame: input, the clock, widget lookup by label.
 egui_kittest = { workspace = true }
 # The real broker venue over a scripted bridge, for the lock after an outage.

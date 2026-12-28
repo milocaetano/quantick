@@ -2,6 +2,7 @@
 //! the marks and the trader's place on the market clock.
 
 use super::test_support::{tab, tab_with_history};
+use crate::pane_core::PaneHand;
 use quantick_chart::loading::LoadingTask;
 use quantick_drawings::{ChartPoint, DrawingTool};
 use quantick_engine::bar_registry::BUILTIN_BARS;
@@ -85,6 +86,56 @@ fn a_deal_count_change_recuts_the_bars() {
         2,
         "every 40 deals: 160 and 200"
     );
+}
+
+/// Another timeframe is fitted anew, whatever scale the old bars were read
+/// on; bars rebuilt on the same rule keep his.
+#[test]
+fn only_a_new_bar_spec_fits_the_price_again() {
+    let mut tab = tab_with_history(200);
+    assert!(tab.flow_pane.price_view.set_manual_range(10.0, 20.0));
+    let reason = quantick_strategy::DisarmReason::TimelineReset;
+    tab.recut_pane_with(0, reason, |pane| pane.rebuild_bars());
+    assert_eq!(tab.flow_pane.price_view.manual_range(), Some((10.0, 20.0)));
+
+    tab.flow_pane.model.candles_px = 1_000.0;
+    assert!(!tab.flow_pane.live_frame(false, 600.0).room);
+    assert!(tab.set_pane_bar_spec(0, TICK.of(50)).unwrap());
+    assert!(tab.flow_pane.price_view.is_auto());
+    assert!(
+        tab.flow_pane.live_frame(false, 600.0).room,
+        "four bars leave room for history"
+    );
+}
+
+/// On a rule so long that its one bar is still forming, history that comes is
+/// fitted with a menu open, once his hand is off the pane.
+#[test]
+fn a_new_bar_spec_fits_the_history_that_comes_later() {
+    let mut tab = tab_with_history(200);
+    let mut older = tab.flow_pane.series_read().closed_bars();
+    for bar in &mut older {
+        bar.open_time -= 1_000_000;
+    }
+    assert!(tab.set_pane_bar_spec(0, TICK.of(500)).unwrap());
+    let pane = &mut tab.flow_pane;
+    let newest = older.last().cloned();
+    let (few, wide) = ((99.0, 101.0), (0.0, 900.0));
+    let menu = |held| PaneHand {
+        held,
+        busy: true,
+        now: 1.0,
+    };
+    pane.take_hand(menu(false));
+    let frame = pane.live_frame(false, 600.0);
+    pane.price_view.follow(newest.as_ref(), few, frame);
+    assert!(pane.install_history_prefix(older));
+    for (held, fitted) in [(true, few), (false, wide)] {
+        pane.take_hand(menu(held));
+        let frame = pane.live_frame(false, 600.0);
+        pane.price_view.follow(newest.as_ref(), wide, frame);
+        assert_eq!(pane.price_view.resolve(few), fitted, "held: {held}");
+    }
 }
 
 #[test]

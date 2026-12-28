@@ -48,8 +48,6 @@ pub struct OrderflowRenderStyle {
     pub heat_opacity: f32,
     /// Minimum on-screen band height after price projection.
     pub min_cell_height: f32,
-    /// Strength of the soft edge laid behind each heat cell.
-    pub edge_glow: f32,
     /// Every user-owned bubble choice, straight from the settings panel.
     pub bubbles: BubbleStyle,
     pub live_lane: LiveLaneStyle,
@@ -96,9 +94,6 @@ impl Default for OrderflowRenderStyle {
             palette: None,
             heat_opacity: 1.0,
             min_cell_height: 1.5,
-            // Off by default: the per-cell glow doubles the heatmap's quad count,
-            // which is the single biggest render cost on a dense book.
-            edge_glow: 0.0,
             bubbles: BubbleStyle::default(),
             live_lane: LiveLaneStyle::default(),
             dot_sizing: None,
@@ -179,7 +174,6 @@ impl OrderflowRenderStyle {
         let mut style = self.clone();
         style.heat_opacity = finite_clamp(style.heat_opacity, 0.0, 1.0, 1.0);
         style.min_cell_height = finite_clamp(style.min_cell_height, 0.5, 12.0, 1.5);
-        style.edge_glow = finite_clamp(style.edge_glow, 0.0, 1.0, 0.18);
         style.bubbles.sanitize();
         style.live_lane.sanitize();
         style

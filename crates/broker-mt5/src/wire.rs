@@ -161,6 +161,9 @@ pub struct AccountLine {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PositionLine {
     pub ticket: u64,
+    /// What its deals name, when a fill that turned it changed the ticket.
+    #[serde(default)]
+    pub identifier: Option<u64>,
     #[serde(default, deserialize_with = "text")]
     pub side: String,
     #[serde(default, deserialize_with = "text")]

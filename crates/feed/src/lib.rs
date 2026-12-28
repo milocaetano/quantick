@@ -28,6 +28,7 @@ mod binance_history_tests;
 pub mod clock;
 pub mod continuity;
 pub mod day_reference;
+pub mod frame_hang;
 pub mod hooks;
 pub mod hyperliquid;
 mod idle_timeout;
@@ -41,6 +42,7 @@ pub mod rates;
 pub mod replay;
 pub mod replay_desk;
 pub mod replay_download;
+mod run_files;
 #[cfg(test)]
 #[path = "scratch_tests.rs"]
 mod scratch;
@@ -77,7 +79,9 @@ pub enum FeedCommand {
     LoadOlder { count: usize },
     /// The chart this fresh feed now serves already holds prints up to the seam:
     /// a feed that can refill a reconnect hole starts from there instead of
-    /// from an empty chart. Ignored by feeds that cannot.
+    /// from an empty chart, Binance and plugins page older from the chart's
+    /// oldest print, not from their own opening, and Hyperliquid opens on its
+    /// first real batch, however late. A recording ignores it.
     ResumeAfter(ResumeSeam),
     /// Enable or disable synchronized order-book capture.
     SetBookCapture {

@@ -615,16 +615,6 @@ pub fn book_headline(status: &quantick_orderflow::engine::CaptureStatus) -> Stri
     label.split(" · ").next().unwrap_or_default().to_owned()
 }
 
-/// The panel section that configures a layer. The strip reads the same book the
-/// depth map draws, so one section configures both.
-#[must_use]
-pub fn layer_section(layer: ChartLayer) -> PanelSection {
-    match layer {
-        ChartLayer::Bubbles | ChartLayer::TapeBubbles => PanelSection::Bubbles,
-        _ => PanelSection::L2,
-    }
-}
-
 /// The widths a flow pane's band has to fit. An absent item is zero.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct HeaderWidths {

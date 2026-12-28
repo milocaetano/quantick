@@ -18,7 +18,7 @@ use quantick_control::{
 };
 
 use quantick_indicators::javascript::{JsError, JsScript, fix};
-use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, ScriptRuntime, is_javascript};
+use quantick_indicators::script_runtime::{ScriptRuntime, is_javascript, not_javascript};
 
 use schemars::JsonSchema;
 
@@ -174,7 +174,7 @@ pub fn declared_inputs(
     name: &str,
 ) -> Result<Vec<String>, ControlError> {
     if !is_javascript(name) {
-        return Err(ControlError::invalid_request(NOT_JAVASCRIPT));
+        return Err(ControlError::invalid_request(not_javascript(name)));
     }
     let runtime =
         runtime.ok_or_else(|| ControlError::invalid_request("this window runs no JavaScript"))?;

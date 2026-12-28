@@ -71,7 +71,7 @@ fn hiding_the_flow_pane_closes_the_popup() {
         click_at(&mut h, help.center());
         assert!(told(&mut h) && open(&h), "home {home}: open");
         if home {
-            home_tab::show_home(h.state_mut().as_window()).unwrap();
+            home_tab::show_home(h.state_mut().as_window());
         } else {
             h.state_mut()
                 .active_tab_mut()
@@ -80,7 +80,7 @@ fn hiding_the_flow_pane_closes_the_popup() {
         assert!(!told(&mut h), "home {home}: gone with its pane");
         assert!(!open(&h), "home {home}: reads closed");
         if home {
-            home_tab::leave_home(h.state_mut().as_window()).unwrap();
+            home_tab::leave_home(h.state_mut().as_window());
         } else {
             (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
         }

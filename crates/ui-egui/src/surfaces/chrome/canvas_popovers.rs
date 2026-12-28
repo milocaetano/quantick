@@ -8,11 +8,7 @@ use quantick_workspace::canvas::LayoutMarks;
 #[derive(Default)]
 pub(crate) struct CanvasPopoversView;
 pub(crate) use CanvasPopoversView as View;
-impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "canvas_popovers"
-    }
-}
+impl crate::surfaces::View<Model> for View {}
 pub(crate) fn effects(effects: Effects) -> crate::surfaces::SurfaceResponse {
     crate::surfaces::SurfaceResponse {
         model_effects: vec![quantick_ui_model::HostEffect::CanvasPopovers(effects)],

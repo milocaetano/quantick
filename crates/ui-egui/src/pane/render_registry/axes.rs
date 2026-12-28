@@ -18,14 +18,7 @@ use quantick_chart::pointer_compass as compass_scene;
 use quantick_chart::time_marks::{self, BarAt, TimeMark};
 use quantick_engine::civil::TzOffset;
 pub(super) const PACKAGE: Package = Package {
-    layers: &[
-        quantick_layers::ChartLayer::Grid,
-        quantick_layers::ChartLayer::TimeGrid,
-        quantick_layers::ChartLayer::LastPrice,
-        quantick_layers::ChartLayer::Crosshair,
-        quantick_layers::ChartLayer::PointerPrice,
-        quantick_layers::ChartLayer::PointerTime,
-    ],
+    layers: &[],
     contributions: &[
         Contribution::Grid(grid),
         Contribution::LastPrice(last_price),

@@ -524,6 +524,7 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
         | SessionEditError::Io(_) => codes::CAPABILITY_UNAVAILABLE,
         SessionEditError::DayNotInSession(_)
         | SessionEditError::EmptyScope(_)
+        | SessionEditError::IncompleteScan(..)
         | SessionEditError::InvalidKey(_)
         | SessionEditError::TradeNotFound(..)
         | SessionEditError::InvalidTag(_)
@@ -535,6 +536,9 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
         }
         SessionEditError::EmptyScope(_) => {
             "send a day or tag the Trades ledger shows under that origin"
+        }
+        SessionEditError::IncompleteScan(..) => {
+            "check the trades folder's permissions and files, then retry"
         }
         SessionEditError::LiveSession(_) => {
             "a tab is still journaling to this session; it can be deleted once that tab moves to another feed, replay or symbol"

@@ -11,6 +11,9 @@
 //!   `quantick_engine::Bar`, `quantick_orderbook::DepthEvent`, and
 //!   `quantick_sources::feed_event::FeedEvent`, with deal counter readings
 //!   derived from the prints' `deal_count` ([`crate::deal_tally`]).
+//! - A symbol subscribed again hears nothing the plugin sent for the earlier
+//!   subscription: a `ping` goes out ahead of the new `subscribe_tape`, and the
+//!   symbol's tape is dropped until its `pong`.
 //! - A late subscriber to a symbol already streaming hears the tape delivered so far
 //!   ([`crate::tape_cache`]).
 //! - A subscriber too slow for its prints is told the gap ([`crate::tape_out`]).
@@ -289,6 +292,9 @@ struct HubActor {
     symbol_caps: BTreeMap<String, FeedCapabilities>,
     subscribers: BTreeMap<u64, SubscriberState>,
     tape_refcounts: BTreeMap<String, usize>,
+    /// Every symbol whose tape was unsubscribed once; while it is subscribed
+    /// again, the `ping` whose `pong` ends what the plugin sent before.
+    ended_tapes: BTreeMap<String, Option<u64>>,
     book_refcounts: BTreeMap<String, usize>,
     cached_books: BTreeMap<String, CachedBook>,
     trade_agg_ids: BTreeMap<String, u64>,
@@ -298,8 +304,13 @@ struct HubActor {
     last_trade_side: BTreeMap<String, Side>,
     book_sequences: BTreeMap<String, u64>,
     symbol_tick_sizes: BTreeMap<String, Decimal>,
+    /// The last price each symbol's quote states, for tabs that join too;
+    /// `None` once a live print answered it.
+    venue_last: BTreeMap<String, Option<(Decimal, i64)>>,
     pending_ohlcv: BTreeMap<u64, (u64, i64)>,
-    pending_load_older: BTreeMap<u64, u64>,
+    /// The subscriber each request is for and the market time its page must be
+    /// older than.
+    pending_load_older: BTreeMap<u64, (u64, i64)>,
     next_request_id: u64,
     ever_had_subscriber: bool,
 }
@@ -343,6 +354,7 @@ impl PluginSessionHub {
             symbol_caps: BTreeMap::new(),
             subscribers: BTreeMap::new(),
             tape_refcounts: BTreeMap::new(),
+            ended_tapes: BTreeMap::new(),
             book_refcounts: BTreeMap::new(),
             cached_books: BTreeMap::new(),
             trade_agg_ids: BTreeMap::new(),
@@ -352,6 +364,7 @@ impl PluginSessionHub {
             last_trade_side: BTreeMap::new(),
             book_sequences: BTreeMap::new(),
             symbol_tick_sizes: BTreeMap::new(),
+            venue_last: BTreeMap::new(),
             pending_ohlcv: BTreeMap::new(),
             pending_load_older: BTreeMap::new(),
             next_request_id: 1,
@@ -524,6 +537,12 @@ impl HubActor {
                 let count = self.tape_refcounts.entry(symbol.clone()).or_insert(0);
                 *count += 1;
                 if *count == 1 {
+                    self.venue_last.remove(&symbol);
+                    if self.ended_tapes.contains_key(&symbol) {
+                        let seq = self.allocate_request_id();
+                        self.ended_tapes.insert(symbol.clone(), Some(seq));
+                        let _ = self.writer.send(&HostToPluginMsg::Ping { seq }).await;
+                    }
                     let _ = self
                         .writer
                         .send(&HostToPluginMsg::SubscribeTape {
@@ -537,6 +556,9 @@ impl HubActor {
                 ) {
                     for event in replay.events {
                         sub.tape.send(&symbol, event);
+                    }
+                    if let Some(&Some((price, at_ms))) = self.venue_last.get(&symbol) {
+                        sub.tape.pass(FeedEvent::VenueLast { price, at_ms });
                     }
                     if replay.connected {
                         let _ = sub.notices_tx.try_send(PluginNotice::Connected);
@@ -553,7 +575,8 @@ impl HubActor {
                     return true;
                 };
                 self.pending_ohlcv.retain(|_, (owner, _)| *owner != sub_id);
-                self.pending_load_older.retain(|_, owner| *owner != sub_id);
+                self.pending_load_older
+                    .retain(|_, (owner, _)| *owner != sub_id);
 
                 if sub.book_enabled {
                     self.decrement_book_refcount(&sub.symbol).await;
@@ -690,7 +713,8 @@ impl HubActor {
                     return;
                 };
                 let request_id = self.allocate_request_id();
-                self.pending_load_older.insert(request_id, sub_id);
+                self.pending_load_older
+                    .insert(request_id, (sub_id, before_ms));
                 if self
                     .writer
                     .send(&HostToPluginMsg::LoadOlder {
@@ -724,11 +748,17 @@ impl HubActor {
     }
 
     fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
+        if tape_symbol(&msg)
+            .is_some_and(|symbol| matches!(self.ended_tapes.get(symbol), Some(Some(_))))
+        {
+            return;
+        }
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
                 let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
                 self.tape_cache.live(&symbol, &converted);
                 if let Some(trade) = converted.pop() {
+                    self.answer_venue_last(&symbol);
                     self.deliver_prints(&symbol, reading, || FeedEvent::Live(trade.clone()));
                 }
             }
@@ -738,6 +768,7 @@ impl HubActor {
                 }
                 let (reading, converted) = self.convert_prints(&symbol, &trades);
                 self.tape_cache.live(&symbol, &converted);
+                self.answer_venue_last(&symbol);
                 self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
             }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
@@ -879,7 +910,16 @@ impl HubActor {
                 trades,
                 ..
             } => {
-                if let Some(sub_id) = self.pending_load_older.remove(&request_id) {
+                if let Some((sub_id, before_ms)) = self.pending_load_older.remove(&request_id) {
+                    let trades = self.older_only(&symbol, trades, before_ms);
+                    if let Some(first) = trades.first() {
+                        // A page still owed to this tab goes in front of this one.
+                        for (owner, before_ms) in self.pending_load_older.values_mut() {
+                            if *owner == sub_id {
+                                *before_ms = first.timestamp_ms.min(*before_ms);
+                            }
+                        }
+                    }
                     let mut local_prev_price: Option<Decimal> = None;
                     let mut local_prev_side: Option<Side> = None;
                     let converted: Vec<Trade> = trades
@@ -953,9 +993,11 @@ impl HubActor {
                 symbol,
                 timestamp_ms,
                 prev_close,
+                last,
                 tick_size,
                 ..
             } => {
+                self.state_venue_last(&symbol, last, timestamp_ms);
                 if let Some(tick) = tick_size
                     && tick > Decimal::ZERO
                 {
@@ -984,9 +1026,12 @@ impl HubActor {
                     }
                 }
             }
-            PluginToHostMsg::Hello { .. }
-            | PluginToHostMsg::Pong { .. }
-            | PluginToHostMsg::SymbolsList { .. } => {}
+            PluginToHostMsg::Pong { seq } => {
+                for awaited in self.ended_tapes.values_mut() {
+                    awaited.take_if(|awaited| *awaited == seq);
+                }
+            }
+            PluginToHostMsg::Hello { .. } | PluginToHostMsg::SymbolsList { .. } => {}
             PluginToHostMsg::ExecAccount { .. }
             | PluginToHostMsg::ExecLink { .. }
             | PluginToHostMsg::ExecStatus { .. }
@@ -1000,11 +1045,34 @@ impl HubActor {
         }
     }
 
+    /// Tell `symbol`'s tabs the last price its quote states, until a live
+    /// print answers it: one event a quote would crowd the prints.
+    fn state_venue_last(&mut self, symbol: &str, last: Option<Decimal>, at_ms: i64) {
+        let Some(price) = last.filter(|price| *price > Decimal::ZERO && at_ms > 0) else {
+            return;
+        };
+        if self.venue_last.get(symbol) == Some(&None) {
+            return;
+        }
+        (self.venue_last).insert(symbol.to_owned(), Some((price, at_ms)));
+        for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
+            sub.tape.pass(FeedEvent::VenueLast { price, at_ms });
+        }
+    }
+
+    fn answer_venue_last(&mut self, symbol: &str) {
+        match self.venue_last.get_mut(symbol) {
+            Some(last) => *last = None,
+            None => _ = self.venue_last.insert(symbol.to_owned(), None),
+        }
+    }
+
     async fn decrement_tape_refcount(&mut self, symbol: &str) {
         if let Some(count) = self.tape_refcounts.get_mut(symbol) {
             *count = count.saturating_sub(1);
             if *count == 0 {
                 self.tape_refcounts.remove(symbol);
+                self.ended_tapes.insert(symbol.to_string(), None);
                 self.tape_cache.forget(symbol);
                 let _ = self
                     .writer
@@ -1050,7 +1118,7 @@ impl HubActor {
                 });
             }
         }
-        for (_req_id, sub_id) in std::mem::take(&mut self.pending_load_older) {
+        for (_req_id, (sub_id, _)) in std::mem::take(&mut self.pending_load_older) {
             if let Some(sub) = self.subscribers.get(&sub_id) {
                 sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
             }
@@ -1116,6 +1184,30 @@ impl HubActor {
         trade
     }
 
+    /// The prints of an older page that are older than `before_ms`: the chart
+    /// holds the rest. A page out of time order has no place in front of the
+    /// chart and is refused whole.
+    fn older_only(
+        &self,
+        symbol: &str,
+        mut trades: Vec<PluginTradeWire>,
+        before_ms: i64,
+    ) -> Vec<PluginTradeWire> {
+        let sent = trades.len();
+        let ordered = trades.is_sorted_by_key(|trade| trade.timestamp_ms);
+        trades.truncate(if ordered {
+            trades.partition_point(|trade| trade.timestamp_ms < before_ms)
+        } else {
+            0
+        });
+        let dropped = sent - trades.len();
+        if dropped > 0 {
+            warn!(plugin_id = %self.plugin_id, symbol, before_ms, dropped, ordered,
+                "older page overlaps the chart or is out of order; prints dropped");
+        }
+        trades
+    }
+
     fn convert_historical_trade(
         &mut self,
         symbol: &str,
@@ -1157,6 +1249,24 @@ impl HubActor {
             *entry = entry.saturating_add(1);
             *entry
         }
+    }
+}
+
+/// The symbol of a message that belongs to one tape subscription, the word that
+/// its backfill is whole and the link live included.
+fn tape_symbol(msg: &PluginToHostMsg) -> Option<&str> {
+    match msg {
+        PluginToHostMsg::Trade { symbol, .. }
+        | PluginToHostMsg::TradesBatch { symbol, .. }
+        | PluginToHostMsg::TapeBackfill { symbol, .. }
+        | PluginToHostMsg::TapeGap { symbol, .. }
+        | PluginToHostMsg::DealCounter { symbol, .. }
+        | PluginToHostMsg::Notice {
+            level: PluginNoticeLevel::Connected,
+            symbol: Some(symbol),
+            ..
+        } => Some(symbol),
+        _ => None,
     }
 }
 

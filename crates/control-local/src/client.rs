@@ -22,9 +22,7 @@ use quantick_control::{
     descriptor::InstanceDescriptor,
     envelope::{RequestEnvelope, ResponseEnvelope},
     error::{ControlError, codes},
-    handshake::{
-        CURRENT_PROTOCOL_VERSION, HandshakeRequest, HandshakeResponse, ProtocolVersionRange,
-    },
+    handshake::{HandshakeRequest, HandshakeResponse, ProtocolVersionRange},
     id::{CapabilityId, IdempotencyKey, InstanceId, PermissionId, ProfileId, RequestId},
     limits::{CONTROL_HANDSHAKE_TIMEOUT_MS, CONTROL_REQUEST_ID_MAX_BYTES},
 };
@@ -144,9 +142,7 @@ impl LocalClient {
         // not speak and the range check would be vacuous. An instance that
         // advertises no common version is refused before the handshake, with
         // the same code the gateway would answer.
-        let own_versions =
-            ProtocolVersionRange::new(CURRENT_PROTOCOL_VERSION, CURRENT_PROTOCOL_VERSION)
-                .invariant("the current protocol range is valid");
+        let own_versions = ProtocolVersionRange::CURRENT;
         if descriptor
             .protocol_versions
             .negotiate(own_versions)

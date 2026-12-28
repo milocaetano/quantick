@@ -74,6 +74,28 @@ impl From<SettingsSection> for PanelSection {
     }
 }
 
+/// One tab's panel and its asset's folds, whether or not anything painted them.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TabSettingsSnapshot {
+    pub tab_id: WireU64,
+    /// The asset whose sections these are.
+    pub asset: String,
+    pub open: bool,
+    pub l2_open: bool,
+    pub bubbles_open: bool,
+    /// The flow pane paints lit now: the lights are saved on and the theme
+    /// authors a lit surface (Light).
+    #[serde(default)]
+    pub lights_on: bool,
+    /// The lights as saved with the tab, whatever the theme paints.
+    #[serde(default)]
+    pub lights_saved: bool,
+    /// The help popup, what each mark means, is open; hiding the flow pane
+    /// closes it.
+    #[serde(default)]
+    pub help_open: bool,
+}
+
 crate::define_capability! {
     call;
     pub const OPEN_CAPABILITY_ID: &str = "orderflow.settings.open";
@@ -89,23 +111,8 @@ crate::define_capability! {
     /// The panel after a call, whichever one it was.
     #[derive(Eq)]
     struct SettingsResult {
-        pub tab_id: WireU64,
-        /// The asset whose sections these are.
-        pub asset: String,
-        pub open: bool,
-        pub l2_open: bool,
-        pub bubbles_open: bool,
-        /// The flow pane paints lit now: the lights are saved on and the theme
-        /// authors a lit surface (Light).
-        #[serde(default)]
-        pub lights_on: bool,
-        /// The lights as saved with the tab, whatever the theme paints.
-        #[serde(default)]
-        pub lights_saved: bool,
-        /// The help popup, what each mark means, is open; hiding the flow pane
-        /// closes it.
-        #[serde(default)]
-        pub help_open: bool,
+        #[serde(flatten)]
+        pub panel: TabSettingsSnapshot,
         pub changed: bool,
     },
     spec: OPEN = {

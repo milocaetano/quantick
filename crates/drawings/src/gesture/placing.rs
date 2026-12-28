@@ -60,8 +60,6 @@ impl PlacementCompletion {
 #[derive(Default)]
 pub struct PlacementOutcome {
     pub tool_armed: bool,
-    // Inactive placement leaves the pane's existing hover alone.
-    pub hover_position: Option<Option<Px>>,
     pub completion: PlacementCompletion,
     pub cursor: Option<GestureCursor>,
     /// Why the band under the pointer refuses an anchor, for the hover text.
@@ -111,7 +109,6 @@ impl PaneGestures {
         let surface = frame.surface;
         let mut outcome = PlacementOutcome {
             tool_armed: true,
-            hover_position: Some(frame.hover),
             ..PlacementOutcome::default()
         };
         self.preview_placement(

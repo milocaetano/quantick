@@ -172,6 +172,7 @@ class WorkflowPolicy(unittest.TestCase):
                      "crates=$(cargo run -q -p quantick-guards -- --wasm-crates)\n"
                      "          cargo check --target wasm32-unknown-unknown $crates\n",
                      "cargo test --target wasm32-wasip1 -p quantick-engine --test '*'\n",
+                     "        run: cargo test -p quantick-trading-lock\n",
                      "        run: cargo check --manifest-path fuzz/Cargo.toml --target-dir target/fuzz\n",
                      "        run: python3 tools/ci/run_job_tests.py\n"):
             with self.subTest(step=step):
@@ -236,14 +237,6 @@ class WorkflowPolicy(unittest.TestCase):
             for path in (ROOT / "crates" / crate).rglob("*.rs"):
                 with self.subTest(path=path.name):
                     self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bnot\(\s*feature\b")
-
-    def test_no_gate_names_an_old_harness_feature(self):
-        # `--features harness` does not turn the old names on, so code behind
-        # one would be missing from the capture binary without an error.
-        old = re.compile(r'feature\s*=\s*"(?:quick-range|drawing|control|scenario)-harness"')
-        for path in (ROOT / "crates").rglob("*.rs"):
-            with self.subTest(path=path.name):
-                self.assertNotRegex(path.read_text(encoding="utf-8"), old)
 
     def test_no_network_fetch_holds_the_rust_jobs(self):
         self.assertNotIn("pipx", JOB_BODIES["gate"])

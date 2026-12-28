@@ -112,12 +112,20 @@ pub fn closes(title: &str, k: i64) -> String {
     )
 }
 
+/// [`closes`], throwing on a bar that closes above `limit`.
+#[must_use]
+pub fn closes_up_to(title: &str, k: i64, limit: i64) -> String {
+    let source = closes(title, k);
+    format!("{source}if (close[0] > {limit}) throw new Error(\"too high\");\n")
+}
+
 const CLOSES_PLOT: &str = "plot(close[0] * k, \"close\");";
 
-/// A source of [`closes`], read back.
+/// A source of [`closes`] or [`closes_up_to`], read back.
 struct Closes {
     title: String,
     k: i64,
+    limit: f64,
 }
 
 impl Closes {
@@ -130,6 +138,8 @@ impl Closes {
         Some(Self {
             title: between("indicator(\"", "\"")?.to_owned(),
             k: between("input.int(\"k\", ", ")")?.parse().ok()?,
+            limit: between("if (close[0] > ", ")")
+                .map_or(Some(f64::INFINITY), |n| n.parse().ok())?,
         })
     }
 }
@@ -145,6 +155,13 @@ impl Script for Closes {
             }));
         }
         let k = input["inputs"]["k"].as_f64().unwrap_or(f64::NAN);
+        let mut rows = input["bars"].as_array().into_iter().flatten();
+        if rows.any(|row| bar_of(row).is_some_and(|bar| bar.close > self.limit)) {
+            return Err(ScriptFault::Thrown {
+                message: "too high".to_owned(),
+                lines: vec![5],
+            });
+        }
         let results: Vec<Value> = (input["bars"].as_array().into_iter().flatten())
             .map(|row| {
                 let close = bar_of(row).map_or(f64::NAN, |bar| bar.close);

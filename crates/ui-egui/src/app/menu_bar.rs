@@ -11,15 +11,16 @@ use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, 
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
 use quantick_control::error::ControlError;
+use quantick_control_handlers::settings::SETTINGS_OPEN_CAPABILITY_ID;
 use quantick_control_wire::layers::layer_call;
 use quantick_control_wire::market_palette::show_palette;
-use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::hand_calls::{
-    Hand as _, desk_act, toast_refusal, toggle_context_charts, window_act, workspace_row,
+    Hand as _, toast_refusal, toggle_context_charts, window_act, workspace_row,
 };
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
@@ -44,9 +45,9 @@ const REPLAY_SHORTCUT: egui::KeyboardShortcut =
 ///
 /// The keys are listed; which preset each one reaches is not. A preset added
 /// to `LAYOUT_PRESETS` gets its shortcut from its position without this array
-/// or its dispatch being edited — the same rule the picker and the View menu
-/// follow. Nine is what a number row has; `MAX_CANVAS_PANES` keeps the
-/// registry far below that.
+/// or its dispatch being edited — the same rule the picker and
+/// `window menu > Workspace > Layout` follow. Nine is what a number row has;
+/// `MAX_CANVAS_PANES` keeps the registry far below that.
 const LAYOUT_PRESET_KEYS: [egui::Key; 9] = [
     egui::Key::Num1,
     egui::Key::Num2,
@@ -262,9 +263,8 @@ impl QuantickApp {
         let layout = self.active_tab().canvas.layout;
         let context_column = layout.shows_time() && layout.shows_flow();
         let chart_shown = !self.chrome.title_bar.surface.is_home();
-        let asking = self.chrome.window_menu.tab_workspace.asking();
-        let prompt = asking.then_some(&mut self.surfaces);
-        commands::read_shortcuts(ctx, prompt, context_column, chart_shown, &mut commands);
+        let asking = super::native_windows::question_up(self);
+        commands::read_shortcuts(ctx, asking, context_column, chart_shown, &mut commands);
         for command in commands.drain(..) {
             apply_menu_command_on(self, ctx, command);
         }
@@ -395,7 +395,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
     use quantick_session::window_act::WindowAct::Open;
     let help = |id: &&str| quantick_ui_model::chrome_menu_bar::HELP_PAGES.contains(id);
     if matches!(&ask, MenuCommand::Window(Open(id)) if help(id))
-        || matches!(ask, MenuCommand::Desk(DeskAct::OpenSettings(_)))
+        || matches!(&ask, MenuCommand::Invoke(call) if call.id == SETTINGS_OPEN_CAPABILITY_ID)
     {
         app.chrome.window_menu.windows_viewport = Some(viewport);
     }
@@ -432,7 +432,6 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             window.take_mark(None);
             None
         }
-        MenuCommand::Desk(act) => desk_act(window, act).err(),
         MenuCommand::OpenRecentDesk(path) => {
             (window.workspace_bundle_adapter()).import_workspace_from(&path);
             None

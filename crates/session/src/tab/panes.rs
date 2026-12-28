@@ -805,13 +805,13 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Put this tab's canvas back the way a saved workspace recorded it: the
-    /// layout, the divider, the focused pane, and the interval the time pane
-    /// opens on.
+    /// layout, the divider, the focused pane, and the bar rule each context
+    /// pane opens on.
     ///
     /// One method rather than four public fields, because the order matters
-    /// and only the tab knows it. The opening interval has to be set *before*
+    /// and only the tab knows it. The opening rules have to be set *before*
     /// [`Self::set_layout`] arms the time pane, or the pane is built on the
-    /// header default and the saved interval lands one frame too late. The
+    /// header default and the saved rule lands one frame too late. The
     /// focus is applied *after*, because `set_layout` moves it to whatever the
     /// switch reveals — right for a menu click, wrong for a restore, where the
     /// saved focus is the answer.
@@ -824,10 +824,10 @@ impl<S: TabShell> Tab<S> {
         split_fraction: Option<f32>,
         collapse: CanvasCollapseRestore<'_>,
         focus: Option<PaneSide>,
-        context_intervals_ms: &[i64],
+        context_bars: &[quantick_chart::state::BarConfiguration],
         legends: LegendFold,
     ) {
-        self.canvas.open_context_on(context_intervals_ms);
+        self.canvas.open_context_on(context_bars);
         self.set_layout(layout);
         // *After* `set_layout`, for the reason the focus below is: a switch
         // opens the column it just revealed, which is right for a menu click
@@ -894,10 +894,14 @@ impl<S: TabShell> Tab<S> {
         }
     }
 
-    /// Re-cut the pane at `index` on `spec`, as every spec change does.
+    /// Re-cut the pane at `index` on `spec`, as every spec change does, and
+    /// fit the price to the new bars: the old scale may not hold them.
     fn recut_on_spec(&mut self, index: PaneIndex, spec: quantick_chart::state::BarConfiguration) {
         let reason = quantick_strategy::DisarmReason::BarSpecChanged;
-        self.recut_pane_with(index, reason, |pane| pane.set_spec(spec));
+        self.recut_pane_with(index, reason, |pane| {
+            pane.set_spec(spec);
+            pane.price_view.fit_new_rule();
+        });
     }
 
     /// Apply one complete rule through the shared selector-and-recut path

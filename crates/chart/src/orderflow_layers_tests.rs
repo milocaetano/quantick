@@ -1,4 +1,5 @@
 use super::*;
+use quantick_layers::LayerSource;
 
 #[test]
 fn the_lines_draw_exactly_when_the_layer_reads_back_drawn() {
@@ -21,19 +22,19 @@ fn the_lines_draw_exactly_when_the_layer_reads_back_drawn() {
 }
 
 use OrderflowSwitch as S;
-const SWITCHES: [OrderflowSwitch; 11] = [
-    S::Tape,
-    S::TapeDepth,
-    S::TapeBubbles,
-    S::Depth,
-    S::Bubbles,
-    S::Marks,
-    S::Gaps,
-    S::OverlapMerge,
-    S::TapeOnly,
-    S::NativeTape,
-    S::BboLines,
-];
+
+/// The switch of every order-flow layer, each layer with one of its own.
+fn switches() -> Vec<OrderflowSwitch> {
+    let mut switches = Vec::new();
+    for layer in ChartLayer::ALL {
+        if let LayerSource::Orderflow(switch) = layer.0.source {
+            assert!(!switches.contains(&switch), "{} shares one", layer.id());
+            switches.push(switch);
+        }
+    }
+    assert!(!switches.is_empty());
+    switches
+}
 
 fn captured() -> HeatmapConfig {
     HeatmapConfig {
@@ -44,14 +45,15 @@ fn captured() -> HeatmapConfig {
 
 #[test]
 fn every_switch_reads_back_what_it_writes_and_nothing_else() {
-    for switch in SWITCHES {
+    let switches = switches();
+    for &switch in &switches {
         for on in [false, true] {
             let mut config = captured();
             write_switch(&mut config, switch, !on);
             let before = config.clone();
             write_switch(&mut config, switch, on);
             assert_eq!(switch_on(&config, switch), on, "{switch:?} written {on}");
-            for other in SWITCHES.into_iter().filter(|other| *other != switch) {
+            for &other in switches.iter().filter(|other| **other != switch) {
                 assert_eq!(
                     switch_on(&config, other),
                     switch_on(&before, other),

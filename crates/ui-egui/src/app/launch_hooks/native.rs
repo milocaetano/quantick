@@ -98,7 +98,6 @@ impl launch_scenario::Desk for Desk<'_> {
             | Op::Budget(_)
             | Op::Starve(_)
             | Op::Native(_)
-            | Op::CollapseLegend
             | Op::Layout(_)
             | Op::FoldContext(_)
             | Op::Toast(_) => {}

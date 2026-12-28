@@ -6,16 +6,17 @@ use super::frame_tail::TailOutcome;
 use super::paper_panel_effects::paper_panel_steps;
 use super::paper_panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use super::{GatewayPort as _, QuantickApp, resolve_drawing_response};
-use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
+use quantick_session::close_queue::CloseAnswer;
 use quantick_session::window_act::WindowAct;
 use quantick_shell_runtime::frame_upkeep::{HandJournal, record_hand_event, settle_auto_rolls};
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
+use quantick_ui_model::replay_browser::Effects;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::tool_rail::Effect;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
@@ -72,13 +73,15 @@ pub(super) fn maintain_workspace(app: &mut QuantickApp, ctx: &egui::Context) {
 
 /// Rail shortcuts (Esc, 1, 2) and the drawing keys.
 pub(super) fn handle_market_keys(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
+    let asking = super::native_windows::question_up(app);
     let surfaces = &mut app.surfaces;
     let mut chrome = app.drawings.with(&mut surfaces.drawing_chrome);
-    // The close or switch prompt, painted later this frame, answers Esc and Enter alone.
-    if app.chrome.window_menu.tab_workspace.asking() {
+    // The question, painted later this frame, gets every key.
+    if asking {
         return chrome.observe_paste_keys(ctx);
     }
-    surfaces.toolrail.handle_keys(ctx);
+    let is_new = |key| super::menu_bar::order_keys::is_new_press(ctx, key);
+    surfaces.toolrail.handle_keys(ctx, is_new);
     let alerts_open = surfaces.alerts.is_open();
     let effects = chrome.handle_drawing_keys(
         &mut DrawingAccess::new(&mut app.runtime.tabs),
@@ -174,12 +177,11 @@ fn alert_invokes(app: &mut QuantickApp, invokes: Vec<quantick_control_wire::comm
 /// What the replay browser asked for. A folder the trader just pointed it
 /// at is written down on the frame they pointed it, not at exit: "it
 /// forgot my folder again" must not be one crash away. The same for the
-/// tick that decides whether yesterday is on the chart: the browser owns
-/// the setting, so there is one place to pick the change up. A transport
-/// act runs its call as the trader's hand; opening a file has none.
+/// tick that decides whether yesterday is on the chart. A transport act
+/// runs its call as the trader's hand; opening a file has none.
 pub(super) fn settle_replay_browser(
     app: &mut QuantickApp,
-    action: Option<crate::replay_view::ReplayAction>,
+    (action, asked): (Option<crate::replay_view::ReplayAction>, Effects),
 ) {
     use crate::replay_view::ReplayAction::{Close, Control, Open};
     match action {
@@ -194,12 +196,10 @@ pub(super) fn settle_replay_browser(
         }
         None => {}
     }
-    let browser = &mut app.surfaces.replay_browser;
-    if let Some(pick) = browser.take_folder_change() {
+    if let Some(pick) = asked.folder_change {
         app.commit_desk(DeskWrite::ReplayFolder(pick));
     }
-    let browser = &mut app.surfaces.replay_browser;
-    if let Some(enabled) = browser.take_day_before_change() {
+    if let Some(enabled) = asked.day_before_change {
         app.commit_desk(DeskWrite::ReplayDayBefore(enabled));
     }
 }
@@ -210,28 +210,24 @@ pub(super) fn settle_replay_browser(
 /// clicked this frame is on disk this frame: rebuilding the pinned rail
 /// after a crash is not a thing anyone should have to do twice.
 pub(super) fn settle_drawing_rail(app: &mut QuantickApp, response: SurfaceResponse) {
-    let tab = app.runtime.active_tab_mut();
-    let drawings = &mut tab.pane_mut(tab.focused_side()).drawings;
-    let chrome = &mut app.surfaces.drawing_chrome;
+    let mut pass = Vec::new();
     for effect in response.model_effects {
         if let HostEffect::ToolRail(effects) = effect {
-            for effect in effects {
-                match effect {
-                    Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
-                    Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
-                    Effect::SetManagerOpen(open) => chrome.edit().set_manager_open(open),
-                    Effect::UnknownFavorites(_) => {}
-                }
-            }
+            pass.extend(effects);
         }
     }
-    let toolrail = &mut app.surfaces.toolrail;
-    if toolrail.take_favorites_change() {
-        app.commit_desk(DeskWrite::Favorites);
-    }
-    let toolrail = &mut app.surfaces.toolrail;
-    if let Some(on) = toolrail.take_magnet_request() {
-        super::drawing_magnet::flip_rail_magnet(app, on);
+    for effect in Effect::settled(pass) {
+        let tab = app.runtime.active_tab_mut();
+        let drawings = &mut tab.pane_mut(tab.focused_side()).drawings;
+        let chrome = &mut app.surfaces.drawing_chrome;
+        match effect {
+            Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
+            Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
+            Effect::SetManagerOpen(open) => chrome.edit().set_manager_open(open),
+            Effect::FavoritesChanged => _ = app.commit_desk(DeskWrite::Favorites),
+            Effect::RequestMagnet(on) => super::drawing_magnet::flip_rail_magnet(app, on),
+            Effect::UnknownFavorites(_) => {}
+        }
     }
 }
 
@@ -252,6 +248,23 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     }
     let asked = super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ui);
     alert_invokes(app, asked);
+    let asking = super::native_windows::question_up(app);
+    let script = (app.chrome.window_menu.tab_workspace.close.script_question()).is_some();
+    let panel = &mut app.surfaces.script_editor;
+    (panel.view).window_asks(&panel.model_state, ctx, asking, script);
+    let manage = app.chrome.window_menu.tab_workspace.manage.as_ref();
+    // Manage shows on its own tab alone.
+    let shown = app.runtime.tabs.active_id();
+    let deleting = manage.is_some_and(|dialog| dialog.tab == shown && dialog.armed.is_some());
+    if deleting && panel.model_state.asking() {
+        panel.view.give_way(ctx);
+    }
+    if asking || deleting {
+        // One question at a time: the app's own replaces the panel's.
+        _ = panel.update(quantick_ui_model::script_editor::Intent::Leave(
+            CloseAnswer::Cancel,
+        ));
+    }
     let asked = super::script_editor_wiring::panel(&mut app.surfaces, &mut app.runtime, ui);
     hand_calls::run_until_refused(app.as_window(), asked);
     let Ok(response) = begun else { return };

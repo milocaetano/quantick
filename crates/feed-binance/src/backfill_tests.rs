@@ -353,3 +353,17 @@ async fn a_refusal_silences_every_client_of_the_host() {
         assert!(book.to_string().contains("rate limited"), "{book}");
     }
 }
+
+/// A venue that takes the connection and never answers fails the request, so
+/// the chart opens on the live tape.
+#[tokio::test(start_paused = true)]
+async fn a_request_that_is_never_answered_fails() {
+    // Never accepted: the system completes the TCP connection by itself.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let source = BinanceHttp::with_base_url(format!("http://{}", listener.local_addr().unwrap()));
+    let opening = backfill_with_boundary(&source, "BTCUSDT", 1_000);
+    let result = tokio::time::timeout(Duration::from_secs(3_600), opening)
+        .await
+        .expect("a request has a limit");
+    assert!(matches!(result, Err(FeedError::Http(_))), "{result:?}");
+}

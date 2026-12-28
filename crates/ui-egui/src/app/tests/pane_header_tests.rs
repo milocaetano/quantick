@@ -124,11 +124,6 @@ fn click_flow(h: &mut AppHarness, control: HeaderControl) {
     click(h, at);
 }
 
-fn secondary_click(h: &mut AppHarness, at: egui::Pos2) {
-    let [down, up] = [true, false].map(|pressed| vec![secondary_button(at, pressed)]);
-    step_with(h, [vec![egui::Event::PointerMoved(at)], down, up, vec![]]);
-}
-
 /// A press held across frames, moved, and let go: a hand's drag.
 fn slow_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
     let moved = |at| vec![egui::Event::PointerMoved(at)];

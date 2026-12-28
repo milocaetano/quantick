@@ -51,3 +51,43 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`. Amended 2026-
 ## Addendum, 2026-12-22: a deadline per bar
 
 A call given n bars' fuel now gets n deadlines, at most 200 ms. One 20 ms for a whole call faulted healthy scripts on slow machines: after a fault, the reload call resends the 500-bar window and runs 64 bars, 6.9 ms on a fast idle machine, past 20 ms on a busy laptop. Only indicator warmup batches, on the indicator thread, get more than two; alarms and strategies run one bar a call. `JS_OUT_OF_TIME` now names the CPU time spent and the limit.
+
+## Addendum, 2026-12-27: `lock()`, a script asked about one order
+
+**Shape.** `lock(title, { bars: { "1m": 5 } }, (ask) => answer)` is loaded like the other scripts but runs over no bars: the host asks it about one order and it answers nothing, `{ warn }`, `{ trim, reason }` or `{ refuse }`. `crates/indicators/src/javascript/lock.rs` runs it; nothing in the app asks one yet.
+
+**No memory by a fresh engine.** Each question runs on an engine that ran nothing before, loaded ahead when the last answer is in. Freezing the engine's objects instead would leave roads open, such as a script's own top-level code. The cost is one load a question, off the order's path.
+
+**Unknown facts.** A fact the host does not know is `{ unknown: "why" }`, and reading anything else from it throws, so a script that forgets to check faults instead of letting the order go.
+
+## Addendum, 2026-12-27: one stuck script stops no other
+
+**What cannot be ended.** A builtin that neither polls nor allocates, such as a long search, runs on after the script was given up: on its own thread, on one core, until it is done or the process ends. Some never are done.
+
+**Bounded by text.** This replaces the count of four threads above. A text with such a thread is not loaded again until the thread ends; the others are. Once four different texts are stuck, no script is loaded. Watched locks are counted apart from every other script. A load waits up to 200 ms first, since most threads told to stop end within a millisecond. Only loads are refused, so four is no cap on the threads: every script already loaded can still add one, and the 16 watched locks, asked at the same time, up to 16. None adds a second while its first runs.
+
+**30 ms for all the locks of one order.** They are asked at the same time, each on its own thread; what is not answered 30 ms after the question began is dropped and reads `JS_LATE`, never as nothing to say. Measured with `measure_a_whole_question` on six logical cores of a Core i5-12400F, development build, below normal priority, one busy thread per core:
+
+| Locks, bars each | Questions | Median | Worst | Past 30 ms |
+|---|---|---|---|---|
+| 1, 5 | 1,115 | 0.6 ms | 28.8 ms | 0 |
+| 4, 5 | 304 | 0.9 ms | 20.4 ms | 0 |
+| 16, 5 | 77 | 2.3 ms | 19.2 ms | 0 |
+| 16, 100 | 52 | 14 ms | 28.1 ms | 0 |
+| 4, 500 | 177 | 21 ms | 36.7 ms | 11 |
+
+With nothing else running, 16 locks of 500 bars take 42 ms, so they never fit. A shorter limit would drop healthy answers: waiting for a core alone costs up to 28 ms. Loading the engines for the next question takes 2 ms a lock, and about 25 ms on the busy cores.
+
+## Addendum, 2026-12-28: a lock script can count
+
+**Where it is asked.** After the trading lock let an order go, and before the order leaves: on the simulator, live or on a recording. The strictest answer stands, and a trim goes through the trading lock again. A broker's order is never held back by a script; there it is only watched. The close and flatten calls, a cancel, a tighter stop and the kill switch do not reach the question, so nothing of a script can delay them. What grows is the trading lock's measure: an exit is not asked about, and one still resting once the position it reduced is gone is asked about then, and cancelled if refused. A stop of the position is asked about whenever it moves away, within a profit too, where the trading lock's own rules are not.
+
+**No answer refuses.** A lock that is late, broken, stuck, missing or answers nonsense refuses a new entry and leaves a loosened stop where it was, naming itself and the way back. The order path waits at most the 30 ms above, for all locks together.
+
+**Loosening waits, as the trading lock's does.** Counting starts at once. Ending it, a new text or new inputs start with the next session date once the day has a trade, a lock or an open position. The list in force is kept in `watched-locks.toml`, so a restart changes nothing.
+
+**Grant.** Switching it asks for the script grant, as watching does, since it only ever holds orders back on the simulator. A broker account would need a grant of its own.
+
+**Record.** `lock-decisions.jsonl` keeps each question, what every lock read and said, and what became of the order; each script text stands in it once. Two files of 4 MiB at most.
+
+**What an order costs.** Placing one on the simulator with 0, 1, 4 and 16 counting locks takes 0.02, 0.6, 0.9 and 2.0 ms in the median when they read no bars, and 0.03, 1.1, 1.9 and 5.3 ms when each reads fifty; the worst of 1,600 took 7.2 ms (`what_an_order_costs`, development build, Core i5-12400F).

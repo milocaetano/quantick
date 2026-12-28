@@ -1084,7 +1084,7 @@ fn unknown_provider_is_a_parse_error() {
 }
 
 /// The declared opening layout and bar spec are read from the feed entry,
-/// in the same vocabulary the View menu and the BARS group speak.
+/// in the same vocabulary `window menu > Workspace > Layout` and the BARS group speak.
 #[test]
 fn declared_layout_and_bars_are_read_and_resolved() {
     let text = r#"
