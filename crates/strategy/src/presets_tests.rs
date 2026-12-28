@@ -194,7 +194,7 @@ fn an_instance_that_neither_trades_nor_alarms_is_refused() {
     assert!(compiled.alarm.is_some());
 }
 
-/// The form opens silent, on the quiet reading of every alarm option. A
+/// The form opens silent, with every alarm option at its default. A
 /// dialog that starts armed to make noise is one the trader has to
 /// remember to disarm.
 #[test]

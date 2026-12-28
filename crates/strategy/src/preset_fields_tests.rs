@@ -112,6 +112,7 @@ fn each_switch_compiles_to_its_kernel_choice() {
     use crate::sound::PlayLength;
     use crate::{AlarmWhen, BreakPolicy, Execution, Rearm, RepeatPolicy};
     let mut preset = judged_whole();
+    preset.alarm_play_secs = None;
     for key in ["side", "rearm", "on_break", "alarm_only"] {
         PresetField::by_key(key).unwrap().switch(&mut preset, true);
     }

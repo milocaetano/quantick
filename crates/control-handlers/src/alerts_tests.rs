@@ -176,7 +176,7 @@ fn a_created_alert_naming_no_sound_gets_the_default_and_null_stays_silent() {
         runtime: quantick_stores::alerts::AlertRuntime::open(directory.join("alerts.toml"), 100),
         resolutions: 0,
     };
-    let mut client = Client::new();
+    let client = Client::new();
     for (key, sent, sound, seconds) in [
         ("omitted", json!({}), json!("short-beep"), json!(2)),
         (

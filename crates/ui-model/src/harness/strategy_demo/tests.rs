@@ -1,4 +1,5 @@
 use super::*;
+use quantick_strategy::presets::DEFAULT_ALARM_PLAY_SECS;
 
 const CLOSED: usize = 50;
 const CLOSE: f64 = 100.0;
