@@ -289,17 +289,24 @@ impl Simulator {
                 // A bracketed add re-protects the whole position: a ladder's
                 // parts are slices of one entry, and old legs left beside
                 // new ones would protect some quantity twice and some not at
-                // all. An add carrying no ladder leaves the legs alone.
-                if bracket.is_laddered() {
+                // all. An add carrying no ladder leaves the legs alone, and so
+                // does one whose ladder would take working stops away.
+                // A part too many for the position covers nothing.
+                let stopless = (bracket.fitted_parts(open).into_iter())
+                    .all(|part| part.stop_loss.is_none() || part.quantity.is_none());
+                let guarded = (self.resting.iter()).any(|leg| leg.role == OrderRole::StopLoss);
+                if bracket.is_laddered() && stopless && guarded {
+                    events.push(VenueEvent::BracketDropped {
+                        reason: RejectReason::LadderWithoutStop,
+                    });
+                } else if bracket.is_laddered() {
                     self.sweep_protective(CancelReason::BracketReplaced, events);
                     self.install_protection(order.side, open, print.timestamp_ms, bracket, events);
                 }
             }
-            None => {
-                self.install_protection(order.side, open, print.timestamp_ms, bracket, events);
-            }
-            Some(_) => {
-                // Reversed through zero: legs that reduced a long are the
+            _ => {
+                // Reversed through zero, or opened on the print that closed
+                // the position before it: legs that reduced a long are the
                 // wrong side of the short now opening, and left working they
                 // would exit it at a price nothing armed for.
                 self.sweep_protective(CancelReason::PositionClosed, events);

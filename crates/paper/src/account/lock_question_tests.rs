@@ -810,10 +810,9 @@ fn an_order_in_doubt_makes_the_orders_unknown() {
     );
 }
 
-/// Two laddered entries leave more stops than one bracket holds; taking them
-/// all off still asks.
+/// A laddered add replaces the ladder before it; taking the one held off asks.
 #[test]
-fn stacked_ladders_taken_off_ask() {
+fn a_replaced_ladder_taken_off_asks() {
     let dir = ScratchDir::new("lock-question-stacked");
     let (mut account, _lock) = account_under(&dir, LockRules::default());
     let three = |stops: [i64; 3]| {
@@ -830,10 +829,10 @@ fn stacked_ladders_taken_off_ask() {
     account.on_trade(&print(1, 98));
     let mut account = recording(account);
     assert!(account.set_position_bracket(None, None).is_ok());
-    let asked = only(&mut account, "six stops taken off");
+    let asked = only(&mut account, "its stops taken off");
     assert_eq!(asked.kind, STOP_LOOSENED);
     let held = asked.position.expect("read").expect("long");
-    assert_eq!(held.protection.len(), 6);
+    assert_eq!(held.protection.len(), 3);
 }
 
 /// Numbers no market has are the venue's to answer, recording or not.

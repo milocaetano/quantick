@@ -68,6 +68,7 @@ impl ToastKind {
             | RejectReason::CancelAtOnWrongSide(_)
             | RejectReason::StopLossOnWrongSide(_)
             | RejectReason::TakeProfitOnWrongSide(_)
+            | RejectReason::LadderWithoutStop
             | RejectReason::NoPosition
             | RejectReason::UnknownOrder(_)
             | RejectReason::Venue { .. }
