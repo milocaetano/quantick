@@ -169,6 +169,21 @@ fn a_close_due_waits_while_no_fill_shows_why_the_position_is_gone() {
     }
 }
 
+/// The same with the loss closed and nothing listed since: that orders stay is
+/// said.
+#[test]
+fn a_flatten_that_waits_for_a_fill_says_that_the_orders_stay() {
+    let dir = ScratchDir::new("account-lock-due-orders-stay");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    assert!(rest_buy(&mut account, 8_000, Bracket::none()));
+    let _ = account.close_position();
+    script.borrow_mut().hide_position(true);
+    account.on_trade(&print(3, 8_900));
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(toast.contains("none of them is cancelled"), "{toast}");
+    assert_eq!(script.borrow().flattens, 0);
+}
+
 /// Back with a position line that does not read: the close goes out, and is
 /// not taken as done until the broker says what is open.
 #[test]

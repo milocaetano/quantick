@@ -33,6 +33,9 @@ use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
 /// What the lock's notice adds on a broker route.
 const IF_REFUSED: &str = " - if the broker refuses it, close the position by hand";
 
+/// The same while orders rest and what they protect may only not be listed.
+const UNSEEN: &str = " - orders rest, but whether a position is open beside them is not known: none of them is cancelled until it is; check the terminal and cancel there by hand what is not needed";
+
 /// What a refused close adds while the position is shown open.
 const NOT_RESENT: &str =
     " - this close is not sent again: if the position is still open, close it by hand";
@@ -325,7 +328,7 @@ impl PaperAccount {
             }
             let if_refused =
                 if route.is_broker() && !self.is_flat() && lock.flatten_due(at).is_some() {
-                    IF_REFUSED
+                    if unseen { UNSEEN } else { IF_REFUSED }
                 } else {
                     ""
                 };

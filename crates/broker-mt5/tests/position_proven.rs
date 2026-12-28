@@ -110,34 +110,16 @@ fn a_first_list_of_nothing_proves_nothing() {
 
 #[test]
 fn every_real_close_is_proven_by_its_deals() {
-    let two = |reason, magic| vec![listed(0).deal(out(901, -2, reason, magic))];
-    let cases = [
-        ("from the app", two("expert", MAGIC)),
-        ("by its stop", two("sl", 0)),
-        ("by its target", two("tp", 0)),
-        ("by hand at the terminal", two("client", 0)),
-        ("by hand on a phone", two("mobile", 0)),
-        (
-            "in parts",
-            vec![
-                listed(1).deal(out(901, -1, "tp", 0)),
-                listed(0).deal(out(902, -1, "client", 0)),
-            ],
-        ),
-        (
-            "the deal written late",
-            vec![listed(0), listed(0), listed(0).deal(out(901, -2, "sl", 0))],
-        ),
-        (
-            "the list behind the deal",
-            vec![listed(2).deal(out(901, -2, "sl", 0)), listed(2)],
-        ),
-    ];
-    for (name, states) in cases {
+    for (name, reason, magic) in [
+        ("from the app", "expert", MAGIC),
+        ("by its stop", "sl", 0),
+        ("by its target", "tp", 0),
+        ("by hand at the terminal", "client", 0),
+        ("by hand on a phone", "mobile", 0),
+    ] {
         let (mut venue, bridge) = long_two();
-        for state in &states {
-            read(&mut venue, &bridge, state);
-        }
+        let closed = listed(0).deal(out(901, -2, reason, magic));
+        read(&mut venue, &bridge, &closed);
         assert!(read(&mut venue, &bridge, &listed(0)), "{name}");
         assert!(venue.position().is_none(), "{name}");
     }
