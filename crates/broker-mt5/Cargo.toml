@@ -22,7 +22,7 @@ serde_json = { workspace = true }
 # `quantick_trading::fake`, the second venue the port tests run against.
 quantick-trading = { path = "../trading", features = ["fake"] }
 proptest = { workspace = true }
-quantick-paper = { path = "../paper" }
+quantick-paper = { path = "../paper", features = ["test-support"] }
 quantick-test-support = { path = "../test-support" }
 
 [lints]
