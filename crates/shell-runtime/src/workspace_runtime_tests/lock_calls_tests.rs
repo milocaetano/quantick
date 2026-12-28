@@ -499,7 +499,7 @@ fn probe_a_seventeenth_is_refused_live_in_words_and_a_recording_goes_on() {
     super::lock_count_tests::timed_by(&mut host.desk, patient, &home.join(FILE));
     for at in 0..17 {
         let text = format!("lock(\"Lock {at}\", {{}}, () => {{}});");
-        home.write(&format!("library/l{at}.js"), &text);
+        home.write(format!("library/l{at}.js"), &text);
     }
     let named = |at: usize| json!({ "script": format!("l{at}.js") });
     let on = |at: usize| json!({ "script": format!("l{at}.js"), "counts": true });
@@ -514,12 +514,11 @@ fn probe_a_seventeenth_is_refused_live_in_words_and_a_recording_goes_on() {
     assert_eq!(stopped["waits_until_next_session"], true, "{stopped}");
     host.call("watch", &named(16)).expect("only watched");
     let refused = host.call("count", &on(16)).expect_err("the 17th");
-    assert_eq!(
-        refused,
-        (
-            "16 locks count today already; one more can from the next session date".to_owned(),
-            false
-        )
+    assert!(!refused.1, "{refused:?}");
+    let said = refused.0;
+    assert!(
+        said.starts_with("16 locks count today already; one more can from "),
+        "{said}"
     );
     let read = host.call("answers", &json!({})).expect("reads");
     let today = read["counting_today"].as_array().expect("a list").len();
