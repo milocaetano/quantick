@@ -86,36 +86,6 @@ impl LaunchConfig {
     }
 }
 
-/// Why this session must write no store: `Some` when the environment's
-/// variable names (`environment`) include a `QUANTICK_*` not `registered`, all
-/// of them logged in one line and carried by name. `main` asks before any
-/// store is read or written and, on `Some`, refuses every store write for the
-/// session.
-///
-/// A capture run points each store at scratch through a harness hook; against
-/// a build without that hook, the run would otherwise save over the trader's
-/// real cockpit (decision DS7). Refusing the session's writes, rather than
-/// guessing which variable meant what, is the one answer that cannot write
-/// half of it. Only the prefix is spelled here: no hook name is.
-pub(crate) fn persistence_refusal(
-    unknown: Vec<String>,
-) -> Option<quantick_workspace::write_refusal::WritesRefused> {
-    if unknown.is_empty() {
-        return None;
-    }
-    let names = unknown.join(", ");
-    tracing::warn!(
-        target: "quantick::app",
-        event_code = "UNKNOWN_HOOK",
-        hooks = %names,
-        action = "store_writes_refused",
-        "this build reads none of these; nothing is saved this session. \
-         Check the spelling against a `--features harness` build's \
-         `--dump-hook-registry`; harness hooks need such a build"
-    );
-    Some(quantick_workspace::write_refusal::WritesRefused { hooks: unknown })
-}
-
 quantick_feed::hooks::declare_hooks![
     /// Binance REST depth size
     "QUANTICK_BOOK_DEPTH",

@@ -19,11 +19,12 @@ use crate::walk::{self, Links, Missed};
 
 mod links;
 
-/// Scan the native capture sites, feed hooks and headless consumers of
-/// captured scenario inputs. The application's registry covers all three.
+/// Scan the native capture sites, feed hooks, launch scenarios and headless consumers of
+/// captured scenario inputs. The application's registry covers all four.
 const HOOK_SOURCE_DIRS: &[&str] = &[
     "crates/ui-egui/src",
     "crates/feed/src",
+    "crates/shell-runtime/src",
     "crates/ui-model/src",
 ];
 

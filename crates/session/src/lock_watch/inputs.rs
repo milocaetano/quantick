@@ -332,6 +332,12 @@ impl LockInputs {
         Self::waiting((self, lock), (&wants, lock), |_, _| true)
     }
 
+    /// Whether the common value of `name` was set, also to what is the default.
+    #[must_use]
+    pub fn is_set(&self, name: &str) -> bool {
+        self.set.contains(name)
+    }
+
     /// Set what `change` says, at an input of `lock`.
     ///
     /// # Errors
