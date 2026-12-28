@@ -287,3 +287,90 @@ fn a_change_that_does_not_fit_is_refused_and_null_takes_one_back() {
         .expect("fits");
     assert_eq!(inputs, LockInputs::defaults(&lock));
 }
+
+#[test]
+fn an_asset_without_a_value_of_its_own_waits_on_the_common_one() {
+    let mut lock = lock(vec![number("most", "Most", 5, 100)], &["most"]);
+    lock.details[0].looser = Some(Looser::Up);
+    let inputs = |common: i64, win: Option<i64>| {
+        let mut inputs = LockInputs::defaults(&lock);
+        for (asset, value) in [(None, Some(common)), (Some("WIN"), win)] {
+            let value = value.map(InputValue::Int);
+            (inputs.change(&lock, &change("most", asset, value))).expect("it takes it");
+        }
+        inputs
+    };
+    // The common value and the one of WIN: in force, wanted, and what holds when
+    // all wait, only the common one, only the one of WIN.
+    type Pair = (i64, Option<i64>);
+    let rows: [(Pair, Pair, [Pair; 3]); 7] = [
+        ((5, None), (9, None), [(5, None), (5, None), (9, None)]),
+        (
+            (5, None),
+            (9, Some(7)),
+            [(5, Some(5)), (5, Some(7)), (9, Some(5))],
+        ),
+        (
+            (5, None),
+            (9, Some(3)),
+            [(5, Some(3)), (5, Some(3)), (9, Some(3))],
+        ),
+        (
+            (5, Some(3)),
+            (5, None),
+            [(5, Some(3)), (5, None), (5, Some(3))],
+        ),
+        ((5, Some(9)), (5, None), [(5, None); 3]),
+        ((5, Some(9)), (3, Some(9)), [(3, Some(9)); 3]),
+        (
+            (5, Some(3)),
+            (4, Some(8)),
+            [(4, Some(3)), (4, Some(8)), (4, Some(3))],
+        ),
+    ];
+    for (was, wanted, holds) in rows {
+        let (before, now) = (inputs(was.0, was.1), inputs(wanted.0, wanted.1));
+        for (waits, (common, win)) in ["all", "common", "WIN"].into_iter().zip(holds) {
+            let held = LockInputs::waiting((&before, &lock), (&now, &lock), |asset, _| {
+                waits == "all" || waits == asset.unwrap_or("common")
+            });
+            assert_eq!(held, inputs(common, win), "{was:?} to {wanted:?}: {waits}");
+        }
+    }
+}
+
+#[test]
+fn an_edited_text_reaches_the_one_in_force_by_name_and_only_tighter() {
+    let up = |mut lock: LockDeclaration| {
+        (lock.details.iter_mut()).for_each(|input| input.looser = Some(Looser::Up));
+        lock
+    };
+    let old = up(lock(
+        vec![
+            number("Most", "Most", 5, 100),
+            number("few", "Few", 5, 100),
+            number("gone", "Gone", 5, 100),
+            number("small", "Small", 5, 100),
+        ],
+        &["few"],
+    ));
+    // Another order, a first key, one input gone and one a switch now.
+    let new = lock(
+        vec![
+            flag("small"),
+            number("few", "Few", 9, 100),
+            number("most", "Most", 4, 100),
+        ],
+        &["few"],
+    );
+    let own = |asset, value| change("few", Some(asset), Some(InputValue::Int(value)));
+    let mut wanted = LockInputs::defaults(&new);
+    (wanted.change(&new, &own("WIN", 2))).expect("it takes it");
+    // Its own looser value was taken off in the edited text.
+    let mut was = LockInputs::defaults(&old);
+    (was.change(&old, &own("BTC", 50))).expect("it takes it");
+    let reached = was.tightened(&old, (&wanted, &new));
+    assert_eq!(reached.common, [4, 5, 5, 5].map(InputValue::Int));
+    let few = BTreeMap::from([("few".to_owned(), InputValue::Int(2))]);
+    assert_eq!(reached.assets, BTreeMap::from([("WIN".to_owned(), few)]));
+}

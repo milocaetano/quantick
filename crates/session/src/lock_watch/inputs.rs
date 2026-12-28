@@ -4,11 +4,16 @@
 //! Contract: a value is known by its input's name, never by its place. One from
 //! another text of the lock is taken as far as this text has an input of that
 //! name which takes it; the rest are said ([`Dropped`]).
+//!
+//! Of two values the stricter one lets no order through that the other holds
+//! back, by the way the input calls `looser`; without one, or for a text, the
+//! value in force counts as the stricter.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use quantick_indicators::InputValue;
 use quantick_indicators::javascript::LockDeclaration;
+use quantick_indicators::{InputValue, Looser};
 use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::watched_locks::SavedLock;
 
@@ -43,6 +48,9 @@ pub struct InputChange {
     /// `None`: the default again, or the common value for an asset.
     pub value: Option<InputValue>,
 }
+
+/// An input, for one asset or in common.
+pub type InputPlace = (Option<String>, String);
 
 /// Why an input was not changed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -98,6 +106,21 @@ pub fn place(lock: &LockDeclaration, name: &str) -> Result<usize, InputRefusal> 
             },
         }
     })
+}
+
+/// The input of `lock` that another text of it calls `name`: the one so named,
+/// or the one so titled, as an input given its first key keeps its title.
+fn known_as(lock: &LockDeclaration, name: &str) -> Option<usize> {
+    let named = lock.inputs.iter().position(|spec| spec.name() == name);
+    named.or_else(|| lock.inputs.iter().position(|spec| spec.title() == name))
+}
+
+/// `name`, of an earlier text of `lock`, as `lock` names that input.
+#[must_use]
+pub fn renamed(lock: &LockDeclaration, name: &str) -> String {
+    known_as(lock, name)
+        .map_or(name, |at| lock.inputs[at].name())
+        .to_owned()
 }
 
 impl LockInputs {
@@ -221,6 +244,94 @@ impl LockInputs {
         )
     }
 
+    /// The values that hold once `wanted`, of `lock`, is what `was`, of the text
+    /// `old`, becomes: those that `wait` are the stricter of the two, the others
+    /// the wanted ones. An asset without a value of its own goes by the common
+    /// one.
+    #[must_use]
+    pub fn waiting(
+        (was, old): (&Self, &LockDeclaration),
+        (wanted, lock): (&Self, &LockDeclaration),
+        wait: impl Fn(Option<&str>, &str) -> bool,
+    ) -> Self {
+        let mut held = Self::default();
+        for ((at, spec), common) in lock.inputs.iter().enumerate().zip(&wanted.common) {
+            let name = spec.name();
+            let details = lock.details.get(at);
+            let looser = details.and_then(|input| input.looser);
+            // What the text in force had, as far as this one takes it.
+            let there = place(old, name).ok();
+            let there = there.or_else(|| place(old, spec.title()).ok());
+            let before = there
+                .and_then(|at| was.common.get(at))
+                .filter(|value| spec.allows(value));
+            let old_name = there.map_or(name, |at| old.inputs[at].name());
+            let of =
+                |asset: Option<&str>, before: Option<&InputValue>, now: &InputValue| match before {
+                    Some(before) if wait(asset, name) => stricter(before, now, looser),
+                    _ => now.clone(),
+                };
+            let common = of(None, before, common);
+            let assets = was.assets.keys().chain(wanted.assets.keys());
+            let assets = assets.filter(|_| details.is_some_and(|input| input.per_asset));
+            for asset in assets.collect::<BTreeSet<_>>() {
+                let own = |inputs: &Self, name| inputs.assets.get(asset)?.get(name).cloned();
+                let (had, wants) = (own(was, old_name), own(wanted, name));
+                if had.is_none() && wants.is_none() {
+                    continue;
+                }
+                let had = had.filter(|value| spec.allows(value));
+                let now = wants.as_ref().unwrap_or(&common);
+                let value = of(Some(asset), had.as_ref().or(before), now);
+                if wants.is_some() || value != common {
+                    let own = held.assets.entry(asset.clone()).or_default();
+                    own.insert(name.to_owned(), value);
+                }
+            }
+            held.common.push(common);
+        }
+        held
+    }
+
+    /// These values, of `lock`, once those of `wanted`, of an edited text `edited`
+    /// that waits, reach them: each one stricter here counts, where this text
+    /// takes it.
+    #[must_use]
+    pub fn tightened(
+        &self,
+        lock: &LockDeclaration,
+        (wanted, edited): (&Self, &LockDeclaration),
+    ) -> Self {
+        let mut wants = self.clone();
+        for (at, spec) in lock.inputs.iter().enumerate() {
+            let Some(there) = known_as(edited, spec.name()) else {
+                continue;
+            };
+            let common = wanted.common.get(there);
+            if let Some(value) = common.filter(|value| spec.allows(value)) {
+                wants.common[at] = value.clone();
+            }
+            let by_asset = |lock: &LockDeclaration, at: usize| {
+                lock.details.get(at).is_some_and(|input| input.per_asset)
+            };
+            if !by_asset(lock, at) || !by_asset(edited, there) {
+                continue;
+            }
+            // One without a value of its own there goes by the common one.
+            for own in wants.assets.values_mut() {
+                own.remove(spec.name());
+            }
+            for (asset, own) in &wanted.assets {
+                let own = own.get(edited.inputs[there].name());
+                if let Some(value) = own.filter(|value| spec.allows(value)) {
+                    let of = wants.assets.entry(asset.clone()).or_default();
+                    of.insert(spec.name().to_owned(), value.clone());
+                }
+            }
+        }
+        Self::waiting((self, lock), (&wants, lock), |_, _| true)
+    }
+
     /// Set what `change` says, at an input of `lock`.
     ///
     /// # Errors
@@ -263,6 +374,24 @@ impl LockInputs {
         own.insert(name.clone(), value.clone());
         Ok(())
     }
+}
+
+/// The stricter of the value `before` and the one asked for, `now`.
+fn stricter(before: &InputValue, now: &InputValue, looser: Option<Looser>) -> InputValue {
+    use InputValue::{Bool, Float, Int, Str};
+    let way = match (now, before) {
+        (Int(now), Int(before)) => now.partial_cmp(before),
+        (Float(now), Float(before)) => now.partial_cmp(before),
+        (Bool(now), Bool(before)) => now.partial_cmp(before),
+        // Only a time of day names a way, and it compares as text.
+        (Str(now), Str(before)) => now.partial_cmp(before),
+        _ => None,
+    };
+    let tighter = matches!(
+        (looser, way),
+        (Some(Looser::Up), Some(Ordering::Less)) | (Some(Looser::Down), Some(Ordering::Greater))
+    );
+    if tighter { now } else { before }.clone()
 }
 
 /// `value`, saved as `name` beside the other `saved` ones, and the place of the
