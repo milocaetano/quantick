@@ -89,7 +89,7 @@ fn asked(locks: &mut [LockScript], limit: Duration) -> Vec<String> {
     let asked = locks.iter_mut().map(|lock| (lock, &ask)).collect();
     (ask_together(asked, limit, Instant::now).into_iter())
         .map(|(answer, _)| match answer {
-            Ok(LockAnswer::Refuse(why)) => why,
+            Ok(LockAnswer::Refuse(why, _)) => why,
             other => other.map_or_else(|fault| fault.code.to_owned(), |told| format!("{told:?}")),
         })
         .collect()

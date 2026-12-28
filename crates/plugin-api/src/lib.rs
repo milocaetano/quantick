@@ -120,6 +120,8 @@ pub struct Rule {
 pub struct Reason {
     pub rule: Rule,
     pub sentence: String,
+    /// Asked beside a warning or a refusal; nothing about this order waits for it.
+    pub question: Option<Box<notices::YesNo>>,
 }
 
 /// The gate's word on one question.

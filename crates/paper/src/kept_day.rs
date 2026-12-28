@@ -4,7 +4,8 @@
 //!
 //! Contract: the trading lock's rules read the day and ask it to lock or to
 //! pause ([`KeptDay::lock`], [`KeptDay::pause`]); they keep no copy, and this
-//! module knows none of them. A lock is never lifted: only a new date starts
+//! module knows none of them. The trader's own pause ([`KeptDay::pause_asked`]) is
+//! kept beside a rule's. A lock is never lifted: only a new date starts
 //! without it. SIM, DEMO and REAL are kept apart, by route and asset
 //! ([`RouteAsset`]). Pure: told the time, reads no clock and no file.
 //!
@@ -73,7 +74,8 @@ pub struct RouteDay {
     pub best_points: Decimal,
     /// Losing positions in a row since the last win or pause.
     pub losing_streak: u32,
-    /// Entries pause until then, while a losing run's pause stands.
+    /// Entries pause until then: the end of the longest pause, a losing run's or
+    /// one the trader asked for ([`KeptDay::pause_asked`]).
     pub pause_until_ms: Option<i64>,
     /// The daily loss sentence, once the limit was reached: entries stay
     /// locked for the rest of the session date.
@@ -245,6 +247,11 @@ struct RouteRecord {
     #[serde(default)]
     partial: bool,
     ledger: RouteDay,
+    /// The trader paused entries until then. It has no place in `ledger`, which an
+    /// older build must read: that one pauses all the same, but in warn mode only
+    /// warns.
+    #[serde(default)]
+    asked_pause_until_ms: Option<i64>,
     #[serde(default)]
     held: Option<Held>,
     #[serde(default)]
@@ -405,6 +412,7 @@ impl RouteRecord {
     /// lock first.
     fn keep_held_of(&mut self, other: &mut Self) {
         self.refuses |= other.refuses;
+        self.asked_pause_until_ms = self.asked_pause_until_ms.max(other.asked_pause_until_ms);
         let held = self.held.take().into_iter().chain(other.held.take());
         self.held = held.min_by_key(|held| held.since_ms);
     }
@@ -679,12 +687,29 @@ impl KeptDay {
         let route = self.routes.entry(key.to_owned()).or_default();
         route.refuses |= refuses;
         let ledger = &mut route.ledger;
-        ledger.pause_until_ms = Some(until_ms);
+        ledger.pause_until_ms = ledger.pause_until_ms.max(Some(until_ms));
         ledger.losing_streak = 0;
         if let Some(last) = &mut ledger.last {
             last.streak_before = 0;
             last.spent = true;
         }
+    }
+
+    /// The trader pauses entries on the ledger `key` names until `until_ms`, or as
+    /// long as a longer pause stands. The losing run goes on: it has its own.
+    /// Whether this one lasts longer than what stood.
+    pub fn pause_asked(&mut self, key: &str, until_ms: i64) -> bool {
+        let route = self.routes.entry(key.to_owned()).or_default();
+        let new = route.asked_pause_until_ms < Some(until_ms);
+        route.asked_pause_until_ms = route.asked_pause_until_ms.max(Some(until_ms));
+        route.ledger.pause_until_ms = route.ledger.pause_until_ms.max(Some(until_ms));
+        new
+    }
+
+    /// Until when the trader's own pause stands on `at`'s own ledger.
+    #[must_use]
+    pub fn asked_pause(&self, at: RouteAsset<'_>) -> Option<i64> {
+        self.routes.get(&at.key())?.asked_pause_until_ms
     }
 
     /// The kill switch tripped at `now_ms`: it locks every route and asset

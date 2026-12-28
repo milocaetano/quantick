@@ -63,6 +63,7 @@ fn reason(sentence: &str) -> Reason {
             name: "stand-in",
         },
         sentence: sentence.to_owned(),
+        question: None,
     }
 }
 

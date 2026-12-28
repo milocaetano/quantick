@@ -414,6 +414,7 @@ impl From<LockRefusal> for Reason {
         Self {
             rule,
             sentence: refusal.sentence,
+            question: None,
         }
     }
 }
@@ -699,10 +700,8 @@ impl TradingLock {
         if let Some(killed) = self.kill_refusal() {
             return killed;
         }
-        if let Some(refusal) = day.breach(at, rules, self.now_ms) {
-            // The trader's own lock refuses in warn mode too, and so does one
-            // set in refuse mode whose rules only the lost day file held.
-            return if refusal.rule == LockRule::Manual || day.kept.refuses(at) {
+        if let Some((refusal, always)) = day.breach(at, rules, self.now_ms) {
+            return if always {
                 Answer::Refuse(refusal.into())
             } else {
                 said(rules.mode, refusal)
@@ -848,6 +847,29 @@ impl TradingLock {
     /// No asset is named (an empty one, or one with `:`), or no session
     /// date is told yet: there is no day to lock.
     pub fn lock_now(&mut self, at: RouteAsset<'_>) -> Result<(), PaperError> {
+        let now_ms = self.now_ms;
+        let day = self.day_to_shut(at)?;
+        let new = day.kept.lock(&at.key(), DayLock::Manual, false, now_ms);
+        self.changed |= new;
+        Ok(())
+    }
+
+    /// The trader's pause: no entries on `at` for `minutes` from now, in warn mode
+    /// too, kept with the day as [`Self::lock_now`]'s lock is; closes and
+    /// reductions still go. It never ends a longer one, and it ends with the day.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::lock_now`].
+    pub fn pause_now(&mut self, at: RouteAsset<'_>, minutes: u16) -> Result<(), PaperError> {
+        let until_ms = self.now_ms + i64::from(minutes) * day::MINUTE_MS;
+        let new = (self.day_to_shut(at)?.kept).pause_asked(&at.key(), until_ms);
+        self.changed |= new;
+        Ok(())
+    }
+
+    /// The day a lock of the trader's own on `at` is kept on.
+    fn day_to_shut(&mut self, at: RouteAsset<'_>) -> Result<&mut Today, PaperError> {
         if at.asset.trim().is_empty() || at.asset.contains(':') {
             return Err(PaperError::invalid(format!(
                 "asset '{}' names no market to lock",
@@ -855,11 +877,9 @@ impl TradingLock {
             )));
         }
         let dated = self.dated;
-        let day = (self.day.as_mut())
+        (self.day.as_mut())
             .filter(|_| dated)
-            .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))?;
-        self.changed |= (day.kept).lock(&at.key(), DayLock::Manual, false, self.now_ms);
-        Ok(())
+            .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))
     }
 
     /// The kill switch tripped: every entry on every route and asset is
@@ -1201,6 +1221,15 @@ impl LockHandle {
     /// No session date is told yet.
     pub fn lock_now(&self, at: RouteAsset<'_>) -> Result<(), PaperError> {
         self.0.borrow_mut().lock_now(at)
+    }
+
+    /// [`TradingLock::pause_now`].
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet.
+    pub fn pause_now(&self, at: RouteAsset<'_>, minutes: u16) -> Result<(), PaperError> {
+        self.0.borrow_mut().pause_now(at, minutes)
     }
 
     /// [`TradingLock::trip_day`].

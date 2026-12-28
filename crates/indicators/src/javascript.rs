@@ -61,6 +61,7 @@ mod detached;
 #[cfg(test)]
 mod flow_tests;
 mod lock;
+mod lock_question;
 mod lock_sample;
 mod warm_up;
 pub use detached::{Detached, Progress};
@@ -69,6 +70,7 @@ pub use lock::{
     LockDeclaration, LockOrder, LockPosition, LockScript, LockStop, Missing, QUESTION_LIMIT, Stood,
     ask_together,
 };
+pub use lock_question::{LockReply, replies_json};
 pub use lock_sample::{SAMPLE_FIGURES, Sampled, Samples};
 pub use warm_up::{WarmingUp, Warmth};
 

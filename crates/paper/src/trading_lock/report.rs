@@ -226,6 +226,7 @@ pub(super) fn of(
                 let rules = rules.for_asset(asset);
                 let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
                 let breach = day.and_then(|day| day.breach(at, rules, now_ms));
+                let breach = breach.map(|(breach, _)| breach);
                 route_view(at, rules, ledger, breach, now_ms, open(at))
             })
             .collect();

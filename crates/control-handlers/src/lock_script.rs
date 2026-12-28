@@ -297,8 +297,8 @@ fn standing(locks: &WatchedLocks, script: &str) -> Option<String> {
     let asked = locks.counting().standing();
     let (_, said) = (asked.into_iter()).find(|(lock, _)| lock.saved.script == script)?;
     Some(match said? {
-        Ok(LockAnswer::Refuse(why)) => format!("refuse: {why}"),
-        Ok(LockAnswer::Warn(why)) => format!("warn: {why}"),
+        Ok(LockAnswer::Refuse(why, _)) => format!("refuse: {why}"),
+        Ok(LockAnswer::Warn(why, _)) => format!("warn: {why}"),
         Ok(LockAnswer::Nothing | LockAnswer::Trim { .. }) => "nothing".to_owned(),
         Err(fault) => format!("fault: {fault}"),
     })

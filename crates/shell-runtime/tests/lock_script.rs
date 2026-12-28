@@ -145,9 +145,9 @@ fn with_candles(question: LockAsk, candles: Vec<LockBar>) -> LockAsk {
 fn told(answer: Result<LockAnswer, JsError>) -> String {
     match answer {
         Ok(LockAnswer::Nothing) => "nothing".to_owned(),
-        Ok(LockAnswer::Warn(why)) => format!("warn: {why}"),
+        Ok(LockAnswer::Warn(why, _)) => format!("warn: {why}"),
         Ok(LockAnswer::Trim { quantity, reason }) => format!("trim {quantity}: {reason}"),
-        Ok(LockAnswer::Refuse(why)) => format!("refuse: {why}"),
+        Ok(LockAnswer::Refuse(why, _)) => format!("refuse: {why}"),
         Err(error) => format!("fault {error}"),
     }
 }
@@ -369,7 +369,7 @@ fn the_candle_risk_lock_answers_its_table() {
     ]);
     assert_eq!(told(lock.ask(&buy(1, 60))), "nothing", "the inputs set");
     assert!(
-        matches!(lock.ask(&buy(1, 61)), Ok(LockAnswer::Refuse(_))),
+        matches!(lock.ask(&buy(1, 61)), Ok(LockAnswer::Refuse(..))),
         "past the inputs set"
     );
 }

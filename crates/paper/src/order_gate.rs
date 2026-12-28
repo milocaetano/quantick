@@ -64,7 +64,8 @@ fn fits(answer: &Answer, ask: Ask) -> bool {
 }
 
 fn says(reason: &Reason) -> bool {
-    !reason.sentence.trim().is_empty()
+    let asks = reason.question.as_deref();
+    !reason.sentence.trim().is_empty() && asks.is_none_or(|asks| asks.check().is_ok())
 }
 
 /// Why a lock that should be on has no answer to go by.
@@ -139,6 +140,7 @@ impl NoAnswer {
         Reason {
             rule: NO_ANSWER,
             sentence: format!("your trading lock should be on, but {wrong} - {what}. {remedy}"),
+            question: None,
         }
     }
 }

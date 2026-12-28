@@ -18,7 +18,7 @@ use rust_decimal::Decimal;
 use crate::format::{PositionSummary, fmt_decimal, position_word};
 use crate::order_strategies::OrderStrategy;
 use crate::plugin_api::Reason;
-use crate::plugin_api::notices::Message;
+use crate::plugin_api::notices::{Message, YesNo};
 use crate::report::sessions::JournaledTrade;
 use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
 use quantick_engine::civil::civil_utc;
@@ -123,6 +123,8 @@ pub struct AccountResponse {
     /// What the lock scripts said, oldest first, for the strip on the chart; at
     /// most [`lock::MAX_LOCK_WORDS`].
     lock_words: Vec<Message>,
+    /// What they asked beside it, oldest first, as many at most.
+    lock_asks: Vec<YesNo>,
     /// A venue close attempted to change the journal since the host last asked.
     ///
     /// Raised for each Closed event journaled by [`PaperAccount::handle_events`]

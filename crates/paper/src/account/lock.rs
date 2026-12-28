@@ -40,7 +40,7 @@ use rust_decimal::Decimal;
 
 use super::order_locks::{AskedEntry, Became, LooserStop, SCRIPT_LOCK};
 use super::{AccountEnv, LockQuestion, PaperAccount, QuestionKind, RiskRefusal};
-use crate::plugin_api::notices::{Level, Message};
+use crate::plugin_api::notices::{Level, Message, YesNo};
 use crate::route::Route;
 use crate::trading_lock::{
     Answer, Entry, LockHandle, LockMarks, LockMode, LockSeat, MarkBasis, MarkDisplay, Reason,
@@ -790,12 +790,22 @@ impl PaperAccount {
             text: reason.sentence.clone(),
             level,
         });
+        if let Some(asks) = &reason.question
+            && self.outbox.lock_asks.len() < MAX_LOCK_WORDS
+        {
+            self.outbox.lock_asks.push(YesNo::clone(asks));
+        }
     }
 
     /// What the lock scripts said of this account's orders since the last take,
     /// oldest first.
     pub fn take_lock_words(&mut self) -> Vec<Message> {
         std::mem::take(&mut self.outbox.lock_words)
+    }
+
+    /// What they asked the trader beside it, oldest first.
+    pub fn take_lock_asks(&mut self) -> Vec<YesNo> {
+        std::mem::take(&mut self.outbox.lock_asks)
     }
 
     /// Post a trim or a warn-mode breach after the order went, over its fill
