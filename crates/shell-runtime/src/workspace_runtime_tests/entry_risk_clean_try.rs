@@ -190,8 +190,21 @@ fn a_named_calls() {
         &app.market(Buy, "2", Some(-200)),
     );
     app.tick();
-    let answers = app.call("trade.lock.script.answers", &json!({}));
-    t.note("answers", &format!("{answers:?}"));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let answers = loop {
+        app.play(Vec::new());
+        let read = app.call("trade.lock.script.answers", &json!({}));
+        let read = read.expect("reads")["answers"].clone();
+        if read.as_array().is_some_and(|list| !list.is_empty()) || Instant::now() > deadline {
+            break read;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    t.row(
+        "answers",
+        &["\"says\":\"nothing\"", "\"became\":\"sent\""],
+        &answers.to_string(),
+    );
     let looser = app.set_mine(Some(&asset), &json!({ "most": float("350") }));
     t.row(
         "looser after a trade waits",
@@ -209,12 +222,21 @@ fn a_named_calls() {
     );
     // Saved anew while it counts: the help says a new text waits.
     let text = copy().replace("too far for any contract", "third wording");
-    let save = json!({ "name": MINE, "source": text, "role": "lock" });
+    let save = json!({ "name": MINE, "source": text, "role": "lock", "replace": true });
     let saved = app.call("script.save", &save);
     t.note("script.save of a new text", &format!("{saved:?}"));
     t.note("the wording then", &app.market(Buy, "1", None));
     let watch = app.call("trade.lock.script.watch", &json!({ "script": MINE }));
-    t.note("watch again", &format!("{watch:?}"));
+    let watch = watch.expect("watched");
+    t.note(
+        "watch again waits",
+        &watch["waits_until_next_session"].to_string(),
+    );
+    t.row(
+        "the old text answers today",
+        &["too far for any contract"],
+        &app.market(Buy, "1", None),
+    );
     let stop = app.call("trade.lock.script.stop", &json!({ "script": MINE }));
     t.row(
         "stop waits too",
@@ -622,6 +644,12 @@ fn e_question_and_restart() {
         let _ = app.account().cancel_order(id);
     }
     t.row("paused, the cancel", &["0"], &app.resting().to_string());
+    let got = app.market(Sell, "2", None);
+    app.tick();
+    t.note(
+        "paused, sell 2 while holding 1",
+        &format!("{got}; {}", app.holds()),
+    );
     let turned = app.account().try_reverse_position(Bracket::none());
     app.tick();
     t.row(
@@ -742,7 +770,7 @@ fn f_random_orders_never_pass_the_total() {
         let price = PRICE - 200 + dice(41) * 10;
         app.print(price);
         let held = app.held();
-        if held.is_some() && dice(12) == 0 || app.resting() > 3 {
+        if dice(6) == 0 || app.resting() > 3 {
             let _ = app.account().flatten();
             let _ = app.account().cancel_all_orders();
             app.tick();
