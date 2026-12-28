@@ -293,6 +293,8 @@ pub struct PaperAccount {
     outbox: AccountResponse,
     /// Contracts the next print closes: the price had passed their stop at the fill.
     passed_stop: Decimal,
+    /// The ladder stop that covers them too, until then.
+    passed_on: Option<quantick_trading::OrderId>,
     /// This account's seat at the host's trading lock, judging entries,
     /// counting closes and holding its open result; `None` until a host
     /// hands one (`lock.rs`).
@@ -441,6 +443,7 @@ impl PaperAccount {
             bot_events: Vec::new(),
             outbox: AccountResponse::default(),
             passed_stop: Decimal::ZERO,
+            passed_on: None,
             lock: None,
             replay_lock: replay_lock::ReplayLock::default(),
             asked: unclear_close::Asked::default(),

@@ -164,6 +164,22 @@ fn only_the_contracts_that_lost_their_stop_close() {
             (3, &[(3, 90)], &[]),
         ),
         (
+            "a held stop that fires in the same print",
+            3,
+            &[(1, 87, 105), (1, 94, 0), (1, 0, 107)],
+            1,
+            &[(0, 95, 0)],
+            (2, &[(1, 87)], &[(1, 105), (1, 107)]),
+        ),
+        (
+            "an add that took the place of a held target",
+            1,
+            &[(1, 0, 130)],
+            1,
+            &[(1, 95, 110)],
+            (1, &[], &[]),
+        ),
+        (
             "a reversal",
             -1,
             &[(0, 120, 0)],
@@ -196,6 +212,8 @@ fn only_the_contracts_that_lost_their_stop_close() {
             let toast = account.take_toast().unwrap_or_default();
             let replaced = name.starts_with("an add that replaced");
             assert_eq!(toast.contains("The rest has one stop"), replaced, "{name}");
+            let bare = name.starts_with("an add that took the place");
+            assert_eq!(toast.contains("The rest has no target"), bare, "{name}");
             if name.starts_with("at the fill") {
                 assert_eq!(account.passed_stop, Decimal::ZERO, "{name}");
             }
@@ -418,9 +436,11 @@ fn getting_out_meanwhile_counts_against_the_close() {
 /// the old position on that print, and it takes over no target.
 #[test]
 fn the_close_takes_nothing_of_a_new_entry() {
-    let whole: &[Part] = &[(0, 95, 110)];
-    let spread: &[Part] = &[(2, 95, 0), (2, 80, 120)];
-    let rows: [(&str, &[Part], i64, Side, i64, i64); 6] = [
+    /// Bought first, then sent meanwhile, the next print and what stays.
+    type Row = (&'static str, &'static [Part], i64, Side, i64, i64);
+    let whole: &'static [Part] = &[(0, 95, 110)];
+    let spread: &'static [Part] = &[(2, 95, 0), (2, 80, 120)];
+    let rows: [Row; 6] = [
         ("past the old target", whole, 2, Side::Buy, 111, 1),
         ("no exit", whole, 2, Side::Buy, 90, 1),
         ("the last leg covers all", spread, 4, Side::Buy, 79, 1),
@@ -451,4 +471,32 @@ fn the_close_takes_nothing_of_a_new_entry() {
         assert_eq!(held, Decimal::from(stays), "{name}");
         assert_eq!(position.take_profit, None, "{name}");
     }
+}
+
+#[test]
+fn an_entry_of_the_same_print_keeps_a_stop() {
+    let dir = ScratchDir::new("passed-stop-two-entries");
+    let mut account = free(&dir);
+    enter(&mut account, Side::Buy, 3, &[(1, 90, 0), (2, 88, 0)]);
+    // Its ladder takes the place of the first one, and one part goes.
+    enter(&mut account, Side::Buy, 2, &[(1, 93, 107), (1, 98, 108)]);
+    account.on_trade(&print(2, 93));
+    account.on_trade(&print(3, 93));
+    let (quantity, stops, _) = left(&account);
+    let four = Decimal::from(4);
+    assert_eq!((quantity, stops), (four, vec![(four, Decimal::from(90))]));
+}
+
+#[test]
+fn a_stop_that_covers_the_lost_contracts_too_closes_them_once() {
+    // The 90 also covers the two that lost their stop, and fires first.
+    let dir = ScratchDir::new("passed-stop-stretched");
+    let mut account = free(&dir);
+    let parts = [(1, 80, 0), (1, 90, 0), (2, 98, 0)];
+    enter(&mut account, Side::Buy, 4, &parts);
+    account.on_trade(&print(2, 93));
+    account.on_trade(&print(3, 89));
+    let (quantity, stops, _) = left(&account);
+    let one = Decimal::ONE;
+    assert_eq!((quantity, stops), (one, vec![(one, Decimal::from(80))]));
 }
