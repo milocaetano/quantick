@@ -22,14 +22,14 @@ const TO_TWO: &str = r#"lock("Two", {}, () => ({ trim: 2, reason: "enough" }));"
 const TO_ONE: &str = r#"lock("One", {}, () => ({ trim: 1, reason: "less" }));"#;
 const REFUSES: &str = r#"lock("Refuses", {}, () => ({ refuse: "not now" }));"#;
 /// A step no budget stops: its thread stays busy a while.
-const STUCK: &str = r#"lock("Stuck", {}, () => {
+pub(super) const STUCK: &str = r#"lock("Stuck", {}, () => {
   const big = Array(1 << 16).fill("ab");
   for (;;) big.join(",");
 });"#;
 
 /// Four stuck texts refuse every load in the process: the test that leaves
 /// them runs beside none that wants a healthy answer.
-static STUCK_ALONE: RwLock<()> = RwLock::new(());
+pub(super) static STUCK_ALONE: RwLock<()> = RwLock::new(());
 
 /// Held by a test that wants healthy answers.
 pub(super) fn healthy() -> RwLockReadGuard<'static, ()> {

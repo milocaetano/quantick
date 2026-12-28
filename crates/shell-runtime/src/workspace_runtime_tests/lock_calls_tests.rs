@@ -72,7 +72,8 @@ impl ScriptStrategyHost for Host {
             strategies,
             Some(&self.library),
             runtime,
-            [],
+            std::iter::once(&tab.flow_pane)
+                .map(|pane| (pane.id, pane.series_read(), &pane.drawings)),
         ))
     }
 }
@@ -131,6 +132,7 @@ impl Host {
         let mut registry: ActionRegistry<Self, Access> = ActionRegistry::new();
         register(&mut registry).expect("docks");
         script_tools::register(&mut registry).expect("docks");
+        quantick_control_handlers::trade_lock::register(&mut registry).expect("docks");
         let actor = ActorContext {
             actor_kind: ActorKind::Agent,
             principal_id: PrincipalId::from_bytes([1; CONTROL_RUNTIME_ID_BYTES]),
@@ -140,7 +142,8 @@ impl Host {
             reason: None,
             requested_at_unix_ms: 0,
         };
-        let action = registry.lookup(id, 1).expect("docked");
+        let (id, version) = id.split_once('@').map_or((id, 1), |(id, _)| (id, 2));
+        let action = registry.lookup(id, version).expect("docked");
         let mut access = Access::default();
         let answer = (action.handler)(self, &mut access, &actor, input);
         self.journal.append(&mut access.0);
