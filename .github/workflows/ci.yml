@@ -3,7 +3,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 concurrency:
-  group: throwaway-s10d3
+  group: throwaway-s10d3b
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never
