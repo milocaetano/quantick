@@ -215,7 +215,9 @@ pub trait ScriptRuntime: Sync {
     /// Like [`Self::load`], for a script whose first call is yet to come: a shell
     /// that owns threads returns before the source ran, and never waits. What
     /// the load comes to is then the answer of that call, and counts in its
-    /// time. The default loads at once.
+    /// time; until that call or a drop, nothing ends one that runs too long.
+    /// A source whose last thread was told to stop may be refused until it did,
+    /// a moment later: begin it again then. The default loads at once.
     ///
     /// # Errors
     ///

@@ -308,7 +308,13 @@ impl OnItsThread {
     /// Waits for the load once, `until` at the latest when it is given.
     fn loaded(&mut self, until: Option<Instant>) -> Result<(), ScriptFault> {
         if std::mem::take(&mut self.loading) {
-            self.answer(Duration::ZERO, DEADLINE, until)?;
+            let loaded = self.answer(Duration::ZERO, DEADLINE, until);
+            if let Err(fault) = loaded {
+                // A load that ended too late goes on to the call that waits
+                // behind it, which nobody watches any more.
+                self.abandon();
+                return Err(fault);
+            }
         }
         Ok(())
     }

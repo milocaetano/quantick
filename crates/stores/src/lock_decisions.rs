@@ -8,7 +8,9 @@
 //! explains itself. At [`MOST_BYTES`] the file becomes [`OLDER_FILE`], in place
 //! of the one there, and a new one begins: no more than two are kept. A row half
 //! written, as after a power loss, is ended before the next, and nothing here
-//! reads one back as a decision. A write that fails is the caller's to say.
+//! reads one back as a decision. A write that fails is the caller's to say. Two
+//! apps on one home write there by turns; should both find it full in the same
+//! instant, the older file may be the shorter one.
 
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
