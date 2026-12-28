@@ -429,8 +429,8 @@ impl PaperAccount {
     /// grows exposure and the edit loosens its stop ([`loosens`]), the new
     /// stop judged by the stop rules alone at the order's size. One without a
     /// stop is judged as if it had the one its fill would replace
-    /// ([`Self::stop_beside`]). A tighter stop, a stop where there was none, and
-    /// a target never ask.
+    /// ([`Self::stop_beside`]). A tighter stop, a stop where there was none to
+    /// replace, and a target never ask.
     pub(super) fn lock_rebracket(&self, id: OrderId, bracket: &Bracket) -> LockGate {
         let orders = self.venue().working_orders();
         let Some(order) = orders.iter().find(|order| order.id == id) else {
@@ -440,8 +440,10 @@ impl PaperAccount {
         let reference = (order.price)
             .or_else(|| self.mark_price())
             .unwrap_or_default();
-        // Without a stop of its own it fills under the one beside it.
-        let beside = (order.bracket.parts().all(|part| part.stop_loss.is_none()))
+        // Without a stop of its own it fills under the one beside it, unless it
+        // fills only while flat.
+        let stopless = order.bracket.parts().all(|part| part.stop_loss.is_none());
+        let beside = (stopless && !order.flat_only)
             .then(|| self.stop_beside(id, order.side, reference))
             .flatten()
             .filter(|_| bracket.parts().any(|part| part.stop_loss.is_some()));

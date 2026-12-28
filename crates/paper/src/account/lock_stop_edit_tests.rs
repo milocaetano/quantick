@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::trading_lock::LockRule::{self, StopBudget};
-use crate::trading_lock::Reason;
+use crate::trading_lock::{LossBasis, Reason};
 
 /// A day limit of 38 with 2 of overshoot, a point a contract, and no other rule.
 fn forty_left() -> LockRules {
@@ -17,12 +17,28 @@ fn forty_left() -> LockRules {
     rules
 }
 
-/// Long 2 at 1000 with its stop at `stop`, under [`forty_left`].
-fn long_at_1000(dir: &ScratchDir, stop: Option<i64>) -> PaperAccount {
-    let (mut account, _lock) = account_under(dir, forty_left());
+const SIDES: [Side; 2] = [Side::Buy, Side::Sell];
+
+/// `price` for a buy, and as far on the other side of 1000 for a sell.
+fn at(side: Side, price: i64) -> Decimal {
+    Decimal::from(level(side, price))
+}
+
+fn level(side: Side, price: i64) -> i64 {
+    if side == Side::Buy {
+        price
+    } else {
+        2000 - price
+    }
+}
+
+/// 2 open on `side` at 1000 under `bracket`, with [`forty_left`] on `basis`.
+fn two_at_1000(dir: &ScratchDir, side: Side, bracket: Bracket, basis: LossBasis) -> PaperAccount {
+    let mut rules = forty_left();
+    rules.daily_loss.basis = basis;
+    let (mut account, _lock) = account_under(dir, rules);
     account.on_trade(&print(1, 1000));
-    let bracket = Bracket::whole(stop.map(Decimal::from), None);
-    assert!(account.market(Side::Buy, Decimal::from(1000), bracket, &env(2)));
+    assert!(account.market(side, Decimal::from(1000), bracket, &env(2)));
     account.on_trade(&print(2, 1000));
     account
 }
@@ -37,23 +53,36 @@ fn rule_of(answer: Result<Vec<VenueEvent>, Reason>) -> Option<&'static str> {
 #[test]
 fn a_stop_given_to_an_add_is_judged_as_the_order_placed_with_it() {
     let (goes, far): (_, Option<LockRule>) = (None, Some(StopBudget));
-    for (name, held, stop, edited, placed) in [
-        ("far past the position's", Some(997), 500, far, far),
-        ("farther, within the day", Some(997), 990, goes, goes),
-        ("nearer than the position's", Some(980), 985, goes, far),
-        ("the first stop there is", None, 500, goes, far),
-    ] {
+    let rows = [
+        ("far past the position's", Some(997), false, 500, far, far),
+        ("farther, within the day", Some(997), false, 990, goes, goes),
+        (
+            "nearer than the position's",
+            Some(980),
+            false,
+            985,
+            goes,
+            far,
+        ),
+        ("the first stop there is", None, false, 500, goes, far),
+        ("it fills only while flat", Some(997), true, 980, goes, goes),
+    ];
+    for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
+        let &(name, held, flat_only, stop, edited, placed) = row;
+        let name = format!("{side:?}, {name}");
         let dir = ScratchDir::new("account-lock-add-stop");
-        let mut account = long_at_1000(&dir, held);
-        assert!(rest_buy(&mut account, 999, Bracket::none()));
-        let id = (account.working_orders()[0]).id;
-        let target = Bracket::whole(None, Some(Decimal::from(1100)));
+        let held = Bracket::whole(held.map(|stop| at(side, stop)), None);
+        let mut account = two_at_1000(&dir, side, held, LossBasis::Net);
+        let mut order = OrderIntent::limit(side, Decimal::ONE, at(side, 999));
+        order.flat_only = flat_only;
+        assert!(account.try_place_intent(order.clone()).is_ok(), "{name}");
+        let id = account.working_orders()[0].id;
+        let target = Bracket::whole(None, Some(at(side, 1100)));
         assert!(account.set_order_bracket(id, target).is_ok(), "{name}");
-        let with_stop = Bracket::whole(Some(Decimal::from(stop)), None);
+        let with_stop = Bracket::whole(Some(at(side, stop)), None);
         let answer = account.set_order_bracket(id, with_stop);
         assert_eq!(rule_of(answer), edited.map(LockRule::id), "{name}");
         account.cancel_order(id);
-        let order = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(999));
         let answer = account.try_place_intent(order.with_bracket(with_stop));
         assert_eq!(answer.is_err(), placed.is_some(), "{name}: placed with it");
     }
@@ -77,17 +106,40 @@ fn a_stop_given_beside_another_entry_is_judged_too() {
     );
 }
 
-/// #2737 row 3: what is open is lost once, at the stop.
+/// #2737 row 3: what is open is lost once, at the stop. Moved whole, or as the
+/// far rung of a ladder, however the day counts its loss.
 #[test]
 fn a_held_stop_gets_the_same_answer_at_any_price() {
-    for price in [986, 990, 1000, 1015] {
-        for (stop, refused) in [(984, None), (980, None), (979, Some(StopBudget))] {
-            let dir = ScratchDir::new("account-lock-open-once");
-            let mut account = long_at_1000(&dir, Some(985));
-            account.on_trade(&print(3, price));
-            let answer = account.set_position_bracket(Some(Decimal::from(stop)), None);
-            let refused = refused.map(LockRule::id);
-            assert_eq!(rule_of(answer), refused, "to {stop} at {price}");
+    let rung = |stop| quantick_trading::ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: Some(stop),
+        take_profit: None,
+    };
+    let bases = [LossBasis::Net, LossBasis::Gross, LossBasis::Peak];
+    for (basis, side) in bases
+        .iter()
+        .flat_map(|basis| SIDES.map(|side| (*basis, side)))
+    {
+        for price in [986, 990, 1000, 1015] {
+            for (stop, refused) in [(984, None), (980, None), (979, Some(StopBudget))] {
+                let name = format!("{basis:?}, {side:?}, to {stop} at {price}");
+                let refused = refused.map(LockRule::id);
+                let dir = ScratchDir::new("account-lock-open-once");
+                let from = Bracket::whole(Some(at(side, 985)), None);
+                let mut account = two_at_1000(&dir, side, from, basis);
+                account.on_trade(&print(3, level(side, price)));
+                let answer = account.set_position_bracket(Some(at(side, stop)), None);
+                assert_eq!(rule_of(answer), refused, "{name}");
+
+                let ladder = [rung(at(side, 984)), rung(at(side, 985))];
+                let ladder = Bracket::ladder(&ladder).expect("two rungs");
+                let dir = ScratchDir::new("account-lock-open-once-rung");
+                let mut account = two_at_1000(&dir, side, ladder, basis);
+                account.on_trade(&print(3, level(side, price)));
+                let id = account.working_orders()[0].id;
+                let moved = !account.amend_order_price(id, at(side, stop)).is_empty();
+                assert_eq!(moved, refused.is_none(), "{name}: a rung");
+            }
         }
     }
 }
