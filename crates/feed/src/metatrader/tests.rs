@@ -497,6 +497,9 @@ async fn an_address_other_machines_could_reach_is_refused_and_named() {
     let settings = MetaTraderSettings {
         listen_addr: "0.0.0.0:19245".to_string(),
         side_source: Mt5SideSource::TickRule,
+        // Autostart stays on; a command that cannot launch keeps a real
+        // bridge out of the test whatever the listener decides.
+        bridge_command: vec!["no-such-bridge".to_string()],
         ..MetaTraderSettings::default()
     };
     let mut feed = spawn("WIN$N", &settings, None);
