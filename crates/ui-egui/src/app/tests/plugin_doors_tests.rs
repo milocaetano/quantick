@@ -329,8 +329,12 @@ fn the_lamp_and_its_card_read_and_act_as_on_main_and_the_kill_switch_lies_over_t
     let [lines @ .., note, open, lock] = rest else {
         panic!("{rest:?}")
     };
-    assert!(lines.iter().all(|line| line.starts_with("SIM")), "{rest:?}");
-    assert!(note.starts_with("Rule changes "), "{note}");
+    let places = ["SIM TESTUSDT  day 0", "DEMO  day 0", "REAL  day 0"];
+    assert_eq!(lines, places);
+    assert_eq!(
+        note,
+        "Rule changes apply now, while flat until the day's first trade."
+    );
     assert_eq!([open, lock], ["Discipline rules…", "Lock now"]);
 
     press(&mut app, &ctx, "Discipline rules…");
@@ -543,13 +547,24 @@ fn a_second_plugins_lamp_and_card_work_beside_the_locks() {
     let dir = crate::scratch::ScratchDir::new("doors-second");
     let standard = Preset::Standard.rules(LockMode::Refuse);
     let (mut app, ctx) = under(dir.path(), &standard);
-    let bar = painted_text(&run_frame(&mut app, &ctx));
-    let at = |word: &str| bar.iter().position(|text| text == word).expect(word);
-    assert!(at("DAY") < at("NOTES"), "{bar:?}");
-    press(&mut app, &ctx, "NOTES");
-    let shown = painted_text(&run_frame(&mut app, &ctx));
-    assert!(shown.iter().any(|text| text == "three notes"), "{shown:?}");
-    assert!(!shown.iter().any(|text| text == "Not listed"), "{shown:?}");
-    press(&mut app, &ctx, "Open from notes");
+    let wide = egui::vec2(2200.0, 900.0);
+    let shown = |app: &mut QuantickApp| {
+        run_sized_frame(app, &ctx, wide, Vec::new());
+        painted_text(&run_sized_frame(app, &ctx, wide, Vec::new()))
+    };
+    let press = |app: &mut QuantickApp, label: &str| {
+        let output = run_sized_frame(app, &ctx, wide, Vec::new());
+        let at = painted_text_center(&output, label).expect(label);
+        click_sized(app, &ctx, wide, at);
+    };
+    let bar = shown(&mut app);
+    let at = |word: &str| bar.iter().position(|text| text == word);
+    assert!(at("DAY").is_some() && at("DAY") < at("NOTES"), "{bar:?}");
+    press(&mut app, "NOTES");
+    let card = shown(&mut app);
+    assert!(card.iter().any(|text| text == "three notes"), "{card:?}");
+    assert!(!card.iter().any(|text| text == "Not listed"), "{card:?}");
+    press(&mut app, "Open from notes");
+    run_sized_frame(&mut app, &ctx, wide, Vec::new());
     assert!(app.chrome.discipline.is_some(), "the call it lists went");
 }
