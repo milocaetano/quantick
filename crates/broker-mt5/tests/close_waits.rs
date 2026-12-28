@@ -278,7 +278,7 @@ struct S {
     root: BTreeMap<String, (i64, u64)>, last_refused: Option<String>,
     /// Presses so far; under which one each close was sent; the closes the app sent again by itself.
     presses: usize, owner: usize, under: BTreeMap<String, usize>, again: BTreeSet<String>,
-    refused_seen: usize, told_refused: usize, replaced: Option<String>,
+    refused_seen: usize, refused_shown: usize, told_refused: usize, replaced: Option<String>,
     /// The waiting exit had its close refused, or waited for the list.
     resends: bool,
     /// For each judged close: when its press was, and whether an app resend is in it.
@@ -323,7 +323,7 @@ impl S {
         let (a, bridge) = app(dir, &lock, 1);
         bridge.connect("bridge-1");
         let mut s = Self { a, x: Ex::new(bridge, net), lock, dir: dir.to_path_buf(), now: T0, run: 1, said: vec![], panel: None, press: None, closes_seen: 0, deals_seen: 0, kinds: BTreeMap::new(),
-            hash: Default::default(), sent: vec![], asked: vec![], root: BTreeMap::new(), last_refused: None, presses: 0, owner: 0, under: BTreeMap::new(), again: BTreeSet::new(), refused_seen: 0, told_refused: 0, replaced: None, resends: false, marks: BTreeMap::new(), exits: BTreeSet::new(), ids: BTreeMap::new(), hand_cancelled: BTreeSet::new(), flat_takes: false, locked: false, auto: false, clean: 0, missing_from: None, right_clean: 0,
+            hash: Default::default(), sent: vec![], asked: vec![], root: BTreeMap::new(), last_refused: None, presses: 0, owner: 0, under: BTreeMap::new(), again: BTreeSet::new(), refused_seen: 0, refused_shown: 0, told_refused: 0, replaced: None, resends: false, marks: BTreeMap::new(), exits: BTreeSet::new(), ids: BTreeMap::new(), hand_cancelled: BTreeSet::new(), flat_takes: false, locked: false, auto: false, clean: 0, missing_from: None, right_clean: 0,
             story: vec![], count: BTreeMap::new(), trace };
         s.poll();
         s.states(3);
@@ -361,6 +361,10 @@ impl S {
         // What stands in the Trading panel is said, under whatever toast.
         let panel = on_panel(&self.a, false);
         if panel != self.panel { if let Some(p) = &panel { if self.trace { self.story.push(format!("{} panel: {p}", self.now - T0)) } self.said.push(format!("panel: {p}")) } self.panel = panel }
+        if NEW && self.x.inbox.is_empty() && self.x.refused.len() > self.refused_shown {
+            self.refused_shown = self.x.refused.len();
+            if on_panel(&self.a, false).is_none() { self.bad("UNSEEN a refused close is not on the panel", format!("{:?}", self.x.refused.last())) }
+        }
         self.look_refused();
         if self.waits() && self.shown() == 0 && !self.proven() && self.x.inbox.is_empty() && self.x.queue.iter().all(|o| o.kind != "market") { self.resends = true }
         if !self.waits() && !self.x.inbox.iter().any(|r| r["type"] == "close") { self.resends = false }
@@ -916,7 +920,8 @@ fn compare(name: &str, scripts: impl Iterator<Item = (String, Script)>, right: b
         let (hash, o, _) = old.ask(&s, false);
         same += usize::from(hash == v.hash);
         let mut kinds: Vec<String> = sorted_kinds(&v, &old.asked, &o);
-        if right && hash != v.hash { kinds.push(if v.log.contains("found nothing") { "different requests after a close the bridge refused, the position just closed" } else { REQUESTS }.to_owned()) }
+        let _ = right;
+        if hash != v.hash { kinds.push(REQUESTS.to_owned()) }
         for k in o.keys().filter(|k| !has_kind(&v.kinds, k)) { *only_old.entry(k.clone()).or_default() += 1 }
         for k in kinds {
             let has = has_kind(&o, &k);
@@ -926,7 +931,7 @@ fn compare(name: &str, scripts: impl Iterator<Item = (String, Script)>, right: b
             if *c > if has { 1 } else if k.contains("~ii ") { 3 } else if matters(&k) { 8 } else { 2 } { continue }
             let mut holds = |t: &Script| {
                 let v = run(t, false);
-                if k == REQUESTS || k.starts_with("different") { return old.ask(t, false).0 != v.hash && (k == REQUESTS) != v.log.contains("found nothing") }
+                if k == REQUESTS || k.starts_with("different") { return old.ask(t, false).0 != v.hash }
                 let (_, o, _) = old.ask(t, false);
                 sorted_kinds(&v, &old.asked, &o).contains(&k) && has_kind(&o, &k) == has
             };
