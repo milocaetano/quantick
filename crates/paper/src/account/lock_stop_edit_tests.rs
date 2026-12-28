@@ -65,7 +65,7 @@ fn a_stop_given_to_an_add_is_judged_as_the_order_placed_with_it() {
             far,
         ),
         ("the first stop there is", None, false, 500, goes, far),
-        ("it fills only while flat", Some(997), true, 980, goes, goes),
+        ("it fills only while flat", Some(997), true, 980, goes, far),
     ];
     for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
         let &(name, held, flat_only, stop, edited, placed) = row;
@@ -75,7 +75,7 @@ fn a_stop_given_to_an_add_is_judged_as_the_order_placed_with_it() {
         let mut account = two_at_1000(&dir, side, held, LossBasis::Net);
         let mut order = OrderIntent::limit(side, Decimal::ONE, at(side, 999));
         order.flat_only = flat_only;
-        assert!(account.try_place_intent(order.clone()).is_ok(), "{name}");
+        assert!(account.try_place_intent(order).is_ok(), "{name}");
         let id = account.working_orders()[0].id;
         let target = Bracket::whole(None, Some(at(side, 1100)));
         assert!(account.set_order_bracket(id, target).is_ok(), "{name}");
