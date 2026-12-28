@@ -757,9 +757,15 @@ impl TradingLock {
     /// Judge the stop a working entry that would grow exposure on `route`, or
     /// its open position, is edited to, by the stop rules alone: an edit that
     /// loosens it.
-    /// Nothing the day holds against new entries asks.
+    /// Nothing the day holds against new entries asks. `farthest` is the
+    /// farthest stop it leaves, `None` when it takes one off.
     #[must_use]
-    pub fn judge_stop<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: &Entry) -> Verdict {
+    pub fn judge_stop<'a>(
+        &self,
+        at: impl Into<RouteAsset<'a>>,
+        entry: &Entry,
+        farthest: Option<Decimal>,
+    ) -> Verdict {
         let at = at.into();
         let Some(day) = &self.day else {
             return Verdict::Pass;
@@ -767,7 +773,7 @@ impl TradingLock {
         let empty = RouteDay::default();
         let ledger = day.kept.ledger(at).unwrap_or(&empty);
         let rules = day.rules.for_asset(at.asset);
-        budget::judge_stop(rules, ledger, self.open_points(at), entry)
+        budget::judge_stop(rules, ledger, self.open_points(at), entry, farthest)
     }
 
     /// The open points every seat on `at` last told, summed.
@@ -1103,8 +1109,13 @@ impl LockHandle {
 
     /// [`TradingLock::judge_stop`].
     #[must_use]
-    pub fn judge_stop<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: &Entry) -> Verdict {
-        self.0.borrow().judge_stop(at, entry)
+    pub fn judge_stop<'a>(
+        &self,
+        at: impl Into<RouteAsset<'a>>,
+        entry: &Entry,
+        farthest: Option<Decimal>,
+    ) -> Verdict {
+        self.0.borrow().judge_stop(at, entry, farthest)
     }
 
     /// [`TradingLock::report`].

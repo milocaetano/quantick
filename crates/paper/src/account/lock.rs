@@ -389,7 +389,10 @@ impl PaperAccount {
             exposure: open.quantity,
             stop_points,
         };
-        gate(open.quantity, lock.judge_stop(self.lock_at(), &entry))
+        gate(
+            open.quantity,
+            lock.judge_stop(self.lock_at(), &entry, stop_points),
+        )
     }
 
     /// The lock's word on giving working order `id` `bracket`: when it
@@ -405,13 +408,19 @@ impl PaperAccount {
         let reference = (order.price)
             .or_else(|| self.mark_price())
             .unwrap_or_default();
-        if !loosens(&order.bracket, bracket, Away::Around(reference)) {
+        let away = Away::Around(reference);
+        if !loosens(&order.bracket, bracket, away, order.quantity) {
             return Ok(Admit::whole(order.quantity));
         }
+        let kept = !strips(&order.bracket, bracket, order.quantity);
+        let farthest = reach(bracket, away).filter(|_| kept);
         let stop = stop_points(bracket, Away::Around(reference));
         let entry = self.growing_entry(order.side, order.quantity, Some(id), stop);
         let mut admit = match entry {
-            Some((lock, entry)) => gate(order.quantity, lock.judge_stop(self.lock_at(), &entry))?,
+            Some((lock, entry)) => gate(
+                order.quantity,
+                lock.judge_stop(self.lock_at(), &entry, farthest),
+            )?,
             None => Admit::whole(order.quantity),
         };
         admit.question = self.lock_question(
@@ -443,7 +452,7 @@ impl PaperAccount {
         let farthest = (stops.filter_map(|leg| leg.price)).max_by_key(|stop| away.of(*stop));
         let from = Bracket::whole(open.stop_loss.or(farthest), None);
         let to = Bracket::whole(bracket.stop_loss(), None);
-        if !loosens(&from, &to, away) {
+        if !loosens(&from, &to, away, open.quantity) {
             return Ok(Admit::whole(open.quantity));
         }
         let mut admit = self.judge_held_stop(open, stop_points(&to, away))?;
@@ -600,35 +609,35 @@ impl Away {
     }
 }
 
-/// Whether `to` protects less than `from`, measured `away`: every stop
-/// gone, a part that had one left without, or the farthest moved farther.
-/// A ladder that already had a bare part still loosens when another part's
-/// stop goes, so the edit cannot hide behind it.
-fn loosens(from: &Bracket, to: &Bracket, away: Away) -> bool {
-    let (was, was_bare) = reach(from, away);
-    let (now, now_bare) = reach(to, away);
-    match (was, now) {
+/// Whether `to` protects less of `quantity` than `from`, measured `away`:
+/// every stop gone, more contracts without one, or the farthest moved farther.
+fn loosens(from: &Bracket, to: &Bracket, away: Away, quantity: Decimal) -> bool {
+    match (reach(from, away), reach(to, away)) {
         (Some(_), None) => true,
-        (Some(was), Some(now)) => now > was || (now_bare && !was_bare),
+        (Some(was), Some(now)) => now > was || strips(from, to, quantity),
         (None, _) => false,
     }
 }
 
-/// The farthest stop, measured `away`, among the parts that carry one, and
-/// whether any part carries none.
-fn reach(bracket: &Bracket, away: Away) -> (Option<Decimal>, bool) {
-    let mut farthest: Option<Decimal> = None;
-    let mut bare = false;
-    for part in bracket.parts() {
-        match part.stop_loss {
-            Some(stop) => {
-                let distance = away.of(stop);
-                farthest = Some(farthest.map_or(distance, |far| far.max(distance)));
-            }
-            None => bare = true,
-        }
-    }
-    (farthest, bare)
+/// The farthest stop, measured `away`, among the parts that carry one.
+fn reach(bracket: &Bracket, away: Away) -> Option<Decimal> {
+    let stops = bracket.parts().filter_map(|part| part.stop_loss);
+    stops.map(|stop| away.of(stop)).max()
+}
+
+/// Whether `to` leaves without a stop a part, or contracts of `quantity`, that
+/// `from` covers.
+fn strips(from: &Bracket, to: &Bracket, quantity: Decimal) -> bool {
+    let covers = |bracket: &Bracket| bracket.parts().all(|part| part.stop_loss.is_some());
+    (covers(from) && !covers(to)) || bare(to, quantity) > bare(from, quantity)
+}
+
+/// How many of `quantity` contracts `bracket` leaves without a stop.
+fn bare(bracket: &Bracket, quantity: Decimal) -> Decimal {
+    let parts = bracket.fitted_parts(quantity).into_iter();
+    let stopped = parts.filter(|part| part.stop_loss.is_some());
+    let covered = stopped.filter_map(|part| part.quantity).sum::<Decimal>();
+    (quantity - covered).max(Decimal::ZERO)
 }
 
 /// How far the entry's farthest stop sits, measured `away`, per contract;

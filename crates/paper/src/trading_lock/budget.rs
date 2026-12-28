@@ -120,15 +120,40 @@ pub(super) fn judge_entry(
 /// The lock's word on a working entry's or the position's new stop: the stop
 /// rules alone, at its whole size. What stands against new entries and the size never ask,
 /// so a day locked by a pause or its loss judges the stop all the same.
+/// `farthest` is the farthest stop the edit leaves, `None` when it takes one
+/// off: that risks more than any distance, so a day limit answers it as it
+/// answers one moved too far.
 pub(super) fn judge_stop(
     rules: &LockRules,
     ledger: &RouteDay,
     open: Decimal,
     entry: &Entry,
+    farthest: Option<Decimal>,
 ) -> Verdict {
     let left = remaining(rules, ledger, open);
-    stop_refusal(rules, left, entry, entry.quantity - entry.reducing)
+    let opens = entry.quantity - entry.reducing;
+    if opens <= Decimal::ZERO {
+        return Verdict::Pass;
+    }
+    (stop_breach(rules, entry))
+        .or_else(|| match farthest {
+            Some(points) => stop_budget(rules, left, entry.held, points, opens),
+            None => left.map(|left| no_stop(rules, left)),
+        })
         .map_or(Verdict::Pass, |refusal| said(rules.mode, refusal))
+}
+
+/// An edit that takes a stop off while a day limit stands.
+fn no_stop(rules: &LockRules, left: Decimal) -> LockRefusal {
+    LockRefusal {
+        rule: LockRule::StopBudget,
+        sentence: format!(
+            "without that stop the loss has no end - your day limit has {} pts left with its {} \
+             pts overshoot",
+            fmt((left + rules.auto_flatten.overshoot_points).max(Decimal::ZERO)),
+            fmt(rules.auto_flatten.overshoot_points),
+        ),
+    }
 }
 
 /// The stop rule, then the day's budget, on the `opens` new contracts.
@@ -139,7 +164,10 @@ fn stop_refusal(
     opens: Decimal,
 ) -> Option<LockRefusal> {
     (opens > Decimal::ZERO)
-        .then(|| stop_breach(rules, entry).or_else(|| stop_budget(rules, left, entry, opens)))
+        .then(|| {
+            stop_breach(rules, entry)
+                .or_else(|| stop_budget(rules, left, entry.held, entry.stop_points?, opens))
+        })
         .flatten()
 }
 
@@ -165,23 +193,23 @@ fn size_reason(rules: &LockRules, left: Option<Decimal>, allowed: Decimal) -> (L
 
 /// An entry whose stop would lose more than is left of the limit and its
 /// overshoot: `opens` new contracts and the position already on its side,
-/// all stopped at its farthest stop. `None` without a stop or a limit.
+/// all stopped `points` away, at its farthest stop. `None` without a limit.
 fn stop_budget(
     rules: &LockRules,
     left: Option<Decimal>,
-    entry: &Entry,
+    held: Decimal,
+    points: Decimal,
     opens: Decimal,
 ) -> Option<LockRefusal> {
-    let (left, points) = (left?, entry.stop_points?);
-    let risk = (opens + entry.held) * points;
-    let cap = left + rules.auto_flatten.overshoot_points;
+    let risk = (opens + held) * points;
+    let cap = left? + rules.auto_flatten.overshoot_points;
     (risk > cap).then(|| LockRefusal {
         rule: LockRule::StopBudget,
         sentence: format!(
             "this entry's stop risks {} pts ({} x {} pts) - over the {} pts left of your day limit \
              with its {} pts overshoot",
             fmt(risk),
-            fmt(opens + entry.held),
+            fmt(opens + held),
             fmt(points),
             fmt(cap.max(Decimal::ZERO)),
             fmt(rules.auto_flatten.overshoot_points),
