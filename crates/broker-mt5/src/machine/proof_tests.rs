@@ -14,6 +14,34 @@ enum Step {
 }
 use Step::{Accept, Deal, List, Open};
 
+/// The proof after `steps` from a first list of `start`, and the last list.
+fn run(start: i64, steps: &[Step]) -> (Proof, Decimal) {
+    let (mut shown, mut booked) = (Decimal::from(start), Decimal::from(start));
+    let mut proof = Proof::first(shown, None);
+    for step in steps {
+        match *step {
+            Deal(quantity) => {
+                booked += Decimal::from(quantity);
+                proof.deal(Decimal::from(quantity), 1);
+            }
+            Open(quantity) => {
+                booked += Decimal::from(quantity);
+                proof.opens();
+                proof.deal(Decimal::from(quantity), 1);
+            }
+            List(net) => {
+                shown = Decimal::from(net);
+                proof.listed(shown, booked);
+            }
+            Accept => {
+                booked = shown;
+                proof.accept(shown);
+            }
+        }
+    }
+    (proof, shown)
+}
+
 #[test]
 fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
     let cases: [(&str, i64, &[Step], bool); 37] = [
@@ -231,29 +259,7 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
         ),
     ];
     for (name, start, steps, gone) in cases {
-        let (mut shown, mut booked) = (Decimal::from(start), Decimal::from(start));
-        let mut proof = Proof::first(shown, None);
-        for step in steps {
-            match *step {
-                Deal(quantity) => {
-                    booked += Decimal::from(quantity);
-                    proof.deal(Decimal::from(quantity), 1);
-                }
-                Open(quantity) => {
-                    booked += Decimal::from(quantity);
-                    proof.opens();
-                    proof.deal(Decimal::from(quantity), 1);
-                }
-                List(net) => {
-                    shown = Decimal::from(net);
-                    proof.listed(shown, booked);
-                }
-                Accept => {
-                    booked = shown;
-                    proof.accept(shown);
-                }
-            }
-        }
+        let (proof, shown) = run(start, steps);
         assert_eq!(proof.holds(shown), gone, "{name}");
     }
 }
@@ -275,18 +281,7 @@ fn what_a_waiting_close_takes_as_open_after_an_empty_first_list() {
         ("listed anew", &[List(1), Deal(-1), List(-2), List(0)], -2),
     ];
     for (name, steps, open) in cases {
-        let mut proof = Proof::first(Decimal::ZERO, None);
-        let mut booked = Decimal::ZERO;
-        for step in steps {
-            match *step {
-                List(net) => proof.listed(Decimal::from(net), booked),
-                Deal(quantity) => {
-                    booked += Decimal::from(quantity);
-                    proof.deal(Decimal::from(quantity), 1);
-                }
-                Open(_) | Accept => unreachable!("not used here"),
-            }
-        }
+        let (proof, _) = run(0, steps);
         assert_eq!(proof.net(), Decimal::from(open), "{name}");
         assert!(!proof.holds(Decimal::ZERO), "{name}");
     }

@@ -147,12 +147,12 @@ fn an_acknowledged_difference_neither_hides_a_real_close_nor_makes_one() {
     }
 }
 
-/// Opened by an order sent here and closed between two states after a flat
-/// start, it was never listed. One only added to, or opened by an order from
-/// before, of which a part may be history, may still be open.
+/// Opened by an order sent here, or by one no history or list knew, and closed
+/// between two states after a flat start, it was never listed. One only added to
+/// may still be open.
 #[test]
 fn a_position_seen_to_open_and_close_is_proven_closed() {
-    for (sent, position, proven) in [(true, 900, true), (true, 899, false), (false, 900, false)] {
+    for (sent, position, proven) in [(true, 900, true), (true, 899, false), (false, 900, true)] {
         let (mut venue, bridge) = connected();
         if sent {
             let _ = venue.submit(OrderIntent::market(Side::Buy, dec(2)));
