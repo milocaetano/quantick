@@ -121,6 +121,7 @@ impl BrokerCore {
     pub(super) fn wait_for_the_list(&mut self) -> Option<Vec<VenueEvent>> {
         let missing = self.is_unlisted();
         let known = self.known_at_press(self.exit.as_ref()?.reach);
+        let (net, ticket) = (self.recon.proof.net(), self.recon.proof.ticket());
         let exit = self.exit.as_mut()?;
         let Some(of) = exit.unlisted else {
             if !missing {
@@ -133,6 +134,11 @@ impl BrokerCore {
             });
         };
         if of.left.is_zero() || (self.position_ticket.is_none() && !missing) {
+            let short = of.side == Side::Sell;
+            if !net.is_zero() && ticket == of.ticket && net.is_sign_negative() == short {
+                // What was open at the press is off; what was added since is not.
+                return Some(self.dropped());
+            }
             // The deals show that it closed. What is open now is another.
             self.exit = None;
             return Some(Vec::new());
@@ -218,7 +224,11 @@ impl BrokerCore {
 
     /// The own net position by the deals, bought positive, after one more.
     pub(super) fn prove(&mut self, side: Side, quantity: Decimal, order: u64) {
+        let known = self.recon.proof.net();
         self.recon.proof.deal(signed(side, quantity), order);
-        self.deal_unlisted(side, quantity);
+        // One the list was ahead of is off what it listed already.
+        if self.recon.proof.net() != known {
+            self.deal_unlisted(side, quantity);
+        }
     }
 }

@@ -1031,6 +1031,10 @@ impl BrokerCore {
             events.push(VenueEvent::Filled(fill));
         }
         self.recon.booked += signed(side, quantity);
+        if order.is_none() {
+            // This part is not counted, so the next ones prove nothing.
+            self.deals.before.insert(deal.order);
+        }
         // Of the order a position is named after, not one that adds to it, and
         // no part of its fill was read as history.
         let sent = order.is_some_and(|id| self.ids.sent.contains(&id));

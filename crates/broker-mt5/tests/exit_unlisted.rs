@@ -205,6 +205,45 @@ fn never_more_is_closed_than_was_open_nor_another_position() {
     }
 }
 
+/// The list showed that 1 of 2 was taken off before its deal came: that deal
+/// takes nothing from what the flatten is still to close.
+#[test]
+fn a_deal_the_list_was_ahead_of_leaves_the_flatten_what_is_open() {
+    for refused in [false, true] {
+        let mut desk = Desk::new(!refused);
+        desk.read(&long(1));
+        desk.finds_nothing = refused;
+        desk.flatten(true);
+        if !refused {
+            desk.read(&long(0));
+        }
+        desk.finds_nothing = false;
+        desk.closes.clear();
+        for _ in 0..2 {
+            desk.read(&long(0).deal(sold(910, 1)));
+            assert!(desk.venue.exit_waits(), "refused {refused}");
+        }
+        desk.read(&long(1));
+        desk.read(&long(1));
+        assert_eq!(desk.closed(), [(77, "1")], "refused {refused}");
+    }
+}
+
+/// What was open at the press is taken off, but he added to it meanwhile: the
+/// rest is not closed, and that is said.
+#[test]
+fn a_flatten_whose_part_is_off_while_more_is_open_is_dropped_aloud() {
+    let mut desk = Desk::new(true);
+    desk.flatten(true);
+    desk.read(&long(0));
+    let bought = deal(911, 911, 77, "buy", "in", "client", 1, 124_000);
+    desk.read(&long(0).deal(bought).deal(sold(912, 2)));
+    desk.read(&long(0));
+    desk.read(&long(1));
+    assert!(desk.closes.is_empty() && !desk.venue.exit_waits());
+    assert_eq!(desk.told(&VenueNotice::ExitDropped), 1);
+}
+
 /// An order whose answer named no ticket is known once it is listed. Filled and
 /// stopped out between two reads, its deals show the whole of it, though the
 /// list is behind them; not so if a part of it was history already.
