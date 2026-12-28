@@ -174,7 +174,7 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved. Changes nothing.",
+        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
@@ -286,12 +286,12 @@ pub enum Became {
     },
 }
 
-/// A fact, or why it was not known.
+// A fact, or why it was not known. No doc comment: the schema repeats it for
+// each kind of fact, and the descriptor of the answers is near its limit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Fact<T = String> {
     Known(T),
-    /// The reason.
     Missing(String),
 }
 
@@ -304,8 +304,8 @@ impl<T> Fact<T> {
     }
 }
 
-/// One order as the lock was told of it. Prices and quantities are decimal
-/// text.
+/// One order as the lock was told of it: each fact `known`, or `missing` with
+/// the reason. Prices and quantities are decimal text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Question {
     pub kind: QuestionKind,
