@@ -376,10 +376,82 @@ fn a_broker_that_fills_first_or_refuses_the_cancel_is_said_and_no_close_goes() {
             shown(&mut account, print(3, 105));
             assert_eq!(net(&account), Decimal::from(-4), "the broker was first");
             let toast = account.take_toast().unwrap_or_default();
-            let words = "order #2 (sell 4 @ 105) filled before its cancel took effect";
+            let words = "order #2 (sell 4 @ 105) filled before its cancel took effect and opened a position";
             assert!(toast.contains(words), "{toast}");
         }
         assert_eq!(account.venue().in_flight(), 0, "no close was sent");
+    }
+}
+
+/// The lock may count another order beside it; what the order alone would do
+/// decides whether it is one more way out.
+#[test]
+fn a_reduction_beside_others_is_withdrawn_too() {
+    type Act = fn(&mut PaperAccount);
+    type Orders = [(i64, i64); 2];
+    let cases: [(&str, Orders, Act); 2] = [
+        (
+            "two targets, 1 closed, the first moved",
+            [(2, 110), (2, 120)],
+            |account| {
+                close(account, 1);
+                shown(account, print(2, 100));
+                let first = account.working_orders()[0].id;
+                account.amend_order_price(first, Decimal::from(108));
+            },
+        ),
+        ("a target and a stop by hand", [(4, 110), (4, 90)], |_| {}),
+    ];
+    for (name, orders, act) in cases {
+        for at_broker in [false, true] {
+            let dir = ScratchDir::new("reducing-beside");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+            for (quantity, price) in orders {
+                rest(&mut account, quantity, price);
+            }
+            act(&mut account);
+            let lock = account.trading_lock().expect("one is set").clone();
+            lock.lock_now(account.lock_at()).expect("a date is told");
+            let _ = account.close_position();
+            shown(&mut account, print(3, 100));
+            assert!(account.working_orders().is_empty(), "{name} {at_broker}");
+        }
+    }
+}
+
+/// The broker, or the print that locks the day, may be faster than any cancel.
+#[test]
+fn a_reduction_that_opened_a_position_before_a_cancel_went_is_said_once() {
+    for at_broker in [false, true] {
+        let dir = ScratchDir::new("reducing-first");
+        let (mut account, _script) = long_four(
+            &dir,
+            LockMode::Refuse,
+            at_broker,
+            at_broker,
+            Bracket::none(),
+        );
+        if !at_broker {
+            let mut rules = LockRules::default();
+            rules.daily_loss.enabled = true;
+            rules.daily_loss.limit_points = Decimal::from(30);
+            rules.daily_loss.contract_margin_points = Decimal::ONE;
+            rules.daily_loss.final_contract_points = Decimal::ONE;
+            rules.auto_flatten.enabled = false;
+            let (_, lock) = account_under(&dir, rules);
+            account.set_trading_lock(lock);
+            account.set_lock_asset("LOCKX");
+        }
+        rest(&mut account, 4, 95);
+        let _ = account.close_position();
+        shown(&mut account, print(2, 90));
+        assert_eq!(net(&account), Decimal::from(-4), "one print took both");
+        let toast = account.take_toast().unwrap_or_default();
+        let words = "order #2 (sell 4 @ 95) filled and opened a position while no entries go";
+        assert!(toast.contains(words), "broker {at_broker}: {toast}");
+        shown(&mut account, print(3, 90));
+        assert_eq!(account.take_toast(), None, "said once");
     }
 }
 
@@ -434,5 +506,27 @@ fn an_order_that_fills_only_while_flat_is_judged_as_an_entry() {
             "a named one"
         );
         assert_eq!(account.working_orders().len(), if goes { 2 } else { 0 });
+    }
+}
+
+/// The orders beside it close the position first: they are not added to it.
+#[test]
+fn an_order_that_fills_only_while_flat_is_measured_from_flat() {
+    for (quantity, goes) in [(4, true), (5, false)] {
+        let dir = ScratchDir::new("reducing-flat-size");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, false, Bracket::none());
+        rest(&mut account, 4, 110);
+        let mut rules = LockRules::default();
+        rules.max_size.enabled = true;
+        rules.max_size.contracts = Decimal::from(4);
+        let (_, lock) = account_under(&dir, rules);
+        account.set_trading_lock(lock);
+        account.set_lock_asset("LOCKX");
+        let intent = OrderIntent::limit(Side::Sell, Decimal::from(quantity), Decimal::from(120));
+        let placed = account.try_place_intent(intent.only_when_flat());
+        let whole =
+            placed.is_ok() && account.working_orders()[1].quantity == Decimal::from(quantity);
+        assert_eq!(whole, goes, "{quantity}");
     }
 }

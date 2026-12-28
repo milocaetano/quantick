@@ -244,7 +244,7 @@ impl PaperAccount {
     }
 
     /// What of `open` no close on its way takes off.
-    fn kept(&self, open: &Position) -> Decimal {
+    pub(super) fn kept(&self, open: &Position) -> Decimal {
         open.quantity.saturating_sub(self.venue().closing())
     }
 
@@ -493,12 +493,14 @@ impl PaperAccount {
     ) -> Option<(&LockHandle, Entry)> {
         let lock = self.told_lock()?;
         let open = self.venue().position();
-        if flat_only && open.is_some_and(|open| open.side != side) {
+        if let Some(open) = open.filter(|open| flat_only && open.side != side) {
+            // The others on this side close what is open first.
+            let beside = (self.pending(side, except) - open.quantity).max(Decimal::ZERO);
             let entry = Entry {
                 quantity,
                 reducing: Decimal::ZERO,
                 held: Decimal::ZERO,
-                exposure: quantity + self.pending(side, except),
+                exposure: quantity + beside,
                 stop_points,
             };
             return Some((lock, entry));
