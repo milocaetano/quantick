@@ -3258,6 +3258,8 @@ dependencies = [
  "getrandom 0.3.4",
  "proptest",
  "quantick-engine",
+ "quantick-paper",
+ "quantick-test-support",
  "quantick-trading",
  "rust_decimal",
  "serde",
