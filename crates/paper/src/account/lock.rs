@@ -29,6 +29,7 @@ use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
 use quantick_trading::{
     Bracket, BracketTarget, ClosedTrade, ExitPart, Order, OrderId, OrderRole, Position, TradeMode,
+    VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -562,6 +563,15 @@ impl PaperAccount {
             let lead = if admit.trimmed { "" } else { "lock warning - " };
             self.set_toast(format!("{word}: {lead}{}", note.sentence));
         }
+    }
+
+    /// [`Self::say_lock_note`] after a stop edit: when the venue rejected it, the
+    /// stop is still there, and its reason is what the trader reads.
+    pub(super) fn say_edit_note(&mut self, admit: &Admit, events: &[VenueEvent]) {
+        let rejected = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
+        let mut admit = admit.clone();
+        admit.note = admit.note.filter(|_| !events.iter().any(rejected));
+        self.say_lock_note(&admit);
     }
 
     /// The position on `side` once an order of `quantity` there fills, with

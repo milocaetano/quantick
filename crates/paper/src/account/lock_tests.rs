@@ -1151,16 +1151,31 @@ fn under_a_day_limit_alone_a_stop_taken_off_is_judged_like_one_moved_very_far() 
                 assert_eq!(said, limited && !typed, "{name}: {toast}");
                 assert_eq!(toast.contains("without that stop"), said && stop.is_none());
                 // Tighter, and an entry that never had a stop, go as before.
-                edit(
-                    &mut account,
-                    Some(Decimal::from(if entry.is_some() { 89 } else { 99 })),
-                );
-                let _ = account.take_toast();
+                let tighter = Some(Decimal::new(if entry.is_some() { 890 } else { 995 }, 1));
+                edit(&mut account, tighter);
+                assert!(stops(&account).contains(&tighter), "{name}: tighter");
                 let bare = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(80));
                 assert!(account.try_place_intent(bare).is_ok(), "{name}");
             }
         }
     }
+}
+
+/// An edit the venue rejects changes no stop: its reason is said, not a warning.
+#[test]
+fn a_warned_edit_the_venue_rejects_says_the_rejection() {
+    let dir = ScratchDir::new("account-lock-warned-rejected");
+    let mut rules = bracket_rules();
+    rules.mode = LockMode::Warn;
+    let mut account = locked_by(rules, &dir, RouteDay::default(), |account| {
+        let bracket = Bracket::whole(Some(Decimal::from(95)), None);
+        assert!(account.market(Side::Buy, Decimal::from(100), bracket, &env(1)));
+        account.on_trade(&print(1, 100));
+    });
+    let events = account.set_position_bracket(None, Some(Decimal::from(90)));
+    assert!(matches!(events.as_deref(), Ok([VenueEvent::Rejected(_)])));
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(toast.contains("take profit"), "{toast}");
 }
 
 /// The open position's stop is judged as a working entry's is, measured

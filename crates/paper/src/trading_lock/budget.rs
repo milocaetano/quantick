@@ -148,7 +148,7 @@ fn no_stop(rules: &LockRules, left: Decimal) -> LockRefusal {
     LockRefusal {
         rule: LockRule::StopBudget,
         sentence: format!(
-            "without that stop the loss has no end - your day limit has {} pts left with its {} \
+            "without that stop nothing holds the loss to the {} pts left of your day limit with its {} \
              pts overshoot",
             fmt((left + rules.auto_flatten.overshoot_points).max(Decimal::ZERO)),
             fmt(rules.auto_flatten.overshoot_points),

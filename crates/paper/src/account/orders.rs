@@ -204,7 +204,7 @@ impl PaperAccount {
         let events =
             (self.venue).act(|venue| venue.amend_bracket(BracketTarget::Order(id), bracket));
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_edit_note(&admit, &events);
         Ok(events)
     }
 
@@ -227,7 +227,7 @@ impl PaperAccount {
             take_profit,
         });
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_edit_note(&admit, &events);
         Ok(events)
     }
 
@@ -242,8 +242,8 @@ impl PaperAccount {
         match judged {
             Ok(admit) => {
                 let events = (self.venue).act(|venue| venue.amend_bracket(owner, bracket));
-                self.handle_events(events);
-                self.say_lock_note(&admit);
+                self.handle_events(events.clone());
+                self.say_edit_note(&admit, &events);
             }
             Err(refusal) => self.say_lock_refusal(&refusal),
         }
@@ -469,7 +469,7 @@ impl PaperAccount {
         }
         self.handle_events(events.clone());
         if let Some(admit) = admit {
-            self.say_lock_note(&admit);
+            self.say_edit_note(&admit, &events);
         }
         events
     }

@@ -33,8 +33,8 @@
 //!   nothing here; it survives a restart through [`store`].
 //! - Only orders that open or grow exposure are judged; closes, reductions
 //!   and cancels never wait. A protective-leg edit on such an order asks
-//!   only when it loosens the stop, and only the stop rules; a position's
-//!   never asks (the account's doors, `account/lock.rs`).
+//!   only when it loosens the stop, and only the stop rules, and so does one
+//!   on the position (the account's doors, `account/lock.rs`).
 //! - Told the time, the session date and the local time of day
 //!   ([`TradingLock::tell`]); reads no clock. Only [`store`] touches a file.
 //! - The open result is told, never read: each account holds a [`LockSeat`]
@@ -343,7 +343,7 @@ pub enum LockRule {
     DailyLoss,
     Pause,
     Stop,
-    /// An entry's stop would lose more than is left of the day's limit.
+    /// A stop would lose more than is left of the day's limit, or was taken off.
     StopBudget,
     /// The day passed its limit by the overshoot and was flattened.
     AutoFlatten,
