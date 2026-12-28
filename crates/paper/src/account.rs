@@ -28,6 +28,7 @@ mod journal;
 mod lock;
 mod lock_question;
 mod notice;
+mod order_locks;
 mod orders;
 mod other_account;
 mod readout;
@@ -44,6 +45,7 @@ pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
 pub use lock_question::{HeldPosition, LockQuestion, MAX_LOCK_QUESTIONS, QuestionKind, Unknown};
 pub use notice::{AccountNotice, ToastKind};
+pub use order_locks::{Became, OrderLocks};
 pub use orders::STRATEGIES_SIM_ONLY;
 pub use other_account::{EXIT_NOT_SENT, POSITION_TURNED};
 pub use quantick_trading::broker::UNCLEAR_CLOSE;
@@ -301,6 +303,8 @@ pub struct PaperAccount {
     lock_mark: crate::trading_lock::MarkDisplay,
     /// What a script lock would be asked; off until asked for.
     lock_questions: lock_question::LockQuestions,
+    /// The locks the host keeps beside the trading lock.
+    order_locks: order_locks::OrderLockDoor,
 }
 impl PaperAccount {
     /// Take an entry at the market, protected by `ticket`.
@@ -339,7 +343,7 @@ impl PaperAccount {
             .with_bracket(admit.protection(side, &bracket));
         let events = self.venue.submit(intent);
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_lock_note(&admit, &events);
         Some(events)
     }
 
@@ -434,6 +438,7 @@ impl PaperAccount {
             asked: unclear_close::Asked::default(),
             lock_mark: crate::trading_lock::MarkDisplay::default(),
             lock_questions: lock_question::LockQuestions::default(),
+            order_locks: order_locks::OrderLockDoor::default(),
         }
     }
 

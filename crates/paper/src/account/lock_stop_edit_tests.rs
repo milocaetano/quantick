@@ -164,3 +164,49 @@ fn a_held_stop_gets_the_same_answer_at_any_price() {
         }
     }
 }
+
+/// A ladder with one bare part, given to an add: beside a whole stop, which
+/// stays and covers all, it goes; over a ladder, which it would replace, it is
+/// refused in words that say why.
+#[test]
+fn a_part_without_a_stop_is_refused_where_it_takes_one_away() {
+    let rung = |stop: Option<Decimal>, side| quantick_trading::ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: stop,
+        take_profit: Some(at(side, 1100)),
+    };
+    for side in SIDES {
+        let near = Some(at(side, 997));
+        let ladder = |stops: [Option<Decimal>; 2]| {
+            Bracket::ladder(&stops.map(|stop| rung(stop, side))).expect("two rungs")
+        };
+        for (held, refused) in [
+            (Bracket::whole(near, None), false),
+            (ladder([near, near]), true),
+        ] {
+            let dir = ScratchDir::new("account-lock-bare-part");
+            let mut account = two_at_1000(&dir, side, held, LossBasis::Net);
+            let order = OrderIntent::limit(side, Decimal::TWO, at(side, 999));
+            assert!(account.try_place_intent(order).is_ok());
+            let mut orders = account.working_orders().iter();
+            let id = (orders.find(|order| !order.is_protective()))
+                .expect("rests")
+                .id;
+            let exits = ladder([Some(at(side, 998)), None]);
+            let answer = account.set_order_bracket(id, exits);
+            let said = answer
+                .as_ref()
+                .err()
+                .map_or("", |why| why.sentence.as_str());
+            assert_eq!(
+                said.contains("one part has none"),
+                refused,
+                "{side:?}: {said}"
+            );
+            assert_eq!(answer.is_err(), refused, "{side:?}");
+            account.on_trade(&print(3, level(side, 998)));
+            let stop = account.venue().position().and_then(|open| open.stop_loss);
+            assert_eq!(stop.is_some(), !refused, "{side:?}: the whole stop stays");
+        }
+    }
+}

@@ -79,28 +79,32 @@ impl Stopping {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Why `source` may not be loaded now, and since when its newest thread, or
+    /// everyone's, is told to stop.
+    fn refusal(&self, source: &str) -> Option<(String, Instant)> {
+        let threads = self.threads();
+        let own = threads.iter().filter(|thread| &*thread.source == source);
+        if let Some(newest) = own.map(|thread| thread.since).max() {
+            return Some((OWN_THREAD_STUCK.to_owned(), newest));
+        }
+        let texts: BTreeSet<&str> = threads.iter().map(|thread| &*thread.source).collect();
+        if texts.len() < MAX_STUCK {
+            return None;
+        }
+        let newest = threads.iter().map(|thread| thread.since).max();
+        let refusal = format!("{MAX_STUCK} scripts {OTHERS_STUCK}");
+        Some((refusal, newest.unwrap_or_else(Instant::now)))
+    }
+
     /// Waits up to [`STOP_GRACE`] until `source` may be loaded.
     fn room_for(&self, source: &str) -> Result<(), ScriptFault> {
-        loop {
-            let (refusal, newest) = {
-                let threads = self.threads();
-                let own = threads.iter().filter(|thread| &*thread.source == source);
-                let texts: BTreeSet<&str> = threads.iter().map(|thread| &*thread.source).collect();
-                if let Some(newest) = own.map(|thread| thread.since).max() {
-                    (OWN_THREAD_STUCK.to_owned(), newest)
-                } else if texts.len() >= MAX_STUCK {
-                    let newest = threads.iter().map(|thread| thread.since).max();
-                    let refusal = format!("{MAX_STUCK} scripts {OTHERS_STUCK}");
-                    (refusal, newest.unwrap_or_else(Instant::now))
-                } else {
-                    return Ok(());
-                }
-            };
+        while let Some((refusal, newest)) = self.refusal(source) {
             if newest.elapsed() >= STOP_GRACE {
                 return Err(host(refusal));
             }
             thread::sleep(LAST_TICK_STEP);
         }
+        Ok(())
     }
 }
 
@@ -162,10 +166,10 @@ fn host(message: String) -> ScriptFault {
     ScriptFault::Host { message }
 }
 
-impl ScriptRuntime for Deadlined {
-    fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+impl Deadlined {
+    /// A thread that runs `source`, and what it comes to not waited for.
+    fn start(&self, source: &str, limits: ScriptLimits) -> Result<OnItsThread, ScriptFault> {
         let stopping = self.stopping;
-        stopping.room_for(source)?;
         let state = Arc::new(AtomicU8::new(RUNNING));
         let (requests, inbox) = mpsc::channel();
         let (outbox, answers) = mpsc::channel();
@@ -176,17 +180,36 @@ impl ScriptRuntime for Deadlined {
             .name("script".to_owned())
             .spawn(move || serve(&text, limits, ends, &inbox, &outbox))
             .map_err(|error| host(format!("the script's thread did not start: {error}")))?;
-        let mut script = OnItsThread {
+        Ok(OnItsThread {
             requests: Ok(requests),
             answers,
+            loading: true,
             source,
             state,
             stopping,
             thread,
             fuel: limits.fuel.max(1),
-        };
-        script.answer(Duration::ZERO, DEADLINE, None)?;
+        })
+    }
+}
+
+impl ScriptRuntime for Deadlined {
+    fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        self.stopping.room_for(source)?;
+        let mut script = self.start(source, limits)?;
+        script.loaded(None)?;
         Ok(Box::new(script))
+    }
+
+    fn load_ahead(
+        &self,
+        source: &str,
+        limits: ScriptLimits,
+    ) -> Result<Box<dyn Script>, ScriptFault> {
+        if let Some((refusal, _)) = self.stopping.refusal(source) {
+            return Err(host(refusal));
+        }
+        Ok(Box::new(self.start(source, limits)?))
     }
 
     /// On a thread of its own, so an armed script's warm-up never holds the
@@ -270,6 +293,8 @@ struct OnItsThread {
     /// answered too late.
     requests: Result<Sender<Request>, ScriptFault>,
     answers: Receiver<Dated>,
+    /// The load's own answer was not taken yet.
+    loading: bool,
     source: Arc<str>,
     state: Arc<AtomicU8>,
     /// Where the thread is listed once it is abandoned.
@@ -280,6 +305,20 @@ struct OnItsThread {
 }
 
 impl OnItsThread {
+    /// Waits for the load once, `until` at the latest when it is given.
+    fn loaded(&mut self, until: Option<Instant>) -> Result<(), ScriptFault> {
+        if std::mem::take(&mut self.loading) {
+            let loaded = self.answer(Duration::ZERO, DEADLINE, until);
+            if let Err(fault) = loaded {
+                // A load that ended too late goes on to the call that waits
+                // behind it, which nobody watches any more.
+                self.abandon();
+                return Err(fault);
+            }
+        }
+        Ok(())
+    }
+
     /// The thread's answer to the load or call it was given last;
     /// `OutOfTime` once that has spent `deadline` past `since`, the
     /// thread's CPU time when it was asked, or a host fault after
@@ -394,6 +433,7 @@ impl OnItsThread {
 
 impl Script for OnItsThread {
     fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Answer {
+        self.loaded(None)?;
         let (since, deadline) = self.send(hook, input.clone(), fuel)?;
         self.answer(since, deadline, None)
     }
@@ -401,9 +441,23 @@ impl Script for OnItsThread {
     fn begin(mut self: Box<Self>, hook: &str, input: Value, fuel: u64) -> Begun {
         let sent = self.send(hook, input, fuel);
         Box::new(move |until| {
-            let (since, deadline) = sent?;
+            let (mut since, deadline) = sent?;
+            if self.loading {
+                // The call waits behind the load, whose time is not the call's.
+                self.loaded(Some(until))?;
+                since = thread_cpu_time(&self.thread).unwrap_or_default();
+            }
             self.answer(since, deadline, Some(until))
         })
+    }
+}
+
+/// One dropped inside its load is told to stop, and listed until it does.
+impl Drop for OnItsThread {
+    fn drop(&mut self) {
+        if self.loading {
+            self.abandon();
+        }
     }
 }
 

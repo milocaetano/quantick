@@ -64,8 +64,8 @@ impl PaperAccount {
         let placed = events
             .iter()
             .any(|event| matches!(event, VenueEvent::Placed(_)));
-        self.handle_events(events);
-        self.say_lock_note(&admit);
+        self.handle_events(events.clone());
+        self.say_lock_note(&admit, &events);
         placed
     }
 
@@ -125,7 +125,7 @@ impl PaperAccount {
         if opens <= Decimal::ZERO {
             let events = self.close_reversing();
             if asks_again(&events).is_none() {
-                self.say_lock_note(&admit.without_question());
+                self.say_lock_note(&admit.without_question(), &events);
             }
             return Ok(events);
         }
@@ -137,7 +137,7 @@ impl PaperAccount {
         let events =
             self.send_reverse(OrderIntent::market(side, admit.quantity).with_bracket(bracket));
         if asks_again(&events).is_none() {
-            self.say_lock_note(&admit);
+            self.say_lock_note(&admit, &events);
         }
         Ok(events)
     }
@@ -186,7 +186,7 @@ impl PaperAccount {
         intent.bracket = admit.protection(intent.side, &intent.bracket);
         let events = self.venue.submit(intent);
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_lock_note(&admit, &events);
         Ok(events)
     }
 
@@ -273,7 +273,7 @@ impl PaperAccount {
         let events = self.venue.act(|venue| venue.amend_price(id, price));
         self.note_repriced(id, &events);
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_lock_note(&admit, &events);
         events
     }
 

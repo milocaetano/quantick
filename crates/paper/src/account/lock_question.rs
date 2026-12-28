@@ -162,6 +162,23 @@ impl PaperAccount {
         if !self.lock_questions.on || unsent || !opens {
             return None;
         }
+        let id = self.lock_questions.next_id;
+        let question = self.whole_question(id, kind, side, (asked, admitted), reference, bracket);
+        Some(Box::new(question))
+    }
+
+    /// Everything known of an order about to go, as question `id`: `asked`
+    /// contracts on `side`, of which `admitted` are to go. `reference` is zero
+    /// where the caller has no price.
+    pub(super) fn whole_question(
+        &self,
+        id: u64,
+        kind: QuestionKind,
+        side: Side,
+        (asked, admitted): (Decimal, Decimal),
+        reference: Decimal,
+        bracket: &Bracket,
+    ) -> LockQuestion {
         let venue = self.venue();
         let at = self.lock_at();
         let lock = self.trading_lock().ok_or(Unknown::NoTradingLock);
@@ -169,8 +186,8 @@ impl PaperAccount {
         let entries = self.unanswered_entries();
         let others = venue.in_flight().saturating_sub(entries.len());
         let others = others.max(self.closes_in_flight());
-        Some(Box::new(LockQuestion {
-            id: self.lock_questions.next_id,
+        LockQuestion {
+            id,
             kind,
             route: at.route,
             asset: match at.asset {
@@ -202,7 +219,7 @@ impl PaperAccount {
                 }),
             told_ms: (lock.clone()).and_then(|lock| lock.told_ms().map_err(Unknown::Day)),
             told_time: lock.and_then(|lock| lock.told_time().map_err(Unknown::Day)),
-        }))
+        }
     }
 
     /// Keep the question of an order that went.
