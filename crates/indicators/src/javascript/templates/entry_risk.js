@@ -56,6 +56,8 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
 
   // The stops that the entries on their way, this one too, may give the position.
   const coming = [...ask.stops, ...orders.flatMap((order) => order.stops)];
+  // One with stops for a part of it may leave held contracts without theirs.
+  if (ask.stops.length > 0 && sum(ask.stops) < quantity) coming.push({ price: stop });
   const farthest = (from, stops) => Math.max(0, ...stops.map((one) => lost(from, one.price)));
   // The points at risk to its stops, the nearest first; `null` when a contract has none.
   const risk = (from, size, stops) => {
@@ -110,7 +112,7 @@ const count = input.int("Candles", 5, { key: "candles", unit: "candles", min: 1,
 const minutes = input.int("Candle length", 1, { key: "minutes", unit: "min", min: 1, max: 5, looser: "down", perAsset: true, hint: "1, 2 or 5 minutes." });
 const full = input.float("Contracts in the total", 2, { key: "full", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "Times the most points for each: the most points at risk in all. It is no cap on contracts." });
 const most = input.float("Most points, each contract", 250, { key: "most", unit: "pts", min: 0, looser: "up", perAsset: true });
-const alone = input.float("Contracts allowed beyond that", 1, { key: "alone", unit: "contracts", min: 0, looser: "up", perAsset: true });
+const alone = input.float("Contracts allowed beyond that", 1, { key: "alone", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "In one order. Adding is limited by the total." });
 const mostAlone = input.float("Most points, those contracts", 400, { key: "mostAlone", unit: "pts", min: 0, looser: "up", perAsset: true, hint: "Farther than this no entry goes, and it asks for the pause." });
 const pause = input.int("Pause", 15, { key: "pause", unit: "min", min: 1, max: 240, looser: "down", perAsset: true });
 const seconds = input.int("Time to answer", 10, { key: "seconds", unit: "s", min: 3, max: 30, looser: "down", perAsset: true });

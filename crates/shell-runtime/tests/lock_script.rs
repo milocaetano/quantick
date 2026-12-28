@@ -190,7 +190,7 @@ fn the_entry_risk_lock_lets_nothing_unknown_grow_the_risk() {
     };
     // Two held; the stops they have, nearest last.
     let two_held = |stops: &[(i64, i64)]| {
-        let mut question = holding(near(1), 2, 100);
+        let mut question = holding(near(2), 2, 100);
         if let Ok(Some(position)) = &mut question.position {
             let stop = |&(quantity, away): &(i64, i64)| LockStop {
                 quantity: points(quantity),
@@ -233,7 +233,18 @@ fn the_entry_risk_lock_lets_nothing_unknown_grow_the_risk() {
         (
             "a whole stop behind a nearer one for each contract",
             two_held(&[(2, 200), (2, 100)]),
-            "nothing",
+            "trim 1: risk too high: the stop already set is 200 points away, with 300 of 500 points left to risk",
+        ),
+        (
+            "adding 2 with a stop for one takes the ladder's stops away",
+            LockAsk {
+                stops: vec![LockStop {
+                    quantity: Decimal::ONE,
+                    price: points(99_990),
+                }],
+                ..ten_candles(two_held(&[(1, 10), (1, 10)]), 240)
+            },
+            "refuse: risk too high: the low of the last 5 candles is 240 points away, with 20 of 500 points left to risk",
         ),
         (
             "resting orders not known",

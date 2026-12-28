@@ -568,8 +568,8 @@ fn worked_out(row: &Decision) -> &'static str {
     };
     let left = Decimal::from(500) - used;
     let fits = |quantity: Decimal| {
-        let few = away <= Decimal::from(250) || quantity <= Decimal::ONE;
-        left > Decimal::ZERO && quantity * each <= left && few
+        let size_ok = away <= Decimal::from(250) || quantity <= Decimal::ONE;
+        left > Decimal::ZERO && quantity * each <= left && size_ok
     };
     if away > Decimal::from(400) {
         "refuse"
