@@ -14,7 +14,8 @@
 //!   ([`About`]), the last looked at; another starts with nothing.
 //! - **No answer holds nothing**: a fault, or a job that is not done a second
 //!   later. A lock that ran out of time [`MAX_TIMEOUTS`] times in a row is not
-//!   asked again until it is changed.
+//!   asked again until it is changed; one that spent its budget of work, not for
+//!   a minute, as its next run most likely spends all of it too.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -25,10 +26,13 @@ use quantick_paper::plugin_api::{Answer, Ask};
 use quantick_paper::trading_lock::LockHandle;
 
 use super::{Counted, CountingLock, strictest};
-use crate::lock_watch::{MAX_TIMEOUTS, NOT_ASKED, after};
+use crate::lock_watch::{MAX_TIMEOUTS, NOT_ASKED, OUT_OF_FUEL, after};
 
 /// The least time between two looks, in milliseconds.
 const EVERY_MS: u64 = 1_000;
+
+/// The least time until a lock that spent its budget of work is asked again.
+const SPENT_WAIT_MS: u64 = 60_000;
 
 /// A chart, by its number and market, and the day its simulator answers to.
 #[derive(Clone)]
@@ -50,18 +54,30 @@ struct Kept {
     stood: Option<Stood>,
     /// Time-outs in a row.
     timeouts: u32,
+    /// When it last spent its budget of work, and the fault that said so.
+    spent: Option<(i64, JsError)>,
+}
+
+impl Kept {
+    /// Whether it is asked at `now_ms`.
+    fn asked(&self, now_ms: i64) -> bool {
+        let waited = |(spent, _): &(i64, _)| now_ms.abs_diff(*spent) >= SPENT_WAIT_MS;
+        self.timeouts < MAX_TIMEOUTS && self.spent.as_ref().is_none_or(waited)
+    }
 }
 
 /// The job under way.
 struct Look {
     job: Detached<Said>,
     asked: Vec<Rc<CountingLock>>,
+    /// When it began.
+    from_ms: i64,
     /// The next look came first: only its time-outs count.
     late: bool,
 }
 
-/// What each lock said, in the order asked; `None`, it was not asked.
-type Said = Vec<Option<Stood>>;
+/// What each lock said, in the order asked.
+type Said = Vec<Stood>;
 
 #[derive(Default)]
 pub(super) struct Standing {
@@ -116,34 +132,38 @@ impl Standing {
                     lock: Rc::clone(lock),
                     stood: None,
                     timeouts: 0,
+                    spent: None,
                 });
             }
         }
-        let scripts: Vec<_> = (self.kept.iter())
-            .map(|kept| {
-                let asked = (kept.timeouts < MAX_TIMEOUTS).then_some(&kept.lock)?;
-                let (declaration, inputs) = asked.loaded.clone().ok()?;
-                let source = Arc::clone(&asked.source);
-                Some((source, declaration, inputs, kept.stood.clone()))
+        let asked = self.kept.iter().filter(|kept| kept.asked(now_ms));
+        let (asked, scripts): (Vec<_>, Vec<_>) = asked
+            .filter_map(|kept| {
+                let (declaration, inputs) = kept.lock.loaded.clone().ok()?;
+                let source = Arc::clone(&kept.lock.source);
+                let script = (source, declaration, inputs, kept.stood.clone());
+                Some((Rc::clone(&kept.lock), script))
             })
-            .collect();
-        if scripts.iter().all(Option::is_none) {
+            .unzip();
+        if asked.is_empty() {
             return;
         }
-        let asked = self.kept.iter().map(|kept| Rc::clone(&kept.lock)).collect();
         let job = Detached::start(runtime, Vec::new, move |progress| {
-            let said = scripts.into_iter().map(|script| {
-                let script = script.filter(|_| !progress.cancelled());
-                let (source, declaration, inputs, last) = script?;
+            let mut said = Vec::with_capacity(scripts.len());
+            for (source, declaration, inputs, last) in scripts {
+                if progress.cancelled() {
+                    break;
+                }
                 let mut script = LockScript::declared(runtime, &source, declaration);
                 script.set_inputs(&inputs);
-                Some(script.stands(&ask, last))
-            });
-            Some(said.collect())
+                said.push(script.stands(&ask, last));
+            }
+            Some(said)
         });
         self.running = Some(Look {
             job,
             asked,
+            from_ms: now_ms,
             late: false,
         });
     }
@@ -153,11 +173,14 @@ impl Standing {
         let mut said = said.into_iter();
         for lock in &look.asked {
             // Fewer than were asked: the job ended early, and nothing was said.
-            let stood = said.next().flatten();
+            let stood = said.next();
             let mut kept = self.kept.iter_mut();
             if let Some(kept) = kept.find(|kept| Rc::ptr_eq(&kept.lock, lock)) {
                 if let Some(stood) = &stood {
                     kept.timeouts = after(kept.timeouts, &stood.answer);
+                    let fault = stood.answer.as_ref().err();
+                    let spent = fault.filter(|fault| fault.code == OUT_OF_FUEL);
+                    kept.spent = spent.map(|fault| (look.from_ms, fault.clone()));
                 }
                 kept.stood = stood.filter(|_| !look.late);
             }
@@ -165,7 +188,7 @@ impl Standing {
     }
 
     /// Nothing is known of any lock. The time of the last look stays, and which
-    /// ones ran out of time.
+    /// ones ran out of time or work.
     fn forget(&mut self) {
         self.running = None;
         self.kept.iter_mut().for_each(|kept| kept.stood = None);
@@ -193,7 +216,9 @@ impl Standing {
                 })
             };
             let answer = kept.stood.as_ref().map(|stood| stood.answer.clone());
-            (Rc::clone(&kept.lock), tired().or(answer))
+            // Until it is asked again, it is known to stop on its work.
+            let spent = || kept.spent.as_ref().map(|(_, fault)| Err(fault.clone()));
+            (Rc::clone(&kept.lock), tired().or(answer).or_else(spent))
         };
         self.kept.iter().map(said).collect()
     }

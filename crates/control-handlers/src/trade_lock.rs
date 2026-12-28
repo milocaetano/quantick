@@ -208,7 +208,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockSetInput {
             id: SET_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Edit the trading lock's rules",
-            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; otherwise tomorrow, from midnight in the app's time zone, so loosening never unlocks today. An agent's loosening of any rule waits for tomorrow even on a quiet day, and is refused before any date is told. Answers as trade.lock.read does; edit_takes_effect says which date, next_rules what waits. Trader's grant only.",
+            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; otherwise tomorrow, from midnight in the app's time zone, so loosening never unlocks today. An agent's loosening waits for tomorrow even on a quiet day, and is refused before any date is told. Answers as trade.lock.read, less scripts; edit_takes_effect says which date, next_rules what waits. Trader's grant only.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The rules it names replace the rules wanted, whatever they were.",
