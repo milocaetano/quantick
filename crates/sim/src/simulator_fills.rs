@@ -203,6 +203,35 @@ impl Simulator {
         kept
     }
 
+    /// Execute a placed order: whole, or for what is open on the other side
+    /// when it may only reduce ([`Simulator::only_reduce`]).
+    pub(super) fn fill_order_at(
+        &mut self,
+        order: &Order,
+        at: Decimal,
+        print: &Trade,
+        events: &mut Vec<VenueEvent>,
+    ) {
+        if !self.only_reduce.contains(&order.id) {
+            return self.fill_entry_at(order, at, print, events);
+        }
+        let against = (self.book.position()).filter(|open| open.side != order.side);
+        let quantity = against.map_or(Decimal::ZERO, |open| open.quantity.min(order.quantity));
+        let part = |quantity| Order {
+            quantity,
+            ..order.clone()
+        };
+        if quantity > Decimal::ZERO {
+            self.fill_entry_at(&part(quantity), at, print, events);
+        }
+        if quantity < order.quantity {
+            events.push(VenueEvent::Cancelled {
+                order: part(order.quantity - quantity),
+                reason: CancelReason::PositionClosed,
+            });
+        }
+    }
+
     /// Execute an entry order at `at` against the print that caused it,
     /// netting against any opposite position.
     pub(super) fn fill_entry_at(

@@ -31,6 +31,7 @@ mod notice;
 mod orders;
 mod other_account;
 mod readout;
+mod reducing;
 mod risk;
 mod ticket_edit;
 mod unclear_close;
@@ -327,7 +328,7 @@ impl PaperAccount {
         // The same sources the aim reads, in the same order, so an armed ladder and the
         // risk per trade govern a toolbar press as much as the aim.
         let (quantity, bracket) = self.entry_size(side, reference, ticket, env)?;
-        let admit = match self.lock_entry(side, quantity, reference, &bracket) {
+        let admit = match self.lock_entry(side, quantity, reference, &bracket, false) {
             Ok(admit) => admit,
             Err(refusal) => {
                 self.say_lock_refusal(&refusal);
@@ -345,9 +346,11 @@ impl PaperAccount {
     pub fn on_trade(&mut self, trade: &Trade) {
         self.observe_precision(trade);
         let route = self.route_kind();
+        self.hold_to_reducing();
         let events = self.venue.on_trade(trade);
         self.handle_events_from(events, route);
         self.watch_lock();
+        self.watch_reductions();
         if self.demo.is_some() {
             self.run_demo_step();
         }
@@ -841,6 +844,7 @@ impl PaperAccount {
             }
             self.note_broker(&event);
             self.note_lock_close(&event, route);
+            self.note_reduction(&event);
             match event {
                 VenueEvent::Rejected(reason) => {
                     let leaves = self.refusal_leaves(&reason);
@@ -920,10 +924,14 @@ impl PaperAccount {
                     order,
                     reason: quantick_trading::CancelReason::PositionClosed,
                 } => {
-                    self.set_toast(format!(
-                        "{word} cancelled {}: the position it protected is closed",
-                        order.id
-                    ));
+                    if order.is_protective() {
+                        self.set_toast(format!(
+                            "{word} cancelled {}: the position it protected is closed",
+                            order.id
+                        ));
+                    } else {
+                        self.note_rest_cancelled(&order);
+                    }
                 }
                 VenueEvent::Cancelled {
                     order,

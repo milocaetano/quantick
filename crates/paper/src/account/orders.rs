@@ -30,7 +30,7 @@ impl PaperAccount {
         let Some((quantity, bracket)) = self.entry_size(side, price, ticket, env) else {
             return false;
         };
-        let admit = match self.lock_entry(side, quantity, price, &bracket) {
+        let admit = match self.lock_entry(side, quantity, price, &bracket, false) {
             Ok(admit) => admit,
             Err(refusal) => {
                 self.say_lock_refusal(&refusal);
@@ -119,8 +119,8 @@ impl PaperAccount {
         }
         let whole = position.quantity.saturating_add(position.quantity);
         let mark = self.venue.mark_price().unwrap_or_default();
-        let admit =
-            (self.lock_entry(side, whole, mark, &bracket)).map_err(super::EntryRefusal::Lock)?;
+        let admit = (self.lock_entry(side, whole, mark, &bracket, false))
+            .map_err(super::EntryRefusal::Lock)?;
         let opens = admit.quantity - position.quantity;
         if opens <= Decimal::ZERO {
             let events = self.close_reversing();
@@ -172,7 +172,14 @@ impl PaperAccount {
         let reference = (intent.price)
             .or_else(|| self.venue.mark_price())
             .unwrap_or_default();
-        let admit = (self.lock_entry(intent.side, intent.quantity, reference, &intent.bracket))
+        let admit = self
+            .lock_entry(
+                intent.side,
+                intent.quantity,
+                reference,
+                &intent.bracket,
+                intent.flat_only,
+            )
             .map_err(super::EntryRefusal::Lock)?;
         intent.quantity = admit.quantity;
         let events = self.venue.submit(intent);
@@ -261,6 +268,7 @@ impl PaperAccount {
             }
         };
         let events = self.venue.act(|venue| venue.amend_price(id, price));
+        self.note_repriced(id, &events);
         self.handle_events(events.clone());
         self.say_lock_note(&admit);
         events
@@ -451,7 +459,14 @@ impl PaperAccount {
                 )];
             }
         };
+        let repriced = match command {
+            Command::ModifyOrder { id, .. } => Some(id),
+            _ => None,
+        };
         let events = self.dispatch(command);
+        if let Some(id) = repriced {
+            self.note_repriced(id, &events);
+        }
         self.handle_events(events.clone());
         if let Some(admit) = admit {
             self.say_lock_note(&admit);
@@ -470,6 +485,13 @@ impl PaperAccount {
         command: &mut Command,
     ) -> Result<Option<super::lock::Admit>, LockRefusal> {
         let mark = self.venue.mark_price().unwrap_or_default();
+        let flat_only = matches!(
+            command,
+            Command::PlaceLimit {
+                flat_only: true,
+                ..
+            }
+        );
         let (side, quantity, reference, bracket) = match command {
             Command::PlaceMarket {
                 side,
@@ -502,7 +524,7 @@ impl PaperAccount {
             }
             _ => return Ok(None),
         };
-        let admit = self.lock_entry(side, *quantity, reference, &bracket)?;
+        let admit = self.lock_entry(side, *quantity, reference, &bracket, flat_only)?;
         *quantity = admit.quantity;
         Ok(Some(admit))
     }
