@@ -67,7 +67,7 @@ pub static WINDOWS: &[Window] = &[
         "replay.browser.open",
     ),
     Window {
-        hover: Some("The trading lock's rules, from tomorrow; open even while every rule is off"),
+        hover: Some("The trading lock's rules; open even while every rule is off"),
         ..window(
             DISCIPLINE,
             "Discipline rules\u{2026}",

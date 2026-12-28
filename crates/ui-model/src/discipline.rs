@@ -43,8 +43,8 @@ pub const ROUTES_NOTE: &str = "The lock judges SIM, DEMO and REAL alike.";
 /// The trader's own lock, on the day card and in the Discipline window.
 pub const LOCK_NOW: &str = "Lock now";
 /// What it does, on hover.
-pub const LOCK_NOW_HOVER: &str = "No more entries on this chart's route and asset until the next \
-     session; closes still go. It cannot be undone today.";
+pub const LOCK_NOW_HOVER: &str = "No more entries on this chart's route and asset until tomorrow; \
+     closes still go. It cannot be undone today.";
 /// The two modes, in the window's words.
 pub const MODES: [(LockMode, &str); 2] = [
     (LockMode::Refuse, "refuse the order"),
