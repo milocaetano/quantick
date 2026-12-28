@@ -11,7 +11,7 @@ env:
 jobs:
   ci-ok:
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:

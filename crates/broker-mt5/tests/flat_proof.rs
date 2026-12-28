@@ -78,6 +78,9 @@ struct T {
     /// The request each order placed by hand went out with, and those cancelled by hand.
     ids: BTreeMap<OrderId, String>,
     hand_cancelled: BTreeSet<String>,
+    /// That an exit stays was said since a position was last shown.
+    stays: bool,
+    story: Vec<String>,
 }
 
 fn app(dir: &PathBuf, lock: &LockHandle, run: u32) -> (PaperAccount, quantick_broker_mt5::fake::FakeBridgeHandle) {
@@ -104,7 +107,7 @@ impl T {
         bridge.connect("bridge-1");
         let mut t = Self {
             a, x: Exchange::new(bridge, net, "demo"), lock, dir, now: T0, run: 1, trades: 1,
-            sent: vec![], toasts: vec![], sweeping: false, exits: BTreeSet::new(), ids: BTreeMap::new(), hand_cancelled: BTreeSet::new(),
+            sent: vec![], toasts: vec![], sweeping: false, exits: BTreeSet::new(), ids: BTreeMap::new(), hand_cancelled: BTreeSet::new(), stays: false, story: vec![],
         };
         t.poll();
         t.pump(4);
@@ -131,7 +134,12 @@ impl T {
             });
             self.x.inbox.push_back(line);
         }
-        if let Some(toast) = self.a.take_toast() { self.toasts.push(toast); }
+        if self.shown() != 0 { self.stays = false; }
+        if let Some(toast) = self.a.take_toast() {
+            if toast.contains(STAYS) { self.stays = true; }
+            self.story.push(format!("{} ms, open {} shown {}: {toast}", self.now - T0, self.x.net, self.shown()));
+            self.toasts.push(toast);
+        }
     }
     fn poll(&mut self) {
         self.x.now = self.now;
@@ -224,6 +232,15 @@ impl T {
     }
     fn cancels(&self) -> usize { self.sent.iter().filter(|s| s.auto_cancel()).count() }
     fn rests(&self, close: bool) -> usize { self.x.queue.iter().filter(|o| o.kind != "market" && o.close == close).count() }
+    /// An exit the app shows rests with no position, and that was not said.
+    fn silent_exit(&self, case: &str) {
+        let left: Vec<_> = self.x.queue.iter().filter(|o| self.exits.contains(&o.tag)).collect();
+        if left.is_empty() || self.x.net != 0 || self.a.working_orders().is_empty() { return }
+        let word = if self.stays { "SAID" } else { "SILENT" };
+        let broker = self.a.broker().unwrap();
+        let would: Vec<_> = self.a.working_orders().iter().map(|o| (o.quantity, self.a.would_open(o))).collect();
+        println!("{word} {case} || left {} shown {} proven {} block {:?} waits {} would {would:?} || {}", left.len(), self.shown(), broker.position_proven(), self.a.entry_block(), broker.exit_waits(), self.story.iter().rev().take(9).rev().cloned().collect::<Vec<_>>().join(" ## "));
+    }
     fn told(&self, words: &str) -> usize { self.toasts.iter().filter(|t| t.contains(words)).count() }
 }
 
@@ -579,6 +596,7 @@ fn end_of(t: &mut T, name: &str, key: String) {
     if t.x.net != 0 { t.x.elsewhere(-t.x.net, "client", 0); }
     for _ in 0..14 { t.pump(1); t.x.fill_market(); }
     let exits = t.x.queue.iter().filter(|o| t.exits.contains(&o.tag)).count();
+    t.silent_exit(&format!("{name} {key}"));
     println!("CASE {name} | {key} | {taken}, exits left {exits}, all left {}, blocked {}, brief {} | {acks} exchange {} | sent {:?}", t.rests(false), usize::from(t.a.entry_block().is_some()), usize::from(t.x.listed_too_late()), t.x.log.join(", "), t.sent.iter().filter(|s| s.kind != "watch").map(|s| s.text.clone()).collect::<Vec<_>>());
 }
 
@@ -1074,6 +1092,7 @@ fn sequences(part: u64, seeds: Vec<u64>, more: bool, trace: bool) {
         if t.x.net != 0 { t.x.elsewhere(-t.x.net, "client", 0); hit!("sessions that ended with a real close"); }
         for _ in 0..14 { t.pump(1); t.x.fill_market(); }
         judge!();
+        t.silent_exit(&format!("seed {seed} {}", log.join("; ")));
         let left: Vec<_> = t.x.queue.iter().filter(|o| t.exits.contains(&o.tag)).cloned().collect();
         let mut end = Vec::new();
         if t.x.net != 0 { end.push(format!("OPEN AT THE END")) }
