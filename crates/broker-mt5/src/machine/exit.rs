@@ -375,6 +375,9 @@ impl BrokerCore {
             return events;
         }
         self.exit = None;
+        if !open && self.position_proven() {
+            self.exit_carried();
+        }
         self.close_whatever_is_open()
     }
 
