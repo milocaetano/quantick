@@ -284,12 +284,15 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     wanted.cutoff.enabled = true;
     wanted.cutoff.at = ClockTime::hm(11, 30);
     wanted.cutoff.when_last_trade_lost = false;
-    let report = lock.report();
+    let mut report = lock.report();
     assert_eq!(report.rules, wanted, "a quiet day takes the edit today");
     assert_eq!(report.next_rules, None);
     let card = DayView::of(&report, "sim", "").expect("rules on");
     let card = card.card.expect("rules on");
     assert_eq!(card.note, TODAY_NOTE, "until the day's first trade");
+    report.replay = true;
+    let card = DayView::of(&report, "sim", "").and_then(|view| view.card);
+    assert_eq!(card.expect("rules on").route, "SIM · replay");
     assert_eq!(
         RulesForm::new(&wanted).rules(),
         Ok(wanted),

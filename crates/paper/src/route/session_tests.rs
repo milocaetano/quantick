@@ -710,6 +710,37 @@ fn a_trip_locks_the_day_through_the_lock_its_charts_share() {
     assert_eq!(said(&host), None, "the next session trades again");
 }
 
+/// With only a recording open the live day is the one a trip locks; once the
+/// switch is off the recording's simulator is free, and no word says it is not.
+#[test]
+fn a_trip_beside_a_recording_locks_the_live_day() {
+    use crate::report::SessionSource;
+    use crate::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
+    let (mut session, _wiring) = session(None, None);
+    let mut host = Host::new(SourceFacts::default());
+    let lock = LockHandle::new(TradingLock::new(LockRules::default(), None));
+    let date = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 3);
+    lock.tell(0, date, ClockTime::hm(9, 0));
+    for chart in host.tabs.accounts.values_mut() {
+        chart.set_session_source(SessionSource::Replay);
+        chart.set_trading_lock(lock.clone());
+    }
+    (session.kill(&mut host, true, Actor::Trader)).expect("tripped");
+    assert!(!session.read(&host).kill.day_lock_pending);
+    assert!(lock.tripped_today());
+    let said = |session: &BrokerSession, host: &Host| {
+        let view = &host.tabs.accounts[&host.active_tab()];
+        session.kill_notice(view, &[view])
+    };
+    let row = said(&session, &host).and_then(|on| on.row).expect("held");
+    assert!(
+        row.subs.iter().any(|sub| sub.contains("stay locked")),
+        "{row:?}"
+    );
+    (session.kill(&mut host, false, Actor::Trader)).expect("cleared");
+    assert_eq!(said(&session, &host), None);
+}
+
 /// A venue that judges charts itself, whatever their feed says.
 struct Judging(Connector, Rc<RefCell<Option<&'static str>>>);
 

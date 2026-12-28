@@ -117,6 +117,7 @@ impl PaperAccount {
             self.lock = Some(lock.seat());
             let _ = self.told_lock();
         }
+        self.follow_host_lock();
     }
 
     /// The asset this account trades, as market settings key it (`WIN`
@@ -145,17 +146,15 @@ impl PaperAccount {
     /// for its asset, refuse until the host hands a lock.
     #[must_use]
     pub fn lock_mode(&self) -> LockMode {
-        self.lock
-            .as_ref()
-            .map_or_else(LockMode::default, |seat| seat.handle().mode(seat.asset()))
+        self.trading_lock()
+            .map_or_else(LockMode::default, |lock| lock.mode(self.lock_at().asset))
     }
 
-    /// The lock this account answers to, once the host handed one.
+    /// The lock this account answers to on its route, once the host handed
+    /// one: a recording's own while one plays (`replay_lock.rs`).
     #[must_use]
     pub fn trading_lock(&self) -> Option<&LockHandle> {
-        self.lock
-            .as_ref()
-            .map(crate::trading_lock::LockSeat::handle)
+        self.lock_on(self.route_kind())
     }
 
     /// The open position's result at the last price, in points times
@@ -176,8 +175,13 @@ impl PaperAccount {
     /// Tell the lock this account's open result on its route now, and hand
     /// back the lock to judge by.
     pub(super) fn told_lock(&self) -> Option<&LockHandle> {
-        let seat = self.lock.as_ref()?;
-        seat.tell_open(self.lock_at(), self.open_points());
+        let (at, host) = (self.lock_at(), self.lock.as_ref()?);
+        let seat = self.seat_on(at.route)?;
+        if !seat.handle().same(host.handle()) {
+            // What a recording's simulator holds is no part of the live day.
+            host.tell_open(at, None);
+        }
+        seat.tell_open(at, self.open_points());
         Some(seat.handle())
     }
 
@@ -538,8 +542,8 @@ impl PaperAccount {
 
     /// Count a journaled close on the route it closed on.
     pub(super) fn count_close(&self, trade: &ClosedTrade, broker_account: Option<TradeMode>) {
-        if let Some(lock) = self.trading_lock() {
-            let route = broker_account.map_or(Route::Sim, crate::route::of_mode);
+        let route = broker_account.map_or(Route::Sim, crate::route::of_mode);
+        if let Some(lock) = self.lock_on(route) {
             let asset = self.lock_at().asset;
             lock.record_close(RouteAsset { route, asset }, trade);
         }

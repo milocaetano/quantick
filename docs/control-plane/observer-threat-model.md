@@ -212,7 +212,8 @@ exception. `trade.lock.read` and `trade.lock.mark.read` ask only for
 - `trade.lock.read` exposes each route's day result, open positions'
   result, counted loss and budget left in points times contracts, along
   with the rules, the size an entry may take, whether the auto-flatten
-  fired, and whether entries are locked and why.
+  fired, and whether entries are locked and why. While the active chart
+  plays a recording, that is the recording's own simulator day (`replay`).
 - `trade.lock.mark.read` exposes the prices where closing the open position
   would lock the day or bring it back to zero. With a position open, it
   states the position's side, size and average entry on the active chart's

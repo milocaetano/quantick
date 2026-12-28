@@ -11,7 +11,9 @@
 //! in force, each route's day, what stands against an entry now, where the
 //! marks stand, and that an edit only changes the rules the next session
 //! date starts with. This module reads it through the active desk's account,
-//! which shares the host's one lock, and turns a refused entry into
+//! which shares the host's one lock - or, while its chart plays a recording,
+//! answers with that recording's own day (`replay` true), whose rules are still
+//! the host's: an edit always goes there. It turns a refused entry into
 //! `control.permission_denied` naming the rule in `details.trading_lock`.
 //! The edit asks for the `trade` grant, the trader's alone: an observer or an
 //! analyst is refused before dispatch, and an agent's set that loosens
@@ -31,6 +33,7 @@ use quantick_control_host::authority::{
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_paper::PaperAccount;
 use quantick_paper::trading_lock::{
     LockHandle, LockMarks, LockReport, LockRules, MarkDisplay, Preset, ROUTES, Reason, RouteAsset,
 };
@@ -91,17 +94,22 @@ pub struct LockSetInput {
     pub rules: Option<LockRules>,
 }
 
-/// The lock the active desk's account answers to.
-fn active_lock<H: Lend<Paper> + ?Sized>(host: &mut H) -> Result<LockHandle, ControlError> {
+/// The lock `which` picks on the active desk's account.
+fn active_lock<H: Lend<Paper> + ?Sized>(
+    host: &mut H,
+    which: fn(&PaperAccount) -> Option<&LockHandle>,
+) -> Result<LockHandle, ControlError> {
     let owner = host.lend();
     let desk = owner.active_desk().ok_or_else(no_chart_open)?;
-    desk.account().trading_lock().cloned().ok_or_else(|| {
-        ControlError::known(
-            codes::CAPABILITY_UNAVAILABLE,
-            "this window keeps no trading lock",
-            false,
-        )
-    })
+    which(desk.account()).cloned().ok_or_else(no_lock)
+}
+
+fn no_lock() -> ControlError {
+    ControlError::known(
+        codes::CAPABILITY_UNAVAILABLE,
+        "this window keeps no trading lock",
+        false,
+    )
 }
 
 impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
@@ -113,7 +121,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read the trading lock",
-            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (0 while no entry goes; an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why (with no rule named, why alone says it: the cutoff, the trader's own lock, or a lock that should be on and cannot answer, with what to do), and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session; an agent's loosening waits for the next session whatever it says), and whether the trader's rules file read: while rules_file is unreadable it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). While the disk refuses a write, not_saved names the file and why: rules are in use but a restart would lose them, day is today's losses and locks a restart would forget. While day_unread is there, the saved day did not read, and today's earlier losses and locks may be missing. day_disagreement: its two files differ; the stricter answer stands. Changes nothing.",
+            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (0 while no entry goes; an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why (with no rule named, why alone says it: the cutoff, the trader's own lock, or a lock that should be on and cannot answer, with what to do), and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session; an agent's loosening waits for the next session whatever it says), and whether the trader's rules file read: while rules_file is unreadable it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). While the disk refuses a write, not_saved names the file and why: rules are in use but a restart would lose them, day is today's losses and locks a restart would forget. While day_unread is there, the saved day did not read, and today's earlier losses and locks may be missing. day_disagreement: its two files differ; the stricter answer stands. While replay is true the chart plays a recording and this is that recording's own day and clock, the simulator only: the live day is read on a live chart. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -128,7 +136,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<LockReport, ControlError> {
-        Ok(active_lock(host)?.report())
+        Ok(active_lock(host, PaperAccount::trading_lock)?.report())
     }
 }
 
@@ -141,10 +149,10 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockSetInput {
             id: SET_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Edit the trading lock's rules",
-            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; otherwise at the next session date, so loosening never unlocks today. An agent's set that loosens any rule for any asset waits for the next session date even on a quiet day, and before any date is told is refused. Answers as trade.lock.read does; edit_takes_effect says which date, and an edit that waits shows under next_rules. Trader's grant only.",
+            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; otherwise at the next session date, so loosening never unlocks today. An agent's loosening of any rule waits for the next session date even on a quiet day, and is refused before any date is told. Answers as trade.lock.read does; edit_takes_effect says which date, next_rules what waits. Trader's grant only.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
-                "The rules it names replace the rules wanted, whatever they were; edit_takes_effect says whether today's changed too.",
+                "The rules it names replace the rules wanted, whatever they were.",
             ),
             posture: EDIT,
             pagination: None,
@@ -158,7 +166,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockSetInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<LockReport, ControlError> {
-        let lock = active_lock(host)?;
+        let lock = active_lock(host, PaperAccount::host_lock)?;
         let report = lock.report();
         let rules = match (input.preset, input.rules) {
             // A preset sets the rules every asset shares; the assets' own
@@ -223,7 +231,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockRestoreInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<LockReport, ControlError> {
-        let lock = active_lock(host)?;
+        let lock = active_lock(host, PaperAccount::host_lock)?;
         lock.restore_last_good(crate::trade_account::actor_of(cx.actor))
             .map_err(invalid)?;
         Ok(lock.edit_report())
@@ -282,7 +290,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockNowInput {
             id: LOCK_NOW_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Lock a route and asset for the rest of the day",
-            description: "The trader's own lock: from now until the next session date every entry that opens or grows a position on that route and asset is refused, in warn mode too; closes, reductions and cancels still go, and other assets and routes are untouched. It is kept with the day, so a restart keeps it, and nothing lifts it before the next session date, no rule edit included. Locking again changes nothing. Route and asset default to the active chart's. Refused before the host told a session date. Answers the lock as trade.lock.read does: the row with that route and asset has manual true and why says so. It only tightens, so an agent holding the trader's grant may call it too.",
+            description: "The trader's own lock: from now until the next session date every entry that opens or grows a position on that route and asset is refused, in warn mode too; closes, reductions and cancels still go, and other assets and routes are untouched. It is kept with the day, so a restart keeps it, and nothing lifts it before the next session date, no rule edit included. Locking again changes nothing. Route and asset default to the active chart's; sim on a chart playing a recording locks that recording's own day, which no file keeps. Refused before the host told a session date. Answers the lock as trade.lock.read does: the row with that route and asset has manual true and why says so. It only tightens, so an agent holding the trader's grant may call it too.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The call names the state it wants: that route and asset locked for the day; repeating it leaves the same lock.",
@@ -301,13 +309,6 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockNowInput {
     ) -> Result<LockReport, ControlError> {
         let owner = host.lend();
         let account = owner.active_desk().ok_or_else(no_chart_open)?.account();
-        let lock = account.trading_lock().cloned().ok_or_else(|| {
-            ControlError::known(
-                codes::CAPABILITY_UNAVAILABLE,
-                "this window keeps no trading lock",
-                false,
-            )
-        })?;
         let here = account.lock_at();
         let route = match input.route.as_deref() {
             None => here.route,
@@ -319,6 +320,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockNowInput {
                 })?,
         };
         let asset = input.asset.as_deref().unwrap_or(here.asset);
+        let lock = account.lock_on(route).cloned().ok_or_else(no_lock)?;
         lock.lock_now(RouteAsset { route, asset })
             .map_err(invalid)?;
         Ok(lock.edit_report())

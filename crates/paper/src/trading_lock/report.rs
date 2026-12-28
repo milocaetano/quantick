@@ -22,6 +22,9 @@ pub struct LockReport {
     /// `YYYY-MM-DD`; `None` until the host first told the date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_date: Option<String>,
+    /// A recording's own day, not the live one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replay: bool,
     /// The rules judging today's entries, mode included.
     pub rules: LockRules,
     /// The rules wanted from the next session date, when not today's.
@@ -245,6 +248,7 @@ pub(super) fn of(
     }
     LockReport {
         session_date: day.map(|day| day.kept.session_date().to_owned()),
+        replay: false,
         rules: rules.clone(),
         next_rules: (wanted != rules).then(|| wanted.clone()),
         edit_takes_effect: if today {

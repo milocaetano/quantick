@@ -494,6 +494,11 @@ Timeline honesty on rebuilds:
 - Backfill and paged history only *seed* the last-seen price; they never
   fill orders — trading against the past would be look-ahead.
 
+A recording's simulated orders answer to a trading lock day of their own: the
+same rules, its own closes and pauses, on the market time its prints tell. A
+jump back starts that day again from there; a jump ahead goes on with it. The
+live day neither counts nor is changed by any of it, and no file keeps it.
+
 ## 7. History on disk, and the export
 
 Closed trades append to `<trades_dir>/<SYMBOL>/<session>.csv`, in the

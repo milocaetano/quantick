@@ -254,6 +254,19 @@ impl TradingLock {
         }
     }
 
+    /// What a recording's lock takes from the live one, `host`: whether its rules
+    /// are known, and a lock this build does not have. Its day is no part of it.
+    pub(super) fn follow_required(&mut self, host: &Self) {
+        self.must.rules = host.must.rules;
+        if self.must.other.is_some() || host.must.other.is_some() {
+            let other = host.other_lock();
+            self.must.other = other.map(|name| (name.to_owned(), None));
+        }
+        if !self.must.rules && self.must.unruled {
+            self.rule_the_day();
+        }
+    }
+
     /// The record to keep now, `None` for none; `Err` while nobody can tell yet
     /// what it should say.
     pub(super) fn required(&mut self) -> Result<Option<Required>, ()> {
