@@ -286,6 +286,35 @@ impl Bracket {
         parts
     }
 
+    /// This bracket once its `side` entry of `total` goes at `total - cut`
+    /// instead: contracts without a stop go first, from the first part on, then
+    /// those with the farthest stop, from the last part back. So no contract
+    /// loses its stop while another has none, on whatever position it fills.
+    ///
+    /// The last part, and one that covers the whole fill, take what the parts
+    /// before them leave and stay as written.
+    #[must_use]
+    pub fn cut(&self, side: Side, total: Decimal, cut: Decimal) -> Self {
+        let mut parts: Vec<ExitPart> = self.parts().copied().collect();
+        let mut loosest: Vec<(usize, ExitPart)> =
+            self.fitted_parts(total).into_iter().enumerate().collect();
+        loosest.sort_by_key(|(index, part)| match (part.stop_loss, side) {
+            (None, _) => (Decimal::MIN, *index),
+            (Some(stop), Side::Buy) => (stop, usize::MAX - index),
+            (Some(stop), Side::Sell) => (-stop, usize::MAX - index),
+        });
+        let (last, mut left) = (parts.len().saturating_sub(1), cut);
+        for (index, covered) in loosest {
+            let taken = covered.quantity.unwrap_or_default().min(left);
+            left -= taken;
+            if let Some(quantity) = parts[index].quantity.as_mut().filter(|_| index < last) {
+                *quantity -= taken;
+            }
+        }
+        parts.retain(|part| part.quantity != Some(Decimal::ZERO));
+        Self::ladder(&parts).unwrap_or(*self)
+    }
+
     fn sole_whole_part(&self) -> Option<&ExitPart> {
         let mut parts = self.parts();
         let first = parts.next()?;

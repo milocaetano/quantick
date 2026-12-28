@@ -335,8 +335,9 @@ impl PaperAccount {
                 return None;
             }
         };
-        let events =
-            (self.venue).submit(OrderIntent::market(side, admit.quantity).with_bracket(bracket));
+        let intent = OrderIntent::market(side, admit.quantity)
+            .with_bracket(admit.protection(side, &bracket));
+        let events = self.venue.submit(intent);
         self.handle_events(events.clone());
         self.say_lock_note(&admit);
         Some(events)

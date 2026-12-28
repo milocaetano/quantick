@@ -111,6 +111,72 @@ fn an_entry_over_what_the_day_has_left_goes_trimmed_at_every_door() {
     }
 }
 
+/// One contract with a target alone, then one with a stop at `stop`.
+fn half_stopped(target: i64, stop: i64) -> Bracket {
+    let part = |stop: Option<i64>| quantick_trading::ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: stop.map(Decimal::from),
+        take_profit: Some(Decimal::from(target)),
+    };
+    Bracket::ladder(&[part(None), part(Some(stop))]).expect("two parts")
+}
+
+/// #2741: the contract trimmed off is the one without a stop.
+#[test]
+fn a_trimmed_ladder_keeps_its_stop_at_every_door() {
+    let doors: [(&str, Door); 4] = [
+        ("a market buy", |account| {
+            let price = Decimal::from(9400);
+            account.market(Side::Buy, price, half_stopped(9900, 9200), &env(2))
+        }),
+        ("a named buy", |account| {
+            let intent = OrderIntent::market(Side::Buy, Decimal::TWO);
+            let intent = intent.with_bracket(half_stopped(9900, 9200));
+            account.try_place_intent(intent).is_ok()
+        }),
+        ("a resting buy", |account| {
+            let (price, ladder) = (Decimal::from(9300), half_stopped(9900, 9200));
+            let shown = account.entry_as_sent(Side::Buy, price, ladder, &env(2));
+            let went = account.place_resting(Side::Buy, EntryKind::Limit, price, ladder, &env(2));
+            let rests = account.working_orders()[0].clone();
+            assert_eq!(shown, Some((rests.quantity, rests.bracket)), "as shown");
+            went
+        }),
+        ("a strategy's buy", |account| {
+            let events = account.apply_strategy_command(Command::PlaceMarket {
+                side: Side::Buy,
+                quantity: Decimal::TWO,
+                bracket: half_stopped(9900, 9200),
+            });
+            !matches!(events.as_slice(), [VenueEvent::Rejected(_)])
+        }),
+    ];
+    for (name, door) in doors {
+        let dir = ScratchDir::new("account-lock-trim-ladder");
+        let (mut account, _lock) = account_at_10000(&dir, budget_rules(LockMode::Refuse));
+        lose(&mut account, 600);
+        account.record_lock_questions(true);
+        assert!(door(&mut account), "{name} goes");
+        let toast = account.take_toast().unwrap_or_default();
+        assert!(
+            toast.starts_with("SIM: trimmed to 1 by the lock"),
+            "{toast}"
+        );
+        let asked = account.take_lock_questions().0.remove(0);
+        let stops: Vec<_> = asked.bracket.parts().map(|part| part.stop_loss).collect();
+        assert_eq!(
+            stops,
+            [Some(Decimal::from(9200))],
+            "{name}: as a script reads it"
+        );
+        account.on_trade(&print(4, 9300));
+        account.on_trade(&print(5, 9290));
+        assert_eq!(held(&account), Decimal::ONE, "{name}");
+        account.on_trade(&print(6, 9190));
+        assert_eq!(held(&account), Decimal::ZERO, "{name} is stopped out");
+    }
+}
+
 #[test]
 fn a_reversal_at_an_open_loss_closes_whole_and_opens_what_is_left() {
     let dir = ScratchDir::new("account-lock-reverse");
@@ -120,7 +186,7 @@ fn a_reversal_at_an_open_loss_closes_whole_and_opens_what_is_left() {
     account.on_trade(&print(3, 9700));
     assert_eq!(held(&account), Decimal::TWO, "long 2, 600 down");
     let events = account
-        .try_reverse_position(Bracket::none())
+        .try_reverse_position(half_stopped(9000, 9900))
         .expect("a reversal is trimmed, never refused");
     assert!(!events.is_empty());
     assert!(
@@ -129,6 +195,8 @@ fn a_reversal_at_an_open_loss_closes_whole_and_opens_what_is_left() {
     account.on_trade(&print(4, 9700));
     let open = account.position_summary().expect("reversed");
     assert_eq!((open.side, open.quantity), (Side::Sell, Decimal::ONE));
+    account.on_trade(&print(5, 9900));
+    assert_eq!(held(&account), Decimal::ZERO, "under the stop it kept");
 }
 
 #[test]

@@ -19,7 +19,8 @@
 //! moved by its price (`PaperAccount::lock_moved_leg`). A tighter stop and a
 //! target never ask.
 //!
-//! An entry over the size the lock allows goes at that size ([`Admit`]); a
+//! An entry over the size the lock allows goes at that size ([`Admit`]), the
+//! contracts of its ladder without a stop left out first; a
 //! working order's reprice cannot
 //! change its size, so it is refused instead. The account tells the lock its
 //! open result through its seat before every judgement and on every print
@@ -83,7 +84,8 @@ pub(super) struct Admit {
     pub quantity: Decimal,
     /// A trim to say, or a warn-mode breach.
     note: Option<Reason>,
-    trimmed: bool,
+    /// The contracts trimmed off the order.
+    cut: Decimal,
     /// What a script lock would be asked, while the account records it.
     question: Option<Box<LockQuestion>>,
 }
@@ -93,9 +95,15 @@ impl Admit {
         Self {
             quantity,
             note: None,
-            trimmed: false,
+            cut: Decimal::ZERO,
             question: None,
         }
+    }
+
+    /// `bracket` as the `side` order it was sent with goes: its parts are cut
+    /// with the order's size.
+    pub(super) fn protection(&self, side: Side, bracket: &Bracket) -> Bracket {
+        bracket.cut(side, self.quantity + self.cut, self.cut)
     }
 
     /// This word on a reversal that is only the close it still is: a close
@@ -266,6 +274,7 @@ impl PaperAccount {
     ) -> LockGate {
         let mut admit = self.judge_new(side, quantity, reference, bracket, flat_only)?;
         let sizes = (quantity, admit.quantity);
+        let bracket = &admit.protection(side, bracket);
         admit.question = self.lock_question(QuestionKind::Entry, side, sizes, reference, bracket);
         Ok(admit)
     }
@@ -312,7 +321,7 @@ impl PaperAccount {
             }
         };
         let admit = (self.judge_new(side, quantity, price, &bracket, false)).ok()?;
-        Some((admit.quantity, bracket))
+        Some((admit.quantity, admit.protection(side, &bracket)))
     }
 
     /// The lock's word on moving working order `id` to `price`: judged as
@@ -333,7 +342,7 @@ impl PaperAccount {
         let mut admit =
             self.judge_entry(order.side, order.quantity, Some(id), stop, order.flat_only)?;
         match admit.note {
-            Some(note) if admit.trimmed => Err(Reason {
+            Some(note) if !admit.cut.is_zero() => Err(Reason {
                 rule: note.rule,
                 sentence: format!(
                     "a working order of {} is not trimmed - cancel it and place the size \
@@ -564,7 +573,8 @@ impl PaperAccount {
         }
         if let Some(note) = &admit.note {
             let word = self.route_kind().word();
-            let lead = if admit.trimmed { "" } else { "lock warning - " };
+            let trimmed = !admit.cut.is_zero();
+            let lead = if trimmed { "" } else { "lock warning - " };
             self.set_toast(format!("{word}: {lead}{}", note.sentence));
         }
     }
@@ -613,7 +623,7 @@ fn gate(quantity: Decimal, verdict: Answer) -> LockGate {
         Answer::Pass => Ok(Admit::whole(quantity)),
         Answer::Trim { to, note } => Ok(Admit {
             note: Some(note),
-            trimmed: true,
+            cut: quantity - to,
             ..Admit::whole(to)
         }),
         Answer::Warn(warning) => Ok(Admit {
