@@ -776,6 +776,7 @@ impl BrokerCore {
                 if self.entries.iter().any(|order| order.id == id) {
                     continue;
                 }
+                self.ids.left.entry(id).or_insert(quantity);
                 self.working.push(broker_order(
                     id, side, kind, price, quantity, bracket, placed_ms,
                 ));
