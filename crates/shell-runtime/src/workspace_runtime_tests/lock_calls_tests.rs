@@ -299,10 +299,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     host.call("count", &count(true)).expect("counts");
     host.prints(9, 1);
     let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
-    let refused = host
-        .account()
-        .try_place_intent(one)
-        .expect_err("no stop");
+    let refused = host.account().try_place_intent(one).expect_err("no stop");
     assert!(
         refused.sentence().contains("Range: needs a stop of"),
         "{}",

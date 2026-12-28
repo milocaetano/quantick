@@ -90,4 +90,4 @@ With nothing else running, 16 locks of 500 bars take 42 ms, so they never fit. A
 
 **Record.** `lock-decisions.jsonl` keeps each question, what every lock read and said, and what became of the order; each script text stands in it once. Two files of 4 MiB at most.
 
-**What an order costs.** Placing one on the simulator with 0, 1, 4 and 16 counting locks takes 0.03, 0.6, 0.9 and 2.0 ms in the median when they read no bars, and 0.03, 1.1, 1.9 and 5.3 ms when each reads fifty; the worst of 1,600 took 7.2 ms (`what_an_order_costs`, development build, Core i5-12400F).
+**What an order costs.** Placing one on the simulator with 0, 1, 4 and 16 counting locks takes 0.02, 0.6, 0.9 and 2.0 ms in the median when they read no bars, and 0.03, 1.1, 1.9 and 5.3 ms when each reads fifty; the worst of 1,600 took 7.2 ms (`what_an_order_costs`, development build, Core i5-12400F).
