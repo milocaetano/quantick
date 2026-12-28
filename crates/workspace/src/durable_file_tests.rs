@@ -38,6 +38,25 @@ fn a_failed_write_leaves_the_original_whole() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
 }
 
+/// A folder moves whole; a session that writes no store leaves it where it was.
+#[test]
+fn a_folder_moves_only_when_the_session_writes() {
+    let dir = ScratchDir::new("durable-file-folder");
+    let (from, to) = (dir.join("new"), dir.join("installed"));
+    std::fs::create_dir_all(&from).unwrap();
+    std::fs::write(from.join("payload"), "new").unwrap();
+    refuse_writes_on_this_thread(Some(WritesRefused {
+        hooks: vec!["QUANTICK_UI_STATE".to_owned()],
+    }));
+    let refused = rename_folder(&from, &to);
+    refuse_writes_on_this_thread(None);
+    assert!(refused.is_err());
+    assert!(from.is_dir() && !to.exists());
+    rename_folder(&from, &to).expect("moved");
+    assert_eq!(std::fs::read_to_string(to.join("payload")).unwrap(), "new");
+    assert!(!from.exists());
+}
+
 #[test]
 fn a_session_that_writes_no_store_writes_nothing() {
     let dir = ScratchDir::new("durable-file-refused");

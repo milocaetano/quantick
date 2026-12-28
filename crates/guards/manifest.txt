@@ -26,7 +26,7 @@ quantick_app_field 11
 
 # The helper itself.
 crates/workspace/src/durable_file.rs File::create `write_synced` is the one create-write-sync every durable write goes through.
-crates/workspace/src/durable_file.rs fs::rename `replace` renames its synced temp sibling over the file: the rename every writer that calls the helper goes through.
+crates/workspace/src/durable_file.rs fs::rename `replace` renames its synced temp sibling over the file: the rename every writer that calls the helper goes through. `rename_folder` moves a folder of synced files the same way, after the same gate.
 
 # Exclusive staging, synced before it is installed (left outside the helper on purpose).
 crates/stores/src/appearance.rs OpenOptions `create_new` staging after the session write gate, synced before the rename: it never truncates a staging file another writer owns, which `replace`'s shared `.tmp` sibling would.

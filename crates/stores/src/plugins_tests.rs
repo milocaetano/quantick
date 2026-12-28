@@ -218,3 +218,109 @@ fn a_broken_state_file_is_kept_and_reported() {
         |_| PluginRegistry::set_enabled(&root, "cedro-b3", false).unwrap(),
     );
 }
+
+/// `cedro-b3` installed and switched off, and a newer source beside it.
+fn installed_and_off(tag: &str) -> (ScratchDir, std::path::PathBuf, std::path::PathBuf) {
+    let root = ScratchDir::new(tag);
+    let source = root.join("staging");
+    let plugins_root = root.join("installed");
+    write_plugin_manifest(&source, "cedro-b3", "Old", "CED", 'C');
+    fs::write(source.join("payload"), "old").expect("write payload");
+    PluginRegistry::install_from_dir(&plugins_root, &source).expect("first install");
+    PluginRegistry::set_enabled(&plugins_root, "cedro-b3", false).expect("disable");
+    write_plugin_manifest(&source, "cedro-b3", "New", "CED", 'C');
+    fs::write(source.join("payload"), "new").expect("write payload");
+    (root, source, plugins_root)
+}
+
+/// The installed name, payload and on/off state, and no working folder left.
+fn installed_is(plugins_root: &Path, name: &str, payload: &str) {
+    let registry = PluginRegistry::discover(plugins_root);
+    let plugin = registry.get("cedro-b3").expect("installed");
+    assert_eq!(plugin.manifest.name, name);
+    assert!(!plugin.enabled, "the off switch survives");
+    let found = fs::read_to_string(plugin.install_dir.join("payload")).expect("payload");
+    assert_eq!(found, payload);
+    let folders = fs::read_dir(plugins_root)
+        .expect("list")
+        .filter(|entry| entry.as_ref().expect("entry").path().is_dir());
+    assert_eq!(folders.count(), 1);
+}
+
+#[test]
+fn reinstalling_replaces_the_files_and_keeps_the_plugin_off() {
+    let (_root, source, plugins_root) = installed_and_off("plugins-reinstall");
+    let installed = PluginRegistry::install_from_dir(&plugins_root, &source).expect("reinstall");
+    assert!(!installed.enabled);
+    installed_is(&plugins_root, "New", "new");
+}
+
+/// Make `source` fail part of the way through being copied.
+#[cfg(unix)]
+fn poison(source: &Path) -> impl Sized {
+    std::os::unix::fs::symlink("payload", source.join("zz-link")).expect("symlink");
+}
+
+/// Make `source` fail part of the way through being copied.
+#[cfg(windows)]
+fn poison(source: &Path) -> impl Sized {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    fs::write(source.join("zz-held"), "x").expect("write");
+    fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(source.join("zz-held"))
+        .expect("hold")
+}
+
+#[test]
+fn a_copy_that_fails_leaves_the_installed_plugin_whole_and_says_so() {
+    let (_root, source, plugins_root) = installed_and_off("plugins-copy-fails");
+    let _held = poison(&source);
+    let error =
+        PluginRegistry::install_from_dir(&plugins_root, &source).expect_err("the copy fails");
+    assert!(error.to_string().contains("kept as it was"), "{error}");
+    installed_is(&plugins_root, "Old", "old");
+}
+
+/// A plugin still running holds its folder; Windows then refuses the rename.
+#[cfg(windows)]
+#[test]
+fn a_folder_that_cannot_be_moved_aside_is_left_whole() {
+    let (_root, source, plugins_root) = installed_and_off("plugins-held");
+    let held = fs::File::open(plugins_root.join("cedro-b3").join("payload")).expect("open");
+    let error =
+        PluginRegistry::install_from_dir(&plugins_root, &source).expect_err("the folder is held");
+    assert!(error.to_string().contains("kept as it was"), "{error}");
+    drop(held);
+    installed_is(&plugins_root, "Old", "old");
+}
+
+#[test]
+fn a_swap_that_never_finished_is_undone_on_the_next_look() {
+    let (_root, _source, plugins_root) = installed_and_off("plugins-interrupted");
+    fs::rename(
+        plugins_root.join("cedro-b3"),
+        plugins_root.join(".cedro-b3.old"),
+    )
+    .expect("set aside");
+    installed_is(&plugins_root, "Old", "old");
+}
+
+#[test]
+fn an_uninstalled_plugin_does_not_come_back_from_a_leftover() {
+    let (_root, _source, plugins_root) = installed_and_off("plugins-leftover");
+    write_plugin_manifest(
+        &plugins_root.join(".cedro-b3.old"),
+        "cedro-b3",
+        "Older",
+        "CED",
+        'C',
+    );
+    PluginRegistry::uninstall(&plugins_root, "cedro-b3").expect("uninstall");
+    assert!(
+        PluginRegistry::discover(&plugins_root)
+            .installed()
+            .is_empty()
+    );
+}
