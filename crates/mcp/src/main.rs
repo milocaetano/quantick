@@ -42,14 +42,14 @@ const ANNOTATOR_SCOPES: &[&str] = &[
 ];
 
 /// The scopes a cockpit connection asks for on top of the annotator's:
-/// rearranging the canvas.
+/// rearranging the canvas, and the texts a built-in plugin keeps.
 ///
 /// The layout capabilities have no named tools of their own — `quantick_invoke`
 /// reaches any registered capability by name, and seven tools for one module
 /// would crowd a list the contract keeps deliberately fixed. What this profile
 /// buys is the *ceiling*: without it the gateway refuses every `layout.*` call
 /// however the trader ticked their panel.
-const COCKPIT_SCOPES: &[&str] = &["cockpit", "cockpit.layout"];
+const COCKPIT_SCOPES: &[&str] = &["cockpit", "cockpit.layout", "cockpit.plugin_texts"];
 /// Requested only by the explicit cockpit recovery opt-in.
 const COCKPIT_RECOVERY_SCOPES: &[&str] = &["cockpit.recover"];
 /// Requested only by the explicit alert deletion opt-in.

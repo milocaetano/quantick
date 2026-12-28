@@ -10,23 +10,16 @@ use quantick_plugin_api::storage::Storage;
 pub const PLUGIN: Plugin = Plugin::new("trade-notes", "Trade notes", env!("CARGO_PKG_VERSION"))
     .storage(Storage {
         one: "trade note",
+        chars: 500,
         refuses,
     });
 
-/// The most characters of a note: it is a short one.
-const NOTE_CHARS: usize = 500;
-
 fn refuses(trade: &str, note: &str) -> Option<String> {
     let wordless = |text: &str| !text.chars().any(char::is_alphanumeric);
-    let long = note.chars().count();
     if wordless(trade) {
         Some("the key names the trade, such as `WINZ26 2026-12-28 10:04`".to_owned())
     } else if wordless(note) {
         Some("the note has no words; delete it to take it away".to_owned())
-    } else if long > NOTE_CHARS {
-        Some(format!(
-            "the note has {long} characters, and at most {NOTE_CHARS} fit"
-        ))
     } else {
         None
     }

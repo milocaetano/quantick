@@ -10,6 +10,7 @@ use crate::test_support::{FakeAccess, FakeWindow};
 const PLUGINS: &[Plugin] = &[
     Plugin::new("remarks", "Remarks", "1").storage(Storage {
         one: "remark",
+        chars: 20,
         refuses: |_, _| None,
     }),
     Plugin::new("keeps-none", "Keeps none", "1"),

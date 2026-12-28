@@ -9,9 +9,10 @@ use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
-    COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, Posture, READ, Spec,
+    COCKPIT_PERMISSION_ID, COCKPIT_PLUGIN_TEXTS_PERMISSION_ID, DURABLE, PLUGIN_MODULE_ID, READ,
+    Spec,
 };
-use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_paper::plugin_api::plugin::Plugin;
 use quantick_stores::StoreError;
 use quantick_stores::plugin_records::{PluginRecords, file_name};
@@ -28,16 +29,17 @@ pub const READ_CAPABILITY_ID: &str = "plugin.storage.read";
 pub const WRITE_CAPABILITY_ID: &str = "plugin.storage.write";
 pub const CHANGE_CAPABILITY_ID: &str = "plugin.storage.change";
 pub const DELETE_CAPABILITY_ID: &str = "plugin.storage.delete";
-/// What each journals: the plugin and the key, never the trader's words.
+/// What each journals: the plugin and the key, never the text.
 pub const WRITTEN_EVENT_KIND: &str = "plugin.storage.written";
 pub const CHANGED_EVENT_KIND: &str = "plugin.storage.changed";
 pub const DELETED_EVENT_KIND: &str = "plugin.storage.deleted";
 
-/// A repeated write is refused, so no retry key.
-const KEEP: Posture = Posture {
-    idempotency: IdempotencyPolicy::Forbidden,
-    ..DURABLE
-};
+/// A change answers the words it replaces, so it asks for the read of them too.
+const KEEP: &[&str] = &[
+    COCKPIT_PERMISSION_ID,
+    COCKPIT_PLUGIN_TEXTS_PERMISSION_ID,
+    "observe.user_text",
+];
 
 /// The plugins' files: every call borrows the window's [`PluginFiles`].
 pub struct PluginStorage;
@@ -62,11 +64,7 @@ impl PluginFiles<'_> {
                     "`{id}` is no plugin that keeps texts; plugin.list names the ones with the storage door"
                 ))
             })?;
-        Ok(PluginRecords::open(
-            &(self.path)(&file_name(id)),
-            name,
-            storage,
-        ))
+        PluginRecords::open(&(self.path)(&file_name(id)), name, storage).map_err(refused)
     }
 }
 
@@ -99,7 +97,8 @@ pub struct StorageReadResult {
 pub struct StorageTextInput {
     /// The plugin's id in plugin.list.
     pub plugin: String,
-    /// What the text is about: one line of at most 80 characters.
+    /// What the text is about: one line of at most 80 characters. The event
+    /// journal names it.
     pub key: String,
     /// At most 1000 characters; the plugin may take less.
     pub text: String,
@@ -142,9 +141,9 @@ const fn keeping(
             module: PLUGIN_MODULE_ID,
             title,
             description,
-            permissions: COCKPIT_PERMISSIONS,
+            permissions: KEEP,
             stale_input_safety: Some(stale),
-            posture: KEEP,
+            posture: DURABLE,
             pagination: None,
         })
     }
@@ -310,6 +309,7 @@ pub fn register<H: Lend<PluginStorage> + ?Sized, A: JournalAccess>(
     dock_call::<StorageDeleteInput, H, A>(registry)
 }
 
+/// Its sample names no plugin of any build, so it is refused and changes nothing.
 const fn row(
     capability: &'static str,
     event: &'static str,
@@ -318,11 +318,11 @@ const fn row(
 ) -> Readback {
     journal(
         capability,
-        IdempotencyPolicy::Forbidden,
+        IdempotencyPolicy::Optional,
         event,
         "payload.key",
         applied_when,
-        &[EVERY_FORBIDDEN_TEST],
+        &[EVERY_OPTIONAL_TEST],
     )
     .replays(1, Expect::Stays, input)
 }
@@ -333,19 +333,19 @@ pub const READBACKS: &[Readback] = &[
         WRITE_CAPABILITY_ID,
         WRITTEN_EVENT_KIND,
         "an event after the pre-call cursor names the key written",
-        r#"{"plugin": "keyed", "key": "a", "text": "b"}"#,
+        r#"{"plugin": "none", "key": "a", "text": "b"}"#,
     ),
     row(
         CHANGE_CAPABILITY_ID,
         CHANGED_EVENT_KIND,
         "an event after the pre-call cursor names the key changed",
-        r#"{"plugin": "keyed", "key": "a", "text": "b"}"#,
+        r#"{"plugin": "none", "key": "a", "text": "b"}"#,
     ),
     row(
         DELETE_CAPABILITY_ID,
         DELETED_EVENT_KIND,
         "an event after the pre-call cursor names the key deleted",
-        r#"{"plugin": "keyed", "key": "a"}"#,
+        r#"{"plugin": "none", "key": "a"}"#,
     ),
 ];
 

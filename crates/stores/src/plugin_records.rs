@@ -4,7 +4,9 @@
 //!
 //! The file is read for each call and nothing is held between two. One that this
 //! build cannot use is dealt with as every store's is
-//! ([`crate::versioned_store`]), and said for the session ([`PluginRecords::problem`]).
+//! ([`crate::versioned_store`]), and said for the session ([`PluginRecords::problem`]);
+//! one the disk does not let be read stays where it is. No workspace bundle
+//! carries them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,16 +42,26 @@ pub struct PluginRecords {
 
 impl PluginRecords {
     /// Open `path` for the plugin the trader knows as `name`.
-    #[must_use]
-    pub fn open(path: &Path, name: &str, storage: Storage) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// The file is there and the disk does not let it be read now.
+    pub fn open(path: &Path, name: &str, storage: Storage) -> Result<Self, StoreError> {
+        use std::io::ErrorKind::{InvalidData, NotFound};
+        // A busy file is not a damaged one: it is not set aside for that.
+        if let Err(error) = std::fs::read_to_string(path)
+            && !matches!(error.kind(), NotFound | InvalidData)
+        {
+            return Err(StoreError::io(format!("{name} could not be read"), error));
+        }
         let opened = versioned_store::open(path, name, |text| {
             versioned_store::parse_versioned::<Document>(text, &FORMAT)
         });
-        Self {
+        Ok(Self {
             path: path.to_path_buf(),
             storage,
             kept: opened.loaded().map(|kept| kept.records).unwrap_or_default(),
-        }
+        })
     }
 
     /// The texts by key.
@@ -82,7 +94,7 @@ impl PluginRecords {
                 "{RECORDS} are kept already, the most there may be; delete a {one} first"
             )));
         }
-        self.put(key, text).map(|_| ())
+        self.put(key, text)
     }
 
     /// Put `text` in the place of the one under `key`, which is answered.
@@ -115,7 +127,8 @@ impl PluginRecords {
     }
 
     fn put(&mut self, key: &str, text: &str) -> Result<(), StoreError> {
-        for (name, what, most) in [("key", key, KEY_CHARS), ("text", text, TEXT_CHARS)] {
+        let most_text = self.storage.chars.min(TEXT_CHARS);
+        for (name, what, most) in [("key", key, KEY_CHARS), ("text", text, most_text)] {
             let long = what.chars().count();
             if long > most {
                 return Err(StoreError::invalid(format!(
@@ -145,13 +158,8 @@ impl PluginRecords {
             records: self.kept.clone(),
         };
         let text = toml::to_string_pretty(&document).map_err(StoreError::parse)?;
-        let one = self.storage.one;
-        crate::atomic_write::atomic_write(&self.path, text).map_err(|error| {
-            StoreError::io(
-                format!("the {one} was not saved, what was kept before stands"),
-                error,
-            )
-        })
+        crate::atomic_write::atomic_write(&self.path, text)
+            .map_err(|error| StoreError::io("nothing changed: the file could not be saved", error))
     }
 }
 

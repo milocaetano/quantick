@@ -996,23 +996,10 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
     app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
     settle_indicators(&mut app);
     let directory = gateway_test_directory("retry-every-optional");
-    grant_annotate_for_test(
-        &mut app,
-        "all-reads,observe.user_text,cockpit,cockpit.layout,cockpit.recover,cockpit.journal.delete,cockpit.desk,cockpit.indicators",
-    );
+    let scopes = "observe.user_text,cockpit,cockpit.layout,cockpit.recover,cockpit.journal.delete,cockpit.desk,cockpit.indicators,cockpit.plugin_texts";
+    grant_annotate_for_test(&mut app, &format!("all-reads,{scopes}"));
     enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let cockpit = options(
-        "cockpit",
-        &[
-            "observe.user_text",
-            "cockpit",
-            "cockpit.layout",
-            "cockpit.recover",
-            "cockpit.journal.delete",
-            "cockpit.desk",
-            "cockpit.indicators",
-        ],
-    );
+    let cockpit = options("cockpit", &scopes.split(',').collect::<Vec<_>>());
     let reachable: Vec<_> = docs::retry_readbacks()
         .iter()
         .filter(|row| row.policy == quantick_control::registry::IdempotencyPolicy::Optional)
