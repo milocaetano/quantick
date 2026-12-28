@@ -9,15 +9,13 @@
 
 use crate::flow_band::{FlowPaneLayout, flow_pane_layout_scaled};
 use crate::flow_geometry::FlowRect;
+use crate::price_tag::row_plate;
 
 /// Width of the jump-to-live chip on the time strip, in pixels.
-pub const LIVE_CHIP_WIDTH_PX: f32 = 56.0;
+pub const LIVE_CHIP_WIDTH_PX: f32 = 36.0;
 
 /// Gap between the chip and the strip's right edge, in pixels.
 pub const LIVE_CHIP_MARGIN_PX: f32 = 6.0;
-
-/// Vertical inset of the chip inside the strip, in pixels.
-pub const LIVE_CHIP_VPAD_PX: f32 = 3.0;
 
 /// A pane's area, split into the strip its header sits in and the chart below it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -63,14 +61,16 @@ pub fn lane_span(chart: FlowRect, (from, to): (f32, f32)) -> FlowRect {
 /// Where the jump-to-live chip sits (audit F6): right-aligned inside the
 /// history segment of the time strip — the live end of the axis, which is
 /// where the eye looks for the way back. One geometry for the input region
-/// and the paint, so the click can never miss the pixels.
+/// and the paint, so the click can never miss the pixels. As tall as the
+/// row's other plates.
 #[must_use]
 pub fn live_chip_rect(history_strip: FlowRect) -> FlowRect {
+    let [top, bottom] = row_plate([history_strip.top, history_strip.bottom], 1.0);
     FlowRect {
         left: history_strip.right - LIVE_CHIP_MARGIN_PX - LIVE_CHIP_WIDTH_PX,
-        top: history_strip.top + LIVE_CHIP_VPAD_PX,
+        top,
         right: history_strip.right - LIVE_CHIP_MARGIN_PX,
-        bottom: history_strip.bottom - LIVE_CHIP_VPAD_PX,
+        bottom,
     }
 }
 
