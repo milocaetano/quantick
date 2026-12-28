@@ -24,12 +24,26 @@ pub(super) struct Bound {
     ticket: Option<u64>,
     /// Bought positive.
     pub(super) net: Decimal,
+    /// What of it was listed before its deal: that one changes nothing here.
+    ahead: Decimal,
 }
 
 impl Bound {
     /// One more deal. An `own` order was sent before the press and counts in
     /// full. A close only takes off, and what a hand opens or adds came later.
-    fn deal(&mut self, signed: Decimal, order: u64, own: bool) {
+    fn deal(&mut self, mut signed: Decimal, order: u64, own: bool) {
+        if (self.ahead * signed) > Decimal::ZERO {
+            let known = if signed.abs() < self.ahead.abs() {
+                signed
+            } else {
+                self.ahead
+            };
+            self.ahead -= known;
+            signed -= known;
+        }
+        if signed.is_zero() {
+            return;
+        }
         let net = self.net + signed;
         let against = (self.net * signed).is_sign_negative();
         if own {
@@ -56,6 +70,7 @@ impl BrokerCore {
         Bound {
             ticket: self.recon.proof.ticket(),
             net: self.recon.proof.net(),
+            ahead: self.recon.proof.ahead(),
         }
     }
 
@@ -196,12 +211,8 @@ impl BrokerCore {
 
     /// One more deal, of an `own` order or not.
     pub(super) fn prove(&mut self, signed: Decimal, order: u64, own: bool) {
-        let known = self.recon.proof.net();
         self.recon.proof.deal(signed, order);
-        // One the list was ahead of is off what it listed already.
-        if self.recon.proof.net() != known
-            && let Some(exit) = &mut self.exit
-        {
+        if let Some(exit) = &mut self.exit {
             exit.bound.deal(signed, order, own);
         }
     }
