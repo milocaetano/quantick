@@ -3,6 +3,7 @@
 //! that a broker's orders and every close go as without any.
 
 use std::path::Path;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
 use quantick_engine::Side;
 use quantick_paper::PaperAccount;
@@ -25,6 +26,15 @@ const STUCK: &str = r#"lock("Stuck", {}, () => {
   const big = Array(1 << 16).fill("ab");
   for (;;) big.join(",");
 });"#;
+
+/// Four stuck texts refuse every load in the process: the test that leaves
+/// them runs beside none that wants a healthy answer.
+static STUCK_ALONE: RwLock<()> = RwLock::new(());
+
+/// Held by a test that wants healthy answers.
+pub(super) fn healthy() -> RwLockReadGuard<'static, ()> {
+    STUCK_ALONE.read().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// `desk` with each of `texts` counting. `clock` times their answers.
 fn counting(clock: fn() -> Instant, texts: &[&str]) -> Desk {
@@ -86,6 +96,7 @@ fn buy_told(desk: &mut Desk, quantity: i64) -> Result<(Decimal, String), String>
 
 #[test]
 fn each_answer_and_the_strictest_of_several_reach_the_order() {
+    let _healthy = healthy();
     let cases: [(&[&str], Result<i64, &str>, &str); 8] = [
         (&[NOTHING], Ok(3), ""),
         (&[WARNS], Ok(3), "Warns: careful"),
@@ -128,6 +139,7 @@ fn each_answer_and_the_strictest_of_several_reach_the_order() {
 
 #[test]
 fn sixteen_locks_are_all_asked_and_a_restart_asks_them_again() {
+    let _healthy = healthy();
     let mut texts = [NOTHING; 16];
     texts[7] = CLOSE;
     let mut desk = counting(patient, &texts);
@@ -193,10 +205,12 @@ const EXITS: [(&str, Exit); 6] = [
 
 #[test]
 fn a_stuck_lock_refuses_entries_soon_and_no_exit_waits_for_it() {
+    let _alone = (STUCK_ALONE.write()).unwrap_or_else(PoisonError::into_inner);
     let mut desk = counting(Instant::now, &[]);
     holding(&mut desk);
     count(&mut desk, "stuck.js", STUCK);
-    count(&mut desk, "nothing.js", NOTHING);
+    // Late here, perhaps: a text no other test asks.
+    count(&mut desk, "nothing.js", &format!("{NOTHING} // beside"));
     for press in 0..3 {
         let from = Instant::now();
         let refused = buy(&mut desk, 1).expect_err("nobody answers");
@@ -228,10 +242,16 @@ fn a_stuck_lock_refuses_entries_soon_and_no_exit_waits_for_it() {
         let asked = desk.runtime.watched_locks.counting().take_decided();
         assert!(asked.is_empty(), "{name}: {asked:?}");
     }
+    // Each text loads again once its thread has ended.
+    let mut desk = counting(Instant::now, &[STUCK]);
+    for at in 0..EXITS.len() {
+        count(&mut desk, "stuck.js", &format!("{STUCK} // {at}"));
+    }
 }
 
 #[test]
 fn a_brokers_session_is_the_same_with_a_lock_that_would_refuse_all_of_it() {
+    let _healthy = healthy();
     for route in [TradeMode::Demo, TradeMode::Real] {
         let (_, without) = session(Some(route), None);
         for source in [REFUSES, LOCKS[4].1] {
@@ -259,6 +279,7 @@ fn a_brokers_session_is_the_same_with_a_lock_that_would_refuse_all_of_it() {
 
 #[test]
 fn a_strategys_order_is_judged_by_the_print_that_sent_it() {
+    let _healthy = healthy();
     let mut desk = counting(patient, &[CLOSE]);
     arm(&mut desk);
     live(&mut desk, 5..=7);

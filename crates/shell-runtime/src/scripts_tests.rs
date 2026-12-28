@@ -109,11 +109,28 @@ fn a_call_gets_one_deadline_per_loads_fuel_up_to_the_cap() {
 
 /// A thread that never ends, told to stop `ago`.
 fn stuck(stopping: &Stopping, source: &str, ago: Duration) {
+    stopped(stopping, source, ago, false);
+}
+
+fn stopped(stopping: &Stopping, source: &str, ago: Duration, dropped: bool) {
     stopping.threads().push(StoppingThread {
         source: source.into(),
         since: Instant::now().checked_sub(ago).expect("a recent time"),
         state: Arc::default(),
+        dropped,
     });
+}
+
+#[test]
+fn a_load_dropped_a_moment_ago_holds_nothing_back_until_it_does_not_end() {
+    for (ago, held) in [(Duration::ZERO, false), (STOP_GRACE, true)] {
+        let stopping = Stopping::new();
+        for text in ["a", "b", "c", "d"] {
+            stopped(&stopping, text, ago, true);
+        }
+        assert_eq!(stopping.refusal("a").is_some(), held, "its own text");
+        assert_eq!(stopping.refusal("e").is_some(), held, "another");
+    }
 }
 
 #[test]

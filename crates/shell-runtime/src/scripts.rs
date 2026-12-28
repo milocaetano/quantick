@@ -68,6 +68,16 @@ struct StoppingThread {
     source: Arc<str>,
     since: Instant,
     state: Arc<AtomicU8>,
+    /// Told so by a drop while it loaded, and not for being late.
+    dropped: bool,
+}
+
+impl StoppingThread {
+    /// Whether it still holds its text back. A dropped load most likely ends in
+    /// a moment, so it does so only once it has not.
+    fn stuck(&self) -> bool {
+        !self.dropped || self.since.elapsed() >= STOP_GRACE
+    }
 }
 
 impl Stopping {
@@ -83,15 +93,16 @@ impl Stopping {
     /// everyone's, is told to stop.
     fn refusal(&self, source: &str) -> Option<(String, Instant)> {
         let threads = self.threads();
-        let own = threads.iter().filter(|thread| &*thread.source == source);
+        let stuck = || threads.iter().filter(|thread| thread.stuck());
+        let own = stuck().filter(|thread| &*thread.source == source);
         if let Some(newest) = own.map(|thread| thread.since).max() {
             return Some((OWN_THREAD_STUCK.to_owned(), newest));
         }
-        let texts: BTreeSet<&str> = threads.iter().map(|thread| &*thread.source).collect();
+        let texts: BTreeSet<&str> = stuck().map(|thread| &*thread.source).collect();
         if texts.len() < MAX_STUCK {
             return None;
         }
-        let newest = threads.iter().map(|thread| thread.since).max();
+        let newest = stuck().map(|thread| thread.since).max();
         let refusal = format!("{MAX_STUCK} scripts {OTHERS_STUCK}");
         Some((refusal, newest.unwrap_or_else(Instant::now)))
     }
@@ -312,7 +323,7 @@ impl OnItsThread {
             if let Err(fault) = loaded {
                 // A load that ended too late goes on to the call that waits
                 // behind it, which nobody watches any more.
-                self.abandon();
+                self.abandon(false);
                 return Err(fault);
             }
         }
@@ -341,7 +352,7 @@ impl OnItsThread {
                 match self.answers.try_recv() {
                     Ok(answer) => Ok(answer),
                     Err(TryRecvError::Empty) => {
-                        self.abandon();
+                        self.abandon(false);
                         break if spent >= deadline {
                             ScriptFault::OutOfTime {
                                 measured: Some(TimeSpent {
@@ -392,7 +403,7 @@ impl OnItsThread {
 
     /// Tells the thread's engine to stop at its next poll or large
     /// allocation, and lists the thread until it ends.
-    fn abandon(&self) {
+    fn abandon(&self, dropped: bool) {
         // Held until it is listed, so the thread never takes itself off first.
         let mut threads = self.stopping.threads();
         let flagged = self.state.compare_exchange(
@@ -406,6 +417,7 @@ impl OnItsThread {
                 source: Arc::clone(&self.source),
                 since: Instant::now(),
                 state: Arc::clone(&self.state),
+                dropped,
             });
         }
     }
@@ -457,7 +469,7 @@ impl Drop for OnItsThread {
     fn drop(&mut self) {
         // One whose load is done waits for calls, and ends by itself now.
         if self.loading && self.answers.try_recv().is_err() {
-            self.abandon();
+            self.abandon(true);
         }
     }
 }

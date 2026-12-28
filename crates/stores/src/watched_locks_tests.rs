@@ -57,7 +57,8 @@ fn the_text_and_the_inputs_read_back_as_they_were() {
 
 #[test]
 fn a_list_lost_while_a_lock_counted_says_so() {
-    let losses: [(&str, fn(&Path)); 3] = [
+    type Lose = fn(&Path);
+    let losses: [(&str, Lose); 3] = [
         ("deleted", |path| std::fs::remove_file(path).expect("goes")),
         ("emptied", |path| std::fs::write(path, "").expect("writes")),
         ("from a newer build", |path| {
