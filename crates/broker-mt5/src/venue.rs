@@ -4,7 +4,7 @@
 use quantick_engine::Trade;
 use quantick_trading::{
     Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, Order, OrderId, OrderIntent,
-    TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
+    TradeOrigin, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -261,10 +261,6 @@ impl BrokerVenue for Mt5Venue {
 
     fn exit_waits(&self) -> bool {
         self.core.exit_waits()
-    }
-
-    fn exit_unlisted(&self) -> Option<VenueNotice> {
-        self.core.exit_unlisted()
     }
 
     fn unclear_closes(&self) -> Vec<String> {

@@ -546,7 +546,7 @@ impl std::fmt::Display for VenueNotice {
             ),
             Self::ExitDropped => write!(
                 f,
-                "the exit that was waiting was NOT sent - check the position and press again"
+                "the exit that was waiting was NOT sent - check the terminal, and press again if a position is open"
             ),
             Self::ExitCut { sent } => write!(
                 f,

@@ -519,7 +519,7 @@ impl BrokerCore {
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
             .or_else(|| self.deals.reread.is_some().then_some(READING_AGAIN))
             .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
-            .or_else(|| (self.exit_waits() && self.exit_unlisted().is_none()).then_some(EXIT_WAITS))
+            .or_else(|| (self.exit_waits() && self.told_exit().is_none()).then_some(EXIT_WAITS))
             .or_else(|| self.in_doubt().next().map(|_| ORDER_IN_DOUBT))
             .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
     }
@@ -761,7 +761,7 @@ impl BrokerCore {
             return Self::blocked(POSITION_UNKNOWN);
         }
         let (Some(open), Some(ticket)) = (self.book.position(), self.position_ticket) else {
-            if self.exit_unlisted().is_some() {
+            if self.told_exit().is_some() {
                 // Told to press again.
                 return self.exit_in_parts(false);
             }
@@ -1241,7 +1241,7 @@ impl BrokerCore {
     pub fn reconcile_report(&self) -> ReconcileReport {
         let doubted = self.in_doubt().chain(&self.recon.unreconciled);
         ReconcileReport {
-            mismatches: doubted.cloned().collect(),
+            mismatches: doubted.cloned().chain(self.told_exit()).collect(),
             acked: self.recon.acked.clone(),
             account_unread: self.account_unread(),
             paused: self.recon.paused,
@@ -1264,7 +1264,11 @@ impl BrokerCore {
         if moved {
             self.recon.proof.accept(self.shown_net());
         }
+        if fresh.iter().any(Mismatch::is_exit) {
+            self.give_up_exit();
+        }
         self.recon.acked.extend(fresh);
+        self.recon.acked.retain(|mismatch| !mismatch.is_exit());
         Ok(())
     }
 

@@ -74,8 +74,6 @@ pub struct Script {
     pub free_part: Option<(Decimal, Decimal)>,
     /// An exit waits for an order on its way.
     pub exit_waits: bool,
-    /// It waits for a position that is not listed.
-    pub exit_unlisted: bool,
     /// The account named has nothing open: another login than the fills'.
     pub flat: bool,
     /// The position is listed, but its line does not read.
@@ -317,10 +315,6 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().exit_waits
     }
 
-    fn exit_unlisted(&self) -> Option<VenueNotice> {
-        let unlisted = self.script.borrow().exit_unlisted;
-        unlisted.then_some(VenueNotice::ExitUnlisted { cancels: true })
-    }
     fn unclear_closes(&self) -> Vec<String> {
         self.script.borrow().unclear.clone()
     }

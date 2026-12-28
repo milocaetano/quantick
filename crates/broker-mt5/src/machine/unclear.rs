@@ -375,7 +375,7 @@ impl BrokerCore {
         closing: Decimal,
         unclear: Vec<u64>,
     ) -> Vec<VenueEvent> {
-        let (here, reach) = (self.view_key(), self.reach());
+        let (here, reach, bound) = (self.view_key(), self.reach(), self.bound_press());
         let sent_before = (self.closes.iter())
             .filter(|(_, sent)| sent.of == here && sent.takes_off(open))
             .map(|(number, _)| *number)
@@ -399,7 +399,7 @@ impl BrokerCore {
             let sent = sent.saturating_add(free);
             let mut exit = WaitingExit::pressed_at(self.silence.clock, sent, reach);
             (exit.by_hand, exit.unclear) = (true, true);
-            exit.hand = Some(hand.clone());
+            (exit.hand, exit.unlisted) = (Some(hand.clone()), bound);
             exit.over = Some(Over {
                 side: open.side,
                 closes: sent_before,

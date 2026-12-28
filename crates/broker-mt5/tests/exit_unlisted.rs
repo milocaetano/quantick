@@ -127,6 +127,16 @@ impl Desk {
         said.iter().filter(|said| *said == what).count()
     }
 
+    /// The Trading panel shows the wait, to be acknowledged.
+    fn shown(&self) -> bool {
+        self.venue.reconcile().unacked().any(|m| m.is_exit())
+    }
+
+    fn accept(&mut self) {
+        let revision = self.venue.reconcile().revision;
+        self.venue.ack_reconcile(revision).unwrap();
+    }
+
     fn refused(&self) -> bool {
         let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
         self.said.iter().any(refused)
@@ -150,13 +160,12 @@ fn a_flatten_waits_for_its_position_and_closes_it_once_listed() {
             assert!(desk.closes.is_empty(), "read {read}");
             assert!(desk.venue.exit_waits(), "read {read}");
             assert_eq!(desk.told(&UNLISTED), usize::from(read >= 3), "read {read}");
-            let shown = desk.venue.exit_unlisted();
-            assert_eq!(shown, (read >= 3).then_some(UNLISTED), "read {read}");
+            assert_eq!(desk.shown(), read >= 3, "read {read}");
         }
         desk.read(&long(2));
         assert_eq!(desk.closed(), [(77, "2")], "by hand {by_hand}");
         assert!(!desk.venue.exit_waits());
-        assert_eq!(desk.venue.exit_unlisted(), None);
+        assert!(!desk.shown());
     }
 }
 
@@ -532,23 +541,74 @@ fn a_waiting_close_does_not_end_on_a_wrong_list_either() {
     assert_eq!(desk.closed(), [(77, "1"), (77, "1")]);
 }
 
-/// Told, and the difference accepted, the trader may trade on; the exit waits on.
+/// The trader accepts what the broker lists. Before he is told of the wait that
+/// ends nothing; after it, the exit is over unsent, which is said, and he may
+/// trade on.
 #[test]
-fn an_accepted_difference_frees_the_entries_and_ends_no_exit() {
-    let mut desk = Desk::new(true);
-    desk.flatten(true);
-    desk.read(&long(0));
-    assert_eq!(desk.venue.entry_block(), Some(EXIT_WAITS));
-    for _ in 0..3 {
+fn an_accepted_difference_ends_a_wait_the_trader_was_told_of() {
+    for told in [false, true] {
+        let mut desk = Desk::new(true);
+        desk.flatten(true);
         desk.read(&long(0));
+        assert_eq!(desk.venue.entry_block(), Some(EXIT_WAITS));
+        desk.read(&long(0));
+        if told {
+            desk.read(&long(0));
+        }
+        assert_eq!(desk.shown(), told);
+        let blocked = if told { UNRECONCILED } else { EXIT_WAITS };
+        assert_eq!(desk.venue.entry_block(), Some(blocked));
+        let before = desk.venue.reconcile().revision;
+        desk.accept();
+        assert_eq!(desk.venue.exit_waits(), !told);
+        assert!(!told || desk.venue.reconcile().revision > before);
+        for _ in 0..3 {
+            desk.read(&long(0));
+        }
+        assert_eq!(desk.told(&VenueNotice::ExitDropped), usize::from(told));
+        assert_eq!(desk.shown(), !told, "told of it only now");
+        if told {
+            assert_eq!(desk.venue.entry_block(), None);
+        }
+        desk.read(&long(2));
+        assert_eq!(desk.closed().len(), usize::from(!told));
     }
-    assert_eq!(desk.venue.entry_block(), Some(UNRECONCILED));
-    let revision = desk.venue.reconcile().revision;
-    desk.venue.ack_reconcile(revision).unwrap();
-    assert_eq!(desk.venue.entry_block(), None);
-    assert!(desk.venue.exit_waits());
-    desk.read(&long(2));
-    assert_eq!(desk.closed(), [(77, "2")]);
+}
+
+/// The close found nothing and goes out again. Pressed once more meanwhile, the
+/// flatten takes only what was open at that press: not what he adds since, nor
+/// the other side.
+#[test]
+fn a_press_while_a_close_goes_out_again_takes_nothing_opened_since() {
+    for turned in [false, true] {
+        let mut desk = Desk::new(false);
+        desk.finds_nothing = true;
+        desk.flatten(false);
+        desk.finds_nothing = false;
+        desk.closes.clear();
+        desk.read(&long(2));
+        desk.flatten(false);
+        assert_eq!(desk.closed(), [(77, "2")], "turned {turned}");
+        let resent = deal(910, 900, 77, "sell", "out", "expert", 2, 124_000);
+        let (opened, listed) = if turned {
+            (
+                deal(911, 88, 88, "sell", "in", "client", 1, 124_000),
+                holding(88, -1),
+            )
+        } else {
+            (
+                deal(911, 88, 88, "buy", "in", "client", 1, 124_000),
+                holding(88, 1),
+            )
+        };
+        desk.read(&listed.deal(resent).deal(opened));
+        for _ in 0..3 {
+            desk.read(&holding(88, if turned { -1 } else { 1 }));
+        }
+        assert_eq!(desk.closes.len(), 1, "turned {turned}: {:?}", desk.closed());
+        assert!(!desk.venue.exit_waits(), "turned {turned}");
+        assert_eq!(desk.told(&VenueNotice::ExitDropped), 1, "turned {turned}");
+    }
 }
 
 /// The bridge's link drops while it waits.

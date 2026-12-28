@@ -33,17 +33,25 @@ fn a_waiting_exit_is_on_screen_until_it_is_done() {
 #[test]
 fn an_exit_whose_position_is_not_listed_is_on_screen_until_it_is_settled() {
     let (desk, tabs, script) = armed(TradeMode::Real);
+    let waits = quantick_trading::reconcile::Mismatch {
+        symbol: String::new(),
+        ticket: None,
+        kind: quantick_trading::reconcile::MismatchKind::ExitUnlisted { cancels: true },
+    };
     let set = |on: bool| {
         let mut script = script.borrow_mut();
-        (script.exit_waits, script.exit_unlisted) = (on, on);
+        script.exit_waits = on;
+        script.reconcile.mismatches = Vec::from_iter(on.then(|| waits.clone()));
     };
     set(true);
     let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
     let short = "exit waits for a position the broker does not list";
     assert_eq!(sheet.status.as_deref(), Some(short));
-    let said = quantick_trading::VenueNotice::ExitUnlisted { cancels: true }.to_string();
+    let said = waits.to_string();
     assert!(said.contains("no fill shows that it closed"), "{said}");
-    assert_eq!(sheet.reconcile, Some((said, None)));
+    assert!(said.contains("acknowledging ends the wait"), "{said}");
+    let shown = script.borrow().reconcile.revision;
+    assert_eq!(sheet.reconcile, Some((said, Some(shown))));
     set(false);
     let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
     assert_eq!(sheet.reconcile, None);

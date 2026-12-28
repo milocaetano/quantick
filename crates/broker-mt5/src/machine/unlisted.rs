@@ -4,6 +4,7 @@
 //! never more than was open at the press.
 
 use quantick_engine::Side;
+use quantick_trading::reconcile::{Mismatch, MismatchKind};
 use quantick_trading::{VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
@@ -29,13 +30,6 @@ pub(super) struct Unlisted {
 }
 
 impl Unlisted {
-    /// The same while its ticket is listed, for all that is open there now.
-    pub(super) fn pressed_again(mut self, listed: Option<(Option<u64>, Decimal)>) -> Option<Self> {
-        let (_, open) = listed.filter(|(ticket, _)| *ticket == self.ticket)?;
-        self.left = open;
-        Some(self)
-    }
-
     fn deal(&mut self, side: Side, quantity: Decimal) {
         if side != self.side {
             self.left = self.left.saturating_sub(quantity).max(Decimal::ZERO);
@@ -58,6 +52,8 @@ pub(super) struct Reach {
 pub(super) struct LastClose {
     request: u64,
     pub(super) exit: WaitingExit,
+    /// The exit had waited for the list, or an earlier close found nothing.
+    again: bool,
 }
 
 impl BrokerCore {
@@ -97,13 +93,52 @@ impl BrokerCore {
         }
     }
 
-    /// See [`quantick_trading::BrokerVenue::exit_unlisted`].
-    #[must_use]
-    pub fn exit_unlisted(&self) -> Option<VenueNotice> {
-        let exit = self.exit.as_ref();
-        exit.filter(|exit| exit.unlisted.is_some() && exit.unlisted_reads >= TELL_AFTER)
-            .filter(|_| self.is_unlisted())
-            .map(Self::unlisted_notice)
+    /// The waiting exit the trader was told of, as his ack ends it.
+    pub(super) fn told_exit(&self) -> Option<Mismatch> {
+        let exit = self.exit.as_ref()?;
+        let told = exit.unlisted.is_some() && exit.unlisted_reads >= TELL_AFTER;
+        (told && self.is_unlisted()).then(|| Mismatch {
+            symbol: self.config.symbol.clone(),
+            ticket: self.recon.proof.ticket(),
+            kind: MismatchKind::ExitUnlisted {
+                cancels: exit.orders,
+            },
+        })
+    }
+
+    /// The trader accepts that nothing is listed. That the exit was not sent is
+    /// said with the next read.
+    pub(super) fn give_up_exit(&mut self) {
+        self.recon.revision += 1;
+        if let Some(VenueEvent::Notice(said)) = self.dropped().pop() {
+            self.loose.dropped = Some(said);
+        }
+    }
+
+    /// What a press now is for, if a close of an earlier press waits or is on its
+    /// way because the app sends it again: only what is open now.
+    pub(super) fn bound_press(&self) -> Option<Unlisted> {
+        let bound = |exit: &WaitingExit| exit.unlisted.is_some();
+        let sent = |last: &LastClose| last.again && self.closes.contains_key(&last.request);
+        if !self.exit.as_ref().is_some_and(bound) && !self.last_close.as_ref().is_some_and(sent) {
+            return None;
+        }
+        if let Some(open) = self.book.position() {
+            return Some(Unlisted {
+                ticket: self.position_ticket,
+                side: open.side,
+                left: open.quantity,
+            });
+        }
+        if self.is_unlisted() {
+            return self.known_at_press(self.reach());
+        }
+        let orders = self.unsettled().any(|sent| sent.is_order());
+        (self.position_ticket.is_none() && !orders).then_some(Unlisted {
+            ticket: None,
+            side: Side::Buy,
+            left: Decimal::ZERO,
+        })
     }
 
     /// What a press with these limits is for, not listed: it takes no position
@@ -131,6 +166,7 @@ impl BrokerCore {
         let known = self.known_at_press(self.reach());
         let told = self.exit.as_mut().map(|exit| {
             (exit.unlisted, exit.unlisted_reads) = (known, TELL_AFTER);
+            self.recon.revision += 1;
             VenueEvent::Notice(Self::unlisted_notice(exit))
         });
         told.into_iter().collect()
@@ -147,6 +183,7 @@ impl BrokerCore {
         if exit.unlisted_reads < TELL_AFTER {
             return Vec::new();
         }
+        self.recon.revision += 1;
         vec![VenueEvent::Notice(Self::unlisted_notice(exit))]
     }
 
@@ -215,12 +252,17 @@ impl BrokerCore {
                 // The rest came after the press.
                 events.push(VenueEvent::Notice(VenueNotice::ExitCut { sent: *volume }));
             }
+            let again = exit.unlisted.is_some();
             exit.unlisted = Some(Unlisted {
                 ticket: self.position_ticket,
                 side: side.opposite(),
                 left: *volume,
             });
-            self.last_close = Some(LastClose { request, exit });
+            self.last_close = Some(LastClose {
+                request,
+                exit,
+                again,
+            });
         }
         events
     }

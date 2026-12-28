@@ -294,10 +294,14 @@ impl BrokerCore {
         let sent = part.map_or(Decimal::ZERO, |(.., volume)| volume);
         let now = self.silence.clock;
         let unlisted = last && self.is_unlisted();
-        let listed = (self.book.position()).map(|open| (self.position_ticket, open.quantity));
+        let bound = self.bound_press();
         let Some(exit) = &mut self.exit else {
             let exit = WaitingExit::pressed_at(now, sent, reach);
-            self.exit = Some(WaitingExit { orders, ..exit });
+            self.exit = Some(WaitingExit {
+                orders,
+                unlisted: bound,
+                ..exit
+            });
             if unlisted {
                 return self.tell_unlisted();
             }
@@ -306,8 +310,7 @@ impl BrokerCore {
         exit.sent += sent;
         exit.orders |= orders;
         (exit.pressed, exit.seen) = (now, now);
-        exit.reach = reach;
-        exit.unlisted = exit.unlisted.and_then(|of| of.pressed_again(listed));
+        (exit.reach, exit.unlisted) = (reach, bound);
         if unlisted {
             return self.tell_unlisted();
         }

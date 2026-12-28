@@ -343,7 +343,10 @@ impl BrokerDesk {
             ),
         };
         let exit_waits = venue.is_some_and(BrokerVenue::exit_waits);
-        let unlisted = venue.and_then(BrokerVenue::exit_unlisted);
+        let report = venue.map(BrokerVenue::reconcile);
+        let unlisted = (report.as_ref())
+            .and_then(|report| report.unacked().find(|m| m.is_exit()))
+            .map(ToString::to_string);
         let waits_for = if unlisted.is_some() {
             EXIT_UNLISTED
         } else {
@@ -383,11 +386,12 @@ impl BrokerDesk {
             leave_prompt: route.leaving(),
             open: self.sheet_open || route.leaving(),
             status,
-            reconcile: venue.map(BrokerVenue::reconcile).and_then(|r| {
+            reconcile: report.and_then(|r| {
                 let open: Vec<_> = r.unacked().collect();
                 let ack = open.first().map(|_| r.revision);
-                let (doubts, rest): (Vec<&Mismatch>, _) =
-                    (open.iter().copied()).partition(|m| m.is_doubt());
+                let (doubts, rest): (Vec<&Mismatch>, Vec<_>) = (open.iter().copied())
+                    .filter(|m| !m.is_exit())
+                    .partition(|m| m.is_doubt());
                 let n = rest.len();
                 let line = |m| format!("broker and book disagree ({n}): {m}");
                 // One press acknowledges them all, so every order is named.
@@ -397,7 +401,6 @@ impl BrokerDesk {
                 let unread = r.account_unread.then(|| ACCOUNT_UNREAD.to_owned());
                 let own = |m: &&Mismatch| matches!(m.kind, MismatchKind::ExposureElsewhere(_));
                 let elsewhere = r.mismatches.iter().find(own).map(ToString::to_string);
-                let unlisted = unlisted.map(|notice| notice.to_string());
                 let waits = exit_waits && unlisted.is_none();
                 let exit = waits.then(|| format!("{EXIT_LEAD} {EXIT_WAITS_FOR}"));
                 let first = open.or(unread);

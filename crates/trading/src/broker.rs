@@ -15,7 +15,7 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::events::{VenueEvent, VenueNotice};
+use crate::events::VenueEvent;
 use crate::order::OrderId;
 use crate::venue::TradingVenue;
 use crate::{CloseAmount, OrderIntent, TradeOrigin};
@@ -326,12 +326,6 @@ pub trait BrokerVenue: TradingVenue {
     /// Whether an exit still waits for an order on its way before it closes
     /// the rest. It counts in [`Self::closes_in_flight`].
     fn exit_waits(&self) -> bool;
-
-    /// What to say for as long as an exit waits for a position the broker does
-    /// not list and no fill closed ([`VenueNotice::ExitUnlisted`]).
-    fn exit_unlisted(&self) -> Option<VenueNotice> {
-        None
-    }
 
     /// The closes sent on the symbol and account shown that may still fill
     /// unseen, by request: no answer, deal or order state settled them.
