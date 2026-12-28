@@ -95,10 +95,10 @@ fn painted(text: &str, level: Level, theme: &ResolvedTheme) -> (Vec<String>, Vec
 #[test]
 fn a_long_sentence_wraps_inside_the_card_and_keeps_every_word_to_its_last_line() {
     let theme = ResolvedTheme::bundled(true);
-    let (said, _) = painted("Risk: too high", Level::Block, &theme);
+    let (said, _) = painted("Risk: too high", Level::Block, theme);
     assert_eq!(said, ["LOCK SCRIPT  14:03:22", "Risk: too high"]);
     let long = "a word and ".repeat(40);
-    let (said, prims) = painted(&long, Level::Block, &theme);
+    let (said, prims) = painted(&long, Level::Block, theme);
     assert_eq!(said.len(), 1 + MAX_LINES);
     let words = |text: &str| text.split_whitespace().count();
     assert_eq!(said[1..].iter().map(|line| words(line)).sum::<usize>(), 120);
@@ -117,7 +117,7 @@ fn a_long_sentence_wraps_inside_the_card_and_keeps_every_word_to_its_last_line()
 #[test]
 fn each_level_has_an_edge_of_its_own() {
     let theme = ResolvedTheme::bundled(true);
-    let edge = |level| match &painted("no", level, &theme).1[1] {
+    let edge = |level| match &painted("no", level, theme).1[1] {
         ScenePrim::Rect(.., ink) => *ink,
         other => panic!("{other:?}"),
     };
