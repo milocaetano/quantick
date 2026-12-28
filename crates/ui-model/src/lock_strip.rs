@@ -31,7 +31,8 @@ const MAX_WIDTH: f32 = 560.0;
 const CARD_ROOM: f32 = 320.0;
 /// Narrower than this beside that room, it goes under the card.
 const LEAST_BESIDE: f32 = 320.0;
-/// The most lines of a long sentence; the last one ends in an ellipsis.
+/// The most lines of a long sentence, fewer in a chart too low for them; the
+/// last one ends in an ellipsis.
 const MAX_LINES: usize = 4;
 /// The coloured edge at its left.
 const RAIL: f32 = 4.0;
@@ -106,8 +107,13 @@ impl LockStrip {
             small,
         )];
         let wide = |text: &str| measure.measure(text, FontRole::Body, body)[0];
+        let tall = |text: &str, font, size| measure.measure(text, font, size)[1];
+        let free =
+            pane.bottom - GAP - top - 2.0 * PAD[1] - tall(&self.from, FontRole::Small, small);
+        let fits = |lines: &usize| tall("Ag", FontRole::Body, body) * *lines as f32 <= free;
+        let most = (2..=MAX_LINES).take_while(fits).last().unwrap_or(1);
         rows.extend(
-            (wrapped(&self.text, room, wide).into_iter())
+            (wrapped(&self.text, room, most, wide).into_iter())
                 .map(|line| (line, Token::TextPrimary, FontRole::Body, body)),
         );
         let mut y = top + PAD[1];
@@ -149,11 +155,11 @@ impl LockStrip {
 }
 
 /// `text` broken between words into lines of at most `room`, the rest of it on
-/// the last of [`MAX_LINES`].
-fn wrapped(text: &str, room: f32, wide: impl Fn(&str) -> f32) -> Vec<String> {
+/// the last of `most`.
+fn wrapped(text: &str, room: f32, most: usize, wide: impl Fn(&str) -> f32) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in text.split_whitespace() {
-        let full = lines.len() == MAX_LINES;
+        let full = lines.len() == most;
         let Some(line) = lines.last_mut() else { break };
         let longer = if line.is_empty() {
             word.to_owned()

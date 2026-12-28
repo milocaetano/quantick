@@ -124,3 +124,29 @@ fn each_level_has_an_edge_of_its_own() {
     let [info, warn, block] = [Level::Info, Level::Warn, Level::Block].map(edge);
     assert!(info != warn && warn != block && info != block);
 }
+
+#[test]
+fn a_low_chart_takes_the_lines_it_has_room_for() {
+    let theme = ResolvedTheme::bundled(true);
+    let strip = LockStrip {
+        from: "LOCK SCRIPT  14:03:22".to_owned(),
+        text: "a word and ".repeat(40),
+        level: Level::Block,
+    };
+    let lines = |height: f32| {
+        let around = Around {
+            pane: Some(rect(0.0, 80.0, 400.0, 80.0 + height)),
+            ..Around::default()
+        };
+        let prims = strip.scene(&around, theme, &FixedMeasure);
+        let ScenePrim::Plate([.., bottom], ..) = prims[0] else {
+            panic!("{:?}", prims[0]);
+        };
+        let lines = texts(&prims).count() - 1;
+        assert!(lines == 1 || bottom <= 80.0 + height, "{height}: {bottom}");
+        lines
+    };
+    assert_eq!(lines(600.0), MAX_LINES);
+    let low: Vec<_> = (30..130).map(|height| lines(height as f32)).collect();
+    assert!(low.is_sorted() && low[0] == 1 && low.contains(&2) && low.contains(&3));
+}

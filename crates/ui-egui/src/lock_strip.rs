@@ -9,8 +9,8 @@ use quantick_ui_model::lock_strip::{Around, BANNER_AREA, CARD_AREA, LockStrip};
 use crate::scene_painter::{FontMeasure, paint, pixel_rect};
 use crate::shell::Tab;
 
-/// Paint it on the chart of `tab` in `ui`, once everything it keeps clear of was
-/// drawn this frame.
+/// Paint it on the focused chart of `tab`, once that chart is painted, with the
+/// `ui` it stands in: the canvas, a floating chart's layer or its own window.
 pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) {
     let Some(strip) = LockStrip::read(tab.paper.lock_notices(), tz) else {
         return;

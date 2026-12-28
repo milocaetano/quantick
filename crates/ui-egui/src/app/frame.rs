@@ -441,7 +441,10 @@ impl QuantickApp {
                     (stall, now_ms),
                     &mut answers,
                 );
-                crate::lock_strip::draw(ui, tab, self.runtime.tz);
+                // One of its own layer or window painted it there, over its bars.
+                if tab.focused_pane().frame.docked {
+                    crate::lock_strip::draw(ui, tab, self.runtime.tz);
+                }
             });
         scratch.canvas = answers;
     }

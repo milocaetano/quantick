@@ -394,6 +394,7 @@ impl PaperAccount {
         }
         let arriving = self.symbol.is_empty();
         self.symbol = symbol.to_owned();
+        self.outbox.lock_words.clear();
         // Hook money lands on the symbol the tab opens with: nothing names it until
         // now. Spent once; a later switch is a real switch.
         if let Some(money) = self.hook_money.take() {
@@ -613,6 +614,7 @@ impl PaperAccount {
         if self.session_source != source {
             self.session_source = source;
             self.journal_path = None;
+            self.outbox.lock_words.clear();
         }
         self.renew_replay_lock();
     }
