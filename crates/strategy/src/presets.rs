@@ -22,7 +22,8 @@ use crate::{
     StrategyParams,
 };
 
-use crate::sound::{AlertSound, Cue};
+pub use crate::sound::DEFAULT_ALARM_PLAY_SECS;
+use crate::sound::{AlertSound, Cue, DEFAULT_ALARM_SOUND};
 
 #[path = "preset_fields.rs"]
 mod fields;
@@ -59,10 +60,6 @@ pub const MIN_ALARM_PLAY_SECS: u32 = 1;
 /// Longest cut a preset may ask for. Ten minutes outlasts every clip in the
 /// library several times over; past it a cap is not a cap.
 pub const MAX_ALARM_PLAY_SECS: u32 = 600;
-/// The cut the dialog proposes when the trader ticks "stop after": long
-/// enough for a nature clip to be recognised, short enough that the tape
-/// is audible again before the next bar.
-pub const DEFAULT_ALARM_PLAY_SECS: u32 = 5;
 
 /// One bank row, as it goes to disk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -225,8 +222,8 @@ impl StoredPreset {
             alarm_share_percent: default_alarm_share(),
             alarm_repeat: once_per_bar(),
             alarm_cooldown_secs: default_alarm_cooldown(),
-            alarm_sound: default_alarm_sound(),
-            alarm_play_secs: None,
+            alarm_sound: DEFAULT_ALARM_SOUND.to_owned(),
+            alarm_play_secs: Some(DEFAULT_ALARM_PLAY_SECS),
             alarm_only: false,
         }
     }
@@ -412,8 +409,8 @@ fn default_alarm_cooldown() -> u32 {
     30
 }
 
-/// Serde default for [`StoredPreset::alarm_sound`]: the sound this app has
-/// always made.
+/// Serde default for [`StoredPreset::alarm_sound`]: what a saved row that
+/// names none has always played. A new one starts at [`DEFAULT_ALARM_SOUND`].
 fn default_alarm_sound() -> String {
     AlertSound::default().token().to_owned()
 }

@@ -102,7 +102,7 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     form.quantity = "invalid quantity".into();
     form.alarm = true;
     let expected_cue = quantick_strategy::sound::Cue::new(
-        quantick_strategy::sound::AlertSound::default(),
+        quantick_strategy::sound::AlertSound::from_token(&form.alarm_sound).unwrap(),
         form.alarm_play_secs,
     );
     app.surfaces.strategy_popup.update(Intent::Open {
