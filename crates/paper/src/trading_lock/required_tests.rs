@@ -8,7 +8,7 @@ use crate::order_gate::tests::failing;
 use std::rc::Rc;
 
 impl Home {
-    fn file(&self, name: &str) -> std::path::PathBuf {
+    pub(super) fn file(&self, name: &str) -> std::path::PathBuf {
         self.rules.with_file_name(name)
     }
 
@@ -18,14 +18,14 @@ impl Home {
         }
     }
 
-    fn damage(&self, names: &[&str]) {
+    pub(super) fn damage(&self, names: &[&str]) {
         for name in names {
             std::fs::write(self.file(name), DAMAGED).expect(name);
         }
     }
 
     /// The lock opened on `date`, the files awaited read once more, and saved.
-    fn start(&self, date: CivilDate) -> store::HostedLock {
+    pub(super) fn start(&self, date: CivilDate) -> store::HostedLock {
         let hosted = self.open();
         hosted.handle.tell(at(30), date, ClockTime::hm(9, 30));
         if hosted.day_to_read().is_some() {
@@ -38,7 +38,7 @@ impl Home {
 }
 
 /// What an entry of one contract is told for want of an answer.
-fn told(lock: &LockHandle) -> Option<String> {
+pub(super) fn told(lock: &LockHandle) -> Option<String> {
     match lock.judge(Route::Sim, Some(&flat_entry(1, Some(100)))) {
         Answer::Refuse(why) if why.rule == NO_ANSWER => Some(why.sentence),
         Answer::Pass => None,
@@ -49,7 +49,7 @@ fn told(lock: &LockHandle) -> Option<String> {
 const DAY: [&str; 2] = [store::DAY_FILE, store::RECORD_FILE];
 
 /// A folder as a day with a loss of 40 under `rules` leaves it.
-fn traded(rules: &LockRules) -> Home {
+pub(super) fn traded(rules: &LockRules) -> Home {
     let home = Home::new("trading-lock-required");
     write_rules(&home.rules, rules);
     let hosted = home.open();
@@ -59,7 +59,7 @@ fn traded(rules: &LockRules) -> Home {
     home
 }
 
-fn on() -> LockRules {
+pub(super) fn on() -> LockRules {
     loss_on(LossBasis::Net, 1200)
 }
 
@@ -389,7 +389,7 @@ fn todays_rules_outlive_the_day_file() {
 
 /// Puts a folder where the file is, which no read gets past, and answers how to put
 /// the file back.
-fn hide(home: &Home, name: &str) -> impl FnOnce() {
+pub(super) fn hide(home: &Home, name: &str) -> impl FnOnce() {
     let (path, aside) = (home.file(name), home.file(&format!("hidden-{name}")));
     std::fs::rename(&path, &aside).expect("moved");
     std::fs::create_dir(&path).expect("a folder in its place");
