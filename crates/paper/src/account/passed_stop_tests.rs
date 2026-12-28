@@ -1,0 +1,301 @@
+// An entry whose stop the price has passed when it fills closes that part at
+// the next print, and nothing else: not contracts sent without a stop, nor
+// those held before, nor twice when something else closes too.
+
+use quantick_trading::{ExitPart, ExitReason, OrderRole};
+
+use super::lock_tests::{account_under, env, print};
+use super::*;
+use crate::scratch::ScratchDir;
+use crate::trading_lock::LockRules;
+
+/// (contracts, stop, target); 0 is none.
+type Part = (i64, i64, i64);
+/// What stays open once the next print came: contracts, their stops and
+/// their targets as (contracts, level).
+type Left = (i64, &'static [(i64, i64)], &'static [(i64, i64)]);
+
+/// What a position holds, as [`Left`].
+type Holds = (Decimal, Vec<(Decimal, Decimal)>, Vec<(Decimal, Decimal)>);
+/// A name, contracts held and their exits, contracts bought and theirs.
+type Case = (
+    &'static str,
+    i64,
+    &'static [Part],
+    i64,
+    &'static [Part],
+    Left,
+);
+
+fn some(level: i64) -> Option<Decimal> {
+    (level != 0).then(|| Decimal::from(level))
+}
+
+fn bracket(parts: &[Part]) -> Bracket {
+    if let [(0, stop, target)] = parts {
+        return Bracket::whole(some(*stop), some(*target));
+    }
+    let parts: Vec<ExitPart> = (parts.iter())
+        .map(|(quantity, stop, target)| ExitPart {
+            quantity: some(*quantity),
+            stop_loss: some(*stop),
+            take_profit: some(*target),
+        })
+        .collect();
+    Bracket::ladder(&parts).expect("a few parts")
+}
+
+fn enter(account: &mut PaperAccount, side: Side, quantity: i64, parts: &[Part]) {
+    let intent = OrderIntent::market(side, Decimal::from(quantity)).with_bracket(bracket(parts));
+    let _ = account.place_intent(intent);
+}
+
+/// An account marked at 100 with the lock off.
+fn free(dir: &ScratchDir) -> PaperAccount {
+    account_under(dir, LockRules::default()).0
+}
+
+fn open(account: &PaperAccount) -> Decimal {
+    (account.position_summary()).map_or(Decimal::ZERO, |open| open.quantity)
+}
+
+fn left(account: &PaperAccount) -> Holds {
+    let Some(held) = account.venue().position() else {
+        return (Decimal::ZERO, Vec::new(), Vec::new());
+    };
+    let levels = |role: OrderRole, whole: Option<Decimal>| {
+        let legs = account.working_orders().iter();
+        legs.filter(|leg| leg.role == role)
+            .filter_map(|leg| Some((leg.quantity, leg.price?)))
+            .chain(whole.map(|level| (held.quantity, level)))
+            .collect()
+    };
+    (
+        held.quantity,
+        levels(OrderRole::StopLoss, held.stop_loss),
+        levels(OrderRole::TakeProfit, held.take_profit),
+    )
+}
+
+#[test]
+fn only_the_contracts_that_lost_their_stop_close() {
+    // Held at 100, then a buy at 100 that fills at 93; the next print is 93.
+    let cases: &[Case] = &[
+        ("one stop", 0, &[], 2, &[(0, 95, 110)], (0, &[], &[])),
+        ("at the fill", 0, &[], 2, &[(0, 93, 110)], (0, &[], &[])),
+        (
+            "still ahead",
+            0,
+            &[],
+            2,
+            &[(0, 90, 0)],
+            (2, &[(2, 90)], &[]),
+        ),
+        (
+            "sent without",
+            0,
+            &[],
+            2,
+            &[(0, 0, 110)],
+            (2, &[], &[(2, 110)]),
+        ),
+        (
+            "the near part",
+            0,
+            &[],
+            4,
+            &[(2, 80, 120), (2, 95, 110)],
+            (2, &[(2, 80)], &[(2, 120)]),
+        ),
+        (
+            "beside a part without a stop",
+            0,
+            &[],
+            4,
+            &[(2, 0, 120), (2, 95, 110)],
+            (2, &[], &[(2, 120)]),
+        ),
+        (
+            "an add over a whole bracket",
+            3,
+            &[(0, 90, 130)],
+            2,
+            &[(0, 95, 110)],
+            (3, &[(3, 90)], &[(3, 130)]),
+        ),
+        (
+            "an add over a position without a stop",
+            3,
+            &[(0, 0, 130)],
+            2,
+            &[(1, 95, 110), (1, 96, 120)],
+            (3, &[], &[(3, 130)]),
+        ),
+        (
+            "an add over a ladder",
+            2,
+            &[(1, 90, 130), (1, 85, 140)],
+            2,
+            &[(1, 95, 110), (1, 96, 120)],
+            (2, &[(1, 90), (1, 85)], &[(1, 130), (1, 140)]),
+        ),
+        (
+            "an add that replaced the ladder",
+            2,
+            &[(1, 90, 130), (1, 85, 140)],
+            2,
+            &[(1, 80, 110), (1, 96, 120)],
+            (3, &[(3, 90)], &[]),
+        ),
+        (
+            "a reversal",
+            -1,
+            &[(0, 120, 0)],
+            3,
+            &[(0, 95, 110)],
+            (0, &[], &[]),
+        ),
+    ];
+    for (name, held, theirs, quantity, parts, (stay, stops, targets)) in cases {
+        for side in [Side::Buy, Side::Sell] {
+            // A sell is the same picture turned over at 100.
+            let turned = |level: i64| match side {
+                Side::Sell if level != 0 => 200 - level,
+                _ => level,
+            };
+            let turn = |parts: &[Part]| -> Vec<Part> {
+                let turn = |part: &Part| (part.0, turned(part.1), turned(part.2));
+                parts.iter().map(turn).collect()
+            };
+            let name = format!("{name}, {side:?}");
+            let dir = ScratchDir::new("passed-stop");
+            let mut account = free(&dir);
+            if *held != 0 {
+                let of = if *held > 0 { side } else { side.opposite() };
+                enter(&mut account, of, held.abs(), &turn(theirs));
+                account.on_trade(&print(1, 100));
+            }
+            enter(&mut account, side, *quantity, &turn(parts));
+            account.on_trade(&print(2, turned(93)));
+            let _ = account.take_toast();
+            if *name == *"at the fill" {
+                assert_eq!(account.venue().closing(), Decimal::ZERO, "{name}");
+            }
+            account.on_trade(&print(3, turned(93)));
+            let want = |levels: &[(i64, i64)]| -> Vec<(Decimal, Decimal)> {
+                let level = |level: &(i64, i64)| (level.0.into(), turned(level.1).into());
+                levels.iter().map(level).collect()
+            };
+            assert_eq!(
+                left(&account),
+                (Decimal::from(*stay), want(stops), want(targets)),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_close_says_why_and_is_counted_once_under_a_lock() {
+    let dir = ScratchDir::new("passed-stop-lock");
+    let mut rules = LockRules::default();
+    rules.pause.enabled = true;
+    rules.max_size.enabled = true;
+    rules.max_size.contracts = Decimal::TWO;
+    let (mut account, lock) = account_under(&dir, rules);
+    let near = bracket(&[(2, 80, 120), (2, 95, 110)]);
+    assert!(account.market(Side::Buy, Decimal::from(100), near, &env(4)));
+    account.on_trade(&print(1, 93));
+    assert_eq!(open(&account), Decimal::TWO, "the lock trimmed it to 2");
+    let toast = account.take_toast().expect("said");
+    assert!(
+        toast.contains("the price had passed the stop when the order filled - closing 2 now"),
+        "{toast}"
+    );
+    account.on_trade(&print(2, 92));
+    assert_eq!(open(&account), Decimal::ZERO);
+    let toast = account.take_toast().expect("said");
+    assert!(toast.contains("stop already passed at the fill"), "{toast}");
+    let trades = account.session_trades();
+    assert_eq!(trades.len(), 1);
+    assert_eq!(trades[0].exit_price, Decimal::from(92));
+    assert_eq!(trades[0].exit_reason, ExitReason::Manual);
+    account.on_trade(&print(3, 92));
+    assert_eq!(account.session_trades().len(), 1);
+    assert_eq!(
+        lock.report().routes[0].losing_streak,
+        1,
+        "the day counts it"
+    );
+}
+
+/// Another close of the same contracts, asked for before or after the fill.
+#[test]
+fn nothing_closes_twice() {
+    type Act = fn(&mut PaperAccount);
+    let nothing: Act = |_| {};
+    let cases: [(&str, Act, Act, ExitReason); 7] = [
+        ("alone", nothing, nothing, ExitReason::Manual),
+        (
+            "a hand close in the same print",
+            |account| {
+                let _ = account.apply_strategy_command(Command::PlaceMarket {
+                    side: Side::Sell,
+                    quantity: Decimal::TWO,
+                    bracket: Bracket::none(),
+                });
+            },
+            nothing,
+            ExitReason::Reversal,
+        ),
+        (
+            "a hand close",
+            nothing,
+            |account| drop(account.close_position()),
+            ExitReason::Manual,
+        ),
+        (
+            "a flatten",
+            nothing,
+            |account| drop(account.flatten_by_hand()),
+            ExitReason::Manual,
+        ),
+        (
+            "the lock's flatten",
+            nothing,
+            |account| drop(account.flatten()),
+            ExitReason::Manual,
+        ),
+        (
+            "the kill switch",
+            nothing,
+            PaperAccount::halt_all,
+            ExitReason::KillSwitch,
+        ),
+        (
+            "an armed strategy's own answer",
+            nothing,
+            |account| drop(account.apply_strategy_command(Command::ClosePosition)),
+            ExitReason::Manual,
+        ),
+    ];
+    for (name, before, after, reason) in cases {
+        let dir = ScratchDir::new("passed-stop-twice");
+        let mut account = free(&dir);
+        let _ = account.apply_strategy_command(Command::PlaceMarket {
+            side: Side::Buy,
+            quantity: Decimal::TWO,
+            bracket: bracket(&[(0, 95, 110)]),
+        });
+        before(&mut account);
+        account.on_trade(&print(1, 93));
+        after(&mut account);
+        account.on_trade(&print(2, 92));
+        account.on_trade(&print(3, 91));
+        assert_eq!(open(&account), Decimal::ZERO, "{name}");
+        let closed: Vec<_> = (account.session_trades().iter())
+            .map(|trade| (trade.quantity, trade.exit_reason))
+            .collect();
+        assert_eq!(closed, [(Decimal::TWO, reason)], "{name}");
+    }
+}
