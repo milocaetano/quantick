@@ -500,10 +500,14 @@ const NAMES: [&str; 34] = ["pump", "accept", "state", "tick", "market", "rest", 
     "hide-orders", "withhold", "answer", "halt", "restart", "ack", "ack-doubts", "sltp", "torn", "sl-hit", "unread-pos", "price"];
 
 fn ops(seed: u64) -> Vec<Op> {
+    let hides = std::env::var("ACCOUNT").as_deref() == Ok("1") && seed % 3 == 0;
     let mut r = Rng(seed);
     let calm = r.below(3) == 0;
-    let n = 8 + r.below(34);
-    let table: &[(u8, u64)] = if calm {
+    let n = if hides { 30 + r.below(60) } else { 8 + r.below(34) };
+    let table: &[(u8, u64)] = if hides {
+        &[(PUMP, 40), (MARKET, 10), (REST, 14), (CLOSE, 3), (FLATTEN, 2), (HANDFLAT, 2), (FILL, 12), (HIDEPOS, 9), (WITHHOLD, 5), (SLHIT, 2),
+            (ANSWER, 3), (PRICE, 6), (CANCEL, 1), (TORN, 2), (CUT, 1), (CONNECT, 1), (DROP, 1)]
+    } else if calm {
         &[(PUMP, 22), (ACCEPT, 8), (STATE, 6), (TICK, 3), (MARKET, 7), (REST, 7), (CLOSE, 6), (PART, 4), (FLATTEN, 7), (HANDFLAT, 7),
             (HANDCLOSE, 5), (REVERSE, 1), (CANCEL, 1), (AMEND, 1), (FILL, 8), (DROP, 4), (ANSWER, 14), (ACK, 2), (TORN, 1), (PRICE, 4)]
     } else {
@@ -1033,12 +1037,18 @@ impl World {
         for Refused { id, why } in &refused {
             self.out.refusals += 1;
             let Some(meta) = self.ex.metas.get(id).cloned() else { continue };
-            let late = if self.ex.now - meta.at >= 6000 { " (late)" } else { "" };
+            let open = self.ex.accts[meta.login].net[meta.sym] != 0;
+            let late = match (self.ex.now - meta.at >= 6000, open) {
+                (true, true) => " (late, position open)",
+                (false, true) => " (position open)",
+                (true, false) => " (late, flat by then)",
+                (false, false) => " (flat by then)",
+            };
             match &after {
                 None if venue_level || !matches!(self.sut, Sut::Account(..)) => self.bad(format!("V1 refusal not on the line: {why}{late}")),
                 None if self.closes_now == 0 => self.bad(format!("V1 account level, refusal not on the line: {why}{late}")),
                 Some(line) if venue_level && !line.contains(SYMS[meta.sym]) => self.bad(format!("V1 the line names another asset: {why}{late}")),
-                Some(line) if venue_level && self.ex.stop_gone[meta.login][meta.sym] && !line.contains("no stop now") => {
+                Some(line) if self.ex.stop_gone[meta.login][meta.sym] && line.contains(SYMS[meta.sym]) && !line.contains("no stop now") => {
                     let own = if meta.flatten { "the flatten's own close" } else { "a close" };
                     self.bad(format!("V4 {own} refused, stop cancelled by a flatten, not said: {why}{late}"));
                 }
@@ -1084,7 +1094,7 @@ impl World {
             _ => {}
         }
         if pressed && before.is_some() && after == before {
-            let here = before.as_ref().is_some_and(|l| l.contains(SYMS[sym]) && l.contains(&LOGINS[login].to_string()));
+            let here = before.as_ref().is_some_and(|l| l.contains(&format!("last exit on {}, account {}:", SYMS[sym], LOGINS[login])));
             if here && self.closes_now > 0 {
                 self.bad("V3 the line stays after a press that sent a close".into());
             } else if here && waits {
@@ -1210,6 +1220,16 @@ fn sessions() {
             total.waits_dropped += out.waits_dropped;
             with += u32::from(out.refusals > 0);
             with_lines += u32::from(out.lines > 0);
+            let mut heads = BTreeSet::new();
+            for w in &out.words {
+                let words: String = w.split_once(": ").unwrap().1.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).take(90).collect();
+                heads.insert(words);
+                if w.contains("it may be your protection") { heads.insert(if w.contains("these exits only add to") { "** stays, new words".into() } else { "** stays, old words".into() }); }
+            }
+            for h in heads { *total.info.entry(format!("toast {h}")).or_default() += 1; }
+            for (n, l) in out.sent.iter().filter(|l| l.contains(". ") && !l.starts_with(' ')).enumerate() {
+                if let Some(name) = l.split(' ').nth(1) { *total.info.entry(format!("op {name}")).or_default() += 1; }
+            }
             for (k, n) in out.info { *total.info.entry(k).or_default() += n; }
             let mut seen = BTreeSet::new();
             for (k, _) in out.bad {
@@ -1237,7 +1257,7 @@ fn sessions() {
     }
     std::fs::write(path, all).unwrap();
     println!("SUM account={account} new={new} sessions={count} refusals={} closes={} drops={} waits_dropped={} with_refusal={} with_line={}", sum[0], sum[1], sum[2], sum[3], sum[4], sum[5]);
-    for (k, n) in info { println!("INFO {n} {k}"); }
+    let mut info: Vec<_> = info.into_iter().collect(); info.sort_by_key(|(_, n)| std::cmp::Reverse(*n)); for (k, n) in info.iter().take(130) { println!("INFO {n} {k}"); }
     for (k, (n, _)) in &kinds { println!("KIND {n} {k}"); }
     std::panic::set_hook(Box::new(|_| {}));
     for (k, (n, seeds)) in &kinds {
@@ -1251,6 +1271,26 @@ fn sessions() {
             println!("  {}", l.chars().take(420).collect::<String>());
             if l.contains(k.as_str()) { break; }
         }
+    }
+}
+
+#[test]
+fn named_account() {
+    let new = new_tree();
+    let p = Op(PUMP, 0, 0);
+    for (name, ops) in [("account: flatten by hand, link stalls, refused as expired", vec![Op(HANDFLAT, 0, 0), Op(ACCEPT, 9, 0), Op(STATE, 0, 0), Op(TICK, 11, 0), Op(TICK, 4, 0), Op(ACCEPT, 9, 0), p, p]),
+        ("account: flatten, Close, Close again, both refused", vec![Op(HANDFLAT, 0, 0), p, Op(HANDCLOSE, 0, 0), Op(HANDCLOSE, 0, 0), Op(ANSWER, 0, 0), Op(ANSWER, 0, 0), p, p]),
+        ("account: flatten, close never received", vec![Op(HANDFLAT, 0, 0), p, Op(CUT, 9, 0), Op(CONNECT, 0, 0), p, p])] {
+        let seed = (0..9999).find(|s| { let w = World::new(*s, true, new); w.ex.accts[0].net == [2, 1] && w.ex.accts[0].orders.len() == 1 && matches!(&w.sut, Sut::Account(_, None)) }).unwrap();
+        println!("NAMED {name}");
+        let mut world = World::new(seed, true, new);
+        for op in ops { world.run(op); }
+        let mut start = false;
+        for l in world.out.sent.iter().chain(&world.out.words) {
+            start |= l.starts_with("1. ");
+            if start && !l.contains("\"type\":\"watch\"") { println!("  {}", l.chars().take(420).collect::<String>()); }
+        }
+        println!("NAMED-BAD {:?}", world.out.bad);
     }
 }
 

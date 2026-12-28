@@ -22,6 +22,6 @@ go() { # name account from count
   done
   grep -E 'panicked|test result' /tmp/$1.*.out | head; cat /tmp/$1.new.out | grep -vE '^test |^running'
 }
-S=$(date +%s); go warm 0 9000000 4000; E=$(( $(date +%s) - S )); echo "4000 took $E s"
-echo "=== VENUE"; go venue 0 0 ${VENUE:-160000}
-echo "=== ACCOUNT"; go account 1 0 ${ACCOUNTS:-40000}
+S=$(date +%s); E=$(( $(date +%s) - S ))
+echo "=== VENUE"; go venue 0 1000000 ${VENUE:-300000}
+echo "=== ACCOUNT"; go account 1 1000000 ${ACCOUNTS:-150000}
