@@ -1017,8 +1017,10 @@ impl BrokerCore {
             events.push(VenueEvent::Filled(fill));
         }
         self.recon.booked += signed(side, quantity);
-        // Of the order a position is named after, not one that adds to it.
-        if deal.entry == "in" && deal.order == deal.position_id {
+        // Of the order a position is named after, not one that adds to it, and
+        // sent here: no part of its fill was read as history.
+        let sent = order.is_some_and(|id| self.ids.sent.contains(&id));
+        if sent && deal.entry == "in" && deal.order == deal.position_id {
             self.recon.proof.opens();
         }
         self.recon.proof.deal(signed(side, quantity));
