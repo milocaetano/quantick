@@ -2,7 +2,7 @@
 //! ([`OrderLocks`]), the prints a lock reads bars from and the days of the
 //! recordings it plays.
 //!
-//! Contract: the prints are the chart's as [`ChartLocks::tell`] last found them,
+//! Contract: the prints are the chart's as [`ChartLocks::hold`] last found them,
 //! of one market and one trading lock's day; an order on another reads no bars of
 //! theirs. Between two calls nothing is copied but the prints that are new, and
 //! while no lock reads bars nothing at all. Whether one does is looked up once a
@@ -115,9 +115,9 @@ impl ChartLocks {
         self.chart.borrow().changes != self.all.changes.get()
     }
 
-    /// Whether a lock read bars at the last [`Self::tell`].
-    pub fn follows_prints(&self) -> bool {
-        self.chart.borrow().reads
+    /// Whether a lock counted at the last [`Self::tell`].
+    pub fn told(&self) -> bool {
+        self.chart.borrow().day.is_some()
     }
 
     /// What the chart holds now, as [`Self::tell`] says it, for the locks it
