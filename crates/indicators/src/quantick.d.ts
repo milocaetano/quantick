@@ -509,14 +509,52 @@ declare function lock(
 
 /**
  * `trim` is the quantity to send in place of the one asked, a number or
- * decimal text, not how much to cut. `trim`, `reason`, `warn` and `refuse`
- * are what the trader reads.
+ * decimal text, not how much to cut. `reason`, `warn` and `refuse` are what the
+ * trader reads, on a strip at the top of the chart that sent the order.
  */
 type LockAnswer =
   | void
-  | { warn: string }
+  | { warn: string; question?: Question }
   | { trim: number | Decimal; reason: string }
-  | { refuse: string };
+  | { refuse: string; question?: Question };
+
+/**
+ * One question with two buttons, on the strip below the sentence beside it. The
+ * order is already decided and neither button sends it. Left alone, the question
+ * goes and changes nothing, as a no does; `ask.answers` tells the two apart.
+ *
+ *   return {
+ *     refuse: "three losses in a row",
+ *     question: { id: "pause", text: "Pause for 15 minutes?", seconds: 10,
+ *       yes: "Pause", no: "Not now", onYes: { pause: 15 } },
+ *   };
+ *
+ * A yes only takes something away: `pause`, no new entries for that many minutes,
+ * 1 to 240, or `lockDay`, none until the next session date. Both hold on the
+ * simulator alone, also when the chart is on a broker, for this market's asset,
+ * and stand after a restart; closing and reducing still go, and nothing ends them
+ * sooner. A pause ends with the day too, and runs on the market's time while a
+ * recording plays.
+ *
+ * It is asked when its lock counts and its sentence is the one shown: of several
+ * locks that refuse, the first one's; of several that warn, the first that asks.
+ * On one chart one question stands at a time, and the same `id` of the same lock
+ * is asked at most once a minute; one not asked leaves no answer. Asked before any order
+ * (`"standing"`) or about a strategy's order, it is left out. All six fields are
+ * needed, and a wrong one is a fault, not an answer.
+ */
+type Question = {
+  /** The script's own name for it, at most 40 characters: `ask.answers` has it. */
+  id: string;
+  /** At most 200 characters. */
+  text: string;
+  /** How long it stands: a whole number, 3 to 30. */
+  seconds: number;
+  /** The two buttons, at most 24 characters each. */
+  yes: string;
+  no: string;
+  onYes: { pause: number } | { lockDay: true };
+};
 
 /** A fact, or why it is not known. A known one has no `unknown`. */
 type Known<T> = (T & { readonly unknown?: undefined }) | { readonly unknown: string };
@@ -627,6 +665,17 @@ type Ask = {
      */
     readonly closes: Known<readonly DayClose[]>;
   }>;
+  /**
+   * What the trader answered this lock's own questions on `day.date`, oldest first,
+   * since quantick started: the last 20. `"none"` is no answer in time. `time` is
+   * written as `clock` is. Not to ask again after a no:
+   * `ask.answers.some((a) => a.id === "pause" && a.answer === "no")`.
+   */
+  readonly answers: readonly {
+    readonly id: string;
+    readonly answer: "yes" | "no" | "none";
+    readonly time: string;
+  }[];
   /**
    * Each timeframe named in `bars`, with exactly as many bars as asked, newest
    * first, the forming one included. While there are fewer it is not known.

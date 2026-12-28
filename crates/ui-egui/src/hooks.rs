@@ -142,10 +142,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         crate::launch::window::HOOKS,
     ),
     (
-        "crates/ui-egui/src/paper_account.rs",
-        crate::paper_account::HOOKS,
-    ),
-    (
         "crates/ui-egui/src/paper_trading.rs",
         crate::paper_trading::HOOKS,
     ),
@@ -153,7 +149,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         "crates/ui-egui/src/paper_trading/account_route.rs",
         crate::paper_trading::account_route::HOOKS,
     ),
-    ("crates/ui-egui/src/replay_view.rs", crate::replay_view::HOOKS),
     (
         "crates/ui-egui/src/surfaces/bar_switch.rs",
         crate::surfaces::bar_switch::HOOKS,
@@ -169,10 +164,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
     (
         "crates/ui-egui/src/surfaces/market_palette.rs",
         crate::surfaces::market_palette::HOOKS,
-    ),
-    (
-        "crates/ui-egui/src/surfaces/toast.rs",
-        crate::surfaces::toast::HOOKS,
     ),
 ];
 

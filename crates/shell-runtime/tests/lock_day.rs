@@ -199,7 +199,7 @@ impl Desk {
         };
         let script = match self.script.ask(&ask) {
             Ok(LockAnswer::Nothing) => false,
-            Ok(LockAnswer::Refuse(_)) => true,
+            Ok(LockAnswer::Refuse(..)) => true,
             other => panic!("{name}: {other:?}"),
         };
         (native, script)

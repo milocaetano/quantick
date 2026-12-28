@@ -779,7 +779,12 @@ fn the_hands_lock_calls_are_the_agents_wire_calls() {
 fn a_refusal_names_the_call_that_reads_the_lock_behind_it() {
     let next = |rule| {
         let sentence = "no".to_owned();
-        locked_error(&Reason { rule, sentence }).context.next_steps[0].clone()
+        let refusal = Reason {
+            rule,
+            sentence,
+            question: None,
+        };
+        locked_error(&refusal).context.next_steps[0].clone()
     };
     let own = quantick_paper::plugin_api::Rule {
         id: "max_size",

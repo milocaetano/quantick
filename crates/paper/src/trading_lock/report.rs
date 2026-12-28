@@ -215,7 +215,11 @@ impl LockHandle {
     }
 
     /// The local time of day the host told last.
-    pub(crate) fn told_time(&self) -> Result<ClockTime, DayUnknown> {
+    ///
+    /// # Errors
+    ///
+    /// No time was told yet.
+    pub fn told_time(&self) -> Result<ClockTime, DayUnknown> {
         let lock = self.0.borrow();
         lock.dated.then_some(lock.time).ok_or(DayUnknown::NotTold)
     }
@@ -277,6 +281,7 @@ pub(super) fn of(
                 let rules = rules.for_asset(asset);
                 let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
                 let breach = day.and_then(|day| day.breach(at, rules, now_ms));
+                let breach = breach.map(|(breach, _)| breach);
                 route_view(at, rules, ledger, breach, now_ms, open(at))
             })
             .collect();

@@ -7,6 +7,7 @@ fn decision(at: i64, sources: &[&str]) -> Decision {
         source: (*source).into(),
         inputs: json!({ "Most points": "40" }),
         reads: json!({ "1m": 5 }),
+        answers: json!([]),
         answer: json!({ "says": "nothing" }),
         took_us: Some(900),
     };

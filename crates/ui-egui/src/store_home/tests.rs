@@ -1,9 +1,6 @@
 use super::*;
 
-/// Under test every cockpit row resolves where its deleted shim's scratch
-/// answer was: the store's own file in this thread's test home, the
-/// workspaces beside the layouts, and the paper sidecar in a fresh file of
-/// its own. A row that drifts would open the app on someone else's cockpit.
+/// A row that drifts would open the app on someone else's cockpit.
 #[test]
 fn every_cockpit_row_keeps_its_shim_scratch_path() {
     use quantick_stores::{appearance, layouts, workspaces};

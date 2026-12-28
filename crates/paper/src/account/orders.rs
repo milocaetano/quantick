@@ -484,7 +484,11 @@ impl PaperAccount {
             self.note_repriced(id, &events);
         }
         self.handle_events(events.clone());
-        if let Some(admit) = admit {
+        if let Some(mut admit) = admit {
+            // Nobody pressed anything: a strategy's order asks the trader nothing.
+            if let Some(note) = &mut admit.note {
+                note.question = None;
+            }
             self.say_edit_note(&admit, &events);
         }
         events

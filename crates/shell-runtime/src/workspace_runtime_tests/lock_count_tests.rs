@@ -332,7 +332,8 @@ fn a_strategys_order_is_judged_by_the_print_that_sent_it() {
     assert!(!answers.is_empty());
     for answered in answers {
         assert_eq!(answered.outcome, Some(Outcome::Refused));
-        let Ok(quantick_indicators::javascript::LockAnswer::Refuse(why)) = &answered.answer else {
+        let Ok(quantick_indicators::javascript::LockAnswer::Refuse(why, _)) = &answered.answer
+        else {
             panic!("{answered:?}");
         };
         let last = answered.ask.last.clone().expect("a price");

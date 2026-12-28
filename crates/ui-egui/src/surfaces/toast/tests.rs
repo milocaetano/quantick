@@ -1,6 +1,6 @@
-use crate::panel_test_support::TestPass as _;
 use super::super::{Surface, View as _};
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use std::time::Duration;
 fn env(now: Instant) -> SurfaceEnv<'static> {
     SurfaceEnv::quiet(now)
@@ -67,7 +67,12 @@ fn only_an_undoable_act_paints_the_button() {
     assert!(plain.view.undo_rect().is_none());
 
     let mut undoable = new();
-    note_with_undo(&mut undoable, "Trend line deleted.", now, vec![(0, Default::default())]);
+    note_with_undo(
+        &mut undoable,
+        "Trend line deleted.",
+        now,
+        vec![(0, Default::default())],
+    );
     let _ = ctx.test_pass(Default::default(), |ctx| {
         undoable.draw(ctx, &env(now));
     });
@@ -79,7 +84,12 @@ fn an_untouched_toast_asks_the_host_for_nothing() {
     let ctx = egui::Context::default();
     let now = Instant::now();
     let mut surface = new();
-    note_with_undo(&mut surface, "Trend line deleted.", now, vec![(0, Default::default())]);
+    note_with_undo(
+        &mut surface,
+        "Trend line deleted.",
+        now,
+        vec![(0, Default::default())],
+    );
     let mut response = SurfaceResponse::default();
     let _ = ctx.test_pass(Default::default(), |ctx| {
         response = surface.draw(ctx, &env(now));
