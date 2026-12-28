@@ -134,7 +134,7 @@ impl LockInputs {
             if value.is_some() && old.map(|spec| spec.default_value()) == value {
                 continue;
             }
-            match taken(lock, name, value.as_ref()) {
+            match taken(lock, &names, name, value.as_ref()) {
                 Ok((at, value)) => inputs.common[at] = value,
                 Err(why) => dropped.push(Dropped {
                     name: name.map(str::to_owned),
@@ -145,12 +145,14 @@ impl LockInputs {
             }
         }
         for (asset, own) in &saved.assets {
+            let names: Vec<&str> = own.keys().map(String::as_str).collect();
             for (name, cell) in own {
                 let value = cell.to_value();
-                let found = taken(lock, Some(name), value.as_ref()).and_then(|(at, value)| {
-                    let own = lock.details.get(at).is_some_and(|input| input.per_asset);
-                    (own.then_some((at, value))).ok_or("it has one value for every asset now")
-                });
+                let found =
+                    taken(lock, &names, Some(name), value.as_ref()).and_then(|(at, value)| {
+                        let own = lock.details.get(at).is_some_and(|input| input.per_asset);
+                        (own.then_some((at, value))).ok_or("it has one value for every asset now")
+                    });
                 match found {
                     Ok((at, value)) => {
                         let own = inputs.assets.entry(asset.clone()).or_default();
@@ -305,16 +307,23 @@ fn stricter(before: &InputValue, now: &InputValue, looser: Option<Looser>) -> In
     if tighter { now } else { before }.clone()
 }
 
-/// `value`, saved as `name`, and the place of the input of `lock` that takes it.
+/// `value`, saved as `name` beside the other `saved` ones, and the place of the
+/// input of `lock` that takes it: the one so named, else the one so titled when
+/// nothing is saved under its own name.
 fn taken(
     lock: &LockDeclaration,
+    saved: &[&str],
     name: Option<&str>,
     value: Option<&InputValue>,
 ) -> Result<(usize, InputValue), &'static str> {
     let specs = &lock.inputs;
     let named = |name: &str| {
         let by_name = specs.iter().position(|spec| spec.name() == name);
-        by_name.or_else(|| specs.iter().position(|spec| spec.title() == name))
+        by_name.or_else(|| {
+            let mut titled = specs.iter().enumerate();
+            let titled = titled.find(|(_, spec)| spec.title() == name)?;
+            (!saved.contains(&titled.1.name())).then_some(titled.0)
+        })
     };
     let name = name.ok_or("which input it was is not known")?;
     let at = named(name).ok_or("the text has no such input now")?;

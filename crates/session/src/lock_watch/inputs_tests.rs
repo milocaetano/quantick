@@ -188,6 +188,22 @@ fn a_value_never_changed_follows_the_default_and_a_first_key_keeps_the_rest() {
     saved.names.clear();
     assert_eq!(kept(&saved, Some(&old)), (values([9, 2]), 0));
     assert_eq!(kept(&saved, None), (values([9, 3]), 2));
+
+    // Two values for one input: the one under its key, wherever it stands.
+    let both = [
+        number("few", "Few now", 1, 100),
+        number("Few", "Few", 1, 100),
+    ];
+    for inputs in [both.clone().to_vec(), both.into_iter().rev().collect()] {
+        let old = lock(inputs, &[]);
+        let mut inputs = LockInputs::defaults(&old);
+        for (name, value) in [("few", 7), ("Few", 50)] {
+            let change = change(name, None, Some(InputValue::Int(value)));
+            inputs.change(&old, &change).expect("it takes it");
+        }
+        let saved = self::saved(&inputs, &old);
+        assert_eq!(kept(&saved, Some(&old)), (values([9, 7]), 1));
+    }
 }
 
 #[test]
