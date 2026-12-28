@@ -288,8 +288,9 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let [wide, strip] = areas(&app);
-    assert!((strip.width() - 5.0).abs() < 0.01, "{strip:?}");
-    assert!((wide.width() - chart.width() - open.width() + 5.0).abs() < 0.01);
+    let closed = quantick_chart::price_tag::CLOSED_GUTTER_PX;
+    assert!((strip.width() - closed).abs() < 0.01, "{strip:?}");
+    assert!((wide.width() - chart.width() - open.width() + closed).abs() < 0.01);
     let frame = &app.active_tab().flow_pane.frame;
     let chip = (frame
         .last_price
@@ -318,7 +319,7 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
         side: quantick_engine::Side::Buy,
         kind: quantick_trading::EntryKind::Limit,
     });
-    let edge = egui::pos2(wide.right() - 4.0, wide.bottom() - 40.0);
+    let edge = egui::pos2(wide.right() - 1.0, wide.bottom() - 40.0);
     drag_chart(&mut app, &ctx, edge, edge - egui::vec2(0.0, 20.0));
     let tab = app.active_tab();
     assert!(!tab.flow_pane.price_view.is_auto(), "the drag scaled");
@@ -417,7 +418,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
         go(&mut app, Vec::new());
     }
     // The plot's last pixels are the closed axis's: a still click there is no order's either.
-    let edge = wall - egui::vec2(6.0, 0.0);
+    let edge = wall - egui::vec2(9.0, 0.0);
     for down in [true, false] {
         go(&mut app, press_at(edge, down));
     }
@@ -465,7 +466,7 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
         let width = quantick_chart::price_tag::CLOSED_GUTTER_PX;
         assert!((strip.width() - width).abs() < 0.01, "{preset}: {strip:?}");
         let y = strip.center().y;
-        for into in [0.5, 2.5, 4.5] {
+        for into in [0.5, 5.0, 9.5] {
             let from = egui::pos2(strip.left() + into, y);
             close(&mut app);
             drag_chart(&mut app, &ctx, from, from - egui::vec2(80.0, 0.0));
