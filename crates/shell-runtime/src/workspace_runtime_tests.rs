@@ -70,6 +70,8 @@ mod lock_calls_tests;
 mod lock_count_tests;
 #[path = "workspace_runtime_tests/lock_inputs_tests.rs"]
 mod lock_inputs_tests;
+#[path = "workspace_runtime_tests/lock_form_independent_tests.rs"]
+mod lock_form_independent_tests;
 #[path = "workspace_runtime_tests/lock_watch_tests.rs"]
 mod lock_watch_tests;
 #[path = "workspace_runtime_tests/price_decimals_tests.rs"]

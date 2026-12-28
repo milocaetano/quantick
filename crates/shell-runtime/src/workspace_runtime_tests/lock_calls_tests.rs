@@ -38,6 +38,7 @@ const BLIND: &str = r#"lock("Blind", {}, (ask) => {
 pub(super) struct Host {
     pub(super) desk: Desk,
     library: String,
+    pub(super) human: bool,
     /// Every event journaled: its kind and payload.
     journal: Vec<(String, Value)>,
 }
@@ -108,6 +109,7 @@ impl Host {
         Self {
             desk,
             library,
+            human: false,
             journal: Vec::new(),
         }
     }
@@ -132,7 +134,11 @@ impl Host {
         register(&mut registry).expect("docks");
         script_tools::register(&mut registry).expect("docks");
         let actor = ActorContext {
-            actor_kind: ActorKind::Agent,
+            actor_kind: if self.human {
+                ActorKind::HumanUi
+            } else {
+                ActorKind::Agent
+            },
             principal_id: PrincipalId::from_bytes([1; CONTROL_RUNTIME_ID_BYTES]),
             client_name: "an assistant".to_owned(),
             connection_id: ConnectionId::from_bytes([2; CONTROL_RUNTIME_ID_BYTES]),
@@ -147,13 +153,13 @@ impl Host {
         answer.map_err(|error| (error.message, error.retryable))
     }
 
-    fn account(&mut self) -> &mut PaperAccount {
+    pub(super) fn account(&mut self) -> &mut PaperAccount {
         let tab = self.desk.runtime.active_tab_mut();
         tab.paper.account_mut().borrow_mut()
     }
 
     /// One print a second at its own number, from `first` on.
-    fn prints(&mut self, first: u64, count: u64) {
+    pub(super) fn prints(&mut self, first: u64, count: u64) {
         let print = |id: u64| quantick_engine::Trade {
             timestamp_ms: 1_798_460_000_000 + i64::try_from(id).expect("small") * 500,
             price: Decimal::from(100 + id),
@@ -169,13 +175,13 @@ impl Host {
         self.desk.runtime.drain_tabs(&test_config());
     }
 
-    fn buy(&mut self) {
+    pub(super) fn buy(&mut self) {
         let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
         self.account().try_place_intent(one).expect("it goes");
     }
 
     /// The answers with a sequence above `after`, once `count` are in.
-    fn answers(&mut self, after: u64, count: usize) -> Vec<Value> {
+    pub(super) fn answers(&mut self, after: u64, count: usize) -> Vec<Value> {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             self.desk.runtime.drain_tabs(&test_config());
