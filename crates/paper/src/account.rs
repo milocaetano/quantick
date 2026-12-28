@@ -32,6 +32,7 @@ mod orders;
 mod other_account;
 mod readout;
 mod reducing;
+mod replay_lock;
 mod risk;
 mod ticket_edit;
 mod unclear_close;
@@ -291,9 +292,8 @@ pub struct PaperAccount {
     /// counting closes and holding its open result; `None` until a host
     /// hands one (`lock.rs`).
     lock: Option<crate::trading_lock::LockSeat>,
-    /// The auto-flatten this account already sent its flatten for, by when
-    /// it fired (`auto_flatten.rs`).
-    flattened_for: Option<i64>,
+    /// The lock of the recording this chart plays (`replay_lock.rs`).
+    replay_lock: replay_lock::ReplayLock,
     /// The first press of a flatten over a close with no answer.
     asked: unclear_close::Asked,
     /// How the trader wants the lock's price-axis marks drawn; shared by
@@ -345,6 +345,7 @@ impl PaperAccount {
     /// Feed one live print through the simulator and act on what it did.
     pub fn on_trade(&mut self, trade: &Trade) {
         self.observe_precision(trade);
+        self.replay_played(trade.timestamp_ms);
         let route = self.route_kind();
         self.hold_to_reducing();
         let events = self.venue.on_trade(trade);
@@ -428,7 +429,7 @@ impl PaperAccount {
             bot_events: Vec::new(),
             outbox: AccountResponse::default(),
             lock: None,
-            flattened_for: None,
+            replay_lock: replay_lock::ReplayLock::default(),
             asked: unclear_close::Asked::default(),
             lock_mark: crate::trading_lock::MarkDisplay::default(),
             lock_questions: lock_question::LockQuestions::default(),
@@ -578,11 +579,13 @@ impl PaperAccount {
 
     /// Follow the tab's feed: a session is wholly live or wholly a
     /// replay, and the journal's header records which; a change retargets the journal.
+    /// Told at every attach: a recording gets a lock day of its own each time.
     pub fn set_session_source(&mut self, source: history::SessionSource) {
         if self.session_source != source {
             self.session_source = source;
             self.journal_path = None;
         }
+        self.renew_replay_lock();
     }
 
     #[must_use]
@@ -593,6 +596,7 @@ impl PaperAccount {
     /// Seed the mark from backfilled history — never fills (look-ahead).
     pub fn seed(&mut self, trade: &Trade) {
         self.observe_precision(trade);
+        self.replay_landed(trade.timestamp_ms);
         self.venue.seed(trade);
     }
 
@@ -800,6 +804,7 @@ impl PaperAccount {
         // the next close opens a fresh file (same venue stamp lands as `.rerun-N`).
         self.journal_path = None;
         self.bot_events.clear();
+        self.replay_jumped();
         TimelineReset {
             had_position,
             had_orders,

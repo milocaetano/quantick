@@ -50,7 +50,7 @@
 //! traded it.
 
 use crate::error::PaperError;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -70,6 +70,7 @@ mod budget;
 mod day;
 mod edit;
 mod mark;
+mod replay;
 mod report;
 mod rule_fields;
 mod rules_file;
@@ -525,6 +526,8 @@ pub struct TradingLock {
     not_saved: NotSaved,
     /// What the day's two files could not say (`unread_day.rs`).
     files: DayFiles,
+    /// A recording's own (`replay.rs`): its day is no live one and has no file.
+    replay: bool,
 }
 
 impl TradingLock {
@@ -557,6 +560,7 @@ impl TradingLock {
             last_good: None,
             not_saved: NotSaved::default(),
             files: DayFiles::default(),
+            replay: false,
         }
     }
 
@@ -663,11 +667,16 @@ impl TradingLock {
     #[must_use]
     pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Answer {
         let at = at.into();
+        let empty = RouteDay::default();
         let Some(day) = &self.day else {
-            return Answer::Pass;
+            return match (self.untold_rules(at), entry) {
+                (Some(rules), Some(entry)) => {
+                    budget::judge_entry(rules, &empty, self.open_points(at), entry)
+                }
+                _ => Answer::Pass,
+            };
         };
         let rules = day.rules.for_asset(at.asset);
-        let empty = RouteDay::default();
         let ledger = day.kept.ledger(at).unwrap_or(&empty);
         let open = self.open_points(at);
         if day.kept.killed() {
@@ -710,12 +719,15 @@ impl TradingLock {
         farthest: Option<Decimal>,
     ) -> Answer {
         let at = at.into();
-        let Some(day) = &self.day else {
+        let day = self.day.as_ref();
+        let Some(rules) = day.map_or_else(
+            || self.untold_rules(at),
+            |day| Some(day.rules.for_asset(at.asset)),
+        ) else {
             return Answer::Pass;
         };
         let empty = RouteDay::default();
-        let ledger = day.kept.ledger(at).unwrap_or(&empty);
-        let rules = day.rules.for_asset(at.asset);
+        let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
         budget::judge_stop(rules, ledger, self.open_points(at), entry, farthest)
     }
 
@@ -852,7 +864,8 @@ impl TradingLock {
     /// The day as a caller reads it.
     #[must_use]
     pub fn report(&self) -> LockReport {
-        LockReport {
+        let mut report = LockReport {
+            replay: self.replay,
             rules_file: self.rules_file.clone(),
             not_saved: self.not_saved.clone(),
             day_unread: self.files.unread(),
@@ -865,7 +878,10 @@ impl TradingLock {
                 &self.told,
                 &|at| self.open_points(at),
             )
-        }
+        };
+        // It keeps no broker's day: a calm row would say one is free.
+        (report.routes).retain(|row| !self.replay || row.route == Route::Sim.id());
+        report
     }
 
     /// The lock as a set answers it: [`Self::report`], whose
@@ -1287,6 +1303,7 @@ impl LockHandle {
             handle: self.clone(),
             id,
             asset: String::new(),
+            flattened_for: Cell::new(None),
         }
     }
 }
@@ -1299,6 +1316,10 @@ pub struct LockSeat {
     id: u64,
     /// The asset the account trades ([`RouteAsset`]); empty until told.
     asset: String,
+    /// The auto-flatten the account already sent its flatten for, by when it
+    /// fired (`account/auto_flatten.rs`): another lock's may fire at that very
+    /// time, as a recording played again does.
+    pub(crate) flattened_for: Cell<Option<i64>>,
 }
 
 impl LockSeat {
