@@ -16,7 +16,8 @@
 //! waits for a second read that shows the same with no fill in between, and
 //! nothing happens while the position or an order there is in doubt. Not known
 //! here, and so left alone: orders resting since before a restart, or since the
-//! broker served another chart.
+//! broker served another chart, and one whose answer was lost and that the
+//! broker showed later.
 
 use std::collections::BTreeMap;
 
@@ -44,9 +45,18 @@ struct Watched {
     now: Filled,
     /// The broker's state count when that was first seen.
     since: Option<u64>,
-    said: Filled,
-    /// Its cancel was sent, and how it reads in a sentence.
-    withdrawn: Option<String>,
+    /// What was told last, and whether it was cancelled for it.
+    said: Option<(Filled, bool)>,
+    withdrawn: Option<Withdrawn>,
+}
+
+/// A cancel that was sent and whose order has not been seen reducing since.
+#[derive(Debug)]
+struct Withdrawn {
+    /// How the order reads in a sentence.
+    what: String,
+    /// It was answered: a refusal that comes now is another cancel's.
+    answered: bool,
 }
 
 /// One venue's orders that went because they only reduced.
@@ -78,9 +88,16 @@ impl PaperAccount {
                     && let Some(what) =
                         (reducing.orders.get_mut(&id)).and_then(|watched| watched.withdrawn.take())
                 {
+                    let what = what.what;
                     reducing.failed.push(format!(
-                        "{what} filled before its cancel arrived: a position may be open while no entries go - no close was sent, close it by hand"
+                        "{what} filled before its cancel took effect: a position may be open while no entries go - no close was sent, close it by hand"
                     ));
+                }
+            }
+            VenueEvent::Cancelled { order, .. } => {
+                let watched = self.venue.reducing_mut().orders.get_mut(&order.id);
+                if let Some(withdrawn) = watched.and_then(|watched| watched.withdrawn.as_mut()) {
+                    withdrawn.answered = true;
                 }
             }
             VenueEvent::Rejected(
@@ -105,12 +122,15 @@ impl PaperAccount {
             ) => {
                 // No event names the order: what still rests is said below.
                 let reducing = self.venue.reducing_mut();
-                for watched in reducing.orders.values_mut() {
-                    if let Some(what) = watched.withdrawn.take() {
-                        reducing.failed.push(format!(
-                            "the cancel of {what} did not go through: it may still rest and open a position - cancel it in the terminal"
-                        ));
-                    }
+                let withdrawn = (reducing.orders.values_mut())
+                    .filter_map(|watched| watched.withdrawn.as_mut())
+                    .filter(|withdrawn| !withdrawn.answered);
+                for withdrawn in withdrawn {
+                    withdrawn.answered = true;
+                    let what = &withdrawn.what;
+                    reducing.failed.push(format!(
+                        "the cancel of {what} did not go through: it may still rest and open a position - cancel it in the terminal"
+                    ));
                 }
             }
             _ => {}
@@ -138,10 +158,13 @@ impl PaperAccount {
     }
 
     /// How much working `order` would open the other way, when it went because
-    /// it only reduced.
+    /// it only reduced. `None` also while the position is in doubt.
     #[must_use]
     pub fn would_open(&self, order: &Order) -> Option<Decimal> {
         (self.venue.reducing().orders).get(&order.id)?;
+        if !self.position_certain() {
+            return None;
+        }
         match self.filled_whole(order) {
             Filled::Reduces => None,
             Filled::Turns(opens) => Some(opens),
@@ -198,14 +221,29 @@ impl PaperAccount {
             }
             // The broker's position, orders and deals are read one after another.
             let settled = reads.is_none() || watched.since != reads;
-            let Some(why) = why.as_ref().filter(|_| settled && watched.said != now) else {
+            if !settled {
+                continue;
+            }
+            if now == Filled::Reduces {
+                (watched.said, watched.withdrawn) = (None, None);
+            }
+            let Some(why) = why.as_ref() else {
+                // Locked again, one that still rests is cancelled again.
+                watched.said = watched.said.filter(|(_, cancelled)| !cancelled);
                 continue;
             };
-            watched.said = now;
+            let act = (now, refuses && now == Filled::Opens);
+            if watched.said == Some(act) {
+                continue;
+            }
+            watched.said = Some(act);
             match now {
                 Filled::Reduces => {}
                 Filled::Opens if refuses => {
-                    watched.withdrawn = Some(what.clone());
+                    watched.withdrawn = Some(Withdrawn {
+                        what: what.clone(),
+                        answered: false,
+                    });
                     self.cancel_order(order.id);
                     withdrawn.push(what);
                 }

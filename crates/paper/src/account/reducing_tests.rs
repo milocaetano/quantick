@@ -276,7 +276,8 @@ fn at_a_broker_nothing_is_cancelled_before_a_second_read_or_in_doubt() {
         for ms in 0..5 {
             account.poll_broker(2_000 + ms);
         }
-        assert_eq!(account.working_orders().len(), 1, "{name}");
+        let resting = account.working_orders()[0].clone();
+        assert_eq!(account.would_open(&resting), None, "{name}: not known");
         let (reads, sent) = (script.borrow().state_reads, script.borrow().submits);
         *script.borrow_mut() = Script {
             state_reads: reads,
@@ -300,9 +301,62 @@ fn at_a_broker_nothing_is_cancelled_before_a_second_read_or_in_doubt() {
     assert!(account.working_orders().is_empty(), "the second did too");
 }
 
+fn refuse_a_cancel(account: &mut PaperAccount, script: &RefCell<Script>) {
+    let no = RejectReason::Venue {
+        code: None,
+        message: VenueText::new("Market closed"),
+        request: Some(VenueRequest::Cancel),
+    };
+    script.borrow_mut().said = vec![VenueEvent::Rejected(no)];
+    account.poll_broker(3_000);
+}
+
+/// What was said or tried under one lock does not stand for the next: a cancel
+/// that was refused goes again, and an order only named in warn mode goes.
+#[test]
+fn an_order_still_resting_when_the_day_is_locked_again_is_cancelled() {
+    // The locks one after the other: the mode, and whether the day is locked.
+    let warned = [(LockMode::Warn, LOCKED), (LockMode::Refuse, LOCKED)];
+    let refused = [
+        (LockMode::Refuse, LOCKED),
+        (LockMode::Refuse, !LOCKED),
+        (LockMode::Refuse, LOCKED),
+    ];
+    for locks in [&warned[..], &refused[..]] {
+        let dir = ScratchDir::new("reducing-again");
+        let (mut account, script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
+        rest(&mut account, 4, 105);
+        script.borrow_mut().loses_cancels = true;
+        let _ = account.close_position();
+        for (index, (mode, locked)) in locks.iter().enumerate() {
+            assert_eq!(account.working_orders().len(), 1, "{locks:?}: it rests");
+            let last = index + 1 == locks.len();
+            script.borrow_mut().loses_cancels = !last;
+            let (_, lock) = account_under(
+                &dir,
+                LockRules {
+                    mode: *mode,
+                    ..LockRules::default()
+                },
+            );
+            account.set_trading_lock(lock.clone());
+            account.set_lock_asset("LOCKX");
+            if *locked {
+                lock.lock_now(account.lock_at()).expect("a date is told");
+            }
+            shown(&mut account, print(2 + index as u64, 100));
+            if !last {
+                refuse_a_cancel(&mut account, &script);
+            }
+        }
+        assert!(account.working_orders().is_empty(), "{locks:?}");
+    }
+}
+
 #[test]
 fn a_broker_that_fills_first_or_refuses_the_cancel_is_said_and_no_close_goes() {
-    for refused in [false, true] {
+    for (refused, fills) in [(false, true), (true, false), (true, true)] {
         let dir = ScratchDir::new("reducing-late");
         let (mut account, script) =
             long_four(&dir, LockMode::Refuse, LOCKED, true, Bracket::none());
@@ -312,22 +366,19 @@ fn a_broker_that_fills_first_or_refuses_the_cancel_is_said_and_no_close_goes() {
         shown(&mut account, print(2, 100));
         let toast = account.take_toast().unwrap_or_default();
         assert!(toast.contains("the trading lock cancels"), "{toast}");
-        let words = if refused {
-            let no = RejectReason::Venue {
-                code: None,
-                message: VenueText::new("Market closed"),
-                request: Some(VenueRequest::Cancel),
-            };
-            script.borrow_mut().said = vec![VenueEvent::Rejected(no)];
-            account.poll_broker(3_000);
-            "the cancel of order #2 (sell 4 @ 105) did not go through"
-        } else {
+        if refused {
+            refuse_a_cancel(&mut account, &script);
+            let toast = account.take_toast().unwrap_or_default();
+            let words = "the cancel of order #2 (sell 4 @ 105) did not go through";
+            assert!(toast.contains(words), "{toast}");
+        }
+        if fills {
             shown(&mut account, print(3, 105));
             assert_eq!(net(&account), Decimal::from(-4), "the broker was first");
-            "order #2 (sell 4 @ 105) filled before its cancel arrived"
-        };
-        let toast = account.take_toast().unwrap_or_default();
-        assert!(toast.contains(words), "{toast}");
+            let toast = account.take_toast().unwrap_or_default();
+            let words = "order #2 (sell 4 @ 105) filled before its cancel took effect";
+            assert!(toast.contains(words), "{toast}");
+        }
         assert_eq!(account.venue().in_flight(), 0, "no close was sent");
     }
 }
