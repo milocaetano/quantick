@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Side, Trade};
+use quantick_indicators::InputValue;
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits};
 use quantick_sources::feed_event::FeedEvent;
 use quantick_trading::OrderIntent;
@@ -210,7 +211,7 @@ fn answers_come_in_order_with_the_inputs_set_and_never_wait_for_the_job() {
     let engine = Engine::new();
     let mut watch = watch(engine);
     watch.watch("a.js", REFUSES).expect("a lock");
-    watch.locks[0].inputs = vec![InputValue::Int(7)];
+    watch.locks[0].inputs.common = vec![InputValue::Int(7)];
     orders(&mut watch, 2);
     watch.tick(10);
     orders(&mut watch, 1);
