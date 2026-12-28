@@ -90,6 +90,10 @@ pub struct Exchange {
     /// The newest deals are not in the terminal's list yet.
     pub withhold: bool,
     held_from: usize,
+    /// Deals that come at a state of their own, or never: by number, then the state.
+    pub apart: std::collections::BTreeMap<usize, usize>,
+    given: std::collections::BTreeSet<usize>,
+    pub states: usize,
     seen_len: usize,
     /// What the account holds on the other asset, never traded here.
     pub other_net: i64,
@@ -149,6 +153,9 @@ impl Exchange {
             other_login: false,
             withhold: false,
             held_from: 0,
+            apart: Default::default(),
+            given: Default::default(),
+            states: 0,
             seen_len: 0,
             other_net: 0,
             average: Decimal::from(10_000),
@@ -540,10 +547,19 @@ impl Exchange {
         self.withhold = on;
     }
 
+    /// The next deal comes `late` states after its own, or never; the ones before are told.
+    pub fn next_deal_late(&mut self, late: Option<usize>) {
+        if self.apart.is_empty() {
+            self.given.extend(0..self.deals_sent);
+        }
+        self.apart.insert(self.deals.len(), late.map_or(usize::MAX, |late| self.states + 1 + late));
+    }
+
     /// The net the deals told so far leave open.
     pub fn told_net(&self) -> i64 {
-        let late: i64 = (self.deals[self.delivered..].iter())
-            .map(|d| {
+        let unread = |(at, _): &(usize, &Value)| if self.apart.is_empty() { *at >= self.delivered } else { !self.given.contains(at) };
+        let late: i64 = (self.deals.iter().enumerate().filter(unread))
+            .map(|(_, d)| {
                 let v: i64 = d["volume"].as_str().unwrap().parse().unwrap();
                 if d["side"] == "buy" { v } else { -v }
             })
@@ -747,7 +763,15 @@ impl Exchange {
         self.seen_len = self.deals.len();
         let end = if self.withhold { self.held_from } else { self.deals.len().saturating_sub(self.hold_last) };
         let end = end.max(self.deals_sent);
-        let deals = self.deals[self.deals_sent..end].to_vec();
+        let mut deals = self.deals[self.deals_sent..end].to_vec();
+        self.states += 1;
+        if !self.apart.is_empty() {
+            let due: Vec<usize> = (0..self.deals.len())
+                .filter(|at| !self.given.contains(at) && self.apart.get(at).is_none_or(|state| *state <= self.states))
+                .collect();
+            deals = due.iter().map(|at| self.deals[*at].clone()).collect();
+            self.given.extend(due);
+        }
         self.deals_sent = end;
         self.delivered = self.delivered.max(end);
         self.bridge.push(&json!({

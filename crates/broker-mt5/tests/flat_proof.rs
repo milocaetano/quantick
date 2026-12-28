@@ -801,6 +801,70 @@ fn around_closed_and_opened_again() { around("closed and opened again") }
 #[test]
 fn around_closed_in_parts() { around("closed in parts") }
 
+/// Two differences, each with a deal that comes late or never, the second one acknowledged
+/// before the first has settled; then the rest goes in parts, or a wrong list comes.
+fn twice(first: i64) {
+    let lates = [Some(0), Some(2), Some(4), Some(8), None];
+    let name = |late: Option<usize>| late.map_or("never".to_owned(), |late| format!("{late} late"));
+    let thens = ["real close", "wrong list for 4", "one off, then wrong", "a wrong list with the close", "off one by one", "off one by one, a wrong list after each", "wrong from the first acknowledgement for 3, then one off"];
+    let mut n = 0usize;
+    for late1 in lates { for second in [0i64, 1, -1, 2] { for late2 in lates { for gap in [1usize, 3, 6] { for list in [0usize, 2, 5] { for wait in [0usize, 4, 5, 6, 10] { for then in thens {
+        if second == 0 && (late2 != Some(0) || gap != 1) { continue }
+        n += 1;
+        let h = if (n + n / 7 + n / 35) % 2 == 0 { 1 } else { -1 };
+        let dir = ScratchDir::new("s10c-13");
+        let mut t = T::start(&dir, 3 * h, LockRules::default());
+        assert!(t.stop(h, 3)); t.answer(); t.pump(3); t.lock_day(); t.pump(1);
+        let mut seen = vec![(t.x.net, t.x.position, t.x.average); list];
+        let magic = |by: i64| if by < 0 { 0 } else { MAGIC };
+        let (mut acked, mut told, mut wrong_for) = (Vec::<usize>::new(), 0usize, 0usize);
+        let mut at = usize::MAX;
+        let mut k = 0;
+        while k < 60 && (at == usize::MAX || k < at + 14) {
+            if k == 0 { t.x.next_deal_late(late1); t.x.elsewhere(first * h, "client", magic(first)); }
+            // The second one happens while the first is acknowledged but not settled.
+            let after = acked.first().map_or(12, |ack| ack + gap);
+            if second != 0 && told == 0 && k >= after { told = k.max(1); t.x.next_deal_late(late2); t.x.elsewhere(second * h, "client", magic(second)); }
+            if t.ack_shown() { acked.push(k); if acked.len() == 1 && then.starts_with("wrong from") { wrong_for = 3 } }
+            let happened = if second == 0 { acked.first().copied().or((k > 12).then_some(12)) } else { (told > 0).then(|| acked.iter().find(|a| **a >= told + 1).copied().or((k > told + 12).then_some(told + 12))).flatten() };
+            if at == usize::MAX && let Some(from) = happened { at = from + wait; if at < k { at = k } }
+            if at != usize::MAX && k >= at {
+                let (net, step) = (t.x.net, k - at);
+                match then {
+                    "real close" if step == 0 && net != 0 => t.x.elsewhere(-net, "client", 0),
+                    "wrong list for 4" if step == 0 => wrong_for = 4,
+                    "one off, then wrong" => { if step == 0 && net != 0 { t.x.elsewhere(-net.signum(), "client", 0) } if step == 1 { wrong_for = 4 } }
+                    "a wrong list with the close" if step == 0 => { wrong_for = 4; if net != 0 { t.x.elsewhere(-net, "client", 0) } }
+                    "off one by one" if step % 2 == 0 && net != 0 => t.x.elsewhere(-net.signum(), "client", 0),
+                    "off one by one, a wrong list after each" => { if step % 3 == 0 && net != 0 { t.x.elsewhere(-net.signum(), "client", 0) } if step % 3 == 1 { wrong_for = 1 } }
+                    "wrong from the first acknowledgement for 3, then one off" if step == 0 && net != 0 => t.x.elsewhere(-net.signum(), "client", 0),
+                    _ => {}
+                }
+            }
+            t.x.wrong = u8::from(wrong_for > 0);
+            wrong_for = wrong_for.saturating_sub(1);
+            seen.push((t.x.net, t.x.position, t.x.average));
+            t.x.lag = (list > 0).then(|| seen[k]);
+            t.pump(1);
+            k += 1;
+        }
+        t.x.wrong = 0;
+        t.x.lag = None;
+        t.pump(6);
+        let count = acked.len();
+        t.toasts.push(format!("{count} acknowledged"));
+        end_of(&mut t, "twice", format!("{first:+} {}, then {second:+} {} {gap} after its acknowledgement, {then} after {wait}, list {list} behind, side {h}", name(late1), name(late2)));
+    } } } } } } }
+}
+#[test]
+fn twice_one_off() { twice(-1) }
+#[test]
+fn twice_one_added() { twice(1) }
+#[test]
+fn twice_two_off() { twice(-2) }
+#[test]
+fn twice_turned() { twice(-5) }
+
 /// 5. Random sequences.
 fn random(part: u64) {
     let sessions: u64 = std::env::var("SESSIONS").ok().map_or(20_000, |s| s.parse().unwrap());

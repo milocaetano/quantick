@@ -33,7 +33,7 @@ def cases(ls):
 n, o = cases(new), cases(old)
 n_cases, o_cases = n, o
 assert n.keys() == o.keys() and n, (len(n), len(o))
-for name in ["unseen", "acknowledged", "too late", "over a restart", "around"]:
+for name in ["unseen", "acknowledged", "too late", "over a restart", "around", "twice"]:
     keys = [k for k in n if k[0] == name]
     print(name, len(keys), "cases")
     for what in ["exits taken", "exits taken with a deal unread", "entries taken", "exits left", "all left", "blocked"]:
@@ -43,7 +43,7 @@ for name in ["unseen", "acknowledged", "too late", "over a restart", "around"]:
         groups = collections.defaultdict(list)
         for k in up:
             parts = k[1].split(", ", 1)[1]
-            groups[", ".join(k[1].split(", ")[:3]) if name == "around" else re.sub(r", (list|deals) \d.*|, (one state|a state each|wrong until the end|deals late|list behind), ", " / ", parts)].append(k)
+            groups[", ".join(k[1].split(", ")[:3]) if name in ("around", "twice") else re.sub(r", (list|deals) \d.*|, (one state|a state each|wrong until the end|deals late|list behind), ", " / ", parts)].append(k)
         for g, ks in sorted(groups.items(), key=lambda g: -len(g[1])): print(f"     MORE {len(ks)}x {g}: " + " ; ".join(k[1].split(', ', 1)[1] for k in ks[:40 if name == "too late" else 6]))
         for k in up[:3]: print("     NEW", k[1], "|", n[k][0], n[k][1][:1500], "\n     OLD", o[k][0], o[k][1][:1500])
         if what != "blocked": worse += len(up)
@@ -84,7 +84,7 @@ for kind in sorted(n.keys() | o.keys()):
 bad = len(n["taken VIOLATION"])
 for s in sorted(n["taken VIOLATION"]): print("VIOLATION", s, nl[s], "\n  OLD", ol.get(s))
 for (name, key), (what, rest) in n_cases.items():
-    if name != "around" and (what["exits taken"] or what["exits taken with a deal unread"]): print("TAKEN", name, key, what, rest, "\n  OLD", o_cases[(name, key)][0])
+    if name not in ("around", "twice") and (what["exits taken"] or what["exits taken with a deal unread"]): print("TAKEN", name, key, what, rest, "\n  OLD", o_cases[(name, key)][0])
 for (name, key), (_, rest) in n_cases.items():
     if name == "too late" and "it fills" in rest and "side 1," in key: print("THEN", key, rest.split(" || ")[0])
 def ranges(keys):
@@ -105,6 +105,17 @@ for what in ["exits taken", "exits taken with a deal unread", "exits left"]:
         for k in ks: stories[(k.split(", ")[0], o_cases[("around", k)][0][what] > 0)].append(k)
     for (story, was), ks in stories.items():
         for k in sorted(ks, key=best)[:3]: print("  EXAMPLE", "both trees" if was else "ONLY NEW", k, n_cases[("around", k)][0], n_cases[("around", k)][1][:900])
+for what in ["exits taken", "exits taken with a deal unread", "exits left"]:
+    ks = [k for k in n_cases if k[0] == "twice" and n_cases[k][0][what]]
+    never = lambda k: "never" in k[1]
+    also = lambda k: o_cases[k][0][what] > 0
+    print(f"TWICE {what}: {len(ks)} on new; a deal never read in {sum(map(never, ks))}; old has {sum(map(also, ks))} of them; only new with all deals read: {sum(not never(k) and not also(k) for k in ks)}")
+    groups = collections.defaultdict(list)
+    for k in ks: groups[(k[1].split(" ")[0], re.search(r"acknowledgement, (.*?) after \d+, list", k[1])[1], "never" if never(k) else "all read", "both trees" if also(k) else "ONLY NEW")].append(k)
+    size = lambda k: (sum(int(v) for v in re.findall(r"(\d+) (?:late|behind)", k[1])), "+0" not in k[1], len(k[1]))
+    for g, some in sorted(groups.items()):
+        print("  ", len(some), g)
+        for k in sorted(some, key=size)[:1 if what == "exits taken with a deal unread" else 2]: print("     EXAMPLE", k[1], n_cases[k][0], n_cases[k][1][:900])
 listed = [439, 990, 1008, 2262, 4432, 39511, 113980, 77425, 77701]
 for s in listed: print("LISTED", s, "new", [k for k in n if s in n[k]], "old", [k for k in o if s in o[k]])
 print("random after 120,000, new and old:", {k: (sum(s > 120000 for s in n[k]), sum(s > 120000 for s in o[k])) for k in sorted(n.keys() | o.keys())})
