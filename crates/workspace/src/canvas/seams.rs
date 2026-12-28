@@ -84,8 +84,8 @@ impl TreeSeam {
         self.rail.is_none()
     }
 
-    /// What takes the drag: the seam with `handle` points either side, clear
-    /// of the closed price axes in `strips`.
+    /// What takes the drag: the seam with `handle` points either side, or an
+    /// upright one's [`upright_grab`] among the closed price axes in `strips`.
     #[must_use]
     pub fn grab(&self, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
         let at = self.rect;
@@ -97,23 +97,27 @@ impl TreeSeam {
 }
 
 /// What takes the drag of the upright `line`: `handle` points either side, but
-/// none of a closed price axis in `strips` that ends at the line. The strip is
-/// narrower than the margin and has no other place to be pressed.
+/// exactly the line where a closed price axis in `strips` ends at it: the strip
+/// has no other place to be pressed, and the chart past it keeps its own.
 #[must_use]
 pub fn upright_grab(line: CanvasRect, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
     let from = line.x - handle;
-    let beside = |strip: &&CanvasRect| {
+    let beside = |strip: &CanvasRect| {
         let along = strip.y < line.bottom() && strip.bottom() > line.y;
         along && strip.x < line.x && strip.right() > from
     };
-    let left = (strips.iter().filter(beside)).fold(from, |left, strip| left.max(strip.right()));
-    let left = left.min(line.x);
-    CanvasRect::new(left, line.y, line.right() + handle - left, line.h)
+    let reach = if strips.iter().any(beside) {
+        0.0
+    } else {
+        handle
+    };
+    CanvasRect::new(line.x - reach, line.y, line.w + 2.0 * reach, line.h)
 }
 
 /// Every seam of `state`'s docked tree when the canvas is `area` with
 /// `divider` points between neighbours: each split's own seams, then its
-/// children's, depth first. None while a chart is maximized.
+/// children's, depth first, the upright ones last so that they win a crossing.
+/// None while a chart is maximized.
 #[must_use]
 pub fn tree_seams(state: &CanvasState, area: CanvasRect, divider: f32) -> Vec<TreeSeam> {
     let mut out = Vec::new();
@@ -129,6 +133,7 @@ pub fn tree_seams(state: &CanvasState, area: CanvasRect, divider: f32) -> Vec<Tr
             &mut out,
         );
     }
+    out.sort_by_key(|seam| seam.axis == SplitAxis::Row);
     out
 }
 

@@ -12,10 +12,18 @@ pub fn surface_fill(rect: [f32; 4], ink: Ink) -> ScenePrim {
     ScenePrim::Rect(rect, 0.0, ink)
 }
 
-/// A column, context or tree divider line, present only while visible.
+/// A column, context or tree divider, present only while visible: its band in
+/// the chrome's colour, and a hairline on its left or top edge.
 #[must_use]
-pub fn divider(rect: [f32; 4], visible: bool) -> Option<ScenePrim> {
-    visible.then(|| ScenePrim::Rect(rect, 0.0, Token::Border.into()))
+pub fn divider(band: [f32; 4], visible: bool) -> Option<[ScenePrim; 2]> {
+    let [left, top, right, bottom] = band;
+    let line = if right - left < bottom - top {
+        [left, top, left + 1.0, bottom]
+    } else {
+        [left, top, right, top + 1.0]
+    };
+    let line = surface_fill(line, Token::Border.into());
+    visible.then(|| [surface_fill(band, Token::Chrome.into()), line])
 }
 
 /// The focus outline inset by half its stroke width inside `band`.
