@@ -181,6 +181,21 @@ fn errors_become_typed_faults() {
     }
 }
 
+/// QuickJS does not survive a refused allocation while its own objects are
+/// built: a stop asked for then holds from the first line of code on.
+#[test]
+fn a_stop_asked_for_at_any_moment_of_a_load_is_an_answer_and_no_crash() {
+    let source = "const a = []; for (let i = 0; i < 5e4; i++) a.push('x' + i); a.join('');";
+    for yes_from in 0..400_u32 {
+        let asked = std::cell::Cell::new(0);
+        let stop = move || asked.replace(asked.get() + 1) >= yes_from;
+        match QuickJs::load_until(source, LIMITS, stop) {
+            Ok(_) => assert!(yes_from > 0, "a stop from the start is heard"),
+            Err(fault) => assert_eq!(fault, ScriptFault::OutOfTime { measured: None }),
+        }
+    }
+}
+
 /// QuickJS polls once every ten thousand calls, so a stop that waited for a
 /// poll would let thousands of joins run first.
 #[test]
