@@ -9,12 +9,14 @@ use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_broker_mt5::machine::{EXIT_WAITS, EXIT_WAITS_MS};
 use quantick_engine::Side;
-use quantick_trading::reconcile::UNRECONCILED;
+use quantick_trading::reconcile::{EXIT_UNSENT, UNRECONCILED};
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::{Value, json};
-use support::{MAGIC, Snapshot, connected, deal, dec, ids, notices, order, position, reply, venue};
+use support::{
+    LOGIN, MAGIC, Snapshot, connected, deal, dec, ids, notices, order, position, reply, venue,
+};
 
 /// What a flatten says while its position is not listed.
 const UNLISTED: VenueNotice = VenueNotice::ExitUnlisted { cancels: true };
@@ -280,11 +282,11 @@ fn a_refused_close_stands_in_the_panel_and_is_not_sent_again() {
         }
         assert_eq!(desk.closed(), [(77, "2")]);
         assert!(desk.refused() && !desk.venue.exit_waits());
-        assert_eq!(desk.venue.entry_block(), Some(UNRECONCILED));
+        assert_eq!(desk.venue.entry_block(), Some(EXIT_UNSENT));
         let report = desk.venue.reconcile();
         let line = report.unacked().next().unwrap().to_string();
         assert!(line.contains("nothing to close"), "{line}");
-        assert!(line.contains("press again"), "{line}");
+        assert!(line.contains(&format!("account {LOGIN}")), "{line}");
         assert_eq!(line.contains("may have no stop now"), cancels, "{line}");
         desk.finds_nothing = false;
         if again {
@@ -296,6 +298,28 @@ fn a_refused_close_stands_in_the_panel_and_is_not_sent_again() {
         desk.read(&long(2));
         assert_eq!(desk.closes.len(), 1 + usize::from(again));
     }
+}
+
+/// A flatten took the stop off and its position is not listed. A Close pressed
+/// then goes out once it is: accepted, and dropped by the broker, the line says
+/// that the stop may be gone.
+#[test]
+fn a_close_the_broker_drops_stands_in_the_panel_with_the_stop_a_flatten_took_off() {
+    let mut desk = Desk::new(true);
+    desk.flatten(true);
+    for _ in 0..4 {
+        desk.read(&long(0));
+    }
+    let events = desk.venue.close(CloseAmount::All);
+    desk.said.extend(events);
+    desk.read(&long(2));
+    assert_eq!(desk.closed(), [(77, "2")]);
+    assert!(!desk.shown());
+    desk.read(&long(2).closed(900, "canceled"));
+    let report = desk.venue.reconcile();
+    let line = report.unacked().next().unwrap().to_string();
+    assert!(line.contains("with 2 unfilled"), "{line}");
+    assert!(line.contains("may have no stop now"), "{line}");
 }
 
 /// The first list of the session was wrong, so no deal proves anything: the deal

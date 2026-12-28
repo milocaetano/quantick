@@ -414,6 +414,7 @@ impl BrokerCore {
             return events;
         }
         exit.sent += most.unwrap_or_default();
+        self.flattens = exit.orders;
         let mut said = Vec::new();
         if added {
             self.drop_exit(&mut said);
@@ -681,7 +682,7 @@ impl BrokerCore {
             } else {
                 VenueNotice::ExitCut { sent }
             };
-            self.keep_unsent(self.config.symbol.clone(), said.to_string(), orders);
+            self.keep_unsent(self.view_key(), said.to_string(), orders);
             events.push(VenueEvent::Notice(said));
         }
     }

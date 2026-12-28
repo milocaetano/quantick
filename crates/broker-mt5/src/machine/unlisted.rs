@@ -11,6 +11,7 @@ use quantick_trading::{VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
 use super::BrokerCore;
+use super::left::AssetKey;
 use super::proof::Proof;
 
 /// How many reads without the position before the trader is told: the deal of a
@@ -71,14 +72,20 @@ impl BrokerCore {
         })
     }
 
-    /// Keep that an exit was not carried out, and why. A flatten `cancels` the
-    /// resting orders first.
-    pub(super) fn keep_unsent(&mut self, symbol: String, said: String, cancels: bool) {
+    /// Keep that an exit of `of` was not carried out, and why. A flatten
+    /// `cancels` the resting orders first.
+    pub(super) fn keep_unsent(&mut self, of: Option<AssetKey>, said: String, cancels: bool) {
         self.recon.revision += 1;
+        let (account, symbol) =
+            of.map_or((None, self.config.symbol.clone()), |of| (Some(of.0), of.2));
         self.unsent = Some(Mismatch {
             symbol,
             ticket: None,
-            kind: MismatchKind::ExitUnsent { said, cancels },
+            kind: MismatchKind::ExitUnsent {
+                account,
+                said,
+                cancels,
+            },
         });
     }
 
@@ -104,9 +111,16 @@ impl BrokerCore {
         let events = act(self);
         let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
         if !events.iter().any(refused) {
-            self.flattens = cancels;
-            let symbol = &self.config.symbol;
-            if (self.unsent.take_if(|unsent| unsent.symbol == *symbol)).is_some() {
+            self.flattens = cancels || self.exit.as_ref().is_some_and(|exit| exit.orders);
+            let (symbol, login) = (&self.config.symbol, self.view_key().map(|key| key.0));
+            let here = |unsent: &mut Mismatch| {
+                let of = |kind: &MismatchKind| match kind {
+                    MismatchKind::ExitUnsent { account, .. } => *account,
+                    _ => None,
+                };
+                unsent.symbol == *symbol && of(&unsent.kind) == login
+            };
+            if self.unsent.take_if(here).is_some() {
                 self.recon.revision += 1;
             }
         }

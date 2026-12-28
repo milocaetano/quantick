@@ -37,6 +37,7 @@ fn an_exit_not_carried_out_is_on_screen_until_it_is_settled() {
     let (desk, tabs, script) = armed(TradeMode::Real);
     let unlisted = MismatchKind::ExitUnlisted { cancels: true };
     let unsent = |cancels| MismatchKind::ExitUnsent {
+        account: None,
         said: "the broker refused".to_owned(),
         cancels,
     };

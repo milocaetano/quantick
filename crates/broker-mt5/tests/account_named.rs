@@ -8,7 +8,7 @@ mod support;
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_engine::Side;
-use quantick_trading::reconcile::UNRECONCILED;
+use quantick_trading::reconcile::EXIT_UNSENT;
 use quantick_trading::{
     Bracket, BracketTarget, CloseAmount, OrderIntent, TradingVenue, VenueEvent, VenueNotice,
     VenueRequest,
@@ -256,7 +256,7 @@ fn a_request_refused_over_the_account_leaves_no_doubt_and_is_not_sent_again() {
 
             assert_eq!(venue.in_flight(), 0, "press {at}: nothing is left open");
             // A refused close stands in the Trading panel, to be acknowledged.
-            let blocked = (request == VenueRequest::Close).then_some(UNRECONCILED);
+            let blocked = (request == VenueRequest::Close).then_some(EXIT_UNSENT);
             assert_eq!(venue.entry_block(), blocked, "press {at}");
             assert_eq!(venue.working_orders(), before, "press {at}: as it was");
             assert_eq!(venue.position().unwrap().stop_loss, None, "press {at}");

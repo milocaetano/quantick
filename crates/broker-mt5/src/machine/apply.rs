@@ -354,8 +354,7 @@ impl BrokerCore {
             }
             Pending::Close { of, .. } => {
                 if !unsure {
-                    let symbol = of.map_or_else(|| self.config.symbol.clone(), |of| of.2);
-                    self.keep_unsent(symbol, refusal.to_string(), self.flattens);
+                    self.keep_unsent(of, refusal.to_string(), self.flattens);
                 }
                 events.push(VenueEvent::Rejected(refusal));
             }
@@ -638,7 +637,8 @@ impl BrokerCore {
         if matches!(what, VenueRequest::Cancel | VenueRequest::Close)
             && made_for == self.known_account.as_ref().map(name_of).as_ref()
         {
-            self.exit = None;
+            // The Trading panel keeps it: the toast is for what was refused.
+            self.drop_exit(&mut Vec::new());
         }
         if let Pending::Cancel { id, .. } = request.pending
             && let Some(order) = self.working.iter().find(|order| order.id == id)
@@ -900,14 +900,16 @@ impl BrokerCore {
                 } else {
                     unfilled.normalize().to_string()
                 };
-                events.push(VenueEvent::Rejected(RejectReason::Venue {
+                let ended = RejectReason::Venue {
                     code: None,
                     message: VenueText::new(&format!(
                         "close order {} ended {} with {unfilled} unfilled",
                         line.ticket, line.state,
                     )),
                     request: Some(VenueRequest::Close),
-                }));
+                };
+                self.keep_unsent(self.view_key(), ended.to_string(), self.flattens);
+                events.push(VenueEvent::Rejected(ended));
                 continue;
             }
             let Some(id) = self.ids.order(line.ticket) else {

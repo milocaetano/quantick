@@ -11,7 +11,7 @@ use quantick_engine::Trade;
 use quantick_sim::Simulator;
 pub use quantick_trading::TradeMode;
 use quantick_trading::broker::{Fact, HaltedAccount, SymbolReadout, UNCLEAR_CLOSE};
-use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
+use quantick_trading::reconcile::{EXIT_UNSENT, Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
     Order, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradeOrigin, TradingVenue,
@@ -286,7 +286,8 @@ impl BrokerVenue for FakeBroker {
         let report = self.reconcile();
         let here = |m: &Mismatch| m.is_doubt() && m.symbol == self.symbol;
         let doubted = report.unacked().any(here);
-        doubted.then_some(ORDER_IN_DOUBT)
+        let unsent = report.unacked().any(Mismatch::is_unsent);
+        (doubted.then_some(ORDER_IN_DOUBT)).or(unsent.then_some(EXIT_UNSENT))
     }
     fn foreign_counts(&self) -> (usize, usize) {
         (1, 0)

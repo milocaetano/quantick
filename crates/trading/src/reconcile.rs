@@ -16,6 +16,9 @@ use crate::events::VenueNotice;
 pub const UNRECONCILED: &str = "the broker and the book disagree - the trader must acknowledge it in the Trading panel (trade.reconcile.ack)";
 /// Why entries wait: a new order got no clear answer, so it may be live.
 pub const ORDER_IN_DOUBT: &str = "an order got no clear answer and may be live - check the terminal, then acknowledge it in the Trading panel (trade.reconcile.ack)";
+/// Why entries wait: an exit was refused or not sent. The position itself is no
+/// less certain for it.
+pub const EXIT_UNSENT: &str = "the last exit was not carried out - press it again, or acknowledge it in the Trading panel (trade.reconcile.ack)";
 pub const ACCOUNT_UNREAD: &str =
     "the broker's account could not be read - entries wait until it can";
 
@@ -113,7 +116,11 @@ pub enum MismatchKind {
     ExitUnlisted { cancels: bool },
     /// An exit was refused, or its wait ended without sending it: `said` tells
     /// which. If it `cancels`, resting orders went first.
-    ExitUnsent { said: String, cancels: bool },
+    ExitUnsent {
+        account: Option<u64>,
+        said: String,
+        cancels: bool,
+    },
 }
 
 impl Mismatch {
@@ -146,6 +153,12 @@ impl Mismatch {
             self.kind,
             MismatchKind::ExitUnlisted { .. } | MismatchKind::ExitUnsent { .. }
         )
+    }
+
+    /// Whether it is an exit that was refused or not sent.
+    #[must_use]
+    pub fn is_unsent(&self) -> bool {
+        matches!(self.kind, MismatchKind::ExitUnsent { .. })
     }
 
     /// What acking it moves the deal-booked net by: the broker's less the book's.
@@ -193,7 +206,12 @@ impl std::fmt::Display for Mismatch {
                 let waits = VenueNotice::ExitUnlisted { cancels: *cancels };
                 return write!(f, "{waits}; acknowledging ends the wait, the exit unsent");
             }
-            K::ExitUnsent { said, cancels } => {
+            K::ExitUnsent {
+                account,
+                said,
+                cancels,
+            } => {
+                let of = account.map_or(String::new(), |login| format!(", account {login}"));
                 let stop = if *cancels {
                     "; the orders resting there were cancelled first, so the position may have no stop now"
                 } else {
@@ -201,7 +219,7 @@ impl std::fmt::Display for Mismatch {
                 };
                 return write!(
                     f,
-                    "last exit on {s}: {said}{stop}; no new order until you acknowledge this or press again"
+                    "last exit on {s}{of}: {said}{stop}; no new order until you acknowledge this or press again"
                 );
             }
             K::ExposureElsewhere(e) => return write!(f, "own exposure on {s}: net {}", e.net),
