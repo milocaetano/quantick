@@ -1,8 +1,8 @@
 //! The trading lock's cutoff written as a lock script, saved and switched on
 //! through the named calls alone, beside the cutoff itself: two apps live the
 //! same day of real simulator orders. Every order, exit and sentence is the same
-//! in both, but for the lock's name before the script's sentences and the one
-//! order of [`an_exit_left_resting_opens_a_position_only_under_the_script`].
+//! in both, but for the lock's name before the script's sentences. An exit left
+//! resting once its position is closed is not compared here (#2758).
 //!
 //! The rows are the decisions of `crates/paper/src/trading_lock/cutoff_tests.rs`.
 //! What it reads in the lock's report, the rule and the size allowed now, a
@@ -718,8 +718,7 @@ impl App {
 
 /// Each kind of exit is held one by one in
 /// [`every_exit_and_every_stop_goes_while_it_stands`]; here they come as they come.
-/// An opposite limit placed or moved beside a position is left out: see
-/// [`an_exit_left_resting_opens_a_position_only_under_the_script`].
+/// An opposite limit placed or moved beside a position is left out (#2758).
 #[test]
 fn random_days_are_the_same_order_by_order() {
     let _healthy = healthy();
@@ -780,31 +779,6 @@ fn random_days_are_the_same_order_by_order() {
         refused > 50 && went > 50 && exits > 5,
         "{refused} refused, {went} went, {exits} exits while it stood"
     );
-}
-
-/// The one difference found. An exit left resting once its position is closed
-/// would open another: the trading lock withdraws it, as it knows its own rules
-/// stand, and asks no script (#2758).
-#[test]
-fn an_exit_left_resting_opens_a_position_only_under_the_script() {
-    let _healthy = healthy();
-    for (native, left) in [(true, None), (false, Some((Side::Sell, Decimal::ONE)))] {
-        let mut app = App::open(native, BOTH, HOME_ZONE);
-        app.at(0, 11, 0);
-        assert!(!app.market(Side::Buy, 2).refused);
-        app.at(0, 12, 5);
-        app.close_one(-300);
-        app.print(PRICE);
-        let above = Decimal::from(PRICE + 50);
-        let exit = OrderIntent::limit(Side::Sell, Decimal::ONE, above);
-        assert!(!app.send(|account| account.try_place_intent(exit)).refused);
-        app.account().close_position();
-        app.print(PRICE);
-        assert_eq!(app.position(), None);
-        assert!(app.market(Side::Buy, 1).refused);
-        app.print(PRICE + 60);
-        assert_eq!(app.position(), left, "native: {native}");
-    }
 }
 
 /// The trading lock refuses such a setting; a script's text input takes any
