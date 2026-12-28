@@ -1,6 +1,7 @@
 //! The watch over an engine double: each source answers as its words say, and
 //! the detached jobs wait until the test runs them.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -14,6 +15,7 @@ use quantick_trading::OrderIntent;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
+use super::inputs::InputChange;
 use super::*;
 use crate::tab::test_support::{TestTab, tab};
 
@@ -91,6 +93,15 @@ impl Script for Lock {
     }
 }
 
+/// The change that sets `Most` to `value`, for `asset` alone when it is named.
+pub(super) fn most(value: i64, asset: Option<&str>) -> [InputChange; 1] {
+    [InputChange {
+        name: "Most".to_owned(),
+        asset: asset.map(str::to_owned),
+        value: Some(InputValue::Int(value)),
+    }]
+}
+
 impl LockWatch {
     /// Load `source` and watch it at once.
     fn watch(&mut self, script: &str, source: &str) -> Result<&WatchedLock, JsError> {
@@ -139,7 +150,13 @@ fn chart(last: u64) -> ChartState {
 
 /// `count` orders, one at a time, heard by `watch`.
 fn orders(watch: &mut LockWatch, count: usize) {
+    orders_on(watch, "LOCKX", count);
+}
+
+/// [`orders`] of a chart that trades `asset`.
+fn orders_on(watch: &mut LockWatch, asset: &str, count: usize) {
     let mut account = account(watch);
+    account.set_lock_asset(asset);
     let mut asks = LockAsks::default();
     for _ in 0..count {
         buy(&mut account);
@@ -204,6 +221,27 @@ fn a_question_sees_the_prints_before_the_order_and_none_after() {
         panic!("{answers:?}");
     };
     assert_eq!(why, "close \"200\" most 3");
+}
+
+#[test]
+fn each_order_is_asked_about_with_the_value_of_its_asset() {
+    let engine = Engine::new();
+    let mut watch = watch(engine);
+    watch.watch("a.js", REFUSES).expect("a lock");
+    let own = BTreeMap::from([("Most".to_owned(), InputValue::Int(9))]);
+    (watch.locks[0].inputs.assets).insert("BTC".to_owned(), own);
+    for asset in ["LOCKX", "BTC", "", "LOCKX"] {
+        orders_on(&mut watch, asset, 1);
+    }
+    watch.tick(1);
+    engine.run();
+    watch.tick(2);
+    let told = told(&watch);
+    let says = ["most 3", "most 9", "named no asset yet", "most 3"];
+    assert_eq!(told.len(), says.len());
+    for (told, says) in told.iter().zip(says) {
+        assert!(told.contains(says), "{told}");
+    }
 }
 
 #[test]

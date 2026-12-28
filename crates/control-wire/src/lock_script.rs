@@ -52,7 +52,7 @@ crate::define_capability! {
     spec: WATCH = {
         module: TRADE_MODULE_ID,
         title: "Watch a lock script",
-        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry, exit left resting once its position is gone, or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings, until trade.lock.script.count has it count. The text watched is the file's now, not one edited later; watch it again to take an edit. Its inputs keep their values by key, or by title without one; a value never changed follows the text's new default, and inputs_dropped names each value the new text no longer takes, with why. One that counts goes on counting, and takes the new text at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session). Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
+        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry, exit left resting once its position is gone, or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings, until trade.lock.script.count has it count. The text watched is the file's now, not one edited later; watch it again to take an edit. Its inputs keep their values by key, or by title without one; a value never changed follows the text's new default if the old text still loads, and inputs_dropped names each value the new text no longer takes, with why. One that counts goes on counting, and takes the new text at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session). Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants watched; repeating it watches the file as it is then, under the same name."),
         posture: SCRIPT,
@@ -174,7 +174,7 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved. Changes nothing.",
+        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
@@ -286,12 +286,12 @@ pub enum Became {
     },
 }
 
-/// A fact, or why it was not known.
+// A fact, or why it was not known. No doc comment: the schema repeats it for
+// each kind of fact, and the descriptor of the answers is near its limit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Fact<T = String> {
     Known(T),
-    /// The reason.
     Missing(String),
 }
 
@@ -304,8 +304,8 @@ impl<T> Fact<T> {
     }
 }
 
-/// One order as the lock was told of it. Prices and quantities are decimal
-/// text.
+/// One order as the lock was told of it: each fact `known`, or `missing` with
+/// the reason. Prices and quantities are decimal text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Question {
     pub kind: QuestionKind,
