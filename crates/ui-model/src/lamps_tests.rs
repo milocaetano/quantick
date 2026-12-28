@@ -1,10 +1,10 @@
 //! The lamps over a real lock, whose day is its saved day file, and beside a
 //! made-up plugin's.
 
-use quantick_paper::plugin_api::top_bar::{Act, Card, LOCK_OPEN};
+use quantick_control_handlers::built_in::TRADING_LOCK;
+use quantick_paper::plugin_api::top_bar::{Act, Card, LOCK_OPEN, TopBar};
 use quantick_paper::route::{KillState, Route};
 use quantick_paper::trading_lock::{LockMode, LockReport, LockRules, Preset, RouteAsset};
-use quantick_trading_lock::DayLamp;
 
 use super::*;
 use crate::discipline::tests::{OPEN_MS, lock};
@@ -303,10 +303,6 @@ fn the_kill_switch_takes_the_lamp_with_or_without_a_day() {
 struct Notes(Tone);
 
 impl TopBar for Notes {
-    fn calls(&self) -> &'static [&'static str] {
-        &["window.open"]
-    }
-
     fn lamp(&self, _: &Facts) -> Option<Lamp> {
         let act = |call| Act {
             label: "Act",
@@ -335,6 +331,12 @@ impl TopBar for Notes {
     }
 }
 
+fn notes(tone: Tone) -> Plugin {
+    Plugin::new("notes", "Notes", "1")
+        .top_bar(Box::leak(Box::new(Notes(tone))))
+        .calls(&["window.open"])
+}
+
 #[test]
 fn two_lamps_stand_worst_first_and_a_card_sends_only_the_calls_listed() {
     let report = lock(&Preset::Standard.rules(LockMode::Refuse), "").report();
@@ -342,20 +344,20 @@ fn two_lamps_stand_worst_first_and_a_card_sends_only_the_calls_listed() {
         day: report.day_on("sim", ""),
     };
     let ids = |tone, kill: Option<&KillNotice>| -> Vec<&str> {
-        let lamps = of(&[&DayLamp, &Notes(tone)], &facts, kill);
+        let lamps = of(&[TRADING_LOCK, notes(tone)], &facts, kill);
         lamps.iter().map(|lamp| lamp.id).collect()
     };
     assert_eq!(ids(Tone::Calm, None), ["trading-lock", "notes"]);
     assert_eq!(ids(Tone::Near, None), ["notes", "trading-lock"]);
     assert_eq!(ids(Tone::Calm, Some(&kill())), ["trading-lock", "notes"]);
 
-    let calls = |plugin: &dyn TopBar| -> Vec<&str> {
+    let calls = |plugin: Plugin| -> Vec<&str> {
         let lamp = of(&[plugin], &facts, None).remove(0);
         let card = lamp.card.expect("a card");
         card.acts.iter().map(|act| act.call).collect()
     };
-    assert_eq!(calls(&Notes(Tone::Calm)), ["window.open"]);
-    assert_eq!(calls(&DayLamp), ["window.open", "trade.lock.lock_now"]);
+    assert_eq!(calls(notes(Tone::Calm)), ["window.open"]);
+    assert_eq!(calls(TRADING_LOCK), ["window.open", "trade.lock.lock_now"]);
 }
 
 /// The first lamp keeps its room; a second shows only in free room and is

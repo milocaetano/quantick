@@ -1,18 +1,30 @@
-//! The trading lock's lamp in the top bar and the day card a click on it opens:
-//! what they say, from the facts quantick tells.
+//! The trading lock's lamp in the top bar, the day card a click on it opens and
+//! the words of its rules in the Discipline window.
 //!
 //! The rules, the locked day and every refusal are quantick's; nothing here
 //! decides whether an order goes.
 
+use quantick_plugin_api::plugin::Plugin;
 use quantick_plugin_api::top_bar::{
     Act, Card, Day, Facts, LOCK, LOCK_OPEN, Lamp, RouteToday, Row, Tone, TopBar,
 };
+
+mod settings;
+
+/// This plugin, as quantick lists it.
+pub const PLUGIN: Plugin = Plugin::new("trading-lock", "Trading lock", env!("CARGO_PKG_VERSION"))
+    .top_bar(&DayLamp)
+    .settings(&settings::RULES)
+    .calls(&[OPEN_WINDOW, LOCK_NOW, SET, RESTORE]);
 
 /// The share of the day's loss limit from which the lamp turns red.
 const NEAR_SHARE: f64 = 0.7;
 
 const LOCK_NOW: &str = "trade.lock.lock_now";
 const OPEN_WINDOW: &str = "window.open";
+/// The Discipline window's Save and Restore.
+const SET: &str = "trade.lock.set";
+const RESTORE: &str = "trade.lock.restore_last_good";
 /// The card's buttons, from the right.
 const ACTS: [Act; 2] = [
     Act {
@@ -38,13 +50,9 @@ const MANUAL: &str = "manual";
 
 /// The day the lock keeps, as a lamp.
 #[derive(Debug, Clone, Copy)]
-pub struct DayLamp;
+struct DayLamp;
 
 impl TopBar for DayLamp {
-    fn calls(&self) -> &'static [&'static str] {
-        &[OPEN_WINDOW, LOCK_NOW]
-    }
-
     fn lamp(&self, facts: &Facts) -> Option<Lamp> {
         facts.day.as_ref().map(lamp)
     }

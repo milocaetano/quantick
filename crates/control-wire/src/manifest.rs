@@ -79,6 +79,7 @@ macro_rules! control_families {
             orderflow_settings { wire: [readbacks], handlers: [pub orderflow_settings], actions: [register], ui: BEHAVIOURS }
             pane_marks { wire: none, handlers: [pub pane_marks], actions: [] }
             pane_menu { wire: [handler_catalog_readbacks: pane_menu], handlers: [pub pane_menu], actions: [register] }
+            plugin_list { wire: none, handlers: [pub plugin_list], actions: [register] }
             pnl_display { wire: [readbacks], handlers: [pub pnl_display], actions: [register] }
             price_axis { wire: [catalog, readbacks], handlers: [pub price_axis], actions: [register], ui: BEHAVIOURS }
             price_axis_flip { wire: [catalog, readbacks], handlers: [], actions: [] }

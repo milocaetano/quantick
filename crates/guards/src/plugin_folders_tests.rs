@@ -83,8 +83,8 @@ fn a_built_in_plugin_is_scanned_like_a_headless_crate() {
 
 #[test]
 fn only_the_crate_that_registers_plugins_may_link_one() {
-    assert!(may_link("ui-model", "../plugins/notes"));
+    assert!(may_link("control-handlers", "../plugins/notes"));
     assert!(!may_link("ui-egui", "../plugins/notes"));
-    assert!(!may_link("ui-model", "../elsewhere/notes"));
-    assert!(!may_link("ui-model", "../plugins/group/notes"));
+    assert!(!may_link("control-handlers", "../elsewhere/notes"));
+    assert!(!may_link("control-handlers", "../plugins/group/notes"));
 }
