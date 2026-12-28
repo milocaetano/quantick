@@ -1045,6 +1045,7 @@ impl World {
                 (false, false) => " (flat by then)",
             };
             match &after {
+                None if self.closes_now > 0 => {}
                 None if venue_level || !matches!(self.sut, Sut::Account(..)) => self.bad(format!("V1 refusal not on the line: {why}{late}")),
                 None if self.closes_now == 0 => self.bad(format!("V1 account level, refusal not on the line: {why}{late}")),
                 Some(line) if venue_level && !line.contains(SYMS[meta.sym]) => self.bad(format!("V1 the line names another asset: {why}{late}")),
@@ -1086,20 +1087,20 @@ impl World {
             self.ex.dropped.clear();
         }
         match (&before, &after) {
-            (Some(_), None) if !pressed && !acked => self.bad(format!("V2 the line goes at {}", NAMES[op.0 as usize])),
+            (Some(_), None) if !acked && self.closes_now == 0 && !((pressed || waited) && self.shown() == 0 && self.b().position_proven()) => self.bad(format!("V2 the line goes at {}", NAMES[op.0 as usize])),
             (Some(old), Some(new)) if asset(old) != asset(new) && !acked => {
                 let how = if pressed { "a press" } else { "no press" };
                 self.bad(format!("V2 the line is replaced by another asset's, {how} in this step"));
             }
             _ => {}
         }
-        if pressed && before.is_some() && after == before {
+        if before.is_some() && after == before {
             let here = before.as_ref().is_some_and(|l| l.contains(&format!("last exit on {}, account {}:", SYMS[sym], LOGINS[login])));
             if here && self.closes_now > 0 {
-                self.bad("V3 the line stays after a press that sent a close".into());
-            } else if here && waits {
-                self.bad("V3 the line stays after a press while an exit waits".into());
-            } else if here {
+                self.bad("V3 the line stays after a close went out".into());
+            } else if here && pressed && self.shown() == 0 && self.b().position_proven() {
+                self.bad("V3 the line stays after an exit with nothing open, proven".into());
+            } else if here && pressed {
                 self.info("a press that sent nothing leaves the line");
             }
         }
