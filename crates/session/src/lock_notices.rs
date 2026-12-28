@@ -61,7 +61,7 @@ impl LockNotices {
                 ..Self::default()
             };
         }
-        let over = |since: Instant| now.saturating_duration_since(since) >= MESSAGE_FOR;
+        let over = |since| now.saturating_duration_since(since) >= MESSAGE_FOR;
         if (self.shown.as_ref()).is_some_and(|(_, since)| over(*since)) {
             self.shown = None;
         }
