@@ -1,9 +1,6 @@
 //! What a plugin says to the trader, as plain data: quantick decides where it
 //! stands, how long, and draws it.
 
-/// The most characters of a plugin's text quantick shows.
-pub const TEXT_CHARS: usize = 200;
-
 /// How much a message matters: a weaker one never replaces a stronger one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {

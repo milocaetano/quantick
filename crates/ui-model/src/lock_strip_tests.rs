@@ -1,5 +1,7 @@
 use std::time::Instant;
 
+use quantick_appearance::scene::testkit::FixedMeasure;
+use quantick_appearance::scene::texts;
 use quantick_paper::plugin_api::notices::Message;
 
 use super::*;
@@ -70,4 +72,52 @@ fn it_goes_below_what_hangs_over_it_and_past_what_does_not() {
     assert_eq!(place(pane, None, &[aside])[1], 88.0);
     let far_above = rect(500.0, 0.0, 900.0, 40.0);
     assert_eq!(place(pane, None, &[far_above])[1], 88.0);
+}
+
+/// The words of `text` at `level` on a pane 400 wide, and the scene.
+fn painted(text: &str, level: Level, theme: &ResolvedTheme) -> (Vec<String>, Vec<ScenePrim>) {
+    let strip = LockStrip {
+        from: "LOCK SCRIPT  14:03:22".to_owned(),
+        text: text.to_owned(),
+        level,
+    };
+    let around = Around {
+        pane: Some(rect(0.0, 80.0, 400.0, 800.0)),
+        ..Around::default()
+    };
+    let prims = strip.scene(&around, theme, &FixedMeasure);
+    (texts(&prims).map(str::to_owned).collect(), prims)
+}
+
+#[test]
+fn a_long_sentence_wraps_inside_the_card_and_keeps_every_word_to_its_last_line() {
+    let theme = ResolvedTheme::bundled(true);
+    let (said, _) = painted("Risk: too high", Level::Block, &theme);
+    assert_eq!(said, ["LOCK SCRIPT  14:03:22", "Risk: too high"]);
+    let long = "a word and ".repeat(40);
+    let (said, prims) = painted(&long, Level::Block, &theme);
+    assert_eq!(said.len(), 1 + MAX_LINES);
+    let words = |text: &str| text.split_whitespace().count();
+    assert_eq!(said[1..].iter().map(|line| words(line)).sum::<usize>(), 120);
+    let ScenePrim::Plate([left, top, right, bottom], ..) = prims[0] else {
+        panic!("{:?}", prims[0]);
+    };
+    for prim in &prims[2..] {
+        let ScenePrim::FittedText(run, room) = prim else {
+            panic!("{prim:?}");
+        };
+        let [x, y] = run.at;
+        assert!(x > left && x + room <= right && y > top && y < bottom);
+    }
+}
+
+#[test]
+fn each_level_has_an_edge_of_its_own() {
+    let theme = ResolvedTheme::bundled(true);
+    let edge = |level| match &painted("no", level, &theme).1[1] {
+        ScenePrim::Rect(.., ink) => *ink,
+        other => panic!("{other:?}"),
+    };
+    let [info, warn, block] = [Level::Info, Level::Warn, Level::Block].map(edge);
+    assert!(info != warn && warn != block && info != block);
 }

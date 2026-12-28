@@ -704,6 +704,7 @@ fn a_scripts_trim_leaves_the_fill_its_toast_and_is_dropped_with_a_rejected_order
     let two = || OrderIntent::market(Side::Buy, Decimal::TWO);
     account.try_place_intent(two()).expect("one goes");
     assert_eq!(strip(&mut account), [("only 1".to_owned(), Level::Info)]);
+    account.on_trade(&print(2, 100));
     let toast = account.take_toast().unwrap_or_default();
     assert!(!toast.is_empty() && !toast.contains("only 1"), "{toast}");
     // A buy limit above the market is on the wrong side.
@@ -727,6 +728,7 @@ fn a_word_of_both_locks_is_the_scripts_and_the_oldest_of_many_goes_first() {
     account.try_place_intent(two).expect("it only warns");
     let words = strip(&mut account);
     assert!(words[0].0.starts_with("only 1; "), "{words:?}");
+    assert_eq!(words[0].1, Level::Warn, "the stronger of the two");
     let _ = beside(&mut account, by_script(refuse()));
     for quantity in 1..=9 {
         let buy = OrderIntent::market(Side::Buy, Decimal::from(quantity));

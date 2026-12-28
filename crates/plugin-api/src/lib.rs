@@ -1,5 +1,5 @@
 //! What a plugin and quantick say to each other: plain data and the doors a
-//! plugin answers at. The one door so far is [`OrderGate`], the trading lock's;
+//! plugin answers at: [`OrderGate`], every order's, and [`top_bar`], a lamp's;
 //! [`notices`] holds what a plugin says to the trader.
 //!
 //! Contract:
@@ -19,6 +19,7 @@
 use rust_decimal::Decimal;
 
 pub mod notices;
+pub mod top_bar;
 
 /// The version of this contract. A gate states the one it was written for.
 pub const CONTRACT: u32 = 1;

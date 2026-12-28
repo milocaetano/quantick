@@ -337,7 +337,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
 
     /// Take what lock scripts said of this chart's orders, now that it is `now`,
     /// `wall_ms` in UTC. `shown`, the trader sees the chart: its strip says it.
-    /// Else the newest becomes the toast of a chart in the background.
+    /// Else the strongest, the newest of them, becomes the toast of a chart in the
+    /// background.
     pub fn settle_lock_words(&mut self, now: Instant, wall_ms: i64, shown: bool) {
         let account: &mut PaperAccount = self.account.borrow_mut();
         let words = account.take_lock_words();
@@ -346,7 +347,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             for message in words {
                 self.notices.hear(message, now, wall_ms);
             }
-        } else if let Some(message) = words.into_iter().next_back() {
+        } else if let Some(message) = words.into_iter().max_by_key(|word| word.level) {
             account.set_toast(format!("{}: {}", Route::Sim.word(), message.text));
         }
     }

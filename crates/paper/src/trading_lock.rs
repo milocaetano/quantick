@@ -123,6 +123,18 @@ pub enum LossBasis {
     Peak,
 }
 
+impl LossBasis {
+    /// How the loss is counted, as the trader reads it.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Net => "net result",
+            Self::Gross => "gross losses",
+            Self::Peak => "fall from the day's best",
+        }
+    }
+}
+
 /// The largest position an entry may leave open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]

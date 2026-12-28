@@ -201,6 +201,7 @@ impl PaperAccount {
             quantity: again.quantity,
             cut: whole - again.quantity,
             note: spoken(Some(note), again.note),
+            warns: again.warns,
             question: None,
             order: Some(order.id),
         })
@@ -294,6 +295,7 @@ impl Admit {
             Answer::Pass | Answer::Trim { .. } => None,
         };
         Ok(Self {
+            warns: self.warns || note.is_some(),
             note: spoken(self.note, note),
             order: Some(order),
             ..self
