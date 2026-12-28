@@ -555,7 +555,7 @@ fn a_tighter_input_counts_at_once_and_a_looser_one_waits() {
             .into_iter()
             .flat_map(|by| ["quiet", "traded", "locked"].map(|day| (by, day)))
         {
-            let asset = Some("LOCKX").filter(|_| (at + usize::from(by_agent)) % 2 == 0);
+            let asset = ((at + usize::from(by_agent)) % 2 == 0).then_some("LOCKX");
             let case = format!("{looser} to {asked}, agent {by_agent}, {day}, {asset:?}");
             let mut desk = Desk::new();
             let text = json!({ "title": "A", "says": "most", "looser": looser });
