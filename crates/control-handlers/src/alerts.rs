@@ -6,6 +6,7 @@
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, parse};
 use crate::lend::{Family, Lend};
+use quantick_alerts::sound::{DEFAULT_ALARM_PLAY_SECS, DEFAULT_ALARM_SOUND};
 use quantick_alerts::{AlertCommand, AlertError, AlertId, AlertSpec, AlertView, CommandResult};
 use quantick_control::registry::CapabilityDescriptor;
 use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
@@ -181,7 +182,7 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for Create {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<Value, ControlError> {
-        let command = AlertCommand::Create(read_spec(input.spec)?);
+        let command = AlertCommand::Create(read_spec(with_default_sound(input.spec))?);
         change(host, cx, schema::CREATE, command)
     }
 }
@@ -461,6 +462,20 @@ impl<H: Lend<Alerts> + ?Sized> Call<H> for ResolveTarget {
             json!({"target":target}),
         ))
     }
+}
+
+/// `alerts.create` only: a notification naming no `sound` gets the default
+/// alarm, cut; an explicit `null` stays silent. An edit keeps what it sends.
+fn with_default_sound(mut spec: Value) -> Value {
+    if let Some(notification) = spec.get_mut("notification").and_then(Value::as_object_mut)
+        && !notification.contains_key("sound")
+    {
+        notification.insert("sound".to_owned(), json!(DEFAULT_ALARM_SOUND));
+        notification
+            .entry("sound_seconds")
+            .or_insert_with(|| json!(DEFAULT_ALARM_PLAY_SECS));
+    }
+    spec
 }
 
 /// Decimal strings are the control wire contract; only the domain sees f64.

@@ -319,7 +319,8 @@ fn notifications(
         if sound.can_be_cut() {
             let mut cut = draft.spec.notification.sound_seconds.is_some();
             if ui.checkbox(&mut cut, "Limit duration").changed() {
-                draft.spec.notification.sound_seconds = cut.then_some(5);
+                draft.spec.notification.sound_seconds =
+                    cut.then_some(sound::DEFAULT_ALARM_PLAY_SECS);
             }
             if let Some(seconds) = &mut draft.spec.notification.sound_seconds {
                 ui.add(
