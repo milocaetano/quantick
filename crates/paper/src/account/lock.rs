@@ -455,8 +455,8 @@ impl PaperAccount {
 
     /// The lock's word on giving working order `id` `bracket`: when it
     /// grows exposure and the edit loosens its stop ([`loosens`]), the new
-    /// stop judged by the stop rules alone at the order's size. One without a
-    /// stop is judged as if it had the one its fill would replace
+    /// stop judged by the stop rules alone at the order's size. So is an edit
+    /// that has its fill replace a stop beside it by a farther one
     /// ([`Self::stop_beside`]). A tighter stop, a stop where there was none to
     /// replace, and a target never ask.
     pub(super) fn lock_rebracket(&self, id: OrderId, bracket: &Bracket) -> LockGate {
@@ -468,20 +468,16 @@ impl PaperAccount {
         let reference = (order.price)
             .or_else(|| self.mark_price())
             .unwrap_or_default();
-        // Without a stop of its own it fills under the one beside it, unless it
-        // fills only while flat.
-        let stopless = order.bracket.parts().all(|part| part.stop_loss.is_none());
-        let beside = (stopless && !order.flat_only)
-            .then(|| self.stop_beside(id, order.side, reference, bracket))
+        let beside = (!order.flat_only && bracket.parts().any(|part| part.stop_loss.is_some()))
+            .then(|| self.stop_beside(order, reference, bracket))
             .flatten()
-            .filter(|_| bracket.parts().any(|part| part.stop_loss.is_some()));
-        let (from, away) = match beside {
-            None => (order.bracket, Away::Around(reference)),
-            Some(_) => (
-                Bracket::whole(beside, None),
-                Away::Losing(order.side, reference),
-            ),
-        };
+            .map(|stop| Bracket::whole(Some(stop), None));
+        let losing = Away::Losing(order.side, reference);
+        let (from, away) = beside
+            .filter(|beside| loosens(beside, bracket, losing, order.quantity))
+            .map_or((order.bracket, Away::Around(reference)), |beside| {
+                (beside, losing)
+            });
         if !loosens(&from, bracket, away, order.quantity) {
             return Ok(Admit::whole(order.quantity));
         }
@@ -492,7 +488,7 @@ impl PaperAccount {
         let kind = QuestionKind::StopLoosened(BracketTarget::Order(id));
         // An add's part without a stop reads as if it took nothing away.
         let why = |mut reason: Reason| {
-            if beside.is_some() && !kept {
+            if beside == Some(from) && !kept {
                 reason.sentence = format!(
                     "filled, these exits replace the stops already there and one part has none - {}",
                     reason.sentence
@@ -530,28 +526,34 @@ impl PaperAccount {
         Ok(admit)
     }
 
-    /// The stop that a fill of entry `id` on `side` under `bracket` would replace:
-    /// the open position's there, or else the nearest to `reference` of the other
-    /// entries that may fill before it. A whole stop on the position stays beside
-    /// a ladder and covers all of it, so that replaces none.
-    fn stop_beside(
-        &self,
-        id: OrderId,
-        side: Side,
-        reference: Decimal,
-        bracket: &Bracket,
-    ) -> Option<Decimal> {
-        let held = (self.venue().position()).filter(|open| open.side == side);
-        if bracket.is_laddered() && held.is_some_and(|open| open.stop_loss.is_some()) {
-            return None;
+    /// The stop beside `order` that its fill would leave in place as it is, and
+    /// replace under `bracket`: the open position's, or else the nearest to
+    /// `reference` of the other entries that may fill before it. A whole stop
+    /// replaces a whole one and a ladder a ladder; a whole one stays beside a
+    /// ladder and covers everything.
+    fn stop_beside(&self, order: &Order, reference: Decimal, bracket: &Bracket) -> Option<Decimal> {
+        let whole = !bracket.is_laddered() && order.bracket.stop_loss().is_none();
+        let ladder = order.bracket.parts().all(|part| part.stop_loss.is_none());
+        let held = (self.venue().position()).filter(|open| open.side == order.side);
+        if let Some(stop) = held.and_then(|open| open.stop_loss) {
+            return whole.then_some(stop);
         }
-        let entries = self.entries(side, Some(id));
+        let entries = self.entries(order.side, Some(order.id));
         // One that fills only while flat never joins an open position.
-        let joins = |order: &&&Order| held.is_none() || !order.flat_only;
-        let parts = (entries.iter().filter(joins)).flat_map(|order| order.bracket.parts());
+        let joins = |other: &&&Order| {
+            (held.is_none() || !other.flat_only)
+                && if other.bracket.is_laddered() {
+                    ladder
+                } else {
+                    whole
+                }
+        };
+        let parts = (entries.iter().filter(joins)).flat_map(|other| other.bracket.parts());
         let nearest = (parts.filter_map(|part| part.stop_loss))
-            .min_by_key(|stop| Away::Losing(side, reference).of(*stop));
-        held.and_then(|open| self.held_stop(open)).or(nearest)
+            .min_by_key(|stop| Away::Losing(order.side, reference).of(*stop));
+        held.filter(|_| ladder)
+            .and_then(|open| self.held_stop(open))
+            .or(nearest)
     }
 
     /// The stop that guards `open`: a whole one the position holds covers every

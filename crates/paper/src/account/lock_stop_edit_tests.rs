@@ -210,3 +210,44 @@ fn a_part_without_a_stop_is_refused_where_it_takes_one_away() {
         }
     }
 }
+
+/// A whole stop is replaced by a whole one alone, whatever ladder the add had
+/// in between, and one still on another entry counts as the position's does.
+#[test]
+fn a_ladder_in_between_does_not_hide_a_whole_stop() {
+    let rung = |stop: i64, side| quantick_trading::ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: (stop != 0).then(|| at(side, stop)),
+        take_profit: Some(at(side, 1100)),
+    };
+    for side in SIDES {
+        let ladder = |stops: [i64; 2]| {
+            Bracket::ladder(&stops.map(|stop| rung(stop, side))).expect("two rungs")
+        };
+        let whole = |stop| Bracket::whole(Some(at(side, stop)), None);
+        let rows = [[995, 0], [500, 500]].map(|stops| [(stops, false), (stops, true)]);
+        for (stops, resting) in rows.into_iter().flatten() {
+            let name = format!("{side:?}, {stops:?}, resting {resting}");
+            let dir = ScratchDir::new("account-lock-between");
+            let (mut account, _lock) = account_under(&dir, forty_left());
+            account.on_trade(&print(1, 1000));
+            let first = if resting {
+                OrderIntent::limit(side, Decimal::ONE, at(side, 999)).with_bracket(whole(990))
+            } else {
+                OrderIntent::market(side, Decimal::TWO).with_bracket(whole(997))
+            };
+            assert!(account.try_place_intent(first).is_ok());
+            account.on_trade(&print(2, 1000));
+            let add = OrderIntent::limit(side, Decimal::TWO, at(side, 998));
+            assert!(account.try_place_intent(add).is_ok());
+            let id = account.working_orders().last().expect("rests").id;
+            let answer = account.set_order_bracket(id, ladder(stops));
+            assert_eq!(rule_of(answer), None, "{name}");
+            let answer = account.set_order_bracket(id, whole(500));
+            let far = Some(StopBudget.id());
+            assert_eq!(rule_of(answer), far, "{name}");
+            let answer = account.set_order_bracket(id, whole(996));
+            assert_eq!(rule_of(answer), None, "{name}");
+        }
+    }
+}
