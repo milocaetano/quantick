@@ -93,7 +93,7 @@ impl<P: StackPane, Pa: PrintPaper> LiveTradeOwners for StackPrint<'_, P, Pa> {
     ) -> Evaluation {
         // A strategy's order is asked about with this print's bars.
         let state = &self.stack.flow.core().series.state;
-        self.paper.tab_paper().tell_locks(state);
+        self.paper.tab_paper().tell_locks_print(state);
         let panes = self.stack.read().panes().map(|(pane, _)| pane.core());
         let mut answer = evaluate(self.paper.tab_paper(), strategies, panes, now_ms);
         for (id, ring) in &mut answer.rings {

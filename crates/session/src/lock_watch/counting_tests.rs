@@ -370,6 +370,32 @@ fn a_traded_day_counts_no_more_locks_than_may_be_watched() {
     assert_eq!(desk.in_force().len(), MAX_WATCHED);
 }
 
+/// A recording's day refuses no change, so a lock taken off makes room early.
+#[test]
+fn a_recording_counts_no_more_locks_than_may_be_watched() {
+    let mut desk = Desk::new();
+    for at in 0..MAX_WATCHED {
+        desk.count(&format!("L{at}"), json!(["nothing"]));
+    }
+    let mut played = desk.chart(SessionSource::Replay);
+    let mut asked = |desk: &Desk| {
+        assert_eq!(buy(&mut played, 1).1, "");
+        let decided = desk.locks.counting().take_decided();
+        let locks = &decided.last().expect("asked").locks;
+        let names: Vec<_> = locks.iter().map(|one| one.lock.name().to_owned()).collect();
+        names
+    };
+    let all = asked(&desk);
+    assert_eq!(all.len(), MAX_WATCHED);
+    // Its day has a trade: the one taken off stays, until another needs the room.
+    desk.locks.stop("L0", false).expect("saves");
+    assert_eq!(asked(&desk), all);
+    desk.count("new", json!(["nothing"]));
+    let now = asked(&desk);
+    assert_eq!(now.len(), MAX_WATCHED);
+    assert_eq!((now[0].as_str(), now[15].as_str()), ("L1", "new"));
+}
+
 #[test]
 fn a_lock_on_a_locked_day_goes_on_until_the_next() {
     let mut desk = Desk::new();
@@ -478,8 +504,13 @@ fn a_lock_reads_the_charts_bars_as_it_was_last_told() {
     let mut paper = desk.chart(SessionSource::Live);
     desk.locks.watch("A", &source, false).expect("a lock");
     desk.locks.count("A", true, false).expect("listed");
-    for last in [3, 4, 9] {
-        paper.tell_locks(&prints(last));
+    // Told once a tick and by each print, the first after a change of the list.
+    for (last, tick) in [(3, false), (4, false), (7, true), (9, false)] {
+        if tick {
+            paper.tell_locks(&prints(last));
+        } else {
+            paper.tell_locks_print(&prints(last));
+        }
         let said = buy(&mut paper, 1).1;
         assert!(
             said.contains(&format!("close \"{}\"", 100 + last)),

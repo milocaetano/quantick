@@ -220,6 +220,21 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         }
     }
 
+    /// [`Self::tell_locks`] for one print of a tick: no lock is looked up unless
+    /// the list changed.
+    pub fn tell_locks_print(&self, state: &ChartState) {
+        let Some(locks) = &self.locks else {
+            return;
+        };
+        if locks.out_of_date() {
+            self.tell_locks(state);
+        } else if locks.told() {
+            let account = self.account.borrow();
+            let step = account.symbol_money().map(|money| money.size_step);
+            locks.hold(account.symbol(), step, account.lock_on(Route::Sim), state);
+        }
+    }
+
     /// Stage a capture run's hooks over the fresh desk. A value a hook
     /// cannot read is refused and said in the log, never guessed.
     #[cfg(any(feature = "harness", feature = "test-support", test))]
