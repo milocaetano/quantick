@@ -168,6 +168,30 @@ fn apply_sends_what_was_touched_for_what_is_chosen() {
     assert_eq!(form.asset(), Some("BTC"));
 }
 
+/// It would stay once a later text has another default.
+#[test]
+fn reset_takes_back_a_value_set_to_its_default_while_the_form_is_open() {
+    let dir = ScratchDir::new("lock-form-default");
+    let mut locks = watched(&dir);
+    let mut form = LockInputsForm::open(&locks, "a.js").expect("it has inputs");
+    form.reset();
+    assert!(!form.dirty(), "nobody set it");
+    set(&mut locks, None, 5);
+    assert!(form.refresh(&locks));
+    form.reset();
+    assert_eq!(sent(&form)["values"], json!({ "most": null }));
+    let back = InputChange {
+        name: "most".to_owned(),
+        asset: None,
+        value: None,
+    };
+    (locks.set_inputs("a.js", &[back], false)).expect("it takes it");
+    form.answered(None);
+    assert!(form.refresh(&locks));
+    form.reset();
+    assert!(!form.dirty(), "taken back already");
+}
+
 #[test]
 fn an_open_form_follows_its_lock_and_keeps_the_draft_it_still_takes() {
     let dir = ScratchDir::new("lock-form-follows");

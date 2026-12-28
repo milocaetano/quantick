@@ -120,9 +120,8 @@ impl LockInputsForm {
     }
 
     fn read(&mut self, locks: &WatchedLocks, lock: &WatchedLock) {
-        if self.stored != lock.inputs {
-            self.stored = lock.inputs.clone();
-        }
+        // Always: two equal ones may differ in which input was set.
+        self.stored.clone_from(&lock.inputs);
         self.counts = lock.counts;
         self.waits = locks.counting().waits(&lock.script);
         let by_asset = lock.declaration.details.iter().any(|input| input.per_asset);

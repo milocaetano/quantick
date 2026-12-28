@@ -34,6 +34,7 @@ const WALKED: &[(&str, &[&str])] = &[
         &[
             "crates/ui-egui/src",
             "crates/feed/src",
+            "crates/shell-runtime/src",
             "crates/ui-model/src",
             ".claude/skills",
             ".agents",
