@@ -226,3 +226,31 @@ fn an_open_form_follows_its_lock_and_keeps_the_draft_it_still_takes() {
     locks.stop("a.js", false).expect("saves");
     assert!(!form.refresh(&locks));
 }
+
+#[test]
+fn a_form_holding_edits_stays_when_another_lock_is_asked_for() {
+    let dir = ScratchDir::new("lock-form-open-over");
+    let mut locks = watched(&dir);
+    locks.watch("b.js", &text("7"), false).expect("a lock");
+    let mut open = None;
+    // What is asked for, then whether it opened and which lock is shown.
+    for (asked, opened, on) in [("a.js", true, "a.js"), ("b.js", true, "b.js")] {
+        assert_eq!(LockInputsForm::open_over(&mut open, &locks, asked), opened);
+        assert_eq!(open.as_ref().map(LockInputsForm::script), Some(on));
+    }
+    open.as_mut().expect("open").edit(0, InputValue::Int(9));
+    let held = open.clone().expect("open");
+    for (asked, says) in [("b.js", false), ("none.js", false), ("a.js", true)] {
+        assert!(
+            !LockInputsForm::open_over(&mut open, &locks, asked),
+            "{asked}"
+        );
+        let form = open.as_ref().expect("still open");
+        assert_eq!((form.script(), form.dirty()), ("b.js", true), "{asked}");
+        assert_eq!(form.call(), held.call(), "{asked}");
+        assert_eq!(form.error.as_deref(), says.then_some(EDITS_HELD), "{asked}");
+    }
+    open.as_mut().expect("open").answered(None);
+    assert!(LockInputsForm::open_over(&mut open, &locks, "a.js"));
+    assert_eq!(open.as_ref().map(LockInputsForm::script), Some("a.js"));
+}
