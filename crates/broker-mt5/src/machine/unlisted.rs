@@ -76,6 +76,7 @@ impl BrokerCore {
     /// `cancels` the resting orders first.
     pub(super) fn keep_unsent(&mut self, of: Option<AssetKey>, said: String, cancels: bool) {
         self.recon.revision += 1;
+        let cancels = cancels || self.exit.as_ref().is_some_and(|exit| exit.orders);
         let (account, symbol) =
             of.map_or((None, self.config.symbol.clone()), |of| (Some(of.0), of.2));
         self.unsent = Some(Mismatch {
@@ -111,18 +112,16 @@ impl BrokerCore {
         let events = act(self);
         let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
         if !events.iter().any(refused) {
-            self.flattens = cancels || self.exit.as_ref().is_some_and(|exit| exit.orders);
             let (symbol, login) = (&self.config.symbol, self.view_key().map(|key| key.0));
-            let here = |unsent: &mut Mismatch| {
-                let of = |kind: &MismatchKind| match kind {
-                    MismatchKind::ExitUnsent { account, .. } => *account,
-                    _ => None,
-                };
-                unsent.symbol == *symbol && of(&unsent.kind) == login
-            };
-            if self.unsent.take_if(here).is_some() {
-                self.recon.revision += 1;
-            }
+            let old = self.unsent.take_if(|unsent| {
+                let of = matches!(unsent.kind, MismatchKind::ExitUnsent { account, .. } if account == login);
+                of && unsent.symbol == *symbol
+            });
+            self.recon.revision += u64::from(old.is_some());
+            // The stops a flatten took off are not back because he presses Close.
+            let gone =
+                |old: Mismatch| matches!(old.kind, MismatchKind::ExitUnsent { cancels: true, .. });
+            self.flattens = cancels || old.is_some_and(gone);
         }
         events
     }

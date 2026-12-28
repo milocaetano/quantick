@@ -414,7 +414,7 @@ impl BrokerCore {
             return events;
         }
         exit.sent += most.unwrap_or_default();
-        self.flattens = exit.orders;
+        self.flattens |= exit.orders;
         let mut said = Vec::new();
         if added {
             self.drop_exit(&mut said);

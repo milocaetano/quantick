@@ -300,6 +300,21 @@ fn a_refused_close_stands_in_the_panel_and_is_not_sent_again() {
     }
 }
 
+/// He presses Close after a refused flatten: the stop it took off is still gone.
+#[test]
+fn a_close_refused_after_a_refused_flatten_still_says_that_the_stop_may_be_gone() {
+    let mut desk = Desk::new(false);
+    desk.finds_nothing = true;
+    desk.flatten(true);
+    let events = desk.venue.close(CloseAmount::All);
+    desk.said.extend(events);
+    assert!(!desk.shown());
+    desk.answer();
+    let report = desk.venue.reconcile();
+    let line = report.unacked().next().unwrap().to_string();
+    assert!(line.contains("may have no stop now"), "{line}");
+}
+
 /// A flatten took the stop off and its position is not listed. A Close pressed
 /// then goes out once it is: accepted, and dropped by the broker, the line says
 /// that the stop may be gone.
