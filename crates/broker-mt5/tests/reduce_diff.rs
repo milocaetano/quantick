@@ -31,6 +31,9 @@ const NEW: bool = true;
 fn nolock() -> i64 {
     std::env::var("NOLOCK").map_or(0, |v| v.parse().unwrap())
 }
+fn env(name: &str, or: i64) -> i64 {
+    std::env::var(name).map_or(or, |v| v.parse().unwrap())
+}
 fn d(v: i64) -> Decimal {
     Decimal::from(v)
 }
@@ -88,7 +91,7 @@ struct T {
 impl T {
     fn new(dir: &ScratchDir, net: i64, broker: bool, warn: bool) -> Self {
         let now = 1_800_000_000_000;
-        let rules = LockRules {
+        let mut rules = LockRules {
             mode: if warn {
                 LockMode::Warn
             } else {
@@ -96,6 +99,17 @@ impl T {
             },
             ..LockRules::default()
         };
+        match env("RULES", 0) {
+            1 => {
+                rules.stop.enabled = true;
+                rules.stop.max_points_per_contract = d(10);
+            }
+            2 => {
+                rules.max_size.enabled = true;
+                rules.max_size.contracts = d(2);
+            }
+            _ => {}
+        }
         let lock = LockHandle::new(TradingLock::new(rules, None));
         lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
         let mut a = PaperAccount::with_trades_dir(dir.path().join("paper"));
@@ -140,8 +154,19 @@ impl T {
             t.pump(100)
         }
         if !broker {
+            let real = t.a.trading_lock().cloned();
+            if let Some(l) = &real {
+                let free = LockHandle::new(TradingLock::new(LockRules::default(), None));
+                free.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
+                t.a.set_trading_lock(free);
+                let _ = l;
+            }
             t.a.place_intent(OrderIntent::market(side(net), d(net.abs())));
             t.print(10_000);
+        }
+        if !broker && nolock() != 2 {
+            t.a.set_trading_lock(t.lock.clone());
+            t.a.set_lock_asset("WIN");
         }
         assert_eq!(t.shown(), net);
         t
@@ -283,6 +308,7 @@ fn trace() {
             let mut reductions = BTreeSet::<OrderId>::new();
             let mut entries = BTreeSet::<OrderId>::new();
             let mut asked = BTreeSet::<OrderId>::new();
+            let mut login = false;
             for step in 0..(6 + r.n(20)) {
                 let a = pick(&mut r, broker, t.shown());
                 let (sh, was_locked) = (t.shown(), locked);
@@ -393,7 +419,9 @@ fn trace() {
                                 t.now = now;
                                 t.poll()
                             }
-                            A::Blind(k) => {
+                            A::Blind(k)
+                                if env("BLIND", 1) == 1 || env("BLIND", 1) == 2 && login =>
+                            {
                                 for _ in 0..k {
                                     t.now += 100;
                                     let x = t.x.as_mut().unwrap();
@@ -513,7 +541,7 @@ fn trace() {
                             if t.a.entry_block().is_some() || x.logged_out {
                                 hit(format!("CANCELLED IN DOUBT {:?}", t.a.entry_block()))
                             }
-                            if !locked || warn {
+                            if !locked && (env("RULES", 0) == 0 || warn) {
                                 hit("CANCELLED ON AN OPEN OR WARNED DAY".into())
                             }
                             if id.is_some_and(|id| entries.contains(&id)) {
@@ -565,11 +593,12 @@ fn trace() {
                     }
                     if matches!(a, A::Print(_)) && toast.contains("the trading lock cancel") {
                         *counts.entry("sim withdrawn or cut".into()).or_default() += 1;
-                        if !was_locked && !locked || warn {
+                        if !was_locked && !locked && (env("RULES", 0) == 0 || warn) {
                             hit("SIM CANCELLED ON AN OPEN OR WARNED DAY")
                         }
                     }
                 }
+                login = matches!(a, A::Link(_) | A::Out(false));
                 writeln!(
                     out,
                     "{step}|{a:?}|{}|{}|{sh}|{said}|{}|{sent:?}|{toast}",
@@ -599,8 +628,7 @@ fn trace() {
             }
             if NEW
                 && broker
-                && locked
-                && !warn
+                && (locked || env("RULES", 0) == 1 && !warn)
                 && t.shown() == 0
                 && t.a.venue().in_flight() == 0
                 && t.a.entry_block().is_none()

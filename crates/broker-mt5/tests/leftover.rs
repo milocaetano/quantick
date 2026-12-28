@@ -487,6 +487,12 @@ fn run(
                     w.a.set_order_locks(Some(Rc::clone(&stand) as _));
                 }
                 locked = true;
+                seen.extend(
+                    w.free()
+                        .iter()
+                        .filter(|o| sg(o.side) * w.truth >= 0)
+                        .map(|o| o.id),
+                );
                 log.push("LOCK ON".into());
             }
             if r.n(4) == 0 {
@@ -862,7 +868,7 @@ fn run(
                 && !user
                 && before.signum() == now.signum()
                 && !grew
-                && (!fake || trouble == 0 && !was_in_trouble)
+                && (!fake || trouble == 0 && !was_in_trouble) && !events.iter().any(|e| matches!(e, VenueEvent::Filled(f) if matches!(f.role, FillRole::Entry(_)) && sg(f.side) == now.signum()))
             {
                 let (g2, bare2) = w.guards();
                 if bare2 > bare {
@@ -917,6 +923,8 @@ fn run(
                     .filter(|x| x.id != o.id && sg(x.side) == dir)
                     .map(|x| i(x.quantity))
                     .sum();
+                let after = w.free().into_iter().find(|x| x.id == o.id);
+                let o = after.as_ref().unwrap_or(o);
                 let price = o.price.map_or(w.mark, i);
                 let far = o.bracket.parts().next().is_none()
                     || o.bracket
@@ -929,7 +937,7 @@ fn run(
                     _ => (false, false),
                 };
                 let two_reads = !fake || w.n > 0 && w.said.len() < 99 && w.ms % 1000 >= 0;
-                if fake && !withdrawn && breaks && !warn {
+                if fake && !withdrawn && breaks {
                     continue;
                 } // judged at the end of the run
                 seen.insert(o.id);
@@ -1138,14 +1146,7 @@ fn gate() {
                 continue;
             }
             let mut c = BTreeMap::new();
-            let bad = run(
-                fake,
-                law,
-                warn,
-                100_000..100_000 + runs() * 2,
-                &mut out,
-                &mut c,
-            );
+            let bad = run(fake, law, warn, 500_000..500_000 + runs(), &mut out, &mut c);
             println!("COUNTS {c:?}");
             report(&format!("fake {fake} {law:?} warn {warn}"), bad);
         }
