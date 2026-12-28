@@ -7,7 +7,7 @@ use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::watched_locks::FILE;
 
 use super::*;
-use crate::lock_watch::tests::{Engine, NO_CORE, REFUSES};
+use crate::lock_watch::tests::{Engine, NO_CORE, REFUSES, most};
 use crate::scratch::ScratchDir;
 
 fn open(path: &Path) -> WatchedLocks {
@@ -20,15 +20,6 @@ fn file(label: &str) -> (ScratchDir, PathBuf) {
     let dir = ScratchDir::new(label);
     let path = dir.join(FILE);
     (dir, path)
-}
-
-/// The change that sets `Most` to `value`.
-fn most(value: i64) -> [InputChange; 1] {
-    [InputChange {
-        name: "Most".to_owned(),
-        asset: None,
-        value: Some(InputValue::Int(value)),
-    }]
 }
 
 /// Each watched lock's name, text and inputs.
@@ -51,7 +42,9 @@ fn a_restart_watches_the_same_texts_with_the_same_inputs() {
     let edited = format!("{REFUSES} // edited");
     locks.watch("a.js", REFUSES, false).expect("a lock");
     locks.watch("b.js", REFUSES, false).expect("a lock");
-    locks.set_inputs("a.js", &most(7), false).expect("watched");
+    locks
+        .set_inputs("a.js", &most(7, None), false)
+        .expect("watched");
     locks.watch("a.js", REFUSES, false).expect("the same text");
     locks.watch("b.js", &edited, false).expect("the newer text");
     let expected = [
@@ -161,7 +154,7 @@ fn a_change_that_cannot_be_saved_changes_nothing() {
     std::fs::create_dir(dir.join(FILE)).expect("a folder");
     let before = list(&locks);
     assert!(locks.stop("0.js", false).is_err());
-    assert!(locks.set_inputs("0.js", &most(9), false).is_err());
+    assert!(locks.set_inputs("0.js", &most(9, None), false).is_err());
     assert!(locks.watch("0.js", &format!("{REFUSES} 2"), false).is_err());
     assert_eq!(list(&locks), before);
 }

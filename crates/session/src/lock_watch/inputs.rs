@@ -244,9 +244,8 @@ fn taken(
         let by_name = specs.iter().position(|spec| spec.name() == name);
         by_name.or_else(|| specs.iter().position(|spec| spec.title() == name))
     };
-    let at = name
-        .and_then(named)
-        .ok_or("the text has no such input now")?;
+    let name = name.ok_or("which input it was is not known")?;
+    let at = named(name).ok_or("the text has no such input now")?;
     let fits = value.filter(|value| specs[at].allows(value));
     let value = fits.ok_or("the input does not take it now")?;
     Ok((at, value.clone()))
