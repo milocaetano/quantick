@@ -226,8 +226,7 @@ fn a_divider_between_open_panes_paints_its_band_and_its_line() {
         let fills = |h: &AppHarness, at| painted_in(h.output(), at).into_iter().map(|(_, ink)| ink);
         let h = column_app("time+flow", source);
         let divider = h.state().active_tab().ui.canvas_divider;
-        let divider = divider.expect("a divider");
-        assert!(fills(&h, divider).eq(inks), "column");
+        assert!(fills(&h, divider.unwrap()).eq(inks), "column");
 
         let h = tree_app("time+time+flow", source);
         let app = h.state();
