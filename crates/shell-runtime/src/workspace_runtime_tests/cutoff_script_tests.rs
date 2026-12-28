@@ -12,7 +12,7 @@
 //! What it reads in the lock's report, the rule and the size allowed now, a
 //! script has no place for. Its other two cases decide no order. A rules file
 //! that lacks the cutoff or holds no time: a script's list has a file of its own
-//! (`crates/stores/src/watched_locks_tests.rs`), and a time it cannot read is
+//! (`crates/stores/src/watched_locks_tests.rs`), and what is no time is refused
 //! below. A later time that loosens: once the day has a trade, every change of a
 //! script that counts waits for the next session date, an earlier time too;
 //! before that it holds at once (`crates/session/src/lock_watch/counting_tests.rs`).
@@ -39,8 +39,6 @@ lock("Cutoff", {}, (ask) => {
   // A stop moved away or taken off is no entry: the cutoff lets it go.
   if (ask.kind !== "entry" && ask.kind !== "reprice") return;
   const say = (why) => (onlyWarn ? { warn: why } : { refuse: why });
-  // Times compare as text, so "9:30" would come after "12:00".
-  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(from)) return say(`From must be a time like 12:00, not ${from}`);
   if (ask.day.unknown) return say(`the day is not known: ${ask.day.unknown}`);
   const closes = ask.day.closes;
   if (closes.unknown) return say(`the closes are not known: ${closes.unknown}`);
@@ -57,7 +55,7 @@ lock("Cutoff", {}, (ask) => {
   if (lost(first)) why.push(`the last position lost ${points(-first.positionResult)} pts`);
   return say(`from ${from} ${why.join(" and ")} - no entries until tomorrow`);
 });
-const from = input.string("From", "12:00");
+const from = input.time("From", "12:00");
 const whenDown = input.bool("While the day is down", true);
 const whenLastLost = input.bool("While the last position lost", true);
 const onlyWarn = input.bool("Only warn", false);
@@ -855,20 +853,23 @@ fn the_script_is_stricter_past_200_closes_and_switched_on_late() {
     }
 }
 
-/// The trading lock refuses such a setting; a script's text input takes any
-/// words, so the script has to check them itself.
+/// As the trading lock refuses such a setting. The time set before stays.
 #[test]
-fn a_time_that_is_none_is_taken_and_then_refuses_every_entry() {
+fn a_time_that_is_none_is_refused_when_it_is_set() {
     let _healthy = healthy();
     let mut app = App::open(false, BOTH, HOME_ZONE);
-    for (from, refuses) in [("noon", true), ("9:30", true), ("09:30", false)] {
+    app.trade(&[(0, -100)]);
+    app.at(0, 11, 59);
+    for from in ["noon", "9:30", "25:00", "12:00 "] {
         let input = json!({ "script": FILE_NAME, "values": {
             "From": { "type": "str", "value": from },
         }});
-        (app.host.invoke("trade.lock.script.inputs.set", &input)).expect("any text");
-        app.at(0, 9, 0);
-        let told = app.probe();
-        assert_eq!(told.refused, refuses, "{from}");
-        assert_eq!(told.said.contains("must be a time"), refuses, "{told:?}");
+        let refused = app.host.invoke("trade.lock.script.inputs.set", &input);
+        let why = format!("{:?}", refused.expect_err(from));
+        let form = "a time of day from 00:00 to 23:59, such as 09:30";
+        assert!(why.contains(form), "{from}: {why}");
+        assert!(!app.probe().refused, "{from}");
     }
+    app.at(0, 12, 0);
+    assert!(app.probe().refused, "12:00 stands");
 }

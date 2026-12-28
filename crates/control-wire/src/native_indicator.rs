@@ -124,6 +124,11 @@ impl Value {
             {
                 InputValue::Str(v.clone())
             }
+            (Self::Str(v), InputSpec::Time { .. })
+                if spec.takes_type_of(&InputValue::Str(v.clone())) =>
+            {
+                InputValue::Str(v.clone())
+            }
             (Self::Source(v), InputSpec::Source { .. }) => InputValue::Source(
                 SourceId::ALL
                     .into_iter()
@@ -171,6 +176,7 @@ pub fn accepted(spec: &InputSpec) -> String {
             "a text of at most 256 bytes".to_owned()
         }
         InputSpec::Str { options, .. } => listed(options),
+        InputSpec::Time { .. } => "a time of day from 00:00 to 23:59, such as 09:30".to_owned(),
         InputSpec::Source { .. } => listed(&SourceId::ALL.map(|source| source.as_str())),
     };
     let default = serde_json::to_string(&Value::from_input(&spec.default_value()));

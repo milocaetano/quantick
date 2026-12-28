@@ -1093,6 +1093,11 @@ fn a_lock_that_does_not_load_says_why() {
             "alert() is not for a lock",
         ),
         (
+            "lock('x', {}, () => {}); input.time('From', '9:30');",
+            "JS_THROWN",
+            "the default must be a time of day from \"00:00\" to \"23:59\"",
+        ),
+        (
             "lock('x', {}, () => {}); input.source('s', 'close');",
             "JS_THROWN",
             "input.source() is not for a lock",

@@ -165,7 +165,7 @@ fn the_api_lists_the_kinds_then_answers_one() {
         ("indicator", "script.save", "declare const close"),
         ("alarm", "script.enable", "declare function alert"),
         ("strategy", "script.enable", "declare const position"),
-        ("lock", "trade.lock.script.watch", "declare function lock"),
+        ("lock", "trade.lock.script.count", "declare function lock"),
     ];
     for (kind, next, name) in calls {
         let one = ask(json!({ "kind": kind }));

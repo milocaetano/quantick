@@ -478,6 +478,9 @@ const input = Object.freeze({
     __input("float", title, defval, options, (value) => typeof value === "number" && Number.isFinite(value), "a finite number"),
   bool: (title, defval, options) => __input("bool", title, defval, options, (value) => typeof value === "boolean", "true or false"),
   string: (title, defval, options) => __input("string", title, defval, options, (value) => typeof value === "string", "a string"),
+  // The form `InputSpec::Time` takes: "9:30" would come after "12:00".
+  time: (title, defval, options) =>
+    __input("time", title, defval, options, (value) => typeof value === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value), 'a time of day from "00:00" to "23:59", such as "09:30"'),
   source: (title, defval) => {
     __barsOnly("input.source()");
     return __source(__input("source", title, defval, undefined, (value) => __SOURCES.includes(value), "one of " + __SOURCES.join(", ")));

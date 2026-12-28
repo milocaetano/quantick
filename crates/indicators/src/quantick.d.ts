@@ -41,6 +41,12 @@ declare const input: {
   float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
   bool(title: string, defval: boolean): boolean;
   string(title: string, defval: string): string;
+  /**
+   * A time of day, always `"HH:MM"`, such as `"09:30"`; any other text, `"9:30"`
+   * too, is refused when it is set. It compares as text, in a lock with
+   * `ask.clock`.
+   */
+  time(title: string, defval: string): string;
   /** The series the trader picks; `defval` names it. Not in a lock, which has none. */
   source(title: string, defval: SourceName): Series;
   /** Returns the colour as `"#RRGGBBAA"`. */
@@ -514,7 +520,11 @@ type DayClose = {
   readonly result: Decimal;
   /** The day's result right after it. */
   readonly dayResult: Decimal;
-  /** What the last position closed had made by then, all its parts together. */
+  /**
+   * What the position this close was of had made by then: all its closed parts
+   * together. A part closed at a loss reads as a loss while the rest of the
+   * position is still open.
+   */
   readonly positionResult: Decimal;
 };
 
