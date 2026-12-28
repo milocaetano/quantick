@@ -567,7 +567,10 @@ fn alert_removal_contract_is_irreversible_and_separately_granted() {
     assert!(!effect.constraints.durable_requires_reversible);
     for operation in schema::OPERATIONS {
         let descriptor = schema::descriptor(operation);
-        let removal = matches!(*operation, schema::DELETE | schema::CLEAR_HISTORY);
+        let removal = matches!(
+            *operation,
+            schema::DELETE | schema::DELETE_MANY | schema::CLEAR_HISTORY
+        );
         assert_eq!(
             descriptor.effect.as_str() == authority::ALERT_DELETE_EFFECT_ID,
             removal
@@ -657,7 +660,11 @@ fn each_alert_command_invokes_the_call_its_id_names() {
     ]
     .into_iter()
     .chain(revised(2))
-    .chain([AlertCommand::ClearHistory]);
+    .chain([
+        AlertCommand::Create(read_spec(draft()).unwrap()),
+        AlertCommand::DeleteMany(vec![(AlertId(2), 1)]),
+        AlertCommand::ClearHistory,
+    ]);
     for (at, command) in commands.enumerate() {
         let call = invoke(command);
         let action = client.actions.lookup(call.id, call.version).unwrap();
@@ -668,7 +675,7 @@ fn each_alert_command_invokes_the_call_its_id_names() {
         assert_eq!(event.payload["operation"], call.id, "{at}");
         assert_eq!(event.actor.as_ref().unwrap().kind, ActorKind::HumanUi);
     }
-    assert_eq!(client.access.borrow().events.len(), 7);
+    assert_eq!(client.access.borrow().events.len(), 9);
     assert!(
         host.runtime.views().unwrap().is_empty(),
         "the delete removed it"

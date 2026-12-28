@@ -120,7 +120,9 @@ fn paint_window(
     }
     intents.extend(actions);
     if !open {
-        intents.push(Intent::Close);
+        intents.push(Intent::CloseEditor {
+            keep_draft: env.alert_error.is_some(),
+        });
     }
 }
 

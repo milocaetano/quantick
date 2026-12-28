@@ -112,7 +112,10 @@ fn delete_and_save_ask_the_host_and_wait() {
         panic!("a submit on a saved draft edits it: {edit:?}");
     };
     assert_eq!(edit.id, quantick_control_wire::alerts::EDIT);
-    assert_eq!(edit.input["expected_revision"], 3, "at the draft's revision");
+    assert_eq!(
+        edit.input["expected_revision"], 3,
+        "at the draft's revision"
+    );
     assert_eq!(edit.input["spec"]["id"], 7);
     let pause = AlertCommand::Pause {
         id: AlertId(7),
@@ -224,12 +227,11 @@ fn editing_a_saved_alert_restores_its_custom_expiry() {
             spec: Box::new(spec),
             revision: 5,
             context: None,
-            delete: true,
         },
     );
     let draft = state.draft().unwrap();
     assert_eq!((draft.revision, draft.expiration_choice), (Some(5), 4));
-    assert!(draft.confirming_delete);
+    assert!(!draft.confirming_delete);
     assert_eq!(draft.context.display_offset_minutes, -180);
 }
 
@@ -282,7 +284,6 @@ fn a_custom_expiry_index_round_trips_through_a_saved_alert() {
             spec: Box::new(custom.spec.clone()),
             revision: 1,
             context: Some(Box::new(context())),
-            delete: false,
         },
     );
     let reopened = reopened.draft().unwrap();
@@ -345,4 +346,77 @@ fn added_and_retargeted_conditions_compare_against_the_chart_price() {
         ]
     );
     assert_eq!(targets, [TargetRef::Value(100.0), TargetRef::Value(100.0)]);
+}
+
+#[test]
+fn closing_the_editor_drops_the_draft_unless_storage_keeps_it() {
+    for (keep_draft, open) in [(false, true), (true, false)] {
+        let mut state = opened_draft();
+        Model::update(&mut state, Intent::CloseEditor { keep_draft });
+        assert_eq!(state.draft().is_some(), keep_draft, "{keep_draft}");
+        assert_eq!(state.is_open(), open, "{keep_draft}");
+    }
+}
+
+#[test]
+fn the_list_filters_by_the_chart_symbol_and_the_search() {
+    let mut book = AlertBook::default();
+    let mut spec = opened_draft().draft().unwrap().spec.clone();
+    for (name, symbol) in [("one", "TEST"), ("two", "OTHER"), ("three", "TEST")] {
+        spec.name = name.into();
+        spec.market.symbol = symbol.into();
+        book.command(AlertCommand::Create(spec.clone()), 0).unwrap();
+    }
+    let mut state = State::default();
+    let names = |state: &State, symbol| -> Vec<String> {
+        let listed = state.listed(book.views().unwrap(), symbol);
+        listed.into_iter().map(|view| view.spec.name).collect()
+    };
+    assert_eq!(names(&state, Some("TEST")), ["one", "two", "three"]);
+    Model::update(&mut state, Intent::CurrentAsset(true));
+    assert_eq!(names(&state, Some("TEST")), ["one", "three"]);
+    assert!(names(&state, None).is_empty(), "no chart, no current asset");
+    Model::update(&mut state, Intent::Search("thr".into()));
+    Model::update(&mut state, Intent::NewestFirst(true));
+    assert_eq!(names(&state, Some("TEST")), ["three"]);
+}
+
+#[test]
+fn a_removal_runs_only_after_its_confirmation() {
+    let (one, two) = ((AlertId(1), 2), (AlertId(3), 1));
+    let single = AlertCommand::Delete {
+        id: one.0,
+        expected_revision: one.1,
+    };
+    let many = AlertCommand::DeleteMany(vec![one, two]);
+    for (removal, command) in [
+        (Removal::Row(one.0, one.1), single),
+        (Removal::Listed(vec![one, two]), many.clone()),
+        (Removal::All(vec![one, two]), many),
+    ] {
+        let mut state = State::default();
+        Model::update(
+            &mut state,
+            Intent::Fixture {
+                subview: None,
+                history: false,
+            },
+        );
+        for keep in [
+            Intent::KeepRemoval,
+            Intent::Escape,
+            Intent::Search("a".into()),
+        ] {
+            let asked = Model::update(&mut state, Intent::AskRemoval(removal.clone()));
+            assert_eq!(asked.invoke, None, "{removal:?}");
+            Model::update(&mut state, keep);
+            let effects = Model::update(&mut state, Intent::ConfirmRemoval);
+            assert_eq!(effects.invoke, None, "{removal:?}");
+            assert!(state.is_open(), "{removal:?}");
+        }
+        Model::update(&mut state, Intent::AskRemoval(removal.clone()));
+        let effects = Model::update(&mut state, Intent::ConfirmRemoval);
+        assert_eq!(effects.invoke, Some(invoke(command)), "{removal:?}");
+        assert_eq!(state.removal(), None, "{removal:?}");
+    }
 }

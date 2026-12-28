@@ -1,6 +1,7 @@
 use super::*;
 use egui_phosphor::regular as icons;
-use quantick_alerts::{AlertCommand, AlertId, AlertStatus, MAX_HISTORY};
+use quantick_alerts::{AlertCommand, AlertId, AlertStatus, AlertView, MAX_HISTORY};
+use quantick_ui_model::alerts::Removal;
 
 pub(super) fn draw_manager(
     ui: &mut egui::Ui,
@@ -43,6 +44,19 @@ pub(super) fn draw_manager(
     if ui.checkbox(&mut newest_first, "Newest first").changed() {
         intents.push(Intent::NewestFirst(newest_first));
     }
+    if !state.history() {
+        ui.horizontal_wrapped(|ui| {
+            let mut current = state.current_asset();
+            ui.selectable_value(&mut current, false, "All assets");
+            let chip = ui.selectable_value(&mut current, true, "Current asset");
+            if let Some(context) = context {
+                chip.on_hover_text(&context.market.symbol);
+            }
+            if current != state.current_asset() {
+                intents.push(Intent::CurrentAsset(current));
+            }
+        });
+    }
     ui.separator();
     let body_height = (ui.ctx().content_rect().height() - 180.0).max(40.0);
     egui::ScrollArea::vertical()
@@ -67,23 +81,20 @@ fn draw_rows(
     context: Option<&Context>,
     intents: &mut Vec<Intent>,
 ) {
-    let Ok(mut views) = book.views() else {
+    let Ok(views) = book.views() else {
         error(ui, "Alert definitions are unavailable.");
         return;
     };
     let total = views.len();
-    let needle = state.search().to_lowercase();
-    views.retain(|view| {
-        let spec = &view.spec;
-        spec.name.to_lowercase().contains(&needle)
-            || spec.market.symbol.to_lowercase().contains(&needle)
-    });
-    if state.newest_first() {
-        views.reverse();
+    let all = named(&views);
+    let views = state.listed(views, context.map(|c| c.market.symbol.as_str()));
+    if total > 0 {
+        draw_bulk_removal(ui, state, named(&views), all, intents);
     }
     if views.is_empty() {
         ui.label(match total {
             0 => "No alerts. Create one for a price or drawing.",
+            _ if state.current_asset() => "No alerts for the current asset match.",
             _ => "No alerts match the search.",
         });
     }
@@ -94,25 +105,71 @@ fn draw_rows(
                 super::editor::market_label(ui, &view.spec.market);
                 ui.label(super::editor::summary(&view.spec, context));
                 ui.label(view.status.label());
+                let removal = Removal::Row(view.spec.id, view.revision);
+                if state.removal() == Some(&removal) {
+                    confirm(ui, "Delete this alert? History is kept.", intents);
+                    return;
+                }
                 ui.horizontal_wrapped(|ui| {
                     if let Some(command) =
                         status_action(ui, view.status, view.spec.id, view.revision)
                     {
                         intents.push(Intent::Command(Box::new(command)));
                     }
-                    let edit = action(ui, icons::PENCIL_SIMPLE, "Edit").clicked();
-                    let delete = action(ui, icons::TRASH, "Delete").clicked();
-                    if edit || delete {
+                    if action(ui, icons::PENCIL_SIMPLE, "Edit").clicked() {
                         intents.push(Intent::EditExisting {
                             spec: Box::new(view.spec.clone()),
                             revision: view.revision,
                             context: context.cloned().map(Box::new),
-                            delete,
                         });
+                    }
+                    if action(ui, icons::TRASH, "Delete").clicked() {
+                        intents.push(Intent::AskRemoval(removal.clone()));
                     }
                 });
             });
         });
+    }
+}
+fn named(views: &[AlertView]) -> Vec<(AlertId, u64)> {
+    (views.iter())
+        .map(|view| (view.spec.id, view.revision))
+        .collect()
+}
+/// Remove listed and Remove all, each asked inline before it runs. A question
+/// whose alerts have changed since it was asked is no longer shown.
+fn draw_bulk_removal(
+    ui: &mut egui::Ui,
+    state: &State,
+    listed: Vec<(AlertId, u64)>,
+    all: Vec<(AlertId, u64)>,
+    intents: &mut Vec<Intent>,
+) {
+    let (count, total) = (listed.len(), all.len());
+    let (listed, all) = (Removal::Listed(listed), Removal::All(all));
+    if state.removal() == Some(&listed) && count > 0 {
+        let question = format!("Delete {count} listed alerts? History is kept.");
+        confirm(ui, &question, intents);
+    } else if state.removal() == Some(&all) {
+        let question = format!("Delete all {total} alerts? History is kept.");
+        confirm(ui, &question, intents);
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            let remove = egui::Button::new(format!("{} Remove listed", icons::TRASH));
+            if ui.add_enabled(count > 0, remove).clicked() {
+                intents.push(Intent::AskRemoval(listed));
+            }
+            if action(ui, icons::TRASH, "Remove all").clicked() {
+                intents.push(Intent::AskRemoval(all));
+            }
+        });
+    }
+}
+fn confirm(ui: &mut egui::Ui, question: &str, intents: &mut Vec<Intent>) {
+    match crate::widgets::confirm_row(ui, question, "Delete", "") {
+        Some(true) => intents.push(Intent::ConfirmRemoval),
+        Some(false) => intents.push(Intent::KeepRemoval),
+        None => {}
     }
 }
 fn draw_history(ui: &mut egui::Ui, state: &State, book: &AlertBook) {
