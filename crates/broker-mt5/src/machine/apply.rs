@@ -1041,8 +1041,9 @@ impl BrokerCore {
         if whole && deal.entry == "in" && deal.order == deal.position_id {
             self.recon.proof.opens();
         }
-        let own = is_own_close || (order.is_some() && !self.ids.adopted.contains(&deal.order));
-        self.prove(signed(side, quantity), deal.order, own);
+        // Sent from here or listed before: not one that a hand opens with now.
+        let known = order.is_some_and(|id| self.ids.left.contains_key(&id));
+        self.prove(signed(side, quantity), deal.order, is_own_close || known);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }
