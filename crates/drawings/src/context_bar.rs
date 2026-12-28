@@ -379,7 +379,9 @@ pub fn button(slot: Slot, facts: &BarFacts) -> Option<BarButton> {
             let hover = match count {
                 0 => Cow::Borrowed("Create alert"),
                 1 => Cow::Borrowed("1 alert on this drawing - click to edit"),
-                _ => Cow::Owned(format!("{count} alerts on this drawing - click to edit")),
+                _ => Cow::Owned(format!(
+                    "{count} alerts on this drawing - click to list them"
+                )),
             };
             BarButton {
                 hover,

@@ -384,10 +384,10 @@ fn a_delete_takes_only_the_alerts_of_drawings_no_pane_holds() {
     assert_eq!(orphaned(&mut host, &alerts, &deleted[1..]), []);
     assert_eq!(
         removed_note(1),
-        "1 alert removed with the drawing; Undo does not restore it."
+        "1 alert removed by the delete; Undo does not restore it."
     );
     assert_eq!(
         removed_note(2),
-        "2 alerts removed with the drawing; Undo does not restore them."
+        "2 alerts removed by the delete; Undo does not restore them."
     );
 }

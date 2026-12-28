@@ -511,7 +511,7 @@ fn the_alarm_clock_is_offered_to_alert_targets_and_lit_by_their_alerts() {
     for (count, lit, hover) in [
         (0, false, "Create alert"),
         (1, true, "1 alert on this drawing - click to edit"),
-        (2, true, "2 alerts on this drawing - click to edit"),
+        (2, true, "2 alerts on this drawing - click to list them"),
     ] {
         bar.alarms = Some(count);
         let shown = button(Slot::Alarm, &bar).expect("an alert target");

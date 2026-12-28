@@ -132,8 +132,8 @@ pub fn orphaned<H: RequestHost + ?Sized>(
 #[must_use]
 pub fn removed_note(count: usize) -> String {
     match count {
-        1 => "1 alert removed with the drawing; Undo does not restore it.".to_owned(),
-        _ => format!("{count} alerts removed with the drawing; Undo does not restore them."),
+        1 => "1 alert removed by the delete; Undo does not restore it.".to_owned(),
+        _ => format!("{count} alerts removed by the delete; Undo does not restore them."),
     }
 }
 
