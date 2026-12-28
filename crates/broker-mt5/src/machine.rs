@@ -274,8 +274,10 @@ pub struct BrokerCore {
     close_tickets: BTreeSet<u64>,
     /// An exit not finished yet ([`exit`]).
     exit: Option<exit::WaitingExit>,
-    /// The last close of one, not answered yet ([`unlisted`]).
-    last_close: Option<unlisted::LastClose>,
+    /// An exit that was refused or not sent, and not acknowledged ([`unlisted`]).
+    unsent: Option<Mismatch>,
+    /// The last exit pressed was a flatten.
+    flattens: bool,
     loose: exit::Loose,
     /// Closes sent and not settled, by request ([`unclear`]).
     closes: BTreeMap<u64, unclear::SentClose>,
@@ -469,7 +471,8 @@ impl BrokerCore {
             closing: BTreeMap::new(),
             close_tickets: BTreeSet::new(),
             exit: None,
-            last_close: None,
+            unsent: None,
+            flattens: false,
             loose: exit::Loose::default(),
             closes: BTreeMap::new(),
             nameless: false,
@@ -813,10 +816,7 @@ impl BrokerCore {
             }
             return events;
         }
-        let mut exit =
-            exit::WaitingExit::pressed_at(self.silence.clock, Decimal::ZERO, self.reach());
-        exit.orders = true;
-        self.send_last(exit, |core| core.close_whatever_is_open(None))
+        self.close_whatever_is_open(None)
     }
 
     /// Latch the kill switch here at once and ask the bridge to latch its own. The bridge
@@ -914,7 +914,6 @@ impl BrokerCore {
         self.stops_pending = false;
         self.closing.clear();
         self.close_tickets.clear();
-        self.last_close = None;
         self.forget_unsettled();
         self.deals = DealCursor::default();
         self.has_state = false;
@@ -1241,7 +1240,9 @@ impl BrokerCore {
     pub fn reconcile_report(&self) -> ReconcileReport {
         let doubted = self.in_doubt().chain(&self.recon.unreconciled);
         ReconcileReport {
-            mismatches: doubted.cloned().chain(self.told_exit()).collect(),
+            mismatches: (doubted.chain(&self.unsent).cloned())
+                .chain(self.told_exit())
+                .collect(),
             acked: self.recon.acked.clone(),
             account_unread: self.account_unread(),
             paused: self.recon.paused,
@@ -1265,7 +1266,7 @@ impl BrokerCore {
             self.recon.proof.accept(self.shown_net());
         }
         if fresh.iter().any(Mismatch::is_exit) {
-            self.give_up_exit();
+            self.ack_exits();
         }
         self.recon.acked.extend(fresh);
         self.recon.acked.retain(|mismatch| !mismatch.is_exit());

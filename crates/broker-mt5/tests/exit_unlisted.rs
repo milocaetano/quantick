@@ -127,7 +127,7 @@ impl Desk {
         said.iter().filter(|said| *said == what).count()
     }
 
-    /// The Trading panel shows the wait, to be acknowledged.
+    /// The Trading panel shows it, to be acknowledged.
     fn shown(&self) -> bool {
         self.venue.reconcile().unacked().any(|m| m.is_exit())
     }
@@ -218,23 +218,83 @@ fn never_more_is_closed_than_was_open_nor_another_position() {
 /// takes nothing from what the flatten is still to close.
 #[test]
 fn a_deal_the_list_was_ahead_of_leaves_the_flatten_what_is_open() {
-    for refused in [false, true] {
-        let mut desk = Desk::new(!refused);
-        desk.read(&long(1));
-        desk.finds_nothing = refused;
-        desk.flatten(true);
-        if !refused {
-            desk.read(&long(0));
+    let mut desk = Desk::new(true);
+    desk.read(&long(1));
+    desk.flatten(true);
+    desk.read(&long(0));
+    for _ in 0..2 {
+        desk.read(&long(0).deal(sold(910, 1)));
+        assert!(desk.venue.exit_waits());
+    }
+    desk.read(&long(1));
+    assert_eq!(desk.closed(), [(77, "1")]);
+}
+
+/// While the list is wrong his own limit fills, and he buys 1 at the terminal:
+/// what the limit left goes, what he bought since stays, and that is said.
+#[test]
+fn what_an_own_order_fills_counts_and_what_a_hand_adds_does_not() {
+    let sells = |quantity| order(501, "sell", "limit", quantity, 125_000, MAGIC);
+    let target = |kind, quantity| deal(910, 501, 77, "sell", kind, "expert", quantity, 125_000);
+    let bought = deal(911, 911, 77, "buy", "in", "client", 1, 124_000);
+    let mut desk = Desk::new(false);
+    desk.read(&long(2).order(sells(1)));
+    desk.flatten(true);
+    desk.read(&long(0));
+    desk.read(&long(0).deal(target("out", 1)).deal(bought));
+    desk.read(&long(0));
+    desk.read(&long(2));
+    assert_eq!(desk.closed(), [(77, "1")]);
+    assert_eq!(desk.told(&VenueNotice::ExitCut { sent: dec(1) }), 1);
+    assert!(desk.shown(), "it stands in the panel");
+
+    // Its limit turns the position before the cancel arrives: that goes too.
+    let mut desk = Desk::new(false);
+    desk.read(&long(2).order(sells(3)));
+    desk.flatten(true);
+    desk.read(&long(0));
+    desk.read(&long(0).deal(target("inout", 3)));
+    desk.read(&long(0));
+    desk.read(&holding(501, -1));
+    assert_eq!(desk.closed(), [(501, "1")]);
+}
+
+/// A close goes out once a press. Refused, it stands in the panel, whatever is
+/// said next, until he presses again or acknowledges it.
+#[test]
+fn a_refused_close_stands_in_the_panel_and_is_not_sent_again() {
+    for (cancels, again) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut desk = Desk::new(false);
+        let press = |desk: &mut Desk| {
+            if cancels {
+                return desk.flatten(false);
+            }
+            let events = desk.venue.close(CloseAmount::All);
+            desk.said.extend(events);
+            desk.answer();
+        };
+        desk.finds_nothing = true;
+        press(&mut desk);
+        for back in [0, 2, 2] {
+            desk.read(&long(back));
         }
+        assert_eq!(desk.closed(), [(77, "2")]);
+        assert!(desk.refused() && !desk.venue.exit_waits());
+        assert_eq!(desk.venue.entry_block(), Some(UNRECONCILED));
+        let report = desk.venue.reconcile();
+        let line = report.unacked().next().unwrap().to_string();
+        assert!(line.contains("nothing to close"), "{line}");
+        assert!(line.contains("press again"), "{line}");
+        assert_eq!(line.contains("may have no stop now"), cancels, "{line}");
         desk.finds_nothing = false;
-        desk.closes.clear();
-        for _ in 0..2 {
-            desk.read(&long(0).deal(sold(910, 1)));
-            assert!(desk.venue.exit_waits(), "refused {refused}");
+        if again {
+            press(&mut desk);
+        } else {
+            desk.accept();
         }
-        desk.read(&long(1));
-        desk.read(&long(1));
-        assert_eq!(desk.closed(), [(77, "1")], "refused {refused}");
+        assert!(!desk.shown());
+        desk.read(&long(2));
+        assert_eq!(desk.closes.len(), 1 + usize::from(again));
     }
 }
 
@@ -295,41 +355,6 @@ fn a_waiting_close_takes_no_position_opened_later() {
     assert_eq!(desk.told(&VenueNotice::ExitDropped), 1);
 }
 
-/// The bridge found no position, as it turned meanwhile. Pressed again before
-/// the next read, the flatten is still for the one he saw.
-#[test]
-fn a_second_press_after_a_refused_close_takes_no_other_position() {
-    for by_hand in [true, false] {
-        let mut desk = Desk::new(false);
-        desk.finds_nothing = true;
-        desk.flatten(by_hand);
-        desk.flatten(by_hand);
-        desk.finds_nothing = false;
-        desk.closes.clear();
-        desk.read(&holding(88, -1).deal(deal(910, 88, 77, "sell", "inout", "client", 3, 124_000)));
-        desk.read(&holding(88, -1));
-        assert!(desk.closes.is_empty(), "{:?}", desk.closed());
-        assert!(!desk.venue.exit_waits());
-        assert_eq!(desk.told(&VenueNotice::ExitDropped), 1);
-    }
-}
-
-/// 2 were open at the press; 1 was added since and 1 taken off. Only what is
-/// left of the 2 goes, and that the rest stays is said.
-#[test]
-fn a_flatten_that_leaves_what_was_added_says_so() {
-    let mut desk = Desk::new(false);
-    desk.finds_nothing = true;
-    desk.flatten(true);
-    desk.finds_nothing = false;
-    desk.closes.clear();
-    let bought = deal(911, 911, 77, "buy", "in", "client", 1, 124_000);
-    desk.read(&long(2).deal(bought).deal(sold(912, 1)));
-    desk.read(&long(2));
-    assert_eq!(desk.closed(), [(77, "1")]);
-    assert_eq!(desk.told(&VenueNotice::ExitCut { sent: dec(1) }), 1);
-}
-
 /// What was open at the press is taken off, but he added to it meanwhile: the
 /// rest is not closed, and that is said.
 #[test]
@@ -388,46 +413,6 @@ fn pressed_while_nothing_is_listed_it_waits_too() {
     }
     desk.read(&long(2));
     assert_eq!(desk.closed(), [(77, "2")]);
-}
-
-/// The list was right when the close went out, and wrong as the bridge looked.
-#[test]
-fn a_close_the_bridge_found_no_position_for_goes_out_again() {
-    for (stop, really_closed) in [(false, false), (false, true), (true, false), (true, true)] {
-        let mut desk = Desk::new(stop);
-        desk.finds_nothing = true;
-        desk.flatten(true);
-        if stop {
-            desk.read(&long(2));
-        }
-        assert_eq!(desk.closed(), [(77, "2")]);
-        assert!(desk.venue.exit_waits() && !desk.refused());
-        desk.finds_nothing = false;
-        if really_closed {
-            desk.read(&long(0).deal(sold(910, 2)));
-            desk.read(&long(0));
-            assert!(!desk.venue.exit_waits());
-            assert_eq!(desk.closes.len(), 1);
-        } else {
-            desk.read(&long(0));
-            desk.read(&long(3));
-            assert_eq!(desk.closed(), [(77, "2"), (77, "2")]);
-        }
-    }
-}
-
-/// Said to be closed while it is listed, time after time: not asked without end.
-#[test]
-fn a_listed_position_the_bridge_never_finds_ends_in_a_refusal() {
-    let mut desk = Desk::new(false);
-    desk.finds_nothing = true;
-    desk.flatten(true);
-    for _ in 0..4 {
-        desk.read(&long(2));
-    }
-    assert_eq!(desk.closes.len(), 3);
-    assert!(desk.refused() && !desk.venue.exit_waits());
-    assert_eq!(desk.told(&UNLISTED), 0);
 }
 
 /// Told, he buys at the terminal before the next read: that is not what he pressed for.
@@ -569,42 +554,6 @@ fn an_accepted_difference_ends_a_wait_the_trader_was_told_of() {
         }
         desk.read(&long(2));
         assert_eq!(desk.closed().len(), usize::from(!told));
-    }
-}
-
-/// The close found nothing and goes out again. Pressed once more meanwhile, the
-/// flatten takes only what was open at that press: not what he adds since, nor
-/// the other side.
-#[test]
-fn a_press_while_a_close_goes_out_again_takes_nothing_opened_since() {
-    for turned in [false, true] {
-        let mut desk = Desk::new(false);
-        desk.finds_nothing = true;
-        desk.flatten(false);
-        desk.finds_nothing = false;
-        desk.closes.clear();
-        desk.read(&long(2));
-        desk.flatten(false);
-        assert_eq!(desk.closed(), [(77, "2")], "turned {turned}");
-        let resent = deal(910, 900, 77, "sell", "out", "expert", 2, 124_000);
-        let (opened, listed) = if turned {
-            (
-                deal(911, 88, 88, "sell", "in", "client", 1, 124_000),
-                holding(88, -1),
-            )
-        } else {
-            (
-                deal(911, 88, 88, "buy", "in", "client", 1, 124_000),
-                holding(88, 1),
-            )
-        };
-        desk.read(&listed.deal(resent).deal(opened));
-        for _ in 0..3 {
-            desk.read(&holding(88, if turned { -1 } else { 1 }));
-        }
-        assert_eq!(desk.closes.len(), 1, "turned {turned}: {:?}", desk.closed());
-        assert!(!desk.venue.exit_waits(), "turned {turned}");
-        assert_eq!(desk.told(&VenueNotice::ExitDropped), 1, "turned {turned}");
     }
 }
 

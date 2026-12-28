@@ -352,10 +352,13 @@ impl BrokerCore {
                 }
                 events.push(VenueEvent::Rejected(refusal));
             }
-            Pending::Close { .. } => match self.close_found_nothing(number, reply) {
-                Some(said) => events.extend(said),
-                None => events.push(VenueEvent::Rejected(refusal)),
-            },
+            Pending::Close { of, .. } => {
+                if !unsure {
+                    let symbol = of.map_or_else(|| self.config.symbol.clone(), |of| of.2);
+                    self.keep_unsent(symbol, refusal.to_string(), self.flattens);
+                }
+                events.push(VenueEvent::Rejected(refusal));
+            }
             Pending::Cancel { .. } => {
                 events.push(VenueEvent::Rejected(refusal));
             }
@@ -1038,7 +1041,8 @@ impl BrokerCore {
         if whole && deal.entry == "in" && deal.order == deal.position_id {
             self.recon.proof.opens();
         }
-        self.prove(side, quantity, deal.order);
+        let own = is_own_close || (order.is_some() && !self.ids.adopted.contains(&deal.order));
+        self.prove(signed(side, quantity), deal.order, own);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }

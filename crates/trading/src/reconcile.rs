@@ -111,6 +111,9 @@ pub enum MismatchKind {
     /// An exit waits for a position the broker does not list and no fill shows
     /// closed. An ack ends it unsent. If it `cancels`, resting orders went first.
     ExitUnlisted { cancels: bool },
+    /// An exit was refused, or its wait ended without sending it: `said` tells
+    /// which. If it `cancels`, resting orders went first.
+    ExitUnsent { said: String, cancels: bool },
 }
 
 impl Mismatch {
@@ -125,6 +128,7 @@ impl Mismatch {
             MismatchKind::ExposureElsewhere(_) => 5,
             MismatchKind::OrderInDoubt { .. } => 6,
             MismatchKind::ExitUnlisted { .. } => 7,
+            MismatchKind::ExitUnsent { .. } => 8,
         };
         MismatchKey(self.symbol.clone(), rank, self.ticket)
     }
@@ -135,10 +139,13 @@ impl Mismatch {
         matches!(self.kind, MismatchKind::OrderInDoubt { .. })
     }
 
-    /// Whether it is a waiting exit that an ack ends.
+    /// Whether it is an exit not carried out: an ack ends one that waits.
     #[must_use]
     pub fn is_exit(&self) -> bool {
-        matches!(self.kind, MismatchKind::ExitUnlisted { .. })
+        matches!(
+            self.kind,
+            MismatchKind::ExitUnlisted { .. } | MismatchKind::ExitUnsent { .. }
+        )
     }
 
     /// What acking it moves the deal-booked net by: the broker's less the book's.
@@ -185,6 +192,17 @@ impl std::fmt::Display for Mismatch {
             K::ExitUnlisted { cancels } => {
                 let waits = VenueNotice::ExitUnlisted { cancels: *cancels };
                 return write!(f, "{waits}; acknowledging ends the wait, the exit unsent");
+            }
+            K::ExitUnsent { said, cancels } => {
+                let stop = if *cancels {
+                    "; the orders resting there were cancelled first, so the position may have no stop now"
+                } else {
+                    ""
+                };
+                return write!(
+                    f,
+                    "last exit on {s}: {said}{stop}; no new order until you acknowledge this or press again"
+                );
             }
             K::ExposureElsewhere(e) => return write!(f, "own exposure on {s}: net {}", e.net),
         };

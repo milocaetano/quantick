@@ -1193,6 +1193,6 @@ fn journal_rows<'a>(lead: &str, acked: impl Iterator<Item = &'a Mismatch>) -> St
 }
 
 const DOUBT_ACKED: &str = "# order with no clear answer acknowledged, outcome not known here: ";
-const EXIT_ENDED: &str = "# a waiting exit ended unsent by the trader: ";
+const EXIT_ENDED: &str = "# exit not carried out, acknowledged: ";
 const ADJUSTED: &str =
     "# unattributed broker adjustment acknowledged, P&L unknown without a price, quantity only: ";

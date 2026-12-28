@@ -344,10 +344,12 @@ impl BrokerDesk {
         };
         let exit_waits = venue.is_some_and(BrokerVenue::exit_waits);
         let report = venue.map(BrokerVenue::reconcile);
-        let unlisted = (report.as_ref())
-            .and_then(|report| report.unacked().find(|m| m.is_exit()))
-            .map(ToString::to_string);
-        let waits_for = if unlisted.is_some() {
+        let exits: Vec<_> = (report.iter())
+            .flat_map(|report| report.unacked().filter(|m| m.is_exit()).cloned())
+            .collect();
+        let unlisted = |m: &Mismatch| matches!(m.kind, MismatchKind::ExitUnlisted { .. });
+        let unlisted = exits.iter().any(unlisted);
+        let waits_for = if unlisted {
             EXIT_UNLISTED
         } else {
             EXIT_WAITS_FOR
@@ -401,14 +403,14 @@ impl BrokerDesk {
                 let unread = r.account_unread.then(|| ACCOUNT_UNREAD.to_owned());
                 let own = |m: &&Mismatch| matches!(m.kind, MismatchKind::ExposureElsewhere(_));
                 let elsewhere = r.mismatches.iter().find(own).map(ToString::to_string);
-                let waits = exit_waits && unlisted.is_none();
+                let waits = exit_waits && !unlisted;
                 let exit = waits.then(|| format!("{EXIT_LEAD} {EXIT_WAITS_FOR}"));
                 let first = open.or(unread);
                 let rest = first.or(exit).or(elsewhere);
                 let unknown = unknown.then(|| POSITION_UNKNOWN.to_owned());
                 let lines: Vec<_> = (halt.into_iter())
                     .chain(unknown)
-                    .chain(unlisted)
+                    .chain(exits.iter().map(ToString::to_string))
                     .chain(rest)
                     .collect();
                 (!lines.is_empty()).then(|| (lines.join("; "), ack))
