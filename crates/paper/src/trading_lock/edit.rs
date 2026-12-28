@@ -132,6 +132,33 @@ impl Preset {
     }
 }
 
+/// The day in force as an edit of anything that judges its orders finds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EditDay {
+    /// `YYYY-MM-DD`; `None` until the host told a date in this run.
+    pub date: Option<String>,
+    /// Nothing traded or locked it yet and every account is known to be flat:
+    /// an edit is today's, and not only the next session date's.
+    pub takes_edits: bool,
+}
+
+impl super::LockHandle {
+    /// The day as an edit made now finds it.
+    #[must_use]
+    pub fn edit_day(&self) -> EditDay {
+        let lock = self.0.borrow();
+        let day = lock.day.as_ref().filter(|_| lock.dated);
+        let open = |day: &super::Today| {
+            // Before an account has a seat nobody told of a position held.
+            !lock.live.is_empty() && lock.quiet_now() && !day.kept.shut()
+        };
+        EditDay {
+            date: day.map(|day| day.kept.session_date().to_owned()),
+            takes_edits: day.is_some_and(open),
+        }
+    }
+}
+
 impl LockRules {
     /// Whether any of the rules is on, for any asset.
     #[must_use]
