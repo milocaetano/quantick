@@ -522,8 +522,9 @@ fn lock_checked(lock: &mut LockScript) -> CheckResult {
     let (mut answers, mut unchecked): (Vec<SampleAnswer>, Vec<String>) = Default::default();
     let mut faults: Vec<DraftDiagnostic> = Vec::new();
     let asked = samples.asked.len();
-    let mut standing = samples.asked.iter().filter(|sample| sample.standing);
-    let silent = standing.all(|sample| matches!(sample.answer, Ok(LockAnswer::Nothing)));
+    let mut standing = (samples.asked.iter().filter(|sample| sample.standing)).peekable();
+    let silent = standing.peek().is_some()
+        && standing.all(|sample| matches!(sample.answer, Ok(LockAnswer::Nothing)));
     for sample in samples.asked {
         let answer = match &sample.answer {
             Ok(answer) => told(answer),

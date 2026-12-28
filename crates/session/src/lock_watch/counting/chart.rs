@@ -209,6 +209,7 @@ impl ChartLocks {
     fn about(&self, day: &LockHandle) -> About {
         About {
             chart: self.number,
+            symbol: self.chart.borrow().symbol.clone(),
             day: day.clone(),
         }
     }

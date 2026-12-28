@@ -10,8 +10,8 @@
 //!   keep the locks an order asks from loading.
 //! - **At most once a second**, by the time the host tells, and a script runs
 //!   only when a fact it read changed ([`LockScript::stands`]).
-//! - **It is about one chart and one trading lock's day** ([`About`]), the last
-//!   looked at; another starts with nothing.
+//! - **It is about one chart, one market and one trading lock's day**
+//!   ([`About`]), the last looked at; another starts with nothing.
 //! - **No answer holds nothing**: a fault, or a job that is not done a second
 //!   later. A lock that ran out of time [`MAX_TIMEOUTS`] times in a row is not
 //!   asked again until it is changed.
@@ -30,16 +30,17 @@ use crate::lock_watch::{MAX_TIMEOUTS, NOT_ASKED, after};
 /// The least time between two looks, in milliseconds.
 const EVERY_MS: u64 = 1_000;
 
-/// A chart, by its number, and the day its simulator answers to.
+/// A chart, by its number and market, and the day its simulator answers to.
 #[derive(Clone)]
 pub(super) struct About {
     pub chart: u64,
+    pub symbol: String,
     pub day: LockHandle,
 }
 
 impl About {
     fn same(&self, other: &Self) -> bool {
-        self.chart == other.chart && self.day.same(&other.day)
+        self.chart == other.chart && self.symbol == other.symbol && self.day.same(&other.day)
     }
 }
 
@@ -122,9 +123,8 @@ impl Standing {
             .map(|kept| {
                 let asked = (kept.timeouts < MAX_TIMEOUTS).then_some(&kept.lock)?;
                 let (declaration, inputs) = asked.loaded.clone().ok()?;
-                // A fault says nothing of the facts, so it is asked again.
-                let last = kept.stood.clone().filter(|stood| stood.answer.is_ok());
-                Some((Arc::clone(&asked.source), declaration, inputs, last))
+                let source = Arc::clone(&asked.source);
+                Some((source, declaration, inputs, kept.stood.clone()))
             })
             .collect();
         if scripts.iter().all(Option::is_none) {

@@ -321,7 +321,12 @@ pub struct Stood {
 
 impl Stood {
     /// Whether a lock that read only what this one did reads the same in `ask`.
+    /// A fault that is not the script's own, such as no time, says nothing of it.
     fn stays(&self, ask: &Value) -> bool {
+        let own = |fault: &JsError| [super::JS_THROWN, JS_LOCK_ANSWER].contains(&fault.code);
+        if self.answer.as_ref().is_err_and(|fault| !own(fault)) {
+            return false;
+        }
         let read = self.read.as_ref();
         read.map_or(self.ask == *ask, |read| {
             read.iter().all(|name| self.ask.get(name) == ask.get(name))

@@ -82,6 +82,10 @@ impl Script for Lock {
             return match self.0["stands"].as_str() {
                 Some("late") => Err(ScriptFault::Late),
                 Some("stuck") => Err(ScriptFault::OutOfTime { measured: None }),
+                Some("throws") => Err(ScriptFault::Thrown {
+                    message: "boom".to_owned(),
+                    lines: Vec::new(),
+                }),
                 _ => Ok(json!({ "said": self.0["stands"], "read": ["day"] })),
             };
         }
@@ -762,13 +766,30 @@ fn an_answer_that_is_late_or_of_another_chart_holds_nothing() {
     desk.look(&here, 1_000);
     assert_eq!(desk.look(&here, 0), SHUT);
 
+    // Another market on the same chart.
+    let mut here = here;
+    here.account_mut().set_symbol("OTHER");
+    here.account_mut().on_trade(&print(0));
+    assert_eq!(desk.look(&here, 0), "");
+    desk.look(&here, 1_000);
+    assert_eq!(desk.look(&here, 0), SHUT);
+
     // Taken off, it holds nothing from the same tick on.
     desk.locks.stop("A", false).expect("saves");
     assert_eq!(desk.look(&here, 0), "");
 }
 
 #[test]
-fn a_lock_that_runs_out_of_time_is_asked_what_stands_no_more() {
+fn a_fault_without_an_order_is_not_asked_for_again_and_again() {
+    let from = LOOKS.with(Cell::get);
+    let mut thrown = Desk::new();
+    thrown.stand("A", json!("throws"));
+    let paper = thrown.chart(SessionSource::Live);
+    for _ in 0..8 {
+        assert_eq!(thrown.look(&paper, 1_000), "");
+    }
+    assert_eq!(LOOKS.with(Cell::get) - from, 1, "no fact changed");
+
     let from = LOOKS.with(Cell::get);
     let mut desk = Desk::new();
     desk.stand("A", json!("stuck"));
