@@ -31,6 +31,7 @@ toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+quantick-broker-mt5 = { path = "../broker-mt5" }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The order gate's properties: any sequence of orders and prints, one verdict.

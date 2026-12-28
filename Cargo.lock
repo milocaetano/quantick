@@ -3651,6 +3651,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "quantick-appearance",
+ "quantick-broker-mt5",
  "quantick-engine",
  "quantick-plugin-api",
  "quantick-sim",
