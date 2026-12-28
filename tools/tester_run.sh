@@ -10,7 +10,7 @@ rc=0
 for side in new old; do
   [ $side = new ] && cd "$GITHUB_WORKSPACE" || cd "$GITHUB_WORKSPACE/../base"
   export CARGO_TARGET_DIR=$PWD/target
-  cargo test -p quantick-broker-mt5 $T --no-run 2>&1 | grep -E "^(error|warning: unused)|-->|Executable|Finished|^ +\|" | head -60
+  cargo test -p quantick-broker-mt5 $T --no-run --keep-going 2>&1 | grep -E "^(error|warning: unused)|-->|Executable|Finished|^ +\|" | head -60
   [ ${PIPESTATUS[0]} = 0 ] || { echo "BUILD FAILED $side"; exit 1; }
   echo "######## $side: quiet"
   QUIET_TRACE=$O/quiet.$side RUNS=6000 cargo test -q -p quantick-broker-mt5 --test leftover quiet_trace -- --nocapture 2>&1 | tail -5

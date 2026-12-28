@@ -402,7 +402,7 @@ fn trace() {
                                     t.poll();
                                 }
                             }
-                            A::Refuse => x.answers.push_back(Answer::Refuse),
+                            A::Refuse => x.answers.push_back(exchange::Answer::Refuse),
                             A::NoCancel => {
                                 x.cancel_code = if x.cancel_code.is_some() {
                                     None
