@@ -1,76 +1,85 @@
 //! An exit that was refused or ended unsent stands in the reconcile report until
-//! the trader acknowledges it or a later exit is carried out.
+//! the trader acknowledges it or a later exit is carried out: one per account
+//! and symbol.
 
-use quantick_trading::VenueEvent;
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
+use quantick_trading::{EntryKind, VenueEvent};
 
 use super::BrokerCore;
 use super::left::AssetKey;
 
+/// The account, if it was known, and the symbol.
+pub(super) type ExitKey = (Option<u64>, String);
+
 impl BrokerCore {
-    /// Whether a flatten took the orders off before the exit of `of` that stands
-    /// here, if one does.
-    fn stands(&mut self, of: Option<&AssetKey>) -> Option<&mut bool> {
-        let symbol = of.map_or(&self.config.symbol, |of| &of.2);
-        let old = self.unsent.as_mut().filter(|old| old.symbol == *symbol)?;
-        match &mut old.kind {
-            MismatchKind::ExitUnsent {
-                account, cancels, ..
-            } if *account == of.map(|of| of.0) => Some(cancels),
-            _ => None,
-        }
+    fn exit_key(&self, of: Option<AssetKey>) -> ExitKey {
+        of.map_or((None, self.config.symbol.clone()), |of| (Some(of.0), of.2))
     }
 
-    /// Keep that an exit of `of` was not carried out, and why. A flatten
-    /// `cancels` the resting orders first.
-    pub(super) fn keep_unsent(&mut self, of: Option<AssetKey>, said: String, cancels: bool) {
+    /// Keep that an exit of `of` was not carried out, and why.
+    pub(super) fn keep_unsent(&mut self, of: Option<AssetKey>, said: String) {
         self.recon.revision += 1;
-        let waits = self.exit.as_ref().is_some_and(|exit| exit.orders);
-        let before = self.stands(of.as_ref()).is_some_and(|cancels| *cancels);
-        let (account, symbol) =
-            of.map_or((None, self.config.symbol.clone()), |of| (Some(of.0), of.2));
-        self.unsent = Some(Mismatch {
-            symbol,
+        let of = self.exit_key(of);
+        self.unsent.insert(of, said);
+    }
+
+    /// A flatten cancels orders here: a stop may be one of them.
+    pub(super) fn stops_go(&mut self) {
+        let here = self.exit_key(self.view_key());
+        self.recon.revision += u64::from(self.stopless.insert(here));
+    }
+
+    /// With proof that nothing is open here, no stop is missing.
+    pub(super) fn note_flat(&mut self) -> bool {
+        let flat = !self.may_be_open() && self.position_proven();
+        if flat {
+            let here = self.exit_key(self.view_key());
+            self.stopless.remove(&here);
+        }
+        flat
+    }
+
+    /// Whether a stop rests here that no cancel is on its way for.
+    fn has_stop(&self) -> bool {
+        self.book.position().is_some_and(|open| {
+            open.stop_loss.is_some()
+                || (self.working.iter()).any(|order| {
+                    order.kind == EntryKind::Stop
+                        && order.side != open.side
+                        && !self.cancel_sent(order.id)
+                })
+        })
+    }
+
+    pub(super) fn unsent_exits(&self) -> impl Iterator<Item = Mismatch> + '_ {
+        let here = self.exit_key(self.view_key());
+        self.unsent.iter().map(move |(of, said)| Mismatch {
+            symbol: of.1.clone(),
             ticket: None,
             kind: MismatchKind::ExitUnsent {
-                account,
-                said,
-                cancels: cancels || waits || before,
+                account: of.0,
+                said: said.clone(),
+                cancels: self.stopless.contains(of) && !(*of == here && self.has_stop()),
             },
-        });
+        })
     }
 
-    /// A close goes out, or nothing is open any more: an exit of this account and
-    /// symbol that was not carried out is over.
+    /// A close goes out, or nothing is open any more: what was not carried out
+    /// here before is over.
     pub(super) fn exit_carried(&mut self) {
-        let here = self.view_key();
-        if let Some(cancels) = self.stands(here.as_ref()).copied() {
-            self.unsent = None;
-            self.recon.revision += 1;
-            // The stops a flatten took off are not back because he presses Close.
-            self.flattens |= cancels;
-        }
+        let here = self.exit_key(self.view_key());
+        self.recon.revision += u64::from(self.unsent.remove(&here).is_some());
     }
 
-    /// A press of an exit, a flatten if it `cancels`. What was not carried out
-    /// before stands until this one is.
+    /// A press of an exit. What was not carried out before stands until a close
+    /// goes out, or there is proof that nothing is open.
     pub(crate) fn press(
         &mut self,
-        cancels: bool,
         act: impl FnOnce(&mut Self) -> Vec<VenueEvent>,
     ) -> Vec<VenueEvent> {
-        let before = std::mem::replace(&mut self.flattens, cancels);
         let events = act(self);
-        let here = self.view_key();
-        if (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_))) {
-            self.flattens = before;
-        } else if !self.may_be_open() && self.position_proven() {
+        if self.note_flat() {
             self.exit_carried();
-        } else if cancels
-            && let Some(gone) = self.stands(here.as_ref())
-            && !std::mem::replace(gone, true)
-        {
-            self.recon.revision += 1;
         }
         events
     }

@@ -42,7 +42,7 @@ pub(super) struct WaitingExit {
     /// The state count when nothing was unsettled any more.
     quiet_at: Option<u64>,
     /// A Flatten: a resting order that turns up meanwhile is cancelled too.
-    pub(super) orders: bool,
+    orders: bool,
     /// The told time of the last press.
     pressed: Option<i64>,
     /// The last told time at which the account could be traded.
@@ -358,7 +358,6 @@ impl BrokerCore {
         if open && once_more && exit.over.is_some() {
             return Vec::new();
         }
-        self.flattens |= exit.orders;
         if let (true, false, Some(over)) = (open, unknown, exit.over.take()) {
             let mut events = Vec::new();
             if !self.finish_over(&over) {
@@ -375,7 +374,7 @@ impl BrokerCore {
             return events;
         }
         self.exit = None;
-        if !open && self.position_proven() {
+        if self.note_flat() {
             self.exit_carried();
         }
         self.close_whatever_is_open()
@@ -630,13 +629,13 @@ impl BrokerCore {
     /// The view the exit was pressed on is gone, or the exit is too old: it is
     /// not finished, on this symbol or any other, and that is said.
     pub(super) fn drop_exit(&mut self, events: &mut Vec<VenueEvent>) {
-        if let Some(WaitingExit { sent, orders, .. }) = self.exit.take() {
+        if let Some(WaitingExit { sent, .. }) = self.exit.take() {
             let said = if sent.is_zero() {
                 VenueNotice::ExitDropped
             } else {
                 VenueNotice::ExitCut { sent }
             };
-            self.keep_unsent(self.view_key(), said.to_string(), orders);
+            self.keep_unsent(self.view_key(), said.to_string());
             events.push(VenueEvent::Notice(said));
         }
     }

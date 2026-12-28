@@ -12,10 +12,12 @@ use std::collections::BTreeSet;
 
 use quantick_engine::Side;
 use quantick_trading::broker::UNCLEAR_CLOSE;
-use quantick_trading::{CloseAmount, OrderIntent, Position, TradeOrigin, VenueEvent, VenueNotice};
+use quantick_trading::{
+    CloseAmount, OrderIntent, Position, TradeOrigin, VenueEvent, VenueNotice, VenueRequest,
+};
 use rust_decimal::Decimal;
 
-use super::apply::NOT_COUNTED;
+use super::apply::{NOT_COUNTED, refusal};
 use super::exit::{Unsettled, WaitingExit, is_whole, unsure};
 use super::left::AssetKey;
 use super::{BrokerCore, CLOSE_PENDING, ORDER_CROSSES, PRESS_AFTER_ORDER, accepted};
@@ -619,6 +621,13 @@ impl BrokerCore {
         if reply.unknown || !(accepted(reply.retcode) || unsure(reply)) {
             if let Some(sent) = self.closes.remove(&number) {
                 self.ended_unfilled(number, sent.left);
+                let close = VenueRequest::Close;
+                let said = if reply.unknown {
+                    close.not_sent().to_owned()
+                } else {
+                    refusal(reply, Some(close)).to_string()
+                };
+                self.keep_unsent(sent.of, said);
             }
             return;
         }
