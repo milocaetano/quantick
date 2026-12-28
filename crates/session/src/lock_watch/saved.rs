@@ -20,7 +20,7 @@ use quantick_stores::StoreError;
 use quantick_stores::lock_decisions::{self, LockDecisions};
 use quantick_stores::watched_locks::{SavedLock, WatchedLocksFile};
 
-use super::counting::{CountingLock, CountingLocks};
+use super::counting::{CountingLock, CountingLocks, Edit};
 use super::inputs::{Dropped, InputChange, InputRefusal, LockInputs};
 use super::{LockWatch, NOT_RUN, WatchedLock};
 use crate::script_draft::Diagnostic;
@@ -51,6 +51,8 @@ pub enum WatchRefusal {
     Input(#[from] InputRefusal),
     #[error("no chart traded \"{asset}\" since the start; {known}. Open one first")]
     Asset { asset: String, known: String },
+    #[error("no session date is told yet - an agent's loosening waits for one")]
+    NoDate,
     #[error("the watched locks have no file to be kept in")]
     NoFile,
     #[error("{0}")]
@@ -111,7 +113,7 @@ impl WatchedLocks {
     pub fn tick(&mut self, now_ms: i64) {
         self.keep_decided();
         if self.counting.take_adopted()
-            && let Err(error) = self.save(&self.kept(), None, false)
+            && let Err(error) = self.save(&self.kept(), None, &Edit::default())
         {
             tracing::warn!(
                 target: "quantick::app",
@@ -220,7 +222,7 @@ impl WatchedLocks {
         });
         self.counting.open(resolve(&wanted), today);
         if kept.lost
-            && let Err(error) = self.save(&self.kept(), None, false)
+            && let Err(error) = self.save(&self.kept(), None, &Edit::default())
         {
             // It is said again at the next start, as long as it is lost.
             tracing::warn!(
@@ -310,7 +312,7 @@ impl WatchedLocks {
         if kept.len() > MAX_WATCHED {
             return Err(WatchRefusal::TooMany);
         }
-        self.save(&kept, Some(&lock), by_agent)?;
+        self.save(&kept, Some(&lock), &Edit::by(by_agent))?;
         self.broken.retain(|(broken, _)| broken.script != script);
         for dropped in &dropped {
             tracing::info!(
@@ -349,7 +351,7 @@ impl WatchedLocks {
             take_inputs(&mut lock, row);
             fresh = Some(lock);
         }
-        self.save(&kept, fresh.as_ref(), by_agent)?;
+        self.save(&kept, fresh.as_ref(), &Edit::by(by_agent))?;
         if let Some(lock) = fresh {
             self.broken.retain(|(broken, _)| broken.script != script);
             self.watch.put(lock);
@@ -380,14 +382,14 @@ impl WatchedLocks {
                 refusal => Err(refusal),
             };
         }
-        self.save(&kept, None, by_agent)?;
+        self.save(&kept, None, &Edit::by(by_agent))?;
         self.broken.retain(|(broken, _)| broken.script != script);
         self.watch.stop(script);
         Ok(true)
     }
 
     /// Set `changes` of the inputs of `script`, all or none, from the next orders
-    /// asked about on, or once the day lets it for one that counts.
+    /// asked about on; for one that counts, what loosens it once the day lets it.
     ///
     /// # Errors
     ///
@@ -413,7 +415,11 @@ impl WatchedLocks {
         }
         let mut kept = self.kept();
         kept[at] = saved(&lock);
-        self.save(&kept, None, by_agent)?;
+        let edit = Edit {
+            by_agent,
+            inputs: Some((script, changes)),
+        };
+        self.save(&kept, None, &edit)?;
         self.watch.locks[at].inputs = lock.inputs;
         Ok(&self.watch.locks[at])
     }
@@ -450,20 +456,28 @@ impl WatchedLocks {
         &self,
         kept: &[SavedLock],
         fresh: Option<&WatchedLock>,
-        by_agent: bool,
+        edit: &Edit<'_>,
     ) -> Result<(), WatchRefusal> {
         let file = self.file.as_ref().ok_or(WatchRefusal::NoFile)?;
         let wanted = kept.iter().filter(|lock| lock.counts);
         let wanted: Vec<_> = wanted.map(|lock| self.resolved(lock, fresh)).collect();
-        let today = self.counting.today(&wanted, by_agent);
+        let today = self.counting.today(&wanted, edit);
         if (today.as_ref()).is_some_and(|today| {
             let count = today.locks.len();
             count > MAX_WATCHED && count > self.counting.in_force().len()
         }) {
             return Err(WatchRefusal::TooManyToday);
         }
+        // Else the first date told would end the wait before a session passed.
+        if let (true, Some((script, _)), Some(today)) = (edit.by_agent, edit.inputs, &today)
+            && !self.counting.dated()
+            && (wanted.iter().filter(|lock| lock.saved.script == script))
+                .any(|lock| !today.locks.iter().any(|now| now.same(&lock.saved)))
+        {
+            return Err(WatchRefusal::NoDate);
+        }
         file.save(kept, today.as_ref())?;
-        self.counting.want(wanted, by_agent);
+        self.counting.want(wanted, edit);
         Ok(())
     }
 }

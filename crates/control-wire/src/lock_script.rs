@@ -130,7 +130,7 @@ crate::define_capability! {
     spec: INPUTS = {
         module: TRADE_MODULE_ID,
         title: "Set a watched lock script's inputs",
-        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list with what each takes, a value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. With asset they hold on every chart of that asset alone, and the others go by the common value; one no chart traded since the start is refused. Used from the next order asked about; an order that already went is not asked again. One that counts takes them at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session). An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
+        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list with what each takes, a value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. With asset they hold on every chart of that asset alone, and the others go by the common value; one no chart traded since the start is refused. Used from the next order asked about; an order that already went is not asked again. One that counts takes a tighter value at once, by the input's looser. A looser one, or any change of an input without looser, waits for tomorrow, from midnight in the app's time zone (waits_until_next_session), when an agent sets it or today has a trade, lock or open position. An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the values it wants; repeating it leaves the same ones."),
         posture: SCRIPT,
@@ -197,7 +197,7 @@ pub struct WatchedLock {
     pub not_asked: Option<String>,
     /// On the simulator only; false for one only watched.
     pub counts: bool,
-    /// Its last change starts at the next session date.
+    /// A change of it waits for the next session date.
     pub waits_until_next_session: bool,
     /// What it last said of any entry, without an order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
