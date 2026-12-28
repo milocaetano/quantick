@@ -55,6 +55,8 @@ pub struct FootprintLod {
     /// behind: a zoom across a style's floor lays the candle out for the old style
     /// for exactly one frame.
     pub drawn_style: Option<FootprintStyle>,
+    /// What the layer said of the last frame it drew; the pane clears it before each.
+    pub words: Option<crate::footprint_legend::FootprintWords>,
     /// Candles per aggression-summary mark, held through a steady zoom.
     pub candle_groups: quantick_orderflow::projection::CandleGroupMemory,
 }

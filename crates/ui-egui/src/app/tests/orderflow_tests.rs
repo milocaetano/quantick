@@ -294,28 +294,6 @@ fn every_pencil_point_is_anchored_to_the_tape() {
     );
 }
 
-/// "Zoom in for numbers" with no number is why the footprint read as slow
-/// to arrive — a trader could not tell a nudge from a different chart
-/// entirely.
-#[test]
-fn the_footprint_says_how_much_further_to_zoom() {
-    let (mut app, _cmd_rx) = app_with_history(4_000);
-    let ctx = egui::Context::default();
-    app.active_tab_mut()
-        .flow_pane
-        .presentation
-        .footprint
-        .visible = true;
-
-    let opening = painted_text(&run_frame(&mut app, &ctx));
-    assert!(
-        opening
-            .iter()
-            .any(|text| text.contains("numbers at") && text.contains("this width")),
-        "the default zoom says how far off the numbers are: {opening:?}"
-    );
-}
-
 /// Exercise the canvas wheel path as well as the LOD resolver: four inward
 /// rolls retain marks, the fifth paints a profile, and one roll back removes it.
 #[test]
@@ -335,22 +313,23 @@ fn the_canvas_wheel_reverses_the_footprint_on_the_first_outward_step() {
     run_frame(&mut app, &ctx);
 
     let wheel = |delta| wheel_at(egui::pos2(700.0, 450.0), delta);
+    let said = |app: &QuantickApp| {
+        let words = &app.active_tab().flow_pane.presentation.footprint.lod.words;
+        words.as_ref().expect("the layer drew").legend.clone()
+    };
     for step in 1..=5 {
-        let texts = painted_text(&run_frame_with_events(&mut app, &ctx, wheel(40.0)));
-        let expected = if step == 5 { "profile" } else { "marks" };
+        run_frame_with_events(&mut app, &ctx, wheel(40.0));
+        let (said, expected) = (said(&app), if step == 5 { "profile" } else { "marks" });
         assert!(
-            texts
-                .iter()
-                .any(|text| text.contains("footprint") && text.contains(expected)),
-            "wheel step {step} should show {expected}: {texts:?}"
+            said.contains(expected),
+            "wheel step {step} should show {expected}: {said}"
         );
     }
-    let texts = painted_text(&run_frame_with_events(&mut app, &ctx, wheel(-40.0)));
+    run_frame_with_events(&mut app, &ctx, wheel(-40.0));
+    let said = said(&app);
     assert!(
-        texts
-            .iter()
-            .any(|text| text.contains("footprint") && text.contains("marks")),
-        "one outward wheel step restores Marks: {texts:?}"
+        said.contains("marks"),
+        "one outward wheel step restores Marks: {said}"
     );
 }
 

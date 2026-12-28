@@ -157,7 +157,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         }
         for (pane, _) in tab.panes() {
             let flow = pane.flow_header_state();
-            for &(control, rect) in &pane.frame.header_controls {
+            for &(control, rect) in &pane.header_controls {
                 let glyph = |toggle| pane.header_glyph(toggle, style, capabilities);
                 let panel = |control| {
                     settings::scene_row(

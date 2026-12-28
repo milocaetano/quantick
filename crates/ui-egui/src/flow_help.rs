@@ -24,7 +24,7 @@ const OFF_OPACITY: f32 = 0.65;
 /// whether Esc or a press outside it and its key closes it.
 pub(crate) fn show(ui: &egui::Ui, pane: &ChartPane) -> bool {
     let key = HeaderControl::Settings(PanelControl::Help);
-    let painted = pane.frame.header_controls.iter();
+    let painted = pane.header_controls.iter();
     let Some(&(_, door)) = painted.clone().find(|(control, _)| *control == key) else {
         return false;
     };

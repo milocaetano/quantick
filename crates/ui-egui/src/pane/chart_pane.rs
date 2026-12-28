@@ -58,6 +58,8 @@ pub struct ChartPane {
     pub(super) layer_renderers: &'static render_registry::RenderRegistry,
     /// What the last draw measured, for the passes that are not the draw — see [`PaneFrame`].
     pub frame: PaneFrame,
+    /// The controls the pane's header line and capsules painted last, for the scene.
+    pub header_controls: crate::pane_header::PaintedControls,
     // The price-axis levels this frame's drawings declare: per-frame, reused as a container, and
     // gathered before the axis labels itself, which stands aside where one of these lands.
     pub(super) price_axis_levels: Vec<PriceAxisLevel>,
@@ -259,6 +261,7 @@ impl ChartPane {
             core: PaneCore::new(id, spec.into(), orderflow, worker, drawings, layers),
             layer_renderers: render_registry::standard(),
             frame: PaneFrame::default(),
+            header_controls: Default::default(),
             price_axis_levels: Vec::new(),
             price_band_label: std::sync::Arc::from(bands::PRICE_BAND_LABEL),
             hover_pos: None,
@@ -302,6 +305,7 @@ impl ChartPane {
     /// help popup that hung from its band.
     pub(crate) fn clear_hidden(&mut self) {
         self.frame.clear_hidden();
+        self.header_controls.clear();
         if let Some(view) = &mut self.orderflow {
             view.settings_panel.set_help(false);
         }
@@ -867,7 +871,7 @@ impl ChartPane {
         let right = area.right() - quantick_workspace::canvas::PANE_MENU_BUTTON_PX;
         let header =
             egui::Rect::from_x_y_ranges(area.left()..=right, area.top() - height..=area.top());
-        let (mut intent, painted) = (None, &mut self.frame.header_controls);
+        let (mut intent, painted) = (None, &mut self.header_controls);
         let at = (CapsuleSide::Time, self.core.id);
         self.frame.capsules[0] =
             draw_docked_capsule(ui, &capsule, header, at, painted, &mut intent, model)
@@ -957,7 +961,7 @@ impl ChartPane {
                 capsule,
             };
             let rect = egui::Rect::from_x_y_ranges(left..=right, row.y_range());
-            let painted = &mut self.frame.header_controls;
+            let painted = &mut self.header_controls;
             indicators |= draw_side_header(ui, rect, header, painted, &mut intent, model);
         }
         super::lane_rail::paint_flow_divider(self, ui, row.top(), shown);

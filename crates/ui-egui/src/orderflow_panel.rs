@@ -48,7 +48,7 @@ pub(crate) fn draw(
     let pane = &mut tab.flow_pane;
     let id = pane.core.id;
     let tick_chart = pane.core.series.state.tick_membership().is_some();
-    let painted = &mut pane.frame.header_controls;
+    let painted = &mut pane.header_controls;
     // The flow pane keeps a tape; without one there is no panel to seat.
     let Some(view) = pane.core.orderflow.as_mut() else {
         return chart;

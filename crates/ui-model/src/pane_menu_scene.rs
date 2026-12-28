@@ -32,7 +32,7 @@ pub const fn danger_token(dark: bool) -> Token {
     }
 }
 
-fn fixed_proportional(size: f32) -> FixedFont {
+pub(crate) fn fixed_proportional(size: f32) -> FixedFont {
     FixedFont {
         family: FontFamily::Proportional,
         size,
@@ -66,15 +66,56 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
 /// The room a chart's time row leaves at its pane's bottom-right corner, where
 /// nothing of the chart is laid out, whatever the width of its price axis.
 pub const CORNER_PX: f32 = 30.0;
-/// The corner button's plate, and the radius it shares with the price tags.
-const PLATE_WIDTH_PX: f32 = 22.0;
+/// The width of the plate its button wears, and the radius it shares with the price
+/// tags.
+pub(crate) const PLATE_WIDTH_PX: f32 = 22.0;
 const PLATE_ROUNDING_PX: f32 = 2.0;
 /// The plate's edge under the pointer.
 const PLATE_EDGE_PX: f32 = 1.0;
 /// The brackets on the plate: their box, one arm and its stroke.
-const BRACKETS_PX: f32 = 12.0;
+pub(crate) const BRACKETS_PX: f32 = 12.0;
 const BRACKET_ARM_PX: f32 = 4.0;
 const BRACKET_STROKE_PX: f32 = 1.5;
+
+/// `[left, top, right, bottom]` in device pixels, `scale` of them to a point.
+fn pixel_box(at: [f32; 4], radius: f32, ink: Token, scale: f32) -> ScenePrim {
+    ScenePrim::Rect(at.map(|edge| edge / scale), radius.max(0.0), ink.into())
+}
+
+/// Whole pixels either side of what is centred: `extent` in the parity of `like`.
+pub(crate) fn even(extent: f32, like: f32) -> f32 {
+    extent - (extent - like).rem_euclid(2.0)
+}
+
+/// The plate of a button in a pane's corner, `at` whole device pixels, and the ink
+/// written on it: what the crosshair's price tag wears, inside an `edge` so many
+/// pixels wide, or filled and edgeless while `lit`.
+pub(crate) fn plate(
+    at: [f32; 4],
+    edge: Option<(f32, Token)>,
+    lit: bool,
+    scale: f32,
+) -> (Vec<ScenePrim>, Token) {
+    if lit {
+        let fill = pixel_box(at, PLATE_ROUNDING_PX, Token::Accent, scale);
+        return (vec![fill], Token::ChipInk);
+    }
+    let mut prims = Vec::with_capacity(10);
+    let (mut within, mut radius) = (at, PLATE_ROUNDING_PX);
+    if let Some((edge, ink)) = edge {
+        prims.push(pixel_box(at, radius, ink, scale));
+        let [left, top, right, foot] = at;
+        within = [left + edge, top + edge, right - edge, foot - edge];
+        radius -= edge / scale;
+    }
+    prims.push(pixel_box(within, radius, Token::TagBg, scale));
+    (prims, Token::CrosshairInk)
+}
+
+/// A plate's edge under the pointer, for [`plate`].
+pub(crate) fn hover_edge(scale: f32) -> (f32, Token) {
+    ((PLATE_EDGE_PX * scale).round().max(1.0), Token::Accent)
+}
 
 /// The button at a chart's bottom-right corner, as [`corner_button`] offers it.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,34 +139,15 @@ impl CornerButton {
     pub fn prims(&self, hovered: bool, pressed: bool, pixels_per_point: f32) -> Vec<ScenePrim> {
         let px = |points: f32| (points * pixels_per_point).round();
         let least = |points: f32| px(points).max(1.0);
-        let rect = |[left, top, right, bottom]: [f32; 4], radius: f32, ink: Token| {
-            let bounds = [left, top, right, bottom].map(|at| at / pixels_per_point);
-            ScenePrim::Rect(bounds, radius.max(0.0), ink.into())
-        };
-        // Whole pixels either side of the brackets: every extent of one parity.
-        let even = |extent: f32, like: f32| extent - (extent - like).rem_euclid(2.0);
         let [_, top, right, bottom] = self.cell;
         let [top, foot] = row_plate([top, bottom], pixels_per_point);
         let height = foot - top;
         let width = even(px(PLATE_WIDTH_PX), height);
         let right = px(right - TAG_EDGE_PX);
         let left = right - width;
-        let plate = [left, top, right, foot];
-        let (fill, ink) = if pressed {
-            (Token::Accent, Token::ChipInk)
-        } else {
-            (Token::TagBg, Token::CrosshairInk)
-        };
-        let mut prims = Vec::with_capacity(10);
-        if hovered && !pressed {
-            let edge = least(PLATE_EDGE_PX);
-            let within = [left + edge, top + edge, right - edge, foot - edge];
-            prims.push(rect(plate, PLATE_ROUNDING_PX, Token::Accent));
-            let radius = PLATE_ROUNDING_PX - edge / pixels_per_point;
-            prims.push(rect(within, radius, fill));
-        } else {
-            prims.push(rect(plate, PLATE_ROUNDING_PX, fill));
-        }
+        let edge = hovered.then(|| hover_edge(pixels_per_point));
+        let at = [left, top, right, foot];
+        let (mut prims, ink) = plate(at, edge, pressed, pixels_per_point);
         let size = even(px(BRACKETS_PX), width);
         let (arm, stroke) = (px(BRACKET_ARM_PX), least(BRACKET_STROKE_PX));
         let at = [left + (width - size) / 2.0, top + (height - size) / 2.0];
@@ -148,7 +170,7 @@ impl CornerButton {
                     at[side] + near
                 };
                 let (x, y) = (from(0, w), from(1, h));
-                prims.push(rect([x, y, x + w, y + h], 0.0, ink));
+                prims.push(pixel_box([x, y, x + w, y + h], 0.0, ink, pixels_per_point));
             }
         }
         prims

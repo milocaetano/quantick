@@ -18,8 +18,8 @@ use crate::constants::{LEVEL_HYSTERESIS, MAX_SPLIT_HINT_STRETCH, PROFILE_HYSTERE
 /// How much detail the current zoom supports. Ordered: more detail is greater.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DetailLevel {
-    /// Below every readable threshold: the layer paints nothing and the
-    /// legend says why, because an on-but-invisible layer reads as broken.
+    /// Below every readable threshold: the layer paints nothing, and the read of the
+    /// footprint says why.
     Off,
     /// POC dot and stacked-zone marks only. Nothing here is a number.
     Marks,
