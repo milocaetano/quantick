@@ -49,6 +49,7 @@ members = [
     "crates/test-support",
     "crates/shell-runtime",
     "crates/ui-egui",
+    "plugins/trade-notes",
     "plugins/trading-lock",
 ]
 exclude = ["fuzz"]

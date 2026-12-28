@@ -51,6 +51,7 @@ quantick-sources = { path = "../sources" }
 # The footprint setup the footprint scope reports.
 quantick-stores = { path = "../stores" }
 # The canvas model a canvas act runs against and a canvas view reads.
+quantick-trade-notes = { path = "../../plugins/trade-notes" }
 quantick-trading = { path = "../trading" }
 # The built-in plugins: `built_in.rs` lists them.
 quantick-trading-lock = { path = "../../plugins/trading-lock" }

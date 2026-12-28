@@ -1,0 +1,160 @@
+//! `plugin-<id>.toml`: the texts quantick keeps for one built-in plugin
+//! ([`quantick_plugin_api::storage`]), in the durable home beside the other
+//! stores.
+//!
+//! The file is read for each call and nothing is held between two. One that this
+//! build cannot use is dealt with as every store's is
+//! ([`crate::versioned_store`]), and said for the session ([`PluginRecords::problem`]).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use quantick_plugin_api::storage::{KEY_CHARS, RECORDS, Storage, TEXT_CHARS};
+use serde::{Deserialize, Serialize};
+
+use crate::StoreError;
+use crate::versioned_store::{self, Format};
+
+const FORMAT: Format = Format::only(1);
+
+/// The file of the plugin `id`.
+#[must_use]
+pub fn file_name(id: &str) -> String {
+    format!("plugin-{id}.toml")
+}
+
+#[derive(Serialize, Deserialize)]
+struct Document {
+    version: u32,
+    #[serde(default)]
+    records: BTreeMap<String, String>,
+}
+
+/// One plugin's texts as its file holds them. A change is on the disk when its
+/// call answers `Ok`; after an error the file is as it was.
+pub struct PluginRecords {
+    path: PathBuf,
+    storage: Storage,
+    kept: BTreeMap<String, String>,
+}
+
+impl PluginRecords {
+    /// Open `path` for the plugin the trader knows as `name`.
+    #[must_use]
+    pub fn open(path: &Path, name: &str, storage: Storage) -> Self {
+        let opened = versioned_store::open(path, name, |text| {
+            versioned_store::parse_versioned::<Document>(text, &FORMAT)
+        });
+        Self {
+            path: path.to_path_buf(),
+            storage,
+            kept: opened.loaded().map(|kept| kept.records).unwrap_or_default(),
+        }
+    }
+
+    /// The texts by key.
+    #[must_use]
+    pub fn kept(&self) -> &BTreeMap<String, String> {
+        &self.kept
+    }
+
+    /// Why the file there was not used this session, when it was not.
+    #[must_use]
+    pub fn problem(&self) -> Option<String> {
+        versioned_store::notice(&self.path)
+    }
+
+    /// Keep a new text.
+    ///
+    /// # Errors
+    ///
+    /// `key` has one already, there is no room, the plugin or a limit refuses
+    /// them, or the disk did.
+    pub fn write(&mut self, key: &str, text: &str) -> Result<(), StoreError> {
+        let one = self.storage.one;
+        if self.kept.contains_key(key) {
+            return Err(StoreError::invalid(format!(
+                "there is a {one} under `{key}` already; change it or delete it first"
+            )));
+        }
+        if self.kept.len() >= RECORDS {
+            return Err(StoreError::invalid(format!(
+                "{RECORDS} are kept already, the most there may be; delete a {one} first"
+            )));
+        }
+        self.put(key, text).map(|_| ())
+    }
+
+    /// Put `text` in the place of the one under `key`, which is answered.
+    ///
+    /// # Errors
+    ///
+    /// `key` has none, the plugin or a limit refuses the text, or the disk did.
+    pub fn change(&mut self, key: &str, text: &str) -> Result<String, StoreError> {
+        let was = self.at(key)?;
+        self.put(key, text)?;
+        Ok(was)
+    }
+
+    /// Delete the one under `key`, which is answered.
+    ///
+    /// # Errors
+    ///
+    /// `key` has none, or the disk refused.
+    pub fn delete(&mut self, key: &str) -> Result<String, StoreError> {
+        let was = self.at(key)?;
+        self.kept.remove(key);
+        self.save()?;
+        Ok(was)
+    }
+
+    fn at(&self, key: &str) -> Result<String, StoreError> {
+        let one = self.storage.one;
+        let none = || StoreError::not_found(format!("there is no {one} under `{key}`"));
+        self.kept.get(key).cloned().ok_or_else(none)
+    }
+
+    fn put(&mut self, key: &str, text: &str) -> Result<(), StoreError> {
+        for (name, what, most) in [("key", key, KEY_CHARS), ("text", text, TEXT_CHARS)] {
+            let long = what.chars().count();
+            if long > most {
+                return Err(StoreError::invalid(format!(
+                    "the {name} has {long} characters, and at most {most} fit"
+                )));
+            }
+        }
+        if key.is_empty() || key.trim() != key || key.chars().any(char::is_control) {
+            return Err(StoreError::invalid(
+                "the key is one line, without spaces around it",
+            ));
+        }
+        if let Some(why) = (self.storage.refuses)(key, text) {
+            return Err(StoreError::invalid(why));
+        }
+        self.kept.insert(key.to_owned(), text.to_owned());
+        self.save()
+    }
+
+    fn save(&self) -> Result<(), StoreError> {
+        quantick_workspace::write_refusal::guard_write(&self.path)?;
+        if versioned_store::refused(&self.path) {
+            return Err(StoreError::Refused(self.problem().unwrap_or_default()));
+        }
+        let document = Document {
+            version: FORMAT.current,
+            records: self.kept.clone(),
+        };
+        let text = toml::to_string_pretty(&document).map_err(StoreError::parse)?;
+        let one = self.storage.one;
+        crate::atomic_write::atomic_write(&self.path, text).map_err(|error| {
+            StoreError::io(
+                format!("the {one} was not saved, what was kept before stands"),
+                error,
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "plugin_records_tests.rs"]
+mod tests;

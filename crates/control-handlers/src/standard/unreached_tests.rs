@@ -125,6 +125,12 @@ impl From<Unreached> for crate::lock_script::LockDesk<'_> {
     }
 }
 
+impl From<Unreached> for crate::plugin_storage::PluginFiles<'_> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
 impl From<Unreached> for &mut dyn PresetHost {
     fn from(never: Unreached) -> Self {
         match never {}
