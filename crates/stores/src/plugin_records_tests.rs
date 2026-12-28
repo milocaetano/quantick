@@ -112,6 +112,9 @@ fn a_damaged_file_is_kept_aside_and_said_and_a_newer_one_is_left_alone() {
     for (name, text, aside) in [
         ("emptied", "", true),
         ("cut", "version = 1\n[records]\na = \"he", true),
+        ("cut early", "version = 1\n", true),
+        ("misspelt", "version = 1\n[recordz]\na = \"x\"\n", true),
+        ("no header", "version = 1\na = \"x\"\n", true),
         ("newer", "version = 2\n", false),
     ] {
         let dir = ScratchDir::new("plugin-records-damaged");
@@ -121,6 +124,10 @@ fn a_damaged_file_is_kept_aside_and_said_and_a_newer_one_is_left_alone() {
         // Said by every later call too, not by the first alone.
         let problem = open(&path).problem().expect(name);
         assert!(problem.starts_with("Remarks not restored"), "{problem}");
+        for refused in [open(&path).change("a", "x"), open(&path).delete("a")] {
+            let refused = refused.expect_err("none is there").to_string();
+            assert_eq!(refused, format!("there is no remark under `a`; {problem}"));
+        }
         let written = open(&path).write("a", "new");
         let at = if aside {
             written.expect("its place is free");

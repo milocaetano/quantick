@@ -25,10 +25,11 @@ pub fn file_name(id: &str) -> String {
     format!("plugin-{id}.toml")
 }
 
+/// Strict, so a file that lost its `records` line is damaged, not empty.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Document {
     version: u32,
-    #[serde(default)]
     records: BTreeMap<String, String>,
 }
 
@@ -121,9 +122,15 @@ impl PluginRecords {
     }
 
     fn at(&self, key: &str) -> Result<String, StoreError> {
-        let one = self.storage.one;
-        let none = || StoreError::not_found(format!("there is no {one} under `{key}`"));
-        self.kept.get(key).cloned().ok_or_else(none)
+        self.kept.get(key).cloned().ok_or_else(|| {
+            let why = self
+                .problem()
+                .map_or_else(String::new, |why| format!("; {why}"));
+            StoreError::not_found(format!(
+                "there is no {} under `{key}`{why}",
+                self.storage.one
+            ))
+        })
     }
 
     fn put(&mut self, key: &str, text: &str) -> Result<(), StoreError> {
