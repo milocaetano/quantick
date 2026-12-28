@@ -6,12 +6,12 @@ mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_trading::reconcile::EXIT_UNSENT;
+use quantick_engine::Side;
 use quantick_trading::{
-    BrokerVenue, CloseAmount, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
+    BrokerVenue, CloseAmount, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::json;
-use support::{LOGIN, MAGIC, Snapshot, notices, order, position, reply, venue};
+use support::{LOGIN, MAGIC, Snapshot, dec, notices, order, position, reply, venue};
 
 struct Desk {
     venue: Mt5Venue,
@@ -148,7 +148,7 @@ fn a_refused_close_stands_in_the_panel_and_is_not_sent_again() {
         }
         assert_eq!(desk.closed(), [(77, "2")]);
         assert!(desk.refused() && !desk.venue.exit_waits());
-        assert_eq!(desk.venue.entry_block(), Some(EXIT_UNSENT));
+        assert_eq!(desk.venue.entry_block(), None);
         let report = desk.venue.reconcile();
         let line = report.unacked().next().unwrap().to_string();
         assert!(line.contains("nothing to close"), "{line}");
@@ -164,6 +164,53 @@ fn a_refused_close_stands_in_the_panel_and_is_not_sent_again() {
         desk.read(&long(2));
         assert_eq!(desk.closes.len(), 1 + usize::from(again));
     }
+}
+
+/// The line refuses nothing: after a refused flatten he sells at market or sets
+/// a new stop order.
+#[test]
+fn after_a_refused_flatten_every_order_still_goes_out() {
+    let mut desk = Desk::new(true);
+    desk.finds_nothing = true;
+    desk.flatten(true);
+    desk.read(&long(2));
+    desk.read(&long(2));
+    assert!(desk.shown());
+    let sell = OrderIntent::market(Side::Sell, dec(2));
+    let stop = OrderIntent::stop(Side::Sell, dec(2), dec(123_000));
+    for intent in [sell, stop] {
+        let events = desk.venue.submit(intent);
+        let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
+        assert!(!events.iter().any(refused), "{events:?}");
+        let sent = desk.bridge.take_sent();
+        let submits = sent.iter().filter(|line| line["type"] == "submit");
+        assert_eq!(submits.count(), 1, "{sent:?}");
+        assert!(desk.shown());
+    }
+}
+
+/// Pressed again while the terminal wrongly lists nothing, no close goes out:
+/// the line stands, and says that this flatten took the stop off.
+#[test]
+fn a_press_that_sends_nothing_does_not_clear_the_line() {
+    let stop = || order(501, "sell", "stop", 2, 123_000, MAGIC);
+    let mut desk = Desk::new(true);
+    desk.finds_nothing = true;
+    let events = desk.venue.close(CloseAmount::All);
+    desk.said.extend(events);
+    desk.answer();
+    desk.read(&Snapshot::new().order(stop()));
+    desk.flatten(true);
+    desk.read(&Snapshot::new());
+    desk.flatten(true);
+    assert_eq!(desk.closes.len(), 1);
+    let report = desk.venue.reconcile();
+    let line = report
+        .unacked()
+        .find(|m| m.is_unsent())
+        .unwrap()
+        .to_string();
+    assert!(line.contains("may have no stop now"), "{line}");
 }
 
 /// He presses Close after a refused flatten: the stop it took off is still gone.

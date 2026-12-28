@@ -31,8 +31,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_engine::{Side, Trade};
 use quantick_trading::doubt::DoubtLedger;
 use quantick_trading::reconcile::{
-    ACCOUNT_UNREAD, EXIT_UNSENT, Mismatch, ORDER_IN_DOUBT, Persisting, ReconcileReport,
-    UNRECONCILED,
+    ACCOUNT_UNREAD, Mismatch, ORDER_IN_DOUBT, Persisting, ReconcileReport, UNRECONCILED,
 };
 use quantick_trading::{
     Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
@@ -524,7 +523,6 @@ impl BrokerCore {
             .or_else(|| self.exit_waits().then_some(EXIT_WAITS))
             .or_else(|| self.in_doubt().next().map(|_| ORDER_IN_DOUBT))
             .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
-            .or_else(|| self.unsent.is_some().then_some(EXIT_UNSENT))
     }
 
     /// Whether the last state could not say what is open elsewhere: the

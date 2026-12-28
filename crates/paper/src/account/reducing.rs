@@ -35,7 +35,6 @@
 use std::collections::BTreeMap;
 
 use quantick_engine::Side;
-use quantick_trading::reconcile::EXIT_UNSENT;
 use quantick_trading::{
     BracketTarget, FillRole, Order, OrderId, RejectReason, VenueEvent, VenueNotice, VenueRequest,
 };
@@ -560,14 +559,12 @@ impl PaperAccount {
     }
 
     /// Whether the position and the orders shown are the venue's as they stand:
-    /// a broker that would hold an entry for any doubt says so. An exit that was
-    /// refused is none.
+    /// a broker that would hold an entry for any doubt says so.
     fn position_certain(&self) -> bool {
         let Some(broker) = self.broker().filter(|_| self.broker_shown()) else {
             return true;
         };
-        let sure = |why: &str| why == EXIT_UNSENT;
-        !self.cannot_write() && broker.entry_block().is_none_or(sure)
+        !self.cannot_write() && broker.entry_block().is_none()
     }
 
     /// Whether fills show how the position shown came about; the simulator's are

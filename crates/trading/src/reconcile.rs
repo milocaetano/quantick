@@ -14,9 +14,6 @@ use serde::{Deserialize, Serialize};
 pub const UNRECONCILED: &str = "the broker and the book disagree - the trader must acknowledge it in the Trading panel (trade.reconcile.ack)";
 /// Why entries wait: a new order got no clear answer, so it may be live.
 pub const ORDER_IN_DOUBT: &str = "an order got no clear answer and may be live - check the terminal, then acknowledge it in the Trading panel (trade.reconcile.ack)";
-/// Why entries wait: an exit was refused or not sent. The position itself is no
-/// less certain for it.
-pub const EXIT_UNSENT: &str = "the last exit was not carried out - press it again, or acknowledge it in the Trading panel (trade.reconcile.ack)";
 pub const ACCOUNT_UNREAD: &str =
     "the broker's account could not be read - entries wait until it can";
 
@@ -200,7 +197,7 @@ impl std::fmt::Display for Mismatch {
                 };
                 return write!(
                     f,
-                    "last exit on {s}{of}: {said}{stop}; no new order until you acknowledge this or press again"
+                    "last exit on {s}{of}: {said}{stop}; press it again if a position is open, or acknowledge this"
                 );
             }
             K::ExposureElsewhere(e) => return write!(f, "own exposure on {s}: net {}", e.net),

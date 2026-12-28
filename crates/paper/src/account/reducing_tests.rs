@@ -331,32 +331,6 @@ fn at_a_broker_nothing_is_cancelled_before_a_second_read_or_in_doubt() {
     assert!(account.working_orders().is_empty(), "the second did too");
 }
 
-/// A refused close holds entries back until he acknowledges it. The position is
-/// no less certain for that: an exit with nothing left to reduce still goes.
-#[test]
-fn a_refused_close_does_not_keep_an_exit_that_became_an_entry() {
-    use quantick_trading::reconcile::{EXIT_UNSENT, Mismatch, MismatchKind};
-    let dir = ScratchDir::new("reducing-refused-close");
-    let (mut account, script) = long_four(&dir, LockMode::Refuse, LOCKED, true, Bracket::none());
-    rest(&mut account, 4, 95);
-    let _ = account.close_position();
-    script.borrow_mut().reconcile.mismatches = vec![Mismatch {
-        symbol: String::new(),
-        ticket: None,
-        kind: MismatchKind::ExitUnsent {
-            account: None,
-            said: "refused".to_owned(),
-            cancels: false,
-        },
-    }];
-    account.on_trade(&print(2, 100));
-    for ms in 0..5 {
-        account.poll_broker(2_000 + ms);
-    }
-    assert_eq!(account.entry_block(), Some(EXIT_UNSENT));
-    assert!(account.working_orders().is_empty());
-}
-
 /// #2767: a broker's list lacks the position with no fill that closed it, once,
 /// twice, for a minute, across a lost link and a log-in: the exit stays, and
 /// that is said once. The fill read, it goes.
