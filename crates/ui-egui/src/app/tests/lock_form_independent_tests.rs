@@ -514,6 +514,7 @@ fn the_last_of_many_inputs_is_scrolled_to_and_set() {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -120.0),
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 modifiers: egui::Modifiers::NONE,
             };
             step_with(&mut h, [vec![wheel]]);
