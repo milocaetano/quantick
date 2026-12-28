@@ -439,8 +439,9 @@ declare const ta: {
  * order in that question, so reading `side`, `quantity`, `price` or `stops` stops
  * the lock, and `{ trim }` is a fault. It is only a hint: a fault or a late answer
  * holds no button, and every order is still asked about. It is asked again when a
- * field of `ask` it read changed, at most once a second. A rule on entries alone
- * leaves out the two kinds of moved stop, not every kind but `"entry"`:
+ * field of `ask` it read changed, at most once a second, and once a minute while
+ * it ends on `JS_OUT_OF_FUEL`. A rule on entries alone leaves out the two kinds of
+ * moved stop, not every kind but `"entry"`:
  *
  *   if (ask.kind === "position_stop" || ask.kind === "order_stop") return;
  *

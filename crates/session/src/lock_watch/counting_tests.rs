@@ -82,6 +82,7 @@ impl Script for Lock {
             return match self.0["stands"].as_str() {
                 Some("late") => Err(ScriptFault::Late),
                 Some("stuck") => Err(ScriptFault::OutOfTime { measured: None }),
+                Some("spent") => Err(ScriptFault::OutOfFuel),
                 Some("throws") => Err(ScriptFault::Thrown {
                     message: "boom".to_owned(),
                     lines: Vec::new(),
@@ -781,14 +782,26 @@ fn an_answer_that_is_late_or_of_another_chart_holds_nothing() {
 
 #[test]
 fn a_fault_without_an_order_is_not_asked_for_again_and_again() {
-    let from = LOOKS.with(Cell::get);
-    let mut thrown = Desk::new();
-    thrown.stand("A", json!("throws"));
-    let paper = thrown.chart(SessionSource::Live);
-    for _ in 0..8 {
-        assert_eq!(thrown.look(&paper, 1_000), "");
+    // One thrown stands until a fact changes, such as the minute of the clock;
+    // one that spent its budget of work, whatever changes, for a minute.
+    for stands in ["throws", "spent"] {
+        let from = LOOKS.with(Cell::get);
+        let mut desk = Desk::new();
+        desk.stand("A", json!(stands));
+        // Beside one that answers, and is told so all along.
+        desk.stand("B", json!(["warn", "careful"]));
+        let mut paper = desk.chart(SessionSource::Live);
+        for (looks, runs) in [(30, 1), (31, 2)] {
+            for _ in 0..looks {
+                assert_eq!(desk.look(&paper, 1_000), "", "{stands}");
+            }
+            let said = paper.scripts_standing();
+            assert!(matches!(said[0].1, Some(Err(_))), "{stands}: {said:?}");
+            assert!(matches!(said[1].1, Some(Ok(_))), "{stands}: {said:?}");
+            assert_eq!(LOOKS.with(Cell::get) - from, runs + 1, "{stands}");
+        }
+        assert_eq!(buy(&mut paper, 1), (1, String::new()), "{stands}");
     }
-    assert_eq!(LOOKS.with(Cell::get) - from, 1, "no fact changed");
 
     let from = LOOKS.with(Cell::get);
     let mut desk = Desk::new();
@@ -808,6 +821,32 @@ fn a_fault_without_an_order_is_not_asked_for_again_and_again() {
         (1, String::new()),
         "it still judges orders"
     );
+}
+
+#[test]
+fn a_lock_that_spent_its_work_on_a_late_look_waits_too_and_says_so() {
+    let mut desk = Desk::new();
+    desk.stand("A", json!("spent"));
+    let paper = desk.chart(SessionSource::Live);
+    HELD.with(|held| *held.borrow_mut() = Some(Vec::new()));
+    desk.look(&paper, 0);
+    desk.look(&paper, 1_000);
+    release();
+    let from = LOOKS.with(Cell::get);
+    for _ in 0..30 {
+        desk.look(&paper, 1_000);
+        let said = paper.scripts_standing();
+        let Some(Err(fault)) = &said[0].1 else {
+            panic!("{said:?}");
+        };
+        assert_eq!(fault.code, "JS_OUT_OF_FUEL");
+    }
+    assert_eq!(LOOKS.with(Cell::get), from);
+
+    // Another chart may cost it less.
+    let there = desk.chart(SessionSource::Live);
+    desk.look(&there, 1_000);
+    assert_eq!(LOOKS.with(Cell::get), from + 1);
 }
 
 #[test]
