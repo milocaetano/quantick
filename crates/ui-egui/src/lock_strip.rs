@@ -4,15 +4,10 @@
 use eframe::egui;
 use quantick_chart::geometry::PixelRect;
 use quantick_engine::civil::TzOffset;
-use quantick_ui_model::lock_strip::{Around, LockStrip};
+use quantick_ui_model::lock_strip::{Around, BANNER_AREA, CARD_AREA, LockStrip};
 
 use crate::scene_painter::{FontMeasure, paint, pixel_rect};
 use crate::shell::Tab;
-
-/// The position card's area (`paper_hud.rs`).
-pub(crate) const CARD_AREA: &str = "paper_position_hud";
-/// The unreadable-rules banner's area (`discipline_window.rs`).
-pub(crate) const BANNER_AREA: &str = "lock-unreadable";
 
 /// Paint it on the chart of `tab` in `ui`, once everything it keeps clear of was
 /// drawn this frame.
@@ -22,10 +17,13 @@ pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) {
     };
     let ctx = ui.ctx();
     let above = [BANNER_AREA, crate::surfaces::agent_popup::ID];
+    let frame = &tab.focused_pane().frame;
+    let hangs = above.into_iter().filter_map(|id| shown(ctx, id));
     let around = Around {
-        pane: (tab.focused_pane().paper_hud_anchor()).map(|(pane, _)| pane),
+        // Never the position card's anchor: that one goes with its layer.
+        pane: frame.chart_area,
         card: shown(ctx, CARD_AREA).filter(|_| !tab.paper.account().is_flat()),
-        above: above.into_iter().filter_map(|id| shown(ctx, id)).collect(),
+        above: hangs.chain(frame.indicator_legend).collect(),
     };
     let palette = crate::theme::get(ctx);
     let prims = strip.scene(&around, &palette.resolved, &FontMeasure(ctx, &palette));

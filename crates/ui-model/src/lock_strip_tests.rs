@@ -68,6 +68,9 @@ fn it_goes_below_what_hangs_over_it_and_past_what_does_not() {
     assert_eq!(place(pane, None, &[banner]), [420.0, 198.0, 560.0]);
     let popup = rect(520.0, 60.0, 880.0, 260.0);
     assert_eq!(place(pane, None, &[popup, banner])[1], 268.0);
+    let narrow = rect(0.0, 80.0, 500.0, 800.0);
+    let legend = rect(8.0, 88.0, 200.0, 140.0);
+    assert_eq!(place(narrow, None, &[legend]), [8.0, 148.0, 484.0]);
     let aside = rect(1_000.0, 96.0, 1_300.0, 190.0);
     assert_eq!(place(pane, None, &[aside])[1], 88.0);
     let far_above = rect(500.0, 0.0, 900.0, 40.0);

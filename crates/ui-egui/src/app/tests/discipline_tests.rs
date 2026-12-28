@@ -237,6 +237,9 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
     assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "nothing said");
     let paper = &mut app.active_tab_mut().paper;
     paper.say_on_strip(message, Instant::now());
+    // With the drawn orders and position off, orders go on being sent.
+    let mut out = quantick_layers::LayerActions::default();
+    (app.focused_pane_mut()).set_layer_visible(ChartLayer::PaperTrading, false, &mut out);
     for size in [TEST_WINDOW, MIN_WINDOW] {
         run_frame_at(&mut app, &ctx, size);
         let output = run_frame_sized(&mut app, &ctx, size, vec![], egui::Modifiers::NONE);

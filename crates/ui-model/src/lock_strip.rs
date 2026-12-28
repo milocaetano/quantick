@@ -4,7 +4,8 @@
 //!
 //! It stands over the chart and never over a control: BUY and SELL are in the
 //! toolbar above the chart, and the position card with its Close and Reverse, the
-//! banner of the trading lock's files and an agent's popup keep their place.
+//! banner of the trading lock's files, an agent's popup and the legend of the
+//! chart's indicators keep their place.
 
 use quantick_appearance::scene::{Align, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba, ResolvedTheme, Token};
@@ -15,6 +16,11 @@ use quantick_paper::plugin_api::top_bar::Tone;
 use quantick_session::lock_notices::LockNotices;
 
 use crate::lamps;
+
+/// The position card's area in the window.
+pub const CARD_AREA: &str = "paper_position_hud";
+/// The unreadable-rules banner's area in the window.
+pub const BANNER_AREA: &str = "lock-unreadable";
 
 /// Between the strip and whatever is beside or above it.
 const GAP: f32 = 8.0;
@@ -66,11 +72,11 @@ impl LockStrip {
 /// What the strip keeps clear of, in the window.
 #[derive(Debug, Clone, Default)]
 pub struct Around {
-    /// The pane that owns order entry.
+    /// The chart that owns order entry.
     pub pane: Option<PixelRect>,
     /// The position card, while it is up.
     pub card: Option<PixelRect>,
-    /// What hangs over the window's top.
+    /// What hangs over the window's top, and the legend of the chart's indicators.
     pub above: Vec<PixelRect>,
 }
 
