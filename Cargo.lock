@@ -3350,6 +3350,7 @@ dependencies = [
  "quantick-engine",
  "quantick-indicators",
  "quantick-layers",
+ "quantick-notes",
  "quantick-operability",
  "quantick-orderflow",
  "quantick-paper",
@@ -3605,6 +3606,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.19",
+]
+
+[[package]]
+name = "quantick-notes"
+version = "0.1.0"
+dependencies = [
+ "quantick-plugin-api",
 ]
 
 [[package]]

@@ -385,6 +385,12 @@ fn listed() -> Value {
             "trade.lock.set",
             "trade.lock.restore_last_good",
         ],
+    }, {
+        "id": "notes",
+        "name": "Notes",
+        "version": env!("CARGO_PKG_VERSION"),
+        "doors": ["top_bar", "calls", "storage"],
+        "calls": ["window.open"],
     }] })
 }
 
@@ -528,4 +534,22 @@ fn every_call_the_list_names_is_one_the_running_app_takes() {
     assert!(app.chrome.discipline.is_some());
     let report = app.runtime.lock.handle.report();
     assert!(report.routes.iter().any(|row| row.manual), "locked");
+}
+
+/// A second plugin's lamp stands beside the lock's; its card opens, sends the
+/// call it lists and shows no button for one it does not.
+#[test]
+fn a_second_plugins_lamp_and_card_work_beside_the_locks() {
+    let dir = crate::scratch::ScratchDir::new("doors-second");
+    let standard = Preset::Standard.rules(LockMode::Refuse);
+    let (mut app, ctx) = under(dir.path(), &standard);
+    let bar = painted_text(&run_frame(&mut app, &ctx));
+    let at = |word: &str| bar.iter().position(|text| text == word).expect(word);
+    assert!(at("DAY") < at("NOTES"), "{bar:?}");
+    press(&mut app, &ctx, "NOTES");
+    let shown = painted_text(&run_frame(&mut app, &ctx));
+    assert!(shown.iter().any(|text| text == "three notes"), "{shown:?}");
+    assert!(!shown.iter().any(|text| text == "Not listed"), "{shown:?}");
+    press(&mut app, &ctx, "Open from notes");
+    assert!(app.chrome.discipline.is_some(), "the call it lists went");
 }

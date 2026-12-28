@@ -50,6 +50,7 @@ members = [
     "crates/shell-runtime",
     "crates/ui-egui",
     "plugins/trading-lock",
+    "plugins/notes",
 ]
 exclude = ["fuzz"]
 

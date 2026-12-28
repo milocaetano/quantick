@@ -20,6 +20,8 @@ pub struct Plugin {
     pub top_bar: Option<&'static dyn TopBar>,
     /// What it lets the trader set, as quantick lays it out; empty for nothing.
     pub settings: &'static [Row],
+    /// A pretend new door.
+    pub storage: Option<&'static str>,
 }
 
 impl Plugin {
@@ -32,6 +34,7 @@ impl Plugin {
             calls: &[],
             top_bar: None,
             settings: &[],
+            storage: None,
         }
     }
 
@@ -53,6 +56,14 @@ impl Plugin {
         Self { settings, ..self }
     }
 
+    #[must_use]
+    pub const fn storage(self, file: &'static str) -> Self {
+        Self {
+            storage: Some(file),
+            ..self
+        }
+    }
+
     /// The doors it answers at, by name.
     #[must_use]
     pub fn doors(&self) -> Vec<&'static str> {
@@ -60,6 +71,7 @@ impl Plugin {
             ("top_bar", self.top_bar.is_some()),
             ("settings", !self.settings.is_empty()),
             ("calls", !self.calls.is_empty()),
+            ("storage", self.storage.is_some()),
         ];
         let open = doors.into_iter().filter(|(_, open)| *open);
         open.map(|(door, _)| door).collect()

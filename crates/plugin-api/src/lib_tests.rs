@@ -28,3 +28,20 @@ fn the_contract_names_nothing_else_of_quantick() {
         assert!(!named, "the contract names {name}");
     }
 }
+
+/// Throwaway: a plugin with one door only, and one with none.
+#[test]
+fn a_plugin_may_fill_any_one_door() {
+    use crate::plugin::Plugin;
+    use crate::settings::{Part, Row};
+    const ROWS: &[Row] = &[Row {
+        switch: "on",
+        parts: &[Part::Words("Do it")],
+        hint: "",
+    }];
+    let bare = Plugin::new("x", "X", "1");
+    assert!(bare.doors().is_empty());
+    assert_eq!(bare.calls(&["window.open"]).doors(), ["calls"]);
+    assert_eq!(bare.settings(ROWS).doors(), ["settings"]);
+    assert_eq!(bare.storage("x.toml").doors(), ["storage"]);
+}

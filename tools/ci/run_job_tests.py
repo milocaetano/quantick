@@ -59,4 +59,4 @@ def command(job):
 if __name__ == "__main__":
     arguments = command(os.environ["GITHUB_JOB"])
     print(" ".join(arguments), flush=True)
-    sys.exit(subprocess.run(arguments).returncode)
+    sys.exit(subprocess.run([*arguments, "--no-fail-fast"]).returncode)

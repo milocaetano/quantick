@@ -1,0 +1,13 @@
+[package]
+name = "quantick-notes"
+description = "Throwaway second built-in plugin: a lamp with a card and one call"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+quantick-plugin-api = { path = "../../crates/plugin-api" }
+
+[lints]
+workspace = true

@@ -53,6 +53,7 @@ quantick-stores = { path = "../stores" }
 # The canvas model a canvas act runs against and a canvas view reads.
 quantick-trading = { path = "../trading" }
 # The built-in plugins: `built_in.rs` lists them.
+quantick-notes = { path = "../../plugins/notes" }
 quantick-trading-lock = { path = "../../plugins/trading-lock" }
 quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
