@@ -62,8 +62,8 @@ pub(super) struct DayFiles {
     resumed: bool,
     /// They held different answers.
     differ: bool,
-    /// The day file gave a day, today's or an earlier one's.
-    day_read: bool,
+    /// The date of the day the day file gave, today's or an earlier one.
+    day_read: Option<String>,
     /// The record did.
     record_read: bool,
     /// The day in force while the record's is a later date's, until the
@@ -105,7 +105,7 @@ impl DayFiles {
 
     /// Neither gave a day, not even an earlier one's.
     pub(super) const fn none_read(&self) -> bool {
-        !self.day_read && !self.record_read
+        self.day_read.is_none() && !self.record_read
     }
 
     pub(super) const fn awaits(&self) -> bool {
@@ -163,7 +163,7 @@ impl DayFiles {
     /// Either file gave a day to go by. An earlier date's day file does: the
     /// record is written after it.
     const fn one_read(&self) -> bool {
-        self.resumed || self.day_read
+        self.resumed || self.day_read.is_some()
     }
 
     /// Why today's earlier losses and locks may be missing.
@@ -294,7 +294,8 @@ impl TradingLock {
     /// awaited.
     pub(super) fn start(&mut self, kept: Option<KeptDay>, [day, record]: [Option<&PaperError>; 2]) {
         self.files.resumed = self.day.is_some();
-        self.files.day_read = self.day.is_some();
+        let day_read = self.day.as_ref().map(|day| day.kept.session_date());
+        self.files.day_read = day_read.map(str::to_owned);
         self.files.record_read = kept.is_some();
         for (file, error) in [(&mut self.files.day, day), (&mut self.files.record, record)] {
             file.awaited = error.is_some();
@@ -327,7 +328,7 @@ impl TradingLock {
             return;
         }
         if let Some((day, waits)) = self.files.day.take(read.day) {
-            self.files.day_read = true;
+            self.files.day_read = Some(day.session_date.clone());
             let todays = self.join(Today::from(day));
             self.wait |= todays && waits;
             if todays {
@@ -364,7 +365,8 @@ impl TradingLock {
     fn recorded(&self, kept: KeptDay) -> Today {
         let date = kept.session_date();
         let day = (self.day.as_ref()).filter(|day| day.kept.session_date() == date);
-        let on_record = (self.rules_on_record(date)).filter(|_| !self.files.day_read);
+        let own = self.files.day_read.as_deref() == Some(date);
+        let on_record = self.rules_on_record(date).filter(|_| !own);
         let rules = on_record
             .or(day.map(|day| &day.rules))
             .unwrap_or(&self.wanted);

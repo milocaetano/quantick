@@ -347,7 +347,12 @@ fn a_loosening_that_waits_is_not_todays_when_the_day_is_lost() {
 /// still wait.
 #[test]
 fn todays_rules_outlive_the_day_file() {
-    let harms: [(&str, Harm); 4] = [
+    let harms: [(&str, Harm); 5] = [
+        ("an earlier date's", |home| {
+            let mut day = store::read_day(&home.day).expect("reads").expect("there");
+            day.session_date = "2025-01-02".to_owned();
+            store::save_day(&home.day, &day).expect("saved");
+        }),
         ("damaged", |home| home.damage(&[store::DAY_FILE])),
         ("empty", |home| {
             std::fs::write(&home.day, "").expect("written")
@@ -396,10 +401,15 @@ fn a_rule_switched_on_while_the_day_is_awaited_is_on_the_record() {
             .expect("waits")
             .contains("does not read yet")
     );
-    hosted.handle.set_rules(LockRules::default()).expect("off");
-    hosted.save();
-    hosted.handle.set_rules(on()).expect("on");
-    hosted.save();
+    for (rules, line) in [
+        (LockRules::default(), "\nrules = false\n"),
+        (on(), "\nrules = true\n"),
+    ] {
+        hosted.handle.set_rules(rules).expect("valid");
+        hosted.save();
+        let record = std::fs::read_to_string(home.file(store::REQUIRED_FILE));
+        assert!(record.expect("there").contains(line), "{line}");
+    }
     home.damage(&[store::RULES_FILE, store::LAST_GOOD_FILE]);
     assert!(told(&home.start(tomorrow()).handle).is_some());
 }
@@ -555,7 +565,7 @@ fn a_lock_this_build_does_not_have_stands_until_the_trader_saves_his_own() {
         }
         std::fs::write(
             home.file(store::REQUIRED_FILE),
-            "version = 2\nlock = \"another\"\nrules = false\nlater = 1\n",
+            "version = 2\nlock = \"another\"\nrules = false\nlater = 1\n[day_rules]\nlater = 1\n",
         )
         .expect("written");
         for _ in 0..2 {

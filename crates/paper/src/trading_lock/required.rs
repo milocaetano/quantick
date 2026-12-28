@@ -18,7 +18,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{LockRules, LockRulesState, TradingLock};
 use crate::order_gate::{self, NoAnswer};
@@ -53,9 +53,17 @@ pub(super) struct Required {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lost_day: Option<String>,
     /// The rules of `active_day` while they are not the ones wanted: otherwise only
-    /// the day file holds them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// the day file holds them. Ones a later build wrote may not read.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "if_they_read"
+    )]
     day_rules: Option<LockRules>,
+}
+
+fn if_they_read<'de, D: Deserializer<'de>>(rules: D) -> Result<Option<LockRules>, D::Error> {
+    Ok(toml::Value::deserialize(rules)?.try_into().ok())
 }
 
 /// What is known of the lock that should be on.
@@ -65,7 +73,7 @@ pub(super) struct MustAnswer {
     pub rules: bool,
     /// The rules of the day in force are the fallback: no copy told which.
     pub unruled: bool,
-    /// The record's `unruled_day`, until the saved day is known.
+    /// The record's `unruled_day` as the start found it.
     unruled_day: Option<String>,
     /// The record's `active_day`, as last written.
     active_day: Option<String>,
@@ -201,8 +209,8 @@ impl TradingLock {
         if self.must.damaged && self.day.as_ref().is_some_and(|day| day.kept.lost()) {
             self.lose_day(true);
         }
-        let unruled = self.must.unruled_day.take();
-        self.must.unruled = unruled.is_some() && unruled.as_deref() == self.date();
+        let unruled = self.must.unruled_day.as_deref();
+        self.must.unruled = unruled.is_some() && unruled == self.date();
         if !self.must.rules {
             self.rule_the_day();
         }
@@ -274,7 +282,9 @@ impl TradingLock {
         let day_rules = own_rules.then(|| day.rules.clone());
         let mut active_day = active.then(|| date.clone());
         let mut day_rules = active_day.clone().zip(day_rules);
+        let mut unruled_day = self.must.unruled.then_some(date.clone());
         if pending {
+            unruled_day.clone_from(&self.must.unruled_day);
             active_day = self.must.found.clone().flatten();
             day_rules.clone_from(&self.must.day_rules);
         }
@@ -286,7 +296,7 @@ impl TradingLock {
             rules,
             active_day,
             lost_day: self.must.lost_day.clone().filter(|lost| *lost == date),
-            unruled_day: self.must.unruled.then_some(date),
+            unruled_day,
             day_rules: day_rules.map(|(_, rules)| rules),
         }))
     }
