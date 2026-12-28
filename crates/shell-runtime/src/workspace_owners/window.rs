@@ -40,6 +40,7 @@ use quantick_stores::market_list::{MarketSnapshot, OpenChoice, SwitchTarget};
 use quantick_stores::symbol_catalog::SymbolCatalog;
 use quantick_ui_model::indicator_manager::LegendOutcome;
 use quantick_ui_model::indicator_settings::Intent as SettingsIntent;
+use quantick_ui_model::lock_inputs_form::LockInputsForm;
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record::{self, PaneRecordRead};
 use quantick_workspace::arrangement::Arrangement;
@@ -131,6 +132,16 @@ where
                 pane.legend_collapsed = !pane.legend_collapsed;
             }
             WindowAct::OpenIndicatorSettings(slot) => return self.open_indicator_settings(slot),
+            WindowAct::OpenLockInputs(script) => {
+                let form = LockInputsForm::open(&self.runtime.watched_locks, &script);
+                let open = &mut self.runtime.lock_inputs;
+                // One open on it already keeps what the trader typed.
+                let same = (open.as_ref()).is_some_and(|open| open.script() == script);
+                if same || form.is_none() {
+                    return false;
+                }
+                *open = form;
+            }
         }
         true
     }

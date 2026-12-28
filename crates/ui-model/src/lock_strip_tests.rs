@@ -61,6 +61,13 @@ fn a_narrow_pane_puts_it_under_the_card_and_keeps_it_inside() {
     let pane = rect(0.0, 80.0, 1_400.0, 800.0);
     let card = rect(8.0, 88.0, 420.0, 150.0);
     assert_eq!(place(pane, Some(card), &[]), [8.0, 158.0, 560.0]);
+    // The card stands on another chart: beside this one, or below it.
+    for card in [
+        rect(1_408.0, 88.0, 1_680.0, 150.0),
+        rect(8.0, 808.0, 420.0, 870.0),
+    ] {
+        assert_eq!(place(pane, Some(card), &[]), place(pane, None, &[]));
+    }
 }
 
 #[test]

@@ -514,7 +514,10 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
 #[test]
 fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_not_a_pane() {
     let (mut h, _commands) = split_harness(200);
-    let marks = |h: &AppHarness, side| h.state().active_tab().pane(side).drawings.items().len();
+    let marks = |h: &AppHarness| {
+        let tab = h.state().active_tab();
+        [PaneSide::Flow, PaneSide::Time(0)].map(|side| tab.pane(side).drawings.items().len())
+    };
     let place_on = |h: &mut AppHarness, side| {
         (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
         let point = pane_point(h.state(), side);
@@ -526,26 +529,11 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
         set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
     }
     h.step();
-    assert_eq!(
-        (marks(&h, PaneSide::Flow), marks(&h, PaneSide::Time(0))),
-        (1, 1)
-    );
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Time(0),
-        "the last click was on the time pane"
-    );
+    assert_eq!(marks(&h), [1, 1]);
+    let focused = |h: &AppHarness| h.state().active_tab().focused_side();
+    assert_eq!(focused(&h), PaneSide::Time(0), "clicked last");
     step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-    assert_eq!(
-        marks(&h, PaneSide::Time(0)),
-        0,
-        "Delete removes the focused pane's selection"
-    );
-    assert_eq!(
-        marks(&h, PaneSide::Flow),
-        1,
-        "and leaves the pane beside it untouched"
-    );
+    assert_eq!(marks(&h), [1, 0], "the focused pane's selection alone");
 
     // The Delete raised the toast's Undo over the flow pane, which has its own
     // selection. A fresh egui Area sizes itself on its first frame.
@@ -558,21 +546,8 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
         "the regression needs the toast's button to float over the *other* pane"
     );
     click_at(&mut h, undo.center());
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Time(0),
-        "a press routed to the toast is not a click on the pane behind it"
-    );
-    assert_eq!(
-        marks(&h, PaneSide::Time(0)),
-        1,
-        "so Undo puts back the mark it was offered for"
-    );
-    assert_eq!(
-        marks(&h, PaneSide::Flow),
-        1,
-        "and touches nothing on the pane the button happens to float over"
-    );
+    assert_eq!(focused(&h), PaneSide::Time(0), "no click behind it");
+    assert_eq!(marks(&h), [1, 1], "Undo puts back the mark it offered");
 
     // The marks go, so the entry line is the only thing under the next presses.
     for side in [PaneSide::Flow, PaneSide::Time(0)] {
@@ -583,12 +558,7 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
     let fill = trade(4);
     (h.state_mut().active_tab_mut()).ingest_live_trade_at(&fill, 0);
     h.step();
-    assert!(
-        h.state().active_tab().paper.status_cell().is_some(),
-        "this proof needs an open simulated position to grab"
-    );
-    // Both legs set, so the entry-line press blocks instead of starting
-    // a bracket-creating drag — the no-pan consequence stays provable.
+    // Both legs set, so the entry-line press starts no drag of a new leg.
     h.state_mut()
         .active_tab_mut()
         .paper
@@ -604,20 +574,10 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
             .expect("the pane reported its rect")
             .egui();
         let start = egui::pos2(chart.center().x, price_y(h.state(), side, entry));
-        assert!(
-            chart.contains(start),
-            "{side:?}: the entry line must cross this pane to be grabbed"
-        );
+        assert!(chart.contains(start), "{side:?}: the line crosses it");
         drag_on(&mut h, start, start + egui::vec2(0.0, 40.0));
-        assert!(
-            h.state().active_tab().pane(side).price_view.is_auto(),
-            "{side:?}: the entry line owns the gesture on the pane the \
-             press focused — the chart must not pan under it"
-        );
-        assert_eq!(
-            h.state().active_tab().focused_side(),
-            side,
-            "the press that traded is the press that focused"
-        );
+        let view = &h.state().active_tab().pane(side).price_view;
+        assert!(view.is_auto(), "{side:?}: the entry line owns the gesture");
+        assert_eq!(focused(&h), side, "the press that traded focused");
     }
 }

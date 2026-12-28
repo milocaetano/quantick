@@ -311,6 +311,11 @@ fn wrapped(text: &str, room: f32, most: usize, wide: impl Fn(&str) -> f32) -> Ve
 #[must_use]
 fn place(pane: PixelRect, card: Option<PixelRect>, above: &[PixelRect]) -> [f32; 3] {
     let room = pane.width() - CARD_ROOM - 2.0 * GAP;
+    // The card stands on the focused chart, which may be another one.
+    let card = card.filter(|card| {
+        let beside = card.left >= pane.right || card.right <= pane.left;
+        !beside && card.top < pane.bottom && card.bottom > pane.top
+    });
     let covered = card.is_some_and(|card| card.right > pane.left + CARD_ROOM);
     let ([left, width], mut top) = if room >= LEAST_BESIDE && !covered {
         let width = room.min(MAX_WIDTH);

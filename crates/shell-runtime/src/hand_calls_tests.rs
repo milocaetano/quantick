@@ -97,3 +97,20 @@ fn a_refused_settings_call_is_toasted_and_only_the_themes_words_come_back() {
         assert_eq!(window.toasts, ["refused"]);
     }
 }
+
+/// The mark, the rail's magnet and a pane's close button.
+#[test]
+fn an_act_that_never_told_the_trader_of_a_refusal_stays_silent() {
+    let mut window = Window::default();
+    for act in [
+        |window: &mut Window| take_mark(window, None),
+        |window: &mut Window| flip_rail_magnet(window, true),
+        |window: &mut Window| close_widget(window, "tape"),
+    ] {
+        // The second is the one it refuses.
+        window.ran = 1;
+        act(&mut window);
+        assert_eq!(window.ran, 2);
+    }
+    assert!(window.toasts.is_empty());
+}

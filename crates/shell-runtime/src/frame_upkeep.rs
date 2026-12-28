@@ -132,7 +132,14 @@ where
         .filter_map(|(index, (_, tab))| {
             settle_panel(&mut tab.paper);
             let now = tab.core.now;
-            (tab.paper).settle_lock_words(now.at, now.wall_ms, index == active);
+            // Every other order goes from the chart with the focus.
+            let sent = tab
+                .paper
+                .take_sent_from()
+                .and_then(|pane| tab.pane_at(pane));
+            let chart = sent.unwrap_or_else(|| tab.focused_pane()).id;
+            let shown = (index == active).then_some(chart);
+            tab.paper.settle_lock_words(now.at, now.wall_ms, shown);
             let notice = tab.paper.take_notice()?;
             Some((index, tab.core.symbol.as_str(), notice))
         });

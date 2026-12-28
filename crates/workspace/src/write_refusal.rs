@@ -31,6 +31,35 @@ impl From<WritesRefused> for String {
     }
 }
 
+impl WritesRefused {
+    /// Why a session must write no store: `Some` when `unread`, the `QUANTICK_*`
+    /// names set at launch that this build does not read, has any, all of them
+    /// logged in one line. The launch root asks before any store is read or
+    /// written.
+    ///
+    /// A capture run points each store at scratch through a harness hook; against
+    /// a build without that hook, the run would otherwise save over the trader's
+    /// real cockpit. Refusing the session's writes, rather than guessing which
+    /// variable meant what, is the one answer that cannot write half of it.
+    #[must_use]
+    pub fn of(unread: Vec<String>) -> Option<Self> {
+        if unread.is_empty() {
+            return None;
+        }
+        let names = unread.join(", ");
+        tracing::warn!(
+            target: "quantick::app",
+            event_code = "UNKNOWN_HOOK",
+            hooks = %names,
+            action = "store_writes_refused",
+            "this build reads none of these; nothing is saved this session. \
+             Check the spelling against a `--features harness` build's \
+             `--dump-hook-registry`; harness hooks need such a build"
+        );
+        Some(Self { hooks: unread })
+    }
+}
+
 /// This session's refusal, set once by the launch root.
 static WRITES_REFUSED: OnceLock<WritesRefused> = OnceLock::new();
 

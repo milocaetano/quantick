@@ -206,7 +206,7 @@ pub(super) fn settle_replay_browser(
 
 /// Everything the drawing rail asked for, in one place: a new rail action
 /// is a `tool_rail::Effect` whose arm here calls its headless owner, or the
-/// capability when MCP reaches it too, as `flip_rail_magnet` does. A star
+/// capability when MCP reaches it too, as `hand_calls::flip_rail_magnet` does. A star
 /// clicked this frame is on disk this frame: rebuilding the pinned rail
 /// after a crash is not a thing anyone should have to do twice.
 pub(super) fn settle_drawing_rail(app: &mut QuantickApp, response: SurfaceResponse) {
@@ -225,7 +225,7 @@ pub(super) fn settle_drawing_rail(app: &mut QuantickApp, response: SurfaceRespon
             Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
             Effect::SetManagerOpen(open) => chrome.edit().set_manager_open(open),
             Effect::FavoritesChanged => _ = app.commit_desk(DeskWrite::Favorites),
-            Effect::RequestMagnet(on) => super::drawing_magnet::flip_rail_magnet(app, on),
+            Effect::RequestMagnet(on) => hand_calls::flip_rail_magnet(app.as_window(), on),
             Effect::UnknownFavorites(_) => {}
         }
     }
@@ -338,7 +338,7 @@ pub(super) fn play_alerts(app: &mut QuantickApp) {
 pub(super) fn take_scenario_mark(app: &mut QuantickApp) {
     let note = app.control.scenarios.take_mark();
     if let Some(note) = note {
-        app.take_mark((!note.is_empty()).then_some(note));
+        hand_calls::take_mark(app.as_window(), (!note.is_empty()).then_some(note));
     }
 }
 

@@ -138,7 +138,7 @@ pub(crate) fn run() -> eframe::Result {
         environment.iter().map(String::as_str),
         &crate::hooks::declared_names(),
     );
-    if let Some(reason) = crate::launch::persistence_refusal(unknown) {
+    if let Some(reason) = quantick_workspace::write_refusal::WritesRefused::of(unknown) {
         quantick_workspace::write_refusal::refuse_writes(reason);
     }
 

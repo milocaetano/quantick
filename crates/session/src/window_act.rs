@@ -25,6 +25,8 @@ pub enum WindowAct {
     CloseReplay,
     /// `indicator.settings.open`: open this slot's settings on the focused pane.
     OpenIndicatorSettings(u64),
+    /// `trade.lock.script.inputs.open`: open the inputs of this watched lock script.
+    OpenLockInputs(String),
     /// Fold the focused pane's indicator legend, or open it back up.
     ToggleLegend,
 }

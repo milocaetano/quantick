@@ -1,24 +1,14 @@
 //! `QuantickApp`'s adapter onto the control-plane port families.
 
-use super::{ChromeDrawn, ChromePort, ChromeReads, GatewayPort, TabReads, TabsPort};
+use super::{ChromeDrawn, ChromePort, ChromeReads, TabReads, TabsPort};
 use crate::app::QuantickApp;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use quantick_control_wire::widget::{WIDGET_CLOSE_COMMAND, WidgetInput};
 
 impl TabsPort for QuantickApp {
     fn tab_reads(&self) -> TabReads<'_> {
         let runtime = self.runtime.bound(&self.presentation.binding);
         TabReads::new(&runtime.tabs, &self.config)
     }
-}
-
-/// A pane's close button closes it through `widget.close`, so the journal
-/// hears the trader's close as it hears an agent's.
-pub(crate) fn close_widget(app: &mut QuantickApp, id: &str) {
-    use quantick_control_wire::command::Invoke;
-    use quantick_shell_runtime::hand_calls::Hand as _;
-    let input = WidgetInput { id: id.to_owned() };
-    _ = (app.as_window()).invoke(Invoke::new(WIDGET_CLOSE_COMMAND, &input));
 }
 
 impl ChromePort for QuantickApp {

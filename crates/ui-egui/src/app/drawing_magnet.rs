@@ -9,15 +9,6 @@ use crate::app::GatewayPort;
 use quantick_control::wire::WireU64;
 use quantick_drawings::DrawingId;
 
-/// A hand's flip of the rail's magnet is `annotate.magnet.set`, so it
-/// journals alike.
-pub(crate) fn flip_rail_magnet<P: GatewayPort + ?Sized>(app: &mut P, on: bool) {
-    use quantick_control_wire::command::Invoke;
-    use quantick_shell_runtime::hand_calls::Hand as _;
-    let call = Invoke::new(RAIL_MAGNET_COMMAND, &DrawingMagnetInput { enabled: on });
-    _ = app.as_window().invoke(call);
-}
-
 /// Journal a hand's flip of the selection's own magnet as the call's event,
 /// by the trader's hand; the flip itself landed with the context bar's
 /// edited copy, so it never enters the control trace a replay re-runs.

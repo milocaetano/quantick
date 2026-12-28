@@ -7,7 +7,8 @@ use crate::window_act::WindowOwner;
 use quantick_control::envelope::ActorContext;
 use quantick_control_wire::window_surface::{
     DOCK_TAB_OPEN_CAPABILITY_ID, DOCK_TOGGLE_CAPABILITY_ID, INDICATOR_SETTINGS_CAPABILITY_ID,
-    LEGEND_COLLAPSE_CAPABILITY_ID, REPLAY_BROWSER_OPEN_CAPABILITY_ID, REPLAY_CLOSE_CAPABILITY_ID,
+    LEGEND_COLLAPSE_CAPABILITY_ID, LOCK_INPUTS_OPEN_CAPABILITY_ID,
+    REPLAY_BROWSER_OPEN_CAPABILITY_ID, REPLAY_CLOSE_CAPABILITY_ID,
     REPLAY_FORMAT_HELP_CAPABILITY_ID, TOOLRAIL_DOCK_SET_CAPABILITY_ID,
     TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID, WINDOW_OPEN_CAPABILITY_ID,
 };
@@ -41,7 +42,7 @@ type Run =
 
 #[test]
 fn each_call_runs_its_act_once_and_journals_its_capability() {
-    let rows: [(&str, WindowAct, Run, Value); 10] = [
+    let rows: [(&str, WindowAct, Run, Value); 11] = [
         (
             DOCK_TOGGLE_CAPABILITY_ID,
             WindowAct::ToggleDock,
@@ -101,6 +102,12 @@ fn each_call_runs_its_act_once_and_journals_its_capability() {
             WindowAct::OpenIndicatorSettings(7),
             run_call::<IndicatorSettingsInput, FakeSurfaces>,
             json!({ "slot": "7" }),
+        ),
+        (
+            LOCK_INPUTS_OPEN_CAPABILITY_ID,
+            WindowAct::OpenLockInputs("x.js".to_owned()),
+            run_call::<LockInputsOpenInput, FakeSurfaces>,
+            json!({ "script": "x.js" }),
         ),
     ];
     for (capability, act, call, input) in rows {
