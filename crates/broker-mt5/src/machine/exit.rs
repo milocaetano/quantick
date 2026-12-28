@@ -151,7 +151,7 @@ pub(super) struct Loose {
     /// Orders cancelled since the position was read: it may lack a last fill.
     pub(super) just_cancelled: Vec<Unsettled>,
     /// An exit dropped while nothing could be pressed: said again on return.
-    dropped: Option<VenueNotice>,
+    pub(super) dropped: Option<VenueNotice>,
 }
 
 impl BrokerCore {
