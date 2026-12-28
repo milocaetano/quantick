@@ -57,7 +57,19 @@ pub(crate) fn draw_kill(ui: &mut egui::Ui, kill: &KillNotice) -> Option<RoutePre
         let on_row =
             (input.pointer.interact_pos()).is_some_and(|at| response.interact_rect.contains(at));
         let ours = input.focused && on_row && input.pointer.primary_down();
-        (input.pointer.primary_pressed(), ours)
+        // Where it went down, not where the frame left the pointer: egui gives
+        // a press dragged here within one long frame to the row.
+        let pressed = |event: &egui::Event| match event {
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                ..
+            } => Some(response.interact_rect.contains(*pos)),
+            _ => None,
+        };
+        let pressed_here = input.events.iter().rev().find_map(pressed);
+        (pressed_here.unwrap_or(false), ours)
     });
     let held = down && response.contains_pointer() && response.is_pointer_button_down_on();
     let press = row.clear_press(pressed, held);

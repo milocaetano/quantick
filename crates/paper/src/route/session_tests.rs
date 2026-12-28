@@ -1034,7 +1034,7 @@ fn a_clear_lets_go_only_once_the_bridge_confirmed() {
     clear(&mut session, &mut host);
     script.borrow_mut().kill.kept = Some("1 position is open".to_owned());
     session.frame(&mut host);
-    let refused = "Still on: the bridge could not clear it: 1 position is open.";
+    let refused = "Still on: at the last try the bridge could not clear it: 1 position is open.";
     still_on(&session, &host, refused);
 
     script.borrow_mut().kill.kept = None;

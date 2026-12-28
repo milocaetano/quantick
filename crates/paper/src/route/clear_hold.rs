@@ -59,9 +59,10 @@ pub(super) fn open_there(venue: &dyn BrokerVenue) -> bool {
 
 /// What to do about an account nobody can log in to any more. The file holds
 /// the switch for every account, so none may have anything open.
-pub(super) fn way_out(halt_file: &str) -> String {
+pub(super) fn way_out(halt_file: &std::path::Path) -> String {
     format!(
-        "An account that can no longer be logged in to: once its broker and every other account here have nothing open, close quantick and delete {halt_file}."
+        "An account that can no longer be logged in to: ask its broker that nothing is open there. When every other account here has nothing open too, close quantick and delete {}.",
+        halt_file.display()
     )
 }
 

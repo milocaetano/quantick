@@ -399,12 +399,9 @@ impl BrokerSession {
             }
             row.progress = self.hold.progress();
         }
-        let file = self
-            .halt_file
-            .as_deref()
-            .and_then(std::path::Path::file_name);
-        if let Some((row, file)) = on.row.as_mut().zip(file).filter(|_| stuck) {
-            (row.subs).push(clear_hold::way_out(&file.to_string_lossy()));
+        let file = self.halt_file.as_deref().filter(|_| stuck);
+        if let Some((row, file)) = on.row.as_mut().zip(file) {
+            row.subs.push(clear_hold::way_out(file));
         }
         Some(on)
     }
@@ -527,7 +524,7 @@ impl BrokerSession {
             .venue(host)
             .and_then(|venue| venue.kill_bridge().kept);
         Some(match kept {
-            Some(why) => format!("Still on: the bridge could not clear it: {why}."),
+            Some(why) => format!("Still on: at the last try the bridge could not clear it: {why}."),
             None if host.now_ms().saturating_sub(asked) < CLEAR_ANSWER_MS => CLEARING.to_owned(),
             None => "Still on: no answer from the bridge.".to_owned(),
         })

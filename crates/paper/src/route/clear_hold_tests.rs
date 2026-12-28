@@ -100,7 +100,7 @@ fn a_full_second_asks_the_bridge_once_and_the_row_says_what_it_answered() {
     desk.script.borrow_mut().kill.kept = Some("1 position is open".to_owned());
     desk.keep(FRAME_MS);
     let row = desk.row();
-    let why = "Still on: the bridge could not clear it: 1 position is open.";
+    let why = "Still on: at the last try the bridge could not clear it: 1 position is open.";
     assert_eq!(
         (row.state, row.subs),
         (RowState::Enabled, vec![why.to_owned()])
@@ -236,7 +236,7 @@ fn without_a_broker_the_hold_clears_at_once_and_says_what_stays() {
 /// how to go on instead.
 #[test]
 fn a_halt_the_window_cannot_clear_says_what_the_trader_can_do() {
-    let way_out = "An account that can no longer be logged in to: once its broker and every other account here have nothing open, close quantick and delete kill-switch.halt.";
+    let way_out = "An account that can no longer be logged in to: ask its broker that nothing is open there. When every other account here has nothing open too, close quantick and delete no-such-folder/kill-switch.halt.";
     let desk = Desk::tripped();
     desk.script.borrow_mut().halted_on = vec![account(7)];
     desk.script.borrow_mut().kill.held_here = false;
@@ -253,7 +253,7 @@ fn a_halt_the_window_cannot_clear_says_what_the_trader_can_do() {
     let why = "account 7 at XPMT5-PRD was not seen flat for 12 seconds: log in to it";
     desk.script.borrow_mut().kill.kept = Some(why.to_owned());
     desk.session.frame(&mut desk.host);
-    let refused = format!("Still on: the bridge could not clear it: {why}.");
+    let refused = format!("Still on: at the last try the bridge could not clear it: {why}.");
     assert_eq!(desk.row().subs, [refused.as_str(), way_out]);
     desk.script.borrow_mut().kill.open_elsewhere = true;
     let closing = "Not yet: positions are still being closed.";
