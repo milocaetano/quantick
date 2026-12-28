@@ -510,11 +510,16 @@ async fn an_address_other_machines_could_reach_is_refused_and_named() {
         matches!(notice, FeedNotice::Attention { .. })
     })
     .await;
-    let FeedNotice::Attention { next_step, .. } = notice else {
+    let FeedNotice::Attention { headline, .. } = notice else {
         unreachable!("the predicate matched an attention notice");
     };
-    for part in ["listen_addr", "0.0.0.0:19245", "\"127.0.0.1:19245\""] {
-        assert!(next_step.contains(part), "{part}: {next_step}");
+    for part in [
+        "listen_addr",
+        "[metatrader]",
+        "0.0.0.0:19245",
+        "\"127.0.0.1:19245\"",
+    ] {
+        assert!(headline.contains(part), "{part}: {headline}");
     }
     let dialled = tokio::net::TcpStream::connect("127.0.0.1:19245").await;
     assert!(dialled.is_err(), "nothing was opened");

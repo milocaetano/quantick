@@ -507,9 +507,9 @@ fn log(answered: &Answered) {
     } = answered;
     let (answer, words) = match answer {
         Ok(LockAnswer::Nothing) => ("nothing", String::new()),
-        Ok(LockAnswer::Warn(why)) => ("warn", why.clone()),
+        Ok(LockAnswer::Warn(why, _)) => ("warn", why.clone()),
         Ok(LockAnswer::Trim { quantity, reason }) => ("trim", format!("to {quantity}: {reason}")),
-        Ok(LockAnswer::Refuse(why)) => ("refuse", why.clone()),
+        Ok(LockAnswer::Refuse(why, _)) => ("refuse", why.clone()),
         Err(fault) => ("fault", fault.to_string()),
     };
     let missing: Vec<&str> = missing.iter().map(|(name, _)| name.as_str()).collect();

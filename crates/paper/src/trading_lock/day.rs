@@ -8,7 +8,7 @@ use super::unread_day::Counted;
 use super::{ClockTime, LockDay, LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
 use crate::kept_day::{DayLock, KeptDay, MANUAL_SENTENCE, RouteAsset, RouteDay};
 
-const MINUTE_MS: i64 = 60_000;
+pub(super) const MINUTE_MS: i64 = 60_000;
 
 /// The session date in force: the day kept and the rules judging it.
 #[derive(Debug, Clone)]
@@ -85,16 +85,41 @@ impl Today {
 
     /// What stands against any entry on `at` now: its own ledger's lock,
     /// else its route's bare ledger's - a day saved before assets, whose
-    /// trades name no asset - which stands for every asset that date.
+    /// trades name no asset - which stands for every asset that date. With
+    /// whether it refuses in warn mode too: the trader's own lock and pause do,
+    /// and so does one set in refuse mode whose rules only the lost day file held.
     pub(super) fn breach(
         &self,
         at: RouteAsset<'_>,
         rules: &LockRules,
         now_ms: i64,
-    ) -> Option<LockRefusal> {
+    ) -> Option<(LockRefusal, bool)> {
         let bare = (self.kept.ledger(at.route.into())).filter(|_| !at.asset.is_empty());
-        let own = self.kept.ledger(at).into_iter();
-        (own.chain(bare)).find_map(|day| day.day_breach(rules, now_ms))
+        let own = self.kept.ledger(at);
+        let found = (own.into_iter().chain(bare)).find_map(|day| day.day_breach(rules, now_ms));
+        let found = found.map(|found| {
+            let always = found.rule == LockRule::Manual || self.kept.refuses(at);
+            (found, always)
+        });
+        let asked = self.kept.asked_pause(at).filter(|until| *until > now_ms);
+        let Some(until_ms) = asked else {
+            return found;
+        };
+        // One that only warns never stands before the trader's own pause, nor does
+        // a losing run's that ends sooner.
+        let stands = found.as_ref().is_some_and(|(found, always)| {
+            let ends = own.and_then(|day| day.pause_until_ms);
+            (*always || rules.mode == LockMode::Refuse)
+                && (found.rule != LockRule::Pause || ends > Some(until_ms))
+        });
+        if stands {
+            return found;
+        }
+        let refusal = LockRefusal {
+            rule: LockRule::Pause,
+            sentence: format!("you paused entries here: {} left", left(until_ms - now_ms)),
+        };
+        Some((refusal, true))
     }
 }
 
@@ -192,15 +217,13 @@ impl RouteDay {
         }
         let left_ms = self.pause_left_ms(now_ms)?;
         let pause = &rules.pause;
-        let seconds = (left_ms + 999) / 1000;
         Some(LockRefusal {
             rule: LockRule::Pause,
             sentence: format!(
-                "{} losing closes in a row: entries pause {} min, {}m {:02}s left",
+                "{} losing closes in a row: entries pause {} min, {} left",
                 pause.after_losses,
                 pause.minutes,
-                seconds / 60,
-                seconds % 60,
+                left(left_ms),
             ),
         })
     }
@@ -212,6 +235,12 @@ impl RouteDay {
             .map(|until| until - now_ms)
             .filter(|left| *left > 0)
     }
+}
+
+/// `14m 05s`, a second begun being one.
+fn left(ms: i64) -> String {
+    let seconds = (ms + 999) / 1000;
+    format!("{}m {:02}s", seconds / 60, seconds % 60)
 }
 
 /// What the lock does as its auto-flatten fires; nothing has filled yet.

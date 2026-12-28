@@ -30,9 +30,11 @@ use std::time::{Duration, Instant};
 
 use quantick_engine::bar_registry::{fmt_time_interval, parse_time_interval};
 use quantick_engine::{Bar, Side};
+use quantick_plugin_api::notices::YesNo;
 use rust_decimal::Decimal;
 use serde_json::{Map, Value, json};
 
+use super::lock_question::{LockReply, question, replies_json};
 use super::{
     BAR_FUEL, JsError, LIMITS, WINDOW_BARS, error, input_details, input_spec, inputs_json, start,
     wrap,
@@ -308,12 +310,23 @@ impl LockDeclaration {
 pub enum LockAnswer {
     /// Nothing to say.
     Nothing,
-    /// The order goes, with this said.
-    Warn(String),
+    /// The order goes, with this said and perhaps something asked.
+    Warn(String, Option<Box<YesNo>>),
     /// Only `quantity` goes: above zero, at most what was asked.
     Trim { quantity: Decimal, reason: String },
-    /// The order does not go, for this reason.
-    Refuse(String),
+    /// The order does not go, for this reason, and perhaps something is asked.
+    Refuse(String, Option<Box<YesNo>>),
+}
+
+impl LockAnswer {
+    /// The same without its question.
+    fn unasked(self) -> Self {
+        match self {
+            Self::Warn(why, _) => Self::Warn(why, None),
+            Self::Refuse(why, _) => Self::Refuse(why, None),
+            other => other,
+        }
+    }
 }
 
 /// What a lock said stands against any entry.
@@ -354,6 +367,8 @@ pub struct LockScript {
     ready: Option<Box<dyn Script>>,
     declaration: LockDeclaration,
     inputs: Value,
+    /// `ask.answers`.
+    replies: Value,
 }
 
 impl LockScript {
@@ -392,6 +407,7 @@ impl LockScript {
             lines,
             ready: None,
             inputs: declaration.inputs_json(&defaults),
+            replies: json!([]),
             declaration,
         }
     }
@@ -405,6 +421,12 @@ impl LockScript {
     /// [`crate::bind_by_position`] binds them.
     pub fn set_inputs(&mut self, values: &[InputValue]) {
         self.inputs = self.declaration.inputs_json(values);
+    }
+
+    /// The answers the trader gave its questions, oldest first, as the next
+    /// question carries them.
+    pub fn tell_replies(&mut self, replies: &[LockReply]) {
+        self.replies = replies_json(replies);
     }
 
     /// Load the engine the next question runs on, if none waits. Call it once
@@ -455,7 +477,7 @@ impl LockScript {
     /// told. `last`, this lock's answer, is given back and nothing runs while
     /// neither an input nor a fact it read changed.
     pub fn stands(&mut self, ask: &LockAsk, last: Option<Stood>) -> Stood {
-        let mut told = ask.to_json(&self.declaration.reads);
+        let mut told = self.told(ask);
         if let Some(fields) = told.as_object_mut() {
             for order in ["side", "quantity", "price", "stops"] {
                 fields.remove(order);
@@ -482,7 +504,8 @@ impl LockScript {
                         "there is no order to trim yet; answer { warn } or { refuse }",
                     ))
                 } else {
-                    self.read(Ok(said), ask)
+                    // Nobody pressed anything, so nobody is asked anything.
+                    self.read(Ok(said), ask).map(LockAnswer::unasked)
                 };
                 (answer, Some(read))
             }
@@ -505,7 +528,14 @@ impl LockScript {
     }
 
     fn input(&self, ask: &LockAsk) -> Value {
-        json!({ "inputs": self.inputs, "ask": ask.to_json(&self.declaration.reads) })
+        json!({ "inputs": self.inputs, "ask": self.told(ask) })
+    }
+
+    /// `ask` as this script gets it.
+    fn told(&self, ask: &LockAsk) -> Value {
+        let mut told = ask.to_json(&self.declaration.reads);
+        told["answers"] = self.replies.clone();
+        told
     }
 
     fn read(
@@ -663,7 +693,7 @@ fn short(mut error: JsError) -> JsError {
     error
 }
 
-fn faulted(message: impl Into<String>) -> JsError {
+pub(super) fn faulted(message: impl Into<String>) -> JsError {
     JsError {
         code: JS_LOCK_ANSWER,
         line: None,
@@ -673,8 +703,13 @@ fn faulted(message: impl Into<String>) -> JsError {
 
 /// The answer the prelude passed on, its words and its quantity checked.
 fn answer(answered: &Value, ask: &LockAsk) -> Result<LockAnswer, JsError> {
-    let texts: Option<Vec<&str>> =
-        (answered.as_array()).and_then(|parts| parts.iter().map(Value::as_str).collect());
+    // A question comes third, the one part that is not text.
+    let asks = answered.get(2).filter(|part| part.is_object());
+    let asks = asks.map(question).transpose()?;
+    let texts: Option<Vec<&str>> = answered.as_array().and_then(|parts| {
+        let texts = parts.iter().filter(|part| !part.is_object());
+        texts.map(Value::as_str).collect()
+    });
     let sentence = |key: &str, text: &str| {
         let text = text.trim();
         if !text.chars().any(char::is_alphanumeric) {
@@ -684,8 +719,8 @@ fn answer(answered: &Value, ask: &LockAsk) -> Result<LockAnswer, JsError> {
     };
     match texts.as_deref() {
         Some(["nothing"]) => Ok(LockAnswer::Nothing),
-        Some(["warn", text]) => sentence("warn", text).map(LockAnswer::Warn),
-        Some(["refuse", text]) => sentence("refuse", text).map(LockAnswer::Refuse),
+        Some(["warn", text]) => Ok(LockAnswer::Warn(sentence("warn", text)?, asks)),
+        Some(["refuse", text]) => Ok(LockAnswer::Refuse(sentence("refuse", text)?, asks)),
         Some(["trim", quantity, reason]) => Ok(LockAnswer::Trim {
             quantity: trimmed(quantity, ask)?,
             reason: sentence("reason", reason)?,

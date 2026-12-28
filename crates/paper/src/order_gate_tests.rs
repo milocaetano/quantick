@@ -49,6 +49,7 @@ fn reason(sentence: &str) -> Reason {
             name: "fake",
         },
         sentence: sentence.to_owned(),
+        question: None,
     }
 }
 

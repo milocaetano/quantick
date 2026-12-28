@@ -970,7 +970,10 @@ function __answered(answer) {
     return ["fault", "the lock answered " + what + say];
   }
   if ("then" in answer && typeof answer.then === "function") return ["fault", "the lock answered a promise" + say];
-  const keys = Object.keys(answer).sort();
+  // Asked with `in`: a part of `ask` handed back stops at a name it does not have.
+  const question = "question" in answer ? answer.question : undefined;
+  const asks = question !== undefined;
+  const keys = Object.keys(answer).filter((key) => asks || key !== "question").sort();
   const text = (key, value) =>
     typeof value === "string" ? null : ["fault", "the lock's `" + key + "` must be a sentence, not " + (value === null ? "null" : typeof value)];
   switch (keys.join()) {
@@ -978,6 +981,10 @@ function __answered(answer) {
       return text("warn", answer.warn) ?? ["warn", answer.warn];
     case "refuse":
       return text("refuse", answer.refuse) ?? ["refuse", answer.refuse];
+    case "question,warn":
+      return text("warn", answer.warn) ?? __question(question) ?? ["warn", answer.warn, question];
+    case "question,refuse":
+      return text("refuse", answer.refuse) ?? __question(question) ?? ["refuse", answer.refuse, question];
     case "reason,trim": {
       const { trim, reason } = answer;
       if (typeof trim !== "number" && typeof trim !== "string") {
@@ -987,13 +994,45 @@ function __answered(answer) {
     }
   }
   const told = "the lock answered { " + keys.slice(0, 8).join(", ") + " }";
-  const words = ["warn", "trim", "reason", "refuse"];
+  const words = ["warn", "trim", "reason", "refuse", "question"];
   for (const key of keys) {
     const near = words.includes(key) ? null : __nearest(key, words);
     // The host finds the line that writes `key`.
     if (near !== null) return ["fault", told + ": the nearest name to `" + key + "` is `" + near + "`" + say, key];
   }
-  return ["fault", told + say];
+  return ["fault", told + (asks ? ": a `question` goes beside `warn` or `refuse` alone" : "") + say];
+}
+
+// Why the host cannot ask `question`, as `["fault", why]`, or null. The host
+// checks the numbers and the lengths.
+function __question(question) {
+  const shape = (name, value, words) => {
+    const say = "; it takes { " + words.join(", ") + " }";
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      const what = value === null ? "null" : Array.isArray(value) ? "a list" : typeof value;
+      return ["fault", "the lock's `" + name + "` is " + what + say];
+    }
+    for (const key of Object.keys(value)) {
+      if (words.includes(key)) continue;
+      const near = __nearest(key, words);
+      return ["fault", "the lock's `" + name + "` has `" + key + "`" + (near === null ? "" : ": the nearest name is `" + near + "`") + say, key];
+    }
+    return null;
+  };
+  const wrong = shape("question", question, ["id", "text", "seconds", "yes", "no", "onYes"]);
+  if (wrong !== null) return wrong;
+  const kinds = { id: "string", text: "string", seconds: "number", yes: "string", no: "string", onYes: "object" };
+  for (const [key, kind] of Object.entries(kinds)) {
+    const value = question[key];
+    const what = value === undefined ? "missing" : typeof value;
+    if (what !== kind) return ["fault", "the lock's `question." + key + "` must be " + (kind === "string" ? "text" : "a " + kind) + ", and it is " + what];
+  }
+  const { onYes } = question;
+  const does = shape("question.onYes", onYes, ["pause", "lockDay"]);
+  if (does !== null) return does;
+  const { pause, lockDay } = onYes;
+  const one = lockDay === undefined ? typeof pause === "number" : lockDay === true && pause === undefined;
+  return one ? null : ["fault", "the lock's `question.onYes` must be { pause: minutes } or { lockDay: true }"];
 }
 
 // `ask` without an order: a field of one stops the script, whatever it is used
