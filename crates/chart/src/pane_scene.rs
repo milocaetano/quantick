@@ -10,6 +10,7 @@ use quantick_orderflow::LaneView;
 use crate::day_turn::{self, DayTurn};
 use crate::flow_band::{DIVIDER_WIDTH_PX, side_headers};
 use crate::flow_geometry::FlowRect;
+use crate::price_tag::TAG_ROUNDING;
 use crate::viewport::Viewport;
 
 /// Font size, in points, of the "nothing in view" line drawn where the candles
@@ -122,7 +123,7 @@ pub fn live_chip_prims(rect: FlowRect, hovered: bool) -> [ScenePrim; 2] {
     [
         ScenePrim::Rect(
             [rect.left, rect.top, rect.right, rect.bottom],
-            2.0,
+            TAG_ROUNDING,
             Ink::from(fill),
         ),
         ScenePrim::Text(TextRun {
