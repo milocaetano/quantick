@@ -523,6 +523,11 @@ pub trait NumericInput: Copy + PartialEq + std::fmt::Display + Sized {
     /// The declared parts when `spec` is this variant.
     fn parts(spec: &InputSpec) -> Option<NumericParts<'_, Self>>;
     fn as_f64(self) -> f64;
+    /// What a slider keeps of a value it moved from `before` on the grid
+    /// `lo + k * step`; one it did not move stays exactly as it was.
+    fn kept_on_step(self, _before: Self, _lo: Self, _step: Option<f64>) -> Self {
+        self
+    }
 }
 
 impl NumericInput for i64 {
@@ -564,6 +569,12 @@ impl NumericInput for f64 {
     }
     fn as_f64(self) -> f64 {
         self
+    }
+    fn kept_on_step(self, before: f64, lo: f64, step: Option<f64>) -> f64 {
+        match step {
+            Some(step) if self != before => crate::number_field::on_decimal_step(self, lo, step),
+            _ => self,
+        }
     }
 }
 
