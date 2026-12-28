@@ -84,6 +84,7 @@ impl PluginRegistry {
             };
         }
 
+        swap::restore(plugins_root);
         let mut subdirs = match list_subdirectories(plugins_root) {
             Ok(dirs) => dirs,
             Err(error) => {
@@ -103,6 +104,10 @@ impl PluginRegistry {
         let mut seen_ids = BTreeSet::new();
 
         for dir in subdirs {
+            // A half-made or set-aside install is no plugin.
+            if swap::is_working_folder(&dir) {
+                continue;
+            }
             let manifest_path = dir.join(PLUGIN_MANIFEST_FILE);
             if !manifest_path.exists() {
                 continue;
@@ -151,14 +156,17 @@ impl PluginRegistry {
         }
     }
 
-    /// Validate `<source_dir>/plugin.toml`, copy the plugin directory into
-    /// `<plugins_root>/<manifest.id>/`, mark it enabled in `plugins-state.toml`
-    /// via durable write, and return the installed record.
+    /// Validate `<source_dir>/plugin.toml` and install the plugin directory as
+    /// `<plugins_root>/<manifest.id>/`, returning the installed record. It is
+    /// copied beside the installed one, checked, and only then swapped in. A
+    /// new plugin is marked enabled; a reinstalled one keeps its on/off state.
     ///
     /// # Errors
     ///
     /// Returns a human-readable error if the manifest is missing or invalid,
-    /// copying fails, or persisting the state file fails.
+    /// copying fails, persisting the state file fails or the folders cannot be
+    /// swapped. A version already installed is then left as it was, and the
+    /// error says so.
     pub fn install_from_dir(
         plugins_root: &Path,
         source_dir: &Path,
@@ -174,31 +182,22 @@ impl PluginRegistry {
         })?;
 
         let dest_dir = plugins_root.join(&manifest.id);
-        let same_dir = same_directory(source_dir, &dest_dir);
-        if !same_dir {
-            if dest_dir.exists() {
-                fs::remove_dir_all(&dest_dir).map_err(|e| {
-                    StoreError::io(
-                        format!(
-                            "could not replace existing plugin directory '{}'",
-                            dest_dir.display()
-                        ),
-                        e,
-                    )
-                })?;
+        let replacing = dest_dir.exists();
+        let enabled = swap::install(plugins_root, source_dir, &manifest.id).map_err(|error| {
+            if replacing {
+                StoreError::invalid(format!(
+                    "{error}; the installed '{}' was kept as it was",
+                    manifest.id
+                ))
+            } else {
+                error
             }
-            copy_dir_durably(source_dir, &dest_dir)?;
-        }
-
-        let mut ignored = Vec::new();
-        let mut state = load_state_file(plugins_root, &mut ignored);
-        state.enabled.insert(manifest.id.clone(), true);
-        save_state_file(plugins_root, &state)?;
+        })?;
 
         Ok(InstalledPlugin {
             manifest,
             install_dir: dest_dir,
-            enabled: true,
+            enabled,
         })
     }
 
@@ -325,6 +324,8 @@ impl PluginRegistry {
             .collect()
     }
 }
+
+mod swap;
 
 fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, StoreError> {
     let raw = fs::read_to_string(manifest_path).map_err(|e| {
