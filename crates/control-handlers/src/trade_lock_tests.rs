@@ -687,7 +687,11 @@ fn on_a_recordings_chart_only_its_own_day_is_read_and_locked() {
     call(&mut window, LOCK_NOW_CAPABILITY_ID, json!({}));
     let read = call(&mut window, READ_CAPABILITY_ID, json!({}));
     assert_eq!(read["replay"], true);
-    assert_eq!(read["routes"][0]["rule"], "manual");
+    let locked = |report: &Value, route: &str| {
+        let rows = report["routes"].as_array().expect("rows").clone();
+        (rows.iter()).any(|row| row["route"] == route && row["manual"] == true)
+    };
+    assert!(locked(&read, "sim"), "{read}");
     assert_eq!(live(&window)["routes"], before["routes"], "untouched");
 
     let standard = json!({ "preset": "standard" });
@@ -700,9 +704,8 @@ fn on_a_recordings_chart_only_its_own_day_is_read_and_locked() {
         LOCK_NOW_CAPABILITY_ID,
         json!({ "route": "real" }),
     );
-    let routes = live(&window)["routes"].clone();
-    let real = (routes.as_array().expect("rows").iter()).find(|row| row["route"] == "real");
-    assert_eq!(real.expect("the day's")["rule"], "manual");
+    let after = live(&window);
+    assert!(locked(&after, "real") && !locked(&after, "sim"), "{after}");
 }
 
 #[test]
