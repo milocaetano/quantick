@@ -2,7 +2,7 @@ use super::*;
 use crate::script_strategy::tests::{Window, call, window};
 use crate::strategy_desk::tests::docked;
 use crate::test_support::FakeAccess;
-use quantick_indicators::javascript::{LOCK_TEMPLATE, TEMPLATES};
+use quantick_indicators::javascript::{ENTRY_RISK_LOCK, LOCK_TEMPLATE, TEMPLATES};
 use quantick_indicators::script_runtime::{
     NOT_JAVASCRIPT, Script, ScriptFault, ScriptLimits, ScriptRuntime,
 };
@@ -178,6 +178,12 @@ fn the_api_lists_the_kinds_then_answers_one() {
             template(kind)
         };
         assert_eq!(text("template"), written);
+        let examples = if kind == "lock" {
+            json!([{ "role": "lock", "source": ENTRY_RISK_LOCK }])
+        } else {
+            Value::Null
+        };
+        assert_eq!(one["examples"], examples, "{kind}");
         assert!(one["steps"].to_string().contains(next), "{kind}");
     }
 }
