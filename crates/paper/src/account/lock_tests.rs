@@ -878,11 +878,20 @@ fn locked_after(
     day: RouteDay,
     before: impl FnOnce(&mut PaperAccount),
 ) -> PaperAccount {
+    locked_by(bracket_rules(), dir, day, before)
+}
+
+/// [`locked_after`] under `rules`.
+fn locked_by(
+    rules: LockRules,
+    dir: &ScratchDir,
+    day: RouteDay,
+    before: impl FnOnce(&mut PaperAccount),
+) -> PaperAccount {
     let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
     account.set_symbol("LOCKX");
     account.seed(&print(0, 100));
     before(&mut account);
-    let rules = bracket_rules();
     let today = crate::trading_lock::LockDay {
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
@@ -1042,6 +1051,131 @@ fn every_bracket_door_refuses_a_stripped_stop_and_lets_a_tighter_one_through() {
             assert_eq!(said, !lands && !typed, "{name}: {toast}");
         }
     }
+}
+
+/// Under a day limit alone, whose rules ask no entry for a stop, taking a stop
+/// off gets the answer a stop moved very far gets, through every door.
+#[test]
+fn under_a_day_limit_alone_a_stop_taken_off_is_judged_like_one_moved_very_far() {
+    type Edit = fn(&mut PaperAccount, Option<Decimal>);
+    let part = |stop: Option<i64>| quantick_trading::ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: stop.map(Decimal::from),
+        take_profit: Some(Decimal::from(110)),
+    };
+    let half_bare =
+        Bracket::ladder(&[part(Some(85)), part(Some(87)), part(None)]).expect("three parts");
+    let doors: [(&str, Option<Bracket>, Edit); 6] = [
+        (
+            "an entry's stop",
+            Some(whole(Some(85), 110)),
+            |account, stop| {
+                let id = account.working_orders()[0].id;
+                account.amend_leg(BracketTarget::Order(id), Leg::StopLoss, stop);
+            },
+        ),
+        (
+            "a rung's stop",
+            Some(ladder([Some(85), Some(87)])),
+            |account, stop| {
+                let id = account.working_orders()[0].id;
+                account.amend_rung(id, 1, Leg::StopLoss, stop);
+            },
+        ),
+        (
+            "a rung's stop beside one that has none",
+            Some(half_bare),
+            |account, stop| {
+                let id = account.working_orders()[0].id;
+                account.amend_rung(id, 1, Leg::StopLoss, stop);
+            },
+        ),
+        (
+            "a strategy's bracket",
+            Some(whole(Some(85), 110)),
+            |account, stop| {
+                let id = account.working_orders()[0].id;
+                let bracket = Bracket::whole(stop, Some(Decimal::from(110)));
+                account.apply_strategy_command(Command::SetOrderBracket { id, bracket });
+            },
+        ),
+        ("the position's stop", None, |account, stop| {
+            account.amend_leg(BracketTarget::Position, Leg::StopLoss, stop);
+        }),
+        ("a strategy's position stop", None, |account, stop| {
+            account.apply_strategy_command(Command::SetBracket {
+                stop_loss: stop,
+                take_profit: None,
+            });
+        }),
+    ];
+    let stops = |account: &PaperAccount| -> Vec<Option<Decimal>> {
+        match account.venue().position() {
+            Some(open) => vec![open.stop_loss],
+            None => (account.working_orders()[0].bracket.parts())
+                .map(|part| part.stop_loss)
+                .collect(),
+        }
+    };
+    for (name, entry, edit) in doors {
+        for (mode, limited, refused) in [
+            (LockMode::Refuse, true, true),
+            (LockMode::Warn, true, false),
+            (LockMode::Refuse, false, false),
+        ] {
+            for stop in [Some(Decimal::ONE), None] {
+                let dir = ScratchDir::new("account-lock-limit-alone");
+                let mut rules = bracket_rules();
+                rules.mode = mode;
+                rules.stop.enabled = false;
+                rules.daily_loss.enabled = limited;
+                let mut account = locked_by(rules, &dir, RouteDay::default(), |account| {
+                    let size = Decimal::from(4);
+                    let intent = match entry {
+                        Some(bracket) => OrderIntent::limit(Side::Buy, size, Decimal::from(90))
+                            .with_bracket(bracket),
+                        None => OrderIntent::market(Side::Buy, size)
+                            .with_bracket(Bracket::whole(Some(Decimal::from(99)), None)),
+                    };
+                    account.try_place_intent(intent).expect("no lock yet");
+                    account.on_trade(&print(1, 100));
+                });
+                let before = stops(&account);
+                let _ = account.take_toast();
+                edit(&mut account, stop);
+                let name = format!("{name} to {stop:?}, {mode:?}, limited {limited}");
+                assert_eq!(stops(&account) == before, refused, "{name}");
+                let toast = account.take_toast().unwrap_or_default();
+                let typed = name.starts_with("a strategy") && refused;
+                let said = toast.contains("day limit");
+                assert_eq!(said, limited && !typed, "{name}: {toast}");
+                assert_eq!(toast.contains("without that stop"), said && stop.is_none());
+                // Tighter, and an entry that never had a stop, go as before.
+                let tighter = Some(Decimal::new(if entry.is_some() { 890 } else { 995 }, 1));
+                edit(&mut account, tighter);
+                assert!(stops(&account).contains(&tighter), "{name}: tighter");
+                let bare = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(80));
+                assert!(account.try_place_intent(bare).is_ok(), "{name}");
+            }
+        }
+    }
+}
+
+/// An edit the venue rejects changes no stop: its reason is said, not a warning.
+#[test]
+fn a_warned_edit_the_venue_rejects_says_the_rejection() {
+    let dir = ScratchDir::new("account-lock-warned-rejected");
+    let mut rules = bracket_rules();
+    rules.mode = LockMode::Warn;
+    let mut account = locked_by(rules, &dir, RouteDay::default(), |account| {
+        let bracket = Bracket::whole(Some(Decimal::from(95)), None);
+        assert!(account.market(Side::Buy, Decimal::from(100), bracket, &env(1)));
+        account.on_trade(&print(1, 100));
+    });
+    let events = account.set_position_bracket(None, Some(Decimal::from(90)));
+    assert!(matches!(events.as_deref(), Ok([VenueEvent::Rejected(_)])));
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(toast.contains("take profit"), "{toast}");
 }
 
 /// The open position's stop is judged as a working entry's is, measured
