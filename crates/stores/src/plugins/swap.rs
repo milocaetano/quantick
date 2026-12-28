@@ -65,6 +65,16 @@ pub(super) fn install(
     if same_directory(source_dir, &installed) {
         return record(plugins_root, id, replacing);
     }
+    // Still aside after the restore: installing now would forget its on/off
+    // state and leave it behind.
+    let old = beside(plugins_root, id, OLD);
+    if !replacing && old.exists() {
+        return Err(StoreError::invalid(format!(
+            "the version of '{id}' set aside by an earlier install could not be put back; \
+             it is kept in '{}'",
+            old.display()
+        )));
+    }
     let new = beside(plugins_root, id, NEW);
     clear(&new)?;
     let enabled = build(source_dir, &new, id)
