@@ -190,7 +190,7 @@ impl NumericValue {
         &self,
         spec: &quantick_indicators::InputSpec,
     ) -> Result<quantick_indicators::InputValue, InputError> {
-        use quantick_indicators::{InputSpec, InputValue};
+        use quantick_indicators::InputValue;
         let input = match self {
             Self::Int(v) => InputValue::Int(*v),
             Self::Float(v) => InputValue::Float(
@@ -199,31 +199,10 @@ impl NumericValue {
                     .map_err(|_| InputError::InvalidDecimal)?,
             ),
         };
-        let valid = match (&input, spec) {
-            (
-                InputValue::Int(v),
-                InputSpec::Int {
-                    min, max, options, ..
-                },
-            ) => {
-                min.is_none_or(|lo| *v >= lo)
-                    && max.is_none_or(|hi| *v <= hi)
-                    && (options.is_empty() || options.contains(v))
-            }
-            (
-                InputValue::Float(v),
-                InputSpec::Float {
-                    min, max, options, ..
-                },
-            ) => {
-                v.is_finite()
-                    && min.is_none_or(|lo| *v >= lo)
-                    && max.is_none_or(|hi| *v <= hi)
-                    && (options.is_empty() || options.contains(v))
-            }
-            _ => return Err(InputError::TypeMismatch),
-        };
-        if !valid {
+        if !spec.takes_type_of(&input) {
+            return Err(InputError::TypeMismatch);
+        }
+        if !spec.allows(&input) {
             return Err(InputError::OutOfRange);
         }
         Ok(input)

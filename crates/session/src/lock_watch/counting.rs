@@ -50,8 +50,9 @@ use quantick_paper::trading_lock::{EditDay, LockHandle};
 use quantick_stores::watched_locks::{CountsToday, SavedLock};
 use rust_decimal::Decimal;
 
+use super::inputs::LockInputs;
 use super::saved::LOST_LIST;
-use super::{LATE, NOT_RUN};
+use super::{LATE, NOT_ASKED, NOT_RUN, no_asset};
 pub use chart::ChartLocks;
 use day::DayList;
 use standing::Standing;
@@ -63,9 +64,8 @@ pub struct CountingLock {
     /// As the list keeps it.
     pub saved: SavedLock,
     pub source: Arc<str>,
-    /// Its declaration and one value per declared input, or why it does not
-    /// load.
-    pub loaded: Result<(LockDeclaration, Vec<InputValue>), JsError>,
+    /// Its declaration and its inputs' values, or why it does not load.
+    pub loaded: Result<(LockDeclaration, LockInputs), JsError>,
 }
 
 impl CountingLock {
@@ -89,6 +89,12 @@ impl CountingLock {
         (self.loaded.as_ref()).is_ok_and(|(declaration, _)| declaration.standing)
     }
 
+    /// What its inputs are for an order on `asset`, or why it cannot be asked.
+    fn inputs_on(&self, asset: Option<&str>) -> Result<Vec<InputValue>, JsError> {
+        let (declaration, inputs) = self.loaded.as_ref().map_err(Clone::clone)?;
+        inputs.on(declaration, asset).ok_or_else(no_asset)
+    }
+
     fn reads_bars(&self) -> bool {
         (self.loaded.as_ref()).is_ok_and(|(declaration, _)| !declaration.reads.is_empty())
     }
@@ -98,6 +104,8 @@ impl CountingLock {
 #[derive(Debug, Clone)]
 pub struct Counted {
     pub lock: Rc<CountingLock>,
+    /// The inputs it was asked with; `None` when it could not be.
+    pub inputs: Option<Vec<InputValue>>,
     pub answer: Result<LockAnswer, JsError>,
     /// The time from the order's question until this answer was taken; `None`
     /// when it was not asked.
@@ -288,7 +296,13 @@ impl CountingLocks {
             Some(&lock.saved)
         }
         let lists = self.lists.borrow();
-        of(lists.live.locks(), script) != of(lists.wanted.iter(), script)
+        match (
+            of(lists.live.locks(), script),
+            of(lists.wanted.iter(), script),
+        ) {
+            (Some(live), Some(wanted)) => !live.same(wanted),
+            (live, wanted) => live.is_some() || wanted.is_some(),
+        }
     }
 
     /// Every lock wanted or in force on the live day.
@@ -363,7 +377,7 @@ impl Lists {
 
 /// Whether two lists count the same locks, in whatever order.
 fn same(one: &[Rc<CountingLock>], other: &[Rc<CountingLock>]) -> bool {
-    let held = |lock: &Rc<CountingLock>| other.iter().any(|other| other.saved == lock.saved);
+    let held = |lock: &Rc<CountingLock>| other.iter().any(|other| other.saved.same(&lock.saved));
     one.len() == other.len() && one.iter().all(held)
 }
 
@@ -428,7 +442,7 @@ fn smallest_trim(locks: &[Counted], entry: &Entry) -> Option<(Decimal, String)> 
 
 /// Why `name`, which gave no answer, refuses, and the way back.
 fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
-    let passing = [LATE, NOT_RUN].contains(&fault.code);
+    let passing = [LATE, NOT_RUN, NOT_ASKED].contains(&fault.code);
     let wrong = if fault.code == LATE {
         "did not answer in time".to_owned()
     } else {
