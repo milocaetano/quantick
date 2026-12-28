@@ -31,7 +31,7 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use super::lock_calls_tests::Host;
-use super::lock_count_tests::healthy;
+use super::lock_count_tests::{healthy, said};
 use super::*;
 
 const FILE_NAME: &str = "cutoff.js";
@@ -259,9 +259,9 @@ impl App {
         order: impl FnOnce(&mut PaperAccount) -> Result<Vec<VenueEvent>, EntryRefusal>,
     ) -> Told {
         let account = self.account();
-        let _ = account.take_toast();
+        let _ = said(account);
         let sent = order(account);
-        let said = account.take_toast().unwrap_or_default();
+        let said = said(account);
         let told = match sent {
             Ok(_) => self.told(false, &said),
             Err(EntryRefusal::Lock(why)) => {
@@ -737,9 +737,9 @@ impl App {
                 let (id, side) = resting?;
                 let price = Decimal::from(self.price + away(side, points));
                 let account = self.account();
-                let _ = account.take_toast();
+                let _ = said(account);
                 let refused = account.amend_order_price(id, price).is_empty();
-                let said = account.take_toast().unwrap_or_default();
+                let said = said(account);
                 self.print(self.price);
                 Some(self.told(refused, &said))
             }
