@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_indicators::javascript::LIMITS;
@@ -48,23 +49,24 @@ fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
 /// stop, that call has nobody to end it.
 #[test]
 fn a_load_that_ended_too_late_and_one_dropped_early_leave_no_thread_unwatched() {
-    let source = "function ok() { return 1; } // a text of this test's own";
-    let mut late = LOCKS.start(source, LIMITS).expect("a thread");
+    let source = format!("function spin() {{ {JOINS} }} // this test's own");
+    let before = Instant::now();
+    let mut late = LOCKS.start(&source, LIMITS).expect("a thread");
     let answer = late.answers.recv_timeout(Duration::from_secs(60));
     let (outbox, answers) = std::sync::mpsc::channel();
     outbox
         .send(answer.expect("it loads"))
         .expect("this end reads");
     late.answers = answers;
-    let long_ago = Instant::now().checked_sub(Duration::from_secs(120));
-    let fault = late.loaded(Some(long_ago.expect("a recent time")));
+    late.send("spin", Value::Null, LIMITS.fuel).expect("queued");
+    let fault = late.loaded(Some(before));
     assert!(matches!(fault, Err(ScriptFault::Late)), "{fault:?}");
-    let dropped = LOCKS.start(source, LIMITS).expect("a thread");
-    let states = [Arc::clone(&late.state), Arc::clone(&dropped.state)];
+    let told = |state: &AtomicU8| state.load(Ordering::SeqCst) != RUNNING;
+    assert!(told(&late.state), "the runaway behind the load");
+    let dropped = LOCKS.start(&source, LIMITS).expect("a thread");
+    let state = Arc::clone(&dropped.state);
     drop(dropped);
-    for state in states {
-        assert_ne!(state.load(std::sync::atomic::Ordering::SeqCst), RUNNING);
-    }
+    assert!(told(&state), "the load nobody waits for");
 }
 
 /// A call given n loads' fuel, such as a batch of n bars, gets n deadlines
