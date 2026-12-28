@@ -116,8 +116,7 @@ pub fn upright_grab(line: CanvasRect, handle: f32, strips: &[CanvasRect]) -> Can
 
 /// Every seam of `state`'s docked tree when the canvas is `area` with
 /// `divider` points between neighbours: each split's own seams, then its
-/// children's, depth first, the upright ones last so that they win a crossing.
-/// None while a chart is maximized.
+/// children's, depth first. None while a chart is maximized.
 #[must_use]
 pub fn tree_seams(state: &CanvasState, area: CanvasRect, divider: f32) -> Vec<TreeSeam> {
     let mut out = Vec::new();
@@ -133,8 +132,16 @@ pub fn tree_seams(state: &CanvasState, area: CanvasRect, divider: f32) -> Vec<Tr
             &mut out,
         );
     }
-    out.sort_by_key(|seam| seam.axis == SplitAxis::Row);
     out
+}
+
+/// [`tree_seams`] as a painter lays them for the hand: the upright ones last,
+/// so that they win a crossing.
+#[must_use]
+pub fn seams_to_press(state: &CanvasState, area: CanvasRect, divider: f32) -> Vec<TreeSeam> {
+    let mut seams = tree_seams(state, area, divider);
+    seams.sort_by_key(|seam| seam.axis == SplitAxis::Row);
+    seams
 }
 
 fn collect(

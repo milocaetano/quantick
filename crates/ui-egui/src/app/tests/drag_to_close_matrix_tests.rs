@@ -639,8 +639,10 @@ fn check_paint(
     }
     let wanted = laid.divides().then_some(laid.line).or(stand.line);
     let line = screen_rect(wanted.unwrap_or(laid.line));
-    let lined = (painted.iter())
-        .any(|(at, fill)| *fill == palette.border() && line.expand(0.1).contains_rect(*at));
+    let whole = |at: &egui::Rect| {
+        line.expand(0.1).contains_rect(*at) && at.size().max_elem() > line.size().max_elem() - 0.1
+    };
+    let lined = (painted.iter()).any(|(at, fill)| *fill == palette.border() && whole(at));
     if lined != wanted.is_some() {
         found.push(format!("a divider line at {line:?}: {lined}"));
     }

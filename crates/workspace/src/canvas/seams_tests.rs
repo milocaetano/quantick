@@ -428,11 +428,11 @@ fn a_seam_beside_a_closed_price_axis_is_grabbed_on_exactly_its_line() {
 }
 
 /// Where a top to bottom seam meets an upright one, the upright one takes the
-/// press: it is listed last, whichever split holds the other.
+/// press: it is laid last, whichever split holds the other.
 #[test]
 fn an_upright_seam_wins_the_crossing_with_a_flat_one() {
     for id in ["charts-4", "stack2+flow"] {
-        let seams = tree_seams(&canvas(id), AREA, DIVIDER);
+        let seams = seams_to_press(&canvas(id), AREA, DIVIDER);
         let upright: Vec<_> = (seams.iter())
             .map(|seam| seam.axis == SplitAxis::Row)
             .collect();
