@@ -121,7 +121,7 @@ const CLEARING: &str = "Clearing…";
 
 /// What holding the row does to the orders, the day locked by the same press
 /// or not, as on a day after it.
-const DAY_STAYS: &str = "Entries stay locked until the next session.";
+const DAY_STAYS: &str = "Entries stay locked until tomorrow.";
 const ORDERS_GO: &str = "After it, the kill switch blocks no orders.";
 
 impl BrokerSession {

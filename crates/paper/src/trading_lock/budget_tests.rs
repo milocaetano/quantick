@@ -236,7 +236,7 @@ fn the_day_flattens_once_past_the_limit_and_a_restart_keeps_it() {
     seat.tell_open(Route::Sim, Some(Decimal::from(-700)));
     let fired = handle.check_flatten(Route::Sim).expect("-1100 fires");
     assert!(
-        fired.ends_with("the lock is closing the position; no entries until the next session"),
+        fired.ends_with("the lock is closing the position; no entries until tomorrow"),
         "{fired}"
     );
     let Answer::Refuse(standing) = handle.judge(Route::Sim, None) else {
@@ -245,7 +245,7 @@ fn the_day_flattens_once_past_the_limit_and_a_restart_keeps_it() {
     assert!(
         standing
             .sentence
-            .ends_with("or more - no entries until the next session"),
+            .ends_with("or more - no entries until tomorrow"),
         "how the close went is not claimed: {}",
         standing.sentence
     );

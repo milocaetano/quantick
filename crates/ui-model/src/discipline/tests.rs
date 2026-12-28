@@ -345,7 +345,7 @@ fn the_banner_says_when_todays_saved_rules_still_stand() {
     assert_eq!(
         banner.text,
         "Trading lock rules file could not be read — today's rules still stand.\n\
-         home/trading-lock.toml: bad. From the next session every rule is off until you \
+         home/trading-lock.toml: bad. From tomorrow every rule is off until you \
          save new rules."
     );
 }

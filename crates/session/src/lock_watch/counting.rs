@@ -418,7 +418,7 @@ fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
     };
     format!(
         "{name} counts, but it {wrong} - {what}. {first}, or stop it with \
-         trade.lock.script.stop; a change after a trade today starts with the next session"
+         trade.lock.script.stop; a change after a trade today starts tomorrow"
     )
 }
 

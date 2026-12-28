@@ -93,19 +93,19 @@ impl NoAnswer {
             ],
             Self::Day { lost: true } => [
                 "today's rules, losses or locks were lost with their files",
-                "Entries come back at the next session",
+                "Entries come back tomorrow",
             ],
             Self::Day { lost: false } => [
                 "a file with today's losses and locks does not read yet",
-                "Quantick tries again every few seconds; if it stays, close Quantick and move that file elsewhere, and entries come back at the next session",
+                "Quantick tries again every few seconds; if it stays, close Quantick and move that file elsewhere, and entries come back tomorrow",
             ],
             Self::Gate(Failure::Missing) => [
                 "this version of Quantick does not have it",
-                "Start the version that has it, or save the rules in the lock settings; after a trade today that starts at the next session",
+                "Start the version that has it, or save the rules in the lock settings; after a trade today that starts tomorrow",
             ],
             Self::Gate(Failure::Crashed) => [
                 "it stopped working",
-                "Restart Quantick; if it stops again, switch the rules off in the lock settings; after a trade today that starts at the next session",
+                "Restart Quantick; if it stops again, switch the rules off in the lock settings; after a trade today that starts tomorrow",
             ],
             Self::Gate(Failure::Late) => [
                 "it did not answer in time",
@@ -113,11 +113,11 @@ impl NoAnswer {
             ],
             Self::Gate(Failure::WrongVersion) => [
                 "it was made for another version of Quantick",
-                "Update it, or switch the rules off in the lock settings; after a trade today that starts at the next session",
+                "Update it, or switch the rules off in the lock settings; after a trade today that starts tomorrow",
             ],
             Self::Gate(Failure::Nonsense) => [
                 "its answer makes no sense",
-                "Press again; if it stays, switch the rules off in the lock settings; after a trade today that starts at the next session",
+                "Press again; if it stays, switch the rules off in the lock settings; after a trade today that starts tomorrow",
             ],
         }
     }

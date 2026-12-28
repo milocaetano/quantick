@@ -369,9 +369,7 @@ fn every_refusal_names_its_rule_and_number() {
             "the daily limit",
             &day,
             None,
-            Some(
-                "day loss -1344 passed your limit of -1200 pts - no entries until the next session",
-            ),
+            Some("day loss -1344 passed your limit of -1200 pts - no entries until tomorrow"),
         ),
         (
             "the pause, nine minutes in",
@@ -383,9 +381,7 @@ fn every_refusal_names_its_rule_and_number() {
             "the limit reached exactly",
             &exact,
             None,
-            Some(
-                "day loss -1200 reached your limit of -1200 pts - no entries until the next session",
-            ),
+            Some("day loss -1200 reached your limit of -1200 pts - no entries until tomorrow"),
         ),
         (
             "a millisecond before the pause ends",
