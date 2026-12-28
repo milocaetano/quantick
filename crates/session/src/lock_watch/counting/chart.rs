@@ -35,7 +35,7 @@ pub struct ChartLocks {
     all: Rc<CountingLocks>,
     number: u64,
     chart: RefCell<Chart>,
-    /// Oldest first.
+    /// The one used last stands last.
     recordings: RefCell<Vec<(LockHandle, DayList)>>,
 }
 
@@ -114,14 +114,18 @@ impl ChartLocks {
     ) -> T {
         let mut recordings = self.recordings.borrow_mut();
         let known = recordings.iter().position(|(known, _)| known.same(day));
-        let at = known.unwrap_or_else(|| {
-            if recordings.len() == RECORDINGS {
-                recordings.remove(0);
-            }
-            recordings.push((day.clone(), DayList::default()));
-            recordings.len() - 1
-        });
-        let list = &mut recordings[at].1;
+        // A jump has a day of its own until it lands: the one it left, used
+        // last, outlives any number of them.
+        let entry = known.map_or_else(
+            || (day.clone(), DayList::default()),
+            |at| recordings.remove(at),
+        );
+        if recordings.len() == RECORDINGS {
+            recordings.remove(0);
+        }
+        let at = recordings.len();
+        recordings.push(entry);
+        let (_, list) = &mut recordings[at];
         list.follow(&lists.for_recordings(), &day.edit_day());
         with(list)
     }

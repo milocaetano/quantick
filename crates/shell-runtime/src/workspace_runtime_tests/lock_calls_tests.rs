@@ -267,7 +267,7 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
 #[test]
 fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     let home = ScratchDir::new("lock-calls-count");
-    home.write("library/range.js", RANGE);
+    home.write("library/range.js", &RANGE.replace("null", "undefined"));
     let mut host = Host::open(&home);
     let patient = super::lock_count_tests::patient;
     super::lock_count_tests::timed_by(&mut host.desk, patient, &home.join(FILE));

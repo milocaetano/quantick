@@ -436,6 +436,14 @@ fn each_recording_has_a_day_of_its_own_beside_the_live_one() {
     first.tell_locks(&prints(2));
     desk.locks.stop("C", false).expect("saves");
     assert!(buy(&mut first, 1).1.contains("C: brief"));
+    // Jumps ahead, each on a day of its own until it lands, lose nothing.
+    for ahead in [3, 4, 5] {
+        first.account_mut().reset_timeline();
+        first.tell_locks(&prints(ahead));
+        first.account_mut().seed(&print(ahead));
+        first.tell_locks(&prints(ahead));
+    }
+    assert!(buy(&mut first, 1).1.contains("A: old"));
     // A jump back starts the first one's day again, without A.
     let account = first.account_mut();
     account.reset_timeline();

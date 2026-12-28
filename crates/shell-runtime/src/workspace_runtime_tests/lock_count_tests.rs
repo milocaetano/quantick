@@ -63,6 +63,11 @@ pub(super) fn patient() -> Instant {
 
 /// Buy `quantity` at the market: what went, or the refusal's sentence.
 fn buy(desk: &mut Desk, quantity: i64) -> Result<Decimal, String> {
+    buy_told(desk, quantity).map(|(went, _)| went)
+}
+
+/// [`buy`], and what was said as the order went.
+fn buy_told(desk: &mut Desk, quantity: i64) -> Result<(Decimal, String), String> {
     let held = |desk: &mut Desk| {
         let open = account(desk).position_summary();
         open.map_or(Decimal::ZERO, |open| open.quantity)
@@ -74,8 +79,9 @@ fn buy(desk: &mut Desk, quantity: i64) -> Result<Decimal, String> {
         Err(EntryRefusal::Lock(why)) => return Err(why.sentence),
         Err(other) => panic!("{other:?}"),
     }
+    let said = account(desk).take_toast().unwrap_or_default();
     account(desk).on_trade(&quantick_session::tab::test_support::trade(1));
-    Ok(held(desk) - before)
+    Ok((held(desk) - before, said))
 }
 
 #[test]
@@ -106,14 +112,15 @@ fn each_answer_and_the_strictest_of_several_reach_the_order() {
         let mut desk = counting(patient, texts);
         // The same frame it was switched on in, and a later one.
         for frame in ["the same", "a later"] {
-            let answer = buy(&mut desk, 3);
+            let answer = buy_told(&mut desk, 3);
             match (&answer, went) {
-                (Ok(quantity), Ok(expected)) => assert_eq!(*quantity, expected.into(), "{texts:?}"),
+                (Ok((quantity, told)), Ok(expected)) => {
+                    assert_eq!(*quantity, expected.into(), "{texts:?}");
+                    assert!(told.contains(said), "{texts:?}, {frame} frame: {told}");
+                }
                 (Err(why), Err(expected)) => assert!(why.starts_with(expected), "{why}"),
                 _ => panic!("{texts:?}, {frame} frame: {answer:?}"),
             }
-            let toast = account(&mut desk).take_toast().unwrap_or_default();
-            assert!(toast.contains(said), "{texts:?}, {frame} frame: {toast}");
             live(&mut desk, 5..=6);
         }
     }

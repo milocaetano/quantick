@@ -7,8 +7,8 @@ use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, ScriptRuntime
 use serde_json::{Value, json};
 
 use super::{
-    DEADLINE, LOCKS, MAX_CALL_DEADLINE, MAX_STUCK, RUNNING, STOP_GRACE, Stopping, StoppingThread,
-    script_runtime,
+    DEADLINE, LOCKS, MAX_CALL_DEADLINE, MAX_STUCK, OWN_THREAD_STUCK, RUNNING, STOP_GRACE, Stopping,
+    StoppingThread, script_runtime,
 };
 
 /// A runaway every branch of which is a long builtin: fuel alone let it run
@@ -78,7 +78,13 @@ fn a_load_that_ended_too_late_and_one_dropped_early_leave_no_thread_unwatched() 
         .expect("this end reads");
     idle.answers = answers;
     drop(idle);
-    assert!(LOCKS.load_ahead(source, LIMITS).is_ok());
+    // Another test's stuck texts may leave no room for any, for a moment.
+    let until = Instant::now() + Duration::from_secs(60);
+    while let Err(refused) = LOCKS.load_ahead(source, LIMITS) {
+        assert!(!refused.to_string().contains(OWN_THREAD_STUCK), "{refused}");
+        assert!(Instant::now() < until, "{refused}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// A call given n loads' fuel, such as a batch of n bars, gets n deadlines
