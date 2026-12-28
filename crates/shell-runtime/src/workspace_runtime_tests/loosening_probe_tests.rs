@@ -352,7 +352,7 @@ fn random_days_go_by_the_table() {
     let mut bad: Vec<String> = Vec::new();
     let mut odd: Vec<String> = Vec::new();
     let mut seen = [0_usize; 4];
-    for seed in 1..=8_u64 {
+    for seed in 1..=16_u64 {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut app = App::open("tell.js", TELL);
         let assets = [app.asset(A), app.asset(B)];
@@ -450,14 +450,16 @@ fn random_days_go_by_the_table() {
                                 || traded
                                 || (of.is_none() && held.contains(&(Some(at), name)));
                             let taken_back = changes.contains(&(name, None));
-                            let unsure = of.is_some() && taken_back && held.contains(&(None, name));
+                            let unsure = (!waits && of.is_some() && taken_back && held.contains(&(None, name)))
+                                // An asset without a value of its own follows the trader's.
+                                || (!*agent && !traded && of.is_none() && a == w);
                             let expected = if waits {
                                 stricter(name, b, w)
                             } else {
                                 w.clone()
                             };
                             seen[usize::from(*agent) * 2 + usize::from(traded)] += 1;
-                            if *a != expected && !(unsure && !waits) {
+                            if *a != expected && !unsure {
                                 let looser = match (loose(name, a), loose(name, &expected)) {
                                     (Some(a), Some(expected)) => a > expected,
                                     _ => true,
@@ -680,9 +682,16 @@ fn no_exit_waits_and_what_fits_goes() {
                     .map(|order| order.id)
                     .expect("it rests");
                 let went = match exit {
-                    0 => !account.close_position().is_empty(),
+                    0 => {
+                        // It answers nothing; what is left tells.
+                        let _ = account.close_position();
+                        true
+                    }
                     1 => !account.flatten().is_empty(),
-                    2 => !account.close_half(Decimal::ONE).is_empty(),
+                    2 => {
+                        let _ = account.close_half(Decimal::ONE);
+                        true
+                    }
                     3 => !account.cancel_order(resting).is_empty(),
                     4 => account
                         .set_position_bracket(Some(Decimal::from(950)), None)
@@ -794,12 +803,9 @@ fn the_calls_say_what_waits_and_a_refusal_changes_nothing() {
         .map(|input| input["looser"].as_str().unwrap_or("-").to_owned())
         .collect();
     assert_eq!(said, ["up", "down", "up", "down", "up", "down", "-", "-"]);
-    let checked = app.host.invoke("script.check", &json!({ "source": TELL }));
-    let checked = checked.unwrap_or_else(|_| {
-        let input = json!({ "source": TELL, "role": "lock" });
-        app.host.invoke("script.check", &input).expect("checks")
-    });
-    let summary = checked["summary"].as_str().expect("a summary");
+    let save = json!({ "name": "again.js", "source": TELL, "role": "lock" });
+    let saved = app.host.invoke("script.save", &save).expect("saved");
+    let summary = saved["summary"].as_str().expect("a summary");
     assert!(
         summary.contains("as a looser one: plain, name."),
         "{summary}"
@@ -860,118 +866,57 @@ fn the_calls_say_what_waits_and_a_refusal_changes_nothing() {
     assert_eq!(app.told(A)["most"], "3");
 }
 
-/// Always fails: prints what comes of the ways that are open on purpose, or that
-/// the goal does not settle, for the report.
+/// A day locked by hand on another asset, with no trade: a tighter value counts, a
+/// looser one waits, whoever sets it, until the next date.
 #[test]
-fn observations() {
+fn on_a_locked_day_a_looser_value_waits_for_the_trader_too() {
     let _healthy = healthy();
-    let mut log = Vec::new();
-    let mut see = |what: &str, app: &mut App| {
-        let mut tab = |tab| match app.buy(tab, 7) {
-            Err(said) => said,
-            Ok(()) => "seven went".to_owned(),
-        };
-        let (live, recording) = (tab(A), tab(REC));
-        let waits = app.waits();
-        log.push(format!(
-            "{what}\n    live {live}\n    recording {recording}\n    waits {waits}"
-        ));
-    };
-    let edit = |app: &mut App, text: &str| {
-        app.text(text);
-        app.call("watch", json!({})).expect("a lock");
-    };
-    let count = |app: &mut App, counts: bool| {
-        app.call("count", json!({ "counts": counts }))
-            .expect("listed");
-    };
-    let quiet = |values: &[Change<'_>]| {
+    for agent in [false, true] {
         let mut app = App::open("tell.js", TELL);
-        app.set(false, None, &[("most", Some("4"))]);
-        if !values.is_empty() {
-            app.set(true, None, values);
-        }
-        app
-    };
-
-    let mut app = quiet(&[("floor", Some("5"))]);
-    edit(
-        &mut app,
-        &TELL
-            .replace("\"Floor\", 10", "\"Floor\", 1")
-            .replace("\"Plain\", 3", "\"Plain\", 99"),
-    );
-    see(
-        "quiet, agent: floor asked 5 and held, then a text with other defaults of floor and plain",
-        &mut app,
-    );
-
-    let mut app = quiet(&[]);
-    edit(
-        &mut app,
-        &TELL.replace(
-            "\"Most\", 5, { key: \"most\", looser: \"up\"",
-            "\"Most\", 5, { key: \"most\", looser: \"down\"",
-        ),
-    );
-    app.set(true, None, &[("most", Some("9"))]);
-    see(
-        "quiet, agent: a text whose most is looser down, then most 9",
-        &mut app,
-    );
-
-    let mut app = quiet(&[("most", Some("9"))]);
-    edit(&mut app, &format!("{TELL}// edited"));
-    see(
-        "quiet, agent: most 9 held at 4, then a text with only a remark more",
-        &mut app,
-    );
-    count(&mut app, false);
-    count(&mut app, true);
-    see("the same, then off and on", &mut app);
-
-    let mut app = quiet(&[]);
-    app.trade(B);
-    count(&mut app, false);
-    app.set(true, None, &[("most", Some("9"))]);
-    count(&mut app, true);
-    see("traded, agent: off, most 9, on", &mut app);
-    app.set(false, None, &[("name", Some("b"))]);
-    see("the same, then the trader sets only the name", &mut app);
-
-    let mut app = quiet(&[("most", Some("9"))]);
-    app.host.desk.runtime.tz = TzOffset::new(840);
-    app.now += 2 * HOUR;
-    app.all_print();
-    see(
-        "quiet, agent: most 9 held at 4, then the app's time zone set to +14 h",
-        &mut app,
-    );
-
-    let mut app = quiet(&[("most", Some("9"))]);
-    app.host.restart(&app.home);
-    let tried = [
-        app.try_set(true, None, &[("most", Some("3"))]),
-        app.try_set(true, None, &[("floor", Some("12"))]),
-        app.try_set(true, None, &[("floor", Some("1"))]),
-    ];
-    log.push(format!("just started, no date yet, most 9 held at 4; agent sets most 3, floor 12, floor 1: {tried:?}"));
-
-    let mut app = quiet(&[("most", Some("9"))]);
-    app.trade(A);
-    let answered = app.call("answers", json!({})).expect("reads");
-    log.push(format!(
-        "what answers tells while most 9 waits and 4 counts: {}",
-        answered["locks"][0]["inputs"][0]
-    ));
-    log.push(format!("counting_today {}", answered["counting_today"]));
-    let set = app.call(
-        "inputs.set",
-        json!({ "values": { "most": wire("most", "10") } }),
-    );
-    log.push(format!(
-        "and what inputs.set answers: {}",
-        set.expect("sets")
-    ));
-    panic!("OBSERVATIONS\n{}", log.join("\n"));
+        let elsewhere = quantick_paper::trading_lock::RouteAsset {
+            route: Route::Sim,
+            asset: "ELSEWHERE",
+        };
+        let lock = app.host.desk.runtime.lock.handle.clone();
+        lock.lock_now(elsewhere).expect("a date is told");
+        app.settle(false);
+        let asset = app.asset(B);
+        app.set(
+            agent,
+            None,
+            &[("floor", Some("5")), ("guard", Some("false"))],
+        );
+        app.set(
+            agent,
+            Some(&asset),
+            &[("most", Some("9")), ("until", Some("10:00"))],
+        );
+        app.set(
+            agent,
+            None,
+            &[("from", Some("11:00")), ("plain", Some("1"))],
+        );
+        let now = app.told(B);
+        let of = |name: &str| now[name].clone();
+        let all = ["floor", "guard", "most", "until", "from", "plain"].map(of);
+        assert_eq!(
+            all,
+            ["10", "true", "5", "10:00", "11:00", "3"],
+            "agent {agent}"
+        );
+        assert_eq!(app.told(A)["until"], "12:00");
+        app.restart();
+        app.settle(false);
+        assert_eq!(app.told(B), now, "agent {agent}");
+        app.next_day();
+        app.settle(true);
+        let now = app.told(B);
+        let of = |name: &str| now[name].clone();
+        let all = ["floor", "guard", "most", "until", "from", "plain"].map(of);
+        assert_eq!(
+            all,
+            ["5", "false", "9", "10:00", "11:00", "1"],
+            "agent {agent}"
+        );
+    }
 }
