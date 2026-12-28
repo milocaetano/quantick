@@ -1,0 +1,231 @@
+use quantick_indicators::{InputDetails, InputSpec};
+
+use super::*;
+
+/// `Most` keyed `name`, up to `max`, one value per asset.
+fn number(name: &str, title: &str, default: i64, max: i64) -> InputSpec {
+    InputSpec::Int {
+        name: name.to_owned(),
+        title: title.to_owned(),
+        default,
+        min: None,
+        max: Some(max),
+        step: None,
+        options: Vec::new(),
+    }
+}
+
+fn flag(name: &str) -> InputSpec {
+    InputSpec::Bool {
+        name: name.to_owned(),
+        title: name.to_owned(),
+        default: false,
+    }
+}
+
+/// A lock that declares `inputs`; those of `per_asset` take one value each.
+fn lock(inputs: Vec<InputSpec>, per_asset: &[&str]) -> LockDeclaration {
+    LockDeclaration {
+        title: "A".to_owned(),
+        details: (inputs.iter())
+            .map(|spec| InputDetails {
+                per_asset: per_asset.contains(&spec.name()),
+                ..InputDetails::default()
+            })
+            .collect(),
+        inputs,
+        reads: Vec::new(),
+        standing: false,
+    }
+}
+
+fn change(name: &str, asset: Option<&str>, value: Option<InputValue>) -> InputChange {
+    InputChange {
+        name: name.to_owned(),
+        asset: asset.map(str::to_owned),
+        value,
+    }
+}
+
+fn saved(inputs: &LockInputs, lock: &LockDeclaration) -> SavedLock {
+    let mut saved = SavedLock {
+        script: "a.js".to_owned(),
+        source: String::new(),
+        names: Vec::new(),
+        inputs: Vec::new(),
+        counts: false,
+        assets: BTreeMap::new(),
+    };
+    inputs.save(lock, &mut saved);
+    saved
+}
+
+#[test]
+fn an_edited_text_keeps_the_values_it_still_takes_and_says_the_rest() {
+    let int = |value: i64| InputValue::Int(value);
+    let old = lock(vec![number("most", "Most", 5, 100), flag("on")], &["most"]);
+    let mut inputs = LockInputs::defaults(&old);
+    for change in [
+        change("most", None, Some(int(50))),
+        change("most", Some("WIN"), Some(int(60))),
+        change("on", None, Some(InputValue::Bool(true))),
+    ] {
+        inputs.change(&old, &change).expect("it takes it");
+    }
+    let saved = saved(&inputs, &old);
+    // What the new text declares, then the common values, what WIN has of its
+    // own, and what is dropped.
+    type Row = (
+        LockDeclaration,
+        Vec<InputValue>,
+        Option<i64>,
+        Vec<&'static str>,
+    );
+    let on = InputValue::Bool(true);
+    let rows: [(&str, Row); 6] = [
+        (
+            "a new label and another order",
+            (
+                lock(
+                    vec![flag("on"), number("most", "Farthest", 7, 100)],
+                    &["most"],
+                ),
+                vec![on.clone(), int(50)],
+                Some(60),
+                vec![],
+            ),
+        ),
+        (
+            "a lower limit",
+            (
+                lock(vec![number("most", "Most", 5, 55), flag("on")], &["most"]),
+                vec![int(50), on.clone()],
+                None,
+                vec!["most for WIN = 60: the input does not take it now"],
+            ),
+        ),
+        (
+            "another kind",
+            (
+                lock(vec![flag("most"), flag("on")], &["most"]),
+                vec![InputValue::Bool(false), on.clone()],
+                None,
+                vec![
+                    "most = 50: the input does not take it now",
+                    "most for WIN = 60: the input does not take it now",
+                ],
+            ),
+        ),
+        (
+            "another key",
+            (
+                lock(vec![number("far", "Far", 5, 100), flag("on")], &["far"]),
+                vec![int(5), on.clone()],
+                None,
+                vec![
+                    "most = 50: the text has no such input now",
+                    "most for WIN = 60: the text has no such input now",
+                ],
+            ),
+        ),
+        (
+            "one value for every asset",
+            (
+                lock(vec![number("most", "Most", 5, 100), flag("on")], &[]),
+                vec![int(50), on],
+                None,
+                vec!["most for WIN = 60: it has one value for every asset now"],
+            ),
+        ),
+        (
+            "nothing left",
+            (
+                lock(vec![], &[]),
+                vec![],
+                None,
+                vec![
+                    "most = 50: the text has no such input now",
+                    "on = true: the text has no such input now",
+                    "most for WIN = 60: the text has no such input now",
+                ],
+            ),
+        ),
+    ];
+    for (name, (new, common, win, says)) in rows {
+        let (kept, dropped) = LockInputs::bind(&saved, Some(&old), &new);
+        assert_eq!(kept.common, common, "{name}");
+        let own = kept.assets.get("WIN").map(|own| own["most"].clone());
+        assert_eq!(own, win.map(int), "{name}");
+        let told: Vec<_> = dropped.iter().map(ToString::to_string).collect();
+        assert_eq!(told, says, "{name}");
+    }
+}
+
+#[test]
+fn a_value_never_changed_follows_the_default_and_a_first_key_keeps_the_rest() {
+    let old = lock(
+        vec![number("Most", "Most", 5, 100), number("Few", "Few", 1, 100)],
+        &[],
+    );
+    let mut inputs = LockInputs::defaults(&old);
+    inputs
+        .change(&old, &change("Few", None, Some(InputValue::Int(2))))
+        .expect("it takes it");
+    let mut saved = saved(&inputs, &old);
+    let new = lock(
+        vec![number("most", "Most", 9, 100), number("few", "Few", 3, 100)],
+        &[],
+    );
+    let kept = |saved: &SavedLock, was| {
+        let (kept, dropped) = LockInputs::bind(saved, was, &new);
+        (kept.common, dropped.len())
+    };
+    let values = |values: [i64; 2]| values.map(InputValue::Int).to_vec();
+    assert_eq!(kept(&saved, Some(&old)), (values([9, 2]), 0));
+    // The old text does not load, so what its defaults were is not known.
+    assert_eq!(kept(&saved, None), (values([5, 2]), 0));
+    // From before names: the old text says them, else nothing does.
+    saved.names.clear();
+    assert_eq!(kept(&saved, Some(&old)), (values([9, 2]), 0));
+    assert_eq!(kept(&saved, None), (values([9, 3]), 2));
+}
+
+#[test]
+fn a_change_that_does_not_fit_is_refused_and_null_takes_one_back() {
+    let lock = lock(vec![number("most", "Most", 5, 100), flag("on")], &["most"]);
+    let mut inputs = LockInputs::defaults(&lock);
+    let int = |value| Some(InputValue::Int(value));
+    for (refused, why) in [
+        (
+            change("Most", None, int(1)),
+            "no input Most; it has most; on",
+        ),
+        (change("most", None, int(101)), "most does not take"),
+        (
+            change("on", Some("WIN"), Some(InputValue::Bool(true))),
+            "one value for every asset",
+        ),
+    ] {
+        let said = inputs.change(&lock, &refused).expect_err(why).to_string();
+        assert!(said.contains(why), "{said}");
+        assert_eq!(inputs, LockInputs::defaults(&lock));
+    }
+    for at in 0..MAX_ASSETS {
+        let own = change("most", Some(&at.to_string()), int(1));
+        inputs.change(&lock, &own).expect("room");
+    }
+    let more = change("most", Some("more"), int(1));
+    let said = inputs.change(&lock, &more).expect_err("too many");
+    assert_eq!(said, InputRefusal::TooManyAssets);
+    for at in 0..MAX_ASSETS {
+        let none = change("most", Some(&at.to_string()), None);
+        inputs.change(&lock, &none).expect("taken off");
+    }
+    inputs
+        .change(&lock, &change("most", None, int(7)))
+        .expect("fits");
+    inputs
+        .change(&lock, &change("most", None, None))
+        .expect("fits");
+    assert_eq!(inputs, LockInputs::defaults(&lock));
+}

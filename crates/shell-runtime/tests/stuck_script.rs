@@ -48,6 +48,7 @@ fn question(count: i64) -> LockAsk {
     LockAsk {
         kind: AskKind::Entry,
         symbol: "LOCKX".to_owned(),
+        asset: Ok("LOCKX".to_owned()),
         side: Side::Buy,
         quantity: Decimal::TWO,
         step: Ok(Decimal::ONE),

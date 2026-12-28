@@ -1,0 +1,268 @@
+//! The values of one lock script's inputs: the common one of each, and those an
+//! asset has of its own.
+//!
+//! Contract: a value is known by its input's name, never by its place. One from
+//! another text of the lock is taken as far as this text has an input of that
+//! name which takes it; the rest are said ([`Dropped`]).
+
+use std::collections::BTreeMap;
+
+use quantick_indicators::InputValue;
+use quantick_indicators::javascript::LockDeclaration;
+use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
+use quantick_stores::watched_locks::SavedLock;
+
+/// The most assets with values of their own at one lock.
+pub const MAX_ASSETS: usize = 32;
+
+/// See the module docs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LockInputs {
+    /// One per declared input, in order.
+    pub common: Vec<InputValue>,
+    /// By asset, then by input name.
+    pub assets: BTreeMap<String, BTreeMap<String, InputValue>>,
+}
+
+/// One value to set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputChange {
+    pub name: String,
+    /// For this asset alone.
+    pub asset: Option<String>,
+    /// `None`: the default again, or the common value for an asset.
+    pub value: Option<InputValue>,
+}
+
+/// Why an input was not changed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InputRefusal {
+    #[error("it has no input {name}; it has {has}")]
+    Unknown { name: String, has: String },
+    #[error("{0} does not take that value")]
+    Unfit(String),
+    #[error("{0} has one value for every asset; only an input with perAsset has more")]
+    OneForAll(String),
+    #[error("{MAX_ASSETS} assets have values of their own already; take one off with null first")]
+    TooManyAssets,
+}
+
+/// A value another text of the lock had and this one does not take.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dropped {
+    /// As it was named; `None` when that is not known.
+    name: Option<String>,
+    asset: Option<String>,
+    value: Option<String>,
+    why: &'static str,
+}
+
+impl std::fmt::Display for Dropped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name.as_deref().unwrap_or("an input without a name"))?;
+        if let Some(asset) = &self.asset {
+            write!(f, " for {asset}")?;
+        }
+        if let Some(value) = &self.value {
+            write!(f, " = {value}")?;
+        }
+        write!(f, ": {}", self.why)
+    }
+}
+
+/// Where the input named `name` stands.
+///
+/// # Errors
+///
+/// There is none, which names the ones there are.
+pub fn place(lock: &LockDeclaration, name: &str) -> Result<usize, InputRefusal> {
+    let mut specs = lock.inputs.iter();
+    specs.position(|spec| spec.name() == name).ok_or_else(|| {
+        let names: Vec<_> = lock.inputs.iter().map(|spec| spec.name()).collect();
+        InputRefusal::Unknown {
+            name: name.to_owned(),
+            has: if names.is_empty() {
+                "none".to_owned()
+            } else {
+                names.join("; ")
+            },
+        }
+    })
+}
+
+impl LockInputs {
+    /// Every input of `lock` at its default.
+    #[must_use]
+    pub fn defaults(lock: &LockDeclaration) -> Self {
+        Self {
+            common: (lock.inputs.iter())
+                .map(quantick_indicators::InputSpec::default_value)
+                .collect(),
+            assets: BTreeMap::new(),
+        }
+    }
+
+    /// The values `saved` holds, for `lock`; `was` is what the text saved with
+    /// them declares, `None` when that does not load. A value that was that
+    /// text's default follows the default, and an input given its first key
+    /// under the same title keeps the value saved under the title.
+    #[must_use]
+    pub fn bind(
+        saved: &SavedLock,
+        was: Option<&LockDeclaration>,
+        lock: &LockDeclaration,
+    ) -> (Self, Vec<Dropped>) {
+        let was = was.map_or(&[][..], |was| &was.inputs);
+        let names: Vec<&str> = if saved.names.is_empty() {
+            was.iter().map(|spec| spec.name()).collect()
+        } else {
+            saved.names.iter().map(String::as_str).collect()
+        };
+        let mut inputs = Self::defaults(lock);
+        let mut dropped = Vec::new();
+        for (at, cell) in saved.inputs.iter().enumerate() {
+            let (name, value) = (names.get(at).copied(), cell.to_value());
+            let old = was.iter().find(|spec| Some(spec.name()) == name);
+            if value.is_some() && old.map(|spec| spec.default_value()) == value {
+                continue;
+            }
+            match taken(lock, name, value.as_ref()) {
+                Ok((at, value)) => inputs.common[at] = value,
+                Err(why) => dropped.push(Dropped {
+                    name: name.map(str::to_owned),
+                    asset: None,
+                    value: value.as_ref().map(text),
+                    why,
+                }),
+            }
+        }
+        for (asset, own) in &saved.assets {
+            for (name, cell) in own {
+                let value = cell.to_value();
+                let found = taken(lock, Some(name), value.as_ref()).and_then(|(at, value)| {
+                    let own = lock.details.get(at).is_some_and(|input| input.per_asset);
+                    (own.then_some((at, value))).ok_or("it has one value for every asset now")
+                });
+                match found {
+                    Ok((at, value)) => {
+                        let own = inputs.assets.entry(asset.clone()).or_default();
+                        own.insert(lock.inputs[at].name().to_owned(), value);
+                    }
+                    Err(why) => dropped.push(Dropped {
+                        name: Some(name.clone()),
+                        asset: Some(asset.clone()),
+                        value: value.as_ref().map(text),
+                        why,
+                    }),
+                }
+            }
+        }
+        (inputs, dropped)
+    }
+
+    /// Have `saved` keep these values, of `lock`.
+    pub fn save(&self, lock: &LockDeclaration, saved: &mut SavedLock) {
+        saved.names = (lock.inputs.iter())
+            .map(|spec| spec.name().to_owned())
+            .collect();
+        saved.inputs = self.common.iter().map(SavedInput::from_value).collect();
+        let own = |own: &BTreeMap<String, InputValue>| {
+            (own.iter())
+                .map(|(name, value)| (name.clone(), SavedInput::from_value(value)))
+                .collect()
+        };
+        saved.assets = (self.assets.iter())
+            .map(|(asset, values)| (asset.clone(), own(values)))
+            .collect();
+    }
+
+    /// One value per input of `lock`, in order, for an order on `asset`: its own,
+    /// or the common one. `None` when `asset` is not known and one has values of
+    /// its own, as it could be that one.
+    #[must_use]
+    pub fn on(&self, lock: &LockDeclaration, asset: Option<&str>) -> Option<Vec<InputValue>> {
+        if asset.is_none() && !self.assets.is_empty() {
+            return None;
+        }
+        let own = asset.and_then(|asset| self.assets.get(asset));
+        let values = lock.inputs.iter().zip(&self.common);
+        Some(
+            values
+                .map(|(spec, common)| own.and_then(|own| own.get(spec.name())).unwrap_or(common))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// Set what `change` says, at an input of `lock`.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot be; nothing changed then.
+    pub fn change(
+        &mut self,
+        lock: &LockDeclaration,
+        change: &InputChange,
+    ) -> Result<(), InputRefusal> {
+        let InputChange { name, asset, value } = change;
+        let at = place(lock, name)?;
+        let spec = &lock.inputs[at];
+        if (value.as_ref()).is_some_and(|value| !spec.allows(value)) {
+            return Err(InputRefusal::Unfit(name.clone()));
+        }
+        let Some(asset) = asset else {
+            self.common[at] = value.clone().unwrap_or_else(|| spec.default_value());
+            return Ok(());
+        };
+        if !(lock.details.get(at)).is_some_and(|input| input.per_asset) {
+            return Err(InputRefusal::OneForAll(name.clone()));
+        }
+        let Some(value) = value else {
+            if let Some(own) = self.assets.get_mut(asset) {
+                own.remove(name);
+            }
+            self.assets.retain(|_, own| !own.is_empty());
+            return Ok(());
+        };
+        if !self.assets.contains_key(asset) && self.assets.len() >= MAX_ASSETS {
+            return Err(InputRefusal::TooManyAssets);
+        }
+        let own = self.assets.entry(asset.clone()).or_default();
+        own.insert(name.clone(), value.clone());
+        Ok(())
+    }
+}
+
+/// `value`, saved as `name`, and the place of the input of `lock` that takes it.
+fn taken(
+    lock: &LockDeclaration,
+    name: Option<&str>,
+    value: Option<&InputValue>,
+) -> Result<(usize, InputValue), &'static str> {
+    let specs = &lock.inputs;
+    let named = |name: &str| {
+        let by_name = specs.iter().position(|spec| spec.name() == name);
+        by_name.or_else(|| specs.iter().position(|spec| spec.title() == name))
+    };
+    let at = name
+        .and_then(named)
+        .ok_or("the text has no such input now")?;
+    let fits = value.filter(|value| specs[at].allows(value));
+    let value = fits.ok_or("the input does not take it now")?;
+    Ok((at, value.clone()))
+}
+
+fn text(value: &InputValue) -> String {
+    match value {
+        InputValue::Int(value) => value.to_string(),
+        InputValue::Float(value) => value.to_string(),
+        InputValue::Bool(value) => value.to_string(),
+        InputValue::Str(value) => value.clone(),
+        InputValue::Color(color) => format!("#{:08X}", color.to_u32()),
+        InputValue::Source(source) => source.as_str().to_owned(),
+    }
+}
+
+#[cfg(test)]
+#[path = "inputs_tests.rs"]
+mod tests;

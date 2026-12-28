@@ -32,21 +32,37 @@ type Decimal = string;
 type Color = string;
 
 /**
+ * What only an input of a `lock()` also takes. `key`, 1 to 40 letters, digits,
+ * `_` or `-`, is the name its value is kept and set under, so a new `title` or
+ * place keeps the value; without one the title is that name. `hint` is a
+ * sentence about it. `perAsset: true` lets each asset have a value of its own;
+ * one without goes by the common value.
+ */
+type LockInput = { key?: string; hint?: string; perAsset?: boolean };
+/**
+ * Which way lets more orders through: `"up"` is a larger number, a later time or
+ * `true`. Shown beside the value; when a change starts does not go by it yet.
+ */
+type Looser = { looser?: "up" | "down" };
+/** Written after the number, at most 12 characters: `"pts"`. */
+type Unit = { unit?: string };
+
+/**
  * Each input is a field of the script's edit form, titled `title`, and
  * returns the value the trader set; the default until they change it.
  */
 declare const input: {
-  int(title: string, defval: number, options?: { min?: number; max?: number }): number;
+  int(title: string, defval: number, options?: { min?: number; max?: number } & LockInput & Looser & Unit): number;
   /** `step` is how far one drag moves the value. */
-  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
-  bool(title: string, defval: boolean): boolean;
-  string(title: string, defval: string): string;
+  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number } & LockInput & Looser & Unit): number;
+  bool(title: string, defval: boolean, options?: LockInput & Looser): boolean;
+  string(title: string, defval: string, options?: LockInput): string;
   /**
    * A time of day, always `"HH:MM"`, such as `"09:30"`; any other text, `"9:30"`
    * too, is refused when it is set. It compares as text, in a lock with
    * `ask.clock`.
    */
-  time(title: string, defval: string): string;
+  time(title: string, defval: string, options?: LockInput & Looser): string;
   /** The series the trader picks; `defval` names it. Not in a lock, which has none. */
   source(title: string, defval: SourceName): Series;
   /** Returns the colour as `"#RRGGBBAA"`. */
