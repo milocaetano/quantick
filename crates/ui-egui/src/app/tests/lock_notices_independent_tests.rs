@@ -11,6 +11,7 @@ use quantick_workspace::canvas::{PRIMARY_MONITOR, PaneKind};
 use super::super::floating_pane_tests::{add_chart, grip};
 use super::super::market_windows_tests::viewport_input;
 use super::*;
+use crate::panel_test_support::TestPass as _;
 
 /// The strip as painted.
 #[derive(Debug)]
@@ -365,7 +366,9 @@ fn flow_slot(h: &AppHarness) -> u32 {
 
 /// 200 prices, a chart added by the toolbar's +, and its slot.
 fn with_a_floating_chart() -> (AppHarness, u32) {
-    let (app, _commands) = app_with_history(200);
+    let (app, commands) = app_with_history(200);
+    // The feed stays connected for the whole test.
+    let _: &mut _ = Box::leak(Box::new(commands));
     let mut h = pinned_harness(app, TEST_WINDOW);
     h.run_steps(2);
     let live = trade(201);
