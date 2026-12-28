@@ -538,7 +538,8 @@ const PROBE: &str = r#"lock("Asks", {}, (ask) => ({
 fn probe_settle(host: &mut Host, seconds: u64) {
     let tab = host.desk.runtime.active_tab_mut();
     tab.core.now.at += Duration::from_secs(seconds);
-    let _ = crate::frame_upkeep::settle_paper(&mut host.desk.runtime.tabs, |_| true);
+    let now = tab.core.now;
+    tab.paper.settle_lock_words(now.at, now.wall_ms, true);
 }
 
 fn probe_asked(host: &mut Host) -> bool {

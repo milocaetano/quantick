@@ -211,8 +211,9 @@ fn probe_a_yes_in_a_recording_stays_in_it_for_its_market_minutes() {
     play(&mut desk, 1, vec![print(at(0), 1000)]);
     play(&mut desk, 2, vec![print(at(0), 1000)]);
     assert!(buy(&mut desk, 1), "a warning lets it go");
-    let _ = crate::frame_upkeep::settle_paper(&mut desk.runtime.tabs, |_| true);
     let tab = desk.runtime.tabs.runtime_mut(1);
+    let now = tab.core.now;
+    tab.paper.settle_lock_words(now.at, now.wall_ms, true);
     (tab.paper.answer_lock_question("pause", Reply::Yes)).expect("it stands");
     // The wall clock runs on while the recording is stopped.
     crate::metrics::pin_wall_clock(Some(LIVE_MS + 60 * MINUTE));

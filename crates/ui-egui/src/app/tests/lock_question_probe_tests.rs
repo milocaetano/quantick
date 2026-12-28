@@ -28,6 +28,7 @@ enum Place {
 
 const PLACES: [Place; 3] = [Place::Docked, Place::Float, Place::Window];
 const ROOMY: (f32, f32) = (700.0, 400.0);
+const SAYS: &str = "Candle risk: three losses in a row";
 const ASKS: &str = "Pause for 15 minutes?";
 
 struct Rig {
@@ -460,14 +461,33 @@ fn probe_the_words_simulator_only_are_readable() {
 /// The strip as SVG text on the test's own output.
 #[test]
 fn probe_dump_the_strip_as_svg() {
-    for place in [Place::Docked, Place::Window] {
-        let mut rig = Rig::new(place, ROOMY);
-        rig.say("Two losses: three losses in a row, take a break");
-        rig.ask(pause_question());
-        let at = rig.button("Pause");
-        rig.point(at);
+    let dark = quantick_appearance::Builtin::Dark;
+    let light = quantick_appearance::Builtin::Light;
+    for (name, theme, asks, on_broker) in [
+        ("message-dark", dark, false, false),
+        ("question-dark", dark, true, false),
+        ("question-broker-dark", dark, true, true),
+        ("message-light", light, false, false),
+        ("question-light", light, true, false),
+        ("question-broker-light", light, true, true),
+    ] {
+        let mut rig = Rig::new(Place::Docked, ROOMY);
+        (rig.app.runtime.appearance.apply_builtin(theme, false)).unwrap();
+        rig.wait(2);
+        if on_broker {
+            let mode = quantick_paper::fake_broker::TradeMode::Demo;
+            let venue = quantick_paper::fake_broker::broker(mode).0;
+            let paper = &mut rig.app.active_tab_mut().paper;
+            paper.core_mut().attach_broker(venue);
+            rig.wait(2);
+        }
+        rig.say(SAYS);
+        if asks {
+            rig.ask(pause_question());
+        }
+        rig.wait(3);
         let output = rig.frame(Vec::new());
-        let words = painted_text_center(&output, ASKS).expect("painted");
+        let words = painted_text_center(&output, SAYS).expect("painted");
         let mut svg = String::new();
         let color = |c: egui::Color32| format!("rgb({},{},{})", c.r(), c.g(), c.b());
         let mut on = false;
@@ -512,7 +532,7 @@ fn probe_dump_the_strip_as_svg() {
         }
         let view = card.expand(8.0);
         let line = format!(
-            "\nSVGDUMP {place:?} <svg xmlns='http://www.w3.org/2000/svg' viewBox='{} {} {} {}'>{svg}</svg>\n",
+            "\nSVGDUMP {name} <svg xmlns='http://www.w3.org/2000/svg' viewBox='{} {} {} {}'>{svg}</svg>\n",
             view.min.x,
             view.min.y,
             view.width(),
