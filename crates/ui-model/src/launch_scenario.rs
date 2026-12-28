@@ -486,6 +486,25 @@ fn flow_layer(desk: &mut impl Desk, layer: ChartLayer, visible: bool) {
 }
 
 quantick_operability::declare_hooks![
+    /// the browser open on its **Get data** tab. `1` takes the chart's own instrument — what
+    /// clicking the tab does, look-up included — and any other value states the contract outright
+    /// (`WINQ26`). Both reach the calendar with no clicks; both need a MetaTrader terminal to
+    /// answer, so the frame is a spinner or a refusal without one
+    "QUANTICK_REPLAY_GET_DATA",
+    /// `=plain|undo`: the **acknowledgement toast** on screen: `plain` for an act with no way back
+    /// (a workspace save), `undo` for one that has (a drawing delete), which is the state that
+    /// paints the Undo button. Both are answers to something the trader just did, so a run that
+    /// performs no delete photographs neither. Sends `Intent::Note` / `Intent::NoteWithUndo`,
+    /// the lane's own two intents; an unrecognised value raises nothing rather than
+    /// guessing, so a typo cannot photograph the wrong state and call it a pass.
+    /// `=paper`: a **simulator acknowledgement** in that same lane, posted through
+    /// `PaperTrading::show_toast` — the panel's own door. The `plain` and `undo` values raise a
+    /// message *in* the lane; this one proves the route to it: the panel's outbox, the drain every
+    /// tab goes through, and the eight-second clock the surface owns. It is the only way to
+    /// photograph a paper acknowledgement at all — the paper demo trades inside the first second of
+    /// a launch and the message is gone eight seconds later, so a run without this hook shows an
+    /// empty lane and cannot tell that from a defect
+    "QUANTICK_TOAST",
     /// `=1`: L2 heatmap layer. For a screen that represents the user's real setup, enable the trio:
     /// this, `QUANTICK_BUBBLES_AUTOSTART` and `QUANTICK_LIVE_STRIP_AUTOSTART`, with a preset from
     /// `config/bubbles.toml` (never bare defaults)

@@ -102,7 +102,11 @@ impl LockNotices {
         }
         let since = |at: Instant| now.saturating_duration_since(at);
         self.asked.retain(|(.., at)| since(*at) < ASK_AGAIN_AFTER);
-        if self.question.as_ref().is_some_and(|asked| asked.until <= now) {
+        if self
+            .question
+            .as_ref()
+            .is_some_and(|asked| asked.until <= now)
+        {
             ended = self.question.take();
         }
         let over = |at: Instant| since(at) >= MESSAGE_FOR;
@@ -179,6 +183,21 @@ impl LockNotices {
             }
         }
         self.waiting.push(said);
+    }
+}
+
+/// The question every test of the strip asks: a pause of 15 minutes, for 30 s.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub fn pause_question() -> YesNo {
+    YesNo {
+        by: "risk.js".to_owned(),
+        id: "pause".to_owned(),
+        text: "Pause for 15 minutes?".to_owned(),
+        seconds: 30,
+        yes: "Pause".to_owned(),
+        no: "Not now".to_owned(),
+        on_yes: quantick_paper::plugin_api::notices::Tighten::Pause { minutes: 15 },
     }
 }
 

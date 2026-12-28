@@ -28,12 +28,14 @@ use quantick_chart::geometry::PriceScale;
 use quantick_chart::state::ChartState;
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
+#[cfg(any(test, feature = "test-support"))]
+use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::account::{AccountEnv, AccountNotice, TimelineReset, ToastKind};
 use quantick_paper::desk::geometry::{self, Bounds, Point};
 use quantick_paper::desk::{CmdTradingSettings, Desk, PriceAxis, TradeBar};
 use quantick_paper::format::PositionSummary;
 #[cfg(any(test, feature = "test-support"))]
-use quantick_paper::plugin_api::notices::Message;
+use quantick_paper::plugin_api::notices::{Level, Message};
 use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::risk_sizing::RiskState;
 use quantick_paper::route::Route;
@@ -419,9 +421,15 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.notices.ask(asks, now)
     }
 
-    /// Have the strip say `message` now, for a test of what paints it.
+    /// Have the strip say that a lock script refused, in the words `text`, for a
+    /// test of what paints it.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn say_on_strip(&mut self, message: Message, now: Instant) {
+    pub fn say_on_strip(&mut self, text: &str, now: Instant) {
+        let message = Message {
+            from: SCRIPT_LOCK.name,
+            text: text.to_owned(),
+            level: Level::Block,
+        };
         self.notices.hear(message, now, 0);
     }
 

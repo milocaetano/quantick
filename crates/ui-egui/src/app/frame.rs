@@ -380,6 +380,7 @@ impl QuantickApp {
         // Read before the canvas borrows the tabs, and answered after it
         // lets go.
         let popup_tab = self.runtime.tabs.active_id();
+        let mut answered = None;
         let mut answers = canvas::CanvasAnswers::seeded(self, popup_tab, &scratch.status);
         // The layer menu offers what this source can produce, and the
         // footprint legend carries the side-honesty label: both resolved once
@@ -441,9 +442,12 @@ impl QuantickApp {
                     (stall, now_ms),
                     &mut answers,
                 );
-                crate::lock_strip::draw(ui, tab, self.runtime.tz);
+                answered = crate::lock_strip::draw(ui, tab, self.runtime.tz);
             });
         scratch.canvas = answers;
+        if let Some((question, yes)) = answered {
+            super::chrome::discipline_window::answer(self, &question, yes);
+        }
     }
 
     fn run_frame_tail(

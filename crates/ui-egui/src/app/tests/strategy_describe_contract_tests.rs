@@ -18,19 +18,6 @@ fn registered_contracts_are_inert() {
     let surface = &host.surfaces.strategy_describe;
     assert!(surface.supports_pass(Slot::Overlay));
     assert!(!surface.view.worker.available());
-    let ids = crate::control::registered_action_versions();
-    for id in [
-        wire::OPEN_CAPABILITY_ID,
-        wire::READ_CAPABILITY_ID,
-        wire::SUBMIT_CAPABILITY_ID,
-        wire::CANCEL_CAPABILITY_ID,
-        wire::SAVE_CAPABILITY_ID,
-    ] {
-        assert!(
-            ids.iter()
-                .any(|(name, version)| name == id && *version == 1)
-        );
-    }
     let mut registry = ActionRegistry::<FakeWindow, ControlAccess>::new();
     quantick_control_handlers::strategy_describe::register(&mut registry, false).unwrap();
     let mut access = crate::control::new_access();

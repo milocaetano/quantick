@@ -1,20 +1,21 @@
-//! Paints the strip that says what a lock script said of the chart's last
-//! orders: `quantick_ui_model::lock_strip`'s scene.
+//! Paints the strip that says and asks what a lock script did of the chart's last
+//! orders: `quantick_ui_model::lock_strip`'s scene, and its question's buttons.
 
 use eframe::egui;
 use quantick_chart::geometry::PixelRect;
 use quantick_engine::civil::TzOffset;
+use quantick_paper::route::Route;
+use quantick_ui_model::lock_strip::press_guard::PressGuard;
 use quantick_ui_model::lock_strip::{Around, BANNER_AREA, CARD_AREA, LockStrip};
 
 use crate::scene_painter::{FontMeasure, paint, pixel_rect};
 use crate::shell::Tab;
 
 /// Paint it on the chart of `tab` in `ui`, once everything it keeps clear of was
-/// drawn this frame.
-pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) {
-    let Some(strip) = LockStrip::read(tab.paper.lock_notices(), tz) else {
-        return;
-    };
+/// drawn this frame. The question answered just now, and whether with a yes.
+pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bool)> {
+    let broker = tab.paper.account().route_kind() != Route::Sim;
+    let strip = LockStrip::read(tab.paper.lock_notices(), tz, broker)?;
     let ctx = ui.ctx();
     let above = [BANNER_AREA, crate::surfaces::agent_popup::ID];
     let frame = &tab.focused_pane().frame;
@@ -24,10 +25,34 @@ pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) {
         pane: frame.chart_area,
         card: shown(ctx, CARD_AREA).filter(|_| !tab.paper.account().is_flat()),
         above: hangs.chain(frame.indicator_legend).collect(),
+        pointer: ctx.pointer_hover_pos().map(Into::into),
     };
     let palette = crate::theme::get(ctx);
-    let prims = strip.scene(&around, &palette.resolved, &FontMeasure(ctx, &palette));
-    paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+    let laid = strip.scene(&around, &palette.resolved, &FontMeasure(ctx, &palette))?;
+    let (Some(asks), Some(buttons)) = (strip.asks, laid.buttons) else {
+        paint(ui.painter(), egui::Pos2::ZERO, &laid.prims, &palette);
+        return None;
+    };
+    // A place of its own over the chart, so a press on it is none on the chart.
+    let (id, card) = (egui::Id::unique("lock_question"), rect(laid.card));
+    let area = egui::Area::new(id).fixed_pos(card.min).constrain(false);
+    let shown = area.show(ctx, |ui| {
+        ui.allocate_rect(card, egui::Sense::hover());
+        paint(ui.painter(), egui::Pos2::ZERO, &laid.prims, &palette);
+        // Clicked, never focused: no key answers.
+        [0, 1].map(|n: usize| ui.interact(rect(buttons[n]), id.with(n), egui::Sense::CLICK))
+    });
+    let [yes, no] = shown.inner;
+    let (now, down) = ctx.input(|i| (i.time, i.pointer.any_down()));
+    let over = yes.contains_pointer() || no.contains_pointer();
+    let mut guard: PressGuard = ctx.data(|data| data.get_temp(id)).unwrap_or_default();
+    let admits = guard.admits(&asks.id, card.min.into(), now, over, down);
+    ctx.data_mut(|data| data.insert_temp(id, guard));
+    (admits && (yes.clicked() || no.clicked())).then(|| (asks.id, yes.clicked()))
+}
+
+fn rect([left, top, right, bottom]: [f32; 4]) -> egui::Rect {
+    egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom))
 }
 
 /// Where the area `id` stands on screen, while it is shown.

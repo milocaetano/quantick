@@ -6,8 +6,8 @@ use std::time::Instant;
 use quantick_engine::civil::CivilDate;
 use quantick_paper::PaperAccount;
 use quantick_paper::plugin_api::Answer;
-use quantick_paper::plugin_api::notices::{Tighten, YesNo};
 use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
+use quantick_session::lock_notices::pause_question;
 use serde_json::{Value, json};
 
 use super::*;
@@ -23,18 +23,6 @@ fn desk() -> DeskWindow {
     let mut window = DeskWindow::new(account);
     window.scratch = Some(scratch);
     window
-}
-
-fn pause() -> YesNo {
-    YesNo {
-        by: "risk.js".to_owned(),
-        id: "pause".to_owned(),
-        text: "Pause for 15 minutes?".to_owned(),
-        seconds: 10,
-        yes: "Pause".to_owned(),
-        no: "Not now".to_owned(),
-        on_yes: Tighten::Pause { minutes: 15 },
-    }
 }
 
 #[test]
@@ -53,14 +41,14 @@ fn an_agent_reads_the_question_and_answers_it_once_as_the_buttons_do() {
         window.desk.paper.settle_lock_words(now, 0, true);
         let nothing = call(&mut window, READ_CAPABILITY_ID, json!({})).unwrap();
         assert_eq!(nothing, json!({}));
-        assert!(window.desk.paper.ask_on_strip(pause(), now));
+        assert!(window.desk.paper.ask_on_strip(pause_question(), now));
         let read = call(&mut window, READ_CAPABILITY_ID, json!({})).unwrap();
         assert_eq!(
             read["question"],
             json!({
                 "id": "pause", "lock": "risk.js", "text": "Pause for 15 minutes?",
                 "yes": "Pause", "no": "Not now",
-                "on_yes": "no new entries for 15 min", "seconds_left": 10,
+                "on_yes": "no new entries for 15 min", "seconds_left": 30,
             })
         );
         let other = json!({ "id": "other", "answer": press });

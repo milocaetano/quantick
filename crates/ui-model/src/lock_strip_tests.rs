@@ -3,6 +3,8 @@ use std::time::Instant;
 use quantick_appearance::scene::testkit::FixedMeasure;
 use quantick_appearance::scene::texts;
 use quantick_paper::plugin_api::notices::Message;
+use quantick_paper::trading_lock::{LockHandle, LockRules, TradingLock};
+use quantick_session::lock_notices::pause_question;
 
 use super::*;
 
@@ -20,7 +22,7 @@ fn the_strip_names_who_when_and_how_often() {
     let mut notices = LockNotices::default();
     let now = Instant::now();
     notices.tick("WINX", None, now);
-    assert_eq!(LockStrip::read(&notices, TzOffset::new(0)), None);
+    assert_eq!(LockStrip::read(&notices, TzOffset::new(0), false), None);
     for level in [Level::Info, Level::Warn, Level::Block] {
         let message = Message {
             from: "lock script",
@@ -28,11 +30,11 @@ fn the_strip_names_who_when_and_how_often() {
             level,
         };
         notices.hear(message.clone(), now, 1_000);
-        let once = LockStrip::read(&notices, TzOffset::new(0)).expect("one message");
+        let once = LockStrip::read(&notices, TzOffset::new(0), false).expect("one message");
         assert_eq!(once.from, "LOCK SCRIPT  00:00:01");
         assert_eq!((once.text.as_str(), once.level), ("Risk: too high", level));
         notices.hear(message, now, 2_000);
-        let twice = LockStrip::read(&notices, TzOffset::new(0)).expect("one message");
+        let twice = LockStrip::read(&notices, TzOffset::new(0), false).expect("one message");
         assert_eq!(twice.from, "LOCK SCRIPT  00:00:02  ×2");
     }
 }
@@ -83,22 +85,24 @@ fn painted(text: &str, level: Level, theme: &ResolvedTheme) -> (Vec<String>, Vec
         from: "LOCK SCRIPT  14:03:22".to_owned(),
         text: text.to_owned(),
         level,
+        asks: None,
     };
     let around = Around {
         pane: Some(rect(0.0, 80.0, 400.0, 800.0)),
         ..Around::default()
     };
-    let prims = strip.scene(&around, theme, &FixedMeasure);
+    let laid = strip.scene(&around, theme, &FixedMeasure);
+    let prims = laid.expect("a pane").prims;
     (texts(&prims).map(str::to_owned).collect(), prims)
 }
 
 #[test]
 fn a_long_sentence_wraps_inside_the_card_and_keeps_every_word_to_its_last_line() {
     let theme = ResolvedTheme::bundled(true);
-    let (said, _) = painted("Risk: too high", Level::Block, &theme);
+    let (said, _) = painted("Risk: too high", Level::Block, theme);
     assert_eq!(said, ["LOCK SCRIPT  14:03:22", "Risk: too high"]);
     let long = "a word and ".repeat(40);
-    let (said, prims) = painted(&long, Level::Block, &theme);
+    let (said, prims) = painted(&long, Level::Block, theme);
     assert_eq!(said.len(), 1 + MAX_LINES);
     let words = |text: &str| text.split_whitespace().count();
     assert_eq!(said[1..].iter().map(|line| words(line)).sum::<usize>(), 120);
@@ -117,10 +121,54 @@ fn a_long_sentence_wraps_inside_the_card_and_keeps_every_word_to_its_last_line()
 #[test]
 fn each_level_has_an_edge_of_its_own() {
     let theme = ResolvedTheme::bundled(true);
-    let edge = |level| match &painted("no", level, &theme).1[1] {
+    let edge = |level| match &painted("no", level, theme).1[1] {
         ScenePrim::Rect(.., ink) => *ink,
         other => panic!("{other:?}"),
     };
     let [info, warn, block] = [Level::Info, Level::Warn, Level::Block].map(edge);
     assert!(info != warn && warn != block && info != block);
+}
+
+/// A strip with the pause question on it, `broker` or not.
+fn asking(broker: bool) -> LockStrip {
+    let mut notices = LockNotices::default();
+    let now = Instant::now();
+    let day = LockHandle::new(TradingLock::new(LockRules::default(), None));
+    notices.tick("WINX", Some(&day), now);
+    assert!(notices.ask(pause_question(), now));
+    LockStrip::read(&notices, TzOffset::new(0), broker).expect("it asks")
+}
+
+#[test]
+fn a_question_has_two_buttons_inside_the_card_and_says_what_a_yes_does() {
+    let theme = ResolvedTheme::bundled(true);
+    for (width, broker) in [(1_400.0, false), (400.0, false), (240.0, true)] {
+        let strip = asking(broker);
+        let mut around = Around {
+            pane: Some(rect(0.0, 80.0, width, 800.0)),
+            ..Around::default()
+        };
+        let laid = strip.scene(&around, theme, &FixedMeasure).expect("a pane");
+        let yes = if broker {
+            "Pause (simulator only)"
+        } else {
+            "Pause"
+        };
+        let said: Vec<_> = texts(&laid.prims).collect();
+        let note = "30 s · Pause: no new entries for 15 min";
+        for words in ["LOCK SCRIPT", "Pause for 15 minutes?", note, yes, "Not now"] {
+            assert!(said.contains(&words), "{words}: {said:?}");
+        }
+        let [left, top, right, bottom] = laid.card;
+        let [yes, no] = laid.buttons.expect("two");
+        assert!(yes[0] > left && yes[2] < no[0] && no[2] < right, "{laid:?}");
+        assert!(
+            yes[1] > top && yes[1] == no[1] && no[3] < bottom,
+            "{laid:?}"
+        );
+        around.pointer = Some([yes[0] + 1.0, yes[1] + 1.0]);
+        let lit = strip.scene(&around, theme, &FixedMeasure).expect("a pane");
+        assert_eq!((lit.card, lit.buttons), (laid.card, laid.buttons));
+        assert_ne!(lit.prims, laid.prims, "the one under the pointer is lit");
+    }
 }
