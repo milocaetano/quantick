@@ -16,7 +16,7 @@ use Step::{Accept, Deal, List, Open};
 
 #[test]
 fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
-    let cases: [(&str, i64, &[Step], bool); 27] = [
+    let cases: [(&str, i64, &[Step], bool); 33] = [
         ("wrong once", 2, &[List(0)], false),
         ("wrong for long", 2, &[List(0), List(0), List(0)], false),
         (
@@ -134,6 +134,64 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
             false,
         ),
         (
+            "a deal never read, the difference accepted, then closed in part",
+            2,
+            &[List(3), Accept, Deal(-1), List(2), Deal(-1), List(0)],
+            false,
+        ),
+        (
+            "gone and accepted, another one turned",
+            2,
+            &[List(0), Accept, Deal(2), List(2), Deal(-4), List(0)],
+            false,
+        ),
+        // It may be a late deal of the difference: the exit stays.
+        (
+            "a deal never read, the difference accepted, closed at once",
+            2,
+            &[List(3), Accept, Deal(-3), List(0)],
+            false,
+        ),
+        (
+            "the same, and the next position listed for long",
+            2,
+            &[
+                List(3),
+                Accept,
+                Deal(-3),
+                List(0),
+                Deal(1),
+                List(1),
+                List(1),
+                List(1),
+                List(1),
+                List(1),
+                Deal(-1),
+                List(0),
+            ],
+            true,
+        ),
+        (
+            "closed in parts, the older lists accepted",
+            2,
+            &[Deal(-1), List(2), Accept, Deal(-1), List(1), List(0)],
+            true,
+        ),
+        (
+            "accepted, its deal read, then the next one late",
+            3,
+            &[
+                List(2),
+                Accept,
+                Deal(-1),
+                List(2),
+                List(1),
+                Deal(-1),
+                List(0),
+            ],
+            false,
+        ),
+        (
             "opened since a flat start, and closed",
             0,
             &[Deal(1), List(1), Deal(-1), List(0)],
@@ -160,9 +218,7 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
                 }
                 Accept => {
                     booked = shown;
-                    if !shown.is_zero() {
-                        proof.accept();
-                    }
+                    proof.accept(shown);
                 }
             }
         }

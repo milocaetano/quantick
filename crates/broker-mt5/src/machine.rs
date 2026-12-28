@@ -1248,9 +1248,8 @@ impl BrokerCore {
             self.recon.made = self.book.position().cloned();
         }
         self.recon.booked += deltas.sum::<Decimal>();
-        if moved && self.book.position().is_some() {
-            // Of a position listed, never of one gone: that is no fill.
-            self.recon.proof.accept();
+        if moved {
+            self.recon.proof.accept(self.shown_net());
         }
         self.recon.acked.extend(fresh);
         Ok(())
