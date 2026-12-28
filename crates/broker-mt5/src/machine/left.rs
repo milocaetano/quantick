@@ -20,6 +20,7 @@ pub(super) type LeftViews = BTreeMap<AssetKey, LeftView>;
 #[derive(Debug)]
 pub(super) struct LeftView {
     seen: BTreeSet<u64>,
+    before: BTreeSet<u64>,
     unbased: bool,
     position: Option<Position>,
     ticket: Option<u64>,
@@ -58,6 +59,7 @@ impl BrokerCore {
         let net = net_of(self.book.position());
         let view = LeftView {
             seen: self.deals.seen.clone(),
+            before: self.deals.before.clone(),
             unbased: self.deals.unbased,
             position: self.book.position().cloned(),
             ticket: self.position_ticket,
@@ -191,6 +193,7 @@ impl BrokerCore {
             .and_then(|key| self.left.remove(&key));
         let Some(view) = kept else { return false };
         self.deals.seen.extend(view.seen);
+        self.deals.before.extend(view.before);
         self.deals.baselined = true;
         self.deals.unbased = view.unbased;
         self.book.set_position(view.position);

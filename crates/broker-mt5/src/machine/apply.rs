@@ -399,6 +399,9 @@ impl BrokerCore {
             self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
             let news = self.unread_deals(&state.deals);
+            let old = |deal: &&DealLine| news.iter().all(|new| new.ticket != deal.ticket);
+            let before = state.deals.iter().filter(old).map(|deal| deal.order);
+            self.deals.before.extend(before);
             if self.exit_waits() {
                 self.recon.proof.count_listed();
             }
@@ -423,7 +426,7 @@ impl BrokerCore {
             self.apply_orders(&state.orders, &state.deals);
         }
         if baseline {
-            self.ids.adopted.clear();
+            self.deals.before.append(&mut self.ids.adopted);
         } else if back {
             // The orders shown again are expected from here on; one known by a
             // deal alone still has a rest of unknown size.
@@ -1029,9 +1032,10 @@ impl BrokerCore {
         }
         self.recon.booked += signed(side, quantity);
         // Of the order a position is named after, not one that adds to it, and
-        // sent here: no part of its fill was read as history.
+        // no part of its fill was read as history.
         let sent = order.is_some_and(|id| self.ids.sent.contains(&id));
-        if sent && deal.entry == "in" && deal.order == deal.position_id {
+        let whole = sent || (order.is_some() && !self.deals.before.contains(&deal.order));
+        if whole && deal.entry == "in" && deal.order == deal.position_id {
             self.recon.proof.opens();
         }
         self.prove(side, quantity, deal.order);

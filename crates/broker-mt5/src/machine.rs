@@ -422,6 +422,8 @@ impl Tickets {
 #[derive(Debug, Default)]
 struct DealCursor {
     seen: BTreeSet<u64>,
+    /// The orders of that history, and those the same state listed.
+    before: BTreeSet<u64>,
     /// The first logged-in state's deals are history from before this session
     /// and produce no events; after it, every unseen deal is news.
     baselined: bool,

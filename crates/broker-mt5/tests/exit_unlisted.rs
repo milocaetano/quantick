@@ -181,12 +181,13 @@ fn the_wait_ends_with_the_deals_that_closed_the_position() {
 fn never_more_is_closed_than_was_open_nor_another_position() {
     let bought = deal(911, 911, 77, "buy", "in", "client", 1, 124_000);
     let part = long(0).deal(sold(910, 1));
-    let cases: [(&str, Snapshot, Snapshot, &[(u64, &str)]); 5] = [
-        ("added to", long(0).deal(bought), long(3), &[(77, "2")]),
-        ("closed in part", part, long(1), &[(77, "1")]),
-        ("less is listed", long(0), long(1), &[(77, "1")]),
-        ("another ticket", long(0), holding(88, 2), &[]),
-        ("the other side", long(0), long(-2), &[]),
+    let none: &[(u64, &str)] = &[];
+    let cases = [
+        ("added to", long(0).deal(bought), long(3), &[(77, "2")][..]),
+        ("closed in part", part, long(1), &[(77, "1")][..]),
+        ("less is listed", long(0), long(1), &[(77, "1")][..]),
+        ("another ticket", long(0), holding(88, 2), none),
+        ("the other side", long(0), long(-2), none),
     ];
     for (name, missing, back, closed) in cases {
         let mut desk = Desk::new(true);
@@ -201,6 +202,36 @@ fn never_more_is_closed_than_was_open_nor_another_position() {
         assert_eq!(desk.closed(), closed, "{name}");
         let dropped = desk.told(&VenueNotice::ExitDropped);
         assert_eq!(dropped, usize::from(closed.is_empty()), "{name}");
+    }
+}
+
+/// An order whose answer named no ticket is known once it is listed. Filled and
+/// stopped out between two reads, its deals show the whole of it, though the
+/// list is behind them; not so if a part of it was history already.
+#[test]
+fn a_position_opened_and_closed_between_two_reads_holds_no_flatten_back() {
+    let filled = |ticket, part| deal(ticket, 601, 601, "sell", "in", "expert", part, 124_000);
+    for history in [false, true] {
+        let (mut venue, bridge) = venue();
+        bridge.connect("bridge-1");
+        let first = if history {
+            Snapshot::new().deal(filled(801, 1))
+        } else {
+            Snapshot::new()
+        };
+        bridge.push(&first.line());
+        venue.poll();
+        venue.tick(0);
+        bridge.take_sent();
+        let mut desk = Desk::of(venue, bridge);
+        desk.read(&long(0).order(order(601, "sell", "limit", 2, 124_000, MAGIC)));
+        let behind = holding(601, if history { 0 } else { -2 });
+        let stopped = deal(803, 602, 601, "buy", "out", "sl", 2, 124_050);
+        desk.read(&behind.deal(filled(802, 2)).deal(stopped));
+        desk.read(&long(0));
+        assert_eq!(desk.venue.position_proven(), !history);
+        desk.flatten(true);
+        assert!(!desk.venue.exit_waits(), "history {history}");
     }
 }
 
