@@ -1,8 +1,8 @@
-/// A plugin will link this file alone, so it may name std and the decimal type
-/// and nothing else of this crate or of quantick.
+/// A plugin links this crate alone, so it may name std and the decimal type and
+/// nothing else of quantick.
 #[test]
 fn the_contract_names_nothing_else_of_quantick() {
-    let source = include_str!("plugin_api.rs");
+    let source = include_str!("lib.rs");
     let code: Vec<&str> = (source.lines().map(str::trim))
         .filter(|line| !line.starts_with("//"))
         .collect();

@@ -691,6 +691,11 @@ fn input_spec(declared: &Value) -> Option<InputSpec> {
             default: default.as_str()?.to_owned(),
             options: Vec::new(),
         },
+        "time" => InputSpec::Time {
+            name,
+            title,
+            default: default.as_str()?.to_owned(),
+        },
         "source" => InputSpec::Source {
             name,
             title,

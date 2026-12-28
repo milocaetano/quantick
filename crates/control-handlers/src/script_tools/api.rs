@@ -60,11 +60,12 @@ const ENABLE: &str =
     "script.enable {script: \"x.js\", enabled: true}: arms it, with its repeat rule";
 const LIST: &str = "strategy.script.list {}: what is armed";
 const ORDERS: &str = "strategy.script.action.set {id, action: \"order\", quantity}: only then its entries are orders; until then it rings";
-const LOCK_STEPS: [&str; 4] = [
+const LOCK_STEPS: [&str; 5] = [
     "script.save {name: \"x.js\", source, role: \"lock\"}: asks it sample questions, refuses it with the line and the fix when it faults, else keeps it and watches nothing; one that stops only when a fact is not known is kept, and summary names the fact; script.check {source} asks the same, shows each answer, also reads the source for unknown names, and saves nothing",
-    "trade.lock.script.watch {script: \"x.js\"}: from then on it is asked about each new or moved entry and each loosened stop, after the order went; it changes, delays and refuses none",
-    "trade.lock.script.answers {}: what it would have answered",
-    "trade.lock.script.inputs.set {script: \"x.js\", values: {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}}: other values for its inputs; trade.lock.script.stop {script: \"x.js\"} stops watching it",
+    "trade.lock.script.watch {script: \"x.js\"}: from then on it is asked about each new or moved entry and each loosened stop, after the order went; until it counts it changes, delays and refuses none",
+    "trade.lock.script.answers {}: what it answered, or would have",
+    "trade.lock.script.count {script: \"x.js\", counts: true}: it counts at once: an order on the simulator, live or on a recording, waits for its answer and a refusal holds it back; a demo or real order never waits for it. Once today has a trade, a lock or an open position, new inputs, a new text and an end to counting wait for the next session date, which waits_until_next_session says",
+    "trade.lock.script.inputs.set {script: \"x.js\", values: {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}}: other values for its inputs, a time as {\"type\": \"str\", \"value\": \"09:30\"}; trade.lock.script.stop {script: \"x.js\"} stops watching it",
 ];
 
 impl ScriptRole {
@@ -74,7 +75,7 @@ impl ScriptRole {
             Self::Alarm => "an indicator() whose alert() rings when a bar closes",
             Self::Strategy => "a strategy() whose alert() is an entry, once armed for orders",
             Self::Lock => {
-                "a lock() asked about one order: nothing, a warning, fewer contracts or a refusal; watched only, it changes no order yet"
+                "a lock() asked about one order: nothing, a warning, fewer contracts or a refusal; watched only until trade.lock.script.count has it count, then on the simulator alone, never on demo or real"
             }
         }
     }
