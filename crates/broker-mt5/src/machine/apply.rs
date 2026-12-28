@@ -353,7 +353,11 @@ impl BrokerCore {
                 }
                 events.push(VenueEvent::Rejected(refusal));
             }
-            Pending::Cancel { .. } | Pending::Close { .. } => {
+            Pending::Close { .. } => match self.close_found_nothing(number, reply) {
+                Some(said) => events.extend(said),
+                None => events.push(VenueEvent::Rejected(refusal)),
+            },
+            Pending::Cancel { .. } => {
                 events.push(VenueEvent::Rejected(refusal));
             }
         }
@@ -399,7 +403,7 @@ impl BrokerCore {
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
-            self.recon.proof = Proof::first(self.recon.booked);
+            self.recon.proof = Proof::first(self.recon.booked, None);
         }
         if self.account.is_some() {
             self.closes_read();
@@ -434,7 +438,7 @@ impl BrokerCore {
         } else if baseline || (self.deals.unbased && whole && !self.position_unknown()) {
             if std::mem::take(&mut self.deals.unbased) {
                 self.recon.booked = self.shown_net();
-                self.recon.proof = Proof::first(self.recon.booked);
+                self.recon.proof = Proof::first(self.recon.booked, self.position_ticket);
             }
             self.recon.made = self.book.position().cloned();
             let (net, orders) = (self.recon.booked, self.working.len());
@@ -712,7 +716,8 @@ impl BrokerCore {
         if let Some(identifier) = line.identifier {
             self.recon.held.insert(identifier, avg_price);
         }
-        (self.recon.proof).listed(self.shown_net(), self.recon.booked);
+        let (shown, booked) = (self.shown_net(), self.recon.booked);
+        self.recon.proof.listed_as(line.ticket, shown, booked);
     }
 
     pub(super) fn apply_orders(&mut self, lines: &[OrderLine], deals: &[DealLine]) {
@@ -1017,7 +1022,7 @@ impl BrokerCore {
             events.push(VenueEvent::Filled(fill));
         }
         self.recon.booked += signed(side, quantity);
-        self.recon.proof.deal(signed(side, quantity));
+        self.prove(side, quantity, deal.order);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }

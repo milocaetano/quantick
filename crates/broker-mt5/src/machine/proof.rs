@@ -13,12 +13,18 @@ pub(super) struct Proof {
     passed: Vec<Decimal>,
     /// The last position listed, while no deal explains it.
     unexplained: Option<Decimal>,
+    /// The ticket of that position: as listed, or the order that opened or
+    /// turned it since.
+    ticket: Option<u64>,
 }
 
 impl Proof {
-    /// The first list of an account, with `net` open.
-    pub(super) fn first(net: Decimal) -> Self {
-        let mut proof = Self::default();
+    /// The first list of an account, with `net` open under `ticket`.
+    pub(super) fn first(net: Decimal, ticket: Option<u64>) -> Self {
+        let mut proof = Self {
+            ticket,
+            ..Self::default()
+        };
         if !net.is_zero() {
             proof.start(net);
         }
@@ -30,11 +36,14 @@ impl Proof {
         (self.passed, self.unexplained) = (vec![net], None);
     }
 
-    pub(super) fn deal(&mut self, signed: Decimal) {
+    pub(super) fn deal(&mut self, signed: Decimal, order: u64) {
         let Some(last) = self.passed.last() else {
             return;
         };
         let net = *last + signed;
+        if last.is_zero() || (*last * net).is_sign_negative() {
+            self.ticket = Some(order);
+        }
         self.passed.push(net);
         self.unexplained.take_if(|listed| *listed == net);
     }
@@ -50,6 +59,25 @@ impl Proof {
         } else if open {
             self.unexplained = Some(shown).filter(|shown| !self.passed.contains(shown));
         }
+    }
+
+    /// The same for a position listed under `ticket`. One the deals already
+    /// closed or turned is an older one.
+    pub(super) fn listed_as(&mut self, ticket: u64, shown: Decimal, booked: Decimal) {
+        self.listed(shown, booked);
+        if self.holds(shown) || self.unexplained.is_some() {
+            self.ticket = Some(ticket);
+        }
+    }
+
+    /// What is open by the deals, or was listed last without one.
+    pub(super) fn net(&self) -> Decimal {
+        let dealt = self.passed.last().copied();
+        self.unexplained.or(dealt).unwrap_or_default()
+    }
+
+    pub(super) fn ticket(&self) -> Option<u64> {
+        self.ticket
     }
 
     pub(super) fn holds(&self, shown: Decimal) -> bool {

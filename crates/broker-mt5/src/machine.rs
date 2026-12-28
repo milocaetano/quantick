@@ -24,6 +24,7 @@ mod left;
 mod proof;
 mod reread;
 mod unclear;
+mod unlisted;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -273,6 +274,8 @@ pub struct BrokerCore {
     close_tickets: BTreeSet<u64>,
     /// An exit not finished yet ([`exit`]).
     exit: Option<exit::WaitingExit>,
+    /// The last close of one, not answered yet ([`unlisted`]).
+    last_close: Option<unlisted::LastClose>,
     loose: exit::Loose,
     /// Closes sent and not settled, by request ([`unclear`]).
     closes: BTreeMap<u64, unclear::SentClose>,
@@ -464,6 +467,7 @@ impl BrokerCore {
             closing: BTreeMap::new(),
             close_tickets: BTreeSet::new(),
             exit: None,
+            last_close: None,
             loose: exit::Loose::default(),
             closes: BTreeMap::new(),
             nameless: false,
@@ -513,7 +517,7 @@ impl BrokerCore {
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
             .or_else(|| self.deals.reread.is_some().then_some(READING_AGAIN))
             .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
-            .or_else(|| self.exit_waits().then_some(EXIT_WAITS))
+            .or_else(|| (self.exit_waits() && self.exit_unlisted().is_none()).then_some(EXIT_WAITS))
             .or_else(|| self.in_doubt().next().map(|_| ORDER_IN_DOUBT))
             .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
     }
@@ -766,7 +770,7 @@ impl BrokerCore {
                 .any(|sent| !sent.close || sent.side != side);
         let waits = self.exit_waits() && !self.sweeps_here();
         if waits || (amount == CloseAmount::All && others) {
-            return self.exit_in_parts();
+            return self.exit_in_parts(false);
         }
         if available <= Decimal::ZERO {
             return Self::blocked(if others { ORDER_CROSSES } else { CLOSE_PENDING });
@@ -797,14 +801,15 @@ impl BrokerCore {
         }
         self.cancel_resting();
         if self.exit_must_wait() {
-            let events = self.exit_in_parts();
-            self.exit_takes_orders();
+            let events = self.exit_in_parts(true);
             if let Some(exit) = &mut self.exit {
                 (exit.by_hand, exit.hand, exit.over) = (false, None, None);
             }
             return events;
         }
-        self.close_whatever_is_open()
+        let mut exit = exit::WaitingExit::pressed_at(self.silence.clock, Decimal::ZERO, self.reach());
+        exit.orders = true;
+        self.send_last(exit, |core| core.close_whatever_is_open(None))
     }
 
     /// Latch the kill switch here at once and ask the bridge to latch its own. The bridge
@@ -902,6 +907,7 @@ impl BrokerCore {
         self.stops_pending = false;
         self.closing.clear();
         self.close_tickets.clear();
+        self.last_close = None;
         self.forget_unsettled();
         self.deals = DealCursor::default();
         self.has_state = false;

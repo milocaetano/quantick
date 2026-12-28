@@ -193,7 +193,8 @@ impl BrokerCore {
             let by_hand = self.is_a_hands();
             let waits_for = self.waits_for(hand);
             let events = self.flatten();
-            if let Some(exit) = &mut self.exit {
+            let last = self.last_close.as_mut().map(|last| &mut last.exit);
+            if let Some(exit) = self.exit.as_mut().or(last) {
                 (exit.by_hand, exit.hand) = (by_hand, Some(waits_for));
                 exit.unclear = !unclear.is_empty();
                 exit.over = None;
@@ -218,7 +219,8 @@ impl BrokerCore {
                 });
             }
             self.answered_again(hand);
-            let mut events = self.close_whatever_is_open();
+            let again = self.pressed_again(hand);
+            let mut events = self.send_last(again, |core| core.close_whatever_is_open(None));
             events.push(VenueEvent::Notice(VenueNotice::SecondClose));
             return events;
         };
@@ -240,8 +242,11 @@ impl BrokerCore {
             return Self::blocked(ORDER_CROSSES);
         }
         self.answered_again(hand);
-        self.send_close(ticket, open.side.opposite(), free);
-        let mut events = self.say_if_changing();
+        let again = self.pressed_again(hand);
+        let mut events = self.send_last(again, |core| {
+            core.send_close(ticket, open.side.opposite(), free);
+            core.say_if_changing()
+        });
         events.push(VenueEvent::Notice(VenueNotice::SecondClose));
         events
     }
@@ -370,7 +375,7 @@ impl BrokerCore {
         closing: Decimal,
         unclear: Vec<u64>,
     ) -> Vec<VenueEvent> {
-        let here = self.view_key();
+        let (here, reach) = (self.view_key(), self.reach());
         let sent_before = (self.closes.iter())
             .filter(|(_, sent)| sent.of == here && sent.takes_off(open))
             .map(|(number, _)| *number)
@@ -392,7 +397,7 @@ impl BrokerCore {
             // The lock's waiting exit stays the lock's.
             let sent = self.exit.as_ref().map_or(Decimal::ZERO, |exit| exit.sent);
             let sent = sent.saturating_add(free);
-            let mut exit = WaitingExit::pressed_at(self.silence.clock, sent);
+            let mut exit = WaitingExit::pressed_at(self.silence.clock, sent, reach);
             (exit.by_hand, exit.unclear) = (true, true);
             exit.hand = Some(hand.clone());
             exit.over = Some(Over {
@@ -443,6 +448,17 @@ impl BrokerCore {
         !self.loose.just_cancelled.is_empty() || self.closes.values().any(ended)
     }
 
+    /// The exit a second press of a flatten is: its close goes out at once.
+    fn pressed_again(&self, hand: &TradeOrigin) -> WaitingExit {
+        WaitingExit {
+            orders: true,
+            by_hand: true,
+            hand: Some(hand.clone()),
+            unclear: true,
+            ..WaitingExit::pressed_at(self.silence.clock, Decimal::ZERO, self.reach())
+        }
+    }
+
     /// A second press is on its way: nothing of the first one follows it.
     fn answered_again(&mut self, hand: &TradeOrigin) {
         if let Some(exit) = self.hold_waiting_exit(hand) {
@@ -453,8 +469,8 @@ impl BrokerCore {
 
     /// Send the rest of a flatten pressed `over` unclear closes, less their
     /// share, filled or not. `false` if the position turned, or something may
-    /// still take of it: nothing is sent.
-    pub(super) fn finish_over(&mut self, over: &Over) -> bool {
+    /// still take of it: nothing is sent. Never more than `most`.
+    pub(super) fn finish_over(&mut self, over: &Over, most: Option<Decimal>) -> bool {
         let (Some(open), Some(ticket)) = (self.book.position().cloned(), self.position_ticket)
         else {
             return false;
@@ -470,6 +486,7 @@ impl BrokerCore {
             return false;
         }
         let rest = held.saturating_sub(over.unfilled);
+        let rest = most.map_or(rest, |most| rest.min(most));
         if rest > Decimal::ZERO {
             self.send_close(ticket, open.side.opposite(), rest);
         }

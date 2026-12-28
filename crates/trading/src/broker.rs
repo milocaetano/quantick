@@ -327,6 +327,12 @@ pub trait BrokerVenue: TradingVenue {
     /// the rest. It counts in [`Self::closes_in_flight`].
     fn exit_waits(&self) -> bool;
 
+    /// What to say for as long as an exit waits for a position the broker does
+    /// not list and no fill closed ([`VenueNotice::ExitUnlisted`]).
+    fn exit_unlisted(&self) -> Option<VenueNotice> {
+        None
+    }
+
     /// The closes sent on the symbol and account shown that may still fill
     /// unseen, by request: no answer, deal or order state settled them.
     fn unclear_closes(&self) -> Vec<String>;

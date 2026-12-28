@@ -180,6 +180,7 @@ pub const NOTICE_LEAD: &str = "orders →";
 /// The same notice while an exit waits: nothing opens until it is done.
 const EXIT_LEAD: &str = "exit waits for";
 const EXIT_WAITS_FOR: &str = "an order still on its way";
+const EXIT_UNLISTED: &str = "a position the broker does not list";
 const SIMULATED: &str = "Simulated";
 
 /// The toast a disarm leaves: `REAL: no link with the broker - disarmed,
@@ -342,11 +343,17 @@ impl BrokerDesk {
             ),
         };
         let exit_waits = venue.is_some_and(BrokerVenue::exit_waits);
+        let unlisted = venue.and_then(BrokerVenue::exit_unlisted);
+        let waits_for = if unlisted.is_some() {
+            EXIT_UNLISTED
+        } else {
+            EXIT_WAITS_FOR
+        };
         let unknown = venue.is_some_and(|venue| venue.position_unknown());
         let halt = venue.and_then(|venue| venue.kill_bridge().note);
         let status = match reconnecting {
             Some(since) => Some(reconnecting_status(since, now_ms)),
-            None if exit_waits => Some(format!("{EXIT_LEAD} {EXIT_WAITS_FOR}")),
+            None if exit_waits => Some(format!("{EXIT_LEAD} {waits_for}")),
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
                 .flatten()
@@ -364,7 +371,7 @@ impl BrokerDesk {
             notice: RouteNotice {
                 lead: if exit_waits { EXIT_LEAD } else { NOTICE_LEAD },
                 text: if exit_waits {
-                    EXIT_WAITS_FOR.to_owned()
+                    waits_for.to_owned()
                 } else {
                     face
                 },
@@ -390,11 +397,17 @@ impl BrokerDesk {
                 let unread = r.account_unread.then(|| ACCOUNT_UNREAD.to_owned());
                 let own = |m: &&Mismatch| matches!(m.kind, MismatchKind::ExposureElsewhere(_));
                 let elsewhere = r.mismatches.iter().find(own).map(ToString::to_string);
-                let exit = exit_waits.then(|| format!("{EXIT_LEAD} {EXIT_WAITS_FOR}"));
+                let unlisted = unlisted.map(|notice| notice.to_string());
+                let waits = exit_waits && unlisted.is_none();
+                let exit = waits.then(|| format!("{EXIT_LEAD} {EXIT_WAITS_FOR}"));
                 let first = open.or(unread);
                 let rest = first.or(exit).or(elsewhere);
                 let unknown = unknown.then(|| POSITION_UNKNOWN.to_owned());
-                let lines: Vec<_> = halt.into_iter().chain(unknown).chain(rest).collect();
+                let lines: Vec<_> = (halt.into_iter())
+                    .chain(unknown)
+                    .chain(unlisted)
+                    .chain(rest)
+                    .collect();
                 (!lines.is_empty()).then(|| (lines.join("; "), ack))
             }),
         }

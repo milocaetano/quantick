@@ -263,6 +263,10 @@ impl BrokerVenue for Mt5Venue {
         self.core.exit_waits()
     }
 
+    fn exit_unlisted(&self) -> Option<VenueNotice> {
+        self.core.exit_unlisted()
+    }
+
     fn unclear_closes(&self) -> Vec<String> {
         self.core.unclear_closes()
     }

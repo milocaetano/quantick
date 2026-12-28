@@ -81,12 +81,12 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
     ];
     for (name, start, steps, gone) in cases {
         let (mut shown, mut booked) = (Decimal::from(start), Decimal::from(start));
-        let mut proof = Proof::first(shown);
+        let mut proof = Proof::first(shown, None);
         for step in steps {
             match *step {
                 Deal(quantity) => {
                     booked += Decimal::from(quantity);
-                    proof.deal(Decimal::from(quantity));
+                    proof.deal(Decimal::from(quantity), 1);
                 }
                 List(net) => {
                     shown = Decimal::from(net);
