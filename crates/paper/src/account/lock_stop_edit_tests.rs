@@ -106,6 +106,27 @@ fn a_stop_given_beside_another_entry_is_judged_too() {
     );
 }
 
+/// Another entry's far stop does not hide the position's, whichever way it rests.
+#[test]
+fn a_far_stop_beside_does_not_let_an_add_take_one() {
+    for flat_only in [true, false] {
+        let dir = ScratchDir::new("account-lock-hidden-stop");
+        let (mut account, _lock) = account_under(&dir, forty_left());
+        account.on_trade(&print(1, 1000));
+        let far = Bracket::whole(Some(Decimal::from(970)), None);
+        let mut beside = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(999));
+        beside.flat_only = flat_only;
+        assert!(account.try_place_intent(beside.with_bracket(far)).is_ok());
+        let held = Bracket::whole(Some(Decimal::from(997)), None);
+        assert!(account.market(Side::Buy, Decimal::from(1000), held, &env(2)));
+        account.on_trade(&print(2, 1000));
+        assert!(rest_buy(&mut account, 999, Bracket::none()));
+        let id = account.working_orders()[1].id;
+        let answer = account.set_order_bracket(id, far);
+        assert_eq!(rule_of(answer), Some(StopBudget.id()), "{flat_only}");
+    }
+}
+
 /// #2737 row 3: what is open is lost once, at the stop. Moved whole, or as the
 /// far rung of a ladder, however the day counts its loss.
 #[test]

@@ -479,16 +479,18 @@ impl PaperAccount {
         Ok(admit)
     }
 
-    /// The farthest stop on the loss side of `reference` that a fill of entry
-    /// `id` on `side` would replace: of the open position there, or of another
-    /// entry there that may fill before it.
+    /// The stop that a fill of entry `id` on `side` would replace: the open
+    /// position's there, or else the nearest to `reference` of the other entries
+    /// that may fill before it.
     fn stop_beside(&self, id: OrderId, side: Side, reference: Decimal) -> Option<Decimal> {
         let held = (self.venue().position()).filter(|open| open.side == side);
         let entries = self.entries(side, Some(id));
-        let parts = entries.iter().flat_map(|order| order.bracket.parts());
-        (held.and_then(|open| self.held_stop(open)).into_iter())
-            .chain(parts.filter_map(|part| part.stop_loss))
-            .max_by_key(|stop| Away::Losing(side, reference).of(*stop))
+        // One that fills only while flat never joins an open position.
+        let joins = |order: &&&Order| held.is_none() || !order.flat_only;
+        let parts = (entries.iter().filter(joins)).flat_map(|order| order.bracket.parts());
+        let nearest = (parts.filter_map(|part| part.stop_loss))
+            .min_by_key(|stop| Away::Losing(side, reference).of(*stop));
+        held.and_then(|open| self.held_stop(open)).or(nearest)
     }
 
     /// The stop that guards `open`: a whole one the position holds covers every
