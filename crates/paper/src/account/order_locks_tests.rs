@@ -482,3 +482,24 @@ fn a_trimmed_new_price_is_refused_and_told() {
         "{told:?}"
     );
 }
+
+/// Neither the close of a contract whose stop the price had passed when it
+/// filled, nor the one stop that then guards the rest, waits for a word here.
+#[test]
+fn a_stop_passed_at_the_fill_closes_without_asking() {
+    let dir = ScratchDir::new("order-locks-passed-stop");
+    let (mut account, _) = account_under(&dir, LockRules::default());
+    let hundred = Decimal::from(100);
+    let held_by = rungs(&[Some(90), Some(85)]);
+    assert!(account.market(Side::Buy, hundred, held_by, &env(2)));
+    account.on_trade(&print(1, 100));
+    let add = rungs(&[Some(80), Some(96)]);
+    assert!(account.market(Side::Buy, hundred, add, &env(2)));
+    let locks = beside(&mut account, refuse());
+    account.on_trade(&print(2, 93));
+    account.on_trade(&print(3, 93));
+    assert_eq!(held(&account), 3);
+    let position = account.venue().position().expect("open");
+    assert_eq!(position.stop_loss, Some(Decimal::from(90)));
+    assert!(locks.asked.borrow().is_empty());
+}

@@ -291,7 +291,7 @@ pub struct PaperAccount {
     /// What this module asked its host to do. Drained by the ticket
     /// after every call; see [`AccountResponse`].
     outbox: AccountResponse,
-    /// Contracts closing because the price had passed their stop at the fill.
+    /// Contracts the next print closes: the price had passed their stop at the fill.
     passed_stop: Decimal,
     /// This account's seat at the host's trading lock, judging entries,
     /// counting closes and holding its open result; `None` until a host
@@ -357,6 +357,7 @@ impl PaperAccount {
         let route = self.route_kind();
         self.hold_to_reducing();
         let before = self.before_print();
+        self.send_passed_close(trade.price);
         let events = self.venue.on_trade(trade);
         let passed = before.and_then(|before| before.after(&events));
         self.handle_events_from(events, route);

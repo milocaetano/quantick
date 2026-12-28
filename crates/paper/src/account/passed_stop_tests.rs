@@ -197,7 +197,7 @@ fn only_the_contracts_that_lost_their_stop_close() {
             let replaced = name.starts_with("an add that replaced");
             assert_eq!(toast.contains("The rest has one stop"), replaced, "{name}");
             if name.starts_with("at the fill") {
-                assert_eq!(account.venue().closing(), Decimal::ZERO, "{name}");
+                assert_eq!(account.passed_stop, Decimal::ZERO, "{name}");
             }
             account.on_trade(&print(3, turned(93)));
             let want = |levels: &[(i64, i64)]| -> Vec<(Decimal, Decimal)> {
@@ -316,4 +316,113 @@ fn nothing_closes_twice() {
             .collect();
         assert_eq!(closed, [(Decimal::TWO, reason)], "{name}");
     }
+}
+
+/// Getting out by hand while the close waits counts against it: what is open
+/// closes once, and only what goes beyond opens the other side.
+#[test]
+fn getting_out_meanwhile_counts_against_the_close() {
+    type Act = fn(&mut PaperAccount, Side);
+    fn send(account: &mut PaperAccount, side: Side, quantity: i64) {
+        enter(account, side, quantity, &[]);
+    }
+    // 2 of the contracts open lost their stop; the acts are for a long.
+    let lost_all: &[Part] = &[(0, 95, 110)];
+    let lost_half: &[Part] = &[(2, 80, 120), (2, 95, 110)];
+    let rows: [(&str, &[Part], i64, Act, i64); 13] = [
+        ("nothing", lost_all, 2, |_, _| {}, 0),
+        ("sell 1", lost_all, 2, |on, out| send(on, out, 1), 0),
+        ("sell 2", lost_all, 2, |on, out| send(on, out, 2), 0),
+        ("sell 3", lost_all, 2, |on, out| send(on, out, 3), -1),
+        (
+            "sell 1 twice",
+            lost_all,
+            2,
+            |on, out| {
+                send(on, out, 1);
+                send(on, out, 1);
+            },
+            0,
+        ),
+        (
+            "reverse",
+            lost_all,
+            2,
+            |on, _| on.reverse_position(Bracket::none()),
+            -2,
+        ),
+        ("close", lost_all, 2, |on, _| drop(on.close_position()), 0),
+        (
+            "close half",
+            lost_all,
+            2,
+            |on, _| drop(on.close_half(Decimal::ONE)),
+            0,
+        ),
+        ("sell 1 of 4", lost_half, 4, |on, out| send(on, out, 1), 2),
+        ("sell 3 of 4", lost_half, 4, |on, out| send(on, out, 3), 1),
+        (
+            "close half of 4",
+            lost_half,
+            4,
+            |on, _| drop(on.close_half(Decimal::TWO)),
+            2,
+        ),
+        (
+            "reverse 4",
+            lost_half,
+            4,
+            |on, _| on.reverse_position(Bracket::none()),
+            -4,
+        ),
+        (
+            "buy 1 more",
+            lost_all,
+            2,
+            |on, out| send(on, out.opposite(), 1),
+            1,
+        ),
+    ];
+    for (name, parts, quantity, act, stays) in rows {
+        for side in [Side::Buy, Side::Sell] {
+            let name = format!("{name}, {side:?}");
+            let turned = |level: i64| match side {
+                Side::Sell => 200 - level,
+                Side::Buy => level,
+            };
+            let parts: Vec<Part> = (parts.iter())
+                .map(|part| (part.0, turned(part.1), turned(part.2)))
+                .collect();
+            let dir = ScratchDir::new("passed-stop-meanwhile");
+            let mut account = free(&dir);
+            enter(&mut account, side, quantity, &parts);
+            account.on_trade(&print(1, turned(93)));
+            act(&mut account, side.opposite());
+            for id in 2..5 {
+                account.on_trade(&print(id, turned(93)));
+                let held = account.venue().position().map_or(Decimal::ZERO, |held| {
+                    if held.side == side {
+                        held.quantity
+                    } else {
+                        -held.quantity
+                    }
+                });
+                assert_eq!(held, Decimal::from(stays), "{name}, print {id}");
+            }
+        }
+    }
+}
+
+/// The print that comes next ends the position by itself: the close takes
+/// nothing of what a new entry opens on it.
+#[test]
+fn an_exit_on_that_print_leaves_the_close_nothing() {
+    let dir = ScratchDir::new("passed-stop-exit");
+    let mut account = free(&dir);
+    enter(&mut account, Side::Buy, 2, &[(0, 95, 110)]);
+    account.on_trade(&print(1, 93));
+    enter(&mut account, Side::Buy, 1, &[]);
+    account.on_trade(&print(2, 111));
+    assert_eq!(open(&account), Decimal::ONE);
+    assert_eq!(account.session_trades().len(), 1);
 }

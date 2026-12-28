@@ -1,9 +1,10 @@
 //! An entry whose stop the price had already passed when it filled.
 //!
 //! The simulator drops such a stop, so these contracts would stay open with
-//! none. The account closes them at the next print and says why; an armed
-//! strategy answers its own entry the same way, and whichever close comes
-//! second finds nothing left to do.
+//! none. The account closes them at the next print and says why. That close is
+//! sent only when the print arrives, for what the closes and opposite orders
+//! sent meanwhile do not take off: a trader or an armed strategy getting out at
+//! the same moment closes once, and never lands on the other side.
 
 use quantick_engine::Side;
 use quantick_trading::{
@@ -89,11 +90,15 @@ impl Walk {
     fn fill(&mut self, fill: &Fill, bracket: Option<&Bracket>) {
         let mut opens = fill.quantity;
         if self.side.is_some_and(|side| side != fill.side) {
-            // What leaves is taken from the contracts without their stop first.
+            // A close takes the contracts that lost their stop first.
             let leaves = opens.min(self.open);
             opens -= leaves;
             self.open -= leaves;
-            self.lost = (self.lost - leaves).max(Decimal::ZERO);
+            self.lost = match fill.role {
+                // Their own stops and targets are gone: these take the others.
+                FillRole::StopLoss | FillRole::TakeProfit => self.lost.min(self.open),
+                _ => (self.lost - leaves).max(Decimal::ZERO),
+            };
             self.stopped = self.stopped.min(self.open - self.lost);
             self.held = self.held.min(self.open - self.lost);
         }
@@ -151,6 +156,8 @@ impl PaperAccount {
             side: Some(open.side),
             open: open.quantity,
             held: open.quantity,
+            // Those of the print before, about to close.
+            lost: self.passed_stop.min(open.quantity),
             stopped: if open.stop_loss.is_some() {
                 open.quantity
             } else {
@@ -165,9 +172,46 @@ impl PaperAccount {
         })
     }
 
-    /// Close what `passed` left without its stop at the next print. It asks no
-    /// lock and waits for nothing.
+    /// Send the close [`Self::close_passed_stop`] left for the print at `price`,
+    /// less what is already on its way to close. It asks no lock.
+    pub(super) fn send_passed_close(&mut self, price: Decimal) {
+        if self.passed_stop.is_zero() || self.broker_shown() {
+            return;
+        }
+        let venue = self.venue();
+        let Some(open) = venue.position() else {
+            return;
+        };
+        let out = open.side.opposite();
+        // Such a print ends the position before anything queued, and what a
+        // queued entry then opens is not this close's to take.
+        let target = open.take_profit;
+        let ends = open
+            .stop_loss
+            .is_some_and(|stop| !ahead(open.side, stop, price))
+            || target.is_some_and(|level| venue.book().costs().limit_reached(out, level, price));
+        if ends {
+            return;
+        }
+        let mut queued = Vec::new();
+        venue.in_flight_entries(&mut queued);
+        let opposite = (queued.into_iter())
+            .filter_map(|id| venue.in_flight_entry(id))
+            .filter(|order| order.side == out)
+            .map(|order| order.quantity);
+        let leaving = opposite.fold(venue.closing(), Decimal::saturating_add);
+        let left = self.passed_stop.min(open.quantity) - leaving;
+        if left > Decimal::ZERO {
+            let events = self.venue.shown_mut().close(CloseAmount::Partial(left));
+            self.handle_events(events);
+        }
+    }
+
+    /// Have the next print close what `passed` left without its stop.
     pub(super) fn close_passed_stop(&mut self, passed: Option<Passed>) {
+        if self.broker_shown() {
+            return;
+        }
         self.passed_stop = Decimal::ZERO;
         let Some(passed) = passed else {
             return;
@@ -194,8 +238,6 @@ impl PaperAccount {
             ),
             None => String::new(),
         };
-        self.handle_events(events);
-        let events = self.venue.shown_mut().close(CloseAmount::Partial(lost));
         self.handle_events(events);
         self.passed_stop = lost;
         let (route, quantity) = (self.route_kind(), fmt_decimal(lost));
