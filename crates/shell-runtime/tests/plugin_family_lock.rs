@@ -107,7 +107,11 @@ fn a_family_starts_its_own_day_under_the_shared_rules_and_the_dated_day_is_kept(
     let lock = launch(&home, DAY);
     for asset in [&dated, &family] {
         let still = standing(&lock, asset);
-        assert_eq!(still, Some(LockRule::DailyLoss.id()), "{asset} after a restart");
+        assert_eq!(
+            still,
+            Some(LockRule::DailyLoss.id()),
+            "{asset} after a restart"
+        );
     }
     let lock = launch(&home, "2026-12-29");
     assert_eq!(standing(&lock, &family), None, "a new session date");

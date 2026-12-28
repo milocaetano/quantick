@@ -412,6 +412,7 @@ fn the_kill_switch_takes_the_signal_with_or_without_a_day() {
         state: quantick_paper::route::KillState::Closing,
         status: "kill switch on · orders blocked · closing".to_owned(),
         sentence: "Kill switch on: orders are blocked.".to_owned(),
+        row: None,
     };
     let mut day = view(&Preset::Standard.rules(LockMode::Refuse), "").expect("rules on");
     let card = day.card.as_mut().expect("a day");

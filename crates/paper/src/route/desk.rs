@@ -69,6 +69,9 @@ pub enum RoutePress {
     Leave(Option<Leave>),
     /// Acknowledge the broker's mismatches the sheet showed at this revision.
     AckReconcile(u64),
+    /// The kill switch's row has the button down on it; `fresh` when it went
+    /// down there in this very frame. The session's own, never the desk's.
+    HoldToClear { fresh: bool },
 }
 
 /// What the host knows about the active chart and the config.
@@ -409,6 +412,7 @@ impl BrokerDesk {
                 Ok(())
             }
             RoutePress::AckReconcile(rev) => self.ack(port, Actor::Trader, rev, now_ms),
+            RoutePress::HoldToClear { .. } => Ok(()),
             RoutePress::Leave(Some(leave)) => self
                 .request(
                     port,

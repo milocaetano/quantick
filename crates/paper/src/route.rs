@@ -8,6 +8,7 @@
 use quantick_trading::broker::FEED_CANNOT_ROUTE;
 use quantick_trading::{AccountFacts, TradeMode, VenueNotice};
 
+mod clear_hold;
 mod desk;
 mod kill_notice;
 mod scene;
