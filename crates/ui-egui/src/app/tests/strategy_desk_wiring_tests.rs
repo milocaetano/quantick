@@ -64,8 +64,8 @@ fn rail_pause_sends_the_desk_command() {
         [DeskState::Paused, DeskState::Watching],
         "the first row's pause paused that instance alone, once"
     );
-    let gear = painted_at(h.output(), egui_phosphor::regular::GEAR).pop();
-    click_at(&mut h, gear.expect("the lock's row"));
+    let gears = painted_at(h.output(), egui_phosphor::regular::GEAR);
+    click_at(&mut h, gears[0]); // The order-flow band paints its own after the dock.
     h.run_steps(2);
     assert!(
         painted_text_center(h.output(), "lots").is_some(),
