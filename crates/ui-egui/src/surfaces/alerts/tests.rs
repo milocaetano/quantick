@@ -5,8 +5,8 @@ use super::super::Surface as _;
 use super::*;
 use quantick_ui_model::alerts::DrawingChoice;
 use quantick_alerts::{
-    AlertBook, AlertCommand, AlertError, AlertId, AlertStatus, DurableDrawingRef, MarketRef,
-    Operator, SourceContext, TargetKind, TargetRef,
+    AlertBook, AlertCommand, AlertError, AlertId, DurableDrawingRef, MarketRef, Operator,
+    SourceContext, TargetKind, TargetRef,
 };
 use quantick_control_wire::alerts::DrawingSelector;
 
@@ -427,71 +427,6 @@ fn alert_editor_displays_exact_threshold() {
             draft(&surface).spec.conditions[0].target,
             TargetRef::Value(value)
         );
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn alert_manager_actions_match_status() {
-    let id = AlertId(7);
-    let expected_revision = 3;
-    for (status, label, expected) in [
-        (
-            AlertStatus::Monitoring,
-            "Pause",
-            Some(AlertCommand::Pause {
-                id,
-                expected_revision,
-            }),
-        ),
-        (
-            AlertStatus::Paused,
-            "Resume",
-            Some(AlertCommand::Resume {
-                id,
-                expected_revision,
-            }),
-        ),
-        (
-            AlertStatus::Completed,
-            "Rearm",
-            Some(AlertCommand::Rearm {
-                id,
-                expected_revision,
-            }),
-        ),
-        (AlertStatus::Expired, "Expired", None),
-    ] {
-        let ctx = egui::Context::default();
-        let mut actual = None;
-        let mut paint = |ctx: &egui::Context| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                actual = manager::status_action(ui, status, id, expected_revision);
-            });
-        };
-        let output = ctx.test_pass(egui::RawInput::default(), &mut paint);
-        let pos = output
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text().ends_with(label) => {
-                    Some(text.pos + text.galley.size() * 0.5)
-                }
-                _ => None,
-            })
-            .expect("status action is rendered");
-        let _ = ctx.test_pass(
-            egui::RawInput {
-                events: vec![
-                    egui::Event::PointerMoved(pos),
-                    pointer_button(pos, true),
-                    pointer_button(pos, false),
-                ],
-                ..Default::default()
-            },
-            &mut paint,
-        );
-        assert_eq!(actual, expected, "{status:?}");
     }
 }
 

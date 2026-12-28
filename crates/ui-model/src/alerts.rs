@@ -5,9 +5,9 @@
 use crate::error::ModelError;
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{
-    AlertBook, AlertCommand, AlertError, AlertId, AlertSpec, AlertView, DurableDrawingRef,
-    Expiration, ExpirationChoice, FORMAT_VERSION, Frequency, MAX_CONDITIONS, MarketRef,
-    Notification, Operator, Predicate, TargetKind, TargetRef,
+    AlertBook, AlertCommand, AlertError, AlertEvent, AlertId, AlertSpec, AlertStatus, AlertView,
+    DurableDrawingRef, Expiration, ExpirationChoice, FORMAT_VERSION, Frequency, MAX_CONDITIONS,
+    MarketRef, Notification, Operator, Predicate, SourceContext, TargetKind, TargetRef,
 };
 use quantick_control::error::ControlError;
 use quantick_control_wire::alerts::DrawingSelector;
@@ -34,6 +34,104 @@ pub struct DrawingChoice {
     pub kind: TargetKind,
     pub name: String,
 }
+impl Context {
+    fn drawing(&self, target: &DurableDrawingRef) -> Option<&DrawingChoice> {
+        (self.drawings.iter()).find(|choice| choice.target.as_ref() == Some(target))
+    }
+    /// What `target` is on this chart; `None` for a drawing it does not show.
+    pub fn target_kind(&self, target: &TargetRef) -> Option<TargetKind> {
+        match target {
+            TargetRef::Value(_) => Some(TargetKind::Value),
+            TargetRef::Drawing(target) => self.drawing(target).map(|choice| choice.kind),
+        }
+    }
+    /// The name the target combo shows.
+    pub fn target_name(&self, target: &TargetRef) -> String {
+        match target {
+            TargetRef::Value(_) => "Value".to_owned(),
+            TargetRef::Drawing(target) => self.drawing(target).map_or_else(
+                || format!("Drawing {} (unavailable)", target.drawing),
+                |choice| choice.name.clone(),
+            ),
+        }
+    }
+}
+
+/// The book's summary, naming drawing targets as the target combo does.
+pub fn summary(spec: &AlertSpec, context: Option<&Context>) -> String {
+    quantick_alerts::summary_with(&spec.conditions, spec.frequency, |target| {
+        let choice = context?.drawing(target)?;
+        Some((choice.name.clone(), choice.kind))
+    })
+}
+
+/// A market's label, and the full source identity it shortens.
+pub fn market_words(market: &MarketRef) -> (String, &str) {
+    let (label, identity) = match &market.source {
+        SourceContext::Live { feed } => (feed.clone(), feed),
+        SourceContext::Replay { recording } => {
+            let file = recording.rsplit(['/', '\\']).next().unwrap_or(recording);
+            (format!("Replay · {file}"), recording)
+        }
+    };
+    let label = format!("{label} · {} · {}", market.symbol, market.aggregation);
+    (label, identity)
+}
+
+/// The lines a history row shows under its market label.
+pub fn history_lines(event: &AlertEvent) -> [String; 4] {
+    let market = &event.spec.market;
+    let received = quantick_engine::civil::fmt_offset_minute(
+        event.utc_ms,
+        quantick_engine::civil::TzOffset::new(0),
+    );
+    [
+        format!(
+            "{} · {} · Price {}",
+            market.symbol, market.aggregation, event.price
+        ),
+        format!("Received {received} UTC · {:?}", event.delivery),
+        event.spec.message.clone(),
+        format!(
+            "Definition revision {} · Event {}",
+            event.definition_revision, event.sequence
+        ),
+    ]
+}
+
+/// The button a row offers for its status, by label and command; an expired
+/// alert offers none.
+pub fn status_command(
+    status: AlertStatus,
+    id: AlertId,
+    expected_revision: u64,
+) -> Option<(&'static str, AlertCommand)> {
+    Some(match status {
+        AlertStatus::Paused => {
+            let command = AlertCommand::Resume {
+                id,
+                expected_revision,
+            };
+            ("Resume", command)
+        }
+        AlertStatus::Completed => {
+            let command = AlertCommand::Rearm {
+                id,
+                expected_revision,
+            };
+            ("Rearm", command)
+        }
+        AlertStatus::Expired => return None,
+        _ => {
+            let command = AlertCommand::Pause {
+                id,
+                expected_revision,
+            };
+            ("Pause", command)
+        }
+    })
+}
+
 /// What the surface asks of the persistent alert host.
 #[derive(Debug, Default, PartialEq)]
 pub struct Request {

@@ -413,3 +413,47 @@ fn a_removal_runs_only_after_its_confirmation() {
         assert_eq!(state.removal(), None, "{removal:?}");
     }
 }
+
+#[test]
+fn a_row_offers_the_action_its_status_takes() {
+    let (id, expected_revision) = (AlertId(7), 3);
+    for (status, expected) in [
+        (
+            AlertStatus::Monitoring,
+            Some((
+                "Pause",
+                AlertCommand::Pause {
+                    id,
+                    expected_revision,
+                },
+            )),
+        ),
+        (
+            AlertStatus::Paused,
+            Some((
+                "Resume",
+                AlertCommand::Resume {
+                    id,
+                    expected_revision,
+                },
+            )),
+        ),
+        (
+            AlertStatus::Completed,
+            Some((
+                "Rearm",
+                AlertCommand::Rearm {
+                    id,
+                    expected_revision,
+                },
+            )),
+        ),
+        (AlertStatus::Expired, None),
+    ] {
+        assert_eq!(
+            status_command(status, id, expected_revision),
+            expected,
+            "{status:?}"
+        );
+    }
+}

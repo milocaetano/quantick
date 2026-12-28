@@ -1,7 +1,7 @@
 use super::*;
 use egui_phosphor::regular as icons;
 use quantick_alerts::{AlertCommand, AlertId, AlertStatus, AlertView, MAX_HISTORY};
-use quantick_ui_model::alerts::Removal;
+use quantick_ui_model::alerts::{Removal, history_lines, status_command, summary};
 
 pub(super) fn draw_manager(
     ui: &mut egui::Ui,
@@ -103,7 +103,7 @@ fn draw_rows(
             ui.group(|ui| {
                 ui.strong(&view.spec.name);
                 super::editor::market_label(ui, &view.spec.market);
-                ui.label(super::editor::summary(&view.spec, context));
+                ui.label(summary(&view.spec, context));
                 ui.label(view.status.label());
                 let removal = Removal::Row(view.spec.id, view.revision);
                 if state.removal() == Some(&removal) {
@@ -190,63 +190,27 @@ fn draw_history(ui: &mut egui::Ui, state: &State, book: &AlertBook) {
             ui.group(|ui| {
                 ui.strong(&event.spec.name);
                 super::editor::market_label(ui, &event.spec.market);
-                ui.label(format!(
-                    "{} · {} · Price {}",
-                    event.spec.market.symbol, event.spec.market.aggregation, event.price
-                ));
-                ui.label(format!(
-                    "Received {} UTC · {:?}",
-                    quantick_engine::civil::fmt_offset_minute(
-                        event.utc_ms,
-                        quantick_engine::civil::TzOffset::new(0)
-                    ),
-                    event.delivery
-                ));
-                ui.label(&event.spec.message);
-                ui.label(format!(
-                    "Definition revision {} · Event {}",
-                    event.definition_revision, event.sequence
-                ));
+                for line in history_lines(&event) {
+                    ui.label(line);
+                }
             });
         });
     }
 }
-pub(super) fn status_action(
+fn status_action(
     ui: &mut egui::Ui,
     status: AlertStatus,
     id: AlertId,
     expected_revision: u64,
 ) -> Option<AlertCommand> {
-    let (icon, label, command) = match status {
-        AlertStatus::Paused => (
-            icons::PLAY,
-            "Resume",
-            AlertCommand::Resume {
-                id,
-                expected_revision,
-            },
-        ),
-        AlertStatus::Completed => (
-            icons::PLAY,
-            "Rearm",
-            AlertCommand::Rearm {
-                id,
-                expected_revision,
-            },
-        ),
-        AlertStatus::Expired => {
-            ui.add_enabled(false, egui::Button::new("Expired"))
-                .on_disabled_hover_text("Edit the expiration before monitoring again.");
-            return None;
-        }
-        _ => (
-            icons::PAUSE,
-            "Pause",
-            AlertCommand::Pause {
-                id,
-                expected_revision,
-            },
-        ),
+    let Some((label, command)) = status_command(status, id, expected_revision) else {
+        ui.add_enabled(false, egui::Button::new("Expired"))
+            .on_disabled_hover_text("Edit the expiration before monitoring again.");
+        return None;
+    };
+    let icon = match command {
+        AlertCommand::Pause { .. } => icons::PAUSE,
+        _ => icons::PLAY,
     };
     action(ui, icon, label).clicked().then_some(command)
 }
