@@ -323,13 +323,14 @@ fn nothing_closes_twice() {
 #[test]
 fn getting_out_meanwhile_counts_against_the_close() {
     type Act = fn(&mut PaperAccount, Side);
+    type Row = (&'static str, &'static [Part], i64, Act, i64);
     fn send(account: &mut PaperAccount, side: Side, quantity: i64) {
         enter(account, side, quantity, &[]);
     }
     // 2 of the contracts open lost their stop; the acts are for a long.
-    let lost_all: &[Part] = &[(0, 95, 110)];
-    let lost_half: &[Part] = &[(2, 80, 120), (2, 95, 110)];
-    let rows: [(&str, &[Part], i64, Act, i64); 13] = [
+    let lost_all: &'static [Part] = &[(0, 95, 110)];
+    let lost_half: &'static [Part] = &[(2, 80, 120), (2, 95, 110)];
+    let rows: [Row; 13] = [
         ("nothing", lost_all, 2, |_, _| {}, 0),
         ("sell 1", lost_all, 2, |on, out| send(on, out, 1), 0),
         ("sell 2", lost_all, 2, |on, out| send(on, out, 2), 0),
