@@ -354,10 +354,14 @@ fn probe_demo_and_real_are_never_held_back() {
         app.counts(true);
         let told = app.market(Side::Buy, 1);
         log.check(told.refused, &format!("simulator, counting: {told:?}"));
-        let (venue, _script) = broker(mode);
+        let (venue, script) = broker(mode);
         app.account().attach_broker(venue);
+        app.print(PRICE);
+        let before = std::cell::RefCell::borrow(&script).submits;
         let told = app.market(Side::Buy, 1);
         log.check(!told.refused, &format!("{route}: {told:?}"));
+        let sent = std::cell::RefCell::borrow(&script).submits - before;
+        log.check(sent == 1, &format!("{route}: {sent} reached the broker"));
         let answers = app.answers_after(0);
         for answer in &answers {
             say(&format!(
@@ -544,20 +548,12 @@ fn probe_what_an_order_stop_is() {
         );
     }
     // "these cannot be trimmed"
-    let mut app = app_in(ScratchDir::new("time-probe"));
-    app.save_and_watch(
-        "lock(\"Trims\", {}, (ask) => { if (ask.kind === \"order_stop\") return { trim: 1, reason: \"less\" }; });",
-    );
-    app.counts(true);
-    app.at(0, 9, 0);
-    say(&format!(
-        "limit of 2: {}",
-        limit(app.account(), 1_000, Some(1_200), 2)
-    ));
-    let came = order_stops(app.account(), Some(1_500));
+    let source = "lock(\"Trims\", {}, (ask) => { if (ask.kind === \"order_stop\") return { trim: 1, reason: \"less\" }; });";
+    let input = json!({"name": "trims.js", "source": source, "role": "lock"});
+    let saved = app.ask("script.save", input);
     log.check(
-        came != "went",
-        &format!("a trim of an order's stop: {came}"),
+        saved.is_err(),
+        &format!("a trim of an order's stop: {saved:?}"),
     );
 }
 
