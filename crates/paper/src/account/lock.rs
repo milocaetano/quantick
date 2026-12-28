@@ -7,7 +7,7 @@
 //! that only reduces the position, a close and a cancel never ask; what a
 //! close or a market order on its way takes off is gone for that, so an opposite
 //! order beside one that may open the other side asks as the entry it is, and so
-//! does one that fills only while flat. Orders resting on its side do not count
+//! does one that fills only while flat. Exits resting on its side do not count
 //! for that. What becomes of a reduction once the position it reduces is gone is
 //! `reducing.rs`.
 //!
@@ -263,7 +263,7 @@ impl PaperAccount {
     }
 
     /// Whether the lock is asked about an order of `quantity` on `side`:
-    /// [`Self::grows_exposure`], but an order resting on that side is one more
+    /// [`Self::grows_exposure`], but an exit resting on that side is one more
     /// way out and not ahead of it. Whichever is left without a position is
     /// judged then (`reducing.rs`).
     fn asks(
@@ -806,10 +806,11 @@ impl PaperAccount {
             .fold(Decimal::ZERO, Decimal::saturating_add)
     }
 
-    /// The same of the market orders alone, which rest nowhere.
+    /// The same without the exits resting there: a market order, which rests
+    /// nowhere, and one that went as an entry, as it was allowed to open for less.
     pub(super) fn leaving(&self, side: Side, except: Option<OrderId>) -> Decimal {
         (self.entries(side, except).iter())
-            .filter(|order| order.kind == EntryKind::Market)
+            .filter(|order| order.kind == EntryKind::Market || !self.rests_as_exit(order.id))
             .map(|order| order.quantity)
             .fold(Decimal::ZERO, Decimal::saturating_add)
     }

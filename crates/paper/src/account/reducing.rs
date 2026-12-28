@@ -205,6 +205,12 @@ impl PaperAccount {
         }
     }
 
+    /// Whether order `id` went because it only reduced, and is judged again once it
+    /// does not.
+    pub(super) fn rests_as_exit(&self, id: OrderId) -> bool {
+        self.venue.reducing().orders.contains_key(&id)
+    }
+
     /// Before a print: which orders may only reduce now.
     pub(super) fn hold_to_reducing(&mut self) {
         let watched = self.venue.reducing().orders.iter();

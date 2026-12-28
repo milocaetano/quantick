@@ -233,8 +233,8 @@ impl PaperAccount {
         questions.waiting.push_back(question.clone());
     }
 
-    /// Whether `quantity` on `side` leaves contracts open once the market orders
-    /// ahead of it filled. A position not known as it stands now, or with a
+    /// Whether `quantity` on `side` leaves contracts open once the orders
+    /// ahead of it filled, exits resting there aside. A position not known as it stands now, or with a
     /// close or an order in doubt on its way, may be gone, so then it does.
     fn leaves_contracts_open(&self, kind: QuestionKind, side: Side, quantity: Decimal) -> bool {
         let except = match kind {

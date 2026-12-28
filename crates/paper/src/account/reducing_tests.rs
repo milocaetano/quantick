@@ -545,6 +545,24 @@ fn an_exit_left_resting_is_judged_as_the_entry_it_has_become() {
     }
 }
 
+/// A reversal resting was allowed to open for what the position leaves of it: an
+/// exit that would take the position first is still judged beside it.
+#[test]
+fn an_exit_beside_a_resting_reversal_is_judged_with_it() {
+    for at_broker in [false, true] {
+        for (resting, goes) in [(8, false), (4, true)] {
+            let dir = ScratchDir::new("reducing-reversal");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+            under(&mut account, &dir, at_most(4));
+            rest(&mut account, resting, 110);
+            let stop = OrderIntent::stop(Side::Sell, Decimal::from(4), Decimal::from(95));
+            let went = account.try_place_intent(stop).is_ok();
+            assert_eq!(went, goes, "beside {resting}, broker {at_broker}");
+        }
+    }
+}
+
 /// Let go by its own terms, it goes once no entry does.
 #[test]
 fn an_exit_the_lock_left_resting_goes_when_the_day_is_locked() {
