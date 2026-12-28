@@ -523,7 +523,8 @@ type Ask = {
   /**
    * `"entry"`: a new order. `"reprice"`: a resting order given another price.
    * `"position_stop"` and `"order_stop"`: the stop of the open position, or of
-   * a resting order, moved away or taken off; these cannot be trimmed.
+   * a resting order, moved away or taken off; these cannot be trimmed. A stop
+   * moved while the farthest one stays, or within profit, is not asked about.
    */
   readonly kind: "entry" | "reprice" | "position_stop" | "order_stop";
   readonly symbol: string;

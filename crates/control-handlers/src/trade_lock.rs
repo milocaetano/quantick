@@ -37,6 +37,7 @@ use quantick_paper::PaperAccount;
 use quantick_paper::trading_lock::{
     LockHandle, LockMarks, LockReport, LockRules, MarkDisplay, Preset, ROUTES, Reason, RouteAsset,
 };
+use quantick_session::lock_watch::counting::SCRIPT_LOCK;
 use quantick_session::paper::SharedChange;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,7 @@ use crate::invalid;
 use crate::lend::Lend;
 use crate::trade::{Paper, TRADE, TradeDesk, no_chart_open};
 use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::lock_script::ANSWERS_CAPABILITY_ID;
 use quantick_control_wire::trade_lock::{
     CHANGED_EVENT_KIND, LOCK_NOW_CAPABILITY_ID, LOCKED_EVENT_KIND, MARK_EVENT_KIND,
     MARK_READ_CAPABILITY_ID, MARK_SET_CAPABILITY_ID, READ_CAPABILITY_ID, RESTORE_CAPABILITY_ID,
@@ -67,15 +69,18 @@ const EDIT: Posture = Posture {
 #[serde(deny_unknown_fields)]
 pub struct LockReadInput {}
 
-/// An entry the trading lock refused: the rule and the number in the
+/// An entry the trading lock, or a lock script, refused: the rule and the number in the
 /// message, the rule's id in `details.trading_lock`. Nothing was sent.
 #[must_use]
 pub fn locked_error(refusal: &Reason) -> ControlError {
     let mut error = ControlError::known(codes::PERMISSION_DENIED, &refusal.sentence, false);
     error.context.details = Some(json!({ "trading_lock": refusal.rule.id }));
-    error.context.next_steps = vec![format!(
-        "call {READ_CAPABILITY_ID} to see what stands and until when"
-    )];
+    let read = if refusal.rule == SCRIPT_LOCK {
+        ANSWERS_CAPABILITY_ID
+    } else {
+        READ_CAPABILITY_ID
+    };
+    error.context.next_steps = vec![format!("call {read} to see what stands and until when")];
     error
 }
 

@@ -46,7 +46,7 @@ use quantick_stores::watched_locks::{CountsToday, SavedLock};
 use rust_decimal::Decimal;
 
 use super::saved::LOST_LIST;
-use super::{LATE, NOT_RUN, OUT_OF_TIME};
+use super::{LATE, NOT_RUN};
 pub use chart::ChartLocks;
 use day::DayList;
 
@@ -393,7 +393,7 @@ fn smallest_trim(locks: &[Counted], entry: &Entry) -> Option<(Decimal, String)> 
 
 /// Why `name`, which gave no answer, refuses, and the way back.
 fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
-    let passing = [LATE, OUT_OF_TIME, NOT_RUN].contains(&fault.code);
+    let passing = [LATE, NOT_RUN].contains(&fault.code);
     let wrong = if fault.code == LATE {
         "did not answer in time".to_owned()
     } else {

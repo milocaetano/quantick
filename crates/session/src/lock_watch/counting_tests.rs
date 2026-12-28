@@ -216,7 +216,7 @@ fn the_strictest_answer_stands_and_names_its_lock() {
         (
             vec![json!("stuck")],
             0,
-            vec!["A counts", "Press again", "script.stop"],
+            vec!["A counts", "Correct it", "script.stop"],
         ),
         (vec![json!(["what"])], 0, vec!["A counts", "Correct it"]),
         (vec![trim("9")], 0, vec!["A counts", "more than"]),
