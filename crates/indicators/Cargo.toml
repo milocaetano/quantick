@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 quantick-engine = { path = "../engine" }
+# The question a lock may ask the trader.
+quantick-plugin-api = { path = "../plugin-api" }
 rust_decimal = { workspace = true }
 # Bit-exact cross-platform transcendentals; the ONLY permitted call path for
 # pow/exp/ln/log10 (see src/fmath.rs and the grep-guard test).

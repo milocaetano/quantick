@@ -9,7 +9,7 @@ use quantick_trading::{BracketTarget, Command, EntryKind, ExitPart, OrderIntent,
 use super::super::lock_tests::{account_under, env, print};
 use super::*;
 use crate::account::{LockQuestion, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
-use crate::plugin_api::notices::Level;
+use crate::plugin_api::notices::{Level, Tighten, YesNo};
 use crate::scratch::ScratchDir;
 use crate::trading_lock::{LockMode, LockRules};
 
@@ -63,6 +63,7 @@ fn reason(sentence: &str) -> Reason {
             name: "stand-in",
         },
         sentence: sentence.to_owned(),
+        question: None,
     }
 }
 
@@ -766,16 +767,31 @@ fn a_word_of_both_locks_is_the_scripts_and_the_oldest_of_many_goes_first() {
 #[test]
 fn what_a_lock_script_said_of_the_market_before_is_not_said_on_the_next() {
     use crate::report::SessionSource::{Live, Replay};
+    let asks = YesNo {
+        by: "risk.js".to_owned(),
+        id: "pause".to_owned(),
+        text: "Pause?".to_owned(),
+        seconds: 10,
+        yes: "Pause".to_owned(),
+        no: "Not now".to_owned(),
+        on_yes: Tighten::LockDay,
+    };
     for (before, after) in [(Live, None), (Live, Some(Replay)), (Replay, Some(Replay))] {
         let dir = ScratchDir::new("order-locks-moved-on");
         let mut account = long_two(&dir, LockRules::default());
         account.set_session_source(before);
-        let _ = beside(&mut account, by_script(refuse()));
+        let mut said = by_script(refuse());
+        if let Ok(Answer::Refuse(why)) = &mut said {
+            why.question = Some(Box::new(asks.clone()));
+        }
+        let _ = beside(&mut account, said);
         let _ = ENTRIES[0].1(&mut account);
+        assert_eq!(account.outbox.lock_asks.len(), 1);
         match after {
             Some(source) => account.set_session_source(source),
             None => _ = account.set_symbol("OTHER"),
         }
         assert!(strip(&mut account).is_empty());
+        assert!(account.take_lock_asks().is_empty());
     }
 }

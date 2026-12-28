@@ -33,7 +33,7 @@ fn older_build(home: &Home, minutes: i64) -> LockHandle {
 type Act = fn(&LockHandle);
 
 /// Everything that can shut REAL for the day, or pause it.
-const LOCKS: [(&str, Act); 6] = [
+const LOCKS: [(&str, Act); 7] = [
     ("day limit", |lock| {
         lock.record_close(REAL, &closed(at(0), 1, -1300));
     }),
@@ -52,7 +52,79 @@ const LOCKS: [(&str, Act); 6] = [
         lock.record_close(REAL, &closed(at(0), 1, -10));
         lock.record_close(REAL, &closed(at(1), 1, -10));
     }),
+    ("trader's pause", |lock| {
+        lock.pause_now(REAL, 15).expect("dated");
+    }),
 ];
+
+/// What the trader paused refuses with every rule off and in warn mode, stands
+/// after a restart, also from the record alone, and never shortens a pause.
+#[test]
+fn a_pause_of_the_traders_own_refuses_in_warn_mode_and_ends_as_it_said() {
+    let word = |lock: &LockHandle| match lock.judge(REAL, None) {
+        Answer::Refuse(why) => why.sentence,
+        other => format!("{other:?}"),
+    };
+    let home = Home::new("day-record-asked-pause");
+    let rules = LockRules {
+        mode: LockMode::Warn,
+        ..LockRules::default()
+    };
+    write_rules(&home.rules, &rules);
+    let hosted = home.open();
+    hosted.handle.tell(at(0), today(), ClockTime::hm(9, 0));
+    hosted.handle.pause_now(REAL, 15).expect("dated");
+    hosted.handle.pause_now(REAL, 5).expect("a shorter one");
+    hosted.save();
+    std::fs::remove_file(&home.day).expect("saved");
+    let hosted = home.open();
+    hosted.handle.tell(at(5), today(), ClockTime::hm(9, 5));
+    assert_eq!(
+        word(&hosted.handle),
+        "you paused entries here: 10m 00s left"
+    );
+    assert_eq!(hosted.handle.judge(SIM, None), Answer::Pass, "only there");
+    hosted.handle.tell(at(15), today(), ClockTime::hm(9, 15));
+    assert_eq!(hosted.handle.judge(REAL, None), Answer::Pass, "over");
+}
+
+/// Of the trader's pause and a losing run's, the one that ends last is said, and
+/// a limit that only warns does not hide the pause.
+#[test]
+fn the_pause_that_ends_last_is_said_and_no_warning_stands_before_it() {
+    let lost = |mode, losses: i64, minutes| {
+        let mut rules = every_rule();
+        rules.mode = mode;
+        let lock = LockHandle::new(TradingLock::new(rules, None));
+        lock.tell(at(0), today(), ClockTime::hm(9, 0));
+        lock.pause_now(REAL, minutes).expect("dated");
+        for number in 0..losses {
+            lock.record_close(REAL, &closed(at(number), 1, -10));
+        }
+        if losses == 0 {
+            lock.record_close(REAL, &closed(at(0), 1, -1300));
+        }
+        lock.judge(REAL, None)
+    };
+    let Answer::Refuse(longer) = lost(LockMode::Refuse, 2, 1) else {
+        panic!("refused");
+    };
+    assert!(longer.sentence.contains("losing closes"), "{longer:?}");
+    for (mode, losses, minutes) in [
+        (LockMode::Refuse, 2, 240),
+        (LockMode::Warn, 2, 1),
+        (LockMode::Warn, 0, 1),
+    ] {
+        let Answer::Refuse(own) = lost(mode, losses, minutes) else {
+            panic!("{mode:?} {losses} {minutes}");
+        };
+        assert!(own.sentence.contains("you paused"), "{own:?}");
+    }
+    let Answer::Refuse(day) = lost(LockMode::Refuse, 0, 240) else {
+        panic!("refused");
+    };
+    assert!(day.sentence.contains("day loss"), "{day:?}");
+}
 
 fn every_rule() -> LockRules {
     let mut rules = profile();

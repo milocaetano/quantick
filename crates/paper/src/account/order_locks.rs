@@ -237,6 +237,7 @@ impl PaperAccount {
                 quantick_engine::display::display_decimal(whole),
                 note.sentence,
             ),
+            question: note.question.clone(),
         };
         self.order_became(&admit, Became::Refused(&refusal));
         Err(refusal)
@@ -321,6 +322,7 @@ fn both(first: Option<Reason>, second: Option<Reason>) -> Option<Reason> {
         (Some(first), Some(second)) => Some(Reason {
             rule: first.rule,
             sentence: format!("{}; {}", first.sentence, second.sentence),
+            question: first.question.or(second.question),
         }),
         (first, second) => first.or(second),
     }

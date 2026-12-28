@@ -4,11 +4,6 @@ use quantick_indicators::IndicatorDescriptor;
 
 /// A `Rebuilt` carrying only the shape a test cares about: no paint, no
 /// bound inputs, not stale, and the row count taken from the columns.
-///
-/// The row count is a field rather than a derivation in production
-/// precisely because a paint-only indicator has no column to count — but
-/// every test here declares plots, so deriving it is exact for them and
-/// keeps the fixtures readable.
 pub(crate) fn rebuilt(
     slot: SlotId,
     descriptor: IndicatorDescriptor,

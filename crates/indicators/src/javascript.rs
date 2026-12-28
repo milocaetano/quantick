@@ -61,6 +61,7 @@ mod detached;
 #[cfg(test)]
 mod flow_tests;
 mod lock;
+mod lock_question;
 mod lock_sample;
 mod warm_up;
 pub use detached::{Detached, Progress};
@@ -69,6 +70,7 @@ pub use lock::{
     LockDeclaration, LockOrder, LockPosition, LockScript, LockStop, Missing, QUESTION_LIMIT, Stood,
     ask_together,
 };
+pub use lock_question::{LockReply, replies_json};
 pub use lock_sample::{SAMPLE_FIGURES, Sampled, Samples};
 pub use warm_up::{WarmingUp, Warmth};
 
@@ -191,7 +193,7 @@ pub fn fix(code: &str) -> &'static str {
             "name each timeframe as a chart does and how many bars, such as { bars: { \"1m\": 5 } }"
         }
         lock::JS_LOCK_ANSWER => {
-            "answer nothing, { warn }, { trim, reason } or { refuse }, each with a sentence"
+            "answer nothing, { warn }, { trim, reason } or { refuse }, each with a sentence; `question` goes beside `warn` or `refuse`"
         }
         "JS_OUT_OF_FUEL" | "JS_OUT_OF_TIME" => {
             "do less work per bar, or per question of a lock: loop over at most a few hundred bars, and keep sums over bars in state"

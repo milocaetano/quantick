@@ -231,15 +231,10 @@ fn rules_saved_but_refused_by_the_disk_are_said_once_the_window_closed_and_writt
 fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
     let dir = crate::scratch::ScratchDir::new("discipline-strip");
     let (mut app, ctx) = broken_rules(dir.path(), App::Takes);
-    let message = quantick_paper::plugin_api::notices::Message {
-        from: "lock script",
-        text: "too far".to_owned(),
-        level: quantick_paper::plugin_api::notices::Level::Block,
-    };
     app.chrome.discipline = None;
     assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "nothing said");
     let paper = &mut app.active_tab_mut().paper;
-    paper.say_on_strip(message, Instant::now());
+    paper.say_on_strip("too far", Instant::now());
     // With the drawn orders and position off, orders go on being sent.
     let mut out = quantick_layers::LayerActions::default();
     (app.focused_pane_mut()).set_layer_visible(ChartLayer::PaperTrading, false, &mut out);
@@ -273,4 +268,33 @@ fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
     }
     let _ends = adopt_second_tab(&mut app, "ETHUSDT");
     assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "another chart");
+}
+
+/// Pressed at once a button does nothing; later the one pressed answers through the
+/// hand's call, and Enter never does.
+#[test]
+fn a_locks_question_is_answered_by_its_button_and_by_no_key() {
+    let (mut app, _commands) = app_with_history(4);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    app.runtime.drain_tabs(&app.config);
+    let asks = quantick_session::lock_notices::pause_question();
+    let paper = &mut app.active_tab_mut().paper;
+    assert!(paper.ask_on_strip(asks, Instant::now()));
+    run_frame(&mut app, &ctx);
+    press(&mut app, &ctx, "Pause");
+    let none = egui::Modifiers::NONE;
+    let enter = vec![key_press_with(egui::Key::Enter, none)];
+    run_frame_with_modifiers(&mut app, &ctx, enter, none);
+    assert!(says(&mut app, &ctx, "Pause for 15 minutes?"), "it stands");
+    let off = vec![egui::Event::PointerMoved(egui::pos2(5.0, 5.0))];
+    run_frame_sized(&mut app, &ctx, TEST_WINDOW, off, none);
+    for _ in 0..60 {
+        run_frame(&mut app, &ctx);
+    }
+    press(&mut app, &ctx, "Pause");
+    assert!(!says(&mut app, &ctx, "Pause for 15 minutes?"), "answered");
+    use quantick_paper::plugin_api::Answer::Refuse;
+    let standing = app.active_tab().paper.account().entry_standing();
+    assert!(matches!(standing, Refuse(_)), "{standing:?}");
 }

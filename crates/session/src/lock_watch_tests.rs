@@ -221,7 +221,7 @@ fn a_question_sees_the_prints_before_the_order_and_none_after() {
     let asked = &tab.core.lock_asks.waiting;
     assert_eq!(asked.len(), 1);
     let answers = judge(watch.runtime, watch.clock, watch.locks(), asked);
-    let Ok(LockAnswer::Refuse(why)) = &answers[0].answer else {
+    let Ok(LockAnswer::Refuse(why, _)) = &answers[0].answer else {
         panic!("{answers:?}");
     };
     assert_eq!(why, "close \"200\" most 3");
@@ -261,7 +261,7 @@ fn answers_come_in_order_with_the_inputs_set_and_never_wait_for_the_job() {
     assert_eq!(told(&watch).len(), 0, "the job has not run");
     assert_eq!(engine.run(), 1, "one job at a time");
     watch.tick(30);
-    assert_eq!(told(&watch), [r#"Refuse("close \"109\" most 7")"#; 2]);
+    assert_eq!(told(&watch), [r#"Refuse("close \"109\" most 7", None)"#; 2]);
     assert_eq!(engine.run(), 1, "and the order that waited");
     watch.tick(40);
     let kept: Vec<_> = (watch.after(1))

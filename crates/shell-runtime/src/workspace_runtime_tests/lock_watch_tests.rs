@@ -256,7 +256,7 @@ fn a_strategys_order_is_asked_on_the_print_that_sent_it() {
     let answers = desk.runtime.watched_locks.watch.after(0);
     let told: Vec<String> = answers
         .map(|answered| {
-            let Ok(LockAnswer::Refuse(why)) = &answered.answer else {
+            let Ok(LockAnswer::Refuse(why, _)) = &answered.answer else {
                 panic!("{answered:?}");
             };
             // The last price the account saw is the print that sent the order.
