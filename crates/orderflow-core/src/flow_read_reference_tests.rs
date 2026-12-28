@@ -37,7 +37,9 @@ fn random_snapshot(random: &mut Random) -> BookSnapshot {
             .collect::<Vec<_>>()
     };
     let (bids, asks) = (side(92), side(100));
-    BookSnapshot::new(10, bids, asks, BookCoverage::Full)
+    let ladder = BookCoverage::Window { levels_per_side: 8 };
+    let coverage = random.of([BookCoverage::Full, ladder]);
+    BookSnapshot::new(10, bids, asks, coverage)
 }
 
 /// Updates that often share an instant, gaps, and prints up to 60 ms late;
@@ -253,6 +255,11 @@ fn random_books_read_as_every_instant_summed() {
                     .coverage_gaps()
                     .any(|gap| (from_ms..window.until_ms).contains(&gap.start_ms));
                 meet("gap inside", usize::from(gap && !seen.is_empty()));
+                let left = history.runs().any(|run| {
+                    let inside = |end| (from_ms..window.until_ms).contains(&end);
+                    run.left_view && run.end_ms.is_some_and(inside)
+                });
+                meet("left view", usize::from(left && !seen.is_empty()));
             }
         }
     }

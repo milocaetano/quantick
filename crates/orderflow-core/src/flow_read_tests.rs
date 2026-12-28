@@ -235,14 +235,15 @@ fn a_reductions_page_walks_the_history_once() {
     let mut history = LiquidityHistory::new(config());
     let (bids, asks) = (vec![level("100", "9")], vec![level("101", "9")]);
     let snapshot = BookSnapshot::new(10, bids, asks, BookCoverage::Full);
-    history.install_snapshot(0, 1, snapshot).unwrap();
+    history.install_snapshot(-1_000, 1, snapshot).unwrap();
     // A fall every 200 ms, one print 5 ms before each.
-    for step in 1..=2_000_i64 {
+    for step in 1..=2_010_i64 {
+        let at_ms = step * 100 - 1_000;
         let id = 10 + step as u64;
-        history.record_aggression(&print(id, step * 100 - 5, "100", Side::Sell));
+        history.record_aggression(&print(id, at_ms - 5, "100", Side::Sell));
         let quantity = if step % 2 == 0 { "1" } else { "9" };
         let delta = BookDelta::new(id, id, vec![level("100", quantity)], vec![]);
-        history.apply_delta(step * 100, &delta).unwrap();
+        history.apply_delta(at_ms, &delta).unwrap();
     }
     let rows = [
         ("a bar long past", window(1_000, 61_000, 4_096), 300),
@@ -251,6 +252,11 @@ fn a_reductions_page_walks_the_history_once() {
             "a small page of a long window",
             window(1_000, 200_001, 3),
             3,
+        ),
+        (
+            "an open window from before the epoch",
+            window(-500, i64::MAX, 4_096),
+            1_003,
         ),
     ];
     for (row, window, reductions) in rows {

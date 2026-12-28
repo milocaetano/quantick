@@ -29,11 +29,10 @@
 //!   finding prints and runs filters what is kept after the cursor (a late
 //!   print can sit anywhere; a run is checked against the window's end by
 //!   start); gaps filter every kept gap and sort those in the window, which
-//!   are few; each probe of a reduction read's doubling span copies every
-//!   coverage segment and filters every run kept after the cursor, so a
-//!   sparse window costs one such pass per doubling; and correlating a
-//!   reduction page filters every print kept after its first reduction less
-//!   the correlation window.
+//!   are few; a reductions page lists the window's runs once, and each probe
+//!   of its doubling span filters that list and reads every coverage segment;
+//!   and labelling the page filters, once, every print kept after its first
+//!   reduction less the correlation window.
 //! - Visitors borrow; nothing in the history is cloned, and a visitor that
 //!   returns [`ControlFlow::Break`] ends the read at once.
 //! - Retention is reported, never hidden: a window reaching before
@@ -332,11 +331,11 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
             FIRST_REDUCTION_SPAN_MS
         };
         let mut events = loop {
-            let until_ms = read
-                .window
-                .from_ms
-                .saturating_add(span)
-                .min(window.until_ms);
+            let until_ms = match span {
+                // The whole window, though it starts before the epoch.
+                i64::MAX => window.until_ms,
+                _ => (read.window.from_ms.saturating_add(span)).min(window.until_ms),
+            };
             let events = reductions_in(self, &runs, sweep_from, until_ms, grouping);
             if events.len() >= needed || until_ms == window.until_ms {
                 break events;
@@ -643,11 +642,11 @@ fn label_reductions<C: CaptureSettings>(
             let near = |ms: i64| clusters.partition_point(|print| print.timestamp_ms < ms);
             let near = near(event.timestamp_ms.saturating_sub(reach))
                 ..near(event.timestamp_ms.saturating_add(reach).saturating_add(1));
-            #[cfg(test)]
-            flow_read_tests::COMPARED.with(|prints| prints.set(prints.get() + near.len()));
             // Alone: `correlate_liquidity` resets the clusters' allocation on
             // every call, so no reduction's label hangs on another's.
             let clusters = &mut clusters[near];
+            #[cfg(test)]
+            flow_read_tests::COMPARED.with(|prints| prints.set(prints.get() + clusters.len()));
             interaction::correlate_liquidity(std::slice::from_mut(event), clusters, reach);
         }
     }
