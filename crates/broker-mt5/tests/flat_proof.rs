@@ -1,4 +1,4 @@
-#![allow(clippy::all, clippy::pedantic, dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(warnings, clippy::all, clippy::pedantic, dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! The real adapter over a failing exchange, a real account and a trading lock:
 //! no exit is cancelled on a list that wrongly shows no position, and a real
 //! close still takes it away. Lines `HAND` and `PROBE` are for a comparison with
