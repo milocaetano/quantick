@@ -17,15 +17,8 @@ pub(super) struct Proof {
     /// Empty until a position was listed or seen to open: a first list of
     /// nothing may be wrong.
     passed: Vec<Decimal>,
-    /// While that is empty, the position listed and each net that closing deals
-    /// then left. No proof, as such a deal may be off the list already, but
-    /// enough to end a waiting close.
-    likely: Vec<Decimal>,
     /// The last position listed, while no deal explains it.
     unexplained: Option<Decimal>,
-    /// The ticket of that position: as listed, or the order that opened or
-    /// turned it since.
-    ticket: Option<u64>,
     /// The trader accepted a position in place of what the deals say: the book
     /// may be off by a deal yet to come, and a list like it shows nothing new.
     accepted: bool,
@@ -37,12 +30,9 @@ pub(super) struct Proof {
 }
 
 impl Proof {
-    /// The first list of an account, with `net` open under `ticket`.
-    pub(super) fn first(net: Decimal, ticket: Option<u64>) -> Self {
-        let mut proof = Self {
-            ticket,
-            ..Self::default()
-        };
+    /// The first list of an account, with `net` open.
+    pub(super) fn first(net: Decimal) -> Self {
+        let mut proof = Self::default();
         if !net.is_zero() {
             proof.start(net);
         }
@@ -53,7 +43,6 @@ impl Proof {
     pub(super) fn start(&mut self, net: Decimal) {
         *self = Self {
             passed: vec![net],
-            ticket: self.ticket,
             ..Self::default()
         };
     }
@@ -70,37 +59,19 @@ impl Proof {
         }
     }
 
-    /// The next deal opens a position: nothing was open before it. A position
-    /// listed already is the one it opens, or an older one no deal explains.
+    /// The next deal opens a position: nothing was open before it.
     pub(super) fn opens(&mut self) {
-        if self.passed.is_empty() {
-            self.passed.push(Decimal::ZERO);
+        if self.passed.is_empty() && self.unexplained.is_none() {
+            self.start(Decimal::ZERO);
         }
     }
 
-    /// Count the next deals from what was listed, though none explains it.
-    pub(super) fn count_listed(&mut self) {
-        if self.passed.is_empty() {
-            self.passed.extend(self.unexplained.take());
-        }
-    }
-
-    pub(super) fn deal(&mut self, signed: Decimal, order: u64) {
+    pub(super) fn deal(&mut self, signed: Decimal) {
         self.steady = 0;
         let Some(last) = self.passed.last() else {
-            if let Some(open) = self.likely.last().copied()
-                && (open * signed).is_sign_negative()
-            {
-                let turned = signed.abs() >= open.abs();
-                let left = if turned { Decimal::ZERO } else { open + signed };
-                self.likely.push(left);
-            }
             return;
         };
         let net = *last + signed;
-        if last.is_zero() || (*last * net).is_sign_negative() {
-            self.ticket = Some(order);
-        }
         self.passed.push(net);
         if (self.unexplained.take_if(|listed| *listed == net)).is_some() {
             self.explained = self.accepted;
@@ -131,38 +102,7 @@ impl Proof {
             if self.explained || !older || self.unexplained.is_none() {
                 self.unexplained = (!older).then_some(shown);
             }
-            if self.passed.is_empty() && !self.likely.contains(&shown) {
-                self.likely = vec![shown];
-            }
         }
-    }
-
-    /// The same for a position listed under `ticket`. One the deals already
-    /// closed or turned is an older one.
-    pub(super) fn listed_as(&mut self, ticket: u64, shown: Decimal, booked: Decimal) {
-        self.listed(shown, booked);
-        if self.holds(shown) || self.unexplained.is_some() {
-            self.ticket = Some(ticket);
-        }
-    }
-
-    /// What is open by the deals, or was listed last without one.
-    pub(super) fn net(&self) -> Decimal {
-        let dealt = self.passed.last().copied();
-        let likely = || self.likely.last().copied();
-        dealt
-            .map_or_else(likely, |dealt| self.unexplained.or(Some(dealt)))
-            .unwrap_or_default()
-    }
-
-    /// What of that is listed with its deal still to come, bought positive.
-    pub(super) fn ahead(&self) -> Decimal {
-        let listed = self.unexplained.zip(self.passed.last());
-        listed.map_or(Decimal::ZERO, |(listed, dealt)| listed - *dealt)
-    }
-
-    pub(super) fn ticket(&self) -> Option<u64> {
-        self.ticket
     }
 
     pub(super) fn holds(&self, shown: Decimal) -> bool {

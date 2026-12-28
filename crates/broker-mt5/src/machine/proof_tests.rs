@@ -14,37 +14,9 @@ enum Step {
 }
 use Step::{Accept, Deal, List, Open};
 
-/// The proof after `steps` from a first list of `start`, and the last list.
-fn run(start: i64, steps: &[Step]) -> (Proof, Decimal) {
-    let (mut shown, mut booked) = (Decimal::from(start), Decimal::from(start));
-    let mut proof = Proof::first(shown, None);
-    for step in steps {
-        match *step {
-            Deal(quantity) => {
-                booked += Decimal::from(quantity);
-                proof.deal(Decimal::from(quantity), 1);
-            }
-            Open(quantity) => {
-                booked += Decimal::from(quantity);
-                proof.opens();
-                proof.deal(Decimal::from(quantity), 1);
-            }
-            List(net) => {
-                shown = Decimal::from(net);
-                proof.listed(shown, booked);
-            }
-            Accept => {
-                booked = shown;
-                proof.accept(shown);
-            }
-        }
-    }
-    (proof, shown)
-}
-
 #[test]
 fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
-    let cases: [(&str, i64, &[Step], bool); 37] = [
+    let cases: [(&str, i64, &[Step], bool); 35] = [
         ("wrong once", 2, &[List(0)], false),
         ("wrong for long", 2, &[List(0), List(0), List(0)], false),
         (
@@ -79,18 +51,6 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
             0,
             &[Open(2), Deal(-2), List(0)],
             true,
-        ),
-        (
-            "listed before the deals that opened and closed it",
-            0,
-            &[List(1), Open(1), Deal(-1), List(0)],
-            true,
-        ),
-        (
-            "another one listed before it opened",
-            0,
-            &[List(5), Open(1), Deal(-1), List(0)],
-            false,
         ),
         ("opened, not listed yet", 0, &[Open(2), List(0)], false),
         ("closed", 2, &[Deal(-2), List(0)], true),
@@ -259,30 +219,29 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
         ),
     ];
     for (name, start, steps, gone) in cases {
-        let (proof, shown) = run(start, steps);
+        let (mut shown, mut booked) = (Decimal::from(start), Decimal::from(start));
+        let mut proof = Proof::first(shown);
+        for step in steps {
+            match *step {
+                Deal(quantity) => {
+                    booked += Decimal::from(quantity);
+                    proof.deal(Decimal::from(quantity));
+                }
+                Open(quantity) => {
+                    booked += Decimal::from(quantity);
+                    proof.opens();
+                    proof.deal(Decimal::from(quantity));
+                }
+                List(net) => {
+                    shown = Decimal::from(net);
+                    proof.listed(shown, booked);
+                }
+                Accept => {
+                    booked = shown;
+                    proof.accept(shown);
+                }
+            }
+        }
         assert_eq!(proof.holds(shown), gone, "{name}");
-    }
-}
-
-/// After a first list of nothing no close is proven, but a waiting close goes by
-/// what the deals most likely left.
-#[test]
-fn what_a_waiting_close_takes_as_open_after_an_empty_first_list() {
-    let cases: [(&str, &[Step], i64); 6] = [
-        ("listed", &[List(2), List(0)], 2),
-        ("closed", &[List(2), Deal(-2), List(0)], 0),
-        (
-            "closed, the list behind",
-            &[List(2), Deal(-2), List(2), List(0)],
-            0,
-        ),
-        ("closed in part", &[List(-3), Deal(1), List(0)], -2),
-        ("turned", &[List(1), Deal(-3), List(0)], 0),
-        ("listed anew", &[List(1), Deal(-1), List(-2), List(0)], -2),
-    ];
-    for (name, steps, open) in cases {
-        let (proof, _) = run(0, steps);
-        assert_eq!(proof.net(), Decimal::from(open), "{name}");
-        assert!(!proof.holds(Decimal::ZERO), "{name}");
     }
 }

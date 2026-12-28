@@ -315,7 +315,6 @@ impl BrokerVenue for FakeBroker {
     fn exit_waits(&self) -> bool {
         self.script.borrow().exit_waits
     }
-
     fn unclear_closes(&self) -> Vec<String> {
         self.script.borrow().unclear.clone()
     }

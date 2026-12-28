@@ -451,9 +451,6 @@ pub enum VenueNotice {
     ExitDropped,
     /// The same with `sent` of it sent already.
     ExitCut { sent: Decimal },
-    /// An exit waits because the broker lists no position while no fill shows
-    /// that it closed. If it `cancels`, resting orders went first.
-    ExitUnlisted { cancels: bool },
     /// An own position the book no longer held, closed at the broker: no round trip.
     UnattributedClose {
         side: Side,
@@ -546,20 +543,11 @@ impl std::fmt::Display for VenueNotice {
             ),
             Self::ExitDropped => write!(
                 f,
-                "the exit that was waiting was NOT sent - check the terminal, and press again if a position is open"
+                "the exit that was waiting was NOT sent - check the position and press again"
             ),
             Self::ExitCut { sent } => write!(
                 f,
                 "only {sent} of the exit was sent, the rest was NOT - check the position before you press again"
-            ),
-            Self::ExitUnlisted { cancels } => write!(
-                f,
-                "the exit still waits: the broker lists no position, but no fill shows that it closed - {}check the terminal",
-                if *cancels {
-                    "a flatten cancels the orders resting here, a stop too: "
-                } else {
-                    ""
-                }
             ),
             Self::UnattributedClose {
                 side,

@@ -120,14 +120,14 @@ fn a_log_out_of_ten_seconds_leaves_another_position_alone() {
 }
 
 /// Opened in the terminal, it is not the app's: no exit takes it, however short
-/// the log-out. No deal closed the app's own, so its exit waits on.
+/// the log-out.
 #[test]
 fn a_position_opened_by_hand_is_never_closed_by_a_waiting_exit() {
     let (mut venue, bridge) = pressed(3);
     let by_hand = Snapshot::new().position(position(990, "sell", 1, 125_500, 0));
     log_out(&mut venue, &bridge, 3, &by_hand);
     assert!(later(&mut venue, &bridge, &by_hand).is_empty());
-    assert!(venue.exit_waits());
+    assert!(!venue.exit_waits());
 }
 
 #[test]
