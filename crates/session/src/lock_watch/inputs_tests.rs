@@ -296,3 +296,36 @@ fn an_asset_without_a_value_of_its_own_waits_on_the_common_one() {
         }
     }
 }
+
+#[test]
+fn an_edited_text_reaches_the_one_in_force_by_name_and_only_tighter() {
+    let up = |mut lock: LockDeclaration| {
+        (lock.details.iter_mut()).for_each(|input| input.looser = Some(Looser::Up));
+        lock
+    };
+    let old = up(lock(
+        vec![
+            number("Most", "Most", 5, 100),
+            number("few", "Few", 5, 100),
+            number("gone", "Gone", 5, 100),
+            number("small", "Small", 5, 100),
+        ],
+        &["few"],
+    ));
+    // Another order, a first key, one input gone and one a switch now.
+    let new = lock(
+        vec![
+            flag("small"),
+            number("few", "Few", 9, 100),
+            number("most", "Most", 4, 100),
+        ],
+        &["few"],
+    );
+    let mut wanted = LockInputs::defaults(&new);
+    let own = change("few", Some("WIN"), Some(InputValue::Int(2)));
+    wanted.change(&new, &own).expect("it takes it");
+    let reached = LockInputs::defaults(&old).tightened(&old, (&wanted, &new));
+    assert_eq!(reached.common, [4, 5, 5, 5].map(InputValue::Int));
+    let few = BTreeMap::from([("few".to_owned(), InputValue::Int(2))]);
+    assert_eq!(reached.assets, BTreeMap::from([("WIN".to_owned(), few)]));
+}
