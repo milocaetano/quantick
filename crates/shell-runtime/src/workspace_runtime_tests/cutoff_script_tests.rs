@@ -1,8 +1,13 @@
 //! The trading lock's cutoff written as a lock script, saved and switched on
 //! through the named calls alone, beside the cutoff itself: two apps live the
 //! same day of real simulator orders. Every order, exit and sentence is the same
-//! in both, but for the lock's name before the script's sentences. An exit left
-//! resting once its position is closed is not compared here (#2758).
+//! in both, but for:
+//!
+//! - the lock's name before the script's sentences, and the last digit where
+//!   points are rounded;
+//! - the two cases of [`the_script_is_stricter_past_200_closes_and_switched_on_late`];
+//! - an exit left with nothing to reduce, not compared here (#2758);
+//! - a broker's orders, which no script is asked about.
 //!
 //! The rows are the decisions of `crates/paper/src/trading_lock/cutoff_tests.rs`.
 //! What it reads in the lock's report, the rule and the size allowed now, a
@@ -114,7 +119,30 @@ impl App {
         let home = ScratchDir::new("cutoff-script");
         let mut host = Host::open(&home);
         host.desk.runtime.tz = TzOffset::new(zone);
-        if native {
+        if !native {
+            let save = json!({ "name": FILE_NAME, "source": CUTOFF, "role": "lock" });
+            let watch = json!({ "script": FILE_NAME });
+            (host.invoke("script.save", &save)).expect("saved");
+            (host.invoke("trade.lock.script.watch", &watch)).expect("watched");
+        }
+        let mut app = Self {
+            host,
+            home,
+            native,
+            tab: 0,
+            zone,
+            now_ms: 0,
+            wall_ms: None,
+            price: PRICE,
+            prints: 0,
+            printed_ms: 0,
+        };
+        app.set(setting);
+        app
+    }
+
+    fn set(&mut self, setting: Setting) {
+        if self.native {
             let rules = LockRules {
                 mode: if setting.only_warn {
                     LockMode::Warn
@@ -129,16 +157,11 @@ impl App {
                 },
                 ..LockRules::default()
             };
-            (host.desk.runtime.lock.handle.set_rules(rules)).expect("valid");
+            (self.host.desk.runtime.lock.handle.set_rules(rules)).expect("valid");
         } else {
             let flag = |value: bool| json!({ "type": "bool", "value": value });
             let from = json!({ "type": "str", "value": setting.from.to_string() });
             for (call, input) in [
-                (
-                    "script.save",
-                    json!({ "name": FILE_NAME, "source": CUTOFF, "role": "lock" }),
-                ),
-                ("trade.lock.script.watch", json!({ "script": FILE_NAME })),
                 (
                     "trade.lock.script.inputs.set",
                     json!({ "script": FILE_NAME, "values": {
@@ -153,22 +176,10 @@ impl App {
                     json!({ "script": FILE_NAME, "counts": setting.on }),
                 ),
             ] {
-                if let Err(refused) = host.invoke(call, &input) {
+                if let Err(refused) = self.host.invoke(call, &input) {
                     panic!("{call}: {refused:?}");
                 }
             }
-        }
-        Self {
-            host,
-            home,
-            native,
-            tab: 0,
-            zone,
-            now_ms: 0,
-            wall_ms: None,
-            price: PRICE,
-            prints: 0,
-            printed_ms: 0,
         }
     }
 
@@ -389,7 +400,7 @@ fn the_script_decides_every_case_of_the_cutoff_as_it_does() {
             _ => "goes",
         };
         assert_eq!(verdict, want, "{name}: {sim:?}");
-        assert!(!demo.refused, "{name}: DEMO has no day");
+        assert!(!demo.refused, "{name}: DEMO has no simulator day");
     }
 }
 
@@ -779,6 +790,32 @@ fn random_days_are_the_same_order_by_order() {
         refused > 50 && went > 50 && exits > 5,
         "{refused} refused, {went} went, {exits} exits while it stood"
     );
+}
+
+/// A script is told no closes on a day of more than 200, so it refuses rather
+/// than guess. And switched on after a trade it counts at once, where the
+/// cutoff waits for the next session date.
+#[test]
+fn the_script_is_stricter_past_200_closes_and_switched_on_late() {
+    let _healthy = healthy();
+    for native in [true, false] {
+        let mut app = App::open(native, BOTH, HOME_ZONE);
+        app.at(0, 9, 0);
+        assert!(!app.market(Side::Buy, 210).refused);
+        for _ in 0..200 {
+            app.close_one(1);
+        }
+        assert!(!app.probe().refused, "200 closes");
+        app.close_one(1);
+        assert_eq!(app.probe().refused, !native, "201 closes");
+
+        let off = Setting { on: false, ..BOTH };
+        let mut app = App::open(native, off, HOME_ZONE);
+        app.trade(&[(0, -100)]);
+        app.at(0, 12, 30);
+        app.set(BOTH);
+        assert_eq!(app.probe().refused, !native, "switched on after a loss");
+    }
 }
 
 /// The trading lock refuses such a setting; a script's text input takes any
