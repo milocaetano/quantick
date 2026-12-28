@@ -5,9 +5,11 @@ use quantick_control::envelope::{ActorContext, ActorKind};
 use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
 use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::JournalAccess;
+use quantick_control_handlers::indicator_host::{IndicatorOwner, Indicators};
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::lock_script::{LockDesk, LockScripts, register};
+use quantick_control_handlers::script_strategy::{ScriptStrategyHost, ScriptTab};
+use quantick_control_handlers::{JournalAccess, TabDirectory, script_tools};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
 use quantick_paper::PaperAccount;
@@ -33,8 +35,8 @@ const BLIND: &str = r#"lock("Blind", {}, (ask) => {
   return ask.position ? { warn: "again" } : null;
 });"#;
 
-struct Host {
-    desk: Desk,
+pub(super) struct Host {
+    pub(super) desk: Desk,
     library: String,
     /// Every event journaled: its kind and payload.
     journal: Vec<(String, Value)>,
@@ -46,6 +48,38 @@ impl Lend<LockScripts> for Host {
             locks: &mut self.desk.runtime.watched_locks,
             library: Some(&self.library),
         }
+    }
+}
+
+impl TabDirectory for Host {
+    fn active_tab_index(&self) -> usize {
+        self.desk.runtime.tabs.active_tab_index()
+    }
+    fn tab_position(&self, tab_id: u64) -> Option<usize> {
+        self.desk.runtime.tabs.tab_position(tab_id)
+    }
+    fn tab_id_at(&self, index: usize) -> u64 {
+        self.desk.runtime.tabs.tab_id_at(index)
+    }
+}
+
+impl ScriptStrategyHost for Host {
+    fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
+        let tab = self.desk.runtime.tabs.runtime_mut(index);
+        let strategies = &mut tab.core.market.strategies;
+        let runtime = Some(crate::scripts::script_runtime());
+        Some(ScriptTab::lend(
+            strategies,
+            Some(&self.library),
+            runtime,
+            [],
+        ))
+    }
+}
+
+impl Lend<Indicators> for Host {
+    fn lend(&mut self) -> Box<dyn IndicatorOwner + '_> {
+        unreachable!("a lock is no indicator")
     }
 }
 
@@ -67,7 +101,7 @@ impl JournalAccess for Access {
 
 impl Host {
     /// A workspace whose watched locks are kept in `home`.
-    fn open(home: &ScratchDir) -> Self {
+    pub(super) fn open(home: &ScratchDir) -> Self {
         let mut desk = Desk::new();
         desk.runtime.watched_locks.open(&home.join(FILE));
         let library = home.join("library").to_string_lossy().into_owned();
@@ -78,10 +112,25 @@ impl Host {
         }
     }
 
-    /// The answer, or the refusal's words and whether it may be tried again.
+    /// The app closes and opens again over the same files.
+    pub(super) fn restart(&mut self, home: &ScratchDir) {
+        let zone = self.desk.runtime.tz;
+        self.desk.runtime.save_at_exit();
+        self.desk.runtime = runtime_in(&self.desk.dir);
+        self.desk.runtime.tz = zone;
+        self.desk.runtime.watched_locks.open(&home.join(FILE));
+    }
+
+    /// [`Self::invoke`] of `trade.lock.script.{name}`.
     fn call(&mut self, name: &str, input: &Value) -> Result<Value, (String, bool)> {
+        self.invoke(&format!("trade.lock.script.{name}"), input)
+    }
+
+    /// The answer, or the refusal's words and whether it may be tried again.
+    pub(super) fn invoke(&mut self, id: &str, input: &Value) -> Result<Value, (String, bool)> {
         let mut registry: ActionRegistry<Self, Access> = ActionRegistry::new();
         register(&mut registry).expect("docks");
+        script_tools::register(&mut registry).expect("docks");
         let actor = ActorContext {
             actor_kind: ActorKind::Agent,
             principal_id: PrincipalId::from_bytes([1; CONTROL_RUNTIME_ID_BYTES]),
@@ -91,8 +140,7 @@ impl Host {
             reason: None,
             requested_at_unix_ms: 0,
         };
-        let id = format!("trade.lock.script.{name}");
-        let action = registry.lookup(&id, 1).expect("docked");
+        let action = registry.lookup(id, 1).expect("docked");
         let mut access = Access::default();
         let answer = (action.handler)(self, &mut access, &actor, input);
         self.journal.append(&mut access.0);
