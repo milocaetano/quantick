@@ -1,6 +1,7 @@
 //! What a plugin and quantick say to each other: plain data and the doors a
 //! plugin answers at: [`OrderGate`], every order's, [`top_bar`], a lamp's, and
-//! [`settings`], a form's. [`plugin`] is one plugin with its doors.
+//! [`settings`], a form's. [`plugin`] is one plugin with its doors, and
+//! [`notices`] holds what a plugin says to the trader.
 //!
 //! Contract:
 //! - Facts go in with the question, an answer comes out. No clock, file, thread
@@ -18,6 +19,7 @@
 
 use rust_decimal::Decimal;
 
+pub mod notices;
 pub mod plugin;
 pub mod settings;
 pub mod top_bar;

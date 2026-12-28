@@ -226,7 +226,10 @@ impl LockInputsForm {
             let name = self.declaration.inputs[at].name();
             let back = match self.asset {
                 Some(_) => self.own(name).is_some(),
-                None => self.stored.common.get(at) != self.reset_value(at).as_ref(),
+                None => {
+                    self.stored.is_set(name)
+                        || self.stored.common.get(at) != self.reset_value(at).as_ref()
+                }
             };
             let name = name.to_owned();
             self.draft.remove(&name);

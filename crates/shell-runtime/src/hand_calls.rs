@@ -29,6 +29,7 @@ use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::lock_inputs_form::LockInputsForm;
 use quantick_workspace::market_list::PaletteIntent;
 
 use crate::lock_inputs::LockForms;
@@ -118,6 +119,23 @@ where
 /// The call's own refusal.
 pub fn window_act<H: Hand + ?Sized>(host: &mut H, act: WindowAct) -> Result<(), ControlError> {
     host.invoke(window_surface::by_hand(act)).map(drop)
+}
+
+/// Send what `form` holds when `apply` was pressed, and keep it for the next
+/// frame while it is `open`.
+pub fn settle_lock_inputs<H: Hand + Lend<LockForms> + ?Sized>(
+    host: &mut H,
+    mut form: LockInputsForm,
+    open: bool,
+    apply: bool,
+) {
+    if apply {
+        let refused = host.invoke(form.call()).err();
+        form.answered(refused.map(|refused| refused.message));
+    }
+    if open {
+        *host.lend().open = Some(form);
+    }
 }
 
 /// The mark hotkey's body: `attention.mark.create` on what is under the pointer.

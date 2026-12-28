@@ -128,7 +128,9 @@ event-accurate book updates.
 1. Start quantick with a MetaTrader feed selected — it listens on
    `127.0.0.1:9100`, or on this symbol's own port if it has one (`[metatrader]`
    in `quantick.toml`; see *Multiple symbols* below). It logs the address it
-   resolved as `MT5_ENDPOINT_RESOLVED`, then `MT5_LISTENING`.
+   resolved as `MT5_ENDPOINT_RESOLVED`, then `MT5_LISTENING`. It listens to
+   this machine only, so the bridge runs here; any other `listen_addr` is
+   refused.
 2. Open a chart of the symbol quantick expects (e.g. **WIN$N**) and drag
    `QuantickBridge` onto it. Inputs: host/port, backfill minutes (default 30),
    heartbeat seconds, plus the depth pair below. Raise the backfill minutes if

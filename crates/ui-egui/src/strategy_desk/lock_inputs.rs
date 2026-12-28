@@ -2,7 +2,7 @@
 //! `quantick_ui_model::lock_inputs_form` with the indicator settings' rows.
 
 use eframe::egui;
-use quantick_shell_runtime::hand_calls::StrategyHand;
+use quantick_shell_runtime::hand_calls::{StrategyHand, settle_lock_inputs};
 use quantick_shell_runtime::lock_inputs as locks;
 use quantick_ui_model::lock_inputs_form::{
     ASSET_LOCKED, EVERY_ASSET, LockInputsForm, RESET, RESET_ASSET_HOVER, RESET_HOVER,
@@ -25,7 +25,7 @@ pub(super) fn show<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) 
         .show(ctx, |ui| pressed = body(ui, &mut form));
     let [apply, close] = pressed;
     let open = open && !close && !crate::popup::take_escape(ctx, id);
-    locks::settle(host, form, open, apply);
+    settle_lock_inputs(host, form, open, apply);
 }
 
 /// The values and the buttons; whether Apply and Close were pressed.

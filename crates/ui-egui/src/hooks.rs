@@ -133,7 +133,10 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         "crates/ui-model/src/harness.rs",
         quantick_ui_model::harness::HOOKS,
     ),
-    ("crates/ui-egui/src/store_home.rs", crate::store_home::HOOKS),
+    (
+        "crates/ui-model/src/store_home.rs",
+        quantick_ui_model::store_home::HOOKS,
+    ),
     (
         "crates/ui-egui/src/launch/window.rs",
         crate::launch::window::HOOKS,

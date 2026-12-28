@@ -71,6 +71,7 @@ fn a_kept_lock_that_no_longer_loads_stays_and_says_so() {
         source: source.to_owned(),
         names: Vec::new(),
         inputs: Vec::new(),
+        unset: Vec::new(),
         counts: false,
         assets: Default::default(),
     };
@@ -106,6 +107,7 @@ fn an_engine_with_no_core_holds_the_launch_twice_and_loses_nothing() {
         source: source.to_owned(),
         names: Vec::new(),
         inputs: vec![SavedInput::from_value(&InputValue::Int(7))],
+        unset: Vec::new(),
         counts: false,
         assets: Default::default(),
     };

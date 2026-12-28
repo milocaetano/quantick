@@ -8,8 +8,11 @@ use quantick_control_wire::trade_lock::{CHANGED_EVENT_KIND, RESTORED_EVENT_KIND}
 use quantick_paper::trading_lock::store::{HostedLock, beside, load_rules, save_rules};
 use quantick_paper::trading_lock::{LockMode, LockRulesState, Preset};
 use quantick_shell_runtime::hand_calls::Hand as _;
+use quantick_workspace::canvas::{CanvasRect, PaneKind};
 
 use super::*;
+use crate::canvas_layout::preset;
+use egui::Shape;
 
 #[test]
 fn the_menu_row_opens_the_window_and_its_lock_now_and_save_are_the_hands_named_calls() {
@@ -220,4 +223,54 @@ fn rules_saved_but_refused_by_the_disk_are_said_once_the_window_closed_and_writt
     eframe::App::on_exit(&mut app, None);
     assert_eq!(load_rules(&rules).max_size.contracts, 7.into());
     assert!(!says(&mut app, &ctx, "not saved to disk"), "gone");
+}
+
+/// Where the frame painted the strip's sentence: on its own chart, below what
+/// hangs over the window's top.
+#[test]
+fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
+    let dir = crate::scratch::ScratchDir::new("discipline-strip");
+    let (mut app, ctx) = broken_rules(dir.path(), App::Takes);
+    let message = quantick_paper::plugin_api::notices::Message {
+        from: "lock script",
+        text: "too far".to_owned(),
+        level: quantick_paper::plugin_api::notices::Level::Block,
+    };
+    app.chrome.discipline = None;
+    assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "nothing said");
+    let paper = &mut app.active_tab_mut().paper;
+    paper.say_on_strip(message, Instant::now());
+    // With the drawn orders and position off, orders go on being sent.
+    let mut out = quantick_layers::LayerActions::default();
+    (app.focused_pane_mut()).set_layer_visible(ChartLayer::PaperTrading, false, &mut out);
+    let (big, small) = (TEST_WINDOW, MIN_WINDOW);
+    for (size, floats) in [(big, false), (small, false), (big, true)] {
+        if floats {
+            let tab = app.active_tab_mut();
+            _ = quantick_session::tab::layout::pick(tab, preset("time+flow").unwrap());
+            run_frame_at(&mut app, &ctx, size);
+            app.active_tab_mut().focus = PaneSide::Flow;
+            let canvas = &mut app.active_tab_mut().canvas;
+            let panes = canvas.state.panes();
+            let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
+            let over = CanvasRect::new(300.0, 300.0, 700.0, 400.0);
+            canvas.state.float(flow.unwrap().0, over).unwrap();
+        }
+        run_frame_at(&mut app, &ctx, size);
+        let output = run_frame_sized(&mut app, &ctx, size, vec![], egui::Modifiers::NONE);
+        let at = painted_text_center(&output, "too far").expect("painted");
+        let id = egui::Id::unique("lock-unreadable");
+        let banner = ctx.memory(|memory| memory.area_rect(id)).expect("up");
+        let chart = app.active_tab().focused_pane().frame.chart_area;
+        assert!(at.y > chart.expect("a chart").top, "{at}");
+        assert!(at.y > banner.bottom() && at.x < size.x, "{at} {banner}");
+        assert_eq!(app.active_tab().focused_pane().frame.docked, !floats);
+        let says = |shape: &Shape| matches!(shape, Shape::Text(t) if t.galley.text() == "too far");
+        let hides = |shape: &Shape| matches!(shape, Shape::Rect(r) if r.fill.is_opaque() && r.rect.contains(at));
+        let shapes = output.shapes.iter().map(|clipped| &clipped.shape);
+        let mut after = shapes.skip_while(|shape| !says(shape));
+        assert!(!after.any(hides), "nothing is painted over it");
+    }
+    let _ends = adopt_second_tab(&mut app, "ETHUSDT");
+    assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "another chart");
 }

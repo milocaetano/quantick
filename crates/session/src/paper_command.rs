@@ -20,7 +20,7 @@ use std::borrow::BorrowMut;
 
 use quantick_engine::Side;
 use quantick_paper::PaperAccount;
-use quantick_paper::account::EntryRefusal;
+use quantick_paper::account::{EntryRefusal, SCRIPT_LOCK};
 use quantick_paper::trading_lock::Reason;
 use quantick_sources::sync::Desync;
 use quantick_trading::{Bracket, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent};
@@ -259,11 +259,15 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         };
         let env = self.account_env(side, reference);
         match self.core_mut().market_events(side, reference, ticket, &env) {
-            Some(events) => {
+            Ok(events) => {
                 self.desk.ruler.clear();
                 TradeOutcome::sent(events)
             }
-            None => self.refused_by_toast(),
+            // On the chart's strip, not on the toast.
+            Err(Some(refusal)) if refusal.rule == SCRIPT_LOCK => {
+                TradeOutcome::refused_entry(EntryRefusal::Lock(refusal))
+            }
+            Err(_) => self.refused_by_toast(),
         }
     }
 
@@ -311,9 +315,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         match self.core_mut().try_reverse_position(bracket) {
             Ok(events) => TradeOutcome::sent(events),
             Err(refusal) => {
-                let sentence = refusal.sentence();
-                let word = self.core().route_kind().word();
-                self.show_toast(format!("{word}: {sentence}"));
+                self.core_mut().toast_refusal(&refusal);
                 TradeOutcome::refused_entry(refusal)
             }
         }
@@ -329,9 +331,9 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         match self.core_mut().set_position_bracket(stop_loss, take_profit) {
             Ok(events) => TradeOutcome::sent(events),
             Err(refusal) => {
-                let word = self.core().route_kind().word();
-                self.show_toast(format!("{word}: {}", refusal.sentence));
-                TradeOutcome::refused_entry(EntryRefusal::Lock(refusal))
+                let refusal = EntryRefusal::Lock(refusal);
+                self.core_mut().toast_refusal(&refusal);
+                TradeOutcome::refused_entry(refusal)
             }
         }
     }
