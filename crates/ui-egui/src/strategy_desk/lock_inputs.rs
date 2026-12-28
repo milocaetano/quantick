@@ -36,21 +36,27 @@ fn body(ui: &mut egui::Ui, form: &mut LockInputsForm) -> [bool; 2] {
         ui.separator();
     }
     let specs = form.specs().to_vec();
-    sections(ui, "lock-inputs-grid", 3, &specs, |ui, at, label| {
-        let Some((mut value, kept)) = form.values(at) else {
-            return;
-        };
-        let (unit, hint) = form.details(at);
-        let title = ui.add_enabled_ui(form.editable(at), |ui| ui.label(label));
-        if let Some(hint) = hint {
-            let title = title.inner.on_hover_text(hint);
-            title.on_disabled_hover_text(hint);
-        }
-        ui.add_enabled_ui(form.editable(at), |ui| {
-            input_row(ui, &specs[at], &mut value, &kept);
+    // The rest of the window, its title and buttons, stays on the screen.
+    let room = (ui.ctx().content_rect().height() - 240.0).max(120.0);
+    let list = egui::ScrollArea::vertical().max_height(room);
+    list.show(ui, |ui| {
+        sections(ui, "lock-inputs-grid", 3, &specs, |ui, at, label| {
+            let Some((mut value, kept)) = form.values(at) else {
+                return;
+            };
+            let (unit, hint) = form.details(at);
+            let title = ui.add_enabled_ui(form.editable(at), |ui| ui.label(label));
+            if let Some(hint) = hint {
+                let title = title.inner.on_hover_text(hint);
+                title.on_disabled_hover_text(hint);
+            }
+            ui.add_enabled_ui(form.editable(at), |ui| {
+                let by_hand = egui::SliderClamping::Edits;
+                input_row(ui, &specs[at], &mut value, &kept, by_hand);
+            });
+            ui.label(egui::RichText::new(unit.unwrap_or_default()).color(palette.text_muted()));
+            form.edit(at, value);
         });
-        ui.label(egui::RichText::new(unit.unwrap_or_default()).color(palette.text_muted()));
-        form.edit(at, value);
     });
     if let Some(error) = &form.error {
         ui.colored_label(palette.sell(), error);

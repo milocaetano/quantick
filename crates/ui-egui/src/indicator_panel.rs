@@ -141,7 +141,8 @@ pub(crate) fn draw(
                     };
                     let mut value = draft.clone();
                     ui.label(label);
-                    changed |= input_row(ui, &specs[index], &mut value, committed);
+                    let snaps = egui::SliderClamping::Always;
+                    changed |= input_row(ui, &specs[index], &mut value, committed, snaps);
                     if value != *draft {
                         session.update(Intent::EditInput { index, value });
                     }
@@ -373,11 +374,12 @@ fn numeric_row<T: NumericInput + egui::emath::Numeric>(
     salt: (&str, &str),
     current: &mut T,
     applied: Option<T>,
+    clamping: egui::SliderClamping,
 ) -> bool {
     match NumericControl::of(spec) {
         Some(NumericControl::Options(options)) => number_options(ui, salt, current, options),
         Some(NumericControl::Slider { lo, hi, step }) => {
-            let mut slider = egui::Slider::new(current, lo..=hi);
+            let mut slider = egui::Slider::new(current, lo..=hi).clamping(clamping);
             if let Some(step) = step {
                 slider = slider.step_by(step);
             }
@@ -480,12 +482,14 @@ fn preset_row(
 /// are not values anyone asked to run. `applied` is the last committed
 /// value: double-clicking a slider snaps back to it — the per-parameter
 /// undo a live preview owes the hand that slipped. Widget ids use the full
-/// title, which is the stable name.
+/// title, which is the stable name. With `Always` for `clamping` a slider moves
+/// a value that is not on its step as soon as it paints; with `Edits` a hand does.
 pub(crate) fn input_row(
     ui: &mut egui::Ui,
     spec: &InputSpec,
     value: &mut InputValue,
     applied: &InputValue,
+    clamping: egui::SliderClamping,
 ) -> bool {
     let palette = theme::get(ui.ctx());
     match (spec, value) {
@@ -494,14 +498,14 @@ pub(crate) fn input_row(
                 InputValue::Int(applied) => Some(*applied),
                 _ => None,
             };
-            numeric_row(ui, spec, ("input-int", title), current, applied)
+            numeric_row(ui, spec, ("input-int", title), current, applied, clamping)
         }
         (InputSpec::Float { title, .. }, InputValue::Float(current)) => {
             let applied = match applied {
                 InputValue::Float(applied) => Some(*applied),
                 _ => None,
             };
-            numeric_row(ui, spec, ("input-float", title), current, applied)
+            numeric_row(ui, spec, ("input-float", title), current, applied, clamping)
         }
         (InputSpec::Bool { .. }, InputValue::Bool(current)) => ui.checkbox(current, "").changed(),
         (InputSpec::Color { .. }, InputValue::Color(current)) => {

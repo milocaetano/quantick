@@ -41,7 +41,7 @@ Load only relevant `.agents/skills/` adapters.
 | `feed` | `FeedEvent`/`FeedCommand`, adapters. |
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `plugin-protocol` | The provider plugin wire: manifest, messages, execution types; links no sibling. |
-| `plugin-api` | What a plugin built into quantick links: the order gate and the top bar's lamp, plain data; links no sibling. |
+| `plugin-api` | What a plugin built into quantick links: its doors, the order gate, the top bar's lamp, a form's rows, and a lock's message and question, plain data; links no sibling. |
 | `plugins/trading-lock` | Built-in plugin: the trading lock's lamp, day card and the words of its rules; links `plugin-api` alone, registered in `control-handlers/src/built_in.rs`. |
 | `plugin-conformance` | The execution contract as tests: a fake core, a fake broker and plugin, scenarios for its rules; dev-only. |
 | `sources` | Feed config vocabulary and history reach. |

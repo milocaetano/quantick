@@ -34,6 +34,8 @@ pub(crate) struct FloatingPanes {
     pub(crate) held: Option<FloatGesture>,
     pub(crate) dropped: Option<(PaneSlot, DropOutcome)>,
     pub(crate) windows: Vec<(PaneSlot, WindowEvents)>,
+    /// The lock script's question answered on one of them, and whether with a yes.
+    pub(crate) answered: std::cell::Cell<Option<(String, bool)>>,
     /// Drop targets for the scene: identity, label, geometry, capability, selection.
     pub(crate) drawn: Vec<(String, String, CanvasRect, DropTarget, bool)>,
     /// The window's desktop origin, in points, and its scale, as last read.

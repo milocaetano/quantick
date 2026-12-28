@@ -36,6 +36,7 @@ use quantick_drawings::DrawingId;
 use quantick_engine::Side;
 use quantick_indicators::javascript::{JS_LOCK, LockAnswer, LockScript, SAMPLE_FIGURES, TEMPLATES};
 use quantick_indicators::script_runtime::{CONTRACT, ScriptRuntime, is_javascript, not_javascript};
+use quantick_paper::plugin_api::notices::YesNo;
 use quantick_script_lint::{Diagnostic, Severity};
 use quantick_session::script_draft::{self, Diagnostic as DraftDiagnostic, DraftInput, PlotStats};
 use quantick_session::script_strategies::{ArmSpec, RepeatPolicy, ScriptPlacement};
@@ -603,10 +604,16 @@ const NOTHING: &str = "nothing";
 fn told(answer: &LockAnswer) -> String {
     match answer {
         LockAnswer::Nothing => NOTHING.to_owned(),
-        LockAnswer::Warn(why) => format!("warn: {why}"),
+        LockAnswer::Warn(why, asks) => format!("warn: {why}{}", asked(asks.as_deref())),
         LockAnswer::Trim { quantity, reason } => format!("trim {quantity}: {reason}"),
-        LockAnswer::Refuse(why) => format!("refuse: {why}"),
+        LockAnswer::Refuse(why, asks) => format!("refuse: {why}{}", asked(asks.as_deref())),
     }
+}
+
+fn asked(question: Option<&YesNo>) -> String {
+    question.map_or_else(String::new, |asks| {
+        format!(" - asks: {} (yes: {})", asks.text, asks.on_yes)
+    })
 }
 
 fn action_side(side: Side) -> ActionSide {

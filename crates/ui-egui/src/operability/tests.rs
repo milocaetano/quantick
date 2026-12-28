@@ -38,14 +38,8 @@ fn the_matrix_covers_every_registered_behaviour() {
     );
 }
 
-/// Every source is actually walked.
-///
-/// `Source` is closed on purpose — a registry the enum does not know about
-/// is one nothing walks — but closing it puts the variant, its name and
-/// its walk in three places, and the failure that costs is silent: a
-/// variant added and never added to `registered`, listed in the
-/// document's appendix as a source the guard walks while nothing checks it.
-/// This is the assertion that makes that failure loud.
+/// Every source is actually walked: a variant never added to `registered` would
+/// be listed as one the guard walks while nothing checks it.
 #[test]
 fn every_walked_source_yields_at_least_one_registration() {
     let registered = sources::registered();

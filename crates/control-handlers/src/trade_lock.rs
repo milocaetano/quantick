@@ -108,8 +108,8 @@ pub enum StandingWord {
 impl StandingWord {
     const fn of(said: &StandingAnswer) -> Self {
         match said {
-            Ok(LockAnswer::Refuse(_)) => Self::Refuse,
-            Ok(LockAnswer::Warn(_)) => Self::Warn,
+            Ok(LockAnswer::Refuse(..)) => Self::Refuse,
+            Ok(LockAnswer::Warn(..)) => Self::Warn,
             Ok(LockAnswer::Nothing | LockAnswer::Trim { .. }) => Self::Nothing,
             Err(_) => Self::Fault,
         }

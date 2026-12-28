@@ -486,6 +486,42 @@ fn flow_layer(desk: &mut impl Desk, layer: ChartLayer, visible: bool) {
 }
 
 quantick_operability::declare_hooks![
+    /// `=1`: scripted deterministic trade sequence — real journaled trades for every paper surface;
+    /// pair with `QUANTICK_TRADES_DIR` at scratch
+    "QUANTICK_PAPER_DEMO",
+    /// `=<amount>[:<point value>:<size step>:<currency>]`: the **risk per trade** standing up on
+    /// the first frame, so the derived `Qty`, the discreet line under it and the refusal the lock
+    /// produces are all reachable without a hand. `100` alone photographs the *undeclared*
+    /// instrument - the state a trader sees before filling the two fields in - while
+    /// `100:0.20:1:BRL` declares WIN$N's money so a size is on screen. `2%@10000:0.20:1:BRL` takes
+    /// the percentage path instead. "Over budget and still placeable" is the trading lock in warn
+    /// mode: a scratch `trading-lock.toml` with `mode = "warn"`. Pair with
+    /// `QUANTICK_PAPER_RULER_TICKS` (the stop the size is measured from) and `QUANTICK_CMD_PREVIEW`
+    /// (the aim it measures from); the clamped state wants a coarse `Step` in the ticket, because
+    /// the ruler itself stops at 200 notches. **`QUANTICK_PAPER_STATE` at a scratch path is
+    /// mandatory**: the money and the risk are sidecar writes, and an unhooked run rewrites the
+    /// trader's own. A spec that does not parse is logged `PAPER_RISK_HOOK_REJECTED` and ignored,
+    /// never defaulted.
+    "QUANTICK_PAPER_RISK",
+    /// the browser open on its **Get data** tab. `1` takes the chart's own instrument — what
+    /// clicking the tab does, look-up included — and any other value states the contract outright
+    /// (`WINQ26`). Both reach the calendar with no clicks; both need a MetaTrader terminal to
+    /// answer, so the frame is a spinner or a refusal without one
+    "QUANTICK_REPLAY_GET_DATA",
+    /// `=plain|undo`: the **acknowledgement toast** on screen: `plain` for an act with no way back
+    /// (a workspace save), `undo` for one that has (a drawing delete), which is the state that
+    /// paints the Undo button. Both are answers to something the trader just did, so a run that
+    /// performs no delete photographs neither. Sends `Intent::Note` / `Intent::NoteWithUndo`,
+    /// the lane's own two intents; an unrecognised value raises nothing rather than
+    /// guessing, so a typo cannot photograph the wrong state and call it a pass.
+    /// `=paper`: a **simulator acknowledgement** in that same lane, posted through
+    /// `PaperTrading::show_toast` — the panel's own door. The `plain` and `undo` values raise a
+    /// message *in* the lane; this one proves the route to it: the panel's outbox, the drain every
+    /// tab goes through, and the eight-second clock the surface owns. It is the only way to
+    /// photograph a paper acknowledgement at all — the paper demo trades inside the first second of
+    /// a launch and the message is gone eight seconds later, so a run without this hook shows an
+    /// empty lane and cannot tell that from a defect
+    "QUANTICK_TOAST",
     /// `=1`: L2 heatmap layer. For a screen that represents the user's real setup, enable the trio:
     /// this, `QUANTICK_BUBBLES_AUTOSTART` and `QUANTICK_LIVE_STRIP_AUTOSTART`, with a preset from
     /// `config/bubbles.toml` (never bare defaults)

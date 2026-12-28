@@ -527,14 +527,14 @@ impl From<&Result<LockAnswer, JsError>> for Verdict {
     fn from(answer: &Result<LockAnswer, JsError>) -> Self {
         match answer {
             Ok(LockAnswer::Nothing) => Self::Nothing,
-            Ok(LockAnswer::Warn(reason)) => Self::Warn {
+            Ok(LockAnswer::Warn(reason, _)) => Self::Warn {
                 reason: reason.clone(),
             },
             Ok(LockAnswer::Trim { quantity, reason }) => Self::Trim {
                 quantity: text(*quantity),
                 reason: reason.clone(),
             },
-            Ok(LockAnswer::Refuse(reason)) => Self::Refuse {
+            Ok(LockAnswer::Refuse(reason, _)) => Self::Refuse {
                 reason: reason.clone(),
             },
             Err(fault) => Self::Fault {
