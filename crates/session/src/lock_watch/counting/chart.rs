@@ -24,7 +24,7 @@ use quantick_paper::trading_lock::LockHandle;
 use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
 
-use super::day::{DayList, InForce};
+use super::day::{DayList, Held, InForce};
 use super::standing::{About, StandingAnswer};
 use super::{Counted, CountingLock, CountingLocks, Decided, Lists, Outcome, strictest};
 use crate::lock_watch::bars::Prints;
@@ -165,7 +165,7 @@ impl ChartLocks {
         recordings.push(entry);
         let (_, list) = &mut recordings[at];
         let wanted = lists.for_recordings();
-        list.follow(&wanted, &day.edit_day());
+        list.follow(&wanted, &day.edit_day(), &Held::new());
         list.make_room(&wanted, MAX_WATCHED);
         with(list)
     }
@@ -258,17 +258,24 @@ impl ChartLocks {
         let started = clock();
         list.prepare(runtime);
         let ask = self.facts(order.clone(), day, list.locks());
+        let asset = ask.asset.as_deref().ok();
         let mut locks: Vec<Counted> = (list.each())
-            .map(|held| Counted {
-                lock: Rc::clone(&held.lock),
-                answer: Err(held.fault.clone().unwrap_or_else(not_begun)),
-                spent: None,
+            .map(|held| {
+                let inputs = held.lock.inputs_on(asset);
+                let fault = (held.fault.clone()).or(inputs.as_ref().err().cloned());
+                Counted {
+                    lock: Rc::clone(&held.lock),
+                    inputs: inputs.ok(),
+                    answer: Err(fault.unwrap_or_else(not_begun)),
+                    spent: None,
+                }
             })
             .collect();
         let before = clock().saturating_duration_since(started);
         let engines = (list.each().zip(&mut locks)).filter_map(|(held, counted)| {
             let InForce { engine, fault, .. } = held;
             let engine = engine.as_mut().filter(|_| fault.is_none())?;
+            engine.set_inputs(counted.inputs.as_ref()?);
             Some((engine, counted))
         });
         let (engines, asked): (Vec<_>, Vec<_>) = engines.unzip();

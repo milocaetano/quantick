@@ -103,7 +103,8 @@ function __options(call, options, allowed) {
     __fail(call + ": the options must be an object");
   }
   for (const key of Object.keys(options)) {
-    if (!allowed.includes(key)) __fail(call + ": `" + key + "` is not an option; use " + allowed.join(", "));
+    const use = allowed.length === 0 ? "it takes none here" : "use " + allowed.join(", ");
+    if (!allowed.includes(key)) __fail(call + ": `" + key + "` is not an option; " + use);
   }
   return options;
 }
@@ -414,13 +415,14 @@ function lock(title, reads, answer) {
 
 function __input(type, title, defval, options, valid, what) {
   const call = "input." + type + '("' + title + '")';
+  const key = options?.key ?? title;
   if (!__declaring) {
-    if (!(title in __values)) {
+    if (!(key in __values)) {
       __fail(call + " was not declared on the first run: declare inputs at the top of the script, outside any if");
     }
     // The host's JSON has no NaN; `null` would compare as 0.
-    if (__values[title] === null && __declared.kind === "lock") __fail(call + ": its value is not a finite number");
-    return __values[title];
+    if (__values[key] === null && __declared.kind === "lock") __fail(call + ": its value is not a finite number");
+    return __values[key];
   }
   __first("input." + type + "()");
   if (typeof title !== "string" || title === "") __fail("input." + type + "(title, default): the title must be a non-empty string");
@@ -428,7 +430,24 @@ function __input(type, title, defval, options, valid, what) {
   if (!valid(defval)) __fail(call + ": the default must be " + what);
   const numeric = type === "int" || type === "float";
   const allowed = type === "float" ? ["min", "max", "step"] : numeric ? ["min", "max"] : [];
-  const { min, max, step } = __options(call, options, allowed);
+  if (__declared.kind === "lock") {
+    allowed.push("key", "hint", "perAsset");
+    if (numeric) allowed.push("unit");
+    // A text or a colour has no order, so neither way lets more through.
+    if (type !== "string" && type !== "color") allowed.push("looser");
+  }
+  const { min, max, step, unit, hint, looser, perAsset = false } = __options(call, options, allowed);
+  if (options?.key !== undefined && !(typeof options.key === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(options.key))) {
+    __fail(call + ": key must be 1 to 40 letters, digits, _ or -");
+  }
+  if (__inputs.some((input) => input.key === key)) __fail(call + ": two inputs share the key " + key);
+  const words = (value, most) => value === undefined || (typeof value === "string" && value.trim() !== "" && value.length <= most);
+  if (!words(unit, 12)) __fail(call + ": unit must be a text of 1 to 12 characters");
+  if (!words(hint, 200)) __fail(call + ": hint must be a text of 1 to 200 characters");
+  if (looser !== undefined && looser !== "up" && looser !== "down") {
+    __fail(call + ': looser must be "up" or "down", the way that lets more through');
+  }
+  if (typeof perAsset !== "boolean") __fail(call + ": perAsset must be true or false");
   if (step !== undefined && !(valid(step) && step > 0)) __fail(call + ": step must be " + what + " above 0");
   for (const bound of [min, max]) {
     if (bound !== undefined && !valid(bound)) __fail(call + ": min and max must be " + what);
@@ -437,7 +456,7 @@ function __input(type, title, defval, options, valid, what) {
     __fail(call + ": the default must lie between min and max");
   }
   const text = (value) => (value === undefined ? null : String(value));
-  __inputs.push({ type, title, default: numeric ? String(defval) : defval, min: text(min), max: text(max), step: text(step) });
+  __inputs.push({ type, title, key, default: numeric ? String(defval) : defval, min: text(min), max: text(max), step: text(step), unit, hint, looser, perAsset });
   return defval;
 }
 
@@ -486,8 +505,9 @@ const input = Object.freeze({
     __barsOnly("input.source()");
     return __source(__input("source", title, defval, undefined, (value) => __SOURCES.includes(value), "one of " + __SOURCES.join(", ")));
   },
-  color: (title, defval) =>
-    __input("color", title, __color('input.color("' + title + '")', defval), undefined, (value) => typeof value === "string", "a colour"),
+  // Only a lock's takes options; elsewhere they were always passed over.
+  color: (title, defval, options) =>
+    __input("color", title, __color('input.color("' + title + '")', defval), __declared?.kind === "lock" ? options : undefined, (value) => typeof value === "string", "a colour"),
 });
 
 const __STYLES = ["line", "histogram"];

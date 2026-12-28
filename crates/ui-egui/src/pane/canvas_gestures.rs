@@ -52,7 +52,11 @@ impl ChartPane {
         });
         // Cards the pane itself lays over its canvas; any other layer is a dialog.
         let legend = egui::Id::unique(("indicator_legend", self.id));
-        let own = |id| id == here || id == legend || id == egui::Id::unique("paper_position_hud");
+        let own = |id| {
+            id == here
+                || id == legend
+                || id == egui::Id::unique(quantick_ui_model::lock_strip::CARD_AREA)
+        };
         let dialog = on_pane(ctx.pointer_latest_pos()).is_some_and(|layer| !own(layer));
         let focus = ctx.memory(egui::Memory::focused);
         let field = focus.filter(|id| egui::TextEdit::load_state(ctx, *id).is_some());

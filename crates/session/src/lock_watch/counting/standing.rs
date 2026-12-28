@@ -140,9 +140,10 @@ impl Standing {
         let asked = self.kept.iter().filter(|kept| kept.asked(now_ms));
         let (asked, scripts): (Vec<_>, Vec<_>) = asked
             .filter_map(|kept| {
-                let (declaration, inputs) = kept.lock.loaded.clone().ok()?;
+                let (declaration, _) = kept.lock.loaded.as_ref().ok()?;
+                let inputs = kept.lock.inputs_on(ask.asset.as_deref().ok()).ok()?;
                 let source = Arc::clone(&kept.lock.source);
-                let script = (source, declaration, inputs, kept.stood.clone());
+                let script = (source, declaration.clone(), inputs, kept.stood.clone());
                 Some((Rc::clone(&kept.lock), script))
             })
             .unzip();
@@ -235,6 +236,7 @@ impl Standing {
         let said = said.filter_map(|(lock, answer)| {
             Some(Counted {
                 lock,
+                inputs: None,
                 answer: Ok(answer?.ok()?),
                 spent: None,
             })

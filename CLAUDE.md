@@ -32,6 +32,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 ## Workflow
 
+- **Every fix or feature goes through `implement`, unasked** — when the user asks for a change to the repo, the main conversation briefs one subagent per goal to deliver it to its PR with the `implement` skill, never waiting for `/implement`. A session that orchestrates others does the same: every brief to deliver a change, to a subagent or another session, names `implement`, and it follows each goal to its PR instead of coding by hand. A subagent briefed to deliver a change runs `implement` itself; a separate session briefed to deliver one hands it to its own subagent, since a main conversation only plans. Questions and analysis stay in the conversation; a typed `/implement` still only writes the plan.
 - Engine code is test-first: fixture trades and expected bars first.
 - Task branches `feat/` `fix/` `refactor/` `test/` `docs/` `chore/`; integration branches `feature/`. Conventional commits, imperative.
 - **One goal, one worktree** — cut from updated target under `../quantick-worktrees/`, never in the main checkout or a shared writer's tree: `git fetch origin && git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/main`. After the merge, from the main checkout: `git worktree remove ../quantick-worktrees/<prefix>-<slug> && git branch -d <prefix>/<slug>`.

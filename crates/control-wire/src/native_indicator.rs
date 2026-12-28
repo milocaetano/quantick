@@ -91,58 +91,26 @@ impl Value {
         }
     }
     pub fn validate(&self, spec: &InputSpec) -> Result<InputValue, WireError> {
-        let value = match (self, spec) {
-            (
-                Self::Int(v),
-                InputSpec::Int {
-                    min, max, options, ..
-                },
-            ) if min.is_none_or(|m| *v >= m)
-                && max.is_none_or(|m| *v <= m)
-                && (options.is_empty() || options.contains(v)) =>
-            {
-                InputValue::Int(*v)
-            }
-            (
-                Self::Float(v),
-                InputSpec::Float {
-                    min, max, options, ..
-                },
-            ) if v.is_finite()
-                && min.is_none_or(|m| *v >= m)
-                && max.is_none_or(|m| *v <= m)
-                && (options.is_empty() || options.contains(v)) =>
-            {
-                InputValue::Float(*v)
-            }
-            (Self::Bool(v), InputSpec::Bool { .. }) => InputValue::Bool(*v),
-            (Self::Color(v), InputSpec::Color { .. }) => {
-                InputValue::Color(Rgba8::new(v[0], v[1], v[2], v[3]))
-            }
-            (Self::Str(v), InputSpec::Str { options, .. })
-                if v.len() <= 256 && (options.is_empty() || options.contains(v)) =>
-            {
-                InputValue::Str(v.clone())
-            }
-            (Self::Str(v), InputSpec::Time { .. })
-                if spec.takes_type_of(&InputValue::Str(v.clone())) =>
-            {
-                InputValue::Str(v.clone())
-            }
-            (Self::Source(v), InputSpec::Source { .. }) => InputValue::Source(
+        let refused = || WireError::InvalidInput {
+            name: spec.name().to_owned(),
+            takes: accepted(spec),
+        };
+        let value = match self {
+            Self::Int(v) => InputValue::Int(*v),
+            Self::Float(v) => InputValue::Float(*v),
+            Self::Bool(v) => InputValue::Bool(*v),
+            Self::Color(v) => InputValue::Color(Rgba8::new(v[0], v[1], v[2], v[3])),
+            Self::Str(v) if v.len() <= 256 => InputValue::Str(v.clone()),
+            Self::Str(_) => return Err(refused()),
+            Self::Source(v) if matches!(spec, InputSpec::Source { .. }) => InputValue::Source(
                 SourceId::ALL
                     .into_iter()
                     .find(|s| s.as_str() == v)
                     .ok_or(WireError::UnknownSource)?,
             ),
-            _ => {
-                return Err(WireError::InvalidInput {
-                    name: spec.name().to_owned(),
-                    takes: accepted(spec),
-                });
-            }
+            Self::Source(_) => return Err(refused()),
         };
-        Ok(value)
+        (spec.allows(&value).then_some(value)).ok_or_else(refused)
     }
 }
 

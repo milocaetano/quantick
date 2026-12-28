@@ -39,16 +39,19 @@ impl Decided {
 fn said(counted: &Counted) -> LockSaid {
     let Counted {
         lock,
+        inputs,
         answer,
         spent,
     } = counted;
     let (inputs, reads) = match &lock.loaded {
-        Ok((declaration, inputs)) => {
+        Ok((declaration, _)) => {
             let read = |read: &quantick_indicators::javascript::BarsRead| {
                 (read.timeframe.clone(), json!(read.bars))
             };
             let reads: Map<_, _> = declaration.reads.iter().map(read).collect();
-            (declaration.inputs_json(inputs), Value::Object(reads))
+            let inputs = inputs.as_ref();
+            let inputs = inputs.map_or(Value::Null, |inputs| declaration.inputs_json(inputs));
+            (inputs, Value::Object(reads))
         }
         Err(_) => (Value::Null, Value::Null),
     };
