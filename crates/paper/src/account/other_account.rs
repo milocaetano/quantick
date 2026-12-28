@@ -62,7 +62,7 @@ impl PaperAccount {
     /// that account has read as holding nothing, open or working, for
     /// [`RESULT_WAIT_MS`], it is not, so that a later position is not taken for it.
     pub(super) fn drop_due(&mut self, route: Route, now_ms: i64) -> bool {
-        let Some(lock) = self.trading_lock().filter(|_| route.is_broker()).cloned() else {
+        let Some(lock) = self.lock_on(route).filter(|_| route.is_broker()).cloned() else {
             return false;
         };
         let asset = self.lock_at().asset.to_owned();

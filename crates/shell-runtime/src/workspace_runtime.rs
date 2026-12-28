@@ -71,7 +71,8 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub workspace: WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
     pub broker: BrokerSession,
-    /// The trading lock every tab's account answers to, and its files.
+    /// The trading lock every tab's account answers to, and its files; a tab
+    /// playing a recording keeps that one's day apart from it.
     pub lock: HostedLock,
     /// Its saved day read again, while it does not read.
     pub lock_day: LatestRead<DayRetry>,
@@ -187,6 +188,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             let (venue, symbol) = quantick_ui_model::tab_layout::market_of(tab);
             let asset = config.market_asset(venue, symbol);
             let account = BorrowMut::<PaperAccount>::borrow_mut(tab.paper.account_mut());
+            account.set_lock_zone(self.tz);
             account.set_trading_lock(lock.clone());
             account.set_lock_asset(&asset);
             account.record_lock_questions(self.watched_locks.watch.watching());

@@ -224,7 +224,7 @@ impl BrokerSession {
     fn hold_kill(&mut self, host: &mut dyn RouteHost) {
         if self.day_pending {
             let mut tabs = host.tabs().into_iter();
-            let lock = tabs.find_map(|key| host.account(key)?.trading_lock().cloned());
+            let lock = tabs.find_map(|key| host.account(key)?.host_lock().cloned());
             self.day_pending = !lock.is_some_and(|lock| lock.trip_day().is_ok());
         }
         if !self.killed {
@@ -384,9 +384,11 @@ impl BrokerSession {
         let venue = self.desk.loose_venue().or_else(attached);
         // The sheet stands exactly while broker routes are offered.
         let on = KillNotice::read(self.killed, self.sheet.is_some(), venue, view, charts);
-        let today = view.trading_lock().is_some_and(|lock| lock.tripped_today());
+        let today = view.host_lock().is_some_and(|lock| lock.tripped_today());
         let Some(mut on) = on else {
-            return today.then(KillNotice::today);
+            // A recording's simulator is free again: its day is another one.
+            let here = view.trading_lock().is_some_and(|lock| lock.tripped_today());
+            return here.then(KillNotice::today);
         };
         let mut stuck = on.state == KillState::OtherAccount;
         if let Some(row) = on.row.as_mut().filter(|row| row.state != RowState::Off) {

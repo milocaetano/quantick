@@ -1106,7 +1106,7 @@ impl PaperAccount {
         let facts = self.broker().and_then(BrokerVenue::account);
         let route = facts.map_or(Route::Real, |f| Route::of_mode(f.trade_mode));
         let stamp = self.broker().and_then(TradingVenue::mark_timestamp_ms);
-        if let (Some(points), Some(lock)) = (pnl_points, self.trading_lock()) {
+        if let (Some(points), Some(lock)) = (pnl_points, self.lock_on(route)) {
             let asset = self.lock_at().asset;
             lock.record_unattributed(crate::trading_lock::RouteAsset { route, asset }, *points);
         }

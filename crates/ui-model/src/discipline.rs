@@ -124,7 +124,8 @@ pub struct CardRow {
 /// The card a click on the signal opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DayCard {
-    /// The route the toolbar trades on, `SIM`, `DEMO` or `REAL`.
+    /// The route the toolbar trades on, `SIM`, `DEMO` or `REAL`, and whether
+    /// the day is a recording's.
     pub route: String,
     pub rows: Vec<CardRow>,
     /// Why entries are locked or warned, while a rule stands.
@@ -304,7 +305,11 @@ fn card(report: &LockReport, rules: &LockRules, view: &RouteLockView) -> DayCard
         LockMode::Warn => ("warn only", "a breach lets the order go and says so"),
     };
     DayCard {
-        route: label(view),
+        route: if report.replay {
+            format!("{} · replay", label(view))
+        } else {
+            label(view)
+        },
         rows: vec![
             row(
                 "Result",
