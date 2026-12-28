@@ -315,6 +315,7 @@ fn at_a_broker_nothing_is_cancelled_before_a_second_read_or_in_doubt() {
             assert_eq!(left, 1, "{name}: {ms} reads may still be of a log-in");
             account.poll_broker(3_000 + i64::try_from(ms).expect("a few"));
         }
+        account.poll_broker(3_100);
         assert!(account.working_orders().is_empty(), "{name}: read again");
     }
     let dir = ScratchDir::new("reducing-second-read");

@@ -266,7 +266,7 @@ impl PaperAccount {
     /// [`Self::grows_exposure`], but an exit resting on that side is one more
     /// way out and not ahead of it. Whichever is left without a position is
     /// judged then (`reducing.rs`).
-    fn asks(
+    pub(super) fn asks(
         &self,
         side: Side,
         quantity: Decimal,

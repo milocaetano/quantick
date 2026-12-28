@@ -197,9 +197,20 @@ impl PaperAccount {
         let against = (self.venue().position()).filter(|open| open.side != order.side);
         let reduces = against.is_some_and(|open| order.quantity <= open.quantity);
         let what = self.order_words(order);
+        // Beside a close on its way the lock has just let it go as an entry. A
+        // broker may tell it late, so there it is asked again.
+        let asked = self.reads().is_none()
+            && self.asks(order.side, order.quantity, Some(order.id), order.flat_only);
         let orders = &mut self.venue.reducing_mut().orders;
         if reduces && !order.is_protective() && !order.flat_only {
-            orders.entry(order.id).or_default().what = what;
+            let watched = orders.entry(order.id).or_default();
+            watched.what = what;
+            watched.judged = asked;
+            watched.now = if asked {
+                Filled::Opens
+            } else {
+                Filled::Reduces
+            };
         } else {
             orders.remove(&order.id);
         }
@@ -338,6 +349,7 @@ impl PaperAccount {
     /// What there is to say of the orders that changed.
     fn act_on_reductions(&mut self) -> Vec<String> {
         let reads = self.reads();
+        let closing = self.closes_in_flight() > 0;
         let filled = std::mem::take(&mut self.venue.reducing_mut().filled);
         let mut said = Vec::new();
         for order in self.still_working() {
@@ -349,6 +361,10 @@ impl PaperAccount {
                 continue;
             };
             watched.what.clone_from(&what);
+            if closing && watched.let_go() && now == Filled::Reduces {
+                // It was let go as what it is once the close filled.
+                continue;
+            }
             if watched.now != now {
                 watched.judged = false;
             }

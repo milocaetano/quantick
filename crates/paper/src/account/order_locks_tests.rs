@@ -524,6 +524,21 @@ fn an_exit_left_resting_asks_as_the_entry_it_has_become() {
     }
 }
 
+/// Asked about beside a close on its way, it opens on the print of that close.
+#[test]
+fn an_order_beside_a_close_is_asked_about_once_and_fills_with_it() {
+    let dir = ScratchDir::new("order-locks-beside-close");
+    let mut account = long_two(&dir, LockRules::default());
+    let locks = beside(&mut account, Ok(Answer::Pass));
+    let _ = account.close_position();
+    let sell = OrderIntent::market(Side::Sell, Decimal::TWO);
+    account.try_place_intent(sell).expect("it may open");
+    account.on_trade(&print(2, 100));
+    assert_eq!(held(&account), -2);
+    account.on_trade(&print(3, 100));
+    assert_eq!(locks.asked.borrow().len(), 1);
+}
+
 /// #2758: a stop moved back within a profit risks nothing of the day, so the
 /// trading lock leaves it alone; the locks beside are asked.
 #[test]
