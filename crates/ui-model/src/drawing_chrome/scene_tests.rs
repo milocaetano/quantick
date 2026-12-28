@@ -1,5 +1,5 @@
 //! Golden paint lists for the drawing context bar, its swatches and width
-//! popover rows, the linked-alert bell marker, and the inspector title bar.
+//! popover rows, the linked-alert clock marker, and the inspector title bar.
 
 use super::*;
 use quantick_appearance::scene::testkit::lines;

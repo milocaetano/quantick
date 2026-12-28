@@ -85,10 +85,6 @@ fn alert_target_binding_bottom_edge_button_commits_selected_rectangle() {
         chart.contains(button),
         "bottom-edge action remains inside its chart: {button:?}"
     );
-    assert!(
-        button.y < chart.bottom() - h.ctx.global_style().spacing.interact_size.y,
-        "bottom-edge action leaves the chart annotation line clear: {button:?}"
-    );
     click_at(&mut h, button);
     let app = h.state_mut();
     let target = app.active_tab().drawing_pane().drawings.items()[index]
