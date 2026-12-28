@@ -70,7 +70,7 @@ type Harm = fn(&Home);
 fn a_lock_that_should_be_on_refuses_by_what_is_left_of_its_files_until_it_is_known() {
     let restore = "Press Restore last rules, or save the rules in the lock settings";
     let again = "Save the rules again in the lock settings";
-    let session = "Entries come back at the next session";
+    let session = "Entries come back tomorrow";
     // What the entry is told today, and at the next session.
     type Row = (
         &'static str,
@@ -730,7 +730,7 @@ fn a_day_no_rules_were_known_on_takes_the_ones_the_trader_saves() {
             "off, with activity",
             LockRules::default(),
             true,
-            Some("Entries come back at the next session"),
+            Some("Entries come back tomorrow"),
         ),
     ];
     for (row, rules, active, expected) in rows {

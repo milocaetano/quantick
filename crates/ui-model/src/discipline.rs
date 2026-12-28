@@ -30,21 +30,21 @@ pub use unreadable::UnreadableBanner;
 pub const NEAR_SHARE: f64 = 0.7;
 /// What every surface says about when an edit takes effect, once today has
 /// activity.
-pub const NEXT_SESSION_NOTE: &str = "Rule changes start at the next session.";
+pub const NEXT_SESSION_NOTE: &str = "Rule changes start tomorrow.";
 /// The same while today has no activity yet.
 pub const TODAY_NOTE: &str = "Rule changes apply now, while flat until the day's first trade.";
 /// The card's note while an edit waits for the next session.
-pub const EDITED_NOTE: &str = "Your edited rules start at the next session.";
+pub const EDITED_NOTE: &str = "Your edited rules start tomorrow.";
 /// The Discipline window's footer.
-pub const FOOTER: &str = "Changes apply now while you are flat and before the day's first trade; otherwise at the next session. Loosening a rule cannot unlock today.";
+pub const FOOTER: &str = "Changes apply now while you are flat and before the day's first trade; otherwise tomorrow. Loosening a rule cannot unlock today. The day ends at midnight in the app's time zone.";
 /// The routes the lock judges; the window shows them, and no switch turns
 /// one off.
 pub const ROUTES_NOTE: &str = "The lock judges SIM, DEMO and REAL alike.";
 /// The trader's own lock, on the day card and in the Discipline window.
 pub const LOCK_NOW: &str = "Lock now";
 /// What it does, on hover.
-pub const LOCK_NOW_HOVER: &str = "No more entries on this chart's route and asset until the next \
-     session; closes still go. It cannot be undone today.";
+pub const LOCK_NOW_HOVER: &str = "No more entries on this chart's route and asset until tomorrow; \
+     closes still go. It cannot be undone today.";
 /// The two modes, in the window's words.
 pub const MODES: [(LockMode, &str); 2] = [
     (LockMode::Refuse, "refuse the order"),

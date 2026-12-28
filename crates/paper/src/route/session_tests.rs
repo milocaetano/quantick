@@ -703,7 +703,7 @@ fn a_trip_locks_the_day_through_the_lock_its_charts_share() {
     };
     let notice = said(&host).expect("for the rest of the day");
     assert_eq!(notice.state, KillState::Today);
-    let words = "kill switch tripped today · no entries until the next session";
+    let words = "kill switch tripped today · no entries until tomorrow";
     assert_eq!(notice.status, words);
     let next = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 4);
     lock.tell(86_400_000, next, ClockTime::hm(9, 0));

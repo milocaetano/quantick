@@ -478,7 +478,7 @@ fn a_trimmed_new_price_is_refused_and_told() {
     assert!(account.amend_order_price(id, Decimal::from(81)).is_empty());
     let toast = account.take_toast().unwrap_or_default();
     assert!(
-        toast.contains("a working order of 2 is not trimmed"),
+        toast.contains("a working order of 2 goes whole or not at all"),
         "{toast}"
     );
     assert!(toast.contains("only 1"), "{toast}");

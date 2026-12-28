@@ -343,7 +343,7 @@ fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
         "rules": { "daily_loss": { "enabled": true } },
         "routes": { "real": {
             "net_points": "-1455",
-            "locked": "day loss -1455 passed your limit of -1200 pts - no entries until the next session",
+            "locked": "day loss -1455 passed your limit of -1200 pts - no entries until tomorrow",
         } },
     }))
     .expect("a locked REAL day");

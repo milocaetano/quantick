@@ -221,7 +221,7 @@ fn without_a_broker_the_hold_clears_at_once_and_says_what_stays() {
         .kill(&mut host, true, Actor::Trader)
         .expect("tripped");
     let today = row(&session, &host).expect("on");
-    assert_eq!(today.subs, ["Entries stay locked until the next session."]);
+    assert_eq!(today.subs, ["Entries stay locked until tomorrow."]);
     for now_ms in (0..=1_000).step_by(100) {
         host.now_ms = now_ms;
         session.frame(&mut host);

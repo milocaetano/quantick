@@ -6,7 +6,6 @@
 //! - the lock's name before the script's sentences, and the last digit where
 //!   points are rounded;
 //! - the two cases of [`the_script_is_stricter_past_200_closes_and_switched_on_late`];
-//! - an exit left with nothing to reduce, not compared here (#2758);
 //! - a broker's orders, which a script is asked about but never holds back.
 //!
 //! The rows are the decisions of `crates/paper/src/trading_lock/cutoff_tests.rs`.
@@ -56,7 +55,7 @@ lock("Cutoff", {}, (ask) => {
   const why = [];
   if (down(first)) why.push(`the day is at ${points(first.dayResult)} pts`);
   if (lost(first)) why.push(`the last position lost ${points(-first.positionResult)} pts`);
-  return say(`from ${from} ${why.join(" and ")} - no entries until the next session`);
+  return say(`from ${from} ${why.join(" and ")} - no entries until tomorrow`);
 });
 const from = input.string("From", "12:00");
 const whenDown = input.bool("While the day is down", true);
@@ -408,7 +407,7 @@ fn the_script_decides_every_case_of_the_cutoff_as_it_does() {
 #[test]
 fn it_trips_with_no_order_pressed_and_stands_through_a_gain_and_a_restart() {
     let _healthy = healthy();
-    let why = "from 12:00 the day is at -300 pts and the last position lost 300 pts - no entries until the next session";
+    let why = "from 12:00 the day is at -300 pts and the last position lost 300 pts - no entries until tomorrow";
     for restart in [None, Some((12, 10)), Some((12, 25))] {
         let name = format!("restarted at {restart:?}");
         let first = both(&name, BOTH, HOME_ZONE, |app| {
@@ -594,6 +593,36 @@ fn every_exit_and_every_stop_goes_while_it_stands() {
             exit(app.account());
             app.print(PRICE);
             assert!(done(app.account()), "{name}");
+            app.state()
+        });
+    }
+}
+
+/// #2758: a sell of two rests over two held; one or both are closed by hand,
+/// then the price reaches it. It takes what is still held and opens nothing.
+#[test]
+fn an_exit_larger_than_what_is_left_opens_nothing_while_it_stands() {
+    let _healthy = healthy();
+    for closed in [1, 2] {
+        let name = format!("{closed} closed by hand");
+        both(&name, BOTH, HOME_ZONE, |app| {
+            app.at(0, 11, 0);
+            assert!(!app.market(Side::Buy, 3).refused);
+            app.at(0, 12, 5);
+            app.close_one(-300);
+            let exit = OrderIntent::limit(Side::Sell, Decimal::TWO, Decimal::from(PRICE + 400));
+            let told = app.send(|account| account.try_place_intent(exit));
+            assert!(!told.refused, "it only reduces: {told:?}");
+            for _ in 0..closed {
+                app.close_one(100);
+            }
+            let rests = resting(app.account()).is_some();
+            assert_eq!(rests, closed == 1, "{name}: gone with the position");
+            for _ in 0..2 {
+                app.print(PRICE + 401);
+                assert_eq!(app.position(), None, "{name}: it opened");
+            }
+            assert!(app.account().working_orders().is_empty(), "{name}");
             app.state()
         });
     }

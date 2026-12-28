@@ -308,7 +308,11 @@ impl PaperAccount {
                     said.push(format!(
                         "{} filled{late}, and a {} position is open against the trading lock - no close was sent, close it by hand{why}",
                         order.what,
-                        side_word(order.side),
+                        if order.side == Side::Buy {
+                            "long"
+                        } else {
+                            "short"
+                        },
                     ));
                 }
             } else if reads.is_some() && !(certain && reads > order.at.map(|at| at + 1)) {

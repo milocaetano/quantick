@@ -132,7 +132,7 @@ fn cutoff(rules: &LockRules, ledger: &RouteDay, time: ClockTime) -> Option<Strin
     }
     (!why.is_empty()).then(|| {
         format!(
-            "from {} {} - no entries until the next session",
+            "from {} {} - no entries until tomorrow",
             cutoff.at,
             why.join(" and "),
         )
@@ -224,7 +224,7 @@ pub(super) const CLOSING: &str = "the lock is closing the position; ";
 /// Warn mode flattens nothing and says so.
 pub(super) fn flatten_sentence(rules: &LockRules, loss: Decimal, doing: &str) -> String {
     let done = match rules.mode {
-        LockMode::Refuse => format!("{doing}no entries until the next session"),
+        LockMode::Refuse => format!("{doing}no entries until tomorrow"),
         LockMode::Warn => "warn mode: nothing was flattened".to_owned(),
     };
     format!(
@@ -245,7 +245,7 @@ fn loss_sentence(basis: LossBasis, loss: Decimal, limit: Decimal) -> String {
     };
     let verb = if loss > limit { "passed" } else { "reached" };
     format!(
-        "{what} -{} {verb} your limit of -{} pts - no entries until the next session",
+        "{what} -{} {verb} your limit of -{} pts - no entries until tomorrow",
         fmt(loss),
         fmt(limit),
     )

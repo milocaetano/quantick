@@ -120,7 +120,7 @@ impl RulesForm {
                 ],
                 hint: "Points times contracts, open positions included. An entry over the size \
                        left is trimmed to it; a stop that would lose more than is left, \
-                       overshoot included, is refused. Entries stop until the next session.",
+                       overshoot included, is refused. Entries stop until tomorrow.",
             },
             RuleRow {
                 rule: LockRule::AutoFlatten,
@@ -178,7 +178,7 @@ impl RulesForm {
                     Flag(DAY_NEGATIVE, "the day is negative"),
                     Flag(LAST_LOST, "or the last position lost"),
                 ],
-                hint: "Local time. Once it trips, entries stop until the next session, \
+                hint: "Local time. Once it trips, entries stop until tomorrow, \
                        whatever closes later; closing and reducing never wait.",
             },
         ]

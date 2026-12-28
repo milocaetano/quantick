@@ -42,7 +42,7 @@ pub enum WatchRefusal {
     Script(#[from] JsError),
     #[error("{MAX_WATCHED} locks are watched already; stop one first with trade.lock.script.stop")]
     TooMany,
-    #[error("{MAX_WATCHED} locks count today already; one more can from the next session date")]
+    #[error("{MAX_WATCHED} locks count today already; one more can from tomorrow")]
     TooManyToday,
     #[error("no lock that loads is watched as {0}; trade.lock.script.answers lists them")]
     NotWatched(String),
