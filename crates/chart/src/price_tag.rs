@@ -61,8 +61,9 @@ pub const SECOND_LINE_PX: f32 = AXIS_LABEL_FONT_PX - SECOND_LINE_SMALLER_PT;
 /// the narrowest gutter [`AxisMetrics::price_gutter`] answers for a text.
 pub const SECOND_LINE_MIN_PX: f32 = 5.0;
 
-/// The width a closed price gutter is drawn at, whatever the font or theme.
-pub const CLOSED_GUTTER_PX: f32 = 5.0;
+/// The width a closed price gutter is drawn at, whatever the font or theme: an
+/// arrow and a pixel before its tip, so none reaches the newest candle.
+pub const CLOSED_GUTTER_PX: f32 = ARROW_BODY_PX + ARROW_TIP_PX + 1.0;
 
 /// How far in from the pane's right edge a closed gutter still takes the hand.
 pub const CLOSED_GRAB_PX: f32 = 12.0;
@@ -70,22 +71,24 @@ pub const CLOSED_GRAB_PX: f32 = 12.0;
 /// How far into a closed gutter the ruler tick of a value reaches, in pixels.
 pub(crate) const RULER_TICK_PX: f32 = 3.0;
 
-/// How far a closed gutter's arrow points into the plot, and half its height.
+/// The length of a closed gutter's arrow, its body and its tip, and half its height.
+const ARROW_BODY_PX: f32 = 5.0;
 const ARROW_TIP_PX: f32 = 4.0;
 const ARROW_HALF_PX: f32 = 6.5;
 
-/// The arrow a price stands as on a closed gutter's strip at `axis_x`: it fills
-/// the strip and points at the price's row, inside the rows of `plot`.
+/// The arrow a price stands as on a closed gutter's strip at `axis_x`: it stays
+/// inside the strip and points at the price's row, inside the rows of `plot`.
 #[must_use]
 pub fn strip_arrow(axis_x: f32, y: f32, plot: FlowRect, ink: Ink) -> ScenePrim {
     let right = axis_x + CLOSED_GUTTER_PX;
+    let body = right - ARROW_BODY_PX;
     let [over, under] = [y - ARROW_HALF_PX, y + ARROW_HALF_PX];
     let points = [
-        [axis_x - ARROW_TIP_PX, y],
-        [axis_x, over],
+        [body - ARROW_TIP_PX, y],
+        [body, over],
         [right, over],
         [right, under],
-        [axis_x, under],
+        [body, under],
     ];
     let inside = points.map(|[x, y]| [x, y.max(plot.top).min(plot.bottom)]);
     ScenePrim::Polygon(inside.to_vec(), ink)

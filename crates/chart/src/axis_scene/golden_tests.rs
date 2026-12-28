@@ -600,7 +600,7 @@ fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
         &last_price(&axis, &bar(104, 105), None, &candles, &theme, &FixedMeasure),
         &[
             "dashed 0,150 500,150 w1 #397b6f8c 4/4",
-            "polygon 496,150 500,143.5 505,143.5 505,156.5 500,156.5 #68e0c9ff",
+            "polygon 501,150 505,143.5 510,143.5 510,156.5 505,156.5 #68e0c9ff",
         ],
     );
     let level = AxisLevel {
@@ -832,6 +832,6 @@ fn a_closed_gutter_writes_the_last_price_in_the_time_row() {
         };
         assert_eq!(chip, full.prims, "and no plate on the plot");
         let tip = arrow.iter().map(|at| at[0]).fold(f32::MAX, f32::min);
-        assert_eq!(tip, 496.0, "four points into the plot");
+        assert_eq!(tip, 501.0, "clear of the plot");
     }
 }
