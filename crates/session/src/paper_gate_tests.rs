@@ -332,7 +332,7 @@ fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
         let Some(TradeRefusal::Locked(refusal)) = outcome.refusal else {
             panic!("{command:?} is the lock's to refuse");
         };
-        assert_eq!(refusal.rule, LockRule::DailyLoss, "{command:?}");
+        assert_eq!(refusal.rule.id, LockRule::DailyLoss.id(), "{command:?}");
         assert!(
             refusal.sentence.starts_with("day loss -1455"),
             "{command:?}"

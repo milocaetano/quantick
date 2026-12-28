@@ -109,7 +109,7 @@ impl Guarded {
         };
         self.doubt |= events.iter().any(lost);
         self.kind = (self.venue.account())
-            .map(|facts| Route::of_mode(facts.trade_mode))
+            .map(|facts| crate::route::of_mode(facts.trade_mode))
             .or(self.kind);
         if let Some(facts) = self.venue.account().filter(|_| !self.venue.is_idle()) {
             self.exposed.insert(AccountKey::of(facts));
@@ -501,7 +501,7 @@ impl PaperAccount {
         };
         self.venue.broker = Some(Guarded {
             reads: venue.state_reads(),
-            kind: (venue.account()).map(|facts| Route::of_mode(facts.trade_mode)),
+            kind: (venue.account()).map(|facts| crate::route::of_mode(facts.trade_mode)),
             venue,
             routed: true,
             held: false,
@@ -854,7 +854,7 @@ impl PaperAccount {
             return Route::Sim;
         }
         (self.broker().and_then(BrokerVenue::account))
-            .map(|facts| Route::of_mode(facts.trade_mode))
+            .map(|facts| crate::route::of_mode(facts.trade_mode))
             .or(self.venue.broker.as_ref().and_then(|broker| broker.kind))
             .unwrap_or(Route::Real)
     }
@@ -1104,7 +1104,7 @@ impl PaperAccount {
             return;
         };
         let facts = self.broker().and_then(BrokerVenue::account);
-        let route = facts.map_or(Route::Real, |f| Route::of_mode(f.trade_mode));
+        let route = facts.map_or(Route::Real, |f| crate::route::of_mode(f.trade_mode));
         let stamp = self.broker().and_then(TradingVenue::mark_timestamp_ms);
         if let (Some(points), Some(lock)) = (pnl_points, self.trading_lock()) {
             let asset = self.lock_at().asset;

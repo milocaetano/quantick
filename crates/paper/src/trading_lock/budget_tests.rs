@@ -94,7 +94,7 @@ fn what_the_day_has_left_sizes_each_entry_and_keeps_a_last_contract() {
         let got = handle.judge(Route::Sim, Some(&flat_entry(asked, Some(100))));
         assert_eq!(seen(&got), verdict, "{name}");
         let trimmed = match &got {
-            Verdict::Trim { to, .. } => Some(*to),
+            Answer::Trim { to, .. } => Some(*to),
             _ => None,
         };
         assert_eq!(trimmed, to.map(Decimal::from), "{name}: trimmed to");
@@ -114,8 +114,8 @@ fn a_trim_and_a_warning_say_the_size_in_the_traders_words() {
     let entry = flat_entry(2, Some(100));
     let (refuse, _seat) = day_at(LockMode::Refuse, -600, 0);
     let (warn, _warn_seat) = day_at(LockMode::Warn, -600, 0);
-    let sentence = |verdict: Verdict| match verdict {
-        Verdict::Trim { note, .. } | Verdict::Warn(note) => note.sentence,
+    let sentence = |verdict: Answer| match verdict {
+        Answer::Trim { note, .. } | Answer::Warn(note) => note.sentence,
         other => panic!("not a trim: {other:?}"),
     };
     assert_eq!(
@@ -140,7 +140,7 @@ fn a_reversal_keeps_its_closing_part_whole_and_trims_the_new_side() {
         stop_points: Some(Decimal::from(100)),
     };
     let (handle, _seat) = day_at(LockMode::Refuse, -600, 0);
-    let Verdict::Trim { to, note } = handle.judge(Route::Sim, Some(&reversal)) else {
+    let Answer::Trim { to, note } = handle.judge(Route::Sim, Some(&reversal)) else {
         panic!("a reversal over the size is trimmed");
     };
     assert_eq!(to, Decimal::from(3), "close 2, open 1");
@@ -158,7 +158,7 @@ fn a_reversal_keeps_its_closing_part_whole_and_trims_the_new_side() {
     };
     assert!(matches!(
         handle.judge(Route::Sim, Some(&crowded)),
-        Verdict::Trim { to, .. } if to == Decimal::TWO
+        Answer::Trim { to, .. } if to == Decimal::TWO
     ));
 }
 
@@ -213,7 +213,7 @@ fn a_stop_past_what_the_day_has_left_is_refused() {
         );
     }
     let (handle, _seat) = day_at(LockMode::Refuse, -880, 0);
-    let Verdict::Refuse(refusal) = handle.judge(Route::Sim, Some(&add(0, 221))) else {
+    let Answer::Refuse(refusal) = handle.judge(Route::Sim, Some(&add(0, 221))) else {
         panic!("refused");
     };
     assert_eq!(
@@ -239,7 +239,7 @@ fn the_day_flattens_once_past_the_limit_and_a_restart_keeps_it() {
         fired.ends_with("the lock is closing the position; no entries until the next session"),
         "{fired}"
     );
-    let Verdict::Refuse(standing) = handle.judge(Route::Sim, None) else {
+    let Answer::Refuse(standing) = handle.judge(Route::Sim, None) else {
         panic!("the day is locked");
     };
     assert!(

@@ -97,7 +97,7 @@ fn an_unreadable_rules_file_leaves_every_rule_off_and_says_so() {
     assert!(!last_good, "no copy was ever kept");
     assert_eq!(
         hosted.handle.judge(Route::Sim, Some(&flat_entry(9, None))),
-        Verdict::Pass,
+        Answer::Pass,
         "orders are not blocked"
     );
     hosted.save();
@@ -146,7 +146,7 @@ fn a_stored_limit_too_large_to_compute_reads_as_the_shipped_one() {
     };
     hosted.handle.record_close(win, &closed(at(1), 1, -1000));
     assert!(
-        matches!(hosted.handle.judge(win, None), Verdict::Refuse(_)),
+        matches!(hosted.handle.judge(win, None), Answer::Refuse(_)),
         "a day at the shipped limit is locked"
     );
 
@@ -242,7 +242,7 @@ fn restore_on_a_day_with_activity_still_puts_the_rules_back_today() {
         .record_close(Route::Sim, &closed(OPEN_MS, 3, -1300));
     assert_eq!(
         hosted.handle.judge(Route::Sim, Some(&flat_entry(1, None))),
-        Verdict::Pass,
+        Answer::Pass,
         "off while unreadable"
     );
     hosted
@@ -252,7 +252,7 @@ fn restore_on_a_day_with_activity_still_puts_the_rules_back_today() {
     assert_eq!(hosted.handle.report().next_rules, None, "not deferred");
     assert!(matches!(
         hosted.handle.judge(Route::Sim, Some(&flat_entry(1, None))),
-        Verdict::Refuse(_)
+        Answer::Refuse(_)
     ));
 }
 
@@ -579,10 +579,7 @@ fn a_tripped_day_the_disk_refuses_is_said_and_a_later_write_keeps_the_lock() {
             let entry = flat_entry(1, None);
             matches!(
                 hosted.handle.judge(Route::Sim, Some(&entry)),
-                Verdict::Refuse(LockRefusal {
-                    rule: LockRule::DailyLoss | LockRule::AutoFlatten,
-                    ..
-                })
+                Answer::Refuse(why) if ["daily_loss", "auto_flatten"].contains(&why.rule.id)
             )
         };
         assert!(locked(&hosted), "{again:?}: tripped");

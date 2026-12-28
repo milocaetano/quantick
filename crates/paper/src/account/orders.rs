@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 use super::unclear_close::asks_again;
 use super::{AccountEnv, Leg, PaperAccount};
 use crate::order_strategies::OrderStrategy;
-use crate::trading_lock::LockRefusal;
+use crate::trading_lock::Reason;
 
 impl PaperAccount {
     /// Rest an entry at `price`, protected by `ticket`; answers whether anything rests.
@@ -199,7 +199,7 @@ impl PaperAccount {
         &mut self,
         id: OrderId,
         bracket: Bracket,
-    ) -> Result<Vec<VenueEvent>, LockRefusal> {
+    ) -> Result<Vec<VenueEvent>, Reason> {
         let admit = self.lock_rebracket(id, &bracket)?;
         let events =
             (self.venue).act(|venue| venue.amend_bracket(BracketTarget::Order(id), bracket));
@@ -220,7 +220,7 @@ impl PaperAccount {
         &mut self,
         stop_loss: Option<Decimal>,
         take_profit: Option<Decimal>,
-    ) -> Result<Vec<VenueEvent>, LockRefusal> {
+    ) -> Result<Vec<VenueEvent>, Reason> {
         let admit = self.lock_position_stop(&Bracket::whole(stop_loss, take_profit))?;
         let events = self.dispatch(Command::SetBracket {
             stop_loss,
@@ -491,10 +491,7 @@ impl PaperAccount {
     /// bracket edit; anything else never waits (`None`). No toast on a
     /// refusal — a strategy acts on every print, and the venue's answer is
     /// its refusal.
-    fn lock_strategy(
-        &self,
-        command: &mut Command,
-    ) -> Result<Option<super::lock::Admit>, LockRefusal> {
+    fn lock_strategy(&self, command: &mut Command) -> Result<Option<super::lock::Admit>, Reason> {
         let mark = self.venue.mark_price().unwrap_or_default();
         let flat_only = matches!(
             command,

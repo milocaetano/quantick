@@ -12,7 +12,7 @@
 use rust_decimal::Decimal;
 
 use super::{
-    Entry, LockMode, LockRefusal, LockRule, LockRules, LossRule, RouteDay, Verdict, fmt, said,
+    Answer, Entry, LockMode, LockRefusal, LockRule, LockRules, LossRule, RouteDay, fmt, said,
     stop_breach,
 };
 
@@ -86,7 +86,7 @@ pub(super) fn judge_entry(
     ledger: &RouteDay,
     open: Decimal,
     entry: &Entry,
-) -> Verdict {
+) -> Answer {
     let left = remaining(rules, ledger, open);
     let mut quantity = entry.quantity;
     let mut trim = None;
@@ -105,7 +105,7 @@ pub(super) fn judge_entry(
         }
         if rules.mode == LockMode::Warn {
             let sentence = format!("would be trimmed to {} by the lock - {why}", fmt(opens));
-            return Verdict::Warn(LockRefusal { rule, sentence });
+            return Answer::Warn(LockRefusal { rule, sentence }.into());
         }
         let sentence = format!("trimmed to {} by the lock - {why}", fmt(opens));
         quantity = to;
@@ -114,7 +114,10 @@ pub(super) fn judge_entry(
     if let Some(refusal) = stop_refusal(rules, left, entry, quantity - entry.reducing) {
         return said(rules.mode, refusal);
     }
-    trim.map_or(Verdict::Pass, |note| Verdict::Trim { to: quantity, note })
+    trim.map_or(Answer::Pass, |note| Answer::Trim {
+        to: quantity,
+        note: note.into(),
+    })
 }
 
 /// The lock's word on a working entry's or the position's new stop: the stop
@@ -129,18 +132,18 @@ pub(super) fn judge_stop(
     open: Decimal,
     entry: &Entry,
     farthest: Option<Decimal>,
-) -> Verdict {
+) -> Answer {
     let left = remaining(rules, ledger, open);
     let opens = entry.quantity - entry.reducing;
     if opens <= Decimal::ZERO {
-        return Verdict::Pass;
+        return Answer::Pass;
     }
     (stop_breach(rules, entry))
         .or_else(|| match farthest {
             Some(points) => stop_budget(rules, left, entry.held, points, opens),
             None => left.map(|left| no_stop(rules, left)),
         })
-        .map_or(Verdict::Pass, |refusal| said(rules.mode, refusal))
+        .map_or(Answer::Pass, |refusal| said(rules.mode, refusal))
 }
 
 /// An edit that takes a stop off while a day limit stands.

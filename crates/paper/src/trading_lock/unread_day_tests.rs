@@ -51,7 +51,7 @@ fn lose(lock: &LockHandle, opened: i64, points: i64) {
 fn refused(lock: &LockHandle) -> bool {
     matches!(
         lock.judge(Route::Sim, Some(&flat_entry(1, Some(100)))),
-        Verdict::Refuse(_)
+        Answer::Refuse(_)
     )
 }
 
@@ -151,7 +151,7 @@ fn every_lock_of_either_day_stands_after_they_are_joined() {
     let hosted = hidden.open();
     hidden.back();
     read_again(&hosted);
-    assert!(matches!(hosted.handle.judge(sim, None), Verdict::Refuse(_)));
+    assert!(matches!(hosted.handle.judge(sim, None), Answer::Refuse(_)));
     assert!(!refused(&hosted.handle), "only the asset he locked");
 }
 
