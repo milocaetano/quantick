@@ -10,7 +10,6 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
-use crate::headless::forbidden_on;
 use crate::manifest;
 use crate::walk;
 
@@ -19,6 +18,10 @@ const REGISTERS_THEM: &str = "ui-model";
 
 /// The contract, as a manifest under `plugins/` spells its path.
 const CONTRACT: &str = "../crates/plugin-api";
+
+/// The toolkit and the runtime, as a part of a package's name: `egui-phosphor`
+/// is the toolkit too.
+const REFUSED: &[&str] = &["egui", "eframe", "tokio"];
 
 const RULE: &str = "crates/plugin-api/src/lib.rs: a plugin links this crate and no other";
 
@@ -46,7 +49,9 @@ pub(crate) fn built_in(root: &Path) -> (Vec<(String, String)>, Vec<Finding>) {
 
 /// Whether the crate `name` may name the path dependency `sibling`, a plugin.
 pub(crate) fn may_link(name: &str, sibling: &str) -> bool {
-    name == REGISTERS_THEM && sibling.starts_with("../plugins/")
+    // A folder deeper down is one `built_in` does not read.
+    let folder = sibling.strip_prefix("../plugins/");
+    name == REGISTERS_THEM && folder.is_some_and(|folder| !folder.contains('/'))
 }
 
 /// Every dependency of a built-in plugin past what it may link.
@@ -66,11 +71,11 @@ pub(crate) fn check(root: &Path) -> Vec<Finding> {
                 }
                 continue;
             }
-            if !dependency.value.contains("workspace") {
+            if !dependency.inherits() {
                 found(format!("`{key}` states a version of its own"));
             }
             let mut parts = [key, package].into_iter().flat_map(|n| n.split(['-', '_']));
-            if parts.any(|part| !forbidden_on(part).is_empty()) {
+            if parts.any(|part| REFUSED.contains(&part)) {
                 found(format!("depends on `{package}`, a toolkit or a runtime"));
             }
         }

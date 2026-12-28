@@ -2,12 +2,19 @@
 //! show, worst first, and the kill switch, quantick's own, over the first.
 use std::cmp::Reverse;
 
+use quantick_appearance::chrome_scene::LAMP_WIDTH_PX;
+use quantick_chart::toolbar_collapse::SEPARATOR_AIR_PX;
 use quantick_paper::PaperAccount;
 use quantick_paper::plugin_api::top_bar::{Facts, LOCK, Lamp, Tone, TopBar};
 use quantick_paper::route::{KillNotice, RouteTone};
 
 /// The plugins with a lamp, one line each.
 const PLUGINS: &[&dyn TopBar] = &[&quantick_trading_lock::DayLamp];
+
+/// What a lamp and its air take from the row.
+const RUN_PX: f32 = LAMP_WIDTH_PX + SEPARATOR_AIR_PX;
+/// What "+N" takes from it.
+const MORE_PX: f32 = 28.0;
 
 /// The lamps on the chart `account` trades from.
 #[must_use]
@@ -48,6 +55,26 @@ fn of(plugins: &[&dyn TopBar], facts: &Facts, kill: Option<&KillNotice>) -> Vec<
     };
     lamps.insert(0, over);
     lamps
+}
+
+/// The room the row's other groups leave: for the first lamp once it has a
+/// card, and for the count of the others. The kill switch alone folds no group:
+/// it takes free room or leaves it to the status line.
+#[must_use]
+pub fn reserved(lamps: &[Lamp]) -> f32 {
+    let first = lamps.first().is_some_and(|lamp| lamp.card.is_some());
+    let first = if first { RUN_PX } else { 0.0 };
+    first + if lamps.len() > 1 { MORE_PX } else { 0.0 }
+}
+
+/// Whether the lamp at `at` shows in `free` room; past the first, one that does
+/// not is counted.
+#[must_use]
+pub fn fits(at: usize, lamp: &Lamp, free: f32) -> bool {
+    match at {
+        0 => lamp.card.is_some() || free >= RUN_PX,
+        _ => free >= RUN_PX + MORE_PX,
+    }
 }
 
 /// `tone` on a `dark` or light window: the REAL route's red, the DEMO route's

@@ -145,7 +145,7 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
                 0.0
             };
             let lamps = &model.snapshot.lamps;
-            let signal = lamps::reserved(lamps);
+            let signal = quantick_ui_model::lamps::reserved(lamps);
             let fixed = ui.available_width() - rec_width - WINDOW_MENU_RUN_PX + W_PICKER - signal;
             let mut plan = collapse_plan(fixed - capsule::width(ui, &model.capsule), W_TRADE);
             if !plan.trade_inline {

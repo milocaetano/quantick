@@ -35,7 +35,7 @@ fn a_built_in_plugin_links_the_contract_and_general_libraries_alone() {
             Some("depends on `notes`"),
         ),
         (
-            edge("serde = \"1\""),
+            edge("serde = { version = \"1\", features = [\"workspace\"] }"),
             Some("`serde` states a version of its own"),
         ),
         (
@@ -86,4 +86,5 @@ fn only_the_crate_that_registers_plugins_may_link_one() {
     assert!(may_link("ui-model", "../plugins/notes"));
     assert!(!may_link("ui-egui", "../plugins/notes"));
     assert!(!may_link("ui-model", "../elsewhere/notes"));
+    assert!(!may_link("ui-model", "../plugins/group/notes"));
 }

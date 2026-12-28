@@ -357,3 +357,31 @@ fn two_lamps_stand_worst_first_and_a_card_sends_only_the_calls_listed() {
     assert_eq!(calls(&Notes(Tone::Calm)), ["window.open"]);
     assert_eq!(calls(&DayLamp), ["window.open", "trade.lock.lock_now"]);
 }
+
+/// The first lamp keeps its room; a second shows only in free room and is
+/// counted without it, so BUY and SELL fold no earlier for it than its count.
+#[test]
+fn a_second_lamp_takes_free_room_or_is_counted() {
+    let card = Notes(Tone::Calm).lamp(&Facts::default()).expect("a lamp");
+    let bare = Lamp {
+        card: None,
+        ..card.clone()
+    };
+    let two = [card.clone(), card.clone()];
+    let rows = [
+        reserved(&[]),
+        reserved(&[bare.clone()]),
+        reserved(&two[..1]),
+    ];
+    assert_eq!(rows, [0.0, 0.0, 206.0]);
+    assert_eq!(reserved(&two), 234.0);
+    for (at, lamp, free, shows) in [
+        (0, &card, 0.0, true),
+        (0, &bare, 205.0, false),
+        (0, &bare, 206.0, true),
+        (1, &card, 233.0, false),
+        (1, &card, 234.0, true),
+    ] {
+        assert_eq!(fits(at, lamp, free), shows, "lamp {at} in {free}");
+    }
+}

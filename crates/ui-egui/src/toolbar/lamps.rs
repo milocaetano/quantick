@@ -1,18 +1,14 @@
 //! The lamps left of the workspace buttons, and the card a click opens below
 //! one. What they say is a plugin's or the kill switch's; this file paints it.
 use eframe::egui;
-use quantick_appearance::chrome_scene::{self, LAMP_HEIGHT_PX, LAMP_WIDTH_PX};
+use quantick_appearance::chrome_scene::{self, LAMP_HEIGHT_PX};
 use quantick_chart::toolbar_collapse::SEPARATOR_AIR_PX;
 use quantick_paper::plugin_api::top_bar::{Act, Card, Lamp, Tone};
 use quantick_ui_model::chrome_toolbar::Action;
-use quantick_ui_model::lamps::rgb;
+use quantick_ui_model::lamps::{fits, rgb};
 
 use crate::scene_painter::{self, FontMeasure};
 
-/// What a lamp and its air take from the row.
-const RUN_PX: f32 = LAMP_WIDTH_PX + SEPARATOR_AIR_PX;
-/// What "+N" takes from it.
-const MORE_PX: f32 = 28.0;
 const CARD_WIDTH_PX: f32 = 420.0;
 
 /// The popup of the lamp `id`'s card, which the harness opens by this.
@@ -20,22 +16,12 @@ pub(crate) fn card_id(id: &str) -> egui::Id {
     egui::Id::unique(("lamp-card", id))
 }
 
-/// The room the row's other groups leave: for the first lamp once it has a
-/// card, and for the count of the others. The kill switch alone folds no group:
-/// it takes free room or leaves it to the status line.
-pub(super) fn reserved(lamps: &[Lamp]) -> f32 {
-    let first = lamps.first().is_some_and(|lamp| lamp.card.is_some());
-    let first = if first { RUN_PX } else { 0.0 };
-    first + if lamps.len() > 1 { MORE_PX } else { 0.0 }
-}
-
 /// Paint the first lamp, the others while there is free room, and how many
 /// had none.
 pub(super) fn draw(ui: &mut egui::Ui, lamps: &[Lamp], actions: &mut Vec<Action>) {
     let mut left_out = Vec::new();
     for (at, lamp) in lamps.iter().enumerate() {
-        let room = if at == 0 { RUN_PX } else { RUN_PX + MORE_PX };
-        if (at == 0 && lamp.card.is_some()) || ui.available_width() >= room {
+        if fits(at, lamp, ui.available_width()) {
             ui.add_space(SEPARATOR_AIR_PX);
             draw_lamp(ui, lamp, actions);
         } else if at > 0 {
