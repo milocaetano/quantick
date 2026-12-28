@@ -686,7 +686,7 @@ impl World {
     }
     fn toast(&mut self) {
         if let Sut::Account(account, _) = &mut self.sut {
-            if let Some(words) = account.take_toast() {
+            if let Some(words) = account.take_notice().map(|n| n.words) {
                 account.toast_painted(ToastKind::PressAgain, &words);
                 self.out.words.push(format!("{}: {words}", self.step));
             }
