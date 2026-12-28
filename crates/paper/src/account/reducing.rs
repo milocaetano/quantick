@@ -1,10 +1,10 @@
 //! The orders that went without a word of the trading lock because they only
 //! reduced the position, and what becomes of them once they no longer do.
 //!
-//! Contract: an order counts from when it is placed until it is gone, when it
-//! alone took off no more than was open; other orders beside it do not matter.
-//! One that went as an entry never counts, nor one moved once it would open.
-//! While the lock refuses every entry, in refuse mode:
+//! Contract: an order counts while it works when it alone took off no more than
+//! was open as it was placed or last moved. Other orders and closes on their way
+//! do not matter. One that alone would have opened went as an entry and does
+//! not count. While the lock refuses every entry, in refuse mode:
 //! - With nothing left to reduce it is cancelled, and that is said. A broker may
 //!   fill it before the cancel arrives, or refuse the cancel: that is said when
 //!   it happens, and nothing is sent to close what it opened.
@@ -89,28 +89,23 @@ pub(super) struct Reducing {
 
 impl PaperAccount {
     /// Hear one event of the venue shown. An order just placed is remembered
-    /// when it only reduces what no close on its way takes.
+    /// when it only reduces.
     pub(super) fn note_reduction(&mut self, event: &VenueEvent) {
         match event {
             VenueEvent::Placed(order) => {
-                let against = (self.venue().position()).filter(|open| open.side != order.side);
-                let left = against.map_or(Decimal::ZERO, |open| self.kept(open));
-                if !order.is_protective() && !order.flat_only && order.quantity <= left {
-                    let watched = Watched {
-                        what: self.order_words(order),
-                        ..Watched::default()
-                    };
-                    self.venue.reducing_mut().orders.insert(order.id, watched);
-                }
+                self.watch_order(order);
             }
             VenueEvent::Filled(fill) => {
                 let at = self.reads();
                 let reducing = self.venue.reducing_mut();
                 reducing.filled = true;
-                if let FillRole::Entry(id) = fill.role
-                    && let Some(watched) = reducing.orders.get(&id)
+                let FillRole::Entry(id) = fill.role else {
+                    return;
+                };
+                if let Some(done) = reducing.done.iter_mut().find(|done| done.id == id) {
+                    done.at = at;
+                } else if let Some(watched) = reducing.orders.get(&id)
                     && !watched.opened
-                    && !reducing.done.iter().any(|done| done.id == id)
                 {
                     reducing.done.push(Done {
                         id,
@@ -163,14 +158,26 @@ impl PaperAccount {
         }
     }
 
-    /// Order `id` was moved: one that would open went as an entry.
+    /// Order `id` was moved: it counts, or no more, by what it would do now.
     pub(super) fn note_repriced(&mut self, id: OrderId, events: &[VenueEvent]) {
         let moved = events.iter().find_map(|event| match event {
             VenueEvent::Updated(order) if order.id == id => Some(order),
             _ => None,
         });
-        if moved.is_some_and(|order| self.filled_whole(order) != Filled::Reduces) {
-            self.venue.reducing_mut().orders.remove(&id);
+        if let Some(order) = moved {
+            self.watch_order(order);
+        }
+    }
+
+    fn watch_order(&mut self, order: &Order) {
+        let against = (self.venue().position()).filter(|open| open.side != order.side);
+        let reduces = against.is_some_and(|open| order.quantity <= open.quantity);
+        let what = self.order_words(order);
+        let orders = &mut self.venue.reducing_mut().orders;
+        if reduces && !order.is_protective() && !order.flat_only {
+            orders.entry(order.id).or_default().what = what;
+        } else {
+            orders.remove(&order.id);
         }
     }
 
@@ -215,8 +222,8 @@ impl PaperAccount {
         }
     }
 
-    /// What there is to say of the orders that filled and opened a position while
-    /// no entries go. A broker's position may show it a read later.
+    /// What there is to say of the orders that filled and left a position on their
+    /// side while no entries go. A broker's position may show it a read later.
     fn opened(&mut self) -> Vec<String> {
         let done = std::mem::take(&mut self.venue.reducing_mut().done);
         if done.is_empty() {
@@ -239,8 +246,9 @@ impl PaperAccount {
                         watched.opened = true;
                     }
                     said.push(format!(
-                        "{} filled{late} and opened a position while no entries go - no close was sent, close it by hand",
-                        order.what
+                        "{} filled{late}, and a {} position is open while no entries go - no close was sent, close it by hand",
+                        order.what,
+                        side_word(order.side),
                     ));
                 }
             } else if reads.is_some() && !(certain && reads > order.at.map(|at| at + 1)) {

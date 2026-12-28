@@ -376,7 +376,7 @@ fn a_broker_that_fills_first_or_refuses_the_cancel_is_said_and_no_close_goes() {
             shown(&mut account, print(3, 105));
             assert_eq!(net(&account), Decimal::from(-4), "the broker was first");
             let toast = account.take_toast().unwrap_or_default();
-            let words = "order #2 (sell 4 @ 105) filled before its cancel took effect and opened a position";
+            let words = "order #2 (sell 4 @ 105) filled before its cancel took effect, and a sell position is open";
             assert!(toast.contains(words), "{toast}");
         }
         assert_eq!(account.venue().in_flight(), 0, "no close was sent");
@@ -389,7 +389,7 @@ fn a_broker_that_fills_first_or_refuses_the_cancel_is_said_and_no_close_goes() {
 fn a_reduction_beside_others_is_withdrawn_too() {
     type Act = fn(&mut PaperAccount);
     type Orders = [(i64, i64); 2];
-    let cases: [(&str, Orders, Act); 2] = [
+    let cases: [(&str, Orders, Act); 3] = [
         (
             "two targets, 1 closed, the first moved",
             [(2, 110), (2, 120)],
@@ -401,6 +401,25 @@ fn a_reduction_beside_others_is_withdrawn_too() {
             },
         ),
         ("a target and a stop by hand", [(4, 110), (4, 90)], |_| {}),
+        (
+            "moved while flat, and again over a new position",
+            [(4, 110), (4, 120)],
+            |account| {
+                let move_all = |account: &mut PaperAccount, by: i64| {
+                    for order in account.working_orders().to_vec() {
+                        let price = order.price.expect("it rests") + Decimal::from(by);
+                        account.amend_order_price(order.id, price);
+                    }
+                };
+                let _ = account.close_position();
+                shown(account, print(2, 100));
+                move_all(account, 1);
+                let again = OrderIntent::market(Side::Buy, Decimal::from(4));
+                account.try_place_intent(again).expect("the day is open");
+                shown(account, print(3, 100));
+                move_all(account, 1);
+            },
+        ),
     ];
     for (name, orders, act) in cases {
         for at_broker in [false, true] {
@@ -414,7 +433,7 @@ fn a_reduction_beside_others_is_withdrawn_too() {
             let lock = account.trading_lock().expect("one is set").clone();
             lock.lock_now(account.lock_at()).expect("a date is told");
             let _ = account.close_position();
-            shown(&mut account, print(3, 100));
+            shown(&mut account, print(4, 100));
             assert!(account.working_orders().is_empty(), "{name} {at_broker}");
         }
     }
@@ -448,7 +467,8 @@ fn a_reduction_that_opened_a_position_before_a_cancel_went_is_said_once() {
         shown(&mut account, print(2, 90));
         assert_eq!(net(&account), Decimal::from(-4), "one print took both");
         let toast = account.take_toast().unwrap_or_default();
-        let words = "order #2 (sell 4 @ 95) filled and opened a position while no entries go";
+        let words =
+            "order #2 (sell 4 @ 95) filled, and a sell position is open while no entries go";
         assert!(toast.contains(words), "broker {at_broker}: {toast}");
         shown(&mut account, print(3, 90));
         assert_eq!(account.take_toast(), None, "said once");

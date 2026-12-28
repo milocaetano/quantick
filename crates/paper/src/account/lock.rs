@@ -244,7 +244,7 @@ impl PaperAccount {
     }
 
     /// What of `open` no close on its way takes off.
-    pub(super) fn kept(&self, open: &Position) -> Decimal {
+    fn kept(&self, open: &Position) -> Decimal {
         open.quantity.saturating_sub(self.venue().closing())
     }
 
