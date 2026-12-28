@@ -301,7 +301,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
     let refused = host
         .account()
-        .try_place_intent(one.clone())
+        .try_place_intent(one)
         .expect_err("no stop");
     assert!(
         refused.sentence().contains("Range: needs a stop of"),
