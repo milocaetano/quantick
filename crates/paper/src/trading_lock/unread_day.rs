@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 
 use super::{ClockTime, LockDay, LockRules, Today, TradingLock, store};
 use crate::error::PaperError;
@@ -38,6 +39,19 @@ pub(super) enum Counted {
 /// Counted while a file did not read: the ledger's key, what, the time and
 /// local time of day told then, and the latest local time told before it.
 type Since = Vec<(String, Counted, i64, ClockTime, Option<ClockTime>)>;
+
+/// Something true of either of the day's two files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Each {
+    pub day: bool,
+    pub record: bool,
+}
+
+impl Each {
+    pub(super) const fn any(self) -> bool {
+        self.day || self.record
+    }
+}
 
 /// One of the day's two files.
 #[derive(Debug, Default)]
@@ -64,8 +78,10 @@ pub(super) struct DayFiles {
     differ: bool,
     /// The date of the day the day file gave, today's or an earlier one.
     day_read: Option<String>,
-    /// The record did.
-    record_read: bool,
+    /// The same of the record.
+    record_read: Option<String>,
+    /// Which the day in force did not get into when it was saved last.
+    pub missed: Each,
     /// The day in force while the record's is a later date's, until the
     /// first date told says which is today's.
     earlier: Option<Today>,
@@ -105,7 +121,16 @@ impl DayFiles {
 
     /// Neither gave a day, not even an earlier one's.
     pub(super) const fn none_read(&self) -> bool {
-        self.day_read.is_none() && !self.record_read
+        self.day_read.is_none() && self.record_read.is_none()
+    }
+
+    /// Which gave the day `iso`, or a later one's.
+    pub(super) fn gave(&self, iso: &str) -> Each {
+        let gave = |read: &Option<String>| read.as_deref().is_some_and(|read| read >= iso);
+        Each {
+            day: gave(&self.day_read),
+            record: gave(&self.record_read),
+        }
     }
 
     pub(super) const fn awaits(&self) -> bool {
@@ -154,7 +179,7 @@ impl DayFiles {
         self.differ || self.any_unread()
     }
 
-    fn faults(&self) -> Option<String> {
+    pub(super) fn faults(&self) -> Option<String> {
         let faults = [&self.day.fault, &self.record.fault];
         let faults: Vec<&str> = (faults.into_iter().flatten()).map(String::as_str).collect();
         (!faults.is_empty()).then(|| faults.join("; "))
@@ -304,7 +329,7 @@ impl TradingLock {
         self.files.resumed = self.day.is_some();
         let day_read = self.day.as_ref().map(|day| day.kept.session_date());
         self.files.day_read = day_read.map(str::to_owned);
-        self.files.record_read = kept.is_some();
+        self.files.record_read = kept.as_ref().map(|kept| kept.session_date().to_owned());
         for (file, error) in [(&mut self.files.day, day), (&mut self.files.record, record)] {
             file.awaited = error.is_some();
             file.fault = error.map(|error| format!("{}: {error}", file.path));
@@ -345,7 +370,7 @@ impl TradingLock {
             }
         }
         if let Some((kept, waits)) = self.files.record.take(read.record) {
-            self.files.record_read = true;
+            self.files.record_read = Some(kept.session_date().to_owned());
             let waits = waits || self.waits_on_record(kept.session_date());
             let todays = self.join(self.recorded(kept));
             self.wait |= todays && waits;

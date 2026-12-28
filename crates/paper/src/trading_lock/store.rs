@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::required::{MustAnswer, Required};
+use super::unread_day::Each;
 use super::{
     DayRead, DayRetry, LockDay, LockHandle, LockMode, LockRules, LockRulesState, TradingLock,
 };
@@ -409,8 +410,13 @@ impl HostedLock {
                 let lock = self.handle.0.borrow();
                 lock.files.holds_day() || lock.day_is_pending()
             };
-            let mut saved = if held { Ok(()) } else { self.replace_day(&day) };
-            saved = saved.and(self.replace_record());
+            let day_saved = if held { Ok(()) } else { self.replace_day(&day) };
+            let record_saved = self.replace_record();
+            self.handle.0.borrow_mut().files.missed = Each {
+                day: held || day_saved.is_err(),
+                record: !matches!(record_saved, Ok(true)),
+            };
+            let mut saved = day_saved.and(record_saved.map(drop));
             if self.handle.0.borrow().wait {
                 let session_date = day.session_date;
                 saved = saved.and(write(&self.wait, &WaitFile { session_date }).map(drop));
@@ -473,12 +479,12 @@ impl HostedLock {
     }
 
     /// Write the day's record over the saved one, as [`Self::replace_day`]
-    /// does, unless it waits.
-    fn replace_record(&self) -> Result<(), PaperError> {
+    /// does, unless it waits: whether it was written.
+    fn replace_record(&self) -> Result<bool, PaperError> {
         let (text, now_ms) = {
             let lock = self.handle.0.borrow();
             let day = lock.kept_day().filter(|_| !lock.files.holds_record());
-            let Some(day) = day else { return Ok(()) };
+            let Some(day) = day else { return Ok(false) };
             let text = day
                 .to_text()
                 .map_err(|error| not_saved(&self.record, &error))?;
@@ -488,7 +494,7 @@ impl HostedLock {
             keep_aside(&self.record, now_ms)?;
             self.record_to_keep.set(false);
         }
-        write_text(&self.record, &text)
+        write_text(&self.record, &text).map(|()| true)
     }
 
     /// Write `rules` over the saved ones; a file that did not read is kept
@@ -590,7 +596,7 @@ fn or_fault<T>(
 }
 
 /// Why a write did not land, as the lock keeps it.
-fn refusal(saved: Result<(), PaperError>) -> Option<String> {
+fn refusal<T>(saved: Result<T, PaperError>) -> Option<String> {
     saved.err().map(|error| error.to_string())
 }
 

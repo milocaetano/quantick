@@ -615,6 +615,7 @@ impl TradingLock {
         let iso = date.iso();
         if !was_dated {
             self.choose_day(&iso);
+            self.settle_files();
         }
         if (self.day.as_ref()).is_some_and(|day| *day.kept.session_date() >= *iso) {
             if !self.live.is_empty() {
@@ -985,7 +986,9 @@ impl TradingLock {
     /// Why today's earlier losses and locks may be missing.
     fn day_unread(&self) -> Option<String> {
         let lost = self.day_is_lost() || self.day.as_ref().is_some_and(|day| day.kept.lost());
-        (self.files.unread(self.day_is_pending())).or_else(|| lost.then(|| LOST_DAY.to_owned()))
+        (self.files.unread(self.day_is_pending()))
+            .or_else(|| lost.then(|| LOST_DAY.to_owned()))
+            .or_else(|| self.day_lacks_a_file().then(|| self.files.faults())?)
     }
 
     /// [`Self::set_rules`] by `actor`: an agent's set that loosens today's

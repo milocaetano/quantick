@@ -590,3 +590,6 @@ mod unread_day_tests;
 
 #[path = "required_tests.rs"]
 mod required_tests;
+
+#[path = "files_away_tests.rs"]
+mod files_away_tests;
