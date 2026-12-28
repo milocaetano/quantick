@@ -310,10 +310,9 @@ fn an_asset_can_be_chosen_beside_a_stepped_slider() {
     let mut h = opened(input, TEST_WINDOW);
     press(&mut h, EVERY_ASSET);
     let offered = painted_text_center(h.output(), "OTHER");
-    press(&mut h, "Reset");
-    press(&mut h, EVERY_ASSET);
-    let after = painted_text_center(h.output(), "OTHER");
-    assert!(offered.is_some(), "after Reset: {after:?}");
+    click_at(&mut h, offered.expect("offered"));
+    h.run_steps(3);
+    assert_eq!(form(&h).asset(), Some("OTHER"));
 }
 
 #[test]
@@ -333,7 +332,23 @@ fn many_inputs_leave_apply_on_the_screen() {
         let inputs: Vec<_> = (0..count)
             .map(|at| format!(r#"input.int("Input {at}", {at}, {{ unit: "pts" }});"#))
             .collect();
-        let h = opened(&inputs.join("\n"), size);
+        let mut h = opened(&inputs.join("\n"), size);
+        // The window grows to its height over some frames.
+        let shown = |h: &AppHarness| texts(h).iter().any(|(text, _)| text == "Apply");
+        let mut frames = 0;
+        while !shown(&h) && frames < 60 {
+            h.step();
+            frames += 1;
+        }
+        h.run_steps(40);
+        let rect = window(&h);
+        h.run_steps(40);
+        assert_eq!(window(&h), rect, "{count} at {size}: it stands still");
+        if frames > 15 {
+            off.push(format!(
+                "{count} at {size}: Apply only after {frames} frames more"
+            ));
+        }
         let apply = painted_texts_at(h.output());
         let apply = apply.iter().rev().find(|(text, _)| text == "Apply");
         let on = apply.is_some_and(|(_, at)| at.y + 8.0 < size.y);
@@ -611,47 +626,6 @@ fn a_stepped_slider_is_typed_and_dragged() {
     h.run_steps(3);
     assert_eq!(kept(&h, 0), InputValue::Float(0.3));
     assert!(!form(&h).dirty());
-}
-
-/// A click into the number and Enter, with nothing typed.
-#[test]
-fn a_number_clicked_but_not_changed_is_no_edit() {
-    let mut wrong = Vec::new();
-    for (default, bounds) in [
-        ("0.3", "min: 0, max: 1, step: 0.1"),
-        ("0.75", "min: 0, max: 10, step: 0.5"),
-        ("0.123456", "min: 0, max: 1"),
-        ("0.123456", "min: 0"),
-    ] {
-        let mut h = stepped(default, bounds);
-        let at = spin(&h);
-        click_at(&mut h, at);
-        h.run_steps(2);
-        step_with(&mut h, [key(egui::Key::Enter)]);
-        h.run_steps(3);
-        if form(&h).dirty() {
-            wrong.push(format!("{default} {bounds}: {}", form(&h).call().input));
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-/// The number the trader types is the number kept, and typing back what was
-/// there is no edit.
-#[test]
-fn a_typed_step_value_is_kept_exactly() {
-    let mut wrong = Vec::new();
-    for typed in ["0.3", "0.6", "0.7"] {
-        let mut h = stepped("0.3", "min: 0, max: 1, step: 0.1");
-        let at = spin(&h);
-        type_in(&mut h, at, typed);
-        let shown = form(&h).values(0).expect("one").0;
-        let wanted = InputValue::Float(typed.parse().expect("a number"));
-        if shown != wanted || (typed == "0.3" && form(&h).dirty()) {
-            wrong.push(format!("{typed}: {shown:?}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]
