@@ -287,11 +287,7 @@ impl AlertBook {
     pub fn drawing_alert_count(&self, target: &crate::DurableDrawingRef) -> usize {
         self.entries
             .iter()
-            .filter(|entry| {
-                entry.saved.spec.conditions.iter().any(|condition|
-            matches!(&condition.target, crate::TargetRef::Drawing(found) if found == target)
-        )
-            })
+            .filter(|entry| entry.saved.spec.uses_drawing(target))
             .count()
     }
 

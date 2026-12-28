@@ -273,6 +273,10 @@ pub struct State {
     search: String,
     newest_first: bool,
     current_asset: bool,
+    /// The list shows only the alerts on this drawing.
+    on_drawing: Option<DurableDrawingRef>,
+    /// The saved alert the pending drawing request opens instead of a new one.
+    pending_edit: Option<Box<AlertView>>,
     removal: Option<Removal>,
     error: Option<String>,
 }
@@ -307,17 +311,21 @@ impl State {
     pub fn current_asset(&self) -> bool {
         self.current_asset
     }
+    pub fn lists_one_drawing(&self) -> bool {
+        self.on_drawing.is_some()
+    }
     pub fn removal(&self) -> Option<&Removal> {
         self.removal.as_ref()
     }
-    /// The definitions the list shows, in its order: the search, then the
-    /// asset filter on the focused chart's symbol, which shows none without
-    /// a chart.
+    /// The definitions the list shows, in its order: the one drawing it is
+    /// limited to, the search, then the asset filter on the focused chart's
+    /// symbol, which shows none without a chart.
     pub fn listed(&self, mut views: Vec<AlertView>, symbol: Option<&str>) -> Vec<AlertView> {
         let needle = self.search.to_lowercase();
         views.retain(|view| {
             let market = &view.spec.market.symbol;
-            (!self.current_asset || Some(market.as_str()) == symbol)
+            (self.on_drawing.as_ref()).is_none_or(|target| view.spec.uses_drawing(target))
+                && (!self.current_asset || Some(market.as_str()) == symbol)
                 && (view.spec.name.to_lowercase().contains(&needle)
                     || market.to_lowercase().contains(&needle))
         });
@@ -334,6 +342,11 @@ pub enum Intent {
     /// locates belong to the host and are refused here.
     Apply(Box<Request>),
     OpenDrawing(Option<DurableDrawingRef>),
+    /// Open the editor on the one alert a drawing has.
+    EditOnDrawing(DurableDrawingRef, Box<AlertView>),
+    /// Open the list limited to one drawing's alerts.
+    ListDrawing(DurableDrawingRef),
+    ShowEveryDrawing,
     /// The manager's Close.
     Close,
     /// The editor window's title-bar close. The draft goes with it unless
@@ -401,6 +414,8 @@ impl crate::Model for Model {
                 | Intent::Search(_)
                 | Intent::NewestFirst(_)
                 | Intent::CurrentAsset(_)
+                | Intent::ListDrawing(_)
+                | Intent::ShowEveryDrawing
         ) {
             state.removal = None;
         }
@@ -410,12 +425,30 @@ impl crate::Model for Model {
                     settle_command(state, Err(ModelError::host(format!("{:?}", AlertError::Unavailable))));
                 } else {
                     state.open |= request.open;
+                    if request.open {
+                        state.on_drawing = None;
+                    }
                     if let Some(target) = request.drawing {
                         open_drawing(state, Some(target));
                     }
                 }
             }
             Intent::OpenDrawing(target) => open_drawing(state, target),
+            Intent::EditOnDrawing(target, view) => {
+                open_drawing(state, Some(target));
+                state.pending_edit = Some(view);
+            }
+            Intent::ListDrawing(target) => {
+                state.open = true;
+                state.draft = None;
+                state.pending_drawing = None;
+                state.error = None;
+                state.history = false;
+                state.search.clear();
+                state.current_asset = false;
+                state.on_drawing = Some(target);
+            }
+            Intent::ShowEveryDrawing => state.on_drawing = None,
             Intent::Close => state.open = false,
             Intent::CloseEditor { keep_draft: true } => state.open = false,
             Intent::CloseEditor { keep_draft: false } => {
@@ -434,9 +467,15 @@ impl crate::Model for Model {
             },
             Intent::ConsumePending(context) => {
                 if let Some(target) = state.pending_drawing.take() {
-                    match context {
-                        Some(context) => create(state, &context, target),
-                        None => state.error = Some("Open a chart before creating an alert.".into()),
+                    match (context, state.pending_edit.take()) {
+                        (Some(context), Some(view)) => {
+                            state.draft = Some(existing(view.spec, view.revision, Some(*context)));
+                            state.error = None;
+                        }
+                        (Some(context), None) => create(state, &context, target),
+                        (None, _) => {
+                            state.error = Some("Open a chart before creating an alert.".into());
+                        }
                     }
                 }
             }
@@ -536,6 +575,9 @@ impl crate::Model for Model {
             Intent::SettleCommand(outcome) => settle_command(state, outcome),
             Intent::SettleTarget(outcome) => settle_target(state, outcome),
         }
+        if !state.open {
+            state.on_drawing = None;
+        }
         Effects::default()
     }
 }
@@ -543,6 +585,7 @@ impl crate::Model for Model {
 fn open_drawing(state: &mut State, target: Option<DurableDrawingRef>) {
     state.open = true;
     state.pending_drawing = Some(target);
+    state.pending_edit = None;
 }
 
 fn settle_command(state: &mut State, outcome: Result<(), ModelError>) {

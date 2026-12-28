@@ -44,6 +44,11 @@ pub(crate) fn note(
         now,
     });
 }
+/// Add to the toast showing, keeping its Undo.
+pub(crate) fn append(surface: &mut ToastSurface, message: String, now: Instant) {
+    let now = surface.view.time(now);
+    surface.update(Intent::Append { message, now });
+}
 pub(crate) fn warn(surface: &mut ToastSurface, message: String, now: Instant) {
     let now = surface.view.time(now);
     surface.update(Intent::Warn {

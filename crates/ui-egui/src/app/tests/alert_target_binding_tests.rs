@@ -129,3 +129,29 @@ fn alert_target_binding_offers_every_straight_line() {
         assert_eq!(choice.kind, quantick_alerts::TargetKind::Line, "{tool}");
     }
 }
+
+/// Deleting a drawing that has an alert removes the alert on the next frame.
+#[test]
+fn alert_target_binding_delete_removes_the_alert() {
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let rectangle = [egui::pos2(500.0, 300.0), egui::pos2(650.0, 420.0)];
+    let (index, button) = selected_with_alert(&mut h, "rectangle", &rectangle, None);
+    click_at(&mut h, button.expect("drawing alert action"));
+    h.step();
+    let app = h.state_mut();
+    let target = app.active_tab().drawing_pane().drawings.items()[index]
+        .durable_identity
+        .clone()
+        .expect("click promoted the target");
+    let mut rule = super::alerts_native_tests::spec(app);
+    rule.conditions[0] = quantick_alerts::Predicate {
+        operator: quantick_alerts::Operator::Inside,
+        target: quantick_alerts::TargetRef::Drawing(target),
+    };
+    super::alerts_native_tests::command(app, quantick_alerts::AlertCommand::Create(rule))
+        .expect("a valid alert");
+    assert_eq!(app.drawing_pane_mut().drawings.delete_all(), 1);
+    h.run_steps(2);
+    let views = h.state().runtime.alerts.core.book.views().unwrap();
+    assert!(views.is_empty(), "{views:?}");
+}

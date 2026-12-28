@@ -50,6 +50,12 @@ pub enum Intent {
         now: i128,
         panes: Panes,
     },
+    /// A further sentence on the toast that offers Undo, which stays on
+    /// offer; a plain note when none does.
+    Append {
+        message: String,
+        now: i128,
+    },
     Tick(i128),
     Undo,
 }
@@ -97,6 +103,15 @@ impl crate::Model for Model {
                     undo: panes,
                 });
             }
+            Intent::Append { message, now } => match state.pending.as_mut() {
+                Some(pending) if !pending.undo.is_empty() => {
+                    pending.message = format!("{} {message}", pending.message).into();
+                }
+                _ => {
+                    let message = message.into();
+                    return Self::update(state, Intent::Note { message, now });
+                }
+            },
             Intent::Tick(now) => {
                 if state
                     .pending

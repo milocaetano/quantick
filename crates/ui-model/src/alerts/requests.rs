@@ -5,7 +5,7 @@
 use super::{Intent, Model, Request, State};
 use crate::error::ModelError;
 use crate::Model as _;
-use quantick_alerts::DurableDrawingRef;
+use quantick_alerts::{AlertId, AlertView, DurableDrawingRef};
 use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_workspace::drawing_identity;
 use quantick_workspace::market_settings::DrawingKey;
@@ -106,6 +106,35 @@ pub trait RequestHost {
     /// Activate the copy's tab and pane and select the drawing.
     fn select_copy(&mut self, copy: DrawingCopy);
     fn note(&mut self, message: String);
+    /// Write the panes' drawing edits, so charts sharing a deleted mark let it
+    /// go, then name every drawing any pane still holds.
+    fn held_drawings(&mut self) -> Vec<DurableDrawingRef>;
+}
+
+/// The alerts an explicit drawing delete takes with it, each at its revision:
+/// those with a condition on a drawing in `deleted` that no pane still holds.
+pub fn orphaned<H: RequestHost + ?Sized>(
+    host: &mut H,
+    alerts: &[AlertView],
+    deleted: &[DurableDrawingRef],
+) -> Vec<(AlertId, u64)> {
+    let held = host.held_drawings();
+    let gone: Vec<_> = (deleted.iter())
+        .filter(|target| !held.contains(target))
+        .collect();
+    (alerts.iter())
+        .filter(|view| gone.iter().any(|target| view.spec.uses_drawing(target)))
+        .map(|view| (view.spec.id, view.revision))
+        .collect()
+}
+
+/// What the trader is told when `count` alerts went with a delete.
+#[must_use]
+pub fn removed_note(count: usize) -> String {
+    match count {
+        1 => "1 alert removed with the drawing; Undo does not restore it.".to_owned(),
+        _ => format!("{count} alerts removed with the drawing; Undo does not restore them."),
+    }
 }
 
 /// Find `target` among the shown panes. A copy is ambiguous when a pane
@@ -169,16 +198,28 @@ pub fn apply<H: RequestHost + ?Sized>(state: &mut State, host: &mut H, mut reque
     Model::update(state, Intent::Apply(Box::new(request)));
 }
 
-/// The context bar's Create alert: open the editor on the resolved drawing,
-/// or say why the drawing cannot be a target.
+/// The context bar's alarm clock: a new alert on a drawing with none, the
+/// editor on its only one, or the list of its several; or why the drawing
+/// cannot be a target.
 pub fn open_drawing<H: RequestHost + ?Sized>(
     state: &mut State,
     host: &mut H,
     selector: DrawingSelector,
+    mut alerts: Vec<AlertView>,
 ) {
     match host.alert_resolve_target(selector) {
         Ok(target) => {
-            Model::update(state, Intent::OpenDrawing(Some(target)));
+            alerts.retain(|view| view.spec.uses_drawing(&target));
+            let intent = match alerts.len() {
+                0 => Intent::OpenDrawing(Some(target)),
+                1 => Intent::EditOnDrawing(target, Box::new(alerts.remove(0))),
+                _ => {
+                    // An open dock tab would close the list at once.
+                    host.reveal_dock();
+                    Intent::ListDrawing(target)
+                }
+            };
+            Model::update(state, intent);
         }
         Err(error) => host.note(format!("Alert target unavailable: {error:?}")),
     }
