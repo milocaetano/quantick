@@ -453,12 +453,13 @@ declare const ta: {
  *
  * **Checking one.** `script.check` asks it sample questions with its inputs at
  * their defaults: a new order, a moved order, and a stop moved away or taken
- * off, buy and sell, flat and holding; then a new order and the position's
- * moved stop with one fact not known at a time (of the timeframes, the first
- * 8). It answers what the lock said to each, and which facts stop it when they
- * are not known. A lock that throws by itself over such a fact should put its
- * `.unknown` in the message, or the check takes it for an error. The figures
- * are made up, 2 contracts in steps of 1: it shows that the lock answers, not
+ * off, buy and sell, flat and holding; a new order on a day with no close, up,
+ * down, and back up after a loss, around noon and midnight; then a new order
+ * and the position's moved stop with one fact not known at a time (of the
+ * timeframes, the first 8). It answers what the lock said to each, and which
+ * facts stop it when they are not known. A lock that throws by itself over such
+ * a fact should put its `.unknown` in the message, or the check takes it for an
+ * error. The figures are made up, 2 contracts in steps of 1: it shows that the lock answers, not
  * that its rule is right, and a line no sample reaches is not checked. A trim
  * to a part of a contract is a fault there, so take it from `ask.step` when known.
  */
@@ -500,6 +501,23 @@ type LockBar = {
   readonly gap: boolean;
 };
 
+/** One close, and how the day stood from it until the next one. */
+type DayClose = {
+  /** The local time it was counted at, written as `ask.clock` is. */
+  readonly time: string;
+  /**
+   * The latest local time told before the next close; of the last one, until
+   * now. Setting the clock back does not lower it.
+   */
+  readonly until: string;
+  /** What this close alone added, in the units of `day.result`. */
+  readonly result: Decimal;
+  /** The day's result right after it. */
+  readonly dayResult: Decimal;
+  /** What the last position closed had made by then, all its parts together. */
+  readonly positionResult: Decimal;
+};
+
 /** One order about to be sent, read-only. */
 type Ask = {
   /**
@@ -520,6 +538,11 @@ type Ask = {
   readonly last: Known<Decimal>;
   /** Market time of `last`, in epoch milliseconds. */
   readonly time: Known<number>;
+  /**
+   * The local time of day, `"HH:MM"` in the app's time zone, told by quantick:
+   * the one its own cutoff goes by. It compares as text: `ask.clock >= "12:00"`.
+   */
+  readonly clock: Known<string>;
   /** The open position; `side` is `"flat"` without one. */
   readonly position: Known<{
     readonly side: Side | "flat";
@@ -550,6 +573,13 @@ type Ask = {
     readonly lost: Decimal;
     readonly best: Decimal;
     readonly losingStreak: number;
+    /**
+     * Every close of the day, oldest first, a part of a position one too. Not
+     * known while one may be missing, or over 200. Whether the day was
+     * negative at any moment since 12:00:
+     * `closes.some((c) => c.until >= "12:00" && Number(c.dayResult) < 0)`.
+     */
+    readonly closes: Known<readonly DayClose[]>;
   }>;
   /**
    * Each timeframe named in `bars`, with exactly as many bars as asked, newest

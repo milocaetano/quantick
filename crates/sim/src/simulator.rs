@@ -5,7 +5,7 @@ use rust_decimal::Decimal;
 
 use quantick_trading::{
     Book, CancelReason, ClosedTrade, Command, EntryKind, ExitReason, Fill, FillCosts, FillRole,
-    Order, Position, TradeOrigin, VenueEvent,
+    Order, OrderId, Position, TradeOrigin, VenueEvent,
 };
 
 #[path = "simulator_commands.rs"]
@@ -54,6 +54,8 @@ pub struct Simulator {
     /// Who the entries placed from now on are for. Unrecorded until a host
     /// says: a backtest's strategy is nobody's hand, and its trades say so.
     origin: Option<TradeOrigin>,
+    /// Placed orders that may only reduce the position now, as told last.
+    pub(crate) only_reduce: Vec<OrderId>,
     /// The kill switch is latched: entries and loosened stops are refused.
     pub(crate) halted: bool,
 }
@@ -208,7 +210,7 @@ impl Simulator {
             match action {
                 QueuedAction::Entry(order) => {
                     let at = self.book.costs().slipped(order.side, price);
-                    self.fill_entry_at(&order, at, trade, &mut events);
+                    self.fill_order_at(&order, at, trade, &mut events);
                 }
                 QueuedAction::Close(reason) => {
                     if let Some(side) = self.book.position().map(|open| open.side.opposite()) {
@@ -283,7 +285,7 @@ impl Simulator {
                         reason: CancelReason::AccountOccupied,
                     });
                 }
-                Some(at) => self.fill_entry_at(&order, at, trade, &mut events),
+                Some(at) => self.fill_order_at(&order, at, trade, &mut events),
                 None => kept.push(order),
             }
         }

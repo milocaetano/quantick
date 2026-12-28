@@ -422,6 +422,10 @@ pub struct WorkingOrderView {
     /// The protective target riding this order; see `stop_loss`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_profit: Option<String>,
+    /// How much it would open the other way if it fills whole now: it went
+    /// because it only reduced, and less is open since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub would_open: Option<String>,
 }
 
 /// The open position, as a caller reads it back.
@@ -498,6 +502,9 @@ impl TradeResult {
                     quantity: order.quantity.to_string(),
                     stop_loss: order.bracket.stop_loss().map(|level| level.to_string()),
                     take_profit: order.bracket.take_profit().map(|level| level.to_string()),
+                    would_open: account
+                        .would_open(order)
+                        .map(|quantity| quantity.to_string()),
                 })
                 .collect(),
             mark_price: account.mark_price().map(|price| price.to_string()),

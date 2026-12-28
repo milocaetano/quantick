@@ -43,6 +43,8 @@ pub struct Script {
     pub flattens: u32,
     /// A flatten is counted and goes no further: the broker will refuse it.
     pub loses_flattens: bool,
+    /// A cancel is sent and goes no further.
+    pub loses_cancels: bool,
     /// Polls bring no state while set; otherwise each brings one.
     pub silent: bool,
     pub state_reads: u64,
@@ -138,6 +140,9 @@ impl TradingVenue for FakeBroker {
         self.sim.amend_bracket(target, bracket)
     }
     fn cancel(&mut self, id: OrderId) -> Vec<VenueEvent> {
+        if self.script.borrow().loses_cancels {
+            return Vec::new();
+        }
         self.sim.cancel(id)
     }
     fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {

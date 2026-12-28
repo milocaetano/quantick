@@ -442,9 +442,11 @@ fn the_facts_are_from_before_the_order_is_sent() {
         (Ok("WIN".into()), "LOCKX".into())
     );
     assert_eq!(asked.told_ms, Ok(5_000));
+    assert_eq!(asked.told_time, Ok(ClockTime::hm(9, 0)));
     let day = asked.day.expect("told");
     assert_eq!(day.session_date, "2026-12-03");
     assert_eq!(day.ledger, RouteDay::default());
+    assert_eq!(day.closes, Ok(Vec::new()), "known to have none");
 
     account.on_trade(&print(1, 100));
     assert!(rest_buy(&mut account, 90, Bracket::none()));
@@ -493,6 +495,7 @@ fn a_fact_not_known_names_its_reason() {
     let asked = only(&mut account, "no date told");
     assert_eq!(asked.day, Err(not_told()));
     assert_eq!(asked.told_ms, Err(not_told()));
+    assert_eq!(asked.told_time, Err(not_told()));
 
     type Break = fn(&mut crate::fake_broker::Script);
     let cases: [(&str, Break, Unknown, Option<Unknown>); 3] = [
@@ -548,6 +551,84 @@ fn a_saved_day_that_does_not_read_is_unread_in_the_question() {
     let asked = only(&mut account, "an unread day");
     assert_eq!(asked.day, Err(Unknown::Day(DayUnknown::Unread(why))));
     assert_eq!(asked.told_ms, Ok(0));
+}
+
+/// A list of closes that may lack one is not known, never a shorter list; what
+/// the day adds up to stays known.
+#[test]
+fn closes_that_may_be_missing_are_not_a_short_list() {
+    use crate::kept_day::RouteAsset;
+    let at = |asset: &'static str| RouteAsset {
+        route: Route::Sim,
+        asset,
+    };
+    let lost = |lock: &LockHandle, asset| {
+        let (one, price) = (Decimal::ONE, Decimal::from(100));
+        let trade = ClosedTrade::new(Side::Buy, one, price, price - one, 1, 2);
+        lock.record_close(at(asset), &trade);
+    };
+    let dir = ScratchDir::new("lock-question-closes");
+    let paths = ["trading-lock.toml", crate::trading_lock::store::DAY_FILE];
+    let [rules, day] = paths.map(|name| dir.path().join(name));
+    let open = || {
+        let hosted = crate::trading_lock::store::HostedLock::open(rules.clone(), day.clone());
+        let date = CivilDate::from_ymd(2026, 12, 3);
+        hosted.handle.tell(0, date, ClockTime::hm(9, 0));
+        hosted
+    };
+    let closes = |lock: &LockHandle| lock.asset_day(at("WIN")).expect("told").closes;
+    let count = |lock: &LockHandle| closes(lock).map(|closes| closes.len());
+
+    let hosted = open();
+    lost(&hosted.handle, "WIN");
+    hosted.save();
+    assert_eq!(count(&open().handle), Ok(1), "both files read");
+    let saved = std::fs::read(&day).expect("saved");
+    let record = dir.path().join(crate::trading_lock::store::RECORD_FILE);
+    let recorded = std::fs::read(&record).expect("saved");
+    for lost in ["gone", "damaged"] {
+        std::fs::write(&record, &recorded).expect("put back");
+        match lost {
+            "gone" => std::fs::remove_file(&day).expect("it was there"),
+            _ => std::fs::write(&day, "half a fi").expect("written over"),
+        }
+        let hosted = open();
+        let missing = Err(DayUnknown::ClosesMissing);
+        assert_eq!(
+            count(&hosted.handle),
+            missing,
+            "an older build may have added to it: {lost}"
+        );
+        if let Some(retry) = hosted.day_to_read() {
+            hosted.join_day(retry.read());
+        }
+        hosted.save();
+        let again = open();
+        assert!(!again.handle.files_fault(), "both read again: {lost}");
+        assert_eq!(
+            count(&again.handle),
+            missing,
+            "still, after a restart: {lost}"
+        );
+        let other = again.handle.asset_day(at("BTC")).expect("told");
+        assert_eq!(other.closes, Err(DayUnknown::ClosesMissing), "{lost}");
+    }
+    std::fs::write(&day, saved).expect("put back");
+    std::fs::remove_file(record).expect("saved");
+    assert_eq!(
+        count(&open().handle),
+        Err(DayUnknown::ClosesMissing),
+        "an older build's day"
+    );
+
+    let hosted = LockHandle::new(TradingLock::default());
+    hosted.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
+    lost(&hosted, "BTC");
+    assert_eq!(count(&hosted), Ok(0), "another asset's is not missing here");
+    lost(&hosted, "");
+    assert_eq!(count(&hosted), Err(DayUnknown::ClosesUnnamed));
+    let day = hosted.asset_day(at("WIN")).expect("told");
+    assert_eq!(day.ledger, RouteDay::default(), "the day stays known");
 }
 
 #[test]

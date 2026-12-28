@@ -25,7 +25,7 @@ use rust_decimal::Decimal;
 
 use super::PaperAccount;
 use crate::route::Route;
-use crate::trading_lock::{AssetDay, DayUnknown};
+use crate::trading_lock::{AssetDay, ClockTime, DayUnknown};
 
 /// Questions kept while nobody takes them; the oldest goes first.
 pub const MAX_LOCK_QUESTIONS: usize = 64;
@@ -109,6 +109,8 @@ pub struct LockQuestion {
     pub day: Result<AssetDay, Unknown>,
     /// The time the host told the trading lock last.
     pub told_ms: Result<i64, Unknown>,
+    /// The local time of day told with it.
+    pub told_time: Result<ClockTime, Unknown>,
 }
 
 /// The questions waiting for the host.
@@ -195,7 +197,8 @@ impl PaperAccount {
                     "" => Err(Unknown::NoAsset),
                     _ => Ok(day),
                 }),
-            told_ms: lock.and_then(|lock| lock.told_ms().map_err(Unknown::Day)),
+            told_ms: (lock.clone()).and_then(|lock| lock.told_ms().map_err(Unknown::Day)),
+            told_time: lock.and_then(|lock| lock.told_time().map_err(Unknown::Day)),
         }))
     }
 

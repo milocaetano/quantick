@@ -34,9 +34,9 @@ pub(super) enum Counted {
     Points(Decimal),
 }
 
-/// Counted while a file did not read: the ledger's key, what, and the time
-/// and local time of day told then.
-type Since = Vec<(String, Counted, i64, ClockTime)>;
+/// Counted while a file did not read: the ledger's key, what, the time and
+/// local time of day told then, and the latest local time told before it.
+type Since = Vec<(String, Counted, i64, ClockTime, Option<ClockTime>)>;
 
 /// One of the day's two files.
 #[derive(Debug, Default)]
@@ -55,6 +55,8 @@ pub(super) struct DayFiles {
     record: DaySource,
     /// Counted while one is awaited.
     since: Since,
+    /// The latest local time told after the last of them, while one is awaited.
+    latest: Option<ClockTime>,
     /// The day in force began with what one of them held.
     resumed: bool,
     /// They held different answers.
@@ -100,7 +102,16 @@ impl DayFiles {
     /// Keep what is counted while a file is awaited.
     pub(super) fn count(&mut self, key: String, counted: Counted, now_ms: i64, time: ClockTime) {
         if self.awaits() {
-            self.since.push((key, counted, now_ms, time));
+            let latest = self.latest.take();
+            self.since.push((key, counted, now_ms, time, latest));
+        }
+    }
+
+    /// The local time told now, kept while a file is awaited: its closes stood
+    /// until then too.
+    pub(super) fn tell(&mut self, time: ClockTime) {
+        if self.awaits() {
+            self.latest = self.latest.max(Some(time));
         }
     }
 
@@ -115,8 +126,15 @@ impl DayFiles {
             }
         }
         self.since.clear();
+        self.latest = None;
         self.resumed = false;
         self.differ = false;
+    }
+
+    /// The day file may hold closes the day in force has not: an older build
+    /// writes them there alone.
+    pub(super) const fn may_miss_closes(&self) -> bool {
+        self.day.fault.is_some()
     }
 
     pub(super) const fn fault(&self) -> bool {
@@ -279,6 +297,7 @@ impl TradingLock {
         }
         let alone = self.day.is_none();
         let todays = self.join(self.recorded(kept));
+        self.keep_doubt();
         self.changed = alone || !todays || self.files.differ;
     }
 
@@ -297,9 +316,20 @@ impl TradingLock {
         }
         if !self.files.awaits() {
             self.files.since.clear();
+            self.files.latest = None;
         }
+        self.keep_doubt();
         self.changed = true;
         self.trip_cutoff();
+    }
+
+    /// Keep with the day that a lost day file may have held more closes: a new
+    /// one takes its place, and the next start finds nothing wrong.
+    fn keep_doubt(&mut self) {
+        let lost = self.files.may_miss_closes() && !self.files.awaits_day();
+        if let Some(day) = self.day.as_mut().filter(|_| lost) {
+            day.kept.lose_closes();
+        }
     }
 
     /// The day `kept` in the record, under the rules in force on its date.
@@ -335,10 +365,16 @@ impl TradingLock {
             _ => {}
         }
         saved.rules = saved.rules.strictest(&day.rules);
-        for (key, counted, now_ms, time) in &self.files.since {
+        for (key, counted, now_ms, time, latest) in &self.files.since {
+            if let Some(latest) = latest {
+                saved.kept.tell(*latest);
+            }
             // The cutoff was judged at every tell before this.
             saved.trip_cutoff(*time, *now_ms);
-            saved.count(key, counted, *now_ms);
+            saved.count(key, counted, *now_ms, *time);
+        }
+        if let Some(latest) = self.files.latest {
+            saved.kept.tell(latest);
         }
         if self.files.resumed {
             if self.dated {

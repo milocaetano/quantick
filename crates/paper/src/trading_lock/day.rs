@@ -45,13 +45,13 @@ impl Today {
         }
     }
 
-    /// Count on the ledger `key` names at `now_ms`, and lock or pause it as
-    /// its rules say.
-    pub(super) fn count(&mut self, key: &str, counted: &Counted, now_ms: i64) {
+    /// Count on the ledger `key` names at `now_ms`, `time` in local time, and
+    /// lock or pause it as its rules say.
+    pub(super) fn count(&mut self, key: &str, counted: &Counted, now_ms: i64, time: ClockTime) {
         let rules = self.rules.for_asset(RouteAsset::asset_of(key));
         let ledger = match counted {
-            Counted::Close(trade) => self.kept.close(key, trade, now_ms),
-            Counted::Points(points) => self.kept.points(key, *points, now_ms),
+            Counted::Close(trade) => self.kept.close(key, trade, now_ms, time),
+            Counted::Points(points) => self.kept.points(key, *points, now_ms, time),
         };
         // Points without a position never start a pause.
         let pause = matches!(counted, Counted::Close(_)).then(|| pause_due(rules, ledger, now_ms));

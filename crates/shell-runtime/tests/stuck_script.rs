@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use quantick_engine::{Bar, Side};
 use quantick_indicators::javascript::{
-    AskKind, JsError, JsScript, LockAnswer, LockAsk, LockBar, LockScript, Missing, QUESTION_LIMIT,
-    TEMPLATES, ask_together,
+    AskKind, DAY_CLOSES, JsError, JsScript, LockAnswer, LockAsk, LockBar, LockClose, LockDay,
+    LockScript, Missing, QUESTION_LIMIT, TEMPLATES, ask_together,
 };
 use quantick_shell_runtime::scripts::{lock_script_runtime, script_runtime};
 use quantick_strategy::script::Script;
@@ -55,11 +55,31 @@ fn question(count: i64) -> LockAsk {
         stops: Vec::new(),
         last: Ok(known),
         time: Ok(count * 60_000),
+        clock: Err(Missing::new("not part of this test")),
         position: Ok(None),
         orders: Ok(Vec::new()),
         closing: Ok(0),
         day: Err(Missing::new("not part of this test")),
         bars: BTreeMap::from([("1m".to_owned(), Ok((0..count).map(bar).collect()))]),
+    }
+}
+
+/// A day of `count` closes, down at noon and up since.
+fn day(count: usize) -> LockDay {
+    let one = |at: usize| LockClose {
+        time: format!("{:02}:{:02}", 9 + at / 60, at % 60),
+        until: format!("{:02}:{:02}", 9 + (at + 1) / 60, (at + 1) % 60),
+        result: Decimal::new(125_375, 2),
+        day_result: Decimal::new(-125_375, 2),
+        position_result: Decimal::new(-250_625, 2),
+    };
+    LockDay {
+        date: "2026-12-28".to_owned(),
+        result: Decimal::ONE,
+        lost: Decimal::ONE,
+        best: Decimal::ONE,
+        losing_streak: 1,
+        closes: Ok((0..count).map(one).collect()),
     }
 }
 
@@ -137,11 +157,22 @@ fn measure_a_whole_question() {
                 }
             });
         }
-        for (count, bars) in [(1, 5), (4, 5), (16, 5), (1, 500), (4, 500), (16, 100)] {
+        let sizes = [
+            (1, 5, 0),
+            (16, 5, 0),
+            (1, 5, DAY_CLOSES),
+            (16, 5, DAY_CLOSES),
+        ];
+        for (count, bars, closes) in sizes.into_iter().chain([(4, 500, 0), (16, 100, 0)]) {
             let candle = include_str!("fixtures/candle_risk.js");
             let candle = candle.replace("\"1m\": 5", &format!("\"1m\": {bars}"));
+            // Every close is read, as a cutoff does.
+            let reads = "if (!ask.day.unknown && ask.day.closes.some((one) => one.until >= '24' && Number(one.dayResult) < 0)) return;\n  ";
+            let candle = candle.replacen("(ask) => {\n  ", &format!("(ask) => {{\n  {reads}"), 1);
+            assert!(candle.contains(reads));
             let mut locks: Vec<_> = (0..count).map(|_| lock(&candle)).collect();
-            let ask = question(bars);
+            let mut ask = question(bars);
+            ask.day = Ok(day(closes));
             let (mut asks, mut loads) = (Vec::new(), Vec::new());
             let from = Instant::now();
             while from.elapsed() < FOR {
@@ -160,7 +191,7 @@ fn measure_a_whole_question() {
             }
             let late = asks.iter().filter(|took| **took > QUESTION_LIMIT).count();
             println!(
-                "{count} locks, {bars} bars, {busy} busy: {late} of {} past the limit",
+                "{count} locks, {bars} bars, {closes} closes, {busy} busy: {late} of {} past the limit",
                 asks.len()
             );
             for (what, mut times) in [("question", asks), ("ready again", loads)] {

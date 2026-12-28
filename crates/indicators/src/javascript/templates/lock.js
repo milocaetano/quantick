@@ -2,6 +2,7 @@
 // `refuse`. The stop is taken to be the extreme of the last candles: their low
 // for a buy, their high for a sell. A far one allows the smallest quantity the
 // market trades, a farther one none. It looks at this order alone, not at what is held already.
+// `ask` also has the position, the other orders, the local time and the day with each of its closes.
 lock("Stop distance", { bars: { "1m": 5 } }, (ask) => {
   if (ask.kind === "position_stop" || ask.kind === "order_stop") return;
   const bars = ask.bars["1m"];

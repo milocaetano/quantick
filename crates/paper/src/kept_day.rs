@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 
 use quantick_engine::Side;
+use quantick_engine::civil::{TzOffset, civil_utc};
 use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -143,6 +144,66 @@ impl DayLock {
     }
 }
 
+/// A time of day in the display timezone, written `HH:MM`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ClockTime(u16);
+
+impl ClockTime {
+    /// `hour:minute`, both within a day.
+    #[must_use]
+    pub const fn hm(hour: u16, minute: u16) -> Self {
+        Self(hour % 24 * 60 + minute % 60)
+    }
+
+    /// The time of day `timestamp_ms` falls on in `tz`.
+    #[must_use]
+    pub fn from_ms(timestamp_ms: i64, tz: TzOffset) -> Self {
+        let (_, _, _, hour, minute, _) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
+        // Both are below 60, so the casts cannot truncate.
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Self::hm(hour as u16, minute as u16)
+    }
+
+    /// Minutes since midnight.
+    #[must_use]
+    pub const fn minutes(self) -> u16 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for ClockTime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
+    }
+}
+
+impl std::str::FromStr for ClockTime {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (hour, minute) = text.trim().split_once(':').unwrap_or_default();
+        match (hour.parse::<u16>(), minute.parse::<u16>()) {
+            (Ok(hour), Ok(minute)) if hour < 24 && minute < 60 => Ok(Self::hm(hour, minute)),
+            _ => Err(format!("'{text}' is not a time of day like 12:00")),
+        }
+    }
+}
+
+impl TryFrom<String> for ClockTime {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<ClockTime> for String {
+    fn from(time: ClockTime) -> Self {
+        time.to_string()
+    }
+}
+
 /// One close, or points no round trip carries, as the day counted it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DayClose {
@@ -151,6 +212,22 @@ pub struct DayClose {
     pub at_ms: i64,
     /// Signed, in points times contracts.
     pub points: Decimal,
+    /// `None` only in a record from before it was kept.
+    #[serde(default)]
+    pub stood: Option<Stood>,
+}
+
+/// From one close until the next, by what the day's rules went by: with the
+/// day's result after each close, enough to tell what a rule on the time of
+/// day saw, also when the clock or the time zone was changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stood {
+    /// The local time the close was counted at.
+    pub from: ClockTime,
+    /// The latest local time told before the next close.
+    pub until: ClockTime,
+    /// [`RouteDay::last_points`] after the close.
+    pub position: Decimal,
 }
 
 /// The first lock that shut a ledger for the date.
@@ -272,11 +349,20 @@ impl RouteDay {
 }
 
 impl RouteRecord {
-    fn count(&mut self, points: Decimal, now_ms: i64) {
+    /// Count `points`, of the position `of` closed or of none.
+    fn count(&mut self, points: Decimal, of: Option<&ClosedTrade>, now_ms: i64, time: ClockTime) {
         self.ledger.count_points(points);
+        if let Some(trade) = of {
+            self.ledger.count_streak(trade);
+        }
         self.closes.push(DayClose {
             at_ms: now_ms,
             points,
+            stood: Some(Stood {
+                from: time,
+                until: time,
+                position: self.ledger.last_points(),
+            }),
         });
     }
 
@@ -343,6 +429,9 @@ pub struct KeptDay {
     killed: bool,
     #[serde(default)]
     killed_ms: Option<i64>,
+    /// A file that may have held more closes, on any route, was lost.
+    #[serde(default)]
+    closes_lost: bool,
     #[serde(default)]
     routes: BTreeMap<String, RouteRecord>,
 }
@@ -379,6 +468,7 @@ impl KeptDay {
             session_date,
             killed,
             killed_ms: None,
+            closes_lost: false,
             routes: routes.collect(),
         }
     }
@@ -439,13 +529,18 @@ impl KeptDay {
         self.routes.get(&at.key()).map(|route| &route.ledger)
     }
 
-    /// Every close counted on `at`, in order; `None` while some are missing,
-    /// counted by a build that kept no list.
+    /// Every close counted on `at`, in order, each with how it stood; `None`
+    /// while some of that is missing, counted by an older build, or may be
+    /// ([`Self::lose_closes`]).
     #[must_use]
     pub fn closes(&self, at: RouteAsset<'_>) -> Option<&[DayClose]> {
         match self.routes.get(&at.key()) {
+            _ if self.closes_lost => None,
             None => Some(&[]),
-            Some(route) => (!route.partial).then_some(&route.closes),
+            Some(route) => {
+                let whole = !route.partial && route.closes.iter().all(|one| one.stood.is_some());
+                whole.then_some(&route.closes)
+            }
         }
     }
 
@@ -490,19 +585,52 @@ impl KeptDay {
         self.killed == other.killed && self.routes().eq(other.routes())
     }
 
-    /// Count a close on the ledger `key` names at `now_ms`, and answer the ledger. A
-    /// partial exit is a close too, folded into its position.
-    pub fn close(&mut self, key: &str, trade: &ClosedTrade, now_ms: i64) -> &RouteDay {
+    /// Closes may be missing on every route from here on, said also after a
+    /// restart.
+    pub const fn lose_closes(&mut self) {
+        self.closes_lost = true;
+    }
+
+    /// The local time is `time`: every ledger stands as it does until then.
+    /// Whether one did not stand that late before.
+    pub fn tell(&mut self, time: ClockTime) -> bool {
+        let mut later = false;
+        for route in self.routes.values_mut() {
+            if let Some(stood) = (route.closes.last_mut()).and_then(|last| last.stood.as_mut())
+                && stood.until < time
+            {
+                stood.until = time;
+                later = true;
+            }
+        }
+        later
+    }
+
+    /// Count a close on the ledger `key` names at `now_ms`, `time` in local
+    /// time, and answer the ledger. A partial exit is a close too, folded into
+    /// its position.
+    pub fn close(
+        &mut self,
+        key: &str,
+        trade: &ClosedTrade,
+        now_ms: i64,
+        time: ClockTime,
+    ) -> &RouteDay {
         let route = self.routes.entry(key.to_owned()).or_default();
-        route.count(trade.pnl_points, now_ms);
-        route.ledger.count_streak(trade);
+        route.count(trade.pnl_points, Some(trade), now_ms, time);
         &route.ledger
     }
 
     /// Count points no round trip carries: never the losing run.
-    pub fn points(&mut self, key: &str, points: Decimal, now_ms: i64) -> &RouteDay {
+    pub fn points(
+        &mut self,
+        key: &str,
+        points: Decimal,
+        now_ms: i64,
+        time: ClockTime,
+    ) -> &RouteDay {
         let route = self.routes.entry(key.to_owned()).or_default();
-        route.count(points, now_ms);
+        route.count(points, None, now_ms, time);
         &route.ledger
     }
 
@@ -569,6 +697,7 @@ impl KeptDay {
     /// may be worse than either. A list of closes is kept where the ledgers
     /// agree.
     pub fn strictest(&mut self, mut other: Self) {
+        self.closes_lost |= other.closes_lost;
         for key in other.routes.keys() {
             self.routes.entry(key.clone()).or_default();
         }

@@ -15,7 +15,7 @@ use crate::trading_lock::{
     ClockTime, LockHandle, LockMode, LockRules, RouteDay, TradingLock, Verdict,
 };
 
-fn print(agg_id: u64, price: i64) -> Trade {
+pub(super) fn print(agg_id: u64, price: i64) -> Trade {
     Trade {
         agg_id,
         timestamp_ms: i64::try_from(agg_id).expect("small test ids") * 1000,
@@ -25,7 +25,7 @@ fn print(agg_id: u64, price: i64) -> Trade {
     }
 }
 
-fn env(quantity: i64) -> AccountEnv {
+pub(super) fn env(quantity: i64) -> AccountEnv {
     AccountEnv {
         ruler_levels: None,
         form: TicketForm {
@@ -38,7 +38,7 @@ fn env(quantity: i64) -> AccountEnv {
 /// A SIM account marked at 100 that answers to a lock under `rules`. Its
 /// journals sit one folder down, so a broker's sibling `real-trades` stays
 /// inside `dir` too.
-fn account_under(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
+pub(super) fn account_under(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
     let lock = LockHandle::new(TradingLock::new(rules, None));
     lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
     let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
@@ -323,7 +323,7 @@ fn an_opposite_order_beside_a_close_goes_only_for_what_the_close_leaves() {
 
 /// Two parts of `size`, for a long at 100: stops at 95 and 97, and with
 /// `targets` those at 110 and 120. A short has them mirrored.
-fn held_ladder(side: Side, size: i64, targets: bool) -> Bracket {
+pub(super) fn held_ladder(side: Side, size: i64, targets: bool) -> Bracket {
     let at = |level: i64| {
         Decimal::from(if side == Side::Buy {
             level
