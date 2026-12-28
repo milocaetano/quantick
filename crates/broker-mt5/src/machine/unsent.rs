@@ -26,41 +26,40 @@ impl BrokerCore {
         });
     }
 
-    /// A press of an exit, a flatten if it `cancels`. One that sends a close or
-    /// waits takes the place of an exit that was not carried out, and so does one
-    /// with proof that nothing is open.
+    /// A close goes out, or nothing is open any more: an exit of this account and
+    /// symbol that was not carried out is over.
+    pub(super) fn exit_carried(&mut self) {
+        let login = self.view_key().map(|key| key.0);
+        let old = self.unsent.take_if(|old| {
+            let of =
+                matches!(old.kind, MismatchKind::ExitUnsent { account, .. } if account == login);
+            of && old.symbol == self.config.symbol
+        });
+        if let Some(old) = old {
+            self.recon.revision += 1;
+            // The stops a flatten took off are not back because he presses Close.
+            self.flattens |= matches!(old.kind, MismatchKind::ExitUnsent { cancels: true, .. });
+        }
+    }
+
+    /// A press of an exit, a flatten if it `cancels`. What was not carried out
+    /// before stands until this one is.
     pub(crate) fn press(
         &mut self,
         cancels: bool,
         act: impl FnOnce(&mut Self) -> Vec<VenueEvent>,
     ) -> Vec<VenueEvent> {
-        let last = |core: &Self| core.closes.last_key_value().map(|(number, _)| *number);
-        let before = last(self);
+        let before = std::mem::replace(&mut self.flattens, cancels);
         let events = act(self);
-        let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
-        if events.iter().any(refused) {
-            return events;
-        }
-        let closed = !self.may_be_open() && self.position_proven();
-        let done = last(self) > before || self.exit_waits() || closed;
-        let login = self.view_key().map(|key| key.0);
-        self.flattens = cancels;
-        if let Some(Mismatch { symbol, kind, .. }) = &mut self.unsent
-            && let MismatchKind::ExitUnsent {
-                account,
-                cancels: gone,
-                ..
-            } = kind
-            && *account == login
-            && *symbol == self.config.symbol
+        if (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_))) {
+            self.flattens = before;
+        } else if !self.may_be_open() && self.position_proven() {
+            self.exit_carried();
+        } else if let (true, Some(Mismatch { kind, .. })) = (cancels, &mut self.unsent)
+            && let MismatchKind::ExitUnsent { cancels, .. } = kind
         {
-            // The stops a flatten took off are not back because he presses Close.
-            *gone |= cancels;
-            self.flattens = *gone;
-            self.recon.revision += 1;
-            if done {
-                self.unsent = None;
-            }
+            self.recon.revision += u64::from(!*cancels);
+            *cancels = true;
         }
         events
     }
