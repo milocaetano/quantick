@@ -67,10 +67,7 @@ fn rail_pause_sends_the_desk_command() {
     let gears = painted_at(h.output(), egui_phosphor::regular::GEAR);
     click_at(&mut h, gears[0]); // The order-flow band paints its own after the dock.
     h.run_steps(2);
-    assert!(
-        painted_text_center(h.output(), "lots").is_some(),
-        "its form"
-    );
+    assert!(painted_text_center(h.output(), "lots").is_some());
 }
 
 /// The painted popup follows the real frame's speaker and TabRuntime routes.
