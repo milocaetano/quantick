@@ -155,7 +155,7 @@ fn alert_target_binding_end_to_end() {
     app.surfaces.toolrail.arm(Tool::Pointer);
     app.drawing_pane_mut().drawings.select(Some(index));
     h.run_steps(2);
-    let button = painted_text_center(h.output(), "Create alert").expect("drawing alert action");
+    let button = painted_text_center(h.output(), ALARM).expect("drawing alert action");
     click_at(&mut h, button);
     h.step();
     let app = h.state_mut();

@@ -1,7 +1,14 @@
 //! Pure drawing projections for the reusable alert observer.
 use quantick_alerts::{Geometry, Line, Point, TargetKind, Unavailable};
 
-use crate::DrawingTool;
+use crate::{DrawingTool, Px, PxRect, pos2};
+
+/// Side of the chip the alarm clock sits on, at a drawing.
+pub const MARK_CHIP_PX: f32 = 18.0;
+/// Room between the chip's centre and a grab point's, on either axis.
+const MARK_HANDLE_CLEARANCE_PX: f32 = MARK_CHIP_PX * 0.5 + crate::SELECTED_ANCHOR_RADIUS_PX + 6.0;
+/// Room between the chip and the right border of the area it sits in.
+const MARK_EDGE_GAP_PX: f32 = 6.0;
 
 /// Every alert fact a pane's drawings supply, in drawing order, borrowed.
 /// Named, not `impl Iterator`, so an object-safe observer can take it.
@@ -102,6 +109,88 @@ pub fn target_kind(tool: &str) -> Option<TargetKind> {
         Shape::Through(Anchored::Channel) => TargetKind::Channel,
         Shape::Through(Anchored::Rectangle) => TargetKind::Rectangle,
     })
+}
+
+/// Where the alarm clock sits on a drawing of `tool`: on its painted line,
+/// level or top edge, as far right as `area` and the `handles` leave room,
+/// on a whole point. `points` are its anchors on screen. `None` when nothing
+/// of it in view has that room.
+#[must_use]
+pub fn mark_point(tool: &str, points: &[Px], handles: &[Px], area: PxRect) -> Option<Px> {
+    let mut inner = area.shrink(MARK_CHIP_PX * 0.5);
+    inner.max.x -= MARK_EDGE_GAP_PX;
+    let first = *points.first()?;
+    let second = points.get(1).copied();
+    let clear = |at: Px| {
+        handles.iter().all(|handle| {
+            (handle.x - at.x).abs().max((handle.y - at.y).abs()) >= MARK_HANDLE_CLEARANCE_PX
+        })
+    };
+    let on = |from: Px, to: Px, reach: [f32; 2]| -> Option<Px> {
+        let [start, end] = visible(from, to, reach, inner)?;
+        // Walk in from the right-hand end (the upper one of an upright line).
+        let (end, start) = if (end.x, -end.y) >= (start.x, -start.y) {
+            (end, start)
+        } else {
+            (start, end)
+        };
+        let back = start - end;
+        let steps = back.length_sq().sqrt().ceil().max(1.0);
+        (0..=steps as u32)
+            .map(|step| end + back * (step as f32 / steps))
+            .map(|at| pos2(at.x.round(), at.y.round()))
+            .find(|at| clear(*at))
+    };
+    match shape(tool)? {
+        Shape::Level { left } => {
+            let back = if left { f32::NEG_INFINITY } else { 0.0 };
+            let ahead = pos2(first.x + 1.0, first.y);
+            on(first, ahead, [back, f32::INFINITY])
+        }
+        Shape::Through(Anchored::Line(reach)) => {
+            let back = if reach == Reach::Both {
+                f32::NEG_INFINITY
+            } else {
+                0.0
+            };
+            let ahead = if reach == Reach::Segment {
+                1.0
+            } else {
+                f32::INFINITY
+            };
+            on(first, second?, [back, ahead])
+        }
+        Shape::Through(Anchored::Channel) => on(first, second?, [0.0, 1.0]),
+        Shape::Through(Anchored::Rectangle) => {
+            let second = second?;
+            let (left, right) = (first.x.min(second.x), first.x.max(second.x));
+            let edge = |y: f32| on(pos2(left, y), pos2(right, y), [0.0, 1.0]);
+            edge(first.y.min(second.y)).or_else(|| edge(first.y.max(second.y)))
+        }
+    }
+}
+
+/// The part inside `area` of the line `from + t * (to - from)`, for `t` in
+/// `reach`.
+fn visible(from: Px, to: Px, reach: [f32; 2], area: PxRect) -> Option<[Px; 2]> {
+    let along = to - from;
+    let [mut low, mut high] = reach;
+    for (step, origin, min, max) in [
+        (along.x, from.x, area.left(), area.right()),
+        (along.y, from.y, area.top(), area.bottom()),
+    ] {
+        if step.abs() <= f32::EPSILON {
+            if origin < min || origin > max {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((min - origin) / step, (max - origin) / step);
+        low = low.max(a.min(b));
+        high = high.min(a.max(b));
+    }
+    (low <= high && low.is_finite() && high.is_finite())
+        .then(|| [from + along * low, from + along * high])
 }
 
 pub fn project(drawing: &crate::Drawing<DrawingTool>) -> Result<Geometry, Unavailable> {

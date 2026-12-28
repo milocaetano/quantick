@@ -10,6 +10,7 @@ fn caps(position: bool) -> Capabilities {
         position,
         draw_again: false,
         preset: false,
+        alarm: false,
     }
 }
 
