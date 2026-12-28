@@ -6,6 +6,7 @@
 //! journal byte cannot differ between the consumers that reach it; headless.
 
 pub mod account;
+pub mod broken;
 pub mod desk;
 pub mod error;
 pub mod format;

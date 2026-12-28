@@ -49,6 +49,7 @@
 //! tab's account the same handle, so a route's day is one ledger whichever tab
 //! traded it.
 
+use crate::broken;
 use crate::error::PaperError;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -620,7 +621,13 @@ impl TradingLock {
             if !self.live.is_empty() {
                 self.adopt_while_quiet();
             }
-            self.trip_cutoff();
+            if broken::is("native trips only at a close") {
+                if let Some(day) = &mut self.day {
+                    day.kept.tell(time);
+                }
+            } else {
+                self.trip_cutoff();
+            }
             self.files.tell(time);
             return;
         }
@@ -658,7 +665,9 @@ impl TradingLock {
         day.count(&key, &counted, self.now_ms, self.time);
         self.files.count(key, counted, self.now_ms, self.time);
         self.changed = true;
-        self.trip_cutoff();
+        if !broken::is("native trips only as time is told") {
+            self.trip_cutoff();
+        }
     }
 
     /// Keep the cutoff on every route whose day it holds now.
@@ -666,6 +675,9 @@ impl TradingLock {
         if let Some(day) = &mut self.day {
             // With the rule, so that the closes tell a script what it went by.
             self.stood_later |= day.kept.tell(self.time);
+            if self.replay && broken::is("native no cutoff on a recording") {
+                return;
+            }
             self.changed |= day.trip_cutoff(self.time, self.now_ms);
         }
     }
@@ -746,6 +758,11 @@ impl TradingLock {
         ) else {
             return Answer::Pass;
         };
+        if broken::is("native stops are judged too")
+            && let Some(refusal) = day.and_then(|day| day.breach(at, rules, self.now_ms))
+        {
+            return Answer::Refuse(refusal.into());
+        }
         let empty = RouteDay::default();
         let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
         budget::judge_stop(rules, ledger, self.open_points(at) - own, entry, farthest)

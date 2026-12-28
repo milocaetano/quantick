@@ -6,6 +6,7 @@ use rust_decimal::Decimal;
 
 use super::unread_day::Counted;
 use super::{ClockTime, LockDay, LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
+use crate::broken;
 use crate::kept_day::{DayLock, KeptDay, MANUAL_SENTENCE, RouteAsset, RouteDay};
 
 const MINUTE_MS: i64 = 60_000;
@@ -119,15 +120,26 @@ fn pause_due(rules: &LockRules, ledger: &RouteDay, now_ms: i64) -> Option<i64> {
 /// condition holds on `ledger` and it did not trip before.
 fn cutoff(rules: &LockRules, ledger: &RouteDay, time: ClockTime) -> Option<String> {
     let cutoff = &rules.cutoff;
-    if !cutoff.enabled || ledger.cutoff.is_some() || time < cutoff.at {
+    if !cutoff.enabled
+        || ledger.cutoff.is_some()
+        || time < cutoff.at
+        || (time == cutoff.at && broken::is("native later than, not from"))
+    {
         return None;
     }
     let last = ledger.last_points();
     let mut why = Vec::new();
-    if cutoff.when_day_negative && ledger.net_points < Decimal::ZERO {
+    if cutoff.when_day_negative
+        && (ledger.net_points < Decimal::ZERO
+            || (ledger.net_points.is_zero() && broken::is("native a day at zero is down")))
+        && !broken::is("native no day condition")
+    {
         why.push(format!("the day is at {} pts", fmt(ledger.net_points)));
     }
-    if cutoff.when_last_trade_lost && last < Decimal::ZERO {
+    if cutoff.when_last_trade_lost
+        && last < Decimal::ZERO
+        && !broken::is("native no last-position condition")
+    {
         why.push(format!("the last position lost {} pts", fmt(-last)));
     }
     (!why.is_empty()).then(|| {
@@ -184,7 +196,10 @@ impl RouteDay {
                 sentence: sentence.clone(),
             });
         }
-        if let Some(sentence) = &self.cutoff {
+        let lifted = self.net_points >= Decimal::ZERO
+            && self.last_points() >= Decimal::ZERO
+            && broken::is("native lifted by a gain");
+        if let Some(sentence) = self.cutoff.as_ref().filter(|_| !lifted) {
             return Some(LockRefusal {
                 rule: LockRule::Cutoff,
                 sentence: sentence.clone(),

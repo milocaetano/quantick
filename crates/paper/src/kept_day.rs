@@ -278,7 +278,8 @@ impl RouteDay {
     fn count_streak(&mut self, trade: &ClosedTrade) {
         let long = trade.side == Side::Buy;
         let same = (self.last.as_ref())
-            .is_some_and(|last| last.opened_ms == trade.opened_ms && last.long == long);
+            .is_some_and(|last| last.opened_ms == trade.opened_ms && last.long == long)
+            && !crate::broken::is("both the last part, not the position");
         if !same {
             self.last = Some(PositionMark {
                 opened_ms: trade.opened_ms,
@@ -459,7 +460,10 @@ impl KeptDay {
     /// one, nor since when it is locked.
     #[must_use]
     pub fn resume(session_date: String, routes: BTreeMap<String, RouteDay>, killed: bool) -> Self {
-        let routes = routes.into_iter().map(|(key, ledger)| {
+        let routes = routes.into_iter().map(|(key, mut ledger)| {
+            if crate::broken::is("native forgets the cutoff at a restart") {
+                ledger.cutoff = None;
+            }
             let partial = ledger != RouteDay::default();
             let record = RouteRecord {
                 partial,
@@ -501,7 +505,13 @@ impl KeptDay {
                 record.version
             )));
         }
-        Ok(record.day)
+        let mut day = record.day;
+        if crate::broken::is("native forgets the cutoff at a restart") {
+            for route in day.routes.values_mut() {
+                route.ledger.cutoff = None;
+            }
+        }
+        Ok(day)
     }
 
     /// The day's record: all of it, what the older file has no place for too.
@@ -622,6 +632,7 @@ impl KeptDay {
         for route in self.routes.values_mut() {
             if let Some(stood) = (route.closes.last_mut()).and_then(|last| last.stood.as_mut())
                 && stood.until < time
+                && !crate::broken::is("both a close does not know how long it stood")
             {
                 stood.until = time;
                 later = true;

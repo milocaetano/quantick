@@ -29,6 +29,9 @@ use super::lock_calls_tests::Host;
 use super::lock_count_tests::healthy;
 use super::*;
 
+#[path = "tester.rs"]
+mod tester;
+
 const FILE_NAME: &str = "cutoff.js";
 const CUTOFF: &str = r#"
 lock("Cutoff", {}, (ask) => {
@@ -136,7 +139,7 @@ impl App {
             for (call, input) in [
                 (
                     "script.save",
-                    json!({ "name": FILE_NAME, "source": CUTOFF, "role": "lock" }),
+                    json!({ "name": FILE_NAME, "source": tester::source(), "role": "lock" }),
                 ),
                 ("trade.lock.script.watch", json!({ "script": FILE_NAME })),
                 (
@@ -722,14 +725,17 @@ impl App {
 /// [`an_exit_left_resting_opens_a_position_only_under_the_script`].
 #[test]
 fn random_days_are_the_same_order_by_order() {
+    random_days(0x2545_F491_4F6C_DD1D, 24);
+}
+
+fn random_days(mut seed: u64, rounds: i32) {
     let _healthy = healthy();
-    let mut seed = 0x2545_F491_4F6C_DD1D_u64;
     let mut pick = |most: i64| {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         i64::try_from(seed >> 33).expect("31 bits") % most
     };
     let (mut refused, mut went, mut exits) = (0, 0, 0);
-    for round in 0..24 {
+    for round in 0..rounds {
         let start = pick(24 * 60);
         let from = (start + pick(240)) % (24 * 60) * MINUTE;
         let setting = Setting {

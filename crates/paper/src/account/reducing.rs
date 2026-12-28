@@ -371,6 +371,7 @@ impl PaperAccount {
     /// answer to go by though it should be on.
     fn refuses_entries(&self) -> bool {
         match self.lock_standing() {
+            Answer::Refuse(_) if crate::broken::is("native leaves exits resting") => false,
             Answer::Refuse(why) => self.lock_mode() == LockMode::Refuse || why.rule == NO_ANSWER,
             _ => false,
         }
