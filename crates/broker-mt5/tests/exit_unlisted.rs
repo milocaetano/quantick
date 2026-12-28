@@ -259,6 +259,33 @@ fn after_a_wrong_first_list_a_real_close_leaves_no_flatten_waiting() {
     }
 }
 
+/// A Close waits for an order on its way, which takes the position off. One
+/// opened at the terminal since is not its own, listed or not.
+#[test]
+fn a_waiting_close_takes_no_position_opened_later() {
+    let mut desk = Desk::new(false);
+    let sell = OrderIntent::market(Side::Sell, dec(2));
+    let events = desk.venue.submit(sell);
+    desk.said.extend(events);
+    let asked = desk.bridge.take_sent();
+    let id = asked[0]["id"].as_str().unwrap();
+    desk.bridge.push(&reply(id, 10009, "done", 900));
+    desk.poll();
+    let events = desk.venue.close(CloseAmount::All);
+    desk.said.extend(events);
+    desk.answer();
+    assert!(desk.venue.exit_waits() && desk.closes.is_empty());
+    let sold = deal(910, 900, 77, "sell", "out", "expert", 2, 124_000);
+    let bought = deal(911, 88, 88, "buy", "in", "client", 2, 124_000);
+    desk.read(&long(0).deal(sold).deal(bought).closed(900, "filled"));
+    desk.read(&long(0));
+    desk.read(&holding(88, 2));
+    desk.read(&holding(88, 2));
+    assert!(desk.closes.is_empty(), "{:?}", desk.closed());
+    assert!(!desk.venue.exit_waits());
+    assert_eq!(desk.told(&VenueNotice::ExitDropped), 1);
+}
+
 /// The bridge found no position, as it turned meanwhile. Pressed again before
 /// the next read, the flatten is still for the one he saw.
 #[test]

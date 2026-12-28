@@ -43,6 +43,16 @@ impl Unlisted {
     }
 }
 
+/// What may be open at a press.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Reach {
+    /// Bought positive.
+    least: Decimal,
+    most: Decimal,
+    /// The position open then: 0 if none was, `None` if not known.
+    ticket: Option<u64>,
+}
+
 /// The last close of an exit, until the bridge answers it.
 #[derive(Debug)]
 pub(super) struct LastClose {
@@ -58,16 +68,26 @@ impl BrokerCore {
 
     /// The least and the most that may be open, bought positive, by what is
     /// known at a press and still on its way.
-    pub(super) fn reach(&self) -> (Decimal, Decimal) {
+    pub(super) fn reach(&self) -> Reach {
         let (shown, dealt) = (self.shown_net(), self.recon.proof.net());
         let shown = (self.book.position()).map_or(dealt, |_| shown);
-        self.unsettled().fold(
+        let (least, most) = self.unsettled().fold(
             (shown.min(dealt), shown.max(dealt)),
             |(least, most), sent| match sent.side {
                 Side::Buy => (least, most.saturating_add(sent.left)),
                 Side::Sell => (least.saturating_sub(sent.left), most),
             },
-        )
+        );
+        let ticket = if dealt.is_zero() {
+            Some(0)
+        } else {
+            self.recon.proof.ticket()
+        };
+        Reach {
+            least,
+            most,
+            ticket,
+        }
     }
 
     /// What to say of an exit that waits for a position not listed.
@@ -88,12 +108,19 @@ impl BrokerCore {
 
     /// What a press with these limits is for, not listed: it takes no position
     /// opened later. `None` if what the deals leave open was not there then.
-    fn known_at_press(&self, (least, most): (Decimal, Decimal)) -> Option<Unlisted> {
+    fn known_at_press(&self, reach: Reach) -> Option<Unlisted> {
         let net = self.recon.proof.net();
-        let kept = net.min(most).max(least);
+        let kept = net.min(reach.most).max(reach.least);
+        let ticket = self.recon.proof.ticket();
+        let other = matches!((reach.ticket, ticket), (Some(then), Some(now)) if then != now);
+        let order = ticket.and_then(|ticket| self.ids.order(ticket));
+        if other && !order.is_some_and(|id| self.ids.sent.contains(&id)) {
+            // Opened since, by no order sent here.
+            return None;
+        }
         let short = net.is_sign_negative();
         (!kept.is_zero() && kept.is_sign_negative() == short).then(|| Unlisted {
-            ticket: self.recon.proof.ticket(),
+            ticket,
             side: if short { Side::Sell } else { Side::Buy },
             left: kept.abs(),
         })

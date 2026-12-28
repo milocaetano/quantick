@@ -23,7 +23,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::unlisted::Unlisted;
+use super::unlisted::{Reach, Unlisted};
 use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted, unclear};
 use crate::wire::{DealLine, KILL_HALTED, OrderLine, Reply, Request};
 
@@ -59,8 +59,7 @@ pub(super) struct WaitingExit {
     pub(super) unclear: bool,
     /// Pressed over unclear closes: their share is not this exit's to send.
     pub(super) over: Option<unclear::Over>,
-    /// What may have been open at the press ([`BrokerCore::reach`]).
-    pub(super) reach: (Decimal, Decimal),
+    pub(super) reach: Reach,
     /// The position, once it was not listed. See [`super::unlisted`].
     pub(super) unlisted: Option<Unlisted>,
     pub(super) unlisted_reads: u8,
@@ -74,7 +73,7 @@ impl WaitingExit {
         (self.doubt, self.quiet_at, self.seen) = (false, None, now);
     }
 
-    pub(super) fn pressed_at(now: Option<i64>, sent: Decimal, reach: (Decimal, Decimal)) -> Self {
+    pub(super) fn pressed_at(now: Option<i64>, sent: Decimal, reach: Reach) -> Self {
         Self {
             reach,
             pressed: now,
