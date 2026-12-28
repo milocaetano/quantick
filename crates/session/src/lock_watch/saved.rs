@@ -49,7 +49,7 @@ pub enum WatchRefusal {
     NotWatched(String),
     #[error(transparent)]
     Input(#[from] InputRefusal),
-    #[error("no chart traded {asset} since the start; {known}. Open one first")]
+    #[error("no chart traded \"{asset}\" since the start; {known}. Open one first")]
     Asset { asset: String, known: String },
     #[error("no session date is told yet - an agent's loosening waits for one")]
     NoDate,
@@ -169,6 +169,7 @@ impl WatchedLocks {
                 source: LOST_TEXT.to_owned(),
                 names: Vec::new(),
                 inputs: Vec::new(),
+                unset: Vec::new(),
                 counts: true,
                 assets: Default::default(),
             });
@@ -497,6 +498,7 @@ fn saved(lock: &WatchedLock) -> SavedLock {
         source: lock.source.to_string(),
         names: Vec::new(),
         inputs: Vec::new(),
+        unset: Vec::new(),
         counts: lock.counts,
         assets: Default::default(),
     };

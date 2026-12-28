@@ -38,8 +38,9 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::order_locks::{AskedEntry, Became, LooserStop};
+use super::order_locks::{AskedEntry, Became, LooserStop, SCRIPT_LOCK};
 use super::{AccountEnv, LockQuestion, PaperAccount, QuestionKind, RiskRefusal};
+use crate::plugin_api::notices::{Level, Message};
 use crate::route::Route;
 use crate::trading_lock::{
     Answer, Entry, LockHandle, LockMarks, LockMode, LockSeat, MarkBasis, MarkDisplay, Reason,
@@ -57,6 +58,9 @@ pub const STRATEGY_STOP_LOCKED: &str =
 /// Why Reverse is off: it is sized on the position shown, which an order or a
 /// close still on its way is about to change.
 pub const REVERSE_WAITS: &str = "an order is still on its way - wait until it is answered, then press Reverse; Close and Flatten work now";
+
+/// The most words of lock scripts kept for the strip; the oldest goes first.
+pub(super) const MAX_LOCK_WORDS: usize = 8;
 
 /// Why an entry never reached the venue: the risk per trade, the trading
 /// lock, or a reverse pressed while something was on its way.
@@ -89,6 +93,8 @@ pub(super) struct Admit {
     pub quantity: Decimal,
     /// A trim to say, or a warn-mode breach.
     pub(super) note: Option<Reason>,
+    /// `note` holds a warning, and not only a trim.
+    pub(super) warns: bool,
     /// The contracts trimmed off the order.
     pub(super) cut: Decimal,
     /// What a script lock would be asked, while the account records it.
@@ -102,6 +108,7 @@ impl Admit {
         Self {
             quantity,
             note: None,
+            warns: false,
             cut: Decimal::ZERO,
             question: None,
             order: None,
@@ -752,10 +759,46 @@ impl PaperAccount {
         }
     }
 
-    /// Post the lock's refusal as the toast, in the route's word.
+    /// Say the lock's refusal: a lock script's on the chart's strip, the trading
+    /// lock's as the toast, in the route's word.
     pub(super) fn say_lock_refusal(&mut self, refusal: &Reason) {
-        let word = self.route_kind().word();
-        self.set_toast(format!("{word}: {}", refusal.sentence));
+        self.strip_refusal(refusal);
+        self.toast_refusal(&EntryRefusal::Lock(refusal.clone()));
+    }
+
+    /// Post `refusal` as the toast, in the route's word, unless a lock script's:
+    /// the chart's strip says that one ([`Self::take_lock_words`]).
+    pub fn toast_refusal(&mut self, refusal: &EntryRefusal) {
+        if !matches!(refusal, EntryRefusal::Lock(reason) if reason.rule == SCRIPT_LOCK) {
+            let word = self.route_kind().word();
+            self.set_toast(format!("{word}: {}", refusal.sentence()));
+        }
+    }
+
+    /// Say a lock script's `refusal` on the strip of the chart whose order it
+    /// was, also of an order whose caller reads the answer itself.
+    pub(super) fn strip_refusal(&mut self, refusal: &Reason) {
+        if refusal.rule == SCRIPT_LOCK {
+            self.say_on_strip(refusal, Level::Block);
+        }
+    }
+
+    fn say_on_strip(&mut self, reason: &Reason, level: Level) {
+        let words = &mut self.outbox.lock_words;
+        if words.len() == MAX_LOCK_WORDS {
+            words.remove(0);
+        }
+        words.push(Message {
+            from: reason.rule.name,
+            text: reason.sentence.clone(),
+            level,
+        });
+    }
+
+    /// What the lock scripts said of this account's orders since the last take,
+    /// oldest first.
+    pub fn take_lock_words(&mut self) -> Vec<Message> {
+        std::mem::take(&mut self.outbox.lock_words)
     }
 
     /// Post a trim or a warn-mode breach after the order went, over its fill
@@ -769,8 +812,23 @@ impl PaperAccount {
             self.queue_lock_question(question);
         }
         if let Some(note) = &admit.note {
-            let word = self.route_kind().word();
             let trimmed = !admit.cut.is_zero();
+            if note.rule == SCRIPT_LOCK {
+                // Rejected, nothing went: its reason is the toast.
+                let rejected = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
+                if !events.iter().any(rejected) {
+                    self.say_on_strip(
+                        note,
+                        if admit.warns {
+                            Level::Warn
+                        } else {
+                            Level::Info
+                        },
+                    );
+                }
+                return;
+            }
+            let word = self.route_kind().word();
             let lead = if trimmed { "" } else { "lock warning - " };
             self.set_toast(format!("{word}: {lead}{}", note.sentence));
         }
@@ -840,6 +898,7 @@ fn gate(quantity: Decimal, verdict: Answer) -> LockGate {
         }),
         Answer::Warn(warning) => Ok(Admit {
             note: Some(warning),
+            warns: true,
             ..Admit::whole(quantity)
         }),
         Answer::Refuse(refusal) => Err(refusal),

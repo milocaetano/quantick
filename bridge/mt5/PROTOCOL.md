@@ -2,7 +2,8 @@
 
 Newline-delimited JSON (NDJSON, UTF-8) over a local TCP socket. The **bridge
 dials out** (MQL5 sockets are client-only); the quantick feed listens
-(default `127.0.0.1:9100`). One connection = one session.
+(default `127.0.0.1:9100`, loopback only: any other address is refused). One
+connection = one session.
 
 Almost everything travels bridge → feed: the terminal volunteers ticks, book
 images, candles and heartbeats, and the feed only listens. The one exception is

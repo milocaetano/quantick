@@ -1114,6 +1114,21 @@ fn a_lock_that_does_not_load_says_why() {
             "key must be 1 to 40 letters",
         ),
         (
+            "lock('x', {}, () => {}); input.int('n', 1, { key: null });",
+            "JS_THROWN",
+            "key must be 1 to 40 letters",
+        ),
+        (
+            "lock('x', {}, () => {}); input.int('a', 1); input.color('c', '#ff0000', { key: 'a' });",
+            "JS_THROWN",
+            "two inputs share the key a",
+        ),
+        (
+            "indicator('x'); input.bool('b', true, { key: 'a' });",
+            "JS_THROWN",
+            "`key` is not an option; it takes none here",
+        ),
+        (
             "lock('x', {}, () => {}); input.int('n', 1, { key: 'a' }); input.int('m', 1, { key: 'a' });",
             "JS_THROWN",
             "two inputs share the key a",

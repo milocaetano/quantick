@@ -1,5 +1,5 @@
 //! The form of a lock script's inputs over the watched locks: the rows that open
-//! it, the frame's refresh and what its Apply sends as the trader's hand.
+//! it and the frame's refresh.
 //!
 //! Contract: the form is `ui-model`'s and the values the session's; what is here
 //! keeps the two in step, so `ui-egui` only paints.
@@ -10,7 +10,6 @@ use quantick_session::lock_watch::saved::WatchedLocks;
 use quantick_session::tab_shell::TabShell;
 use quantick_ui_model::lock_inputs_form::{LockInputsForm, LockRow, rows as listed};
 
-use crate::hand_calls::Hand;
 use crate::workspace_owners::WorkspaceOwners;
 
 /// The open form's family.
@@ -40,27 +39,10 @@ pub fn rows<H: Lend<LockForms> + ?Sized>(host: &mut H) -> Vec<LockRow> {
     listed(host.lend().locks)
 }
 
-/// The open form as its lock is now, taken for one frame: [`settle`] puts it
-/// back. One whose lock is gone is closed.
+/// The open form as its lock is now, taken for one frame:
+/// `hand_calls::settle_lock_inputs` puts it back. One whose lock is gone is closed.
 pub fn shown<H: Lend<LockForms> + ?Sized>(host: &mut H) -> Option<LockInputsForm> {
     let LockForm { locks, open } = host.lend();
     let mut form = open.take()?;
     form.refresh(locks).then_some(form)
-}
-
-/// Send what `form` holds when `apply` was pressed, and keep it for the next
-/// frame while it is `open`.
-pub fn settle<H: Hand + Lend<LockForms> + ?Sized>(
-    host: &mut H,
-    mut form: LockInputsForm,
-    open: bool,
-    apply: bool,
-) {
-    if apply {
-        let refused = host.invoke(form.call()).err();
-        form.answered(refused.map(|refused| refused.message));
-    }
-    if open {
-        *host.lend().open = Some(form);
-    }
 }

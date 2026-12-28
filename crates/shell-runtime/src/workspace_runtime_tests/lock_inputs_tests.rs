@@ -10,8 +10,8 @@ use serde_json::json;
 
 use super::lock_calls_tests::Host;
 use super::*;
-use crate::hand_calls::{Hand, HandResult};
-use crate::lock_inputs::{LockForm, LockForms, rows, settle, shown};
+use crate::hand_calls::{Hand, HandResult, settle_lock_inputs as settle};
+use crate::lock_inputs::{LockForm, LockForms, rows, shown};
 
 impl Hand for Host {
     fn invoke(&mut self, call: Invoke) -> HandResult {
