@@ -136,6 +136,7 @@ mod layout_label_tests;
 mod layout_readability_tests;
 mod live_trade_tests;
 mod lock_after_outage_tests;
+mod lock_form_independent_tests;
 mod market_switch_tests;
 mod market_windows_tests;
 mod menu_bar_tests;
