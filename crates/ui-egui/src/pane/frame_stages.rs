@@ -39,7 +39,7 @@ use super::render_registry::{
     CandlePass, FlowPass, FootprintPass, IndicatorPanePass, OverlayPass, RenderRegistry, StripPass,
 };
 
-/// Whether `QUANTICK_FOOTPRINT_DEBUG=1` asks the footprint legend for its own
+/// Whether `QUANTICK_FOOTPRINT_DEBUG=1` asks the read of the footprint for its own
 /// inputs (scenario harness only; a shipping build never does).
 fn footprint_debug() -> bool {
     #[cfg(any(feature = "harness", test))]
@@ -457,7 +457,6 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
         let history = frame.history_rect;
         let layer = LayerFrame {
             chart_rect: flow_rect(history),
-            legend_inset: crate::layout_strip::label_width(frame.painter, chrome),
             scale: &frame.scale,
             footprints: state.bar_footprints(),
             first_state_slot: frame.prefix.len(),
@@ -478,7 +477,6 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             // the row on air twice over.
             half: self.dress.content_half,
             candle_width: frame.cw,
-            side_inferred: chrome.side_inferred,
             depth_visible,
             pixels_per_point: frame.painter.ctx().pixels_per_point(),
             // Field access, not `ChartPane::footprint_config`: the method

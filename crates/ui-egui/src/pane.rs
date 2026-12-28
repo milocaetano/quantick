@@ -19,7 +19,6 @@ mod context_menu;
 mod draw_chart;
 mod draw_frame;
 mod flow_drawing;
-mod frame;
 mod frame_layout;
 pub(crate) mod frame_stages;
 pub(crate) mod gesture_input;
@@ -38,8 +37,8 @@ mod quick_range;
 /// Every sub-struct of a pane is `Pane*`, without exception: prefixing only
 /// where the bare noun clashes is how one ends up beside a `PaneFrame`.
 pub use context_menu::PaneContextMenu;
-pub use frame::PaneFrame;
 pub use quantick_stores::footprint_presentation::PaneFootprint;
+pub use quantick_ui_model::pane_frame::PaneFrame;
 
 /// The canvas split and the shared-mark contract keep their public paths
 /// here: the tab, the layouts and the control plane name them as `pane::`.

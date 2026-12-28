@@ -340,7 +340,7 @@ fn the_view_button_keeps_its_press_with_shift_down_and_under_an_armed_ticket() {
     use quantick_chart::pane_header::HeaderControl;
     use quantick_orderflow::LaneView;
     let view_button = |app: &QuantickApp| {
-        let controls = &app.active_tab().flow_pane.frame.header_controls;
+        let controls = &app.active_tab().flow_pane.header_controls;
         let side = HeaderControl::Side(quantick_orderflow::LaneSide::Tape);
         let painted = controls.iter().find(|(control, _)| *control == side);
         painted.expect("the header painted it").1.center()

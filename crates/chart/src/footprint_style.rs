@@ -136,7 +136,7 @@ impl FootprintStyle {
             Self::Auto => {
                 "let the zoom choose: cluster up close, sell|buy below that, \
                  the profile once digits stop fitting. One wheel walks the \
-                 whole ladder, and the legend always names what it landed on"
+                 whole ladder"
             }
         }
     }

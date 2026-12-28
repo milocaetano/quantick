@@ -375,11 +375,19 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
         "text \"09:30\" 60,311 Centre ChartAxis@10 TextMuted*1",
     ];
     let start = |x| Some(BookStart { x, from_ms: 7_000 });
-    for (theme, ppp, expected, book) in [
-        (dark(), 1.0, dark_strip, None),
-        (light(), 1.25, light_strip, None),
-        (dark(), 1.0, named, start(340.0)),
-        (dark(), 1.0, dark_strip, start(205.0)),
+    // Past the layout button: the label under it goes, the book's time moves.
+    let beside_button: &[&str] = &[
+        "segment 0,300 500,300 w1 #1b202ba6",
+        "segment 10,300 10,306 w1 TextMuted*1",
+        "text \"book from 00:00:07\" 126,311 Centre ChartAxis@10 TextMuted*1",
+        "text \"10:30\" 340,311 Centre ChartAxis@10 TextMuted*1",
+    ];
+    for (theme, ppp, expected, book, free_from) in [
+        (dark(), 1.0, dark_strip, None, 0.0),
+        (light(), 1.25, light_strip, None, 0.0),
+        (dark(), 1.0, named, start(340.0), 0.0),
+        (dark(), 1.0, dark_strip, start(205.0), 0.0),
+        (dark(), 1.0, beside_button, start(10.0), 81.0),
     ] {
         let prims = time_strip(
             &TimeStrip {
@@ -391,6 +399,7 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
                 candles_right: 380.0,
                 book,
                 tz: quantick_engine::civil::TzOffset::new(0),
+                free_from,
             },
             &theme,
             &FixedMeasure,
@@ -412,6 +421,7 @@ fn lane_axis_centres_the_window_pins_the_warning_and_clips_to_its_strip() {
         window_ms: 60_000,
         tape_age: Some(quantick_orderflow::TapeAge::Behind(90_000)),
         clock: None,
+        free_from: 0.0,
     };
     let layer = lane_axis(&lagging, &dark(), &FixedMeasure);
     assert_eq!(layer.clip, Some(strip));
@@ -419,6 +429,14 @@ fn lane_axis_centres_the_window_pins_the_warning_and_clips_to_its_strip() {
     assert_golden(
         &layer.prims,
         &["text \"no print for 1 min 30 s\" 388,306 TopLeft ChartAxis@10 Warn*1"],
+    );
+    let beside_button = LaneAxis {
+        free_from: 420.0,
+        ..lagging
+    };
+    assert_golden(
+        &lane_axis(&beside_button, &dark(), &FixedMeasure).prims,
+        &["text \"no print for 1 min 30 s\" 420,306 TopLeft ChartAxis@10 Warn*1"],
     );
     let wide = FlowRect { left: 0.0, ..strip };
     let geometry = TapeHorizontalGeometry {
@@ -437,6 +455,7 @@ fn lane_axis_centres_the_window_pins_the_warning_and_clips_to_its_strip() {
             quantick_engine::civil::TzOffset::new(-180),
             geometry,
         )),
+        free_from: 0.0,
     };
     assert_golden(
         &lane_axis(&clocked, &light(), &FixedMeasure).prims,

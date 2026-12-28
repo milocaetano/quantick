@@ -55,7 +55,7 @@ fn stand(pane: &ChartPane, chart: egui::Rect, side: LaneSide) -> RailStand {
 /// while following live.
 pub(super) fn live_chip(pane: &ChartPane, history_strip: egui::Rect) -> Option<egui::Rect> {
     let away = !pane.model.viewport.follows_live();
-    away.then(|| live_chip_rect(pane.frame.time_text(history_strip)).egui())
+    away.then(|| live_chip_rect(pane.frame.time_text(flow_rect(history_strip))).egui())
 }
 
 /// The tape's own jump-to-live chip at the live end of its time strip, the
@@ -63,7 +63,7 @@ pub(super) fn live_chip(pane: &ChartPane, history_strip: egui::Rect) -> Option<e
 /// tape, or without a lane strip. Its click is the tape's double click.
 pub(super) fn tape_live_chip(pane: &ChartPane) -> Option<egui::Rect> {
     let strip = held_tape_strip(pane)?;
-    Some(live_chip_rect(pane.frame.time_text(strip)).egui())
+    Some(live_chip_rect(pane.frame.time_text(flow_rect(strip))).egui())
 }
 
 /// The tape's time strip, while its jump-to-live chip stands in it.

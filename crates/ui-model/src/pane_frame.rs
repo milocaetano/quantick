@@ -7,22 +7,22 @@
 //! it a second time is how two answers start to disagree.
 //!
 //! So the draw publishes what it measured here and everything else reads it.
-//! Grouped rather than spread across [`super::ChartPane`] because they share
+//! Grouped rather than spread across the window's `ChartPane` because they share
 //! one lifetime — written by one pass, read until the next — and one meaning:
 //! every field is *where something was last frame*, never what it should be.
 //! The `last_` prefix each of them used to carry is this struct's name now.
 
-use eframe::egui;
 use quantick_chart::axis_scene::LastPrice;
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::price_tag::RowChip;
+use quantick_drawings::gesture::{Band, Bands};
 
-use crate::bands::Bands;
+use crate::layout_button::Foot;
 
 /// The geometry the last draw published. See the module docs.
 ///
-/// Not `Debug` or `Clone`, for the same reason [`super::ChartPane`] is
+/// Not `Debug` or `Clone`, for the same reason the window's `ChartPane` is
 /// neither: a pane is a place, not a value, and the bands it last painted
 /// hold no cheaper copy than the draw that produced them.
 pub struct PaneFrame {
@@ -50,9 +50,6 @@ pub struct PaneFrame {
     /// Whether the last draw stood on the canvas: a floating chart has no
     /// layout strip, nor has one that is not drawn.
     pub docked: bool,
-    /// The controls the pane's header line and capsules painted last, for the
-    /// scene.
-    pub header_controls: crate::pane_header::PaintedControls,
     /// The capsules painted last frame, one per chart side: a press on one never
     /// moves focus, and the status badge stands below the one at the right end.
     pub capsules: [Option<PixelRect>; 2],
@@ -70,19 +67,21 @@ pub struct PaneFrame {
     pub lane_time_strip: Option<PixelRect>,
     /// The newest close as this frame shows it; `None` with its layer off.
     pub last_price: Option<LastPrice>,
+    /// How much of the time row the layout button takes at its left end, set as it is drawn.
+    pub button_px: f32,
     /// The automatic tape window at the last draw — the recent bars' typical
     /// duration. Only the menu reads it, and only to state what "follows the
     /// bars" currently amounts to; the drawing itself is handed the resolved
     /// window, never this.
-    pub(super) lane_reference_ms: Option<i64>,
+    pub lane_reference_ms: Option<i64>,
     /// Last frame's auto-fit price range, for pixel↔price maths in the input
     /// handler (which runs before the draw computes it).
     pub auto_range: Option<(f64, f64)>,
     /// Last frame's flip reference: the span the price gutter's expanding
-    /// drag counts [`FLIP_SPAN_FACTOR`](crate::price_view::FLIP_SPAN_FACTOR)
+    /// drag counts [`FLIP_SPAN_FACTOR`](quantick_chart::price_view::FLIP_SPAN_FACTOR)
     /// of before the chart turns over — the visible bars' fit, never
     /// narrower than [`Self::auto_range`]'s.
-    pub(super) flip_span: Option<f64>,
+    pub flip_span: Option<f64>,
     /// Last frame's chart height. See [`Self::auto_range`].
     pub chart_height: f32,
     /// Last frame's chart top. See [`Self::auto_range`].
@@ -90,25 +89,57 @@ pub struct PaneFrame {
     /// The chart pane from the last frame (excludes axes and the live lane),
     /// for inspector placement and manager centring.
     pub chart_area: Option<PixelRect>,
-    /// The bands the last [`super::ChartPane::draw_chart`] painted, kept for
-    /// the passes that run outside it: the tab's shared-drawing projection and
-    /// the inspector's "which band is this on". Reused every frame rather than
-    /// rebuilt, so the draw pass allocates no container.
-    pub(super) bands: Bands,
+    /// The bands the last draw painted, kept for the passes that run outside it:
+    /// the tab's shared-drawing projection and the inspector's "which band is
+    /// this on". Reused every frame rather than rebuilt, so the draw pass
+    /// allocates no container.
+    pub bands: Bands,
     /// The raw canvas area the last frame split into chart, panes and gutters.
     /// Kept so a caller that needs a band it does not otherwise see — the pane
     /// axis tests aiming a drag at a pane's own gutter — asks `plot_split` for
     /// it rather than re-deriving the layout and drifting from it.
     pub plot_area: Option<PixelRect>,
     /// Where the last draw put the picked trade's marks: a click on one keeps the pick.
-    pub(super) picked_trade: Option<[[f32; 2]; 2]>,
+    pub picked_trade: Option<[[f32; 2]; 2]>,
 }
 
 impl PaneFrame {
-    /// What the last price leaves of a `strip` of the time row to its other marks.
-    pub(super) fn time_text(&self, strip: egui::Rect) -> FlowRect {
-        let chip = self.last_price.as_ref().and_then(|last| last.chip.as_ref());
-        RowChip::beside(chip, crate::scene_painter::flow_rect(strip))
+    /// What the layout button and the last price leave of a `strip` of the time row to its
+    /// other marks.
+    #[must_use]
+    pub fn time_text(&self, strip: FlowRect) -> FlowRect {
+        RowChip::beside(self.price_chip(), self.past_button(strip))
+    }
+
+    fn price_chip(&self) -> Option<&RowChip> {
+        self.last_price.as_ref()?.chip.as_ref()
+    }
+
+    /// `strip`, a part of the time row, from where the layout button ends.
+    #[must_use]
+    pub fn past_button(&self, strip: FlowRect) -> FlowRect {
+        let free = (self.area).map_or(strip.left, |area| area.left + self.button_px);
+        FlowRect {
+            left: free.clamp(strip.left, strip.right.max(strip.left)),
+            ..strip
+        }
+    }
+
+    /// What the layout button is placed by, once the pane was drawn.
+    #[must_use]
+    pub fn foot(&self) -> Option<Foot> {
+        let (time, pane) = (self.time_strip?, self.area?);
+        let row = FlowRect {
+            left: time.left,
+            top: time.top,
+            right: time.right,
+            bottom: time.bottom,
+        };
+        Some(Foot {
+            pane,
+            time,
+            free_to: RowChip::beside(self.price_chip(), row).right,
+        })
     }
 }
 
@@ -126,12 +157,12 @@ impl Default for PaneFrame {
             area: None,
             side_row: None,
             docked: false,
-            header_controls: Default::default(),
             capsules: [None; 2],
             price_gutter: None,
             time_strip: None,
             lane_time_strip: None,
             last_price: None,
+            button_px: 0.0,
             lane_reference_ms: None,
             auto_range: None,
             flip_span: None,
@@ -147,8 +178,7 @@ impl Default for PaneFrame {
 
 impl PaneFrame {
     /// Discard a pane's last draw when the canvas leaves only its rail visible.
-    pub(crate) fn clear_hidden(&mut self) {
-        self.header_controls.clear();
+    pub fn clear_hidden(&mut self) {
         self.lane_divider_x = None;
         self.candles_right = None;
         self.indicator_legend = None;
@@ -159,6 +189,7 @@ impl PaneFrame {
         self.price_gutter = None;
         self.time_strip = None;
         self.lane_time_strip = None;
+        self.last_price = None;
         self.lane_reference_ms = None;
         self.auto_range = None;
         self.chart_height = 1.0;
@@ -169,7 +200,8 @@ impl PaneFrame {
     }
 
     /// Immutable geometry from the last completed paint, never a fresh carve.
-    pub(crate) fn cached_bands(&self) -> &[crate::bands::Band] {
+    #[must_use]
+    pub fn cached_bands(&self) -> &[Band] {
         &self.bands
     }
 }

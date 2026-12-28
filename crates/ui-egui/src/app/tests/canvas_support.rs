@@ -158,7 +158,7 @@ pub(super) fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
         .map(|control| control.rect)
 }
 
-/// The layout label or the open strip of `side`'s pane, as the scene lists it.
+/// The layout button or the open strip of `side`'s pane, as the scene lists it.
 pub(super) fn layout_foot(h: &AppHarness, side: PaneSide) -> crate::toolbar::DrawnControl {
     let tab = h.state().active_tab();
     let id = format!("layout_strip.{}", tab.pane(side).id);

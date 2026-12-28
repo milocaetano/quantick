@@ -1,9 +1,11 @@
-use super::*;
+//! What the pane answers of its last projected and painted executions.
+use super::pane_on;
+use quantick_chart::state::ChartState;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Side, Trade};
 #[test]
 fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
-    let mut owner = OrderflowView::new("A");
+    let mut owner = pane_on("A");
     owner.config.live_lane.native_tape = true;
     owner.config.live_lane.tape_only = false;
     owner.config.volume_dots.enabled = true;
@@ -46,7 +48,7 @@ fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
 #[test]
 fn viewport_readback_uses_last_painted_frame_and_rejects_a_changed_look_or_source() {
     use std::sync::Arc;
-    let mut owner = OrderflowView::new("BTCUSDT");
+    let mut owner = pane_on("BTCUSDT");
     owner.config.live_lane.native_tape = true;
     owner.config.volume_dots.enabled = true;
     owner.config.show_aggressions = true;

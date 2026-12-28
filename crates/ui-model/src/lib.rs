@@ -25,6 +25,7 @@ pub mod lamps;
 pub mod late_effects;
 #[cfg(any(feature = "harness", test))]
 pub mod launch_scenario;
+pub mod layout_button;
 pub mod layout_ops;
 pub mod layout_picker;
 pub mod layout_strip;
@@ -34,6 +35,7 @@ pub mod lock_strip;
 pub mod manage_workspaces;
 pub mod number_field;
 pub mod pane;
+pub mod pane_frame;
 pub mod pane_menu;
 pub mod pane_menu_apply;
 pub mod pane_menu_scene;
