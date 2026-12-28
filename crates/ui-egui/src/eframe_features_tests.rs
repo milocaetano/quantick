@@ -22,7 +22,7 @@ fn eframe_keeps_the_clipboard_and_link_features() {
 
 /// egui 0.37 moved the NotoEmoji and emoji-icon fallback fonts behind its
 /// `monochrome_emoji_fonts` feature. 0.29 drew these from them: the strategy
-/// badge's `⚡` and the route sheet's marks. The footprint note writes `·` and `×`.
+/// badge's `⚡` and the route sheet's marks. Labels write `·` and `×`.
 #[test]
 fn the_installed_fonts_still_draw_the_emoji_the_app_writes() {
     use crate::panel_test_support::TestPass as _;

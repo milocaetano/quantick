@@ -384,7 +384,6 @@ fn header_rect(
 ) -> egui::Rect {
     app.active_tab()
         .flow_pane
-        .frame
         .header_controls
         .iter()
         .find_map(|(painted, rect)| (*painted == control).then_some(*rect))

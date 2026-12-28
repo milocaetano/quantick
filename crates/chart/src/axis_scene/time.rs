@@ -6,7 +6,7 @@ use crate::constants::TIME_LABEL_FONT_PX;
 use crate::flow_geometry::FlowRect;
 use crate::flow_scene::uncovered::BookStart;
 use crate::indicator_scene::SceneLayer;
-use crate::price_tag::{TAG_PAD_X_PX, TimeChip, time_claimed};
+use crate::price_tag::{TimeChip, time_claimed};
 use crate::style::ChartStyle;
 use crate::time_marks::{
     TimeMark, fmt_time,
@@ -55,7 +55,7 @@ const BOOK_TICK_PX: f32 = 6.0;
 
 /// The strip's top rule and its labels, centred on their marks, and the time
 /// the book starts under its line. A label that would share pixels with that
-/// time, a chip or the layout button is left out, the time only for the pointer's.
+/// time, a chip or the layout button is left out, the time only for a chip.
 pub fn time_strip(
     strip: &TimeStrip<'_>,
     theme: &ResolvedTheme,
@@ -76,17 +76,13 @@ pub fn time_strip(
     let book = strip.book.and_then(|start| {
         let words = format!("book from {}", fmt_time(start.from_ms, strip.tz));
         let width = measure.measure(&words, FontRole::ChartAxis, LANE_AXIS_FONT_PX)[0];
-        // It slides clear of what stands in the row, and yields to the pointer's chip.
-        let last = strip.chips[1].map_or(area.right, |chip| {
-            chip.centre - chip.width / 2.0 - TAG_PAD_X_PX
-        });
-        let right = strip.candles_right.min(area.right).min(last);
+        let right = strip.candles_right.min(area.right);
         let left = area.left.max(strip.free_from);
         let (first, last) = (left + width / 2.0, right - width / 2.0);
         let centre = start.x.min(last).max(first);
         let chip = TimeChip { centre, width };
-        // Already clear of the last price: asked of touching edges, rounding would answer.
-        let fits = first <= last && !time_claimed(strip.chips[0], centre, width);
+        let claimed = |chip: &Option<TimeChip>| time_claimed(*chip, centre, width);
+        let fits = first <= last && !strip.chips.iter().any(claimed);
         fits.then_some((start.x, words, chip))
     });
     if let Some((x, words, chip)) = &book {

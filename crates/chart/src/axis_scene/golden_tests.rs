@@ -408,59 +408,6 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
     }
 }
 
-/// Beside a closed axis the last price stands in the row for good: the time the book
-/// starts slides clear of it and yields only to the pointer's chip.
-#[test]
-fn the_books_start_is_named_beside_the_last_prices_chip() {
-    let start = Some(BookStart {
-        x: 490.0,
-        from_ms: 7_000,
-    });
-    let chip = |centre| {
-        Some(TimeChip {
-            centre,
-            width: 40.0,
-        })
-    };
-    let strip = |pointer, last| {
-        let strip = TimeStrip {
-            strip: FlowRect {
-                left: 0.0,
-                top: 300.0,
-                right: 500.0,
-                bottom: 322.0,
-            },
-            marks: &[],
-            chips: [pointer, last],
-            style: &ChartStyle::default(),
-            pixels_per_point: 1.0,
-            candles_right: 500.0,
-            book: start,
-            tz: quantick_engine::civil::TzOffset::new(0),
-            free_from: 0.0,
-        };
-        time_strip(&strip, &dark(), &FixedMeasure)
-    };
-    // Slid until the two touch, whatever the chip's edge rounds to.
-    for tenth in 0..200 {
-        let last = chip(460.0 + tenth as f32 * 0.1);
-        assert_eq!(strip(None, last).len(), 3, "{last:?}");
-    }
-    for (pointer, named) in [(None, true), (chip(420.0), false)] {
-        let mut lines = vec!["segment 0,300 500,300 w1 #1b202ba6"];
-        lines.extend(
-            named
-                .then_some([
-                    "segment 490,300 490,306 w1 TextMuted*1",
-                    "text \"book from 00:00:07\" 412,311 Centre ChartAxis@10 TextMuted*1",
-                ])
-                .into_iter()
-                .flatten(),
-        );
-        assert_golden(&strip(pointer, chip(480.0)), &lines);
-    }
-}
-
 #[test]
 fn lane_axis_centres_the_window_pins_the_warning_and_clips_to_its_strip() {
     let strip = FlowRect {
@@ -482,6 +429,14 @@ fn lane_axis_centres_the_window_pins_the_warning_and_clips_to_its_strip() {
     assert_golden(
         &layer.prims,
         &["text \"no print for 1 min 30 s\" 388,306 TopLeft ChartAxis@10 Warn*1"],
+    );
+    let beside_button = LaneAxis {
+        free_from: 420.0,
+        ..lagging
+    };
+    assert_golden(
+        &lane_axis(&beside_button, &dark(), &FixedMeasure).prims,
+        &["text \"no print for 1 min 30 s\" 420,306 TopLeft ChartAxis@10 Warn*1"],
     );
     let wide = FlowRect { left: 0.0, ..strip };
     let geometry = TapeHorizontalGeometry {

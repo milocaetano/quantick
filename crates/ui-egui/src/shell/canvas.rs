@@ -396,7 +396,7 @@ fn draw_flow_header(
             ui: Some(&mut child),
         },
     );
-    pane.frame.header_controls = chrome
+    pane.header_controls = chrome
         .surfaces
         .pane_header
         .scoped(pane.id)
@@ -508,7 +508,7 @@ fn draw_time_header(
         return;
     };
     let spec = &mut pane.core.spec;
-    pane.frame.header_controls.clear();
+    pane.header_controls.clear();
     let indicators = crate::time_header::draw(ui, strip, pane.core.id, reserve_px, |ui| {
         crate::pane_header::bars_control(ui, header, pane.core.id, spec, bar_inputs, rebuilding)
     });

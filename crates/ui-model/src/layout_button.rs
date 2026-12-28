@@ -40,12 +40,12 @@ pub struct Foot {
 /// The layout button of one chart.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutButton {
-    /// `[left, top, right, bottom]`, all of it pressed.
-    pub rect: [f32; 4],
+    /// All of it pressed.
+    pub rect: PixelRect,
     /// The name as it fits, `None` where only the icon does.
     pub name: Option<String>,
-    /// The warning mark's plate.
-    pub mark: Option<[f32; 4]>,
+    /// The warning mark's plate, `None` too where the live chip needs its room.
+    pub mark: Option<PixelRect>,
     scale: f32,
 }
 
@@ -90,41 +90,36 @@ impl LayoutButton {
         let name = name.flatten();
         let named = (name.as_deref()).map_or(0.0, |text| ((width(text) + around) * scale).ceil());
         let right = left + cell + named;
-        let points = |at: [f32; 4]| at.map(|edge| edge / scale);
+        let plate = |left: f32, right: f32| PixelRect {
+            left: left / scale,
+            top: top / scale,
+            right: right / scale,
+            bottom: bottom / scale,
+        };
         let after = right + px(GAP_PX);
-        let mark = [after, top, after + bottom - top, bottom];
+        let mark = plate(after, after + bottom - top);
+        let clear = time.width() < 1.0 || mark.right + live <= foot.free_to;
         Self {
-            rect: points([left, top, right, bottom]),
+            rect: plate(left, right),
             name,
-            mark: marked.then(|| points(mark)),
+            mark: (marked && clear).then_some(mark),
             scale,
-        }
-    }
-
-    /// Where a press is the button's.
-    #[must_use]
-    pub fn pressed(&self) -> PixelRect {
-        let [left, top, right, bottom] = self.rect;
-        PixelRect {
-            left,
-            top,
-            right,
-            bottom,
         }
     }
 
     /// The button and its mark in one rectangle.
     #[must_use]
-    pub fn bounds(&self) -> [f32; 4] {
-        let [left, top, right, bottom] = self.rect;
-        let right = self.mark.map_or(right, |mark| mark[2]);
-        [left, top, right, bottom]
+    pub fn bounds(&self) -> PixelRect {
+        PixelRect {
+            right: self.mark.map_or(self.rect.right, |mark| mark.right),
+            ..self.rect
+        }
     }
 
     /// How much of the row it takes from the left edge of `pane`.
     #[must_use]
     pub fn takes(&self, pane: PixelRect) -> f32 {
-        self.bounds()[2] + GAP_PX - pane.left
+        self.bounds().right + GAP_PX - pane.left
     }
 
     /// What the pointer reads on it: `hint`, under the whole name where it is cut.
@@ -142,14 +137,16 @@ impl LayoutButton {
     /// `lit`, pressed or its strip open.
     #[must_use]
     pub fn prims(&self, hovered: bool, lit: bool, icon: &str) -> Vec<ScenePrim> {
-        let at = self.rect.map(|edge| (edge * self.scale).round());
+        let at = self.pixels(self.rect);
         let edge = if hovered {
             hover_edge(self.scale)
         } else {
             (1.0, Token::TextMuted)
         };
         let (mut prims, ink) = plate(at, Some(edge), lit, self.scale);
-        let [left, top, _, bottom] = self.rect;
+        let PixelRect {
+            left, top, bottom, ..
+        } = self.rect;
         let y = f32::midpoint(top, bottom);
         let cell = even((PLATE_WIDTH_PX * self.scale).round(), at[3] - at[1]) / self.scale;
         prims.push(glyph([left + cell / 2.0, y], icon, ink));
@@ -172,14 +169,17 @@ impl LayoutButton {
         let Some(mark) = self.mark else {
             return Vec::new();
         };
-        let at = mark.map(|edge| (edge * self.scale).round());
-        let (mut prims, _) = plate(at, None, false, self.scale);
+        let (mut prims, _) = plate(self.pixels(mark), None, false, self.scale);
         let middle = [
-            f32::midpoint(mark[0], mark[2]),
-            f32::midpoint(mark[1], mark[3]),
+            f32::midpoint(mark.left, mark.right),
+            f32::midpoint(mark.top, mark.bottom),
         ];
         prims.push(glyph(middle, icon, Token::Amber));
         prims
+    }
+
+    fn pixels(&self, at: PixelRect) -> [f32; 4] {
+        [at.left, at.top, at.right, at.bottom].map(|edge| (edge * self.scale).round())
     }
 }
 

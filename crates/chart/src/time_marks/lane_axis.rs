@@ -80,11 +80,13 @@ impl LaneAxisLayout {
     }
 
     /// The same strip while its left end is taken up to `free_from`: the clock
-    /// keeps off it, and a window caption it would cover yields.
+    /// keeps off it, a window caption it would cover yields, and the warning starts
+    /// past it, its end cut where it does not fit.
     #[must_use]
     pub fn past(mut self, free_from: f32) -> Self {
         if free_from > self.left {
             self.window_x = self.window_x.filter(|x| *x >= free_from);
+            self.warning_x = self.warning_x.map(|x| x.max(free_from));
             self.labelled.push((self.left, free_from - self.gap));
         }
         self

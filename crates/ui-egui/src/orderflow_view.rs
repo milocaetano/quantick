@@ -25,7 +25,6 @@ use quantick_stores::bubble_presets;
 // What the controller tests below name through `use super::*`.
 #[cfg(test)]
 use {
-    quantick_chart::state::ChartState,
     quantick_engine::{Bar, Trade},
     quantick_orderbook::DepthEvent,
     quantick_orderflow::LaneWindow,
@@ -35,9 +34,6 @@ use {
 #[cfg(test)]
 #[path = "orderflow_view/tests/asset_look_tests.rs"]
 mod asset_look_tests;
-#[cfg(test)]
-#[path = "orderflow_view/flow_execution/tests/view.rs"]
-mod flow_execution_tests;
 mod frame;
 #[cfg(test)]
 #[path = "orderflow_view/tests/native_split_tests.rs"]

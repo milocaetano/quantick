@@ -76,7 +76,7 @@ fn pane_strip_actions(
             .iter()
             .map(|(s, ..)| (s.at, s.rect, s.active))
             .collect(),
-        buttons: feet.iter().map(|(s, b, ..)| (s.at, b.pressed())).collect(),
+        buttons: feet.iter().map(|(s, b, ..)| (s.at, b.rect)).collect(),
         axes: axes.flatten().collect(),
         pointer: input.pointer.latest_pos().map(Into::into),
         press: input.pointer.press_origin().map(Into::into),

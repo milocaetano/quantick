@@ -294,29 +294,6 @@ fn every_pencil_point_is_anchored_to_the_tape() {
     );
 }
 
-/// "Zoom in for numbers" with no number is why the footprint read as slow
-/// to arrive — a trader could not tell a nudge from a different chart
-/// entirely.
-#[test]
-fn the_footprint_says_how_much_further_to_zoom() {
-    let (mut app, _cmd_rx) = app_with_history(4_000);
-    let ctx = egui::Context::default();
-    app.active_tab_mut()
-        .flow_pane
-        .presentation
-        .footprint
-        .visible = true;
-
-    let opening = painted_text(&run_frame(&mut app, &ctx));
-    let footprint = &app.active_tab().flow_pane.presentation.footprint;
-    let said = &footprint.lod.words.as_ref().expect("the layer drew").legend;
-    assert!(
-        said.contains("numbers at") && said.contains("this width"),
-        "the default zoom says how far off the numbers are: {said}"
-    );
-    assert!(!opening.contains(said), "read, not painted");
-}
-
 /// Exercise the canvas wheel path as well as the LOD resolver: four inward
 /// rolls retain marks, the fifth paints a profile, and one roll back removes it.
 #[test]

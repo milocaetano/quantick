@@ -664,7 +664,7 @@ impl ChartPane {
             axis_x: gutter.left(),
             scale: &frame.scale,
         };
-        let past = |strip| flow_rect(self.frame.past_button(strip));
+        let past = |strip| self.frame.past_button(flow_rect(strip));
         let row = past(frame.areas.time_strip.with_max_x(gutter.right()));
         // A jump-to-live chip keeps its room: the tape's, or the candles' own.
         let away = !self.tape_modes().0 && !self.model.viewport.follows_live();
@@ -782,8 +782,13 @@ impl ChartPane {
         let lane_strip = split_time_strip(frame.areas.time_strip, self.frame.lane_divider_x).1;
         let lane_strip = lane_strip.filter(|_| !closed);
         // Its left end stays the tape's own, which the clock is laid out from.
-        let free_from = lane_strip.map_or(0.0, |at| self.frame.past_button(at).left());
-        let lane_strip = lane_strip.map(|at| self.frame.time_text(at).egui().with_min_x(at.left()));
+        let free_from = lane_strip.map_or(0.0, |at| self.frame.past_button(flow_rect(at)).left);
+        let lane_strip = lane_strip.map(|at| {
+            self.frame
+                .time_text(flow_rect(at))
+                .egui()
+                .with_min_x(at.left())
+        });
         let clock = clock.map(|(end_ms, tz)| {
             let geometry = quantick_orderflow::projection::TapeHorizontalGeometry::resolve(
                 // The tape's own width: beside a narrow axis its strip ends sooner,
@@ -858,7 +863,7 @@ impl ChartPane {
         // The candles' own segment of the time axis: past the lane divider the
         // strip is the tape's rolling window, which labels itself.
         let (history_strip, _) = split_time_strip(areas.time_strip, self.frame.lane_divider_x);
-        let history_strip = self.frame.time_text(history_strip);
+        let history_strip = self.frame.time_text(flow_rect(history_strip));
         // Every claim below repeats its painter's own gate: a claim for a chip
         // that is not drawn is a round number silently missing from the axis.
         let axes = theme::axes(painter.ctx());
@@ -985,7 +990,9 @@ impl ChartPane {
             viewport: &frame.view,
             series: self.series_read(),
             book,
-            free_from: self.frame.past_button(frame.areas.time_strip).left(),
+            free_from: (self.frame)
+                .past_button(flow_rect(frame.areas.time_strip))
+                .left,
         }
     }
 
@@ -1154,9 +1161,9 @@ impl ChartPane {
                     painter,
                     compass,
                     axis_x,
-                    time_strip: self
-                        .frame
-                        .time_text(split_time_strip(areas.time_strip, self.frame.lane_divider_x).0),
+                    time_strip: self.frame.time_text(flow_rect(
+                        split_time_strip(areas.time_strip, self.frame.lane_divider_x).0,
+                    )),
                     tz: chrome.tz,
                 });
         }

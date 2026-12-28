@@ -1079,18 +1079,18 @@ fn project_footprint<P: OrderflowPort + ?Sized>(
             panes: panes
                 .iter()
                 .map(|entry| {
+                    let visible = entry.pane.footprint_visible();
                     // A pane that is not drawn keeps the words of its last draw.
-                    let words = entry.pane.footprint_words();
-                    (entry, words.filter(|_| entry.pane.footprint_visible()))
-                })
-                .map(|(entry, words)| PaneFootprintSnapshot {
-                    pane_id: WireU64::new(entry.pane.pane_id()),
-                    side: entry.side,
-                    visible: entry.pane.footprint_visible(),
-                    overridden: entry.pane.footprint_overridden(),
-                    setup: entry.pane.footprint_config().into(),
-                    legend: words.map(|words| words.legend.clone()),
-                    warning: words.and_then(|words| words.warning.clone()),
+                    let words = entry.pane.footprint_words().filter(|_| visible);
+                    PaneFootprintSnapshot {
+                        pane_id: WireU64::new(entry.pane.pane_id()),
+                        side: entry.side,
+                        visible,
+                        overridden: entry.pane.footprint_overridden(),
+                        setup: entry.pane.footprint_config().into(),
+                        legend: words.map(|words| words.legend.clone()),
+                        warning: words.and_then(|words| words.warning.clone()),
+                    }
                 })
                 .collect(),
         }),

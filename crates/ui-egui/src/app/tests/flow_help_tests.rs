@@ -5,7 +5,7 @@ use quantick_control_handlers::home_tab;
 const HELP: HeaderControl = HeaderControl::Settings(PanelControl::Help);
 
 fn key(h: &AppHarness, control: HeaderControl) -> egui::Rect {
-    let painted = &h.state().active_tab().flow_pane.frame.header_controls;
+    let painted = &h.state().active_tab().flow_pane.header_controls;
     painted.iter().find(|(seen, _)| *seen == control).unwrap().1
 }
 

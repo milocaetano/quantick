@@ -23,7 +23,7 @@ fn lit(app: &QuantickApp) -> bool {
 #[test]
 fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
-    let band = &h.state().active_tab().flow_pane.frame.header_controls;
+    let band = &h.state().active_tab().flow_pane.header_controls;
     let settings =
         |(control, _): &(HeaderControl, egui::Rect)| matches!(control, HeaderControl::Settings(_));
     let keys: Vec<_> = band.iter().filter(|seen| settings(seen)).collect();
@@ -50,7 +50,7 @@ fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
 #[test]
 fn dark_has_no_lamp_and_refuses_the_call() {
     let (mut h, _ends) = in_theme(quantick_appearance::DARK);
-    let band = &h.state().active_tab().flow_pane.frame.header_controls;
+    let band = &h.state().active_tab().flow_pane.header_controls;
     let lamp = HeaderControl::Settings(PanelControl::Lights);
     assert!(band.iter().all(|(control, _)| *control != lamp));
     let app = h.state_mut();

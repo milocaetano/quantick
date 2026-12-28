@@ -67,7 +67,7 @@ pub fn draw_foot(
             .constrain(false)
             .fade_in(false)
     };
-    let (rect, bounds) = (unboxed(foot.button.rect), unboxed(foot.button.bounds()));
+    let (rect, bounds) = (foot.button.rect.egui(), foot.button.bounds().egui());
     layer("layout_button", bounds).show(ctx, |ui| draw_button(ui, foot, session));
     if !foot.open {
         ctx.data_mut(|data| data.insert_temp(tabs_end_id(strip.pane), rect.right()));
@@ -93,7 +93,7 @@ fn draw_button(
     session: &mut quantick_ui_model::UpdateSession<'_, quantick_ui_model::layout_dialogs::Model>,
 ) {
     let (button, palette) = (foot.button, theme::get(ui.ctx()));
-    let hand = ui.allocate_rect(unboxed(button.rect), egui::Sense::click_and_drag());
+    let hand = ui.allocate_rect(button.rect.egui(), egui::Sense::click_and_drag());
     if hand.clicked() {
         session.update(Intent::PressButton(foot.strip.at));
     }
@@ -103,14 +103,10 @@ fn draw_button(
         .on_hover_text(button.hover_text(foot.name, "Layouts · Alt+0"));
     if let Some(mark) = button.mark {
         prims.extend(button.mark_prims(icons::WARNING));
-        ui.allocate_rect(unboxed(mark), egui::Sense::click_and_drag())
+        ui.allocate_rect(mark.egui(), egui::Sense::click_and_drag())
             .on_hover_text(foot.warning);
     }
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-}
-
-fn unboxed([left, top, right, bottom]: [f32; 4]) -> egui::Rect {
-    egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom))
 }
 
 /// Where the last draw of pane `salt`'s strip or button ended.

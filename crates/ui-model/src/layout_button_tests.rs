@@ -45,7 +45,12 @@ fn the_button_mirrors_the_maximize_button_across_the_time_row() {
     let at = foot(800.0);
     for scale in SCALES {
         let button = button(at, "Layout 1", scale);
-        let [left, top, right, bottom] = button.rect;
+        let PixelRect {
+            left,
+            top,
+            right,
+            bottom,
+        } = button.rect;
         assert!((left - 15.0).abs() <= 0.5 / scale + 1e-3, "{scale}: {left}");
         assert!(
             (right - left - 73.5).abs() <= 1.5,
@@ -53,7 +58,7 @@ fn the_button_mirrors_the_maximize_button_across_the_time_row() {
             right - left
         );
         let mark = button.mark.expect("marked");
-        for edge in button.rect.into_iter().chain(mark) {
+        for edge in [left, top, right, bottom, mark.left, mark.right] {
             let pixel = edge * scale;
             assert!((pixel - pixel.round()).abs() < 1e-2, "{scale}: {edge}");
         }
@@ -67,9 +72,9 @@ fn the_button_mirrors_the_maximize_button_across_the_time_row() {
             panic!("a plate: {plate:?}");
         };
         assert!((top - high).abs() < 1e-3 && (bottom - low).abs() < 1e-3);
-        assert!((mark[0] - right - 4.0).abs() <= 0.5 / scale + 1e-3);
-        assert!((mark[2] - mark[0] - (bottom - top)).abs() < 1e-3, "square");
-        assert!((button.takes(at.pane) - (mark[2] + 4.0 - 10.0)).abs() < 1e-3);
+        assert!((mark.left - right - 4.0).abs() <= 0.5 / scale + 1e-3);
+        assert!((mark.width() - (bottom - top)).abs() < 1e-3, "square");
+        assert!((button.takes(at.pane) - (mark.right + 4.0 - 10.0)).abs() < 1e-3);
     }
 }
 
@@ -80,7 +85,7 @@ fn a_long_name_is_cut_and_a_narrow_pane_shows_the_icon() {
     let long = "Abertura WIN com fluxo e volume";
     for wide in [200.0, 250.0, 340.0, 2_000.0] {
         let button = button(foot(wide), long, 1.0);
-        let taken = button.rect[2] - button.rect[0];
+        let taken = button.rect.width();
         assert!(taken <= (wide * 0.4).min(140.0) + 1.0, "{wide}: {taken}");
         let name = button.name.as_ref().expect("a start of the name");
         assert!(name.ends_with('…') && long.starts_with(name.trim_end_matches('…')));
@@ -92,7 +97,7 @@ fn a_long_name_is_cut_and_a_narrow_pane_shows_the_icon() {
     let icon = button(foot(159.0), "Layout 1", 1.0);
     assert_eq!(icon.name, None);
     assert_eq!(icon.hover_text("Layout 1", "Layouts"), "Layout 1\nLayouts");
-    assert_eq!(icon.rect[2] - icon.rect[0], 22.0);
+    assert_eq!(icon.rect.width(), 22.0);
     // Three letters are the least a cut name keeps.
     for free_to in 120..190 {
         let squeezed = Foot {
@@ -124,7 +129,7 @@ fn the_name_leaves_the_live_chip_its_room() {
         };
         for foot in [squeezed(free_to), priced] {
             let button = button(foot, "Layout 1", 1.0);
-            let end = button.bounds()[2];
+            let end = button.bounds().right;
             // What the button takes and the live chip end where the price began, so a
             // price that fitted keeps fitting.
             let taken = foot.pane.left + button.takes(foot.pane);
@@ -133,6 +138,9 @@ fn the_name_leaves_the_live_chip_its_room() {
             assert!(end < taken);
         }
     }
+    // With no room for both, the warning mark goes and the live chip stays whole.
+    let tight = button(squeezed(100.0), "Layout 1", 1.0);
+    assert_eq!((tight.name, tight.mark), (None, None));
     let closed = button(squeezed(10.0), "Layout 1", 1.0);
     assert_eq!(closed.name.as_deref(), Some("Layout 1"));
 }

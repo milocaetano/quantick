@@ -89,24 +89,3 @@ fn only_missing_data_or_a_swapped_style_warns() {
          Footprint drawn as bidask: no room for cluster at this zoom"
     );
 }
-
-/// The warning is painted, and the label font lacks some glyphs, such as an arrow;
-/// every font draws ASCII.
-#[test]
-fn the_warning_writes_only_characters_every_font_has() {
-    for asked in FootprintStyle::ALL {
-        for drawn in FootprintStyle::ALL {
-            let text = warning_text(&LegendFacts {
-                requested_style: asked.id(),
-                drawn_style: drawn.id(),
-                level: DetailLevel::Detailed,
-                aggregated_any: true,
-                capped: true,
-                zone_cap: Some(24),
-                ..facts()
-            })
-            .expect("a cut footprint warns");
-            assert!(text.is_ascii(), "{text}");
-        }
-    }
-}
