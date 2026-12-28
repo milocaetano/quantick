@@ -842,6 +842,11 @@ fn a_lock_that_spent_its_work_on_a_late_look_waits_too_and_says_so() {
         assert_eq!(fault.code, "JS_OUT_OF_FUEL");
     }
     assert_eq!(LOOKS.with(Cell::get), from);
+
+    // Another chart may cost it less.
+    let there = desk.chart(SessionSource::Live);
+    desk.look(&there, 1_000);
+    assert_eq!(LOOKS.with(Cell::get), from + 1);
 }
 
 #[test]

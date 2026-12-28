@@ -72,7 +72,7 @@ struct Look {
     asked: Vec<Rc<CountingLock>>,
     /// When it began.
     from_ms: i64,
-    /// The next look came first: only its time-outs count.
+    /// The next look came first: only its time-outs and spent work count.
     late: bool,
 }
 
@@ -101,6 +101,7 @@ impl Standing {
     ) {
         if !(self.about.as_ref()).is_some_and(|known| known.same(&about)) {
             self.forget();
+            self.kept.iter_mut().for_each(|kept| kept.spent = None);
             self.about = Some(about);
         }
         (self.kept).retain(|kept| locks.iter().any(|lock| Rc::ptr_eq(lock, &kept.lock)));
