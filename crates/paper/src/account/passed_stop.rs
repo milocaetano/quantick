@@ -7,8 +7,8 @@
 
 use quantick_engine::Side;
 use quantick_trading::{
-    Bracket, BracketTarget, CloseAmount, ClosedTrade, ExitPart, ExitReason, Fill, FillRole,
-    OrderId, OrderRole, VenueEvent,
+    Bracket, BracketTarget, CancelReason, CloseAmount, ClosedTrade, ExitPart, ExitReason, Fill,
+    FillRole, OrderId, OrderRole, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -42,6 +42,8 @@ struct Walk {
 pub(super) struct Passed {
     walk: Walk,
     held: Bracket,
+    /// The targets this print left working.
+    targets: Vec<OrderId>,
 }
 
 /// Whether a stop at `level` still protects a `side` position at `price`.
@@ -71,9 +73,14 @@ impl Before {
                 self.walk.fill(fill, bracket);
             }
         }
-        (self.walk.lost > Decimal::ZERO).then_some(Passed {
+        let targets = events.iter().filter_map(|event| match event {
+            VenueEvent::Placed(leg) if leg.role == OrderRole::TakeProfit => Some(leg.id),
+            _ => None,
+        });
+        (self.walk.lost > Decimal::ZERO).then(|| Passed {
             walk: self.walk,
             held: self.held,
+            targets: targets.collect(),
         })
     }
 }
@@ -162,14 +169,31 @@ impl PaperAccount {
     /// lock and waits for nothing.
     pub(super) fn close_passed_stop(&mut self, passed: Option<Passed>) {
         self.passed_stop = Decimal::ZERO;
-        let Some(Passed { walk, held }) = passed else {
+        let Some(passed) = passed else {
             return;
         };
         let Some(open) = self.venue().position().map(|open| open.quantity) else {
             return;
         };
-        let lost = walk.lost.min(open);
-        let events = self.keep_the_rest(&walk, &held, open - lost);
+        let lost = passed.walk.lost.min(open);
+        let events = self.keep_the_rest(&passed, open - lost);
+        let one_stop = (events.iter()).any(|event| {
+            matches!(
+                event,
+                VenueEvent::Cancelled {
+                    reason: CancelReason::BracketReplaced,
+                    ..
+                }
+            )
+        });
+        let whole = self.venue().position().and_then(|open| open.stop_loss);
+        let rest = match whole.filter(|_| one_stop) {
+            Some(stop) => format!(
+                ". The rest has one stop at {} and no ladder now",
+                fmt_decimal(stop)
+            ),
+            None => String::new(),
+        };
         self.handle_events(events);
         let events = self.venue.shown_mut().close(CloseAmount::Partial(lost));
         self.handle_events(events);
@@ -187,27 +211,35 @@ impl PaperAccount {
         self.say(
             ToastKind::Note,
             format!(
-                "{}: the price had passed the stop when the order filled - closing {quantity} now",
+                "{}: the price had passed the stop when the order filled - closing {quantity} now{rest}",
                 route.word()
             ),
         );
     }
 
     /// Take the targets of the contracts that go, and leave the `rest` with the
-    /// protection it had: an add's parts are spread over the whole position.
-    fn keep_the_rest(&mut self, walk: &Walk, held: &Bracket, rest: Decimal) -> Vec<VenueEvent> {
+    /// protection it had: an add's parts are spread over the whole position. The
+    /// target of a plain add stays on a held ladder: taking it off would take
+    /// the ladder's legs too.
+    fn keep_the_rest(&mut self, passed: &Passed, rest: Decimal) -> Vec<VenueEvent> {
+        let Passed {
+            walk,
+            held,
+            targets,
+        } = passed;
         let (Some(side), Some(price)) = (walk.side, self.venue.mark_price()) else {
             return Vec::new();
         };
         let mut events = Vec::new();
-        for target in walk.parts.iter().filter_map(|part| part.take_profit) {
+        for part in walk.parts.iter().filter(|part| part.take_profit.is_some()) {
             let legs = self.venue().working_orders();
-            let stray = legs.iter().find(|leg| {
-                leg.role == OrderRole::TakeProfit
-                    && leg.price == Some(target)
-                    && !(legs.iter())
-                        .any(|other| other.role == OrderRole::StopLoss && other.oco == leg.oco)
-            });
+            let stops = |oco| {
+                (legs.iter()).any(|other| other.role == OrderRole::StopLoss && other.oco == oco)
+            };
+            let stray = (legs.iter())
+                .filter(|leg| targets.contains(&leg.id) && leg.price == part.take_profit)
+                .filter(|leg| !stops(leg.oco))
+                .max_by_key(|leg| Some(leg.quantity) == part.quantity);
             if let Some(id) = stray.map(|leg| leg.id) {
                 events.extend(self.venue.shown_mut().cancel(id));
             }
@@ -223,7 +255,7 @@ impl PaperAccount {
         };
         let keep = if stopped < walk.stopped.min(rest) {
             // The simulator gives a position no ladder, so one stop covers it
-            // all: the nearest, so no contract has a farther one than it had.
+            // all: the nearest of those that stand or stood before the print.
             let stops = now.parts().chain(held.parts());
             let stops =
                 (stops.filter_map(|part| part.stop_loss)).filter(|stop| ahead(side, *stop, price));

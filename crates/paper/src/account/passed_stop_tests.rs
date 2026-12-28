@@ -116,6 +116,22 @@ fn only_the_contracts_that_lost_their_stop_close() {
             (2, &[], &[(2, 120)]),
         ),
         (
+            "two parts with one target",
+            0,
+            &[],
+            4,
+            &[(3, 0, 110), (1, 95, 110)],
+            (3, &[], &[(3, 110)]),
+        ),
+        (
+            "a held target at the add's",
+            2,
+            &[(1, 0, 110), (1, 90, 130)],
+            2,
+            &[(1, 95, 110), (1, 96, 120)],
+            (2, &[(1, 90)], &[(1, 110), (1, 130)]),
+        ),
+        (
             "an add over a whole bracket",
             3,
             &[(0, 90, 130)],
@@ -177,8 +193,10 @@ fn only_the_contracts_that_lost_their_stop_close() {
             }
             enter(&mut account, side, *quantity, &turn(parts));
             account.on_trade(&print(2, turned(93)));
-            let _ = account.take_toast();
-            if *name == *"at the fill" {
+            let toast = account.take_toast().unwrap_or_default();
+            let replaced = name.starts_with("an add that replaced");
+            assert_eq!(toast.contains("The rest has one stop"), replaced, "{name}");
+            if name.starts_with("at the fill") {
                 assert_eq!(account.venue().closing(), Decimal::ZERO, "{name}");
             }
             account.on_trade(&print(3, turned(93)));
