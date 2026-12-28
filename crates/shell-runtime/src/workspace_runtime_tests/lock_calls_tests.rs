@@ -557,6 +557,7 @@ fn probe_refusal(host: &mut Host) -> String {
 
 /// Real script, both kinds of yes: asked, no, out of time, yes, exits, restart.
 #[test]
+#[cfg_attr(windows, ignore = "there the script tests run after this")]
 fn probe_a_question_from_the_script_to_the_restart() {
     use quantick_paper::plugin_api::notices::Reply;
     let _healthy = super::lock_count_tests::healthy();
@@ -616,6 +617,7 @@ fn probe_a_question_from_the_script_to_the_restart() {
 
 /// `script.check` answers a wrong question with a sentence that names the field.
 #[test]
+#[cfg_attr(windows, ignore = "there the script tests run after this")]
 fn probe_a_check_names_the_field_of_a_wrong_question() {
     let _healthy = super::lock_count_tests::healthy();
     let home = ScratchDir::new("lock-probe-check");

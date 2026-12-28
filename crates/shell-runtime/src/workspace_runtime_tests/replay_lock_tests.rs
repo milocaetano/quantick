@@ -195,6 +195,7 @@ fn a_pause_lasts_fifteen_market_minutes_at_any_speed() {
 
 /// A yes while a recording plays: that recording's day alone, by market time.
 #[test]
+#[cfg_attr(windows, ignore = "there the script tests run after this")]
 fn probe_a_yes_in_a_recording_stays_in_it_for_its_market_minutes() {
     use quantick_paper::plugin_api::notices::Reply;
     let _healthy = super::lock_count_tests::healthy();
