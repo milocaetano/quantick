@@ -1,11 +1,7 @@
 # Quantick control contract
 
-**Status:** Accepted for implementation
-
-**Date:** 2026-08-19
-
-This document fixes the contract decisions required by PR 0. It applies to
-`quantick-control`, the in-app gateway, MCP, and every later adapter.
+The wire rules of `quantick-control`, the in-app gateway, MCP and every other
+adapter. Code cites these section numbers, so a removed section leaves a gap.
 
 ## 1. Scope
 
@@ -18,7 +14,6 @@ The control contract describes a running Quantick instance without exposing
 - the fixed MCP surface and the dynamic capability registry;
 - protocol, queue, pagination, timeout, and retention limits;
 - replay determinism for agent actions;
-- ownership of durable trade annotations;
 - local setup flows for Codex and Claude Code.
 
 MCP is one adapter. No rule in this document may require domain code to know
@@ -56,19 +51,15 @@ The first segment is the owning module. Later segments move from the resource
 to the operation or event:
 
 ```text
-chart.snapshot
 chart.window.read
-chart.viewport.pan
-attention.cursor
 attention.mark.create
 indicator.script.attach
-paper.order.place
+trade.order.place
 control.auth_failed
 ```
 
 An ID is permanent after release. A display label may change; an ID may not.
-Aliases are explicit registry entries with a deprecation marker and removal
-version, never silent rewrites.
+A retired capability answers `control.capability_retired`.
 
 ### 2.2 Versions
 
@@ -80,7 +71,7 @@ Capability and protocol versions are independent. Adding a capability does not
 bump the protocol. A breaking change to one capability bumps only that
 capability unless the envelope itself changed.
 
-A retired field is the field counterpart of a deprecated alias. When a
+When a
 published field stops carrying data, its schema property carries the JSON
 Schema keyword `"deprecated": true` and the extension `"x-retired": true`,
 emitted from `#[deprecated]` and `#[schemars(extend("x-retired" = true))]` on
@@ -152,7 +143,7 @@ Wire DTOs follow these rules:
 - Private rendering types and filesystem paths never cross the wire by
   accident.
 
-Canonical input, query, result, audit, and manifest digests use Quantick
+Canonical input, query, result, and manifest digests use Quantick
 Canonical JSON version 1. It recursively sorts object keys by UTF-8 byte order,
 preserves array order, emits integers in minimal base-10 form, emits only
 required JSON string escapes, preserves exact UTF-8 without Unicode
@@ -337,7 +328,7 @@ are never pointers, paths, commands, or credentials. A cursor from another
 instance or a cursor/query mismatch returns `control.cursor_invalid`. Every
 page reports `has_more`, its item count, and an optional next cursor.
 
-## 6. Actors and audit records
+## 6. Actors
 
 Every action, including a human action routed through the registry, carries:
 
@@ -358,25 +349,16 @@ rule in section 3. A human UI action obtains the same context from an in-process
 dispatcher. The client cannot select `actor_kind`, `principal_id`, or
 `connection_id`.
 
-The gateway derives a local principal from the authenticated instance-token
-generation and assigns a connection ID. `client_name` comes from the handshake
+The gateway mints a principal and a connection ID per handshake. `client_name` comes from the handshake
 and is self-declared metadata, displayed as such and never treated as a
 cryptographically verified identity. The dispatcher stamps
-`requested_at_unix_ms`; a client-supplied clock is never used for audit order.
+`requested_at_unix_ms`; a client-supplied clock is never used.
 
-An audit record includes a monotonic instance-scoped `audit_sequence`, the
-actor, capability ID and version, canonical input digest, revisions, result
-code, and `completed_at_unix_ms`. The sequence is authoritative for ordering;
-wall-clock time is informational. Authorship also lives on the resulting
-drawing, annotation, preset, script attachment, strategy, or order whenever
-that object is durable. A log entry alone is insufficient.
+Drawings an agent or automation creates keep their author.
 
-Control audit records and request metrics use storage separate from the
-semantic `EventJournal`. Authentication failures, evidence captures, rate
-limits, and ordinary read telemetry cannot evict a user mark or domain event.
-Only a state transition that a semantic client may need, such as a connection
-becoming unavailable, enters the journal, and repetitive operational changes
-are coalesced.
+Connection, authentication-failure and rate-limit records go to the structured
+log, never to the semantic `EventJournal`, so they cannot evict a user mark or
+domain event.
 
 ## 7. Effects, permissions, and profiles
 
@@ -387,32 +369,29 @@ human action.
 | Effect ID | Remote effect | Minimum permission |
 | --- | --- | --- |
 | `observe` | Reads or derives data without changing user-visible state | `observe` |
-| `annotate` | Adds reversible state or emits a bounded notification; cannot remove existing work or affect a position | `annotate` |
-| `cockpit` | Can replace, hide, move, or discard work in the session | `cockpit` |
-| `paper` | Can change simulated orders, positions, or strategy state | `paper` |
-| `live` | Can affect a broker, venue, account, or real-money risk | `live` |
+| `annotate` | Adds reversible state; cannot remove existing work or affect a position | `annotate` |
+| `notify` | Interrupts the user with a popup, toast or sound | `annotate` |
+| `strategy.provider` | Sends chart context to an outside provider | `annotate.strategy_describe` |
+| `cockpit` | Rearranges the session; calls that overwrite or forget saved desk work also need `cockpit.desk` | `cockpit` |
+| `cockpit.recover`, `cockpit.indicators`, `cockpit.journal.delete`, `cockpit.alert.delete` | Can discard work; recovery can also close paper positions and disarm strategies | the permission of the same name |
+| `trade` | Can change orders, positions or trading settings | `trade` |
 
-Effects are registry strings so future modules can add a more specific effect
-without changing `quantick-control`. The host owns an `EffectPolicyRegistry`.
+Effects are registry strings, registered with `ControlRegistry::register_effect`.
 An effect policy declares its permission floor, profile ceilings, confirmation
 class, MCP hint floor, and required risk flags. A module must register that
-policy before registering a capability that uses the effect. Duplicate or
-missing policies fail startup, so an unknown effect still fails closed without
-making `quantick-control` the extension gatekeeper. The app bootstrap registers
-the five initial policies above.
+policy before registering a capability that uses the effect; a duplicate or
+missing policy fails startup, so an unknown effect fails closed.
 
-Risk flags are separate from effects. Initial flags include
-`sensitive_data`, `filesystem_read`, `filesystem_write`, `state_loss`,
-`user_interrupt`, `audible_output`, `simulated_financial`, and
-`live_financial`.
+Risk flags are separate from effects: `user_interrupt`, `audible_output`,
+`external_chart_context`, `saved_indicators_changed`, `timeline_rebuilt`,
+`journal_session_removed` and `alert_removed`.
 
 Registry validation rejects contradictory metadata. `observe` must be
 read-only and non-destructive. `annotate` must be non-destructive; a durable
 annotate result must be reversible, while an irreversible transient effect must
 declare `user_interrupt` and its stricter rate policy. Audible output also
-declares `audible_output`. Cockpit state loss, simulated finance, and live
-finance require their matching risk flags. These checks apply to extension
-capabilities as well as the initial registry.
+declares `audible_output`. The cockpit effects that can discard saved work
+require their matching risk flags.
 
 Profiles grant permissions:
 
@@ -436,8 +415,6 @@ model and policy.
 Profiles are app-registered policy presets, not a closed enum in the contract
 crate. Each descriptor expands to an explicit permission ceiling; inheritance
 is flattened and cycle-checked at startup. Unknown profiles fail the handshake.
-Adding a live profile still requires the separate threat model and policy even
-though the ID type itself is extensible.
 
 The profile is an authority ceiling. A capability also requires its declared
 scope, such as `observe.chart` or `observe.user_text`. Selecting `observer`
@@ -447,7 +424,7 @@ reaching one takes both the tier and the tick. The two read-only profiles are
 what the `observe` effect policy names as its ceilings; every other tier
 reaches them by inheritance.
 
-The host also owns a `PermissionRegistry`. Each permission descriptor supplies
+Each permission descriptor supplies
 an ID, label, explanation of data or authority granted, sensitivity, default
 grant policy, and the profile ceilings under which it may appear. Snapshot and
 action modules register their permissions beside their scopes or capabilities.
@@ -461,17 +438,16 @@ generated from these descriptors rather than a hand-maintained MCP-only list.
 
 Write profiles are also ceilings, not blanket consent. The annotate tier opens
 with independent `annotate.attention`, `annotate.chart`,
-`annotate.notification`, `annotate.sound`, and `annotate.script` scopes.
+`annotate.notification`, `annotate.sound`, `annotate.script`, and
+`annotate.strategy_describe` scopes.
 `annotate.sound` is off by default and is required in addition to
 `annotate.notification` for audible output. The cockpit tier ships with its
 own `cockpit.*` subscopes; a tier that trades must define its subscopes before
 any connection may hold it.
 
 A `risk_reducing` descriptor flag may select a lighter confirmation policy, but
-does not lower the capability's effect. A paper or live safety action requires
-an explicit `paper.safety` or future `live.safety` grant. Observer, analyst,
-annotator and cockpit profiles never receive financial authority through this
-flag.
+does not lower the capability's effect. Observer, analyst, annotator and cockpit
+profiles never receive financial authority through this flag.
 
 ### 7.1 Marks and the observer boundary
 
@@ -489,7 +465,7 @@ from being mislabeled as observation.
 The application registry is dynamic. MCP tools are deliberately small and
 stable.
 
-The first named read tools are:
+The named read tools are:
 
 ```text
 quantick_describe
@@ -500,6 +476,7 @@ quantick_read_events
 quantick_wait_for_change
 quantick_get_diagnostics
 quantick_capture_evidence
+quantick_capture_chart
 quantick_search_capabilities
 ```
 
@@ -510,8 +487,8 @@ quantick_invoke
 ```
 
 `quantick_invoke` accepts a capability ID, version, and declared input. It does
-not bypass availability, permission, confirmation, revision, idempotency, or
-audit checks. A capability unavailable to the current profile remains
+not bypass availability, permission, confirmation, revision, or idempotency
+checks. A capability unavailable to the current profile remains
 unavailable through `invoke`.
 
 An omitted version resolves to the newest version the instance registers for
@@ -534,10 +511,9 @@ still decides admission, including permissions a payload adds. An unlisted ID
 or version is `control.capability_unknown`; `query` or `module` beside
 `capability_id` is an invalid call.
 
-High-frequency workflows may earn a named tool after usage evidence. The first
-planned write tools are `quantick_annotate`, `quantick_notify`, and
-`quantick_attach_script`; each still resolves to the same registry entry that
-`invoke` would use.
+The named write tools are `quantick_annotate`, `quantick_remove_annotation`,
+`quantick_notify`, `quantick_attach_script` and `quantick_detach_script`; each
+resolves to the same registry entry that `invoke` would use.
 
 MCP tool annotations are a client hint, not an authorization boundary. Named
 observer tools set `readOnlyHint: true`, `destructiveHint: false`, and
@@ -628,7 +604,7 @@ diagnostic_id?
 machine-readable. The optional fields are bounded, redacted, and absent when
 they do not apply. Message and next-step text may improve without a protocol
 version change; clients must branch on `code`.
-The initial cross-module codes are:
+The cross-module codes are:
 
 ```text
 control.auth_failed
@@ -658,12 +634,10 @@ structured logs.
 
 ## 10. Limits and retention
 
-These names become constants in `quantick-control::limits` and defaults in the
-app configuration. Values are initial safety and memory bounds, not measured
-performance claims. PR 2 and PR 3 may lower defaults after measurement. Raising
-a hard limit requires a reviewed contract change and threat-model check.
+These are constants in `quantick-control::limits`: safety and memory bounds, not
+measured performance claims. Raising a hard limit requires a reviewed contract change and threat-model check.
 
-| Name | Initial value | Kind | Purpose |
+| Name | Value | Kind | Purpose |
 | --- | ---: | --- | --- |
 | `CONTROL_TOKEN_BYTES` | 32 | hard | 256-bit instance bearer token |
 | `CONTROL_RUNTIME_ID_BYTES` | 16 | hard | 128-bit generated runtime identifiers |
@@ -683,7 +657,7 @@ a hard limit requires a reviewed contract change and threat-model check.
 | `CONTROL_ID_MAX_BYTES` | 128 | hard | Bound any registry or protocol identifier |
 | `CONTROL_ID_MAX_SEGMENTS` | 8 | hard | Bound dotted-identifier parsing and display |
 | `CONTROL_CLIENT_NAME_MAX_BYTES` | 128 | hard | Bound self-declared handshake metadata |
-| `CONTROL_REASON_MAX_BYTES` | 1 KiB | hard | Bound optional action rationale and audit data |
+| `CONTROL_REASON_MAX_BYTES` | 1 KiB | hard | Bound optional action rationale |
 | `CONTROL_IDEMPOTENCY_KEY_MAX_BYTES` | 128 | hard | Bound an opaque client retry key |
 | `CONTROL_IDEMPOTENCY_MAX_ENTRIES` | 1,024 | default | Bound retained retry records per instance |
 | `CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES` | 64 KiB | hard | Keep cached action results compact |
@@ -704,7 +678,7 @@ a hard limit requires a reviewed contract change and threat-model check.
 | `CONTROL_CLIENT_BURST` | 40 | default | Short per-client burst |
 | `CONTROL_NOTIFICATION_RATE_PER_MINUTE` | 6 | default | Bound visible or audible interruptions per client |
 | `CONTROL_NOTIFICATION_BURST` | 2 | hard | Prevent notification floods within one moment |
-| `CONTROL_UI_BUDGET_US` | 250 | default | Maximum control work in one frame; calibrated in PR 2 against a 28 us core-capture p99 |
+| `CONTROL_UI_BUDGET_US` | 250 | default | Maximum control work in one frame |
 | `CONTROL_UI_MAX_REQUESTS_PER_FRAME` | 4 | hard | Deterministic request ceiling under the elapsed frame budget |
 | `CONTROL_EVENT_JOURNAL_CAPACITY` | 8,192 | default | Bound semantic event memory |
 | `CONTROL_EVENT_MAX_BYTES` | 64 KiB | hard | Force large event data into a resource |
@@ -756,9 +730,6 @@ Page and scope limits must keep each indivisible capture below the budget; an
 unexpected overrun is telemetry and a performance-test failure, not permission
 to return a mixed-revision response.
 
-PR 2 calibrated the default against the shared-host method and core-scope
-capture benchmark; its evidence record lives in git history.
-
 ## 11. Replay determinism decision
 
 **Decision:** Any accepted non-observe registry action during replay that can
@@ -772,9 +743,10 @@ by replay time and sequence number. Each entry stores:
 
 ```text
 trace_version
-replay_elapsed_us
+replay_elapsed_ms
 sequence
-actor
+actor_kind
+client_name
 capability_id
 capability_version
 canonical_input
@@ -792,32 +764,8 @@ and reads of human attention do not enter the trace. Neither does an action
 that acts outside every replay and so affects no session output — naming,
 tagging or deleting a trades-journal session: it docks as outside the replay
 (`ReplayTrace::Excluded`), is never recorded, and a trace entry naming one is
-refused rather than run.
-
-The trace is required for annotate, cockpit, and paper actions that affect
-plots, layout, replay position, strategy state, or simulated trading. The PR
-that introduces the first such action must implement the trace port or keep the
-action unavailable during replay.
-
-## 12. Trade annotation ownership
-
-**Decision:** Durable notes about closed trades belong to an app-owned
-`trade_annotations` module, not to `quantick-sim` and not to MCP.
-
-The simulator remains a pure domain crate. The app stores annotations beside
-the selected paper journal so the history and its notes move together. A
-versioned sidecar records:
-
-- a stable `TradeReference` derived from the journal identity, canonical trade
-  fields, and duplicate occurrence index;
-- the note ID and exact UTF-8 text;
-- actor and timestamps;
-- optional source mark and evidence IDs;
-- edit revision and deletion state.
-
-The reference supports version-1 history rows whose aggregate IDs are unknown.
-No note field is added to `ClosedTrade`. Import and export either carry the
-annotation sidecar or state explicitly that annotations were not included.
+refused rather than run. An action marked `ReplayTrace::AgentsOnly` is recorded
+when an agent calls it and not when the user does it by hand.
 
 ## 13. Codex and Claude Code setup flows
 
@@ -841,8 +789,8 @@ binary paths and instance tokens are not committed to the repository.
    explicitly before reading it.
 
 Codex CLI, the Codex IDE extension, and the ChatGPT desktop app share the local
-Codex MCP configuration. A future setup helper may emit an equivalent
-`[mcp_servers.quantick]` table, but the CLI is the primary documented path.
+Codex MCP configuration. `quantick-mcp setup --client codex` prints
+the registration command.
 
 ### 13.2 Claude Code
 
@@ -862,46 +810,6 @@ Codex MCP configuration. A future setup helper may emit an equivalent
 Open-source examples may include a `.mcp.json` template only after the binary
 has a portable installation command. It must contain no token, username, home
 path, or automatic application launch.
-
-## 14. Consequences for PR 1
-
-PR 1 must prove these decisions with tests:
-
-- string newtypes accept valid extension IDs and reject invalid IDs;
-- a fake second module registers without editing the contract crate;
-- that fake module can register an effect policy, while a capability whose
-  effect has no policy fails closed;
-- version negotiation succeeds only on an overlapping range;
-- an accepted handshake downscopes to the app grant, reports the selected
-  limits, and never echoes its bearer token;
-- descriptors, examples, and schemas validate;
-- canonical JSON and SHA-256 golden vectors produce identical digests for
-  reordered objects and distinct digests for distinct arrays or UTF-8 strings;
-- breaking schema fixtures require a version bump;
-- permissions fail closed for unknown effects;
-- contradictory effect, read-only, reversibility, destructive, and risk fields
-  fail descriptor validation;
-- oversized frames are rejected before payload allocation;
-- revision conflicts change no state in the fake host;
-- a second page cannot change its query; revision-locked pages reject a change,
-  while append-only pages accept a later append but reject a correction below
-  their high-water position;
-- retrying an idempotent fake action returns its first result, while reusing
-  the key with a different payload changes no state and returns a conflict;
-- the fake host and client use the same envelopes as later adapters.
-
-PR 1 does not implement sockets, MCP, app snapshots, persistence, or trading.
-
-## 15. Deferred decisions
-
-The following decisions need implementation evidence and are intentionally not
-fixed by PR 0:
-
-- the Rust MCP SDK, if any;
-- optional Streamable HTTP support;
-- named pipes or Unix domain sockets as an additional gateway transport;
-- compression format for evidence resources;
-- remote authentication and every live-trading policy.
 
 ## References
 

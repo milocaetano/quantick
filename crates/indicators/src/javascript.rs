@@ -30,7 +30,9 @@
 //!   reads `CODE line N: ...`. A runaway names none.
 //!
 //! [`JsScript`] is the run every consumer shares; [`JsIndicator`] draws it on
-//! the chart, and `strategy` arms it as an alarm or a strategy.
+//! the chart, and `strategy` arms it as an alarm or a strategy. A `lock()`
+//! runs over no bars: [`LockScript`] asks it about one order at a time, and
+//! [`JsScript::load`] refuses it.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -58,8 +60,16 @@ pub mod fake;
 mod detached;
 #[cfg(test)]
 mod flow_tests;
+mod lock;
+mod lock_sample;
 mod warm_up;
 pub use detached::{Detached, Progress};
+pub use lock::{
+    AskKind, BarsRead, DAY_CLOSES, Fact, JS_LOCK, LockAnswer, LockAsk, LockBar, LockClose, LockDay,
+    LockDeclaration, LockOrder, LockPosition, LockScript, LockStop, Missing, QUESTION_LIMIT,
+    ask_together,
+};
+pub use lock_sample::{SAMPLE_FIGURES, Sampled, Samples};
 pub use warm_up::{WarmingUp, Warmth};
 
 /// The work one bar may spend. QuickJS polls its fuel once every ten
@@ -160,17 +170,36 @@ impl fmt::Display for JsError {
     }
 }
 
+/// The code of a script that threw.
+const JS_THROWN: &str = "JS_THROWN";
+
 /// How to fix an error of stable `code`, as one sentence.
 #[must_use]
 pub fn fix(code: &str) -> &'static str {
     match code {
         "JS_SYNTAX" => "close every bracket, brace and quote on that line, as plain JavaScript",
-        "JS_THROWN" => "guard the value that line reads, for example with isNaN() before using it",
-        "JS_DECLARATION" => "call indicator(title) or strategy(title) once, before any other call",
+        JS_THROWN => {
+            "correct the name that line reads, or guard its value before using it: isNaN() for a number of a bar, .unknown for a fact of a lock's question"
+        }
+        "JS_DECLARATION" => {
+            "open with one of indicator(title), strategy(title) or lock(title, reads, answer), the one this place takes, once and before any other call"
+        }
+        JS_LOCK => {
+            "open it with indicator(title) or strategy(title), or save it with role lock and watch it with trade.lock.script.watch"
+        }
+        lock::JS_LOCK_READS => {
+            "name each timeframe as a chart does and how many bars, such as { bars: { \"1m\": 5 } }"
+        }
+        lock::JS_LOCK_ANSWER => {
+            "answer nothing, { warn }, { trim, reason } or { refuse }, each with a sentence"
+        }
         "JS_OUT_OF_FUEL" | "JS_OUT_OF_TIME" => {
-            "do less work per bar: loop over at most a few hundred bars and keep sums in state"
+            "do less work per bar, or per question of a lock: loop over at most a few hundred bars, and keep sums over bars in state"
         }
         "JS_OUT_OF_MEMORY" => "keep less in state: store numbers, not growing arrays",
+        "JS_HOST" | "JS_LATE" => {
+            "call again in a moment; the script itself needs no change unless this keeps coming back"
+        }
         "JS_BAD_VALUE" => "pass numbers, strings and plain objects only",
         _ => "read the message and the contract that script.api returns",
     }
@@ -186,6 +215,9 @@ pub const TEMPLATES: [(&str, &str); 3] = [
     ("alarm", include_str!("javascript/templates/alarm.js")),
     ("strategy", include_str!("javascript/templates/strategy.js")),
 ];
+
+/// The template of a `lock()`, which no place that takes [`TEMPLATES`] loads.
+pub const LOCK_TEMPLATE: &str = include_str!("javascript/templates/lock.js");
 
 /// One loaded script and its window.
 pub struct JsScript {
@@ -222,11 +254,11 @@ impl JsScript {
     ///
     /// # Errors
     ///
-    /// The engine's fault while loading or on the declaring run, or a script
-    /// that declares neither `indicator()` nor `strategy()`.
+    /// The engine's fault while loading or on the declaring run, a script
+    /// that declares neither `indicator()` nor `strategy()`, or a `lock()`
+    /// ([`JS_LOCK`]).
     pub fn load(runtime: &'static dyn ScriptRuntime, source: &str) -> Result<Self, JsError> {
-        let wrapped = format!("{BODY_OPEN}{source}\n}}\n{PRELUDE}");
-        let lines = source.lines().count().max(1);
+        let (wrapped, lines) = wrap(source);
         let (loaded, declared) = start(runtime, &wrapped).map_err(|fault| error(&fault, lines))?;
         let declaration = declaration(&declared)?;
         let flow = (declaration.data.iter())
@@ -276,10 +308,7 @@ impl JsScript {
     /// The body reads `values`, one per declared input in order, as
     /// [`crate::bind_by_position`] binds them.
     pub fn set_inputs(&mut self, values: &[InputValue]) {
-        let inputs = (self.declaration.inputs.iter().zip(values))
-            .map(|(spec, value)| (spec.name().to_owned(), input_json(value)))
-            .collect::<Map<_, _>>();
-        self.inputs = Value::Object(inputs);
+        self.inputs = inputs_json(&self.declaration.inputs, values);
     }
 
     /// Commit `bars`, oldest first, handing `each` every bar's output in
@@ -439,6 +468,12 @@ impl JsScript {
     }
 }
 
+/// `source` as every load runs it, and its line count.
+fn wrap(source: &str) -> (String, usize) {
+    let wrapped = format!("{BODY_OPEN}{source}\n}}\n{PRELUDE}");
+    (wrapped, source.lines().count().max(1))
+}
+
 /// A fresh load of the wrapped source and its declaring run.
 fn start(
     runtime: &'static dyn ScriptRuntime,
@@ -531,6 +566,7 @@ fn declaration(declared: &Value) -> Result<Declaration, JsError> {
     let kind = match opened.get("kind").and_then(Value::as_str) {
         Some("indicator") => ScriptKind::Indicator,
         Some("strategy") => ScriptKind::Strategy,
+        Some("lock") => return Err(lock::not_here()),
         _ => return Err(unread()),
     };
     let list = |key: &str| {
@@ -655,6 +691,11 @@ fn input_spec(declared: &Value) -> Option<InputSpec> {
             default: default.as_str()?.to_owned(),
             options: Vec::new(),
         },
+        "time" => InputSpec::Time {
+            name,
+            title,
+            default: default.as_str()?.to_owned(),
+        },
         "source" => InputSpec::Source {
             name,
             title,
@@ -678,6 +719,14 @@ fn bound<T: FromStr>(declared: &Value, key: &str) -> Option<Option<T>> {
         Some(Value::String(text)) => text.parse().ok().map(Some),
         Some(_) => None,
     }
+}
+
+/// What the body reads for its inputs: `values`, one per spec, by title.
+fn inputs_json(specs: &[InputSpec], values: &[InputValue]) -> Value {
+    let inputs = (specs.iter().zip(values))
+        .map(|(spec, value)| (spec.name().to_owned(), input_json(value)))
+        .collect::<Map<_, _>>();
+    Value::Object(inputs)
 }
 
 fn input_json(value: &InputValue) -> Value {
@@ -759,6 +808,10 @@ impl JsIndicator {
 impl Indicator for JsIndicator {
     fn descriptor(&self) -> &IndicatorDescriptor {
         &self.descriptor
+    }
+
+    fn is_strategy(&self) -> bool {
+        self.script.declaration().kind == ScriptKind::Strategy
     }
 
     fn reads(&self, kind: &str) -> bool {

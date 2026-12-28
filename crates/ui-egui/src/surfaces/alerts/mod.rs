@@ -18,9 +18,6 @@ pub(crate) type AlertSurface = super::Adapter<Model, View>;
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "alerts"
-    }
     fn paint_updated(
         &mut self,
         session: &mut UpdateSession<'_, Model>,
@@ -37,7 +34,7 @@ impl super::View<Model> for View {
         let Some(book) = env.alerts else {
             return;
         };
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         if let Some(context) = ready_fixture(session.state(), env) {
             session.update(Intent::FixtureReady(Box::new(context.clone())));
         }
@@ -56,7 +53,7 @@ impl super::View<Model> for View {
             session.update(intent);
         }
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
         let mode = quantick_feed::hooks::captured::var("QUANTICK_ALERTS")?;
         let subview = match mode.as_str() {
@@ -187,7 +184,7 @@ pub(crate) fn new_surface() -> AlertSurface {
 
 /// A replay capture must open the same draft a trader sees after loading.
 /// This delay belongs only to fixture activation; manual Create stays immediate.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 fn ready_fixture<'a>(state: &State, env: &SurfaceEnv<'a>) -> Option<&'a Context> {
     state.pending_fixture()?;
     let context = env.alert_context?;
@@ -216,5 +213,11 @@ fn show_storage_error(ui: &mut egui::Ui, problem: &AlertError) {
     );
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_ALERTS"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=manager/editor/history/editor-message/editor-notifications`: Opens manager/history or
+    /// focused-chart editor via normal Create; Message/Notifications modes select existing
+    /// subviews. Replay-autostart editor fixtures wait for replay and price. Defaults off;
+    /// `harness` only.
+    "QUANTICK_ALERTS"
+];

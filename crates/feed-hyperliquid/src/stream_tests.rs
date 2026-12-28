@@ -67,6 +67,36 @@ async fn a_silent_socket_ends_with_the_idle_error() {
     );
 }
 
+/// A server that takes the TCP connection and never answers the websocket
+/// upgrade ends the trade, book and candle attempts alike.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_never_answers_the_upgrade_ends_every_attempt() {
+    // Never accepted: the system completes each TCP connection by itself.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let refused = || "no connection after 30 s".to_owned();
+    let limit = Duration::from_secs(3_600);
+
+    let (trades, _rx) = tokio::sync::mpsc::channel(8);
+    let (connected, _status) = watch::channel(false);
+    let mut mapper = TradeMapper::new("BTC");
+    let session = run_trade_session(&url, "BTC", &trades, &connected, &mut mapper, IDLE);
+    let result = tokio::time::timeout(limit, session).await;
+    assert_eq!(result, Ok(Err(TradeSessionError::Transport(refused()))));
+
+    let (events, _book) = tokio::sync::mpsc::channel(8);
+    let mut book = crate::depth::BookMapper::new("BTC", 1);
+    let session = crate::depth::run_depth_session(&url, "BTC", &events, &mut book, 1);
+    let result = tokio::time::timeout(limit, session).await;
+    let ended = crate::depth::DepthSessionError::Transport(refused());
+    assert_eq!(result, Ok(Err(ended)));
+
+    let candles = crate::fetch_candle_history(&url, "BTC", "1m", 60_000, 0, 60_000);
+    let result = tokio::time::timeout(limit, candles).await;
+    let ended = crate::CandleError::Transport(refused());
+    assert_eq!(result.map(Result::unwrap_err), Ok(ended));
+}
+
 /// The heartbeat runs inside the idle window, so a venue that only
 /// answers pings keeps the session past several windows.
 #[tokio::test]
@@ -160,4 +190,46 @@ async fn connection_status_tracks_disconnect_and_resubscribe() {
         .await
         .expect("server did not stop")
         .unwrap();
+}
+
+/// Each connection is judged against the tape the earlier ones left.
+#[tokio::test]
+async fn a_reconnect_marks_loss_only_when_it_misses_the_tape() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for ids in [&[1][..], &[1, 2], &[5]] {
+            let mut socket = accept_subscription(&listener).await;
+            let trade = |id: &u64| {
+                serde_json::json!({
+                    "coin": "BTC", "side": "B", "px": "1", "sz": "1", "time": 1_000 + id, "tid": id
+                })
+            };
+            let rows: Vec<_> = ids.iter().map(trade).collect();
+            let frame = serde_json::json!({ "channel": "trades", "data": rows });
+            socket.send(Message::Text(frame.to_string())).await.unwrap();
+            socket.close(None).await.unwrap();
+            while socket.next().await.is_some() {}
+        }
+    });
+    let (trades, mut rx) = tokio::sync::mpsc::channel(8);
+    let (connected, _status) = watch::channel(false);
+    let feed = tokio::spawn(async move {
+        let backoff = Backoff::new(Duration::from_millis(1), Duration::from_millis(1), 7);
+        let mapper = TradeMapper::new("BTC");
+        run_trades_with_reconnect(&url, "BTC", &trades, &connected, mapper, backoff, IDLE).await;
+    });
+    let mut batches = Vec::new();
+    for _ in 0..3 {
+        let batch = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
+        let batch = batch.expect("a batch in time").expect("the feed runs");
+        let since = batch.losses.first().map(|gap| gap.from_ms);
+        batches.push((batch.trades[0].timestamp_ms, since));
+    }
+    assert_eq!(
+        batches,
+        [(1_001, None), (1_002, None), (1_005, Some(1_002))]
+    );
+    feed.abort();
+    server.abort();
 }

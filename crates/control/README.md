@@ -28,12 +28,13 @@ permission without editing a central profile or the contract crate.
 
 Public wire schemas and the reference capability catalog are generated from the
 Rust contracts and committed under `schemas/control/`. After an intentional
-contract edit, review the output of:
+contract edit, regenerate them:
 
 ```sh
-cargo run -p quantick-control --example export_schemas -- --patch
+cargo test -p quantick-control --test schema_snapshots -- --ignored regenerate_public_contracts
 ```
 
-Apply the emitted patch, then run the repository verification loop. Snapshot
-tests reject an unreviewed schema drift, and breaking fixture tests require a
-version bump.
+The run fails on purpose after rewriting a file. Review the diff, then run the
+repository verification loop. A new document first needs a `{}` file and an arm
+in `committed_schema`. Snapshot tests reject an unreviewed schema drift, and
+breaking fixture tests require a version bump.

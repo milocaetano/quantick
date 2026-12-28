@@ -34,7 +34,7 @@ pub struct PaneSeries {
     /// inside it on the first chip click.
     ///
     /// Non-empty on any pane cutting by a foldable time interval: the split's
-    /// time pane, and the flow pane whenever its spec is `BarSpec::Time`
+    /// time pane, and the flow pane whenever its spec is a `time` one
     /// (audit S1). A venue candle has no tape, so the flow layers draw
     /// nothing over it.
     pub history_prefix: VenueHistory,

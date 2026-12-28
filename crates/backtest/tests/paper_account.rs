@@ -16,9 +16,9 @@ mod scratch {
 
 use std::path::Path;
 
-use quantick_backtest::bars::BarSpec;
 use quantick_backtest::run::run_session;
 use quantick_backtest::strategy::{Signals, SimPort, Strategy};
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Bar, Side};
 use quantick_paper::PaperAccount;
 use quantick_replay::format::ParseOptions;
@@ -35,7 +35,7 @@ const OPENING_AUCTION: &str = include_str!("../../replay/tests/fixtures/WINQ26-2
 
 /// Three prints to a bar: eleven bars over the auction, enough for a round
 /// trip closed by hand, one taken at its target, and one left open.
-const SPEC: BarSpec = BarSpec::Tick(3);
+const TRADES_PER_BAR: u64 = 3;
 
 /// Which command each closed bar issues. The prices are the auction's own:
 /// it prints 168600 thirteen times, climbs to 168670, dips to 168650 and
@@ -104,7 +104,7 @@ fn auction() -> Session {
 #[test]
 fn the_backtest_drives_the_same_paper_account_the_chart_trades_through() {
     let session = auction();
-    let reference = run_session(&session, SPEC, &mut Scripted(script()));
+    let reference = run_session(&session, TICK.of(TRADES_PER_BAR), &mut Scripted(script()));
 
     // The account, fed the way `run_session` feeds its venue: the print
     // first, then the bar it may close, then that bar's orders — queued
@@ -115,7 +115,7 @@ fn the_backtest_drives_the_same_paper_account_the_chart_trades_through() {
     account.set_symbol(&session.symbol);
     account.set_session_source(history::SessionSource::Replay);
     let steps = script();
-    let mut builder = SPEC.build();
+    let mut builder = TICK.of(TRADES_PER_BAR).build();
     let mut bars = 0_usize;
     let mut closed = Vec::new();
     for trade in &session.trades {

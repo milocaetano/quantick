@@ -32,7 +32,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use quantick_backtest::BacktestError;
-use quantick_backtest::bars::{self, BarSpec};
+use quantick_backtest::bars;
 use quantick_backtest::diagnostics::Event;
 use quantick_backtest::fills::{CostFlags, LimitFills};
 use quantick_backtest::report::render_run;
@@ -40,6 +40,7 @@ use quantick_backtest::run::{RunOutcome, SessionRun, run_session_with_costs};
 use quantick_backtest::strategies::{EmaCross, ForceRegion, Protection};
 use quantick_backtest::strategy::Strategy;
 use quantick_engine::Side;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_replay::format::ParseOptions;
 use quantick_replay::library::{self, ProblemKind, SessionEntry};
 use quantick_replay::session::{Session, SessionDate};
@@ -59,7 +60,7 @@ const EXIT_NOTHING_PRODUCED: u8 = 3;
 /// Bar rule a run uses when none is named. Tick bars because they are the
 /// one rule every instrument supports — a volume default would be wrong on
 /// any feed that does not report traded size.
-const DEFAULT_BARS: BarSpec = BarSpec::Tick(100);
+const DEFAULT_BAR_TRADES: u64 = 100;
 /// Fast EMA length of the built-in cross.
 const DEFAULT_FAST_EMA: usize = 9;
 /// Slow EMA length of the built-in cross.
@@ -254,7 +255,7 @@ fn parse_args() -> Result<Args, BacktestError> {
         symbol: None,
         from: None,
         to: None,
-        bars: DEFAULT_BARS.into(),
+        bars: TICK.of(DEFAULT_BAR_TRADES),
         strategy: None,
         fast: DEFAULT_FAST_EMA,
         slow: DEFAULT_SLOW_EMA,

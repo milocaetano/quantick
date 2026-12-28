@@ -18,6 +18,22 @@ pub const RULER_MIN_NOTCH_PX: f32 = 1.0;
 /// bound would stop dead once a notch is worth many ticks).
 pub const RULER_MAX_NOTCHES: u32 = 200;
 
+/// The step field's width, the longest text it shows whole, and the room a
+/// longer one gets beside itself.
+const STEP_FIELD_PX: f32 = 52.0;
+const STEP_TEXT_PX: f32 = 36.0;
+const STEP_FIELD_PAD_PX: f32 = 24.0;
+
+/// How wide the step field is for a text `text_px` long, in a row with
+/// `available_px` to give: wider only for a text it would cut.
+#[must_use]
+pub fn step_field_px(text_px: f32, available_px: f32) -> f32 {
+    if text_px <= STEP_TEXT_PX {
+        return STEP_FIELD_PX;
+    }
+    (text_px + STEP_FIELD_PAD_PX).min(available_px)
+}
+
 /// The ruler's whole state: how far it stands, the wheel travel it has not
 /// spent yet, and the step each instrument was given.
 #[derive(Debug, Clone, PartialEq)]

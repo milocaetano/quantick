@@ -17,6 +17,8 @@ pub(crate) struct DockFacts<'a> {
     pub alerts_open: bool,
     /// The account route's words, while broker routes are offered.
     pub route: Option<&'a quantick_paper::route::Sheet>,
+    /// The kill switch, for as long as it is on.
+    pub kill: Option<&'a quantick_paper::route::KillNotice>,
     /// The Strategies tab's rows, read only while it is open.
     pub strategies: Option<&'a crate::strategy_desk::Rail>,
 }
@@ -59,7 +61,7 @@ pub(crate) struct SurfaceEnv<'a> {
     pub alerts: Option<&'a quantick_alerts::AlertBook>,
     pub alert_error: Option<&'a quantick_alerts::AlertError>,
     pub alert_context: Option<&'a alerts::Context>,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub picker_pane_id: u64,
     /// The frame's clock reading, passed in rather than sampled, so a surface
     /// that expires on a deadline stays as testable as the engine is.
@@ -217,20 +219,19 @@ impl ViewContext<'_> {
 /// Time-dependent views include the supplied time in their intent.
 pub(crate) trait View<M: quantick_ui_model::Model> {
     fn capture_keyboard(&mut self, _state: &M::State, _ctx: &egui::Context) {}
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<M::Intent> {
         None
     }
-    fn id(&self) -> &'static str;
     /// Default single-stage views keep their existing input path. Interactive
     /// editors may emit bounded updates before painting dependent widgets.
     fn paint_updated(
         &mut self,
         session: &mut quantick_ui_model::UpdateSession<'_, M>,
         target: &mut ViewContext<'_>,
-        env: Option<&SurfaceEnv<'_>>,
+        _env: Option<&SurfaceEnv<'_>>,
     ) {
-        if let Some(intent) = self.paint(session.state(), target, env) {
+        if let Some(intent) = self.paint(session.state(), target) {
             session.update(intent);
         }
     }
@@ -246,12 +247,7 @@ pub(crate) trait View<M: quantick_ui_model::Model> {
         SurfaceResponse::default()
     }
     /// A view that paints in `paint_updated` or `paint_borrowed` asks nothing here.
-    fn paint(
-        &mut self,
-        _state: &M::State,
-        _target: &mut ViewContext<'_>,
-        _env: Option<&SurfaceEnv<'_>>,
-    ) -> Option<M::Intent> {
+    fn paint(&mut self, _state: &M::State, _target: &mut ViewContext<'_>) -> Option<M::Intent> {
         None
     }
 }
@@ -321,7 +317,7 @@ macro_rules! register_surfaces {
         pub(crate) struct Surfaces {
             $(pub $field: Adapter<quantick_ui_model::$model::Model, $view::View>,)*
             pub widgets: crate::widget_surfaces::WidgetSurfaces,
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             hooks_applied: bool,
             #[cfg(test)]
             phase_trace: Option<Vec<(&'static str, &'static str)>>,
@@ -331,7 +327,7 @@ macro_rules! register_surfaces {
                 Self {
                     $($field: Adapter::new(Default::default(), $effects).in_slots(&[quantick_ui_model::Slot::$slot $(, quantick_ui_model::Slot::$additional_slot)*]),)*
                     widgets: Default::default(),
-                    #[cfg(any(feature = "scenario-harness", test))]
+                    #[cfg(any(feature = "harness", test))]
                     hooks_applied: false,
                     #[cfg(test)]
                     phase_trace: None,
@@ -373,26 +369,6 @@ macro_rules! register_surfaces {
                 $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) { #[cfg(test)] self.trace_phase("capture", stringify!($field)); self.$field.capture_keyboard(ctx); })*
                 $(if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) { #[cfg(test)] self.trace_phase("capture", stringify!($field)); self.$field.capture_keyboard(ctx); })*
             }
-            /// Route only entries belonging to this existing frame location.
-            pub fn draw_slot(&mut self, slot: quantick_ui_model::Slot, target: &mut ViewContext<'_>, env: &SurfaceEnv<'_>) -> SurfaceResponse {
-                let mut response = SurfaceResponse::default();
-                if matches!(slot, quantick_ui_model::Slot::LeadingOverlay | quantick_ui_model::Slot::Overlay) {
-                    #[cfg(any(feature = "scenario-harness", test))]
-                    if !self.hooks_applied {
-                        self.hooks_applied = true;
-                        $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
-                            #[cfg(test)] self.trace_phase("hook", stringify!($field));
-                            if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
-                        })*
-                        $(if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
-                            #[cfg(test)] self.trace_phase("hook", stringify!($field));
-                            if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
-                        })*
-                    }
-                }
-                $(if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) { #[cfg(test)] self.trace_phase("paint", stringify!($field)); response.merge(self.$field.draw_in(target, env)); })*
-                response
-            }
 
             #[cfg(test)]
             fn trace_phase(&mut self, phase: &'static str, entry: &'static str) {
@@ -412,22 +388,36 @@ macro_rules! register_surfaces {
             /// capture of that frame shows a window the palette was meant to cover:
             /// a state the application would never reach on its own.
             pub fn hooks_pending(&self) -> bool {
-                #[cfg(any(feature = "scenario-harness", test))]
+                #[cfg(any(feature = "harness", test))]
                 {
                     !self.hooks_applied
                 }
-                #[cfg(not(any(feature = "scenario-harness", test)))]
+                #[cfg(not(any(feature = "harness", test)))]
                 {
                     false
                 }
             }
 
             /// Draw overlay entries, preserving their catalog order and effect fold.
+            /// The first call runs every capture hook before anything paints.
             pub fn draw_all(&mut self, ctx: &egui::Context, env: &SurfaceEnv<'_>) -> SurfaceResponse {
+                let mut response = SurfaceResponse::default();
+                #[cfg(any(feature = "harness", test))]
+                if !self.hooks_applied {
+                    self.hooks_applied = true;
+                    $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
+                        #[cfg(test)] self.trace_phase("hook", stringify!($field));
+                        if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
+                    })*
+                    $(if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
+                        #[cfg(test)] self.trace_phase("hook", stringify!($field));
+                        if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
+                    })*
+                }
                 let mut target = ViewContext { ctx, ui: None };
-                let mut response =
-                    self.draw_slot(quantick_ui_model::Slot::LeadingOverlay, &mut target, env);
-                response.merge(self.draw_slot(quantick_ui_model::Slot::Overlay, &mut target, env));
+                for slot in [quantick_ui_model::Slot::LeadingOverlay, quantick_ui_model::Slot::Overlay] {
+                    $(if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) { #[cfg(test)] self.trace_phase("paint", stringify!($field)); response.merge(self.$field.draw_in(&mut target, env)); })*
+                }
                 response
             }
         }

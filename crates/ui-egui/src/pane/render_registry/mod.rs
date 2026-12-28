@@ -24,7 +24,7 @@ mod drawings_wiring_tests;
 mod paper;
 pub(super) use candles::CandlePass;
 pub(super) use drawings::DrawingPass;
-pub(super) use flow::{FlowPass, LegendPass, StripPass};
+pub(super) use flow::{FlowPass, StripPass};
 pub(super) use indicators::{IndicatorPanePass, OverlayPass};
 pub(super) use paper::{PaperPass, TradesPass};
 use quantick_chart::footprint_scene::{FootprintLod, LayerFrame, build_layer};
@@ -53,7 +53,6 @@ pub(super) enum Contribution {
     Overlay(for<'a, 'b> fn(&mut OverlayPass<'a, 'b>)),
     IndicatorPane(for<'a, 'b> fn(&mut IndicatorPanePass<'a, 'b>)),
     Aggressions(for<'a> fn(&mut FlowPass<'a>)),
-    Legend(for<'a> fn(&mut LegendPass<'a>)),
     Strip(for<'a> fn(&mut StripPass<'a>)),
     Seam(for<'a> fn(&mut DividerPass<'a>)),
     Backfill(for<'a> fn(&mut DividerPass<'a>)),
@@ -70,6 +69,7 @@ pub(super) enum Contribution {
 }
 #[derive(Clone, Copy)]
 pub(super) struct Package {
+    /// Extension layers only: every registry already holds the built-in ones.
     pub layers: &'static [ChartLayer],
     pub contributions: &'static [Contribution],
 }
@@ -79,17 +79,9 @@ pub(super) struct RenderRegistry {
 }
 impl RenderRegistry {
     pub fn new(packages: &[Package]) -> Result<Self, RegistrationError> {
-        let mut layers: Vec<_> = packages
-            .iter()
-            .flat_map(|package| package.layers.iter().copied())
-            .collect();
-        // Preserve the published menu order; independent extensions follow it.
-        layers.sort_by_key(|layer| {
-            ChartLayer::ALL
-                .iter()
-                .position(|builtin| builtin == layer)
-                .unwrap_or(usize::MAX)
-        });
+        // The published menu order; independent extensions follow it.
+        let extensions = packages.iter().flat_map(|package| package.layers);
+        let layers = ChartLayer::ALL.into_iter().chain(extensions.copied());
         let layers = LayerRegistry::new(layers)?;
         let contributions = packages
             .iter()
@@ -124,7 +116,6 @@ pass!(footprint, Footprint, FootprintPass<'_>);
 pass!(overlay, Overlay, OverlayPass<'_, '_>);
 pass!(indicator_pane, IndicatorPane, IndicatorPanePass<'_, '_>);
 pass!(aggressions, Aggressions, FlowPass<'_>);
-pass!(legend, Legend, LegendPass<'_>);
 pass!(strip, Strip, StripPass<'_>);
 pass!(seam, Seam, DividerPass<'_>);
 pass!(backfill, Backfill, DividerPass<'_>);
@@ -149,7 +140,7 @@ const PACKAGES: &[Package] = &[
     indicators::PACKAGE,
     flow::PACKAGE,
     Package {
-        layers: &[ChartLayer::Footprint],
+        layers: &[],
         contributions: &[Contribution::Footprint(|pass| {
             if pass.footprint_visible {
                 let scene = build_layer(pass.frame, pass.lod);

@@ -138,10 +138,11 @@ fn with_tape(
     bar: impl Fn(usize) -> quantick_engine::Bar,
     test: impl FnOnce(&DrawingProjection<'_>, &Bands),
 ) {
-    use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+    use quantick_chart::state::{ChartState, SpecSelector};
+    use quantick_engine::bar_registry::definitions::TICK;
     let tape: Vec<quantick_engine::Bar> = (0..TAPE).map(bar).collect();
-    let spec = SpecSelector::new(BarSpec::Tick(10));
-    let state = ChartState::new(BarSpec::Tick(10));
+    let spec = SpecSelector::new(TICK.of(10));
+    let state = ChartState::new(TICK.of(10));
     let indicators = IndicatorViews::new();
     let projection = DrawingProjection {
         series: PaneSeriesRead {

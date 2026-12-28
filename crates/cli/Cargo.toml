@@ -19,7 +19,6 @@ quantick-engine = { path = "../engine" }
 quantick-replay = { path = "../replay" }
 quantick-session = { path = "../session" }
 quantick-stores = { path = "../stores" }
-rust_decimal = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 

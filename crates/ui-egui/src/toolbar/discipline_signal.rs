@@ -1,6 +1,7 @@
 //! The toolbar's day signal, left of the workspace buttons: a padlock, the
 //! word, a bar filling with the day's loss and the figures; a click opens
-//! the day card below it. What it says is `quantick_ui_model::discipline`'s.
+//! the day card below it. What it says is `quantick_ui_model::discipline`'s,
+//! the kill switch first; without a day card that one only shows.
 use eframe::egui;
 use quantick_appearance::chrome_scene::{self, LAMP_HEIGHT_PX};
 use quantick_ui_model::chrome_toolbar::Action;
@@ -33,12 +34,13 @@ pub(crate) fn draw(ui: &mut egui::Ui, day: &DayView, actions: &mut Vec<Action>) 
             .request_repaint_after(std::time::Duration::from_secs(1));
     }
     let response = response.on_hover_text(&signal.hover);
+    let Some(card) = &day.card else { return };
     let id = card_id();
     if response.clicked() {
         egui::Popup::toggle_id(ui.ctx(), id);
     }
     crate::popup::below_widget(ui, id, &response, |ui| {
-        if let Some(action) = super::discipline_card::draw(ui, &day.card) {
+        if let Some(action) = super::discipline_card::draw(ui, card) {
             egui::Popup::close_all(ui.ctx());
             actions.push(action);
         }

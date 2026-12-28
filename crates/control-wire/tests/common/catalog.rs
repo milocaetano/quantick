@@ -39,7 +39,7 @@ const ROUND_TRIPS: &[WireType] = entries! {
     bubble_save: SaveChangesInput SwitchedScreen SaveChangesResult;
     bubble_scale: BubbleScaleTarget;
     canvas: CanvasEdge CanvasCorner CanvasRectDto;
-    chart: ChartSnapshot ChartPaneSnapshot BarProgressSnapshot TradeScopeSnapshot
+    chart: BarSpecDto ChartSnapshot ChartPaneSnapshot BarProgressSnapshot TradeScopeSnapshot
         TradeDisplaySnapshot ViewportSnapshot ChartCoverage VenueCandleState VenueCandleStatus
         BarStateDto BarSnapshot BarProvenance ChartWindowQuery ChartWindowRange ChartWindowPage
         ChartBarPage ChartWindowInput;
@@ -72,6 +72,8 @@ const ROUND_TRIPS: &[WireType] = entries! {
         JournalPickInput JournalPickResult JournalSessionSnapshot JournalTaggedTrade
         JournalLedgerView JournalSessionsResult;
     layers: SetVisibilityInput;
+    lock_script: WatchedLock LockInput LockFile Answer Fact Question QuestionKind Stop Position
+        RestingOrder Day Bars Candle Verdict Became;
     market_palette: MarketOpenInput MarketOpenResult MarketPaletteOpenInput MarketPaletteOpenResult
         CatalogRemoveInput CatalogRemoveResult CatalogAddInput CatalogAddResult MarketListInput
         MarketKind MarketListStatus MarketListRow MarketListGroup MarketListResult;
@@ -80,7 +82,7 @@ const ROUND_TRIPS: &[WireType] = entries! {
     native_window: WindowState;
     notify: NotifyInput NotifyResult;
     opening_scale: OpeningScaleTarget;
-    orderflow_settings: SettingsSection;
+    orderflow_settings: SettingsSection TabSettingsSnapshot;
     price_axis: PriceAxisMode;
     recovery: RecoveryInput RecoveryResult;
     scene: SceneReadInput SceneSnapshot ActiveSurfaceDto SceneControlSnapshot SceneRoleDto

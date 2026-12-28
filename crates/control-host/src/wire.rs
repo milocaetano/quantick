@@ -7,8 +7,7 @@ use quantick_control::annotation::{
     canonical_bar_position,
 };
 use quantick_control::envelope::ActorContext;
-use quantick_control::wire::{CanonicalDecimal, canonical_decimal, canonical_f64, wire_usize};
-use quantick_engine::bar_registry::BarConfiguration;
+use quantick_control::wire::{CanonicalDecimal, canonical_f64, wire_usize};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -25,26 +24,6 @@ pub enum CanvasLayoutDto {
 pub struct DecimalRange {
     pub low: CanonicalDecimal,
     pub high: CanonicalDecimal,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct BarSpecDto {
-    pub kind: String,
-    pub parameter: CanonicalDecimal,
-    pub parameter_unit: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub imbalance_unit: Option<String>,
-}
-
-impl From<&BarConfiguration> for BarSpecDto {
-    fn from(spec: &BarConfiguration) -> Self {
-        Self {
-            kind: spec.id().to_owned(),
-            parameter: canonical_decimal(spec.parameter()),
-            parameter_unit: spec.definition().parameter.unit.to_owned(),
-            imbalance_unit: spec.choice().map(str::to_owned),
-        }
-    }
 }
 
 /// The wire name of an actor kind — the same text `ActorKind` serializes to,
@@ -90,7 +69,3 @@ pub fn chart_resolved_anchor(
         },
     })
 }
-
-#[cfg(test)]
-#[path = "wire_bar_tests.rs"]
-mod bar_wire_tests;

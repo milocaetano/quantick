@@ -18,9 +18,9 @@
 //! (`quantick_session`) refuses entries on them and the control plane
 //! reports them, and neither may name the feed host.
 
-use quantick_operability::drain_time::DrainTimeSummary;
 use serde::Deserialize;
 
+use crate::drain_time::DrainTimeSummary;
 use crate::error::SourceError;
 use crate::feed_event::FeedNotice;
 use crate::timing::FeedLatency;

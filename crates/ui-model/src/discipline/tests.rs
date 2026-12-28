@@ -7,6 +7,7 @@ use quantick_paper::trading_lock::{
 };
 
 use super::*;
+use crate::error::ModelError;
 
 /// 09:00 at -03:00 on 2026-12-03.
 const OPEN_MS: i64 = 1_764_763_200_000;
@@ -31,6 +32,12 @@ fn lock(rules: &LockRules, sim: &str) -> LockHandle {
         ClockTime::hm(9, 0),
     );
     lock
+}
+
+/// The trader's own set, as the app answers it.
+fn set(lock: &LockHandle, rules: LockRules) -> Result<(), ModelError> {
+    lock.set_rules(rules)
+        .map_err(|error| ModelError::invalid(error.to_string()))
 }
 
 fn view(rules: &LockRules, sim: &str) -> Option<DayView> {
@@ -143,7 +150,7 @@ fn the_signal_hides_only_while_every_rule_is_off_today_and_next() {
     let shown = DayView::of(&edited.report(), "sim", "").expect("the next session has a rule");
     assert_eq!(shown.signal.tone, Tone::Calm);
     assert_eq!(shown.signal.figures, "day +120", "no limit in force today");
-    assert!(shown.card.note.starts_with(EDITED_NOTE));
+    assert!(shown.card.expect("rules on").note.starts_with(EDITED_NOTE));
 
     let mut size_only = LockRules::default();
     size_only.max_size.enabled = true;
@@ -161,7 +168,8 @@ fn the_card_says_the_day_rule_by_rule_and_every_route() {
         "net_points = \"-1240\"\nlosing_streak = 1\nlocked = \"day loss -1240 passed your limit of -1200 pts\"",
     )
     .expect("shown")
-    .card;
+    .card
+    .expect("rules on");
     assert_eq!(card.route, "SIM");
     let rows: Vec<(&str, &str, &str)> = (card.rows.iter())
         .map(|row| (row.label, row.value.as_str(), row.detail.as_str()))
@@ -232,19 +240,19 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     assert_eq!(form.preset(), None, "an edited number is custom");
 
     *form.text_mut("pause.minutes") = "ten".to_owned();
-    assert!(!form.save(&lock));
+    assert!(!form.save(&lock, |rules| set(&lock, rules)));
     assert_eq!(
         form.error.as_deref(),
         Some("the pause minutes must be a whole number: 'ten'")
     );
     *form.text_mut("pause.minutes") = "0".to_owned();
-    assert!(!form.save(&lock));
+    assert!(!form.save(&lock, |rules| set(&lock, rules)));
     assert!(form.error.is_some(), "the lock's own refusal");
     assert_eq!(lock.report().next_rules, None, "nothing kept");
 
     *form.text_mut("pause.minutes") = "10".to_owned();
     *form.text_mut("auto_flatten.overshoot_points") = "abc".to_owned();
-    assert!(!form.save(&lock));
+    assert!(!form.save(&lock, |rules| set(&lock, rules)));
     assert_eq!(
         form.error.as_deref(),
         Some("the auto-flatten overshoot is not a number: 'abc'")
@@ -261,7 +269,11 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
         .flag_mut("cutoff.when_last_trade_lost")
         .expect("a flag") = false;
     assert_eq!(form.flag_mut("pause.minutes"), None, "not a flag");
-    assert!(form.save(&lock), "{:?}", form.error);
+    assert!(
+        form.save(&lock, |rules| set(&lock, rules)),
+        "{:?}",
+        form.error
+    );
     let mut wanted = Preset::Standard.rules(LockMode::Warn);
     wanted.max_size.contracts = 3.into();
     wanted.stop.enabled = false;
@@ -272,11 +284,15 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     wanted.cutoff.enabled = true;
     wanted.cutoff.at = ClockTime::hm(11, 30);
     wanted.cutoff.when_last_trade_lost = false;
-    let report = lock.report();
+    let mut report = lock.report();
     assert_eq!(report.rules, wanted, "a quiet day takes the edit today");
     assert_eq!(report.next_rules, None);
-    let card = DayView::of(&report, "sim", "").expect("rules on").card;
+    let card = DayView::of(&report, "sim", "").expect("rules on");
+    let card = card.card.expect("rules on");
     assert_eq!(card.note, TODAY_NOTE, "until the day's first trade");
+    report.replay = true;
+    let card = DayView::of(&report, "sim", "").and_then(|view| view.card);
+    assert_eq!(card.expect("rules on").route, "SIM · replay");
     assert_eq!(
         RulesForm::new(&wanted).rules(),
         Ok(wanted),
@@ -329,7 +345,7 @@ fn the_banner_says_when_todays_saved_rules_still_stand() {
     assert_eq!(
         banner.text,
         "Trading lock rules file could not be read — today's rules still stand.\n\
-         home/trading-lock.toml: bad. From the next session every rule is off until you \
+         home/trading-lock.toml: bad. From tomorrow every rule is off until you \
          save new rules."
     );
 }
@@ -375,18 +391,193 @@ fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
     );
     let report = lock.report();
     let btc = DayView::of(&report, "sim", "BTC").expect("BTC's rules are on");
-    assert_eq!(btc.card.route, "SIM BTC");
-    assert_ne!(btc.card.rows[1].value, "off", "BTC's day loss limit");
+    let card = btc.card.expect("rules on");
+    assert_eq!(card.route, "SIM BTC");
+    assert_ne!(card.rows[1].value, "off", "BTC's day loss limit");
     let win = DayView::of(&report, "sim", "WIN").expect("locked by the trader");
     assert_eq!(
         (win.signal.tone, win.signal.label.as_str()),
         (Tone::Locked, "LOCKED")
     );
-    assert!(win.card.why.is_some_and(|why| why.contains("you locked")));
+    let card = win.card.expect("rules on");
+    assert!(card.why.is_some_and(|why| why.contains("you locked")));
     assert!(
-        win.card
-            .routes
+        card.routes
             .iter()
             .any(|line| line.starts_with("SIM WIN") && line.ends_with("locked"))
     );
+}
+
+/// The kill switch stands over a day and over none, the day's own rows kept.
+#[test]
+fn the_kill_switch_takes_the_signal_with_or_without_a_day() {
+    let kill = KillNotice {
+        state: quantick_paper::route::KillState::Closing,
+        status: "kill switch on · orders blocked · closing".to_owned(),
+        sentence: "Kill switch on: orders are blocked.".to_owned(),
+        row: None,
+    };
+    let mut day = view(&Preset::Standard.rules(LockMode::Refuse), "").expect("rules on");
+    let card = day.card.as_mut().expect("a day");
+    card.why = Some("The day is locked.".to_owned());
+    assert_eq!(
+        DayView::under_kill(Some(day.clone()), None),
+        Some(day.clone())
+    );
+    assert_eq!(DayView::under_kill(None, None), None);
+    for (before, rows) in [(Some(day), Some(7)), (None, None)] {
+        let shown = DayView::under_kill(before, Some(&kill)).expect("on");
+        let signal = shown.signal;
+        assert_eq!((signal.tone, signal.fill), (Tone::Locked, None));
+        assert_eq!(
+            (&*signal.label, &*signal.figures),
+            ("KILL SWITCH", "closing")
+        );
+        assert_eq!(signal.hover, kill.sentence);
+        assert_eq!(shown.card.as_ref().map(|card| card.rows.len()), rows);
+        let why = shown.card.and_then(|card| card.why);
+        let both = "Kill switch on: orders are blocked. The day is locked.";
+        assert_eq!(
+            why.as_deref(),
+            rows.map(|_| both),
+            "the lock's reason stays"
+        );
+    }
+}
+
+/// Standard under edit, sent by `send`: whether it saved, the form after,
+/// and the lock.
+fn sent(
+    send: impl FnOnce(&LockHandle, LockRules) -> Result<(), ModelError>,
+) -> (bool, RulesForm, LockHandle) {
+    let lock = lock(&LockRules::default(), "");
+    let mut form = RulesForm::open(&lock);
+    form.apply(Preset::Standard);
+    *form.text_mut("max_size.contracts") = "7".to_owned();
+    let mut calls = 0;
+    let saved = form.save(&lock, |rules| {
+        calls += 1;
+        send(&lock, rules)
+    });
+    assert_eq!(calls, 1, "sent once, whatever the answer");
+    (saved, form, lock)
+}
+
+#[test]
+fn a_refused_save_keeps_what_was_typed_and_says_why_until_the_next_edit() {
+    let (saved, form, lock) = sent(|_, _| Err(ModelError::host("the app said no")));
+    assert!(!saved);
+    assert_eq!(
+        form.error.as_deref(),
+        Some("Nothing was saved: the app said no")
+    );
+    assert_eq!(form.rules().unwrap().max_size.contracts, 7.into());
+    assert_eq!(
+        lock.report().wanted(),
+        &LockRules::default(),
+        "nothing kept"
+    );
+
+    let edits: [fn(&mut RulesForm); 5] = [
+        |form| form.apply(Preset::Off),
+        |form| form.set_enabled(LockRule::Stop, false),
+        |form| form.set_basis(LossBasis::default()),
+        |form| form.set_mode(LockMode::Warn),
+        RulesForm::touched,
+    ];
+    for (row, edit) in edits.into_iter().enumerate() {
+        let mut form = form.clone();
+        edit(&mut form);
+        assert_eq!((form.error, form.edited), (None, true), "edit {row}");
+    }
+}
+
+#[test]
+fn an_answer_that_did_not_read_shows_the_rules_the_lock_holds() {
+    let (saved, form, lock) = sent(|lock, mut rules| {
+        rules.max_size.contracts = 4.into();
+        set(lock, rules)?;
+        Err(ModelError::host("the answer does not decode"))
+    });
+    assert!(!saved, "the window stays, and says so");
+    assert_eq!(form.error.as_deref(), Some(SAVE_UNREAD));
+    assert_eq!(form.rules().as_ref(), Ok(lock.report().wanted()));
+    assert_eq!(form.rules().unwrap().max_size.contracts, 4.into());
+}
+
+#[test]
+fn a_restore_is_judged_by_the_lock_not_by_the_answer() {
+    let standard = Preset::Standard.rules(LockMode::Refuse);
+    let restore = |lock: &LockHandle| set(lock, standard.clone());
+    let unread = || Err(ModelError::host("the answer does not decode"));
+    let lock = || lock(&LockRules::default(), "");
+    let (done, refused, lost) = (lock(), lock(), lock());
+    assert_eq!(Change::of(&done, || restore(&done)), Change::Done);
+    let change = Change::of(&refused, || Err(ModelError::host("no")));
+    assert_eq!(change, Change::Refused(ModelError::host("no")));
+    let change = Change::of(&lost, || restore(&lost).and_then(|()| unread()));
+    assert_eq!(change, Change::Unread);
+}
+
+#[test]
+fn the_banner_says_what_the_disk_refused_and_what_a_restart_would_do() {
+    let mut report = lock(&Preset::Standard.rules(LockMode::Refuse), "").report();
+    report.not_saved.rules = Some("home/trading-lock.toml: Access is denied".to_owned());
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    assert_eq!(
+        banner.text,
+        "Trading lock rules are in use but not saved to disk — a restart would lose them.\nhome/trading-lock.toml: Access is denied.\nQuantick tries again when you \
+         press Save in the lock settings, at the lock's next change, and when it closes."
+    );
+    assert!(!banner.restore, "nothing to restore: only the settings");
+
+    report.next_rules = Some(LockRules::default());
+    report.not_saved.day = Some("home/trading-lock-day.toml: Access is denied".to_owned());
+    report.day_unread = Some("home/trading-lock-day.toml: in use".to_owned());
+    report.day_disagreement = Some("one and the other differ".to_owned());
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    let starts: Vec<_> = banner.text.lines().step_by(2).collect();
+    assert_eq!(
+        starts,
+        [
+            unreadable::DAY_UNREAD,
+            unreadable::DAY_DISAGREES,
+            unreadable::NEXT_RULES_NOT_SAVED,
+            unreadable::DAY_NOT_SAVED,
+            unreadable::TRIED_AGAIN
+        ]
+    );
+}
+
+/// A lock that should be on and cannot answer: the signal is locked though no
+/// rule is known, and the banner says why and what to do.
+#[test]
+fn a_lock_that_cannot_answer_is_locked_on_the_signal_and_said_by_the_banner() {
+    let home = crate::scratch::ScratchDir::new("discipline-no-answer");
+    let rules = home.path().join("trading-lock.toml");
+    std::fs::write(&rules, "[max_size]\nenabled = \"yes\"\n").expect("damaged");
+    let hosted = quantick_paper::trading_lock::store::HostedLock::open(
+        rules.clone(),
+        home.path().join("trading-lock-day.toml"),
+    );
+    let date = CivilDate::from_ymd(2026, 12, 3);
+    hosted.handle.tell(OPEN_MS, date, ClockTime::hm(9, 0));
+
+    let day = DayView::of(&hosted.handle.report(), "sim", "").expect("a signal");
+    assert_eq!(
+        (day.signal.tone, &*day.signal.label),
+        (Tone::Locked, "LOCKED")
+    );
+    let why = "our trading lock should be on, but its rules file cannot be read - no new \
+               entries; closing and reducing work. Save the rules again in the lock settings";
+    assert_eq!(day.signal.hover, format!("y{why}"));
+    let card = day.card.expect("a card");
+    assert_eq!(card.rows[2].value, "no entries");
+    assert_eq!(card.rows[2].detail, "the lock cannot answer");
+    assert_eq!(card.routes[0], "SIM  day 0 - locked");
+
+    let banner = UnreadableBanner::read(&hosted.handle).expect("a banner");
+    let text = format!("{}\nY{why}.\n{}: ", unreadable::NO_ENTRIES, rules.display());
+    assert!(banner.text.starts_with(&text), "{}", banner.text);
+    assert!(!banner.text.contains("No order is blocked"));
 }

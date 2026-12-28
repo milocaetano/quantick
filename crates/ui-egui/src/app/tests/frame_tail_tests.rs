@@ -771,7 +771,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
             }),
         ],
     };
-    let retained = app.settle_paper_response_test(response).unwrap_err();
+    let retained = frame_calls::settle_paper_response_test(&mut app, response).unwrap_err();
     assert!(retained.undo_drawing());
     let paper = retained.paper_panel().unwrap();
     assert!(paper.open_replay_browser);

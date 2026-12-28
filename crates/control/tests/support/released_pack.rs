@@ -1,8 +1,8 @@
 //! Test-only reader of a frozen release's packed schemas: one line per
 //! document, holding its original file name and its schema. Generators always
 //! published two-space pretty JSON with a trailing newline, so rendering a
-//! line that way gives back the published bytes; the release manifest's
-//! SHA-256 per file proves it.
+//! line that way gives back the published bytes. `published_schema.rs` pins the
+//! digest of the whole pack.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::{

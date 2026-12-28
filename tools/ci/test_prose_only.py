@@ -91,10 +91,7 @@ class Workspace(unittest.TestCase):
         return prose_only.decide([path], self.packages, self.referrers)[0]
 
     def test_docs_a_test_reads_build(self):
-        for path in ("docs/quality/live-envelope.md",
-                     "docs/ui-harness/hook-prose.md"):
-            with self.subTest(path=path):
-                self.assertEqual("build", self.decide(path))
+        self.assertEqual("build", self.decide("docs/quality/live-envelope.md"))
 
     def test_a_doc_no_crate_names_is_prose(self):
         # A path made up for this test, so a crate citing a real doc in a

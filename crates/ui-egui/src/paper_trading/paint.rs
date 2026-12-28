@@ -22,7 +22,6 @@ use quantick_paper::desk::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text
 use quantick_paper::desk::{AimPaint, CmdPreview, PaperDrag, TagKey};
 use quantick_paper::format::{aim_label, order_tag_text, rung_tag_text};
 
-use super::input::Axis;
 use super::paint_ctx::{
     DESK, PaintCtx, bounds, bracket_handle_rect, clamp_tag_center, cmd_preview_layout,
     handles_visible, pos,
@@ -30,6 +29,7 @@ use super::paint_ctx::{
 use super::{Leg, PaperTrading, kind_word, side_word};
 use crate::chart::PriceScale;
 use crate::{scene_painter, theme};
+use quantick_session::paper::Axis;
 
 impl PaperTrading {
     /// Paint the simulated lines and their in-plot tags: pending orders
@@ -161,7 +161,8 @@ impl PaperTrading {
                 let scene = &mut ctx.scene;
                 scene.level_line(entry_y, color, false, POSITION_LINE_WIDTH_PX, false, false);
                 scene.gutter_chip(entry_y, color, &ctx.prices.axis(position.avg_price));
-                let side_text = self.paper.account().position_tag().unwrap_or_default();
+                let on_axis = ctx.scale.inside_tags().is_none();
+                let side_text = account.position_tag(on_axis).unwrap_or_default();
                 let points = (account.venue().mark_price())
                     .map(|mark| position.open_points(mark))
                     .map(|open| {
@@ -251,7 +252,8 @@ impl PaperTrading {
                     quantity: part.quantity.or(preview.quantity),
                 };
                 let even = !laddered && preview.ruler_ticks > 0;
-                let text = aim_leg_text(&aim, slice.as_deref(), even, pnl);
+                let price = (ctx.scale.inside_tags()).map(|_| ctx.prices.axis(level));
+                let text = aim_leg_text(&aim, price.as_deref(), slice.as_deref(), even, pnl);
                 let paper = outlined_tag(ctx.theme, LevelState::Moving);
                 ctx.scene.chip_tag(y, color, &text, false, paper);
             }
@@ -436,7 +438,8 @@ impl PaperTrading {
         scene.level_chip(y, color, &ctx.prices.axis(shown), state_of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account().symbol_pnl();
-        let text = leg_tag_text(paint, shown, open.is_some(), dragging, pnl, ctx.prices);
+        let prices = (ctx.prices, ctx.scale.inside_tags().is_none());
+        let text = leg_tag_text(paint, shown, open.is_some(), dragging, pnl, prices);
         let close = open.is_some_and(|tag| tag.cancel);
         scene.chip_tag(y, color, &text, close, paint.pending || outlined);
     }

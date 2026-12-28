@@ -100,21 +100,35 @@ impl SymbolCatalog<'_> {
     /// Why [`Self::remove`] would refuse `symbol` of feed `feed_id`, changing
     /// nothing: an unknown feed, a symbol it does not list, one the config
     /// ships ([`FeedConfig::ships`](crate::config::FeedConfig::ships), even
-    /// when the sidecar also records it) or its last one, in that order.
-    /// The one owner of that rule; the palette asks it before its own.
+    /// when the sidecar also records it), its last one, or one without which
+    /// the config would not load again, in that order. The one owner of
+    /// that rule; the palette asks it before its own.
     ///
     /// # Errors
     /// The refusal, in the trader's words.
     pub fn check_remove(&self, feed_id: &str, symbol: &str) -> Result<(), StoreError> {
+        self.without(feed_id, symbol).map(|_| ())
+    }
+
+    /// The config with `symbol` taken out of feed `feed_id`, or the refusal
+    /// [`Self::check_remove`] answers.
+    fn without(&self, feed_id: &str, symbol: &str) -> Result<AppConfig, StoreError> {
         let shipped = (self.config.feed(feed_id)).is_some_and(|feed| feed.ships(symbol));
+        let mut candidate = self.config.clone();
         let removal = if shipped {
             Err(SymbolEditRefusal::ShippedByConfig)
         } else {
-            self.config.symbol_removal(feed_id, symbol)
+            candidate.remove_symbol(feed_id, symbol)
         };
         removal.map_err(|refusal| {
             StoreError::Refused(refusal_message(self.config, refusal, feed_id, symbol))
-        })
+        })?;
+        // This launch may have opened on the symbol, but the next one opens on
+        // the market the file declares: that is the config that must load.
+        let next_launch = candidate.as_declared();
+        next_launch.validate()?;
+        let opened_on_it = candidate.default_feed == feed_id && candidate.default_symbol == symbol;
+        Ok(if opened_on_it { next_launch } else { candidate })
     }
 
     /// Take a user-added `symbol` back out of feed `feed_id`'s catalog,
@@ -127,13 +141,9 @@ impl SymbolCatalog<'_> {
     /// The refusal, or the sidecar write; nothing changes in memory or on
     /// disk.
     pub fn remove(&mut self, feed_id: &str, symbol: &str) -> Result<(), CatalogRefusal> {
-        self.check_remove(feed_id, symbol)
+        let candidate = self
+            .without(feed_id, symbol)
             .map_err(|error| CatalogRefusal::Rule(error.to_string()))?;
-        let mut candidate = self.config.clone();
-        if let Err(refusal) = candidate.remove_symbol(feed_id, symbol) {
-            let message = refusal_message(self.config, refusal, feed_id, symbol);
-            return Err(CatalogRefusal::Rule(message));
-        }
         let mut added = self.added.clone();
         added.remove(feed_id, symbol);
         self.save(&added, symbol, "removal_refused")?;

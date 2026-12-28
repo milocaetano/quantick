@@ -21,19 +21,15 @@ use serde_json::Value;
 
 use crate::metrics;
 
-#[cfg(any(
-    feature = "control-harness",
-    feature = "scenario-harness",
-    feature = "test-support"
-))]
+#[cfg(any(feature = "harness", feature = "test-support"))]
 use super::HOOK_ACTOR_CLIENT_NAME;
 use super::{ControlAccess, GatewayWindow};
-#[cfg(any(feature = "control-harness", feature = "test-support"))]
+#[cfg(any(feature = "harness", feature = "test-support"))]
 use crate::control_hosting::contract::UiReadContext;
-#[cfg(any(feature = "control-harness", feature = "test-support"))]
+#[cfg(any(feature = "harness", feature = "test-support"))]
 use quantick_control::{error::codes, handshake::ProtocolLimits};
 use quantick_control_handlers::local_invoke::{self, LocalCall};
-#[cfg(any(feature = "control-harness", feature = "test-support"))]
+#[cfg(any(feature = "harness", feature = "test-support"))]
 use quantick_control_handlers::observer::PreparedDispatch;
 use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
 
@@ -157,7 +153,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// hook prove something other than what a client would see.
     ///
     /// [`ObserverContract::prepare`]: quantick_control_handlers::observer::ObserverContract::prepare
-    #[cfg(any(feature = "control-harness", feature = "test-support"))]
+    #[cfg(any(feature = "harness", feature = "test-support"))]
     pub fn invoke_local_read(
         &mut self,
         app: &mut W,
@@ -241,11 +237,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// The actor a launch hook acts as: an agent, named for what it is, so
     /// nothing it places can pass for the trader's own hand and a screenshot
     /// shows exactly what a connected assistant would have produced.
-    #[cfg(any(
-        feature = "control-harness",
-        feature = "scenario-harness",
-        feature = "test-support"
-    ))]
+    #[cfg(any(feature = "harness", feature = "test-support"))]
     pub fn hook_agent_actor(&mut self) -> Option<ActorContext> {
         let mut actor = self.local_actor(ActorKind::Agent, Some("launch hook".to_owned()))?;
         actor.client_name = HOOK_ACTOR_CLIENT_NAME.to_owned();
@@ -277,7 +269,7 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
 
 /// The refusal a dispatch other than a registered read meets from inside the
 /// application.
-#[cfg(any(feature = "control-harness", feature = "test-support"))]
+#[cfg(any(feature = "harness", feature = "test-support"))]
 fn only_reads() -> ControlError {
     ControlError::known(
         codes::CAPABILITY_UNAVAILABLE,

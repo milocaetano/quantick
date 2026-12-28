@@ -121,3 +121,73 @@ fn a_drawn_depth_only_reduction_holds_still_through_live_frames() {
         "a drawn reduction changed rows at one zoom"
     );
 }
+
+/// A mark on the candles stays as it was first drawn there, through the tape
+/// leaving its bar and the settled half taking the bar over.
+#[test]
+fn a_mark_on_the_candles_never_changes() {
+    let mut session = session(2, false, 15_000);
+    session.engine.view.leaves_tape_marks = true;
+    let mut now_ms = session.latest_ms;
+    let mut settled_at = now_ms;
+    let mut drawn = BTreeMap::new();
+    // Every event of the last frame but those a candle hid: one of those showing is late.
+    let mut in_frame: Vec<u64> = vec![];
+    let (mut changed, mut gone, mut late, mut left_the_tape) = (vec![], vec![], vec![], 0);
+    for index in 0..FRAMES {
+        now_ms += FRAME_MS;
+        if session.latest_ms + UPDATE_MS <= now_ms {
+            session.latest_ms = now_ms - DELTA_MS;
+            session.delta();
+        }
+        let age = if now_ms - settled_at >= SETTLED_MS {
+            settled_at = now_ms;
+            SettledAge::Due
+        } else {
+            SettledAge::Recent
+        };
+        let ask = live_request(&session, now_ms);
+        let frame = session.engine.project(&ask, age).expect("a frame");
+        let projection = &frame.projection;
+        let map = MarketTransform::on_clock(projection, frame.live_edge, frame.slot_count)
+            .carrying_to_now(projection);
+        let tape_x = (frame.slot_count - 1) as f64 / frame.slot_count as f64;
+        let mut now = BTreeMap::new();
+        let mut hidden = vec![];
+        for event in projection.liquidity_events.iter() {
+            if map.point(event.x).is_none_or(|x| x >= tape_x - 1e-9) {
+                continue;
+            }
+            left_the_tape += usize::from(event.on_candles != Some(event.evidence));
+            if let Some(evidence) = event.on_candles {
+                let mark = (evidence, event.timestamp_ms, [event.y0, event.y1]);
+                now.insert(event.event_id, mark);
+                if index > 0 && !in_frame.contains(&event.event_id) {
+                    late.push((index, event.event_id));
+                }
+            } else {
+                hidden.push(event.event_id);
+            }
+        }
+        let on_screen_ms = ask.closed[0].open_time;
+        for (id, before) in &drawn {
+            let (_, at_ms, _) = *before;
+            if at_ms < on_screen_ms {
+                continue;
+            }
+            match now.get(id) {
+                Some(after) if after == before => {}
+                Some(_) => changed.push((index, *id)),
+                None => gone.push((index, *id)),
+            }
+        }
+        drawn = now;
+        let events = projection.liquidity_events.iter();
+        in_frame = events.map(|event| event.event_id).collect();
+        in_frame.retain(|id| !hidden.contains(id));
+    }
+    let none = (vec![], vec![], vec![]);
+    assert_eq!((gone, changed, late), none, "marks gone, changed and late");
+    assert!(!drawn.is_empty(), "the candles drew marks");
+    assert!(left_the_tape > 0, "a matched mark left the tape");
+}

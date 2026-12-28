@@ -9,6 +9,7 @@
 //! and a live venue take the same path through it.
 
 use quantick_drawings::DrawingId;
+use std::borrow::BorrowMut as _;
 use std::time::Instant;
 
 use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage};
@@ -164,10 +165,6 @@ impl<S: TabShell> Tab<S> {
         let judged = Judged::new(None, &self.core.feed_id, capabilities, self.core.now.at);
         let act = Act::LoadOlderCandles { tab_id };
         bus::carry_out(&mut TabBus { tab: self }, judged, act).sent
-    }
-    /// Shorthand for a test that only needs the yes/no.
-    pub fn can_load_older_candles(&self, capabilities: FeedCapabilities) -> bool {
-        self.older_candles(capabilities).is_available()
     }
     pub fn ingest_live_trade_test_order(
         &mut self,
@@ -379,7 +376,10 @@ impl<S: TabShell> Tab<S> {
         observer: &mut dyn crate::pane_alerts::Observer,
     ) {
         super::alerts::observe_alert_lifecycle(self, observer);
+        // What was pressed since the last drain, before a print is folded in.
+        self.take_lock_questions();
         self.drain_frame_with_stages(tab_id, config, policy, TabDrainPlan::stages(), observer);
+        self.paper.tell_locks(&self.flow_pane.series.state);
         super::alerts::observe_alert_lifecycle(self, observer);
         let offline = self.core.connection.is_offline();
         let limits = config.sync_limits(&self.core.feed_id);
@@ -563,6 +563,17 @@ impl<S: TabShell> Tab<S> {
             drawings_key: |pane| pane.layout.drawings_key.as_ref(),
         };
         (core.market).execute_live_trade(trade, stages, &mut owners, now_ms);
+        // What the strategies sent on this print, before the next one.
+        self.take_lock_questions();
+    }
+
+    /// Keep what the account's orders ask the watched locks, beside the prints
+    /// the flow chart holds now; nothing while none is watched.
+    fn take_lock_questions(&mut self) {
+        let account = self.paper.account_mut().borrow_mut();
+        let chart = &self.flow_pane.series.state;
+        let replay = self.link.replay.is_some();
+        self.core.lock_asks.take(account, chart, replay);
     }
 
     /// Drain a bounded number of synchronized depth events. The separate
@@ -815,7 +826,7 @@ impl<S: TabShell> Tab<S> {
 
     /// The main click: load back to this tab's last target (yesterday until
     /// it has pressed), as `QUANTICK_LOAD_OLDER` presses it.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn request_older_history(&mut self, config: &AppConfig) -> Press {
         self.run_session(Some(config), Act::PressMainHistory);
         self.core
@@ -826,19 +837,14 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Put one sentence about the last press where the trader is looking.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn raise_history_note(&mut self, text: impl Into<String>) {
         self.run_session(None, Act::RaiseNote(text.into()));
     }
 
     /// Hand the tab one candle-history reply directly, as the feed drain does:
     /// the `QUANTICK_VENUE_HISTORY_DEMO` hook's one door in.
-    #[cfg(any(
-        feature = "drawing-harness",
-        feature = "scenario-harness",
-        feature = "test-support",
-        test
-    ))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn deliver_ohlcv_slice(
         &mut self,
         tab_id: u64,

@@ -209,7 +209,7 @@ impl ProviderKind {
     pub fn recovery_hint(self) -> &'static str {
         match self {
             ProviderKind::Binance | ProviderKind::BinanceFutures | ProviderKind::Hyperliquid => {
-                "Check this machine's internet connection, then reconnect."
+                "Check this machine's internet connection, then reconnect, or pick another feed."
             }
             // The one provider whose data path runs through another
             // application the trader can see and restart, which is why its

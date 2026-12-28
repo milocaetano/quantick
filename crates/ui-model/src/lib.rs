@@ -15,13 +15,14 @@ pub mod dismiss;
 pub mod error;
 pub mod flow_page;
 pub mod frame_settlement;
-#[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
 pub mod input_orders;
+pub mod key_presses;
 pub mod late_effects;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub mod launch_scenario;
 pub mod layout_ops;
 pub mod layout_picker;

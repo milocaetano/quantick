@@ -11,6 +11,8 @@ pub mod error;
 pub mod format;
 pub mod home;
 pub mod instruments;
+pub mod kept_day;
+pub mod order_gate;
 pub mod order_strategies;
 pub mod pnl;
 pub mod rates;
@@ -27,6 +29,7 @@ pub mod two_charts;
 
 pub use account::PaperAccount;
 pub use error::PaperError;
+pub use quantick_plugin_api as plugin_api;
 pub use quantick_trading::{
     BracketTarget, ClosedTrade, EntryKind, ExitPart, InstrumentMoney, OrderRole, POSITION_UNKNOWN,
     Position, Positions,

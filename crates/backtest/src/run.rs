@@ -155,6 +155,7 @@ pub fn reject_code(reason: &RejectReason) -> &'static str {
         RejectReason::CancelAtOnWrongSide(_) => "cancel_at_on_wrong_side",
         RejectReason::StopLossOnWrongSide(_) => "stop_loss_on_wrong_side",
         RejectReason::TakeProfitOnWrongSide(_) => "take_profit_on_wrong_side",
+        RejectReason::LadderWithoutStop => "ladder_without_stop",
         RejectReason::NoPosition => "no_position",
         RejectReason::UnknownOrder(_) => "unknown_order",
         RejectReason::Venue { .. } => "venue_refused",

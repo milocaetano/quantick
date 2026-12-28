@@ -7,7 +7,7 @@
 //! the market palette and the active tab's canvas (`window`), and the
 //! indicators, scripts and source editor (`indicators`). They reach the
 //! window only through its chrome ports ([`LayoutChrome`],
-//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`], [`DeskChrome`],
+//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`],
 //! [`WindowChrome`], [`HandChrome`]); the window lends them, with the few
 //! fields of its own a desk write records, and converts its calls into these owners.
 
@@ -31,8 +31,10 @@ use quantick_control_handlers::{TabDirectory, tab_index};
 use quantick_control_wire::command::Invoke;
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{DrawingTool, NewDrawing, PresetHost};
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_layers::LayerRegistry;
 use quantick_orderflow::{ConfigDoor, LaneSide};
+use quantick_session::close_queue::ScriptQuestion;
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
@@ -70,7 +72,6 @@ mod indicators;
 mod style;
 mod trading;
 mod window;
-pub use desk::DeskChrome;
 pub use indicators::{ScriptEditorHost, apply_indicator_edit, apply_settings_change};
 pub use style::{ThemeChrome, sync_appearance};
 pub use trading::TradingChrome;
@@ -243,10 +244,10 @@ pub fn layout_adapter<S: TabShell + 'static, C: LayoutChrome<S>>(
 }
 
 /// Home over the strip, holding the market on screen.
-impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for Option<HomeTab<'a>> {
+impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for HomeTab<'a> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
         let shown = crate::arrangement_adapter::market_shown(&owners.runtime.tabs);
-        Some(HomeTab::new(owners.strip, shown))
+        HomeTab::new(owners.strip, shown)
     }
 }
 
@@ -293,17 +294,6 @@ impl<S: TabShell + 'static, C> TabDirectory for WorkspaceOwners<'_, S, C> {
     }
 }
 
-/// The window's calls lend the workspace book family its owner.
-impl<'a, S: TabShell + 'static, C: ArrangementChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn WorkspaceOwner + 'a>>
-where
-    S::Flow: ConfigDoor,
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
-    }
-}
-
 /// The workspace book's calls: the book and its file, the recipes the tabs
 /// show, and the desk's autosave, tab close and workspace menu.
 impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwner for WorkspaceOwners<'_, S, C>
@@ -315,9 +305,14 @@ where
         quantick_stores::market_settings::commit_layouts(layouts)
             .map_err(|error| PersistError::failed(error.to_string()))
     }
-    fn unsaved_script(&self) -> Option<String> {
+    fn unsaved_script(&self) -> Option<ScriptQuestion> {
         let script = self.script_editor.editor().unsaved()?;
-        Some(script.id.clone())
+        let charts = crate::indicator_ops::focused_editor_pane(self.runtime).charts(&script.id);
+        Some(ScriptQuestion {
+            name: self.script_editor.name().to_owned(),
+            at_stake: self.script_editor.at_stake(charts),
+            refusal: None,
+        })
     }
     fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
         let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
@@ -526,9 +521,15 @@ fn apply_recipe_canvas<S: TabShell + 'static>(
     };
     // The recipe's bar rules win where it names one; elsewhere a pane keeps its own.
     let saved = saved_tab_of(tab);
-    let default = quantick_engine::DEFAULT_TIME_INTERVAL_MS;
     let bars = recipe.context_bars_over(&saved.context_bars);
-    let intervals = quantick_stores::ui_state::saved_context_intervals(&bars, None, default);
+    let mut opening = quantick_stores::ui_state::saved_context_bars(&bars, None);
+    // The feed may refuse a rule that is no interval, so `apply_recipe_switches`
+    // puts those once the chart stands; until then it opens on the default.
+    for rule in &mut opening {
+        if rule.time_interval_ms().is_none() {
+            *rule = TIME.of(quantick_engine::DEFAULT_TIME_INTERVAL_MS);
+        }
+    }
     let legends = LegendFold {
         flow: tab.flow_pane.legend_collapsed,
         time: tab.time_pane().is_some_and(|pane| pane.legend_collapsed),
@@ -543,7 +544,7 @@ fn apply_recipe_canvas<S: TabShell + 'static>(
             collapsed_slots: &recipe.context_panes_collapsed,
         },
         None,
-        &intervals,
+        &opening,
         legends,
     );
     let model = &mut tab.canvas.model;

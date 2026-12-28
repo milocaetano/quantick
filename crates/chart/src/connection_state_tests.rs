@@ -1,5 +1,6 @@
 use super::*;
 use crate::loading::LoadingTracker;
+use quantick_engine::bar_registry::definitions::TICK;
 
 const FEED: &str = "Binance";
 const LOST: &str = "book lost · if it stays, open this market in a new tab";
@@ -527,7 +528,7 @@ fn the_seam_says_the_overlays_headline_and_only_when_closed() {
 #[test]
 fn a_blip_neither_blinks_the_seam_nor_rewinds_a_live_tape() {
     let held = |run: &Run| {
-        let mut state = crate::state::ChartState::new(quantick_engine::BarSpec::Tick(100));
+        let mut state = crate::state::ChartState::new(TICK.of(100));
         state.ingest_live(&quantick_engine::Trade {
             agg_id: 1,
             timestamp_ms: 100_000,
@@ -566,6 +567,28 @@ fn a_blip_neither_blinks_the_seam_nor_rewinds_a_live_tape() {
     assert!(!held(&run), "a live tape's window is untouched");
     run.step(1);
     assert!(held(&run), "standing, nothing is coming");
+}
+
+/// A first attempt has no live print that stopped, so the seam has nothing to
+/// mark however long it takes; one after a failure or a lost link keeps it.
+#[test]
+fn a_first_attempt_reads_live_to_the_seam_and_a_retry_does_not() {
+    let seam = |run: &Run| run.tracker.seam_link(run.now);
+    let mut run = Run::new();
+    assert_eq!(run.tracker.spoken_link(run.now), None);
+    assert_eq!(seam(&run), Some(Link::Live));
+    run.step(BLIP_MS);
+    assert_eq!(seam(&run), Some(Link::Live), "a slow first connection");
+    run.press();
+    run.step(0);
+    run.connected();
+    assert_eq!(run.link(), Link::Attempting, "the press holds the word");
+    assert_eq!(seam(&run), Some(Link::Live), "pressed, then connected");
+    run.offline();
+    assert_eq!(seam(&run), Some(Link::Offline));
+    run.press();
+    run.step(0);
+    assert_ne!(seam(&run), Some(Link::Live), "the first one failed");
 }
 
 /// A tab nobody is looking at is judged once a second, not once a frame.

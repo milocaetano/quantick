@@ -3,7 +3,7 @@
 use super::{
     Action, Command, Effect, Event, PlaceRequest, QuickRangeModel, RangeContext, RangeView,
 };
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 
 #[cfg(test)]
 use crate::stage_registry::nodes_in_valid_order;

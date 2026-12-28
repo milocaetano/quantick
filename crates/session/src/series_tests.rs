@@ -5,8 +5,9 @@ use quantick_chart::indicator_session::{IndicatorEvent, SlotId};
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::state::ChartState;
 use quantick_chart_interaction::pane_history::{HistoryState, PrefixInstallEffect};
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_engine::time_bucket::DAY_MS;
-use quantick_engine::{Bar, BarSpec, Side, Trade};
+use quantick_engine::{Bar, Side, Trade};
 use quantick_indicators::IndicatorDescriptor;
 use rust_decimal::Decimal;
 
@@ -54,7 +55,7 @@ fn prefix(days: i64) -> Vec<Bar> {
 
 /// A daily pane whose only bar is the seam day, still forming.
 fn series() -> PaneSeries {
-    let mut state = ChartState::new(BarSpec::Time(DAY_MS));
+    let mut state = ChartState::new(TIME.of(DAY_MS));
     state.ingest_backfill(&[print(FIRST_PRINT, 100), print(FIRST_PRINT + HOUR, 101)]);
     assert!(state.partial().is_some(), "the seam bar is forming");
     PaneSeries::new(state)
@@ -121,10 +122,7 @@ fn prefix_install_returns_its_view_effects() {
 
 #[test]
 fn bar_config_spells_the_rule_the_engine_cuts_by() {
-    assert_eq!(
-        series().bar_config(),
-        BarSpec::Time(DAY_MS).to_config_string()
-    );
+    assert_eq!(series().bar_config(), TIME.of(DAY_MS).to_config_string());
 }
 
 /// The seam line speaks when the seated lead changed, or when there is none
@@ -241,7 +239,7 @@ fn history_prepend_returns_its_reanchor() {
     assert_eq!(history.revision(), 2, "the backfill and the prepend");
 
     // A tick series: forty prints cut twenty bars, twenty older ones ten.
-    let spec = SpecSelector::new(BarSpec::Tick(2));
+    let spec = SpecSelector::new(TICK.of(2));
     let mut series = PaneSeries::new(ChartState::new(spec.spec()));
     let _ = series.ingest_backfill(&mut history, &prints(20, (20..60).map(|i| 100 + i % 3)));
     let (added, effects) = series.prepend_history(
@@ -297,7 +295,7 @@ fn views_with(rows: usize) -> (IndicatorViews, SlotId) {
 #[test]
 fn indicator_row_drift_returns_its_answer() {
     // Four closed tick bars.
-    let mut series = PaneSeries::new(ChartState::new(BarSpec::Tick(2)));
+    let mut series = PaneSeries::new(ChartState::new(TICK.of(2)));
     let _ = series.ingest_backfill(
         &mut HistoryState::default(),
         &prints(0, (0..9).map(|i| 100 + i % 3)),
@@ -381,12 +379,12 @@ fn a_footprint_refold_replays_the_indicators() {
 /// A pane seeded late keeps the backfill boundary: live prints stay live.
 #[test]
 fn a_pane_opened_late_keeps_the_backfill_boundary_honest() {
-    let mut flow = ChartState::new(BarSpec::Tick(1));
+    let mut flow = ChartState::new(TICK.of(1));
     flow.ingest_backfill(&prints(1, 100..200));
     for live in prints(1_000, 200..203) {
         flow.ingest_live(&live);
     }
-    let mut late = PaneSeries::new(ChartState::new(BarSpec::Tick(1)));
+    let mut late = PaneSeries::new(ChartState::new(TICK.of(1)));
     let (trades, backfill) = (flow.trades(), flow.backfill_trade_count());
     late.seed_from(
         &mut HistoryState::default(),

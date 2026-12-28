@@ -11,6 +11,7 @@ use quantick_paper::route::RoutePress;
 use quantick_shell_runtime::deal_recording::show_as_trades;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
+use quantick_ui_model::discipline::DayView;
 
 use crate::toolbar::{self, ToolbarAction};
 use quantick_control_handlers::deal_recording::by_hand as recording_by_hand;
@@ -61,17 +62,17 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
     let capsule = crate::app::chrome::capsule::snapshot(app, ctx);
 
     let deal_recording = app.active_tab().deal_recording_view();
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let deal_recording_menu =
         deal_recording.is_some() && app.chrome.harness.take_deal_recording_menu();
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     let deal_recording_menu = false;
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     if app.chrome.harness.take_bars_menu() {
         let popup = crate::pane_header::menu_id(app.focused_pane().id);
         egui::Popup::open_id(ctx, popup);
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     super::discipline_window::harness(app, ctx);
     let scope = app.runtime.tabs.windows().presented().0;
     app.surfaces
@@ -99,7 +100,10 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
             .paper
             .trade_bar(&ctx.format_shortcut(&crate::app::menu_bar::PAPER_REVERSE_SHORTCUT))
             .with_notice(notice),
-        discipline: quantick_ui_model::discipline::DayView::of_account(tab.paper.account()),
+        discipline: DayView::under_kill(
+            DayView::of_account(tab.paper.account()),
+            app.runtime.kill_notice().as_ref(),
+        ),
     };
     app.surfaces.update_scoped(
         scope,
@@ -121,20 +125,19 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
     let mut actions = Vec::new();
     for effect in response.model_effects {
         if let quantick_ui_model::HostEffect::ChromeToolbar(effects) = effect {
-            for effect in effects.0 {
-                use quantick_ui_model::chrome_toolbar::Effect;
-                match effect {
-                    Effect::Action(ToolbarAction::ToggleLayoutPopover) => {
+            for action in effects.0 {
+                match action {
+                    ToolbarAction::ToggleLayoutPopover => {
                         app.surfaces
                             .canvas_popovers
                             .update(quantick_ui_model::canvas_popovers::Intent::ToggleLayout);
                     }
-                    Effect::Action(ToolbarAction::ToggleAddMenu) => {
+                    ToolbarAction::ToggleAddMenu => {
                         app.surfaces
                             .canvas_popovers
                             .update(quantick_ui_model::canvas_popovers::Intent::ToggleAdd);
                     }
-                    Effect::Action(action) => actions.push(action),
+                    action => actions.push(action),
                 }
             }
         }
@@ -184,8 +187,28 @@ impl QuantickApp {
                 Some(Err(edit)) => self.indicator_wiring().apply_indicator_edit(edit),
                 None => {}
             },
-            // Ran above, or a menu toggle the toolbar's draw carries out.
-            _ => {}
+            // `draw` and the capsule's `settle` carry these out before this.
+            ToolbarAction::ToggleWindowMenu
+            | ToolbarAction::ToggleLayoutPopover
+            | ToolbarAction::ToggleAddMenu
+            | ToolbarAction::ToggleWorkspaceMenu
+            | ToolbarAction::SaveWorkspace
+            | ToolbarAction::RevertWorkspace
+            | ToolbarAction::UndoRevertWorkspace => {}
+            // Ran above, as the call `invoke` names.
+            ToolbarAction::SetLayout(_)
+            | ToolbarAction::LoadHistory(_)
+            | ToolbarAction::CancelHistory
+            | ToolbarAction::LoadOlderCandles
+            | ToolbarAction::SwitchMarket
+            | ToolbarAction::PaperBuy
+            | ToolbarAction::PaperSell
+            | ToolbarAction::PaperClose
+            | ToolbarAction::PaperReverse
+            | ToolbarAction::LockNow
+            | ToolbarAction::ToggleDock
+            | ToolbarAction::OpenIndicatorSettings(_)
+            | ToolbarAction::OpenDiscipline => {}
         }
     }
 }

@@ -130,14 +130,16 @@ command printed by setup. Setup itself changes no configuration. If a Quantick
 registration already exists, inspect it before replacing it. Restart the Codex
 connection after registration or an executable update.
 
-Start the tested Quantick executable with a real desktop/GPU. In **Tools >
-Local agent access**, choose analyst and enable only the required permissions:
+Start the tested Quantick executable with a real desktop/GPU. In **window menu >
+Settings > Manage clients…**, tick only the required permissions:
 `observe`, `observe.workspace`, `observe.attention`, `observe.market` (for
 `scene.controls`), `observe.events`, `observe.system` (for the bundle),
 `observe.evidence`, and `observe.screenshot`. The `observe` floor is automatic,
 not a selectable checkbox or a token accepted by the scope hook.
 Capture does not require paper, user-text, annotate,
-cockpit or trade grants. For an isolated harness launch (an app built with
+cockpit or trade grants. Tick the permissions first, then turn on
+**window menu > Settings > Local agent access**; they cannot change while access
+is on. For an isolated harness launch (an app built with
 `--features harness`; the default binary logs these names as `UNKNOWN_HOOK`
 and runs with saving off), the equivalent is:
 

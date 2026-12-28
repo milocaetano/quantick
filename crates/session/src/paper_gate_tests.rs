@@ -11,7 +11,7 @@ use quantick_paper::fake_broker::{TradeMode, broker};
 use quantick_sources::sync::{Desync, LinkState, STRATEGY_ENTRY_PAUSED, SyncLimits, SyncReading};
 use quantick_strategy::runner::StrategyPort;
 use quantick_trading::{
-    Bracket, Command, EntryKind, OrderId, OrderIntent, RejectReason, VenueEvent,
+    Bracket, Command, EntryKind, ExitPart, OrderId, OrderIntent, RejectReason, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -179,6 +179,7 @@ fn reducing_orders_go(paper: &mut TabPaper, resting: OrderId) {
     ] {
         assert_eq!(paper.execute(exit.clone()).refusal, None, "{exit:?}");
     }
+    refused(paper, TradeCommand::Market { side: Side::Sell });
     paper.on_trade(&print(2, 101));
     assert!(paper.is_flat(), "the long closed");
     assert!(paper.working_orders().is_empty(), "nothing works");
@@ -202,6 +203,73 @@ fn a_paused_real_route_refuses_what_grows_exposure_and_takes_what_reduces_it() {
     let toast = paper.account.peek_toast().cloned().unwrap_or_default();
     assert!(toast.starts_with("REAL: new entries paused"), "{toast}");
     reducing_orders_go(&mut paper, resting);
+}
+
+/// An order that fills only while flat waits for the long to go and opens then,
+/// so it never reduces: not placed, not armed and not moved during a pause.
+#[test]
+fn a_paused_order_that_fills_only_while_flat_waits() {
+    let mut paper = sim();
+    exposed(&mut paper);
+    let price = Decimal::from(110);
+    let sell = || OrderIntent::limit(Side::Sell, Decimal::ONE, price).only_when_flat();
+    let place = || TradeCommand::Place {
+        intent: Box::new(sell()),
+    };
+    goes(&mut paper, place());
+    let orders = paper.working_orders().to_vec();
+    paper.set_trade_gate(Some(late()));
+    refused(&mut paper, place());
+    let armed = Command::PlaceLimit {
+        side: Side::Sell,
+        quantity: Decimal::ONE,
+        price,
+        bracket: Bracket::none(),
+        cancel_at: None,
+        flat_only: true,
+    };
+    let moved = Command::ModifyOrder {
+        id: orders[1].id,
+        price: Decimal::from(105),
+    };
+    for command in [armed, moved] {
+        let events = paper.apply(command);
+        assert!(
+            matches!(events[..], [VenueEvent::Rejected(_)]),
+            "{events:?}"
+        );
+    }
+    assert_eq!(paper.working_orders(), orders);
+}
+
+/// A ladder's stop and target close the long: each may be moved, and neither
+/// stands before an order that only reduces it.
+#[test]
+fn a_paused_ladder_may_be_moved_and_the_position_reduced_beside_it() {
+    let mut paper = sim();
+    paper.seed(&print(0, 100));
+    let rung = |stop: i64| ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: Some(Decimal::from(stop)),
+        take_profit: Some(Decimal::from(110)),
+    };
+    let ladder = Bracket::ladder(&[rung(90), rung(92)]).expect("two rungs");
+    let two = OrderIntent::market(Side::Buy, Decimal::TWO).with_bracket(ladder);
+    let intent = Box::new(two);
+    assert_eq!(paper.execute(TradeCommand::Place { intent }).refusal, None);
+    paper.on_trade(&print(1, 100));
+    paper.set_trade_gate(Some(late()));
+    for (from, to) in [(90, 95), (110, 112)] {
+        let at = |level: i64| Some(Decimal::from(level));
+        let mut legs = paper.working_orders().iter();
+        let leg = legs.find(|leg| leg.price == at(from)).expect("a leg").id;
+        let price = Decimal::from(to);
+        let moved = ChartCommand::AmendOrder { id: leg, price };
+        assert_eq!(paper.carry_out(moved), Ok(()));
+        let mut legs = paper.working_orders().iter();
+        assert!(legs.any(|order| order.id == leg && order.price == at(to)));
+    }
+    goes(&mut paper, TradeCommand::Market { side: Side::Sell });
 }
 
 /// An armed strategy is asked the same question, with no toast: its entry
@@ -275,7 +343,7 @@ fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
         "rules": { "daily_loss": { "enabled": true } },
         "routes": { "real": {
             "net_points": "-1455",
-            "locked": "day loss -1455 passed your limit of -1200 pts - no entries until the next session",
+            "locked": "day loss -1455 passed your limit of -1200 pts - no entries until tomorrow",
         } },
     }))
     .expect("a locked REAL day");
@@ -301,7 +369,7 @@ fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
         let Some(TradeRefusal::Locked(refusal)) = outcome.refusal else {
             panic!("{command:?} is the lock's to refuse");
         };
-        assert_eq!(refusal.rule, LockRule::DailyLoss, "{command:?}");
+        assert_eq!(refusal.rule.id, LockRule::DailyLoss.id(), "{command:?}");
         assert!(
             refusal.sentence.starts_with("day loss -1455"),
             "{command:?}"

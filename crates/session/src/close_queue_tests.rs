@@ -11,6 +11,14 @@ fn question(tab: u64) -> CloseQuestion {
     }
 }
 
+fn edits_of(name: &str, refusal: Option<String>) -> ScriptQuestion {
+    ScriptQuestion {
+        name: name.to_owned(),
+        at_stake: vec!["It has 1 error.".to_owned()],
+        refusal,
+    }
+}
+
 /// Run the queue to its next wait, as the caller does, answering `held`
 /// tabs as pending and no script edits. Answers the settled steps.
 fn drive(queue: &mut CloseQueue, held: &[u64]) -> (Vec<(u64, Option<bool>)>, CloseStep) {
@@ -27,7 +35,7 @@ fn drive_with(
     loop {
         match queue.next(|tab| held.contains(&tab).then(|| question(tab))) {
             CloseStep::Settle { tab, save, .. } => settled.push((tab, save)),
-            CloseStep::ReadScript => queue.script_read(script.map(str::to_owned)),
+            CloseStep::ReadScript => queue.script_read(script.map(|name| edits_of(name, None))),
             stop => return (settled, stop),
         }
     }
@@ -150,10 +158,7 @@ fn an_exit_saves_the_script_before_any_tab_settles() {
     );
     assert!(queue.question().is_none());
     for refusal in [None, Some("line 2 throws".to_owned())] {
-        let asked = ScriptQuestion {
-            name: "line.js".into(),
-            refusal,
-        };
+        let asked = edits_of("line.js", refusal);
         assert_eq!(queue.script_question(), Some(&asked));
         queue.answer(CloseAnswer::Save);
         assert_eq!(drive(&mut queue, &[1]), (vec![], CloseStep::SaveScript));

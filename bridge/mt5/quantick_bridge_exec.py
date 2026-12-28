@@ -46,6 +46,10 @@ Five promises shape this file:
   that deal would *open* a position instead, which no caller ever means) and
   what the latched kill switch blocks (``quantick_bridge_kill.py``).
 
+It ends with the quantick that started it, except while the kill switch is
+latched: then it goes on flattening, takes no request and ends when it is done
+("When quantick dies" in PROTOCOL.md).
+
 Its own process, not a thread of the tick bridge: a history page can keep the
 feed loop busy for seconds, and an order must never wait behind one.
 """
@@ -61,12 +65,14 @@ from collections import OrderedDict
 
 from quantick_bridge_core import (
     BridgeExit,
+    Output,
     _volume_text,
     const,
     log,
     mt5,
 )
 from quantick_bridge_kill import DEFAULT_DEVIATION, DEFAULT_MAGIC, HALTED, KillSwitch, account_of, accounts_in
+from quantick_bridge_leftover import Place, outlive_app
 from quantick_bridge_transport import TransportMixin
 
 EXEC_SCHEMA_VERSION = 3
@@ -120,6 +126,8 @@ STATE_HEARTBEAT_S = 2.0
 #: seconds between two looks. Only the reading is repeated, never the send.
 ACCOUNT_LOOKS = 3
 ACCOUNT_LOOK_S = 0.1
+#: How long a quantick that crashes may take to be gone, once its secret is.
+CRASH_S = 10.0
 
 #: The request types this channel answers.
 REQUEST_TYPES = ("watch", "submit", "cancel", "modify", "sltp", "close", "halt", "resume")
@@ -258,6 +266,8 @@ class ExecSession(TransportMixin):
         """Answer what arrived, sweep while halted, then push the state if it moved."""
         self.kill.refresh()
         for request in self.read_requests():
+            if Output.lost:
+                break  # whoever asked is gone
             self.send(self.answer(request))
         self.kill.sweep(self.terminal)
         self.push_state()
@@ -336,7 +346,7 @@ class ExecSession(TransportMixin):
             reply = {"type": "reply", "id": request["id"], "retcode": None}
             if kind == "halt":
                 reply["durable"] = self.kill.halt(self.terminal, request.get("accounts"))
-            elif (kept := self.kill.resume()) is not None:
+            elif (kept := self.kill.resume(self.terminal)) is not None:
                 reply["error"] = kept
             reply["halted"] = self.kill.latched
             return reply
@@ -442,7 +452,7 @@ class ExecSession(TransportMixin):
             trade[key] = round(max(snapped, 1) * tick, digits)
 
     def send_order(self, request_id: str, trade_request: dict) -> dict:
-        result = self.terminal.order_send(trade_request)
+        result = self.kill.noted(self.terminal, trade_request)
         if result is None:
             code, message = self.terminal.last_error()
             return {
@@ -599,6 +609,8 @@ class ExecSession(TransportMixin):
         state = {"type": "state", "symbol": self.symbol, "account": self.account(), "halted": self.shows_halt()}
         if self.kill.latched:
             state["halted_on"] = list(self.kill.accounts)
+        if state["account"]:
+            self.kill.meet(state["account"])
         elsewhere = self.kill.own_elsewhere(self.terminal, self.symbol)
         state["own_elsewhere"] = elsewhere or []
         if elsewhere is None:
@@ -831,9 +843,10 @@ def run_session(args: argparse.Namespace, cache: ReplyCache, instance: str, secr
         log("EXEC_SESSION_STARTED", host=args.host, port=args.port, instance=instance)
         interval = args.poll_ms / 1000.0
         try:
-            while True:
+            while not Output.lost:
                 session.pump()
                 time.sleep(interval)
+            raise ConnectionError("quantick is gone")
         except KeyboardInterrupt:
             session.close("interrupted")
             raise
@@ -872,8 +885,14 @@ def main() -> int:
         warning = "a halt without --halt-file ends with this process; without --magic the default is assumed"
         log("EXEC_KILL_SWITCH_UNCONFIGURED", halt_file=args.halt_file, magic=args.magic, warning=warning)
     kill = KillSwitch(args.halt_file, DEFAULT_MAGIC if args.magic is None else args.magic, args.deviation)
+    kill.place = Place()
+    # A line nobody reads must not end a latched sweep half way.
+    Output.keep_on = lambda: kill.latched
+    kill.refresh()
     try:
-        while True:
+        # Every way round logs before it dials, so a quantick that is gone is
+        # noticed before a later one could be served.
+        while not Output.lost:
             # Read again before every dial: the file goes with the quantick run
             # that published it, and a later run publishes another.
             try:
@@ -885,6 +904,12 @@ def main() -> int:
                     reason=str(error),
                     hint="start the bridge with the path quantick logged as MT5_EXEC_SECRET_PUBLISHED",
                 )
+                deadline = time.monotonic() + CRASH_S
+                while kill.latched and not Output.lost and time.monotonic() < deadline:
+                    time.sleep(ACCOUNT_LOOK_S)
+                    log("EXEC_QUANTICK_LEAVING", action="end_or_go_on_flattening")
+                if Output.lost:
+                    break
                 return 2
             try:
                 run_session(args, cache, instance, secret, kill)
@@ -897,11 +922,15 @@ def main() -> int:
                     retry_in_s=args.retry_seconds,
                     hint="is quantick running with [broker.metatrader] enabled, and is --secret-file this run's?",
                 )
-                # A latch keeps flattening with quantick gone.
+                if Output.lost:
+                    break
+                # A latch keeps flattening with the link down.
                 kill.app_left()
                 kill.refresh()
                 kill.sweep(mt5)
                 time.sleep(args.retry_seconds)
+        outlive_app(kill, mt5)
+        return 0
     except KeyboardInterrupt:
         log("BRIDGE_STOPPED", reason="interrupted")
         return 0

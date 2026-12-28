@@ -49,6 +49,29 @@ fn every_subcommand_reproduces_its_golden() {
     }
 }
 
+/// The kind comes from the engine's registry, so a rule the engine learns is a rule here:
+/// Renko cuts the engine's own ProfitChart bricks.
+#[test]
+fn a_renko_rule_cuts_the_engines_golden_bricks() {
+    let engine = |name: &str| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../engine/tests/fixtures")
+            .join(name)
+    };
+    let tape = engine("renko_win_50r_trades.csv").display().to_string();
+    let out = cli(&[&tape, "renko:50"]);
+    assert!(out.status.success(), "{out:?}");
+    let expected = std::fs::read_to_string(engine("renko_win_50r_expected.csv")).expect("bricks");
+    let bars = |csv: &str| quantick_engine::fixture::parse_bars(csv).expect("a bars CSV");
+    assert_eq!(
+        quantick_engine::golden::diff_bars(
+            &bars(&expected),
+            &bars(&String::from_utf8_lossy(&out.stdout))
+        ),
+        None
+    );
+}
+
 #[test]
 fn a_bad_call_exits_nonzero_with_the_reason_on_stderr_only() {
     let session = fixture("session.csv");
@@ -143,7 +166,14 @@ fn a_file_without_a_symbol_header_reads_unknown() {
 #[test]
 fn help_lists_the_registry_capabilities_and_rule_kinds() {
     let text = String::from_utf8_lossy(&cli(&["--help"]).stdout).into_owned();
-    for word in ["chart.summary", "tick", "dollar", "imbalance", "time:1000"] {
+    for word in [
+        "chart.summary",
+        "tick",
+        "dollar",
+        "imbalance",
+        "renko",
+        "time:1000",
+    ] {
         assert!(text.contains(word), "help names {word}: {text}");
     }
 }

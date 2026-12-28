@@ -34,6 +34,10 @@ impl TradingVenue for Simulator {
         Simulator::set_origin(self, origin);
     }
 
+    fn only_reduce(&mut self, orders: Vec<OrderId>) {
+        self.only_reduce = orders;
+    }
+
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
         let command = match (intent.kind, intent.price) {
             (EntryKind::Market, _) => Command::PlaceMarket {
@@ -148,6 +152,18 @@ impl TradingVenue for Simulator {
 
     fn in_flight(&self) -> usize {
         self.queued().len()
+    }
+
+    fn closing(&self) -> Decimal {
+        let open = (self.position()).map_or(Decimal::ZERO, |open| open.quantity);
+        let closes = self.queued().iter().map(|action| match action {
+            QueuedAction::Close(_) => open,
+            QueuedAction::ClosePartial { quantity } => *quantity,
+            QueuedAction::Entry(_) => Decimal::ZERO,
+        });
+        closes
+            .fold(Decimal::ZERO, Decimal::saturating_add)
+            .min(open)
     }
 
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {

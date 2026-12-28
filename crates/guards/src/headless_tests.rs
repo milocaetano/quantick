@@ -358,9 +358,10 @@ fn the_scanned_crates_are_the_ones_the_rule_names() {
         .find(|line| line.contains("Everything below") && line.contains("is headless"))
         .expect("CLAUDE.md states the headless rule on one line");
     let named = crates_the_sentence_names(sentence);
-    let crates = crate::graph::crate_manifests(&crate::workspace_root());
+    let crates = graph::crate_manifests(&crate::workspace_root());
+    let scanned = graph::names(|row| row.kind == Kind::Headless);
 
-    for name in HEADLESS_CRATES {
+    for name in &scanned {
         assert!(
             named.iter().any(|listed| covers(listed, name)),
             "the headless sentence does not name `{name}`, which this guard scans"
@@ -376,8 +377,8 @@ fn the_scanned_crates_are_the_ones_the_rule_names() {
         );
         for name in covered {
             assert!(
-                HEADLESS_CRATES.contains(&name),
-                "`{name}` is named by the headless sentence and is not in HEADLESS_CRATES, so                  nothing scans it -- add it there, or take it out of the sentence"
+                scanned.contains(&name),
+                "`{name}` is named by the headless sentence and its `RANK` row is not `Headless`, so nothing scans it as such -- fix the row or the sentence"
             );
         }
     }

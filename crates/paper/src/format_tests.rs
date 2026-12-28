@@ -7,8 +7,6 @@ fn only_a_signed_number_is_a_signed_figure() {
     for word in ["24.77", "+", "-pts", "x", ""] {
         assert_eq!(signed_figure(word), None, "{word:?}");
     }
-    assert!(has_signed_figure("TP 2 +45.00 BRL"));
-    assert!(!has_signed_figure("BUY LMT 2 @ 75916.41"));
 }
 
 #[test]

@@ -30,7 +30,7 @@ pub(super) struct CaptureService {
     pub served: usize,
     pub service_us: u64,
     pub awaiting: std::collections::VecDeque<UiRequest>,
-    #[cfg(any(feature = "control-harness", feature = "test-support"))]
+    #[cfg(any(feature = "harness", feature = "test-support"))]
     pub local_window: Option<WireU64>,
 }
 impl Default for CaptureService {
@@ -44,7 +44,7 @@ impl Default for CaptureService {
             served: 0,
             service_us: 0,
             awaiting: Default::default(),
-            #[cfg(any(feature = "control-harness", feature = "test-support"))]
+            #[cfg(any(feature = "harness", feature = "test-support"))]
             local_window: None,
         }
     }
@@ -75,15 +75,15 @@ fn presented<W: GatewayWindow + ?Sized>(app: &W) -> WireU64 {
 }
 
 impl<W: ?Sized + 'static> ControlAccess<W> {
-    #[cfg(any(feature = "control-harness", feature = "test-support"))]
+    #[cfg(any(feature = "harness", feature = "test-support"))]
     pub fn has_screenshot(&self) -> bool {
         self.captures.frames.has_image(WireU64::new(0)) || self.captures.screenshot.is_some()
     }
-    #[cfg(any(feature = "control-harness", feature = "test-support"))]
+    #[cfg(any(feature = "harness", feature = "test-support"))]
     pub fn readable_scopes(&self) -> Vec<quantick_control::id::SnapshotScopeId> {
         self.contract.readable_scopes(self.seat.scopes())
     }
-    #[cfg(any(feature = "control-harness", feature = "test-support"))]
+    #[cfg(any(feature = "harness", feature = "test-support"))]
     pub fn grants_screenshot(&self) -> bool {
         self.seat.scopes().iter().any(|permission| {
             permission.as_str() == quantick_control_wire::evidence::SCREENSHOT_PERMISSION_ID
@@ -104,10 +104,10 @@ impl<W: ?Sized + 'static> ControlAccess<W> {
     pub(super) fn prune_frames(&mut self) {
         let waiting = &self.captures.awaiting;
         let seat = &self.seat;
-        #[cfg(any(feature = "control-harness", feature = "test-support"))]
+        #[cfg(any(feature = "harness", feature = "test-support"))]
         let local = self.captures.local_window;
         self.captures.frames.retain(|window| {
-            #[cfg(any(feature = "control-harness", feature = "test-support"))]
+            #[cfg(any(feature = "harness", feature = "test-support"))]
             if local == Some(window) {
                 return true;
             }
@@ -121,7 +121,7 @@ impl<W: ?Sized + 'static> ControlAccess<W> {
         self.evidence.clear();
         self.captures.screenshot = None;
         self.captures.frames.clear();
-        #[cfg(any(feature = "control-harness", feature = "test-support"))]
+        #[cfg(any(feature = "harness", feature = "test-support"))]
         {
             self.captures.local_window = None;
         }
@@ -153,7 +153,7 @@ impl<W: ?Sized + 'static> ControlAccess<W> {
 impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// Arm the presented window for the harness's own capture and ask the
     /// pass painting it for its pixels; the window harvests first.
-    #[cfg(any(feature = "control-harness", feature = "test-support"))]
+    #[cfg(any(feature = "harness", feature = "test-support"))]
     pub fn service_screenshot(&mut self, app: &mut W, capture: &dyn WindowCapture) {
         let window = *self
             .captures

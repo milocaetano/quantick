@@ -5,7 +5,7 @@
 
 pub(crate) use quantick_control_wire::drawing_magnet::*;
 
-use crate::app::{GatewayPort, TabsPort};
+use crate::app::GatewayPort;
 use quantick_control::wire::WireU64;
 use quantick_drawings::DrawingId;
 
@@ -22,10 +22,10 @@ pub(crate) fn flip_rail_magnet<P: GatewayPort + ?Sized>(app: &mut P, on: bool) {
 /// by the trader's hand; the flip itself landed with the context bar's
 /// edited copy, so it never enters the control trace a replay re-runs.
 /// Without control access there is no journal.
-pub(crate) fn journal_own_magnet_flip<P>(app: &mut P, flip: Option<(DrawingId, bool)>)
-where
-    P: GatewayPort + TabsPort + ?Sized,
-{
+pub(crate) fn journal_own_magnet_flip<P: GatewayPort + ?Sized>(
+    app: &mut P,
+    flip: Option<(DrawingId, bool)>,
+) {
     let Some((id, enabled)) = flip else {
         return;
     };

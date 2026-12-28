@@ -1,5 +1,4 @@
 //! Paint and input for the canvas; decisions are made by its lent owners.
-use super::workspace_calls::WorkspaceCalls;
 use super::{GatewayPort, QuantickApp};
 use crate::indicator_legend::LegendAction;
 use crate::shell::canvas::CanvasLines;
@@ -10,7 +9,6 @@ use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_handlers::canvas::by_hand;
 use quantick_control_wire::{command::Invoke, indicator_guide};
 use quantick_shell_runtime::hand_calls as hand;
-use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::{flow_settings_call, of_pane_ask};
 use quantick_workspace::canvas::{
@@ -68,7 +66,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     );
     floats.held = floats.held.or(lift);
     let monitor = |rect| crate::floating_panes::monitor_of(rect, ctx.pixels_per_point());
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let hooked = {
         let var = quantick_feed::hooks::captured::var;
         let (open, acts) = quantick_shell_runtime::canvas_hooks::canvas_hooks(
@@ -88,7 +86,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         }
         acts
     };
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     let hooked = Vec::new();
     let mut acts: Vec<_> = (windows.into_iter())
         .filter_map(|(slot, events)| window_act(slot, (events.moved, events.closed)))
@@ -98,7 +96,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     acts.extend(opens.map(|slot| CanvasCommand::Restore { slot }));
     let calls = acts.into_iter().chain(hooked).map(by_hand);
     hand::run_all(app.as_window(), calls);
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     {
         let tab = app.active_tab_mut();
         tab.ui.hold_from_hook(&tab.canvas);
@@ -161,12 +159,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
 /// every other ask keeps the side that asked. Answers the guide switches
 /// and order-flow panel asks as the calls the window invokes through its
 /// gateway.
-pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
-    let calls = app.workspace_calls().bound();
-    let (tab_id, tab) = (
-        calls.runtime.tabs.active_id(),
-        calls.runtime.active_tab_mut(),
-    );
+pub(super) fn settle_pane_asks(app: &mut QuantickApp) -> Vec<Invoke> {
+    let (tab_id, tab) = (app.runtime.tabs.active_id(), app.active_tab_mut());
     let focused = tab.focused_side();
     let open = tab.tape().settings_panel.is_open();
     let asks: Vec<_> = tab
@@ -188,26 +182,28 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
             continue;
         }
         invokes.extend(flow_settings_call(ask, tab_id, open));
-        let mut calls = app.workspace_calls().bound();
         match ask {
-            PaneAsk::IndicatorSettings(slot) => calls.wiring().apply_indicator_legend_action(
-                tab_id,
-                side,
-                LegendAction::OpenSettings(SlotId(slot)),
-            ),
-            PaneAsk::HideIndicator(slot) => calls.wiring().apply_indicator_legend_action(
+            PaneAsk::IndicatorSettings(slot) => {
+                app.indicator_wiring().apply_indicator_legend_action(
+                    tab_id,
+                    side,
+                    LegendAction::OpenSettings(SlotId(slot)),
+                )
+            }
+            PaneAsk::HideIndicator(slot) => app.indicator_wiring().apply_indicator_legend_action(
                 tab_id,
                 side,
                 LegendAction::ToggleHidden(SlotId(slot)),
             ),
-            PaneAsk::IndicatorPicker => calls.wiring().open_indicator_picker_on(side),
+            PaneAsk::IndicatorPicker => app.indicator_wiring().open_indicator_picker_on(side),
             PaneAsk::IndicatorGuide { slot, enabled } => {
                 invokes.push(indicator_guide::set(tab_id, pane_id, slot, enabled));
             }
-            PaneAsk::FootprintSettings => layers(&mut calls)
+            PaneAsk::FootprintSettings => app
+                .layers()
                 .settings_host()
                 .open_target_settings(ChartSettingsTab::Footprint, None),
-            PaneAsk::ChartSettings => layers(&mut calls).settings_host().open_target_settings(
+            PaneAsk::ChartSettings => app.layers().settings_host().open_target_settings(
                 ChartSettingsTab::Candles,
                 Some(StyleTarget { tab_id, pane_id }),
             ),
@@ -215,7 +211,7 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
             PaneAsk::Discipline | PaneAsk::LayerTab(_) | PaneAsk::ToggleFlowSettings => {}
         }
     }
-    invokes.append(&mut app.workspace_calls().bound().runtime.indicators.hand_calls);
+    invokes.append(&mut app.runtime.indicators.hand_calls);
     invokes
 }
 
@@ -228,14 +224,6 @@ pub(super) fn toggle_flow_settings(app: &mut QuantickApp) {
         let call = flow_settings_call(PaneAsk::ToggleFlowSettings, id, open);
         hand::run_all(app.as_window(), call);
     }
-}
-
-/// The chart-layer owner, reborrowed from calls the drain keeps.
-fn layers<'a>(calls: &'a mut WorkspaceCalls<'_>) -> LayerWiring<'a, crate::shell::EguiShell> {
-    LayerWiring::of(
-        calls.runtime,
-        &mut calls.surfaces.chart_settings.model_state,
-    )
 }
 
 /// The + menu: hang it from the + with the rows the canvas can take now,
@@ -259,5 +247,13 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
     hand::run_all(app.as_window(), picked.map(by_hand));
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_ADD_MENU", "QUANTICK_CANVAS_ACTS"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: the toolbar's + menu open; one-shot
+    "QUANTICK_ADD_MENU",
+    /// `=<acts>`: `;`-separated canvas acts on the first drawn frame, each through its `canvas.*`
+    /// capability: `add:<widget>`, `dock:<slot>:<edge>`, `park:<slot>:<corner>`,
+    /// `resize:<slot>:width|height:<share>`, `<verb>:<slot>` for float, pop_out, return, minimize,
+    /// maximize, restore, remove
+    "QUANTICK_CANVAS_ACTS"
+];

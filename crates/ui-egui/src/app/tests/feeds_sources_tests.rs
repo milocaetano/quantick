@@ -1,4 +1,5 @@
 use crate::panel_test_support::TestPass as _;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 
 use super::*;
 use quantick_sources::history_reach;
@@ -58,7 +59,7 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
 
 /// Each live print a tab's drain carries lands one drain-time sample once the
 /// window ends that drain, and the diagnostics scope reads the window back;
-/// the window's own arithmetic is `quantick_operability::drain_time`'s to test.
+/// the window's own arithmetic is `quantick_sources::drain_time`'s to test.
 #[test]
 fn live_prints_reach_the_drain_time_window_and_health_diagnostics() {
     let (mut app, _notices, (events, _book)) = test_app_with_notices();
@@ -417,7 +418,7 @@ fn a_window_that_opens_on_the_timeframe_alone_focuses_it() {
     let (feed, _ends) = stub_feed();
     let mut config = test_config();
     config.feeds[0].default_layout = Some(quantick_stores::config::DeclaredLayout::Time);
-    let mut app = QuantickApp::new(config, "binance", "TESTUSDT", BarSpec::Tick(50), feed);
+    let mut app = QuantickApp::new(config, "binance", "TESTUSDT", TICK.of(50), feed);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
 
@@ -509,7 +510,7 @@ fn an_unfoldable_interval_drops_the_prefix_and_still_draws() {
     app.active_tab_mut()
         .pane_mut(PaneSide::Time(0))
         .spec
-        .retain(crate::state::BarSpec::Time(90_000));
+        .retain(TIME.of(90_000));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
 
@@ -648,7 +649,7 @@ fn a_run_stops_the_moment_the_venue_says_its_record_ends() {
         test_config(),
         "binance",
         "TESTUSDT",
-        BarSpec::Tick(1),
+        TICK.of(1),
         FeedHandle {
             events: evt_rx,
             book_events: book_rx,
@@ -795,7 +796,7 @@ fn a_market_enters_recent_only_once_its_tab_has_closed() {
     .map(|closed| (closed.symbol.clone(), closed.bar.clone()))
     .collect();
     assert_eq!(closed, [("ETHUSDT".to_owned(), "tick:77".to_owned())]);
-    let snapshot = app.workspace_calls().owners().listed_markets();
+    let snapshot = app.owners().listed_markets();
     let world = snapshot.world();
     assert_eq!(
         quantick_workspace::market_list::market_bar(&world, "binance", "ETHUSDT").as_deref(),
@@ -814,7 +815,7 @@ fn a_market_without_a_bar_opens_on_the_active_tab_bar_the_footer_showed() {
     let active = quantick_engine::bar_registry::BUILTIN_BARS.parse("volume:13");
     app.active_tab_mut().flow_pane.set_spec(active.unwrap());
     type_into_palette(&mut app, &ctx, "ETHUSDT");
-    let snapshot = app.workspace_calls().owners().listed_markets();
+    let snapshot = app.owners().listed_markets();
     let listing = quantick_workspace::market_list::list_markets(&snapshot.world(), "ETHUSDT");
     let palette = (app.surfaces.market_palette.model_state.open.as_mut()).expect("open");
     assert_eq!(

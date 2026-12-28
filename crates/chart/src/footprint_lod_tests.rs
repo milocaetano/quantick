@@ -1,4 +1,5 @@
 use super::*;
+use quantick_chart_interaction::viewport::FLOW_OPENING_PX_PER_BAR;
 
 /// The default floors, as the settings ship them.
 const FLOORS: RowFloors = RowFloors::new(4.0, DETAILED_MIN_ROW);
@@ -128,6 +129,8 @@ fn a_wide_detail_scale_holds_back_everything_but_the_poc() {
     };
     assert_eq!(at(MARKS_MIN_WIDTH - 1.0), DetailLevel::Off);
     assert_eq!(at(MARKS_MIN_WIDTH), DetailLevel::Marks);
+    let opening = at(FLOW_OPENING_PX_PER_BAR);
+    assert_eq!(opening, DetailLevel::Marks, "a new order-flow pane");
     assert_eq!(at(PROFILE_MIN_WIDTH * scale - 1.0), DetailLevel::Marks);
     assert_eq!(at(PROFILE_MIN_WIDTH * scale), DetailLevel::Profile);
     assert_eq!(at(compact * scale + 0.01), DetailLevel::Compact);

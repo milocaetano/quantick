@@ -10,7 +10,7 @@ use crate::lend::Lend;
 use crate::market_palette::{MarketPalette, RunByHand, by_hand, listed_markets};
 use crate::market_tab::{MarketTabHost, market};
 use crate::workspace_book::switch::ask_unjournaled;
-use crate::workspace_book::{WorkspaceOwner, Workspaces, set_tab_workspace, unavailable};
+use crate::workspace_book::{WorkspaceOwner, Workspaces, set_tab_workspace};
 use quantick_control::wire::WireU64;
 use quantick_control_wire::market_palette::{
     CATALOG_ADD_COMMAND, CATALOG_REMOVE_COMMAND, CatalogAddInput, CatalogAddResult,
@@ -62,18 +62,16 @@ pub fn switch<H: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized
     if let Some(name) = &choice.workspace {
         (listed_markets(app).check_workspace(name))
             .map_err(|error| MarketError::owner(error.to_string()))?;
-        let mut book =
-            (Lend::<Workspaces>::lend(app)).ok_or_else(|| MarketError::control(unavailable()))?;
-        keeps_edits(&mut *book, choice.tab_id, name)?;
+        keeps_edits(&mut *Lend::<Workspaces>::lend(app), choice.tab_id, name)?;
     }
     let tab = WireU64::new(choice.tab_id);
     let listed = (!choice.add).then_some(choice.symbol.as_str());
     check_source(&*app, tab, &choice.feed_id, listed).map_err(MarketError::control)?;
     // Whether the sidecar stood before the add: a take-back leaves the same.
     let added = if choice.add {
-        let mut palette = Lend::<MarketPalette>::lend(app).ok_or(MarketError::Unavailable)?;
-        let sidecar_existed = palette.market_catalog().sidecar_exists();
-        drop(palette);
+        let sidecar_existed = Lend::<MarketPalette>::lend(app)
+            .market_catalog()
+            .sidecar_exists();
         let add = CatalogAddInput {
             feed: choice.feed_id.clone(),
             symbol: choice.symbol.clone(),
@@ -103,16 +101,12 @@ pub fn switch<H: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized
             None => refusal,
         });
     }
-    // The door lent the book before anything moved: none of this can refuse
-    // for want of it, which would leave the tab half switched.
-    if let Some(name) = &choice.workspace
-        && let Some(mut book) = Lend::<Workspaces>::lend(app)
-    {
+    if let Some(name) = &choice.workspace {
+        let mut book = Lend::<Workspaces>::lend(app);
         set_tab_workspace(&mut *book, choice.tab_id, name).map_err(MarketError::control)?;
     }
     if let Some(bar) = bar {
-        (Lend::<MarketPalette>::lend(app))
-            .ok_or(MarketError::Unavailable)?
+        Lend::<MarketPalette>::lend(app)
             .market_tabs()
             .set_flow_bar(choice.tab_id, bar)?;
     }
@@ -137,8 +131,8 @@ fn take_back<H: Lend<MarketPalette> + ?Sized>(
     };
     match by_hand::<_, _, CatalogRemoveResult>(app, run, CATALOG_REMOVE_COMMAND, &remove) {
         Ok(_) => {
-            if !sidecar_existed && let Some(mut palette) = Lend::<MarketPalette>::lend(app) {
-                palette.market_catalog().restore_absent_sidecar();
+            if !sidecar_existed {
+                app.lend().market_catalog().restore_absent_sidecar();
             }
             cause
         }

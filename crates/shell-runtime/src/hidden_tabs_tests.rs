@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use quantick_chart::geometry::PixelRect;
-use quantick_chart::state::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_orderflow::engine::VisibleOrderflow;
 
 use quantick_session::pane_core::PaneHand;
@@ -48,7 +48,7 @@ fn tab(dir: &ScratchDir, id: u64) -> Tab<TestShell> {
         wall_ms: 0,
     };
     let (feed, symbol) = ("binance".into(), "TESTUSDT".into());
-    let spec = BarSpec::Tick(50);
+    let spec = TICK.of(50);
     let port = FakePort::default();
     let mut tab =
         Tab::<TestShell>::new(id, feed, symbol, spec, port, dir.join(id.to_string()), now);

@@ -240,6 +240,7 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
             FeedEvent::DealCounter(sample) => owners.observe_deal_counter(sample),
             FeedEvent::DayReference(day) => owners.parts().quote.hold_day(day),
             FeedEvent::PriceDecimals(digits) => owners.parts().quote.decimals = Some(digits),
+            FeedEvent::VenueLast { price, at_ms } => owners.parts().quote.hold_last(price, at_ms),
             FeedEvent::RefillStatus(fill) => owners.parts().integrity.last_refill = Some(fill),
             FeedEvent::Refilled(trades) => {
                 owners.hydration_reset(DrainReset::Hydration);

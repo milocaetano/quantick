@@ -7,6 +7,9 @@ use crate::fill::Fill;
 use crate::order::{EntryKind, Order, OrderId};
 use crate::position::ClosedTrade;
 
+/// How every sentence ends that lets the next flatten send another close.
+pub const FLATTEN_AGAIN: &str = "flatten again to send another";
+
 /// Why an order was removed without filling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CancelReason {
@@ -185,6 +188,8 @@ pub enum RejectReason {
     StopLossOnWrongSide(Side),
     /// A take profit on the losing side of the reference price.
     TakeProfitOnWrongSide(Side),
+    /// An add's ladder has targets alone, and would replace working stops.
+    LadderWithoutStop,
     /// Close or bracket command with no open position.
     NoPosition,
     /// The order id does not name a pending order (it may have filled).
@@ -317,6 +322,10 @@ impl std::fmt::Display for RejectReason {
                     "a short's take profit must sit below the price it targets - above it, it would exit instantly"
                 )
             }
+            Self::LadderWithoutStop => write!(
+                f,
+                "the added order's targets: they bring no stop of their own and would have removed the stops working now"
+            ),
             Self::NoPosition => write!(f, "there is no open position"),
             Self::UnknownOrder(id) => {
                 write!(
@@ -376,7 +385,8 @@ pub enum VenueEvent {
     /// An attached protective price was dropped at fill time: the market
     /// moved past it between the command and the fill, and a level that
     /// would exit instantly with a lying label is dropped and reported —
-    /// never silently kept.
+    /// never silently kept. Also a ladder of targets that would have
+    /// removed the stops of the position it adds to.
     BracketDropped { reason: RejectReason },
     /// Something the venue reports that is no order's fate: its link, its
     /// account, an acknowledgement, what a reset left alone.
@@ -452,6 +462,15 @@ pub enum VenueNotice {
     /// A close the broker accepted before the account's deals were read, whose
     /// result they do not surely say: it may be on no round trip or day.
     CloseNotCounted,
+    /// A flatten closes `closing`, and leaves `covered` to earlier closes that
+    /// may still fill.
+    ClosedBeside { closing: Decimal, covered: Decimal },
+    /// A second close was sent over one that may still fill.
+    SecondClose,
+    /// The position was turned over a close that may still fill.
+    ReversedBeside,
+    /// A close filled over what was open: `quantity` on `side` is open now.
+    CloseTurned { side: Side, quantity: Decimal },
     /// Own exposure at the broker in the first state, taken as the baseline.
     AdoptedAtConnect { net: Decimal, orders: usize },
 }
@@ -544,6 +563,33 @@ impl std::fmt::Display for VenueNotice {
             Self::CloseNotCounted => f.write_str(
                 "the result of a close may NOT be counted, nor be in the day's loss: it could not be read for certain from the account's deals - check the terminal",
             ),
+            Self::ClosedBeside { closing, covered } if covered.is_zero() => write!(
+                f,
+                "closing {}; an earlier close got no answer and may still fill",
+                closing.normalize()
+            ),
+            Self::ClosedBeside { closing, covered } => write!(
+                f,
+                "closing {}; {} more is waiting on an earlier close with no answer - {FLATTEN_AGAIN}",
+                closing.normalize(),
+                covered.normalize()
+            ),
+            Self::SecondClose => f.write_str(
+                "a second close was sent - the first may still fill too, check the terminal",
+            ),
+            Self::ReversedBeside => f.write_str(
+                "the reversal was sent - the earlier close may still fill too, check the terminal",
+            ),
+            Self::CloseTurned { side, quantity } => {
+                let side = match side {
+                    Side::Buy => "LONG",
+                    Side::Sell => "SHORT",
+                };
+                write!(
+                    f,
+                    "a late close opened the other side: {side} {quantity} is open now - check the terminal"
+                )
+            }
             Self::AdoptedAtConnect { net, orders } => write!(
                 f,
                 "own exposure at the broker at connect, taken as the starting point: net {net}, {orders} working order(s)"

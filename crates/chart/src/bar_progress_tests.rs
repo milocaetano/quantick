@@ -1,10 +1,14 @@
 use super::*;
-use crate::state::{BarSpec, ChartState};
+use crate::state::ChartState;
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{DOLLAR, IMBALANCE, TICK, TIME, VOLUME},
+};
 use quantick_engine::test_support::dec;
 use quantick_engine::test_support::trade;
-use quantick_engine::{ImbalanceUnit, Side, Trade};
+use quantick_engine::{Side, Trade};
 
-fn chart_after(spec: BarSpec, trades: &[Trade]) -> ChartState {
+fn chart_after(spec: BarConfiguration, trades: &[Trade]) -> ChartState {
     let mut chart = ChartState::new(spec);
     for trade in trades {
         chart.ingest_live(trade);
@@ -101,7 +105,7 @@ fn a_tick_chart_reads_its_count() {
     let trades: Vec<Trade> = (0..3)
         .map(|i| trade(i, 1_000 + i as i64, "100", "1", Side::Buy))
         .collect();
-    let reading = chart_after(BarSpec::Tick(2000), &trades)
+    let reading = chart_after(TICK.of(2000), &trades)
         .bar_progress_at(Some(99_999))
         .expect("a tick bar counts");
     assert_eq!(reading.tag_text(), "3/2000");
@@ -114,12 +118,12 @@ fn a_tick_chart_reads_its_count() {
 #[test]
 fn a_volume_and_a_dollar_chart_read_in_their_measure() {
     let trades = [trade(1, 1_000, "100", "2.5", Side::Sell)];
-    let volume = chart_after(BarSpec::Volume(dec("500")), &trades)
+    let volume = chart_after(VOLUME.of(dec("500")), &trades)
         .bar_progress_at(None)
         .unwrap();
     assert_eq!(volume.tag_text(), "2.5/500");
     assert_eq!(volume.unit(), "vol");
-    let dollar = chart_after(BarSpec::Dollar(dec("2000000")), &trades)
+    let dollar = chart_after(DOLLAR.of(dec("2000000")), &trades)
         .bar_progress_at(None)
         .unwrap();
     assert_eq!(dollar.tag_text(), "0.0M/2.0M");
@@ -128,10 +132,7 @@ fn a_volume_and_a_dollar_chart_read_in_their_measure() {
 
 #[test]
 fn a_time_chart_counts_down_from_its_own_bucket_on_the_market_clock() {
-    let chart = chart_after(
-        BarSpec::Time(60_000),
-        &[trade(1, 125_000, "100", "1", Side::Buy)],
-    );
+    let chart = chart_after(TIME.of(60_000), &[trade(1, 125_000, "100", "1", Side::Buy)]);
     let at = |clock| chart.bar_progress_at(clock).unwrap();
     assert_eq!(
         at(Some(128_000)).tag_text(),
@@ -150,10 +151,7 @@ fn a_time_chart_counts_down_from_its_own_bucket_on_the_market_clock() {
 /// stands in, as TradingView's does, and keeps asking for its next second.
 #[test]
 fn a_time_chart_past_its_bucket_with_no_print_rolls_over() {
-    let chart = chart_after(
-        BarSpec::Time(60_000),
-        &[trade(1, 125_000, "100", "1", Side::Buy)],
-    );
+    let chart = chart_after(TIME.of(60_000), &[trade(1, 125_000, "100", "1", Side::Buy)]);
     let at = |clock| chart.bar_progress_at(Some(clock)).unwrap();
     assert_eq!(
         at(180_000).tag_text(),
@@ -170,7 +168,7 @@ fn a_time_chart_past_its_bucket_with_no_print_rolls_over() {
 #[test]
 fn an_hour_bar_reads_hours() {
     let chart = chart_after(
-        BarSpec::Time(4 * 3_600_000),
+        TIME.of(4 * 3_600_000),
         &[trade(1, 1_000, "100", "1", Side::Buy)],
     );
     let reading = chart.bar_progress_at(Some(10_549_000)).unwrap();
@@ -184,7 +182,7 @@ fn an_imbalance_chart_reads_its_running_total_without_a_target() {
         trade(2, 1_001, "100", "1", Side::Buy),
         trade(3, 1_002, "100", "1", Side::Sell),
     ];
-    let reading = chart_after(BarSpec::Imbalance(ImbalanceUnit::Trades, 50), &trades)
+    let reading = chart_after(IMBALANCE.of(50), &trades)
         .bar_progress_at(Some(5_000))
         .unwrap();
     assert_eq!(reading.tag_text(), "+1");
@@ -199,10 +197,7 @@ fn an_imbalance_chart_reads_its_running_total_without_a_target() {
 
 #[test]
 fn a_fixed_progress_keeps_the_trades_time_for_a_time_rule() {
-    let chart = chart_after(
-        BarSpec::Time(60_000),
-        &[trade(1, 125_000, "100", "1", Side::Buy)],
-    );
+    let chart = chart_after(TIME.of(60_000), &[trade(1, 125_000, "100", "1", Side::Buy)]);
     let progress = chart
         .bar_progress_at(None)
         .unwrap()

@@ -239,7 +239,7 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     let second = app.runtime.tabs.active_id();
     frames(&mut app, &ctx, 6);
     quantick_control_handlers::workspace_book::set_tab_workspace(
-        &mut app.workspace_calls().owners(),
+        &mut app.owners(),
         second,
         &workspace,
     )

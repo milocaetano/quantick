@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use quantick_chart::geometry::PixelRect;
-use quantick_chart::state::BarSpec;
 use quantick_control_wire::chart::BarStateDto;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::ChartLayer;
 use quantick_session::pane_stack::DrawnChart;
 use quantick_session::tab::Tab;
@@ -27,7 +27,7 @@ fn tab() -> TestTab {
     };
     let dir = crate::scratch::thread_dir("chart-tab-pane");
     let (feed, symbol, port) = ("binance".into(), "TESTUSDT".into(), FakePort::default());
-    Tab::new(0, feed, symbol, BarSpec::Tick(50), port, dir, now)
+    Tab::new(0, feed, symbol, TICK.of(50), port, dir, now)
 }
 
 /// The tab with `count` prints backfilled and drained.

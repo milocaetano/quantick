@@ -20,6 +20,7 @@ use quantick_orderflow as orderflow;
 use quantick_replay::recorder::RecState;
 use quantick_shell_runtime::metrics;
 use quantick_sources::timing::FeedLatency;
+use quantick_ui_model::discipline::Tone;
 
 /// Height of the status line, in pixels (§5 zone 7).
 pub const STATUS_BAR_HEIGHT: f32 = 28.0;
@@ -72,6 +73,8 @@ pub struct StatusModel {
     /// while the simulator has never been touched (an idle chart owes no
     /// account line).
     pub sim_pnl: Option<(String, std::cmp::Ordering)>,
+    /// The kill switch, for as long as it is on.
+    pub kill: Option<quantick_paper::route::KillNotice>,
     /// Whether the price axis is auto-fitting.
     pub price_auto: bool,
     /// Rolling frames per second.
@@ -82,7 +85,7 @@ pub struct StatusModel {
     /// vsync wait), in milliseconds.
     pub frame_cpu_ms: Option<f32>,
     /// Whether the perf readings (fps, frame time, cpu) are shown
-    /// (View → perf readings).
+    /// (`window menu > Settings > Perf readings`).
     pub show_perf: bool,
     /// Why nothing is saved this session, when nothing is (decision DS7): a
     /// cell that stays on the line for as long as the session runs.
@@ -215,6 +218,7 @@ pub fn draw(
                 ui.separator();
                 response.open_trading_tab = draw_content(ui, model);
                 response.open_display_settings = draw_machinery(ui, model, tz);
+                draw_kill(ui, model);
             });
         });
     response
@@ -384,6 +388,47 @@ fn draw_content(ui: &mut egui::Ui, model: &StatusModel) -> bool {
     sim_clicked
 }
 
+/// The kill switch, last on the line. It never adds a row, which would shorten
+/// the chart: without room its short words cover the end of the readouts.
+fn draw_kill(ui: &mut egui::Ui, model: &StatusModel) {
+    let Some(kill) = &model.kill else { return };
+    let palette = theme::get(ui.ctx());
+    let [r, g, b] = (Tone::Near.rgb(palette.resolved.dark)).unwrap_or_default();
+    let color = egui::Color32::from_rgb(r, g, b);
+    let words = |ui: &egui::Ui, text: &str| {
+        let text = egui::WidgetText::from(egui::RichText::new(text).strong().color(color));
+        let extend = Some(egui::TextWrapMode::Extend);
+        text.into_galley(ui, extend, f32::INFINITY, egui::TextStyle::Body)
+    };
+    // A cell wider than the window has stretched the row past its edge.
+    let edge = ui.clip_rect().right() - CELL_SPACING_PX;
+    let edge = edge.min(ui.max_rect().right());
+    let room = edge - ui.cursor().left();
+    let (long, short) = (words(ui, &kill.status), words(ui, kill.state.short()));
+    let cell = if long.size().x <= room {
+        ui.label(long)
+    } else if short.size().x <= room {
+        ui.label(short)
+    } else {
+        let size = egui::vec2(
+            short.size().x + CELL_SPACING_PX,
+            ui.spacing().interact_size.y,
+        );
+        let corner = egui::pos2(edge - size.x, ui.cursor().top());
+        let over = egui::Rect::from_min_size(corner, size);
+        ui.painter().rect_filled(over, 0.0, palette.chrome());
+        ui.put(over, egui::Label::new(short))
+    };
+    cell.on_hover_text(&kill.sentence);
+}
+
+/// Whether slow frames are worth a warning: the first ones are slow while the
+/// chart loads, so none before the market has said anything.
+fn warns_slow(model: &StatusModel) -> bool {
+    let running = model.replay.is_some() || model.feed_arrival_ms.is_some();
+    running && (model.frame_avg_ms).is_some_and(|avg| avg > metrics::SLOW_FRAME_MS)
+}
+
 /// Machinery cells share the same wrapping flow as the provenance and content.
 fn draw_machinery(ui: &mut egui::Ui, model: &StatusModel, tz: TzOffset) -> bool {
     let palette = theme::get(ui.ctx());
@@ -398,9 +443,7 @@ fn draw_machinery(ui: &mut egui::Ui, model: &StatusModel, tz: TzOffset) -> bool 
         return clicked;
     }
     ui.separator();
-    let slow = model
-        .frame_avg_ms
-        .is_some_and(|avg| avg > metrics::SLOW_FRAME_MS);
+    let slow = warns_slow(model);
     let fps_color = if slow {
         palette.warn()
     } else {

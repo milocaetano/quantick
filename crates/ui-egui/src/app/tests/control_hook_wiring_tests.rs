@@ -4,6 +4,7 @@
 //! each case is a hook table fed through `fixed_env`, never the process
 //! environment.
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -71,6 +72,17 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for RecordedEvents {
 }
 
 impl RecordedEvents {
+    /// The recorded event codes out of `wanted`, in order, a repeat once.
+    pub(super) fn order_of(&self, wanted: &[&str]) -> Vec<String> {
+        let events = self.0.lock().unwrap();
+        let codes = events.iter().filter_map(|fields| fields.get("event_code"));
+        let mut order: Vec<_> = (codes.filter(|code| wanted.contains(&code.as_str())))
+            .cloned()
+            .collect();
+        order.dedup();
+        order
+    }
+
     pub(super) fn named(&self, code: &str) -> Vec<BTreeMap<String, String>> {
         self.0
             .lock()
@@ -223,11 +235,7 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
                     .items()
                     .is_empty()
             );
-            empty
-                .active_tab_mut()
-                .flow_pane
-                .spec
-                .retain(crate::state::BarSpec::Tick(1));
+            empty.active_tab_mut().flow_pane.spec.retain(TICK.of(1));
             empty.active_tab_mut().apply_spec_changes();
             empty.active_tab_mut().apply_spec_changes();
             sender

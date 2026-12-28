@@ -4,6 +4,7 @@
 //! the shell lends the spawn, and the plan check and the adopt stay here.
 
 use quantick_chart::state::BarConfiguration;
+use quantick_chart_interaction::viewport::DEFAULT_PX_PER_BAR;
 use quantick_session::pane_layers::FlowLayers;
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
@@ -138,10 +139,9 @@ where
                 }
                 RestoreEffect::ArrangeSaved { index, target } => {
                     let saved = &documents[index];
-                    let intervals = ui_state::saved_context_intervals(
+                    let bars = ui_state::saved_context_bars(
                         &saved.context_bars,
                         saved.time_bars.as_deref(),
-                        quantick_engine::DEFAULT_TIME_INTERVAL_MS,
                     );
                     let tab = held(self.tabs.by_id_mut(target.0), "arranged runtime is missing");
                     tab.restore_canvas(
@@ -154,12 +154,15 @@ where
                             collapsed_slots: &saved.context_panes_collapsed,
                         },
                         saved.focus.map(|focus| focus.to_side(saved.focus_slot)),
-                        &intervals,
+                        &bars,
                         LegendFold {
                             flow: saved.flow_legend_collapsed,
                             time: saved.time_legend_collapsed,
                         },
                     );
+                    // A saved pane opens as it always has; without this line it
+                    // takes a new pane's spacing.
+                    (tab.flow_pane.model.viewport).open_at_px_per_bar(DEFAULT_PX_PER_BAR);
                     tab.set_opening_layouts(saved.flow_layout, &saved.context_layouts);
                     tab.restore_candle_styles(&saved.candle_styles);
                     tab.link.arm_auto_roll(&tab.core.symbol);

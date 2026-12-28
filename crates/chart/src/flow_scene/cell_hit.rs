@@ -60,7 +60,11 @@ pub fn flow_cell_at(
         current_book_preview(cell, config.live_lane.forward_book_preview)
             && contains(layout.current_book_preview_rect(cell.y0, cell.y1), position)
     };
-    let cell = projection.heat_cells().rev().find(|cell| {
+    // A band shows at most a pixel past its bar's slot.
+    let near = |(x0, x1): (f64, f64)| {
+        in_lane || layout.x(x0) - 1.0 <= position.0 && position.0 <= layout.x(x1) + 1.0
+    };
+    let cell = projection.heat_cells_of(near).rev().find(|cell| {
         contains(
             layout.heat_cell_rect(cell, style.min_cell_height, true),
             position,

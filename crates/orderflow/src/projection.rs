@@ -77,9 +77,9 @@ pub use model::{
 };
 pub use native_cells::{CellRun, NativeCells};
 pub(crate) use past_book::read_book;
-pub use past_heat::{
-    FadingHeat, HELD_CROSSFADE_FRAMES, HeldHeat, PastHeat, PlacedPastHeat, project_past_heat,
-};
+#[cfg(test)]
+pub(crate) use past_heat::project_past_heat;
+pub use past_heat::{FadingHeat, HELD_CROSSFADE_FRAMES, HeldHeat, PastHeat, PlacedPastHeat};
 pub use past_tape::{PastBars, PastTape, past_span};
 pub(crate) use past_tape::{read_past_tape, tape_coverage};
 pub use pending::PendingTape;
@@ -88,7 +88,7 @@ pub use tape::{TapeDotGeometry, held_marks_at, merge_tape_dots, position_tape_at
 pub use tape_display::TapeBubbleDisplay;
 pub use tape_frame::{
     TapeFrameInputs, TapeRebuild, project_past_tape_frame, project_retained_tape_frame,
-    project_tape_frame, project_tape_frame_with_overlay, tape_frame_work,
+    project_tape_frame_with_overlay, tape_frame_work,
 };
 pub use tape_geometry::{
     LEAD_READ_MARGIN, MAX_LEAD_SHARE, TapeHorizontalGeometry, finite_unit_f64,
@@ -111,7 +111,7 @@ use tiers::{
 };
 
 pub use crate::history::HeatScale;
-use heat_blocks::{Handed, HeatAsk, MarkAsk, SettledHeat, SettledMarks};
+use heat_blocks::{CoarseRows, Handed, HeatAsk, MarkAsk, SettledHeat, SettledMarks};
 use heat_cells::{HeatKey, PriceRows, book_gaps, finish_capped};
 
 /// Project retained order flow into `[0,1] × [0,1]` chart primitives.
@@ -251,7 +251,7 @@ pub(crate) fn project_settled_piece(
         scales: history,
         row_levels: heat_cells::row_levels(config, effective_grouping),
     };
-    // Each sealed bar keeps its share of the window's cap, over the most
+    // Without a tape each sealed bar keeps its share of the window's cap, over the most
     // slots a window of this zoom spans rounded up to a power of two: the
     // window never draws more, and a drag, whatever window it asks for, or
     // a bar closing at the edge, keeps each bar's bands ([`HeatTile`]); only
@@ -276,6 +276,12 @@ pub(crate) fn project_settled_piece(
         open_run_end_ms,
         key,
         tile_cap,
+        coarse: CoarseRows::of(
+            prices,
+            effective_grouping,
+            visible_span,
+            timeline.cap_slots(),
+        ),
         epoch: CacheEpoch::of(history, &heat_blocks::settled_settings(config)),
         read,
     };
@@ -292,9 +298,14 @@ pub(crate) fn project_settled_piece(
     let heat_scale = depth_enabled
         .then(|| history.heat_scale_at(open_run_end_ms))
         .flatten();
-    let untiled_cap = config
-        .max_visible_cells
-        .saturating_sub(tile_cap.saturating_mul(heat.tiles.len()));
+    let untiled_cap = if timeline.lane_start_ms().is_some() {
+        // Bounded by the rows ([`heat_blocks::CoarseRows`]), as its tile is.
+        usize::MAX
+    } else {
+        config
+            .max_visible_cells
+            .saturating_sub(tile_cap.saturating_mul(heat.tiles.len()))
+    };
     let (cells, dropped_cells) = finish_capped(heat.drafts, key, config, untiled_cap);
     let dropped_cells = dropped_cells + heat.tile_dropped;
     let tiles = Arc::new(heat.tiles);
@@ -431,7 +442,7 @@ pub(crate) fn project_settled_piece(
 
     // Coverage primitives describe the depth layer, so a bubbles-only frame emits no
     // gap marks. The gap switch also covers the leading span before capture: it is one
-    // legend entry.
+    // row of the help.
     // Paint order once here, so each frame merges rather than sorts this half.
     model::order_marks(&mut aggressions, dots.is_some());
     let gaps = if depth_enabled && config.show_gaps {
@@ -712,6 +723,21 @@ pub fn project_live_folded(
     events.retain(|event| floor.shows(event));
     let dropped_liquidity_events =
         cap_reductions(&mut events, config.max_visible_cells, cap_fields);
+    // On a candle beside a native tape, as the settled half draws it there.
+    let alone: Option<Vec<u64>> = native.is_some().then(|| {
+        let alone = events.iter().filter(|event| floor.shows_unmatched(event));
+        let mut ids: Vec<u64> = alone.map(|event| event.event_id).collect();
+        ids.sort_unstable();
+        ids
+    });
+    let mut liquidity_events =
+        event_primitives(events, timeline, prices, settled.effective_grouping);
+    if let Some(alone) = alone {
+        for event in &mut liquidity_events {
+            let shown = alone.binary_search(&event.event_id).is_ok();
+            event.on_candles = shown.then_some(LiquidityEvidence::DepthOnly);
+        }
+    }
     let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (mut marks, floored) = refine_tier(
         tier,
@@ -809,7 +835,7 @@ pub fn project_live_folded(
     let marks = LiveMarks {
         aggressions: tape_marks,
         tape_facts,
-        liquidity_events: event_primitives(events, timeline, prices, settled.effective_grouping),
+        liquidity_events,
         dropped_liquidity_events,
         folded_aggressions,
         floored_quantity,
@@ -913,11 +939,17 @@ impl<'a> ReductionFloor<'a> {
     }
 
     fn shows(&mut self, event: &LiquidityEvent) -> bool {
-        let config = self.history.config();
         match event.evidence {
-            LiquidityEvidence::AggressionAligned => return config.show_aligned_depletion,
-            LiquidityEvidence::DepthOnly if !config.show_unattributed_reductions => return false,
-            LiquidityEvidence::DepthOnly => {}
+            LiquidityEvidence::AggressionAligned => self.history.config().show_aligned_depletion,
+            LiquidityEvidence::DepthOnly => self.shows_unmatched(event),
+        }
+    }
+
+    /// Whether `event` is drawn with no print matched to it.
+    fn shows_unmatched(&mut self, event: &LiquidityEvent) -> bool {
+        let config = self.history.config();
+        if !config.show_unattributed_reductions {
+            return false;
         }
         if !(event.full_removal || event.fraction >= config.min_unattributed_reduction) {
             return false;
@@ -1009,6 +1041,7 @@ fn event_primitive(event: LiquidityEvent, x: f64, y0: f64, y1: f64) -> Liquidity
         matched_quantity: event.matched_quantity,
         matched_fraction: event.matched_fraction,
         evidence: event.evidence,
+        on_candles: Some(event.evidence),
         x,
         y0,
         y1,

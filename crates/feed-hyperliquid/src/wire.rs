@@ -4,10 +4,11 @@
 //! a taker sell. Prices and sizes remain strings until this layer parses them
 //! into exact decimals. No wall clock or network is consulted here.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::str::FromStr as _;
 
 use quantick_engine::{Side, Trade};
+use quantick_sources::feed_event::FeedGap;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
@@ -56,6 +57,11 @@ pub struct MappedBatch {
     pub stale: usize,
     /// Malformed records rejected individually.
     pub errors: Vec<TradeMapError>,
+    /// Where trades may be missing, each from the trade published before to
+    /// the one of `trades` after: a new connection did not reach back to a
+    /// trade already held, or a row could not be read. How many is unknown,
+    /// since the venue numbers no sequence.
+    pub losses: Vec<FeedGap>,
 }
 
 /// A trade record that cannot honestly become an engine trade.
@@ -117,8 +123,13 @@ pub struct TradeMapper {
     symbol: String,
     next_id: u64,
     last_timestamp_ms: Option<i64>,
+    /// This connection has not yet shown whether it continues the last one.
+    resuming: bool,
+    /// Trades may be missing since this time; told with the next one published.
+    loss_since_ms: Option<i64>,
     seen_capacity: usize,
-    seen: BTreeSet<TradeKey>,
+    /// Rows already handled, and whether each was published.
+    seen: BTreeMap<TradeKey, bool>,
     seen_order: VecDeque<TradeKey>,
 }
 
@@ -136,10 +147,18 @@ impl TradeMapper {
             symbol: symbol.into().to_uppercase(),
             next_id: 1,
             last_timestamp_ms: None,
+            resuming: false,
+            loss_since_ms: None,
             seen_capacity: seen_capacity.max(1),
-            seen: BTreeSet::new(),
+            seen: BTreeMap::new(),
             seen_order: VecDeque::new(),
         }
+    }
+
+    /// A new connection starts. The venue opens it with its most recent trades,
+    /// so a trade already held among them proves nothing was lost between.
+    pub fn resume(&mut self) {
+        self.resuming = self.last_timestamp_ms.is_some();
     }
 
     /// Map a REST page or WebSocket batch in deterministic chronological order.
@@ -149,6 +168,10 @@ impl TradeMapper {
     /// partially malformed feed as complete would violate data honesty.
     pub fn map_batch(&mut self, mut raw: Vec<RawTrade>) -> MappedBatch {
         raw.sort_by_key(|trade| trade.key());
+        // Published rows only: a dropped one proves no continuity.
+        if self.resuming && raw.iter().any(|trade| self.published(trade.key())) {
+            self.resuming = false;
+        }
         let mut mapped = MappedBatch {
             trades: Vec::with_capacity(raw.len()),
             ..MappedBatch::default()
@@ -158,17 +181,16 @@ impl TradeMapper {
             let (price, quantity, side) = match self.validate(&raw_trade) {
                 Ok(fields) => fields,
                 Err(error) => {
+                    self.note_unreadable(&raw_trade, &error);
                     mapped.errors.push(error);
                     continue;
                 }
             };
             let key = raw_trade.key();
-            if self.seen.contains(&key) {
+            if self.published(key) {
                 mapped.duplicates += 1;
                 continue;
             }
-            self.remember(key);
-
             if self
                 .last_timestamp_ms
                 .is_some_and(|last| raw_trade.timestamp_ms < last)
@@ -176,6 +198,14 @@ impl TradeMapper {
                 mapped.stale += 1;
                 continue;
             }
+            if std::mem::take(&mut self.resuming) {
+                self.loss_since_ms = self.loss_since_ms.or(self.last_timestamp_ms);
+            }
+            if let Some(from_ms) = self.loss_since_ms.take() {
+                let to_ms = raw_trade.timestamp_ms;
+                mapped.losses.push(FeedGap { from_ms, to_ms });
+            }
+            self.remember(key, true);
 
             let agg_id = self.next_id;
             self.next_id = self.next_id.saturating_add(1);
@@ -189,6 +219,26 @@ impl TradeMapper {
             });
         }
         mapped
+    }
+
+    /// An unreadable row is a trade the tape lacks, unless it is another
+    /// coin's, was handled before, or is older than the tape and so would be
+    /// left out anyway. Before the first trade there is no tape to mark.
+    fn note_unreadable(&mut self, raw: &RawTrade, error: &TradeMapError) {
+        let Some(last_ms) = self.last_timestamp_ms else {
+            return;
+        };
+        let stale = (0..last_ms).contains(&raw.timestamp_ms);
+        let foreign = matches!(error, TradeMapError::Symbol { .. });
+        if foreign || stale || self.seen.contains_key(&raw.key()) {
+            return;
+        }
+        self.remember(raw.key(), false);
+        self.loss_since_ms.get_or_insert(last_ms);
+    }
+
+    fn published(&self, key: TradeKey) -> bool {
+        self.seen.get(&key) == Some(&true)
     }
 
     /// Last timestamp published into the engine timeline.
@@ -250,8 +300,8 @@ impl TradeMapper {
         Ok((price, quantity, side))
     }
 
-    fn remember(&mut self, key: TradeKey) {
-        self.seen.insert(key);
+    fn remember(&mut self, key: TradeKey, published: bool) {
+        self.seen.insert(key, published);
         self.seen_order.push_back(key);
         while self.seen_order.len() > self.seen_capacity {
             if let Some(expired) = self.seen_order.pop_front() {

@@ -536,7 +536,7 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         PermissionDescriptor {
             id: permission(SCRIPT_PERMISSION_ID),
             label: "Attach an indicator script".to_owned(),
-            description: "Load a JavaScript indicator and attach it to a pane, with a detach that restores the pane exactly.".to_owned(),
+            description: "Load a JavaScript indicator and attach it to a pane, with a detach that restores the pane exactly. A lock script it has count holds back orders on the simulator, never on a broker account.".to_owned(),
             sensitive: true,
             default_grant: DefaultGrant::Prompt,
             profile_ceilings: BTreeSet::from([annotator.clone()]),

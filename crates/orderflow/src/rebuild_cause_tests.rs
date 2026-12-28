@@ -3,6 +3,7 @@ use super::{
     TapeRefold,
 };
 use crate::HeatmapConfig;
+use crate::config::test_support::flip_a_switch;
 
 /// A row: its name, the change, and the field code it must name.
 type ConfigRow = (&'static str, fn(&mut HeatmapConfig), Option<&'static str>);
@@ -20,7 +21,7 @@ fn a_config_change_names_its_first_changed_field() {
         (
             "two fields, the first declared wins",
             |config| {
-                config.show_gaps = !config.show_gaps;
+                flip_a_switch(config);
                 config.retention_ms += 1;
             },
             Some("retention_ms"),

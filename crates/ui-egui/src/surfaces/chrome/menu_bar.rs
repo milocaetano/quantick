@@ -13,14 +13,10 @@ pub(crate) struct View {
     panes: Vec<egui::Rect>,
 }
 impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "window_menu"
-    }
     fn paint(
         &mut self,
         state: &State,
         target: &mut crate::surfaces::ViewContext<'_>,
-        _: Option<&crate::surfaces::SurfaceEnv<'_>>,
     ) -> Option<Intent> {
         let snapshot = state.snapshot.as_ref().filter(|s| s.open)?;
         let door = self.door?;

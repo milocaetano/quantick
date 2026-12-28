@@ -3,12 +3,12 @@
 //! `quantick_control_handlers::tab_doors`, the workspace itself.
 use quantick_control_handlers::OpenTabs;
 
-use crate::app::control_host::{ControlPort, WorkspaceRuntime};
+use crate::app::{ControlWindow, control_host::WorkspaceRuntime};
 use crate::shell::Tab;
 use crate::toolrail::ToolRailExt as _;
 use quantick_stores::config::AppConfig;
 
-impl OpenTabs for dyn ControlPort {
+impl OpenTabs for ControlWindow {
     type Tab = Tab;
     type Workspace = WorkspaceRuntime;
     fn tab_count(&self) -> usize {

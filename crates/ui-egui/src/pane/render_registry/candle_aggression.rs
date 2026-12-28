@@ -3,12 +3,11 @@
 use super::{Contribution, FootprintPass, Package};
 use eframe::egui;
 use quantick_chart::candle_scene::candle_aggression_prims;
-use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::{CandleDotView, PriceWindow, project_candle_dots};
 use quantick_ui_model::pane::CANDLE_AGGRESSION_DOT_OPACITY;
 
 pub(super) const PACKAGE: Package = Package {
-    layers: &[ChartLayer::CandleAggression],
+    layers: &[],
     contributions: &[Contribution::Footprint(paint)],
 };
 

@@ -4,10 +4,10 @@ use crate::app::{
     menu_bar::{MenuCommand, MenuDoor},
 };
 use eframe::egui;
-use quantick_control_wire::strategy_describe;
+use quantick_control_handlers::desk;
 use quantick_control_wire::window_menu::{self as menu, RowId};
 use quantick_control_wire::workspace;
-use quantick_control_wire::{orderflow_settings::open_section, settings_sections::DeskAct};
+use quantick_control_wire::{orderflow_settings::open_section, strategy_describe};
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
 use quantick_ui_model::command::window_act_of_row;
@@ -151,7 +151,7 @@ fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
         Action::Row(id) => return settle_row(id, tab, commands),
         Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
         Action::Workspace(command) => MenuCommand::Workspace(command),
-        Action::SaveOnExit(on) => MenuCommand::Desk(DeskAct::SetReopen(on)),
+        Action::SaveOnExit(on) => MenuCommand::Invoke(desk::set_reopen(on)),
         Action::SwitchLayout(id) => MenuCommand::Strip(StripAction::Switch(id)),
         Action::CreateLayout => MenuCommand::Strip(StripAction::Create),
         Action::RenameLayout(id) => MenuCommand::Strip(StripAction::BeginRename(id)),
@@ -175,13 +175,13 @@ fn settle_row(id: RowId, tab: u64, commands: &mut Vec<MenuCommand>) {
         return;
     }
     let command = match id {
-        RowId::SaveDesk => MenuCommand::Desk(DeskAct::Save("menu")),
+        RowId::SaveDesk => MenuCommand::Invoke(desk::save()),
         RowId::Alerts => MenuCommand::Invoke(quantick_control_wire::alerts::open()),
         RowId::Settings => MenuCommand::settings(SettingsSection::Display),
-        RowId::ResetStartupDesk => MenuCommand::Desk(DeskAct::Forget { saved_only: false }),
+        RowId::ResetStartupDesk => MenuCommand::Invoke(desk::forget()),
         RowId::RevealDesk => MenuCommand::RevealDesk,
-        RowId::ExportDesk => MenuCommand::Desk(DeskAct::PickExport),
-        RowId::ImportDesk => MenuCommand::Desk(DeskAct::PickImport),
+        RowId::ExportDesk => MenuCommand::Invoke(desk::export()),
+        RowId::ImportDesk => MenuCommand::Invoke(desk::import()),
         _ => return,
     };
     commands.push(command);

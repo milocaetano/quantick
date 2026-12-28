@@ -3,10 +3,15 @@
 //! daily open, an exchange's previous settlement. Nothing here derives one
 //! from the tape — a tab without a reference shows no change at all.
 
+use quantick_engine::Trade;
 use rust_decimal::Decimal;
 
 /// One UTC day, the span a crypto venue's daily candle covers.
 pub const UTC_DAY_MS: i64 = 86_400_000;
+
+/// How far past a print the venue must state another price to outdate it:
+/// closer, the print behind that price may still be on its way.
+const OUTDATED_AFTER_MS: i64 = 5_000;
 
 /// What the reference price is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +88,8 @@ pub struct VenueQuote {
     /// candle's, trailing zeros aside: what a price is written in when the
     /// venue never said. Only ever grows.
     pub tape_decimals: u32,
+    /// The venue's last price and when it said so, until a live print.
+    last: Option<(Decimal, i64)>,
 }
 
 impl VenueQuote {
@@ -108,6 +115,26 @@ impl VenueQuote {
     #[must_use]
     pub fn day_at(&self, at_ms: i64) -> Option<&DayReference> {
         self.days.iter().flatten().find(|day| day.covers(at_ms))
+    }
+
+    /// Hold the last price the venue states ahead of the first live print.
+    pub fn hold_last(&mut self, price: Decimal, at_ms: i64) {
+        self.last = Some((price, at_ms));
+    }
+
+    /// A live print is the current price, whatever the venue said before it.
+    pub fn observe_live(&mut self, price: Decimal) {
+        self.last = None;
+        self.observe_price(price);
+    }
+
+    /// Whether the venue stated another price after `newest`, the tape's
+    /// newest print: the tape stops early, and its price is an old one.
+    #[must_use]
+    pub fn outdates(&self, newest: &Trade) -> bool {
+        self.last.is_some_and(|(price, at_ms)| {
+            price != newest.price && at_ms.saturating_sub(newest.timestamp_ms) >= OUTDATED_AFTER_MS
+        })
     }
 
     /// Fold one price into [`Self::tape_decimals`]: each is folded once, as

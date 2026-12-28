@@ -271,6 +271,11 @@ pub(super) fn step_with(
     }
 }
 
+pub(super) fn secondary_click(h: &mut AppHarness, at: egui::Pos2) {
+    let [down, up] = [true, false].map(|pressed| vec![secondary_button(at, pressed)]);
+    step_with(h, [vec![egui::Event::PointerMoved(at)], down, up, vec![]]);
+}
+
 /// The bare drawing canvas under kittest: 200 trades of history, the tape
 /// chart off, in the test window.
 pub(super) fn canvas_harness() -> AppHarness {
@@ -512,7 +517,7 @@ pub(super) fn journal_kinds(app: &QuantickApp) -> Vec<String> {
 pub(super) fn press_settings(app: &mut QuantickApp, action: SettingsAction) {
     match action.invoke() {
         Some(call) => _ = settings_call(app.as_window(), call),
-        None => settle(&mut app.workspace_calls(), &Default::default(), action),
+        None => settle(app, &Default::default(), action),
     }
 }
 

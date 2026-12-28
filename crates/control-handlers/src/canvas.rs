@@ -34,45 +34,27 @@ use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-fn unavailable() -> ControlError {
-    ControlError::invalid_request("the workspace canvas is unavailable")
-}
-
-/// The canvas family: every call borrows the owner of the active tab's
-/// canvas, when the window has one.
+/// The canvas family: every call borrows the owner of the active tab's canvas.
 pub struct Canvas;
 
 impl Family for Canvas {
-    type Lent<'a> = Option<Box<dyn owner::CanvasOwner + 'a>>;
-}
-
-/// Open the window menu at the toolbar's list door; answers whether it is up.
-///
-/// # Errors
-/// The window has no canvas.
-pub fn open_window_menu<H: Lend<Canvas> + ?Sized>(host: &mut H) -> Result<bool, ControlError> {
-    Ok(owner::lend(host)?.open_window_menu())
+    type Lent<'a> = Box<dyn owner::CanvasOwner + 'a>;
 }
 
 /// The active tab's layout picker, as the toolbar draws it.
-///
-/// # Errors
-/// The window has no canvas.
-pub fn layout_picker<H: Lend<Canvas> + ?Sized>(
-    host: &mut H,
-) -> Result<LayoutPickerResult, ControlError> {
-    Ok(owner::lend(host)?.picker_read())
+pub fn layout_picker<H: Lend<Canvas> + ?Sized>(host: &mut H) -> LayoutPickerResult {
+    host.lend().picker_read()
 }
 
 /// Apply `command` to the active tab's canvas and answer the canvas after.
 ///
 /// # Errors
-/// The window has no canvas, or the canvas refuses the command.
+/// The canvas refuses the command.
 pub fn act_on_canvas<H: Lend<Canvas> + ?Sized>(
     host: &mut H,
     command: CanvasCommand,
 ) -> Result<CanvasResult, ControlError> {
-    owner::answer(&mut *owner::lend(host)?, command)
+    owner::answer(&mut *host.lend(), command)
 }
 
 /// The call that runs `command` as the trader's hand. Placing a chart (float,
@@ -201,7 +183,7 @@ impl<H: Lend<Canvas> + ?Sized> Call<H> for WindowMenuInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<WindowMenuResult, ControlError> {
-        let open = open_window_menu(app)?;
+        let open = app.lend().open_window_menu();
         Ok(WindowMenuResult { open })
     }
 }
@@ -216,7 +198,7 @@ impl<H: Lend<Canvas> + ?Sized> Call<H> for LayoutPickerInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutPickerResult, ControlError> {
-        layout_picker(app)
+        Ok(layout_picker(app))
     }
 }
 

@@ -1,8 +1,8 @@
 //! Requested tape layout does not depend on market data arriving.
 use crate::pane::ChartPane;
 use crate::scene_painter::{EguiRect as _, flow_rect};
-use crate::state::BarSpec;
 use eframe::egui;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::OrderflowSwitch;
 use quantick_session::pane_stack::TabPane;
 use quantick_stores::config::FeedCapabilities;
@@ -14,7 +14,7 @@ const AREA: egui::Rect = egui::Rect {
 
 /// A flow pane with its tape switched on and no market data.
 fn tape_pane() -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "WINV26".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "WINV26".to_owned());
     pane.orderflow
         .as_mut()
         .expect("the flow pane owns its tape")

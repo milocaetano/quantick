@@ -192,7 +192,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     let context = app.active_tab().canvas.folds().0;
     assert_ne!(layout, preset_layout(2));
 
-    show_home(app.as_window()).unwrap();
+    show_home(app.as_window());
     apply_menu_command_on(
         &mut app,
         &ctx,

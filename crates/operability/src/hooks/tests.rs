@@ -1,7 +1,10 @@
 use super::*;
 
-const SCENARIO: &[HookSpec] = &[HookSpec::new("QUANTICK_B"), HookSpec::new("QUANTICK_A")];
-const OTHER: &[HookSpec] = &[HookSpec::new("QUANTICK_C")];
+const SCENARIO: &[HookSpec] = &[
+    HookSpec::new("QUANTICK_B", ""),
+    HookSpec::new("QUANTICK_A", " `=1`: a line\n and the next\n"),
+];
+const OTHER: &[HookSpec] = &[HookSpec::new("QUANTICK_C", "")];
 const OWNERS: &[(&str, &[HookSpec])] = &[("b.rs", SCENARIO), ("c.rs", OTHER)];
 
 /// Each declared name is looked up exactly once, nothing undeclared is
@@ -75,6 +78,15 @@ fn catalog_and_names_join_every_owner() {
     assert_eq!(
         names(owners).into_iter().collect::<Vec<_>>(),
         ["QUANTICK_A", "QUANTICK_B", "QUANTICK_C"]
+    );
+}
+
+/// The dump is one line per hook, its description's source lines joined.
+#[test]
+fn registry_prints_each_hook_on_one_line() {
+    assert_eq!(
+        registry(&OWNERS[..1]),
+        "QUANTICK_A (b.rs): `=1`: a line and the next\nQUANTICK_B (b.rs): \n"
     );
 }
 

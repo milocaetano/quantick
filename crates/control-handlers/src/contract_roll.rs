@@ -26,7 +26,6 @@ use serde_json::{Value, json};
 
 mod error;
 pub use error::MarketError;
-pub(crate) use error::UNAVAILABLE;
 mod unlisted;
 pub use unlisted::{
     AUTOMATIC_TRIGGER, AutoRoll, CAPABILITY_TRIGGER, PRESSED_TRIGGER, RollOffer, Settled,

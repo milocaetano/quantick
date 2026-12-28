@@ -5,10 +5,11 @@
 //! The backtest asserts its half against the same files
 //! (`crates/backtest/tests/harness.rs`,
 //! `the_backtest_cuts_every_golden_the_chart_cuts`), and the engine pins
-//! [`BarSpec::build`] to them (`crates/engine/tests/bar_spec.rs`). No crate can
+//! [`BarConfiguration::build`] to them (`crates/engine/tests/bar_spec.rs`). No crate can
 //! link both consumers, so the files are what they agree through.
 
 use super::*;
+use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::{fixture, golden};
 
 /// The engine's golden table, spelled as the chart's config vocabulary.
@@ -43,7 +44,9 @@ const GOLDENS: [(&str, &str, &str); 5] = [
 #[test]
 fn the_chart_cuts_every_golden_the_engine_pins() {
     for (text, trades_csv, expected_csv) in GOLDENS {
-        let spec = BarSpec::parse(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let spec = BUILTIN_BARS
+            .parse(text)
+            .unwrap_or_else(|e| panic!("{text}: {e}"));
         let trades = fixture::parse_trades(trades_csv).expect("trade fixture parses");
         let expected = fixture::parse_bars(expected_csv).expect("expected fixture parses");
 

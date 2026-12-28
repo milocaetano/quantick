@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use quantick_engine::{Side, Trade};
 use quantick_sim::{Simulator, history};
 use quantick_trading::{
-    Bracket, CloseAmount, ClosedTrade, Command, OrderIntent, OrderRole, TradingVenue, VenueEvent,
+    Bracket, ClosedTrade, Command, OrderIntent, OrderRole, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
-use crate::format::{PositionSummary, exit_reason_word, fmt_decimal, position_word};
+use crate::format::{PositionSummary, fmt_decimal, position_word};
 use crate::order_strategies::OrderStrategy;
 use crate::report::sessions::JournaledTrade;
 use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
@@ -26,19 +26,30 @@ mod broker_log;
 mod capture_orders;
 mod journal;
 mod lock;
+mod lock_question;
+mod notice;
+mod order_locks;
 mod orders;
 mod other_account;
+mod passed_stop;
 mod readout;
+mod reducing;
+mod replay_lock;
 mod risk;
 mod ticket_edit;
+mod unclear_close;
 mod venues;
 
 pub use auto_flatten::LockCloseNotice;
 pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
-pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED};
+pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED, STRATEGY_STOP_LOCKED};
+pub use lock_question::{HeldPosition, LockQuestion, MAX_LOCK_QUESTIONS, QuestionKind, Unknown};
+pub use notice::{AccountNotice, ToastKind};
+pub use order_locks::{Became, OrderLocks};
 pub use orders::STRATEGIES_SIM_ONLY;
-pub use other_account::EXIT_NOT_SENT;
+pub use other_account::{EXIT_NOT_SENT, POSITION_TURNED};
+pub use quantick_trading::broker::UNCLEAR_CLOSE;
 pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
 pub use venues::{BROKER_TRADES_FOLDER, PARKED_ENTRY_BLOCK, RECONNECTING_BLOCK};
@@ -106,7 +117,7 @@ pub struct AccountResponse {
     /// The acknowledgement waiting to be shown, if there is one.
     ///
     /// One slot on purpose: a queue would change which message a trader sees.
-    pub toast: Option<String>,
+    pub toast: Option<AccountNotice>,
     /// A venue close attempted to change the journal since the host last asked.
     ///
     /// Raised for each Closed event journaled by [`PaperAccount::handle_events`]
@@ -121,6 +132,8 @@ pub struct AccountResponse {
     pub(crate) unsent_exits: Vec<String>,
     /// Cancels not sent while the lock's close was followed, for it too.
     pub(crate) unsent_cancels: Vec<String>,
+    /// Closes that turned the position to the other side, for it too.
+    pub(crate) turned: Vec<String>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.
@@ -278,16 +291,25 @@ pub struct PaperAccount {
     /// What this module asked its host to do. Drained by the ticket
     /// after every call; see [`AccountResponse`].
     outbox: AccountResponse,
+    /// Contracts the next print closes: the price had passed their stop at the fill.
+    passed_stop: Decimal,
+    /// The ladder part that covers some of them too, and how many.
+    passed_on: Option<(quantick_trading::OcoId, Decimal)>,
     /// This account's seat at the host's trading lock, judging entries,
     /// counting closes and holding its open result; `None` until a host
     /// hands one (`lock.rs`).
     lock: Option<crate::trading_lock::LockSeat>,
-    /// The auto-flatten this account already sent its flatten for, by when
-    /// it fired (`auto_flatten.rs`).
-    flattened_for: Option<i64>,
+    /// The lock of the recording this chart plays (`replay_lock.rs`).
+    replay_lock: replay_lock::ReplayLock,
+    /// The first press of a flatten over a close with no answer.
+    asked: unclear_close::Asked,
     /// How the trader wants the lock's price-axis marks drawn; shared by
     /// every tab and remembered in the sidecar.
     lock_mark: crate::trading_lock::MarkDisplay,
+    /// What a script lock would be asked; off until asked for.
+    lock_questions: lock_question::LockQuestions,
+    /// The locks the host keeps beside the trading lock.
+    order_locks: order_locks::OrderLockDoor,
 }
 impl PaperAccount {
     /// Take an entry at the market, protected by `ticket`.
@@ -315,27 +337,36 @@ impl PaperAccount {
         // The same sources the aim reads, in the same order, so an armed ladder and the
         // risk per trade govern a toolbar press as much as the aim.
         let (quantity, bracket) = self.entry_size(side, reference, ticket, env)?;
-        let admit = match self.lock_entry(side, quantity, reference, &bracket) {
+        let admit = match self.lock_entry(side, quantity, reference, &bracket, false) {
             Ok(admit) => admit,
             Err(refusal) => {
                 self.say_lock_refusal(&refusal);
                 return None;
             }
         };
-        let events =
-            (self.venue).submit(OrderIntent::market(side, admit.quantity).with_bracket(bracket));
+        let intent = OrderIntent::market(side, admit.quantity)
+            .with_bracket(admit.protection(side, &bracket));
+        let events = self.venue.submit(intent);
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_lock_note(&admit, &events);
         Some(events)
     }
 
     /// Feed one live print through the simulator and act on what it did.
     pub fn on_trade(&mut self, trade: &Trade) {
         self.observe_precision(trade);
+        self.replay_played(trade.timestamp_ms);
         let route = self.route_kind();
+        self.hold_to_reducing();
+        self.leave_to_ladder(trade.price);
+        let before = self.before_print();
+        self.send_passed_close(trade.price);
         let events = self.venue.on_trade(trade);
+        let passed = before.and_then(|before| before.after(&events));
         self.handle_events_from(events, route);
+        self.close_passed_stop(passed);
         self.watch_lock();
+        self.watch_reductions();
         if self.demo.is_some() {
             self.run_demo_step();
         }
@@ -412,9 +443,14 @@ impl PaperAccount {
             bot_listening: false,
             bot_events: Vec::new(),
             outbox: AccountResponse::default(),
+            passed_stop: Decimal::ZERO,
+            passed_on: None,
             lock: None,
-            flattened_for: None,
+            replay_lock: replay_lock::ReplayLock::default(),
+            asked: unclear_close::Asked::default(),
             lock_mark: crate::trading_lock::MarkDisplay::default(),
+            lock_questions: lock_question::LockQuestions::default(),
+            order_locks: order_locks::OrderLockDoor::default(),
         }
     }
 
@@ -466,19 +502,31 @@ impl PaperAccount {
     }
 
     /// Post an acknowledgement to the one outbox slot ([`AccountResponse::toast`]);
-    /// this module owns no lane and no clock.
+    /// this module owns no lane and no clock. A [`ToastKind::Note`]: a
+    /// broker's notice or refusal goes through [`Self::say`] with its own kind.
     pub fn set_toast(&mut self, message: String) {
-        self.outbox.toast = Some(message);
+        self.say(ToastKind::Note, message);
+    }
+
+    fn say(&mut self, kind: ToastKind, words: String) {
+        self.outbox.toast = Some(self.with_warning(AccountNotice { kind, words }));
     }
 
     /// The acknowledgement waiting, if any, left where it is.
     #[must_use]
     pub fn peek_toast(&self) -> Option<&String> {
-        self.outbox.toast.as_ref()
+        self.outbox.toast.as_ref().map(|notice| &notice.words)
     }
 
-    pub fn take_toast(&mut self) -> Option<String> {
+    /// The acknowledgement waiting, once, with its kind.
+    pub fn take_notice(&mut self) -> Option<AccountNotice> {
         self.outbox.toast.take()
+    }
+
+    /// The words of [`Self::take_notice`] alone, for a test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn take_toast(&mut self) -> Option<String> {
+        self.take_notice().map(|notice| notice.words)
     }
 
     /// Whether a close was journaled since the last ask, clearing the flag.
@@ -549,11 +597,13 @@ impl PaperAccount {
 
     /// Follow the tab's feed: a session is wholly live or wholly a
     /// replay, and the journal's header records which; a change retargets the journal.
+    /// Told at every attach: a recording gets a lock day of its own each time.
     pub fn set_session_source(&mut self, source: history::SessionSource) {
         if self.session_source != source {
             self.session_source = source;
             self.journal_path = None;
         }
+        self.renew_replay_lock();
     }
 
     #[must_use]
@@ -564,6 +614,7 @@ impl PaperAccount {
     /// Seed the mark from backfilled history — never fills (look-ahead).
     pub fn seed(&mut self, trade: &Trade) {
         self.observe_precision(trade);
+        self.replay_landed(trade.timestamp_ms);
         self.venue.seed(trade);
     }
 
@@ -687,14 +738,8 @@ impl PaperAccount {
         })
     }
 
-    /// Exit the open position at the next print; every close button funnels here.
-    pub fn close_position(&mut self) -> Vec<VenueEvent> {
-        let events = self.venue.act(|venue| venue.close(CloseAmount::All));
-        self.handle_events(events.clone());
-        events
-    }
-
-    /// Close the position and cancel every pending order.
+    /// Close the position and cancel every pending order: the trading lock's
+    /// way, and "Flatten first". A press is [`Self::flatten_by_hand`].
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
         let events = self.venue.act(|venue| venue.flatten());
         self.handle_events(events.clone());
@@ -777,6 +822,7 @@ impl PaperAccount {
         // the next close opens a fresh file (same venue stamp lands as `.rerun-N`).
         self.journal_path = None;
         self.bot_events.clear();
+        self.replay_jumped();
         TimelineReset {
             had_position,
             had_orders,
@@ -821,17 +867,20 @@ impl PaperAccount {
             }
             self.note_broker(&event);
             self.note_lock_close(&event, route);
+            self.note_reduction(&event);
             match event {
                 VenueEvent::Rejected(reason) => {
                     let leaves = self.refusal_leaves(&reason);
-                    self.set_toast(format!("{word}: {reason}{leaves}"));
+                    let kind = ToastKind::of_refusal(&reason);
+                    self.say(kind, format!("{word}: {reason}{leaves}"));
                 }
                 VenueEvent::BracketDropped { reason } => {
-                    self.set_toast(format!("{word}: dropped at the fill - {reason}"));
+                    let kind = ToastKind::of_refusal(&reason);
+                    self.say(kind, format!("{word}: dropped at the fill - {reason}"));
                 }
                 VenueEvent::Notice(notice) => {
                     if !matches!(notice, quantick_trading::VenueNotice::Acknowledged { .. }) {
-                        self.set_toast(format!("{word}: {notice}"));
+                        self.say(ToastKind::of_notice(&notice), format!("{word}: {notice}"));
                     }
                 }
                 VenueEvent::Filled(fill) => {
@@ -863,7 +912,7 @@ impl PaperAccount {
                             position_word(trade.side),
                             fmt_decimal(trade.quantity),
                             self.trade_pnl_text(&trade),
-                            exit_reason_word(trade.exit_reason),
+                            self.exit_words(&trade),
                         ));
                     }
                 }
@@ -943,5 +992,7 @@ pub fn utc_compact(timestamp_ms: i64) -> String {
 mod home_tests;
 #[cfg(test)]
 mod lock_tests;
+#[cfg(test)]
+mod passed_stop_tests;
 #[cfg(test)]
 mod tests;

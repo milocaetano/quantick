@@ -12,6 +12,7 @@ stays the only entry point.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 
@@ -251,10 +252,25 @@ MAX_PUMP_ROUNDS = 16
 MAX_TICKS_PER_REQUEST = 4_194_304
 
 
+class Output:
+    """Who still reads the log lines. A bridge that must not end when nobody
+    does sets `keep_on`, and looks at `lost`."""
+
+    keep_on = staticmethod(lambda: False)
+    lost = False
+
+
 def log(event_code: str, **fields: object) -> None:
-    """Emit one structured line, matching what the EA prints to Experts."""
+    """Emit one structured line, matching what the EA prints to Experts. With
+    quantick gone it fails, which ends the process unless `Output` says not to."""
     payload = {"event_code": event_code, **fields}
-    print(json.dumps(payload, separators=(",", ":")), file=sys.stderr, flush=True)
+    try:
+        print(json.dumps(payload, separators=(",", ":")), file=sys.stderr, flush=True)
+    except OSError:
+        if not Output.keep_on():
+            raise
+        Output.lost = True
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
 class BridgeExit(Exception):

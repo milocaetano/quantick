@@ -211,6 +211,22 @@ fn the_answer_reads_the_desk_back_after_every_call() {
     assert!(cancelled.working_orders.is_empty());
 }
 
+/// An order that went because it only reduced says what it would open once
+/// less than its size is held.
+#[test]
+fn a_reduction_larger_than_the_position_left_says_what_it_would_open() {
+    let mut paper = marked();
+    let order = |side, kind, quantity, price| json!({ "side": side, "kind": kind, "quantity": quantity, "price": price });
+    call::<PlaceInput>(&mut paper, order("buy", "market", "2", None::<&str>));
+    paper.on_trade(&print(2, 100));
+    let placed = call::<PlaceInput>(&mut paper, order("sell", "limit", "2", Some("105")));
+    assert_eq!(placed.working_orders[0].would_open, None);
+    call::<PlaceInput>(&mut paper, order("sell", "market", "1", None));
+    paper.on_trade(&print(3, 100));
+    let read = TradeResult::of(paper.account(), 0, &[]);
+    assert_eq!(read.working_orders[0].would_open.as_deref(), Some("1"));
+}
+
 /// C2: flatten takes a position and a resting order to nothing in one call;
 /// reverse flips a long of 2 into a short of 2, and is refused while flat.
 #[test]

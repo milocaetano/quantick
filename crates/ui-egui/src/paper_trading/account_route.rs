@@ -8,11 +8,12 @@
 
 use eframe::egui;
 use egui_phosphor::regular::{CARET_DOWN, LOCK_SIMPLE};
-use quantick_paper::route::{RoutePress, RouteTone, RowState, Sheet};
+use quantick_paper::route::{KillNotice, RoutePress, RouteTone, RowState, Sheet};
+use quantick_ui_model::discipline::Tone;
 
 /// The scene the launch asked for (`QUANTICK_ACCOUNT_*`), over a fake
 /// bridge whose position opens at the chart's first print, `mark`.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) fn staged(
     mark: Option<rust_decimal::Decimal>,
     config: &quantick_stores::config::AppConfig,
@@ -34,6 +35,48 @@ pub(crate) fn staged(
 pub(crate) fn tone_color(tone: RouteTone, ink: egui::Color32) -> egui::Color32 {
     tone.rgb()
         .map_or(ink, |[r, g, b]| egui::Color32::from_rgb(r, g, b))
+}
+
+/// The kill switch in the Trading panel, on the trading lock's red, and the
+/// row held to clear it.
+pub(crate) fn draw_kill(ui: &mut egui::Ui, kill: &KillNotice) -> Option<RoutePress> {
+    let [r, g, b] = Tone::Locked.rgb(ui.visuals().dark_mode).unwrap_or_default();
+    let frame = egui::Frame::popup(ui.style()).fill(egui::Color32::from_rgb(r, g, b));
+    frame.shadow(egui::Shadow::NONE).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let words = egui::RichText::new(&kill.sentence).strong();
+        ui.label(words.color(egui::Color32::WHITE));
+    });
+    let row = kill.row.as_ref()?;
+    let palette = crate::theme::get(ui.ctx());
+    let group = egui::Frame::group(ui.style()).fill(palette.control());
+    let row_ui = |ui: &mut egui::Ui| paint_row(ui, row, &palette);
+    let response = group.inner_margin(0.0).show(ui, row_ui).inner;
+    // The left button of the window in front, on the row as it lies now.
+    let (pressed, down) = ui.input(|input| {
+        let on_row =
+            (input.pointer.interact_pos()).is_some_and(|at| response.interact_rect.contains(at));
+        let ours = input.focused && on_row && input.pointer.primary_down();
+        // Where it went down, not where the frame left the pointer: egui gives
+        // a press dragged here within one long frame to the row.
+        let pressed = |event: &egui::Event| match event {
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                ..
+            } => Some(response.interact_rect.contains(*pos)),
+            _ => None,
+        };
+        let pressed_here = input.events.iter().rev().find_map(pressed);
+        (pressed_here.unwrap_or(false), ours)
+    });
+    let held = down && response.contains_pointer() && response.is_pointer_button_down_on();
+    let press = row.clear_press(pressed, held);
+    if press.is_some() {
+        ui.ctx().request_repaint();
+    }
+    press
 }
 
 /// The Trading panel's first row, `Account`, and the list it opens inside
@@ -89,13 +132,23 @@ pub(crate) fn draw_route_block(ui: &mut egui::Ui, sheet: &Sheet) -> Option<Route
     press
 }
 
-/// One account row: title and hint, the facts under them, and the REAL
-/// row's hold sweeping across it while it is pressed.
+/// One account row, and what was pressed on it.
 fn draw_row(
     ui: &mut egui::Ui,
     row: &quantick_paper::route::AccountRow,
     palette: &crate::theme::Palette,
 ) -> Option<RoutePress> {
+    let response = paint_row(ui, row, palette);
+    row.press(response.clicked(), response.is_pointer_button_down_on())
+}
+
+/// Title and hint, the facts under them, and a hold sweeping across the row
+/// while it is pressed.
+fn paint_row(
+    ui: &mut egui::Ui,
+    row: &quantick_paper::route::AccountRow,
+    palette: &crate::theme::Palette,
+) -> egui::Response {
     let muted = palette.text_muted();
     let title_ink = if row.state == RowState::Off {
         muted
@@ -133,13 +186,21 @@ fn draw_row(
         ui.ctx().request_repaint();
     }
     let id = ui.scope_id().with(("account_row", &row.title));
-    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
-    row.press(response.clicked(), response.is_pointer_button_down_on())
+    ui.interact(rect, id, egui::Sense::click_and_drag())
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks![
+    /// `=<0..1>`: the REAL row **held** at that fraction, never arming; stages a REAL account over
+    /// the fake bridge.
     "QUANTICK_ACCOUNT_HOLD",
+    /// `=1`: the Trading panel's **account list** open under `Account`. Needs `[broker.metatrader]
+    /// enabled`; opening it builds the broker venue: use a scratch `exec_port` or
+    /// `QUANTICK_ACCOUNT_ROUTE`.
     "QUANTICK_ACCOUNT_LIST",
+    /// `=<demo|real|lost|sim|idle>`: a **broker route staged over the fake bridge** at the first
+    /// print: an account with an own protected long and buy limit, armed as a trader would (`demo`,
+    /// `real`); `lost` then drops the link; `sim` stays on the simulator; `idle` neither arms nor
+    /// stands the tape in for a live one, so a replay shows the selector locked.
     "QUANTICK_ACCOUNT_ROUTE"
 ];

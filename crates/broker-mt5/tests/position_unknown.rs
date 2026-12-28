@@ -282,6 +282,7 @@ fn no_close_is_sized_beside_a_flatten_of_all_of_it() {
             venue.close(amount);
             assert!(closes(&bridge).is_empty(), "{side} {amount:?}");
         }
+        assert_eq!(venue.closing(), dec(2), "{side}: all of it may go");
     }
 }
 

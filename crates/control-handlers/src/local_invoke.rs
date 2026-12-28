@@ -24,7 +24,7 @@
 //! Rate class: per request. An action is a human gesture; opening the trace
 //! sidecar is rare and off the frame path.
 
-use quantick_control_wire::held::Invariant as _;
+use quantick_engine::invariant::Invariant as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 

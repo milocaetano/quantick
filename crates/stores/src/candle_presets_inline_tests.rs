@@ -1,4 +1,5 @@
 use super::*;
+use crate::preset_store::Document;
 use quantick_chart::style::WickColorMode;
 
 fn path() -> std::path::PathBuf {
@@ -51,9 +52,9 @@ fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
 #[test]
 fn a_hand_edited_file_lists_only_names_a_save_would_take() {
     let path = path();
-    let mut file = PresetsFile {
-        version: FORMAT_VERSION,
-        presets: BTreeMap::new(),
+    let mut file = Document {
+        version: 1,
+        presets: Saved::new(),
     };
     // The same look under its own name, a padded key, a blank key, a
     // built-in's key and an overlong key.
@@ -79,9 +80,9 @@ fn a_hand_edited_file_lists_only_names_a_save_would_take() {
 #[test]
 fn a_refused_file_entry_survives_the_next_save() {
     let path = crate::scratch::thread_dir("candle-presets-set-aside").join(PRESETS_FILE);
-    let mut file = PresetsFile {
-        version: FORMAT_VERSION,
-        presets: BTreeMap::new(),
+    let mut file = Document {
+        version: 1,
+        presets: Saved::new(),
     };
     let overlong = "x".repeat(MAX_NAME_LEN + 1);
     for key in ["night", " night ", "   ", "Glass", overlong.as_str()] {
@@ -122,7 +123,8 @@ fn a_refused_file_entry_survives_the_next_save() {
 
     // A delete rewrites the file; every set-aside entry is still in it.
     assert_eq!(loaded.delete(&path, "night"), Ok(true));
-    let written: PresetsFile = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let written: Document<Saved> =
+        toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for key in [" night ", "   ", "Glass", overlong.as_str(), "p23"] {
         assert_eq!(
             written.presets.get(key),

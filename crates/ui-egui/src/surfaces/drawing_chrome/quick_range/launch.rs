@@ -1,5 +1,5 @@
 //! Capture and staging adapter proofs for the feature-gated quick-range host.
-#![cfg(any(feature = "quick-range-harness", test))]
+#![cfg(any(feature = "harness", test))]
 #[cfg(test)]
 use super::*;
 

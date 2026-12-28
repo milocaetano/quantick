@@ -78,6 +78,7 @@ impl BrokerCore {
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders, &state.deals);
         self.apply_closed_orders(&state.closed_orders, &mut events);
+        self.settle_closes(&state);
         self.recon.paused = true;
         self.has_state = true;
         events

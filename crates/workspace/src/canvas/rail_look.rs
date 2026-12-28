@@ -95,6 +95,8 @@ pub struct Beside {
     pub flow: Option<CanvasRect>,
     /// The panes' price axes.
     pub prices: Vec<CanvasRect>,
+    /// The strips of the docked panes' closed price axes.
+    pub closed: Vec<CanvasRect>,
     /// The panes' layout strips, each with where its tabs end.
     pub strips: Vec<(CanvasRect, f32)>,
 }
@@ -246,6 +248,7 @@ impl Rail {
             }
             rail.line = self.upright(at);
         }
+        let area = rail.clear_of(area, &beside.closed);
         let middle = area.x + area.w / 2.0;
         let on_flow = self.flat
             && edge == Some(0)
@@ -256,6 +259,22 @@ impl Rail {
             line,
             on_flow,
         }
+    }
+
+    /// `area` cut to the handle's own length where its press covers a closed
+    /// price axis in `strips`, which has no other place to be pressed.
+    fn clear_of(&self, area: CanvasRect, strips: &[CanvasRect]) -> CanvasRect {
+        let press = self.press(area);
+        let covered = |strip: &CanvasRect| {
+            let across = strip.x < press.right() && strip.right() > press.x;
+            across && strip.y < press.bottom() && strip.bottom() > press.y
+        };
+        if self.flat || !strips.iter().any(covered) {
+            return area;
+        }
+        let RailHandle { rect, outline, .. } = self.handle(area, true);
+        let long = rect.h + outline[1] + outline[3];
+        CanvasRect::new(area.x, rect.y - outline[1], area.w, long)
     }
 
     /// `at` as an upright line's canvas has it, and back.
@@ -352,7 +371,7 @@ impl Rail {
 
     /// Where a press takes it, to click or to drag, in `area`, its
     /// [`RailStand::area`]: [`COLLAPSED_HIT_PX`] across the line and all along
-    /// the stretch, or a flat handle's own length. Never less than the handle.
+    /// the area, or a flat handle's own length. Never less than the handle.
     #[must_use]
     pub fn press(&self, area: CanvasRect) -> CanvasRect {
         let handle = self.handle(area, true).rect;

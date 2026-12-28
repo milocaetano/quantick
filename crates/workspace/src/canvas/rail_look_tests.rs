@@ -349,6 +349,42 @@ fn a_handle_on_the_right_covers_no_price() {
     assert!(press.y >= axis.bottom() && press.bottom() <= strip.y);
 }
 
+/// Beside a closed price axis the press is only as long as the handle, which
+/// stays where it was: the rest of the strip answers for the axis.
+#[test]
+fn a_fold_leaves_a_closed_price_axis_its_strip() {
+    let right = CANVAS.right();
+    let ends_at = |x: f32| CanvasRect::new(x - 5.0, CANVAS.y + 28.0, 5.0, CANVAS.h - 82.0);
+    let between = rail(1, false, 400.0, [true, true]);
+    let edge = rail(1, false, right, [true, false]);
+    let counted = rail(3, false, 400.0, [true, true]);
+    for (name, rail, strip, cut) in [
+        ("between", &between, ends_at(400.0), true),
+        ("counted", &counted, ends_at(400.0), true),
+        ("at the edge", &edge, ends_at(right), true),
+        ("another line's", &between, ends_at(right), false),
+    ] {
+        let open = rail.stand(CANVAS, &Beside::default());
+        let beside = Beside {
+            closed: vec![strip],
+            ..Beside::default()
+        };
+        let stand = rail.stand(CANVAS, &beside);
+        for lit in [false, true] {
+            let [was, is] = [&open, &stand].map(|at| at.rail.handle(at.area, lit));
+            assert_eq!((was.rect.x, was.rect.w), (is.rect.x, is.rect.w), "{name}");
+            assert!((was.rect.y - is.rect.y).abs() < 1e-3, "{name}: {is:?}");
+            assert!((was.rect.h - is.rect.h).abs() < 1e-3, "{name}: {is:?}");
+        }
+        let press = stand.rail.press(stand.area);
+        assert_eq!(press.w, COLLAPSED_HIT_PX, "{name}");
+        assert_eq!(press.h < 60.0, cut, "{name}: {press:?}");
+        let handle = stand.rail.handle(stand.area, true).rect;
+        let holds = press.y <= handle.y && press.bottom() >= handle.bottom();
+        assert!(holds, "{name}: {press:?}");
+    }
+}
+
 /// At the bottom the handle is centred on the top of the row of layout tabs,
 /// beside them; with tabs all along, it stands above the row.
 #[test]

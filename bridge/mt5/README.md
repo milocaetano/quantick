@@ -24,9 +24,10 @@ chart, is used instead of being fought. All it needs is the official package
 Two things make that work outside a developer's checkout:
 
 - **The script is found, not assumed.** A relative `bridge_command` path is
-  resolved against the working directory *and* against the folder holding the
-  quantick executable and its ancestors, so a build launched from a shortcut
-  still finds the `bridge/` folder shipped beside it.
+  looked for beside the quantick executable first, then from the working
+  directory and its ancestors, then from the executable's ancestors. An
+  installed copy runs the `bridge/` folder shipped beside it, wherever it was
+  started from.
 - **`python` is a first guess, not a requirement.** With no `python` on PATH,
   the Windows `py` launcher is tried next. A `bridge_command` you configured
   yourself is never second-guessed — it is an instruction, not a hint.
@@ -170,7 +171,7 @@ the two counts below. `quiet_ms` used to be called `tick_lag_ms` and read as how
 far the pump trails the terminal, which it never was: the clock behind it
 advances whether or not a newer tick exists, so on a quiet market it counts the
 quiet and during a stall it counts the stall. On the quantick side the tape's own
-age appears as `tape_newest_print_age_ms` in `APP_HEALTH_SUMMARY`, and on the
+age appears as `tape_age_ms` in `APP_HEALTH_SUMMARY`, and on the
 chart as the caption under the tape.
 
 ## Why a late tape says who is late
@@ -300,16 +301,19 @@ Both sides speak structured logs:
   `BRIDGE_BOOK_STATS` every heartbeat (images sent vs skipped as unchanged),
   plus `BRIDGE_PUMP_LIMIT` and `BRIDGE_SEND_STALLED` when the tape or the
   socket is the reason a chart is late.
-- **quantick (stderr, `QUANTICK_LOG_FORMAT=json`)**: `MT5_*` events. The
+- **quantick (stderr, `QUANTICK_LOG_FORMAT=json`)**: `MT5_*` events. A Windows
+  release build has no console: read these, and the lines of a bridge quantick
+  started, in the app's log file under `Documents/Quantick/logs`. The
   feed's own — `MT5_LISTENING`, `MT5_SESSION_BUSY`, `MT5_HELLO_OK` and the
-  rest — are tabulated in `crates/feed-mt5/src/lib.rs`. The app layer emits a
+  rest — are tabulated in `crates/feed-mt5/src/lib.rs`. The feed host emits a
   few more around them, notably `MT5_ENDPOINT_RESOLVED` (which port this
   symbol got, and whether it came from `[metatrader.ports]`); those live in
-  `crates/ui-egui/src/feed/metatrader.rs`. The execution bridge's own lines
+  `crates/feed/src/metatrader/mod.rs`. The execution bridge's own lines
   (`EXEC_REQUEST_ANSWERED`: each request's kind, retcode and comment) arrive
   as `MT5_EXEC_BRIDGE_SAID`, and every broker refusal, unclear answer and
   notice the account handles is logged once as `BROKER_ORDER_REFUSED` or
-  `BROKER_ANSWER_UNCLEAR` (retcode, comment, request kind) or `BROKER_NOTICE`.
+  `BROKER_ANSWER_UNCLEAR` (retcode, comment, request kind) or `BROKER_NOTICE`;
+  a late close that opened the other side is `BROKER_POSITION_TURNED`.
 
 No terminal at hand? Replay the committed real recording against a running
 quantick instead:

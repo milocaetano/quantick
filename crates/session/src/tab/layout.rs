@@ -9,7 +9,8 @@ use crate::pane_stack::TabPane;
 use crate::tab_shell::TabShell;
 use std::ops::DerefMut;
 
-#[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+use quantick_chart::state::BarConfiguration;
+#[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_workspace::canvas::CanvasRect;
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -86,12 +87,15 @@ impl TabCanvas {
             return None;
         }
         self.pending_context_panes -= 1;
-        let interval_ms = self
-            .context_opening_intervals_ms
-            .get(slot)
-            .copied()
-            .unwrap_or(self.time_pane_opening_interval_ms);
-        let mut pane = P::time(ids.alloc(), interval_ms);
+        let bars = self.context_opening_bars.get(slot).copied();
+        let interval_ms = bars.and_then(BarConfiguration::time_interval_ms);
+        let mut pane = P::time(
+            ids.alloc(),
+            interval_ms.unwrap_or(self.time_pane_opening_interval_ms),
+        );
+        if let Some(bars) = bars {
+            pane.set_spec(bars);
+        }
         let saved_style = self.context_opening.take_style(slot + 1);
         pane.presentation.candles =
             quantick_stores::pane_style::restore(saved_style.as_slice(), slot + 1);
@@ -128,7 +132,7 @@ impl TabCanvas {
     /// carries its indicators and its drawings across too; writing
     /// `pane.layout` under a standing pane would leave the field disagreeing
     /// with what that chart is showing.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn set_opening_layout(
         &mut self,
         side: PaneSide,

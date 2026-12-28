@@ -14,6 +14,9 @@ use quantick_chart::indicator_session::SlotId;
 use quantick_paper::PaperAccount;
 use quantick_paper::route::{BrokerSession, RouteCall, Staged};
 use quantick_paper::trading_lock::store::HostedLock;
+use quantick_paper::trading_lock::{DayRead, DayRetry};
+use quantick_session::lock_watch::LockWatch;
+use quantick_session::lock_watch::saved::WatchedLocks;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::config::AppConfig;
@@ -28,6 +31,7 @@ use quantick_workspace::lifetime::{
     LifetimeError, ResourceError, WorkspaceId, WorkspaceLifetime, WorkspaceView,
 };
 
+use crate::latest_read::{LatestRead, Read};
 use crate::metrics::{instant_now, wall_clock_ms};
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_store::WorkspaceStore;
@@ -67,12 +71,26 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub workspace: WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
     pub broker: BrokerSession,
-    /// The trading lock every tab's account answers to, and its files.
+    /// The trading lock every tab's account answers to, and its files; a tab
+    /// playing a recording keeps that one's day apart from it.
     pub lock: HostedLock,
+    /// Its saved day read again, while it does not read.
+    pub lock_day: LatestRead<DayRetry>,
+    /// The lock scripts asked about each order, before it goes or after it went,
+    /// their answers and the files that keep them.
+    pub watched_locks: WatchedLocks,
     /// What a capture staged for the route.
     pub stage: RouteStage,
     /// Where this run's cockpit lives.
     pub home: CockpitHome,
+}
+
+impl Read for DayRetry {
+    type Found = DayRead;
+
+    fn run(&self) -> DayRead {
+        self.read()
+    }
 }
 
 impl<S: TabShell> WorkspaceRuntime<S> {
@@ -133,6 +151,11 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             ),
             broker: broker_session(config, path),
             lock,
+            lock_day: LatestRead::default(),
+            watched_locks: WatchedLocks::new(LockWatch::new(
+                crate::scripts::lock_script_runtime(),
+                instant_now,
+            )),
             stage: |_, _| Some((None, None)),
             home,
         }
@@ -153,12 +176,25 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             date,
             quantick_paper::trading_lock::ClockTime::from_ms(now, self.tz),
         );
+        if let Some(read) = self.lock.day_to_read()
+            && self.lock_day.wanted().is_none()
+        {
+            self.lock_day.ask(read);
+        }
+        if let Some(found) = self.lock_day.poll() {
+            self.lock.join_day(found);
+        }
+        let counting = self.watched_locks.counting();
+        counting.follow_live(&self.lock.handle, now);
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
             let (venue, symbol) = quantick_ui_model::tab_layout::market_of(tab);
             let asset = config.market_asset(venue, symbol);
             let account = BorrowMut::<PaperAccount>::borrow_mut(tab.paper.account_mut());
+            account.set_lock_zone(self.tz);
             account.set_trading_lock(lock.clone());
             account.set_lock_asset(&asset);
+            account.record_lock_questions(self.watched_locks.watch.watching());
+            tab.paper.count_with(self.watched_locks.counting());
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the
@@ -171,14 +207,22 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             // The drain's end, read once: each live print it carried records
             // its drain time.
             tab.link.end_drain(wall_clock_ms());
+            self.watched_locks.watch.hear(&mut tab.core.lock_asks);
             trades += tab.link.live_trades - before;
         }
+        self.watched_locks.tick(now);
         self.hidden.prepare(&mut self.tabs, now);
         self.alerts.end_frame();
         self.paper_settings().share_pending();
         self.route(config).frame();
         self.lock.save();
         trades
+    }
+
+    /// Write down what the app must find again, as it closes.
+    pub fn save_at_exit(&mut self) {
+        self.lock.save_at_exit();
+        self.watched_locks.keep_decided();
     }
 
     /// The route session, joined with the tabs it routes for.

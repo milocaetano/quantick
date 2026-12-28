@@ -24,9 +24,10 @@
 
 use super::burst::{FRAMES_PER_S, Rig, Tape, play};
 use crate::indicator_session::{IndicatorCommand, IndicatorEvent};
-use crate::state::{BarSpec, ChartState};
+use crate::state::ChartState;
 use quantick_backpressure::envelope::*;
 use quantick_backpressure::worker::test_threads::monotonic;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Bar, Side, Trade};
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookCommand;
@@ -104,7 +105,7 @@ fn sizes() {
 
 fn retained(footprint: bool) {
     let before = working_set();
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     state.set_footprint_enabled(footprint);
     let total = RETAINED_TRADES_PER_PANE as u64;
     let chunk = 100_000;
@@ -212,7 +213,7 @@ fn queue_depths() {
     println!(
         "## 4. worker queue depth, deepest per second (tick:1: one indicator command per print)"
     );
-    let mut rig = Rig::new(BarSpec::Tick(1), monotonic(), monotonic());
+    let mut rig = Rig::new(TICK.of(1), monotonic(), monotonic());
     let mut tape = Tape::default();
     let phases = [
         ("sustained", SUSTAINED_TRADES_PER_S, 20),

@@ -263,7 +263,8 @@ fn the_curve_says_when_its_line_is_downsampled() {
                 66,26 TopLeft Body10 #8692a4ff";
     for (trades, drawn, noted) in [
         (CURVE_MAX_POINTS, 1001, false),
-        (CURVE_MAX_POINTS + 1, 502, true),
+        // The start, then the lowest and the highest of each three trades.
+        (CURVE_MAX_POINTS + 1, 669, true),
     ] {
         let view = view_of(&vec![1; trades]);
         let lines = scene(&view, None, &ResolvedTheme::default());

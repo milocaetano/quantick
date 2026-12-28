@@ -1465,6 +1465,7 @@ fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
     projection.tiles = Arc::new(vec![HeatTile {
         slot: (0.0, 0.5),
         stretch: 1.0,
+        summary: false,
         cells: Arc::default(),
     }]);
     let frame = Arc::new(VisibleOrderflow {

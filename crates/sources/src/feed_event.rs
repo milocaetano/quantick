@@ -103,16 +103,16 @@ pub enum FeedEvent {
         /// Where this reply sits in the run answering the request.
         slice: OhlcvSlice,
     },
-    /// Prints a feed recovered for the hole a reconnect left in a chart it
-    /// already serves: newer than everything the chart holds, older than the
+    /// Prints a feed recovered for a hole in a chart it already serves, left
+    /// by a reconnect or between the opening history and the live tape: newer than everything the chart holds, older than the
     /// live tape that follows, ascending, both seams already deduplicated.
     ///
     /// History, not live: the market made them while nobody was listening.
     /// They build bars and move the paper *mark* and nothing else — no fill,
     /// no strategy, no alarm, no arrival-latency reading — exactly as
     /// [`Backfilled`](Self::Backfilled) history does. The feed owns the seam,
-    /// so no resume floor applies to them. Only a feed that refills sends
-    /// this; see [`RefillStatus`](Self::RefillStatus).
+    /// so no resume floor applies to them. A reconnect's refill
+    /// also reports itself; see [`RefillStatus`](Self::RefillStatus).
     Refilled(Vec<Trade>),
     /// Where the feed's refill of a reconnect hole stands, ordered with the
     /// prints it qualifies: `Filling` ahead of everything held behind it, the
@@ -131,6 +131,12 @@ pub enum FeedEvent {
     /// Binance's `PRICE_FILTER` tick). Sent once a session by a venue that
     /// says; a feed that cannot tell never sends it.
     PriceDecimals(u32),
+    /// The venue's own last price and when it said so. Sent only before the
+    /// session's first live print: it says whether the history ends early.
+    VenueLast {
+        price: rust_decimal::Decimal,
+        at_ms: i64,
+    },
 }
 
 /// Market-time bounds of incomplete source delivery, including reconnects

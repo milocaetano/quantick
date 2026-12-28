@@ -1,7 +1,7 @@
 use super::*;
+use crate::app::QuantickApp;
 use crate::app::tests::update_indicator_settings;
 use crate::app::tests::{click_at, pane_point, settle_indicators, split_harness};
-use crate::app::{GatewayPort as _, QuantickApp};
 use crate::toolbar::ToolbarAction;
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_indicators::InputValue;

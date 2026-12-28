@@ -32,7 +32,7 @@ pub fn snapshot<S: TabShell>(
                     active_symbol: tab.core.active.1.clone(),
                     feed_display_name: tab.core.feed_display_name(config).to_owned(),
                     source_mode: if replay { "replay" } else { "live" }.to_owned(),
-                    connection_state: tab.link.feed_connection.word().to_owned(),
+                    connection_state: tab.link.connection_word().to_owned(),
                     notice: FeedNoticeSnapshot::from_summary(tab.link.notice.summary())
                         .with_unlisted(tab.link.notice.unlisted_symbol(), tab.link.roll_offer())
                         .with_rolled_from(tab.link.rolled.as_ref().map(|r| r.from.as_str())),

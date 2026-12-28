@@ -2,10 +2,10 @@
 //! cost. Each tab answers its feed readings, loading work and panes in
 //! `quantick_control_handlers::tab_doors`.
 
-use crate::app::control_host::ControlPort;
+use crate::app::ControlWindow;
 use quantick_control_handlers::health::{FrameReading, HealthScopePort};
 
-impl HealthScopePort for dyn ControlPort {
+impl HealthScopePort for ControlWindow {
     const HIGH_LAG_MS: i64 = quantick_feed::timing::HIGH_LAG_MS;
     fn frame(&self) -> FrameReading {
         self.health_reads().frame_metrics()

@@ -4,8 +4,8 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use quantick_chart::state::BarSpec;
 use quantick_drawings::DrawingId;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_sources::feed_event::{FeedGap, MIN_MARKED_GAP_MS};
 use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OhlcvSlice};
 
@@ -55,7 +55,7 @@ struct Owners {
 impl Owners {
     /// A tab with a flow pane and one context chart, holding `charted`.
     fn holding(charted: &[Trade]) -> Self {
-        let mut flow = ChartPane::flow(1, BarSpec::Tick(1_000), String::new());
+        let mut flow = ChartPane::flow(1, TICK.of(1_000), String::new());
         let mut context = vec![ChartPane::time(2, MINUTE)];
         for pane in std::iter::once(&mut flow).chain(&mut context) {
             pane.ingest_backfill(charted);

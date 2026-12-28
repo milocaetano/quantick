@@ -6,23 +6,54 @@
 // its inputs with `input.*` and its plots with `plot()`; the first run, over
 // an empty window, reads those declarations, so call them on every bar,
 // outside any `if`. Any script may call `alert()`: an alarm is a script armed
-// on the alarm form, not a kind of its own.
+// on the alarm form, not a kind of its own. `lock()` is the one other kind: it
+// runs over no bars and answers about one order, under a contract of its own.
 //
 //   indicator("SMA", { overlay: true });
 //   const length = input.int("Length", 20, { min: 1, max: 500 });
 //   plot(ta.sma(close, length), "SMA");
+
+// Every kind of script.
 //
 // The sandbox has no clock, no randomness, no timers and no I/O; the body
 // runs in strict mode. There is no `async`, `await` or `import`, and no `eval`
-// or `Function`. Each bar has a fixed work and memory budget. A script
-// that throws, or calls something this file does not allow, stops with
-// `CODE line N: why`; one that spends its budget stops with `JS_OUT_OF_FUEL`
-// or `JS_OUT_OF_TIME`, which name no line. The chart keeps running.
+// or `Function`. Each bar, or each question to a lock, has a fixed work and
+// memory budget. A script that throws, or calls something this file does not
+// allow, stops with `CODE line N: why`; one that spends its budget stops with
+// `JS_OUT_OF_FUEL` or `JS_OUT_OF_TIME`, which name no line. The chart keeps
+// running.
 
 type Side = "buy" | "sell";
 
 /** A price or a quantity, exact: `"125430.5"`. */
 type Decimal = string;
+
+/** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
+type Color = string;
+
+/**
+ * Each input is a field of the script's edit form, titled `title`, and
+ * returns the value the trader set; the default until they change it.
+ */
+declare const input: {
+  int(title: string, defval: number, options?: { min?: number; max?: number }): number;
+  /** `step` is how far one drag moves the value. */
+  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
+  bool(title: string, defval: boolean): boolean;
+  string(title: string, defval: string): string;
+  /**
+   * A time of day, always `"HH:MM"`, such as `"09:30"`; any other text, `"9:30"`
+   * too, is refused when it is set. It compares as text, in a lock with
+   * `ask.clock`.
+   */
+  time(title: string, defval: string): string;
+  /** The series the trader picks; `defval` names it. Not in a lock, which has none. */
+  source(title: string, defval: SourceName): Series;
+  /** Returns the colour as `"#RRGGBBAA"`. */
+  color(title: string, defval: Color): Color;
+};
+
+// A script over bars.
 
 /** Order-flow data a script reads only once it names it in `data`. */
 type DataKind = "footprint" | "prints" | "book";
@@ -216,9 +247,6 @@ declare const book: {
   sizeAt(when: "open" | "close", price: number, width: number, side: "bid" | "ask"): number | null;
 };
 
-/** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
-type Color = string;
-
 /** What `input.source` can name; `delta` is buy less sell volume. */
 type SourceName =
   | "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4"
@@ -245,22 +273,6 @@ declare const fills: readonly {
   readonly time: number;
   readonly role: "entry" | "stop_loss" | "take_profit" | "close" | "reset";
 }[];
-
-/**
- * Each input is a field of the script's edit form, titled `title`, and
- * returns the value the trader set; the default until they change it.
- */
-declare const input: {
-  int(title: string, defval: number, options?: { min?: number; max?: number }): number;
-  /** `step` is how far one drag moves the value. */
-  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
-  bool(title: string, defval: boolean): boolean;
-  string(title: string, defval: string): string;
-  /** The series the trader picks; `defval` names it. */
-  source(title: string, defval: SourceName): Series;
-  /** Returns the colour as `"#RRGGBBAA"`. */
-  color(title: string, defval: Color): Color;
-};
 
 /**
  * Draws `value` on this bar as the plot `title`; `NaN` draws nothing. The
@@ -388,4 +400,205 @@ declare const ta: {
   crossunder(a: Series | number, b: Series | number): boolean;
   /** `source[0] - source[length]`; `length` 1 to 499, 1 by default. */
   change(source: Series, length?: number): number;
+};
+
+// A lock.
+
+/**
+ * A lock: a script asked about one order before it is sent.
+ *
+ *   lock("Stop too far", { bars: { "1m": 5 } }, (ask) => {
+ *     const bars = ask.bars["1m"];
+ *     if (bars.unknown) return { refuse: "the last bars are not known: " + bars.unknown };
+ *     if (ask.price.unknown) return { refuse: "the price is not known: " + ask.price.unknown };
+ *     const low = Math.min(...bars.map((bar) => Number(bar.low)));
+ *     if (ask.side === "buy" && ask.price - low > most) return { refuse: "the low is too far" };
+ *   });
+ *   const most = input.float("Most points", 250);
+ *
+ * Loading reads the title (at most 200 characters), the inputs and `bars`, and
+ * does not call `answer`; each question then calls it once. It keeps nothing between questions: the
+ * script starts afresh for each, so the same question gives the same answer.
+ * A lock reads its question and its `input.*` only. It has no series, state,
+ * position, fills, plots, drawings, alerts or `barstate`, no `input.source()`,
+ * and no `ta.ema`, `ta.rsi`, `ta.atr` or `ta.macd`; `ta.sma`, `ta.stdev`,
+ * `ta.highest` and `ta.lowest` take a list of numbers and a length.
+ *
+ * It answers nothing, or exactly one of the shapes in `LockAnswer`. Anything
+ * else is a fault, not an answer: another shape, a list, `null`, a
+ * sentence without a letter or a digit, or a `trim` that is not above zero, is more than `ask.quantity` or,
+ * where `ask.step` is known, is not a whole number of it. A sentence is cut at
+ * 200 characters. Always write `return { ... }`: `(ask) => { refuse: "no" }`
+ * and a `return` alone on its line are JavaScript for answering nothing.
+ *
+ * **Decimals.** Every price and quantity is exact decimal text. `-`, `*` and
+ * `/` read it as a number, and so does comparing it with a number. Turn it
+ * into one with `Number()` before `+`, which joins texts (`"1" + "1"` is
+ * `"11"`), and before comparing two of them, which goes letter by letter
+ * (`"99" > "100"`). Numbers round as JavaScript's do: `0.3 - 0.1` is not
+ * exactly `0.2`.
+ *
+ * **Facts that are not known.** Any field typed `Known<T>` may be
+ * `{ unknown: "why" }` instead, never 0 or an empty list: check `.unknown`
+ * first. Calculating with it, or reading a field or an item of it, stops the
+ * lock with a sentence that names it, which is a fault; a `try` hides it. What
+ * only compares, counts or asks for the kind of value cannot stop it: `===`,
+ * `==` between two facts, `switch`, `includes`, a `Set`, `typeof`,
+ * `Array.isArray`, `Number.isFinite` and the like, `Object.keys`,
+ * `JSON.stringify` with a list of names, `new Array(fact)`, `flat`, which keeps
+ * an unknown list as one item, and `if (fact)`. Do not decide with those alone.
+ *
+ * **Names it does not have.** Reading a field that `ask`, or a part of it,
+ * does not have stops the lock too, naming the nearest one it has: a misspelt
+ * name never reads as nothing to say. So does a name that no text, number or
+ * boolean has, such as `ask.price.value`, also on one the script made itself.
+ * `"name" in ask` asks without reading; an item before the first or past the
+ * last of a known list is `undefined`; and `.unknown` may be read on any of
+ * them. An object the script builds is its own: `({ ...ask }).nme` is
+ * `undefined`.
+ *
+ * **Checking one.** `script.check` asks it sample questions with its inputs at
+ * their defaults: a new order, a moved order, and a stop moved away or taken
+ * off, buy and sell, flat and holding; a new order on a day with no close, up,
+ * down, and back up after a loss, around noon and midnight; then a new order
+ * and the position's moved stop with one fact not known at a time (of the
+ * timeframes, the first 8). It answers what the lock said to each, and which
+ * facts stop it when they are not known. A lock that throws by itself over such
+ * a fact should put its `.unknown` in the message, or the check takes it for an
+ * error. The figures are made up, 2 contracts in steps of 1: it shows that the lock answers, not
+ * that its rule is right, and a line no sample reaches is not checked. A trim
+ * to a part of a contract is a fault there, so take it from `ask.step` when known.
+ */
+declare function lock(
+  title: string,
+  reads: { bars?: { readonly [timeframe: string]: number } },
+  answer: (ask: Ask) => LockAnswer,
+): void;
+
+/**
+ * `trim` is the quantity to send in place of the one asked, a number or
+ * decimal text, not how much to cut. `trim`, `reason`, `warn` and `refuse`
+ * are what the trader reads.
+ */
+type LockAnswer =
+  | void
+  | { warn: string }
+  | { trim: number | Decimal; reason: string }
+  | { refuse: string };
+
+/** A fact, or why it is not known. A known one has no `unknown`. */
+type Known<T> = (T & { readonly unknown?: undefined }) | { readonly unknown: string };
+
+/** The contracts one stop closes, and where. */
+type Stop = { readonly quantity: Decimal; readonly price: Decimal };
+
+type LockBar = {
+  readonly time: number;
+  readonly open: Decimal;
+  readonly high: Decimal;
+  readonly low: Decimal;
+  readonly close: Decimal;
+  readonly volume: Decimal;
+  readonly buyVolume: Decimal;
+  readonly sellVolume: Decimal;
+  /** Not closed yet: the first of the list, when there is one. */
+  readonly forming: boolean;
+  /** The feed lost data inside it, so its range may be too small. */
+  readonly gap: boolean;
+};
+
+/** One close, and how the day stood from it until the next one. */
+type DayClose = {
+  /** The local time it was counted at, written as `ask.clock` is. */
+  readonly time: string;
+  /**
+   * The latest local time told before the next close; of the last one, until
+   * now. Setting the clock back does not lower it.
+   */
+  readonly until: string;
+  /** What this close alone added, in the units of `day.result`. */
+  readonly result: Decimal;
+  /** The day's result right after it. */
+  readonly dayResult: Decimal;
+  /**
+   * What the position this close was of had made by then: all its closed parts
+   * together. A part closed at a loss reads as a loss while the rest of the
+   * position is still open.
+   */
+  readonly positionResult: Decimal;
+};
+
+/** One order about to be sent, read-only. */
+type Ask = {
+  /**
+   * `"entry"`: a new order. `"reprice"`: a resting order given another price, or
+   * an exit still resting once the position it reduced is gone, cancelled if
+   * refused. `"position_stop"` and `"order_stop"`: the stop of the open position,
+   * or of a resting order, moved away or taken off; these cannot be trimmed.
+   * `"order_stop"` can also be a first stop farther than the one its fill would
+   * replace. Not every move is asked about: `trade.lock.script.count` says which
+   * are not.
+   */
+  readonly kind: "entry" | "reprice" | "position_stop" | "order_stop";
+  readonly symbol: string;
+  readonly side: Side;
+  readonly quantity: Decimal;
+  /** The smallest quantity step this market trades. */
+  readonly step: Known<Decimal>;
+  /** The order's price; the last one for a market order; the entry for the position's stop. */
+  readonly price: Known<Decimal>;
+  /** The stops asked for with it; empty is none. */
+  readonly stops: readonly Stop[];
+  readonly last: Known<Decimal>;
+  /** Market time of `last`, in epoch milliseconds. */
+  readonly time: Known<number>;
+  /**
+   * The local time of day, `"HH:MM"` in the app's time zone, told by quantick:
+   * the one its own cutoff goes by. It compares as text: `ask.clock >= "12:00"`.
+   */
+  readonly clock: Known<string>;
+  /** The open position; `side` is `"flat"` without one. */
+  readonly position: Known<{
+    readonly side: Side | "flat";
+    readonly quantity: Decimal;
+    /** The average entry price; `null` when flat. */
+    readonly entry: Decimal | null;
+    /** The stops as they stand now; empty is known to have none. */
+    readonly stops: Known<readonly Stop[]>;
+  }>;
+  /** The other entries resting or on their way, never the one asked about. */
+  readonly orders: Known<readonly {
+    readonly side: Side;
+    readonly quantity: Decimal;
+    readonly price: Known<Decimal>;
+    readonly stops: readonly Stop[];
+  }[]>;
+  /** How many closes, or other actions that may change the position, are on their way. */
+  readonly closing: Known<number>;
+  /**
+   * The trading day so far of this account and asset, `date` its session date:
+   * closed trades only, never the open position, in points times contracts
+   * before fees. `lost` is the losing closes as a positive sum, `best` the
+   * highest `result` has been, 0 before any gain.
+   */
+  readonly day: Known<{
+    readonly date: string;
+    readonly result: Decimal;
+    readonly lost: Decimal;
+    readonly best: Decimal;
+    readonly losingStreak: number;
+    /**
+     * Every close of the day, oldest first, a part of a position one too. Not
+     * known while one may be missing, or over 200. Whether the day was
+     * negative at any moment since 12:00:
+     * `closes.some((c) => c.until >= "12:00" && Number(c.dayResult) < 0)`.
+     */
+    readonly closes: Known<readonly DayClose[]>;
+  }>;
+  /**
+   * Each timeframe named in `bars`, with exactly as many bars as asked, newest
+   * first, the forming one included. While there are fewer it is not known.
+   * All timeframes together hold at most 500 bars. Reading one not named stops the lock.
+   */
+  readonly bars: { readonly [timeframe: string]: Known<readonly LockBar[]> };
 };

@@ -1,10 +1,15 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_indicators::javascript::LIMITS;
-use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, TimeSpent};
+use quantick_strategy::script_runtime::{ScriptFault, ScriptLimits, ScriptRuntime as _, TimeSpent};
 use serde_json::{Value, json};
 
-use super::{DEADLINE, MAX_CALL_DEADLINE, script_runtime};
+use super::{
+    DEADLINE, LOCKS, MAX_CALL_DEADLINE, MAX_STUCK, OWN_THREAD_STUCK, RUNNING, STOP_GRACE, Stopping,
+    StoppingThread, script_runtime,
+};
 
 /// A runaway every branch of which is a long builtin: fuel alone let it run
 /// 39 s.
@@ -40,6 +45,48 @@ fn a_runaway_inside_builtins_misses_the_deadline_and_stays_out_of_time() {
     );
 }
 
+/// The thread goes on to the call queued behind the load: unless it is told to
+/// stop, that call has nobody to end it.
+#[test]
+fn a_load_that_ended_too_late_and_one_dropped_early_leave_no_thread_unwatched() {
+    let source = format!("function spin() {{ {JOINS} }} // this test's own");
+    let before = Instant::now();
+    let mut late = LOCKS.start(&source, LIMITS).expect("a thread");
+    let answer = late.answers.recv_timeout(Duration::from_secs(60));
+    let (outbox, answers) = std::sync::mpsc::channel();
+    outbox
+        .send(answer.expect("it loads"))
+        .expect("this end reads");
+    late.answers = answers;
+    late.send("spin", Value::Null, LIMITS.fuel).expect("queued");
+    let fault = late.loaded(Some(before));
+    assert!(matches!(fault, Err(ScriptFault::Late)), "{fault:?}");
+    let told = |state: &AtomicU8| state.load(Ordering::SeqCst) != RUNNING;
+    assert!(told(&late.state), "the runaway behind the load");
+    let dropped = LOCKS.start(&source, LIMITS).expect("a thread");
+    let state = Arc::clone(&dropped.state);
+    drop(dropped);
+    assert!(told(&state), "the load nobody waits for");
+
+    // One that is loaded only waits for calls: its text may be begun again.
+    let source = "function ok() { return 1; } // this test's second";
+    let mut idle = LOCKS.start(source, LIMITS).expect("a thread");
+    let answer = idle.answers.recv_timeout(Duration::from_secs(60));
+    let (outbox, answers) = std::sync::mpsc::channel();
+    outbox
+        .send(answer.expect("it loads"))
+        .expect("this end reads");
+    idle.answers = answers;
+    drop(idle);
+    // Another test's stuck texts may leave no room for any, for a moment.
+    let until = Instant::now() + Duration::from_secs(60);
+    while let Err(refused) = LOCKS.load_ahead(source, LIMITS) {
+        assert!(!refused.to_string().contains(OWN_THREAD_STUCK), "{refused}");
+        assert!(Instant::now() < until, "{refused}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// A call given n loads' fuel, such as a batch of n bars, gets n deadlines
 /// of CPU time, up to the cap; CPU time never outruns the wall clock.
 #[test]
@@ -58,6 +105,71 @@ fn a_call_gets_one_deadline_per_loads_fuel_up_to_the_cap() {
             start.elapsed()
         );
     }
+}
+
+/// A thread that never ends, told to stop `ago`.
+fn stuck(stopping: &Stopping, source: &str, ago: Duration) {
+    stopped(stopping, source, ago, false);
+}
+
+fn stopped(stopping: &Stopping, source: &str, ago: Duration, dropped: bool) {
+    stopping.threads().push(StoppingThread {
+        source: source.into(),
+        since: Instant::now().checked_sub(ago).expect("a recent time"),
+        state: Arc::default(),
+        dropped,
+    });
+}
+
+#[test]
+fn a_load_dropped_a_moment_ago_holds_nothing_back_until_it_does_not_end() {
+    for (ago, held) in [(Duration::ZERO, false), (STOP_GRACE, true)] {
+        let stopping = Stopping::new();
+        for text in ["a", "b", "c", "d"] {
+            stopped(&stopping, text, ago, true);
+        }
+        assert_eq!(stopping.refusal("a").is_some(), held, "its own text");
+        assert_eq!(stopping.refusal("e").is_some(), held, "another");
+    }
+}
+
+#[test]
+fn a_stuck_text_is_refused_alone_until_too_many_texts_are_stuck() {
+    let stopping = Stopping::new();
+    let refused = |source: &str| match stopping.room_for(source) {
+        Ok(()) => None,
+        Err(fault) => Some((fault.code(), fault.to_string())),
+    };
+    // Copies of one text are one stuck script.
+    for _ in 0..=MAX_STUCK {
+        stuck(&stopping, "a", STOP_GRACE);
+    }
+    let (code, words) = refused("a").expect("its own thread is stuck");
+    assert_eq!(code, "JS_HOST");
+    assert!(words.contains("this script"), "{words}");
+    assert_eq!(refused("other"), None);
+    for text in ["b", "c"] {
+        stuck(&stopping, text, STOP_GRACE);
+    }
+    assert_eq!(refused("other"), None);
+    stuck(&stopping, "d", STOP_GRACE);
+    let (code, words) = refused("other").expect("too many");
+    assert_eq!(code, "JS_HOST");
+    assert!(words.contains("4 scripts"), "{words}");
+}
+
+/// A thread that ends soon after it was told to is no stuck one: the load
+/// that follows it, such as a batch's next bar, waits for it.
+#[test]
+fn a_load_waits_for_a_thread_that_is_about_to_end() {
+    let stopping = Stopping::new();
+    stuck(&stopping, "a", Duration::ZERO);
+    std::thread::scope(|scope| {
+        let load = scope.spawn(|| stopping.room_for("a"));
+        std::thread::sleep(Duration::from_millis(5));
+        stopping.threads().clear();
+        assert_eq!(load.join().expect("no panic"), Ok(()));
+    });
 }
 
 /// The worst stop of a runaway under the hook limits, as the tab sees it,
@@ -112,7 +224,7 @@ fn measure_the_worst_runaway_stop_under_the_hook_limits() {
                     .unwrap_or_else(|fault| {
                         panic!(
                             "{row}: {fault:?}, {} abandoned",
-                            super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst)
+                            super::STOPPING.threads().len()
                         )
                     });
                 let start = Instant::now();
@@ -122,7 +234,7 @@ fn measure_the_worst_runaway_stop_under_the_hook_limits() {
                 // Lets an abandoned thread reach its next poll and end before
                 // the next load; one stuck inside a single builtin may not.
                 let waited = Instant::now();
-                while super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst) > 0
+                while !super::STOPPING.threads().is_empty()
                     && waited.elapsed() < Duration::from_secs(2)
                 {
                     std::thread::sleep(Duration::from_millis(5));
@@ -757,4 +869,16 @@ fn a_detached_job_runs_off_the_calling_thread() {
         .recv_timeout(Duration::from_secs(10))
         .expect("the job ran");
     assert_ne!(on, caller, "the warm-up never holds the caller's frame");
+}
+
+#[test]
+fn a_job_no_thread_starts_for_runs_here_but_never_for_a_watched_lock() {
+    for (engine, runs) in [(&super::SCRIPTS, true), (&super::LOCKS, false)] {
+        let (sent, ran) = std::sync::mpsc::channel();
+        let job = Box::new(move || sent.send(()).expect("it is awaited"));
+        super::detach_by(job, engine.in_line, |_| {
+            Err(std::io::Error::other("no thread"))
+        });
+        assert_eq!(ran.try_recv().is_ok(), runs);
+    }
 }

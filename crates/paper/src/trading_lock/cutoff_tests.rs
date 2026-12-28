@@ -138,7 +138,7 @@ fn the_sentence_names_the_time_and_each_condition_that_tripped() {
         view.why.as_deref(),
         Some(
             "from 12:00 the day is at -100 pts and the last position lost 400 pts - \
-             no entries until the next session"
+             no entries until tomorrow"
         )
     );
     assert_eq!(view.size_allowed_now.as_deref(), Some("0"));

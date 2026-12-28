@@ -3,7 +3,7 @@
 //! pointer names, and where an empty calendar slot opens.
 
 use super::*;
-use crate::state::BarSpec;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_engine::test_support::flat_bar;
 use quantick_engine::time_bucket::{CALENDAR_MONTH_MS, DAY_MS, WEEK_MS};
 use quantick_engine::{Bar, Side, Trade};
@@ -25,7 +25,7 @@ fn print_at(index: u64) -> Trade {
 
 /// `count` of those prints, `per_bar` of them to a bar.
 fn tape(count: u64, per_bar: u64) -> ChartState {
-    let mut state = ChartState::new(BarSpec::Tick(per_bar));
+    let mut state = ChartState::new(TICK.of(per_bar));
     let trades: Vec<_> = (0..count).map(print_at).collect();
     state.ingest_backfill(&trades);
     state
@@ -49,7 +49,7 @@ fn read<'a>(
 #[test]
 fn a_covering_slot_answers_only_inside_the_tape() {
     let state = tape(10, 4);
-    let spec = SpecSelector::new(BarSpec::Tick(4));
+    let spec = SpecSelector::new(TICK.of(4));
     let series = read(&[], &state, &spec);
     let newest = TAPE_START_MS + 9_000;
     for (ms, slot, what) in [
@@ -94,7 +94,7 @@ fn a_covering_slot_answers_only_inside_the_tape() {
 #[test]
 fn a_venue_prefix_covers_its_own_instants() {
     let state = tape(0, 4);
-    let spec = SpecSelector::new(BarSpec::Tick(4));
+    let spec = SpecSelector::new(TICK.of(4));
     let prefix: Vec<_> = (0..2)
         .map(|index: i64| {
             flat_bar(
@@ -125,7 +125,7 @@ fn a_venue_prefix_covers_its_own_instants() {
 #[test]
 fn a_fill_ahead_of_the_tape_waits_for_it() {
     let fill = TAPE_START_MS + 6_000;
-    let spec = SpecSelector::new(BarSpec::Tick(4));
+    let spec = SpecSelector::new(TICK.of(4));
     let mut state = tape(4, 4);
     assert_eq!(read(&[], &state, &spec).covering_slot_at_time(fill), None);
     assert_eq!(
@@ -161,7 +161,7 @@ fn minute_candles(count: usize) -> Vec<Bar> {
 fn the_pointer_names_the_candle_under_it() {
     let prefix = minute_candles(200);
     let state = tape(0, 50);
-    let spec = SpecSelector::new(BarSpec::Tick(50));
+    let spec = SpecSelector::new(TICK.of(50));
     let series = read(&prefix, &state, &spec);
     let viewport = Viewport::new();
     let (right, total) = (1_000.0, series.slots());
@@ -192,7 +192,7 @@ fn the_pointer_names_the_candle_under_it() {
 fn the_pointer_names_no_bar_where_there_is_none() {
     let prefix = minute_candles(200);
     let state = tape(0, 50);
-    let spec = SpecSelector::new(BarSpec::Tick(50));
+    let spec = SpecSelector::new(TICK.of(50));
     let series = read(&prefix, &state, &spec);
     let viewport = Viewport::new();
     let (right, total) = (1_000.0, series.slots());
@@ -225,8 +225,8 @@ const APR_2024_MS: i64 = 19_814 * DAY_MS;
 /// and the second 1 April, and an instant in March maps back into slot 2.
 #[test]
 fn a_monthly_future_slot_opens_on_the_next_calendar_month() {
-    let state = ChartState::new(BarSpec::Time(CALENDAR_MONTH_MS));
-    let spec = SpecSelector::new(BarSpec::Time(CALENDAR_MONTH_MS));
+    let state = ChartState::new(TIME.of(CALENDAR_MONTH_MS));
+    let spec = SpecSelector::new(TIME.of(CALENDAR_MONTH_MS));
     // The February bar opened on its first trade, the 5th.
     let february = FEB_2024_MS + 4 * DAY_MS;
     let prefix = [
@@ -249,8 +249,8 @@ fn a_monthly_future_slot_opens_on_the_next_calendar_month() {
 #[test]
 fn a_weekly_future_slot_opens_on_the_next_monday() {
     let monday = JAN_2024_MS; // 1 January 2024 was a Monday.
-    let state = ChartState::new(BarSpec::Time(WEEK_MS));
-    let spec = SpecSelector::new(BarSpec::Time(WEEK_MS));
+    let state = ChartState::new(TIME.of(WEEK_MS));
+    let spec = SpecSelector::new(TIME.of(WEEK_MS));
     let opened = monday + 2 * DAY_MS;
     let prefix = [flat_bar(opened, opened + DAY_MS - 1)];
     let series = read(&prefix, &state, &spec);
@@ -264,8 +264,8 @@ fn a_weekly_future_slot_opens_on_the_next_monday() {
 /// the indicators on.
 #[test]
 fn footprint_bars_carry_the_poc_only_while_ladders_are_folded() {
-    let spec = SpecSelector::new(BarSpec::Tick(2));
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let spec = SpecSelector::new(TICK.of(2));
+    let mut state = ChartState::new(TICK.of(2));
     let priced = |id: u64, price: i64| Trade {
         price: Decimal::from(price),
         ..print_at(id)
@@ -326,7 +326,7 @@ fn an_anchor_past_a_tick_charts_newest_bar_takes_a_projected_time() {
     };
     // Ten prints a second apart, four to a bar: bars open at 0 s, 4 s, 8 s.
     let state = tape(10, 4);
-    let spec = SpecSelector::new(BarSpec::Tick(4));
+    let spec = SpecSelector::new(TICK.of(4));
     let series = read(&[], &state, &spec);
     assert_eq!(series.projected_bar_ms(), Some(4_000));
     let projected = TAPE_START_MS + 16_000;
@@ -357,9 +357,9 @@ fn an_anchor_past_a_tick_charts_newest_bar_takes_a_projected_time() {
         "one bar measures none"
     );
 
-    let mut timed = ChartState::new(BarSpec::Time(1_000));
+    let mut timed = ChartState::new(TIME.of(1_000));
     timed.ingest_backfill(&(0..10).map(print_at).collect::<Vec<_>>());
-    let spec = SpecSelector::new(BarSpec::Time(1_000));
+    let spec = SpecSelector::new(TIME.of(1_000));
     let series = read(&[], &timed, &spec);
     let exact = (Some(TAPE_START_MS + 12_000), false);
     assert_eq!(
@@ -383,9 +383,9 @@ fn the_projection_follows_the_newest_bars_pace() {
             ..print_at(index)
         })
         .collect();
-    let mut state = ChartState::new(BarSpec::Tick(1));
+    let mut state = ChartState::new(TICK.of(1));
     state.ingest_backfill(&trades);
-    let spec = SpecSelector::new(BarSpec::Tick(1));
+    let spec = SpecSelector::new(TICK.of(1));
     assert!(read(&[], &state, &spec).slots() > PROJECTION_WINDOW_BARS + 10);
     assert_eq!(read(&[], &state, &spec).projected_bar_ms(), Some(1_000));
 }
@@ -405,9 +405,9 @@ fn only_a_projected_time_runs_on_past_a_long_forming_bar() {
             ..print_at(index)
         })
         .collect();
-    let mut state = ChartState::new(BarSpec::Tick(4));
+    let mut state = ChartState::new(TICK.of(4));
     state.ingest_backfill(&trades);
-    let spec = SpecSelector::new(BarSpec::Tick(4));
+    let spec = SpecSelector::new(TICK.of(4));
     let series = read(&[], &state, &spec);
     assert_eq!(series.projected_bar_ms(), Some(4_000));
     for (time, projected, slot, what) in [

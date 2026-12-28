@@ -8,9 +8,6 @@ pub(crate) type IndicatorSettingsSurface = Adapter<Model, View>;
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "indicator_settings"
-    }
     fn paint_borrowed(
         &mut self,
         session: &mut UpdateSession<'_, Model>,

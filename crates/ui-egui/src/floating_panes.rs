@@ -43,13 +43,13 @@ pub(crate) struct FloatingPanes {
     /// egui never moves it back, and where it was last seen.
     pub(crate) placed: std::collections::BTreeMap<PaneSlot, (CanvasRect, SeenWindow)>,
     /// A pointer a capture holds the gesture at, in place of the hand's.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) pinned: Option<egui::Pos2>,
 }
 
 impl FloatingPanes {
     fn pointer(&self, ctx: &egui::Context) -> Option<egui::Pos2> {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         if self.pinned.is_some() {
             return self.pinned;
         }
@@ -173,7 +173,7 @@ pub(crate) fn preview(
     let (area, at) = (model_rect(canvas), model_point(pointer));
     let window = model_rect(ctx.content_rect());
     let released = ctx.input(|input| !input.pointer.primary_down());
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let released = released && floats.pinned.is_none();
     if released {
         floats.dropped = Some((held.slot(), held.release(state, area, window, at)));
@@ -200,17 +200,19 @@ pub(crate) fn preview(
 }
 
 /// A chart in its own OS window at `rect` (desktop points), drawn by
-/// `draw`; answers where the window went and whether it was closed.
+/// `draw`, `kill`'s words in its title; answers where the window went and
+/// whether it was closed.
 pub(crate) fn os_window(
     ctx: &egui::Context,
     (tab, slot): (u64, PaneSlot),
     (saved, (opened, seen)): (CanvasRect, &mut (CanvasRect, SeenWindow)),
+    kill: Option<&str>,
     mut draw: impl FnMut(&mut egui::Ui),
 ) -> WindowEvents {
     let id = egui::ViewportId::from_hash_of(("canvas_pane", tab, slot));
     let rect = *opened;
     let builder = egui::ViewportBuilder::default()
-        .with_title("Quantick chart")
+        .with_title(kill.map_or("Quantick chart".into(), |kill| format!("{kill} - Quantick")))
         .with_position(pos2(rect.x, rect.y))
         .with_inner_size([rect.w, rect.h])
         .with_min_inner_size([MIN_FLOAT_SIZE.0, MIN_FLOAT_SIZE.1]);
@@ -222,6 +224,7 @@ pub(crate) fn os_window(
                 .show(child, |ui| draw(ui));
             return WindowEvents::default();
         }
+        crate::question_keys::follow(child);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(theme::get(child).chrome()))
             .show(child, |ui| draw(ui));

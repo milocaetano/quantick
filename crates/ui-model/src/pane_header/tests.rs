@@ -3,13 +3,13 @@
 use super::*;
 use crate::Model as _;
 use quantick_chart::pane_header::{LayerToggle, SideRefusal};
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_orderflow::{LaneView, LiveLaneStyle};
 
 fn flow() -> Snapshot {
     Snapshot {
         identity: PaneIdentity::OrderFlow,
-        bars: BarSpec::Tick(2000).into(),
+        bars: TICK.of(2000),
         flow: Some(FlowHeaderState::of(
             &LiveLaneStyle::default(),
             Some(1.0),
@@ -111,18 +111,12 @@ fn every_pane_reads_its_own_bars_without_a_click() {
     let mut flow_state = State::default();
     let mut time_state = State::default();
     Model::update(&mut flow_state, Intent::Refresh(flow()));
-    Model::update(
-        &mut time_state,
-        Intent::Refresh(Snapshot::time(BarSpec::Tick(4).into())),
-    );
+    Model::update(&mut time_state, Intent::Refresh(Snapshot::time(TICK.of(4))));
     assert_eq!(flow_state.header.as_ref().unwrap().mark, Some("ORDER FLOW"));
     assert_eq!(flow_state.header.as_ref().unwrap().bars_text, "Tick · 2000");
     assert_eq!(time_state.header.as_ref().unwrap().bars_text, "Tick · 4");
     assert_eq!(time_state.header.as_ref().unwrap().mark, None);
-    Model::update(
-        &mut time_state,
-        Intent::Refresh(Snapshot::time(BarSpec::Tick(8).into())),
-    );
+    Model::update(&mut time_state, Intent::Refresh(Snapshot::time(TICK.of(8))));
     assert_eq!(flow_state.header.as_ref().unwrap().bars_text, "Tick · 2000");
 }
 
@@ -160,6 +154,8 @@ fn sample_drag_is_scoped_and_reuses_the_press_origin() {
         started,
         dragged: !ended,
         up_px,
+        reset: false,
+        catch: true,
         ended,
     };
     Model::update(&mut first, gesture(1.0, true, 0.0, false));
@@ -231,6 +227,8 @@ fn a_dragged_bubbles_glyph_sizes_its_bubbles_and_catches_on_one() {
                 started: true,
                 dragged: true,
                 up_px,
+                reset: false,
+                catch: true,
                 ended: true,
             },
         );
@@ -240,6 +238,33 @@ fn a_dragged_bubbles_glyph_sizes_its_bubbles_and_catches_on_one() {
         );
         assert!(!effects.focus);
     }
+}
+
+/// The sample's own gestures: its drag never catches on `1x`, and its double
+/// click returns to `1x` from anywhere.
+#[test]
+fn a_sample_drags_without_a_catch_and_a_double_click_returns_to_one() {
+    let mut state = State::default();
+    let gesture = |scale, up_px, reset: bool| Intent::SampleGesture {
+        sample: BubbleSample::Candle,
+        scale,
+        started: !reset,
+        dragged: !reset,
+        up_px,
+        reset,
+        catch: false,
+        ended: !reset,
+    };
+    let request = |state: &mut State, intent| Model::update(state, intent).request;
+    assert_eq!(
+        request(&mut state, gesture(1.0, 1.25, false)),
+        Some(HeaderIntent::SetSample(BubbleSample::Candle, 1.03125))
+    );
+    assert_eq!(
+        request(&mut state, gesture(2.5, 0.0, true)),
+        Some(HeaderIntent::SetSample(BubbleSample::Candle, 1.0))
+    );
+    assert_eq!(request(&mut state, gesture(1.0, 0.0, true)), None);
 }
 
 #[test]
@@ -378,6 +403,20 @@ fn the_scene_rows_of_glyphs_samples_window_and_panel() {
         let call = "layers.visibility.set";
         assert_eq!(row, ("Tape L2", SceneRoleDto::Toggle, on, None, call, None));
     }
+    let row = scene_row(
+        HeaderControl::Sample(BubbleSample::Tape),
+        None,
+        |_| unreachable!(),
+        unreached,
+    );
+    assert_eq!(
+        (row.0, row.1, row.4),
+        (
+            "Bubble size on the tape",
+            SceneRoleDto::Action,
+            "orderflow.bubbles.size.set"
+        )
+    );
     let row = scene_row(
         HeaderControl::TapeWindow,
         None,

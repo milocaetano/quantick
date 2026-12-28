@@ -8,10 +8,10 @@
 //! [`Harness`] and asks it through the owner's named methods (reached by
 //! `Deref`), never its fields.
 //!
-//! The whole module compiles only with `scenario-harness` (or under test): a
+//! The whole module compiles only with `harness` (or under test): a
 //! default build has no harness, no hook value and no scripted frame stage.
 
-#![cfg(any(feature = "scenario-harness", test))]
+#![cfg(any(feature = "harness", test))]
 
 use eframe::egui;
 use quantick_feed::hooks::CapturedInputs as ScenarioInputs;
@@ -166,4 +166,9 @@ impl Harness {
     }
 }
 
-quantick_feed::hooks::declare_hooks!["QUANTICK_STRESS_INPUT"];
+quantick_feed::hooks::declare_hooks![
+    /// `=<ms>`: a stress run's **scripted hand**: a pan, a wheel notch or a time-axis double click
+    /// per period, as real pointer events. Logs `STRESS_INPUT_SUMMARY`;
+    /// `tools/stress/replay_stress.py` grades it
+    "QUANTICK_STRESS_INPUT"
+];

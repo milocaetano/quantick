@@ -7,7 +7,9 @@
 //! leave an empty one after a power loss, and both skip the gate that keeps a saves-off session
 //! from touching the trader's files.
 //!
-//! So production source in [`SCANNED_CRATES`] may not name a raw write call ([`RAW_WRITES`]) unless
+//! So production source in a crate [`crate::graph::Crate::writes_files`] marks (the store owners,
+//! `strategy`, whose presets the trader keeps, and the shell layer) may not name a raw write call
+//! ([`RAW_WRITES`]) unless
 //! [`ALLOWLIST_FILE`] signs for that call in that file with a reason. The deliberate exceptions are
 //! writes that are not a document replaced in place: an append-only journal, a marker that signals
 //! by existing, an exclusive `create_new` staging file, an export the trader asked for, and the
@@ -19,22 +21,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::{Finding, headless, lex};
-
-/// The crates whose production source writes the trader's state: the store
-/// owners, `strategy`, whose presets the trader keeps, and every
-/// crate of the shell layer ([`crate::graph::SHELL_LAYER`]),
-/// so a raw write that moves out of `ui-egui` into the shell's runtime does
-/// not leave the scan. A test holds the two lists together.
-pub const SCANNED_CRATES: &[&str] = &[
-    "stores",
-    "paper",
-    "strategy",
-    "workspace",
-    "drawings",
-    "ui-egui",
-    "shell-runtime",
-];
+use crate::{Finding, graph, headless, lex};
 
 /// One raw write call: how a finding names it, the identifier sequence that
 /// finds it, and what it gets wrong.
@@ -171,9 +158,7 @@ fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
         && !lex::is_test_file(relative)
-        && SCANNED_CRATES
-            .iter()
-            .any(|name| relative.starts_with(&format!("crates/{name}/src/")))
+        && graph::row_of_source(relative).is_some_and(|row| row.writes_files)
 }
 
 /// Every raw write in one file's production source: line number and call.
@@ -206,7 +191,7 @@ fn finding(path: &str, line: usize, raw: &RawWrite) -> Finding {
 pub fn check(root: &Path) -> Vec<Finding> {
     let (allowed, mut findings) = allowlist(root);
     let mut used = vec![false; allowed.len()];
-    let listing = headless::rust_sources(root, SCANNED_CRATES, &in_scope);
+    let listing = headless::rust_sources(root, &graph::names(|row| row.writes_files), &in_scope);
     for missed in &listing.missed {
         findings.push(Finding::new(missed.to_string(), REMEDY));
     }

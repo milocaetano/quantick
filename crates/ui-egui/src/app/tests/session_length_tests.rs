@@ -47,6 +47,10 @@ use crate::work_meter::{self, Tally};
 use quantick_backpressure::envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_engine::Trade;
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{TICK, TIME},
+};
 use quantick_orderflow::BubbleSizeReference;
 use std::time::{Duration, Instant};
 
@@ -414,7 +418,7 @@ impl ChartRig {
     /// prints loaded as `load` says.
     fn new(session: usize, load: Load) -> Self {
         let mut rig = Self {
-            state: ChartState::new(BarSpec::Tick(50)),
+            state: ChartState::new(TICK.of(50)),
             next: 0,
             growth: Growth::default(),
             acc: Acc::default(),
@@ -491,7 +495,7 @@ struct AppRig {
 }
 
 impl AppRig {
-    fn new(spec: &BarSpec, session: usize) -> Self {
+    fn new(spec: &BarConfiguration, session: usize) -> Self {
         let (mut app, events, _commands, _book) = test_app();
         app.active_tab_mut().flow_pane.spec.set(*spec);
         app.active_tab_mut().apply_spec_changes();
@@ -601,7 +605,7 @@ impl AppRig {
 }
 
 /// `frame.app.*` and `frame.worker.*` at both sessions on `spec`.
-fn app_frames(spec: &BarSpec, sessions: [usize; 2], window: Window) -> [[PerUnit; 2]; 2] {
+fn app_frames(spec: &BarConfiguration, sessions: [usize; 2], window: Window) -> [[PerUnit; 2]; 2] {
     let mut rigs = sessions.map(|session| AppRig::new(spec, session));
     alternate(&mut rigs, window.frames, AppRig::frames);
     let [short, long] = rigs.map(AppRig::finish);
@@ -634,9 +638,9 @@ fn measure(sessions: [usize; 2], window: Window) -> (Vec<Pair>, [Growth; 2]) {
     pairs.push(pair(named(TRADE_CHART, "trade.chart.live"), live));
 
     for (spec, app_path, worker_path) in [
-        (BarSpec::Tick(50), "frame.app.tick50", "frame.worker.tick50"),
+        (TICK.of(50), "frame.app.tick50", "frame.worker.tick50"),
         (
-            BarSpec::Time(86_400_000),
+            TIME.of(86_400_000),
             "frame.app.time1d",
             "frame.worker.time1d",
         ),
@@ -903,7 +907,7 @@ impl Stretch {
 /// around the former doubling points 2^21 and 2^22 read on their own.
 /// Returns the two stretches and the whole run.
 fn stall_probe(footprint: bool) -> [Stretch; 3] {
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     state.set_footprint_enabled(footprint);
     let points = [1_usize << 21, 1 << 22];
     let mut near = [Stretch::default(); 2];
@@ -958,11 +962,11 @@ fn tape_memory_at_the_edge() {
          bytes held | bytes reserved (capacity x {trade} B + directory) | unused |\n\
          | --- | ---: | ---: | ---: | ---: | ---: | ---: |"
     );
-    let mut live = ChartState::new(BarSpec::Tick(50));
+    let mut live = ChartState::new(TICK.of(50));
     for index in 0..RETAINED_TRADES_PER_PANE as u64 {
         live.ingest_live(&print(index));
     }
-    let mut loaded = ChartState::new(BarSpec::Tick(50));
+    let mut loaded = ChartState::new(TICK.of(50));
     loaded.ingest_backfill(
         &(0..RETAINED_TRADES_PER_PANE as u64)
             .map(print)

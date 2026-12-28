@@ -100,6 +100,7 @@ groups are:
 | `fold_handle`, `fold_handle_hover`, `fold_handle_edge` | The handle of a folded chart on the line it left: at rest, under the pointer, and the 1 px outline (also the colour of the count on a lit one) |
 | `fold_count`, `fold_count_ink` | The same handle at rest when it stands for several charts: its fill and the count on it |
 | `flow_key_down_rim`, `flow_key_down_ink`, `flow_key_up_top`, `flow_key_up_bottom`, `flow_key_up_lip`, `flow_key_up_edge`, `flow_key_up_shadow` | Accepted legacy v1 keys; the band's keys no longer paint a body |
+| `legend_text`, `legend_background`, `legend_border` | Accepted legacy v1 keys; the chart no longer paints a fixed legend |
 | `bare_hover`, `float_shadow` | Control hover and floating surface shadows |
 | `capsule_fill`, `capsule_border`, `capsule_shadow` | Accepted legacy v1 keys; docked layer capsules no longer paint a separate case |
 | `seam_line`, `seam_label`, `day_rule`, `gap_line`, `gap_label` | Tape provenance, day changes and missing-data marks |
@@ -221,7 +222,7 @@ without the table offers no white ground; the bundled Light authors it, Dark doe
 Light's `[lit_flow.orderflow]` sets `heat_gamma = 0.7` and `heat_fade_below = 0.1`,
 the mock's mapping, so weak and mid book levels read as grey on the white plot
 instead of washing out. `candle_casing_px` lays each candle on a plate that wide in `casing`; rimmed
-bubbles wear a white halo about three pixels wide in `separator`. Heat cells, preview and legend sample the same resolved
+bubbles wear a white halo about three pixels wide in `separator`. Heat cells, preview and help pictures sample the same resolved
 ramp; the live strip and bubble controls read the same selected palette.
 
 Fresh order-flow settings, and the two shipped
@@ -384,13 +385,12 @@ owns the quiet execution path, `tape_label` its held/retained annotations, and
 `quantity_shadow` the shadow under FLOW and native-tape quantities. Each accepts
 alpha independently. Their bundled Dark values preserve historical output.
 
-FLOW and native-tape quantities, legends, depth captions, preview labels and live
+FLOW and native-tape quantities, depth captions, preview labels and live
 strip empty text use `typography.chart_label`, including fitting and measurement.
 FLOW caches retain one immutable appearance adapter and include its change identity
 in both drawing and reusable-run keys. A theme/font change rebuilds the affected
 drawing; warm frames reuse it. Label galleys are laid out against that retained
-snapshot each frame so the font atlas can safely change. The compact legend grows
-its row reservation to the measured text height.
+snapshot each frame so the font atlas can safely change.
 
 
 ## Live inspection and atomic application

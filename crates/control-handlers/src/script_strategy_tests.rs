@@ -3,7 +3,7 @@ use crate::strategy_desk::tests::{Handler, docked};
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use serde_json::{Value, json};
 
 /// A folder with no script in it; every library also lists the bundled ones.
@@ -24,8 +24,8 @@ impl Pane {
     fn new(id: u64) -> Self {
         Self {
             id,
-            state: ChartState::new(BarSpec::Tick(1)),
-            spec: SpecSelector::new(BarSpec::Tick(1)),
+            state: ChartState::new(TICK.of(1)),
+            spec: SpecSelector::new(TICK.of(1)),
             drawings: Drawings::default(),
         }
     }
@@ -226,7 +226,10 @@ fn a_refused_arm_names_why_and_arms_nothing() {
     let mut access = FakeAccess::default();
     let missing = arm_renko(&mut window, &mut access, json!({"script": "absent.js"}))
         .expect_err("no such file");
-    assert!(missing.message.contains("absent.js"), "{}", missing.message);
+    assert_eq!(
+        missing.message,
+        "absent.js is not in the script library; strategy.script.list names what is"
+    );
     let pine = arm_renko(&mut window, &mut access, json!({"script": "switch.pine"}))
         .expect_err("Pine arms nothing");
     assert!(
@@ -298,13 +301,17 @@ fn an_unreadable_folder_lists_its_reason_and_a_missing_script_names_it() {
     assert_eq!(listed["library"]["found"], false);
     let reason = listed["library"]["error"].as_str().expect("labelled");
     assert!(reason.contains("strategy library folder"), "{reason}");
-    assert!(reason.contains("no-such-folder"), "{reason}");
+    assert!(!reason.contains("no-such-folder"), "{reason}");
+    let folder = listed["library"]["folder"].as_str().expect("named");
+    assert!(folder.ends_with("no-such-folder"), "{folder}");
     let missing = arm_renko(&mut window, &mut access, json!({"script": "mine.js"}))
         .expect_err("not bundled, and the folder is unreadable");
     assert!(missing.message.contains("mine.js"), "{}", missing.message);
+    let says = "the strategy library folder cannot be read";
+    assert!(missing.message.contains(says), "{}", missing.message);
     assert!(
-        missing.message.contains("no-such-folder"),
-        "{}",
+        !missing.message.contains("no-such-folder"),
+        "no path in a refusal: {}",
         missing.message
     );
 }
@@ -347,7 +354,7 @@ fn an_unreadable_folder_still_lists_and_arms_the_bundled_scripts() {
 #[test]
 fn the_warmup_carries_each_closed_bar_s_footprint_poc() {
     use quantick_engine::{Side as TradeSide, Trade};
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     state.set_footprint_enabled(true);
     let print = |id: u64, price: u32, quantity: u32| Trade {
         agg_id: id,
@@ -360,7 +367,7 @@ fn the_warmup_carries_each_closed_bar_s_footprint_poc() {
     for trade in [print(1, 101, 1), print(2, 100, 3), print(3, 100, 1)] {
         state.ingest_live(&trade);
     }
-    let spec = SpecSelector::new(BarSpec::Tick(2));
+    let spec = SpecSelector::new(TICK.of(2));
     let series = PaneSeriesRead {
         history_prefix: &[],
         state: &state,
@@ -379,7 +386,7 @@ fn the_warmup_carries_each_closed_bar_s_footprint_poc() {
 #[test]
 fn a_script_warms_on_every_closed_bar_the_chart_shows() {
     use quantick_engine::{Side as TradeSide, Trade};
-    let mut state = ChartState::new(BarSpec::Tick(1));
+    let mut state = ChartState::new(TICK.of(1));
     for id in 1..=700 {
         state.ingest_live(&Trade {
             agg_id: id,
@@ -389,7 +396,7 @@ fn a_script_warms_on_every_closed_bar_the_chart_shows() {
             side: TradeSide::Buy,
         });
     }
-    let spec = SpecSelector::new(BarSpec::Tick(1));
+    let spec = SpecSelector::new(TICK.of(1));
     let prefix = [state.bars()[0].clone()];
     let series = PaneSeriesRead {
         history_prefix: &prefix,

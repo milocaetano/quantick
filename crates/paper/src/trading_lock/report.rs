@@ -7,32 +7,49 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Flattened, LockDay, LockRefusal, LockRule, LockRules, LockRulesState, ROUTES, RouteAsset,
-    RouteDay, budget, fmt,
+    ClockTime, Flattened, LockHandle, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved,
+    ROUTES, RouteAsset, RouteDay, Today, budget, fmt,
 };
 
-/// The rules in force, what they make of each route's day, and the rules
-/// the next session date starts with when the trader changed them.
+use crate::kept_day::DayClose;
+use crate::order_gate::NoAnswer;
+
+// Its docs are published in `trade.lock.set`'s descriptor, which is near its
+// size limit.
+/// The rules and each route's day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LockReport {
     /// `YYYY-MM-DD`; `None` until the host first told the date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_date: Option<String>,
+    /// A recording's own day, not the live one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replay: bool,
     /// The rules judging today's entries, mode included.
     pub rules: LockRules,
-    /// The rules wanted, when they differ from today's: they take effect at
-    /// the next session date, never today.
+    /// The rules wanted from the next session date, when not today's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_rules: Option<LockRules>,
     /// When an edit made now takes effect; a set's answer names it for its
-    /// own rules (an agent's loosening waits).
+    /// own rules.
     pub edit_takes_effect: EditTakesEffect,
     /// SIM, DEMO and REAL, in that order: a row per asset traded or shown
     /// there, a locked one first; the route's own row without one.
     pub routes: Vec<RouteLockView>,
-    /// Whether the trader's rules file read; while `unreadable` every rule
-    /// is off but a saved day's (see `rules`).
+    /// Whether the trader's rules file read.
     pub rules_file: LockRulesState,
+    /// Refused writes.
+    #[serde(default, skip_serializing_if = "NotSaved::none")]
+    pub not_saved: NotSaved,
+    /// Unread day: locks may be missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_unread: Option<String>,
+    // Its two files differ, or one did not read: the stricter answer stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_disagreement: Option<String>,
+    // Every row says it in `why`, which is what the wire carries.
+    #[serde(skip)]
+    pub no_answer: Option<NoAnswer>,
 }
 
 /// One route's day.
@@ -111,17 +128,88 @@ impl LockReport {
     }
 }
 
+/// One route and asset's day: a ledger with nothing on it is a day with
+/// nothing on it, never one that is not known ([`DayUnknown`]). The route's own
+/// ledger, whose lock stands for every asset, is not in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetDay {
+    /// `YYYY-MM-DD`.
+    pub session_date: String,
+    pub ledger: RouteDay,
+    /// Every close on `ledger`, oldest first, each with how it stood.
+    pub closes: Result<Vec<DayClose>, DayUnknown>,
+}
+
+/// Why the day is not known.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DayUnknown {
+    /// The host told no date in this run yet.
+    #[error("today's date is not known yet")]
+    NotTold,
+    /// The saved day did not read, for this reason: losses may be missing.
+    #[error("the saved day could not be read: {0}")]
+    Unread(String),
+    #[error("some of today's closes may be missing from the list")]
+    ClosesMissing,
+    /// They are on the route's own ledger, whose cutoff stands for every asset.
+    #[error("some of today's closes named no asset")]
+    ClosesUnnamed,
+}
+
+impl LockHandle {
+    /// The time the host told last.
+    pub(crate) fn told_ms(&self) -> Result<i64, DayUnknown> {
+        let lock = self.0.borrow();
+        lock.dated.then_some(lock.now_ms).ok_or(DayUnknown::NotTold)
+    }
+
+    /// The local time of day the host told last.
+    pub(crate) fn told_time(&self) -> Result<ClockTime, DayUnknown> {
+        let lock = self.0.borrow();
+        lock.dated.then_some(lock.time).ok_or(DayUnknown::NotTold)
+    }
+
+    /// `at`'s day as it stands.
+    pub(crate) fn asset_day(&self, at: RouteAsset<'_>) -> Result<AssetDay, DayUnknown> {
+        let lock = self.0.borrow();
+        if let Some(why) = lock.day_unread() {
+            return Err(DayUnknown::Unread(why));
+        }
+        let day = (lock.day.as_ref()).filter(|_| lock.dated);
+        let day = day.ok_or(DayUnknown::NotTold)?;
+        // A close that named no asset may be this one's.
+        let unnamed = day.kept.closes(at.route.into());
+        let closes = match day.kept.closes(at) {
+            Some(closes) if !lock.files.may_miss_closes() => match unnamed {
+                Some([]) => Ok(closes.to_vec()),
+                Some(_) => Err(DayUnknown::ClosesUnnamed),
+                None => Err(DayUnknown::ClosesMissing),
+            },
+            _ => Err(DayUnknown::ClosesMissing),
+        };
+        Ok(AssetDay {
+            session_date: day.kept.session_date().to_owned(),
+            ledger: day.kept.ledger(at).cloned().unwrap_or_default(),
+            closes,
+        })
+    }
+}
+
 pub(super) fn of(
     wanted: &LockRules,
-    day: Option<&LockDay>,
+    day: Option<&Today>,
     today: bool,
     now_ms: i64,
     told: &BTreeMap<u64, String>,
+    refusal: Option<&str>,
     open: &dyn Fn(RouteAsset<'_>) -> Decimal,
 ) -> LockReport {
     let rules = day.map_or(wanted, |day| &day.rules);
     let empty = RouteDay::default();
-    let keys = (day.into_iter().flat_map(|day| day.routes.keys())).chain(told.values());
+    let keys = (day
+        .into_iter()
+        .flat_map(|day| day.kept.routes().map(|(key, _)| key)))
+    .chain(told.values());
     let keys: BTreeSet<&str> = keys.map(String::as_str).collect();
     let mut routes = Vec::new();
     for route in ROUTES {
@@ -136,7 +224,7 @@ pub(super) fn of(
             .map(|asset| {
                 let at = RouteAsset { route, asset };
                 let rules = rules.for_asset(asset);
-                let ledger = day.and_then(|day| day.ledger(at)).unwrap_or(&empty);
+                let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
                 let breach = day.and_then(|day| day.breach(at, rules, now_ms));
                 route_view(at, rules, ledger, breach, now_ms, open(at))
             })
@@ -145,13 +233,22 @@ pub(super) fn of(
             let at = RouteAsset::from(route);
             rows.push(route_view(at, rules, &empty, None, now_ms, open(at)));
         }
+        if let Some(why) = refusal {
+            for row in &mut rows {
+                row.locked = true;
+                row.rule = None;
+                row.why = Some(why.to_owned());
+                row.size_allowed_now = Some(fmt(Decimal::ZERO));
+            }
+        }
         // A locked row first: a reader taking the route's first row sees
         // the lock if any asset of it stands under one.
         rows.sort_by_key(|row| !row.locked);
         routes.extend(rows);
     }
     LockReport {
-        session_date: day.map(|day| day.session_date.clone()),
+        session_date: day.map(|day| day.kept.session_date().to_owned()),
+        replay: false,
         rules: rules.clone(),
         next_rules: (wanted != rules).then(|| wanted.clone()),
         edit_takes_effect: if today {
@@ -161,6 +258,10 @@ pub(super) fn of(
         },
         routes,
         rules_file: LockRulesState::Read,
+        not_saved: NotSaved::default(),
+        day_unread: None,
+        day_disagreement: None,
+        no_answer: None,
     }
 }
 

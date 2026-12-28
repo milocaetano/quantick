@@ -1,37 +1,23 @@
 //! The harness demo stagers: frame-phase scenarios that stage a state a
 //! screenshot needs and no click can reach.
 //!
-//! Not methods on the app: the frame calls each at its phase with only the
-//! owners it stages; the two control hooks, which also run calls, borrow
-//! theirs through [`WorkspaceCalls`] beside the `GatewayPort` they name. Each
-//! compiles only with its harness family (or under test) — the whole file
-//! with any of them — so a default build has no demo stage at all. The
-//! gated drawing owner captures its requests at executable startup and chooses geometry and consumption; its adapters
-//! below project chosen slot times and invoke normal drawing, canvas and
-//! history operations. The venue-history and strategy scenarios are decided
-//! by `quantick_ui_model::harness` and only applied here; evidence and
-//! annotation are decided by the control host. The frame keeps each existing phase in order, including
-//! the history phases between drawing scenarios.
-#![cfg(any(
-    feature = "control-harness",
-    feature = "drawing-harness",
-    feature = "scenario-harness",
-    test
-))]
+//! Not methods on the app: the frame calls each at its phase. The file
+//! compiles only with `harness` (or under test), so a default build has no demo
+//! stage at all. The gated drawing owner captures its requests at executable
+//! startup and chooses geometry and consumption; its adapters below project
+//! chosen slot times and invoke normal drawing, canvas and history operations.
+//! The venue-history and strategy scenarios are decided by
+//! `quantick_ui_model::harness` and only applied here; evidence and annotation
+//! are decided by the control host. The frame keeps each existing phase in
+//! order, including the history phases between drawing scenarios.
+#![cfg(any(feature = "harness", test))]
 
-#[cfg(any(feature = "drawing-harness", test))]
 use crate::toolrail::ToolRailExt as _;
-
-#[cfg(any(feature = "scenario-harness", test))]
 use quantick_shell_runtime::demo_staging::{StrategyStageOutcome, stage_strategy_demo};
 
-#[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-use super::workspace_calls::WorkspaceCalls;
-#[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 use super::workspace_runtime::WorkspaceRuntime;
-#[cfg(any(feature = "control-harness", test))]
+use super::{GatewayPort as _, QuantickApp};
 use eframe::egui;
-#[cfg(any(feature = "drawing-harness", test))]
 use quantick_shell_runtime::drawing_demo;
 
 /// The `QUANTICK_CONTROL_EVIDENCE` hook: capture one evidence bundle
@@ -48,24 +34,14 @@ use quantick_shell_runtime::drawing_demo;
 /// rasterise and the hook takes the next frame, giving up after
 /// [`super::control_host::CONTROL_EVIDENCE_HOOK_FRAMES`] rather than hanging a capture run on a
 /// surface that never presents.
-#[cfg(any(feature = "control-harness", test))]
-pub(super) fn apply_control_evidence_hook<D>(desk: &mut D, ctx: &egui::Context)
-where
-    D: super::GatewayPort,
-{
-    if !desk
-        .workspace_calls()
-        .bound()
-        .control
-        .scenarios
-        .has_evidence()
-    {
+pub(super) fn apply_control_evidence_hook(desk: &mut QuantickApp, ctx: &egui::Context) {
+    if !desk.control.scenarios.has_evidence() {
         return;
     }
     // Access is taken *before* the request is, so a frame that finds it
     // borrowed leaves the hook pending rather than dropping it silently.
     let lent = super::control_host::lend_gateway(desk, |access, desk| {
-        let control = desk.workspace_calls().bound().control;
+        let control = &mut desk.control;
         let capture = control.prepare_evidence(access)?;
         if capture.screenshot_not_granted {
             tracing::warn!(
@@ -78,7 +54,7 @@ where
             let reads = super::window_health::WindowReads { ctx, surface: None };
             access.service_screenshot(desk.as_window(), &reads);
         }
-        let control = desk.workspace_calls().bound().control;
+        let control = &mut desk.control;
         let (scopes, wants_screenshot) = match control
             .scenarios
             .finish_evidence(capture, access.has_screenshot())
@@ -140,28 +116,20 @@ where
 
 /// Launch scenarios run the label and notification handlers as a trusted
 /// local agent: traced on a replay, never through remote-grant admission.
-#[cfg(any(feature = "control-harness", test))]
-pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) {
+pub(super) fn apply_control_annotate_hooks(desk: &mut QuantickApp) {
     let remote = quantick_control_wire::local_invoke::ActionOrigin::Remote;
-    let owners = desk.workspace_calls().bound();
-    if owners.control.scenarios.has_annotation() {
-        let pane = owners.runtime.active_tab().drawing_pane();
+    if desk.control.scenarios.has_annotation() {
+        let pane = desk.active_tab().drawing_pane();
         let slot = pane.slots().saturating_sub(1);
         let anchor = pane
             .slot_open_time(slot)
             .zip(pane.closed_bar(slot).map(|bar| bar.close));
         let anchor = anchor.filter(|_| pane.layout.drawing_scope_ready());
-        if let Some(call) = owners.control.scenarios.annotation_at(anchor) {
+        if let Some(call) = desk.control.scenarios.annotation_at(anchor) {
             _ = desk.run_hook_action(call, remote);
         }
     }
-    match desk
-        .workspace_calls()
-        .bound()
-        .control
-        .scenarios
-        .notification()
-    {
+    match desk.control.scenarios.notification() {
         Some(super::control_host::NotificationStep::Ready(call)) => {
             _ = desk.run_hook_action(call, remote);
         }
@@ -176,54 +144,37 @@ pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) 
 }
 
 /// Scripted views, the drawing demos and pending history requests, in
-/// the order a launch composes them: the frame lends the owners once, and
-/// each stage takes only the ones it acts on.
-#[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
-pub(super) fn apply_scenario_hooks(owners: WorkspaceCalls<'_>) {
-    #[cfg(any(feature = "scenario-harness", test))]
-    owners
-        .chrome
+/// the order a launch composes them.
+pub(super) fn apply_scenario_hooks(app: &mut QuantickApp) {
+    app.chrome
         .harness
-        .apply_scripted_view(&mut owners.runtime.tabs);
-    #[cfg(any(feature = "drawing-harness", test))]
-    apply_drawing_demo(owners.runtime, owners.surfaces);
-    #[cfg(any(feature = "scenario-harness", test))]
-    owners
-        .chrome
+        .apply_scripted_view(&mut app.runtime.tabs);
+    apply_drawing_demo(&mut app.runtime, &mut app.surfaces);
+    app.chrome
         .harness
-        .apply_load_older(&mut owners.runtime.tabs, owners.config);
-    #[cfg(any(feature = "scenario-harness", test))]
-    owners
-        .chrome
+        .apply_load_older(&mut app.runtime.tabs, &app.config);
+    app.chrome
         .harness
-        .apply_load_older_candles(&mut owners.runtime.tabs, owners.config);
-    #[cfg(any(feature = "drawing-harness", test))]
-    apply_drawing_draft(owners.runtime, owners.surfaces);
-    #[cfg(any(feature = "scenario-harness", test))]
-    apply_venue_history_demo(&mut owners.chrome.harness, owners.runtime);
-    #[cfg(any(feature = "drawing-harness", test))]
-    apply_frvp_demo(owners.runtime, owners.surfaces);
-    #[cfg(any(feature = "drawing-harness", test))]
-    apply_avwap_demo(owners.runtime, owners.surfaces);
-    #[cfg(any(feature = "scenario-harness", test))]
+        .apply_load_older_candles(&mut app.runtime.tabs, &app.config);
+    apply_drawing_draft(&mut app.runtime, &mut app.surfaces);
+    apply_venue_history_demo(&mut app.chrome.harness, &mut app.runtime);
+    apply_frvp_demo(&mut app.runtime, &mut app.surfaces);
+    apply_avwap_demo(&mut app.runtime, &mut app.surfaces);
     apply_strategy_demo(
-        owners.runtime,
-        owners.surfaces,
-        &mut owners.chrome.harness,
-        &mut *owners.audio.alerts,
+        &mut app.runtime,
+        &mut app.surfaces,
+        &mut app.chrome.harness,
+        &mut *app.audio.alerts,
     );
-    #[cfg(any(feature = "scenario-harness", test))]
-    owners
-        .chrome
+    app.chrome
         .harness
-        .apply_replay_restart(&mut owners.runtime.tabs);
+        .apply_replay_restart(&mut app.runtime.tabs);
 }
 
 /// The `QUANTICK_VENUE_HISTORY_DEMO` hook: a venue candle prefix in front
 /// of the bars cut from prints, delivered through the very path a feed's
 /// reply takes, so what is photographed is the real seam and the real
 /// loading state rather than a picture of them.
-#[cfg(any(feature = "scenario-harness", test))]
 pub(super) fn apply_venue_history_demo(
     harness: &mut crate::harness::Harness,
     runtime: &mut WorkspaceRuntime,
@@ -244,7 +195,6 @@ pub(super) fn apply_venue_history_demo(
 /// in front of there is no seam to anchor on, and a caller that promised a
 /// long history in its caption had better wait rather than photograph a
 /// short one.
-#[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 pub(super) fn deliver_synthetic_prefix(
     runtime: &mut WorkspaceRuntime,
     candles: i64,
@@ -270,7 +220,6 @@ pub(super) fn deliver_synthetic_prefix(
 /// visible middle of the chart so `QUANTICK_CONTEXT_MENU=chart`'s centre
 /// click lands on it and opens the per-drawing menu. Consumed once the
 /// chart has bars enough, like the drawings demo.
-#[cfg(any(feature = "scenario-harness", test))]
 pub(super) fn apply_strategy_demo(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
@@ -302,7 +251,6 @@ pub(super) fn apply_strategy_demo(
     }
 }
 
-#[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_drawing_demo(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
@@ -316,7 +264,6 @@ pub(super) fn apply_drawing_demo(
         chart_area,
     );
 }
-#[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_drawing_draft(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
@@ -333,7 +280,6 @@ pub(super) fn apply_drawing_draft(
         runtime.active_tab_mut().flow_pane.gestures.parked_hand = Some(hand);
     }
 }
-#[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_frvp_demo(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
@@ -347,7 +293,6 @@ pub(super) fn apply_frvp_demo(
         },
     );
 }
-#[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_avwap_demo(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,

@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 
 /// A minute candle at `minute`, priced so a fold is visible in the result.
 pub(super) fn venue_candle(minute: i64, seed: i64) -> quantick_engine::Bar {
@@ -149,7 +150,7 @@ pub(super) fn app_backfilled_with(
         ohlcv_history: true,
         ..FeedCapabilities::none()
     });
-    let mut app = QuantickApp::new(test_config(), "binance", "TESTUSDT", BarSpec::Tick(1), feed);
+    let mut app = QuantickApp::new(test_config(), "binance", "TESTUSDT", TICK.of(1), feed);
     ends.events.try_send(FeedEvent::Backfilled(trades)).unwrap();
     app.drain_tabs();
     run_frame(&mut app, ctx);

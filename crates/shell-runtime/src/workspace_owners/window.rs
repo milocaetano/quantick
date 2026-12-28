@@ -25,6 +25,7 @@ use quantick_control_handlers::window_act::WindowOwner;
 use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_control_wire::drawing_magnet::RailMagnetPort;
 use quantick_control_wire::notify::AgentPopup;
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::strategy_describe::{Command, Status};
 use quantick_control_wire::widget::WidgetRead;
 use quantick_control_wire::workspace::LayoutPickerResult;
@@ -53,8 +54,11 @@ use crate::arrangement_adapter::ArrangementChrome;
 use crate::indicator_ops;
 use crate::layout_adapter::LayoutChrome;
 
-/// What the window, palette and canvas owners need of the window's painted chrome.
+/// What the window, palette, canvas and desk owners need of the window's painted chrome.
 pub trait WindowChrome<S: TabShell> {
+    /// Bring the Settings window up on `section`, on the window that last
+    /// held Settings or Help, else the main window.
+    fn open_settings(&mut self, section: SettingsSection);
     /// Show the panels dock, or hide it.
     fn toggle_dock(&mut self);
     /// Open `tab` in the panels dock.
@@ -184,19 +188,6 @@ where
     }
 }
 
-/// The palette lent to a call: this window's, always.
-impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn MarketPaletteOwner + 'a>>
-where
-    S::Pane: PaneRecordRead,
-    S::Flow: ConfigDoor,
-    C: WindowChrome<S> + ArrangementChrome<S> + 'a,
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
-    }
-}
-
 /// The palette's tab moves, over the workspace's own arrangement.
 impl<S: TabShell + 'static, C> MarketTabs for &mut WorkspaceOwners<'_, S, C>
 where
@@ -212,10 +203,8 @@ where
         let shown = adapter.tabs.active_index();
         let (feed, symbol) = (choice.feed_id.clone(), choice.symbol.clone());
         adapter.open_market(feed, symbol, bar, None, spawn);
-        let default = quantick_engine::DEFAULT_TIME_INTERVAL_MS;
-        let bars = &choice.context_bars;
-        let timeframes = quantick_stores::ui_state::saved_context_intervals(bars, None, default);
-        adapter.active_tab_mut().canvas.open_context_on(&timeframes);
+        let bars = quantick_stores::ui_state::saved_context_bars(&choice.context_bars, None);
+        adapter.active_tab_mut().canvas.open_context_on(&bars);
         let tab = adapter.tabs.active_id();
         let sync = adapter.workspace.files.book_mut().sync_mut();
         sync.join(tab, choice.arrival());
@@ -295,26 +284,6 @@ impl<S: TabShell + 'static, C: WindowChrome<S>> WidgetOwner for WorkspaceOwners<
     fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError> {
         let reads = (&*self.config, self.runtime.tz);
         self.chrome.widget(&mut self.runtime.tabs, reads, id, open)
-    }
-}
-
-/// The panes lent to a widget call: this window's, always.
-impl<'a, S: TabShell + 'static, C: WindowChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn WidgetOwner + 'a>>
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
-    }
-}
-
-/// The canvas lent to a call: this window's, always.
-impl<'a, S: TabShell + 'static, C: WindowChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn CanvasOwner + 'a>>
-where
-    S::Flow: ConfigDoor,
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
     }
 }
 

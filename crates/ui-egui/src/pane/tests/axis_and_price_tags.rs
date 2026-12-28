@@ -1,5 +1,7 @@
 use super::*;
 use crate::event_test_support::pointer_button;
+use crate::scene_painter::flow_rect;
+use quantick_engine::bar_registry::definitions::TICK;
 
 /// The invariant the whole feature rests on: a band's drawings are
 /// projected through the range its *curve* was drawn with, which is the
@@ -92,8 +94,7 @@ fn the_armed_crosshair_keeps_the_price_tag_to_itself() {
                     painter,
                     compass: &decided,
                     axis_x: areas.chart.right(),
-                    time_strip: areas.time_strip,
-                    divider_x: pane.frame.lane_divider_x,
+                    time_strip: flow_rect(areas.time_strip),
                     tz: chrome.tz,
                 });
         }
@@ -179,17 +180,28 @@ fn the_live_price_is_painted_over_a_level_and_not_under_it() {
     assert_eq!(levels.len(), 1, "one level to be covered or not");
 
     let painted = painted_with_tool(&pane, Tool::Pointer, |pane, painter, chrome| {
+        let surface = theme::get(painter.ctx());
+        let axis = quantick_chart::axis_scene::PriceAxis {
+            chart: flow_rect(TEST_PLOT),
+            axis_x: TEST_PLOT.right(),
+            scale: &scale,
+        };
+        let last = quantick_chart::axis_scene::LastPrice::of(
+            &axis,
+            flow_rect(TEST_PLOT),
+            (&bar, None),
+            &chrome.style.candles,
+            &surface.resolved,
+            1.0,
+            &crate::scene_painter::FontMeasure(painter.ctx(), &surface),
+        );
         crate::pane::render_registry::AxisMarksPass {
             painter,
             chart_rect: TEST_PLOT,
             axis_x: TEST_PLOT.right(),
             scale: &scale,
             levels: &levels,
-            newest: Some(&bar),
-            last_price_visible: pane
-                .layer_visible(quantick_layers::ChartLayer::LastPrice, chrome.style),
-            progress: None,
-            style: chrome.style,
+            last: Some(&last),
         }
         .paint(pane.layer_renderers);
     });
@@ -331,7 +343,7 @@ fn the_axis_menu_switches_the_price_tag_progress() {
 /// at the mirror of the price under the pointer.
 #[test]
 fn the_price_band_scale_turns_over_with_the_chart() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     pane.frame.auto_range = Some((100.0, 110.0));
     let areas = test_areas(&pane, TEST_PLOT);
     let upright = crate::bands::BandGeometry {

@@ -21,9 +21,8 @@
 //! moves behind the last published event rejects the complete image and ends
 //! that connection generation; it is never clamped to an invented time.
 
-mod invariant;
-
 pub mod candles;
+mod connect;
 pub mod depth;
 pub mod stream;
 pub mod wire;

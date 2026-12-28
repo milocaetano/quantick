@@ -24,7 +24,7 @@
 //! which is what lets a second, fake source drive the whole interface in tests
 //! without MetaTrader, Python, or a network.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -567,6 +567,7 @@ fn pump(
     let mut spawned = None;
     for command in &mut commands {
         command.stdout(Stdio::null()).stderr(Stdio::piped());
+        quantick_feed_plugin::hide_console(command);
         match command.spawn() {
             Ok(child) => {
                 spawned = Some(child);

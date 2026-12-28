@@ -52,7 +52,8 @@ fn unknown_versions_and_invalid_documents_preserve_shipped_answers() {
 #[test]
 fn known_choices_survive_unknown_ids_and_preset_choices_are_ignored() {
     let registry = LayerRegistry::default();
-    let text = "version=1\n[layers]\ngrid=false\nfrom_the_future=true\nlane_marks=false";
+    let text =
+        "version=1\n[layers]\ngrid=false\nfrom_the_future=true\nflow_legend=true\nlane_marks=false";
     let states = LayerDocument::parse(text).unwrap().resolve(&registry);
     assert_eq!(states, BTreeMap::from([(L::Grid, false)]));
 }

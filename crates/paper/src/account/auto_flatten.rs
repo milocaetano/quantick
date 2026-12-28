@@ -6,7 +6,7 @@
 //! its route's day passed the limit by the overshoot. The lock fires once
 //! per route and date. While the route is due, an account holding a
 //! position or orders there cancels its in-flight entries and calls its own
-//! [`PaperAccount::flatten`] — the path every flatten button takes — once
+//! [`PaperAccount::flatten`], which asks no hand anything, once
 //! for that firing, never again while it is in flight or after: a flatten
 //! the venue refused is said, not resent. A broker route's flatten is
 //! claimed at the lock, since its one venue moves between tabs; a
@@ -177,7 +177,7 @@ impl PaperAccount {
             return;
         };
         let route =
-            (broker.account()).map_or(self.route_kind(), |of| Route::of_mode(of.trade_mode));
+            (broker.account()).map_or(self.route_kind(), |of| crate::route::of_mode(of.trade_mode));
         let waits = self.drop_due(route, now_ms);
         let (Some((lock, mut close)), Some(broker)) = (self.followed_close(route), self.broker())
         else {
@@ -243,7 +243,7 @@ impl PaperAccount {
 
     /// The lock's close on `route`, while it is followed.
     pub(super) fn followed_close(&self, route: Route) -> Option<(LockHandle, FollowedClose)> {
-        let lock = self.trading_lock().filter(|_| route.is_broker())?;
+        let lock = self.lock_on(route).filter(|_| route.is_broker())?;
         let close = lock.followed_close(route)?;
         Some((lock.clone(), close))
     }
@@ -346,16 +346,16 @@ impl PaperAccount {
             return;
         };
         let told = (lock.due_account(at)).is_some_and(|due| due.told);
-        if !self.due_here(&lock, at)
-            || (!route.is_broker() && self.flattened_for == Some(fired))
-            || waits
-        {
+        let sent_for = (self.seat_on(route)).and_then(|seat| seat.flattened_for.get());
+        if !self.due_here(&lock, at) || (!route.is_broker() && sent_for == Some(fired)) || waits {
             return;
         }
         if self.is_flat() || (route.is_broker() && !lock.claim_flatten(at)) {
             return;
         }
-        self.flattened_for = Some(fired);
+        if let Some(seat) = self.seat_on(route) {
+            seat.flattened_for.set(Some(fired));
+        }
         if held {
             let symbol = self.symbol.clone();
             let waited = (lock.followed_close(route)).filter(|waits| waits.symbol == symbol);
@@ -433,7 +433,7 @@ impl PaperAccount {
     /// Whether what the broker shows is from before its link was last down;
     /// `lost` says that it just was.
     pub(super) fn unread(&self, lost: bool) -> bool {
-        let (Some(lock), Some(broker)) = (self.trading_lock(), self.broker()) else {
+        let (Some(lock), Some(broker)) = (self.host_lock(), self.broker()) else {
             return false;
         };
         let down = lost || broker.link_state() == LinkState::Lost;

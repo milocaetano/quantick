@@ -296,14 +296,19 @@ fn axis_texts_at(app: &QuantickApp, output: &egui::FullOutput, y: f32) -> Vec<St
 }
 
 /// The armed pencil writes the pointer's price on the right axis with the
-/// pointer-price layer off; the pointer tool, with it off, does not.
+/// pointer-price layer off, where the pointer tool does not; a line does with it on.
 #[test]
-fn the_armed_pencil_writes_the_pointer_price_with_its_layer_off() {
-    for (row, tool, written) in [("pencil", brush(), true), ("pointer", Tool::Pointer, false)] {
+fn armed_drawing_tools_write_the_pointer_price() {
+    let line = Tool::Drawing(drawing_tool("trend-line"));
+    for (row, tool, on, written) in [
+        ("pencil", brush(), false, true),
+        ("pointer", Tool::Pointer, false, false),
+        ("trend line", line, true, true),
+    ] {
         let mut h = canvas_harness();
         let layer = quantick_layers::ChartLayer::PointerPrice;
         let mut actions = quantick_layers::LayerActions::default();
-        (h.state_mut().active_tab_mut().flow_pane).set_layer_visible(layer, false, &mut actions);
+        (h.state_mut().active_tab_mut().flow_pane).set_layer_visible(layer, on, &mut actions);
         h.state_mut().surfaces.toolrail.arm(tool);
         step_events(&mut h, vec![egui::Event::PointerMoved(STROKE_FROM)]);
         let output = frame(&mut h);

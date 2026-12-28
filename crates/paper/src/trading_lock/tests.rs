@@ -141,12 +141,29 @@ enum Seen {
 use LockRule::{DailyLoss, MaxSize, Pause, Stop, StopBudget};
 use Seen::{Pass, Refuse, Trim, Warn};
 
-fn seen(verdict: &Verdict) -> Seen {
+/// The lock's own rule that `rule` names.
+fn named(rule: Rule) -> LockRule {
+    let all = [
+        MaxSize,
+        DailyLoss,
+        Pause,
+        Stop,
+        StopBudget,
+        LockRule::AutoFlatten,
+        LockRule::Cutoff,
+        LockRule::Manual,
+    ];
+    (all.into_iter())
+        .find(|own| (own.id(), own.name()) == (rule.id, rule.name))
+        .expect("a rule of the lock's own")
+}
+
+fn seen(verdict: &Answer) -> Seen {
     match verdict {
-        Verdict::Pass => Pass,
-        Verdict::Trim { note, .. } => Trim(note.rule),
-        Verdict::Warn(refusal) => Warn(refusal.rule),
-        Verdict::Refuse(refusal) => Refuse(refusal.rule),
+        Answer::Pass => Pass,
+        Answer::Trim { note, .. } => Trim(named(note.rule)),
+        Answer::Warn(refusal) => Warn(named(refusal.rule)),
+        Answer::Refuse(refusal) => Refuse(named(refusal.rule)),
     }
 }
 
@@ -160,16 +177,16 @@ fn lock_on(rules: LockRules) -> TradingLock {
 /// Walk `day` on SIM: each entry is judged at its minute, and one the lock
 /// lets go closes five minutes later — a trimmed one with its share of the
 /// result; a refused one never trades.
-fn walk(lock: &mut TradingLock, day: &[Position]) -> Vec<Verdict> {
+fn walk(lock: &mut TradingLock, day: &[Position]) -> Vec<Answer> {
     day.iter()
         .map(|position| {
             lock.tell(at(position.at), today(), ClockTime::hm(9, 0));
             let verdict = lock.judge(Route::Sim, Some(&entry(position)));
             let lots = Decimal::from(position.lots);
             let traded = match &verdict {
-                Verdict::Refuse(_) => None,
-                Verdict::Trim { to, .. } => Some(*to),
-                Verdict::Pass | Verdict::Warn(_) => Some(lots),
+                Answer::Refuse(_) => None,
+                Answer::Trim { to, .. } => Some(*to),
+                Answer::Pass | Answer::Warn(_) => Some(lots),
             };
             if let Some(traded) = traded {
                 lock.tell(at(position.at + 5), today(), ClockTime::hm(9, 0));
@@ -322,7 +339,7 @@ fn each_loss_basis_counts_its_own_loss() {
             for (index, pnl) in (0_i64..).zip(closes) {
                 lock.tell(at(index * 10), today(), ClockTime::hm(9, 0));
                 lock.record_close(Route::Sim, &closed(at(index * 10), 1, *pnl));
-                let locked = matches!(lock.judge(Route::Sim, None), Verdict::Refuse(_));
+                let locked = matches!(lock.judge(Route::Sim, None), Answer::Refuse(_));
                 if locked && locked_after.is_none() {
                     locked_after = usize::try_from(index).ok();
                 }
@@ -352,9 +369,7 @@ fn every_refusal_names_its_rule_and_number() {
             "the daily limit",
             &day,
             None,
-            Some(
-                "day loss -1344 passed your limit of -1200 pts - no entries until the next session",
-            ),
+            Some("day loss -1344 passed your limit of -1200 pts - no entries until tomorrow"),
         ),
         (
             "the pause, nine minutes in",
@@ -366,9 +381,7 @@ fn every_refusal_names_its_rule_and_number() {
             "the limit reached exactly",
             &exact,
             None,
-            Some(
-                "day loss -1200 reached your limit of -1200 pts - no entries until the next session",
-            ),
+            Some("day loss -1200 reached your limit of -1200 pts - no entries until tomorrow"),
         ),
         (
             "a millisecond before the pause ends",
@@ -405,11 +418,9 @@ fn every_refusal_names_its_rule_and_number() {
     ];
     for (name, lock, entry, expected) in cases {
         let sentence = match lock.judge(Route::Sim, entry.as_ref()) {
-            Verdict::Refuse(refusal) | Verdict::Trim { note: refusal, .. } => {
-                Some(refusal.sentence)
-            }
+            Answer::Refuse(refusal) | Answer::Trim { note: refusal, .. } => Some(refusal.sentence),
             other => {
-                assert_eq!(other, Verdict::Pass, "{name}");
+                assert_eq!(other, Answer::Pass, "{name}");
                 None
             }
         };
@@ -520,10 +531,13 @@ fn a_restart_resumes_the_locked_day_from_its_own_file() {
     let mut before = TradingLock::new(store::load_rules(&rules_path), None);
     before.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     lose_the_day(&mut before);
-    store::save_day(&day_path, &before.take_changed().expect("the day moved"));
+    store::save_day(&day_path, &before.take_changed().expect("the day moved")).expect("saved");
     assert_eq!(before.take_changed(), None, "saved once per change");
 
-    let mut after = TradingLock::new(store::load_rules(&rules_path), store::load_day(&day_path));
+    let mut after = TradingLock::new(
+        store::load_rules(&rules_path),
+        store::read_day(&day_path).expect("reads"),
+    );
     after.tell(at(46), today(), ClockTime::hm(9, 0));
     before.tell(at(46), today(), ClockTime::hm(9, 0));
     assert_eq!(after.report(), before.report());
@@ -536,7 +550,10 @@ fn unreadable_files_leave_every_rule_off_and_no_day() {
     let path = dir.path().join("broken.toml");
     std::fs::write(&path, "max_size = \"two\"\nunknown = 1\n").expect("written");
     assert_eq!(store::load_rules(&path), LockRules::default());
-    assert_eq!(store::load_day(&path), None);
+    assert!(matches!(
+        store::read_day(&path),
+        Err(PaperError::Unreadable(_))
+    ));
     assert_eq!(
         store::load_rules(&dir.path().join("missing.toml")),
         LockRules::default()
@@ -548,6 +565,9 @@ mod edit_tests;
 
 #[path = "rules_file_tests.rs"]
 mod rules_file_tests;
+
+#[path = "record_tests.rs"]
+mod record_tests;
 
 #[path = "budget_tests.rs"]
 mod budget_tests;
@@ -564,7 +584,8 @@ mod asset_tests;
 fn a_losing_run_is_read_before_fees_and_ends_with_the_session_date() {
     let streak = |lock: &TradingLock| {
         let day = lock.day.as_ref().expect("a day runs");
-        day.ledger(Route::Sim.into())
+        day.kept
+            .ledger(Route::Sim.into())
             .map_or(0, |ledger| ledger.losing_streak)
     };
     let mut rules = only(LockRule::Pause);

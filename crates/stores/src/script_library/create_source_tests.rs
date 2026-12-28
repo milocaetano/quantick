@@ -82,3 +82,15 @@ fn write_replaces_a_hand_placed_file_whose_name_it_would_not_create() {
     );
     assert!(store.write("my sma.js", "b", true).is_err(), "a new name");
 }
+
+#[test]
+fn a_publish_that_fails_replaces_nothing_and_reserves_nothing() {
+    let directory = crate::scratch::ScratchDir::new("publish");
+    let (staging, path) = (directory.join("a.js.creating"), directory.join("a.js"));
+    assert!(publish(&staging, &path).is_err(), "nothing is staged");
+    assert!(!path.exists(), "the reserved name is free again");
+    std::fs::write(&staging, "new").unwrap();
+    std::fs::write(&path, "appeared meanwhile").unwrap();
+    assert!(publish(&staging, &path).is_err(), "the name is taken");
+    assert_eq!(std::fs::read(&path).unwrap(), b"appeared meanwhile");
+}

@@ -10,17 +10,19 @@
 use quantick_engine::civil::fmt_duration;
 use quantick_engine::display::display_decimal;
 use quantick_paper::PaperAccount;
-use quantick_paper::route::RouteTone;
+use quantick_paper::route::{KillNotice, RouteTone};
 use quantick_paper::trading_lock::{
     EditTakesEffect, LockMode, LockReport, LockRule, LockRules, LossBasis, RouteLockView,
 };
 
+mod change;
 mod form;
 pub mod unreadable;
 
 #[cfg(test)]
 mod tests;
 
+pub use change::{Change, NOT_RESTORED, NOT_SAVED, RESTORE_UNREAD, SAVE_UNREAD};
 pub use form::{Part, RuleRow, RulesForm};
 pub use unreadable::UnreadableBanner;
 
@@ -28,21 +30,21 @@ pub use unreadable::UnreadableBanner;
 pub const NEAR_SHARE: f64 = 0.7;
 /// What every surface says about when an edit takes effect, once today has
 /// activity.
-pub const NEXT_SESSION_NOTE: &str = "Rule changes start at the next session.";
+pub const NEXT_SESSION_NOTE: &str = "Rule changes start tomorrow.";
 /// The same while today has no activity yet.
 pub const TODAY_NOTE: &str = "Rule changes apply now, while flat until the day's first trade.";
 /// The card's note while an edit waits for the next session.
-pub const EDITED_NOTE: &str = "Your edited rules start at the next session.";
+pub const EDITED_NOTE: &str = "Your edited rules start tomorrow.";
 /// The Discipline window's footer.
-pub const FOOTER: &str = "Changes apply now while you are flat and before the day's first trade; otherwise at the next session. Loosening a rule cannot unlock today.";
+pub const FOOTER: &str = "Changes apply now while you are flat and before the day's first trade; otherwise tomorrow. Loosening a rule cannot unlock today. The day ends at midnight in the app's time zone.";
 /// The routes the lock judges; the window shows them, and no switch turns
 /// one off.
 pub const ROUTES_NOTE: &str = "The lock judges SIM, DEMO and REAL alike.";
 /// The trader's own lock, on the day card and in the Discipline window.
 pub const LOCK_NOW: &str = "Lock now";
 /// What it does, on hover.
-pub const LOCK_NOW_HOVER: &str = "No more entries on this chart's route and asset until the next \
-     session; closes still go. It cannot be undone today.";
+pub const LOCK_NOW_HOVER: &str = "No more entries on this chart's route and asset until tomorrow; \
+     closes still go. It cannot be undone today.";
 /// The two modes, in the window's words.
 pub const MODES: [(LockMode, &str); 2] = [
     (LockMode::Refuse, "refuse the order"),
@@ -122,7 +124,8 @@ pub struct CardRow {
 /// The card a click on the signal opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DayCard {
-    /// The route the toolbar trades on, `SIM`, `DEMO` or `REAL`.
+    /// The route the toolbar trades on, `SIM`, `DEMO` or `REAL`, and whether
+    /// the day is a recording's.
     pub route: String,
     pub rows: Vec<CardRow>,
     /// Why entries are locked or warned, while a rule stands.
@@ -137,7 +140,8 @@ pub struct DayCard {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DayView {
     pub signal: Signal,
-    pub card: DayCard,
+    /// `None` while every rule is off and only the kill switch shows.
+    pub card: Option<DayCard>,
 }
 
 impl DayView {
@@ -152,21 +156,41 @@ impl DayView {
 
     /// The day on `route` (`sim`, `demo`, `real`) and `asset` (empty for the
     /// route's own row); `None` hides the signal: every rule is off today
-    /// and for the next session, and the trader did not lock it.
+    /// and for the next session, and nothing locks it.
     #[must_use]
     pub fn of(report: &LockReport, route: &str, asset: &str) -> Option<Self> {
         let view = (report.routes.iter()).find(|view| {
             view.route == route && view.asset.as_deref().unwrap_or_default() == asset
         })?;
         let next_on = report.next_rules.as_ref().is_some_and(LockRules::any_on);
-        if !report.rules.any_on() && !next_on && !view.manual {
+        if !report.rules.any_on() && !next_on && !view.locked && !view.manual {
             return None;
         }
         let rules = report.rules.for_asset(asset);
         Some(Self {
             signal: signal(rules, view),
-            card: card(report, rules, view),
+            card: Some(card(report, rules, view)),
         })
+    }
+
+    /// The day with the kill switch over it for as long as it is on, with or
+    /// without a day to show: the signal says it, locked.
+    #[must_use]
+    pub fn under_kill(day: Option<Self>, kill: Option<&KillNotice>) -> Option<Self> {
+        let Some(kill) = kill else { return day };
+        let card = day.and_then(|day| day.card).map(|mut card| {
+            let day = card.why.map(|why| format!(" {why}"));
+            card.why = Some(kill.sentence.clone() + &day.unwrap_or_default());
+            card
+        });
+        let signal = Signal {
+            tone: Tone::Locked,
+            label: "KILL SWITCH".to_owned(),
+            fill: None,
+            figures: kill.state.word().to_owned(),
+            hover: kill.sentence.clone(),
+        };
+        Some(Self { signal, card })
     }
 }
 
@@ -185,6 +209,8 @@ fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
         (Some(LockRule::Manual), _) => (Tone::Locked, "LOCKED".to_owned()),
         (Some(_), _) if rules.mode == LockMode::Warn => (Tone::Locked, "WARNING".to_owned()),
         (Some(_), _) => (Tone::Locked, "LOCKED".to_owned()),
+        // The lock cannot answer: it names no rule.
+        (None, _) if view.locked => (Tone::Locked, "LOCKED".to_owned()),
         (None, _) if share.is_some_and(|share| share >= NEAR_SHARE) => {
             (Tone::Near, "DAY".to_owned())
         }
@@ -236,7 +262,12 @@ fn card(report: &LockReport, rules: &LockRules, view: &RouteLockView) -> DayCard
     let (size_value, size_detail) = match view.size_allowed_now.as_deref() {
         Some("0") => (
             "no entries".to_owned(),
-            "a rule stands against every entry".to_owned(),
+            if view.rule.is_some() {
+                "a rule stands against every entry"
+            } else {
+                "the lock cannot answer"
+            }
+            .to_owned(),
         ),
         Some(contracts) => (
             format!("up to {contracts} contracts"),
@@ -281,7 +312,11 @@ fn card(report: &LockReport, rules: &LockRules, view: &RouteLockView) -> DayCard
         LockMode::Warn => ("warn only", "a breach lets the order go and says so"),
     };
     DayCard {
-        route: label(view),
+        route: if report.replay {
+            format!("{} · replay", label(view))
+        } else {
+            label(view)
+        },
         rows: vec![
             row(
                 "Result",
@@ -330,6 +365,7 @@ fn route_line(view: &RouteLockView) -> String {
     let state = match (view.rule, view.pause_left_ms) {
         (Some(LockRule::Pause), Some(left)) => format!(" - pause {}", clock(left)),
         (Some(_), _) => " - locked".to_owned(),
+        (None, _) if view.locked => " - locked".to_owned(),
         (None, _) => String::new(),
     };
     format!(

@@ -7,9 +7,10 @@
 //!
 //! # What is scanned, and what is deliberately not
 //!
-//! Only the crates `CLAUDE.md` names, and only their **production source**,
-//! [`size::production_source`]: a bench harness timing itself and a test that spells
-//! `Instant::now()` never ship.
+//! Only the [`Kind::Headless`] rows of [`graph::RANK`], which are the crates `CLAUDE.md` names
+//! (`the_scanned_crates_are_the_ones_the_rule_names` holds the two equal), and only their
+//! **production source**, [`size::production_source`]: a bench harness timing itself and a test that
+//! spells `Instant::now()` never ship.
 //!
 //! Out of scope: `feed` and the `feed-*` venue crates, which own the runtimes, the threads and the
 //! clock, and stamp arrival; `gateway`, which owns the loopback control listener, its threads and
@@ -32,14 +33,14 @@
 //!
 //! # The shell's runtime
 //!
-//! [`TOOLKIT_FREE_CRATES`] are shell-layer crates: they may own threads, a runtime and the wall
+//! [`Kind::ShellRuntime`] crates are in the shell layer: they may own threads, a runtime and the wall
 //! clock, but not the UI toolkit. ADR 0001 keeps it out of `shell-runtime`, and this scan holds
 //! that line with the same matcher, over the crate's production source and its manifest's
 //! dependency names.
 //!
 //! # The window is told the time
 //!
-//! [`TOLD_TIME_CRATES`] get the inverse: `ui-egui` owns the UI toolkit, and only the clock and the
+//! A [`Kind::Window`] crate gets the inverse: `ui-egui` owns the UI toolkit, and only the clock and the
 //! thread entries are looked for in it. The window is handed its frame's `now` and asks
 //! `quantick_shell_runtime` for any other reading or worker, so the shell has one seam a test build
 //! can pin. A site that cannot move is signed in the same allowlist, with its reason.
@@ -47,59 +48,9 @@
 use std::fs;
 use std::path::Path;
 
+use crate::graph::{self, Kind};
 use crate::walk::{self, Links, Listing};
 use crate::{Finding, lex, size};
-
-/// The crates `CLAUDE.md`'s headless sentence names, in the order it names
-/// them.
-///
-/// A constant rather than a walk of `crates/`, because the rule is a list: `feed` and the venues
-/// sit in the same directory and are exempt. `the_scanned_crates_are_the_ones_the_rule_names` holds
-/// it equal to that sentence.
-pub const HEADLESS_CRATES: &[&str] = &[
-    "ui-model",
-    "alerts",
-    "cli",
-    "appearance",
-    "backpressure",
-    "chart",
-    "chart-interaction",
-    "drawings",
-    "layers",
-    "workspace",
-    "engine",
-    "orderbook",
-    "orderflow",
-    "orderflow-core",
-    "trading",
-    "control",
-    "control-local",
-    "control-host",
-    "control-handlers",
-    "control-wire",
-    "operability",
-    "indicators",
-    "plugin-protocol",
-    "replay",
-    "session",
-    "sim",
-    "sources",
-    "stores",
-    "paper",
-    "strategy",
-    "script-js",
-    "script-lint",
-];
-
-/// The shell-layer crates that may own threads, a runtime and the wall clock
-/// but never the UI toolkit: only the [`FORBIDDEN`] entries carrying
-/// [`UI_TOOLKIT`] are looked for in them.
-pub const TOOLKIT_FREE_CRATES: &[&str] = &["shell-runtime"];
-
-/// The shell crates that may own the UI toolkit but are told the time: only
-/// the [`FORBIDDEN`] entries carrying `WALL_CLOCK` or `A_THREAD` are looked
-/// for in them.
-pub const TOLD_TIME_CRATES: &[&str] = &["ui-egui"];
 
 /// The `because` of every clock entry in [`FORBIDDEN`].
 const WALL_CLOCK: &str = "the wall clock";
@@ -107,7 +58,7 @@ const WALL_CLOCK: &str = "the wall clock";
 /// The `because` of every thread entry in [`FORBIDDEN`].
 const A_THREAD: &str = "a thread";
 
-/// The rule a finding in a [`TOLD_TIME_CRATES`] crate cites.
+/// The rule a finding in a [`Kind::Window`] crate cites.
 const RULE_TOLD_TIME: &str = "CLAUDE.md: Architecture, `feed` owns the runtimes, threads and clock";
 
 /// What the guard asks for when the window reads a clock or starts a thread.
@@ -117,7 +68,7 @@ pub const REMEDY_TOLD_TIME: &str = "The window reads a clock or starts a thread 
      cannot move is signed in the [headless] section of `crates/guards/manifest.txt` with the file, the \
      identifier and the reason.";
 
-/// The rule a finding in a [`TOOLKIT_FREE_CRATES`] crate cites.
+/// The rule a finding in a [`Kind::ShellRuntime`] crate cites.
 const RULE_TOOLKIT_FREE: &str =
     "docs/architecture/decisions/0001-shell-layer-and-painter-extraction.md: Safety fences for R1";
 
@@ -309,12 +260,7 @@ struct Hit {
 /// Every workspace-relative Rust file this guard reads, sorted, so findings come out in the same
 /// order on every platform. A crate directory that will not list is reported, never skipped.
 fn sources(root: &Path, findings: &mut Vec<Finding>) -> Vec<String> {
-    let crates: Vec<&str> = HEADLESS_CRATES
-        .iter()
-        .chain(TOOLKIT_FREE_CRATES)
-        .chain(TOLD_TIME_CRATES)
-        .copied()
-        .collect();
+    let crates = graph::names(|row| scanned(row.kind));
     let listing = rust_sources(root, &crates, &in_scope);
     for missed in &listing.missed {
         findings.push(Finding::new(format!("{missed} — {RULE}"), REMEDY));
@@ -355,24 +301,27 @@ pub(crate) fn rust_sources(
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
         && !lex::is_test_file(relative)
-        && (HEADLESS_CRATES.iter())
-            .chain(TOOLKIT_FREE_CRATES)
-            .chain(TOLD_TIME_CRATES)
-            .any(|name| relative.starts_with(&format!("crates/{name}/src/")))
+        && kind_of(relative).is_some_and(scanned)
 }
 
-/// Whether a workspace-relative path lies in a [`TOLD_TIME_CRATES`] crate.
+/// Whether this guard reads a crate of this kind at all.
+fn scanned(kind: Kind) -> bool {
+    matches!(kind, Kind::Headless | Kind::ShellRuntime | Kind::Window)
+}
+
+/// The kind of the crate whose source a workspace-relative path is.
+fn kind_of(relative: &str) -> Option<Kind> {
+    graph::row_of_source(relative).map(|row| row.kind)
+}
+
+/// Whether a workspace-relative path lies in a [`Kind::Window`] crate.
 fn told_time(relative: &str) -> bool {
-    TOLD_TIME_CRATES
-        .iter()
-        .any(|name| relative.starts_with(&format!("crates/{name}/")))
+    kind_of(relative) == Some(Kind::Window)
 }
 
-/// Whether a workspace-relative path lies in a [`TOOLKIT_FREE_CRATES`] crate.
+/// Whether a workspace-relative path lies in a [`Kind::ShellRuntime`] crate.
 fn toolkit_free(relative: &str) -> bool {
-    TOOLKIT_FREE_CRATES
-        .iter()
-        .any(|name| relative.starts_with(&format!("crates/{name}/")))
+    kind_of(relative) == Some(Kind::ShellRuntime)
 }
 
 /// Every dependency a toolkit-free manifest names that is the UI toolkit, in any table and any
@@ -614,7 +563,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
             REMEDY_STALE,
         ));
     }
-    for name in TOOLKIT_FREE_CRATES {
+    for name in graph::names(|row| row.kind == Kind::ShellRuntime) {
         findings.extend(toolkit_dependencies(
             root,
             &format!("crates/{name}/Cargo.toml"),

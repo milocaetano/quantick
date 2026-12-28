@@ -11,6 +11,7 @@ use eframe::egui;
 use quantick_chart_interaction::frame_tail_plan::FrameTailStage;
 use quantick_control_wire::recovery::RecoveryResult;
 use quantick_engine::civil::TzOffset;
+use quantick_paper::account::ToastKind;
 use quantick_shell_runtime::frame_upkeep;
 use quantick_stores::config::AppConfig;
 use std::time::Instant;
@@ -135,6 +136,11 @@ pub(super) fn settle_active_paper_panel(
     now: Instant,
 ) {
     let active = tabs.active_id();
+    // Still what this pass painted: the notes below are for the next one.
+    if let Some((kind, words)) = toast.model_state.shown() {
+        let tab = tabs.runtime_mut(tabs.active_index());
+        tab.paper.toast_painted(kind, words);
+    }
     settle_paper_panels_where(tabs, toast, now, |id| id == active);
 }
 
@@ -145,8 +151,11 @@ pub(super) fn settle_paper_panels_where(
     include: impl Fn(u64) -> bool,
 ) {
     let (watched, background) = frame_upkeep::settle_paper(tabs, include);
-    for message in [background, watched].into_iter().flatten() {
-        crate::surfaces::toast::note(toast, message, now);
+    for notice in [background, watched].into_iter().flatten() {
+        match notice.kind {
+            ToastKind::PressAgain => crate::surfaces::toast::warn(toast, notice.words, now),
+            ToastKind::Note => crate::surfaces::toast::note(toast, notice.words, now),
+        }
     }
 }
 

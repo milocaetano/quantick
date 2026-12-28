@@ -6,7 +6,7 @@ use quantick_workspace::arrangement::{
     windows::{TransferTarget, WindowId},
 };
 
-fn viewport_input(
+pub(super) fn viewport_input(
     id: WindowId,
     scale: f32,
     origin: egui::Pos2,
@@ -765,7 +765,7 @@ fn market_windows_answer_left_clicks_after_a_held_range_loses_its_release() {
             position: WireU64::new(0),
         };
         if home {
-            quantick_control_handlers::home_tab::show_home(app.as_window()).unwrap();
+            quantick_control_handlers::home_tab::show_home(app.as_window());
         } else {
             app.operate_market_tabs(TabOperation::Attach(attach))
                 .unwrap();

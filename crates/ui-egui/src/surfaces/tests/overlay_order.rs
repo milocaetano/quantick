@@ -58,7 +58,7 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
     );
     let mut response = SurfaceResponse::default();
     let _ = ctx.test_pass(Default::default(), |ctx| {
-        response = registry.draw_slot(Slot::Toolbar, &mut ViewContext { ctx, ui: None }, &env);
+        response = registry.draw_slot_unscoped(Slot::Toolbar, &mut ViewContext { ctx, ui: None });
     });
     assert_eq!(response, SurfaceResponse::default());
     assert!(order(&registry, "hook").is_empty());
@@ -125,37 +125,6 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
         ],
         "dual-slot entry paints once"
     );
-}
-#[test]
-fn direct_ordinary_overlay_initializes_all_hooks_but_never_paints_leading_entries() {
-    let mut registry = registry();
-    let ctx = egui::Context::default();
-    let env = SurfaceEnv::quiet(Instant::now());
-    let _ = ctx.test_pass(Default::default(), |ctx| {
-        registry.draw_slot(Slot::Overlay, &mut ViewContext { ctx, ui: None }, &env);
-    });
-    assert_eq!(
-        order(&registry, "hook"),
-        vec![
-            "strategy_popup",
-            "first",
-            "toast",
-            "script_editor",
-            "second"
-        ]
-    );
-    assert_eq!(
-        order(&registry, "paint"),
-        vec!["toast", "script_editor", "second"]
-    );
-    assert_eq!(registry.first.model_state, 3);
-    assert_eq!(registry.first.view.painted, None);
-    registry.phase_trace.as_mut().unwrap().clear();
-    let _ = ctx.test_pass(Default::default(), |ctx| {
-        registry.draw_all(ctx, &env);
-    });
-    assert!(order(&registry, "hook").is_empty());
-    assert_eq!(registry.first.view.painted, Some(3));
 }
 #[test]
 fn ordinary_nonoverlay_keyboard_capture_is_retained_once() {

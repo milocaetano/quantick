@@ -99,15 +99,19 @@ where
             };
             (flow.tape_end_moves, window).hash(&mut view);
         }
+        let (first_shown, _) =
+            (self.shown_viewport()).visible_range(self.model.candles_px, self.slots());
         LiveFrame {
             centre,
             live: self.shows_live(),
             busy: self.hand.busy,
+            held: self.hand.held || self.hand_keeps,
             now: self.hand.now,
             height,
             view: view.finish(),
             bars: self.slots(),
-            oldest: self.closed_bar(0).map(|bar| bar.open_time),
+            oldest: self.slot_open_time(0),
+            room: first_shown == 0,
         }
     }
 }

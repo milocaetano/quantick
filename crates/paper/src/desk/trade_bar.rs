@@ -11,7 +11,8 @@ use super::Desk;
 use super::ticket::{ENTRY_FACE_MAX_CHARS, entry_face, entry_label};
 use crate::PaperAccount;
 use crate::account::REVERSE_WAITS;
-use crate::trading_lock::{LockRefusal, Verdict};
+use crate::order_gate::NO_ANSWER;
+use crate::trading_lock::{Answer, Reason};
 
 // The toolbar paints these widths; they live beside the faces that fit them.
 /// One TRADE button's own horizontal padding, in pixels.
@@ -41,6 +42,8 @@ pub const TRADE_REVERSE_WIDTH_PX: f32 =
 pub const W_TRADE: f32 =
     2.0 * TRADE_ENTRY_WIDTH_PX + TRADE_CLOSE_WIDTH_PX + TRADE_REVERSE_WIDTH_PX + 3.0 * TRADE_GAP_PX;
 
+/// Why the entries are off while the kill switch is on, whatever day it is.
+const KILL_SWITCH_ON: &str = "the kill switch is on - no entries until it is cleared";
 /// Why the entries are off before the simulator has seen a price.
 pub const NO_MARKET_YET: &str = "waiting for the first print - there is no market yet";
 
@@ -140,16 +143,17 @@ impl PositionActions {
 }
 
 /// The trading lock's rule as an entry button says it, refused or warned.
-fn rule_sentence(refusal: &LockRefusal) -> String {
-    format!("{} rule - {}", refusal.rule.name(), refusal.sentence)
+fn rule_sentence(refusal: &Reason) -> String {
+    format!("{} rule - {}", refusal.rule.name, refusal.sentence)
 }
 
 /// Why a press that opens a position - an entry, or Reverse - is refused
 /// now, if it is: the broker's block first, then no market, then the
-/// trading lock's rule (`standing`), then the risk lock in its own sentence.
+/// trading lock's rule (`standing`), then the kill switch, whose own rule ends
+/// with the day it tripped on, then the risk lock in its own sentence.
 fn opening_block(
     account: &PaperAccount,
-    standing: &Verdict,
+    standing: &Answer,
     locked: bool,
     sentence: impl FnOnce() -> String,
 ) -> Option<String> {
@@ -157,8 +161,14 @@ fn opening_block(
         Some(block.to_owned())
     } else if !account.ready() {
         Some(NO_MARKET_YET.to_owned())
-    } else if let Verdict::Refuse(refusal) = standing {
-        Some(format!("locked by your {}", rule_sentence(refusal)))
+    } else if let Answer::Refuse(refusal) = standing {
+        Some(if refusal.rule == NO_ANSWER {
+            refusal.sentence.clone()
+        } else {
+            format!("locked by your {}", rule_sentence(refusal))
+        })
+    } else if account.halted() {
+        Some(KILL_SWITCH_ON.to_owned())
     } else if locked {
         Some(format!("the risk lock is on - {}", sentence()))
     } else {
@@ -168,7 +178,7 @@ fn opening_block(
 
 /// Why Reverse alone is off now: [`REVERSE_WAITS`].
 fn reverse_waits(account: &PaperAccount) -> Option<&'static str> {
-    (account.venue().in_flight() > 0).then_some(REVERSE_WAITS)
+    account.reverse_waits().then_some(REVERSE_WAITS)
 }
 
 impl Desk {
@@ -200,9 +210,9 @@ impl Desk {
         let rule_locked = blocked.is_some()
             && account.entry_block().is_none()
             && account.ready()
-            && matches!(standing, Verdict::Refuse(_));
+            && matches!(standing, Answer::Refuse(_));
         let warning = match &standing {
-            Verdict::Warn(warning) => format!("lock warning - your {}\n", rule_sentence(warning)),
+            Answer::Warn(warning) => format!("lock warning - your {}\n", rule_sentence(warning)),
             _ => String::new(),
         };
         let position = account.venue().position();

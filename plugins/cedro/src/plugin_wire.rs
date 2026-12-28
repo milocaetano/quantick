@@ -310,6 +310,8 @@ struct BridgeState {
     quote_subs: BTreeSet<String>,
     tape_snapshot_done: BTreeSet<String>,
     pending_tape_backfill: BTreeMap<String, Vec<PluginTradeWire>>,
+    /// Prints skipped per symbol because their time could not be read.
+    untimed_prints: BTreeMap<String, u64>,
     fills: FillCoalescer,
     /// Per symbol, its book and the state beside it. Dirty books are
     /// published together at `book_flush_at`.
@@ -339,6 +341,7 @@ impl BridgeState {
             quote_subs: BTreeSet::new(),
             tape_snapshot_done: BTreeSet::new(),
             pending_tape_backfill: BTreeMap::new(),
+            untimed_prints: BTreeMap::new(),
             fills: FillCoalescer::default(),
             books: BTreeMap::new(),
             book_flush_at: None,
@@ -361,6 +364,16 @@ impl BridgeState {
             return date;
         }
         current_brt_civil_date()
+    }
+
+    /// Count a print skipped for its unreadable time, logged at 1, 2, 4, 8...
+    /// so a changed format cannot flood the log.
+    fn note_untimed_print(&mut self, raw: &RawTrade) {
+        let skipped = self.untimed_prints.entry(raw.symbol.clone()).or_default();
+        *skipped += 1;
+        if skipped.is_power_of_two() {
+            warn!(symbol = %raw.symbol, time = %raw.time, skipped = *skipped, "Cedro print skipped: its time cannot be read");
+        }
     }
 
     fn book_entry(&mut self, symbol: &str) -> &mut SymbolBook {
@@ -1026,7 +1039,10 @@ async fn handle_cedro_message(
 
         CedroMessage::TradeAdd(raw) => {
             let date = state.effective_session_date(&raw.symbol);
-            let wire = raw_trade_to_wire(&raw, date);
+            let Some(wire) = raw_trade_to_wire(&raw, date) else {
+                state.note_untimed_print(&raw);
+                return Ok(CedroLoopAction::Continue);
+            };
             if let Some(print) = state.fills.push(&raw.symbol, wire) {
                 route_print(raw.symbol, print, state, host_write).await?;
             }
@@ -1597,16 +1613,16 @@ async fn emit_book_output(
     send_host_msg(host_write, &msg).await
 }
 
-fn raw_trade_to_wire(raw: &RawTrade, session_date: CivilDate) -> PluginTradeWire {
-    let timestamp_ms = brt_date_time_to_utc_ms(session_date, &raw.time).unwrap_or_else(now_utc_ms);
-    PluginTradeWire {
-        timestamp_ms,
+/// `None` when the print's time cannot be read: the PC's is not the exchange's.
+fn raw_trade_to_wire(raw: &RawTrade, session_date: CivilDate) -> Option<PluginTradeWire> {
+    Some(PluginTradeWire {
+        timestamp_ms: brt_date_time_to_utc_ms(session_date, &raw.time)?,
         price: raw.price.normalize(),
         quantity: raw.qty.normalize(),
         side: raw.aggressor,
         trade_id: non_empty(&raw.trade_id),
         deal_count: Some(1),
-    }
+    })
 }
 
 fn raw_candle_to_wire(raw: &RawCandle, interval_ms: i64) -> Option<PluginCandleWire> {

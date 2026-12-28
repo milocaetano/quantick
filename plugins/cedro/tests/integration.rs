@@ -689,6 +689,35 @@ async fn a_reopened_plugin_backfills_the_journal_and_marks_the_closed_stretch() 
     assert_eq!(gap["to_ms"], 1_797_337_800_000_i64);
 }
 
+/// A print whose time cannot be read is skipped, in the snapshot and live,
+/// never stamped with this PC's clock.
+#[tokio::test]
+async fn a_print_with_an_unreadable_time_between_two_good_ones_is_skipped() {
+    let tape_dir = std::env::temp_dir().join(format!("cedro-untimed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tape_dir);
+    let seen = journaled_session(
+        &tape_dir,
+        "V:WINZ26:A:090001000:131800:120:45:10:1:0:A:0\r\n\
+         V:WINZ26:A:996099000:131805:120:45:10:2:0:A:0\r\n\
+         V:WINZ26:A:090002000:131810:120:45:10:3:0:A:0\r\n",
+        "V:WINZ26:A:xx:131815:85:120:5:4:0:V:0\r\n\
+         V:WINZ26:A:090005500:131820:85:120:5:5:0:V:0\r\n",
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&tape_dir);
+
+    let ids: Vec<_> = seen
+        .iter()
+        .flat_map(|msg| match msg["type"].as_str() {
+            Some("tape_backfill") => msg["trades"].as_array().unwrap().clone(),
+            Some("trade") => vec![msg["trade"].clone()],
+            _ => Vec::new(),
+        })
+        .map(|print| print["trade_id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(ids, ["1", "3", "5"]);
+}
+
 #[tokio::test]
 async fn a_cedro_reconnect_resends_only_what_the_host_does_not_hold() {
     let tape_dir = std::env::temp_dir().join(format!("cedro-resend-{}", std::process::id()));

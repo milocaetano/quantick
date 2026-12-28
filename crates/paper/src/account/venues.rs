@@ -22,6 +22,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
+use super::reducing::Reducing;
 use crate::route::{AccountKey, READING_BLOCK, Route, UNREAD_BLOCK, UNREAD_ENTRY_BLOCK};
 use quantick_engine::civil::sanitize_symbol;
 
@@ -42,6 +43,8 @@ pub(crate) struct Venues {
     /// entry pressed here meanwhile is refused aloud and calls it back at once.
     reading: bool,
     exit_asked: bool,
+    /// The simulator's orders that went because they only reduced.
+    reducing: Reducing,
 }
 
 /// An attached broker venue and whether orders are routed to it. Parked, it
@@ -69,6 +72,8 @@ pub(crate) struct Guarded {
     /// What the route must hear about the link and the account, from whichever
     /// call drained it, until [`PaperAccount::poll_broker`] hands it over.
     for_route: Vec<VenueNotice>,
+    /// Its orders that went because they only reduced.
+    reducing: Reducing,
 }
 
 /// Notices kept for the route at most; the route reads them every frame.
@@ -104,7 +109,7 @@ impl Guarded {
         };
         self.doubt |= events.iter().any(lost);
         self.kind = (self.venue.account())
-            .map(|facts| Route::of_mode(facts.trade_mode))
+            .map(|facts| crate::route::of_mode(facts.trade_mode))
             .or(self.kind);
         if let Some(facts) = self.venue.account().filter(|_| !self.venue.is_idle()) {
             self.exposed.insert(AccountKey::of(facts));
@@ -163,11 +168,12 @@ impl Venues {
             unread: false,
             reading: false,
             exit_asked: false,
+            reducing: Reducing::default(),
         }
     }
 
     /// Why the chart stands by for a broker route armed elsewhere, if it does.
-    fn standing_by(&self) -> Option<&'static str> {
+    pub(super) fn standing_by(&self) -> Option<&'static str> {
         self.standby.filter(|_| !self.broker_shown())
     }
 
@@ -215,6 +221,45 @@ impl Venues {
         }
     }
 
+    /// An exit as a hand presses it, on the venue shown: `ask` the broker, or
+    /// `act` on the simulator, which loses no answer.
+    pub(super) fn exit_by_hand(
+        &mut self,
+        act: impl FnOnce(&mut dyn TradingVenue) -> Vec<VenueEvent>,
+        ask: impl FnOnce(&mut dyn BrokerVenue) -> Vec<VenueEvent>,
+    ) -> Vec<VenueEvent> {
+        if let Some(why) = self.waits() {
+            return standby_refusal(why);
+        }
+        let shown = self.broker_shown();
+        let Some(broker) = self.broker.as_mut().filter(|_| shown) else {
+            return act(self.sim.as_mut());
+        };
+        if let Some(refused) = broker.refused() {
+            return refused;
+        }
+        let events = ask(broker.venue.as_mut());
+        broker.keep(events)
+    }
+
+    /// The order that turns the position, as a hand presses it: held as any
+    /// entry ([`Self::submit`]).
+    pub(super) fn reverse_by_hand(
+        &mut self,
+        intent: OrderIntent,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent> {
+        if let Some(why) = self.standing_by() {
+            return standby_refusal(why);
+        }
+        let shown = self.broker_shown();
+        match self.broker.as_mut().filter(|_| shown) {
+            Some(broker) => broker.enter(|venue| venue.reverse_by_hand(intent, beside, warning)),
+            None => self.sim.submit(intent),
+        }
+    }
+
     /// Carry out `command`; an entry is held as [`Self::submit`] holds it, the
     /// rest as [`Self::act`] does.
     pub(crate) fn dispatch(&mut self, command: Command) -> Vec<VenueEvent> {
@@ -259,13 +304,28 @@ impl Venues {
         self.sim.as_mut()
     }
 
-    /// Latch (`on`) or clear the simulator and the broker venue, routed or
-    /// parked; only the shown venue's answer comes back.
-    fn kill(&mut self, on: bool) -> Vec<VenueEvent> {
-        let flip = |venue: &mut dyn TradingVenue| if on { venue.halt() } else { venue.resume() };
+    /// The orders of the venue shown that went because they only reduced.
+    pub(super) fn reducing(&self) -> &Reducing {
+        match self.broker.as_ref().filter(|_| self.broker_shown()) {
+            Some(broker) => &broker.reducing,
+            None => &self.reducing,
+        }
+    }
+
+    pub(super) fn reducing_mut(&mut self) -> &mut Reducing {
         let shown = self.broker_shown();
-        let sim = flip(self.sim.as_mut());
-        let broker = self.broker.as_mut().map(|broker| flip(broker));
+        match self.broker.as_mut().filter(|_| shown) {
+            Some(broker) => &mut broker.reducing,
+            None => &mut self.reducing,
+        }
+    }
+
+    /// Latch the simulator and the broker venue, routed or parked; only the
+    /// shown venue's answer comes back.
+    fn kill(&mut self) -> Vec<VenueEvent> {
+        let shown = self.broker_shown();
+        let sim = self.sim.halt();
+        let broker = self.broker.as_mut().map(TradingVenue::halt);
         broker.filter(|_| shown).unwrap_or(sim)
     }
 
@@ -287,8 +347,12 @@ impl Deref for Venues {
     }
 }
 
-impl TradingVenue for Guarded {
-    fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+impl Guarded {
+    /// Send an entry with `send`, unless the route holds entries.
+    fn enter(
+        &mut self,
+        send: impl FnOnce(&mut dyn BrokerVenue) -> Vec<VenueEvent>,
+    ) -> Vec<VenueEvent> {
         if let Some(refused) = self.refused() {
             return refused;
         }
@@ -300,8 +364,14 @@ impl TradingVenue for Guarded {
         if self.entries_wait {
             return standby_refusal(UNREAD_ENTRY_BLOCK);
         }
-        let events = self.venue.submit(intent);
+        let events = send(self.venue.as_mut());
         self.keep(events)
+    }
+}
+
+impl TradingVenue for Guarded {
+    fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        self.enter(|venue| venue.submit(intent))
     }
 
     fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
@@ -397,6 +467,10 @@ impl TradingVenue for Guarded {
         self.venue.in_flight()
     }
 
+    fn closing(&self) -> Decimal {
+        self.venue.closing()
+    }
+
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {
         self.venue.in_flight_entries(out);
     }
@@ -427,7 +501,7 @@ impl PaperAccount {
         };
         self.venue.broker = Some(Guarded {
             reads: venue.state_reads(),
-            kind: (venue.account()).map(|facts| Route::of_mode(facts.trade_mode)),
+            kind: (venue.account()).map(|facts| crate::route::of_mode(facts.trade_mode)),
             venue,
             routed: true,
             held: false,
@@ -436,6 +510,7 @@ impl PaperAccount {
             doubt: false,
             let_go: false,
             for_route: Vec::new(),
+            reducing: Reducing::default(),
         });
         self.recount_lock_close();
         self.handle_events(events);
@@ -451,13 +526,30 @@ impl PaperAccount {
         let _ = self.told_lock();
     }
 
-    /// Latch (`on`) or clear the kill switch on every venue this account
-    /// holds. Answers whether a venue refused it (a broker's clear, link down).
-    pub fn halt_all(&mut self, on: bool) -> bool {
-        let events = self.venue.kill(on);
-        let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+    /// Latch the kill switch on every venue this account holds.
+    pub fn halt_all(&mut self) {
+        let events = self.venue.kill();
         self.handle_events(events);
+    }
+
+    /// Ask the broker venue, if it is here, to clear its kill switch. Answers
+    /// whether it refused (its link is down). The simulator stays latched.
+    pub(crate) fn clear_broker_halt(&mut self) -> bool {
+        let shown = self.venue.broker_shown();
+        let events = (self.venue.broker.as_mut()).map_or_else(Vec::new, TradingVenue::resume);
+        let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+        if shown {
+            self.handle_events(events);
+        }
         refused
+    }
+
+    /// Clear the simulator's kill switch alone.
+    pub(crate) fn clear_sim_halt(&mut self) {
+        let events = self.venue.sim.resume();
+        if !self.venue.broker_shown() {
+            self.handle_events(events);
+        }
     }
 
     /// Latch the simulator alone: on a broker, a halt is a press.
@@ -472,6 +564,11 @@ impl PaperAccount {
     #[must_use]
     pub fn sim_halted(&self) -> bool {
         self.venue.sim.halted()
+    }
+
+    /// Whether the simulator has nothing open, shown or not.
+    pub(crate) fn sim_idle(&self) -> bool {
+        self.venue.sim.is_idle()
     }
 
     /// Whether the kill switch is latched on the venue orders go to.
@@ -757,7 +854,7 @@ impl PaperAccount {
             return Route::Sim;
         }
         (self.broker().and_then(BrokerVenue::account))
-            .map(|facts| Route::of_mode(facts.trade_mode))
+            .map(|facts| crate::route::of_mode(facts.trade_mode))
             .or(self.venue.broker.as_ref().and_then(|broker| broker.kind))
             .unwrap_or(Route::Real)
     }
@@ -814,14 +911,15 @@ impl PaperAccount {
         ))
     }
 
-    /// The position's words on the chart: its chip, and the average entry
-    /// when it stands between two ticks of the axis (`SIM LONG 2 @ 167612.5`).
+    /// The position's words on the chart: its chip, and the average entry when
+    /// the axis does not write it: it stands between two ticks
+    /// (`SIM LONG 2 @ 167612.5`), or the axis writes no prices (not `on_axis`).
     #[must_use]
-    pub fn position_tag(&self) -> Option<String> {
+    pub fn position_tag(&self, on_axis: bool) -> Option<String> {
         let chip = self.position_chip()?;
         let price = self.venue().position()?.avg_price;
         let average = self.prices().average(price);
-        Some(if average == self.prices().axis(price) {
+        Some(if on_axis && average == self.prices().axis(price) {
             chip
         } else {
             format!("{chip} @ {average}")
@@ -850,6 +948,7 @@ impl PaperAccount {
     /// Hand the attached broker the time before waiting prints drain: one of
     /// them may order a flatten, which must not leave already expired.
     pub fn tell_broker_time(&mut self, now_ms: i64) {
+        self.asked.now_ms = now_ms;
         if let Some(guarded) = self.venue.broker.as_mut() {
             guarded.venue.clock(now_ms);
         }
@@ -868,6 +967,7 @@ impl PaperAccount {
         let mut events = broker.poll();
         events.extend(broker.tick(now_ms));
         notices.extend(notices_of(&events));
+        self.asked.tick(now_ms, &notices);
         guarded.note_open(&events);
         guarded.note_read();
         if route.is_broker() {
@@ -878,6 +978,7 @@ impl PaperAccount {
             for event in events {
                 super::broker_log::log_broker_event(&event, "parked", &self.symbol);
                 self.note_broker(&event);
+                self.note_reduction(&event);
                 if let VenueEvent::Notice(notice) = &event {
                     self.note_unsent_exit(notice, route);
                 }
@@ -893,6 +994,7 @@ impl PaperAccount {
             }
         }
         self.watch_lock();
+        self.watch_reductions();
         self.check_lock_close(now_ms);
         notices
     }
@@ -925,6 +1027,7 @@ impl PaperAccount {
     /// Stamp the simulator's orders placed from now on, and the positions and
     /// round trips they open, with `origin`; a broker records none.
     pub fn set_origin(&mut self, origin: TradeOrigin) {
+        self.asked.hand = origin.clone();
         self.venue.sim.set_origin(origin);
     }
 
@@ -1001,9 +1104,9 @@ impl PaperAccount {
             return;
         };
         let facts = self.broker().and_then(BrokerVenue::account);
-        let route = facts.map_or(Route::Real, |f| Route::of_mode(f.trade_mode));
+        let route = facts.map_or(Route::Real, |f| crate::route::of_mode(f.trade_mode));
         let stamp = self.broker().and_then(TradingVenue::mark_timestamp_ms);
-        if let (Some(points), Some(lock)) = (pnl_points, self.trading_lock()) {
+        if let (Some(points), Some(lock)) = (pnl_points, self.lock_on(route)) {
             let asset = self.lock_at().asset;
             lock.record_unattributed(crate::trading_lock::RouteAsset { route, asset }, *points);
         }

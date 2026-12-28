@@ -9,8 +9,12 @@
 use std::path::PathBuf;
 
 use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::geometry::PriceScale;
+use quantick_chart::price_tag::{CLOSED_GRAB_PX, CLOSED_GUTTER_PX};
 use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
+use quantick_paper::desk::geometry::{TAG_GAP_PX, bracket_handle_rect};
+use quantick_paper::desk::{OpenTag, PaperDrag, TagKey};
 use quantick_paper::route::UNREAD_BLOCK;
 use quantick_paper::{PaperAccount, fake_broker};
 use quantick_strategy::runner::StrategyPort;
@@ -33,11 +37,11 @@ fn print(agg_id: u64, price: i64) -> Trade {
     }
 }
 
-/// A closed axis takes its price tags' width off the band's right, whether the
-/// candles or the whole plot hold it; candles ending short of them, an open axis
-/// and no scale at all change nothing.
+/// A tag ends flush at the band a closed axis is scaled from, whether the candles
+/// or the whole plot hold it; candles ending short of it, an open axis and no
+/// scale at all change nothing.
 #[test]
-fn a_closed_axis_keeps_the_order_tags_clear_of_its_price_tags() {
+fn a_closed_axis_takes_the_order_tags_up_to_its_grab_band() {
     let across = |right: f32| FlowRect {
         left: 0.0,
         top: 0.0,
@@ -48,8 +52,8 @@ fn a_closed_axis_keeps_the_order_tags_clear_of_its_price_tags() {
     let open = view.scale((90.0, 110.0), 0.0, 400.0);
     assert!(view.set_axis_open(false));
     let closed = view.scale((90.0, 110.0), 0.0, 400.0);
-    let clear = 800.0 - closed.inside_tags().expect("a closed axis's tags");
-    assert!((500.0..800.0).contains(&clear), "{clear}");
+    // What stays between a tag and the end of its band.
+    let clear = 800.0 - (CLOSED_GRAB_PX - CLOSED_GUTTER_PX) + TAG_GAP_PX;
     let plot = across(800.0);
     for (candles, scale, band) in [
         (800.0, Some(&open), 800.0),
@@ -63,6 +67,57 @@ fn a_closed_axis_keeps_the_order_tags_clear_of_its_price_tags() {
         let found = order_tag_band(across(candles), plot, scale);
         assert_eq!(found, across(band), "candles end at {candles}");
     }
+}
+
+/// On a closed axis the pointer's price tag would cover an order label's price and
+/// cancel mark, so it stands aside over the line and while the line is held.
+#[test]
+fn an_order_label_keeps_the_pointers_price_off_a_closed_axis() {
+    let mut paper = flat();
+    paper.seed(&print(0, 100));
+    let limit = quantick_trading::OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(95));
+    let events = paper.account.venue_mut().submit(limit);
+    paper.account.handle_events(events);
+    let mut view = PriceView::new();
+    let open = view.scale((90.0, 110.0), 0.0, 400.0);
+    assert!(view.set_axis_open(false));
+    let closed = view.scale((90.0, 110.0), 0.0, 400.0);
+    let tags = FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right: 796.0,
+        bottom: 400.0,
+    };
+    let row = closed.y(95.0);
+    let takes = |paper: &TabPaper, at: [f32; 2], scale: &PriceScale| {
+        paper.label_takes_pointer_price(at, tags, scale)
+    };
+    let id = paper.working_orders()[0].id;
+    let over = [780.0, row];
+    assert!(!takes(&paper, over, &closed), "no label is open");
+    paper.desk.gesture.open_tags = vec![OpenTag {
+        key: TagKey::Order(id),
+        cancel: true,
+    }];
+    assert!(takes(&paper, over, &closed), "over its open label");
+    assert!(!takes(&paper, over, &open), "an open axis has its column");
+    paper.desk.gesture.open_tags.clear();
+    paper.desk.gesture.drag = PaperDrag::Order(id);
+    let away = [780.0, row - 60.0];
+    assert!(takes(&paper, away, &closed), "while it is dragged");
+    paper.desk.gesture.drag = PaperDrag::None;
+
+    paper.market(Side::Buy);
+    paper.on_trade(&print(1, 100));
+    let entry = closed.y(100.0);
+    assert!(takes(&paper, [780.0, entry], &closed), "a position's label");
+    assert!(
+        !takes(&paper, [900.0, entry], &closed),
+        "none over the tape"
+    );
+    let handle = bracket_handle_rect(tags.right, entry, false).center();
+    let handle = [handle.x, handle.y];
+    assert!(takes(&paper, handle, &closed), "over a handle's word");
 }
 
 /// C4: a reversal is one market order for twice the size — the long closes

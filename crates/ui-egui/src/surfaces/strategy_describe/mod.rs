@@ -5,6 +5,8 @@ use quantick_ui_model::strategy_describe::{
 };
 mod preview;
 
+const ID: &str = "strategy_describe";
+
 #[derive(Default)]
 pub(crate) struct View {
     pub(crate) worker: quantick_shell_runtime::strategy_describe::Worker,
@@ -52,16 +54,30 @@ impl super::View<Model> for View {
         };
         if ctx.viewport_id() != self.viewport
             || self.hidden == Some(state.status.revision)
-            || !ctx.memory(|memory| memory.has_focus(egui::Id::unique(self.id()).with(field)))
+            || !ctx.memory(|memory| memory.has_focus(egui::Id::unique(ID).with(field)))
         {
             return;
         }
         self.keys = Some(crate::widgets::hold_keys(ctx));
     }
-    fn id(&self) -> &'static str {
-        "strategy_describe"
+    fn paint_updated(
+        &mut self,
+        session: &mut quantick_ui_model::UpdateSession<'_, Model>,
+        target: &mut ViewContext<'_>,
+        env: Option<&SurfaceEnv<'_>>,
+    ) {
+        if let Some(intent) = self.paint_window(session.state(), target, env) {
+            session.update(intent);
+        }
     }
-    fn paint(
+    #[cfg(any(feature = "harness", test))]
+    fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
+        let asked = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE");
+        self.send((asked.as_deref() == Some("1")).then_some(Command::Open))
+    }
+}
+impl View {
+    fn paint_window(
         &mut self,
         state: &State,
         target: &mut ViewContext<'_>,
@@ -89,7 +105,7 @@ impl super::View<Model> for View {
             crate::widgets::release_keys(ctx, held);
         }
         egui::Window::new("Describe a strategy")
-            .id(egui::Id::unique(self.id()))
+            .id(egui::Id::unique(ID))
             .open(&mut open)
             .order(egui::Order::Foreground)
             .default_size(crate::popup::window_size(ctx, egui::vec2(460.0, 420.0)))
@@ -212,11 +228,6 @@ impl super::View<Model> for View {
         }
         self.send(sent)
     }
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        let asked = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE");
-        self.send((asked.as_deref() == Some("1")).then_some(Command::Open))
-    }
 }
 /// A command the window sent, as the trader's `strategy.describe.*` call.
 pub(crate) fn effects(effect: Effects) -> SurfaceResponse {
@@ -226,5 +237,9 @@ pub(crate) fn effects(effect: Effects) -> SurfaceResponse {
     };
     SurfaceResponse { model_effects }
 }
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_DESCRIBE"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: Opens the strategy conversation through the same gated intent as Panels when the
+    /// configured provider is available.
+    "QUANTICK_STRATEGY_DESCRIBE"
+];

@@ -2,7 +2,7 @@
 // lock's refusal, the symbol switch, and the journal golden - the money
 // path's byte-for-byte record, moved here from `app` with the account.
 
-use quantick_trading::{Currency, InstrumentMoney, Money, MoneySource, TradeOrigin};
+use quantick_trading::{CloseAmount, Currency, InstrumentMoney, Money, MoneySource, TradeOrigin};
 
 use super::*;
 use crate::report::HistoryRow;

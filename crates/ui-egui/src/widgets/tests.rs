@@ -1,5 +1,5 @@
 use super::*;
-use crate::event_test_support::{key_press, pointer_button};
+use crate::event_test_support::{key_press, key_press_with, pointer_button};
 use crate::paint_test_support::painted_text;
 use crate::panel_test_support::TestPass as _;
 
@@ -160,7 +160,7 @@ fn icon_geometries_match_the_model() {
 #[test]
 fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     let ctx = egui::Context::default();
-    let mut prompt = quantick_session::prompt::Prompt {
+    let prompt = quantick_session::prompt::Prompt {
         id: "close".to_owned(),
         title: "Close WINZ26".to_owned(),
         body: "This tab changed its layout since Scalp was last saved (RSI, CVD, 3 drawings)."
@@ -228,10 +228,17 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         egui::Id::unique("close"),
         "and the prompt stays on top"
     );
-    prompt.enter = None;
-    let mut input = egui::RawInput::default();
-    input.events.push(key_press(egui::Key::Enter));
-    let _ = ctx.test_pass(input, |ctx| assert_eq!(ask(ctx, &prompt), None));
+    let back = key_press_with(egui::Key::Tab, egui::Modifiers::SHIFT);
+    let [enter, escape] = [egui::Key::Enter, egui::Key::Escape].map(key_press);
+    let keys = [&back, &enter, &back, &escape, &enter].into_iter();
+    for (key, answer) in keys.zip([None, Some(1), None, Some(0), Some(2)]) {
+        let mut input = egui::RawInput::default();
+        input.events.push(key.clone());
+        let _ = ctx.test_pass(input, |ctx| {
+            crate::question_keys::hold(ctx, true);
+            assert_eq!(ask(ctx, &prompt), answer);
+        });
+    }
 }
 
 /// egui 0.38's `lost_focus` holds for two passes; [`lost_focus`] reports the

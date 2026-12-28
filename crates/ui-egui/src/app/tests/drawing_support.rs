@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TIME;
 
 /// The window's drawing chrome, borrowed to change it.
 pub(super) fn edit_chrome(app: &mut QuantickApp) -> crate::surfaces::drawing_chrome::Chrome<'_> {
@@ -111,13 +112,11 @@ pub(super) fn split_with_a_shared_line(
         .expect("two frames is enough for the deferred layout to build it");
     pane.spec
         .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Time.label(),
-            ),
+            quantick_engine::bar_selection::SelectionCommand::Select(TIME.id),
             quantick_engine::bar_selection::BarInputAvailability::ALL,
         )
         .unwrap();
-    pane.spec.retain(crate::state::BarSpec::Time(1_000));
+    pane.spec.retain(TIME.of(1_000));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
     run_frame(&mut app, ctx);

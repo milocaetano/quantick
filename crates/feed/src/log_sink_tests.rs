@@ -1,15 +1,37 @@
 use super::*;
 use std::sync::Mutex;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Sender, channel};
 
-/// A sink that blocks until told to go on, then records what it got.
+/// A sink that says it holds a write, blocks until told to go on, then
+/// records what it got.
 struct Gate {
+    held: Sender<()>,
     open: Receiver<()>,
     got: Arc<Mutex<Vec<u8>>>,
 }
 
+/// A log sink whose writer already holds `line 0` at a closed [`Gate`], so
+/// exactly `capacity` more lines fit; the gate's opener; and what it wrote.
+fn stuck(capacity: usize) -> (LogSink, Sender<()>, Arc<Mutex<Vec<u8>>>) {
+    let (held, holds) = channel();
+    let (opener, open) = channel();
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let gate = Gate {
+        held,
+        open,
+        got: Arc::clone(&got),
+    };
+    let sink = LogSink::spawn(gate, capacity);
+    line(&sink, "line 0\n");
+    holds
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the writer takes line 0");
+    (sink, opener, got)
+}
+
 impl Write for Gate {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = self.held.send(());
         let _ = self.open.recv();
         self.got.lock().unwrap().extend_from_slice(buf);
         Ok(buf.len())
@@ -55,22 +77,14 @@ fn dropped_in(text: &str) -> usize {
 
 #[test]
 fn a_stuck_sink_never_holds_the_caller_and_the_gap_is_announced_where_it_is() {
-    let (open, gate) = channel();
-    let got = Arc::new(Mutex::new(Vec::new()));
-    let sink = LogSink::spawn(
-        Gate {
-            open: gate,
-            got: Arc::clone(&got),
-        },
-        2,
-    );
+    let (sink, open, got) = stuck(2);
     let started = Instant::now();
-    for n in 0..10 {
+    for n in 1..10 {
         line(&sink, &format!("line {n}\n"));
     }
     assert!(
         started.elapsed() < Duration::from_millis(500),
-        "ten lines into a sink that writes nothing must not wait on it"
+        "nine lines into a sink that writes nothing must not wait on it"
     );
     // Every write the gate lets through costs one token.
     for _ in 0..256 {
@@ -107,16 +121,8 @@ fn a_stuck_sink_never_holds_the_caller_and_the_gap_is_announced_where_it_is() {
 
 #[test]
 fn a_gap_no_later_line_carries_is_announced_on_drain() {
-    let (open, gate) = channel();
-    let got = Arc::new(Mutex::new(Vec::new()));
-    let sink = LogSink::spawn(
-        Gate {
-            open: gate,
-            got: Arc::clone(&got),
-        },
-        1,
-    );
-    for n in 0..5 {
+    let (sink, open, got) = stuck(1);
+    for n in 1..5 {
         line(&sink, &format!("line {n}\n"));
     }
     for _ in 0..256 {
@@ -169,4 +175,24 @@ fn lines_keep_their_order_and_drain_waits_for_them() {
     assert!(sink.drain(Duration::from_secs(5)));
     let expected: String = (0..50).map(|n| format!("{n}\n")).collect();
     assert_eq!(text(&got), expected);
+}
+
+#[test]
+fn a_line_in_the_file_loses_its_terminal_codes_and_no_text() {
+    for (console, file) in [
+        ("plain [m] text\n", "plain [m] text\n"),
+        (
+            "\u{1b}[2m12:00\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m up\n",
+            "12:00  INFO up\n",
+        ),
+        (
+            "bridge \u{1b}[2Jcleared\u{1b}[K more\n",
+            "bridge cleared more\n",
+        ),
+        ("cut \u{1b}[31\n", "cut \n"),
+        ("lone \u{1b}escape\u{1b}", "lone escape"),
+    ] {
+        let plain = without_colours(console.as_bytes());
+        assert_eq!(String::from_utf8(plain).unwrap(), file, "{console:?}");
+    }
 }

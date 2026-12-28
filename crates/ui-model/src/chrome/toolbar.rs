@@ -116,7 +116,21 @@ impl ToolbarAction {
             Self::ToggleDock => window(WindowAct::ToggleDock),
             Self::OpenIndicatorSettings(slot) => window(WindowAct::OpenIndicatorSettings(slot)),
             Self::OpenDiscipline => window(WindowAct::Open(windows::DISCIPLINE)),
-            _ => None,
+            // Popovers and menus: the window's own state, toggled as the toolbar draws.
+            Self::ToggleWindowMenu
+            | Self::ToggleLayoutPopover
+            | Self::ToggleAddMenu
+            | Self::ToggleWorkspaceMenu => None,
+            // Run by the capsule, through `workspace_command`.
+            Self::SaveWorkspace | Self::RevertWorkspace | Self::UndoRevertWorkspace => None,
+            // Need the active tab or the desk: the window's `apply_toolbar_action`.
+            Self::DealRecording(_)
+            | Self::ShowAsTrades
+            | Self::OpenAccountList
+            | Self::AddNative(_)
+            | Self::ToggleIndicatorHidden(_)
+            | Self::RemoveIndicator(_)
+            | Self::AddScriptIndicator(_) => None,
         }
     }
 
@@ -253,7 +267,8 @@ pub struct Snapshot {
     pub capabilities: FeedCapabilities,
     pub dock_visible: bool,
     pub paper: quantick_paper::desk::TradeBar,
-    /// The trading lock's day signal and card; `None` hides them.
+    /// The trading lock's day signal and card, or the kill switch over them;
+    /// `None` hides them.
     pub discipline: Option<crate::discipline::DayView>,
 }
 #[derive(Default)]
@@ -264,12 +279,8 @@ pub enum Intent {
     Refresh(Box<Snapshot>),
     Actions(Vec<Action>),
 }
-#[derive(Debug, PartialEq)]
-pub enum Effect {
-    Action(Action),
-}
 #[derive(Debug, Default, PartialEq)]
-pub struct Effects(pub Vec<Effect>);
+pub struct Effects(pub Vec<Action>);
 pub struct Model;
 impl crate::Model for Model {
     type State = State;
@@ -290,12 +301,7 @@ impl crate::Model for Model {
                 Effects(
                     actions
                         .into_iter()
-                        .filter_map(|action| {
-                            if !snapshot.available(action) {
-                                return None;
-                            }
-                            Some(Effect::Action(action))
-                        })
+                        .filter(|action| snapshot.available(*action))
                         .collect(),
                 )
             }
@@ -314,7 +320,9 @@ impl Snapshot {
             Action::PaperReverse => self.paper.blocked.is_none() && self.paper.close.is_some(),
             Action::PaperClose => self.paper.close.is_some(),
             Action::OpenAccountList => self.paper.notice.is_some(),
-            Action::OpenDiscipline => self.discipline.is_some(),
+            Action::OpenDiscipline => {
+                (self.discipline.as_ref()).is_some_and(|day| day.card.is_some())
+            }
             _ => true,
         }
     }

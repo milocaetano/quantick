@@ -23,7 +23,7 @@ use quantick_chart::state::{BarConfiguration, ChartState, SpecSelector};
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::Model;
 use quantick_chart_interaction::pane_history::PrefixInstallEffect;
-use quantick_chart_interaction::viewport::Viewport;
+use quantick_chart_interaction::viewport::{FLOW_OPENING_PX_PER_BAR, Viewport};
 use quantick_drawings::gesture::{
     Band, DrawingProjection, PaneGestures, PaneMarksMut, SharedMarksMut, band_of,
 };
@@ -201,10 +201,13 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         layers: LayerState,
     ) -> Self {
         let price_view = PriceView::for_pane(orderflow.is_some());
-        let model = Model {
+        let mut model = Model {
             selection: drawings.selection_handle(),
             ..Default::default()
         };
+        if orderflow.is_some() {
+            model.viewport.open_at_px_per_bar(FLOW_OPENING_PX_PER_BAR);
+        }
         Self {
             id,
             series: PaneSeries::new(ChartState::new(spec)),

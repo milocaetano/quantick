@@ -93,6 +93,10 @@ crate::define_capability! {
     ],
 }
 
+// Do not copy this call for a new per-pane on/off setting: add a row to
+// `PANE_SETTINGS`, and to `SETTABLE_SETTINGS` so agents can set it, in
+// `crates/stores/src/pane_setting.rs`. `chart.pane_menu.invoke` sets it with
+// `set_pane_switch`; `chart.summary` reports it in `panes[].settings`.
 crate::define_capability! {
     call;
     pub const PRICE_AXIS_OPEN_CAPABILITY_ID: &str = "chart.price_axis.open.set";
