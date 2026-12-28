@@ -172,7 +172,7 @@ fn refused(refusal: StoreError) -> ControlError {
         StoreError::Invalid(_) | StoreError::NotFound(_) => invalid(refusal),
         _ => ControlError {
             retryable: !matches!(refusal, StoreError::Refused(_)),
-            ..write_failed("plugin_text_not_kept", refusal.to_string())
+            ..write_failed("plugin_texts_unavailable", refusal.to_string())
         },
     }
 }
