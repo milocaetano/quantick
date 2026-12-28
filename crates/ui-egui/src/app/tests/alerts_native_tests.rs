@@ -242,6 +242,11 @@ fn alert_target_binding_end_to_end() {
         app.active_tab().drawing_pane().drawings.selected(),
         Some(mirror_index)
     );
+    // Deleting the mark takes its alert once no chart holds it.
+    assert_eq!(app.drawing_pane_mut().drawings.delete_all(), 1);
+    h.run_steps(2);
+    let views = h.state().runtime.alerts.core.book.views().unwrap();
+    assert!(views.is_empty(), "{views:?}");
 }
 
 /// Native C11 found the selected drawing's context bar painted over the open
