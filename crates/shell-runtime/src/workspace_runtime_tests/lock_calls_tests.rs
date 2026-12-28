@@ -66,13 +66,13 @@ impl TabDirectory for Host {
 impl ScriptStrategyHost for Host {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
         let tab = self.desk.runtime.tabs.runtime_mut(index);
-        let strategies = &mut tab.core.market.strategies;
-        let runtime = Some(crate::scripts::script_runtime());
+        let pane = &tab.flow_pane;
+        let panes = [(pane.id, pane.series_read(), &pane.drawings)];
         Some(ScriptTab::lend(
-            strategies,
+            &mut tab.core.market.strategies,
             Some(&self.library),
-            runtime,
-            [],
+            Some(crate::scripts::script_runtime()),
+            panes,
         ))
     }
 }

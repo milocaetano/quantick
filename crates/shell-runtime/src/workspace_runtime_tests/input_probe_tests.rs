@@ -629,6 +629,7 @@ fn a_live_chart_and_a_recording_keep_their_own_values() {
 }
 
 #[test]
+#[allow(clippy::explicit_counter_loop)]
 fn a_watched_lock_answers_each_chart_and_null_takes_a_value_back() {
     let _healthy = super::lock_count_tests::healthy();
     let mut p = Probe::new("probe-watched");
