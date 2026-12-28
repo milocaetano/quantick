@@ -221,3 +221,69 @@ fn rules_saved_but_refused_by_the_disk_are_said_once_the_window_closed_and_writt
     assert_eq!(load_rules(&rules).max_size.contracts, 7.into());
     assert!(!says(&mut app, &ctx, "not saved to disk"), "gone");
 }
+
+/// The strip at the top of the chart, once it is painted.
+fn strip(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2) -> Option<egui::Rect> {
+    for _ in 0..3 {
+        run_frame_at(app, ctx, size);
+    }
+    area(ctx, "lock_strip")
+}
+
+fn area(ctx: &egui::Context, id: &str) -> Option<egui::Rect> {
+    let id = egui::Id::unique(id);
+    ctx.memory(|memory| {
+        let layer = egui::LayerId::new(egui::Order::Middle, id);
+        (memory.areas().is_visible(&layer)).then(|| memory.area_rect(id))?
+    })
+}
+
+fn say(app: &mut QuantickApp) {
+    let message = quantick_paper::plugin_api::notices::Message {
+        from: "lock script",
+        text: "Mini index risk: Risk too high: 420 points to the low of five bars".to_owned(),
+        level: quantick_paper::plugin_api::notices::Level::Block,
+    };
+    app.active_tab_mut()
+        .paper
+        .say_on_strip(message, Instant::now());
+}
+
+#[test]
+fn a_lock_scripts_message_is_on_its_own_chart_below_buy_and_sell_in_a_wide_and_a_narrow_window() {
+    for size in [TEST_WINDOW, MIN_WINDOW] {
+        let (app, _commands) = app_with_history(4);
+        let mut h = app_harness(app, TEST_WINDOW);
+        let _second = open_second_tab_on(&mut h, "ETHUSDT");
+        let mut app = h.into_state();
+        let ctx = egui::Context::default();
+        assert_eq!(strip(&mut app, &ctx, size), None, "nothing said");
+        say(&mut app);
+        let shown = strip(&mut app, &ctx, size).expect("painted");
+        let pane = app.active_tab().focused_pane().frame.chart_area;
+        let top = pane.expect("a chart").top;
+        assert!(shown.top() >= top && shown.width() > 100.0, "{shown}");
+        assert!(shown.right() <= size.x, "{shown}");
+        let id = egui::Id::unique("toolbar_buy_response");
+        let buy = ctx.data(|data| data.get_temp::<egui::Id>(id));
+        if let Some(buy) = buy.and_then(|id| ctx.read_response(id)) {
+            assert!(!shown.intersects(buy.rect), "{shown} over {}", buy.rect);
+        }
+        let speaker = app.runtime.tabs.active_index();
+        app.runtime.tabs.select(1 - speaker);
+        assert_eq!(strip(&mut app, &ctx, size), None, "another chart");
+    }
+}
+
+#[test]
+fn a_lock_scripts_message_goes_below_the_banner_of_rules_that_do_not_read() {
+    let dir = crate::scratch::ScratchDir::new("discipline-strip-banner");
+    let (mut app, ctx) = broken_rules(dir.path(), App::Takes);
+    app.chrome.discipline = None;
+    run_frame(&mut app, &ctx);
+    say(&mut app);
+    let shown = strip(&mut app, &ctx, TEST_WINDOW).expect("painted");
+    let banner = area(&ctx, "lock-unreadable").expect("the banner stands");
+    assert!(!shown.intersects(banner), "{shown} over {banner}");
+    assert!(says(&mut app, &ctx, "Mini index risk"));
+}

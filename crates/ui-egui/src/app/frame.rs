@@ -441,6 +441,7 @@ impl QuantickApp {
                     (stall, now_ms),
                     &mut answers,
                 );
+                crate::lock_strip::draw(ui.ctx(), area, tab, self.runtime.tz);
             });
         scratch.canvas = answers;
     }

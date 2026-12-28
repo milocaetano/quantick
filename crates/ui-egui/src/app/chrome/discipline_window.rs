@@ -92,7 +92,7 @@ fn unreadable(window: &mut QuantickApp, ctx: &egui::Context) {
         *refused = None;
         return;
     };
-    let area = egui::Area::new(egui::Id::unique("lock-unreadable"));
+    let area = egui::Area::new(egui::Id::unique(crate::lock_strip::BANNER_AREA));
     let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, BANNER_TOP]);
     let shown = area.show(ctx, |ui| banner_body(ui, &banner, refused.as_deref()));
     let [restore, settings] = shown.inner;

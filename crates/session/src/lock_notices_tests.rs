@@ -1,0 +1,105 @@
+//! Each row of the message: how long, how many, and which one stands.
+
+use quantick_paper::plugin_api::notices::Level::{self, Block, Info, Warn};
+use quantick_paper::trading_lock::{LockRules, TradingLock};
+
+use super::*;
+
+/// The strip of one chart and the second it is.
+struct Strip {
+    notices: LockNotices,
+    day: LockHandle,
+    start: Instant,
+    second: u64,
+}
+
+fn day() -> LockHandle {
+    LockHandle::new(TradingLock::new(LockRules::default(), None))
+}
+
+impl Strip {
+    fn new() -> Self {
+        let mut strip = Self {
+            notices: LockNotices::default(),
+            day: day(),
+            start: Instant::now(),
+            second: 0,
+        };
+        strip.at(0);
+        strip
+    }
+
+    fn now(&self) -> Instant {
+        self.start + Duration::from_secs(self.second)
+    }
+
+    fn at(&mut self, second: u64) -> Option<(&str, u32, i64)> {
+        self.second = second;
+        let now = self.now();
+        self.notices.tick("WINX", Some(&self.day), now);
+        let said = self.notices.message()?;
+        Some((&said.message.text, said.times, said.at_ms))
+    }
+
+    fn say(&mut self, level: Level, text: &str) {
+        let message = Message {
+            from: "lock script",
+            text: text.to_owned(),
+            level,
+        };
+        let now = self.now();
+        let at_ms = i64::try_from(self.second).expect("small") * 1_000;
+        self.notices.hear(message, now, at_ms);
+    }
+}
+
+#[test]
+fn a_message_leaves_after_eight_seconds_and_a_repeat_counts_and_starts_them_afresh() {
+    let mut strip = Strip::new();
+    strip.say(Block, "too far");
+    assert_eq!(strip.at(7), Some(("too far", 1, 0)));
+    strip.say(Block, "too far");
+    assert_eq!(strip.at(14), Some(("too far", 2, 7_000)));
+    assert_eq!(strip.at(15), None);
+    strip.say(Block, "too far");
+    assert_eq!(strip.at(16), Some(("too far", 1, 15_000)), "a new run");
+}
+
+#[test]
+fn a_weaker_message_waits_for_a_stronger_one_and_none_is_lost() {
+    let mut strip = Strip::new();
+    strip.say(Info, "entered with 1");
+    strip.say(Block, "too far");
+    assert_eq!(strip.at(1), Some(("too far", 1, 0)), "stronger: at once");
+    strip.say(Warn, "careful");
+    strip.say(Warn, "careful");
+    assert_eq!(strip.at(7), Some(("too far", 1, 0)), "weaker: it waits");
+    assert_eq!(strip.at(8), Some(("careful", 2, 1_000)), "strongest first");
+    assert_eq!(strip.at(16), Some(("entered with 1", 1, 0)));
+    assert_eq!(strip.at(24), None);
+}
+
+#[test]
+fn of_the_same_level_the_newest_shows_and_waits() {
+    let mut strip = Strip::new();
+    strip.say(Block, "too far");
+    strip.say(Block, "a loss day");
+    assert_eq!(strip.at(1), Some(("a loss day", 1, 0)));
+    strip.say(Warn, "first");
+    strip.say(Warn, "second");
+    assert_eq!(strip.at(8), Some(("second", 1, 1_000)));
+    assert_eq!(strip.at(16), None);
+}
+
+#[test]
+fn another_market_or_another_day_forgets_everything() {
+    let mut strip = Strip::new();
+    strip.say(Block, "too far");
+    strip.say(Warn, "careful");
+    strip.day = day();
+    assert_eq!(strip.at(1), None);
+    strip.say(Block, "too far");
+    let now = strip.now();
+    strip.notices.tick("WDOX", Some(&strip.day), now);
+    assert_eq!(strip.notices.message(), None);
+}
