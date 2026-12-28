@@ -376,7 +376,7 @@ fn a_level_beside_a_closed_axis_is_an_arrow_and_the_aim_a_chip() {
         scene.level_chip(100.0, accent, "90", state);
         assert_golden(
             &scene.finish(),
-            &["polygon 396,100 400,93.5 405,93.5 405,106.5 400,106.5 #8ab4f8ff"],
+            &["polygon 401,100 405,93.5 410,93.5 410,106.5 405,106.5 #8ab4f8ff"],
         );
     }
     let mut scene = PaperScene::new(&theme, &FixedMeasure, DESK, frame);

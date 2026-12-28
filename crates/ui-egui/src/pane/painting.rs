@@ -13,12 +13,12 @@ use crate::theme;
 /// so.
 pub const LANE_HANDLE_HALF_WIDTH_PX: f32 = 5.0;
 
-/// Paint the jump-to-live chip: solid accent, dark ink — the chip language
-/// of the price gutter, because this too is a statement about the axis.
-/// Accent, not amber: it is a control, not a provenance statement.
+/// Paint the jump-to-live chip, lit while the pointer is on it.
 pub fn draw_live_chip(painter: &egui::Painter, rect: egui::Rect) {
     let palette = theme::axes(painter.ctx());
-    let prims = quantick_chart::pane_scene::live_chip_prims(crate::scene_painter::flow_rect(rect));
+    let hovered = (painter.ctx()).rect_contains_pointer(painter.layer_id(), rect);
+    let rect = crate::scene_painter::flow_rect(rect);
+    let prims = quantick_chart::pane_scene::live_chip_prims(rect, hovered);
     crate::scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
 }
 

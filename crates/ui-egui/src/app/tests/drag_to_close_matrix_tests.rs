@@ -639,7 +639,8 @@ fn check_paint(
     }
     let wanted = laid.divides().then_some(laid.line).or(stand.line);
     let line = screen_rect(wanted.unwrap_or(laid.line));
-    let lined = (painted.iter()).any(|(at, fill)| *fill == palette.border() && same(*at, line));
+    let lined = (painted.iter())
+        .any(|(at, fill)| *fill == palette.border() && line.expand(0.1).contains_rect(*at));
     if lined != wanted.is_some() {
         found.push(format!("a divider line at {line:?}: {lined}"));
     }

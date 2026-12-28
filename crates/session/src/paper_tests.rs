@@ -37,7 +37,7 @@ fn print(agg_id: u64, price: i64) -> Trade {
     }
 }
 
-/// A tag ends flush at the band a closed axis is scaled from, whether the candles
+/// A tag ends clear of the band a closed axis is scaled from, whether the candles
 /// or the whole plot hold it; candles ending short of it, an open axis and no
 /// scale at all change nothing.
 #[test]
@@ -52,8 +52,8 @@ fn a_closed_axis_takes_the_order_tags_up_to_its_grab_band() {
     let open = view.scale((90.0, 110.0), 0.0, 400.0);
     assert!(view.set_axis_open(false));
     let closed = view.scale((90.0, 110.0), 0.0, 400.0);
-    // What stays between a tag and the end of its band.
-    let clear = 800.0 - (CLOSED_GRAB_PX - CLOSED_GUTTER_PX) + TAG_GAP_PX;
+    // What stays between a tag and the end of its band, which never passes the plot.
+    let clear = (800.0 - (CLOSED_GRAB_PX - CLOSED_GUTTER_PX) + TAG_GAP_PX).min(800.0);
     let plot = across(800.0);
     for (candles, scale, band) in [
         (800.0, Some(&open), 800.0),

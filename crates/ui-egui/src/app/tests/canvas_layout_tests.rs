@@ -134,12 +134,12 @@ fn tree_seams_paint_as_dividers_and_headers_stay_chart_chrome() {
     }
     assert!(
         seam_fills.iter().any(|fill| {
-            (fill.width() - CANVAS_DIVIDER_PX).abs() < 0.01
+            (fill.width() - 1.0).abs() < 0.01
                 && (fill.height() - area.height()).abs() < 0.5
                 && fill.left() >= bands[0].left().min(bands[1].left())
                 && fill.right() <= bands[0].right().max(bands[1].right())
         }),
-        "the seam between the charts is one divider wide and the canvas tall"
+        "the seam between the charts is a hairline the canvas tall"
     );
     let frame = egui::Stroke::new(
         crate::shell::canvas::FOCUS_FRAME_PX,

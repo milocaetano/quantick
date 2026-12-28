@@ -409,29 +409,35 @@ fn a_folded_grid_is_one_rail_wide() {
     assert!(bands.iter().filter(|band| band.railed).count() == 4);
 }
 
-/// A seam gives up its margin over the closed price axis that ends at it, and
-/// keeps the line and the far margin; a strip elsewhere costs it nothing.
+/// Where a closed price axis ends at it a seam is grabbed on exactly its line,
+/// its whole length, and in neither chart; a strip elsewhere costs it nothing.
 #[test]
-fn a_seam_is_grabbed_clear_of_the_closed_price_axis_that_ends_at_it() {
+fn a_seam_beside_a_closed_price_axis_is_grabbed_on_exactly_its_line() {
     let seams = tree_seams(&canvas("charts-2"), AREA, DIVIDER);
     let line = seams[0].rect;
     let strip = |right: f32, y: f32| CanvasRect::new(right - 5.0, y, 5.0, 300.0);
     let whole = CanvasRect::new(792.0, 0.0, 16.0, 900.0);
     for (name, strip, grab) in [
-        (
-            "at the line",
-            strip(line.x, 50.0),
-            CanvasRect::new(798.0, 0.0, 10.0, 900.0),
-        ),
-        (
-            "a point short of it",
-            strip(line.x - 1.0, 50.0),
-            CanvasRect::new(797.0, 0.0, 11.0, 900.0),
-        ),
+        ("at the line", strip(line.x, 50.0), line),
+        ("a point short of it", strip(line.x - 1.0, 50.0), line),
         ("at the canvas's edge", strip(AREA.w, 50.0), whole),
         ("past the seam's end", strip(line.x, AREA.h), whole),
     ] {
         assert_eq!(seams[0].grab(6.0, &[strip]), grab, "{name}");
+    }
+}
+
+/// Where a top to bottom seam meets an upright one, the upright one takes the
+/// press: it is laid last, whichever split holds the other.
+#[test]
+fn an_upright_seam_wins_the_crossing_with_a_flat_one() {
+    for id in ["charts-4", "stack2+flow"] {
+        let seams = seams_to_press(&canvas(id), AREA, DIVIDER);
+        let upright: Vec<_> = (seams.iter())
+            .map(|seam| seam.axis == SplitAxis::Row)
+            .collect();
+        assert!(!upright[0] && upright.is_sorted(), "{id}: {upright:?}");
+        assert!(upright.contains(&true), "{id}: both kinds");
     }
 }
 
