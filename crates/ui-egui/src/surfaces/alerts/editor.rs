@@ -1,8 +1,6 @@
 use super::*;
 use egui_phosphor::regular as icons;
-use quantick_alerts::{
-    Expiration, Frequency, MAX_CONDITIONS, MarketRef, TargetRef, sound,
-};
+use quantick_alerts::{Expiration, Frequency, MAX_CONDITIONS, MarketRef, TargetRef, sound};
 use quantick_ui_model::alerts::{CUSTOM_EXPIRATION, EXPIRATION_LABELS, market_words, summary};
 
 /// The draft's editor; `draft` is a copy the caller hands back if it changed.
