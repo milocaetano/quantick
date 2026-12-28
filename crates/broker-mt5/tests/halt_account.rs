@@ -373,7 +373,7 @@ fn login_zero_is_no_account_anywhere() {
 /// The bridge closes every few seconds at most, but the terminal may answer
 /// nothing clear: then the trader has to look there.
 #[test]
-fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
+fn what_the_sweep_leaves_open_is_said_after_its_longest_wait() {
     let elsewhere = |mut line: Value| {
         line["positions"] = json!([]);
         line["own_elsewhere"] =
@@ -385,7 +385,19 @@ fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
         line["positions"][0]["volume"] = json!("?");
         line
     };
-    let shapes: [&dyn Fn(Value) -> Value; 3] = [&here, &elsewhere, &unreadable];
+    let resting = |mut line: Value| {
+        line["positions"] = json!([]);
+        line["orders"] = json!([order(650, "buy", "limit", 1, 124_000, MAGIC)]);
+        line
+    };
+    let resting_elsewhere = |mut line: Value| {
+        line["positions"] = json!([]);
+        line["own_elsewhere"] =
+            json!([{"symbol": "WDOZ26", "net_volume": "0", "positions": 0, "orders": 1}]);
+        line
+    };
+    let shapes: [&dyn Fn(Value) -> Value; 5] =
+        [&here, &elsewhere, &unreadable, &resting, &resting_elsewhere];
     for shape in shapes {
         for (on, late) in [(LOGIN, true), (OTHER, false)] {
             let (mut venue, bridge) = read_on(LOGIN, true);
@@ -398,6 +410,7 @@ fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
             }
             let mut flat = state(LOGIN, Some(&[on]));
             flat["positions"] = json!([]);
+            flat["closed_orders"] = json!([{"ticket": 650, "state": "canceled"}]);
             bridge.push(&flat);
             venue.poll();
             venue.tick(21_000);
@@ -484,5 +497,42 @@ fn another_programs_order_is_not_counted_again_while_nobody_is_logged_in() {
         bridge.push(&line);
         venue.poll();
         assert_eq!(venue.foreign_counts(), (0, 1));
+    }
+}
+
+/// The first state after a restart is enough: nothing here waits for a second.
+#[test]
+fn one_state_says_whether_the_halt_is_held_here_and_what_is_open_elsewhere() {
+    for (by_account, on, held) in [
+        (true, vec![LOGIN], true),
+        (true, vec![OTHER], false),
+        (false, vec![], true),
+    ] {
+        let (mut venue, bridge) = venue();
+        bridge.connect("b");
+        venue.poll();
+        hello(&bridge, by_account);
+        let mut line = state(LOGIN, Some(&on));
+        line["positions"] = json!([]);
+        line["own_elsewhere"] = json!([
+            {"symbol": "WDOF27", "net_volume": "1", "positions": 1, "orders": 0}
+        ]);
+        bridge.push(&line);
+        venue.poll();
+        let kill = venue.kill_bridge();
+        let said = (kill.held_here, kill.open_elsewhere, kill.late);
+        assert_eq!(said, (held, true, false), "{by_account}, {on:?}");
+        if held {
+            for now in [0, 11_999, 12_000] {
+                venue.tick(now);
+                assert_eq!(venue.kill_bridge().late, now == 12_000, "{now}");
+                bridge.push(&line);
+                venue.poll();
+            }
+        }
+        line["own_elsewhere"] = json!([]);
+        bridge.push(&line);
+        venue.poll();
+        assert!(!venue.kill_bridge().open_elsewhere);
     }
 }

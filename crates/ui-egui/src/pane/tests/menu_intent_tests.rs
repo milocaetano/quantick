@@ -4,6 +4,7 @@
 
 use crate::event_test_support::pointer_button;
 use crate::event_test_support::press_at;
+use quantick_engine::bar_registry::definitions::TICK;
 use std::cell::RefCell;
 
 use quantick_orderflow::LaneWindow;
@@ -97,7 +98,7 @@ fn tool(id: &str) -> quantick_drawings::DrawingTool {
 
 fn pane_with_rectangle() -> (ChartPane, DrawingId) {
     let rectangle = tool("rectangle");
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     pane.drawings.place(rectangle, ChartPoint::at(1.0, 100.0));
     pane.drawings.place(rectangle, ChartPoint::at(5.0, 110.0));
     pane.drawings.select(None);
@@ -417,7 +418,7 @@ fn traced(pane: &ChartPane, label: &str) -> egui::Pos2 {
 #[test]
 fn native_tape_menu_real_widgets_emit_layer_preset_and_custom_duration_intents() {
     let ctx = egui::Context::default();
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".into());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".into());
     pane.orderflow.as_mut().unwrap().edit_config(|config| {
         config.live_lane.native_tape = true;
         config.live_lane.show_aggressions = true;

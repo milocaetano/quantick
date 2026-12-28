@@ -80,7 +80,9 @@ fn a_limit_crossed_in_a_long_outage_or_after_it_closes_once_when_a_state_is_read
 fn a_close_due_on_one_login_waits_while_another_is_in() {
     for (at_once, halted) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut day = Day::after_an_outage(PAST);
-        let _ = halted.then(|| day.charts.desk.kill(&mut day.charts.tabs, true));
+        if halted {
+            day.charts.desk.kill(&mut day.charts.tabs);
+        }
         day.exchange.other_login = true;
         for state in [at_once, true, true, true] {
             day.second(state);

@@ -148,8 +148,8 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
         LayoutOps { panes: self, now }
     }
 
-    /// Switch the focused pane of the active tab — what the strip, the View
-    /// menu and `Alt+N` do.
+    /// Switch the focused pane of the active tab — what the strip,
+    /// `window menu > Workspace > Layouts` and `Alt+N` do.
     pub fn switch_layout(&mut self, id: LayoutId) -> Result<bool, LayoutError> {
         let at = self.focused_at();
         self.ops().switch(at, id)
@@ -193,7 +193,7 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
     }
 
     /// See [`LayoutOps::pane_layouts_hook`], on the active tab.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn apply_pane_layouts_hook(&mut self, names: &str) {
         let tab = self.tabs.active_id();
         for ((tab, side), id) in self.ops().pane_layouts_hook(tab, names) {
@@ -337,7 +337,7 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutOwner for LayoutAdapter<'_
     /// hides and styles) names a context chart by its slot. A move that left it
     /// behind would have the layout address the wrong pane's slots. The drawings
     /// travel with the pane: their key names its role, not its place. The one
-    /// door for the View menu and the control
+    /// door for `window menu > Workspace > Move chart` and the control
     /// plane, so neither can forget the second half.
     fn move_context_pane(&mut self, tab_id: u64, from: usize, to: usize) -> bool {
         let Some(tab) = self.tabs.by_id_mut(tab_id) else {

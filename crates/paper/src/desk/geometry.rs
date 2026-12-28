@@ -199,8 +199,8 @@ pub fn bracket_handle_rect(tag_right: f32, entry_y: f32, above: bool) -> Bounds 
 
 /// Keep a gutter chip legible when it would land on the last-price chip:
 /// push it just clear of the reserved row, towards its own side of the
-/// price (down at the exact fill price), clamped into the pane. Near an edge
-/// the clamp may land it back inside the band; the next print separates them.
+/// price (down at the exact fill price), or up where the pane ends too soon
+/// under that row for the chip to stand there whole. Clamped into the pane.
 #[must_use]
 pub fn dodged_chip_y(y: f32, reserved: Option<f32>, top: f32, bottom: f32) -> f32 {
     let Some(reserved) = reserved else {
@@ -210,7 +210,8 @@ pub fn dodged_chip_y(y: f32, reserved: Option<f32>, top: f32, bottom: f32) -> f3
     if delta.abs() >= CHIP_CLEAR_PX {
         return y;
     }
-    let dodged = if delta >= 0.0 {
+    let fits_under = reserved + CHIP_CLEAR_PX * 1.5 <= bottom;
+    let dodged = if delta >= 0.0 && fits_under {
         reserved + CHIP_CLEAR_PX
     } else {
         reserved - CHIP_CLEAR_PX

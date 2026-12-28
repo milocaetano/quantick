@@ -106,12 +106,6 @@ fn the_footprint_entry_opens_the_footprint_window() {
     );
 }
 
-/// A secondary click at `at`, a frame for the press and one for the release.
-fn right_click(h: &mut AppHarness, at: egui::Pos2) {
-    let down = vec![egui::Event::PointerMoved(at), secondary_button(at, true)];
-    step_with(h, [down, vec![secondary_button(at, false)], vec![]]);
-}
-
 const DOOR: &str = "configure footprint\u{2026}";
 
 /// A context chart's menu offers its footprint door and no flow doors, and
@@ -123,7 +117,7 @@ fn a_context_charts_footprint_door_edits_that_chart() {
     h.state_mut().active_tab_mut().focus = PaneSide::Flow;
     h.step();
     let target = pane_point(h.state(), side);
-    right_click(&mut h, target);
+    secondary_click(&mut h, target);
     let texts = painted_text(h.output());
     assert!(
         !texts.iter().any(|text| text == "configure L2\u{2026}"),
@@ -149,10 +143,10 @@ fn a_second_right_click_moves_the_context_menu() {
     let (mut h, _commands) = split_harness(40);
     let chart = h.state().active_tab().flow_pane.frame.chart_area;
     let chart = chart.expect("the flow pane laid out").egui();
-    right_click(&mut h, chart.min + egui::vec2(200.0, 160.0));
+    secondary_click(&mut h, chart.min + egui::vec2(200.0, 160.0));
     let first = painted_text_center(h.output(), DOOR).expect("the first right-click opens it");
     // Up and left of the first, clear of the menu that opened down from it.
-    right_click(&mut h, chart.min + egui::vec2(40.0, 40.0));
+    secondary_click(&mut h, chart.min + egui::vec2(40.0, 40.0));
     let second = painted_text_center(h.output(), DOOR).expect("the second keeps it open");
     assert!(
         second.distance(first - egui::vec2(160.0, 120.0)) < 1.0,

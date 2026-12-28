@@ -1,5 +1,6 @@
 use super::*;
 use quantick_alerts::*;
+use quantick_engine::bar_registry::definitions::TICK;
 
 fn spec(target: TargetRef) -> AlertSpec {
     AlertSpec {
@@ -120,7 +121,7 @@ fn replay_source_ignores_a_live_disconnect() {
     let status = |replay: Option<(&std::path::Path, bool)>| {
         let dir = crate::scratch::ScratchDir::new("alerts-cache-source");
         let mut runtime = AlertRuntime::open(dir.join(ALERTS_FILE), 0);
-        let mut series = quantick_chart::state::ChartState::new(quantick_engine::BarSpec::Tick(10));
+        let mut series = quantick_chart::state::ChartState::new(TICK.of(10));
         // A priced series: an empty one is unavailable for want of a price.
         series.ingest_live(&quantick_engine::Trade {
             agg_id: 1,

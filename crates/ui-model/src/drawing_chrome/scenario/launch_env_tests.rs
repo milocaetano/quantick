@@ -1,5 +1,13 @@
 use super::*;
 
+/// The hooks this module declares that `keep` accepts, sorted.
+fn declared(keep: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    let mut names: Vec<_> = HOOKS.iter().map(|hook| hook.name).collect();
+    names.retain(|name| keep(name));
+    names.sort_unstable();
+    names
+}
+
 fn demos(values: &[(&str, &str)]) -> DrawingDemoLaunch {
     DrawingDemoLaunch::capture(|name| {
         values
@@ -10,7 +18,7 @@ fn demos(values: &[(&str, &str)]) -> DrawingDemoLaunch {
 }
 
 #[test]
-fn every_hook_is_read_once_in_order_and_parsed() {
+fn every_declared_hook_is_read_once_and_parsed() {
     let mut reads = Vec::new();
     let input = DrawingChromeLaunch::capture(|name| {
         reads.push(name.to_owned());
@@ -24,27 +32,8 @@ fn every_hook_is_read_once_in_order_and_parsed() {
             .into(),
         )
     });
-    assert_eq!(
-        reads,
-        [
-            "QUANTICK_DRAWINGS_MANAGER",
-            "QUANTICK_DRAWING_INSPECTOR",
-            "QUANTICK_TEXT_NOTE",
-            "QUANTICK_DRAWING_INSPECTOR_TAB",
-            "QUANTICK_DRAWING_INSPECTOR_POS",
-            "QUANTICK_CONTEXT_BAR_POS",
-            "QUANTICK_DRAWINGS_DEMO",
-            "QUANTICK_DRAWINGS_DEMO_SHARED",
-            "QUANTICK_DRAWINGS_DEMO_SELECT",
-            "QUANTICK_DRAWINGS_DEMO_ONLY",
-            "QUANTICK_DRAWINGS_DEMO_RECUT",
-            "QUANTICK_FRVP_DEMO",
-            "QUANTICK_FRVP_DEMO_SELECT",
-            "QUANTICK_AVWAP_DEMO",
-            "QUANTICK_DRAWING_DRAFT",
-            "QUANTICK_DRAWING_CONSTRAIN"
-        ]
-    );
+    reads.sort_unstable();
+    assert_eq!(reads, declared(|_| true));
     let launch = &input.launch;
     assert!(launch.manager && launch.inspector && launch.note);
     assert_eq!(launch.tab, Some(InspectorTab::Coordinates));
@@ -96,7 +85,19 @@ fn non_unicode_inputs_are_absent_without_lossy_conversion() {
         Some(OsString::from_wide(&[0xD800]))
     });
     assert_eq!(input, DrawingChromeLaunch::default());
-    assert_eq!(reads.len(), 11, "no demo's subordinate hook is read");
+    let subordinate = [
+        "QUANTICK_DRAWINGS_DEMO_SHARED",
+        "QUANTICK_DRAWINGS_DEMO_SELECT",
+        "QUANTICK_DRAWINGS_DEMO_ONLY",
+        "QUANTICK_FRVP_DEMO_SELECT",
+        "QUANTICK_DRAWING_CONSTRAIN",
+    ];
+    reads.sort_unstable();
+    assert_eq!(
+        reads,
+        declared(|name| !subordinate.contains(&name)),
+        "no demo's subordinate hook is read"
+    );
 }
 
 /// Retained original position-parser assertions, with finite edge cases.

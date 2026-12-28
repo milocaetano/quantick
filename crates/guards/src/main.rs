@@ -9,16 +9,17 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use quantick_guards::{GUARDS, remedies, report, workspace_root};
+use quantick_guards::{GUARDS, graph, remedies, report, workspace_root};
 
 // The modes are alternatives, not composable flags, and the usage says so.
 const USAGE: &str = "\
-usage: quantick-guards [--report]
+usage: quantick-guards [--report | --wasm-crates]
 
   (no arguments)   run every guard over the repository
   --report         print the repository's health numbers as a label<TAB>value
                    table; deterministic, so a diff between two runs is the
                    report of what changed between them
+  --wasm-crates    print the crates CI checks for wasm32, as cargo `-p` arguments
 Exit code 1 means a guard found something. --report exits 0:
 it measures and does not judge. The one exception is a --report measurement
 that could not be taken: its row reads `failed`, the reason goes to stderr,
@@ -52,6 +53,12 @@ fn main() -> ExitCode {
             } else {
                 ExitCode::FAILURE
             }
+        }
+        ["--wasm-crates"] => {
+            for name in graph::names(|row| row.target == graph::Target::Wasm) {
+                println!("-p quantick-{name}");
+            }
+            ExitCode::SUCCESS
         }
         // Everything else is refused rather than ignored. Silently dropping an
         // argument is how a caller ends up trusting a clean exit for a run

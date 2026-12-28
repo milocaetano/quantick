@@ -61,6 +61,14 @@ bar, drawn to its last print, keeps the bands its tile kept over the whole
 bar, cut at the slot's end. A hover over one bar's piece of a long band
 reports that bar's slots.
 
+Beside a tape a bar draws one band a price row and side, and no share of the
+cap applies: a closed bar keeps every row it drew while it formed, so a close
+empties none. When a window holds too many bars for that, neighbouring rows
+merge, the largest level shown, by a power of two read off the bars shown and
+the held price span, never the book nor a pan, alike in forming and closed bars
+(`heat_blocks/coarse_rows.rs`). The painter skips
+the bars and rows outside its clip.
+
 The engine's caches, and what each one is keyed on. A cache that must not
 outlive a reset keys on the history's epoch (the core's
 `LiquidityHistory::epoch`: a snapshot, a gap or a regroup advances it, and a
@@ -228,4 +236,7 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   reduction marker is filtered by the book's scale at its own time, and a
   bar at the window's left edge reads the prints before it, so a marker
   does not appear or vanish on a pan or a zoom; only the frame's safety cap
-  (`dropped_liquidity_events`) reads the window.
+  (`dropped_liquidity_events`) reads the window. Beside a native tape a
+  reduction's match with a print stays on the tape: on the candles it is
+  drawn as the settled half will draw it (`on_candles`), so it never flashes
+  on the bar the tape is leaving.

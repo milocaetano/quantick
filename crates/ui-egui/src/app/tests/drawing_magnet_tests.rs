@@ -6,6 +6,7 @@
 
 use super::*;
 use quantick_control_wire::drawing_magnet::RailMagnetPort as _;
+use quantick_engine::bar_registry::definitions::TICK;
 use rust_decimal::prelude::ToPrimitive;
 
 /// Bars of `TRADES_PER_BAR` prints: open, high, low, close, in that order.
@@ -43,7 +44,7 @@ fn app_with_candles() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
     app.active_tab_mut()
         .flow_pane
         .spec
-        .retain(crate::state::BarSpec::Tick(TRADES_PER_BAR));
+        .retain(TICK.of(TRADES_PER_BAR));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
     let mut trades = Vec::new();

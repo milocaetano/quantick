@@ -49,13 +49,6 @@ pub const GAP_EDGE_EPSILON: f32 = 0.5;
 /// far from the pointer the reason stands.
 pub const GAP_HOVER_PX: f32 = 6.0;
 
-/// How far down the canvas the stack above the key may push it, as a share
-/// of the canvas height. Past it the key stands down instead of printing over
-/// the chips; nothing it says is data.
-pub const MAX_LEGEND_TOP_INSET_FRAC: f32 = 0.5;
-/// The key's hairline, included in its published painted footprint.
-pub const LEGEND_BORDER_WIDTH_PX: f32 = 0.75;
-
 /// Matched fraction of a sample print that ate resting liquidity: mid-range.
 pub const PREVIEW_MATCHED_FRACTION: f32 = 0.6;
 
@@ -75,39 +68,6 @@ pub const BBO_LINE_ALPHA: f32 = 0.7;
 /// ([`crate::projection::bbo_zoom_needed`]): a 600-point tape shows them up
 /// to 75 seconds of market time.
 pub const BBO_SHOWN_FROM_PT_PER_S: f32 = 8.0;
-
-/// Chart width below which the chart legend hides, in pixels.
-pub const LEGEND_MIN_CHART_WIDTH_PX: f32 = 150.0;
-/// Gap between a legend glyph and its label, in pixels.
-pub const LEGEND_GLYPH_GAP_PX: f32 = 5.0;
-/// Space a legend entry keeps after its label, in pixels.
-pub const LEGEND_ENTRY_PADDING_PX: f32 = 10.0;
-/// Legend panel distance from the chart corner, in pixels.
-pub const LEGEND_OUTER_MARGIN_PX: f32 = 6.0;
-/// Legend panel padding around its entries, in pixels.
-pub const LEGEND_INNER_MARGIN_PX: f32 = 7.0;
-/// Narrowest legend panel, in pixels.
-pub const LEGEND_MIN_PANEL_WIDTH_PX: f32 = 120.0;
-/// Narrowest legend content column, in pixels.
-pub const LEGEND_MIN_CONTENT_WIDTH_PX: f32 = 100.0;
-/// Legend row height on the chart, in pixels.
-pub const LEGEND_ROW_HEIGHT_PX: f32 = 17.0;
-/// Gap between legend entries and rows, in pixels.
-pub const LEGEND_ENTRY_GAP_PX: f32 = 3.0;
-/// Legend panel corner radius, in pixels.
-pub const LEGEND_CORNER_RADIUS_PX: f32 = 4.0;
-/// Legend label size, in points.
-pub const LEGEND_FONT_PX: f32 = 10.0;
-/// Height of one legend entry, in pixels: its label centres in it, its glyph on its midline.
-pub const LEGEND_ENTRY_HEIGHT_PX: f32 = 14.0;
-/// Width of the liquidity ramp glyph, in pixels.
-pub const LEGEND_HEAT_WIDTH_PX: f32 = 42.0;
-/// Height of the liquidity ramp glyph, in pixels.
-pub const LEGEND_HEAT_HEIGHT_PX: f32 = 8.0;
-/// Width of a buy or sell aggression dot glyph, in pixels.
-pub const LEGEND_DOT_WIDTH_PX: f32 = 12.0;
-/// Width of a depletion, L2 reduction or L2 gap band glyph, in pixels.
-pub const LEGEND_BAND_WIDTH_PX: f32 = 18.0;
 
 /// Gap between the retained-edge line and its label, in pixels.
 pub const RETAINED_EDGE_LABEL_GAP_PX: f32 = 4.0;

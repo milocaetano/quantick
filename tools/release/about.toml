@@ -1,0 +1,8 @@
+# cargo-about settings for THIRD-PARTY-NOTICES. The accepted licences are not
+# here: release.yml puts the list of deny.toml in front of this file.
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+[private]
+ignore = true

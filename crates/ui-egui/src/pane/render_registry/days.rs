@@ -10,7 +10,7 @@ use eframe::egui;
 use quantick_chart::day_turn::DayTurn;
 use quantick_chart::pane_scene::day_rule_prims;
 pub(super) const PACKAGE: Package = Package {
-    layers: &[quantick_layers::ChartLayer::DaySeparator],
+    layers: &[],
     contributions: &[Contribution::DayRule(day_rule)],
 };
 /// The rule across the candles, painted under them with the grid.

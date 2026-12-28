@@ -4,7 +4,7 @@ use super::*;
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_control::error::codes;
 use quantick_control_host::authority::COCKPIT_LAYOUT_PERMISSION_ID;
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use serde_json::{Value, json};
 
 /// Resizing a context pair is a layout call: the cockpit scope alone
@@ -54,7 +54,7 @@ impl FakeLayout {
                 flow_rail: true,
                 hidden: Vec::new(),
                 focus: PaneSide::Flow,
-                bars: SpecSelector::new(BarSpec::Tick(1)),
+                bars: SpecSelector::new(TICK.of(1)),
             },
             book: LayoutBook::default(),
             strip_opens: true,

@@ -39,7 +39,7 @@ fn paint_built(
     scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
 }
 pub(super) const PACKAGE: Package = Package {
-    layers: &[quantick_layers::ChartLayer::Drawings],
+    layers: &[],
     contributions: &[
         Contribution::Drawings(|view| view.objects()),
         Contribution::DrawingDraft(|view| view.draft()),

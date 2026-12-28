@@ -1,6 +1,6 @@
 # Supply-chain policy for `cargo deny`.
 #
-# All three checks block a pull request (`ci.yml`, job `ci`, which `ci-ok`
+# All three checks block a pull request (`ci.yml`, job `gate`, which `ci-ok`
 # needs). `bans` and `licenses` are pure functions of the committed
 # `Cargo.lock`. `advisories` reads the RustSec database, which moves on its own,
 # so a PR can go red for a dependency it never touched; the daily run in
@@ -21,29 +21,7 @@ version = 2
 # could not be fixed where it was found, and the issue that removes it. An
 # entry without those three is how a policy file turns into a list of things
 # nobody intends to do.
-ignore = [
-    # `ttf-parser` is unmaintained. Nothing here chooses it: it arrives five
-    # levels down, inside the GUI stack, as
-    # `eframe → egui → epaint → ab_glyph → owned_ttf_parser → ttf-parser`.
-    # No `eframe 0.29` exists without it, so the only available fix is a major
-    # upgrade of the whole egui stack — which is not the business of the branch
-    # that added this check. It is `unmaintained` rather than a vulnerability:
-    # there is no exploit and no patched version to move to.
-    # Removed by https://github.com/milocaetano/quantick/issues/283.
-    { id = "RUSTSEC-2026-0192", reason = "transitive, via eframe 0.29's font stack; no fix exists short of a major egui upgrade — see issue #283" },
-    # `zvariant`, `zbus_names` and `zvariant_derive` are unmaintained because
-    # upstream merged them into `zbus` 6. They arrive only on the Linux
-    # file-dialog path, as
-    # `quantick-ui-egui → rfd 0.15 → ashpd 0.11 → zbus 5 → zbus_names, zvariant → zvariant_derive`.
-    # `zbus` 5 needs them and they have no patched release, so no lockfile bump
-    # clears them; `rfd` 0.17 drops `ashpd` and `zbus`, and that is a manifest
-    # upgrade touching every file dialog, not part of a lockfile fix. There is no
-    # exploit and no patched version to move to.
-    # Removed by https://github.com/milocaetano/quantick/issues/728.
-    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained, transitive via rfd 0.15, ashpd and zbus 5; removed by the rfd 0.17 upgrade — see issue #728" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained, transitive via rfd 0.15, ashpd and zbus 5; removed by the rfd 0.17 upgrade — see issue #728" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained, transitive via rfd 0.15, ashpd and zbus 5; removed by the rfd 0.17 upgrade — see issue #728" },
-]
+ignore = []
 
 [licenses]
 version = 2

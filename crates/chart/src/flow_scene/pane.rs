@@ -1,5 +1,5 @@
 //! The order-flow pane's paint passes, composed from its scenes: which layers
-//! the depth pass, the bubble pass and the key draw, in which order and under
+//! the depth pass and the bubble pass draw, in which order and under
 //! which clip.
 //!
 //! The pane hands in its frame, its render style and what its state says: a
@@ -27,11 +27,11 @@ use super::context::{RenderContext, TapeProjector};
 use super::heatmap::{FlowFrame, arriving_veil, fading_bands, gap_layer, heatmap_background};
 use super::kept_bars::{marks_band, marks_layout};
 use super::lane::{averaged_book_label, feed_gap_marks, live_lane_marks, past_tape_edge};
-use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events, tape_pt_per_s};
 use super::strip_glide::StripGlide;
-use super::uncovered::{KeptHeat, replaced_heat, uncovered_depth, uncovered_slots};
-use crate::flow_execution::FlowRegionVisual;
+use super::uncovered::{
+    KeptHeat, book_start_line, replaced_heat, uncovered_depth, uncovered_slots,
+};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 
@@ -128,6 +128,8 @@ pub(super) fn named_depth_layers(
     };
     let uncovered = uncovered_depth(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FrameStage::Coverage, uncovered, depth);
+    let start = book_start_line(layout, pass.frame, pass.style);
+    layers.mark(marks, FrameStage::Coverage, start, depth);
     let replaced = replaced_heat(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FrameStage::Coverage, replaced, depth);
     if let Some(heat) = pass.kept.held {
@@ -537,42 +539,6 @@ fn with_bubble_context<R>(
         _ => context,
     };
     Some(paint(&context, past))
-}
-
-/// What the canvas's key is drawn from.
-pub struct KeyPass<'a> {
-    pub chart: FlowRect,
-    pub lane_width_px: f32,
-    pub style: OrderflowRenderStyle,
-    /// The frame's price grouping, as a multiple of the book's tick.
-    pub grouping_multiple: u32,
-    /// What already owns the canvas's top-left corner, the key starts below.
-    pub top_inset: f32,
-    pub flow_replaces_history: bool,
-    /// FLOW's tick regions the key keeps clear of.
-    pub tick_regions: Option<&'a [FlowRegionVisual]>,
-}
-
-/// The canvas's compact key, cut to its area, and where it landed in that
-/// area. FLOW has its own unboxed palette key, so beside it this one keeps
-/// only the historical L2 entries, and it stays on the candles, off the tape.
-/// A tape-only pane wears no Buy/Sell key: its bubbles' colours say it.
-#[must_use]
-pub fn flow_key(pass: KeyPass<'_>, measure: &dyn TextMeasure) -> Option<(SceneLayer, FlowRect)> {
-    let KeyPass { mut style, .. } = pass;
-    style.legend_top_inset = pass.top_inset;
-    let tape_only = style.live_lane.tape_only;
-    if pass.flow_replaces_history && !tape_only {
-        style.aggression_layer = false;
-        style.lane_aggression_layer = false;
-    }
-    let mut area = pass.chart;
-    if pass.tick_regions.is_some() && !tape_only {
-        area = area.with_right(area.right - pass.lane_width_px);
-    }
-    let multiple = pass.grouping_multiple;
-    let key = compact_legend(&style, area, multiple, pass.tick_regions, measure)?;
-    Some((super::layer(area, key.prims), key.footprint.intersect(area)))
 }
 
 /// A pass's layers, each cut to the pass's clip as well as its own.

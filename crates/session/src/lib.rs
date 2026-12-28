@@ -32,6 +32,7 @@ pub mod feed_state;
 mod history_chrome;
 pub mod live_sync;
 pub mod live_trade;
+pub mod lock_watch;
 pub mod manage_workspaces;
 pub mod market;
 mod native;
@@ -140,7 +141,7 @@ impl Default for HistoryFrame {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HistorySettings {
     /// Whether venue candle history is asked for in slices, newest first
-    /// (View → progressive venue history).
+    /// (`window menu > Settings > Progressive venue history`).
     ///
     /// On by default. A span of one-minute candles is a run of sequential
     /// venue round trips — seconds for the opening week, and another such run

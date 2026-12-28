@@ -69,6 +69,9 @@ pub enum RoutePress {
     Leave(Option<Leave>),
     /// Acknowledge the broker's mismatches the sheet showed at this revision.
     AckReconcile(u64),
+    /// The kill switch's row has the button down on it; `fresh` when it went
+    /// down there in this very frame. The session's own, never the desk's.
+    HoldToClear { fresh: bool },
 }
 
 /// What the host knows about the active chart and the config.
@@ -167,30 +170,41 @@ impl BrokerDesk {
         }
     }
 
+    /// The venue while it is attached to no account.
+    pub(super) fn loose_venue(&self) -> Option<&dyn BrokerVenue> {
+        self.loose.as_deref()
+    }
+
     /// The broker venue, wherever it sits.
     #[must_use]
     pub fn venue<'a>(&'a self, port: &'a dyn AccountsPort) -> Option<&'a dyn BrokerVenue> {
-        if let Some(loose) = &self.loose {
-            return Some(loose.as_ref());
+        if let Some(loose) = self.loose_venue() {
+            return Some(loose);
         }
         port.account(self.home?)?.broker()
     }
 
-    /// Latch (`on`) or clear every venue that can hold exposure: each tab's
-    /// simulator and the broker venue wherever it sits, attached or not.
-    /// Answers whether a venue refused it.
-    pub fn kill(&mut self, port: &mut dyn AccountsPort, on: bool) -> bool {
-        let mut refused = false;
+    /// Latch every venue that can hold exposure: each tab's simulator and the
+    /// broker venue wherever it sits, attached or not.
+    pub fn kill(&mut self, port: &mut dyn AccountsPort) {
         for key in port.tabs() {
-            refused |= port
-                .account_mut(key)
-                .is_some_and(|account| account.halt_all(on));
+            if let Some(account) = port.account_mut(key) {
+                account.halt_all();
+            }
         }
         if let Some(loose) = self.loose.as_mut() {
-            let events = if on { loose.halt() } else { loose.resume() };
-            refused |= (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+            let _ = loose.halt();
         }
-        refused
+    }
+
+    /// Ask the broker venue, wherever it sits, to clear its latch. Answers
+    /// whether it refused.
+    pub(super) fn clear_broker(&mut self, port: &mut dyn AccountsPort) -> bool {
+        if let Some(loose) = self.loose.as_mut() {
+            return (loose.resume().iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+        }
+        let home = self.home.and_then(|home| port.account_mut(home));
+        home.is_some_and(PaperAccount::clear_broker_halt)
     }
 
     /// Why the venue takes no orders from the active chart, if it takes none.
@@ -244,7 +258,7 @@ impl BrokerDesk {
         RouteFacts {
             broker_enabled: source.broker_enabled,
             source_routes: self.route_block(port, source).is_none(),
-            account: account.map(|facts| Route::of_mode(facts.trade_mode)),
+            account: account.map(|facts| crate::route::of_mode(facts.trade_mode)),
             account_key: account.map(AccountKey::of),
             link_up: venue.is_some_and(|venue| venue.link_state() == LinkState::Up),
             exposure: venue.is_some_and(|venue| !venue.is_idle()),
@@ -398,6 +412,7 @@ impl BrokerDesk {
                 Ok(())
             }
             RoutePress::AckReconcile(rev) => self.ack(port, Actor::Trader, rev, now_ms),
+            RoutePress::HoldToClear { .. } => Ok(()),
             RoutePress::Leave(Some(leave)) => self
                 .request(
                     port,

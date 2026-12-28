@@ -14,7 +14,8 @@ use std::path::Path;
 
 use crate::{CliError, refuse};
 use quantick_chart::state::{ChartState, SpecSelector};
-use quantick_engine::{Bar, BarSpec};
+use quantick_engine::Bar;
+use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_replay::format::{FileHeader, ParseOptions};
 use quantick_replay::session::Session;
 use quantick_session::series::PaneSeries;
@@ -36,7 +37,9 @@ impl Played {
 
 /// Play the session file at `path`, cutting bars by `rule` (`tick:3`, `volume:50`, `time:1m`).
 pub fn play(path: &str, rule: &str) -> Result<Played, CliError> {
-    let spec = BarSpec::parse(rule).map_err(|e| refuse(format!("bar rule `{rule}`: {e}")))?;
+    let spec = BUILTIN_BARS
+        .parse(rule)
+        .map_err(|e| refuse(format!("bar rule `{rule}`: {e}")))?;
     let session = Session::load(Path::new(path), ParseOptions::default())
         .map_err(|e| refuse(e.to_string()))?;
     let mut series = PaneSeries::new(ChartState::new(spec));

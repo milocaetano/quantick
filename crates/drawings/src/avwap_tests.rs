@@ -2,6 +2,7 @@ use super::*;
 use crate::anchored::AvwapBand;
 use crate::{ChartPoint, DRAWING_TOOLS};
 use quantick_engine::Trade;
+use quantick_engine::bar_registry::definitions::TICK;
 use rust_decimal::Decimal;
 
 fn trade(id: u64, ms: i64, price: i64, qty: i64) -> Trade {
@@ -27,7 +28,7 @@ fn avwap_tool() -> DrawingTool {
 /// on bar 1 must reproduce the kernel's own numbers — the refresh is a
 /// bridge, never a second implementation.
 fn state_with_fixture() -> ChartState {
-    let mut state = ChartState::new(quantick_chart::state::BarSpec::Tick(3));
+    let mut state = ChartState::new(TICK.of(3));
     let trades = [
         trade(1, 1_000, 100, 1),
         trade(2, 1_100, 100, 1),
@@ -205,7 +206,7 @@ fn an_anchor_past_the_newest_bar_seeds_on_the_newest() {
 
 #[test]
 fn an_empty_pane_holds_no_cache() {
-    let state = ChartState::new(quantick_chart::state::BarSpec::Tick(3));
+    let state = ChartState::new(TICK.of(3));
     let mut drawings = Drawings::default();
     assert!(drawings.place(avwap_tool(), ChartPoint::at(0.0, 100.0)));
     refresh(

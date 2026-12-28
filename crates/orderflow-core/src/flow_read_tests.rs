@@ -1,4 +1,5 @@
 use quantick_engine::test_support::dec;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
@@ -11,6 +12,16 @@ use crate::capture::CaptureConfig;
 use crate::history::LiquidityHistory;
 use crate::history::fixtures::btc_depth_updates;
 use crate::interaction::LiquidityEvidence;
+
+#[path = "flow_read_reference_tests.rs"]
+mod flow_read_reference_tests;
+
+thread_local! {
+    /// Walks over the history's runs or prints a reductions read took.
+    pub(super) static WALKS: Cell<usize> = const { Cell::new(0) };
+    /// Prints compared with a reduction to label it.
+    pub(super) static COMPARED: Cell<usize> = const { Cell::new(0) };
+}
 
 fn level(price: &str, quantity: &str) -> BookLevel {
     BookLevel::new(dec(price), dec(quantity)).unwrap()
@@ -214,6 +225,49 @@ fn a_page_pulls_only_what_it_visits() {
         (4, 7),
         "one skipped, two visited, one to see the cut"
     );
+}
+
+/// However long the window and the history after it, a page walks the runs
+/// once and the prints once, and labels each reduction from the prints within
+/// the correlation window alone.
+#[test]
+fn a_reductions_page_walks_the_history_once() {
+    let mut history = LiquidityHistory::new(config());
+    let (bids, asks) = (vec![level("100", "9")], vec![level("101", "9")]);
+    let snapshot = BookSnapshot::new(10, bids, asks, BookCoverage::Full);
+    history.install_snapshot(-1_000, 1, snapshot).unwrap();
+    // A fall every 200 ms, one print 5 ms before each.
+    for step in 1..=2_010_i64 {
+        let at_ms = step * 100 - 1_000;
+        let id = 10 + step as u64;
+        history.record_aggression(&print(id, at_ms - 5, "100", Side::Sell));
+        let quantity = if step % 2 == 0 { "1" } else { "9" };
+        let delta = BookDelta::new(id, id, vec![level("100", quantity)], vec![]);
+        history.apply_delta(at_ms, &delta).unwrap();
+    }
+    let rows = [
+        ("a bar long past", window(1_000, 61_000, 4_096), 300),
+        ("the whole history", window(1_000, 200_001, 4_096), 996),
+        (
+            "a small page of a long window",
+            window(1_000, 200_001, 3),
+            3,
+        ),
+        (
+            "an open window from before the epoch",
+            window(-500, i64::MAX, 4_096),
+            1_003,
+        ),
+    ];
+    for (row, window, reductions) in rows {
+        WALKS.set(0);
+        COMPARED.set(0);
+        let (events, _) = read(|visit| history.reductions(window, 1, visit));
+        assert_eq!(events.len(), reductions, "{row}");
+        assert_eq!(WALKS.get(), 2, "{row}: walks");
+        // A cut page labels the one reduction that shows the cut too.
+        assert!(COMPARED.get() <= reductions + 1, "{row}: prints compared");
+    }
 }
 
 /// The display knobs live in the view's settings, which the history reads

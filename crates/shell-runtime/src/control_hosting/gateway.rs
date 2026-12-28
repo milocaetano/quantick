@@ -64,11 +64,7 @@ use trace_replay::TraceWalks;
 
 /// What the launch hooks call themselves. A name, never a disguise: the
 /// object they place says an assistant put it there.
-#[cfg(any(
-    feature = "control-harness",
-    feature = "scenario-harness",
-    feature = "test-support"
-))]
+#[cfg(any(feature = "harness", feature = "test-support"))]
 const HOOK_ACTOR_CLIENT_NAME: &str = "launch hook (agent)";
 /// Captures that may be waiting on one rasterised frame at once.
 ///
@@ -518,7 +514,7 @@ impl<W: ?Sized + 'static> ControlAccess<W> {
 
     /// Grant exactly these scopes to the next connection: see
     /// [`AccessSeat::configure_scopes`].
-    #[cfg(any(feature = "control-harness", feature = "test-support"))]
+    #[cfg(any(feature = "harness", feature = "test-support"))]
     pub fn configure_scopes(&mut self, scopes: &str) -> Result<(), quantick_gateway::GatewayError> {
         let selectable = self.contract.selectable_permissions();
         self.seat

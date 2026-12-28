@@ -158,10 +158,14 @@ fn draw(
                                 if let Some(sheet) = env.facts.route {
                                     response.route = account_route::draw_route_block(ui, sheet);
                                 }
-                                env.paper.draw_trading_tab(ui)
+                                env.paper.draw_trading_tab(ui, env.facts.kill)
                             });
-                        if scrolled.inner == Some(TradingTabAction::PickTradesDir) {
-                            response.pick_trades_dir = true;
+                        match scrolled.inner {
+                            Some(TradingTabAction::PickTradesDir) => {
+                                response.pick_trades_dir = true;
+                            }
+                            Some(TradingTabAction::Route(press)) => response.route = Some(press),
+                            None => {}
                         }
                     }
                     // The ledger manages its own scroll (a virtualised
@@ -279,9 +283,6 @@ fn draw_session_tab(
 #[derive(Default)]
 pub(crate) struct View;
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "dock"
-    }
     fn paint_borrowed(
         &mut self,
         session: &mut UpdateSession<'_, Model>,

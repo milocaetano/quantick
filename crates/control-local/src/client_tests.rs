@@ -112,9 +112,11 @@ fn a_reply_for_another_process_is_refused_before_any_request() {
 
 #[test]
 fn a_closed_port_is_instance_gone_with_a_next_step() {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    // Bound for the whole test and never listening: nobody answers on the
+    // port, and nobody else is given it.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    let port = closed.local_addr().unwrap().port();
     let error = LocalClient::connect(descriptor_for(port), &options()).unwrap_err();
     assert_eq!(error.code.as_str(), codes::INSTANCE_GONE);
     assert!(error.retryable);

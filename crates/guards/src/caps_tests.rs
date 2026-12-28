@@ -17,8 +17,8 @@ fn manifest(body: &str) -> ScratchDir {
 }
 
 #[test]
-fn comments_blank_lines_and_shapes_are_not_caps() {
-    let root = manifest("# why\n\n!shape Root\tpub|a : u8\ncrates/a 3 # with room\n");
+fn comments_and_blank_lines_are_not_caps() {
+    let root = manifest("# why\n\ncrates/a 3 # with room\n");
     let caps = POLICY.read(root.path()).expect("the section reads");
     let expected = Cap {
         name: "crates/a".to_owned(),

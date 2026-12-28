@@ -1,4 +1,4 @@
-# command: env -u QUANTICK_BUBBLES cargo test --release -p quantick-app live_envelope_tests::measure -- --ignored --nocapture --test-threads=1
+# command: env -u QUANTICK_BUBBLES cargo test --release -p quantick-chart live_envelope_tests::measure -- --ignored --nocapture --test-threads=1
 # host: DESKTOP-BTVJFFR (i5-12400F, 31.8 GB, Windows 11 Pro); measured at commit 5311d6f7 of feat/live-workload-envelope
 running 1 test
 test live_envelope_tests::measure::measure ... ## 1. element sizes and queue preallocation

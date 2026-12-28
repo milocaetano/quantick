@@ -16,8 +16,7 @@
 //! The executor reads both; no adapter asks either question again.
 //!
 //! Harness-only stages exist only where their hooks do. The plan is a macro
-//! the application expands with one `cfg` predicate per harness family —
-//! `scenario`, `control` and `scripted` (scenario or drawing) — so a release
+//! the application expands with one `cfg` predicate, `harness`, so a release
 //! build's `FrameStage` names no harness stage and its plan has none of
 //! their edges; the constant validation holds for every build.
 //!
@@ -77,10 +76,10 @@ impl HomeVisibility {
 pub const REPAINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
 
 /// Declare `FrameStage` and `FramePlan` in the calling module, each harness
-/// stage and edge compiled where its family's predicate holds there.
+/// stage and edge compiled where `harness` holds there.
 #[macro_export]
 macro_rules! frame_stages {
-    (scenario: $scenario:meta, control: $control:meta, scripted: $scripted:meta $(,)?) => {
+    (harness: $harness:meta $(,)?) => {
         $crate::declare_stages! {
             pub enum FrameStage {
                 // Once per tick, before any window paints.
@@ -97,7 +96,7 @@ macro_rules! frame_stages {
                 /// The harness re-raises a note it finds absent. After the expiry:
                 /// running first would let a note expire after the hook looked,
                 /// drawing one frame with an empty lane.
-                HistoryNoteHook when ($scenario) after [ExpireHistoryNotes],
+                HistoryNoteHook when ($harness) after [ExpireHistoryNotes],
                 /// Script reloads, pending indicator state and chart layers.
                 IndicatorMaintenance after [DrainSources],
                 /// Settle pending layouts and workspace ownership before input
@@ -109,17 +108,17 @@ macro_rules! frame_stages {
                 /// The harness mark. After the trace: a mark taken before its
                 /// recording's trace loads is read back from the sidecar as a
                 /// recorded action and re-injected as a second, replayed mark.
-                TakeMark when ($control) after [ReplayTrace],
+                TakeMark when ($harness) after [ReplayTrace],
                 /// The harness writes its annotations.
-                AnnotateHooks when ($control) after [LayoutSwitches],
+                AnnotateHooks when ($harness) after [LayoutSwitches],
                 /// The harness captures an evidence bundle. After the annotations:
                 /// the bundle describes the window an assistant already wrote on.
-                EvidenceHook when ($control) after [AnnotateHooks],
+                EvidenceHook when ($harness) after [AnnotateHooks],
                 /// The control gateway services this frame's requests. After the
                 /// evidence hook, which must capture before the gateway drains.
-                GatewayService after [LayoutSwitches, EvidenceHook when ($control)],
+                GatewayService after [LayoutSwitches, EvidenceHook when ($harness)],
                 /// Scripted views, demos and pending history requests.
-                ScenarioHooks when ($scripted) after [LayoutSwitches],
+                ScenarioHooks when ($harness) after [LayoutSwitches],
                 /// The health summary and workspace upkeep. After the drain: the
                 /// summary reports the trades it counted.
                 WindowHousekeeping after [DrainSources],
@@ -136,7 +135,7 @@ macro_rules! frame_stages {
                 RequestRepaint after [],
                 // Once for each presented window.
                 /// The harness's window startup state, once.
-                WindowStartupHook when ($scenario) after [],
+                WindowStartupHook when ($harness) after [],
                 /// Keyboard claims first: the indicator picker's, then the tab
                 /// keys, which may enter or leave Home.
                 TabKeys after [],
@@ -182,7 +181,7 @@ macro_rules! frame_stages {
                 /// which keeps the outer edge. After the scenario hooks: a drawing
                 /// demo selects what it placed, and the panel shows that selection
                 /// on the frame it was made rather than the next.
-                PinnedInspector after [Dock, ScenarioHooks when ($scripted)],
+                PinnedInspector after [Dock, ScenarioHooks when ($harness)],
                 /// A changed market respawns its feed and the active tab applies
                 /// its spec. After the surfaces, whose market request this window
                 /// applies.
@@ -265,13 +264,13 @@ macro_rules! frame_stages {
                     | Self::LayoutSwitches
                     | Self::MirrorLoadingWaits
                     | Self::RequestRepaint => Tick,
-                    #[cfg($scenario)]
-                    Self::HistoryNoteHook => Tick,
-                    #[cfg($control)]
-                    Self::TakeMark | Self::AnnotateHooks | Self::EvidenceHook => Tick,
-                    #[cfg($scripted)]
-                    Self::ScenarioHooks => Tick,
-                    #[cfg($scenario)]
+                    #[cfg($harness)]
+                    Self::HistoryNoteHook
+                    | Self::TakeMark
+                    | Self::AnnotateHooks
+                    | Self::EvidenceHook
+                    | Self::ScenarioHooks => Tick,
+                    #[cfg($harness)]
                     Self::WindowStartupHook => Window,
                     Self::TabKeys
                     | Self::MarketKeys
@@ -335,12 +334,13 @@ macro_rules! frame_stages {
                     | Self::BackgroundStrategyCleanup
                     | Self::PlayAlerts
                     | Self::BackgroundPaperPanels => Always,
-                    #[cfg($scenario)]
-                    Self::HistoryNoteHook | Self::WindowStartupHook => Always,
-                    #[cfg($control)]
-                    Self::TakeMark | Self::AnnotateHooks | Self::EvidenceHook => Always,
-                    #[cfg($scripted)]
-                    Self::ScenarioHooks => Always,
+                    #[cfg($harness)]
+                    Self::HistoryNoteHook
+                    | Self::WindowStartupHook
+                    | Self::TakeMark
+                    | Self::AnnotateHooks
+                    | Self::EvidenceHook
+                    | Self::ScenarioHooks => Always,
                 }
             }
 
@@ -370,10 +370,8 @@ macro_rules! frame_stages {
                     | Self::HomeCanvas
                     | Self::Canvas
                     | Self::DrawingChrome => true,
-                    #[cfg($scenario)]
-                    Self::WindowStartupHook => true,
-                    #[cfg($control)]
-                    Self::EvidenceHook => true,
+                    #[cfg($harness)]
+                    Self::WindowStartupHook | Self::EvidenceHook => true,
                     _ => false,
                 }
             }

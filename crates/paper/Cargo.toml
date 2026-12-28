@@ -13,6 +13,8 @@ publish.workspace = true
 # The scene paint list the equity curve is laid out as, and its theme.
 quantick-appearance = { path = "../appearance" }
 quantick-engine = { path = "../engine" }
+# The order gate's terms, which the trading lock and a plugin's answer in.
+quantick-plugin-api = { path = "../plugin-api" }
 quantick-sim = { path = "../sim" }
 # The order vocabulary from its owner; `sim` stays for the venue and the history.
 quantick-trading = { path = "../trading" }

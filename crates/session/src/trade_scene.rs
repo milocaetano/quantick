@@ -46,7 +46,7 @@ use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount;
-use quantick_paper::format::{exit_reason_word, position_word};
+use quantick_paper::format::{Prices, exit_reason_word, position_word};
 use quantick_paper::pnl::SymbolPnl;
 use quantick_paper::report::chart_trades::{ChartPick, JournaledTrades};
 use quantick_paper::report::{HistoryRow, SessionSource};
@@ -101,6 +101,8 @@ pub struct TradeFrame<'a> {
     pub tz: TzOffset,
     /// Words a trade's P&L the way the ticket leads with it.
     pub pnl: SymbolPnl<'a>,
+    /// Writes a trade's prices in the decimals of the chart's price axis.
+    pub prices: Prices,
     pub theme: &'a ResolvedTheme,
 }
 
@@ -447,8 +449,8 @@ fn tooltip(
         "{} {} · {} → {} · {}",
         position_word(trade.side),
         display_decimal(trade.quantity),
-        display_decimal(trade.entry_price),
-        display_decimal(trade.exit_price),
+        frame.prices.average(trade.entry_price),
+        frame.prices.average(trade.exit_price),
         frame.pnl.compact(trade),
     );
     let detail = format!(

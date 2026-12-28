@@ -1,11 +1,12 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TRADES;
 
 #[test]
 fn trades_is_refused_for_the_reading_it_lacks_not_as_unknown() {
     let refusal = parse_configuration("trades:2000").unwrap_err();
     assert_eq!(
         refusal,
-        RunnableConfigurationError::NeedsDealCounter(BarSpec::Trades(2000).into())
+        RunnableConfigurationError::NeedsDealCounter(TRADES.of(2000))
     );
     let message = refusal.to_string();
     assert!(message.contains("deal counter"), "{message}");
@@ -25,7 +26,7 @@ fn every_other_kind_runs_as_the_chart_parses_it() {
     ] {
         assert_eq!(
             parse_configuration(text),
-            Ok(BarSpec::parse(text).unwrap().into()),
+            Ok(BUILTIN_BARS.parse(text).unwrap()),
             "{text}"
         );
     }
@@ -61,5 +62,8 @@ fn a_nonsense_spec_carries_the_vocabulary_message() {
         matches!(refusal, RunnableConfigurationError::Invalid(_)),
         "{refusal:?}"
     );
-    assert_eq!(refusal.to_string(), "unknown bar kind 'candles'");
+    assert_eq!(
+        refusal.to_string(),
+        "unknown bar kind 'candles'; one of tick, volume, dollar, time, imbalance, trades, renko"
+    );
 }

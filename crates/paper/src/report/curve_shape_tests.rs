@@ -39,10 +39,18 @@ fn a_flat_walk_on_zero_fills_nothing() {
 }
 
 #[test]
-fn a_downsampled_curve_keeps_the_start_and_the_last_trade() {
-    let long = walk(&[1; 7]);
-    assert_eq!(long.stride(3), 3);
-    assert_eq!(long.drawn(3), vec![0, 3, 6, 7]);
-    assert_eq!(long.drawn(1).len(), 8);
+fn a_downsampled_curve_keeps_its_ends_and_every_swing() {
+    // 1, 2, 3, then a dip to -47 and straight back, and on up to 38.
+    let mut values = [1; 40];
+    (values[3], values[4]) = (-50, 50);
+    let long = walk(&values);
+    let stride = long.stride(12);
+    assert_eq!(stride, 10);
+    let drawn = long.drawn(stride);
+    assert_eq!(drawn, vec![0, 3, 4, 10, 11, 20, 21, 30, 31, 40]);
+    assert!(drawn.len() <= 12);
+    assert_eq!(long.plot[4], long.low, "the dip is drawn");
+    assert_eq!(long.stride(40), 1);
+    assert_eq!(long.drawn(1).len(), 41, "every trade while they fit");
     assert_eq!(walk(&[]).drawn(1), vec![0], "no trades, the start alone");
 }

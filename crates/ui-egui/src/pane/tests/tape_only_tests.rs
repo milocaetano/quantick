@@ -8,7 +8,7 @@ use crate::orderflow_view::LiveLane;
 use crate::pane::ChartPane;
 use crate::pane::frame_layout::{FrameLayout, Series};
 use crate::price_view::PriceView;
-use crate::state::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_session::pane_stack::TabPane;
 
 /// The candles span 400..1600; the tape traded 995..1015 and last printed
@@ -17,7 +17,7 @@ use quantick_session::pane_stack::TabPane;
 /// every candle in view still decides it.
 #[test]
 fn a_tape_only_pane_fits_the_tape_and_the_candles_beside_it() {
-    let pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1_000.0, 600.0));
     let areas = pane.plot_areas(rect, quantick_stores::config::FeedCapabilities::none());
     let chart = areas.chart;
@@ -113,7 +113,7 @@ fn a_tape_only_pane_fits_the_tape_and_the_candles_beside_it() {
 fn tape_only_reserves_no_forming_candle_volume_profile_strip() {
     use quantick_layers::{ChartLayer, LayerActions};
 
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     let capabilities = quantick_stores::config::FeedCapabilities {
         transport: true,
         traded_volume: true,

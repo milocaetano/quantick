@@ -56,3 +56,11 @@ fn a_listener_that_finished_or_panicked_is_never_restarted() {
         AfterExit::ServeUntilGone
     );
 }
+
+#[test]
+fn a_refused_address_is_never_retried() {
+    assert_eq!(
+        Listener::default().exited(ListenerExit::Refused),
+        AfterExit::ServeUntilGone
+    );
+}

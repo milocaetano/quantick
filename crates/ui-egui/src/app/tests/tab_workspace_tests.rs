@@ -66,7 +66,7 @@ fn desk_of(name: &str, count: usize) -> (QuantickApp, u64, u64, crate::scratch::
 
 /// Read one tab now, as the frame's upkeep does for the active one.
 fn observe_tab(app: &mut QuantickApp, tab: u64) {
-    quantick_workspace::book_upkeep::observe_tab(&mut app.workspace_calls().owners(), tab);
+    quantick_workspace::book_upkeep::observe_tab(&mut app.owners(), tab);
 }
 
 fn edit_split(app: &mut QuantickApp, tab: u64, fraction: f32) {

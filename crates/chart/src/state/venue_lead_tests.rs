@@ -1,6 +1,7 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_engine::time_bucket::DAY_MS;
-use quantick_engine::{BarSpec, Side, Trade};
+use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
 const HOUR: i64 = 3_600_000;
@@ -33,7 +34,7 @@ fn lead() -> Bar {
 }
 
 fn chart() -> ChartState {
-    let mut chart = ChartState::new(BarSpec::Time(DAY_MS));
+    let mut chart = ChartState::new(TIME.of(DAY_MS));
     chart.ingest_backfill(&[print(FIRST_PRINT, 100), print(FIRST_PRINT + HOUR, 101)]);
     chart
 }
@@ -157,13 +158,13 @@ fn the_seam_bar_is_partial_unless_a_merged_lead_reaches_its_first_print() {
         !chart.seam_bar_partial(),
         "nothing missing, nothing to merge"
     );
-    let mut on_the_hour = ChartState::new(BarSpec::Time(HOUR));
+    let mut on_the_hour = ChartState::new(TIME.of(HOUR));
     on_the_hour.ingest_backfill(&[print(9 * DAY_MS + 6 * HOUR, 100)]);
     assert!(
         !on_the_hour.seam_bar_partial(),
         "a bucket opening on a print"
     );
-    let mut ticks = ChartState::new(BarSpec::Tick(10));
+    let mut ticks = ChartState::new(TICK.of(10));
     ticks.ingest_backfill(&[print(FIRST_PRINT, 100)]);
     assert!(!ticks.seam_bar_partial(), "no bucket at all");
 }
@@ -171,7 +172,7 @@ fn the_seam_bar_is_partial_unless_a_merged_lead_reaches_its_first_print() {
 /// A tick chart has no bucket to lead into; a new spec drops the lead.
 #[test]
 fn only_a_time_chart_takes_a_lead_and_a_new_spec_drops_it() {
-    let mut ticks = ChartState::new(BarSpec::Tick(10));
+    let mut ticks = ChartState::new(TICK.of(10));
     ticks.ingest_backfill(&[print(FIRST_PRINT, 100)]);
     ticks.set_venue_lead(Some(lead()), true);
     assert_eq!(ticks.venue_lead(), None);
@@ -179,7 +180,7 @@ fn only_a_time_chart_takes_a_lead_and_a_new_spec_drops_it() {
 
     let mut chart = chart();
     chart.set_venue_lead(Some(lead()), true);
-    chart.set_spec(BarSpec::Time(2 * DAY_MS));
+    chart.set_spec(TIME.of(2 * DAY_MS));
     assert_eq!(chart.venue_lead(), None);
     assert_eq!(chart.partial().unwrap().open_time, FIRST_PRINT);
 }

@@ -5,6 +5,7 @@ use eframe::egui;
 use quantick_ui_model::toast::{Intent, Model, State};
 use std::borrow::Cow;
 use std::time::Instant;
+const ID: &str = "toast";
 const BOTTOM_MARGIN_PX: f32 = 44.0;
 pub(crate) type ToastSurface = super::Adapter<Model, View>;
 #[derive(Default)]
@@ -40,6 +41,10 @@ pub(crate) fn note(
     let now = surface.view.time(now);
     surface.update(Intent::Note { message: message.into(), now });
 }
+pub(crate) fn warn(surface: &mut ToastSurface, message: String, now: Instant) {
+    let now = surface.view.time(now);
+    surface.update(Intent::Warn { message: message.into(), now });
+}
 pub(crate) fn note_with_undo(
     surface: &mut ToastSurface,
     message: impl Into<Cow<'static, str>>,
@@ -53,10 +58,7 @@ pub(crate) fn effects(effect: quantick_ui_model::toast::Effects) -> SurfaceRespo
     SurfaceResponse::effect_if(!effect.undo_drawing.is_empty(), super::HostEffect::Toast(effect))
 }
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "toast"
-    }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let now = self.time(env.now);
         match quantick_feed::hooks::captured::var("QUANTICK_TOAST").as_deref() {
@@ -81,16 +83,11 @@ impl super::View<Model> for View {
         if let Some(env) = env {
             session.update(Intent::Tick(self.time(env.now)));
         }
-        if let Some(intent) = self.paint(session.state(), target, env) {
+        if let Some(intent) = self.paint(session.state(), target) {
             session.update(intent);
         }
     }
-    fn paint(
-        &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        _: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, state: &State, target: &mut ViewContext<'_>) -> Option<Intent> {
         #[cfg(test)]
         {
             self.undo_rect = None;
@@ -98,11 +95,10 @@ impl super::View<Model> for View {
         let message = state.message()?;
         let offers_undo = state.offers_undo();
         let palette = theme::get(target.context());
-        let id = self.id();
         let mut undo_clicked = false;
         #[cfg(test)]
         let mut undo_rect = None;
-        egui::Area::new(egui::Id::unique(id))
+        egui::Area::new(egui::Id::unique(ID))
             .anchor(
                 egui::Align2::CENTER_BOTTOM,
                 egui::vec2(0.0, -BOTTOM_MARGIN_PX),
@@ -136,8 +132,23 @@ impl super::View<Model> for View {
         undo_clicked.then_some(Intent::Undo)
     }
 }
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_TOAST"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=plain|undo`: the **acknowledgement toast** on screen: `plain` for an act with no way back
+    /// (a workspace save), `undo` for one that has (a drawing delete), which is the state that
+    /// paints the Undo button. Both are answers to something the trader just did, so a run that
+    /// performs no delete photographs neither. Sends `Intent::Note` / `Intent::NoteWithUndo`,
+    /// the lane's own two intents; an unrecognised value raises nothing rather than
+    /// guessing, so a typo cannot photograph the wrong state and call it a pass.
+    /// `=paper`: a **simulator acknowledgement** in that same lane, posted through
+    /// `PaperTrading::show_toast` — the panel's own door. The `plain` and `undo` values raise a
+    /// message *in* the lane; this one proves the route to it: the panel's outbox, the drain every
+    /// tab goes through, and the eight-second clock the surface owns. It is the only way to
+    /// photograph a paper acknowledgement at all — the paper demo trades inside the first second of
+    /// a launch and the message is gone eight seconds later, so a run without this hook shows an
+    /// empty lane and cannot tell that from a defect
+    "QUANTICK_TOAST"
+];
 #[cfg(test)]
 #[path = "toast/tests.rs"]
 mod tests;

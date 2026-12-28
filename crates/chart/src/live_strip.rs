@@ -200,7 +200,7 @@ pub struct StripInputs<'a> {
 /// growing rightward from the centre and sells leftward, on the bubbles'
 /// square-root area rule normalized by the bar itself, so it resets on bar
 /// close. The book contributes only the best bid/ask touch lines (the real
-/// spread). With neither a book nor rows the strip says "no book" rather than
+/// spread). With neither a book nor rows the strip says "no book yet" rather than
 /// show an empty column that reads as "no liquidity".
 ///
 /// Two layers: the frame (background, left border, the empty caption) under
@@ -226,8 +226,8 @@ pub fn strip_scene(inputs: &StripInputs<'_>) -> [SceneLayer; 2] {
     if inputs.book.is_none() && inputs.rows.is_empty() {
         frame.push(ScenePrim::Text(TextRun {
             at: [f32::midpoint(strip.left, strip.right), strip.top + 10.0],
-            text: "no book".to_owned(),
-            ink: Ink::Token(Token::TextMuted, 1.0),
+            text: "no book yet".to_owned(),
+            ink: Ink::Token(Token::TextMuted, 0.6),
             align: Align::Centre,
             font: FontRole::ChartLabel,
             size: 10.0,

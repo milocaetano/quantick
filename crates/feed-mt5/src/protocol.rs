@@ -17,7 +17,7 @@
 //! the symbol's `digits`), mirroring how Binance ships prices — no float
 //! round-trips between the terminal and the engine.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 
 /// The protocol schema version this decoder understands. A bridge announcing a

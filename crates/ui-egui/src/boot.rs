@@ -4,6 +4,7 @@
 //! spawn first lives here, beside the launch inputs it reads.
 
 use quantick_feed as feed;
+use quantick_shell_runtime::startup_failure;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
 /// Write a rendered dump, or fail loudly without writing a byte.
@@ -18,6 +19,9 @@ use quantick_ui_model::strategy_describe::conversation::Provider as _;
 fn emit(rendered: Result<String, impl std::fmt::Display>) {
     use std::io::Write as _;
 
+    // A windowed build starts with no console, even when typed in a shell.
+    // Only here: a window attached to that shell would end with it.
+    quantick_platform::console::attach_parent();
     let markdown = match rendered {
         Ok(markdown) => markdown,
         Err(error) => {
@@ -44,7 +48,7 @@ fn emit(rendered: Result<String, impl std::fmt::Display>) {
 /// here rather than from a separate tool, because the registries they describe
 /// are private to this binary — `crates/ui-egui` has no library target, so no
 /// `examples/` binary and no sibling crate can reach them the way
-/// `crates/control/examples/export_schemas.rs` reaches the wire schemas.
+/// `crates/control/tests/schema_snapshots.rs` reaches the wire schemas.
 ///
 /// Returns whether the argument named a dump, so `main` can exit before
 /// touching a config file or a display.
@@ -54,21 +58,28 @@ fn run_dump_subcommand(argument: &str) -> bool {
             emit(crate::control::inventory::capability_inventory_markdown());
         }
         "--dump-retry-matrix" => emit(crate::control::retry_matrix::retry_matrix_markdown()),
+        "--dump-hook-registry" => emit(crate::hooks::registry()),
         "--dump-ui-behaviour-matrix" => emit(Ok::<_, std::convert::Infallible>(
             quantick_shell_runtime::control_hosting::docs::ui_behaviour_matrix_markdown(),
         )),
+        "--version" => emit(Ok::<_, std::convert::Infallible>(format!(
+            "quantick-app {} {}\n",
+            env!("CARGO_PKG_VERSION"),
+            crate::launch::GIT_COMMIT.unwrap_or("unknown")
+        ))),
         _ => return false,
     }
     true
 }
 
-/// Log a launch input that cannot be used and exit: a bad launch is fatal
-/// and surfaced, never silently ignored.
+/// Log a launch input that cannot be used, show it and exit: a bad launch is
+/// fatal and surfaced, never silently ignored.
 // Intentional process-boot abort when startup configuration or selection is invalid.
 #[allow(clippy::exit)]
 fn fatal(event_code: &'static str, e: &dyn std::fmt::Display, message: &str) -> ! {
     tracing::error!(target: "quantick::app", event_code, %e, "{message}");
     feed::log_sink::drain_before_exit();
+    startup_failure::show(message, e);
     std::process::exit(1);
 }
 
@@ -84,26 +95,25 @@ pub(crate) fn run() -> eframe::Result {
 
     // The composition root: every launch input is read here, once, before a
     // thread, a window or an owner exists. Configuration is always read;
-    // each harness family's scenario inputs exist only in a build with its
-    // feature.
+    // the scenario inputs exist only in a `harness` build.
     let startup = crate::launch::LaunchConfig::capture(|name| std::env::var_os(name));
     quantick_shell_runtime::operator_home::install_at_launch(&startup.env, std::env::var_os);
     // `describe` and `window` are set once the config and the native options
     // exist; a field no harness feature captured stays at its default.
     let mut launch = crate::app::AppLaunch {
-        #[cfg(feature = "scenario-harness")]
+        #[cfg(feature = "harness")]
         scenario: crate::hooks::capture_scenario(|name| std::env::var_os(name)),
-        #[cfg(feature = "drawing-harness")]
+        #[cfg(feature = "harness")]
         toolrail: quantick_ui_model::tool_rail::launch_env::RailLaunch::capture(|name| {
             std::env::var_os(name)
         }),
-        #[cfg(feature = "control-harness")]
+        #[cfg(feature = "harness")]
         control: crate::app::control_host::ControlLaunch::capture(|name| std::env::var_os(name)),
-        #[cfg(feature = "quick-range-harness")]
+        #[cfg(feature = "harness")]
         quick_range: crate::surfaces::drawing_chrome::QuickRangeLaunch::capture(|name| {
             std::env::var_os(name)
         }),
-        #[cfg(feature = "drawing-harness")]
+        #[cfg(feature = "harness")]
         drawing_chrome:
             quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
                 |name| std::env::var_os(name),
@@ -113,6 +123,8 @@ pub(crate) fn run() -> eframe::Result {
     // `QUANTICK_LOG_FORMAT=json` asks for one JSON object per line.
     feed::log_sink::install_subscriber(
         startup.env.log_format == quantick_stores::launch_env::LogFormat::Json,
+        quantick_shell_runtime::paper_home::logs_dir(),
+        crate::launch::GIT_COMMIT,
     );
 
     // Immediately after the subscriber exists, so a mistyped hook is the first
@@ -195,7 +207,7 @@ pub(crate) fn run() -> eframe::Result {
 
     let options = startup.native_options(opening.workspace.window);
     launch.describe = describe;
-    #[cfg(feature = "scenario-harness")]
+    #[cfg(feature = "harness")]
     {
         launch.window = startup.window.into_window_state();
     }
@@ -231,6 +243,14 @@ pub(crate) fn run() -> eframe::Result {
             Ok(Box::new(app))
         }),
     );
-    feed::log_sink::drain_before_exit();
+    // `main` returns the error, which prints it to stderr and exits with 1.
+    if let Err(error) = &ran {
+        let message = "the quantick window could not open, or stopped with an error";
+        tracing::error!(target: "quantick::app", event_code = "WINDOW_FAILED", %error, "{message}");
+        feed::log_sink::drain_before_exit();
+        startup_failure::show(message, error);
+    } else {
+        feed::log_sink::drain_before_exit();
+    }
     ran
 }

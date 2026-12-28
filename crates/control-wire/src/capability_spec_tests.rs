@@ -424,32 +424,16 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             generated_schema::<crate::orderflow_settings::SettingsOpenInput>(),
         ),
         (
-            "orderflow-settings-open-result-v1.schema.json",
-            generated_schema::<crate::orderflow_settings::SettingsResult>(),
-        ),
-        (
             "orderflow-settings-close-input-v1.schema.json",
             generated_schema::<crate::orderflow_settings::SettingsCloseInput>(),
-        ),
-        (
-            "orderflow-settings-close-result-v1.schema.json",
-            generated_schema::<crate::orderflow_settings::SettingsResult>(),
         ),
         (
             "orderflow-settings-section-set-input-v1.schema.json",
             generated_schema::<crate::orderflow_settings::SettingsSectionInput>(),
         ),
         (
-            "orderflow-settings-section-set-result-v1.schema.json",
-            generated_schema::<crate::orderflow_settings::SettingsResult>(),
-        ),
-        (
             "orderflow-settings-lights-set-input-v1.schema.json",
             generated_schema::<crate::orderflow_settings::SettingsLightsInput>(),
-        ),
-        (
-            "orderflow-settings-lights-set-result-v1.schema.json",
-            generated_schema::<crate::orderflow_settings::SettingsResult>(),
         ),
         (
             "canvas-window-menu-input-v1.schema.json",
@@ -500,10 +484,6 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             generated_schema::<crate::canvas::CanvasResult>(),
         ),
         (
-            "indicator-library-editor-input-v1.schema.json",
-            generated_schema::<crate::script_editor::EditorInput>(),
-        ),
-        (
             "indicator-library-editor-result-v1.schema.json",
             generated_schema::<crate::script_editor::EditorResult>(),
         ),
@@ -537,15 +517,20 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
     }
 }
 
-/// The axis results carry the pane's viewport, which grows by optional
-/// fields (the "Show trades" choice since v0.1.0): each must stay a
-/// compatible version 1 of what the release published, not its bytes.
+/// These grew since v0.1.0, the results by optional fields (the viewport's
+/// "Show trades" choice, the order-flow help) and the script editor's input by
+/// `discard`: each must stay a compatible version 1 of what the release
+/// published, not its bytes.
 #[test]
-fn viewport_results_stay_compatible_with_their_release() {
+fn grown_schemas_stay_compatible_with_their_release() {
     use quantick_control::schema::{SchemaDirection, generated_schema, require_compatible_version};
 
     let released = unpack(&read_pack("v0.1.0"));
     let cases = [
+        (
+            "indicator-library-editor-input-v1.schema.json",
+            generated_schema::<crate::script_editor::EditorInput>(),
+        ),
         (
             "chart-time-axis-reset-result-v1.schema.json",
             generated_schema::<crate::time_axis::TimeAxisResetResult>(),
@@ -554,15 +539,31 @@ fn viewport_results_stay_compatible_with_their_release() {
             "chart-price-axis-result-v1.schema.json",
             generated_schema::<crate::price_axis::PriceAxisResult>(),
         ),
+        (
+            "orderflow-settings-open-result-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsResult>(),
+        ),
+        (
+            "orderflow-settings-close-result-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsResult>(),
+        ),
+        (
+            "orderflow-settings-section-set-result-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsResult>(),
+        ),
+        (
+            "orderflow-settings-lights-set-result-v1.schema.json",
+            generated_schema::<crate::orderflow_settings::SettingsResult>(),
+        ),
     ];
     for (file, schema) in cases {
         let text = released
             .get(file)
             .unwrap_or_else(|| panic!("missing released schema {file}"));
         let published: serde_json::Value = serde_json::from_str(text).expect("released json");
-        let compatibility =
-            require_compatible_version(SchemaDirection::Output, 1, &published, 1, &schema)
-                .unwrap_or_else(|err| panic!("{file} broke its release: {err:?}"));
+        let direction = SchemaDirection::of_file_name(file);
+        let compatibility = require_compatible_version(direction, 1, &published, 1, &schema)
+            .unwrap_or_else(|err| panic!("{file} broke its release: {err:?}"));
         assert!(!compatibility.is_breaking(), "{file}: {compatibility:?}");
     }
 }

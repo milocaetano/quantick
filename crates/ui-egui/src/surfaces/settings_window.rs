@@ -20,9 +20,6 @@ const SWITCH_SIZE_PX: egui::Vec2 = egui::vec2(34.0, 18.0);
 #[derive(Default)]
 pub(crate) struct View;
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "settings_window"
-    }
     /// A frame can ask more than once (a switch flipped as the window closes),
     /// and every ask repaints, so the next frame shows what it changed.
     fn paint_updated(

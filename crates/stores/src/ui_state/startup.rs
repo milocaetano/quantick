@@ -36,8 +36,7 @@ pub fn plan_opening(
     let restored = super::restore(saved, config, clamp_split);
     let workspace = reconcile_startup(restored, config, env_chose_market)?;
     if !env_chose_market && let Some((feed, symbol)) = workspace.first_market() {
-        config.default_feed = feed.to_owned();
-        config.default_symbol = symbol.to_owned();
+        config.open_on(feed.to_owned(), symbol.to_owned());
     }
     let feed = config.default_feed.clone();
     let provider = config

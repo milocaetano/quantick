@@ -7,8 +7,8 @@ use crate::window_act::WindowOwner;
 use quantick_control::envelope::ActorContext;
 use quantick_control_wire::window_surface::{
     DOCK_TAB_OPEN_CAPABILITY_ID, DOCK_TOGGLE_CAPABILITY_ID, INDICATOR_SETTINGS_CAPABILITY_ID,
-    LEGEND_COLLAPSE_CAPABILITY_ID, READBACKS, REPLAY_BROWSER_OPEN_CAPABILITY_ID,
-    REPLAY_CLOSE_CAPABILITY_ID, REPLAY_FORMAT_HELP_CAPABILITY_ID, TOOLRAIL_DOCK_SET_CAPABILITY_ID,
+    LEGEND_COLLAPSE_CAPABILITY_ID, REPLAY_BROWSER_OPEN_CAPABILITY_ID, REPLAY_CLOSE_CAPABILITY_ID,
+    REPLAY_FORMAT_HELP_CAPABILITY_ID, TOOLRAIL_DOCK_SET_CAPABILITY_ID,
     TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID, WINDOW_OPEN_CAPABILITY_ID,
 };
 use serde_json::{Value, json};
@@ -181,19 +181,6 @@ fn a_stranger_is_refused_before_the_window_moves() {
     }
     assert!(host.acts.is_empty());
     assert!(access.events.is_empty());
-}
-
-#[test]
-fn every_call_has_a_readback() {
-    let rows: Vec<_> = READBACKS.iter().map(|row| row.capability).collect();
-    let mut docked: Vec<_> = PLAIN.iter().map(|row| row.0.id).collect();
-    docked.extend([
-        DOCK_TAB_OPEN_CAPABILITY_ID,
-        WINDOW_OPEN_CAPABILITY_ID,
-        TOOLRAIL_DOCK_SET_CAPABILITY_ID,
-        INDICATOR_SETTINGS_CAPABILITY_ID,
-    ]);
-    assert_eq!(rows, docked);
 }
 
 #[test]

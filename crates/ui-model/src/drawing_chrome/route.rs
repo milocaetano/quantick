@@ -76,7 +76,7 @@ pub trait DrawingHost {
     /// Every pane hears where the inline editor's caret now is.
     fn sync_inline(&mut self);
     /// The harness's text note, placed where only the window knows.
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn place_text_note(&mut self) {}
     /// Deliver the effects: journal, workspace file, toasts, rail.
     fn settle(&mut self, effects: DrawingEffects);
@@ -94,7 +94,7 @@ pub fn resolve<H: DrawingHost + ?Sized>(host: &mut H, mut ask: DrawingChromeAsk,
     run_registered(host, &mut ask, now);
     let mut effects = DrawingEffects::default();
     seed_pending(host, &mut ask, &mut effects, now);
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let place_text_note = ask.place_text_note;
     let outcome = {
         let parts = host.parts();
@@ -104,7 +104,7 @@ pub fn resolve<H: DrawingHost + ?Sized>(host: &mut H, mut ask: DrawingChromeAsk,
     if outcome.sync_inline {
         host.sync_inline();
     }
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     if place_text_note {
         host.place_text_note();
     }

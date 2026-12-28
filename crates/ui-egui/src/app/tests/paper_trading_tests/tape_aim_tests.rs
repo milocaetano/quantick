@@ -318,11 +318,11 @@ fn a_press_that_lost_the_focus_or_the_screen_sends_nothing() {
         let at = on_the_tape(h.state());
         step_with(&mut h, [held(keys, press_at(at, true))]);
         if home {
-            show_home(h.state_mut().as_window()).unwrap();
+            show_home(h.state_mut().as_window());
         }
         h.input_mut().focused = home;
         step_with(&mut h, [held(keys, vec![]), held(keys, vec![])]);
-        leave_home(h.state_mut().as_window()).unwrap();
+        leave_home(h.state_mut().as_window());
         h.input_mut().focused = true;
         step_with(&mut h, [held(keys, press_at(at, false))]);
         let got = resting(h.state());

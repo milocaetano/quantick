@@ -18,6 +18,7 @@ use crate::theme;
 type Session<'a> = quantick_ui_model::UpdateSession<'a, Model>;
 use quantick_ui_model::market_palette::{Intent, Model, scene as palette_scene};
 
+const ID: &str = "market_palette";
 const WIDTH_PX: f32 = 640.0;
 const TOP_PX: f32 = 56.0;
 const ROW_PX: f32 = 36.0;
@@ -200,11 +201,7 @@ fn draw_footer(ui: &mut Ui, session: &mut Session<'_>, names: &[&str]) {
 }
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "market_palette"
-    }
-
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
         let query = quantick_feed::hooks::captured::var("QUANTICK_MARKET_PALETTE")?;
         Some(Intent::Open {
@@ -224,7 +221,7 @@ impl super::View<Model> for View {
         };
         let ctx = target.context();
         let colors = theme::get(ctx);
-        let id = egui::Id::unique(self.id());
+        let id = egui::Id::unique(ID);
         let Some(data) = env.markets.filter(|_| session.state().is_open()) else {
             return;
         };
@@ -291,8 +288,16 @@ impl super::View<Model> for View {
     }
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_MARKET_PALETTE"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=<query>`: the **Open a market palette** over the chart at launch, with `<query>` in its
+    /// field (`1` for an empty field): the Recent or Start here group and one group per venue when
+    /// empty, one Markets group when typed, the no-match heading and its add rows when nothing
+    /// matches, the Bars and Workspace selectors and the primary label. Behind the tab strip's `+`
+    /// (or Ctrl+T), which a scripted run cannot press; `market.palette.open` opens the same palette
+    /// live
+    "QUANTICK_MARKET_PALETTE"
+];
 
 #[cfg(test)]
 #[path = "market_palette_tests.rs"]

@@ -11,14 +11,11 @@ pub(crate) use super::access_panel_body::assert_native_panel_widgets;
 pub(crate) const MARK_SHORTCUT: eframe::egui::KeyboardShortcut =
     eframe::egui::KeyboardShortcut::new(eframe::egui::Modifiers::CTRL, eframe::egui::Key::M);
 
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) type AccessPanelSurface = super::Adapter<Model, View>;
 #[derive(Default)]
 pub(crate) struct View;
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "access_panel"
-    }
     fn paint_borrowed(
         &mut self,
         session: &mut UpdateSession<'_, Model>,

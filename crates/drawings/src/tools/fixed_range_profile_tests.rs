@@ -4,8 +4,8 @@ use crate::test_prelude::*;
 mod levels;
 #[path = "fixed_range_profile/tests/precise_hit.rs"]
 mod precise_hit;
-use crate::chart::PriceScale;
 use crate::ChartPoint;
+use crate::chart::PriceScale;
 
 /// One venue candle's worth of profile — enough to carry a `vol` figure
 /// into the status line.
@@ -34,8 +34,9 @@ fn some_profile() -> VolumeProfile {
 /// A real owner for payload/geometry tests, refreshed through the public domain path.
 fn refreshed_cache(rows: &[(i64, i64)], last_slot: usize) -> FrvpCache {
     use crate::anchored::{ProfileInputs, ProfileRequest};
-    use quantick_engine::{BarSpec, Side, Trade, bar_registry::BarConfiguration};
-    let mut builder = BarConfiguration::from(BarSpec::Tick(1)).build();
+    use quantick_engine::bar_registry::definitions::TICK;
+    use quantick_engine::{Side, Trade};
+    let mut builder = TICK.of(1).build();
     let mut footprint = quantick_engine::FootprintBuilder::new(Decimal::ONE, 4096);
     let mut closed = Vec::new();
     for &(price, quantity) in rows {

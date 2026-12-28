@@ -12,7 +12,7 @@ use quantick_drawings::{ChartPoint, DrawingBand, NewDrawing};
 
 // Gated inside the file (`#![cfg]`), so the file itself says it is harness.
 mod launch;
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use HOOKS as QUICK_RANGE_HOOKS;
 
 pub(crate) const BAR_ID: &str = "quick_range_context_bar";
@@ -46,7 +46,7 @@ struct Geometry {
 pub(crate) struct View {
     geometry: Option<Geometry>,
     action_rects: [Option<egui::Rect>; ACTION_COUNT],
-    #[cfg(any(feature = "quick-range-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     rejected_launch: Option<String>,
 }
 
@@ -76,6 +76,9 @@ impl QuickRange<'_> {
         self.model().owner()
     }
 
+    pub fn button_up(&mut self, tab: u64) {
+        self.emit(Intent::ButtonUp(tab));
+    }
     pub fn note_selection(&mut self, tab: u64, pane: u64, selected: Option<u64>) {
         let selected = selected.map(|drawing| core::Selection { pane, drawing });
         self.emit(Intent::Selection { tab, selected });
@@ -127,12 +130,6 @@ impl QuickRange<'_> {
     /// The band the current range was pressed on.
     pub fn band(&self) -> Option<&DrawingBand> {
         self.model().band()
-    }
-
-    /// Why `action` cannot run on the current range, by the model's rule and
-    /// the tool's own [`quantick_drawings::DrawingTool::holds_band`].
-    fn unavailable_reason(&self, action: Action) -> Option<&'static str> {
-        self.model().unavailable_reason(action.tool_id())
     }
 
     pub fn release(&mut self, owner: Owner) {
@@ -214,7 +211,7 @@ pub(super) fn draw(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for (action, tool) in Action::ALL.into_iter().zip(tools.into_iter().flatten()) {
-                        let reason = quick.unavailable_reason(action);
+                        let reason = quick.model().unavailable_reason(action.tool_id());
                         let response = IconButton::new(tool.icon(), TOOLRAIL_ICON)
                             .vector_icon(tool.icon_strokes(), tool.icon_dots(), tool.icon_letter())
                             .enabled(reason.is_none())
@@ -290,20 +287,20 @@ impl Read<'_> {
     }
 }
 
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_ui_model::drawing_chrome::quick_range::Staging;
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use std::ffi::OsString;
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 type Staged = ([ChartPoint; 2], NewDrawing);
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 #[derive(Default)]
 pub(crate) struct QuickRangeLaunch {
     requested: Option<core::DemoRequest>,
     rejected: Option<String>,
 }
 
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl QuickRangeLaunch {
     pub fn capture(mut lookup: impl FnMut(&str) -> Option<OsString>) -> Self {
         let Some(value) =
@@ -329,7 +326,7 @@ impl QuickRangeLaunch {
     }
 }
 
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl QuickRange<'_> {
     /// Construction queues only the input; the drawing launch phase applies it.
     pub fn queue_launch(&mut self, input: QuickRangeLaunch) {
@@ -370,5 +367,11 @@ impl QuickRange<'_> {
     }
 }
 
-#[cfg(any(feature = "quick-range-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_QUICK_RANGE_DEMO"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=<active|ready|future>[@<kind>[:<n>]]`: stages a range, no drawing: `active` holds it,
+    /// `ready` shows its bar, `future` ends past the tape, `=1` is `ready`; `@kind` stages it on
+    /// that indicator pane (ordinal `n`, default 0), none if absent or collapsed; unknown values do
+    /// nothing
+    "QUANTICK_QUICK_RANGE_DEMO"
+];

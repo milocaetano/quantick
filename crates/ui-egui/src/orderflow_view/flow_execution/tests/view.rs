@@ -1,5 +1,6 @@
 use super::*;
-use quantick_engine::{BarSpec, Side, Trade};
+use quantick_engine::bar_registry::definitions::TICK;
+use quantick_engine::{Side, Trade};
 #[test]
 fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
     let mut owner = OrderflowView::new("A");
@@ -8,7 +9,7 @@ fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
     owner.config.volume_dots.enabled = true;
     owner.config.show_aggressions = true;
     owner.set_ignore_flow_opening(true);
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     state.ingest_live(&Trade {
         agg_id: 1,
         timestamp_ms: 1000,
@@ -56,7 +57,7 @@ fn viewport_readback_uses_last_painted_frame_and_rejects_a_changed_look_or_sourc
         }),
         ..quantick_orderflow::TickBubbleStyle::at_least(100.0)
     });
-    let mut state = ChartState::new(BarSpec::Tick(1));
+    let mut state = ChartState::new(TICK.of(1));
     state.ingest_live(&Trade {
         agg_id: 1,
         timestamp_ms: 1_000,

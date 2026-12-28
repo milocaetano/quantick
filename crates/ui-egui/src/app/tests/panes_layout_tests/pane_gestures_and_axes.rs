@@ -258,7 +258,7 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
 
 /// A right click on the price gutter the draw published opens the axis's
 /// own menu, whose "Price axis" row closes the axis. The grid's numbers then
-/// show only while the pointer or the focus is on the pane. Beside the strip an
+/// show only while the pointer is where the axis is grabbed. Beside the strip an
 /// armed click places nothing and its drag scales; a double click opens the axis.
 /// Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
 /// land on the published strips is `quantick_ui_model::harness`'s
@@ -290,21 +290,29 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     let [wide, strip] = areas(&app);
     assert!((strip.width() - 5.0).abs() < 0.01, "{strip:?}");
     assert!((wide.width() - chart.width() - open.width() + 5.0).abs() < 0.01);
+    let frame = &app.active_tab().flow_pane.frame;
+    let chip = (frame
+        .last_price
+        .as_ref()
+        .and_then(|last| last.chip.as_ref()))
+    .expect("the last price left the plot");
+    assert!(chip.bounds[1] >= wide.bottom() && chip.bounds[2] < strip.right());
 
     let prices = |out: egui::FullOutput| {
         let texts = painted_text(&out).into_iter();
-        texts.filter(|text| text.parse::<f64>().is_ok()).count()
+        let prices = texts.filter(|text| text.parse::<f64>().is_ok());
+        prices.collect::<std::collections::BTreeSet<_>>()
     };
-    let nav = egui::Id::unique(("chart_nav", app.active_tab().flow_pane.id));
-    let onto = vec![egui::Event::PointerMoved(wide.center())];
-    let over = prices(run_frame_with_events(&mut app, &ctx, onto));
-    let gone = vec![egui::Event::PointerGone];
-    let gone = prices(run_frame_with_events(&mut app, &ctx, gone));
-    ctx.memory_mut(|memory| memory.request_focus(nav));
-    let focused = prices(run_frame(&mut app, &ctx));
-    ctx.memory_mut(|memory| memory.surrender_focus(nav));
-    let shown = over.min(focused);
-    assert!(shown >= gone + 3, "{over}, {focused} against {gone}");
+    let mut at = |spot| {
+        let events = vec![egui::Event::PointerMoved(spot)];
+        prices(run_frame_with_events(&mut app, &ctx, events))
+    };
+    let [strip_shows, chart_shows] = [strip.center(), wide.center()].map(&mut at);
+    let only_on_the_strip = strip_shows.difference(&chart_shows).count();
+    assert!(
+        only_on_the_strip >= 3,
+        "{strip_shows:?} against {chart_shows:?}"
+    );
 
     app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
         side: quantick_engine::Side::Buy,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::backfill::MAX_RETRY_WAIT;
 use std::cell::RefCell;
 
 #[test]

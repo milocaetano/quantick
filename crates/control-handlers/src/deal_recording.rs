@@ -25,7 +25,7 @@ use quantick_control_wire::deal_recording::{
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 
-use crate::desk::{Desk, unavailable};
+use crate::desk::Desk;
 use crate::lend::Lend;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use quantick_control_host::actions::ActionRegistry;
@@ -62,7 +62,7 @@ fn set<H: Lend<Desk> + TabDirectory + ?Sized>(
 ) -> Result<DealRecordingResult, ControlError> {
     let index = tab_index(host, input.tab_id)?;
     let tab_id = host.tab_id_at(index);
-    let mut desk = host.lend().ok_or_else(unavailable)?;
+    let mut desk = host.lend();
     let tab = desk.deal_recorder(index).ok_or_else(tab_closed)?;
     if tab.replaying() {
         return Err(replaying(tab_id));

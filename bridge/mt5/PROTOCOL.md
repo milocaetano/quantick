@@ -2,7 +2,8 @@
 
 Newline-delimited JSON (NDJSON, UTF-8) over a local TCP socket. The **bridge
 dials out** (MQL5 sockets are client-only); the quantick feed listens
-(default `127.0.0.1:9100`). One connection = one session.
+(default `127.0.0.1:9100`, loopback only: any other address is refused). One
+connection = one session.
 
 Almost everything travels bridge → feed: the terminal volunteers ticks, book
 images, candles and heartbeats, and the feed only listens. The one exception is
@@ -758,21 +759,36 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    moves it on a side it cannot name (`retcode` `null`,
    `"code":"kill.halted"`); cancels, closes, tightened stops and edited
    targets still run, but no `close` beside one the bridge itself sent for that
-   position and still waits for: together they would turn it;
+   position and still waits for: together they would turn it. One being
+   cancelled counts for up to 9 seconds more;
 2. every second for as long as it is latched, and only while an account it
    is for is logged in, reads the whole account,
    cancels every own working order, and on a symbol with none left closes
    every own position at market. Its own closes still working are left
    alone, known by their ticket, by the position they name or by their
    comment. One is sent again only once it was listed, is gone for two reads in
-   a row and the position remains, or after 3 seconds. That wait doubles, up to
-   12 seconds, with each close in a row that is never listed while the position
-   stays the same. On a netting account it is kept for the symbol, so a
+   a row and the position remains, or after 6 seconds without being listed. That is
+   3 seconds once a fill was seen and for a `close` quantick asked for. That wait
+   doubles, up to 12 seconds, with each close in a row that is never listed while
+   the position stays the same. On a netting account it is kept for the symbol, so a
    position turned by a late fill waits too; on a hedging account for each
    position. While a close is listed no other goes out beside it, also when its
-   cancel is refused. Right before each close the position is read again: gone,
-   it is skipped; smaller, the close is. A `close` quantick asked for, also
-   just before the halt, is waited for in the same way.
+   cancel is refused. A listed close may rest for 3 seconds, counted again from
+   each fill. After that it is taken for stuck, as the rest of a part fill can
+   be, and cancelled every second until it leaves the list. It may have been
+   only slow: each next one for that position may rest twice as long, up to 48
+   seconds, so a broker that needs longer than that never fills one. Once the
+   position was seen closed it is 3 seconds again, and so it is for a bridge
+   that starts. On a netting account closes listed for more than the position
+   still holds, as when an entry filled late, are cancelled at once. Right
+   before each close the position is read again: gone, it is skipped; smaller,
+   the close is. A `close` quantick asked for, also just before the halt, is
+   waited for in the same way.
+   A close on its way is remembered across a `resume` and repeated halts, so
+   the next halt waits for it too, but not to close a position opened since. A
+   limit or stop order still listed 3 seconds after its cancel was taken holds
+   the close no longer; it goes on being cancelled every second. A market order
+   does, as it may be a close.
    A failed read is retried, never taken as flat. The account is read again
    before each send: if it is another one or cannot be read, nothing more is
    sent, and what is left waits for the next pass on the right account.
@@ -780,8 +796,57 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
 Orders and positions with another magic are never touched. `halt` is
 answered `{"type":"reply","id":…,"retcode":null,"durable":true,"halted":true}`,
 `durable` false when the file could not be written (the latch then ends
-with the process). `resume` is answered `"halted":false`, or `"halted":true`
-with an `error` when the file could not be removed.
+with the process). `resume` is answered `"halted":false`, or, refused,
+`"halted":true` with the reason as `error`. Everything then stays as it was, and
+quantick may ask again, with a new `id`. While latched it is refused:
+
+- while an own order or position is open on the account logged in, on any
+  symbol;
+- until that account, and each other the halt names, was seen with none for 12
+  seconds in a row: something sent before may still fill. The accounts are read
+  from the file again, as another bridge may have added one. An account is
+  looked at only while it is logged in, and what was seen is forgotten when the
+  bridge restarts;
+- while the lists, the account or the halt file cannot be read;
+- when the file cannot be removed.
+
+#### A bridge that starts while halted
+
+A bridge that is halted writes the time of each close, the sweep's or one asked
+for, into a file right before it sends it, and takes it back if the terminal
+refuses. While a close is listed it writes the time every second. The next
+bridge on that account and magic reads it once, when it starts, however the one
+before ended: quantick closed, killed or crashed, or the bridge itself killed.
+If that time is less than 12 seconds ago, the close may still fill. Until 12
+seconds after it the new bridge sends no close, and refuses a `close` as one
+beside the sweep's, latched or not; working orders are cancelled at once.
+Without such a time nothing waits.
+
+The file is in `%LOCALAPPDATA%\Quantick\bridge`, one per account, server and
+magic, which its name does not tell. If it cannot be used the bridge closes as
+if it were alone. A second quantick started on the same account waits in the
+same way for the first one's close; after that the two do not know of each other.
+
+#### When quantick dies
+
+Without a latch the bridge ends with quantick. Latched, and quantick gone
+without ending it, it is left behind: it goes on with step 2, dials nobody and
+takes no request. Its log lines are dropped; the terminal's history shows its
+closes by their comment, `quantick kill switch`. It ends when:
+
+- every account the halt names was seen with no own order or position for 12
+  seconds;
+- the halt file is gone, looked at before each send;
+- the terminal has been closed for 30 seconds; it is never started again;
+- a bridge with its quantick is there for the same account and magic, also one
+  with another halt file.
+
+Closing quantick normally still ends its bridge, latched or not.
+
+Only one of the two may send, which system locks on the same file say. A bridge
+with its quantick holds one for as long as it runs. One left behind sends
+nothing once such a lock is held; if it hangs in the middle of a send, it is
+ended after 12 seconds. If the file cannot be used, it ends.
 
 ### reply (bridge → quantick)
 
@@ -834,9 +899,10 @@ One line holds everything about the watched symbol, so quantick applies it as
 one fact — deals before positions. Pushed when anything in it changes, after
 every reply, and at least every two seconds.
 
-- `account` — `null` when the terminal is logged out, or could not list its
-  positions or orders. The lists beside it say nothing: quantick keeps showing
-  what it read last, marked as such, and sends nothing. `trade_mode` is
+- `account` — `null` when the terminal is logged out, could not list its
+  positions or orders, or changed login before new deals were read. The lists
+  beside it say nothing: quantick keeps showing what it read last, marked as
+  such, and sends nothing. `trade_mode` is
   `demo`, `contest` or `real`, read from `account_info().trade_mode`.
   `margin_mode` is `netting`, `exchange` or `hedging`; quantick refuses a
   hedging account (the bridge reports it, it does not refuse it).
@@ -844,6 +910,11 @@ every reply, and at least every two seconds.
   quantick treats any magic other than its own as another program's, shows it,
   never touches it, and refuses new entries while it exists. An order's `kind`
   is `market`, `limit`, `stop`, `stop_limit` or `close_by`.
+- An empty `positions` proves nothing: a terminal that is connecting, just
+  logged in or slow may answer so with a position open. Quantick cancels an
+  exit left resting only once the `deals` took off all that was listed.
+- A position's `identifier`, sent when it is not the `ticket`, is what its
+  deals' `position_id` names: a fill that turns a position changes the ticket.
 - An order and a deal carry their `comment`, the id of the request that placed
   them: how an order with no clear answer is found again. Optional: without it
   such an order is found by its ticket, or acknowledged by the trader.

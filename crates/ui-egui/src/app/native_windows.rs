@@ -101,6 +101,7 @@ pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
 /// One tick, painted after or not: what the last one owed when no paint
 /// settled it, the sources and workers, then what was asked of the windows.
 pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
+    app.presentation.native.pump.ticked();
     let focused = app.runtime.tabs.windows().focused();
     present(app, focused);
     let hidden = std::mem::replace(&mut app.presentation.native.unpainted, true);
@@ -223,19 +224,33 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     native.positions.retain(|id, _| live.window(*id).is_some());
     native.observed.retain(|id, _| live.window(*id).is_some());
     native.placements.retain(|id, _| live.window(*id).is_some());
+    let open: Vec<_> = live.windows().iter().map(|w| viewport(w.id)).collect();
+    app.surfaces.script_editor.view.keep_windows(&open);
 }
 
-/// The close or switch prompt in the `focused` window, which takes every key: the answer given.
+/// Whether the app asks something [`crate::widgets::ask`] paints: no key of any
+/// window acts then but the kill switch. A question missing here leaves
+/// the order keys live under it.
+/// The remove dialog counts while its chart's window shows it.
+pub(super) fn question_up(app: &mut QuantickApp) -> bool {
+    let (native, remove) = (&app.presentation.native, &mut app.surfaces.remove_chart);
+    let (current, dialogs) = (&app.chrome.title_bar, &app.surfaces.layout_dialogs);
+    let mut windows = app.runtime.tabs.windows().windows().iter();
+    app.chrome.window_menu.tab_workspace.asking()
+        || dialogs.model_state.pending_delete().is_some()
+        || windows.any(|window| {
+            let title = native.titles.get(&window.id).unwrap_or(current);
+            !title.surface.is_home() && remove.scoped(window.selected().0).0.open().is_some()
+        })
+}
+
+/// The close or switch prompt in the `focused` window: the answer given.
 pub(super) fn prompt_answer(
     focused: WindowId,
     menu: &quantick_session::workspace_menu::WorkspaceMenuState,
     ctx: &egui::Context,
 ) -> Option<WorkspaceCommand> {
-    let ask = |prompt: &_| {
-        let answer = crate::widgets::ask(ctx, prompt);
-        drop(crate::widgets::hold_keys(ctx));
-        answer
-    };
+    let ask = |prompt: &_| crate::widgets::ask(ctx, prompt);
     (viewport(focused) == ctx.viewport_id())
         .then(|| quantick_shell_runtime::frame_upkeep::answer_workspace_prompt(menu, ask))
         .flatten()

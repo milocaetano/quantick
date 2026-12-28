@@ -7,6 +7,7 @@ use super::*;
 use crate::book_worker::test_support::{native_tape_config as config, native_tape_request};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
+use std::collections::BTreeMap;
 use std::hint::black_box;
 
 #[path = "engine_bar_dots_tests.rs"]
@@ -731,6 +732,105 @@ fn a_seal_beside_the_tape_builds_only_the_new_bars_tile() {
         "{seals} seals built {} tiles: {built:?}",
         built.tiles_built
     );
+}
+
+/// Beside the tape a bar never loses a row it drew, forming, closing or
+/// sealing, and once the book has passed its end no later frame recolours one
+/// or adds one either, however far out the zoom.
+#[test]
+fn a_closed_bar_beside_the_tape_keeps_every_row_when_it_seals() {
+    let fine = rows_through_the_seals(264);
+    let coarse = rows_through_the_seals(2_048);
+    assert!(coarse < fine, "rows a bar: {coarse} far out, {fine} close");
+}
+
+/// Projects seconds of one-second bars at a zoom of `zoom_slots`, asserting
+/// that no bar loses a row and no closed one changes. Returns the rows of the fullest bar.
+fn rows_through_the_seals(zoom_slots: usize) -> usize {
+    let mut session = session(5, false, 15_000);
+    let mut drawn: BTreeMap<i64, Vec<(Decimal, u64, u32)>> = BTreeMap::new();
+    let mut held: BTreeMap<i64, Vec<u64>> = BTreeMap::new();
+    let (mut sealed_after, mut blinks, mut compared, mut fullest) = (0, 0, 0, 0);
+    for _ in 0..(6_000 / DELTA_MS) {
+        session.delta();
+        let mut request = short_bar_request(&session, 200, 150);
+        request.zoom_slots = zoom_slots;
+        let frame = session
+            .engine
+            .project(&request, SettledAge::Due)
+            .expect("a frame");
+        let mut rows: BTreeMap<usize, Vec<(Decimal, u64, u32)>> = BTreeMap::new();
+        for cell in frame.projection.heat_cells() {
+            let slot = (cell.x0 * frame.slot_count as f64).round() as usize;
+            if slot <= request.closed.len() && !cell.current_book {
+                let row = (
+                    cell.price_bucket,
+                    cell.y0.to_bits(),
+                    cell.intensity.to_bits(),
+                );
+                rows.entry(slot).or_default().push(row);
+            }
+        }
+        let tiles = frame.projection.tiles.len();
+        let book_ms = session.engine.history.latest_book_ms().expect("a book");
+        for (slot, bar) in request.closed.iter().chain(&request.partial).enumerate() {
+            // A bar no update reached yet shows the last known book instead.
+            if bar.open_time < book_ms {
+                let now: Vec<u64> = (rows.get(&slot).into_iter().flatten())
+                    .map(|(_, y0, _)| *y0)
+                    .collect();
+                if let Some(before) = held.insert(bar.open_time, now.clone()) {
+                    let lost = before.iter().filter(|row| !now.contains(row)).count();
+                    assert_eq!(lost, 0, "rows lost by bar {slot} at {zoom_slots} slots");
+                }
+            }
+            if slot == request.closed.len() || bar.close_time >= book_ms {
+                continue;
+            }
+            let mut now = rows.remove(&slot).unwrap_or_default();
+            now.sort_unstable();
+            fullest = fullest.max(now.len());
+            if let Some(before) = drawn.insert(bar.open_time, now.clone()) {
+                compared += 1;
+                blinks += usize::from(before != now);
+                sealed_after += usize::from(slot + 1 == tiles);
+            }
+        }
+    }
+    assert!(sealed_after > 2, "bars sealed: {sealed_after}");
+    assert_eq!(
+        blinks, 0,
+        "bars that changed after closing, of {compared}, at {zoom_slots} slots"
+    );
+    fullest
+}
+
+/// Past the bound rows merge, and a price pan that reads its rows again after
+/// a zoom too small to regroup them keeps the merged rows' height.
+#[test]
+fn a_pan_after_a_small_zoom_keeps_the_merged_rows_height() {
+    let mut session = session(5, false, 15_000);
+    let mut look = |half_span: i64, up: i64| {
+        let mut request = short_bar_request(&session, 200, half_span);
+        request.zoom_slots = 2_048;
+        let axis = (MID + up - half_span, MID + up + half_span);
+        request.price_range = (axis.0 as f64, axis.1 as f64);
+        let frame = (session.engine.project(&request, SettledAge::Due)).expect("a frame");
+        let read = frame.projection.price_window.expect("rows read");
+        let span = (read.high - read.low).to_f64().expect("a span");
+        let bands = frame.projection.tiles.iter().flat_map(|tile| &*tile.cells);
+        let tallest = bands
+            .map(|cell| (cell.y1 - cell.y0) * span)
+            .fold(0.0, f64::max);
+        (read, tallest.round())
+    };
+    let (opened, height) = look(640, 0);
+    let (zoomed, _) = look(768, 0);
+    let (panned, after) = look(768, 1_500);
+    assert_eq!(opened, zoomed, "a small zoom holds the rows");
+    assert_ne!(opened, panned, "the pan reads them again");
+    assert!(height > 0.0, "the bars drew");
+    assert_eq!(after, height, "the height of a merged row, in price");
 }
 
 /// Short bars sealing about once a second, zoomed out over a few hundred of

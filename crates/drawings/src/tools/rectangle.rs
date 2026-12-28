@@ -1,5 +1,5 @@
-use crate::invariant::Invariant;
 use crate::{MarkScene, Px, PxRect, pos2};
+use quantick_engine::invariant::Invariant;
 use std::any::Any;
 
 use crate::icons;

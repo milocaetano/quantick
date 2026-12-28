@@ -212,15 +212,22 @@ impl<'a> EventPass<'a> {
             // *threshold* and never by the trader's choice — deliberately, since
             // both kinds are factual and the retained history stays complete — so
             // with nothing checking here, unticking "L2 reduction (unattributed)"
-            // dropped the legend entry and left every violet mark painting. The
-            // legend said the layer was off while the trader looked straight at it.
+            // would leave every violet mark painting under a row that says off.
             let on_tape = layout.in_lane(x);
             let pane_draws_book = if on_tape {
                 style.lane_depth_layer
             } else {
                 style.depth_layer
             };
-            let depth_only = matches!(event.evidence, LiquidityEvidence::DepthOnly);
+            let evidence = if on_tape {
+                Some(event.evidence)
+            } else {
+                event.on_candles
+            };
+            let Some(evidence) = evidence else {
+                continue;
+            };
+            let depth_only = matches!(evidence, LiquidityEvidence::DepthOnly);
             let kind_shown = if depth_only {
                 style.show_unattributed
             } else {

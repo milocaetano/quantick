@@ -1,15 +1,17 @@
 use super::*;
 use crate::drawing_chrome::DrawingChromeAsk;
 
+const OWNER: Owner = Owner {
+    tab: 0,
+    side: PaneSide::Time(2),
+    pane: 0,
+    revision: 0,
+    layout: None,
+};
+
 /// A press at `price`, a drag to 100 and the release.
 fn gesture(price: f64) -> [Intent; 3] {
-    let owner = Owner {
-        tab: 0,
-        side: PaneSide::Time(2),
-        pane: 0,
-        revision: 0,
-        layout: None,
-    };
+    let owner = OWNER;
     [
         Intent::Press {
             owner,
@@ -42,6 +44,30 @@ fn ready() -> State {
         update(&mut quick, intent);
     }
     quick
+}
+
+/// Only a hand's hold ends with the button; a staged one stays for its capture.
+#[test]
+fn a_button_up_ends_a_hold_by_hand_and_never_a_staged_one() {
+    let mut quick = State::default();
+    let request = core::DemoRequest::parse("active");
+    update(&mut quick, Intent::QueueLaunch(request));
+    update(&mut quick, Intent::ApplyLaunch);
+    let tool = drawings::DrawingTool::by_id("measure").unwrap();
+    let staging = Staging::Ready {
+        owner: OWNER,
+        anchors: [0.5, 4.5].map(|bar| ChartPoint::at_time(bar, 100.0, Some(1))),
+        look: NewDrawing::explicit(tool.default_style(), tool.default_payload()),
+    };
+    update(&mut quick, Intent::StageDemo(staging));
+    update(&mut quick, Intent::ButtonUp(OWNER.tab));
+    assert!(quick.held(), "staged");
+    for step in gesture(100.0).into_iter().take(2) {
+        update(&mut quick, step);
+        assert!(quick.held(), "by hand");
+    }
+    update(&mut quick, Intent::ButtonUp(OWNER.tab));
+    assert!(!quick.present(), "by hand, over the staged one");
 }
 
 fn convert(state: &mut State, action: Action) -> Option<Box<PendingRangePlacement>> {

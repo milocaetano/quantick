@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TIME;
 
 #[test]
 fn opening_drawing_ownership_keeps_the_annotation_hook_pending_until_adoption() {
@@ -340,7 +341,7 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
         .switch_pane_layout(tab, PaneSide::Flow, layout)
         .unwrap();
     assert_eq!(drawings_on(&app, PaneSide::Flow), vec![100.0]);
-    set_tab_workspace(&mut app.workspace_calls().owners(), tab, "Default").unwrap();
+    set_tab_workspace(&mut app.owners(), tab, "Default").unwrap();
     assert_eq!(
         app.active_tab()
             .flow_pane
@@ -357,7 +358,7 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
     assert!(drawings_on(&app, PaneSide::Flow).is_empty());
     frames(&mut app, 2);
     assert!(drawings_on(&app, PaneSide::Flow).is_empty());
-    set_tab_workspace(&mut app.workspace_calls().owners(), tab, &workspace).unwrap();
+    set_tab_workspace(&mut app.owners(), tab, &workspace).unwrap();
     frames(&mut app, 2);
     assert_eq!(drawings_on(&app, PaneSide::Flow), vec![100.0]);
     app.layout_adapter().flush_layouts();
@@ -408,7 +409,7 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
     *app.store_mut() = reopened;
     frames(&mut app, 2);
     let tab = app.runtime.tabs.active_id();
-    set_tab_workspace(&mut app.workspace_calls().owners(), tab, &workspace).unwrap();
+    set_tab_workspace(&mut app.owners(), tab, &workspace).unwrap();
     frames(&mut app, 2);
     app.layout_adapter()
         .switch_pane_layout(tab, PaneSide::Flow, layout)
@@ -426,7 +427,7 @@ fn a_default_drawing_reopens_when_no_configuration_was_saved() {
     assert!(!app.runtime.book().autosave());
     frames(&mut app, 2);
     let tab = app.runtime.tabs.active_id();
-    set_tab_workspace(&mut app.workspace_calls().owners(), tab, "Default").unwrap();
+    set_tab_workspace(&mut app.owners(), tab, "Default").unwrap();
     frames(&mut app, 2);
     place_level(&mut app, PaneSide::Flow, 137.0);
     app.layout_adapter().flush_layouts();
@@ -461,7 +462,7 @@ fn a_default_drawing_reopens_when_no_configuration_was_saved() {
         quantick_stores::workspaces::WorkspaceBookStore::open_at(workspace_path);
     frames(&mut reopened, 2);
     let tab = reopened.runtime.tabs.active_id();
-    set_tab_workspace(&mut reopened.workspace_calls().owners(), tab, "Default").unwrap();
+    set_tab_workspace(&mut reopened.owners(), tab, "Default").unwrap();
     frames(&mut reopened, 2);
     assert_eq!(
         reopened.active_tab().flow_pane.layout.drawings_key,
@@ -538,12 +539,12 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_an_extra_pane() {
     let tab = app.runtime.tabs.active_id();
     app.active_tab_mut().set_layout(CanvasLayout::Single);
     frames(&mut app, 2);
-    save_tab_to(&mut app.workspace_calls().owners(), tab).unwrap();
+    save_tab_to(&mut app.owners(), tab).unwrap();
     app.active_tab_mut()
         .set_layout(CanvasLayout::TimeTimeAndFlow);
     frames(&mut app, 5);
     app.active_tab_mut()
-        .set_pane_bar_spec(2, crate::state::BarSpec::Time(1_000))
+        .set_pane_bar_spec(2, TIME.of(1_000))
         .unwrap();
     frames(&mut app, 3);
     let side = PaneSide::Time(1);
@@ -603,10 +604,10 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
     let tab = app.runtime.tabs.active_id();
     let side = PaneSide::Time(0);
     app.active_tab_mut()
-        .set_pane_bar_spec(1, crate::state::BarSpec::Time(1_000))
+        .set_pane_bar_spec(1, TIME.of(1_000))
         .unwrap();
     frames(&mut app, 3);
-    save_tab_to(&mut app.workspace_calls().owners(), tab).unwrap();
+    save_tab_to(&mut app.owners(), tab).unwrap();
     let saved_key = app
         .active_tab()
         .pane(side)
@@ -615,7 +616,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
         .clone()
         .unwrap();
     app.active_tab_mut()
-        .set_pane_bar_spec(1, crate::state::BarSpec::Time(2_000))
+        .set_pane_bar_spec(1, TIME.of(2_000))
         .unwrap();
     frames(&mut app, 3);
     let edited_key = app
@@ -691,7 +692,7 @@ fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
     let flow = app.active_tab_mut().pane_mut(PaneSide::Flow);
     assert!(flow.drawings.place(tool, point), "a level places");
     frames(&mut app, 2);
-    save_tab_to(&mut app.workspace_calls().owners(), tab).expect("saved");
+    save_tab_to(&mut app.owners(), tab).expect("saved");
     frames(&mut app, 1);
     let held = |app: &QuantickApp| app.book().unsaved_edits(tab);
     assert_eq!(held(&app), None, "Save left nothing held");

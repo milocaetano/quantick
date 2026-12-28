@@ -17,12 +17,13 @@
 
 use quantick_engine::Side;
 use quantick_trading::{
-    CancelReason, CloseAmount, Order, OrderId, Position, RejectReason, VenueEvent, VenueNotice,
+    CancelReason, CloseAmount, Order, OrderId, Position, RejectReason, TradeOrigin, VenueEvent,
+    VenueNotice,
 };
 use rust_decimal::Decimal;
 
-use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted};
-use crate::wire::{KILL_HALTED, OrderLine, Reply, Request};
+use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted, unclear};
+use crate::wire::{DealLine, KILL_HALTED, OrderLine, Reply, Request};
 
 /// The volume of a flatten of a position that could not be read: more than
 /// any position holds. The bridge closes what is open on the ticket, no more.
@@ -47,15 +48,43 @@ pub(super) struct WaitingExit {
     /// The last told time at which the account could be traded.
     seen: Option<i64>,
     /// What was sent of it so far.
-    sent: Decimal,
+    pub(super) sent: Decimal,
+    /// Only a hand's flatten waits: it never goes out over an unclear close.
+    pub(super) by_hand: bool,
+    /// Whose press it waits for.
+    pub(super) hand: Option<TradeOrigin>,
+    /// A close was already unclear at a press of it.
+    pub(super) unclear: bool,
+    /// Pressed over unclear closes: their share is not this exit's to send.
+    pub(super) over: Option<unclear::Over>,
+}
+
+impl WaitingExit {
+    pub(super) fn pressed_at(now: Option<i64>, sent: Decimal) -> Self {
+        Self {
+            pressed: now,
+            seen: now,
+            sent,
+            ..Self::default()
+        }
+    }
 }
 
 /// One order or close that may still change the position by `left`.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Unsettled {
     pub(super) side: Side,
-    left: Decimal,
+    pub(super) left: Decimal,
     pub(super) close: bool,
+    /// The close's request, while no ticket names it.
+    pub(super) request: Option<u64>,
+}
+
+impl Unsettled {
+    /// An order, not a close by any answer.
+    pub(super) fn is_order(&self) -> bool {
+        !self.close && self.request.is_none()
+    }
 }
 
 impl Unsettled {
@@ -64,6 +93,7 @@ impl Unsettled {
             side,
             left,
             close: false,
+            request: None,
         }
     }
 
@@ -71,6 +101,13 @@ impl Unsettled {
         Self {
             close: true,
             ..Self::order(side, left)
+        }
+    }
+
+    fn of(self, request: u64) -> Self {
+        Self {
+            request: Some(request),
+            ..self
         }
     }
 }
@@ -93,10 +130,12 @@ pub(super) struct Loose {
     doubted: Vec<(Unsettled, i64)>,
     /// Closes accepted without a ticket, by request: what no deal accounts for
     /// yet, and when that has to be said.
-    unticketed: Vec<(u64, Side, Decimal, i64)>,
+    pub(super) unticketed: Vec<(u64, Side, Decimal, i64)>,
     /// Accepted and resting tickets the last state did not list, and since
     /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
+    /// Orders cancelled since the position was read: it may lack a last fill.
+    pub(super) just_cancelled: Vec<Unsettled>,
     /// An exit dropped while nothing could be pressed: said again on return.
     dropped: Option<VenueNotice>,
 }
@@ -128,9 +167,9 @@ impl BrokerCore {
             Unsettled::order(order.side, most)
         });
         let here = self.view_key();
-        let sent = (self.requests.values()).filter_map(move |request| match &request.pending {
+        let sent = (self.requests.iter()).filter_map(move |(number, sent)| match &sent.pending {
             Pending::Close { side, volume, of } if *of == here => {
-                Some(Unsettled::close(*side, *volume))
+                Some(Unsettled::close(*side, *volume).of(*number))
             }
             _ => None,
         });
@@ -151,15 +190,20 @@ impl BrokerCore {
     /// What can leave `open` now, whatever the unsettled orders do. Beside a
     /// torn read the smaller of the two positions is the sure one.
     pub(super) fn free_to_close(&self, open: &Position) -> Decimal {
-        let held = if self.torn {
+        (self.unsettled())
+            .filter(|sent| sent.side != open.side || is_whole(sent.left))
+            .fold(self.surely_held(open), |free, sent| {
+                free.saturating_sub(sent.left)
+            })
+    }
+
+    pub(super) fn surely_held(&self, open: &Position) -> Decimal {
+        if self.torn {
             let booked = super::signed(open.side, self.recon.booked);
             open.quantity.min(booked).max(Decimal::ZERO)
         } else {
             open.quantity
-        };
-        (self.unsettled())
-            .filter(|sent| sent.side != open.side || is_whole(sent.left))
-            .fold(held, |free, sent| free.saturating_sub(sent.left))
+        }
     }
 
     /// The position as shown, bought positive.
@@ -192,6 +236,20 @@ impl BrokerCore {
         }
     }
 
+    /// The exit that waits is a hand's from here on, or already was: its own
+    /// flatten, or a Close, which is only ever pressed. A flatten that is not
+    /// a hand's is the lock's to finish.
+    pub(super) fn is_a_hands(&self) -> bool {
+        (self.exit.as_ref()).is_none_or(|exit| exit.by_hand || !exit.orders)
+    }
+
+    /// `order` is cancelled; what it filled before may not be read yet.
+    pub(super) fn note_cancelled(&mut self, order: &Order) {
+        let left = self.ids.left.get(&order.id).copied().unwrap_or_default();
+        let most = left.max(order.quantity);
+        (self.loose.just_cancelled).push(Unsettled::order(order.side, most));
+    }
+
     /// Cancel `id`, which the broker just listed, if a Flatten waits.
     pub(super) fn cancel_late(&mut self, id: OrderId) {
         if self.exit.as_ref().is_some_and(|exit| exit.orders) {
@@ -217,12 +275,7 @@ impl BrokerCore {
         let sent = part.map_or(Decimal::ZERO, |(.., volume)| volume);
         let now = self.silence.clock;
         let Some(exit) = &mut self.exit else {
-            self.exit = Some(WaitingExit {
-                pressed: now,
-                seen: now,
-                sent,
-                ..WaitingExit::default()
-            });
+            self.exit = Some(WaitingExit::pressed_at(now, sent));
             return vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
         };
         exit.sent += sent;
@@ -274,6 +327,8 @@ impl BrokerCore {
         let quiet = in_reach && !watching && self.unsettled().next().is_none();
         let (reads, swept) = (self.state_reads, self.sweeps_here());
         let (open, unknown) = (self.may_be_open(), self.position_unknown());
+        let unclear = self.unclear().next().is_some();
+        let once_more = self.reads_once_more();
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
@@ -300,8 +355,20 @@ impl BrokerCore {
             exit.doubt = true;
             return Vec::new();
         }
-        if unknown && !exit.orders {
-            // A Close has no size now, as when it is pressed.
+        if open && once_more && exit.over.is_some() {
+            return Vec::new();
+        }
+        if let (true, false, Some(over)) = (open, unknown, exit.over.take()) {
+            let mut events = Vec::new();
+            if !self.finish_over(&over) {
+                self.drop_exit(&mut events);
+            }
+            self.exit = None;
+            return events;
+        }
+        if (unknown && !exit.orders) || (open && exit.by_hand && (exit.unclear || unclear)) {
+            // A Close has no size now, as when it is pressed. Over an unclear
+            // close, even one settled since, a hand presses again.
             let mut events = Vec::new();
             self.drop_exit(&mut events);
             return events;
@@ -345,7 +412,13 @@ impl BrokerCore {
         let mut events = self.give_up_absent(now_ms);
         events.extend(self.give_up_unticketed(now_ms));
         events.extend(self.give_up_unanswered());
+        events.extend(self.say_uncounted());
         events
+    }
+
+    /// The request of this session that `deal` names.
+    pub(super) fn named_by(&self, deal: &DealLine) -> Option<u64> {
+        self.request_number(deal.comment.as_deref()?)
     }
 
     /// Follow a close whose answer named no ticket: if the exchange drops it,
@@ -360,7 +433,13 @@ impl BrokerCore {
     /// An own deal no known order explains. One that names its `request` is
     /// that one's alone. Without a name, and with another order in doubt on its
     /// side, it may be that one's, so it settles nothing here.
-    pub(super) fn fill_unticketed(&mut self, request: Option<u64>, side: Side, quantity: Decimal) {
+    pub(super) fn fill_unticketed(
+        &mut self,
+        request: Option<u64>,
+        side: Side,
+        quantity: Decimal,
+        deal: u64,
+    ) {
         let doubted = self.loose.doubted.iter().filter(|(of, _)| of.side == side);
         let closes = (self.loose.unticketed.iter()).filter(|(_, of, ..)| *of == side);
         if request.is_none() && doubted.count() > closes.count() {
@@ -370,11 +449,17 @@ impl BrokerCore {
         self.loose.unticketed.retain_mut(|(close, of, left, _)| {
             if *of == side && request.is_none_or(|request| request == *close) {
                 let part = filled.min(*left);
+                if let Some(sent) = self.closes.get_mut(close) {
+                    sent.count(deal, part);
+                }
                 *left -= part;
                 filled -= part;
             }
             !left.is_zero()
         });
+        if request.is_none() && filled < quantity {
+            self.nameless = true;
+        }
     }
 
     fn give_up_unticketed(&mut self, now_ms: i64) -> Vec<VenueEvent> {
@@ -416,6 +501,7 @@ impl BrokerCore {
         if !self.torn && (lasting || half_read || unbooked.is_zero()) {
             self.unbooked = unbooked;
         } else if self.torn {
+            self.torn_by = unbooked - self.unbooked;
             // The difference known before was that of deals now read.
             self.unbooked = Decimal::ZERO;
         }
@@ -462,14 +548,14 @@ impl BrokerCore {
 
     /// The terminal's answer does not say whether `pending` went out: it may
     /// for as long as a request may.
-    pub(super) fn doubt_answer(&mut self, pending: &Pending) {
+    pub(super) fn doubt_answer(&mut self, number: u64, pending: &Pending) {
         let sent = match pending {
             Pending::Submit(id) => (self.entries.iter().chain(&self.working))
                 .find(|order| order.id == *id)
                 .map(|order: &Order| Unsettled::order(order.side, order.quantity)),
             Pending::Close { side, volume, of } if *of == self.view_key() => {
                 // Not a plain close: a flatten beside it waits.
-                Some(Unsettled::order(*side, *volume))
+                Some(Unsettled::order(*side, *volume).of(number))
             }
             _ => None,
         };
@@ -595,7 +681,10 @@ impl BrokerCore {
         let known = self.close_tickets.contains(&line.ticket)
             || (self.ids.order(line.ticket).is_some() && !self.ids.adopted.contains(&line.ticket));
         if let Some(side) = side.filter(|_| !known) {
-            self.loose.unclaimed.push(Unsettled::order(side, quantity));
+            let named = (line.comment.as_deref()).and_then(|name| self.request_number(name));
+            let own = named.filter(|number| self.closes.contains_key(number));
+            let listed = Unsettled::order(side, quantity);
+            (self.loose.unclaimed).push(own.map_or(listed, |close| listed.of(close)));
         }
     }
 }

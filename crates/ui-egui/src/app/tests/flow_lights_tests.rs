@@ -3,6 +3,7 @@
 use super::*;
 use quantick_appearance::ChartSurface;
 use quantick_control_wire::orderflow_settings::LIGHTS_CAPABILITY_ID;
+use quantick_engine::bar_registry::definitions::TICK;
 
 fn in_theme(source: &str) -> (AppHarness, impl Sized) {
     let (mut h, ends) = flow_harness();
@@ -26,9 +27,9 @@ fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     let settings =
         |(control, _): &(HeaderControl, egui::Rect)| matches!(control, HeaderControl::Settings(_));
     let keys: Vec<_> = band.iter().filter(|seen| settings(seen)).collect();
-    assert_eq!(keys[1].0, HeaderControl::Settings(PanelControl::Lights));
-    assert!(keys[0].1.right() < keys[1].1.left(), "{keys:?}");
-    let lamp = keys[1].1.center();
+    assert_eq!(keys[2].0, HeaderControl::Settings(PanelControl::Lights));
+    assert!(keys[1].1.right() < keys[2].1.left(), "{keys:?}");
+    let lamp = keys[2].1.center();
     assert!(!lit(h.state()));
     let press = [true, false].map(|down| vec![pointer_button(lamp, down)]);
     for (frames, on) in [(1, true), (60, false), (1, true), (1, false), (1, true)] {
@@ -154,7 +155,7 @@ fn lit_candles_sit_on_plates_and_unlit_ones_on_none() {
 #[test]
 fn every_plate_is_painted_before_any_candle() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
-    set_flow_bars(h.state_mut(), BarSpec::Tick(1));
+    set_flow_bars(h.state_mut(), TICK.of(1));
     let ink = crate::theme::surface(&h.ctx, ChartSurface::LitFlow).casing();
     settings_call(h.state_mut(), LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
     h.run_steps(2);

@@ -1,10 +1,7 @@
 //! Named chart appearances the trader saves and picks again, beside the
 //! built-in candle presets.
 //!
-//! A versioned TOML (override with `QUANTICK_CANDLE_PRESETS`), read once at
-//! startup and written on every change through
-//! `crate::atomic_write::atomic_write`; an unusable file is set aside whole
-//! ([`crate::versioned_store`]) and ignored. File
+//! One [`Presets`] list (override the file with `QUANTICK_CANDLE_PRESETS`). File
 //! entries pass the same gate a new save does; refused ones are set aside
 //! ([`CandlePresetStore::set_aside`]) and written back as read. A change that
 //! cannot be written is undone. A built-in preset changes the candles only; a
@@ -17,18 +14,20 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::chart_style::StyleFile;
-use crate::versioned_store;
+pub use crate::preset_store::{MAX_NAME_LEN, MAX_PRESETS};
+use crate::preset_store::{PresetFile, Presets, clean_name};
 use quantick_chart::style::{CandlePreset, ChartStyle};
-use serde::{Deserialize, Serialize};
 
 /// In the durable cockpit home.
 pub const PRESETS_FILE: &str = "candle-presets.toml";
-/// Bumped on breaking layout changes; unknown versions are ignored.
-const FORMAT_VERSION: u32 = 1;
-pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
-pub const MAX_PRESETS: usize = 24;
-/// In characters.
-pub const MAX_NAME_LEN: usize = 40;
+const FILE: PresetFile = PresetFile {
+    label: "Candle presets",
+    section: "candle-presets",
+    write_failed: "CANDLE_PRESETS_WRITE_FAILED",
+};
+
+/// By name.
+type Saved = BTreeMap<String, StyleFile>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveRefusal {
@@ -119,7 +118,7 @@ impl Resolved {
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct CandlePresetStore {
-    presets: BTreeMap<String, ChartStyle>,
+    presets: Presets<ChartStyle>,
     /// File entries the load gate refused, under their raw key, written back
     /// untouched on every save.
     set_aside: BTreeMap<String, (SetAside, StyleFile)>,
@@ -130,42 +129,36 @@ impl CandlePresetStore {
     /// an unknown version, which is set aside first.
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let parse = |text: &str| versioned_store::parse_versioned::<PresetsFile>(text, &FORMAT);
-        match versioned_store::open(path, "Candle presets", parse).loaded() {
-            Some(file) => {
-                // The new-save gate; a name it would trim is listed trimmed.
-                // Exact keys go first, so a padded twin is the one set aside.
-                let mut store = Self::default();
-                let (exact, padded): (Vec<_>, Vec<_>) = file
-                    .presets
-                    .into_iter()
-                    .partition(|(name, _)| name.trim() == name);
-                for (name, style) in exact.into_iter().chain(padded) {
-                    let refusal = if store.presets.contains_key(name.trim()) {
-                        Err(SetAside::Duplicate)
-                    } else {
-                        store
-                            .insert(&name, style.clone().into())
-                            .map_err(SetAside::Refused)
-                    };
-                    if let Err(why) = refusal {
-                        tracing::warn!(
-                            target: "quantick::app",
-                            schema_version = 1_u8,
-                            event_code = "CANDLE_PRESET_SET_ASIDE",
-                            path = %path.display(),
-                            name = %name,
-                            reason = why.reason(),
-                            action = "kept_in_file_not_listed",
-                            "a candle preset in the file was not listed"
-                        );
-                        store.set_aside.insert(name, (why, style));
-                    }
-                }
+        // The new-save gate; a name it would trim is listed trimmed.
+        // Exact keys go first, so a padded twin is the one set aside.
+        let mut store = Self::default();
+        let (exact, padded): (Vec<_>, Vec<_>) = FILE
+            .load::<Saved>(path)
+            .into_iter()
+            .partition(|(name, _)| name.trim() == name);
+        for (name, style) in exact.into_iter().chain(padded) {
+            let refusal = if store.get(&name).is_some() {
+                Err(SetAside::Duplicate)
+            } else {
                 store
+                    .insert(&name, style.clone().into())
+                    .map_err(SetAside::Refused)
+            };
+            if let Err(why) = refusal {
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "CANDLE_PRESET_SET_ASIDE",
+                    path = %path.display(),
+                    name = %name,
+                    reason = why.reason(),
+                    action = "kept_in_file_not_listed",
+                    "a candle preset in the file was not listed"
+                );
+                store.set_aside.insert(name, (why, style));
             }
-            None => Self::default(),
         }
+        store
     }
 
     /// File entries the load set aside, by raw key; every save writes them back.
@@ -177,7 +170,7 @@ impl CandlePresetStore {
 
     /// Alphabetical.
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.presets.keys().map(String::as_str)
+        self.presets.names()
     }
 
     #[must_use]
@@ -198,31 +191,27 @@ impl CandlePresetStore {
     #[must_use]
     pub fn matching(&self, style: &ChartStyle) -> Option<&str> {
         self.presets
-            .iter()
-            .find(|(_, saved)| **saved == style.snapshot())
-            .map(|(name, _)| name.as_str())
+            .rows()
+            .find(|(_, _, saved)| **saved == style.snapshot())
+            .map(|(_, name, _)| name)
             .or_else(|| CandlePreset::detect(&style.candles).map(CandlePreset::label))
     }
 
     /// Save `style` under `name`, replacing a look of that name. Returns the
     /// trimmed name it landed under.
     pub fn insert(&mut self, name: &str, style: ChartStyle) -> Result<String, SaveRefusal> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > MAX_NAME_LEN {
-            return Err(SaveRefusal::BadName);
-        }
+        let name = clean_name(name).ok_or(SaveRefusal::BadName)?;
         if CandlePreset::from_name(name).is_some() {
             return Err(SaveRefusal::BuiltInName);
         }
-        if self.presets.len() >= MAX_PRESETS && !self.presets.contains_key(name) {
+        if !self.presets.insert(name, style.snapshot()) {
             return Err(SaveRefusal::Full);
         }
-        self.presets.insert(name.to_owned(), style.snapshot());
         Ok(name.to_owned())
     }
 
     pub fn remove(&mut self, name: &str) -> bool {
-        self.presets.remove(name.trim()).is_some()
+        self.presets.remove(name.trim())
     }
 
     /// `insert`, then write the file; a failed write undoes the save.
@@ -234,69 +223,46 @@ impl CandlePresetStore {
     ) -> Result<String, PresetError> {
         let before = self.clone();
         let name = self.insert(name, style)?;
-        self.save(path).map_err(|error| {
-            *self = before;
-            PresetError::NotWritten(error.to_string())
-        })?;
+        self.save_or_undo(path, before)?;
         Ok(name)
     }
 
     /// Forget `name` and write the file; a failed write puts it back.
     pub fn delete(&mut self, path: &Path, name: &str) -> Result<bool, PresetError> {
-        let Some(style) = self.presets.remove(name.trim()) else {
+        let before = self.clone();
+        if !self.remove(name) {
             return Ok(false);
-        };
-        self.save(path).map_err(|error| {
-            self.presets.insert(name.trim().to_owned(), style);
-            PresetError::NotWritten(error.to_string())
-        })?;
+        }
+        self.save_or_undo(path, before)?;
         Ok(true)
+    }
+
+    fn save_or_undo(&mut self, path: &Path, before: Self) -> Result<(), PresetError> {
+        self.save(path).map_err(|error| {
+            *self = before;
+            PresetError::NotWritten(error.to_string())
+        })
     }
 
     pub fn save(&self, path: &Path) -> Result<(), StoreError> {
         // Set-aside entries first, so a listed look under the same key wins.
-        let presets = self
+        let saved: Saved = self
             .set_aside
             .iter()
             .map(|(name, (_, style))| (name.clone(), style.clone()))
             .chain(
                 self.presets
-                    .iter()
-                    .map(|(name, style)| (name.clone(), StyleFile::from(style))),
+                    .rows()
+                    .map(|(_, name, style)| (name.to_owned(), StyleFile::from(style))),
             )
             .collect();
-        let file = PresetsFile {
-            version: FORMAT_VERSION,
-            presets,
-        };
-        let written = toml::to_string_pretty(&file)
-            .map_err(StoreError::parse)
-            .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
-        if let Err(error) = &written {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "CANDLE_PRESETS_WRITE_FAILED",
-                path = %path.display(),
-                %error,
-                action = "presets_not_saved",
-                "could not save the candle presets"
-            );
-        }
-        written
+        FILE.save(path, saved)
     }
 }
 
 /// The bundle section gate: why `text` is not a candle-presets file.
 pub fn validate(text: &str) -> Result<(), StoreError> {
-    versioned_store::validate::<PresetsFile>(text, &FORMAT, "candle-presets")
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct PresetsFile {
-    version: u32,
-    #[serde(default)]
-    presets: BTreeMap<String, StyleFile>,
+    FILE.validate::<Saved>(text)
 }
 
 #[cfg(test)]

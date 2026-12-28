@@ -216,23 +216,29 @@ fn feed_gap_scene(gaps: &[(i64, i64)], style: &OrderflowRenderStyle) -> Vec<Scen
     feed_gap_marks(&context).map_or_else(Vec::new, |layer| layer.prims)
 }
 
-/// A feed gap the tape crosses is never bare: dashed where the silence began
-/// and ended, on the dots' own clock, and captioned as missing data.
+/// A feed gap the tape crosses is never bare: one bar at the lane's foot from
+/// where the silence began to where it ended, on the dots' own clock, and
+/// captioned as missing data where the words fit.
 #[test]
 fn a_feed_gap_inside_the_tape_window_is_marked_and_captioned() {
     let style = OrderflowRenderStyle::default();
-    let prims = feed_gap_scene(&[(20_000, 40_000)], &style);
+    let prims = feed_gap_scene(&[(5_000, 55_000)], &style);
     let geometry = TapeHorizontalGeometry::resolve(400.0, 400.0, &style.bubbles);
-    let edges = [200.0 + geometry.x(1.0 / 3.0), 200.0 + geometry.x(2.0 / 3.0)];
-    for x in edges {
-        let dashes = prims
-            .iter()
-            .filter(
-                |prim| matches!(prim, ScenePrim::Segment([[a, _], _], _) if (a - x).abs() < 0.5),
-            )
-            .count();
-        assert!(dashes > 1, "a dashed boundary at {x}: {prims:?}");
-    }
+    let edges = [
+        200.0 + geometry.x(1.0 / 12.0),
+        200.0 + geometry.x(11.0 / 12.0),
+    ];
+    let [ScenePrim::Segment([[left, top], [right, bottom]], _), _] = &prims[..] else {
+        panic!("one bar and its words: {prims:?}");
+    };
+    assert!((left - edges[0]).abs() < 0.5 && (right - edges[1]).abs() < 0.5);
+    assert!(top == bottom && *top > 390.0, "at the lane's foot: {top}");
+    let short = feed_gap_scene(&[(20_000, 30_000)], &style);
+    assert_eq!(
+        short.len(),
+        1,
+        "a narrow gap keeps its bar alone: {short:?}"
+    );
     let caption = prims.iter().find_map(|prim| match prim {
         ScenePrim::Text(run) => Some(run),
         _ => None,

@@ -24,10 +24,10 @@
 //! - [`tools`]: the fixed observer tool set and how each maps to a capability;
 //! - [`server`]: the request loop that turns lines into answers;
 //! - [`setup`]: the Codex / Claude Code registration assistant;
-//! - `fake`: a second implementation of the port, for tests (`fake` feature).
+//! - `fake`: a second implementation of the port, for this crate's unit tests.
 
 mod capture_chart;
-#[cfg(any(test, feature = "fake"))]
+#[cfg(test)]
 pub mod fake;
 pub mod jsonrpc;
 pub mod link;

@@ -7,6 +7,7 @@
 //! file is a hard error, never silently ignored.
 
 use crate::StoreError;
+use quantick_engine::bar_registry::definitions::TICK;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -73,7 +74,7 @@ pub const FACTORY_TICK_SIZE: u64 = 50;
 
 #[must_use]
 pub fn factory_flow_spec() -> quantick_chart::state::BarConfiguration {
-    quantick_chart::state::BarSpec::Tick(FACTORY_TICK_SIZE).into()
+    TICK.of(FACTORY_TICK_SIZE)
 }
 
 pub use quantick_workspace::arrangement_document::DeclaredLayout;
@@ -242,6 +243,10 @@ pub struct AppConfig {
     /// ([`quantick_orderflow::HeatColours`]).
     #[serde(default, deserialize_with = "heat_profiles::read_defined")]
     pub heat_profiles: BTreeMap<String, quantick_orderflow::HeatProfile>,
+    /// The feed and symbol the file itself opens on, once this launch opens
+    /// on another market ([`Self::open_on`]). Never a key of the file.
+    #[serde(skip)]
+    pub declared_market: Option<(String, String)>,
 }
 
 /// `symbols` after the feed's own, without repeats.
@@ -272,7 +277,26 @@ impl AppConfig {
             deals: DealsSettings::default(),
             history: HistorySettings::default(),
             heat_profiles: BTreeMap::new(),
+            declared_market: None,
         }
+    }
+
+    /// Open this launch on `symbol` of feed `feed_id`, remembering the market
+    /// the file declares.
+    pub fn open_on(&mut self, feed_id: String, symbol: String) {
+        let feed = std::mem::replace(&mut self.default_feed, feed_id);
+        let symbol = std::mem::replace(&mut self.default_symbol, symbol);
+        self.declared_market.get_or_insert((feed, symbol));
+    }
+
+    /// This config as the next launch reads it: opening on the declared market.
+    pub(crate) fn as_declared(&self) -> Self {
+        let mut declared = self.clone();
+        if let Some((feed, symbol)) = declared.declared_market.take() {
+            declared.default_feed = feed;
+            declared.default_symbol = symbol;
+        }
+        declared
     }
 
     #[must_use]
@@ -546,6 +570,7 @@ impl AppConfig {
             return Vec::new();
         };
         let registry = crate::plugins::PluginRegistry::discover(&home.join("plugins"));
+        registry.report();
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
         let added = symbols_file::load(&home.join(symbols_file::SYMBOLS_FILE));

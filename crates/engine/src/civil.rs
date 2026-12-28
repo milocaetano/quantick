@@ -428,6 +428,20 @@ impl DateRange {
     }
 }
 
+/// Minutes since midnight of a time of day typed as `12:00`; `9:30` reads too.
+#[must_use]
+pub fn parse_time_of_day(text: &str) -> Option<u16> {
+    let (hour, minute) = text.trim().split_once(':')?;
+    let (hour, minute): (u16, u16) = (hour.parse().ok()?, minute.parse().ok()?);
+    (hour < 24 && minute < 60).then(|| hour * 60 + minute)
+}
+
+/// `09:30`: two of them compare as text in the order of the day.
+#[must_use]
+pub fn fmt_time_of_day(minutes: u16) -> String {
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
 /// Read a `YYYY-MM-DD` date, refusing anything that is not one. The year is
 /// exactly four digits, so a mistyped one is never read as a far year. The
 /// parse must round-trip: `2026-02-30` normalises to March 2nd inside the

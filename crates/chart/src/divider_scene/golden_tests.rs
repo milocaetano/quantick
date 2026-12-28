@@ -182,18 +182,27 @@ fn a_gap_marks_the_first_bar_after_it_and_captions_its_length() {
         (-5, "0 ms".to_owned()),
     ];
     let label = hex(&theme, Token::GapLabel);
-    let mut expected = dashes(444.0, &hex(&theme, Token::GapLine));
-    expected.push(format!(
-        "text \"100 ms gap\" 448,10 BottomLeft ChartLabel@11 {label}"
-    ));
-    expected.extend(dashes(420.0, &hex(&theme, Token::GapLine)));
-    expected.push(format!(
-        "text \"0 ms gap\" 424,10 BottomLeft ChartLabel@11 {label}"
-    ));
-    assert_golden(
-        &feed_gaps(&frame(&viewport, 50, 40), &bars(10), gaps, &theme),
-        &expected,
-    );
+    let line = hex(&theme, Token::GapLine);
+    // Close to the pane's edge, where the live strip would cover its start or
+    // its end, the caption stands left of the mark.
+    for (seam, marks) in [
+        (40, [(444, 440, "BottomRight"), (420, 416, "BottomRight")]),
+        (10, [(204, 208, "BottomLeft"), (180, 184, "BottomLeft")]),
+    ] {
+        let words = ["100 ms gap", "0 ms gap"];
+        let expected: Vec<_> = (marks.iter().zip(words))
+            .flat_map(|((x, at, align), words)| {
+                [
+                    format!("segment {x},0 {x},10 w1 {line}"),
+                    format!("text \"{words}\" {at},10 {align} ChartLabel@11 {label}"),
+                ]
+            })
+            .collect();
+        assert_golden(
+            &feed_gaps(&frame(&viewport, 50, seam), &bars(10), gaps.clone(), &theme),
+            &expected,
+        );
+    }
 }
 
 #[test]
@@ -226,7 +235,7 @@ fn a_gap_caption_stands_clear_of_the_footer_in_a_tall_pane() {
     });
     assert_eq!(
         caption,
-        Some(([448.0, 267.0], Align::BottomLeft)),
+        Some(([440.0, 267.0], Align::BottomRight)),
         "three caption heights above the bottom, not halfway up"
     );
 }

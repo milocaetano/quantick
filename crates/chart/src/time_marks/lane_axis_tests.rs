@@ -171,8 +171,9 @@ fn a_clock_label_never_lands_on_a_caption_or_off_the_strip() {
         !clear.is_empty() && clear.len() < all.len(),
         "the captions take some labels and leave others: {clear:?} of {all:?}"
     );
-    let overlaps =
-        |x: f32, left: f32, right: f32| x - label_w / 2.0 <= right && left <= x + label_w / 2.0;
+    // The caption's own air included: touching reads as one word.
+    let reach = label_w / 2.0 + GAP;
+    let overlaps = |x: f32, left: f32, right: f32| x - reach <= right && left <= x + reach;
     for (x, text) in &clear {
         assert!(
             !overlaps(*x, window_x, window_x + WINDOW_W)

@@ -60,6 +60,18 @@ impl BarDefinition {
         }
     }
 
+    /// This rule at `parameter`, a whole number for a counted rule, floored to
+    /// what its builder accepts. Text and commands are refused by `parse` and
+    /// [`Self::configure`] instead.
+    #[must_use]
+    pub fn of(&'static self, parameter: impl Into<Decimal>) -> BarConfiguration {
+        BarConfiguration {
+            parameter: parameter.into(),
+            ..self.default_config()
+        }
+        .clamped()
+    }
+
     pub fn configure(
         &'static self,
         parameter: Decimal,
@@ -68,15 +80,7 @@ impl BarDefinition {
         self.parameter.validate(self.id, parameter)?;
         let choice = match choice {
             None => self.default_choice,
-            Some(id) => Some(
-                self.choices
-                    .iter()
-                    .find(|entry| entry.id == id)
-                    .ok_or_else(|| BarConfigurationError::UnknownChoice {
-                        choice: id.to_owned(),
-                    })?
-                    .id,
-            ),
+            Some(id) => Some(self.find_choice(id)?),
         };
         Ok(BarConfiguration {
             definition: self,
@@ -85,19 +89,22 @@ impl BarDefinition {
         })
     }
 
+    fn find_choice(&self, id: &str) -> Result<&'static str, BarConfigurationError> {
+        self.choices
+            .iter()
+            .map(|entry| entry.id)
+            .find(|known| *known == id)
+            .ok_or_else(|| BarConfigurationError::UnknownChoice {
+                choice: id.to_owned(),
+                known: listed(self.choices.iter().map(|entry| entry.id)),
+            })
+    }
+
     fn parse(&'static self, text: &str) -> Result<BarConfiguration, BarConfigurationError> {
         let (choice, parameter) = if self.choice_parameter.is_some() {
             match text.split_once(':') {
                 Some((choice, parameter)) => {
-                    let choice = choice.trim();
-                    let found = self
-                        .choices
-                        .iter()
-                        .find(|entry| entry.id == choice)
-                        .ok_or_else(|| BarConfigurationError::UnknownChoice {
-                            choice: choice.to_owned(),
-                        })?;
-                    (Some(found.id), parameter.trim())
+                    (Some(self.find_choice(choice.trim())?), parameter.trim())
                 }
                 None => (self.default_choice, text),
             }
@@ -205,8 +212,8 @@ impl BarConfiguration {
             None => value,
         }
     }
-    /// Legacy in-memory/config restore used positive floors, including time <100ms.
-    /// Strict text/command construction goes through `configure` instead. A
+    /// Restored values keep positive floors, including time <100ms; text and
+    /// commands are validated by `configure` instead. A
     /// declared minimum is the floor of a rule defined from it upward.
     pub fn clamped(self) -> Self {
         let floor = if self.definition.parameter.kind == NumberKind::Decimal {
@@ -236,18 +243,6 @@ impl BarConfiguration {
             });
         }
         self.definition.configure(self.parameter, Some(choice))
-    }
-    /// Only the closed legacy adapter may import historical unchecked values.
-    pub(crate) fn legacy(
-        definition: &'static BarDefinition,
-        parameter: Decimal,
-        choice: Option<&'static str>,
-    ) -> Self {
-        Self {
-            definition,
-            parameter,
-            choice,
-        }
     }
 }
 
@@ -335,9 +330,13 @@ impl BarRegistry {
             .iter()
             .copied()
             .find(|definition| definition.id == id)
-            .ok_or_else(|| BarConfigurationError::UnknownKind {
-                kind: id.to_owned(),
-            })
+            .ok_or_else(|| self.unknown_kind(id))
+    }
+    pub(crate) fn unknown_kind(&self, id: &str) -> BarConfigurationError {
+        BarConfigurationError::UnknownKind {
+            kind: id.to_owned(),
+            known: listed(self.definitions.iter().map(|definition| definition.id)),
+        }
     }
     pub fn parse(&self, text: &str) -> Result<BarConfiguration, BarConfigurationError> {
         let (id, parameter) =
@@ -349,21 +348,14 @@ impl BarRegistry {
     }
 }
 
+fn listed(ids: impl Iterator<Item = &'static str>) -> String {
+    ids.collect::<Vec<_>>().join(", ")
+}
+
 /// The production catalog is assembled by the definitions' registration point.
 pub const BUILTIN_BARS: BarRegistry = BarRegistry {
     definitions: Cow::Borrowed(definitions::DEFINITIONS),
 };
-
-/// The built-in definition for a label the engine itself wrote.
-#[allow(
-    clippy::expect_used,
-    reason = "every BarKind label and the id \"tick\" name a definition in BUILTIN_BARS, which the registry tests list one by one"
-)]
-pub(crate) fn builtin(id: &str) -> &'static BarDefinition {
-    BUILTIN_BARS
-        .find(id)
-        .expect("a built-in bar id names a built-in definition")
-}
 
 /// The unit an imbalance configuration carries.
 #[allow(

@@ -228,7 +228,7 @@ impl crate::Model for Model {
                     Intent::TestSound { current } => {
                         effects.test_alert = Some(Cue::new(current, popup.form.alarm_play_secs))
                     }
-                    _ => quantick_control_wire::held::broken("lifecycle intents handled above"),
+                    _ => quantick_engine::invariant::broken("lifecycle intents handled above"),
                 }
             }
         }

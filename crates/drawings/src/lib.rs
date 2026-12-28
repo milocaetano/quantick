@@ -8,8 +8,6 @@
 //! translates input into intents and paints scenes; it never decides what a
 //! mark is.
 
-mod invariant;
-
 use quantick_chart::geometry as chart;
 
 pub mod alert_geometry;

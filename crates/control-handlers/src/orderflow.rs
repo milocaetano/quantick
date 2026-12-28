@@ -54,11 +54,11 @@ use quantick_workspace::orderflow_panel::{AssetFolds, OrderFlowPanel};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::orderflow_settings::{SettingsSnapshot, TabSettingsSnapshot};
+use crate::orderflow_settings::{self, SettingsSnapshot};
 use crate::tabs::OpenTabs;
 use quantick_control_host::projection::ProjectionRegistry;
 use quantick_control_wire::bubble_preset::BubbleAssetSnapshot;
-use quantick_control_wire::orderflow_settings::SETTINGS_SCOPE_ID;
+use quantick_control_wire::orderflow_settings::{SETTINGS_SCOPE_ID, TabSettingsSnapshot};
 use quantick_control_wire::tape_view::{LaneWindowSnapshot, SETTING_DECIMAL_PLACES, lane_window};
 
 pub const TAPE_SCOPE_ID: &str = "orderflow.tape";
@@ -998,7 +998,7 @@ fn revision<P: OrderflowPort + ?Sized>(
 fn settings_rows<P: OrderflowPort + ?Sized>(app: &P) -> Vec<TabSettingsSnapshot> {
     let mut rows = Vec::new();
     app.visit_orderflow_panels(&mut |tab_id, asset, panel, folds| {
-        rows.push(TabSettingsSnapshot::read(
+        rows.push(orderflow_settings::read(
             WireU64::new(tab_id),
             asset,
             panel,

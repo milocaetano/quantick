@@ -2,6 +2,7 @@ use super::bare_canvas::bare_app_with_history;
 use super::minimised_tests::hidden_tick;
 use super::*;
 use crate::panel_test_support::TestPass as _;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_shell_runtime::workspace_picker::WorkspacePick;
 /// The whole point of the feature, end to end inside a running app:
 /// export a cockpit, change it, open the file back, and the cockpit the
@@ -142,6 +143,48 @@ fn a_workspace_save_carries_the_pick_that_was_made() {
     );
 }
 
+/// One browser pass settles its action first, then the folder, then the
+/// day-before tick, and both choices are on disk beside each other.
+#[test]
+fn a_replay_pass_opens_then_saves_the_folder_then_the_day_before_tick() {
+    use super::control_hook_wiring_tests::RecordedEvents;
+    use tracing_subscriber::prelude::*;
+    const ORDER: [&str; 3] = [
+        "REPLAY_OPENED",
+        "REPLAY_FOLDER_REMEMBERED",
+        "REPLAY_DAY_BEFORE_REMEMBERED",
+    ];
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let path = scratch_ui_state("replay-choices");
+    app.runtime.workspace.files.set_ui_state_path(path.clone());
+    let asked = quantick_ui_model::replay_browser::Effects {
+        folder_change: Some(Some("D:/tape".to_owned())),
+        day_before_change: Some(false),
+        ..Default::default()
+    };
+    let session = quantick_replay::Session::from_text(
+        std::path::Path::new("WINJ26_2026-03-16.csv"),
+        "# quantick,csv,1\n# symbol=WINJ26\n# timezone=-03:00\n\
+         Date,Time,Price,Volume,Side\n2026-03-16,10:01:08.000,182035,12,B\n",
+        quantick_replay::ParseOptions::default(),
+    )
+    .expect("fixture session parses");
+    let open = crate::replay_view::ReplayAction::Open(Box::new(quantick_feed::ReplayRequest {
+        session: std::sync::Arc::new(session),
+        options: quantick_feed::ReplayOptions::default(),
+    }));
+    let recorded = RecordedEvents::default();
+    let subscriber = tracing_subscriber::registry().with(recorded.clone());
+    tracing::subscriber::with_default(subscriber, || {
+        frame_calls::settle_replay_browser(&mut app, (Some(open), asked));
+    });
+    assert_eq!(recorded.order_of(&ORDER), ORDER);
+    let file = ui_state::load(&path);
+    assert_eq!(file.replay_folder.as_deref(), Some("D:/tape"));
+    assert_eq!(file.replay_day_before, Some(false));
+    let _ = std::fs::remove_file(path);
+}
+
 /// The gesture the trader asked for: drag the properties popup somewhere
 /// useful, take the hand off it, and the cockpit has kept it — with no trip
 /// through the Workspace menu, because nobody arranging a chart mid-session
@@ -158,7 +201,7 @@ fn parking_the_properties_popup_autosaves_it_to_the_workspace() {
     let tabs_when_saved = ui_state::load(h.state().runtime.workspace.files.ui_state_path()).tabs;
     // Drift away from the saved cockpit, the way a session does — a bar
     // rule, which is recorded per tab, so a full capture would show here.
-    (h.state_mut().active_tab_mut().flow_pane).set_spec(BarSpec::Tick(500));
+    (h.state_mut().active_tab_mut().flow_pane).set_spec(TICK.of(500));
     h.step();
     place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
 
@@ -242,7 +285,7 @@ fn a_restored_workspace_puts_the_window_back() {
     let tab = app.active_tab();
     assert_eq!(
         tab.time_pane().map(|pane| *pane.series.state.spec()),
-        Some(BarSpec::Time(300_000).into()),
+        Some(TIME.of(300_000)),
         "and the time pane on its saved interval, not the header default"
     );
     assert!(
@@ -311,7 +354,7 @@ fn an_idle_frame_commit_allocates_nothing() {
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let before = crate::work_meter::tally();
         for _ in 0..1000 {
-            app.maintain_workspace(ctx);
+            frame_calls::maintain_workspace(&mut app, ctx);
         }
         let work = crate::work_meter::tally().since(before);
         assert_eq!(work.allocs, 0);

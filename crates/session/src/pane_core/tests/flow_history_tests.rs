@@ -3,8 +3,8 @@
 use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
 use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
 use quantick_chart::indicator_session::IndicatorWorker;
-use quantick_chart::state::BarSpec;
 use quantick_engine::Trade;
+use quantick_engine::bar_registry::definitions::TICK;
 use rust_decimal::Decimal;
 
 use super::print_at;
@@ -38,7 +38,7 @@ fn a_backfill_reaches_the_order_flow_as_one_history_batch() {
     );
     let mut pane = PaneCore::<TestThreads, Heard>::new(
         1,
-        BarSpec::Tick(10).into(),
+        TICK.of(10),
         Some(Heard::default()),
         worker,
         Drawings::default(),

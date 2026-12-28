@@ -37,9 +37,7 @@ use quantick_chart::indicator_views::legend::{
     COLLAPSE_HINT, EXPAND_HINT, FRAME_PADDING_Y_PX, LEGEND_MARGIN_PX, MAX_PUCK_DOTS,
     ROW_SPACING_PX, folded_summary, folded_views, survives_collapse,
 };
-pub(crate) use quantick_chart::indicator_views::legend::{
-    LegendAction, hud_offset_px, stack_height_px,
-};
+pub(crate) use quantick_chart::indicator_views::legend::{LegendAction, hud_offset_px};
 
 /// Diameter of a row's colour dot, in pixels.
 const DOT_DIAMETER_PX: f32 = 8.0;

@@ -1,5 +1,6 @@
 use super::*;
 use quantick_appearance::scene::{self, Ink};
+use quantick_engine::bar_registry::definitions::{TICK, TIME, VOLUME};
 
 const AT: Option<i64> = Some(5_000);
 
@@ -218,12 +219,19 @@ fn the_seam_marks_a_closed_tape_that_is_on_screen() {
         (LaneView::TapeOnly, Some(Link::NoTransport), false),
         (LaneView::TapeOnly, None, true),
     ] {
-        assert_eq!(seam_shown(view, link), shown, "{view:?} {link:?}");
+        assert_eq!(seam_shown(view, link, None), shown, "{view:?} {link:?}");
+        // Heat that has stopped while its book goes on is said on any link.
+        let tape = view != LaneView::CandlesOnly;
+        assert_eq!(
+            seam_shown(view, link, Some(9_000)),
+            tape,
+            "{view:?} {link:?}, held"
+        );
     }
 }
 
 fn state_printed_at(at: i64) -> ChartState {
-    let mut state = ChartState::new(quantick_engine::BarSpec::Tick(100));
+    let mut state = ChartState::new(TICK.of(100));
     state.ingest_live(&quantick_engine::Trade {
         agg_id: 1,
         timestamp_ms: at,
@@ -253,7 +261,7 @@ fn only_a_link_with_nothing_coming_holds_the_window() {
             assert_eq!(hold.window_end_ms(160_000), 106_750, "{link:?}");
         }
     }
-    let empty = ChartState::new(quantick_engine::BarSpec::Tick(100));
+    let empty = ChartState::new(TICK.of(100));
     let quiet = Some(Link::Quiet);
     assert_eq!(tape_hold(quiet, &empty, || 15_000), None, "no print yet");
 }
@@ -274,7 +282,7 @@ fn a_link_delivering_prints_never_asks_for_the_window() {
 fn an_attempt_with_no_word_to_keep_holds_the_window_and_the_seam() {
     let state = state_printed_at(100_000);
     assert!(tape_hold(None, &state, || 15_000).is_some());
-    assert!(seam_shown(LaneView::TapeOnly, None));
+    assert!(seam_shown(LaneView::TapeOnly, None, None));
 }
 
 /// A transport blip, step by step: from Live it starts nothing, from Quiet it
@@ -379,7 +387,8 @@ impl TextMeasure for Eighty {
     }
 }
 
-/// The dash always stands; each line rides its own casing plate while the
+/// The dash stands once nothing is coming, and a book held on a first attempt
+/// is said without it; each line rides its own casing plate while the
 /// side is tall enough, and the plates drop on a short side.
 #[test]
 fn the_seam_dashes_and_plates_its_lines_while_the_side_has_room() {
@@ -390,7 +399,9 @@ fn the_seam_dashes_and_plates_its_lines_while_the_side_has_room() {
         (plate + 1.0, &["book held at 01:02:03"][..]),
         (1.0, &[][..]),
     ] {
-        let prims = seam_scene(200.0, [0.0, 0.0, 300.0, height], lines, &Eighty);
+        let scene = |link| seam_scene(200.0, [0.0, 0.0, 300.0, height], Some(link), lines, &Eighty);
+        let prims = scene(Link::Quiet);
+        assert_eq!(scene(Link::Live), prims[1..], "{height}: words, no dash");
         let dash = Stroke {
             width: 1.0,
             ink: Token::Amber.into(),
@@ -439,12 +450,8 @@ fn the_seams_line_shows_once_the_empty_part_has_room() {
 /// bar is forming, just closed or still at the print before it.
 #[test]
 fn the_tape_clock_reads_the_newest_print_on_every_bar_rule() {
-    use quantick_engine::{BarSpec, Side, Trade};
-    for spec in [
-        BarSpec::Tick(2),
-        BarSpec::Time(60_000),
-        BarSpec::Volume(2.into()),
-    ] {
+    use quantick_engine::{Side, Trade};
+    for spec in [TICK.of(2), TIME.of(60_000), VOLUME.of(2)] {
         let mut state = ChartState::new(spec);
         assert_eq!(last_print_ms(&state), None, "{spec:?}");
         for (id, at) in [(1, 1_000), (2, 2_500), (3, 61_000), (4, 61_700)] {

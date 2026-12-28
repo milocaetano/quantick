@@ -13,13 +13,47 @@ pub struct Prompt {
     pub note: Option<String>,
     /// The answers, left to right.
     pub buttons: Vec<String>,
-    /// The button Enter presses; `None` when no answer is safe unread.
+    /// The button Enter presses until Tab marks another; `None` when no answer
+    /// is safe unread.
     pub enter: Option<usize>,
     /// The button Esc presses.
     pub escape: usize,
 }
 
+/// A key a question reads, besides Esc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptKey {
+    /// Tab: mark the button to the right, round from the last.
+    Next,
+    /// Shift+Tab.
+    Previous,
+    Enter,
+}
+
 impl Prompt {
+    /// Read `keys` in order, `marked` being the button Tab marked before them:
+    /// the button marked now, and the one Enter pressed.
+    /// Shift+Tab with no safe answer marks the last button, usually the acting
+    /// one: mind that before asking about an order here.
+    #[must_use]
+    pub fn keyed(
+        &self,
+        mut marked: Option<usize>,
+        keys: impl IntoIterator<Item = PromptKey>,
+    ) -> (Option<usize>, Option<usize>) {
+        let count = self.buttons.len().max(1);
+        for key in keys {
+            let at = marked.or(self.enter);
+            marked = match key {
+                PromptKey::Next => Some(at.map_or(0, |at| (at + 1) % count)),
+                PromptKey::Previous => Some((at.unwrap_or(0) + count - 1) % count),
+                PromptKey::Enter if at.is_some() => return (marked, at),
+                PromptKey::Enter => marked,
+            };
+        }
+        (marked, None)
+    }
+
     /// Deleting a layout `showing` charts show: Enter and Esc both cancel.
     #[must_use]
     pub fn layout_delete(name: &str, showing: usize) -> Self {

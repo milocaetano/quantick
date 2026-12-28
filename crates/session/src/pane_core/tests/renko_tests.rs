@@ -224,7 +224,7 @@ fn older_history_that_reshapes_bricks_keeps_marks_and_view_on_their_market_time(
 /// bars sharing a millisecond and lose the fraction.
 #[test]
 fn older_history_shifts_a_tick_panes_view_and_marks_by_the_bars_it_added() {
-    use quantick_chart::state::BarSpec;
+    use quantick_engine::bar_registry::definitions::TICK;
     let at = |agg_id: u64, timestamp_ms: i64| quantick_engine::Trade {
         timestamp_ms,
         ..print(agg_id, 100 + (agg_id % 3) as i64)
@@ -235,7 +235,7 @@ fn older_history_shifts_a_tick_panes_view_and_marks_by_the_bars_it_added() {
     let older: Vec<_> = (0..20)
         .map(|id| at(id, 1_700_000_000_000 + id as i64))
         .collect();
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(2), "WINV26".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(2), "WINV26".to_owned());
     pane.ingest_backfill(&newer);
     assert_eq!(pane.closed_slots(), 20);
     let line = drawings::DRAWING_TOOLS

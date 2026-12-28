@@ -6,8 +6,9 @@ use super::*;
 use crate::gesture::{DrawingProjection, PaneSeriesRead};
 use crate::{ChartPoint, DRAWING_TOOLS};
 use quantick_chart::indicator_session::IndicatorEvent;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::viewport::Viewport;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_indicators::{Indicator, native::Cvd};
 
 type Marks = crate::Drawings<crate::DrawingTool>;
@@ -91,8 +92,8 @@ fn a_pick_never_crosses_bands() {
 /// `run` against the projection of a pane with no bars and no indicators:
 /// the band and axis rules need nothing more.
 fn on_an_empty_pane<R>(run: impl FnOnce(&DrawingProjection<'_>) -> R) -> R {
-    let state = ChartState::new(BarSpec::Tick(10));
-    let spec = SpecSelector::new(BarSpec::Tick(10));
+    let state = ChartState::new(TICK.of(10));
+    let spec = SpecSelector::new(TICK.of(10));
     let (viewport, indicators) = (Viewport::new(), IndicatorViews::new());
     run(&DrawingProjection {
         series: PaneSeriesRead {

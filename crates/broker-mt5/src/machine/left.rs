@@ -9,7 +9,7 @@ use quantick_trading::Position;
 use quantick_trading::broker::{Fact, SymbolReadout};
 use rust_decimal::Decimal;
 
-use super::{BrokerCore, OwnElsewhere, Pending, exit::Closing, net_of};
+use super::{BrokerCore, OwnElsewhere, Pending, exit::Closing, net_of, proof::Proof};
 
 /// A login, its server and a symbol.
 pub(super) type AssetKey = (u64, String, String);
@@ -24,6 +24,7 @@ pub(super) struct LeftView {
     position: Option<Position>,
     ticket: Option<u64>,
     booked: Decimal,
+    proof: Proof,
     made: Option<Position>,
     pub(super) closing: BTreeMap<u64, Closing>,
     pub(super) close_tickets: BTreeSet<u64>,
@@ -61,6 +62,7 @@ impl BrokerCore {
             position: self.book.position().cloned(),
             ticket: self.position_ticket,
             booked: self.recon.booked,
+            proof: self.recon.proof.clone(),
             made: self.recon.made.clone(),
             closing: self.closing.clone(),
             close_tickets: self.close_tickets.clone(),
@@ -117,9 +119,11 @@ impl BrokerCore {
 
     /// Whether a close on `symbol` is on its way, or its deals and its position
     /// do not agree yet: its result is not counted. `No` before an account is
-    /// known or a symbol is read, as no close was sent there. Settled when last
-    /// read, it stays `No` while a later read is missing (logged out, link lost,
-    /// a list that did not read): callers hold tabs and entries on `Unknown`.
+    /// known, as no close goes out then. One may go out after a log-in and
+    /// before its deals are read ([`super::EXIT_WAITS_MS`]): not refused, it is
+    /// unread until that read. Settled when last read, it stays `No` while a later
+    /// read is missing (logged out, link lost, a list that did not read):
+    /// callers hold tabs and entries on `Unknown`.
     fn exit_unread(&self, symbol: &str) -> Fact {
         let Some(key) = self.key_of(symbol) else {
             return Fact::No;
@@ -131,12 +135,15 @@ impl BrokerCore {
         }
         let watched = symbol == self.config.symbol;
         let settled = match self.left.get(&key) {
+            // The view is from before the log-out.
+            Some(view) if watched && self.close_unread_since(&view.close_tickets) => false,
             Some(view) => all_filled(&view.closing) && view.net == view.booked,
             None if watched && self.position_unknown() && all_filled(&self.closing) => {
                 return Fact::Unknown;
             }
             None if watched && self.position_unknown() => false,
-            None if !watched || !self.deals.baselined => true,
+            None if !watched => true,
+            None if !self.deals.baselined => !self.close_unread_since(&BTreeSet::new()),
             None => all_filled(&self.closing) && net_of(self.book.position()) == self.recon.booked,
         };
         if settled { Fact::No } else { Fact::Yes }
@@ -189,6 +196,7 @@ impl BrokerCore {
         self.book.set_position(view.position);
         self.position_ticket = view.ticket;
         self.recon.booked = view.booked;
+        self.recon.proof = view.proof;
         self.recon.made = view.made;
         self.closing.extend(view.closing);
         self.close_tickets.extend(view.close_tickets);

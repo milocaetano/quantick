@@ -290,7 +290,7 @@ impl crate::Model for Model {
                 if state.loaded
                     && state
                         .footprint_presets
-                        .insert(&state.footprint_name, &state.footprint)
+                        .insert(&state.footprint_name, state.footprint.clone())
                 {
                     state.footprint_name.clear();
                     state.footprint_full = false;

@@ -1,6 +1,7 @@
 //! Selection state and debounce policy, independent of screens and transports.
 use crate::bar_registry::{
-    BUILTIN_BARS, BarConfiguration, BarConfigurationError, BarRegistry, InputRequirements, builtin,
+    BUILTIN_BARS, BarConfiguration, BarConfigurationError, BarRegistry, InputRequirements,
+    definitions::TICK,
 };
 use rust_decimal::Decimal;
 
@@ -91,17 +92,17 @@ pub struct BarSelection {
 }
 impl Default for BarSelection {
     fn default() -> Self {
-        Self::new(builtin("tick").default_config())
+        Self::new(TICK.default_config())
     }
 }
 impl BarSelection {
     #[allow(
         clippy::expect_used,
-        reason = "`new` takes a legacy spec, and every legacy spec converts to a built-in definition that BUILTIN_BARS holds, so `with_registry` finds its slot"
+        reason = "callers pass a configuration of a built-in definition, which BUILTIN_BARS holds, so `with_registry` finds its slot; another registry goes through `with_registry`"
     )]
     pub fn new(spec: impl Into<BarConfiguration>) -> Self {
         Self::with_registry(BUILTIN_BARS, spec.into().clamped())
-            .expect("a legacy spec belongs to the built-in registry")
+            .expect("a built-in configuration belongs to the built-in registry")
     }
     pub fn with_registry(
         registry: BarRegistry,
@@ -111,9 +112,7 @@ impl BarSelection {
             .definitions()
             .iter()
             .position(|definition| std::ptr::eq(*definition, initial.definition()))
-            .ok_or_else(|| BarConfigurationError::UnknownKind {
-                kind: initial.id().to_owned(),
-            })?;
+            .ok_or_else(|| registry.unknown_kind(initial.id()))?;
         let mut retained: Vec<_> = registry
             .definitions()
             .iter()
@@ -149,7 +148,7 @@ impl BarSelection {
             .find(|config| config.id() == id.as_ref())
             .expect("an id the registry listed has a retained configuration")
     }
-    /// In-memory legacy restore intentionally keeps its historical positive floors.
+    /// Restoring intentionally keeps its positive floors.
     pub fn set(&mut self, spec: impl Into<BarConfiguration>) {
         let spec = spec.into().clamped();
         self.selected = self.slot_of(spec);
@@ -172,9 +171,7 @@ impl BarSelection {
         self.retained
             .iter()
             .position(|entry| std::ptr::eq(entry.definition(), spec.definition()))
-            .ok_or_else(|| BarConfigurationError::UnknownKind {
-                kind: spec.id().to_owned(),
-            })
+            .ok_or_else(|| self.registry.unknown_kind(spec.id()))
     }
     pub fn availability(
         &self,
@@ -208,7 +205,7 @@ impl BarSelection {
             return Err(SelectionError::Unavailable(reason));
         }
         // Validation above remains strict. Equality and retention use the same
-        // effective value as legacy restore, including positive decimal floors.
+        // effective value as a restore, including positive decimal floors.
         let spec = spec.clamped();
         if spec == self.spec() {
             return Ok(SelectionEffect::Unchanged);

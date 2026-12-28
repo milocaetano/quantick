@@ -206,8 +206,19 @@ fn a_calendar_bar_tags_its_date() {
     assert!(!text.contains(':'), "a date, not a clock: {text}");
 }
 
-/// The claim a progress line makes is the height of the line it prints.
+/// A tag claims the rows it is drawn on: its price's, the height of the line it
+/// prints below it, both higher where it would hang off the chart, and none for a
+/// price that is off it.
 #[test]
-fn the_second_line_claims_its_own_height() {
-    assert_eq!(second_line_height(&FixedMeasure), price_tag::SECOND_LINE_PX);
+fn a_tag_claims_the_rows_it_stands_on() {
+    let claims = |y, two| tag_claims(CHART, y, two, &FixedMeasure).collect::<Vec<_>>();
+    let second = price_tag::SECOND_LINE_PX;
+    assert_eq!(claims(50.0, false), [50.0]);
+    assert_eq!(claims(50.0, true), [50.0, 50.0 + second]);
+    let foot = CHART.bottom;
+    let half = crate::constants::AXIS_LABEL_FONT_PX / 2.0;
+    assert_eq!(claims(foot, false), [foot - half - 1.0]);
+    let held = foot - half - second - 1.0;
+    assert_eq!(claims(foot, true), [held, held + second]);
+    assert!(claims(foot + 1.0, true).is_empty());
 }

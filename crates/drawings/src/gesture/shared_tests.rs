@@ -5,15 +5,16 @@ use super::*;
 use crate::DRAWING_TOOLS;
 use crate::gesture::PaneSeriesRead;
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::viewport::Viewport;
+use quantick_engine::bar_registry::definitions::TICK;
 
 /// Two prints to a bar, a gap of 200 ms between bars: bar 0 is 1000 … 1100,
 /// bar 1 is 1300 … 1400, bar 2 is 1600 … 1700.
 const PRINTS_MS: [i64; 6] = [1_000, 1_100, 1_300, 1_400, 1_600, 1_700];
 
 fn tape(prints: &[i64]) -> ChartState {
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     for (agg_id, timestamp_ms) in (0..).zip(prints) {
         state.ingest_live(&quantick_engine::Trade {
             agg_id,
@@ -44,7 +45,7 @@ fn reprojected(state: &ChartState, drawing: &Mark) -> (Vec<f32>, bool) {
 }
 
 fn reprojected_points(state: &ChartState, drawing: &Mark) -> (Vec<ChartPoint>, bool) {
-    let spec = SpecSelector::new(BarSpec::Tick(2));
+    let spec = SpecSelector::new(TICK.of(2));
     let viewport = Viewport::new();
     let indicators = IndicatorViews::new();
     let projection = DrawingProjection {
@@ -138,7 +139,7 @@ fn a_magnetic_mark_body_drag_on_a_mirror_moves_its_anchor() {
 /// A one-trade-per-bar tape, `count` prints a second apart from 1 000 s:
 /// a market instant and a slot are the same statement on it.
 fn seconds(count: i64) -> ChartState {
-    let mut state = ChartState::new(BarSpec::Tick(1));
+    let mut state = ChartState::new(TICK.of(1));
     for print in 0..count {
         state.ingest_live(&quantick_engine::Trade {
             agg_id: print.unsigned_abs(),
@@ -184,7 +185,7 @@ fn parked_legacy_note_binds_on_its_first_drawable_receiving_band() {
     source.set_text_spacing(10.0);
     let source_revision = source.revision();
     let state = seconds(20);
-    let spec = SpecSelector::new(BarSpec::Tick(1));
+    let spec = SpecSelector::new(TICK.of(1));
     let indicators = IndicatorViews::new();
     let mut band = Band {
         key,
@@ -257,7 +258,7 @@ fn parked_legacy_note_binds_on_its_first_drawable_receiving_band() {
 /// Apply `edit`, made on another pane, to `drawings` on the [`seconds`] tape.
 fn apply(drawings: &mut Marks, edit: SharedEdit) {
     let state = seconds(20);
-    let spec = SpecSelector::new(BarSpec::Tick(1));
+    let spec = SpecSelector::new(TICK.of(1));
     let viewport = Viewport::new();
     let indicators = IndicatorViews::new();
     SharedMarksMut {
@@ -488,7 +489,7 @@ fn a_projected_corner_runs_on_past_the_mirrors_newest_bar() {
 #[test]
 fn restamping_settles_an_estimated_edge_on_this_panes_bars() {
     let state = seconds(20);
-    let spec = SpecSelector::new(BarSpec::Tick(1));
+    let spec = SpecSelector::new(TICK.of(1));
     let viewport = Viewport::new();
     let indicators = IndicatorViews::new();
     for (bar, time, projected, what) in [

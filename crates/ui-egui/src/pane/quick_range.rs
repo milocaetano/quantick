@@ -28,7 +28,7 @@ use quantick_drawings::gesture::DRAWING_DRAG_THRESHOLD_PX;
 use quantick_drawings::gesture::DrawingProjection;
 
 /// Enough history for the demo's two anchors to span a real, visible range.
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 const DEMO_MIN_BARS: usize = 72;
 
 /// The band the current range lives on among this pane's `bands`; `None`
@@ -175,7 +175,7 @@ impl QuickRangeView<'_> {
     ) {
         let owner = self.owner;
         chrome.drawing_chrome.quick_range().reconcile(Some(owner));
-        #[cfg(any(feature = "quick-range-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         self.stage_demo(bands, total, chrome);
         let geometry = chrome
             .drawing_chrome
@@ -239,10 +239,9 @@ impl QuickRangeView<'_> {
         }
     }
 
-    #[cfg(any(feature = "quick-range-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn stage_demo(&self, bands: &[Band], total: usize, chrome: &mut PaneChrome<'_>) {
         let owner = self.owner;
-        #[cfg(any(feature = "quick-range-harness", test))]
         let pane = self.presets;
         if chrome.side == super::PaneSide::Flow {
             chrome

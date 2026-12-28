@@ -1,5 +1,5 @@
 //! Runtime-owned launch scenario operations executed on [`WorkspaceRuntime`].
-#![cfg(any(feature = "scenario-harness", test))]
+#![cfg(any(feature = "harness", test))]
 
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_session::tab_shell::TabShell;
@@ -50,9 +50,6 @@ pub fn apply_runtime_op<S: TabShell>(runtime: &mut WorkspaceRuntime<S>, op: Op) 
                     id: id.to_owned(),
                     values: Vec::new(),
                 });
-        }
-        Op::CollapseLegend => {
-            runtime.active_tab_mut().focused_pane_mut().legend_collapsed = true;
         }
         Op::Layout(layout) => runtime.active_tab_mut().set_layout(layout),
         Op::FoldContext(upper) => runtime.active_tab_mut().canvas.fold_context_pane(upper),

@@ -133,12 +133,18 @@ pub struct ColourPopover {
 }
 
 impl ColourPopover {
+    /// Whether Custom's field is on screen and is what the keyboard types in.
+    #[must_use]
+    pub fn typing(&self) -> bool {
+        self.custom && self.asked.is_none()
+    }
+
     /// Whether the popover takes `key` from the window this frame: every key
     /// it reads, but while Custom's field is typed in only Enter and Esc, so
     /// the arrows move the caret.
     #[must_use]
     pub fn takes(&self, key: Key) -> bool {
-        self.asked.is_some() || !self.custom || matches!(key, Key::Enter | Key::Escape)
+        !self.typing() || matches!(key, Key::Enter | Key::Escape)
     }
 
     /// The question replaces the grid; nothing is focused, so a reflex

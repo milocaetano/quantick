@@ -26,11 +26,12 @@ use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
 use crate::scene_painter::{EguiRect, flow_rect, pixel_rect};
-use crate::state::{BarConfiguration, BarSpec};
+use crate::state::BarConfiguration;
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_views::PaneSizing;
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_feed::worker_threads::OsThreads;
 use quantick_stores::config::FeedCapabilities;
 
@@ -103,7 +104,7 @@ impl TabPane for ChartPane {
         Self::new(id, spec.into(), Some(OrderflowView::new(symbol)))
     }
     fn time(id: u64, interval_ms: i64) -> Self {
-        Self::new(id, BarSpec::Time(interval_ms.max(1)), None)
+        Self::new(id, TIME.of(interval_ms.max(1)), None)
     }
     fn reset_series_with(&mut self, keep_readings: bool) {
         self.core.reset_series_with(keep_readings);
@@ -297,6 +298,15 @@ impl ChartPane {
         self.presentation.footprint.config.set_own(config);
     }
 
+    /// Leave nothing of a pane that is off the canvas: its last draw, and the
+    /// help popup that hung from its band.
+    pub(crate) fn clear_hidden(&mut self) {
+        self.frame.clear_hidden();
+        if let Some(view) = &mut self.orderflow {
+            view.settings_panel.set_help(false);
+        }
+    }
+
     /// An egui interaction id scoped to this pane.
     pub(super) fn interaction_id(&self, name: &'static str) -> egui::Id {
         egui::Id::unique((name, self.id))
@@ -345,7 +355,7 @@ impl ChartPane {
         areas
     }
 
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn first_indicator_pane_center(&self) -> Option<egui::Pos2> {
         self.frame
             .bands
@@ -408,16 +418,14 @@ impl ChartPane {
             self.interaction_id("chart_nav"),
             egui::Sense::click_and_drag(),
         );
-        // An armed tool's placement surface owns the hover: it spans every band, and the candles'
-        // own response would report `None` for a pointer one pane below them.
-        if !tool_armed {
-            self.hover_pos = chart.hover_pos().map(drawings::px);
-        } else if chrome.toolrail.tool().shows_pointer_price() {
-            // Neither response reads as hovered under the pencil; its stroke aims at a price.
-            self.hover_pos = (ui.input(|i| i.pointer.latest_pos()))
-                .filter(|_| ui.rect_contains_pointer(areas.chart))
-                .map(drawings::px);
-        }
+        // Under an armed tool neither the placement surface nor the chart reads as hovered, so
+        // the pointer itself says where it is.
+        let hover = if tool_armed {
+            (ui.input(|i| i.pointer.latest_pos())).filter(|_| ui.rect_contains_pointer(areas.chart))
+        } else {
+            chart.hover_pos()
+        };
+        self.hover_pos = hover.map(drawings::px);
         self.quick_range_view(chrome.tab, chrome.side).handle(
             ui,
             (&bands, &areas),
@@ -532,12 +540,12 @@ impl ChartPane {
         // A drawing tool consumes the *primary button*, not the chart: pan, wheel zoom, pane
         // dividers and collapse chevrons keep working while one is armed (audit S2).
         let placement_id = self.interaction_id("drawing_placement");
-        #[cfg(any(feature = "drawing-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         let hand = self
             .gestures
             .parked_hand
             .map(|hand| (hand.constrain, hand.position));
-        #[cfg(not(any(feature = "drawing-harness", test)))]
+        #[cfg(not(any(feature = "harness", test)))]
         let hand: Option<(quantick_drawings::Constrain, quantick_drawings::Px)> = None;
         let options = gesture::PlacementOptions {
             tool: chrome
@@ -571,9 +579,6 @@ impl ChartPane {
                 repeat: chrome.toolrail.repeat(),
             },
         );
-        if let Some(position) = placement.hover_position {
-            self.hover_pos = position;
-        }
         if placement.completion.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
         }
@@ -651,7 +656,7 @@ impl ChartPane {
 
     /// Where the chart-layer submenu button was painted — see
     /// [`PaneContextMenu::chart_layers_center`].
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn chart_layers_menu_center(&self) -> Option<egui::Pos2> {
         self.context_menu.chart_layers_center()
     }
@@ -882,7 +887,7 @@ impl ChartPane {
                 .and_then(|tape| tape.book_held_at_ms());
             let line = chrome.seam_words.as_deref();
             let words = quantick_chart::market_fold::seam_words(line, held, chrome.tz);
-            crate::pane_header::draw_tape_seam(ui, side_rect, x, words.lines());
+            crate::pane_header::draw_tape_seam(ui, side_rect, x, chrome.link, words.lines());
         }
     }
 
@@ -957,8 +962,9 @@ impl ChartPane {
         side: egui::Rect,
     ) -> Option<f32> {
         use quantick_chart::market_fold::{last_print_ms, seam_shown, tape_seam_x};
-        let shown = seam_shown(state.shown_view, chrome.link);
-        let owner = self.orderflow.as_ref().filter(|_| shown)?;
+        let owner = self.orderflow.as_ref()?;
+        let held_at = owner.book_held_at_ms();
+        let owner = seam_shown(state.shown_view, chrome.link, held_at).then_some(owner)?;
         let now = owner
             .cached_live_end_ms()
             .filter(|_| owner.tape_end().is_live())?;

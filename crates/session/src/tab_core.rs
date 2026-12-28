@@ -20,6 +20,7 @@ use quantick_strategy::DisarmReason;
 
 use crate::TabSession;
 use crate::live_sync::LiveSync;
+use crate::lock_watch::LockAsks;
 use crate::market::TabMarket;
 
 pub mod book;
@@ -80,6 +81,8 @@ pub struct TabCore<D> {
     pub market: TabMarket<D>,
     /// The markets its scripts rang on, by the tag each script alarm carries.
     pub alarm_labels: AlarmLabels,
+    /// What its orders ask the watched lock scripts, until the watch takes it.
+    pub lock_asks: LockAsks,
     /// `SYMBOL · venue`, as the strip shows it — see [`Self::chip_label`].
     chip_label: String,
     /// The time the shell told this tab, once a tick: a tab never reads a clock.
@@ -114,6 +117,7 @@ impl<D> TabCore<D> {
             lent_marks: LentMarks::default(),
             market: TabMarket::default(),
             alarm_labels: AlarmLabels::default(),
+            lock_asks: LockAsks::default(),
             chip_label: String::new(),
             now,
             feed_id,

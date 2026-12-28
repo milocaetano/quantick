@@ -4,7 +4,8 @@
 //!
 //! - Each loaded script gets its own engine runtime, so its memory cap and its
 //!   fuel are its own.
-//! - The context is built without `Date`, `Performance` and `WeakRef`.
+//! - The context is built without `Date`, `Performance` and `WeakRef`. `Proxy`
+//!   is there for the host prelude, which takes it away from the script.
 //! - **A script never has a promise.** QuickJS turns a spent limit inside
 //!   promise code into a rejection and runs on, and without the promise type an
 //!   `async` function ends the process. So a source with `async`, `await` or
@@ -24,7 +25,8 @@
 //!   the call with `OutOfTime`. A builtin does not poll, so one that
 //!   allocates as it runs, such as `join`, ends at its next large
 //!   allocation; one that does not, such as a long search, runs to its end,
-//!   so the shell runtime pairs the check with a thread and a deadline.
+//!   so the shell runtime pairs the check with a thread and a deadline. A
+//!   stop asked for while the engine itself is built holds once it is.
 //! - Values cross as JSON text, through `JSON.parse` and `JSON.stringify`.
 //! - A thrown or syntax error's lines are read off the exception's stack:
 //!   the frames in the loaded source, whose file QuickJS names `eval_script`.
@@ -34,8 +36,8 @@
 //!   reads the first line of the function around it.
 //!
 //! QuickJS is C, and does not build for wasm32: this crate is never linked by
-//! a crate on the wasm32 list. `CONSUMED_ONLY_BY` in
-//! `crates/guards/src/graph.rs` lets only the shell runtime link it.
+//! a crate on the wasm32 list. Its row in `RANK`
+//! (`crates/guards/src/graph.rs`) lets only the shell runtime link it.
 
 use std::cell::Cell;
 use std::ptr;
@@ -44,7 +46,7 @@ use std::rc::Rc;
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use rquickjs::allocator::{Allocator, RustAllocator};
 use rquickjs::context::intrinsic::{
-    Eval, Json, MapSet, Promise, RegExp, RegExpCompiler, TypedArrays,
+    Eval, Json, MapSet, Promise, Proxy, RegExp, RegExpCompiler, TypedArrays,
 };
 use rquickjs::{Context, Ctx, Function, Runtime, Value};
 
@@ -100,7 +102,11 @@ impl QuickJs {
                 lines: vec![usize::try_from(found.line).unwrap_or(usize::MAX)],
             });
         }
-        let fuel = Fuel::new(Rc::new(stop));
+        // A refused allocation ends the process while QuickJS builds its own
+        // objects, which is bounded work: a stop waits until they are there.
+        let built = Rc::new(Cell::new(false));
+        let ready = Rc::clone(&built);
+        let fuel = Fuel::new(Rc::new(move || ready.get() && stop()));
         let runtime = Runtime::new_with_alloc(Stoppable(fuel.clone()))
             .map_err(|_| ScriptFault::OutOfMemory)?;
         runtime.set_memory_limit(limits.memory_bytes);
@@ -112,11 +118,16 @@ impl QuickJs {
             RegExp,
             Json,
             MapSet,
+            Proxy,
             TypedArrays,
             Promise,
         )>(&runtime)
         .map_err(|_| ScriptFault::OutOfMemory)?;
+        built.set(true);
         fuel.refill(limits.fuel);
+        if fuel.halted() {
+            return Err(ScriptFault::OutOfTime { measured: None });
+        }
         context.with(|ctx| {
             ctx.eval::<(), _>(REMOVED_GLOBALS)
                 .and_then(|()| ctx.eval::<(), _>(source))

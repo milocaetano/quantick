@@ -1,5 +1,6 @@
 //! The opt-in candle overlay uses the context pane's own exact ladders.
 use super::*;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_engine::{BarFootprint, Side, Trade};
 
 fn print(id: u64, timestamp_ms: i64, price: i64, quantity: i64, side: Side) -> Trade {
@@ -39,7 +40,7 @@ fn context_app() -> Fixture<QuantickApp> {
 fn tick_four(app: &mut QuantickApp) {
     use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
     let tab = app.active_tab_mut();
-    let tick = SelectionCommand::Replace(BarSpec::Tick(4).into());
+    let tick = SelectionCommand::Replace(TICK.of(4));
     tab.time_panes[0]
         .spec
         .update(tick, BarInputAvailability::PRINTS)
@@ -52,7 +53,7 @@ fn tick_four(app: &mut QuantickApp) {
 /// The frame after [`tick_four`] applied it.
 fn assert_tick_four(app: &QuantickApp) {
     let state = &app.active_tab().time_panes[0].series.state;
-    assert_eq!(state.spec(), &BarSpec::Tick(4));
+    assert_eq!(state.spec(), &TICK.of(4));
     assert_eq!(state.tape_price_step(), Some(Decimal::from(5)));
 }
 
@@ -302,7 +303,7 @@ fn a_context_header_names_the_applied_bars_tick_or_time() {
     app.active_tab_mut().time_panes[0]
         .spec
         .update(
-            quantick_engine::bar_selection::SelectionCommand::Replace(BarSpec::Time(60_000).into()),
+            quantick_engine::bar_selection::SelectionCommand::Replace(TIME.of(60_000)),
             quantick_engine::bar_selection::BarInputAvailability::PRINTS,
         )
         .unwrap();

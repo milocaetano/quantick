@@ -1,9 +1,12 @@
-//! The registration port is exercised without a chart or a legacy enum variant.
-use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration, BarRegistry};
+//! The registration port is exercised without a chart.
+use quantick_engine::bar_registry::{
+    BUILTIN_BARS, BarRegistry,
+    definitions::{TICK, TIME, VOLUME},
+};
 use quantick_engine::bar_selection::{
     BarInputAvailability, BarSelection, SelectionCommand, SelectionEffect,
 };
-use quantick_engine::{BarSpec, fixture, golden};
+use quantick_engine::{fixture, golden};
 #[path = "support/seventh_bar.rs"]
 mod seventh_bar;
 
@@ -92,7 +95,7 @@ fn registry_factory_cuts_the_committed_tape() {
 
 #[test]
 fn retained_parameters_and_deferred_rebuild_belong_to_the_headless_owner() {
-    let mut selection = BarSelection::new(BarSpec::Tick(377));
+    let mut selection = BarSelection::new(TICK.of(377));
     let inputs = BarInputAvailability::PRINTS;
     selection
         .update(SelectionCommand::Select("volume"), inputs)
@@ -108,17 +111,17 @@ fn retained_parameters_and_deferred_rebuild_belong_to_the_headless_owner() {
         .unwrap();
     assert_eq!(
         selection.spec(),
-        BarSpec::Volume(rust_decimal::Decimal::new(125, 1))
+        VOLUME.of(rust_decimal::Decimal::new(125, 1))
     );
     selection
         .update(SelectionCommand::Select("tick"), inputs)
         .unwrap();
-    assert_eq!(selection.spec(), BarSpec::Tick(377));
+    assert_eq!(selection.spec(), TICK.of(377));
     assert_eq!(
         selection.retained("volume"),
-        &BarSpec::Volume(rust_decimal::Decimal::new(125, 1))
+        &VOLUME.of(rust_decimal::Decimal::new(125, 1))
     );
-    let applied = BarConfiguration::from(BarSpec::Tick(50));
+    let applied = TICK.of(50);
     assert_eq!(selection.settle(applied), SelectionEffect::Pending);
     assert_eq!(
         selection.settle(applied),
@@ -133,10 +136,10 @@ fn retained_parameters_and_deferred_rebuild_belong_to_the_headless_owner() {
 /// `bars → time` from a tick chart opens on one minute, never one second.
 #[test]
 fn selecting_time_opens_on_the_default_minute() {
-    let mut selection = BarSelection::new(BarSpec::Tick(1));
+    let mut selection = BarSelection::new(TICK.of(1));
     let effect = selection.update(SelectionCommand::Select("time"), BarInputAvailability::ALL);
     assert_eq!(effect.unwrap(), SelectionEffect::Changed);
-    assert_eq!(selection.spec(), BarSpec::Time(60_000));
+    assert_eq!(selection.spec(), TIME.of(60_000));
 }
 
 #[test]
@@ -312,45 +315,6 @@ fn duration_parameter_does_not_imply_fixed_time_partition() {
 }
 
 #[test]
-fn legacy_projection_refuses_a_different_definition_reusing_a_legacy_name() {
-    use quantick_engine::bar_registry::{BarDefinition, definitions::VOLUME};
-    static OTHER: BarDefinition = BarDefinition {
-        id: "tick",
-        ..VOLUME
-    };
-    let config = BarRegistry::new([&OTHER])
-        .unwrap()
-        .parse("tick:0.1")
-        .unwrap();
-    assert!(BarSpec::try_from(config).is_err());
-}
-
-#[test]
-fn legacy_restore_keeps_the_exact_positive_floors() {
-    use quantick_engine::{DECIMAL_PARAM_FLOOR, ImbalanceUnit};
-    use rust_decimal::Decimal;
-    for (initial, expected) in [
-        (BarSpec::Tick(0), BarSpec::Tick(1)),
-        (BarSpec::Trades(0), BarSpec::Trades(1)),
-        (BarSpec::Time(0), BarSpec::Time(1)),
-        (
-            BarSpec::Imbalance(ImbalanceUnit::Trades, 0),
-            BarSpec::Imbalance(ImbalanceUnit::Trades, 1),
-        ),
-        (
-            BarSpec::Volume(Decimal::ZERO),
-            BarSpec::Volume(DECIMAL_PARAM_FLOOR),
-        ),
-        (
-            BarSpec::Dollar(Decimal::ZERO),
-            BarSpec::Dollar(DECIMAL_PARAM_FLOOR),
-        ),
-    ] {
-        assert_eq!(BarSelection::new(initial).spec(), expected);
-    }
-}
-
-#[test]
 fn availability_distinguishes_a_missing_counter_from_a_missing_reading() {
     use quantick_engine::bar_selection::BarUnavailable;
     let selection = BarSelection::default();
@@ -397,7 +361,7 @@ fn availability_distinguishes_a_missing_counter_from_a_missing_reading() {
 
 #[test]
 fn retained_imbalance_units_cannot_bypass_volume_availability() {
-    let mut selection = BarSelection::new(BarSpec::parse("imbalance:volume:100").unwrap());
+    let mut selection = BarSelection::new(BUILTIN_BARS.parse("imbalance:volume:100").unwrap());
     selection
         .update(
             SelectionCommand::Select("tick"),
@@ -419,8 +383,8 @@ fn retained_imbalance_units_cannot_bypass_volume_availability() {
 
 #[test]
 fn changing_or_reverting_a_pending_selection_never_rebuilds_the_stale_rule() {
-    let applied = BarSpec::Tick(50).into();
-    let mut selection = BarSelection::new(BarSpec::Tick(100));
+    let applied = TICK.of(50);
+    let mut selection = BarSelection::new(TICK.of(100));
     assert_eq!(selection.settle(applied), SelectionEffect::Pending);
     selection
         .update(
@@ -434,9 +398,9 @@ fn changing_or_reverting_a_pending_selection_never_rebuilds_the_stale_rule() {
     assert_eq!(selection.settle(applied), SelectionEffect::Pending);
     assert_eq!(
         selection.settle(applied),
-        SelectionEffect::Rebuild(BarSpec::Tick(200).into())
+        SelectionEffect::Rebuild(TICK.of(200))
     );
-    selection.set(BarSpec::Tick(100));
+    selection.set(TICK.of(100));
     assert_eq!(selection.settle(applied), SelectionEffect::Pending);
     selection.set(applied);
     assert_eq!(selection.settle(applied), SelectionEffect::Unchanged);
@@ -471,10 +435,6 @@ fn a_seventh_definition_uses_the_production_selection_projection_and_factory() {
     assert_eq!(selection.spec().definition().id, "probe");
     assert_eq!(selection.spec().parameter().to_string(), "3");
     assert_eq!(selection.spec().to_config_string(), "probe:3");
-    assert!(
-        BarSpec::try_from(selection.spec()).is_err(),
-        "the legacy enum refuses a new identity honestly"
-    );
     let trades = fixture::parse_trades(TAPE).unwrap();
     let bars = golden::replay(&mut *selection.spec().build(), &trades);
     assert_eq!(

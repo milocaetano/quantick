@@ -1,5 +1,6 @@
 use super::*;
 use quantick_control_handlers::chart::tab_pane::viewport_snapshot;
+use quantick_engine::bar_registry::definitions::TICK;
 
 /// The scripted click lands on the canvas of the pane it names, and asks
 /// for nothing that is not on screen: no draw yet means no geometry, and a
@@ -146,9 +147,7 @@ fn the_scripted_view_targets_visible_tick_candles_beside_an_independent_tape() {
     app.active_tab_mut().time_panes[0]
         .spec
         .update(
-            quantick_engine::bar_selection::SelectionCommand::Replace(
-                crate::state::BarSpec::Tick(2).into(),
-            ),
+            quantick_engine::bar_selection::SelectionCommand::Replace(TICK.of(2)),
             quantick_engine::bar_selection::BarInputAvailability::PRINTS,
         )
         .unwrap();
@@ -164,7 +163,7 @@ fn the_scripted_view_targets_visible_tick_candles_beside_an_independent_tape() {
     assert!(app.active_tab().shows_context_charts());
     assert_eq!(
         app.active_tab().time_panes[0].series.state.spec(),
-        &crate::state::BarSpec::Tick(2)
+        &TICK.of(2)
     );
     assert!(app.active_tab().tape().cached_config().tape_only());
     assert!(app.active_tab().time_panes[0].slots() > 0);

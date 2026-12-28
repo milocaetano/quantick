@@ -107,6 +107,19 @@ fn no_hook_is_declared_by_two_modules() {
     }
 }
 
+/// Every hook reaches the dump with its description: the harness feature
+/// carries the text from each declaring crate.
+#[test]
+fn every_hook_has_a_description() {
+    for (path, spec) in all() {
+        assert!(
+            !spec.description.trim().is_empty(),
+            "{} in {path}",
+            spec.name
+        );
+    }
+}
+
 /// Every registered owner path names a file that exists.
 #[test]
 fn every_owner_path_is_a_real_file() {

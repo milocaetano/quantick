@@ -59,7 +59,8 @@ pub use command::Command;
 pub use costs::{Commission, CostsError, FillCosts};
 pub use drawdown::deepest_drawdown;
 pub use events::{
-    CancelReason, RejectReason, VENUE_TEXT_BYTES, VenueEvent, VenueNotice, VenueRequest, VenueText,
+    CancelReason, FLATTEN_AGAIN, RejectReason, VENUE_TEXT_BYTES, VenueEvent, VenueNotice,
+    VenueRequest, VenueText,
 };
 pub use fill::{ExitReason, Fill, FillRole};
 pub use intent::{BracketTarget, CloseAmount, OrderIntent};

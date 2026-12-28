@@ -6,7 +6,7 @@
 //! same plugin (e.g. `"cedro-crystal"`) multiplex onto **one** supervised
 //! plugin process, and automatically shuts it down when the last tab closes.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -19,10 +19,12 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
 use crate::{
-    FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target, unsplit_latency,
+    DEFAULT_BACKFILL_TARGET, FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target,
+    unsplit_latency,
 };
 use quantick_sources::config::ProviderKind;
 use quantick_sources::feed_event::FeedNotice;
+use quantick_sources::seams::ResumeSeam;
 
 type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
 
@@ -115,7 +117,7 @@ pub fn spawn(
     let manifest_owned = manifest.clone();
     let install_dir_owned = install_dir.to_path_buf();
     let symbol_owned = symbol.to_string();
-    let backfill = initial_backfill_target();
+    let backfill = initial_backfill_target(DEFAULT_BACKFILL_TARGET);
 
     plugin_runtime().spawn(async move {
         let subscription =
@@ -196,7 +198,7 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
 
     let hub = hub.clone();
     let symbol_owned = symbol.to_string();
-    let backfill = initial_backfill_target();
+    let backfill = initial_backfill_target(DEFAULT_BACKFILL_TARGET);
 
     let spawn_bridge = async move {
         let subscription = match hub.subscribe(&symbol_owned, Some(backfill)) {
@@ -275,13 +277,13 @@ async fn bridge_subscription(
     mut commands_rx: mpsc::Receiver<FeedCommand>,
 ) {
     caps_tx.send_replace(*sub.capabilities.borrow());
-    let mut earliest_trade_ms: Option<i64> = None;
+    let mut chart_start = ChartStart::default();
 
     loop {
         tokio::select! {
             ev = sub.events.recv() => {
                 let Some(ev) = ev else { break };
-                track_earliest_trade(&ev, &mut earliest_trade_ms);
+                chart_start.hear(&ev);
                 if events_tx.send(ev).await.is_err() {
                     break;
                 }
@@ -306,7 +308,10 @@ async fn bridge_subscription(
             }
             cmd = commands_rx.recv() => {
                 let Some(cmd) = cmd else { break };
-                if let Some(sub_cmd) = map_command(cmd, earliest_trade_ms)
+                if let FeedCommand::ResumeAfter(seam) = &cmd {
+                    chart_start.resume(seam);
+                }
+                if let Some(sub_cmd) = map_command(cmd, chart_start.ms)
                     && sub.commands.send(sub_cmd).await.is_err()
                 {
                     break;
@@ -316,20 +321,35 @@ async fn bridge_subscription(
     }
 }
 
-fn track_earliest_trade(event: &FeedEvent, earliest: &mut Option<i64>) {
-    let min_in_batch =
-        |trades: &[quantick_engine::Trade]| trades.iter().map(|t| t.timestamp_ms).min();
-    let candidate = match event {
-        FeedEvent::Live(trade) => Some(trade.timestamp_ms),
-        FeedEvent::Backfilled(trades)
-        | FeedEvent::HistoryPrepended(trades)
-        | FeedEvent::LiveBatch(trades)
-        | FeedEvent::Refilled(trades) => min_in_batch(trades),
-        FeedEvent::OpeningPrepended { trades, .. } => min_in_batch(trades),
-        _ => None,
-    };
-    if let Some(ts) = candidate {
-        *earliest = Some(earliest.map_or(ts, |prev| prev.min(ts)));
+/// Where the chart's prints start, which *load older* pages back from.
+#[derive(Default)]
+struct ChartStart {
+    ms: Option<i64>,
+    /// The chart kept its prints across a reconnect.
+    resumed: bool,
+}
+
+impl ChartStart {
+    /// A kept chart starts where it did, whatever this session's opening holds.
+    fn resume(&mut self, seam: &ResumeSeam) {
+        (self.ms, self.resumed) = (Some(seam.oldest_ms), true);
+    }
+
+    /// Follow what the chart is handed. A kept chart drops the part of an
+    /// opening older than its own prints: only a page takes it further back.
+    fn hear(&mut self, event: &FeedEvent) {
+        let trades = match event {
+            FeedEvent::HistoryPrepended(trades) => trades.as_slice(),
+            _ if self.resumed => return,
+            FeedEvent::Live(trade) => std::slice::from_ref(trade),
+            FeedEvent::Backfilled(trades)
+            | FeedEvent::LiveBatch(trades)
+            | FeedEvent::Refilled(trades)
+            | FeedEvent::OpeningPrepended { trades, .. } => trades,
+            _ => return,
+        };
+        let oldest = trades.iter().map(|trade| trade.timestamp_ms).min();
+        self.ms = self.ms.into_iter().chain(oldest).min();
     }
 }
 

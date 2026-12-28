@@ -554,6 +554,8 @@ impl BookEngine {
         self.stats.folded_aggressions = projection.folded_aggressions;
         self.stats.floored_quantity = projection.floored_quantity;
         self.stats.dropped_liquidity_events = projection.dropped_liquidity_events;
+        let book_from_ms = (self.history.coverage_segments().next()).map(|first| first.start_ms);
+        let evicted = self.history.book_eviction();
         let frame = Arc::new(VisibleOrderflow {
             projection: Arc::new(projection),
             first_bar_index: request.first_bar_index,
@@ -564,7 +566,8 @@ impl BookEngine {
             volume_dots: dots
                 .as_ref()
                 .map(|dots| dots.scale(&self.config, request.price_range)),
-            book_from_ms: (self.history.coverage_segments().next()).map(|first| first.start_ms),
+            book_from_ms,
+            recorded_from_ms: evicted.map_or(book_from_ms, |gone| Some(gone.captured_from_ms)),
             tape_overlay: None,
         });
         self.draw_past(

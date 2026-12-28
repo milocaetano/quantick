@@ -12,7 +12,11 @@
 //! every field is *where something was last frame*, never what it should be.
 //! The `last_` prefix each of them used to carry is this struct's name now.
 
+use eframe::egui;
+use quantick_chart::axis_scene::LastPrice;
+use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PixelRect;
+use quantick_chart::price_tag::RowChip;
 
 use crate::bands::Bands;
 
@@ -28,8 +32,6 @@ pub struct PaneFrame {
     pub lane_divider_x: Option<f32>,
     /// Where the candles ended last frame: the divider, or a closed tape's rail.
     pub candles_right: Option<f32>,
-    /// Actual visible legend footprint, published by its painter for chrome placement.
-    pub flow_legend: Option<PixelRect>,
     /// Actual indicator legend footprint, published before floating chrome.
     pub indicator_legend: Option<PixelRect>,
     /// The canvas the last draw used. Published for the same reason the divider
@@ -66,6 +68,8 @@ pub struct PaneFrame {
     /// The tape's segment of the time strip, past the lane divider: where
     /// the tape's time axis lives, and so whether the pane has one.
     pub lane_time_strip: Option<PixelRect>,
+    /// The newest close as this frame shows it; `None` with its layer off.
+    pub last_price: Option<LastPrice>,
     /// The automatic tape window at the last draw — the recent bars' typical
     /// duration. Only the menu reads it, and only to state what "follows the
     /// bars" currently amounts to; the drawing itself is handed the resolved
@@ -100,6 +104,14 @@ pub struct PaneFrame {
     pub(super) picked_trade: Option<[[f32; 2]; 2]>,
 }
 
+impl PaneFrame {
+    /// What the last price leaves of a `strip` of the time row to its other marks.
+    pub(super) fn time_text(&self, strip: egui::Rect) -> FlowRect {
+        let chip = self.last_price.as_ref().and_then(|last| last.chip.as_ref());
+        RowChip::beside(chip, crate::scene_painter::flow_rect(strip))
+    }
+}
+
 impl Default for PaneFrame {
     /// Nothing measured yet. The two lengths are not zero: a pane is asked for
     /// pixel↔price maths on the very first input pass, before any draw has
@@ -109,7 +121,6 @@ impl Default for PaneFrame {
             axis_metrics: Default::default(),
             lane_divider_x: None,
             candles_right: None,
-            flow_legend: None,
             indicator_legend: None,
             chart_rect: None,
             area: None,
@@ -120,6 +131,7 @@ impl Default for PaneFrame {
             price_gutter: None,
             time_strip: None,
             lane_time_strip: None,
+            last_price: None,
             lane_reference_ms: None,
             auto_range: None,
             flip_span: None,
@@ -139,7 +151,6 @@ impl PaneFrame {
         self.header_controls.clear();
         self.lane_divider_x = None;
         self.candles_right = None;
-        self.flow_legend = None;
         self.indicator_legend = None;
         self.chart_rect = None;
         self.area = None;

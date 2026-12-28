@@ -8,28 +8,11 @@
 
 use eframe::egui;
 use quantick_paper::desk::{ChartCommand, ChartFrame, CursorHint, HeldKeys, PriceAxis};
+use quantick_session::paper::Axis;
 
 use super::paint_ctx::{bounds, point, pos};
 use super::{ChartInput, PaperTrading};
 use crate::chart::PriceScale;
-
-/// The chart's scale, as the desk's price axis: the one price-to-pixel law,
-/// lent rather than copied.
-pub(super) struct Axis<'a>(pub(super) &'a PriceScale);
-
-impl PriceAxis for Axis<'_> {
-    fn y(&self, price: f64) -> f32 {
-        self.0.y(price)
-    }
-
-    fn price_at(&self, y: f32) -> f64 {
-        self.0.price_at(y)
-    }
-
-    fn is_inverted(&self) -> bool {
-        self.0.is_inverted()
-    }
-}
 
 impl ChartInput<'_> {
     /// The frame, in the desk's plain values.

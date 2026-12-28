@@ -317,6 +317,33 @@ fn swap_reaches_the_colour_handler_and_the_toast_names_the_holder() {
     assert_eq!(note, Some(format!("Swing is now {}", held.name()).as_str()));
 }
 
+/// With enough workspaces for the filter field, a colour typed in Custom still
+/// reaches its field: Enter gives it to the workspace, on disk and on the tab.
+#[test]
+fn a_typed_colour_is_applied_while_the_filter_stands_over_the_list() {
+    use quantick_session::workspace_menu::CHIP_MENU_FILTER_FROM;
+    use quantick_stores::workspaces::WorkspaceColour;
+    let (mut app, first, _, layouts) = desk_of("colour-typed-by-filter", CHIP_MENU_FILTER_FROM);
+    let menu = &mut app.chrome.window_menu.tab_workspace;
+    assert!(menu.stage(first, "cell:colour:custom="));
+    let ctx = egui::Context::default();
+    drawn_row(&mut app, &ctx, "workspace_menu.filter");
+    drawn_row(&mut app, &ctx, "workspace_menu.colour.hex");
+    let typed = egui::Event::Text("#3A7BD5".to_owned());
+    for event in [typed, key_press(egui::Key::Enter)] {
+        run_frame_sized(&mut app, &ctx, FULL_HD, vec![event], egui::Modifiers::NONE);
+    }
+    let blue = WorkspaceColour::Custom([0x3A, 0x7B, 0xD5]);
+    let (workspace, _) = app.runtime.book().tab_row(first);
+    assert_eq!(app.book().colour(&workspace), Some(blue));
+    let path = quantick_stores::workspaces::path_beside(layouts.as_ref());
+    let (on_disk, _) = quantick_stores::workspaces::load(&path);
+    assert_eq!(on_disk.colour(&workspace), Some(blue), "saved");
+    let theme = quantick_appearance::ResolvedTheme::default();
+    let chips = crate::app::title_bar::chips_of(market(&app), &[0], &theme);
+    assert_eq!(chips[0].look, Some(WorkspaceLook::of(blue, &theme)));
+}
+
 /// The popover call reaches the window's own menu: it opens the menu and its
 /// popover on the active tab, and Custom fills its field in the window's theme.
 #[test]
@@ -359,7 +386,7 @@ fn the_switch_prompt_s_esc_leaves_the_chart_s_selection_alone() {
     edit_split(&mut app, tab, 0.33);
     let row = app.runtime.book().tab_row(tab);
     let set = WorkspaceCommand::Set("Default".to_owned());
-    app.workspace_calls().owners().workspace_row(set);
+    app.owners().workspace_row(set);
     assert!(app.chrome.window_menu.tab_workspace.asking());
     let ctx = egui::Context::default();
     run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);

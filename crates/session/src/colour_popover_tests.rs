@@ -206,7 +206,9 @@ fn custom_leaves_the_caret_keys_to_its_field() {
         .filter(|key| popover.takes(*key))
         .collect();
     assert_eq!(taken, [Key::Enter, Key::Escape]);
+    assert!(popover.typing(), "no other field may take the keyboard");
     popover.ask("#5DBDEB");
+    assert!(!popover.typing(), "the question hides the field");
     assert!(popover.takes(Key::Tab), "the question takes Tab again");
     assert_eq!(Key::Left.name(), "ArrowLeft");
 }

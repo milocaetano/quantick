@@ -27,8 +27,6 @@ use quantick_workspace::arrangement::strip::{MarketShown, StripSurface};
 use quantick_workspace::write_refusal::refuse_test_writes;
 use serde_json::Value;
 
-const UNAVAILABLE_MESSAGE: &str = "markets cannot be opened here";
-
 /// Binance with BTCUSDT from the config and PEPEUSDT the trader added; tab 5
 /// shows BTCUSDT at tick 50 on Default.
 struct Host {
@@ -41,7 +39,6 @@ struct Host {
     added: quantick_stores::symbols_file::AddedSymbols,
     catalog_path: std::path::PathBuf,
     _scratch: crate::scratch::ScratchDir,
-    lends_palette: bool,
     palette: Option<(String, bool)>,
     /// Tab 5: what it shows, and every switch and paper state asked of it.
     tab: PaletteTab,
@@ -50,8 +47,6 @@ struct Host {
     config: quantick_stores::config::AppConfig,
     flow_bars: Vec<(u64, String)>,
     default: quantick_sources::history_reach::HistoryReach,
-    /// Whether the window lends its workspaces; a host without them refuses.
-    lends_workspaces: bool,
     /// The select call refuses.
     refuses_select: bool,
     /// The tab window 3 shows; 8 is one the palette does not list.
@@ -113,7 +108,6 @@ impl Host {
             added,
             catalog_path: scratch.join("symbols.toml"),
             _scratch: scratch,
-            lends_palette: true,
             palette: None,
             tab: PaletteTab {
                 market: ("binance".to_owned(), "BTCUSDT".to_owned()),
@@ -126,7 +120,6 @@ impl Host {
             config,
             flow_bars: Vec::new(),
             default: crate::test_support::FAKE_DEFAULT_REACH,
-            lends_workspaces: true,
             refuses_select: false,
             selected: 8,
             homes: Default::default(),
@@ -150,9 +143,8 @@ impl crate::workspace_book::WorkspaceOwner for LentBook<'_> {
 crate::test_support::fake_tab_directory!(LentBook<'_>, |_host| [5]);
 
 impl Lend<MarketPalette> for Host {
-    fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
-        self.lends_palette
-            .then(|| Box::new(self) as Box<dyn MarketPaletteOwner>)
+    fn lend(&mut self) -> Box<dyn MarketPaletteOwner + '_> {
+        Box::new(self)
     }
 }
 
@@ -198,10 +190,8 @@ impl MarketTabs for &mut Host {
 crate::test_support::fake_tab_directory!(Host, |_host| [5]);
 
 impl crate::lend::Lend<crate::workspace_book::Workspaces> for Host {
-    fn lend(&mut self) -> Option<Box<dyn crate::workspace_book::WorkspaceOwner + '_>> {
-        let lent: Box<dyn crate::workspace_book::WorkspaceOwner + '_> =
-            Box::new(LentBook(&mut self.book));
-        self.lends_workspaces.then_some(lent)
+    fn lend(&mut self) -> Box<dyn crate::workspace_book::WorkspaceOwner + '_> {
+        Box::new(LentBook(&mut self.book))
     }
 }
 
@@ -298,8 +288,8 @@ impl MarketTabHost for Host {
 }
 
 impl Lend<Home> for Host {
-    fn lend(&mut self) -> Option<HomeTab<'_>> {
-        Some(HomeTab::new(&mut self.homes[0], shown(5)))
+    fn lend(&mut self) -> HomeTab<'_> {
+        HomeTab::new(&mut self.homes[0], shown(5))
     }
 }
 
@@ -809,26 +799,6 @@ fn a_workspace_pick_that_would_drop_edits_is_refused_before_the_switch() {
     assert_eq!(host.book.tab_copy(5), Some(&edited), "the edit is kept");
 }
 
-/// A window that lends no workspaces refuses a workspace pick before the tab
-/// moves, rather than switching the market and failing on the workspace.
-#[test]
-fn a_workspace_pick_without_workspaces_is_refused_before_the_switch() {
-    let mut host = Host::new();
-    host.book.open_tab(5);
-    host.lends_workspaces = false;
-    let picked = SwitchChoice {
-        workspace: Some("Swing".to_owned()),
-        ..switch_to("PEPEUSDT")
-    };
-    let reason = settle(&mut host, PaletteIntent::Switch(picked))
-        .unwrap_err()
-        .to_string();
-    assert_eq!(reason, crate::workspace_book::unavailable().message);
-    assert!(host.tab.switches.is_empty(), "the tab stays where it was");
-    assert!(host.added.for_feed("binance") == ["PEPEUSDT"]);
-    assert_eq!(host.book.tab_state(5).unwrap().workspace, "Default");
-}
-
 /// With autosave on, an edit still on its way is written through first, as
 /// a row's switch does: then the switch drops nothing and goes ahead.
 #[test]
@@ -1062,52 +1032,6 @@ fn the_palettes_roll_off_an_unlisted_contract_leaves_no_note_where_the_call_does
     assert_eq!(by_call.tab.roll.take_rolled(), noted);
 }
 
-#[test]
-fn calls_without_a_palette_refuse_and_move_nothing() {
-    let mut host = Host::new();
-    let snapshot = listed_markets(&mut host);
-    let choice = |symbol| {
-        snapshot
-            .choice(("binance", symbol), None, None, false)
-            .unwrap()
-    };
-    let (pepe, btc) = (choice("PEPEUSDT"), choice("BTCUSDT"));
-    host.lends_palette = false;
-    assert!(listed_markets(&mut host).markets.is_empty(), "no list");
-    assert!(open(&mut host, &pepe).is_err(), "open");
-    assert!(open(&mut host, &btc).is_err(), "focus by open");
-    assert!(remove(&mut host, "binance", "PEPEUSDT").is_err(), "remove");
-    assert!(settle(&mut host, PaletteIntent::Add(pepe)).is_err(), "add");
-    let (tab_id, symbol) = (5, "BTCUSDT".to_owned());
-    let focus = PaletteIntent::Focus { tab_id, symbol };
-    assert!(settle(&mut host, focus).is_err(), "focus");
-    assert_eq!(
-        show(&mut host, "", false).unwrap_err().message,
-        UNAVAILABLE_MESSAGE
-    );
-    assert!(host.opened.is_empty() && host.focused.is_empty());
-    assert!(host.palette.is_none());
-    let switch = SwitchChoice {
-        bar: Some("tick:77".to_owned()),
-        ..switch_to("PEPEUSDT")
-    };
-    assert!(settle(&mut host, PaletteIntent::Switch(switch)).is_err());
-    assert!(host.flow_bars.is_empty());
-}
-
-#[test]
-fn a_window_without_a_palette_lends_nothing_and_refuses_showing() {
-    struct Unavailable;
-    impl Lend<MarketPalette> for Unavailable {
-        fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
-            None
-        }
-    }
-    let mut host = Unavailable;
-    assert!(listed_markets(&mut host).markets.is_empty());
-    assert!(Lend::<MarketPalette>::lend(&mut host).is_none());
-}
-
 /// What the sidecar file holds now.
 fn sidecar(host: &Host) -> quantick_stores::symbols_file::AddedSymbols {
     quantick_stores::symbols_file::load(&host.catalog_path)
@@ -1249,19 +1173,10 @@ fn a_list_browses_ranks_flags_user_added_and_says_open_tab() {
 }
 
 #[test]
-fn a_command_query_and_a_window_without_a_palette_are_refused() {
+fn a_command_query_is_refused() {
     let mut host = Host::new();
     let refused = list(&mut host, serde_json::json!({"query": " > layout"})).unwrap_err();
     assert!(refused.message.contains("commands"), "{refused:?}");
-    host.lends_palette = false;
-    let refused = list(&mut host, serde_json::json!({})).unwrap_err();
-    assert_eq!(refused.message, UNAVAILABLE_MESSAGE);
-    let refused = call::<CatalogAddInput>(
-        &mut host,
-        serde_json::json!({"feed": "binance", "symbol": "SOLUSDT"}),
-    );
-    assert_eq!(refused.unwrap_err().message, UNAVAILABLE_MESSAGE);
-    assert!(sidecar(&host).for_feed("binance").is_empty());
 }
 
 /// A venue with more markets than one answer carries lists the first ones

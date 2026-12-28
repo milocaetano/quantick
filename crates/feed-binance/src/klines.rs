@@ -28,7 +28,8 @@ use rust_decimal::Decimal;
 use serde_json::Value;
 use tracing::{debug, info, warn};
 
-use crate::backfill::{BINANCE_REST_BASE, FeedError, MAX_PAGE_LIMIT};
+use crate::backfill::{BINANCE_REST_BASE, FeedError, MAX_PAGE_LIMIT, MAX_PAGE_RETRIES};
+use crate::quiet;
 
 /// The intraday interval quantick asks for; everything longer is folded
 /// locally.
@@ -82,23 +83,6 @@ pub fn kline_interval_for(interval_ms: i64) -> Option<&'static str> {
 /// something worth throttling, and being throttled costs far more than the
 /// second apiece this spends.
 const PAGE_DELAY: Duration = Duration::from_millis(25);
-
-/// How many times one page may be retried after a rate-limit refusal.
-///
-/// Small on purpose. A 429 that survives three honoured `Retry-After` waits is
-/// not a blip, and the useful response then is to hand back what was collected
-/// and say how far it reached — not to keep a chart waiting on a venue that
-/// has already said no three times.
-const MAX_PAGE_RETRIES: u32 = 3;
-
-/// Longest a `Retry-After` will be honoured before it is treated as a refusal.
-///
-/// Binance answers an IP ban (418) with waits measured in minutes. Sleeping
-/// through one would look identical to a hung chart from the outside.
-const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
-
-/// Fallback wait when a rate-limit response carries no `Retry-After`.
-const DEFAULT_RETRY_WAIT: Duration = Duration::from_secs(1);
 
 /// Pages one history fetch may request.
 ///
@@ -326,10 +310,6 @@ impl Default for BinanceKlineHttp {
     }
 }
 
-/// HTTP statuses Binance uses to say "stop": 429 asks, 418 has stopped asking.
-const STATUS_TOO_MANY_REQUESTS: u16 = 429;
-const STATUS_IM_A_TEAPOT: u16 = 418;
-
 impl KlineSource for BinanceKlineHttp {
     async fn fetch(
         &self,
@@ -339,6 +319,7 @@ impl KlineSource for BinanceKlineHttp {
         end_ms: i64,
         limit: u32,
     ) -> Result<Vec<Kline>, FeedError> {
+        quiet::may_ask(&self.base_url)?;
         let limit = limit.min(MAX_PAGE_LIMIT);
         let url = format!("{}{}/klines", self.base_url, self.market.rest_prefix());
         let query: Vec<(&str, String)> = vec![
@@ -357,21 +338,13 @@ impl KlineSource for BinanceKlineHttp {
             .send()
             .await
             .map_err(|e| FeedError::Http(e.to_string()))?;
+        quiet::heed(&self.base_url, &resp)?;
         let status = resp.status();
-        let retry_after = resp
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .map(Duration::from_secs);
         let body = resp
             .text()
             .await
             .map_err(|e| FeedError::Http(e.to_string()))?;
 
-        if status.as_u16() == STATUS_TOO_MANY_REQUESTS || status.as_u16() == STATUS_IM_A_TEAPOT {
-            return Err(FeedError::RateLimited { retry_after });
-        }
         if !status.is_success() {
             warn!(target: "quantick::feed", %status, symbol, "klines request returned non-success");
             return Err(FeedError::Http(format!("HTTP {status}: {body}")));
@@ -515,19 +488,12 @@ async fn fetch_page_with_retries<S: KlineSource>(
             Ok(page) => return Ok(page),
             Err(error) => error,
         };
-        let FeedError::RateLimited { retry_after } = error else {
-            return Err(error);
-        };
         attempt = attempt.saturating_add(1);
-        if attempt > MAX_PAGE_RETRIES {
-            return Err(FeedError::RateLimited { retry_after });
-        }
         // A wait longer than the cap is a ban, not a queue: honouring it would
         // be indistinguishable from a hung chart.
-        let wait = retry_after.unwrap_or(DEFAULT_RETRY_WAIT);
-        if wait > MAX_RETRY_WAIT {
-            return Err(FeedError::RateLimited { retry_after });
-        }
+        let Some(wait) = error.retry_wait(attempt) else {
+            return Err(error);
+        };
         warn!(
             target: "quantick::feed",
             schema_version = 1_u8,

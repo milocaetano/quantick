@@ -131,8 +131,12 @@ impl<S: TabShell> SourceOwners for TabSource<'_, '_, S> {
         self.tab.ensure_book_capture(self.config);
     }
     fn send_resume_seam(&mut self) {
-        let tape = self.tab.flow_pane.series.state.trades();
-        if let Some(seam) = ResumeSeam::of_tape(tape) {
+        let pane = &self.tab.flow_pane;
+        if let Some(mut seam) = ResumeSeam::of_tape(pane.series.state.trades()) {
+            // Each page is older than the one before it.
+            if let Some(oldest) = pane.unpublished_history().last().and_then(|p| p.first()) {
+                seam = seam.reaching_back_to(oldest);
+            }
             let _ = self.tab.port.request(LinkRequest::ResumeAfter(seam));
         }
     }

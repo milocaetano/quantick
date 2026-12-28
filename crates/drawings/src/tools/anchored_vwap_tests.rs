@@ -1,7 +1,8 @@
 use super::*;
+use crate::ChartPoint;
 use crate::chart::PriceScale;
 use crate::test_prelude::*;
-use crate::ChartPoint;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_indicators::native::AVWAP_PLOT_COUNT as AVWAP_ROW_WIDTH;
 
 fn cache_with_rows(first_slot: usize, rows: &[[f64; AVWAP_ROW_WIDTH]]) -> AverageOutput<'_> {
@@ -40,9 +41,7 @@ fn preset_round_trip_excludes_the_cache() {
         ],
         cache: None,
     };
-    let mut builder =
-        quantick_engine::bar_registry::BarConfiguration::from(quantick_engine::BarSpec::Tick(1))
-            .build();
+    let mut builder = TICK.of(1).build();
     let mut closed = Vec::new();
     builder.push_into(
         &quantick_engine::Trade {

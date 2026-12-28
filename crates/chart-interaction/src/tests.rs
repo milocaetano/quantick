@@ -50,8 +50,7 @@ fn cvd() -> DrawingBand {
     })
 }
 
-fn selected(model: &mut QuickRangeModel, context: RangeContext) {
-    press(model, context);
+fn drag(model: &mut QuickRangeModel, context: RangeContext) {
     model.update(
         Command::Drag {
             position: [30.0, 10.0],
@@ -61,6 +60,11 @@ fn selected(model: &mut QuickRangeModel, context: RangeContext) {
         },
         context,
     );
+}
+
+fn selected(model: &mut QuickRangeModel, context: RangeContext) {
+    press(model, context);
+    drag(model, context);
     model.update(Command::Release, context);
 }
 
@@ -176,6 +180,30 @@ fn losing_the_owning_pane_drops_even_an_unreleased_range() {
         assert!(model.present(), "another pane's removal is not this one's");
         model.observe(Event::PaneRemoved(ctx.owner.pane), ctx);
         assert!(!model.present());
+    }
+}
+
+/// Every window reports its own button each frame: one that is up ends the
+/// gesture on its own tab, and nothing else.
+#[test]
+fn a_button_up_in_the_owning_window_drops_only_a_held_range() {
+    let ctx = context();
+    let dragging = |model: &mut QuickRangeModel, ctx| {
+        press(model, ctx);
+        drag(model, ctx);
+    };
+    for (name, start, kept) in [
+        ("pressed", press as fn(&mut _, _), false),
+        ("dragging", dragging, false),
+        ("settled", selected, true),
+    ] {
+        let mut model = QuickRangeModel::default();
+        start(&mut model, ctx);
+        model.observe(Event::ButtonUp(ctx.owner.tab + 1), ctx);
+        assert!(model.present(), "{name}: another window's button");
+        model.observe(Event::ButtonUp(ctx.owner.tab), ctx);
+        assert_eq!(model.present(), kept, "{name}");
+        assert!(!model.held(), "{name}");
     }
 }
 

@@ -8,7 +8,7 @@ use super::sessions::{
     place_session_rows, session_title, source_word, span_of,
 };
 use super::snapshot::OpenRow;
-use crate::format::{exit_reason_word, position_word};
+use crate::format::{Prices, exit_reason_word, position_word};
 use crate::pnl::{PnlReader, SymbolPnl};
 use quantick_engine::Side;
 use quantick_engine::civil::fmt_duration;
@@ -105,6 +105,7 @@ impl<'a> TradeWords<'a> {
             facts.push(tags.clone());
         }
         let pnl = meta.pnl.closed_split(trade);
+        let prices = Prices::of_trades(item.exits.iter().map(|exit| exit.trade));
         let mut hover = Vec::new();
         if grouped {
             hover.push(format!(
@@ -125,8 +126,8 @@ impl<'a> TradeWords<'a> {
             ),
             route: format!(
                 "{} → {}",
-                display_decimal(trade.entry_price),
-                display_decimal(trade.exit_price)
+                prices.average(trade.entry_price),
+                prices.average(trade.exit_price)
             ),
             symbol: shown_symbol(item.symbol, chart),
             source: meta.source,
@@ -246,7 +247,7 @@ impl Exit<'_> {
         let mut text = format!(
             "out {} → {} · {}",
             display_decimal(trade.quantity),
-            display_decimal(trade.exit_price),
+            Prices::of_trades([trade]).average(trade.exit_price),
             clock_second(trade.closed_ms, tz)
         );
         if !tags.is_empty() {
@@ -275,14 +276,8 @@ pub fn shown_symbol<'a>(instrument: &'a str, chart: &str) -> Option<&'a str> {
 }
 
 /// The detail line under a ledger row: the closing clock, how long the
-/// trade was held, and why it ended - every character spent on the reason.
-#[must_use]
-pub fn trade_detail(trade: &ClosedTrade, tz: TzOffset) -> String {
-    trade_detail_parts(trade, tz).join(" · ")
-}
-
-/// [`trade_detail`]'s facts apart, so a narrow row cuts the reason and
-/// drops the duration while the clock stays.
+/// trade was held, and why it ended. Apart, so a narrow row cuts the reason
+/// and drops the duration while the clock stays.
 #[must_use]
 pub fn trade_detail_parts(trade: &ClosedTrade, tz: TzOffset) -> [String; 3] {
     [

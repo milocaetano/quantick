@@ -60,7 +60,8 @@ pub struct LoadedHistory {
     /// Rows in closing order across every file read.
     pub rows: Vec<HistoryRow>,
     pub files: usize,
-    /// Files that were not readable quantick-trades files.
+    /// Folders that could not be listed, and files that were not readable
+    /// quantick-trades files.
     pub unreadable_files: usize,
     /// Rows the parser had to report as unreadable (torn tails and such).
     pub problem_rows: usize,
@@ -73,7 +74,7 @@ impl LoadedHistory {
     pub fn scan_warning(&self) -> Option<String> {
         (self.unreadable_files > 0 || self.problem_rows > 0).then(|| {
             format!(
-                "{} file(s) unreadable, {} row(s) skipped - counted, never silently dropped.",
+                "{} file(s) or folder(s) unreadable, {} row(s) skipped - counted, never silently dropped.",
                 self.unreadable_files, self.problem_rows,
             )
         })
@@ -150,17 +151,53 @@ impl SourceFilter {
     }
 }
 
-/// The symbol folders under the history dir, for the report's combo box.
+/// The symbol folders under the history dir, for the report's combo box; a dot
+/// folder (deleted sessions) is no symbol.
 pub fn list_symbol_folders(dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+    symbol_folders(dir, &mut 0)
+        .iter()
+        .filter_map(|folder| folder.file_name()?.to_str().map(str::to_owned))
+        .collect()
+}
+
+/// The paths in `dir`, sorted. A missing folder holds none; any other
+/// failure to list it adds to `unreadable`.
+fn paths_in(dir: &Path, unreadable: &mut usize) -> Vec<PathBuf> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            *unreadable += usize::from(error.kind() != std::io::ErrorKind::NotFound);
+            return Vec::new();
+        }
     };
-    let mut folders: Vec<String> = entries
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-        .collect();
-    folders.sort();
+    let mut paths = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(entry) => paths.push(entry.path()),
+            Err(_) => *unreadable += 1,
+        }
+    }
+    paths.sort();
+    paths
+}
+
+/// The symbol folders in `dir`, sorted, counting what could not be read.
+fn symbol_folders(dir: &Path, unreadable: &mut usize) -> Vec<PathBuf> {
+    let hidden = |path: &Path| {
+        path.file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    };
+    let mut folders = paths_in(dir, unreadable);
+    folders.retain(|path| {
+        !hidden(path)
+            && path.metadata().map_or_else(
+                |error| {
+                    *unreadable += usize::from(error.kind() != std::io::ErrorKind::NotFound);
+                    false
+                },
+                |found| found.is_dir(),
+            )
+    });
     folders
 }
 
@@ -168,47 +205,39 @@ pub fn list_symbol_folders(dir: &Path) -> Vec<String> {
 /// them), remembering each row's symbol and session, and leaving out the
 /// rows of every path in `exclude` (the live session's own files — their
 /// trades are already in the simulator; only their name and tags are read).
-/// Missing folders are simply empty, not an error; dot folders (deleted
-/// sessions) are never read.
+/// Missing folders are simply empty, not an error; one that cannot be listed
+/// is counted as unreadable. Dot folders (deleted sessions) are never read.
 pub fn load_history(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> LoadedHistory {
-    let mut folders = Vec::new();
-    match symbol {
-        Some(symbol) => folders.push(dir.join(sanitize_symbol(symbol))),
-        None => {
-            if let Ok(entries) = std::fs::read_dir(dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    let hidden = entry.file_name().to_string_lossy().starts_with('.');
-                    if path.is_dir() && !hidden {
-                        folders.push(path);
-                    }
-                }
-                folders.sort();
-            }
-        }
-    }
+    let mut unreadable_files = 0usize;
+    let folders = match symbol {
+        Some(symbol) => vec![dir.join(sanitize_symbol(symbol))],
+        None => symbol_folders(dir, &mut unreadable_files),
+    };
+    load_folders(dir, folders, unreadable_files, exclude)
+}
+
+/// Read every history file of `folders`, symbol folders of `dir` in path
+/// order; `unreadable_files` is what finding them already failed to read.
+fn load_folders(
+    dir: &Path,
+    folders: Vec<PathBuf>,
+    mut unreadable_files: usize,
+    exclude: &[PathBuf],
+) -> LoadedHistory {
     let mut rows = Vec::new();
     let mut files = 0usize;
-    let mut unreadable_files = 0usize;
     let mut problem_rows = 0usize;
     let mut sessions = BTreeMap::new();
     for folder in folders {
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            continue;
-        };
         let folder_symbol = folder
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let mut paths: Vec<PathBuf> = entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == history::FILE_EXTENSION)
-            })
-            .collect();
-        paths.sort();
+        let mut paths = paths_in(&folder, &mut unreadable_files);
+        paths.retain(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == history::FILE_EXTENSION)
+        });
         for path in paths {
             let live = exclude.contains(&path);
             let key = SessionKey::of(dir, &path);

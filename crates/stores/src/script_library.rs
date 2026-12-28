@@ -6,11 +6,12 @@
 //! window reloads a loaded file-backed script when its mtime changes.
 
 use crate::StoreError;
-use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript};
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript, not_javascript};
 use std::path::{Path, PathBuf};
 
 mod catalog;
 mod create_source;
+mod last_good;
 mod persistence;
 pub use catalog::{
     EMBEDDED_SCRIPTS, POPULAR_INDICATORS, RETIRED_BUILTINS, ScriptMetadata, script_title,
@@ -85,6 +86,8 @@ pub enum ScriptEditorAction {
         source: String,
     },
     Save,
+    /// Back to the source on file.
+    Discard,
     Close,
 }
 
@@ -257,6 +260,8 @@ impl ScriptLibrary {
                 format!("{name} was a built-in indicator and has been removed from the library")
             } else if is_pine(name) {
                 format!("{name}: {NOT_JAVASCRIPT}")
+            } else if !is_javascript(name) {
+                not_javascript(name)
             } else {
                 format!("{name} is not in the script library")
             },

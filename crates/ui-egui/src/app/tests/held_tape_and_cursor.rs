@@ -35,9 +35,7 @@ fn a_held_tape_before_the_captured_book_marks_it_without_words() {
     let (output, lane) = held_at(&mut app, &ctx, 22_500);
     let texts = lane_texts(&output, lane);
     assert!(
-        !texts
-            .iter()
-            .any(|text| text == "L2 unavailable before capture"),
+        !texts.iter().any(|text| text == "No book recorded yet"),
         "the stretch before capture carries no words: {texts:?}"
     );
 }

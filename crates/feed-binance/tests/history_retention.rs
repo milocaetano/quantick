@@ -164,8 +164,16 @@ async fn an_exact_retained_count_reports_the_returned_boundary() {
 async fn a_probe_transport_failure_is_not_misreported_as_expired_history() {
     let mut source = RetainedSource::new(1_550);
     source.failure_at = Some(2_000);
-    let error = backfill_with_boundary(&source, "BTCUSDT.p", 2_000)
+    let error = backfill_before_with_boundary(&source, "BTCUSDT.p", 3_000, 2_000)
         .await
         .unwrap_err();
     assert_eq!(error, FeedError::Http("probe transport failed".to_owned()));
+    // An opening keeps the newer trades it holds, and claims no boundary.
+    source.failure_at = Some(1_001);
+    let batch = backfill_with_boundary(&source, "BTCUSDT.p", 2_000)
+        .await
+        .unwrap();
+    assert!(!batch.retention_limited);
+    assert_eq!(batch.trades.first().unwrap().agg_id, 2_001);
+    assert_eq!(batch.trades.len(), 1_000);
 }

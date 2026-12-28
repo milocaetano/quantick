@@ -309,26 +309,6 @@ pub enum SettingsAct {
     RecordDeals(bool),
 }
 
-/// One desk-level act asked of the window (Settings window, startup desk,
-/// export/import dialogs, reopen-on-launch choice).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeskAct {
-    /// Bring Settings up on this section.
-    OpenSettings(SettingsSection),
-    /// Write the desk as what the app opens on; the reason is what the save
-    /// event records.
-    Save(&'static str),
-    /// Forget the saved desk. With `saved_only`, a file that holds standing
-    /// choices and no desk is left alone; the trader's own reset clears it.
-    Forget { saved_only: bool },
-    /// Raise the export dialog.
-    PickExport,
-    /// Raise the import dialog.
-    PickImport,
-    /// Say whether the next launch reopens the last tabs.
-    SetReopen(bool),
-}
-
 /// What the two settings windows show, each while it is up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettingsShown {

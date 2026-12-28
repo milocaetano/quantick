@@ -56,6 +56,7 @@ fn scoped_open_replaces_stale_filters_and_reloads_keep_the_exact_session() {
             },
             history: history_rows(rows),
             symbols: vec!["WINZ26".to_owned(), "X".to_owned()],
+            rates: Default::default(),
         }))
     };
     Model::update(&mut state, scoped(rows.clone()));
@@ -590,6 +591,14 @@ fn an_empty_report_names_why_and_offers_clear_only_when_narrowed() {
         "X closed no trades on Aug 12 · 1 day - pick other days, or clear the \
          dates to go back to the period pills."
     );
+    let mut unread = history_rows(Vec::new());
+    unread.unreadable_files = 1;
+    state.report = Some(unread);
+    assert!(
+        state.empty_hint().ends_with("trades may be missing."),
+        "{}",
+        state.empty_hint()
+    );
 }
 
 /// The calendar highlights days from the same trades the report would
@@ -786,6 +795,19 @@ fn loaded_ledger(rows: Vec<HistoryRow>) -> Intent {
         vec!["X".to_owned()],
         PnlReader::plain(),
     ))
+}
+
+/// The picker lists journal folders, so the chart's own symbol is ticked
+/// there and unticking it takes it out.
+#[test]
+fn a_chart_symbol_is_chosen_as_its_journal_folder() {
+    let mut state = State::default();
+    let chosen = |symbol: &str| Some(Load::Report(BTreeSet::from([symbol.to_owned()])));
+    let opened = Model::update(&mut state, Intent::Open("EUR/USD".to_owned()));
+    assert_eq!(opened.load, chosen("EUR_USD"));
+    assert!(!state.filters_narrowed("EUR/USD"));
+    let unticked = Model::update(&mut state, Intent::ToggleSymbol("EUR_USD".to_owned()));
+    assert_eq!(unticked.load, Some(Load::Report(BTreeSet::new())));
 }
 
 #[test]

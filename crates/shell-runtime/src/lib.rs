@@ -20,9 +20,9 @@ pub mod canvas_hooks;
 pub mod chart_settings;
 pub mod control_hosting;
 pub mod deal_recording;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub mod demo_staging;
-#[cfg(any(feature = "drawing-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub mod drawing_demo;
 pub mod drawing_presets;
 pub mod frame_upkeep;
@@ -32,7 +32,7 @@ mod hidden_tabs;
 pub mod indicator_ops;
 pub mod indicator_worker;
 mod latest_read;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub mod launch_ops;
 pub mod layer_wiring;
 pub mod layout_adapter;
@@ -44,6 +44,7 @@ pub mod paper_home;
 pub mod paper_report;
 pub mod replay_home;
 pub mod scripts;
+pub mod startup_failure;
 pub mod store_home;
 pub mod strategy_describe;
 pub mod strategy_desk;

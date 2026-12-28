@@ -102,6 +102,32 @@ fn a_quote_keeps_the_most_decimals_its_prints_have_shown() {
 }
 
 #[test]
+fn a_newer_and_different_venue_price_outdates_the_newest_print() {
+    let print = Trade {
+        agg_id: 1,
+        timestamp_ms: DAY,
+        price: dec("168120"),
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    for (name, last, outdated) in [
+        ("none stated", None, false),
+        ("another price", Some(("169820", 5_000)), true),
+        ("the same price", Some(("168120.0", 5_000)), false),
+        ("too close to tell", Some(("169820", 4_999)), false),
+        ("stated before the print", Some(("169820", -5_000)), false),
+    ] {
+        let mut quote = VenueQuote::default();
+        if let Some((price, later_ms)) = last {
+            quote.hold_last(dec(price), DAY + later_ms);
+        }
+        assert_eq!(quote.outdates(&print), outdated, "{name}");
+        quote.observe_live(dec("168125"));
+        assert!(!quote.outdates(&print), "{name}: a live print answers it");
+    }
+}
+
+#[test]
 fn the_change_is_last_against_the_reference_in_percent() {
     let open = DayReference::daily_open(DAY, dec("80000"));
     assert_eq!(

@@ -1,0 +1,437 @@
+//! The watched locks together with the file that keeps them across launches.
+//!
+//! Contract: a change is saved before it takes effect, so one the disk refuses
+//! changes nothing; a restart asks the same text with the same inputs. A kept
+//! lock that no longer loads stays in the list with its reason, is asked
+//! nothing, and leaves only when it is stopped or watched again. One that counts
+//! ([`super::counting`]) refuses instead of being asked nothing, and a list that
+//! was lost while one counted holds [`LOST_LIST`] in its place.
+//!
+//! What the counting locks decided goes to a file beside the list. A decision it
+//! cannot keep changes no order and is said ([`WatchedLocks::not_kept`]).
+
+use std::path::Path;
+use std::rc::Rc;
+
+use quantick_indicators::InputValue;
+use quantick_indicators::javascript::JsError;
+use quantick_indicators::script_runtime::ScriptRuntime;
+use quantick_stores::StoreError;
+use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
+use quantick_stores::lock_decisions::{self, LockDecisions};
+use quantick_stores::watched_locks::{SavedLock, WatchedLocksFile};
+
+use super::counting::{CountingLock, CountingLocks};
+use super::{LockWatch, NOT_RUN, WatchedLock};
+use crate::script_draft::Diagnostic;
+
+/// The most locks watched at once: every order is asked about by each.
+pub const MAX_WATCHED: usize = 16;
+
+/// What stands for the counting locks of a list that was lost.
+pub const LOST_LIST: &str = "lost-list";
+
+/// The text of [`LOST_LIST`], which loads as no lock.
+const LOST_TEXT: &str = "// The list of the lock scripts was lost or could not be read while at least\n\
+     // one counted, so which ones is not known. Count them again, and stop this.\n";
+
+/// Why the list of watched locks did not change.
+#[derive(Debug, thiserror::Error)]
+pub enum WatchRefusal {
+    /// It does not load as a `lock()`.
+    #[error("{}", Diagnostic::from(.0.clone()))]
+    Script(#[from] JsError),
+    #[error("{MAX_WATCHED} locks are watched already; stop one first with trade.lock.script.stop")]
+    TooMany,
+    #[error("{MAX_WATCHED} locks count today already; one more can from tomorrow")]
+    TooManyToday,
+    #[error("no lock that loads is watched as {0}; trade.lock.script.answers lists them")]
+    NotWatched(String),
+    #[error("the watched locks have no file to be kept in")]
+    NoFile,
+    #[error("{0}")]
+    NotSaved(#[from] StoreError),
+}
+
+/// The watched locks and the file that keeps them.
+pub struct WatchedLocks {
+    /// The locks that load, asked about each order.
+    pub watch: LockWatch,
+    /// The kept ones that do not load, each with its reason.
+    broken: Vec<(SavedLock, JsError)>,
+    /// The ones asked before an order goes, which every chart shares.
+    counting: Rc<CountingLocks>,
+    file: Option<WatchedLocksFile>,
+    decisions: Option<LockDecisions>,
+    not_kept: Option<String>,
+}
+
+impl WatchedLocks {
+    /// None watched and none kept until [`Self::open`]. The counting ones are asked
+    /// without an order on `hints`.
+    #[must_use]
+    pub fn new(watch: LockWatch, hints: &'static dyn ScriptRuntime) -> Self {
+        Self {
+            counting: Rc::new(CountingLocks::new(watch.runtime, hints, watch.clock)),
+            watch,
+            broken: Vec::new(),
+            file: None,
+            decisions: None,
+            not_kept: None,
+        }
+    }
+
+    /// The locks asked before an order goes.
+    #[must_use]
+    pub fn counting(&self) -> &Rc<CountingLocks> {
+        &self.counting
+    }
+
+    /// Why the newest decision was not kept, when it was not.
+    #[must_use]
+    pub fn not_kept(&self) -> Option<&str> {
+        self.not_kept.as_deref()
+    }
+
+    /// Keep what was decided since the last tick, then [`LockWatch::tick`].
+    pub fn tick(&mut self, now_ms: i64) {
+        self.keep_decided();
+        if self.counting.take_adopted()
+            && let Err(error) = self.save(&self.kept(), None, false)
+        {
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "COUNTING_LOCKS_NOT_SAVED",
+                %error,
+                "a change that waited took effect; a restart today would undo it"
+            );
+        }
+        self.watch.tick(now_ms);
+    }
+
+    /// Keep what was decided since the last tick. Also for the last time, as the
+    /// app closes.
+    pub fn keep_decided(&mut self) {
+        let decided = self.counting.take_decided();
+        self.watch.keep_counted(&decided);
+        let Some(file) = &mut self.decisions else {
+            return;
+        };
+        for decided in &decided {
+            let kept = file.keep(&decided.row()).err();
+            let problem = kept.map(|error| error.to_string());
+            if let Some(error) = (problem.as_ref()).filter(|_| self.not_kept.is_none()) {
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "LOCK_DECISION_NOT_KEPT",
+                    %error,
+                    "what the counting locks decided is not being kept"
+                );
+            }
+            self.not_kept = problem;
+        }
+    }
+
+    /// Watch again the locks kept at `path`, and keep every change there. Once
+    /// the engine ran neither of two in a row, the rest are not tried: each
+    /// could hold the launch for as long.
+    pub fn open(&mut self, path: &Path) {
+        let (file, mut kept) = WatchedLocksFile::open(path);
+        self.file = Some(file);
+        let decisions = path.with_file_name(lock_decisions::FILE);
+        self.decisions = Some(LockDecisions::new(&decisions));
+        if kept.lost {
+            kept.locks.push(SavedLock {
+                script: LOST_LIST.to_owned(),
+                source: LOST_TEXT.to_owned(),
+                inputs: Vec::new(),
+                counts: true,
+            });
+        }
+        let wanted: Vec<_> = (kept.locks.iter())
+            .filter(|lock| lock.counts)
+            .cloned()
+            .collect();
+        let mut not_run = 0;
+        for saved in kept.locks {
+            let loaded = if not_run < 2 {
+                self.watch.load(&saved.script, &saved.source)
+            } else {
+                Err(JsError {
+                    code: NOT_RUN,
+                    line: None,
+                    message: "not tried, as the script engine ran neither of the two before it"
+                        .to_owned(),
+                })
+            };
+            match loaded {
+                Ok(mut lock) => {
+                    lock.counts = saved.counts;
+                    take_inputs(&mut lock, &saved);
+                    self.watch.put(lock);
+                    not_run = 0;
+                }
+                Err(error) => {
+                    not_run = if error.code == NOT_RUN {
+                        not_run + 1
+                    } else {
+                        0
+                    };
+                    tracing::warn!(
+                        target: "quantick::app",
+                        schema_version = 1_u8,
+                        event_code = "WATCHED_LOCK_NOT_LOADED",
+                        script = saved.script,
+                        %error,
+                        counts = saved.counts,
+                        action = "kept",
+                        "a watched lock no longer loads"
+                    );
+                    self.broken.push((saved, error));
+                }
+            }
+        }
+        let resolve = |locks: &[SavedLock]| -> Vec<_> {
+            let locks = locks.iter();
+            locks.map(|lock| self.resolved(lock, None)).collect()
+        };
+        let today = kept.today.map(|today| {
+            let locks = resolve(&today.locks);
+            (today, locks)
+        });
+        self.counting.open(resolve(&wanted), today);
+        if kept.lost
+            && let Err(error) = self.save(&self.kept(), None, false)
+        {
+            // It is said again at the next start, as long as it is lost.
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "WATCHED_LOCKS_LOST",
+                %error,
+                "the list was lost while a lock counted, and a new one is not kept"
+            );
+        }
+    }
+
+    /// `saved` as it counts: `fresh` when that is it, loaded a moment ago.
+    fn resolved(&self, saved: &SavedLock, fresh: Option<&WatchedLock>) -> Rc<CountingLock> {
+        let known = self.counting.known().into_iter();
+        let mut known = known.filter(|known| known.saved == *saved && known.loaded.is_ok());
+        if let Some(known) = known.next() {
+            return known;
+        }
+        let same =
+            |lock: &&WatchedLock| lock.script == saved.script && *lock.source == *saved.source;
+        let watched = (fresh.into_iter().chain(self.watch.locks())).find(same);
+        let mut faults = self.broken.iter();
+        // An engine that ran nothing a moment ago could hold the launch again.
+        let fault =
+            faults.find(|(broken, fault)| fault.code == NOT_RUN || (broken.source == saved.source));
+        let declaration = match (watched, fault) {
+            (Some(lock), _) => Ok(lock.declaration.clone()),
+            (None, Some((_, fault))) => Err(fault.clone()),
+            (None, None) => {
+                (self.watch.load(&saved.script, &saved.source)).map(|lock| lock.declaration)
+            }
+        };
+        Rc::new(CountingLock {
+            saved: saved.clone(),
+            source: saved.source.as_str().into(),
+            loaded: declaration.map(|declaration| {
+                let values: Vec<_> = saved.inputs.iter().map(SavedInput::to_value).collect();
+                let inputs = &declaration.inputs;
+                let values = quantick_indicators::bind_by_position(inputs, &values).values;
+                (declaration, values)
+            }),
+        })
+    }
+
+    /// The kept locks that do not load, each with its reason.
+    pub fn broken(&self) -> impl Iterator<Item = (&SavedLock, &JsError)> {
+        self.broken.iter().map(|(saved, error)| (saved, error))
+    }
+
+    /// Why the kept list was not used, when it was not.
+    #[must_use]
+    pub fn problem(&self) -> Option<String> {
+        self.file.as_ref()?.problem()
+    }
+
+    /// Watch `source`, known as `script`, from the next tick on and after
+    /// every restart, with every input at its default; one watched under that
+    /// name already is replaced, and keeps its inputs when the text is the same.
+    /// One that counts goes on counting, with the new text once the day lets it.
+    ///
+    /// # Errors
+    ///
+    /// It is no lock, too many are watched, or it could not be saved.
+    pub fn watch(
+        &mut self,
+        script: &str,
+        source: &str,
+        by_agent: bool,
+    ) -> Result<&WatchedLock, WatchRefusal> {
+        let mut lock = self.watch.load(script, source)?;
+        let mut kept = self.kept();
+        match kept.iter_mut().find(|kept| kept.script == script) {
+            Some(kept) => {
+                lock.counts = kept.counts;
+                if kept.source == source {
+                    take_inputs(&mut lock, kept);
+                }
+                *kept = saved(&lock);
+            }
+            None => kept.push(saved(&lock)),
+        }
+        if kept.len() > MAX_WATCHED {
+            return Err(WatchRefusal::TooMany);
+        }
+        self.save(&kept, Some(&lock), by_agent)?;
+        self.broken.retain(|(broken, _)| broken.script != script);
+        Ok(self.watch.put(lock))
+    }
+
+    /// Have `script`, which is in the list, count from now on, or no longer: then
+    /// it is only watched, once the day lets it ([`CountingLocks::waits`]).
+    ///
+    /// # Errors
+    ///
+    /// It is not in the list, it does not load and should count, or the list
+    /// could not be saved.
+    pub fn count(
+        &mut self,
+        script: &str,
+        counts: bool,
+        by_agent: bool,
+    ) -> Result<(), WatchRefusal> {
+        let mut kept = self.kept();
+        let row = (kept.iter_mut().find(|kept| kept.script == script))
+            .ok_or_else(|| self.unlisted(script))?;
+        row.counts = counts;
+        let mut fresh = None;
+        if counts && self.watch.at(script).is_none() {
+            let mut lock = self.watch.load(script, &row.source)?;
+            lock.counts = true;
+            take_inputs(&mut lock, row);
+            fresh = Some(lock);
+        }
+        self.save(&kept, fresh.as_ref(), by_agent)?;
+        if let Some(lock) = fresh {
+            self.broken.retain(|(broken, _)| broken.script != script);
+            self.watch.put(lock);
+        }
+        if let Some(at) = self.watch.at(script) {
+            self.watch.locks[at].counts = counts;
+        }
+        for (broken, _) in &mut self.broken {
+            broken.counts &= counts || broken.script != script;
+        }
+        Ok(())
+    }
+
+    /// Stop watching `script`, which no longer counts once the day lets it;
+    /// whether it was in the list.
+    ///
+    /// # Errors
+    ///
+    /// The list cannot be changed, or the shorter one could not be saved;
+    /// `script` is still watched then.
+    pub fn stop(&mut self, script: &str, by_agent: bool) -> Result<bool, WatchRefusal> {
+        let mut kept = self.kept();
+        let before = kept.len();
+        kept.retain(|kept| kept.script != script);
+        if kept.len() == before {
+            return match self.unlisted(script) {
+                WatchRefusal::NotWatched(_) => Ok(false),
+                refusal => Err(refusal),
+            };
+        }
+        self.save(&kept, None, by_agent)?;
+        self.broken.retain(|(broken, _)| broken.script != script);
+        self.watch.stop(script);
+        Ok(true)
+    }
+
+    /// Give `script` these inputs, one per input it declares, in order, from
+    /// the next orders asked about on, or once the day lets it for one that counts.
+    ///
+    /// # Errors
+    ///
+    /// It is not watched or does not load, or the list could not be saved.
+    pub fn set_inputs(
+        &mut self,
+        script: &str,
+        inputs: Vec<InputValue>,
+        by_agent: bool,
+    ) -> Result<&WatchedLock, WatchRefusal> {
+        let mut kept = self.kept();
+        let row = (self.watch.locks().iter())
+            .position(|lock| lock.script == script)
+            .and_then(|at| kept.get_mut(at))
+            .ok_or_else(|| self.unlisted(script))?;
+        row.inputs = inputs.iter().map(SavedInput::from_value).collect();
+        self.save(&kept, None, by_agent)?;
+        (self.watch.set_inputs(script, inputs))
+            .ok_or_else(|| WatchRefusal::NotWatched(script.to_owned()))
+    }
+
+    /// Why no lock that loads is found as `script`: a list that was not read
+    /// may hold it.
+    #[must_use]
+    pub fn unlisted(&self, script: &str) -> WatchRefusal {
+        (self.file.as_ref().and_then(WatchedLocksFile::refusal))
+            .map_or_else(|| WatchRefusal::NotWatched(script.to_owned()), Into::into)
+    }
+
+    /// The list as it is kept: the ones that load, then the broken ones.
+    fn kept(&self) -> Vec<SavedLock> {
+        let broken = self.broken.iter().map(|(broken, _)| broken.clone());
+        self.watch.locks().iter().map(saved).chain(broken).collect()
+    }
+
+    /// Keep `kept`, and have the ones of it that count do so: `fresh` was loaded
+    /// for it.
+    fn save(
+        &self,
+        kept: &[SavedLock],
+        fresh: Option<&WatchedLock>,
+        by_agent: bool,
+    ) -> Result<(), WatchRefusal> {
+        let file = self.file.as_ref().ok_or(WatchRefusal::NoFile)?;
+        let wanted = kept.iter().filter(|lock| lock.counts);
+        let wanted: Vec<_> = wanted.map(|lock| self.resolved(lock, fresh)).collect();
+        let today = self.counting.today(&wanted, by_agent);
+        if (today.as_ref()).is_some_and(|today| {
+            let count = today.locks.len();
+            count > MAX_WATCHED && count > self.counting.in_force().len()
+        }) {
+            return Err(WatchRefusal::TooManyToday);
+        }
+        file.save(kept, today.as_ref())?;
+        self.counting.want(wanted, by_agent);
+        Ok(())
+    }
+}
+
+/// Give `lock` the inputs `saved` was kept with, as far as they still fit.
+fn take_inputs(lock: &mut WatchedLock, saved: &SavedLock) {
+    let values: Vec<_> = saved.inputs.iter().map(SavedInput::to_value).collect();
+    let inputs = &lock.declaration.inputs;
+    lock.inputs = quantick_indicators::bind_by_position(inputs, &values).values;
+}
+
+fn saved(lock: &WatchedLock) -> SavedLock {
+    SavedLock {
+        script: lock.script.clone(),
+        source: lock.source.to_string(),
+        inputs: lock.inputs.iter().map(SavedInput::from_value).collect(),
+        counts: lock.counts,
+    }
+}
+
+#[cfg(test)]
+#[path = "saved_tests.rs"]
+mod tests;

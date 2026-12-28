@@ -1,7 +1,21 @@
 //! The built-in chart layers, each one descriptor registered in [`ALL`].
-use crate::{
-    ChartLayer, LayerDescriptor, LayerScope, LayerSource, OrderflowSwitch, Persistence, Requirement,
-};
+use crate::{ChartLayer, LayerDescriptor, LayerScope, LayerSource, Persistence, Requirement};
+
+/// The order-flow config switch a built-in layer delegates to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OrderflowSwitch {
+    Tape,
+    TapeDepth,
+    TapeBubbles,
+    Depth,
+    Bubbles,
+    Marks,
+    Gaps,
+    OverlapMerge,
+    TapeOnly,
+    NativeTape,
+    BboLines,
+}
 
 #[allow(non_upper_case_globals)]
 impl ChartLayer {
@@ -141,23 +155,6 @@ impl ChartLayer {
         capture_gates_visibility: false,
         default_on: true,
         projection_demand: true,
-    });
-    pub const FlowLegend: Self = Self(&LayerDescriptor {
-        id: "flow_legend",
-        label: "chart legend",
-        hint: "the key naming visible flow layers, or the compact buy/sell key above a tape-only \
-                 plot. Hiding the key leaves the layers drawing. The same switch as the L2 \
-                 panel's 'show chart legend'",
-        source: LayerSource::Orderflow(OrderflowSwitch::Legend),
-        scope: LayerScope::FlowPane,
-        persistence: Persistence::Layers,
-        requirement: Requirement::None,
-        on_tape: false,
-        needs_tape: false,
-        needs_depth: false,
-        capture_gates_visibility: false,
-        default_on: true,
-        projection_demand: false,
     });
     pub const DepthGaps: Self = Self(&LayerDescriptor {
         id: "depth_gaps",
@@ -425,7 +422,7 @@ impl ChartLayer {
         projection_demand: false,
     });
 }
-pub const ALL: [ChartLayer; 26] = [
+pub const ALL: &[ChartLayer] = &[
     ChartLayer::TapeChart,
     ChartLayer::TapeHeatmap,
     ChartLayer::TapeBubbles,
@@ -434,7 +431,6 @@ pub const ALL: [ChartLayer; 26] = [
     ChartLayer::Footprint,
     ChartLayer::LiveStrip,
     ChartLayer::LaneMarks,
-    ChartLayer::FlowLegend,
     ChartLayer::DepthGaps,
     ChartLayer::BubbleOverlapMerge,
     ChartLayer::TapeOnly,

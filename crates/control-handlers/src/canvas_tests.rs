@@ -103,16 +103,8 @@ impl Default for FakeCanvas {
 }
 
 impl Lend<Canvas> for FakeCanvas {
-    fn lend(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
-        Some(Box::new(Recorder(self)))
-    }
-}
-
-/// A host that lends nothing: every call is refused.
-struct NoCanvas;
-impl Lend<Canvas> for NoCanvas {
-    fn lend(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
-        None
+    fn lend(&mut self) -> Box<dyn CanvasOwner + '_> {
+        Box::new(Recorder(self))
     }
 }
 
@@ -271,15 +263,6 @@ fn every_canvas_action_is_registered_and_readable() {
                 assert_eq!(read.panes.len(), 3);
             }
         }
-
-        // A host without a canvas refuses rather than pretending.
-        let mut nothing = ActionRegistry::<NoCanvas, FakeAccess>::new();
-        register(&mut nothing).unwrap();
-        let refused = nothing.lookup(id, CAPABILITY_VERSION).unwrap();
-        assert!(
-            (refused.handler)(&mut NoCanvas, &mut FakeAccess::default(), &actor, &input).is_err(),
-            "{id}"
-        );
     }
     // The actions and the one read beside them, the layout picker.
     assert_eq!(
@@ -288,8 +271,8 @@ fn every_canvas_action_is_registered_and_readable() {
     );
 }
 
-/// The layout picker read reaches the host, answers inside its schema, is
-/// read only, and a host without a canvas refuses it.
+/// The layout picker read reaches the host, answers inside its schema and is
+/// read only.
 #[test]
 fn the_layout_picker_read_answers_the_hosts_picker() {
     use quantick_control_wire::canvas::LAYOUT_PICKER_CAPABILITY_ID;
@@ -308,18 +291,6 @@ fn the_layout_picker_read_answers_the_hosts_picker() {
     action.output.validate(&result).unwrap();
     let read: LayoutPickerResult = serde_json::from_value(result).unwrap();
     assert_eq!(read.workspace, "Flow");
-    let mut nothing = ActionRegistry::<NoCanvas, FakeAccess>::new();
-    register(&mut nothing).unwrap();
-    let refused = nothing.lookup(LAYOUT_PICKER_CAPABILITY_ID, CAPABILITY_VERSION);
-    assert!(
-        (refused.unwrap().handler)(
-            &mut NoCanvas,
-            &mut FakeAccess::default(),
-            &actor,
-            &json!({})
-        )
-        .is_err()
-    );
 }
 
 #[test]
@@ -719,8 +690,8 @@ impl CanvasOwner for LiveOwner<'_> {
 }
 
 impl Lend<Canvas> for LiveCanvas {
-    fn lend(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
-        Some(Box::new(LiveOwner(self)))
+    fn lend(&mut self) -> Box<dyn CanvasOwner + '_> {
+        Box::new(LiveOwner(self))
     }
 }
 

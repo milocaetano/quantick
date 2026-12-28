@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use quantick_indicators::{ObjectSnapshot, Rgba8, resolve_bar_paint};
 
-use crate::indicator_session::{IndicatorEvent, IndicatorSource, SlotId, unloaded_script_events};
+use crate::indicator_session::{
+    FileCheck, IndicatorEvent, IndicatorSource, SlotId, unloaded_script_events,
+};
 
 use crate::price_view::PriceView;
 
@@ -24,6 +26,10 @@ pub struct IndicatorViews {
     row_drift_answered: std::collections::BTreeSet<SlotId>,
     /// The order-flow data kinds each slot reads, as its worker last said.
     reading: std::collections::BTreeMap<SlotId, Vec<&'static str>>,
+    /// What each script slot's file did over this chart's history, last time.
+    checks: std::collections::BTreeMap<SlotId, FileCheck>,
+    /// The slots checked since [`Self::take_checked`] last asked.
+    checked: std::collections::BTreeSet<SlotId>,
 }
 
 impl IndicatorViews {
@@ -171,6 +177,13 @@ impl IndicatorViews {
             IndicatorEvent::Reads { slot, kinds } => {
                 self.reading.insert(slot, kinds);
             }
+            IndicatorEvent::Checked { slot, check } => {
+                // The remove wins here too.
+                if self.view_mut(slot).is_some() {
+                    self.checks.insert(slot, check);
+                    self.checked.insert(slot);
+                }
+            }
         }
     }
 
@@ -180,6 +193,17 @@ impl IndicatorViews {
         (self.reading.iter()).any(|(slot, kinds)| {
             kinds.contains(&kind) && self.views.iter().any(|view| view.slot == *slot)
         })
+    }
+
+    /// What the file behind `slot` last did over this chart's history.
+    #[must_use]
+    pub fn file_check(&self, slot: SlotId) -> Option<&FileCheck> {
+        self.checks.get(&slot)
+    }
+
+    /// The slots whose file was checked since the last call.
+    pub fn take_checked(&mut self) -> std::collections::BTreeSet<SlotId> {
+        std::mem::take(&mut self.checked)
     }
 
     pub fn view_mut(&mut self, slot: SlotId) -> Option<&mut IndicatorView> {
@@ -270,6 +294,8 @@ impl IndicatorViews {
     pub fn remove(&mut self, slot: SlotId) {
         self.views.retain(|v| v.slot != slot);
         self.pending_kinds.remove(&slot);
+        self.checks.remove(&slot);
+        self.checked.remove(&slot);
     }
 
     /// Prepend `added` unknown rows to every column, keeping the views aligned with

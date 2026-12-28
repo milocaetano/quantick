@@ -48,21 +48,21 @@ const STORES: &[Store] = &[
     },
     Store {
         stem: "candle-presets",
-        format: crate::candle_presets::FORMAT,
+        format: crate::preset_store::FORMAT,
         load_then_save: |path| {
             let _ = crate::candle_presets::CandlePresetStore::load(path).save(path);
         },
     },
     Store {
         stem: "footprint-presets",
-        format: crate::footprint_presets::FORMAT,
+        format: crate::preset_store::FORMAT,
         load_then_save: |path| {
             let _ = crate::footprint_presets::PresetStore::load(path).save(path);
         },
     },
     Store {
         stem: "indicator-presets",
-        format: crate::indicator_presets::FORMAT,
+        format: crate::preset_store::FORMAT,
         load_then_save: |path| {
             let _ = crate::indicator_presets::PresetStore::load(path).save(path);
         },
@@ -138,6 +138,20 @@ fn every_supported_version_opens_as_the_current_golden_document() {
             assert_eq!(read(&path), expected, "{row}: saved as the current golden");
             assert_eq!(notice(&path), None, "{row}: nothing to tell the trader");
         }
+    }
+}
+
+#[test]
+fn an_empty_preset_file_keeps_its_bytes() {
+    for (stem, empty) in [
+        ("candle-presets", "version = 1\n\n[presets]\n"),
+        ("footprint-presets", "version = 1\n\n[presets]\n"),
+        ("indicator-presets", "version = 1\npresets = []\n"),
+    ] {
+        let store = STORES.iter().find(|store| store.stem == stem).unwrap();
+        let path = written(&format!("{stem}-empty"), empty);
+        (store.load_then_save)(&path);
+        assert_eq!(read(&path), empty, "{stem}");
     }
 }
 

@@ -150,11 +150,21 @@ impl PointerCompass {
     }
 }
 
-/// How tall a tag's second line is at its full size, as `price_tag_claims`
-/// claims it.
-#[must_use]
-pub fn second_line_height(measure: &dyn TextMeasure) -> f32 {
-    measure.measure("0", FontRole::ChartAxis, price_tag::SECOND_LINE_PX)[1]
+/// The rows a price tag at `y` takes on the axis of `chart`, `two_lines` when it
+/// carries the forming bar's progress: what a round number stands aside for.
+/// None off the chart, where no tag is drawn.
+pub fn tag_claims(
+    chart: FlowRect,
+    y: f32,
+    two_lines: bool,
+    measure: &dyn TextMeasure,
+) -> impl Iterator<Item = f32> + use<> {
+    let height = |size| measure.measure("0", FontRole::ChartAxis, size)[1];
+    let label = height(crate::constants::AXIS_LABEL_FONT_PX);
+    let second = two_lines.then(|| height(price_tag::SECOND_LINE_PX));
+    let stands = (chart.top..=chart.bottom).contains(&y);
+    let rows = price_tag::price_tag_claims(y, label, second, chart.bottom);
+    rows.filter(move |_| stands)
 }
 
 /// Where the pointer's time chip will sit on `strip`, how wide it is, and
@@ -218,7 +228,13 @@ pub fn price_mark(
     if !tag.inside {
         prims.push(tick([axis_x, y], [axis_x + TICK_PX, y]));
     }
-    prims.extend(crate::axis_scene::price_tag(axis_x, y, tag, measure));
+    let foot = readout.scale.rows().1;
+    prims.extend(crate::axis_scene::price_tag(
+        axis_x,
+        [y, foot],
+        tag,
+        measure,
+    ));
     prims
 }
 

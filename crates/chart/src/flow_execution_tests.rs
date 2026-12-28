@@ -1,5 +1,6 @@
 use super::*;
-use quantick_engine::{BarSpec, Side, Trade};
+use quantick_engine::bar_registry::definitions::TICK;
+use quantick_engine::{Side, Trade};
 use quantick_orderflow::projection::flow_tape::{FlowTapeFrame, FlowWorkerCache};
 use std::{cell::RefCell, sync::Arc};
 
@@ -27,7 +28,7 @@ impl FlowRunner for Runner {
 }
 #[test]
 fn capture_preserves_same_ms_membership_forming_bar_view_and_empty_reset() {
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     for quantity in 1..=5 {
         state.ingest_live(&Trade {
             agg_id: 1,
@@ -114,7 +115,7 @@ fn a_history_install_keeps_the_spheres_on_screen_at_their_prints() {
         quantity: 1.into(),
         side: Side::Buy,
     };
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     state.ingest_backfill(&(10..20).map(trade).collect::<Vec<_>>());
     let mut session = FlowSession::<Runner>::default();
     let show =
@@ -170,7 +171,7 @@ fn a_history_install_keeps_the_spheres_on_screen_at_their_prints() {
 /// step (the scale leaving the held band) regroups.
 #[test]
 fn tick_spheres_keep_their_regions_through_axis_drift_and_regroup_on_zoom() {
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     for (id, time, price) in [(1, 1_000, 100), (2, 1_100, 101)] {
         state.ingest_live(&Trade {
             agg_id: id,
@@ -220,7 +221,7 @@ fn tick_spheres_keep_their_regions_through_axis_drift_and_regroup_on_zoom() {
 /// never a second fallback of the chart's own.
 #[test]
 fn an_unrepresentable_reference_reads_the_named_fallback() {
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     state.ingest_live(&Trade {
         agg_id: 1,
         timestamp_ms: 1_000,
@@ -250,7 +251,7 @@ fn an_unrepresentable_reference_reads_the_named_fallback() {
 
 #[test]
 fn a_tick_reference_changes_at_eof_without_changing_execution_regions() {
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     for (id, time, price, quantity) in [(1, 1_000, 95, 4), (2, 2_000, 105, 1)] {
         state.ingest_live(&Trade {
             agg_id: id,
@@ -314,7 +315,7 @@ fn a_busy_tape_never_starves_the_seed_of_spheres() {
             Side::Sell
         },
     };
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     state.ingest_backfill(&(0..6_000).map(print).collect::<Vec<_>>());
     let tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
@@ -372,7 +373,7 @@ fn a_busy_seed_fill_is_bounded_and_the_live_edge_publishes_at_once() {
             Side::Sell
         },
     };
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     state.ingest_backfill(&(0..SEED).map(print).collect::<Vec<_>>());
     let tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
@@ -443,7 +444,7 @@ fn seed_and_live_candles_all_get_spheres() {
             Side::Sell
         },
     };
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     state.ingest_backfill(&(0..1_000).map(print).collect::<Vec<_>>());
     let tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
@@ -488,7 +489,7 @@ fn seed_and_live_candles_all_get_spheres() {
 fn a_pan_keeps_every_tick_sphere_on_screen() {
     // Four prints a candle, each candle inside one region window, so no
     // sphere spans two candles and every candle on screen is whole.
-    let mut state = ChartState::new(BarSpec::Tick(4));
+    let mut state = ChartState::new(TICK.of(4));
     for id in 0..40_u64 {
         state.ingest_live(&Trade {
             agg_id: id,
@@ -611,7 +612,7 @@ fn bench_flow_frames_over_five_days() {
             Side::Buy
         },
     };
-    let mut state = ChartState::new(BarSpec::Tick(50));
+    let mut state = ChartState::new(TICK.of(50));
     let history: Vec<Trade> = (0..PRINTS).map(print).collect();
     state.ingest_backfill(&history);
     drop(history);

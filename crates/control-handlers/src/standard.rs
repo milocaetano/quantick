@@ -54,6 +54,7 @@ use crate::{
     indicator_host::Indicators,
     layout::Layouts,
     lend::Lend,
+    lock_script::LockScripts,
     market_palette::MarketPalette,
     market_tab::MarketTabHost,
     market_windows::NativeWindowHost,
@@ -116,6 +117,7 @@ standard_host! {
     + Lend<Home>
     + Lend<Indicators>
     + Lend<Layouts>
+    + Lend<LockScripts>
     + Lend<Paper>
     + Lend<MarketPalette>
     + MarketTabHost

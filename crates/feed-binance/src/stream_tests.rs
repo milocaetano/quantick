@@ -72,6 +72,27 @@ async fn a_silent_socket_ends_with_the_idle_error() {
     );
 }
 
+/// A server that takes the TCP connection and never answers the websocket
+/// upgrade fails the attempt, so the reconnect loop tries again.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_never_answers_the_upgrade_ends_the_attempt() {
+    // Never accepted: the system completes the TCP connection by itself.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (tx, _rx) = tokio::sync::mpsc::channel(8);
+    let (connected, _status) = tokio::sync::watch::channel(false);
+    let result = tokio::time::timeout(
+        Duration::from_secs(3_600),
+        run_agg_trade_stream(&url, &tx, &connected, IDLE),
+    )
+    .await
+    .expect("connecting has a limit");
+    assert_eq!(
+        result,
+        Err(FeedError::Http("no connection after 30 s".into()))
+    );
+}
+
 /// A socket that carries no trades but answers the client's pings stays
 /// connected past several idle windows, until the server closes it.
 #[tokio::test]

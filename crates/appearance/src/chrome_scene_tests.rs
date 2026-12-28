@@ -170,7 +170,8 @@ fn the_status_lead_is_a_dot_and_its_word_on_a_plate_while_its_door_is_lit() {
 fn calm<'a>(word: &'a str, figures: &'a str, fill: Option<f32>) -> Lamp<'a> {
     Lamp {
         tone: None,
-        locked: false,
+        solid: false,
+        icon: "\u{e306}",
         word,
         figures,
         fill,
@@ -203,7 +204,8 @@ fn a_locked_lamp_is_a_solid_fill_under_white_ink_and_shows_no_bar() {
     let typography = Typography::default();
     let locked = Lamp {
         tone: Some([0xC6, 0x28, 0x28]),
-        locked: true,
+        solid: true,
+        icon: "\u{e2fa}",
         word: "LOCKED",
         figures: "-1200 / -1200",
         fill: None,
@@ -219,7 +221,7 @@ fn a_locked_lamp_is_a_solid_fill_under_white_ink_and_shows_no_bar() {
         format!(
             "Plate([0.0, 0.0, 190.0, 26.0], [4.0, 4.0, 4.0, 4.0], {red}, Some(Stroke {{ width: 1.0, ink: {red} }}))"
         ),
-        text("8.0", LOCK),
+        text("8.0", "\u{e2fa}"),
         text("20.5", "LOCKED"),
         text("97.5", "-1200 / -1200"),
     ];

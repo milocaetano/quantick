@@ -54,3 +54,118 @@ fn fitted_parts_size_each_rung_by_what_the_venue_protects() {
         assert_eq!(fitted, expected, "{row}");
     }
 }
+
+/// Every ladder of up to three parts, cut by every amount: whatever position
+/// it fills on, no larger share of it is left without a stop, nor with a
+/// farther one unless it meets an opposite position. A ladder stays one.
+#[test]
+fn a_cut_ladder_never_leaves_a_contract_with_less_than_it_had() {
+    let (bare, far, near) = (None, Some(50), Some(90));
+    let mut options = vec![None];
+    for stop in [bare, far, near] {
+        for quantity in [None, Some(1), Some(2)] {
+            options.push(Some(ExitPart {
+                quantity: quantity.map(Decimal::from),
+                stop_loss: stop.map(Decimal::from),
+                take_profit: Some(Decimal::from(110)),
+            }));
+        }
+    }
+    let worse_than = |bracket: &Bracket, open: i64, level: Option<i64>| -> Decimal {
+        let level = level.map(Decimal::from);
+        (bracket.fitted_parts(Decimal::from(open)).iter())
+            .filter(|part| part.stop_loss.is_none() || part.stop_loss < level)
+            .filter_map(|part| part.quantity)
+            .sum()
+    };
+    for first in &options {
+        for second in &options {
+            for third in &options {
+                let parts: Vec<ExitPart> = [first, second, third]
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .collect();
+                let sent = Bracket::ladder(&parts).expect("a valid ladder");
+                for (total, cut) in [(4, 1), (4, 2), (4, 3), (6, 2)] {
+                    let goes = sent.cut(Side::Buy, Decimal::from(total), Decimal::from(cut));
+                    assert_eq!(
+                        goes.is_laddered(),
+                        sent.is_laddered(),
+                        "{parts:?}: {goes:?}"
+                    );
+                    for held in (cut - total + 1)..4 {
+                        let row = format!("{parts:?} {total} less {cut} on {held}: {goes:?}");
+                        let (was, now) = (total + held, total - cut + held);
+                        let no_larger = |level| {
+                            worse_than(&goes, now, level) * Decimal::from(was)
+                                <= worse_than(&sent, was, level) * Decimal::from(now)
+                        };
+                        assert!(no_larger(bare), "{row}");
+                        assert!(held < 0 || no_larger(near), "{row}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Which contracts go first, for both sides.
+#[test]
+fn a_cut_takes_the_contracts_without_a_stop_then_the_farthest() {
+    let part = |(quantity, stop): (i64, Option<i64>)| ExitPart {
+        quantity: Some(Decimal::from(quantity)),
+        stop_loss: stop.map(Decimal::from),
+        take_profit: Some(Decimal::from(100)),
+    };
+    for (row, side, total, cut, sent, expected) in [
+        (
+            "the part without a stop",
+            Side::Buy,
+            4,
+            1,
+            vec![(3, None), (1, Some(88))],
+            vec![(2, None), (1, Some(88))],
+        ),
+        (
+            "a buy's lowest stop",
+            Side::Buy,
+            4,
+            2,
+            vec![(2, Some(50)), (2, Some(90))],
+            vec![(2, Some(90))],
+        ),
+        (
+            "a sell's highest stop",
+            Side::Sell,
+            4,
+            1,
+            vec![(2, Some(150)), (2, Some(110))],
+            vec![(1, Some(150)), (2, Some(110))],
+        ),
+        (
+            "one stop for all: from the last part back",
+            Side::Buy,
+            6,
+            3,
+            vec![(2, Some(90)), (2, Some(90)), (2, Some(90))],
+            vec![(2, Some(90)), (1, Some(90))],
+        ),
+        (
+            "nothing",
+            Side::Buy,
+            2,
+            0,
+            vec![(1, None), (1, Some(90))],
+            vec![(1, None), (1, Some(90))],
+        ),
+    ] {
+        let sent: Vec<ExitPart> = sent.into_iter().map(part).collect();
+        let sent = Bracket::ladder(&sent).expect("a valid ladder");
+        let goes = sent.cut(side, Decimal::from(total), Decimal::from(cut));
+        let mut fitted = goes.fitted_parts(Decimal::from(total - cut));
+        fitted.retain(|part| part.quantity.is_some());
+        let expected: Vec<ExitPart> = expected.into_iter().map(part).collect();
+        assert_eq!(fitted, expected, "{row}");
+    }
+}

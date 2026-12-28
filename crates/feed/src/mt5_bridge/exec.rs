@@ -7,7 +7,8 @@
 //! sees the link drop and disarms, and the next time a broker route is asked
 //! for ([`BrokerConnector::revive`]), a fresh process is launched if the old
 //! one has exited; it dials the same listener and the same venue. The process
-//! ends with its owner.
+//! ends with its owner, but for one whose kill switch is latched when the
+//! app dies (`PROTOCOL.md`, "When quantick dies").
 //!
 //! [`Mt5Connector`] is that owner: the route's [`BrokerConnector`], which
 //! listens on the configured loopback port, launches the bridge and builds
@@ -222,7 +223,8 @@ impl ExecBridge {
         let halt_file = (settings.halt_file.iter())
             .flat_map(|path| [std::ffi::OsStr::new("--halt-file"), path.as_os_str()]);
         for candidate in interpreter_candidates(program) {
-            let spawned = Command::new(&candidate)
+            let mut command = Command::new(&candidate);
+            command
                 .args(&args)
                 .arg("--host")
                 .arg("127.0.0.1")
@@ -238,8 +240,9 @@ impl ExecBridge {
                 // the terminal gave (a refusal's retcode, its comment, the
                 // request it answered), and a traceback says why it died.
                 .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn();
+                .stderr(Stdio::piped());
+            quantick_feed_plugin::hide_console(&mut command);
+            let spawned = command.spawn();
             match spawned {
                 Ok(mut child) => {
                     relay_output(child.stdout.take(), symbol);
@@ -344,6 +347,11 @@ pub(super) fn relay_lines(source: impl Read, mut said: impl FnMut(&str)) {
 
 impl Drop for ExecBridge {
     fn drop(&mut self) {
+        // A crash: the bridge sees it, and ends unless its kill switch is
+        // latched, which must go on closing.
+        if std::thread::panicking() {
+            return;
+        }
         // The bridge only relays; ending it closes the link, which the venue
         // reads as lost and disarms on. Orders already at the broker stay.
         let _ = self.child.kill();

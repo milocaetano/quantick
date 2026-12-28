@@ -173,7 +173,7 @@ fn tape_only_reports_candle_layers_hidden_without_erasing_their_choices() {
             "leaving the mode restores {layer:?}"
         );
     }
-    for layer in [L::TapeBubbles, L::TapeHeatmap, L::FlowLegend] {
+    for layer in [L::TapeBubbles, L::TapeHeatmap, L::DepthGaps] {
         assert!(
             LayerState::effective(layer, true, tape),
             "the tape keeps {layer:?}"

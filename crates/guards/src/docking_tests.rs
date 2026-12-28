@@ -51,6 +51,7 @@ fn each_way_is_counted_in_its_folder() {
         let expected = vec![
             ("host_trait".to_owned(), traits),
             ("host_effect_arm".to_owned(), arms),
+            ("quantick_app_field".to_owned(), 0),
         ];
         let root = tree("", path, HELD);
         assert_eq!(inventory(root.path()), Ok(expected), "{path}");
@@ -76,6 +77,39 @@ fn a_count_fails_above_its_cap_and_never_below() {
         assert_eq!(found.is_empty(), expected.is_empty(), "{caps}: {found}");
         assert!(found.contains(expected), "{caps}: {found}");
     }
+}
+
+#[test]
+fn a_quantick_app_field_past_the_cap_is_refused() {
+    const APP: &str = "crates/ui-egui/src/app.rs";
+    let held = "\
+pub struct QuantickAppLaunch { x: u8 }
+fn f(app: QuantickApp) {}
+pub struct QuantickApp {
+    /// A doc: with a colon.
+    pub(crate) runtime: crate::runtime::Owner<fn(at: u8) -> u8>,
+    #[cfg(any(test, feature = \"x\"))]
+    health: [u8; 2],
+}
+";
+    let grown = held.replace("health:", "late: std::cell::Cell<bool>, health:");
+    let caps = "quantick_app_field 2\n";
+    let over = "quantick_app_field: 3 uses, cap 2 (+1)";
+    let count = |path: &str, source: &str| {
+        let caps = format!("host_trait 0\nhost_effect_arm 0\n{caps}");
+        found(&caps, path, source)
+    };
+    assert_eq!(count(APP, held), "");
+    assert!(count(APP, &grown).contains(over));
+    assert_eq!(count("crates/session/src/lib.rs", &grown), "");
+}
+
+/// A renamed or moved struct would count zero and pass every cap.
+#[test]
+fn the_app_struct_is_still_where_the_count_looks() {
+    let counts = inventory(crate::workspace_root().as_path()).unwrap();
+    let fields = counts.iter().find(|(way, _)| way == "quantick_app_field");
+    assert!(fields.is_some_and(|(_, fields)| *fields > 0), "{counts:?}");
 }
 
 /// A ban holds in its folder's production code: not in a comment, a longer

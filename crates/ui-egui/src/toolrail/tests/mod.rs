@@ -14,6 +14,7 @@ use crate::panel_test_support::TestPass as _;
 use crate::panel_test_support::ShowInRoot as _;
 use super::*;
 use quantick_drawings::DRAWING_TOOLS;
+use quantick_ui_model::tool_rail::{Effect, Facts};
 use crate::drawings::Drawings;
 
 mod launch;
@@ -22,15 +23,31 @@ mod rail_favorites_and_arming;
 mod rail_scroll_and_reach;
 
 pub(crate) trait ToolRailTestExt {
-    fn draw(&mut self, ctx: &egui::Context, drawings: &mut Drawings, manager_open: &mut bool);
+    fn draw(&mut self, ctx: &egui::Context, drawings: &mut Drawings, manager_open: &mut bool) {
+        self.draw_asking(ctx, drawings, manager_open, &mut Vec::new());
+    }
+    /// Draws, pushing onto `asked` what only the app's window can settle.
+    fn draw_asking(
+        &mut self,
+        ctx: &egui::Context,
+        drawings: &mut Drawings,
+        manager_open: &mut bool,
+        asked: &mut Vec<Effect>,
+    );
+    /// The star of `tool`'s row in the open flyout, as the last frame drew it.
+    fn flyout_star_rect(&self, tool: DrawingTool) -> Option<egui::Rect>;
     fn launch_pending_for_test(&self) -> (Option<f32>, Option<&str>);
     fn launch_draw_for_test(&mut self, ctx: &egui::Context, size: egui::Vec2);
     fn launch_rendered_for_test(&self) -> (bool, f32, Option<&str>);
 }
 impl ToolRailTestExt for ToolRail {
-    fn draw(&mut self, ctx: &egui::Context, drawings: &mut Drawings, manager_open: &mut bool) {
-        use quantick_ui_model::tool_rail::{Effect, Facts};
-
+    fn draw_asking(
+        &mut self,
+        ctx: &egui::Context,
+        drawings: &mut Drawings,
+        manager_open: &mut bool,
+        asked: &mut Vec<Effect>,
+    ) {
         self.update(Intent::Observe(Facts {
             count: drawings.items().len(),
             draft: drawings.draft().is_some(),
@@ -48,7 +65,7 @@ impl ToolRailTestExt for ToolRail {
                                 Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
                                 Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
                                 Effect::SetManagerOpen(open) => *manager_open = open,
-                                Effect::UnknownFavorites(_) => {}
+                                other => asked.push(other),
                             }
                         }
                     }
@@ -60,6 +77,11 @@ impl ToolRailTestExt for ToolRail {
                 })
             },
         );
+    }
+
+    fn flyout_star_rect(&self, tool: DrawingTool) -> Option<egui::Rect> {
+        let mut stars = self.view.flyout_star_rects.iter();
+        stars.find_map(|(drawn, rect)| (*drawn == tool).then_some(*rect))
     }
 
     /// Read the launch request before the real draw is allowed to consume it.
@@ -105,14 +127,17 @@ fn rail_frame_with(
     ctx: &egui::Context,
     screen: egui::Rect,
     events: Vec<egui::Event>,
-) {
+) -> Vec<Effect> {
     let input = egui::RawInput {
         screen_rect: Some(screen),
         events,
         ..Default::default()
     };
-    let mut manager_open = false;
-    let _ = ctx.test_pass(input, |ctx| rail.draw(ctx, drawings, &mut manager_open));
+    let (mut manager_open, mut asked) = (false, Vec::new());
+    let _ = ctx.test_pass(input, |ctx| {
+        rail.draw_asking(ctx, drawings, &mut manager_open, &mut asked)
+    });
+    asked
 }
 
 fn click_at(
@@ -121,8 +146,8 @@ fn click_at(
     ctx: &egui::Context,
     screen: egui::Rect,
     position: egui::Pos2,
-) {
-    rail_frame_with(
+) -> Vec<Effect> {
+    let mut asked = rail_frame_with(
         rail,
         drawings,
         ctx,
@@ -132,7 +157,7 @@ fn click_at(
             pointer_button(position, true),
         ],
     );
-    rail_frame_with(
+    asked.extend(rail_frame_with(
         rail,
         drawings,
         ctx,
@@ -141,7 +166,8 @@ fn click_at(
             egui::Event::PointerMoved(position),
             pointer_button(position, false),
         ],
-    );
+    ));
+    asked
 }
 
 /// The first family slot and its members — every favorites test walks

@@ -4,6 +4,7 @@
 
 use super::test_support::{FakePort, play_detached, set_position_ms, tab, trade};
 use quantick_chart::connection_state::Link;
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_layers::OrderflowSwitch;
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::feed_event::{FeedConnectionState, FeedNotice};
@@ -195,8 +196,7 @@ fn a_tape_with_nothing_coming_holds_its_window_for_the_lane_and_the_worker() {
 #[test]
 fn the_time_countdown_reads_the_market_clock_live_and_replayed() {
     let mut tab = tab();
-    tab.flow_pane
-        .set_spec(quantick_engine::BarSpec::Time(60_000));
+    tab.flow_pane.set_spec(TIME.of(60_000));
     let print = trade(1);
     tab.ingest_live_trade_at(&print, 10_000);
     tab.update_tape_clock_at(10_000);
@@ -213,8 +213,7 @@ fn the_time_countdown_reads_the_market_clock_live_and_replayed() {
     );
     let first = session.trades[0].clone();
     let mut tab = super::test_support::tab();
-    tab.flow_pane
-        .set_spec(quantick_engine::BarSpec::Time(60_000));
+    tab.flow_pane.set_spec(TIME.of(60_000));
     play_detached(&mut tab, session);
     tab.flow_pane.ingest_backfill(std::slice::from_ref(&first));
     set_position_ms(&mut tab, first.timestamp_ms + 20_000);

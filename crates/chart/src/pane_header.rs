@@ -29,6 +29,8 @@ pub enum PaneIdentity {
 
 /// Width of a layer glyph's slot, in points.
 pub const GLYPH_SLOT_PX: f32 = 20.0;
+/// Width of a sample bubble's slot: the largest sample fits inside it.
+pub const SAMPLE_SLOT_PX: f32 = 24.0;
 /// The gap between neighbouring slots: the clear air bare icons stand in, a 26 px
 /// pitch between glyph slots on every docked capsule, flow and time alike.
 pub const SLOT_GAP_PX: f32 = 6.0;
@@ -40,8 +42,14 @@ const CAPSULE_FRAME_Y_PX: f32 = 4.0;
 pub const CAPSULE_SLOT_HEIGHT_PX: f32 = 20.0;
 /// A floating capsule's height, which the tape's seam plates keep.
 pub const CAPSULE_HEIGHT_PX: f32 = CAPSULE_SLOT_HEIGHT_PX + 2.0 * CAPSULE_FRAME_Y_PX;
-/// The most a capsule holds: a side's bubbles and its L2.
-const CAPSULE_MAX_ITEMS: usize = 2;
+/// The most a capsule holds: a side's bubbles and its L2, and the trail's
+/// footprint.
+const CAPSULE_MAX_ITEMS: usize = 3;
+
+/// The sample's diameter at the smallest scale, in points.
+const SAMPLE_MIN_DIAMETER_PX: f32 = 6.0;
+/// How much diameter the whole scale range adds, in points.
+const SAMPLE_DIAMETER_RANGE_PX: f32 = 16.0;
 
 /// How far a bubbles glyph is dragged for one whole `1x` of scale, in points.
 const SAMPLE_DRAG_PX_PER_X: f32 = 40.0;
@@ -107,6 +115,15 @@ pub enum BubbleSample {
 }
 
 impl BubbleSample {
+    /// What the sample is called: its tooltip and its name in the scene.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Candle => "Bubble size on the trail",
+            Self::Tape => "Bubble size on the tape",
+        }
+    }
+
     /// The bubbles the sample sizes.
     #[must_use]
     pub fn target(self) -> quantick_orderflow::BubbleScaleTarget {
@@ -123,6 +140,7 @@ pub enum HeaderControl {
     /// One segment of the view control.
     Side(LaneSide),
     Layer(LayerToggle),
+    Sample(BubbleSample),
     /// The gear at the line's right end, or a control of the panel it opens.
     Settings(PanelControl),
     /// The tape header's window selector.
@@ -138,6 +156,8 @@ impl HeaderControl {
             Self::Side(LaneSide::Trail) => "side.trail".to_owned(),
             Self::Side(LaneSide::Tape) => "side.tape".to_owned(),
             Self::Layer(toggle) => format!("layer.{}", toggle.layer().id()),
+            Self::Sample(BubbleSample::Candle) => "sample.candle".to_owned(),
+            Self::Sample(BubbleSample::Tape) => "sample.tape".to_owned(),
             Self::Settings(control) => control.id_in_header(),
             Self::TapeWindow => "tape.window".to_owned(),
         }
@@ -446,13 +466,30 @@ pub fn sample_fraction(scale: f32) -> f32 {
     ((scale - MIN_BUBBLE_DISPLAY_SCALE) / range).clamp(0.0, 1.0)
 }
 
+/// A sample's diameter at this scale: it grows with what it controls.
+#[must_use]
+pub fn sample_diameter_px(scale: f32) -> f32 {
+    let range = MAX_BUBBLE_DISPLAY_SCALE - MIN_BUBBLE_DISPLAY_SCALE;
+    SAMPLE_MIN_DIAMETER_PX + (scale - MIN_BUBBLE_DISPLAY_SCALE) / range * SAMPLE_DIAMETER_RANGE_PX
+}
+
+/// The scale a double click on a sample returns to.
+pub const SAMPLE_RESET_SCALE: f32 = DEFAULT_BUBBLE_DISPLAY_SCALE;
+
+/// The scale a sample dragged `up_px` above where it was pressed shows, from
+/// the scale it had then: up grows, and the range holds.
+#[must_use]
+pub fn sample_dragged_scale(pressed_at: f32, up_px: f32) -> f32 {
+    (pressed_at + up_px / SAMPLE_DRAG_PX_PER_X)
+        .clamp(MIN_BUBBLE_DISPLAY_SCALE, MAX_BUBBLE_DISPLAY_SCALE)
+}
+
 /// The scale a bubbles glyph dragged `up_px` above where it was pressed shows,
 /// from the scale it had then: up grows, the range holds, and the drag catches
 /// on `1x`.
 #[must_use]
 pub fn dragged_scale(pressed_at: f32, up_px: f32) -> f32 {
-    let scale = (pressed_at + up_px / SAMPLE_DRAG_PX_PER_X)
-        .clamp(MIN_BUBBLE_DISPLAY_SCALE, MAX_BUBBLE_DISPLAY_SCALE);
+    let scale = sample_dragged_scale(pressed_at, up_px);
     if (scale - DEFAULT_BUBBLE_DISPLAY_SCALE).abs() < SAMPLE_CATCH {
         DEFAULT_BUBBLE_DISPLAY_SCALE
     } else {
@@ -539,17 +576,17 @@ pub struct HeaderFit {
 /// then the gear's end.
 pub const FLOW_CONTROLS_PX: f32 = 2.0 * SEGMENT_BARE_PX + SEGMENT_GAP_PX + GEAR_END_PX;
 
-/// What a band offering this many bare keys adds right of the gear, the first
-/// of them: each other key, as bare as the gear, and the gap before it.
+/// What a band offering this many bare keys adds to the gear's: each other
+/// key, as bare as the gear, and the gap beside it.
 #[must_use]
-pub fn keys_after_gear_px(keys: usize) -> f32 {
+pub fn more_keys_px(keys: usize) -> f32 {
     keys.saturating_sub(1) as f32 * (SEGMENT_GAP_PX + GEAR_KEY_PX)
 }
 
 /// The band's bare controls, this many bare keys at its right end.
 #[must_use]
 pub fn flow_controls_px(keys: usize) -> f32 {
-    FLOW_CONTROLS_PX + keys_after_gear_px(keys)
+    FLOW_CONTROLS_PX + more_keys_px(keys)
 }
 
 impl HeaderControl {
@@ -576,16 +613,6 @@ pub const fn section_layer(section: PanelSection) -> LayerToggle {
 pub fn book_headline(status: &quantick_orderflow::engine::CaptureStatus) -> String {
     let label = status.label();
     label.split(" · ").next().unwrap_or_default().to_owned()
-}
-
-/// The panel section that configures a layer. The strip reads the same book the
-/// depth map draws, so one section configures both.
-#[must_use]
-pub fn layer_section(layer: ChartLayer) -> PanelSection {
-    match layer {
-        ChartLayer::Bubbles | ChartLayer::TapeBubbles => PanelSection::Bubbles,
-        _ => PanelSection::L2,
-    }
 }
 
 /// The widths a flow pane's band has to fit. An absent item is zero.
@@ -653,12 +680,16 @@ pub enum CapsuleSide {
 
 impl CapsuleSide {
     /// The layers this side's capsule switches, left to right: a flow side's
-    /// bubbles then its L2, the same two on both. The pane's layer menu holds
-    /// the rest.
+    /// bubbles then its L2, then the trail's footprint. The pane's layer menu
+    /// holds the rest.
     #[must_use]
     pub fn toggles(self) -> &'static [LayerToggle] {
         match self {
-            Self::Candles => &[LayerToggle::Bubbles, LayerToggle::Heatmap],
+            Self::Candles => &[
+                LayerToggle::Bubbles,
+                LayerToggle::Heatmap,
+                LayerToggle::Footprint,
+            ],
             Self::Tape => &[LayerToggle::TapeBubbles, LayerToggle::TapeHeatmap],
             Self::Time => &[LayerToggle::Footprint],
         }
@@ -680,6 +711,18 @@ impl CapsuleSide {
 pub struct CapsuleItem {
     pub glyph: LayerGlyph,
     pub sample: Option<(BubbleSample, f32)>,
+    /// The sample right of a bubbles glyph.
+    pub dot: Option<SampleDot>,
+}
+
+/// The sample bubble right of a bubbles glyph: a drag sets the size, a double
+/// click returns it to `1x`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SampleDot {
+    At(BubbleSample, f32),
+    /// Its bubbles are switched off by hand: nothing to scale, so it takes no
+    /// hand and no scene entry, and its ink says why.
+    Off,
 }
 
 /// What one chart side's capsule holds this frame: only what a hand can switch.
@@ -707,7 +750,12 @@ impl Capsule {
             }
             if let Some(slot) = slots.next() {
                 let sample = side.sample(toggle).zip(scale);
-                *slot = Some(CapsuleItem { glyph, sample });
+                let dot = match (side.sample(toggle), scale, glyph.on) {
+                    (Some(which), Some(scale), _) => Some(SampleDot::At(which, scale)),
+                    (Some(_), None, false) => Some(SampleDot::Off),
+                    _ => None,
+                };
+                *slot = Some(CapsuleItem { glyph, sample, dot });
             }
         }
         Self { items }
@@ -728,7 +776,11 @@ impl Capsule {
     #[must_use]
     pub fn width_px(&self) -> f32 {
         let count = self.items().count() as f32;
-        count * GLYPH_SLOT_PX + (count - 1.0).max(0.0) * SLOT_GAP_PX + 2.0 * CAPSULE_FRAME_X_PX
+        let dots = self.items().filter(|item| item.dot.is_some()).count() as f32;
+        count * GLYPH_SLOT_PX
+            + (count - 1.0).max(0.0) * SLOT_GAP_PX
+            + dots * (SLOT_GAP_PX + SAMPLE_SLOT_PX)
+            + 2.0 * CAPSULE_FRAME_X_PX
     }
 }
 
