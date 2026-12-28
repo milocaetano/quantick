@@ -1,19 +1,5 @@
-//! The paper-trading sidecar: in-app choices that must survive a restart.
-//!
-//! One value set, one home: the shipped base stays in the config
-//! (`[paper] trades_dir`), environment variables stay the explicit
-//! per-run overrides, and this sidecar records what the user changed
-//! *in-app* — the added-symbols pattern: an in-app edit must survive a
-//! restart without the app rewriting the user's hand-commented
-//! `quantick.toml` (a TOML writer would strip its comments, which is
-//! exactly what the config rules forbid). Today that is the journal
-//! folder picked with the panel's button and the cmd-trading settings.
-//!
-//! Same store discipline as the chart layers: a versioned TOML next to the
-//! config (override with `QUANTICK_PAPER_STATE`), read once at startup,
-//! written when a choice changes, temp-file-and-rename so a crash
-//! mid-write cannot leave half a file behind. Anything unreadable is
-//! ignored entirely.
+//! The paper-trading sidecar ([`quantick_paper::state`]) and the catalog this
+//! build ships.
 
 pub(crate) use quantick_paper::state::*;
 

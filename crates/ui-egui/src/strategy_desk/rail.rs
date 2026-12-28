@@ -3,15 +3,15 @@
 use eframe::egui;
 use egui::RichText;
 use egui_phosphor::regular as icons;
-use quantick_session::strategy_desk::DeskSent as Sent;
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::lock_inputs_form::{GEAR_HOVER, HEADING, LockRow};
 use quantick_ui_model::strategy_desk::{ActionDraft, Group, Header, Ink, Line, Page};
 use quantick_ui_model::strategy_desk::{StrategyWindow, Toggle, note, verb};
 
 use crate::theme;
 
-/// The groups the tab paints this frame.
-pub(crate) struct Rail(pub(super) Vec<Group>);
+/// The groups the tab paints this frame, then the lock scripts with inputs.
+pub(crate) struct Rail(pub(super) Vec<Group>, pub(super) Vec<LockRow>);
 
 impl Rail {
     pub(crate) fn show(&self, ui: &mut egui::Ui) {
@@ -22,8 +22,25 @@ impl Rail {
                 group.lines.iter().for_each(|line| row(ui, line));
                 ui.separator();
             }
+            if !self.1.is_empty() {
+                ui.label(word(ui, (HEADING, Ink::Muted)));
+            }
+            self.1.iter().for_each(|lock| lock_row(ui, lock));
         });
     }
+}
+
+fn lock_row(ui: &mut egui::Ui, lock: &LockRow) {
+    ui.horizontal(|ui| {
+        ui.add_space(INDENT);
+        ui.label(RichText::new(&lock.title).strong())
+            .on_hover_text(&lock.script);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let gear = ui.small_button(icons::GEAR).on_hover_text(GEAR_HOVER);
+            send_on(&gear, &lock.script);
+            ui.label(word(ui, (lock.state, Ink::Muted)));
+        });
+    });
 }
 
 fn header(ui: &mut egui::Ui, header: &Header) {
@@ -99,8 +116,9 @@ fn toggle(ui: &mut egui::Ui, toggle: Toggle, hover: &str) -> egui::Response {
     ui.small_button(glyph).on_hover_text(hover)
 }
 
-/// Keep `sent` for the next frame's settle when `response` was clicked.
-fn send_on(response: &egui::Response, sent: &Sent) {
+/// Keep `sent` for the next frame's settle when `response` was clicked: a
+/// desk's command, or the lock script whose inputs to open.
+fn send_on<T: Clone + Send + Sync + 'static>(response: &egui::Response, sent: &T) {
     if response.clicked() {
         response
             .ctx
@@ -109,11 +127,11 @@ fn send_on(response: &egui::Response, sent: &Sent) {
     }
 }
 
-/// The command a click kept last frame, taken.
-pub(super) fn take(ctx: &egui::Context) -> Option<Sent> {
+/// What a click kept last frame, taken.
+pub(super) fn take<T: Clone + Send + Sync + 'static>(ctx: &egui::Context) -> Option<T> {
     ctx.data_mut(|data| {
-        let sent = data.get_temp::<Sent>(key());
-        data.remove::<Sent>(key());
+        let sent = data.get_temp::<T>(key());
+        data.remove::<T>(key());
         sent
     })
 }

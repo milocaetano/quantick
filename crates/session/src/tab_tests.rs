@@ -633,3 +633,20 @@ fn one_tape_feeds_both_panes_and_each_cuts_it_its_own_way() {
         "a pane off the drain path would silently fall behind the market"
     );
 }
+
+/// A press on a chart does not always move the focus to it.
+#[test]
+fn the_strip_stands_on_the_chart_that_sent_the_order_while_it_is_drawn() {
+    use PaneSide::{Flow, Time};
+    let mut tab = tab_with_context_panes(1);
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    for (sender, focus) in [(Time(0), Flow), (Flow, Time(0))] {
+        tab.focus = focus;
+        let (now, id) = (std::time::Instant::now(), tab.pane(sender).id);
+        tab.paper.settle_lock_words(now, 0, Some(id));
+        tab.paper.say_on_strip("too far", now);
+        assert_eq!((tab.strip_side(), tab.focused_side()), (sender, focus));
+    }
+    tab.set_layout(CanvasLayout::Time);
+    assert_eq!(tab.strip_side(), Time(0), "the sender is not drawn");
+}

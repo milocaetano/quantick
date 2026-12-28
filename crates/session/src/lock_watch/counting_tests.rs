@@ -1174,14 +1174,14 @@ fn a_refused_press_answers_why_and_is_said_on_the_strip_or_from_a_hidden_chart_a
     desk.count("Far", json!(["refuse", "too far"]));
     for shown in [true, false] {
         let mut paper = desk.chart(SessionSource::Live);
-        paper.settle_lock_words(Instant::now(), desk.now_ms, shown);
+        paper.settle_lock_words(Instant::now(), desk.now_ms, shown.then_some(0));
         let _ = paper.take_toast();
         let answer = paper.execute(TradeCommand::Market { side: Side::Buy });
         let Some(TradeRefusal::Locked(why)) = answer.refusal else {
             panic!("{answer:?}");
         };
         assert_eq!(why.sentence, "Far: too far");
-        paper.settle_lock_words(Instant::now(), desk.now_ms, shown);
+        paper.settle_lock_words(Instant::now(), desk.now_ms, shown.then_some(0));
         let strip = paper.lock_notices().message();
         let strip = strip.map(|said| said.message.text.as_str());
         assert_eq!(strip, shown.then_some("Far: too far"));
@@ -1205,7 +1205,7 @@ fn asking_that(says: &str, sentence: &str, id: &str) -> Value {
 
 /// Settle the strip of `paper`, `after` seconds from `from`; the question on it.
 fn settled(paper: &mut TabPaper, from: Instant, after: u64) -> Option<(String, String)> {
-    paper.settle_lock_words(from + Duration::from_secs(after), 0, true);
+    paper.settle_lock_words(from + Duration::from_secs(after), 0, Some(0));
     let (asks, _) = paper.lock_notices().question()?;
     Some((asks.by.clone(), asks.id.clone()))
 }

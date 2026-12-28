@@ -20,7 +20,7 @@
 //! spelling alongside the real `QUANTICK_DRAWINGS_MANAGER`. Declaration
 //! parity detects that mismatch; it does not establish runtime availability.
 //!
-//! At startup the composition root (`crate::launch::persistence_refusal`)
+//! At startup the composition root (`WritesRefused::of`, in `quantick-workspace`)
 //! logs every name this build does not register, except the documented
 //! [`NOT_HOOKS`] entries — a harness hook set against a build without its
 //! feature included — and runs that session writing no store (decision DS7).
@@ -170,8 +170,8 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
 /// The control plane's launch scenarios.
 #[cfg(any(feature = "harness", test))]
 const CONTROL_OWNERS: &[(&str, &[HookSpec])] = &[(
-    "crates/ui-egui/src/app/control_host/seat.rs",
-    crate::app::control_host::HOOKS,
+    "crates/shell-runtime/src/control_hosting/launch.rs",
+    quantick_shell_runtime::control_hosting::launch::HOOKS,
 )];
 
 /// The drawing rail and the drawing chrome's demos.

@@ -1,6 +1,6 @@
 //! Native viewport adapters over one retained workspace and headless membership.
 use super::menu_bar::{MenuCommand, apply_menu_command_on};
-use super::{ArrangementHost, QuantickApp, title_bar::TitleBarState};
+use super::{ArrangementHost, GatewayPort as _, QuantickApp, title_bar::TitleBarState};
 use eframe::egui;
 use quantick_session::{close_queue::*, workspace_menu::WorkspaceCommand};
 use quantick_workspace::arrangement::{
@@ -158,7 +158,7 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
         paint(app, ui, WindowId::ROOT, now);
         let (widgets, reads) = (&mut app.surfaces.widgets, (&app.config, app.runtime.tz));
         for id in crate::widget_surfaces::draw(ctx, widgets, &mut app.runtime.tabs, reads) {
-            super::control_host::close_widget(app, id);
+            quantick_shell_runtime::hand_calls::close_widget(app.as_window(), id);
         }
     }
     let windows: Vec<_> = app

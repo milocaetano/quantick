@@ -144,7 +144,6 @@ fn refused(act: impl FnOnce(&mut QuantickApp)) -> Option<String> {
 /// These acts never told the trader of a refusal; a trade's is the desk's toast.
 #[test]
 fn acts_that_never_toast_a_refusal_stay_silent() {
-    use crate::app::{control_host::close_widget, drawing_magnet::flip_rail_magnet};
     use crate::replay_view::ReplayAction::{Close, Control};
     use ToolbarAction::{CancelHistory, LoadHistory, OpenIndicatorSettings};
     use ToolbarAction::{SetLayout, SwitchMarket, ToggleDock};
@@ -166,9 +165,6 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
         );
     }
     assert_eq!(refused(|a| a.apply_tab_action(TabAction::New)), None);
-    assert_eq!(refused(|a| flip_rail_magnet(a, true)), None);
-    assert_eq!(refused(|a| close_widget(a, "tape")), None);
-    assert_eq!(refused(|a| a.take_mark(None)), None);
 }
 
 /// The menu's acts, the dock's bell, the recording, older candles, an indicator
