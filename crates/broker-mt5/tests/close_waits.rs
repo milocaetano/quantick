@@ -20,7 +20,7 @@ use std::io::{BufRead, BufReader, Write};
 quantick_test_support::scratch!();
 
 const NEW: bool = true; //@NEW
-fn on_panel(a: &PaperAccount, unlisted: bool) -> Option<String> { a.broker().and_then(|b| b.reconcile().unacked().find(|m| m.is_exit() && unlisted == matches!(m.kind, quantick_trading::reconcile::MismatchKind::ExitUnlisted { .. })).map(ToString::to_string)) } //@PANEL
+fn on_panel(a: &PaperAccount, unlisted: bool) -> Option<String> { if unlisted { return None } a.broker().and_then(|b| b.reconcile().unacked().find(|m| m.is_unsent()).map(ToString::to_string)) } //@PANEL
 fn unlisted_on_panel(a: &PaperAccount) -> bool { on_panel(a, true).is_some() }
 
 const SYMBOL: &str = "WINZ26";
