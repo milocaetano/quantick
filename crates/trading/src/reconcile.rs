@@ -222,7 +222,7 @@ pub struct ReconcileReport {
 }
 
 impl ReconcileReport {
-    /// What blocks entries until acked; own exposure elsewhere is reported only.
+    /// What waits to be acked, and blocks entries unless it [is unsent](Mismatch::is_unsent); own exposure elsewhere is reported only.
     pub fn unacked(&self) -> impl Iterator<Item = &Mismatch> {
         let blocks = |m: &&Mismatch| !matches!(m.kind, MismatchKind::ExposureElsewhere(_));
         (self.mismatches.iter().filter(blocks)).filter(|m| !self.acked.contains(m))
