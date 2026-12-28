@@ -176,7 +176,7 @@ fn a_value_never_changed_follows_the_default_and_a_first_key_keeps_the_rest() {
         vec![number("most", "Most", 9, 100), number("few", "Few", 3, 100)],
         &[],
     );
-    let kept = |saved: &SavedLock, was| {
+    let kept = |saved: &SavedLock, was: Option<&LockDeclaration>| {
         let (kept, dropped) = LockInputs::bind(saved, was, &new);
         (kept.common, dropped.len())
     };
