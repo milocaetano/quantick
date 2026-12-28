@@ -48,7 +48,7 @@ fn rail_pause_sends_the_desk_command() {
     }
     assert_eq!(states(&mut app), [DeskState::Watching, DeskState::Watching]);
 
-    let few = r#"lock("Few", {}, () => null); input.int("Most", 1, { unit: "lots" });"#;
+    let few = r#"lock("Few", {}, () => {}); input.float("R", 0.3, {min: 0, max: 1, step: 0.1});"#;
     (app.runtime.watched_locks.watch("few.js", few, false)).expect("a lock");
     app.surfaces.dock.open_tab(crate::dock::DockTab::Strategies);
     let mut h = app_harness(app, TEST_WINDOW);
@@ -67,7 +67,7 @@ fn rail_pause_sends_the_desk_command() {
     let gears = painted_at(h.output(), egui_phosphor::regular::GEAR);
     click_at(&mut h, gears[0]); // The order-flow band paints its own after the dock.
     h.run_steps(2);
-    assert!(painted_text_center(h.output(), "lots").is_some());
+    assert!((h.state_mut().runtime.lock_inputs.as_ref()).is_some_and(|form| !form.dirty()));
 }
 
 /// The painted popup follows the real frame's speaker and TabRuntime routes.

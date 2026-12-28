@@ -208,6 +208,21 @@ fn an_open_form_follows_its_lock_and_keeps_the_draft_it_still_takes() {
     assert!(form.refresh(&locks));
     assert_eq!((form.dirty(), shown(&form, 0)), (false, InputValue::Int(1)));
     assert!(form.assets().is_empty());
+
+    // An input the chosen asset may no longer have a value of its own for.
+    let by_asset = |most: bool| {
+        let input = |key: &str, own: bool| json!({ "type": "int", "key": key, "title": key, "default": "1", "perAsset": own });
+        json!([input("most", most), input("few", true)]).to_string()
+    };
+    (locks.watch("a.js", &by_asset(true), false)).expect("a lock");
+    assert!(form.refresh(&locks));
+    form.choose(Some("WIN".to_owned()));
+    form.edit(0, InputValue::Int(2));
+    form.edit(1, InputValue::Int(2));
+    (locks.watch("a.js", &by_asset(false), false)).expect("a lock");
+    assert!(form.refresh(&locks));
+    let two = json!({ "type": "int", "value": 2 });
+    assert_eq!(sent(&form)["values"], json!({ "few": two }));
     locks.stop("a.js", false).expect("saves");
     assert!(!form.refresh(&locks));
 }

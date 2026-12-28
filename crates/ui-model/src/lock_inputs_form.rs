@@ -109,11 +109,17 @@ impl LockInputsForm {
         };
         if self.declaration != lock.declaration {
             self.declaration = lock.declaration.clone();
-            let specs = &self.declaration.inputs;
-            self.draft.retain(|name, value| {
-                let spec = specs.iter().find(|spec| spec.name() == name);
-                spec.is_some_and(|spec| value.as_ref().is_none_or(|value| spec.allows(value)))
+            let mut draft = std::mem::take(&mut self.draft);
+            draft.retain(|name, value| {
+                let mut specs = self.declaration.inputs.iter().enumerate();
+                specs
+                    .find(|(_, spec)| spec.name() == name)
+                    .is_some_and(|(at, spec)| {
+                        let fits = value.as_ref().is_none_or(|value| spec.allows(value));
+                        fits && self.editable(at)
+                    })
             });
+            self.draft = draft;
         }
         self.read(locks, lock);
         true
