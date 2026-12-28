@@ -11,7 +11,7 @@ use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::json;
-use support::{LOGIN, MAGIC, Snapshot, dec, notices, order, position, reply, venue};
+use support::{LOGIN, MAGIC, Snapshot, deal, dec, notices, order, position, reply, venue};
 
 struct Desk {
     venue: Mt5Venue,
@@ -105,6 +105,12 @@ impl Desk {
         said.iter().filter(|said| *said == what).count()
     }
 
+    fn lines(&self) -> Vec<String> {
+        let report = self.venue.reconcile();
+        let unsent = report.unacked().filter(|m| m.is_unsent());
+        unsent.map(ToString::to_string).collect()
+    }
+
     /// The Trading panel shows it, to be acknowledged.
     fn shown(&self) -> bool {
         self.venue.reconcile().unacked().any(|m| m.is_unsent())
@@ -132,7 +138,7 @@ impl Desk {
 #[test]
 fn a_refused_close_stands_in_the_panel_and_is_not_sent_again() {
     for (cancels, again) in [(true, true), (true, false), (false, true), (false, false)] {
-        let mut desk = Desk::new(false);
+        let mut desk = Desk::new(cancels);
         let press = |desk: &mut Desk| {
             if cancels {
                 return desk.flatten(false);
@@ -210,7 +216,7 @@ fn a_press_that_sends_nothing_does_not_clear_the_line() {
         let report = desk.venue.reconcile();
         let line = report.unacked().find(|m| m.is_unsent());
         let line = line.expect("still there").to_string();
-        assert!(line.contains("may have no stop now"), "{line}");
+        assert_eq!(line.contains("may have no stop now"), stop, "{line}");
         desk.finds_nothing = false;
         desk.read(&long(2));
         desk.flatten(by_hand);
@@ -221,9 +227,13 @@ fn a_press_that_sends_nothing_does_not_clear_the_line() {
 /// He presses Close after a refused flatten: the stop it took off is still gone.
 #[test]
 fn a_close_refused_after_a_refused_flatten_still_says_that_the_stop_may_be_gone() {
-    let mut desk = Desk::new(false);
+    let mut desk = Desk::new(true);
     desk.finds_nothing = true;
     desk.flatten(true);
+    for _ in 0..3 {
+        desk.read(&long(2));
+    }
+    assert!(desk.shown());
     let events = desk.venue.close(CloseAmount::All);
     desk.said.extend(events);
     assert!(!desk.shown());
@@ -233,16 +243,16 @@ fn a_close_refused_after_a_refused_flatten_still_says_that_the_stop_may_be_gone(
     assert!(line.contains("may have no stop now"), "{line}");
 }
 
-/// A Close refused on one symbol, a flatten on the next: the first line does not
-/// take over that orders were cancelled.
+/// One line per symbol: a refusal on the next one neither takes the first line's
+/// place nor its words.
 #[test]
-fn a_flatten_on_another_symbol_does_not_change_the_line() {
-    let mut desk = Desk::new(false);
+fn each_symbol_keeps_its_own_line() {
+    let mut desk = Desk::new(true);
     desk.finds_nothing = true;
-    let events = desk.venue.close(CloseAmount::All);
-    desk.said.extend(events);
-    desk.answer();
-    desk.finds_nothing = false;
+    desk.flatten(true);
+    for _ in 0..3 {
+        desk.read(&long(2));
+    }
     let events = desk.venue.set_symbol("WDOF27");
     desk.said.extend(events);
     desk.answer();
@@ -251,10 +261,63 @@ fn a_flatten_on_another_symbol_does_not_change_the_line() {
     desk.read(&other);
     desk.flatten(true);
     assert_eq!(desk.closed(), [(77, "2"), (88, "2")]);
-    let report = desk.venue.reconcile();
-    let line = report.unacked().find(|m| m.is_unsent());
-    let line = line.expect("still there").to_string();
-    assert!(!line.contains("may have no stop now"), "{line}");
+    let lines = desk.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let stopless = lines.iter().filter(|line| line.contains("no stop now"));
+    assert_eq!(stopless.count(), 1, "{lines:?}");
+    desk.finds_nothing = false;
+    desk.flatten(true);
+    let lines = desk.lines();
+    assert!(
+        lines.len() == 1 && lines[0].contains("no stop now"),
+        "{lines:?}"
+    );
+}
+
+/// Refused only after the app gave up on the answer, or never received.
+#[test]
+fn a_refusal_that_comes_late_stands_too() {
+    for (late, unknown) in [(true, false), (true, true), (false, true)] {
+        let mut desk = Desk::new(false);
+        let events = desk.venue.flatten();
+        desk.said.extend(events);
+        let sent = desk.bridge.take_sent();
+        let id = sent.iter().find(|line| line["type"] == "close").unwrap()["id"].clone();
+        if late {
+            for _ in 0..5 {
+                desk.now += 2_000;
+                let events = desk.venue.tick(desk.now);
+                desk.said.extend(events);
+            }
+        }
+        assert!(desk.lines().is_empty());
+        let mut answer = json!({
+            "type": "reply", "id": id, "retcode": null,
+            "error": "expired: not executed", "cached": false,
+        });
+        if unknown {
+            answer["unknown"] = json!(true);
+        }
+        desk.bridge.push(&answer);
+        desk.poll();
+        assert_eq!(desk.lines().len(), 1, "late {late}, unknown {unknown}");
+    }
+}
+
+/// His stop filled first: refused, and pressed again with nothing open.
+#[test]
+fn a_press_with_proof_that_nothing_is_open_clears_the_line() {
+    let mut desk = Desk::new(false);
+    desk.finds_nothing = true;
+    desk.flatten(true);
+    assert!(desk.shown());
+    let sold = deal(910, 910, 77, "sell", "out", "client", 2, 124_000);
+    desk.read(&Snapshot::new().deal(sold));
+    desk.read(&Snapshot::new());
+    assert!(desk.venue.position_proven() && desk.shown());
+    let events = desk.venue.close(CloseAmount::All);
+    assert!(matches!(events[..], [VenueEvent::Rejected(_)]));
+    assert!(!desk.shown());
 }
 
 /// Accepted, and dropped by the broker: the line says so, and that the stop a

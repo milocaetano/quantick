@@ -146,11 +146,11 @@ impl TradingVenue for Mt5Venue {
     }
 
     fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
-        self.write(|core| core.press(false, |core| core.close(amount)))
+        self.write(|core| core.press(|core| core.close(amount)))
     }
 
     fn flatten(&mut self) -> Vec<VenueEvent> {
-        self.write(|core| core.press(true, BrokerCore::flatten))
+        self.write(|core| core.press(BrokerCore::flatten))
     }
 
     fn halt(&mut self) -> Vec<VenueEvent> {
@@ -268,7 +268,7 @@ impl BrokerVenue for Mt5Venue {
     }
 
     fn flatten_by_hand(&mut self, hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent> {
-        self.write(|core| core.press(true, |core| core.flatten_by_hand(hand, beside)))
+        self.write(|core| core.press(|core| core.flatten_by_hand(hand, beside)))
     }
 
     fn close_by_hand(
@@ -278,11 +278,7 @@ impl BrokerVenue for Mt5Venue {
         beside: &[String],
         warning: &'static str,
     ) -> Vec<VenueEvent> {
-        self.write(|core| {
-            core.press(false, |core| {
-                core.close_by_hand(hand, amount, beside, warning)
-            })
-        })
+        self.write(|core| core.press(|core| core.close_by_hand(hand, amount, beside, warning)))
     }
 
     fn reverse_by_hand(

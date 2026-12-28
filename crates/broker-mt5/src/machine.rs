@@ -274,10 +274,10 @@ pub struct BrokerCore {
     close_tickets: BTreeSet<u64>,
     /// An exit not finished yet ([`exit`]).
     exit: Option<exit::WaitingExit>,
-    /// An exit that was refused or not sent, and not acknowledged ([`unsent`]).
-    unsent: Option<Mismatch>,
-    /// The last exit pressed was a flatten.
-    flattens: bool,
+    /// The exits refused or not sent, and not acknowledged ([`unsent`]).
+    unsent: BTreeMap<unsent::ExitKey, String>,
+    /// Where a flatten cancelled orders, until nothing is open there.
+    stopless: BTreeSet<unsent::ExitKey>,
     loose: exit::Loose,
     /// Closes sent and not settled, by request ([`unclear`]).
     closes: BTreeMap<u64, unclear::SentClose>,
@@ -469,8 +469,8 @@ impl BrokerCore {
             closing: BTreeMap::new(),
             close_tickets: BTreeSet::new(),
             exit: None,
-            unsent: None,
-            flattens: false,
+            unsent: BTreeMap::new(),
+            stopless: BTreeSet::new(),
             loose: exit::Loose::default(),
             closes: BTreeMap::new(),
             nameless: false,
@@ -738,6 +738,9 @@ impl BrokerCore {
     /// Ask the broker to remove an own order now, or as soon as it has a
     /// ticket to remove it by.
     fn cancel_working(&mut self, id: OrderId, reason: CancelReason) {
+        if reason == CancelReason::Flatten {
+            self.stops_go();
+        }
         match self.ids.ticket(id) {
             Some(ticket) => self.queue(
                 Pending::Cancel { id, reason },
@@ -1235,7 +1238,7 @@ impl BrokerCore {
     pub fn reconcile_report(&self) -> ReconcileReport {
         let doubted = self.in_doubt().chain(&self.recon.unreconciled);
         ReconcileReport {
-            mismatches: doubted.chain(&self.unsent).cloned().collect(),
+            mismatches: doubted.cloned().chain(self.unsent_exits()).collect(),
             acked: self.recon.acked.clone(),
             account_unread: self.account_unread(),
             paused: self.recon.paused,
@@ -1259,7 +1262,7 @@ impl BrokerCore {
             self.recon.proof.accept(self.shown_net());
         }
         if fresh.iter().any(Mismatch::is_unsent) {
-            self.unsent = None;
+            self.unsent.clear();
             self.recon.revision += 1;
         }
         self.recon.acked.extend(fresh);

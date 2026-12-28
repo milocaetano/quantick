@@ -353,13 +353,7 @@ impl BrokerCore {
                 }
                 events.push(VenueEvent::Rejected(refusal));
             }
-            Pending::Close { of, .. } => {
-                if !unsure {
-                    self.keep_unsent(of, refusal.to_string(), self.flattens);
-                }
-                events.push(VenueEvent::Rejected(refusal));
-            }
-            Pending::Cancel { .. } => {
+            Pending::Cancel { .. } | Pending::Close { .. } => {
                 events.push(VenueEvent::Rejected(refusal));
             }
         }
@@ -500,6 +494,7 @@ impl BrokerCore {
             self.reconcile(state);
         }
         self.has_state = true;
+        self.note_flat();
         events
     }
 
@@ -897,7 +892,7 @@ impl BrokerCore {
                     )),
                     request: Some(VenueRequest::Close),
                 };
-                self.keep_unsent(self.view_key(), ended.to_string(), self.flattens);
+                self.keep_unsent(self.view_key(), ended.to_string());
                 events.push(VenueEvent::Rejected(ended));
                 continue;
             }
