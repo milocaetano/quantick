@@ -108,6 +108,7 @@ impl BrokerCore {
             told: false,
         };
         self.closes.insert(self.next_request, sent);
+        self.exit_carried();
     }
 
     /// The closes of this asset and account that may fill unseen.

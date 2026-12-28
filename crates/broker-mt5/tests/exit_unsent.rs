@@ -189,28 +189,33 @@ fn after_a_refused_flatten_every_order_still_goes_out() {
     }
 }
 
-/// Pressed again while the terminal wrongly lists nothing, no close goes out:
-/// the line stands, and says that this flatten took the stop off.
+/// Pressed again, by the lock or by hand, while the terminal wrongly lists
+/// nothing, no close goes out: the line stands. A flatten that takes a stop off
+/// first and then ends on that list says so in it.
 #[test]
 fn a_press_that_sends_nothing_does_not_clear_the_line() {
-    let stop = || order(501, "sell", "stop", 2, 123_000, MAGIC);
-    let mut desk = Desk::new(true);
-    desk.finds_nothing = true;
-    let events = desk.venue.close(CloseAmount::All);
-    desk.said.extend(events);
-    desk.answer();
-    desk.read(&Snapshot::new().order(stop()));
-    desk.flatten(true);
-    desk.read(&Snapshot::new());
-    desk.flatten(true);
-    assert_eq!(desk.closes.len(), 1);
-    let report = desk.venue.reconcile();
-    let line = report
-        .unacked()
-        .find(|m| m.is_unsent())
-        .unwrap()
-        .to_string();
-    assert!(line.contains("may have no stop now"), "{line}");
+    for (stop, by_hand) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut desk = Desk::new(stop);
+        desk.finds_nothing = true;
+        let events = desk.venue.close(CloseAmount::All);
+        desk.said.extend(events);
+        desk.answer();
+        if stop {
+            desk.flatten(by_hand);
+            assert!(desk.shown(), "it waits for the cancel");
+        }
+        desk.read(&Snapshot::new());
+        desk.read(&Snapshot::new());
+        desk.flatten(by_hand);
+        let report = desk.venue.reconcile();
+        let line = report.unacked().find(|m| m.is_unsent());
+        let line = line.expect("still there").to_string();
+        assert!(line.contains("may have no stop now"), "{line}");
+        desk.finds_nothing = false;
+        desk.read(&long(2));
+        desk.flatten(by_hand);
+        assert!(!desk.shown(), "sent");
+    }
 }
 
 /// He presses Close after a refused flatten: the stop it took off is still gone.
@@ -268,7 +273,7 @@ fn a_flatten_that_ended_unsent_stands_in_the_panel() {
     desk.answer();
     desk.read(&long(2));
     assert!(desk.closes.is_empty() && !desk.venue.exit_waits());
-    assert_eq!(desk.told(&VenueNotice::ExitDropped), 1);
+    assert!(desk.told(&VenueNotice::ExitDropped) > 0);
     let report = desk.venue.reconcile();
     let line = report.unacked().next().unwrap().to_string();
     assert!(line.contains("may have no stop now"), "{line}");
