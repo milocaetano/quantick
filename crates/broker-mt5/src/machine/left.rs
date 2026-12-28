@@ -9,7 +9,7 @@ use quantick_trading::Position;
 use quantick_trading::broker::{Fact, SymbolReadout};
 use rust_decimal::Decimal;
 
-use super::{BrokerCore, OwnElsewhere, Pending, exit::Closing, net_of};
+use super::{BrokerCore, OwnElsewhere, Pending, exit::Closing, net_of, proof::Proof};
 
 /// A login, its server and a symbol.
 pub(super) type AssetKey = (u64, String, String);
@@ -24,6 +24,7 @@ pub(super) struct LeftView {
     position: Option<Position>,
     ticket: Option<u64>,
     booked: Decimal,
+    proof: Proof,
     made: Option<Position>,
     pub(super) closing: BTreeMap<u64, Closing>,
     pub(super) close_tickets: BTreeSet<u64>,
@@ -61,6 +62,7 @@ impl BrokerCore {
             position: self.book.position().cloned(),
             ticket: self.position_ticket,
             booked: self.recon.booked,
+            proof: self.recon.proof.clone(),
             made: self.recon.made.clone(),
             closing: self.closing.clone(),
             close_tickets: self.close_tickets.clone(),
@@ -194,6 +196,7 @@ impl BrokerCore {
         self.book.set_position(view.position);
         self.position_ticket = view.ticket;
         self.recon.booked = view.booked;
+        self.recon.proof = view.proof;
         self.recon.made = view.made;
         self.closing.extend(view.closing);
         self.close_tickets.extend(view.close_tickets);

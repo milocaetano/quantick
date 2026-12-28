@@ -21,6 +21,7 @@ mod doubt;
 mod exit;
 mod kill;
 mod left;
+mod proof;
 mod reread;
 mod unclear;
 
@@ -301,6 +302,9 @@ pub struct BrokerCore {
 struct Reconciling {
     /// The own net position from the deals alone, set from the first state.
     booked: Decimal,
+    /// The same without what the trader acknowledged: whether deals explain
+    /// the position listed.
+    proof: proof::Proof,
     /// That position with the entry price the deals gave it: what a closing
     /// deal is priced from, whatever the snapshot shows by then.
     made: Option<Position>,
@@ -909,6 +913,7 @@ impl BrokerCore {
         self.recon.acked.clear();
         self.recon.held.clear();
         self.recon.made = None;
+        self.recon.proof = proof::Proof::default();
     }
 
     /// The time, handed in by a caller that owns a clock, once a frame or so.
@@ -1066,6 +1071,17 @@ impl BrokerCore {
     #[must_use]
     pub fn position_unknown(&self) -> bool {
         self.position_ticket.is_some() && self.book.position().is_none()
+    }
+
+    /// See [`quantick_trading::BrokerVenue::position_proven`].
+    #[must_use]
+    pub fn position_proven(&self) -> bool {
+        self.is_read()
+            && self.deals.baselined
+            && !self.deals.unbased
+            && !self.torn
+            && !self.position_unknown()
+            && self.recon.proof.holds(self.shown_net())
     }
 
     fn may_be_open(&self) -> bool {
@@ -1231,6 +1247,10 @@ impl BrokerCore {
             self.recon.made = self.book.position().cloned();
         }
         self.recon.booked += deltas.sum::<Decimal>();
+        if self.book.position().is_some() {
+            // Of a position listed, never of one gone: that is no fill.
+            self.recon.proof.start(self.shown_net());
+        }
         self.recon.acked.extend(fresh);
         Ok(())
     }

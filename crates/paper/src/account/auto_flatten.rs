@@ -190,7 +190,9 @@ impl PaperAccount {
             && broker.closes_in_flight() == 0;
         let wait_ms = RESULT_WAIT_MS * if quiet { 2 } else { 1 };
         let (reads, open) = (broker.state_reads(), broker.position().is_some());
-        let read_since = quiet && close.quiet_at.is_some_and(|at| at != reads);
+        // Listed as gone with no fill that closed it: not confirmed.
+        let known = open || broker.position_proven();
+        let read_since = quiet && known && close.quiet_at.is_some_and(|at| at != reads);
         close.quiet_at = if quiet {
             close.quiet_at.or(Some(reads))
         } else {
@@ -299,8 +301,11 @@ impl PaperAccount {
         let held = route.is_broker() && self.may_be_open();
         // Asked first: it is what notes that the link is down.
         let unread = route.is_broker() && self.unread(false);
-        // Orders alone, before a new log-in is read, may hide a position.
-        let unseen = route.is_broker() && !held && !self.broker().is_some_and(BrokerVenue::is_read);
+        // Orders alone may hide a position: its stop is not to be cancelled
+        // with nothing closed.
+        let unseen = route.is_broker()
+            && !held
+            && !(self.broker()).is_some_and(|broker| broker.is_read() && broker.position_proven());
         let waits = unread || unseen || self.cannot_write();
         if let Some(sentence) = lock.check_flatten(at) {
             tracing::warn!(

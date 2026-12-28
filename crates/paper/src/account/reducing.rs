@@ -20,14 +20,17 @@
 //!   that difference, and by two orders that fill before a cancel arrives.
 //!
 //! What the lock only warns of is only said. Nothing is ever cancelled while the
-//! position it reduces is open. At a broker all of it waits for a second read
-//! that shows the same with no fill in between, and nothing happens while the
-//! position or an order there is in doubt, nor in the first reads after that: a
-//! terminal just logged in may list its orders before its position, and the
-//! venue needs two reads to say that its lists disagree. Not known here, and so
-//! left alone: orders resting since before a restart, or since the broker served
-//! another chart, and one whose answer was lost and that the broker showed later.
-//! An exit placed beside one of them is asked about, as beside an entry.
+//! position it reduces is open. A broker that lists none may be wrong: until
+//! fills show that it closed ([`quantick_trading::BrokerVenue::position_proven`])
+//! the order stays, and after a few reads that is said. At a broker all of it
+//! waits for a second read that shows the same with no fill in between, and
+//! nothing happens while the position or an order there is in doubt, nor in the
+//! first reads after that: a terminal just logged in may list its orders before
+//! its position, and the venue needs two reads to say that its lists disagree.
+//! Not known here, and so left alone: orders resting since before a restart, or
+//! since the broker served another chart, and one whose answer was lost and
+//! that the broker showed later. An exit placed beside one of them is asked
+//! about, as beside an entry.
 
 use std::collections::BTreeMap;
 
@@ -43,6 +46,8 @@ use crate::trading_lock::{Answer, LockHandle, Reason};
 
 /// How many reads after a doubt at a broker nothing is done in.
 const READS_AFTER_DOUBT: u64 = 3;
+/// How many reads a fill may come after the list that lacks its position.
+const READS_FOR_FILL: u64 = 3;
 
 /// What an order would do, filled whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -106,6 +111,9 @@ pub(super) struct Reducing {
     filled: bool,
     /// The broker's state count while its position was last in doubt.
     doubt: Option<u64>,
+    /// The count when its position was first gone with no fill to show for it,
+    /// and whether that was said.
+    unproven: Option<(u64, bool)>,
     done: Vec<Done>,
     /// What to say at the next look.
     news: Vec<String>,
@@ -232,9 +240,11 @@ impl PaperAccount {
 
     /// Whether `watched` may only reduce on the simulator now.
     fn held(&self, watched: &Watched) -> bool {
-        let on = self.locks_beside().is_some()
-            || (self.trading_lock()).is_some_and(LockHandle::should_be_on);
-        on && (!watched.let_go() || self.standing_word().is_err())
+        self.locks_on() && (!watched.let_go() || self.standing_word().is_err())
+    }
+
+    fn locks_on(&self) -> bool {
+        self.locks_beside().is_some() || (self.trading_lock()).is_some_and(LockHandle::should_be_on)
     }
 
     /// How much working `order` would open the other way, when it went because
@@ -250,7 +260,7 @@ impl PaperAccount {
         match self.filled_whole(order) {
             Filled::Reduces => None,
             Filled::Turns(opens) => Some(opens),
-            Filled::Opens => Some(order.quantity),
+            Filled::Opens => self.position_proven().then_some(order.quantity),
         }
     }
 
@@ -260,6 +270,7 @@ impl PaperAccount {
         let mut said = std::mem::take(&mut self.venue.reducing_mut().news);
         said.extend(self.opened());
         self.forget_gone();
+        said.extend(self.say_unproven());
         if !self.venue.reducing().orders.is_empty() {
             let (reads, certain) = (self.reads(), self.position_certain());
             let reducing = self.venue.reducing_mut();
@@ -275,6 +286,36 @@ impl PaperAccount {
             let word = self.route_kind().word();
             self.set_toast(format!("{word}: {}", said.join(". ")));
         }
+    }
+
+    /// That exits rest beside a position the broker no longer lists, with no fill
+    /// that closed it: once, until it is listed again or a fill explains it.
+    fn say_unproven(&mut self) -> Option<String> {
+        let left: Vec<String> = if self.position_proven() || !self.locks_on() {
+            Vec::new()
+        } else {
+            let orders = self.venue().working_orders().iter();
+            (orders.filter(|order| self.rests_as_exit(order.id)))
+                .filter(|order| self.filled_whole(order) == Filled::Opens)
+                .map(|order| self.order_words(order))
+                .collect()
+        };
+        // Nothing is read while the link or the account is away.
+        let reads = self.reads().filter(|_| !self.cannot_write());
+        let unproven = &mut self.venue.reducing_mut().unproven;
+        if left.is_empty() {
+            *unproven = None;
+            return None;
+        }
+        let (since, said) = unproven.get_or_insert((reads?, false));
+        if *said || reads? < *since + READS_FOR_FILL {
+            return None;
+        }
+        *said = true;
+        Some(format!(
+            "the terminal lists no position, but no fill shows that it closed: {} stays, as it may be your protection - check the position in the terminal, and cancel by hand what is not needed",
+            left.join(", ")
+        ))
     }
 
     /// What there is to say of the orders that filled and left a position on their
@@ -354,19 +395,23 @@ impl PaperAccount {
     fn act_on_reductions(&mut self) -> Vec<String> {
         let reads = self.reads();
         let closing = self.closes_in_flight() > 0;
+        let proven = self.position_proven();
         let filled = std::mem::take(&mut self.venue.reducing_mut().filled);
         let mut said = Vec::new();
         for order in self.still_working() {
             let now = self.filled_whole(&order);
             let what = self.order_words(&order);
-            let open = (self.venue().position()).map_or(Decimal::ZERO, |open| open.quantity);
+            let position = self.venue().position();
+            let open = position.map_or(Decimal::ZERO, |open| open.quantity);
+            let against = position.is_some_and(|open| open.side != order.side);
             let orders = &mut self.venue.reducing_mut().orders;
             let Some(watched) = orders.get_mut(&order.id) else {
                 continue;
             };
             watched.what.clone_from(&what);
-            if closing && watched.let_go() && now == Filled::Reduces {
-                // It was let go as what it is once the close filled.
+            if (closing || !against) && watched.let_go() && now == Filled::Reduces {
+                // It was let go as what it is once the close filled, or as what
+                // it is until the entry on its way opens something against it.
                 continue;
             }
             if watched.now != now {
@@ -387,6 +432,7 @@ impl PaperAccount {
                 }
                 // The simulator fills it for what is open.
                 Filled::Turns(_) if reads.is_none() => continue,
+                Filled::Opens if !proven => continue,
                 Filled::Turns(_) | Filled::Opens => {}
             }
             let judged = std::mem::replace(&mut watched.judged, true);
@@ -496,6 +542,13 @@ impl PaperAccount {
             return true;
         };
         !self.cannot_write() && broker.entry_block().is_none()
+    }
+
+    /// Whether fills show how the position shown came about; the simulator's are
+    /// its own.
+    fn position_proven(&self) -> bool {
+        let shown = self.broker().filter(|_| self.broker_shown());
+        shown.is_none_or(|broker| broker.position_proven())
     }
 
     /// What `order` would do, alone, on the position shown.

@@ -1,0 +1,225 @@
+//! #2767: a list with no position in it proves nothing. Only the deals that took
+//! the position off do, whatever closed it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use proptest::prelude::*;
+use quantick_broker_mt5::Mt5Venue;
+use quantick_broker_mt5::fake::FakeBridgeHandle;
+use quantick_trading::{BrokerVenue, TradingVenue};
+use serde_json::{Value, json};
+use support::{MAGIC, Snapshot, connected, deal, log_in, order, position, venue};
+
+/// The exit that rests in every state.
+fn listed(net: i64) -> Snapshot {
+    let state = Snapshot::new().order(order(501, "sell", "stop", 2, 123_000, MAGIC));
+    match net {
+        0 => state,
+        _ => {
+            let side = if net > 0 { "buy" } else { "sell" };
+            state.position(position(77, side, net.abs(), 124_000, MAGIC))
+        }
+    }
+}
+
+/// A deal of `signed` that takes off, for `reason`, with `magic`.
+fn out(ticket: u64, signed: i64, reason: &str, magic: u64) -> Value {
+    let side = if signed > 0 { "buy" } else { "sell" };
+    let mut line = deal(
+        ticket,
+        ticket,
+        77,
+        side,
+        "out",
+        reason,
+        signed.abs(),
+        124_050,
+    );
+    line["magic"] = json!(magic);
+    line
+}
+
+fn read(venue: &mut Mt5Venue, bridge: &FakeBridgeHandle, state: &Snapshot) -> bool {
+    bridge.push(&state.line());
+    venue.poll();
+    venue.position_proven()
+}
+
+/// Long 2 from before this session, its exit resting.
+fn long_two() -> (Mt5Venue, FakeBridgeHandle) {
+    let (mut venue, bridge) = venue();
+    bridge.connect("bridge-1");
+    bridge.push(&listed(2).line());
+    venue.poll();
+    venue.tick(0);
+    assert!(venue.position_proven());
+    (venue, bridge)
+}
+
+#[test]
+fn a_wrong_empty_list_proves_nothing_for_however_long() {
+    let (mut venue, bridge) = long_two();
+    for wrong in [1, 2, 30] {
+        for _ in 0..wrong {
+            assert!(!read(&mut venue, &bridge, &listed(0)), "{wrong} states");
+            assert!(venue.position().is_none(), "as listed");
+        }
+        assert!(read(&mut venue, &bridge, &listed(2)), "after {wrong}");
+    }
+    // The bridge's link drops, and the terminal logs out and in.
+    for instance in ["bridge-1", "bridge-2"] {
+        bridge.disconnect();
+        venue.poll();
+        assert!(!venue.position_proven(), "nothing is read");
+        bridge.connect(instance);
+        for _ in 0..3 {
+            assert!(!read(&mut venue, &bridge, &listed(0)), "{instance}");
+        }
+    }
+    let away = Snapshot::new().account(Value::Null);
+    assert!(!read(&mut venue, &bridge, &away));
+    log_in(&mut venue, &bridge, &listed(0));
+    assert!(!venue.position_proven(), "in again");
+    assert!(read(&mut venue, &bridge, &listed(2)));
+}
+
+/// The trader accepts that the broker lists nothing: that is no fill.
+#[test]
+fn an_acknowledgement_is_no_proof_but_the_late_deal_is() {
+    let (mut venue, bridge) = long_two();
+    for _ in 0..2 {
+        read(&mut venue, &bridge, &listed(0));
+    }
+    let revision = venue.reconcile().revision;
+    venue.ack_reconcile(revision).expect("both shown twice");
+    assert!(!read(&mut venue, &bridge, &listed(0)));
+    let late = listed(0).deal(out(901, -2, "sl", MAGIC));
+    read(&mut venue, &bridge, &late);
+    assert!(read(&mut venue, &bridge, &listed(0)));
+}
+
+/// After a start the first list may be the wrong one too.
+#[test]
+fn a_first_list_of_nothing_proves_nothing() {
+    let (mut venue, bridge) = connected();
+    for net in [0, 2, 0, 0] {
+        assert!(!read(&mut venue, &bridge, &listed(net)), "{net} listed");
+    }
+}
+
+#[test]
+fn every_real_close_is_proven_by_its_deals() {
+    let two = |reason, magic| vec![listed(0).deal(out(901, -2, reason, magic))];
+    let cases = [
+        ("from the app", two("expert", MAGIC)),
+        ("by its stop", two("sl", 0)),
+        ("by its target", two("tp", 0)),
+        ("by hand at the terminal", two("client", 0)),
+        ("by hand on a phone", two("mobile", 0)),
+        (
+            "in parts",
+            vec![
+                listed(1).deal(out(901, -1, "tp", 0)),
+                listed(0).deal(out(902, -1, "client", 0)),
+            ],
+        ),
+        (
+            "the deal written late",
+            vec![listed(0), listed(0), listed(0).deal(out(901, -2, "sl", 0))],
+        ),
+        (
+            "the list behind the deal",
+            vec![listed(2).deal(out(901, -2, "sl", 0)), listed(2)],
+        ),
+    ];
+    for (name, states) in cases {
+        let (mut venue, bridge) = long_two();
+        for state in &states {
+            read(&mut venue, &bridge, state);
+        }
+        assert!(read(&mut venue, &bridge, &listed(0)), "{name}");
+        assert!(venue.position().is_none(), "{name}");
+    }
+}
+
+/// Turned before this session, a position has a new ticket; its deals still
+/// name the first one.
+#[test]
+fn a_turned_positions_close_by_hand_is_proven_by_its_identifier() {
+    let (mut venue, bridge) = venue();
+    bridge.connect("bridge-1");
+    let mut turned = listed(2);
+    turned.positions[0]["ticket"] = json!(88);
+    turned.positions[0]["identifier"] = json!(77);
+    bridge.push(&turned.line());
+    venue.poll();
+    venue.tick(0);
+    read(
+        &mut venue,
+        &bridge,
+        &listed(0).deal(out(901, -2, "client", 0)),
+    );
+    assert!(read(&mut venue, &bridge, &listed(0)));
+}
+
+proptest! {
+    /// Long 2, then adds, closes and turns at the exchange, with states between
+    /// them that wrongly list nothing or lack the newest deals, and links that
+    /// drop. Listed as gone and proven, it is gone; gone and all read, it is
+    /// proven.
+    #[test]
+    fn proven_gone_is_gone(steps in prop::collection::vec((0..6_u8, 1..4_i64), 1..40)) {
+        let (mut venue, bridge) = long_two();
+        let (mut net, mut ticket) = (2_i64, 900);
+        let (mut unsent, mut all) = (Vec::new(), Vec::new());
+        for (step, size) in steps {
+            match step {
+                0 | 1 => {
+                    // Off, or on: past zero it turns.
+                    let signed = if (step == 0) == (net > 0) { -size } else { size };
+                    ticket += 1;
+                    let mut line = out(ticket, signed, "client", MAGIC);
+                    let after = net + signed;
+                    line["entry"] = json!(if net == 0 || net.signum() == signed.signum() {
+                        "in"
+                    } else if after.signum() == -net.signum() {
+                        "inout"
+                    } else {
+                        "out"
+                    });
+                    net = after;
+                    unsent.push(line.clone());
+                    all.push(line);
+                }
+                2 | 3 => {
+                    // Wrong when `2`: it lists nothing.
+                    let mut state = listed(if step == 2 { 0 } else { net });
+                    state.deals = std::mem::take(&mut unsent);
+                    let proven = read(&mut venue, &bridge, &state);
+                    let gone = venue.position().is_none();
+                    prop_assert!(!(proven && gone) || net == 0, "{net} is open");
+                }
+                4 => {
+                    read(&mut venue, &bridge, &listed(net));
+                }
+                _ => {
+                    bridge.disconnect();
+                    bridge.connect("bridge-1");
+                    unsent.clone_from(&all);
+                }
+            }
+        }
+        // All read, it is closed at the terminal.
+        for _ in 0..2 {
+            let mut state = listed(net);
+            state.deals = std::mem::take(&mut unsent);
+            read(&mut venue, &bridge, &state);
+        }
+        let last = out(9_999, if net == 0 { -1 } else { -net }, "client", 0);
+        let mut state = listed(0);
+        state.deals = if net == 0 { Vec::new() } else { vec![last] };
+        read(&mut venue, &bridge, &state);
+        prop_assert!(read(&mut venue, &bridge, &listed(0)), "gone and all read");
+    }
+}

@@ -302,6 +302,10 @@ impl BrokerVenue for Mt5Venue {
         self.core.is_read()
     }
 
+    fn position_proven(&self) -> bool {
+        self.core.position_proven()
+    }
+
     fn readout(&self, symbol: &str) -> quantick_trading::broker::SymbolReadout {
         self.core.readout(symbol)
     }

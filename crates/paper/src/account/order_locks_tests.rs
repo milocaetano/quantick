@@ -524,6 +524,32 @@ fn an_exit_left_resting_asks_as_the_entry_it_has_become() {
     }
 }
 
+/// #2767: let go, it is not asked about again while an entry on its way has
+/// opened nothing against it yet.
+#[test]
+fn an_exit_let_go_is_not_asked_about_again_for_an_entry_on_its_way() {
+    let dir = ScratchDir::new("order-locks-once");
+    let mut account = long_two(&dir, LockRules::default());
+    let _ = account.cancel_order(working(&account));
+    let locks = beside(&mut account, Ok(Answer::Pass));
+    let sell = OrderIntent::limit(Side::Sell, Decimal::TWO, Decimal::from(120));
+    account.try_place_intent(sell).expect("it only reduces");
+    let _ = account.close_position();
+    account.on_trade(&print(2, 100));
+    assert_eq!(locks.asked.borrow().len(), 1, "with nothing left to reduce");
+    // Short 3, then a buy on its way against it.
+    let short = OrderIntent::market(Side::Sell, Decimal::from(3));
+    account.try_place_intent(short).expect("let go");
+    account.on_trade(&print(3, 100));
+    let buy = OrderIntent::market(Side::Buy, Decimal::ONE);
+    account.try_place_intent(buy).expect("it reduces");
+    account.watch_reductions();
+    account.on_trade(&print(4, 100));
+    let asked = locks.asked.borrow();
+    let again = (asked.iter()).filter(|(_, asked)| matches!(asked.kind, QuestionKind::Reprice(_)));
+    assert_eq!(again.count(), 1, "{asked:?}");
+}
+
 /// Asked about beside a close on its way, it opens on the print of that close.
 #[test]
 fn an_order_beside_a_close_is_asked_about_once_and_fills_with_it() {

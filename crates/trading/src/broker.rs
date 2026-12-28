@@ -378,6 +378,14 @@ pub trait BrokerVenue: TradingVenue {
     /// between a log-in, a new symbol or a new link and the first state read.
     fn is_read(&self) -> bool;
 
+    /// Whether fills explain the position shown, none included: a broker may
+    /// list none while one is open, so a list alone never proves it closed.
+    /// Nothing that may protect a position is taken away without it. An adapter
+    /// that cannot tell says no.
+    fn position_proven(&self) -> bool {
+        false
+    }
+
     /// What is known of `symbol`, watched or left. An adapter that lacks a read
     /// says [`Fact::Unknown`]. Callers hold tabs and entries while
     /// [`SymbolReadout::exit_unread`] may be: with no close sent it is `No`.

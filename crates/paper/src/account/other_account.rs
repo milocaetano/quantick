@@ -84,6 +84,7 @@ impl PaperAccount {
                     && broker.is_read()
                     && broker.account().is_some_and(|here| of.same_account(here))
                     && broker.is_idle()
+                    && broker.position_proven()
             });
         // Time in which nothing was read here starts the count again.
         let steady = |(_, told): &(i64, i64)| now_ms.saturating_sub(*told) <= LONGEST_STEP_MS;
