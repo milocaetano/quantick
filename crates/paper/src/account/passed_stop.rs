@@ -4,12 +4,13 @@
 //! none. The account closes them at the next print and says why. That close is
 //! sent only when the print arrives, for what the closes and opposite orders
 //! sent meanwhile do not take off: a trader or an armed strategy getting out at
-//! the same moment closes once, and never lands on the other side.
+//! the same moment closes once, and never lands on the other side. An add sent
+//! meanwhile joins the position first, so the two share their average price.
 
 use quantick_engine::Side;
 use quantick_trading::{
     Bracket, BracketTarget, CancelReason, CloseAmount, ClosedTrade, ExitPart, ExitReason, Fill,
-    FillRole, OrderId, OrderRole, VenueEvent,
+    FillRole, Order, OrderId, OrderRole, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -183,16 +184,22 @@ impl PaperAccount {
             return;
         };
         let out = open.side.opposite();
-        // Such a print ends the position before anything queued, and what a
-        // queued entry then opens is not this close's to take.
-        let target = open.take_profit;
-        let ends = open
-            .stop_loss
-            .is_some_and(|stop| !ahead(open.side, stop, price))
-            || target.is_some_and(|level| venue.book().costs().limit_reached(out, level, price));
-        if ends {
-            return;
-        }
+        // The position's own exits come before anything queued, and what a queued
+        // entry then opens is not this close's to take.
+        let costs = venue.book().costs();
+        let stopped = |level| !ahead(open.side, level, price);
+        let taken = |level| costs.limit_reached(out, level, price);
+        let stays = if open.stop_loss.is_some_and(stopped) || open.take_profit.is_some_and(taken) {
+            Decimal::ZERO
+        } else {
+            let fires = |leg: &&Order| match leg.role {
+                OrderRole::StopLoss => leg.price.is_some_and(stopped),
+                OrderRole::TakeProfit => leg.price.is_some_and(taken),
+                OrderRole::Entry => false,
+            };
+            let legs = venue.working_orders().iter().filter(fires);
+            legs.fold(open.quantity, |stays, leg| stays - leg.quantity)
+        };
         let mut queued = Vec::new();
         venue.in_flight_entries(&mut queued);
         let opposite = (queued.into_iter())
@@ -200,7 +207,8 @@ impl PaperAccount {
             .filter(|order| order.side == out)
             .map(|order| order.quantity);
         let leaving = opposite.fold(venue.closing(), Decimal::saturating_add);
-        let left = self.passed_stop.min(open.quantity) - leaving;
+        let left = self.passed_stop.min(stays) - leaving;
+        self.passed_stop = left.max(Decimal::ZERO);
         if left > Decimal::ZERO {
             let events = self.venue.shown_mut().close(CloseAmount::Partial(left));
             self.handle_events(events);
@@ -286,9 +294,18 @@ impl PaperAccount {
                 events.extend(self.venue.shown_mut().cancel(id));
             }
         }
-        let Some(open) = self.venue().position().filter(|_| rest > Decimal::ZERO) else {
+        let Some(open) = self.venue().position() else {
             return events;
         };
+        if rest <= Decimal::ZERO {
+            // Nor does an add that joins before the close take over a target.
+            if open.take_profit.is_some() {
+                let none = Bracket::none();
+                events
+                    .extend((self.venue.shown_mut()).amend_bracket(BracketTarget::Position, none));
+            }
+            return events;
+        }
         let now = self.position_bracket(open);
         let stopped = if open.stop_loss.is_some() {
             rest

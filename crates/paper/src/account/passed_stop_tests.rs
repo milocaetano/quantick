@@ -413,16 +413,41 @@ fn getting_out_meanwhile_counts_against_the_close() {
     }
 }
 
-/// The print that comes next ends the position by itself: the close takes
-/// nothing of what a new entry opens on it.
+/// What an order sent meanwhile opens is not the close's to take, whatever ends
+/// the old position on that print, and it takes over no target.
 #[test]
-fn an_exit_on_that_print_leaves_the_close_nothing() {
-    let dir = ScratchDir::new("passed-stop-exit");
-    let mut account = free(&dir);
-    enter(&mut account, Side::Buy, 2, &[(0, 95, 110)]);
-    account.on_trade(&print(1, 93));
-    enter(&mut account, Side::Buy, 1, &[]);
-    account.on_trade(&print(2, 111));
-    assert_eq!(open(&account), Decimal::ONE);
-    assert_eq!(account.session_trades().len(), 1);
+fn the_close_takes_nothing_of_a_new_entry() {
+    let whole: &[Part] = &[(0, 95, 110)];
+    let spread: &[Part] = &[(2, 95, 0), (2, 80, 120)];
+    let rows: [(&str, &[Part], i64, Side, i64, i64); 6] = [
+        ("past the old target", whole, 2, Side::Buy, 111, 1),
+        ("no exit", whole, 2, Side::Buy, 90, 1),
+        ("the last leg covers all", spread, 4, Side::Buy, 79, 1),
+        ("its target too", spread, 4, Side::Buy, 120, 1),
+        ("the other side", spread, 4, Side::Sell, 79, -1),
+        (
+            "the other side at the target",
+            spread,
+            4,
+            Side::Sell,
+            120,
+            -1,
+        ),
+    ];
+    for (name, parts, quantity, side, next, stays) in rows {
+        let dir = ScratchDir::new("passed-stop-new-entry");
+        let mut account = free(&dir);
+        enter(&mut account, Side::Buy, quantity, parts);
+        account.on_trade(&print(1, 93));
+        enter(&mut account, side, 1, &[]);
+        account.on_trade(&print(2, next));
+        account.on_trade(&print(3, next));
+        let position = account.venue().position().expect(name);
+        let held = match position.side {
+            Side::Buy => position.quantity,
+            Side::Sell => -position.quantity,
+        };
+        assert_eq!(held, Decimal::from(stays), "{name}");
+        assert_eq!(position.take_profit, None, "{name}");
+    }
 }
