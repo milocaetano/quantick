@@ -31,6 +31,7 @@ def cases(ls):
             out[(name, key)] = (dict((k, int(v)) for k, v in re.findall(r"([a-z ]+?) (-?\d+)(?:,|$)", result.replace(", ", ",").replace(",", ", ").replace(", ", ",") + ",")), rest)
     return out
 n, o = cases(new), cases(old)
+n_cases, o_cases = n, o
 assert n.keys() == o.keys() and n, (len(n), len(o))
 for name in ["unseen", "acknowledged", "too late", "over a restart"]:
     keys = [k for k in n if k[0] == name]
@@ -82,7 +83,9 @@ for kind in sorted(n.keys() | o.keys()):
         for s in ss: print("      LOG", s, nl[s][:2600])
 bad = len(n["taken VIOLATION"])
 for s in sorted(n["taken VIOLATION"]): print("VIOLATION", s, nl[s], "\n  OLD", ol.get(s))
-for (name, key), (_, rest) in n.items():
+for (name, key), (what, rest) in n_cases.items():
+    if what["exits taken"] or what["exits taken with a deal unread"]: print("TAKEN", name, key, what, rest, "\n  OLD", o_cases[(name, key)][0])
+for (name, key), (_, rest) in n_cases.items():
     if name == "too late" and "it fills" in rest and "side 1," in key: print("THEN", key, rest.split(" || ")[0])
 print("exits taken on a wrong list with every deal told, new:", bad)
 print("===== WORSE", worse, "violations", bad)
