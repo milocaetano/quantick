@@ -272,6 +272,7 @@ impl BrokerCore {
         let (bound, missing) = (self.bound(), self.is_unlisted());
         // With nothing unsettled the last close is about to be sent.
         let last = !self.torn && self.unsettled().next().is_none();
+        let missed = missing || (self.bounded && !last);
         let doubt = self.exit.as_ref().is_some_and(|exit| exit.doubt);
         let part = match (self.book.position(), self.position_ticket) {
             (Some(open), Some(ticket)) if !last && !doubt => {
@@ -289,7 +290,7 @@ impl BrokerCore {
             let exit = WaitingExit::pressed_at(now, sent, bound);
             self.exit = Some(WaitingExit {
                 orders,
-                missed: missing,
+                missed,
                 ..exit
             });
             if last && missing {
@@ -299,8 +300,12 @@ impl BrokerCore {
         };
         exit.sent += sent;
         exit.orders |= orders;
+        if last && missing {
+            // All that was unclear is settled: this press is for the whole.
+            (exit.unclear, exit.over) = (false, None);
+        }
         (exit.pressed, exit.seen) = (now, now);
-        (exit.bound, exit.missed) = (bound, exit.missed || missing);
+        (exit.bound, exit.missed) = (bound, exit.missed || missed);
         if last && missing {
             return self.tell_unlisted();
         }
@@ -391,6 +396,7 @@ impl BrokerCore {
         if open && once_more && exit.over.is_some() {
             return Vec::new();
         }
+        self.bounded = exit.missed;
         let most = exit.missed.then(|| exit.bound.net.abs());
         // Something came after the press, and stays.
         let added = !unknown && most.is_some_and(|most| held > most);

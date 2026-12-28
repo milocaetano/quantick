@@ -1046,7 +1046,8 @@ impl BrokerCore {
         }
         // Sent from here or listed before: not one that a hand opens with now.
         let known = order.is_some_and(|id| self.ids.left.contains_key(&id));
-        self.prove(signed(side, quantity), deal.order, is_own_close || known);
+        let own = !is_own_close && (known || request.is_some());
+        self.prove(signed(side, quantity), deal.order, own);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }
