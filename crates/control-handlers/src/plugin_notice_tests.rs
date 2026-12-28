@@ -17,10 +17,10 @@ fn desk() -> DeskWindow {
     let scratch = crate::scratch::ScratchDir::new("plugin-notice");
     let mut account = PaperAccount::with_trades_dir(scratch.path().join("paper"));
     account.set_symbol("LOCKX");
-    account.set_lock_asset("LOCKX");
     let lock = LockHandle::new(TradingLock::new(LockRules::default(), None));
     lock.tell(0, CivilDate::from_ymd(2026, 12, 28), ClockTime::hm(9, 0));
     account.set_trading_lock(lock);
+    account.set_lock_asset("LOCKX");
     let mut window = DeskWindow::new(account);
     window.scratch = Some(scratch);
     window

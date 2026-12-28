@@ -950,7 +950,8 @@ function __answered(answer) {
     return ["fault", "the lock answered " + what + say];
   }
   if ("then" in answer && typeof answer.then === "function") return ["fault", "the lock answered a promise" + say];
-  const { question } = answer;
+  // Asked with `in`: a part of `ask` handed back stops at a name it does not have.
+  const question = "question" in answer ? answer.question : undefined;
   const asks = question !== undefined;
   const keys = Object.keys(answer).filter((key) => asks || key !== "question").sort();
   const text = (key, value) =>

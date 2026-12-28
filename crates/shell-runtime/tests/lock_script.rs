@@ -710,10 +710,14 @@ fn a_misspelt_field_stops_a_lock_and_names_the_nearest() {
         (
             "ask.quantiy > 5",
             &known,
-            "ask has no `quantiy`: the nearest name is `quantity`; it has bars, clock, closing",
+            "ask has no `quantiy`: the nearest name is `quantity`; it has answers, bars, clock, closing",
         ),
         ("ask.Side === 'buy'", &known, "nearest name is `side`"),
-        ("ask.colour", &known, "ask has no `colour`; it has bars"),
+        (
+            "ask.colour",
+            &known,
+            "ask has no `colour`; it has answers, bars",
+        ),
         (
             "ask.position?.qantity > 5",
             &known,
@@ -1398,7 +1402,7 @@ fn a_lock_reads_what_the_trader_answered_before() {
     let source = "lock(\"Asked\", {}, (ask) => ({ \
                   warn: \"told \" + ask.answers.map((a) => a.id + a.answer + a.time).join() }));";
     let mut lock = load(source);
-    assert_eq!(told(lock.ask(&buy(1, 5))), "warn: told ");
+    assert_eq!(told(lock.ask(&buy(1, 5))), "warn: told");
     lock.tell_replies(&[LockReply {
         id: "pause".to_owned(),
         reply: Reply::No,
