@@ -290,6 +290,7 @@ impl BrokerCore {
         }
         exit.wait_again(self.silence.clock);
         self.exit = Some(exit);
+        self.recon.revision += 1;
         Some(Vec::new())
     }
 

@@ -430,7 +430,7 @@ fn a_listed_position_the_bridge_never_finds_ends_in_a_refusal() {
     assert_eq!(desk.told(&UNLISTED), 0);
 }
 
-/// Told, he buys before the next read: that is not what he pressed for.
+/// Told, he buys at the terminal before the next read: that is not what he pressed for.
 #[test]
 fn a_position_opened_after_the_press_is_left_alone() {
     for (ticket, net, closed) in [(950, 1, None), (77, 3, Some((77, "2")))] {
@@ -442,14 +442,11 @@ fn a_position_opened_after_the_press_is_left_alone() {
         desk.venue.ack_reconcile(revision).unwrap();
         desk.flatten(true);
         assert_eq!(desk.told(&UNLISTED), 1);
-        let _ = (desk.venue).submit(OrderIntent::market(Side::Buy, dec(1)));
-        let sent = desk.bridge.take_sent();
-        assert_eq!(sent[0]["type"], "submit", "{sent:?}");
-        let id = sent[0]["id"].as_str().unwrap();
-        desk.bridge.push(&reply(id, 10009, "done", 950));
-        let bought = deal(950, 950, ticket, "buy", "in", "expert", 1, 124_000);
+        // From here he must end the wait first.
+        assert_eq!(desk.venue.entry_block(), Some(UNRECONCILED));
+        let bought = deal(950, 950, ticket, "buy", "in", "client", 1, 124_000);
         let state = holding(ticket, net);
-        desk.read(&state.clone().deal(bought).closed(950, "filled"));
+        desk.read(&state.clone().deal(bought));
         for _ in 0..3 {
             desk.read(&state);
         }
