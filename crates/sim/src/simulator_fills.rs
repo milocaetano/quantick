@@ -295,11 +295,9 @@ impl Simulator {
                     self.install_protection(order.side, open, print.timestamp_ms, bracket, events);
                 }
             }
-            None => {
-                self.install_protection(order.side, open, print.timestamp_ms, bracket, events);
-            }
-            Some(_) => {
-                // Reversed through zero: legs that reduced a long are the
+            _ => {
+                // Reversed through zero, or opened on the print that closed
+                // the position before it: legs that reduced a long are the
                 // wrong side of the short now opening, and left working they
                 // would exit it at a price nothing armed for.
                 self.sweep_protective(CancelReason::PositionClosed, events);

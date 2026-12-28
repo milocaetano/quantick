@@ -68,3 +68,61 @@ fn a_working_orders_leg_is_judged_against_the_order_not_the_market() {
     let toast = account.peek_toast().expect("the refusal teaches");
     assert!(toast.contains("stop loss"), "{toast}");
 }
+
+/// Pulling a target out of a ladder's entry line keeps its stops and says why;
+/// a ladder without a stop, and a stop, are set as before.
+#[test]
+fn a_target_alone_never_removes_the_stops_of_a_ladder() {
+    let part = |stop: Option<i64>| quantick_trading::ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: stop.map(Decimal::from),
+        take_profit: Some(Decimal::from(120)),
+    };
+    let whole = |stop: Option<i64>, target: Option<i64>| {
+        Bracket::whole(stop.map(Decimal::from), target.map(Decimal::from))
+    };
+    let stopped = Bracket::ladder(&[part(Some(90)), part(None)]).expect("two parts");
+    let bare = Bracket::ladder(&[part(None), part(None)]).expect("two parts");
+    let rows = [
+        (stopped, Leg::TakeProfit, Some(130), stopped),
+        (stopped, Leg::TakeProfit, None, stopped),
+        (stopped, Leg::StopLoss, Some(92), whole(Some(92), None)),
+        (bare, Leg::TakeProfit, Some(130), whole(None, Some(130))),
+        (
+            whole(Some(90), Some(120)),
+            Leg::TakeProfit,
+            Some(130),
+            whole(Some(90), Some(130)),
+        ),
+    ];
+    for (from, leg, level, to) in rows {
+        for held in [false, true] {
+            let dir = ScratchDir::new("account-ladder-target");
+            let mut account = account(&dir, "LEGX");
+            account.seed(&print(0, 100));
+            let two = Decimal::from(2);
+            let intent = if held {
+                OrderIntent::market(Side::Buy, two)
+            } else {
+                OrderIntent::limit(Side::Buy, two, Decimal::from(95))
+            };
+            account.place_intent(intent.with_bracket(from));
+            account.on_trade(&print(1, 100));
+            let owner = if held {
+                quantick_trading::BracketTarget::Position
+            } else {
+                quantick_trading::BracketTarget::Order(account.working_orders()[0].id)
+            };
+            let _ = account.take_toast();
+            account.amend_leg(owner, leg, level.map(Decimal::from));
+            let (.., now, _) = account.bracket_owner(owner).expect("it is still there");
+            assert_eq!(now, to, "{from:?} {leg:?} {level:?} held {held}");
+            let toast = account.take_toast().unwrap_or_default();
+            assert_eq!(
+                toast.contains("would remove its stops"),
+                from == to,
+                "{toast}"
+            );
+        }
+    }
+}

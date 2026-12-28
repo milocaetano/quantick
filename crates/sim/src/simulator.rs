@@ -235,16 +235,15 @@ impl Simulator {
         // 3) Resting orders, in placement order. The cancel-at check comes
         //    first, but never races the fill: placement validation keeps the
         //    two levels on opposite sides of the market, so one print price
-        //    cannot satisfy both.
-        let resting = std::mem::take(&mut self.resting);
-        let mut kept = Vec::with_capacity(resting.len());
-        for order in resting {
-            // Protective legs had their turn in phase 1b; they never fill as
-            // entries, whatever their price says.
-            if order.is_protective() {
-                kept.push(order);
-                continue;
-            }
+        //    cannot satisfy both. Protective legs had their turn in phase 1b
+        //    and never fill as entries: they stay in the list, where a fill
+        //    below finds those of the position it ends.
+        let (legs, entries) = std::mem::take(&mut self.resting)
+            .into_iter()
+            .partition(Order::is_protective);
+        self.resting = legs;
+        let mut kept = Vec::new();
+        for order in entries {
             // Resting orders always carry a price by construction.
             let Some(level) = order.price else {
                 kept.push(order);
@@ -289,11 +288,9 @@ impl Simulator {
                 None => kept.push(order),
             }
         }
-        // An entry filled by this print installed its legs into the list
-        // while it was taken, so they are collected here rather than
-        // overwritten. They are the newest orders, so they sit last.
-        kept.extend(std::mem::take(&mut self.resting));
-        self.resting = kept;
+        // Back in placement order, which is the order of the ids.
+        self.resting.append(&mut kept);
+        self.resting.sort_by_key(|order| order.id);
 
         // No protective leg outlives the position it protects: an orphan
         // would exit a position nobody holds on some later print.

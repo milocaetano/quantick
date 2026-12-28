@@ -364,6 +364,96 @@ fn a_reversal_sweeps_the_old_legs_and_arms_the_new_position() {
     );
 }
 
+/// The legs of a position end with it, whatever ends it and whatever the same
+/// print opens after: what still works protects the position that is there.
+#[test]
+fn one_print_leaves_no_leg_of_a_position_it_ended() {
+    type Act = fn(&mut Simulator);
+    fn market(sim: &mut Simulator, side: Side, quantity: i64, bracket: Bracket) {
+        sim.apply(Command::PlaceMarket {
+            side,
+            quantity: dec(quantity),
+            bracket,
+        });
+    }
+    fn limit(sim: &mut Simulator, side: Side, quantity: i64, bracket: Bracket) {
+        sim.apply(Command::PlaceLimit {
+            side,
+            quantity: dec(quantity),
+            price: dec(if side == Side::Buy { 4988 } else { 4992 }),
+            bracket,
+            cancel_at: None,
+            flat_only: false,
+        });
+    }
+    // The orders beside a laddered long of 2 at 4990, the print, what is open
+    // after it, and the contracts its stops cover.
+    let cases: [(&str, Act, i64, Side, i64, i64); 5] = [
+        (
+            "a close, then a sell at market",
+            |sim| {
+                sim.apply(Command::ClosePosition);
+                market(sim, Side::Sell, 2, Bracket::none());
+            },
+            4990,
+            Side::Sell,
+            2,
+            0,
+        ),
+        (
+            "a resting sell through zero",
+            |sim| limit(sim, Side::Sell, 4, Bracket::none()),
+            4993,
+            Side::Sell,
+            2,
+            0,
+        ),
+        (
+            "a resting sell to flat, then another",
+            |sim| {
+                limit(sim, Side::Sell, 2, Bracket::none());
+                limit(sim, Side::Sell, 1, Bracket::none());
+            },
+            4993,
+            Side::Sell,
+            1,
+            0,
+        ),
+        (
+            "a resting add with a ladder of its own",
+            |sim| limit(sim, Side::Buy, 1, two_part_ladder()),
+            4987,
+            Side::Buy,
+            3,
+            3,
+        ),
+        (
+            "a resting add without one",
+            |sim| limit(sim, Side::Buy, 1, Bracket::none()),
+            4987,
+            Side::Buy,
+            3,
+            2,
+        ),
+    ];
+    for (name, act, price, side, quantity, stopped) in cases {
+        let mut sim = seeded(5000);
+        place_laddered_entry(&mut sim);
+        sim.on_trade(&print(1, 4990));
+        act(&mut sim);
+        sim.on_trade(&print(2, price));
+        let open = sim.position().map(|open| (open.side, open.quantity));
+        assert_eq!(open, Some((side, dec(quantity))), "{name}");
+        let legs = protective(&sim);
+        assert!(legs.iter().all(|leg| leg.side != side), "{name}: {legs:?}");
+        let stops = legs.iter().filter(|leg| leg.role == OrderRole::StopLoss);
+        let covered: Decimal = stops.map(|leg| leg.quantity).sum();
+        assert_eq!(covered, dec(stopped), "{name}");
+        let ids: Vec<OrderId> = sim.orders().iter().map(|order| order.id).collect();
+        assert!(ids.is_sorted(), "{name}: in placement order");
+    }
+}
+
 /// Averaging into a laddered position re-protects the whole of it.
 ///
 /// A ladder is written against the entry that carried it; the position it
