@@ -56,8 +56,8 @@ fn fitted_parts_size_each_rung_by_what_the_venue_protects() {
 }
 
 /// Every ladder of up to three parts, cut by every amount: whatever position
-/// it fills on, no more contracts are left without a stop than before, and
-/// none has a farther stop. A ladder stays one.
+/// it fills on, no larger share of it is left without a stop, nor with a
+/// farther one unless it meets an opposite position. A ladder stays one.
 #[test]
 fn a_cut_ladder_never_leaves_a_contract_with_less_than_it_had() {
     let (bare, far, near) = (None, Some(50), Some(90));
@@ -97,14 +97,12 @@ fn a_cut_ladder_never_leaves_a_contract_with_less_than_it_had() {
                     for held in (cut - total + 1)..4 {
                         let row = format!("{parts:?} {total} less {cut} on {held}: {goes:?}");
                         let (was, now) = (total + held, total - cut + held);
-                        assert!(
-                            worse_than(&goes, now, bare) <= worse_than(&sent, was, bare),
-                            "{row}"
-                        );
-                        assert!(
-                            worse_than(&goes, now, near) <= worse_than(&sent, was, near),
-                            "{row}"
-                        );
+                        let no_larger = |level| {
+                            worse_than(&goes, now, level) * Decimal::from(was)
+                                <= worse_than(&sent, was, level) * Decimal::from(now)
+                        };
+                        assert!(no_larger(bare), "{row}");
+                        assert!(held < 0 || no_larger(near), "{row}");
                     }
                 }
             }

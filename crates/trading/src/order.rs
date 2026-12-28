@@ -288,14 +288,15 @@ impl Bracket {
 
     /// This bracket once its `side` entry of `total` goes at `total - cut`
     /// instead: contracts without a stop go first, from the first part on, then
-    /// those with the farthest stop, from the last part back. So no contract
-    /// loses its stop while another has none, on whatever position it fills.
+    /// those with the farthest stop, from the last part back. So whatever
+    /// position it fills on, no larger share of it is left without a stop.
     ///
-    /// The last part, and one that covers the whole fill, take what the parts
-    /// before them leave and stay as written.
+    /// A part left with nothing to cover goes too, or it would take what an add
+    /// finds already open. The last part, and one that covers the whole fill,
+    /// take what the parts before them leave.
     #[must_use]
     pub fn cut(&self, side: Side, total: Decimal, cut: Decimal) -> Self {
-        let mut parts: Vec<ExitPart> = self.parts().copied().collect();
+        let mut parts = self.parts;
         let mut loosest: Vec<(usize, ExitPart)> =
             self.fitted_parts(total).into_iter().enumerate().collect();
         loosest.sort_by_key(|(index, part)| match (part.stop_loss, side) {
@@ -303,16 +304,25 @@ impl Bracket {
             (Some(stop), Side::Buy) => (stop, usize::MAX - index),
             (Some(stop), Side::Sell) => (-stop, usize::MAX - index),
         });
-        let (last, mut left) = (parts.len().saturating_sub(1), cut);
-        for (index, covered) in loosest {
-            let taken = covered.quantity.unwrap_or_default().min(left);
-            left -= taken;
-            if let Some(quantity) = parts[index].quantity.as_mut().filter(|_| index < last) {
-                *quantity -= taken;
+        let mut left = cut;
+        for (index, part) in loosest {
+            if left <= Decimal::ZERO {
+                break;
             }
+            let covered = part.quantity.unwrap_or_default();
+            if covered <= left {
+                parts[index] = None;
+            } else if let Some(quantity) = parts[index]
+                .as_mut()
+                .and_then(|part| part.quantity.as_mut())
+            {
+                // The last part may cover more than it says.
+                *quantity = covered.max(*quantity) - left;
+            }
+            left -= covered;
         }
-        parts.retain(|part| part.quantity != Some(Decimal::ZERO));
-        // Without a size, a last part left alone would read as a plain bracket.
+        let mut parts: Vec<ExitPart> = parts.into_iter().flatten().collect();
+        // Without a size, a part left alone would read as a plain bracket.
         if let [only] = &mut parts[..]
             && self.is_laddered()
         {
