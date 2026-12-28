@@ -570,7 +570,7 @@ fn lock_checked(lock: &mut LockScript) -> CheckResult {
     if !silent_on.is_empty() {
         let names = silent_on.join(", ");
         summary += &format!(
-            "; while it counts, any change of these waits as a looser one: {names}. Name looser where one way is stricter"
+            "; while it counts, any change of these waits as a looser one: {names}. Name looser, which a string input does not take, where one way is stricter"
         );
     }
     if !unchecked.is_empty() {

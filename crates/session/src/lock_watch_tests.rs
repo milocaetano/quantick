@@ -10,6 +10,7 @@ use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Side, Trade};
 use quantick_indicators::InputValue;
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits};
+use quantick_paper::trading_lock::{LockHandle, LockRules, TradingLock};
 use quantick_sources::feed_event::FeedEvent;
 use quantick_trading::OrderIntent;
 use rust_decimal::Decimal;
@@ -156,6 +157,9 @@ fn orders(watch: &mut LockWatch, count: usize) {
 /// [`orders`] of a chart that trades `asset`.
 fn orders_on(watch: &mut LockWatch, asset: &str, count: usize) {
     let mut account = account(watch);
+    // The asset is kept by the account's seat at the trading lock.
+    let lock = TradingLock::new(LockRules::default(), None);
+    account.set_trading_lock(LockHandle::new(lock));
     account.set_lock_asset(asset);
     let mut asks = LockAsks::default();
     for _ in 0..count {
