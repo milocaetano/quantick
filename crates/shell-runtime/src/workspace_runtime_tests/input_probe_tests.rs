@@ -479,6 +479,13 @@ fn a_list_from_before_the_names_keeps_its_values() {
     let from = text.find("names = [").expect("it has names");
     let to = from + text[from..].find(']').expect("a list") + 1;
     let unnamed = format!("{}{}", &text[..from], text[to..].trim_start());
+    let unnamed = match unnamed.find("unset = [") {
+        Some(from) => {
+            let to = from + unnamed[from..].find(']').expect("a list") + 1;
+            format!("{}{}", &unnamed[..from], unnamed[to..].trim_start())
+        }
+        None => unnamed,
+    };
     std::fs::write(&path, &unnamed).expect("writes");
     p.note(&format!("the old list:\n{unnamed}"));
     p.restart();
@@ -792,10 +799,21 @@ fn what_script_check_says_of_the_new_options() {
             "input.string('N', 'a', { key: 'n', hint: 'h', perAsset: true })".into(),
             "",
         ),
-        ("input.color('N', '#ff0000', { key: 'n' })".into(), "option"),
+        (
+            "input.color('N', '#ff0000', { key: 'n', hint: 'h', perAsset: true })".into(),
+            "[\"n\"]",
+        ),
+        (
+            "input.color('N', '#ff0000', { looser: 'up' })".into(),
+            "`looser` is not an option",
+        ),
+        (
+            "input.color('N', '#ff0000', { key: null })".into(),
+            "key must be",
+        ),
         (
             "input.int('N', 1, { key: 'n' }); input.int('N', 2, { key: 'm' })".into(),
-            "",
+            "two inputs share this title",
         ),
         (
             "input.int('N', 1); input.int('M', 2, { key: 'N' })".into(),
@@ -835,6 +853,11 @@ fn what_script_check_says_of_the_new_options() {
             let checked = checked.unwrap_or_else(|(why, _)| json!({ "errors": why }));
             let said = checked["errors"].to_string();
             p.has(&source, &said, &format!("`{field}` is not an option"));
+            p.is(
+                "no empty list",
+                &json!(said.contains("use .")),
+                json!(false),
+            );
         }
     }
     // A key that is also the name of something every object has.
@@ -847,4 +870,95 @@ fn what_script_check_says_of_the_new_options() {
     let said = p.buy(0);
     p.has("asked with such keys", &said, "7/8");
     p.done();
+}
+
+#[test]
+fn a_set_value_stays_over_restarts_and_for_one_asset() {
+    let _healthy = super::lock_count_tests::healthy();
+    let mut p = Probe::new("probe-default-more");
+    p.second(SessionSource::Live);
+    let text = |default: i64| {
+        let input = |name: &str| {
+            format!(
+                "const {name} = input.int(\"{name}\", {default}, {{ key: \"{name}\", perAsset: true }});\n"
+            )
+        };
+        let inputs = ["passed", "same", "back", "never"].map(input).concat();
+        says(&inputs, "passed, same, back, never")
+    };
+    p.watch(&text(40));
+    // Set to a later default, to the one it has, set and taken back, never set.
+    p.sets(
+        None,
+        json!({ "passed": int(50), "same": int(40), "back": int(50) }),
+    );
+    p.sets(None, json!({ "back": null }));
+    p.sets(
+        Some(SECOND),
+        json!({ "passed": int(50), "same": int(40), "back": int(50) }),
+    );
+    p.sets(Some(SECOND), json!({ "back": null }));
+    p.count();
+    for default in [40, 50, 90] {
+        let watched = p.watch(&text(default));
+        p.is("nothing dropped", &watched["inputs_dropped"], Value::Null);
+        for restarted in [false, true] {
+            if restarted {
+                p.restart();
+                p.second(SessionSource::Live);
+            }
+            let locks = p.locks();
+            p.is(
+                &format!("default {default}, restarted {restarted}"),
+                &Probe::values(&locks[0]),
+                json!([
+                    ["passed", 50, { "ETHUSDT": 50 }],
+                    ["same", 40, { "ETHUSDT": 40 }],
+                    ["back", default, {}],
+                    ["never", default, {}]
+                ]),
+            );
+            let want = format!("50/40/{default}/{default}");
+            let (one, two) = (p.buy(0), p.buy(1));
+            p.has("asked on the first", &one, &want);
+            p.has("asked on the second", &two, &want);
+        }
+    }
+    p.done();
+}
+
+#[test]
+fn a_label_taken_over_for_one_asset() {
+    let _healthy = super::lock_count_tests::healthy();
+    for cap_first in [true, false] {
+        let mut p = Probe::new("probe-label-asset");
+        p.second(SessionSource::Live);
+        let cap = "const cap = input.float(\"Cap\", 10, { key: \"cap\", perAsset: true });";
+        let limit = "const limit = input.float(\"Limit\", 20, { perAsset: true });";
+        let both = if cap_first {
+            [cap, limit]
+        } else {
+            [limit, cap]
+        };
+        p.watch(&says(&both.join("\n"), "cap"));
+        p.sets(None, json!({ "cap": float("70"), "Limit": float("50") }));
+        p.sets(
+            Some(SECOND),
+            json!({ "cap": float("71"), "Limit": float("51") }),
+        );
+        p.restart();
+        let new = p.watch(&says(
+            "const cap = input.float(\"Limit\", 10, { key: \"cap\", perAsset: true });",
+            "cap",
+        ));
+        p.is(
+            "each under its key",
+            &Probe::values(&new),
+            json!([["cap", "70", { "ETHUSDT": "71" }]]),
+        );
+        let dropped = new["inputs_dropped"].to_string();
+        p.has("the common one is said", &dropped, "Limit = 50");
+        p.has("the asset's is said", &dropped, "Limit for ETHUSDT = 51");
+        p.done();
+    }
 }
