@@ -65,7 +65,7 @@ const LOCK_STEPS: [&str; 5] = [
     "trade.lock.script.watch {script: \"x.js\"}: from then on it is asked about each new or moved entry and each loosened stop, after the order went; until it counts it changes, delays and refuses none",
     "trade.lock.script.answers {}: what it answered, or would have",
     "trade.lock.script.count {script: \"x.js\", counts: true}: it counts at once: an order on the simulator, live or on a recording, waits for its answer and a refusal holds it back; a demo or real order never waits for it. Once today has a trade, a lock or an open position, new inputs, a new text and an end to counting wait for the next session date, which waits_until_next_session says",
-    "trade.lock.script.inputs.set {script: \"x.js\", values: {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}}: other values for its inputs, a time as {\"type\": \"str\", \"value\": \"09:30\"}; trade.lock.script.stop {script: \"x.js\"} stops watching it",
+    "trade.lock.script.inputs.set {script: \"x.js\", values: {\"most\": {\"type\": \"float\", \"value\": \"40\"}}}: other values for its inputs, by key, or by title without one; asset: \"WIN\" sets them for that asset alone where the input has perAsset; a time as {\"type\": \"str\", \"value\": \"09:30\"}; trade.lock.script.stop {script: \"x.js\"} stops watching it",
 ];
 
 impl ScriptRole {

@@ -280,18 +280,26 @@ impl ChartLocks {
         list.tell_replies();
         let replies = list.replies().clone();
         let ask = self.facts(order.clone(), day, list.locks());
+        let asset = ask.asset.as_deref().ok();
         let mut locks: Vec<Counted> = (list.each())
-            .map(|held| Counted {
-                lock: Rc::clone(&held.lock),
-                answer: Err(held.fault.clone().unwrap_or_else(not_begun)),
-                spent: None,
-                replies: (replies.get(&held.lock.saved.script).cloned()).unwrap_or_default(),
+            .map(|held| {
+                let inputs = held.lock.inputs_on(asset);
+                let fault = (held.fault.clone()).or(inputs.as_ref().err().cloned());
+                let replies = replies.get(&held.lock.saved.script).cloned();
+                Counted {
+                    lock: Rc::clone(&held.lock),
+                    inputs: inputs.ok(),
+                    answer: Err(fault.unwrap_or_else(not_begun)),
+                    spent: None,
+                    replies: replies.unwrap_or_default(),
+                }
             })
             .collect();
         let before = clock().saturating_duration_since(started);
         let engines = (list.each().zip(&mut locks)).filter_map(|(held, counted)| {
             let InForce { engine, fault, .. } = held;
             let engine = engine.as_mut().filter(|_| fault.is_none())?;
+            engine.set_inputs(counted.inputs.as_ref()?);
             Some((engine, counted))
         });
         let (engines, asked): (Vec<_>, Vec<_>) = engines.unzip();

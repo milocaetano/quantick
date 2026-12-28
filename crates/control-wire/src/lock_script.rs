@@ -42,10 +42,17 @@ crate::define_capability! {
         #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
         pub script: String,
     },
+    result: struct WatchResult {
+        #[serde(flatten)]
+        pub lock: WatchedLock,
+        /// The values it had that this text does not take, each with why.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub inputs_dropped: Vec<String>,
+    },
     spec: WATCH = {
         module: TRADE_MODULE_ID,
         title: "Watch a lock script",
-        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry, exit left resting once its position is gone, or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings, until trade.lock.script.count has it count. The text watched is the file's now, not one edited later; watch it again to take an edit, which puts every input back at its default; the same text keeps them. One that counts goes on counting, and takes the new text at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session). Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
+        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry, exit left resting once its position is gone, or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings, until trade.lock.script.count has it count. The text watched is the file's now, not one edited later; watch it again to take an edit. Its inputs keep their values by key, or by title without one; a value never changed follows the text's new default, and inputs_dropped names each value the new text no longer takes, with why. One that counts goes on counting, and takes the new text at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session). Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants watched; repeating it watches the file as it is then, under the same name."),
         posture: SCRIPT,
@@ -111,13 +118,19 @@ crate::define_capability! {
         /// The name it is watched under.
         #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
         pub script: String,
-        /// New values by input name; one left out keeps its value.
-        pub values: BTreeMap<String, Value>,
+        /// New values by input name; one left out keeps its value, and null
+        /// puts it back at its default, or with `asset` at the common value.
+        pub values: BTreeMap<String, Option<Value>>,
+        /// Set them for this asset alone, such as `WIN` for each of its
+        /// contracts: only inputs whose `assets` is there.
+        #[serde(default)]
+        #[schemars(length(min = 1, max = 64))]
+        pub asset: Option<String>,
     },
     spec: INPUTS = {
         module: TRADE_MODULE_ID,
         title: "Set a watched lock script's inputs",
-        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list with what each takes, a value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. Used from the next order asked about; an order that already went is not asked again. One that counts takes them at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session). An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
+        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list with what each takes, a value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. With asset they hold on every chart of that asset alone, and the others go by the common value; one no chart traded since the start is refused. Used from the next order asked about; an order that already went is not asked again. One that counts takes them at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session). An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the values it wants; repeating it leaves the same ones."),
         posture: SCRIPT,
@@ -161,7 +174,7 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script and what each answered, or would have answered, about the orders since the app started: the question as it stood before the order went, with each fact either known or missing with its reason, then nothing, warn, trim, refuse or a fault, and the time the script took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker then refused it. The newest 256 answers are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Changes nothing.",
+        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
@@ -201,6 +214,16 @@ pub struct LockInput {
     /// The values it takes, with its default as `values` writes one.
     #[serde(default)]
     pub takes: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// `up` or `down`: the way that lets more through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looser: Option<String>,
+    /// The assets with a value of their own; absent when none may.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assets: Option<BTreeMap<String, Value>>,
 }
 
 /// What became of the file a lock was watched from.
@@ -263,12 +286,12 @@ pub enum Became {
     },
 }
 
-/// A fact, or why it was not known.
+// A fact, or why it was not known. No doc comment: the schema repeats it for
+// each kind of fact, and the descriptor of the answers is near its limit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Fact<T = String> {
     Known(T),
-    /// The reason.
     Missing(String),
 }
 
@@ -281,8 +304,8 @@ impl<T> Fact<T> {
     }
 }
 
-/// One order as the lock was told of it. Prices and quantities are decimal
-/// text.
+/// One order as the lock was told of it: each fact `known`, or `missing` with
+/// the reason. Prices and quantities are decimal text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Question {
     pub kind: QuestionKind,

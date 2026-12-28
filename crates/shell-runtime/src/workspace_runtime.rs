@@ -193,6 +193,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             account.set_lock_zone(self.tz);
             account.set_trading_lock(lock.clone());
             account.set_lock_asset(&asset);
+            self.watched_locks.trades(&asset);
             account.record_lock_questions(self.watched_locks.watch.watching());
             tab.paper.count_with(self.watched_locks.counting());
             let before = tab.link.live_trades;

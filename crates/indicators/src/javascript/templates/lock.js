@@ -24,5 +24,5 @@ lock("Stop distance", { bars: { "1m": 5 } }, (ask) => {
   return { trim: least, reason: `the stop is ${away} points away, over ${most}: only ${least} goes` };
 });
 
-const most = input.float("Most points", 40, { min: 0, max: 100000 });
-const mostAlone = input.float("Most points, smallest quantity", 80, { min: 0, max: 100000 });
+const most = input.float("Most points", 40, { key: "most", unit: "pts", looser: "up", min: 0, max: 100000 });
+const mostAlone = input.float("Most points, smallest quantity", 80, { key: "mostAlone", unit: "pts", looser: "up", min: 0, max: 100000 });

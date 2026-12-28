@@ -314,6 +314,93 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
 }
 
 #[test]
+fn an_edited_lock_keeps_the_values_its_text_still_takes_by_key_and_by_asset() {
+    let _healthy = super::lock_count_tests::healthy();
+    let home = ScratchDir::new("lock-calls-keys");
+    let text = |inputs: &str| format!("lock(\"Keyed\", {{}}, () => {{}});\n{inputs}");
+    home.write(
+        "library/keyed.js",
+        &text(
+            r#"const most = input.float("Most points", 5, { key: "most", unit: "pts", hint: "From the candle.", looser: "up", perAsset: true });
+const few = input.int("Few", 1, { key: "few" });"#,
+        ),
+    );
+    let mut host = Host::open(&home);
+    host.prints(1, 1);
+    let script = json!({ "script": "keyed.js" });
+    let watched = host.call("watch", &script).expect("a lock");
+    let most = &watched["inputs"][0];
+    assert_eq!(
+        (&most["name"], &most["title"], &most["unit"], &most["hint"]),
+        (
+            &json!("most"),
+            &json!("Most points"),
+            &json!("pts"),
+            &json!("From the candle.")
+        )
+    );
+    assert_eq!(
+        (&most["looser"], &most["assets"]),
+        (&json!("up"), &json!({}))
+    );
+    let few = &watched["inputs"][1];
+    assert!(few.get("looser").is_none() && few.get("assets").is_none());
+
+    let float = |value: &str| json!({ "type": "float", "value": value });
+    let asset = host.account().lock_at().asset.to_owned();
+    let set = |asset: Option<&str>, values: Value| json!({ "script": "keyed.js", "asset": asset, "values": values });
+    for (input, why) in [
+        (
+            set(Some("NOWHERE"), json!({ "most": float("9") })),
+            asset.as_str(),
+        ),
+        (
+            set(
+                Some(&asset),
+                json!({ "few": { "type": "int", "value": 2 } }),
+            ),
+            "one value for every asset",
+        ),
+    ] {
+        let (refused, _) = host.call("inputs.set", &input).expect_err(why);
+        assert!(refused.contains(why), "{refused}");
+    }
+    for input in [
+        set(Some(&asset), json!({ "most": float("9") })),
+        set(
+            None,
+            json!({ "most": float("7"), "few": { "type": "int", "value": 2 } }),
+        ),
+    ] {
+        host.call("inputs.set", &input).expect("sets");
+    }
+
+    // Another label and place, a lower limit for one, no more of the other.
+    home.write(
+        "library/keyed.js",
+        &text(
+            r#"const most = input.float("Farthest", 6, { key: "most", max: 8, perAsset: true });"#,
+        ),
+    );
+    let again = host.call("watch", &script).expect("a lock");
+    let most = &again["inputs"][0];
+    assert_eq!(
+        (&most["title"], &most["value"], &most["assets"]),
+        (&json!("Farthest"), &float("7"), &json!({}))
+    );
+    assert_eq!(
+        again["inputs_dropped"],
+        json!([
+            "few = 2: the text has no such input now",
+            format!("most for {asset} = 9: the input does not take it now"),
+        ])
+    );
+    let back = set(None, json!({ "most": null }));
+    let back = host.call("inputs.set", &back).expect("its default");
+    assert_eq!(back["inputs"][0]["value"], float("6"));
+}
+
+#[test]
 fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     let _healthy = super::lock_count_tests::healthy();
     let home = ScratchDir::new("lock-calls-count");

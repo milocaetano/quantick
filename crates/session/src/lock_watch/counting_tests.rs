@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::lock_watch::LockWatch;
 use crate::lock_watch::saved::{LOST_LIST, MAX_WATCHED, WatchRefusal, WatchedLocks};
+use crate::lock_watch::tests::most;
 use crate::paper::{TabPaper, TradeCommand, TradeRefusal};
 use crate::scratch::ScratchDir;
 use quantick_chart::state::ChartState;
@@ -74,9 +75,12 @@ impl Script for Lock {
                     "kind": "lock", "title": self.0["title"], "bars": bars,
                     "standing": self.0.get("stands").is_some(),
                 },
-                "inputs": [{"type": "int", "title": "Most", "default": "3"}],
+                "inputs": [{
+                    "type": "int", "title": "Most", "default": "3", "perAsset": true,
+                }],
             }));
         }
+        let most = format!("most {}", input["inputs"]["Most"]);
         if input["standing"] == true {
             assert!(input["ask"].get("side").is_none(), "there is no order");
             LOOKS.with(|looks| looks.set(looks.get() + 1));
@@ -88,6 +92,7 @@ impl Script for Lock {
                     message: "boom".to_owned(),
                     lines: Vec::new(),
                 }),
+                Some("most") => Ok(json!({ "said": ["refuse", most], "read": ["day"] })),
                 _ => Ok(json!({ "said": self.0["stands"], "read": ["day"] })),
             };
         }
@@ -102,7 +107,7 @@ impl Script for Lock {
                 let told = format!("told {}", input["ask"]["answers"]);
                 Ok(asking_that("warn", &told, "pause"))
             }
-            Some("most") => Ok(json!(["warn", format!("most {}", input["inputs"]["Most"])])),
+            Some("most") => Ok(json!(["warn", most])),
             _ => Ok(self.0["says"].clone()),
         }
     }
@@ -370,8 +375,9 @@ fn switching_on_holds_at_once_and_off_waits_once_the_day_has_a_trade() {
             locks.watch("A", &newer, false).expect("a lock");
         }),
         ("other inputs", |locks| {
-            let seven = vec![InputValue::Int(7)];
-            locks.set_inputs("A", seven, false).expect("listed");
+            locks
+                .set_inputs("A", &most(7, None), false)
+                .expect("listed");
         }),
     ];
     for (name, edit) in edits {
@@ -390,8 +396,8 @@ fn switching_on_holds_at_once_and_off_waits_once_the_day_has_a_trade() {
         }
         // Asked for as it was, nothing waits any more.
         desk.count("A", json!(["warn", "old"]));
-        let three = vec![InputValue::Int(3)];
-        desk.locks.set_inputs("A", three, false).expect("listed");
+        let three = most(3, None);
+        desk.locks.set_inputs("A", &three, false).expect("listed");
         assert!(!desk.locks.counting().waits("A"), "{name}");
     }
 
@@ -400,6 +406,79 @@ fn switching_on_holds_at_once_and_off_waits_once_the_day_has_a_trade() {
     assert!(desk.in_force().is_empty(), "the next session date");
     assert!(!desk.locks.counting().waits("A"));
     assert_eq!(buy(&mut paper, 1).0, 1);
+}
+
+#[test]
+fn each_chart_goes_by_the_value_of_its_own_asset() {
+    let mut desk = Desk::new();
+    let text = json!({ "title": "A", "says": "most", "stands": "most" }).to_string();
+    desk.locks.watch("A", &text, false).expect("a lock");
+    desk.locks.count("A", true, false).expect("it counts");
+    let of_btc = most(9, Some("BTC"));
+    let why = desk.locks.set_inputs("A", &of_btc, false).map(|_| ());
+    let why = why.expect_err("no chart traded it").to_string();
+    assert!(why.contains("no chart traded \"BTC\""), "{why}");
+    desk.locks.trades("BTC");
+    desk.locks.set_inputs("A", &of_btc, false).expect("listed");
+    // The values of each, also after a restart; the common one follows alone.
+    for (restarted, common) in [(false, 3), (true, 4)] {
+        if restarted {
+            desk.restart();
+            let common = most(common, None);
+            desk.locks.set_inputs("A", &common, false).expect("listed");
+        }
+        let (live, replay) = (SessionSource::Live, SessionSource::Replay);
+        let charts = [("LOCKX", live), ("BTC", live), ("BTC", replay), ("", live)];
+        let mut charts = charts.map(|(asset, source)| {
+            let mut paper = desk.chart(source);
+            paper.account_mut().set_lock_asset(asset);
+            paper
+        });
+        let [win, btc, played, none] = &mut charts;
+        let common = format!("most {common}");
+        for (paper, most) in [(&*win, common.as_str()), (&*btc, "most 9")] {
+            desk.look(paper, 1_000);
+            let held = desk.look(paper, 0);
+            assert!(held.contains(most), "{held}");
+        }
+        for _ in 0..2 {
+            assert!(buy(win, 1).1.contains(&common));
+            assert!(buy(btc, 1).1.contains("most 9"));
+            assert!(buy(played, 1).1.contains("most 9"));
+        }
+        let (went, said) = buy(none, 1);
+        assert_eq!(went, 0, "it could be BTC");
+        assert!(said.contains("named no asset yet"), "{said}");
+        assert!(said.contains("Press again"), "{said}");
+        for paper in [win, btc] {
+            paper.account_mut().close_position();
+            paper.account_mut().on_trade(&print(2));
+        }
+        drop(charts);
+        desk.tick(DAY);
+        let decided = std::fs::read_to_string(desk.dir.join(quantick_stores::lock_decisions::FILE))
+            .expect("kept");
+        assert!(decided.contains("\"Most\":9"), "{decided}");
+    }
+}
+
+#[test]
+fn a_list_from_before_names_waits_for_nothing_on_a_traded_day() {
+    let mut desk = Desk::new();
+    let mut paper = desk.chart(SessionSource::Live);
+    desk.count("A", json!(["nothing"]));
+    assert_eq!(buy(&mut paper, 1).0, 1);
+    let path = desk.dir.join(FILE);
+    let written = std::fs::read_to_string(&path).expect("kept");
+    let named = "names = [\"Most\"]\n";
+    assert!(written.contains(named), "{written}");
+    std::fs::write(&path, written.replace(named, "")).expect("writes");
+    desk.restart();
+    let _open = desk.chart(SessionSource::Live);
+    desk.locks
+        .watch("B", &text("B", json!(["nothing"])), false)
+        .expect("a lock");
+    assert!(!desk.locks.counting().waits("A"));
 }
 
 #[test]

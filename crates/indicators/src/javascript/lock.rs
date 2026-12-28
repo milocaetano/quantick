@@ -35,8 +35,11 @@ use rust_decimal::Decimal;
 use serde_json::{Map, Value, json};
 
 use super::lock_question::{LockReply, question, replies_json};
-use super::{BAR_FUEL, JsError, LIMITS, WINDOW_BARS, error, input_spec, inputs_json, start, wrap};
-use crate::input::{InputSpec, InputValue};
+use super::{
+    BAR_FUEL, JsError, LIMITS, WINDOW_BARS, error, input_details, input_spec, inputs_json, start,
+    wrap,
+};
+use crate::input::{InputDetails, InputSpec, InputValue};
 use crate::script_runtime::{Script, ScriptFault, ScriptRuntime};
 
 /// The code of a `lock()` loaded where a script over bars is taken.
@@ -181,6 +184,9 @@ pub struct LockBar {
 pub struct LockAsk {
     pub kind: AskKind,
     pub symbol: String,
+    /// What the market is one of, as the trading lock names it: a lock's values
+    /// go by it, and the script does not read it.
+    pub asset: Fact<String>,
     pub side: Side,
     /// The quantity about to be sent; a trim may only lower it.
     pub quantity: Decimal,
@@ -284,6 +290,8 @@ pub struct LockDeclaration {
     pub title: String,
     /// Each `input.*`, in call order: the edit form.
     pub inputs: Vec<InputSpec>,
+    /// One per input, in the same order.
+    pub details: Vec<InputDetails>,
     pub reads: Vec<BarsRead>,
     /// It is also asked what stands against any entry.
     pub standing: bool,
@@ -326,6 +334,8 @@ impl LockAnswer {
 pub struct Stood {
     /// Never a trim: there is no order to trim.
     pub answer: Result<LockAnswer, JsError>,
+    /// The inputs it was asked with.
+    inputs: Value,
     ask: Value,
     /// The fields of `ask` it read; `None` when it stopped, as they are not known
     /// then.
@@ -464,8 +474,8 @@ impl LockScript {
     }
 
     /// Ask what stands against any entry now. What `ask` says of an order is not
-    /// told. `last`, this lock's answer with the same inputs, is given back and
-    /// nothing runs while no fact it read changed.
+    /// told. `last`, this lock's answer, is given back and nothing runs while
+    /// neither an input nor a fact it read changed.
     pub fn stands(&mut self, ask: &LockAsk, last: Option<Stood>) -> Stood {
         let mut told = self.told(ask);
         if let Some(fields) = told.as_object_mut() {
@@ -474,7 +484,7 @@ impl LockScript {
             }
             fields.insert("kind".to_owned(), json!("standing"));
         }
-        if let Some(last) = last.filter(|last| last.stays(&told)) {
+        if let Some(last) = last.filter(|last| last.inputs == self.inputs && last.stays(&told)) {
             return last;
         }
         let input = json!({ "inputs": self.inputs, "ask": told, "standing": true });
@@ -504,6 +514,7 @@ impl LockScript {
         };
         Stood {
             answer,
+            inputs: self.inputs.clone(),
             ask: told,
             read,
         }
@@ -654,14 +665,13 @@ fn declaration(declared: &Value) -> Result<LockDeclaration, JsError> {
         let message = format!("a lock reads at most {WINDOW_BARS} bars, all timeframes together");
         return Err(refused(JS_LOCK_READS, message));
     }
+    let inputs = list(declared.get("inputs"))?;
     Ok(LockDeclaration {
         title: (opened.get("title").and_then(Value::as_str))
             .ok_or_else(unread)?
             .to_owned(),
-        inputs: (list(declared.get("inputs"))?.iter())
-            .map(input_spec)
-            .collect::<Option<_>>()
-            .ok_or_else(unread)?,
+        inputs: (inputs.iter().map(input_spec).collect::<Option<_>>()).ok_or_else(unread)?,
+        details: (inputs.iter().map(input_details).collect::<Option<_>>()).ok_or_else(unread)?,
         reads,
         standing: opened.get("standing").and_then(Value::as_bool) == Some(true),
     })

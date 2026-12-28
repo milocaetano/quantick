@@ -43,7 +43,7 @@ use serde_json::{Map, Value, json};
 
 use crate::bar::IndicatorBar;
 use crate::indicator::{Ctx, EvalError, Indicator, IndicatorDescriptor};
-use crate::input::{InputSpec, InputValue, SourceId};
+use crate::input::{InputDetails, InputSpec, InputValue, Looser, SourceId};
 use crate::native::{AVWAP_COLOR, CVD_COLOR, EMA_COLOR, PLOT_WIDTH_PT};
 use crate::objects::{AtLimit, ObjectSnapshot, ObjectStore};
 use crate::output::{
@@ -233,7 +233,7 @@ pub struct JsScript {
     /// Whether the loaded engine's window differs from [`Self::window`].
     resend: bool,
     declaration: Declaration,
-    /// The inputs the body reads, by title.
+    /// The inputs the body reads, by name.
     inputs: Value,
     window: VecDeque<Value>,
     /// The state after the last committed bar, as the script's JSON text.
@@ -661,7 +661,10 @@ pub(crate) fn hex_color(text: &str) -> Option<Rgba8> {
 /// script's form goes through. Numbers arrive as text, which parses exactly.
 fn input_spec(declared: &Value) -> Option<InputSpec> {
     let title = declared.get("title")?.as_str()?.to_owned();
-    let name = title.clone();
+    let name = match declared.get("key") {
+        None => title.clone(),
+        Some(key) => key.as_str()?.to_owned(),
+    };
     let default = declared.get("default")?;
     Some(match declared.get("type")?.as_str()? {
         "int" => InputSpec::Int {
@@ -714,6 +717,25 @@ fn input_spec(declared: &Value) -> Option<InputSpec> {
     })
 }
 
+/// What an `input.*` of a lock says besides its value's kind.
+fn input_details(declared: &Value) -> Option<InputDetails> {
+    let text = |key: &str| match declared.get(key) {
+        None | Some(Value::Null) => Some(None),
+        Some(text) => Some(Some(text.as_str()?.to_owned())),
+    };
+    Some(InputDetails {
+        unit: text("unit")?,
+        hint: text("hint")?,
+        looser: match text("looser")?.as_deref() {
+            None => None,
+            Some("up") => Some(Looser::Up),
+            Some("down") => Some(Looser::Down),
+            Some(_) => return None,
+        },
+        per_asset: declared.get("perAsset").and_then(Value::as_bool) == Some(true),
+    })
+}
+
 /// An input's `min` or `max`: `Some(None)` when absent.
 fn bound<T: FromStr>(declared: &Value, key: &str) -> Option<Option<T>> {
     match declared.get(key) {
@@ -723,7 +745,7 @@ fn bound<T: FromStr>(declared: &Value, key: &str) -> Option<Option<T>> {
     }
 }
 
-/// What the body reads for its inputs: `values`, one per spec, by title.
+/// What the body reads for its inputs: `values`, one per spec, by name.
 fn inputs_json(specs: &[InputSpec], values: &[InputValue]) -> Value {
     let inputs = (specs.iter().zip(values))
         .map(|(spec, value)| (spec.name().to_owned(), input_json(value)))

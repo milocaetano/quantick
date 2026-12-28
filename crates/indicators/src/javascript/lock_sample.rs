@@ -376,6 +376,7 @@ fn known(case: &Case, side: Side, reads: &[BarsRead]) -> LockAsk {
     LockAsk {
         kind,
         symbol: "SAMPLE".to_owned(),
+        asset: Ok("SAMPLE".to_owned()),
         side,
         quantity: Decimal::TWO,
         step: Ok(Decimal::ONE),
