@@ -494,7 +494,10 @@ mod probe {
         // The live chart becomes a recording and goes back, an order at once each time.
         let mut told = Vec::new();
         for (source, last) in [(SessionSource::Replay, 24), (SessionSource::Live, 28)] {
-            account(&mut desk).set_session_source(source);
+            // The recording's tab is the selected one: this is the live chart's.
+            let tab = desk.runtime.tabs.runtime_mut(0);
+            let account: &mut PaperAccount = tab.paper.account_mut().borrow_mut();
+            account.set_session_source(source);
             told.push(press(&mut desk, 0));
             play_both(&mut desk, last - 3..=last);
             assert_eq!(
@@ -510,7 +513,7 @@ mod probe {
         assert!(
             told.iter().all(|one| one
                 .as_ref()
-                .is_err_and(|why| why.contains("a moment later"))),
+                .is_err_and(|why| why.starts_with("Close counts, but it gave no answer"))),
             "{told:?}"
         );
     }
