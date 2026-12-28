@@ -92,16 +92,19 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
       yes: "Pause", no: "Not now", onYes: { pause },
     });
   }
-  const total = Math.max(full * most, alone * mostAlone);
+  const total = round(full * most);
   const left = round(total - used);
   const few = away > most;
   const set = farthest(price, there);
   const each = Math.max(away, set);
-  if (left > 0 && round(opens * each) <= left && !(few && opens > alone)) return;
+  // Only a first entry of the few may go past the total.
+  const first = orders.length === 0 && (held === 0 || against);
+  const room = Math.max(left > 0 ? round(left / each) : 0, first ? alone : 0);
+  const fits = Math.min(few ? alone : opens, room);
+  if (opens <= fits) return;
   const step = ask.step.unknown ? 1 : Number(ask.step);
-  const fits = Math.min(few ? alone : opens, Math.max(left, 0) / each);
   const goes = round(Math.floor(round(fits / step)) * step);
-  const why = few && round(alone * each) <= left
+  const why = few && alone <= room
     ? `${where}, over ${most}`
     : `${set > away ? `the stop already set is ${set} points away` : where}, with ${Math.max(left, 0)} of ${total} points left to risk`;
   if (!(goes > 0)) return no(`risk too high: ${why}`);
@@ -110,7 +113,7 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
 
 const count = input.int("Candles", 5, { key: "candles", unit: "candles", min: 1, max: 10, looser: "down", perAsset: true, hint: "How many candles the low or high is taken from, the forming one included." });
 const minutes = input.int("Candle length", 1, { key: "minutes", unit: "min", min: 1, max: 5, looser: "down", perAsset: true, hint: "1, 2 or 5 minutes." });
-const full = input.float("Contracts in the total", 2, { key: "full", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "Times the most points for each: the most points at risk in all. It is no cap on contracts." });
+const full = input.float("Contracts in the total", 2, { key: "full", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "Times the most points for each: the most points at risk in all, but for a first entry of the contracts allowed beyond. It is no cap on contracts." });
 const most = input.float("Most points, each contract", 250, { key: "most", unit: "pts", min: 0, looser: "up", perAsset: true });
 const alone = input.float("Contracts allowed beyond that", 1, { key: "alone", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "In one order. Adding is limited by the total." });
 const mostAlone = input.float("Most points, those contracts", 400, { key: "mostAlone", unit: "pts", min: 0, looser: "up", perAsset: true, hint: "Farther than this no entry goes, and it asks for the pause." });

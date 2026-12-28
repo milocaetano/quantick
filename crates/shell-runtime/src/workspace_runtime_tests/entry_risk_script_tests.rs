@@ -359,6 +359,46 @@ fn every_rule_decides_a_real_order() {
     }
 }
 
+/// With 150 points for each of 2, the total is 300: a first entry of 1 may go past
+/// it, up to 400 points, and nothing else may.
+#[test]
+fn the_total_follows_the_numbers_it_is_made_of() {
+    let _healthy = healthy();
+    for (away, before, order, expected) in [
+        (100, None, Market(Buy, 3, None), "nothing; sent 3"),
+        (
+            100,
+            None,
+            Market(Buy, 4, None),
+            "with 300 of 300 points left to risk; sent 3",
+        ),
+        (
+            130,
+            None,
+            Market(Buy, 3, None),
+            "with 300 of 300 points left to risk; sent 2",
+        ),
+        (400, None, Market(Buy, 1, None), "nothing; sent 1"),
+        (400, None, Market(Buy, 2, None), "over 150; sent 1"),
+        (
+            100,
+            Some(HOLD_NEAR),
+            Market(Buy, 1, None),
+            "the stop already set is 200 points away, with 100 of 300 points left to risk; refused",
+        ),
+    ] {
+        let mut app = App::watched();
+        app.set(None, &json!({ "most": float("150") }));
+        app.count();
+        app.candles(away);
+        if let Some(act) = before {
+            assert_eq!(app.tell(act), "nothing; sent 1");
+        }
+        let told = app.tell(order);
+        assert!(told.ends_with(expected), "{away}: {told}");
+    }
+}
+
 /// The words of a trim, and the order the venue got: smaller, and no stop put in.
 #[test]
 fn a_trimmed_order_is_said_and_given_no_stop() {
@@ -660,9 +700,11 @@ fn a_recorded_day_gets_the_same_explained_answers_at_any_speed() {
 fn how_soon_entry_risk_answers() {
     let _healthy = healthy();
     for a_minute in [500_u64, 2_000, 5_000] {
-        let mut app = App::open();
+        let mut app = App::watched();
         let file = app.home.join(quantick_stores::watched_locks::FILE);
         timed_by(&mut app.host.desk, Instant::now, &file);
+        // After the clock: a chart keeps the locks of its first tick.
+        app.count();
         let count = a_minute * 60;
         let hour = 60 * MINUTE.unsigned_abs();
         let tape = (1..=count).map(|id| {
