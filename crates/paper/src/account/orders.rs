@@ -41,7 +41,7 @@ impl PaperAccount {
             self.handle_events(vec![VenueEvent::Rejected(reason)]);
             return false;
         }
-        let quantity = admit.quantity;
+        let (quantity, bracket) = (admit.quantity, admit.protection(side, &bracket));
         let command = match kind {
             EntryKind::Limit => Command::PlaceLimit {
                 side,
@@ -129,6 +129,7 @@ impl PaperAccount {
             }
             return Ok(events);
         }
+        let bracket = admit.protection(side, &bracket);
         let opening = OrderIntent::market(side, opens).with_bracket(bracket);
         if let Some(refusal) = self.risk_refusal(&opening) {
             return Err(super::EntryRefusal::Risk(refusal));
@@ -182,6 +183,7 @@ impl PaperAccount {
             )
             .map_err(super::EntryRefusal::Lock)?;
         intent.quantity = admit.quantity;
+        intent.bracket = admit.protection(intent.side, &intent.bracket);
         let events = self.venue.submit(intent);
         self.handle_events(events.clone());
         self.say_lock_note(&admit);
@@ -505,20 +507,20 @@ impl PaperAccount {
                 side,
                 quantity,
                 bracket,
-            } => (*side, quantity, mark, *bracket),
+            } => (*side, quantity, mark, bracket),
             Command::PlaceLimit {
                 side,
                 quantity,
                 price,
                 bracket,
                 ..
-            } => (*side, quantity, *price, *bracket),
+            } => (*side, quantity, *price, bracket),
             Command::PlaceStop {
                 side,
                 quantity,
                 trigger,
                 bracket,
-            } => (*side, quantity, *trigger, *bracket),
+            } => (*side, quantity, *trigger, bracket),
             Command::ModifyOrder { id, price } => return self.lock_reprice(*id, *price).map(Some),
             Command::SetBracket {
                 stop_loss,
@@ -532,8 +534,9 @@ impl PaperAccount {
             }
             _ => return Ok(None),
         };
-        let admit = self.lock_entry(side, *quantity, reference, &bracket, flat_only)?;
+        let admit = self.lock_entry(side, *quantity, reference, bracket, flat_only)?;
         *quantity = admit.quantity;
+        *bracket = admit.protection(side, bracket);
         Ok(Some(admit))
     }
 }

@@ -91,7 +91,7 @@ pub struct LockQuestion {
     /// Where stops are measured from: the order's price, the last price for a
     /// market order, the average entry for the open position.
     pub price: Result<Decimal, Unknown>,
-    /// The protection asked for, whole; that one part alone when a ladder's
+    /// The protection it goes with, whole; that one part alone when a ladder's
     /// own stop moves.
     pub bracket: Bracket,
     pub mark: Result<Decimal, Unknown>,
