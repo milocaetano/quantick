@@ -63,6 +63,8 @@ pub struct LockStrip {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asks {
     pub id: String,
+    /// The script that asks and the id: what tells one question from another.
+    pub key: String,
     pub text: String,
     /// Yes, then no: what the buttons say.
     pub buttons: [String; 2],
@@ -95,6 +97,7 @@ impl LockStrip {
     pub fn read(notices: &LockNotices, tz: TzOffset, broker: bool) -> Option<Self> {
         let asks = notices.question().map(|(asks, seconds)| Asks {
             id: asks.id.clone(),
+            key: format!("{}: {}", asks.by, asks.id),
             text: asks.text.clone(),
             buttons: [
                 // A broker's orders are not what it pauses.
@@ -105,7 +108,11 @@ impl LockStrip {
                 },
                 asks.no.clone(),
             ],
-            note: format!("{seconds} s · {}: {}", asks.yes, asks.on_yes),
+            note: {
+                // Ahead of what a small chart cuts off.
+                let only = if broker { "Simulator only · " } else { "" };
+                format!("{only}{seconds} s · {}: {}", asks.yes, asks.on_yes)
+            },
         });
         let Some(said) = notices.message() else {
             return asks.map(|asks| Self {
