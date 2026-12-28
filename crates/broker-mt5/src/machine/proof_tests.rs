@@ -5,16 +5,18 @@ use super::Proof;
 enum Step {
     /// A deal, bought positive.
     Deal(i64),
+    /// The same, and it opens the position.
+    Open(i64),
     /// The list shows this net.
     List(i64),
     /// The trader accepts what the list shows in place of what the book holds.
     Accept,
 }
-use Step::{Accept, Deal, List};
+use Step::{Accept, Deal, List, Open};
 
 #[test]
 fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
-    let cases: [(&str, i64, &[Step], bool); 18] = [
+    let cases: [(&str, i64, &[Step], bool); 21] = [
         ("wrong once", 2, &[List(0)], false),
         ("wrong for long", 2, &[List(0), List(0), List(0)], false),
         (
@@ -38,6 +40,19 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
             &[List(2), List(0)],
             false,
         ),
+        (
+            "first list wrong, then added to",
+            0,
+            &[Deal(1), Deal(-1), List(0)],
+            false,
+        ),
+        (
+            "opened and closed unlisted",
+            0,
+            &[Open(2), Deal(-2), List(0)],
+            true,
+        ),
+        ("opened, not listed yet", 0, &[Open(2), List(0)], false),
         ("closed", 2, &[Deal(-2), List(0)], true),
         ("in parts", 3, &[Deal(-1), List(2), Deal(-2), List(0)], true),
         ("deal late", 2, &[List(0), List(0), Deal(-2), List(0)], true),
@@ -86,6 +101,11 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
             match *step {
                 Deal(quantity) => {
                     booked += Decimal::from(quantity);
+                    proof.deal(Decimal::from(quantity));
+                }
+                Open(quantity) => {
+                    booked += Decimal::from(quantity);
+                    proof.opens();
                     proof.deal(Decimal::from(quantity));
                 }
                 List(net) => {

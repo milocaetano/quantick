@@ -9,7 +9,8 @@ use rust_decimal::Decimal;
 #[derive(Debug, Clone, Default)]
 pub(super) struct Proof {
     /// Each net the deals made since they last agreed with a list, that one first.
-    /// Empty until a position was listed: a first list of nothing may be wrong.
+    /// Empty until a position was listed or seen to open: a first list of
+    /// nothing may be wrong.
     passed: Vec<Decimal>,
     /// The last position listed, while no deal explains it.
     unexplained: Option<Decimal>,
@@ -28,6 +29,13 @@ impl Proof {
     /// Go on from `net`, which was listed.
     pub(super) fn start(&mut self, net: Decimal) {
         (self.passed, self.unexplained) = (vec![net], None);
+    }
+
+    /// The next deal opens a position: nothing was open before it.
+    pub(super) fn opens(&mut self) {
+        if self.passed.is_empty() && self.unexplained.is_none() {
+            self.start(Decimal::ZERO);
+        }
     }
 
     pub(super) fn deal(&mut self, signed: Decimal) {
