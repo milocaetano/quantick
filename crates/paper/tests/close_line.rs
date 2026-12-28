@@ -113,6 +113,11 @@ struct Ex {
     metas: BTreeMap<String, Meta>,
     dropped: Vec<(u64, usize, usize, bool)>,
     stop_gone: [[bool; 2]; 2],
+    /// A stop was among them.
+    was_stop: [[bool; 2]; 2],
+    /// Cancelled, and no list was sent since.
+    untold: [[bool; 2]; 2],
+    old_session: u64,
 }
 
 fn buy(signed: i64) -> &'static str {
@@ -148,6 +153,9 @@ impl Ex {
             metas: BTreeMap::new(),
             dropped: Vec::new(),
             stop_gone: [[false; 2]; 2],
+            was_stop: [[false; 2]; 2],
+            untold: [[false; 2]; 2],
+            old_session: 0,
         }
     }
     fn ticket(&mut self) -> u64 {
@@ -261,6 +269,8 @@ impl Ex {
             acct.closed.push((gone.sym, ticket, "canceled"));
             if self.metas.get(&id).is_some_and(|m| m.flatten) {
                 self.stop_gone[self.login][gone.sym] = true;
+                self.untold[self.login][gone.sym] = true;
+                self.was_stop[self.login][gone.sym] |= gone.kind == "stop";
             }
             self.log.push(format!("cancelled {ticket}"));
             return done(ticket);
@@ -347,7 +357,6 @@ impl Ex {
             "time_msc": 0, "comment": name.filter(|_| names),
         }));
         if after == 0 {
-            self.stop_gone[login][sym] = false;
             self.dropped.retain(|(_, s, l, _)| (*s, *l) != (sym, login));
         }
         self.log.push(format!("fill {signed} {}: {before} to {after}", SYMS[sym]));
@@ -369,7 +378,7 @@ impl Ex {
         let order = self.accts[login].orders.remove(at);
         self.accts[login].closed.push((order.sym, order.ticket, "canceled"));
         self.log.push(format!("broker drops {} (close {})", order.ticket, order.close));
-        if order.close && self.connected {
+        if order.close && self.connected && order.ticket > self.old_session {
             self.dropped.push((order.ticket, order.sym, login, false));
         }
     }
@@ -405,6 +414,7 @@ impl Ex {
             return;
         }
         let login = self.login;
+        self.untold[login][sym] = false;
         let before = self.accts[login].clone();
         if let Some((at, most)) = torn.filter(|(at, _)| *at < before.orders.len()) {
             self.fill(at, most);
@@ -654,7 +664,7 @@ impl World {
                     self.out.closes += 1;
                     self.closes_now += 1;
                 }
-                self.ex.metas.insert(id, Meta { sym: self.sym, login: self.ex.login, flatten, at: self.ex.now });
+                self.ex.metas.insert(id, Meta { sym: self.sym, login: usize::from(line["account"]["login"].as_u64() == Some(LOGINS[1])), flatten, at: self.ex.now });
             }
             self.ex.inbox.push_back(line);
         }
@@ -938,7 +948,9 @@ impl World {
                     self.ex.metas.clear();
                     self.ex.told.clear();
                     self.ex.dropped.clear();
+                    self.ex.old_session = self.ex.tickets;
                     self.ex.stop_gone = [[false; 2]; 2];
+                    self.ex.was_stop = [[false; 2]; 2];
                     self.ex.halted = false;
                     for acct in &mut self.ex.accts {
                         acct.closed.clear();
@@ -1040,6 +1052,14 @@ impl World {
         }
         if after.len() > 1 { self.info("steps with two lines or more"); }
         if after.keys().any(|k| !k.contains("account")) { self.info("a line without an account"); }
+        let (l, s) = (self.ex.login, self.sym);
+        if !self.ex.untold[l][s] && self.shown() == 0 && self.b().position_proven() {
+            self.ex.stop_gone[l][s] = false;
+            self.ex.was_stop[l][s] = false;
+        }
+        if op.0 == DROP && self.b().entry_block().is_some_and(|b| format!("{b:?}").contains("not connected")) {
+            self.ex.dropped.clear();
+        }
         let here = key(self.ex.login, self.sym);
         let there = key(was.0, was.1);
         let gone_out = self.closes_now > 0;
@@ -1072,10 +1092,11 @@ impl World {
             let Some(line) = after.get(&k) else { continue };
             let (own, stop, gone, net) = (k == here, self.stop_rests(l, s), self.ex.stop_gone[l][s], self.ex.accts[l].net[s]);
             if net == 0 { continue }
-            if own && !read { continue }
+            if own && !read || !own && !self.ex.inbox.is_empty() { continue }
+            let kind = if self.ex.was_stop[l][s] { "a stop" } else { "orders, none a stop" };
             let place = if own { "watched" } else { "not watched" };
             if no_words(line) && gone && !stop {
-                self.bad(format!("V4 {lvl}{place}: a flatten cancelled orders, no stop rests, not said"));
+                self.bad(format!("V4 {lvl}{place}: a flatten cancelled {kind}, no stop rests, not said"));
             }
             if !no_words(line) && stop {
                 self.bad(format!("F1 {lvl}{place}: says no stop, a stop rests"));
@@ -1084,14 +1105,14 @@ impl World {
             }
         } }
         let waits = self.b().exit_waits();
-        if venue_level && waited && !waits && !pressed && !gone_out && !acked && self.shown() != 0 && !self.b().halted() && !after.contains_key(&here) && !after.contains_key(&there) {
+        if venue_level && waited && !waits && !pressed && !gone_out && !acked && self.shown() != 0 && !self.b().halted() && !after.keys().any(|k| k.contains(SYMS[self.sym])) {
             self.bad("V1 a waiting exit went without a close or a line".into());
         }
         let on_line = |t: u64| after.values().any(|l| l.contains(&format!("close order {t} ")));
         self.ex.dropped.retain(|(ticket, ..)| !on_line(*ticket));
         if let Some(d) = self.ex.dropped.iter().position(|d| d.3) {
             let (_, s, l, _) = self.ex.dropped.remove(d);
-            if key(l, s) == here && here == there && !acked && !gone_out && !flat && self.ex.connected && !self.ex.out {
+            if key(l, s) == here && here == there && (after == before || !after.contains_key(&here)) && !acked && !gone_out && !flat && self.ex.connected && !self.ex.out {
                 let has = if after.contains_key(&here) { "; an older line stands" } else { "" };
                 self.bad(format!("V1 {lvl}a dropped close was told and is not on the line{has}"));
             }
@@ -1336,6 +1357,10 @@ fn named() {
         ("flatten whose cancel is refused", 0, vec![a(0, 0), Op(FLATTEN, 0, 0), p, p, a(0, 0), Op(CLOSE, 0, 0), p, p]),
         ("flatten refused, acknowledged, Close refused", 0, vec![Op(FLATTEN, 0, 0), Op(ACCEPT, 9, 0), Op(STATE, 0, 0), a(0, 0), p, p, Op(ACK, 0, 0), a(0, 0), Op(CLOSE, 0, 0), p, p]),
         ("flatten refused, flat by a stop, long again, Close refused", 0, vec![Op(FLATTEN, 0, 0), Op(ACCEPT, 9, 0), Op(STATE, 0, 0), a(0, 0), p, p, Op(SLHIT, 0, 0), p, p, Op(MARKET, 1, 0), p, Op(FILL, 0, 0), p, a(0, 0), Op(CLOSE, 0, 0), p, p]),
+    ]);
+    cases.extend([
+        ("dropped by the broker while another asset is shown, back, Close", 0, vec![Op(CLOSE, 0, 0), p, s, Op(STATE, 0, 0), Op(DROP, 0, 0), p, s, p, p, Op(HANDCLOSE, 0, 0), p]),
+        ("flat with a limit and a stop, flatten, the limit fills first, the close is refused", 0, vec![Op(CLOSE, 0, 0), Op(CANCEL, 0, 0), p, Op(FILL, 0, 0), p, Op(REST, 0, 8), Op(REST, 0, 1), p, Op(FLATTEN, 0, 0), Op(FILL, 0, 0), Op(ACCEPT, 9, 0), Op(STATE, 0, 0), a(0, 0), p, p, p]),
     ]);
     for (name, _, ops) in cases {
         // A seed whose first position is long 2 with its stop resting.
