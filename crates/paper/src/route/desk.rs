@@ -258,7 +258,7 @@ impl BrokerDesk {
         RouteFacts {
             broker_enabled: source.broker_enabled,
             source_routes: self.route_block(port, source).is_none(),
-            account: account.map(|facts| Route::of_mode(facts.trade_mode)),
+            account: account.map(|facts| crate::route::of_mode(facts.trade_mode)),
             account_key: account.map(AccountKey::of),
             link_up: venue.is_some_and(|venue| venue.link_state() == LinkState::Up),
             exposure: venue.is_some_and(|venue| !venue.is_idle()),

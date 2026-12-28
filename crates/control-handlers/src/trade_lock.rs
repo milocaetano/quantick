@@ -35,8 +35,7 @@ use quantick_control_host::journal::NewEvent;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::PaperAccount;
 use quantick_paper::trading_lock::{
-    LockHandle, LockMarks, LockRefusal, LockReport, LockRules, MarkDisplay, Preset, ROUTES,
-    RouteAsset,
+    LockHandle, LockMarks, LockReport, LockRules, MarkDisplay, Preset, ROUTES, Reason, RouteAsset,
 };
 use quantick_session::paper::SharedChange;
 use schemars::JsonSchema;
@@ -71,9 +70,9 @@ pub struct LockReadInput {}
 /// An entry the trading lock refused: the rule and the number in the
 /// message, the rule's id in `details.trading_lock`. Nothing was sent.
 #[must_use]
-pub fn locked_error(refusal: &LockRefusal) -> ControlError {
+pub fn locked_error(refusal: &Reason) -> ControlError {
     let mut error = ControlError::known(codes::PERMISSION_DENIED, &refusal.sentence, false);
-    error.context.details = Some(json!({ "trading_lock": refusal.rule.id() }));
+    error.context.details = Some(json!({ "trading_lock": refusal.rule.id }));
     error.context.next_steps = vec![format!(
         "call {READ_CAPABILITY_ID} to see what stands and until when"
     )];

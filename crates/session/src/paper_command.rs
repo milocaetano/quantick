@@ -21,7 +21,7 @@ use std::borrow::BorrowMut;
 use quantick_engine::Side;
 use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
-use quantick_paper::trading_lock::LockRefusal;
+use quantick_paper::trading_lock::Reason;
 use quantick_sources::sync::Desync;
 use quantick_trading::{Bracket, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent};
 use rust_decimal::Decimal;
@@ -144,7 +144,7 @@ pub enum TradeRefusal {
     /// entry's stop loosened past its stop rules: the rule and the number.
     /// Nothing was sent; a retry is refused the same way until the rule
     /// stops standing.
-    Locked(LockRefusal),
+    Locked(Reason),
 }
 
 impl TradeRefusal {

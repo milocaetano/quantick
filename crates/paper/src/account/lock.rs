@@ -36,8 +36,8 @@ use rust_decimal::Decimal;
 use super::{AccountEnv, LockQuestion, PaperAccount, QuestionKind, RiskRefusal};
 use crate::route::Route;
 use crate::trading_lock::{
-    Entry, LockHandle, LockMarks, LockMode, LockRefusal, LockSeat, MarkBasis, MarkDisplay,
-    RouteAsset, Verdict,
+    Answer, Entry, LockHandle, LockMarks, LockMode, LockSeat, MarkBasis, MarkDisplay, Reason,
+    RouteAsset,
 };
 
 /// Why an armed strategy's entry is refused while the trading lock stands.
@@ -57,7 +57,7 @@ pub const REVERSE_WAITS: &str = "an order is still on its way - wait until it is
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryRefusal {
     Risk(RiskRefusal),
-    Lock(LockRefusal),
+    Lock(Reason),
     ReverseWaits,
 }
 
@@ -75,14 +75,14 @@ impl EntryRefusal {
 
 /// The lock's word on an order about to go: `Ok` with the quantity to send
 /// and what to say, or the refusal.
-pub(super) type LockGate = Result<Admit, LockRefusal>;
+pub(super) type LockGate = Result<Admit, Reason>;
 
 /// An order the lock lets go: at `quantity`, the one asked unless trimmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Admit {
     pub quantity: Decimal,
     /// A trim to say, or a warn-mode breach.
-    note: Option<LockRefusal>,
+    note: Option<Reason>,
     trimmed: bool,
     /// What a script lock would be asked, while the account records it.
     question: Option<Box<LockQuestion>>,
@@ -188,8 +188,8 @@ impl PaperAccount {
     /// What the lock's day rules hold against any entry on this account's
     /// route now, before an order is in view: what the entry buttons show.
     #[must_use]
-    pub fn lock_standing(&self) -> Verdict {
-        (self.told_lock()).map_or(Verdict::Pass, |lock| lock.judge(self.lock_at(), None))
+    pub fn lock_standing(&self) -> Answer {
+        (self.told_lock()).map_or(Answer::Pass, |lock| lock.judge(self.lock_at(), None))
     }
 
     /// Where the lock's price-axis marks stand on this account's route
@@ -333,7 +333,7 @@ impl PaperAccount {
         let mut admit =
             self.judge_entry(order.side, order.quantity, Some(id), stop, order.flat_only)?;
         match admit.note {
-            Some(note) if admit.trimmed => Err(LockRefusal {
+            Some(note) if admit.trimmed => Err(Reason {
                 rule: note.rule,
                 sentence: format!(
                     "a working order of {} is not trimmed - cancel it and place the size \
@@ -542,7 +542,7 @@ impl PaperAccount {
 
     /// Count a journaled close on the route it closed on.
     pub(super) fn count_close(&self, trade: &ClosedTrade, broker_account: Option<TradeMode>) {
-        let route = broker_account.map_or(Route::Sim, Route::of_mode);
+        let route = broker_account.map_or(Route::Sim, crate::route::of_mode);
         if let Some(lock) = self.lock_on(route) {
             let asset = self.lock_at().asset;
             lock.record_close(RouteAsset { route, asset }, trade);
@@ -550,7 +550,7 @@ impl PaperAccount {
     }
 
     /// Post the lock's refusal as the toast, in the route's word.
-    pub(super) fn say_lock_refusal(&mut self, refusal: &LockRefusal) {
+    pub(super) fn say_lock_refusal(&mut self, refusal: &Reason) {
         let word = self.route_kind().word();
         self.set_toast(format!("{word}: {}", refusal.sentence));
     }
@@ -608,19 +608,19 @@ impl PaperAccount {
     }
 }
 
-fn gate(quantity: Decimal, verdict: Verdict) -> LockGate {
+fn gate(quantity: Decimal, verdict: Answer) -> LockGate {
     match verdict {
-        Verdict::Pass => Ok(Admit::whole(quantity)),
-        Verdict::Trim { to, note } => Ok(Admit {
+        Answer::Pass => Ok(Admit::whole(quantity)),
+        Answer::Trim { to, note } => Ok(Admit {
             note: Some(note),
             trimmed: true,
             ..Admit::whole(to)
         }),
-        Verdict::Warn(warning) => Ok(Admit {
+        Answer::Warn(warning) => Ok(Admit {
             note: Some(warning),
             ..Admit::whole(quantity)
         }),
-        Verdict::Refuse(refusal) => Err(refusal),
+        Answer::Refuse(refusal) => Err(refusal),
     }
 }
 

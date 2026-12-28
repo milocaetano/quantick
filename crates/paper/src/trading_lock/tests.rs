@@ -141,12 +141,29 @@ enum Seen {
 use LockRule::{DailyLoss, MaxSize, Pause, Stop, StopBudget};
 use Seen::{Pass, Refuse, Trim, Warn};
 
-fn seen(verdict: &Verdict) -> Seen {
+/// The lock's own rule that `rule` names.
+fn named(rule: Rule) -> LockRule {
+    let all = [
+        MaxSize,
+        DailyLoss,
+        Pause,
+        Stop,
+        StopBudget,
+        LockRule::AutoFlatten,
+        LockRule::Cutoff,
+        LockRule::Manual,
+    ];
+    (all.into_iter())
+        .find(|own| (own.id(), own.name()) == (rule.id, rule.name))
+        .expect("a rule of the lock's own")
+}
+
+fn seen(verdict: &Answer) -> Seen {
     match verdict {
-        Verdict::Pass => Pass,
-        Verdict::Trim { note, .. } => Trim(note.rule),
-        Verdict::Warn(refusal) => Warn(refusal.rule),
-        Verdict::Refuse(refusal) => Refuse(refusal.rule),
+        Answer::Pass => Pass,
+        Answer::Trim { note, .. } => Trim(named(note.rule)),
+        Answer::Warn(refusal) => Warn(named(refusal.rule)),
+        Answer::Refuse(refusal) => Refuse(named(refusal.rule)),
     }
 }
 
@@ -160,16 +177,16 @@ fn lock_on(rules: LockRules) -> TradingLock {
 /// Walk `day` on SIM: each entry is judged at its minute, and one the lock
 /// lets go closes five minutes later — a trimmed one with its share of the
 /// result; a refused one never trades.
-fn walk(lock: &mut TradingLock, day: &[Position]) -> Vec<Verdict> {
+fn walk(lock: &mut TradingLock, day: &[Position]) -> Vec<Answer> {
     day.iter()
         .map(|position| {
             lock.tell(at(position.at), today(), ClockTime::hm(9, 0));
             let verdict = lock.judge(Route::Sim, Some(&entry(position)));
             let lots = Decimal::from(position.lots);
             let traded = match &verdict {
-                Verdict::Refuse(_) => None,
-                Verdict::Trim { to, .. } => Some(*to),
-                Verdict::Pass | Verdict::Warn(_) => Some(lots),
+                Answer::Refuse(_) => None,
+                Answer::Trim { to, .. } => Some(*to),
+                Answer::Pass | Answer::Warn(_) => Some(lots),
             };
             if let Some(traded) = traded {
                 lock.tell(at(position.at + 5), today(), ClockTime::hm(9, 0));
@@ -322,7 +339,7 @@ fn each_loss_basis_counts_its_own_loss() {
             for (index, pnl) in (0_i64..).zip(closes) {
                 lock.tell(at(index * 10), today(), ClockTime::hm(9, 0));
                 lock.record_close(Route::Sim, &closed(at(index * 10), 1, *pnl));
-                let locked = matches!(lock.judge(Route::Sim, None), Verdict::Refuse(_));
+                let locked = matches!(lock.judge(Route::Sim, None), Answer::Refuse(_));
                 if locked && locked_after.is_none() {
                     locked_after = usize::try_from(index).ok();
                 }
@@ -405,11 +422,9 @@ fn every_refusal_names_its_rule_and_number() {
     ];
     for (name, lock, entry, expected) in cases {
         let sentence = match lock.judge(Route::Sim, entry.as_ref()) {
-            Verdict::Refuse(refusal) | Verdict::Trim { note: refusal, .. } => {
-                Some(refusal.sentence)
-            }
+            Answer::Refuse(refusal) | Answer::Trim { note: refusal, .. } => Some(refusal.sentence),
             other => {
-                assert_eq!(other, Verdict::Pass, "{name}");
+                assert_eq!(other, Answer::Pass, "{name}");
                 None
             }
         };

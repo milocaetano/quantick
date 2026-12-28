@@ -177,7 +177,7 @@ impl PaperAccount {
             return;
         };
         let route =
-            (broker.account()).map_or(self.route_kind(), |of| Route::of_mode(of.trade_mode));
+            (broker.account()).map_or(self.route_kind(), |of| crate::route::of_mode(of.trade_mode));
         let waits = self.drop_due(route, now_ms);
         let (Some((lock, mut close)), Some(broker)) = (self.followed_close(route), self.broker())
         else {

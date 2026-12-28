@@ -62,6 +62,8 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::kept_day::ClockTime;
 use crate::kept_day::{DayLock, KeptDay};
+use crate::order_gate;
+use crate::plugin_api::{Ask, Failure, OrderGate, Question, Rule};
 use crate::route::{AccountKey, Actor, Route};
 
 mod budget;
@@ -79,6 +81,7 @@ mod unread_day;
 mod tests;
 
 pub use crate::kept_day::{Flattened, RouteAsset, RouteDay};
+pub use crate::plugin_api::{Answer, Entry, Reason};
 pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{AssetDay, DayUnknown, EditTakesEffect, LockReport, RouteLockView};
@@ -398,34 +401,17 @@ pub struct LockRefusal {
     pub sentence: String,
 }
 
-/// The lock's word on one entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Verdict {
-    Pass,
-    /// Refuse mode: the entry goes at `to`, the quantity the lock allows
-    /// (its reducing part kept whole), and `note` is said.
-    Trim {
-        to: Decimal,
-        note: LockRefusal,
-    },
-    /// Warn mode: the order goes and this is said.
-    Warn(LockRefusal),
-    Refuse(LockRefusal),
-}
-
-/// What an entry would do, as the lock measures it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Entry {
-    /// The order's own quantity.
-    pub quantity: Decimal,
-    /// The part of it that only reduces the open position; never trimmed.
-    pub reducing: Decimal,
-    /// The open position already on the order's side.
-    pub held: Decimal,
-    /// The position the order leaves on its side once it fills.
-    pub exposure: Decimal,
-    /// Price points from the entry to its stop; `None` without a stop.
-    pub stop_points: Option<Decimal>,
+impl From<LockRefusal> for Reason {
+    fn from(refusal: LockRefusal) -> Self {
+        let rule = Rule {
+            id: refusal.rule.id(),
+            name: refusal.rule.name(),
+        };
+        Self {
+            rule,
+            sentence: refusal.sentence,
+        }
+    }
 }
 
 /// One session date as its file holds it ([`store::DAY_FILE`]): the rules in
@@ -679,10 +665,10 @@ impl TradingLock {
     /// Judge an order that would open or grow exposure on `at`; `None`
     /// judges the day's rules alone — what stands against any entry.
     #[must_use]
-    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Verdict {
+    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Answer {
         let at = at.into();
         let Some(day) = &self.day else {
-            return Verdict::Pass;
+            return Answer::Pass;
         };
         let rules = day.rules.for_asset(at.asset);
         let empty = RouteDay::default();
@@ -690,16 +676,19 @@ impl TradingLock {
         let open = self.open_points(at);
         if day.kept.killed() {
             let sentence = "kill switch tripped today - no entries until the next session".into();
-            return Verdict::Refuse(LockRefusal {
-                rule: LockRule::Manual,
-                sentence,
-            });
+            return Answer::Refuse(
+                LockRefusal {
+                    rule: LockRule::Manual,
+                    sentence,
+                }
+                .into(),
+            );
         }
         if let Some(refusal) = day.breach(at, rules, self.now_ms) {
             // The trader's own lock refuses in warn mode too, and so does one
             // set in refuse mode whose rules only the lost day file held.
             return if refusal.rule == LockRule::Manual || day.kept.refuses(at) {
-                Verdict::Refuse(refusal)
+                Answer::Refuse(refusal.into())
             } else {
                 said(rules.mode, refusal)
             };
@@ -707,7 +696,7 @@ impl TradingLock {
         if let Some(refusal) = budget::standing(rules, ledger, open) {
             return said(rules.mode, refusal);
         }
-        entry.map_or(Verdict::Pass, |entry| {
+        entry.map_or(Answer::Pass, |entry| {
             budget::judge_entry(rules, ledger, open, entry)
         })
     }
@@ -723,10 +712,10 @@ impl TradingLock {
         at: impl Into<RouteAsset<'a>>,
         entry: &Entry,
         farthest: Option<Decimal>,
-    ) -> Verdict {
+    ) -> Answer {
         let at = at.into();
         let Some(day) = &self.day else {
-            return Verdict::Pass;
+            return Answer::Pass;
         };
         let empty = RouteDay::default();
         let ledger = day.kept.ledger(at).unwrap_or(&empty);
@@ -1011,11 +1000,29 @@ impl TradingLock {
     }
 }
 
+impl OrderGate for TradingLock {
+    fn contract(&self) -> u32 {
+        1
+    }
+
+    fn judge(&self, question: &Question<'_>) -> Result<Answer, Failure> {
+        let at = RouteAsset {
+            route: question.route,
+            asset: question.asset,
+        };
+        Ok(match &question.ask {
+            Ask::Standing => self.judge(at, None),
+            Ask::Entry(entry) => self.judge(at, Some(entry)),
+            Ask::LooserStop { entry, farthest } => self.judge_stop(at, entry, *farthest),
+        })
+    }
+}
+
 /// A breach as the mode says it.
-fn said(mode: LockMode, refusal: LockRefusal) -> Verdict {
+fn said(mode: LockMode, refusal: LockRefusal) -> Answer {
     match mode {
-        LockMode::Refuse => Verdict::Refuse(refusal),
-        LockMode::Warn => Verdict::Warn(refusal),
+        LockMode::Refuse => Answer::Refuse(refusal.into()),
+        LockMode::Warn => Answer::Warn(refusal.into()),
     }
 }
 
@@ -1073,21 +1080,30 @@ impl LockHandle {
         (self.0.borrow_mut()).count_on(at.into(), Counted::Points(points));
     }
 
-    /// [`TradingLock::judge`].
-    #[must_use]
-    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Verdict {
-        self.0.borrow().judge(at, entry)
+    /// The gate's word on `question`; without one, a refusal that says why.
+    fn ask(&self, at: RouteAsset<'_>, ask: Ask) -> Answer {
+        let RouteAsset { route, asset } = at;
+        let question = Question { route, asset, ask };
+        order_gate::ask(&*self.0.borrow(), &question)
+            .unwrap_or_else(|failure| Answer::Refuse(order_gate::refusal(failure)))
     }
 
-    /// [`TradingLock::judge_stop`].
+    /// [`TradingLock::judge`], through the [`OrderGate`].
+    #[must_use]
+    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Answer {
+        self.ask(at.into(), entry.copied().map_or(Ask::Standing, Ask::Entry))
+    }
+
+    /// [`TradingLock::judge_stop`], through the [`OrderGate`].
     #[must_use]
     pub fn judge_stop<'a>(
         &self,
         at: impl Into<RouteAsset<'a>>,
         entry: &Entry,
         farthest: Option<Decimal>,
-    ) -> Verdict {
-        self.0.borrow().judge_stop(at, entry, farthest)
+    ) -> Answer {
+        let entry = *entry;
+        self.ask(at.into(), Ask::LooserStop { entry, farthest })
     }
 
     /// [`TradingLock::report`].

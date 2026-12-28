@@ -30,7 +30,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::{PaperAccount, fmt_decimal, side_word};
-use crate::trading_lock::{LockMode, Verdict};
+use crate::trading_lock::{Answer, LockMode};
 
 /// What an order would do, filled whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -229,7 +229,7 @@ impl PaperAccount {
         if done.is_empty() {
             return Vec::new();
         }
-        let stands = matches!(self.lock_standing(), Verdict::Warn(_) | Verdict::Refuse(_));
+        let stands = matches!(self.lock_standing(), Answer::Warn(_) | Answer::Refuse(_));
         let side = self.venue().position().map(|open| open.side);
         let (reads, certain) = (self.reads(), self.position_certain());
         let mut said = Vec::new();
@@ -281,8 +281,8 @@ impl PaperAccount {
         let reads = self.reads();
         let filled = std::mem::take(&mut self.venue.reducing_mut().filled);
         let why = match self.lock_standing() {
-            Verdict::Pass | Verdict::Trim { .. } => None,
-            Verdict::Warn(why) | Verdict::Refuse(why) => Some(why.sentence),
+            Answer::Pass | Answer::Trim { .. } => None,
+            Answer::Warn(why) | Answer::Refuse(why) => Some(why.sentence),
         };
         let (mut said, mut withdrawn) = (Vec::new(), Vec::new());
         for order in self.venue().working_orders().to_vec() {
@@ -368,7 +368,7 @@ impl PaperAccount {
 
     /// Whether the lock refuses every entry now, in refuse mode alone.
     fn refuses_entries(&self) -> bool {
-        self.lock_mode() == LockMode::Refuse && matches!(self.lock_standing(), Verdict::Refuse(_))
+        self.lock_mode() == LockMode::Refuse && matches!(self.lock_standing(), Answer::Refuse(_))
     }
 
     /// Whether the position and the orders shown are the venue's as they stand:

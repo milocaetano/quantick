@@ -11,7 +11,7 @@ use super::Desk;
 use super::ticket::{ENTRY_FACE_MAX_CHARS, entry_face, entry_label};
 use crate::PaperAccount;
 use crate::account::REVERSE_WAITS;
-use crate::trading_lock::{LockRefusal, Verdict};
+use crate::trading_lock::{Answer, Reason};
 
 // The toolbar paints these widths; they live beside the faces that fit them.
 /// One TRADE button's own horizontal padding, in pixels.
@@ -142,8 +142,8 @@ impl PositionActions {
 }
 
 /// The trading lock's rule as an entry button says it, refused or warned.
-fn rule_sentence(refusal: &LockRefusal) -> String {
-    format!("{} rule - {}", refusal.rule.name(), refusal.sentence)
+fn rule_sentence(refusal: &Reason) -> String {
+    format!("{} rule - {}", refusal.rule.name, refusal.sentence)
 }
 
 /// Why a press that opens a position - an entry, or Reverse - is refused
@@ -152,7 +152,7 @@ fn rule_sentence(refusal: &LockRefusal) -> String {
 /// with the day it tripped on, then the risk lock in its own sentence.
 fn opening_block(
     account: &PaperAccount,
-    standing: &Verdict,
+    standing: &Answer,
     locked: bool,
     sentence: impl FnOnce() -> String,
 ) -> Option<String> {
@@ -160,7 +160,7 @@ fn opening_block(
         Some(block.to_owned())
     } else if !account.ready() {
         Some(NO_MARKET_YET.to_owned())
-    } else if let Verdict::Refuse(refusal) = standing {
+    } else if let Answer::Refuse(refusal) = standing {
         Some(format!("locked by your {}", rule_sentence(refusal)))
     } else if account.halted() {
         Some(KILL_SWITCH_ON.to_owned())
@@ -205,9 +205,9 @@ impl Desk {
         let rule_locked = blocked.is_some()
             && account.entry_block().is_none()
             && account.ready()
-            && matches!(standing, Verdict::Refuse(_));
+            && matches!(standing, Answer::Refuse(_));
         let warning = match &standing {
-            Verdict::Warn(warning) => format!("lock warning - your {}\n", rule_sentence(warning)),
+            Answer::Warn(warning) => format!("lock warning - your {}\n", rule_sentence(warning)),
             _ => String::new(),
         };
         let position = account.venue().position();

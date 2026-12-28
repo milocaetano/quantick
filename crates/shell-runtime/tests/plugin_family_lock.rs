@@ -9,7 +9,7 @@ use quantick_engine::Side;
 use quantick_engine::civil::parse_iso_date;
 use quantick_paper::route::Route;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
-use quantick_paper::trading_lock::{ClockTime, LockRule, RouteAsset, Verdict};
+use quantick_paper::trading_lock::{Answer, ClockTime, LockRule, RouteAsset};
 use quantick_stores::config::{ConfigSource, EMBEDDED_DEFAULT, parse_config_source};
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
@@ -73,10 +73,10 @@ fn lose_400(lock: &HostedLock, asset: &str) {
 }
 
 /// What stands against any entry on `asset`.
-fn standing(lock: &HostedLock, asset: &str) -> Option<LockRule> {
+fn standing(lock: &HostedLock, asset: &str) -> Option<&'static str> {
     match lock.handle.judge(on(asset), None) {
-        Verdict::Pass => None,
-        Verdict::Refuse(refusal) => Some(refusal.rule),
+        Answer::Pass => None,
+        Answer::Refuse(refusal) => Some(refusal.rule.id),
         other => panic!("{asset}: {other:?}"),
     }
 }
@@ -90,7 +90,7 @@ fn a_family_starts_its_own_day_under_the_shared_rules_and_the_dated_day_is_kept(
     std::fs::write(home.join(RULES_FILE), rules(&dated)).unwrap();
     let lock = launch(&home, DAY);
     lose_400(&lock, &dated);
-    assert_eq!(standing(&lock, &dated), Some(LockRule::DailyLoss));
+    assert_eq!(standing(&lock, &dated), Some(LockRule::DailyLoss.id()));
     lock.save();
 
     let lock = launch(&home, DAY);
@@ -101,13 +101,17 @@ fn a_family_starts_its_own_day_under_the_shared_rules_and_the_dated_day_is_kept(
     let built_in = lock_asset(MANIFEST, "metatrader-b3", "WIN$N");
     lose_400(&lock, &built_in);
     lose_400(&lock, &built_in);
-    assert_eq!(standing(&lock, &family), Some(LockRule::DailyLoss));
+    assert_eq!(standing(&lock, &family), Some(LockRule::DailyLoss.id()));
     lock.save();
 
     let lock = launch(&home, DAY);
     for asset in [&dated, &family] {
         let still = standing(&lock, asset);
-        assert_eq!(still, Some(LockRule::DailyLoss), "{asset} after a restart");
+        assert_eq!(
+            still,
+            Some(LockRule::DailyLoss.id()),
+            "{asset} after a restart"
+        );
     }
     let lock = launch(&home, "2026-12-29");
     assert_eq!(standing(&lock, &family), None, "a new session date");
@@ -121,7 +125,7 @@ fn a_section_written_for_the_family_judges_every_contract_of_it() {
     let lock = launch(&home, DAY);
     let contract = lock_asset(MANIFEST, "cedro-crystal", "WING27");
     lose_400(&lock, &contract);
-    assert_eq!(standing(&lock, &family), Some(LockRule::DailyLoss));
+    assert_eq!(standing(&lock, &family), Some(LockRule::DailyLoss.id()));
 }
 
 #[test]
@@ -133,10 +137,10 @@ fn the_traders_own_lock_stays_on_the_dated_symbol_and_the_kill_switch_holds_the_
     lock.save();
 
     let lock = launch(&home, DAY);
-    assert_eq!(standing(&lock, &dated), Some(LockRule::Manual));
+    assert_eq!(standing(&lock, &dated), Some(LockRule::Manual.id()));
     assert_eq!(standing(&lock, &family), None);
     lock.handle.trip_day().unwrap();
     lock.save();
     let lock = launch(&home, DAY);
-    assert_eq!(standing(&lock, &family), Some(LockRule::Manual));
+    assert_eq!(standing(&lock, &family), Some(LockRule::Manual.id()));
 }
