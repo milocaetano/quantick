@@ -462,7 +462,8 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
             gutter(app)
         };
         let strip = close(&mut app);
-        assert!((strip.width() - 5.0).abs() < 0.01, "{preset}: {strip:?}");
+        let width = quantick_chart::price_tag::CLOSED_GUTTER_PX;
+        assert!((strip.width() - width).abs() < 0.01, "{preset}: {strip:?}");
         let y = strip.center().y;
         for into in [0.5, 2.5, 4.5] {
             let from = egui::pos2(strip.left() + into, y);
