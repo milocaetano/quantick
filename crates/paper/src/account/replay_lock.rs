@@ -95,6 +95,8 @@ impl PaperAccount {
         {
             self.replay_lock.seat = Some(left);
             self.follow_host_lock();
+            // It was put aside with what the position the jump closed stood at.
+            let _ = self.told_lock();
         }
         self.replay_played(now_ms);
     }

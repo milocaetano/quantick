@@ -667,11 +667,16 @@ impl TradingLock {
     #[must_use]
     pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Answer {
         let at = at.into();
+        let empty = RouteDay::default();
         let Some(day) = &self.day else {
-            return Answer::Pass;
+            return match (self.untold_rules(at), entry) {
+                (Some(rules), Some(entry)) => {
+                    budget::judge_entry(rules, &empty, self.open_points(at), entry)
+                }
+                _ => Answer::Pass,
+            };
         };
         let rules = day.rules.for_asset(at.asset);
-        let empty = RouteDay::default();
         let ledger = day.kept.ledger(at).unwrap_or(&empty);
         let open = self.open_points(at);
         if day.kept.killed() {
@@ -714,12 +719,15 @@ impl TradingLock {
         farthest: Option<Decimal>,
     ) -> Answer {
         let at = at.into();
-        let Some(day) = &self.day else {
+        let day = self.day.as_ref();
+        let Some(rules) = day.map_or_else(
+            || self.untold_rules(at),
+            |day| Some(day.rules.for_asset(at.asset)),
+        ) else {
             return Answer::Pass;
         };
         let empty = RouteDay::default();
-        let ledger = day.kept.ledger(at).unwrap_or(&empty);
-        let rules = day.rules.for_asset(at.asset);
+        let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
         budget::judge_stop(rules, ledger, self.open_points(at), entry, farthest)
     }
 

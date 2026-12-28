@@ -176,8 +176,34 @@ fn what_a_jump_closes_counts_before_it() {
         account.on_trade(&print(OPEN + MINUTE + 2, 990));
         assert!(account.reset_timeline().had_position);
         account.seed(&print(landed, 990));
-        assert_eq!(day(&account).1, result, "{name}");
+        let (report, net, _) = day(&account);
+        assert_eq!(net, result, "{name}");
+        let open = report.routes.iter().map(|row| row.open_points.as_str());
+        assert!(open.into_iter().all(|open| open == "0"), "{name}: closed");
     }
+}
+
+/// While a broker is shown a reset leaves the simulator its live price, so an
+/// order can go on it before the recording's first print.
+#[test]
+fn an_order_before_the_first_print_answers_to_the_rules() {
+    let dir = ScratchDir::new("replay-unplayed");
+    let mut rules = LockRules::default();
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::TEN;
+    let host = host(rules);
+    let mut account = chart(&dir, &host, SessionSource::Live);
+    account.on_trade(&print(LIVE, 1000));
+    let (venue, _script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    let _ = account.reset_timeline();
+    account.set_session_source(SessionSource::Replay);
+    let _ = account.reset_timeline();
+    account.park_broker();
+    assert_eq!(account.mark_price(), Some(Decimal::from(1000)));
+    assert!(!buy(&mut account), "it carries no stop");
+    let stop = Bracket::whole(Some(Decimal::from(995)), None);
+    assert!(account.market(Side::Buy, Decimal::from(1000), stop, &env(1)));
 }
 
 #[test]

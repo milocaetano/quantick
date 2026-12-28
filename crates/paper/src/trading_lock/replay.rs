@@ -8,7 +8,7 @@
 //! are the recording's; and it keeps the simulator's day only, as a broker's
 //! orders and closes are the host's lock's also on such a chart.
 
-use super::{LockHandle, TradingLock};
+use super::{LockHandle, LockRules, RouteAsset, TradingLock};
 
 impl LockHandle {
     /// A recording's own lock, under the rules a new day would start with
@@ -30,6 +30,13 @@ impl LockHandle {
 }
 
 impl TradingLock {
+    /// The rules judging a recording's order before its first print: its day
+    /// is not told yet, and the simulator may still hold a live price to take
+    /// one at.
+    pub(super) fn untold_rules(&self, at: RouteAsset<'_>) -> Option<&LockRules> {
+        self.replay.then(|| self.wanted.for_asset(at.asset))
+    }
+
     fn follow(&mut self, host: &Self) {
         // An agent's loosening that waits there loosens nothing here either.
         let waited = host.day.as_ref().filter(|_| host.wait);
