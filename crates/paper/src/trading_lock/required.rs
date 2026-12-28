@@ -52,6 +52,10 @@ pub(super) struct Required {
     /// The session date some of which was lost while a lock should have been on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lost_day: Option<String>,
+    /// The rules of `active_day` while they are not the ones wanted: otherwise only
+    /// the day file holds them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    day_rules: Option<LockRules>,
 }
 
 /// What is known of the lock that should be on.
@@ -68,6 +72,8 @@ pub(super) struct MustAnswer {
     /// The same as the start found it, which tells what the files there held;
     /// `None` when no record read.
     found: Option<Option<String>>,
+    /// The date the record's `day_rules` are of, and those rules.
+    day_rules: Option<(String, LockRules)>,
     /// The session date some of which was lost while a lock should have been on:
     /// no entry goes on it. Lost without one, the day is only said not to be
     /// known, so a rule switched on afterwards counts from there.
@@ -94,6 +100,7 @@ impl MustAnswer {
             Err(_) => must.damaged = true,
             Ok(Some(record)) => {
                 must.other = (record.lock != OWN).then_some((record.lock, record.lock_until));
+                must.day_rules = record.active_day.clone().zip(record.day_rules);
                 must.active_day = record.active_day.clone();
                 must.found = Some(record.active_day);
                 must.unruled_day = record.unruled_day;
@@ -182,6 +189,12 @@ impl TradingLock {
         lost || (self.day_is_gone() && self.should_be_on())
     }
 
+    /// The rules the record kept of the date `iso`, apart from the ones wanted.
+    pub(super) fn rules_on_record(&self, iso: &str) -> Option<&LockRules> {
+        let (date, rules) = self.must.day_rules.as_ref()?;
+        (date == iso).then_some(rules)
+    }
+
     /// The saved day in force may have begun while no rules were known: then it
     /// takes the ones known now.
     pub(super) fn rule_saved_day(&mut self) {
@@ -236,9 +249,14 @@ impl TradingLock {
     /// The record to keep now, `None` for none; `Err` while nobody can tell yet
     /// what it should say.
     pub(super) fn required(&mut self) -> Result<Option<Required>, ()> {
-        let Some(day) = (self.day.as_ref()).filter(|_| self.dated && !self.day_is_gone()) else {
+        let Some(day) = self.day.as_ref().filter(|_| self.dated) else {
             return Err(());
         };
+        // Until a file awaited reads, what the record found says of the day stands.
+        let pending = self.day_is_gone();
+        if pending && !(self.should_be_on() && self.must.found.is_some()) {
+            return Err(());
+        }
         if !self.should_be_on() {
             self.must.active_day = None;
             self.must.other = None;
@@ -253,7 +271,13 @@ impl TradingLock {
         if other.is_none() {
             self.must.other = None;
         }
-        let active_day = active.then(|| date.clone());
+        let day_rules = own_rules.then(|| day.rules.clone());
+        let mut active_day = active.then(|| date.clone());
+        let mut day_rules = active_day.clone().zip(day_rules);
+        if pending {
+            active_day = self.must.found.clone().flatten();
+            day_rules.clone_from(&self.must.day_rules);
+        }
         self.must.active_day.clone_from(&active_day);
         Ok(Some(Required {
             version: REQUIRED_VERSION,
@@ -263,6 +287,7 @@ impl TradingLock {
             active_day,
             lost_day: self.must.lost_day.clone().filter(|lost| *lost == date),
             unruled_day: self.must.unruled.then_some(date),
+            day_rules: day_rules.map(|(_, rules)| rules),
         }))
     }
 

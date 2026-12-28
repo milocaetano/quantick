@@ -294,7 +294,7 @@ impl HostedLock {
                     .flatten()
                     .map(|(rules, _)| rules)
                     // One with no rule on is older than a record of one that was.
-                    .filter(|copy| copy.any_on() || !matches!(should, Ok(Some(_))) || !ruled);
+                    .filter(|copy| copy.any_on() || !ruled);
                 // Without a copy or a record nothing says that no rule was on.
                 let unknown = ruled || matches!(should, Ok(None));
                 waits_for_rules = copy.as_ref().map_or(unknown, LockRules::any_on);

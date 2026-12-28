@@ -86,7 +86,7 @@ impl NoAnswer {
             ],
             Self::Day { lost: false } => [
                 "a file with today's losses and locks does not read yet",
-                "Quantick tries again every few seconds",
+                "Quantick tries again every few seconds; if it stays, close Quantick and move that file elsewhere, and entries come back at the next session",
             ],
             Self::Gate(Failure::Missing) => [
                 "this version of Quantick does not have it",

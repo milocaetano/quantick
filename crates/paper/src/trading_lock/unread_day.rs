@@ -362,8 +362,12 @@ impl TradingLock {
 
     /// The day `kept` in the record, under the rules in force on its date.
     fn recorded(&self, kept: KeptDay) -> Today {
-        let day = (self.day.as_ref()).filter(|day| day.kept.session_date() == kept.session_date());
-        let rules = day.map_or(&self.wanted, |day| &day.rules);
+        let date = kept.session_date();
+        let day = (self.day.as_ref()).filter(|day| day.kept.session_date() == date);
+        let on_record = (self.rules_on_record(date)).filter(|_| !self.files.day_read);
+        let rules = on_record
+            .or(day.map(|day| &day.rules))
+            .unwrap_or(&self.wanted);
         let rules = rules.clone();
         Today { rules, kept }
     }

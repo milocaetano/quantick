@@ -343,6 +343,67 @@ fn a_loosening_that_waits_is_not_todays_when_the_day_is_lost() {
     }
 }
 
+/// The day file alone is lost: its rules are on the record too, and the looser ones
+/// still wait.
+#[test]
+fn todays_rules_outlive_the_day_file() {
+    let harms: [(&str, Harm); 4] = [
+        ("damaged", |home| home.damage(&[store::DAY_FILE])),
+        ("empty", |home| {
+            std::fs::write(&home.day, "").expect("written")
+        }),
+        ("gone", |home| home.remove(&[store::DAY_FILE])),
+        ("out of reach", |home| {
+            home.remove(&[store::DAY_FILE]);
+            std::fs::create_dir(&home.day).expect("a folder in its place");
+        }),
+    ];
+    for (row, harm) in harms {
+        for actor in [Actor::Agent, Actor::Trader] {
+            let home = traded(&profile());
+            let hosted = home.start(today());
+            hosted
+                .handle
+                .set_rules_by(LockRules::default(), actor)
+                .expect("valid");
+            hosted.save();
+            harm(&home);
+            for start in ["first", "second"] {
+                let hosted = home.start(today());
+                let report = hosted.handle.report();
+                assert_eq!(report.rules, profile(), "{row} {actor:?} {start}");
+                assert_eq!(report.next_rules, Some(LockRules::default()), "{row}");
+                let bare = hosted.handle.judge(Route::Sim, Some(&flat_entry(1, None)));
+                assert!(matches!(bare, Answer::Refuse(_)), "{row}: no stop");
+            }
+            let next = home.start(tomorrow()).handle.report();
+            assert_eq!(next.rules, LockRules::default(), "{row} {actor:?}");
+        }
+    }
+}
+
+/// A rule switched on while the day files do not open is on the record at once.
+#[test]
+fn a_rule_switched_on_while_the_day_is_awaited_is_on_the_record() {
+    let home = traded(&on());
+    home.remove(&DAY);
+    for file in DAY {
+        std::fs::create_dir(home.file(file)).expect("a folder in its place");
+    }
+    let hosted = home.start(tomorrow());
+    assert!(
+        told(&hosted.handle)
+            .expect("waits")
+            .contains("does not read yet")
+    );
+    hosted.handle.set_rules(LockRules::default()).expect("off");
+    hosted.save();
+    hosted.handle.set_rules(on()).expect("on");
+    hosted.save();
+    home.damage(&[store::RULES_FILE, store::LAST_GOOD_FILE]);
+    assert!(told(&home.start(tomorrow()).handle).is_some());
+}
+
 /// A day traded on an older build, which leaves the record behind.
 #[test]
 fn two_files_damaged_after_an_older_build_ran_may_be_todays() {
@@ -359,13 +420,25 @@ fn two_files_damaged_after_an_older_build_ran_may_be_todays() {
 /// trader's last ones, so nobody can put it back.
 #[test]
 fn a_stale_copy_does_not_switch_the_lock_off() {
-    let home = traded(&on());
-    home.damage(&[store::RULES_FILE]);
-    write_rules(&home.file(store::LAST_GOOD_FILE), &LockRules::default());
-    let hosted = home.start(today());
-    let why = told(&hosted.handle).expect("refused");
-    assert!(why.ends_with("Save the rules again in the lock settings"));
-    assert!(hosted.handle.restore_last_good(Actor::Agent).is_err());
+    let empty: Harm = |home| {
+        std::fs::write(home.file(store::LAST_GOOD_FILE), "").expect("written");
+    };
+    let rows: [Harm; 3] = [
+        |home| write_rules(&home.file(store::LAST_GOOD_FILE), &LockRules::default()),
+        empty,
+        |home| home.damage(&[store::REQUIRED_FILE]),
+    ];
+    for (row, harm) in rows.into_iter().enumerate() {
+        let home = traded(&on());
+        home.damage(&[store::RULES_FILE]);
+        empty(&home);
+        harm(&home);
+        let hosted = home.start(today());
+        let why = told(&hosted.handle).expect("refused");
+        let remedy = "Save the rules again in the lock settings";
+        assert!(why.ends_with(remedy), "{row}: {why}");
+        assert!(hosted.handle.restore_last_good(Actor::Agent).is_err());
+    }
 }
 
 /// Without a lock nothing was guarded when the day was lost, so one switched on
