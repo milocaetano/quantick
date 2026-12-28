@@ -2,15 +2,16 @@
 //! rest of the day it tripped on: orders are blocked, for which account, and
 //! what is still open there.
 //!
-//! It only reads. A window paints these words; nothing here is refused, sent
-//! or cleared. Closed is said only of what was read: not of a broker that is
+//! It only reads. A window paints these words, and the row that clears the
+//! switch; nothing here is sent or cleared. Closed is said only of what was read: not of a broker that is
 //! away, that has not confirmed the halt or that disagrees with the book.
 
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::MismatchKind;
 use quantick_trading::{BrokerVenue, LinkState};
 
-use super::Route;
+use super::clear_hold::{self, NO_ACCOUNT};
+use super::{AccountRow, Route};
 use crate::PaperAccount;
 
 /// What is open where the kill switch is on, the state to act on last.
@@ -73,13 +74,15 @@ impl KillState {
 }
 
 /// The words while the kill switch is on, and for the rest of the day it tripped on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct KillNotice {
     pub state: KillState,
     /// The status line: `kill switch on · orders blocked · flat`.
     pub status: String,
     /// The whole of it: `Kill switch on: orders are blocked. Simulated is flat.`
     pub sentence: String,
+    /// The row held to clear it, or why it may not be; none once it is off.
+    pub row: Option<AccountRow>,
 }
 
 impl KillNotice {
@@ -90,16 +93,8 @@ impl KillNotice {
             state,
             status: format!("kill switch tripped today · {}", state.words()),
             sentence: format!("The kill switch was tripped today: {}.", state.words()),
+            row: None,
         }
-    }
-
-    /// With what became of the last clear.
-    pub(super) fn with_clear(mut self, words: Option<&str>) -> Self {
-        if let Some(words) = words {
-            self.sentence.push(' ');
-            self.sentence.push_str(words);
-        }
-        self
     }
 
     /// The notice on the chart of `view`; `None` while the kill switch is off.
@@ -148,6 +143,12 @@ impl KillNotice {
                 format!("Kill switch on for the {name}: orders there are blocked."),
             )
         };
+        let mut row = clear_hold::row(clear_hold::refusal(state, venue, sims_open));
+        let kill = venue.map(BrokerVenue::kill_bridge).unwrap_or_default();
+        let for_nobody = kill.accounts.is_empty() && !kill.held_here;
+        if row.subs == [clear_hold::NOT_KNOWN] && facts.is_some() && for_nobody {
+            row.subs.push(NO_ACCOUNT.to_owned());
+        }
         let words = parts.into_iter().map(|(_, words)| words);
         Some(Self {
             state,
@@ -156,6 +157,7 @@ impl KillNotice {
                 .chain(words)
                 .collect::<Vec<_>>()
                 .join(" "),
+            row: Some(row),
         })
     }
 }

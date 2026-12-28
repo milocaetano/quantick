@@ -956,7 +956,7 @@ def test_a_refused_resume_says_what_is_in_the_way():
     try:
         broker.result, broker.positions = refuses, [held(77, OTHER)]
         again(s)
-        refused("a position on another symbol the broker does not close", "still open at the broker: 1 position(s), 0 order(s)")
+        refused("a position on another symbol the broker does not close", f"still open at the broker: 1 position(s), 0 order(s) on {OTHER}")
         broker.positions, broker.orders = [], [order(601)]
         again(s)
         refused("a resting order", "0 position(s), 1 order(s)")
@@ -1024,6 +1024,12 @@ def test_a_slow_terminal_does_not_keep_the_wait_from_ending():
             clock[0] += 5.0
         why = s.kill.unfinished(broker)
         check("looks 5 s apart are looks in a row", why is None, why)
+        broker.positions = [held(77, OTHER), held(78, SYMBOL, magic=FOREIGN)]
+        why = s.kill.unfinished(broker)
+        check("what is open is named", why == f"still open at the broker: 1 position(s), 0 order(s) on {OTHER}", why)
+        s.kill.older_halt, s.kill.accounts = False, [THERE]
+        why = s.kill.unfinished(broker)
+        check("and that it is not closed on this account", why is not None and "not for this account" in why, why)
     finally:
         kill_module.time = real
 

@@ -111,7 +111,8 @@ impl PaperTrading {
                 self.paper.share_later(change);
             }
         }
-        self.draw_session_summary(ui)
+        let asked = self.draw_session_summary(ui);
+        changed.clear.map(TradingTabAction::Route).or(asked)
     }
 
     /// The position block, drawn by [`PositionCard`] from a snapshot; its
@@ -214,9 +215,10 @@ impl PaperTrading {
                 });
             }
         }
+        let mut clear = None;
         // Below the pair, so BUY and SELL stay where they were.
         if let Some(kill) = kill {
-            super::account_route::draw_kill(ui, kill);
+            clear = super::account_route::draw_kill(ui, kill);
         } else {
             let hint = egui::RichText::new(self.paper.desk.entry_hint());
             ui.label(hint.color(palette.text_support()));
@@ -231,6 +233,7 @@ impl PaperTrading {
             ),
             strategies: strategies_changed,
             risk: risk_changed,
+            clear,
         }
     }
 
@@ -562,8 +565,8 @@ impl PaperTrading {
     }
 }
 
-/// What the order form changed this frame; both are app-wide settings the
-/// host persists and fans out to every tab.
+/// What the order form changed this frame; all but the last are app-wide
+/// settings the host persists and fans out to every tab.
 #[derive(Debug, Clone, Copy, Default)]
 struct OrderEntryChanges {
     cmd_trading: bool,
@@ -571,4 +574,6 @@ struct OrderEntryChanges {
     /// The risk per trade, the capital or an instrument's money moved, so
     /// the sidecar wants writing and the other tabs want telling.
     risk: bool,
+    /// The press on the row that clears the kill switch.
+    clear: Option<quantick_paper::route::RoutePress>,
 }

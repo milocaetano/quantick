@@ -13,12 +13,14 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::clear_hold::{self, ClearHold};
 use super::desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
-use super::kill_notice::KillNotice;
+use super::kill_notice::{KillNotice, KillState};
 use super::scene::Scene;
-use super::sheet::Sheet;
-use super::{AccountRoute, Actor, Refusal, Route, RouteRequest};
+use super::sheet::{RowState, Sheet};
+use super::{AccountKey, AccountRoute, Actor, Refusal, Route, RouteRequest};
 use crate::PaperAccount;
+use crate::trading_lock::store::HALT_FILE;
 
 /// The host as the session reaches it: its tabs' accounts, and what only a
 /// window reads.
@@ -91,6 +93,8 @@ pub struct BrokerSession {
     clearing: Option<i64>,
     /// [`KillReport::clear`], as of the last change.
     clear_words: Option<String>,
+    /// The press on the row that clears it, while it is held.
+    hold: ClearHold,
     /// The file the bridge keeps its halt in.
     halt_file: Option<PathBuf>,
     /// It was pressed with no venue there to take it.
@@ -113,6 +117,13 @@ const HALTED_REVIVE_EVERY_MS: i64 = 30_000;
 
 /// How long a clear may go unanswered before the trader is told.
 const CLEAR_ANSWER_MS: i64 = 5_000;
+
+const CLEARING: &str = "Clearing…";
+
+/// What holding the row does to the orders, the day locked by the same press
+/// or not, as on a day after it.
+const DAY_STAYS: &str = "Entries stay locked until the next session.";
+const ORDERS_GO: &str = "Orders can go again at once.";
 
 impl BrokerSession {
     /// A session that builds its venue through `connector` when a route
@@ -154,6 +165,7 @@ impl BrokerSession {
         if !on && actor == Actor::Agent {
             return Err(Refusal::AgentCannotClearKill);
         }
+        self.hold.end();
         if !self.killed {
             self.halted_on.clear();
         }
@@ -229,6 +241,7 @@ impl BrokerSession {
     /// One frame: the staged scene if any, the desk's frame, its toast, and
     /// the sheet painted until the next change.
     pub fn frame(&mut self, host: &mut dyn RouteHost) {
+        self.hold.frame();
         self.hold_kill(host);
         if self.staged.is_none()
             && let Some((scene, connector)) = host.staged()
@@ -295,12 +308,35 @@ impl BrokerSession {
     /// Carry out a press on the route block or the toolbar notice. Opening the
     /// list first builds the venue, whose rows are the terminal's account facts.
     pub fn press(&mut self, host: &mut dyn RouteHost, press: RoutePress) {
+        if let RoutePress::HoldToClear { fresh } = press {
+            return self.hold_to_clear(host, fresh);
+        }
         if matches!(press, RoutePress::OpenList | RoutePress::ToggleList) {
             self.ensure_venue(host);
         }
         let (source, now_ms) = (self.source(host), host.now_ms());
         self.desk.press(host, source, press, now_ms);
         self.refresh(host);
+    }
+
+    /// The kill switch's row has the button down on it. Judged at every report,
+    /// the last one too, by the row a window would paint now.
+    fn hold_to_clear(&mut self, host: &mut dyn RouteHost, fresh: bool) {
+        let tabs = host.tabs();
+        let charts: Vec<_> = tabs.iter().filter_map(|key| host.account(*key)).collect();
+        let notice =
+            (host.account(host.active_tab())).and_then(|view| self.kill_notice(view, &charts));
+        let row = notice.and_then(|notice| notice.row);
+        if row.is_none_or(|row| row.state == RowState::Off) {
+            return self.hold.end();
+        }
+        let account = self.desk.venue(host).and_then(BrokerVenue::account);
+        let account = account.map(AccountKey::of);
+        if self.hold.report(fresh, account, host.now_ms())
+            && let Err(refusal) = self.kill(host, false, Actor::Trader)
+        {
+            host.toast(refusal.sentence().to_owned());
+        }
     }
 
     /// A named request for a route, judged by the route.
@@ -349,9 +385,38 @@ impl BrokerSession {
         let venue = self.desk.loose_venue().or_else(attached);
         // The sheet stands exactly while broker routes are offered.
         let on = KillNotice::read(self.killed, self.sheet.is_some(), venue, view, charts);
-        let today = || view.trading_lock().is_some_and(|lock| lock.tripped_today());
-        let on = on.map(|on| on.with_clear(self.clear_words.as_deref()));
-        on.or_else(|| today().then(KillNotice::today))
+        let today = view.trading_lock().is_some_and(|lock| lock.tripped_today());
+        let Some(mut on) = on else {
+            return today.then(KillNotice::today);
+        };
+        if let Some(row) = on.row.as_mut().filter(|row| row.state != RowState::Off) {
+            match self.clear_words.as_deref() {
+                Some(CLEARING) => *row = clear_hold::row(Some(CLEARING)),
+                Some(refused) => row.subs.push(refused.to_owned()),
+                None if today || self.day_pending => row.subs.push(DAY_STAYS.to_owned()),
+                None => row.subs.push(ORDERS_GO.to_owned()),
+            }
+            row.progress = self.hold.progress();
+        }
+        if on.state == KillState::OtherAccount || self.refused_beside_another(venue) {
+            let file = self
+                .halt_file
+                .as_deref()
+                .and_then(std::path::Path::file_name);
+            let file = file.map_or(HALT_FILE.into(), |name| name.to_string_lossy());
+            (on.row.iter_mut()).for_each(|row| row.subs.push(clear_hold::way_out(&file)));
+        }
+        Some(on)
+    }
+
+    /// Whether the bridge refused the last clear of a halt that is for an
+    /// account not logged in too.
+    fn refused_beside_another(&self, venue: Option<&dyn BrokerVenue>) -> bool {
+        let kill = venue.map(BrokerVenue::kill_bridge).unwrap_or_default();
+        let here = venue.and_then(BrokerVenue::account);
+        let here = here.map(|here| (here.login, &here.server));
+        let mut halted = kill.accounts.iter().map(|one| (one.login, &one.server));
+        self.clear_words.is_some() && kill.kept.is_some() && halted.any(|one| Some(one) != here)
     }
 
     /// The status bar's P&L cell while a broker account is shown without its
@@ -463,7 +528,7 @@ impl BrokerSession {
             .and_then(|venue| venue.kill_bridge().kept);
         Some(match kept {
             Some(why) => format!("Still on: the bridge could not clear it: {why}."),
-            None if host.now_ms().saturating_sub(asked) < CLEAR_ANSWER_MS => "Clearing…".to_owned(),
+            None if host.now_ms().saturating_sub(asked) < CLEAR_ANSWER_MS => CLEARING.to_owned(),
             None => "Still on: no answer from the bridge.".to_owned(),
         })
     }
