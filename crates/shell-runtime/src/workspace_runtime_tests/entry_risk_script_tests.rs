@@ -262,6 +262,8 @@ type Case = (
 
 /// One bought and held, its stop 400 points away.
 const HOLD_ONE: Act = Market(Buy, 1, Some(-400));
+/// One whose stop is 200 points away.
+const HOLD_NEAR: Act = Market(Buy, 1, Some(-200));
 const TRIMMED: &[&str] = &["trim 1: risk too high: ", " points away, over 250; sent 1"];
 const REFUSED: &[&str] = &["refuse: risk too high: ", " points away, over 400; refused"];
 
@@ -298,22 +300,32 @@ const RULES: &[Case] = &[
     ("moved too far from the low", 400, &[Limit(Buy, 2, -200, None)], Reprice(-100),
         &["trim 1: ", "300 points away, over 250; refused"]),
     ("moved and still near", 400, &[Limit(Buy, 2, -200, None)], Reprice(-160), &["nothing; sent 2"]),
-    // Adding stays inside the total of 500.
-    ("adding what is left", 100, &[HOLD_ONE], Market(Buy, 1, None), &["nothing; sent 1"]),
-    ("adding more than is left", 101, &[HOLD_ONE], Market(Buy, 1, None),
-        &["refuse: ", "101 points away, with 100 of 500 points left to risk; refused"]),
-    ("adding 2, 1 fits", 60, &[HOLD_ONE], Market(Buy, 2, None),
-        &["trim 1: ", "60 points away, with 100 of 500 points left to risk; sent 1"]),
-    ("a resting order counts", 101, &[Limit(Buy, 1, -50, Some(-450))], Market(Buy, 1, None),
-        &["refuse: ", "101 points away, with 100 of 500 points left to risk; refused"]),
-    ("adding in loss", 100, &[HOLD_ONE, Price(-50)], Market(Buy, 3, None),
-        &["trim 2: ", "50 points away, with 100 of 500 points left to risk; sent 2"]),
+    // Adding stays inside the total of 500, each contract to the farthest stop.
+    ("adding what is left", 300, &[HOLD_NEAR], Market(Buy, 1, None), &["nothing; sent 1"]),
+    ("adding more than is left", 301, &[HOLD_NEAR], Market(Buy, 1, None),
+        &["refuse: ", "301 points away, with 300 of 500 points left to risk; refused"]),
+    ("adding 2, 1 fits", 100, &[HOLD_NEAR], Market(Buy, 2, None),
+        &["trim 1: ", "the stop already set is 200 points away, with 300 of 500 points left to risk; sent 1"]),
+    ("a sell adding 2, 1 fits", 100, &[Market(Sell, 1, Some(200))], Market(Sell, 2, None),
+        &["trim 1: ", "the stop already set is 200 points away, with 300 of 500 points left to risk; sent 1"]),
+    ("the new contract gets the far stop there", 100, &[HOLD_ONE], Market(Buy, 1, None),
+        &["refuse: ", "the stop already set is 400 points away, with 100 of 500 points left to risk; refused"]),
+    ("its far stop becomes the held one's", 100, &[Market(Buy, 1, Some(-10))], Market(Buy, 1, Some(-400)),
+        &["refuse: ", "its own stop is 400 points away, with 100 of 500 points left to risk; refused"]),
+    ("and so does a resting order's", 100, &[Market(Buy, 1, Some(-10))], Limit(Buy, 1, -50, Some(-400)),
+        &["refuse: ", "its own stop is 350 points away, with 100 of 500 points left to risk; refused"]),
+    ("a resting order counts", 100, &[Limit(Buy, 1, -50, Some(-450))], Market(Buy, 1, None),
+        &["refuse: ", "the stop already set is 450 points away, with 100 of 500 points left to risk; refused"]),
+    ("one of the other side does not", 250, &[Limit(Sell, 1, 100, None)], Market(Buy, 2, None), &["nothing; sent 2"]),
+    ("adding in loss", 100, &[HOLD_NEAR, Price(-50)], Market(Buy, 3, None),
+        &["trim 2: ", "the stop already set is 150 points away, with 300 of 500 points left to risk; sent 2"]),
     ("adding in profit, the stop where it was", 100, &[HOLD_ONE, Price(300)], Market(Buy, 1, None),
-        &["refuse: ", "400 points away, with 100 of 500 points left to risk; refused"]),
+        &["refuse: ", "the stop already set is 700 points away, with 100 of 500 points left to risk; refused"]),
     ("adding in profit, the stop past the entry", 100, &[HOLD_ONE, Price(300), Stop(50)], Market(Buy, 1, None),
         &["nothing; sent 1"]),
     ("adding to one without a stop", 100, &[Market(Buy, 1, None)], Market(Buy, 1, None),
         &["refuse: the position has contracts without a stop, so its risk is not known; refused"]),
+    ("a stop moved away is not judged", 100, &[HOLD_ONE], Stop(-900), &["nothing; "]),
     // Contracts that close risk nothing.
     ("closing alone", 100, &[HOLD_ONE, Price(450), Price(0)], Market(Sell, 1, None), &["not asked"]),
     ("reversing, too far", 100, &[HOLD_ONE, Price(450), Price(0)], Market(Sell, 2, None),
@@ -496,17 +508,24 @@ fn two_assets_go_by_values_of_their_own() {
     }
 }
 
-/// A walk of one print each ten seconds.
-fn walk(prints: i64) -> Vec<Trade> {
+/// When the first order of the recorded day goes, and the seconds between two.
+const FIRST_ORDER_S: i64 = 12 * 60;
+const BETWEEN_S: i64 = 70;
+
+/// A walk of one print a second, silent for the nine after an order is due: a
+/// frame of up to five seconds then ends on the same print at every speed.
+fn walk(seconds: i64) -> Vec<Trade> {
     let mut seed = 11_u64;
     let mut price = PRICE;
-    (0..prints)
-        .map(|at| {
-            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            price += i64::try_from(seed >> 33).expect("31 bits") % 181 - 90;
-            print(at.unsigned_abs() + 1, NOON + at * 10_000, price)
-        })
-        .collect()
+    let mut tape = Vec::new();
+    for at in 0..seconds {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        price += i64::try_from(seed >> 33).expect("31 bits") % 41 - 20;
+        if !(1..10).contains(&(at - FIRST_ORDER_S).rem_euclid(BETWEEN_S)) {
+            tape.push(print(at.unsigned_abs() + 1, NOON + at * 1_000, price));
+        }
+    }
+    tape
 }
 
 /// The answer the rules give, worked out from the kept decision alone.
@@ -534,41 +553,47 @@ fn worked_out(row: &Decision) -> &'static str {
     let own = lost(price, number(&asked["stops"][0]["price"]));
     let away = lost(price, extreme.expect("five")).max(own);
     let position = &asked["position"];
-    let used = if position["side"] == asked["side"] {
-        let stop = number(&position["stops"][0]["price"]);
-        number(&position["quantity"]) * lost(number(&position["entry"]), stop).max(Decimal::ZERO)
+    // The farther stop of the two is every contract's once the order fills.
+    let (used, each) = if position["side"] == asked["side"] {
+        let there = number(&position["stops"][0]["price"]);
+        let entry = number(&position["entry"]);
+        let new = number(&asked["stops"][0]["price"]);
+        let held = lost(entry, there).max(lost(entry, new)).max(Decimal::ZERO);
+        (
+            number(&position["quantity"]) * held,
+            away.max(lost(price, there)),
+        )
     } else {
-        Decimal::ZERO
+        (Decimal::ZERO, away)
     };
     let left = Decimal::from(500) - used;
-    let quantity = number(&asked["quantity"]);
+    let fits = |quantity: Decimal| {
+        let few = away <= Decimal::from(250) || quantity <= Decimal::ONE;
+        left > Decimal::ZERO && quantity * each <= left && few
+    };
     if away > Decimal::from(400) {
         "refuse"
-    } else if left > Decimal::ZERO && fits(quantity, away, left) {
+    } else if fits(number(&asked["quantity"])) {
         "nothing"
-    } else if left > Decimal::ZERO && fits(Decimal::ONE, away, left) {
+    } else if fits(Decimal::ONE) {
         "trim"
     } else {
         "refuse"
     }
 }
 
-/// Whether `quantity` may go `away` points from its stop.
-fn fits(quantity: Decimal, away: Decimal, left: Decimal) -> bool {
-    quantity * away <= left && (away <= Decimal::from(250) || quantity <= Decimal::ONE)
-}
-
 #[test]
 fn a_recorded_day_gets_the_same_explained_answers_at_any_speed() {
     let _healthy = healthy();
-    let tape = walk(720);
-    // One wall-clock frame of each, never a whole ten seconds of the market.
-    let days = [(1.0_f32, 4_000.0_f64), (10.0, 300.0), (50.0, 100.0)].map(|(speed, frame)| {
+    let tape = walk(5_400);
+    // One wall-clock frame of each: one, three and five prints together.
+    let days = [(1.0_f32, 1_000.0_f64), (10.0, 300.0), (50.0, 100.0)].map(|(speed, frame)| {
         let mut app = App::open();
         app.print(PRICE);
         app.add_tab("TESTUSDT", SessionSource::Replay);
         let config = PlaybackConfig {
             speed,
+            skip_idle_over_ms: None,
             ..PlaybackConfig::default()
         };
         let mut playhead = Playhead::new(&tape, config);
@@ -578,12 +603,9 @@ fn a_recorded_day_gets_the_same_explained_answers_at_any_speed() {
         while !playhead.is_finished() {
             app.now_ms += 20;
             let batch = playhead.advance(&tape, frame);
-            let printed = tape[batch.range()].to_vec();
-            let came = !printed.is_empty();
-            app.play(printed);
-            // Each 70 seconds, once ten candles are there.
-            let due = tape[0].timestamp_ms + 12 * MINUTE + order * 70_000;
-            if !came || playhead.position_ms() < due {
+            app.play(tape[batch.range()].to_vec());
+            let due = NOON + (FIRST_ORDER_S + order * BETWEEN_S) * 1_000;
+            if playhead.position_ms() < due {
                 continue;
             }
             order += 1;

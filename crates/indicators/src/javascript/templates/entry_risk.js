@@ -1,9 +1,12 @@
 // Limits an entry by the points it puts at risk. Its stop is taken to belong at
 // the extreme of the last candles, their low for a buy and their high for a sell,
-// or at its own stop where that is farther. Too far for the full size, fewer
+// or at its own stop where that is farther. Too far for the full number, fewer
 // contracts go; too far for a few, none, and it asks for a pause. Whoever adds
-// stays inside the total, with what the position and the resting orders risk to
-// the stops they have. It moves no stop, and says nothing of one that is moved.
+// stays inside the total: what is held and resting counts to its stops. The stop
+// of an entry that fills becomes the whole position's, so each contract counts to
+// the farthest stop that may become its own. It limits points at risk, never the
+// number of contracts: near the extreme many go. It moves no stop, and says
+// nothing of one that is moved.
 lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } }, (ask) => {
   if (ask.kind === "position_stop" || ask.kind === "order_stop") return;
   const buy = ask.side === "buy";
@@ -34,7 +37,7 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
   }
   // The forming candle is one of them, as on the chart.
   const last = candles.slice(0, count);
-  const extreme = `the ${buy ? "low" : "high"} of the last ${count} candles`;
+  const extreme = `the ${buy ? "low" : "high"} of the last ${many(count, "candle")}`;
   if (last.some((candle) => candle.gap)) return no(`${extreme} is not known: the feed lost data in them`);
 
   // Points from `from` to `to` on the losing side.
@@ -51,15 +54,28 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
   const away = Math.max(toCandles, toOwn);
   const where = `${toOwn > toCandles ? "its own stop" : extreme} is ${away} points away`;
 
-  // The points at risk to the stops there are; `null` when a contract has none.
-  const risk = (from, size, stops) =>
-    sum(stops) < size ? null : stops.reduce((all, one) => all + Number(one.quantity) * Math.max(lost(from, one.price), 0), 0);
+  // The stops that the entries on their way, this one too, may give the position.
+  const coming = [...ask.stops, ...orders.flatMap((order) => order.stops)];
+  const farthest = (from, stops) => Math.max(0, ...stops.map((one) => lost(from, one.price)));
+  // The points at risk to its stops, the nearest first; `null` when a contract has none.
+  const risk = (from, size, stops) => {
+    let bare = size;
+    let points = 0;
+    for (const one of [...stops].sort((a, b) => lost(from, a.price) - lost(from, b.price))) {
+      const part = Math.min(bare, Number(one.quantity));
+      points += part * Math.max(lost(from, one.price), farthest(from, coming));
+      bare = round(bare - part);
+    }
+    return bare > 0 ? null : points;
+  };
   let used = 0;
+  let there = orders.flatMap((order) => order.stops);
   if (held > 0 && !against) {
     if (position.stops.unknown) return no(`the stop of the position is not known: ${position.stops.unknown}`);
     const own = risk(Number(position.entry), held, position.stops);
     if (own === null) return no("the position has contracts without a stop, so its risk is not known");
     used += own;
+    there = [...there, ...position.stops];
   }
   for (const order of orders) {
     if (order.price.unknown) return no(`the price of an order on its way is not known: ${order.price.unknown}`);
@@ -70,26 +86,30 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
 
   if (away > mostAlone) {
     return no(`risk too high: ${where}, over ${mostAlone}`, {
-      id: "pause", text: `Pause for ${pause} minutes?`, seconds,
+      id: "pause", text: `Pause for ${many(pause, "minute")}?`, seconds,
       yes: "Pause", no: "Not now", onYes: { pause },
     });
   }
   const total = Math.max(full * most, alone * mostAlone);
   const left = round(total - used);
   const few = away > most;
-  if (left > 0 && round(opens * away) <= left && !(few && opens > alone)) return;
+  const set = farthest(price, there);
+  const each = Math.max(away, set);
+  if (left > 0 && round(opens * each) <= left && !(few && opens > alone)) return;
   const step = ask.step.unknown ? 1 : Number(ask.step);
-  const fits = Math.min(few ? alone : opens, Math.max(left, 0) / away);
+  const fits = Math.min(few ? alone : opens, Math.max(left, 0) / each);
   const goes = round(Math.floor(round(fits / step)) * step);
-  const why = few && round(alone * away) <= left ? `over ${most}` : `with ${Math.max(left, 0)} of ${total} points left to risk`;
-  if (!(goes > 0)) return no(`risk too high: ${where}, ${why}`);
-  return { trim: round(closes + goes), reason: `risk too high: ${where}, ${why}` };
+  const why = few && round(alone * each) <= left
+    ? `${where}, over ${most}`
+    : `${set > away ? `the stop already set is ${set} points away` : where}, with ${Math.max(left, 0)} of ${total} points left to risk`;
+  if (!(goes > 0)) return no(`risk too high: ${why}`);
+  return { trim: round(closes + goes), reason: `risk too high: ${why}` };
 });
 
 const count = input.int("Candles", 5, { key: "candles", unit: "candles", min: 1, max: 10, looser: "down", perAsset: true, hint: "How many candles the low or high is taken from, the forming one included." });
 const minutes = input.int("Candle length", 1, { key: "minutes", unit: "min", min: 1, max: 5, looser: "down", perAsset: true, hint: "1, 2 or 5 minutes." });
-const full = input.float("Full size", 2, { key: "full", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "Times the points for it: the most points at risk in all." });
-const most = input.float("Most points, full size", 250, { key: "most", unit: "pts", min: 0, looser: "up", perAsset: true });
+const full = input.float("Contracts in the total", 2, { key: "full", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "Times the most points for each: the most points at risk in all. It is no cap on contracts." });
+const most = input.float("Most points, each contract", 250, { key: "most", unit: "pts", min: 0, looser: "up", perAsset: true });
 const alone = input.float("Contracts allowed beyond that", 1, { key: "alone", unit: "contracts", min: 0, looser: "up", perAsset: true });
 const mostAlone = input.float("Most points, those contracts", 400, { key: "mostAlone", unit: "pts", min: 0, looser: "up", perAsset: true, hint: "Farther than this no entry goes, and it asks for the pause." });
 const pause = input.int("Pause", 15, { key: "pause", unit: "min", min: 1, max: 240, looser: "down", perAsset: true });
@@ -102,4 +122,8 @@ function round(value) {
 
 function sum(parts) {
   return round(parts.reduce((all, part) => all + Number(part.quantity), 0));
+}
+
+function many(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }

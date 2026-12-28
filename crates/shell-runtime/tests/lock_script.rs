@@ -104,13 +104,6 @@ fn buy(quantity: i64, away: i64) -> LockAsk {
     }
 }
 
-fn sell(quantity: i64, away: i64) -> LockAsk {
-    LockAsk {
-        side: Side::Sell,
-        ..buy(quantity, away)
-    }
-}
-
 /// `question` with `quantity` already held from 100,000, their stop `risk`
 /// points away on the losing side.
 fn holding(question: LockAsk, quantity: i64, risk: i64) -> LockAsk {
@@ -195,6 +188,18 @@ fn the_entry_risk_lock_lets_nothing_unknown_grow_the_risk() {
         }
         question
     };
+    // Two held; the stops they have, nearest last.
+    let two_held = |stops: &[(i64, i64)]| {
+        let mut question = holding(near(1), 2, 100);
+        if let Ok(Some(position)) = &mut question.position {
+            let stop = |&(quantity, away): &(i64, i64)| LockStop {
+                quantity: points(quantity),
+                price: points(100_000 - away),
+            };
+            position.stops = Ok(stops.iter().map(stop).collect());
+        }
+        question
+    };
     let parts = |quantity: &str, step| LockAsk {
         quantity: decimal(quantity),
         step,
@@ -219,6 +224,16 @@ fn the_entry_risk_lock_lets_nothing_unknown_grow_the_risk() {
             "a part of the position without a stop",
             held(Ok(Vec::new())),
             "refuse: the position has contracts without a stop, so its risk is not known",
+        ),
+        (
+            "one of two held has a stop",
+            two_held(&[(1, 100)]),
+            "refuse: the position has contracts without a stop, so its risk is not known",
+        ),
+        (
+            "a whole stop behind a nearer one for each contract",
+            two_held(&[(2, 200), (2, 100)]),
+            "nothing",
         ),
         (
             "resting orders not known",
@@ -261,6 +276,26 @@ fn the_entry_risk_lock_lets_nothing_unknown_grow_the_risk() {
         ("data lost before them", gapped(4), "nothing"),
         ("it only closes", closing(Ok(0), Ok(Vec::new())), "nothing"),
         (
+            "it only closes, past the candles",
+            LockAsk {
+                price: Ok(points(101_000)),
+                ..closing(Ok(0), Ok(Vec::new()))
+            },
+            "nothing",
+        ),
+        (
+            "past the candles, its own stop for one of two",
+            LockAsk {
+                price: Ok(points(99_800)),
+                stops: vec![LockStop {
+                    quantity: Decimal::ONE,
+                    price: points(99_700),
+                }],
+                ..near(2)
+            },
+            "refuse: its price is already past 99900, the low of the last 5 candles: give it a stop of its own",
+        ),
+        (
             "a close already on its way",
             closing(Ok(1), Ok(Vec::new())),
             far,
@@ -288,6 +323,23 @@ fn the_entry_risk_lock_lets_nothing_unknown_grow_the_risk() {
         ("less than one", parts("0.5", Err(why())), "nothing"),
     ];
     let mut lock = load(ENTRY_RISK_LOCK);
+    let inputs = lock.declaration().inputs.iter();
+    let defaults: Vec<_> = inputs
+        .map(|input| (input.name(), input.default_value()))
+        .collect();
+    assert_eq!(
+        defaults,
+        [
+            ("candles", InputValue::Int(5)),
+            ("minutes", InputValue::Int(1)),
+            ("full", InputValue::Float(2.0)),
+            ("most", InputValue::Float(250.0)),
+            ("alone", InputValue::Float(1.0)),
+            ("mostAlone", InputValue::Float(400.0)),
+            ("pause", InputValue::Int(15)),
+            ("seconds", InputValue::Int(10)),
+        ]
+    );
     for (row, question, expected) in rows {
         assert_eq!(told(lock.ask(&question)), expected, "{row}");
     }
