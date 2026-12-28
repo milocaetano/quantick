@@ -8,7 +8,7 @@ show() {
   grep -E '^COUNT' "$1.txt" | sed -E 's/^COUNT [0-9] //' | awk -F': ' '{n[$1]+=$2} END{for(k in n) print "TOTAL "k": "n[k]}' | sort
   grep '^FOUND' "$1.txt" | awk '{c=$3; sub(/x/,"",c); $1=$2=$3=""; n[$0]+=c} END{for(k in n) print "ALLFOUND "n[k]" "k}' | sort
   grep -oE 'ACK side .*' "$1.txt" | sed -E 's/side -?1, //' | sort | uniq -c
-  grep -E '^TRACE|^LOG (77425|77701) ' "$1.txt"
+  grep -E '^TRACE|^LOG (77425|77701|85299|112513|109838) ' "$1.txt"
 }
 export SESSIONS=20000 SEEDS=77425,77701
 run new; show new

@@ -32,7 +32,7 @@ def cases(ls):
     return out
 n, o = cases(new), cases(old)
 assert n.keys() == o.keys() and n, (len(n), len(o))
-for name in ["unseen", "acknowledged"]:
+for name in ["unseen", "acknowledged", "too late", "over a restart"]:
     keys = [k for k in n if k[0] == name]
     print(name, len(keys), "cases")
     for what in ["exits taken", "exits taken with a deal unread", "entries taken", "exits left", "all left", "blocked"]:
@@ -43,7 +43,7 @@ for name in ["unseen", "acknowledged"]:
         for k in up:
             parts = k[1].split(", ", 1)[1]
             groups[re.sub(r", (list|deals) \d.*|, (one state|a state each|wrong until the end|deals late|list behind), ", " / ", parts)].append(k)
-        for g, ks in sorted(groups.items(), key=lambda g: -len(g[1])): print(f"     MORE {len(ks)}x {g}: " + " ; ".join(k[1].split(', ', 1)[1] for k in ks[:6]))
+        for g, ks in sorted(groups.items(), key=lambda g: -len(g[1])): print(f"     MORE {len(ks)}x {g}: " + " ; ".join(k[1].split(', ', 1)[1] for k in ks[:40 if name == "too late" else 6]))
         for k in up[:3]: print("     NEW", k[1], "|", n[k][0], n[k][1][:1500], "\n     OLD", o[k][0], o[k][1][:1500])
         if what != "blocked": worse += len(up)
     diff = [k for k in keys if n[k][0]["ends"] != o[k][0]["ends"]]
@@ -81,6 +81,9 @@ for kind in sorted(n.keys() | o.keys()):
         else: ss = sorted(ss, key=lambda s: len(nl[s]))[:8]
         for s in ss: print("      LOG", s, nl[s][:2600])
 bad = len(n["taken VIOLATION"])
+for s in sorted(n["taken VIOLATION"]): print("VIOLATION", s, nl[s], "\n  OLD", ol.get(s))
+for (name, key), (_, rest) in n.items():
+    if name == "too late" and "it fills" in rest and "side 1," in key: print("THEN", key, rest.split(" || ")[0])
 print("exits taken on a wrong list with every deal told, new:", bad)
 print("===== WORSE", worse, "violations", bad)
 sys.exit(1 if worse or bad else 0)

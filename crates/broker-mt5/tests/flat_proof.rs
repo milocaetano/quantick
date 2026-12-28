@@ -669,6 +669,60 @@ fn acknowledged_at_every_point() {
     } } } } }
 }
 
+/// A position that lived `alive` states while the list trails by `behind`, its exit placed
+/// as soon as the app shows it. What is left then fills: does the lock take it off?
+#[test]
+fn listed_too_late() {
+    for h in [1, -1] { for by in ["an own order", "an order at the terminal, own magic", "the last run's order"] { for behind in 0..=4usize { for alive in 0..=5usize { for lock in ["day", "loss"] {
+        let dir = ScratchDir::new("s10c-10");
+        let mut t = T::start(&dir, 0, loss_rules());
+        assert!(t.place(OrderIntent::limit(side(h), d(2), d(10_000 - 10 * h)))); t.answer(); t.pump(1);
+        assert!(t.place(OrderIntent::limit(side(h), d(1), d(10_000 - 900 * h)))); t.answer(); t.pump(2);
+        if by == "the last run's order" { t.restart(true); t.pump(4); }
+        let now = |t: &T| (t.x.net, t.x.position, t.x.average);
+        let mut seen = vec![now(&t); behind];
+        let mut placed = false;
+        for k in 0..12usize {
+            if k == 0 { if by == "an order at the terminal, own magic" { t.x.elsewhere(2 * h, "client", MAGIC) } else { t.x.fill(0, 9) } }
+            if k == alive { t.x.elsewhere(-2 * h, "sl", MAGIC) }
+            seen.push(now(&t));
+            t.x.lag = (behind > 0).then(|| seen[k]);
+            t.pump(1);
+            if !placed && t.shown() == 2 * h { placed = t.stop(h, 2); t.answer(); }
+        }
+        t.x.lag = None;
+        if lock == "day" { t.lock_day() } else { let at = t.a.lock_at(); t.lock.record_close(at, &lost(1_200)); }
+        t.pump(12);
+        let exits = t.x.queue.iter().filter(|o| t.exits.contains(&o.tag)).count();
+        let entries = t.rests(false) - exits;
+        let taken = outcome(&t);
+        let far = t.x.queue.iter().position(|o| t.exits.contains(&o.tag)).or_else(|| t.x.queue.iter().position(|o| o.kind != "market"));
+        let mut then = "nothing left".to_owned();
+        if let Some(at) = far { let from = t.sent.len(); t.x.fill(at, 9); let opened = t.x.net; for _ in 0..10 { t.pump(1); t.x.fill_market(); } then = format!("it fills: {opened}, after 20 s {}, sent {:?}", t.x.net, t.sent[from..].iter().map(|s| s.text.clone()).collect::<Vec<_>>()); }
+        println!("CASE too late | side {h}, {by}, list {behind} behind, alive {alive}, {lock} | {taken}, exits left {exits}, all left {}, blocked {} | exit placed {placed}; {then} || {}", exits + entries, usize::from(t.a.entry_block().is_some()), t.x.log.join(", "));
+    } } } } }
+}
+
+/// Closed at the terminal and opened again while the deals trail, over a restart.
+#[test]
+fn deals_late_over_a_restart() {
+    for h in [1, -1] { for before in 0..=3usize { for after in 0..=4usize { for closed_with in [0, MAGIC] {
+        let dir = ScratchDir::new("s10c-11");
+        let mut t = protected(&dir, h, Lock::Day, false, false);
+        t.x.hold_deals(true);
+        t.x.elsewhere(-2 * h, "client", closed_with);
+        t.x.elsewhere(2 * h, "client", MAGIC);
+        t.pump(before);
+        t.restart(true);
+        t.pump(after);
+        t.x.hold_deals(false);
+        t.pump(3);
+        if t.a.entry_block().is_some() { t.ack(); t.pump(2); }
+        let went = t.stop(h, 1); t.answer(); t.pump(2);
+        end_of(&mut t, "over a restart", format!("side {h}, restarted {before} states after, deals read {after} states after that, closed with magic {closed_with}, stop went {went}"));
+    } } } }
+}
+
 /// 5. Random sequences.
 fn random(part: u64) {
     let sessions: u64 = std::env::var("SESSIONS").ok().map_or(20_000, |s| s.parse().unwrap());
@@ -802,7 +856,7 @@ fn sequences(part: u64, seeds: Vec<u64>, more: bool, trace: bool) {
                 }
             }
             judge!();
-            if trace { println!("TRACE {seed} {}: open {} told {} shown {} blocked {} rests {:?} works {}", log.last().map_or("-", |l| l.as_str()), t.x.net, t.x.told_net(), t.shown(), t.a.entry_block().is_some(), t.x.queue.iter().map(|o| o.left).collect::<Vec<_>>(), t.a.working_orders().len()); }
+            if trace { println!("TRACE {seed} {}: open {} told {} shown {} blocked {} rests {:?} works {} sent {:?}", log.last().map_or("-", |l| l.as_str()), t.x.net, t.x.told_net(), t.shown(), t.a.entry_block().is_some(), t.x.queue.iter().map(|o| o.left).collect::<Vec<_>>(), t.a.working_orders().len(), t.sent.iter().rev().take(3).map(|s| (s.text.clone(), s.pressed || s.hand)).collect::<Vec<_>>()); }
         }
         // Everything settles, then the position is truly closed.
         t.x.wrong = 0; t.x.hold_deals(false); t.x.lag = None;
@@ -831,6 +885,7 @@ fn sequences(part: u64, seeds: Vec<u64>, more: bool, trace: bool) {
             if e.1.is_empty() || l.len() < e.1.len() { e.1 = l }
         }
         if !kinds.is_empty() || trace {
+            if !trace && kinds.contains("taken VIOLATION") && std::env::var("OLD").is_err() { sequences(8, vec![seed], more, true); }
             println!("SEED {seed} {}", kinds.iter().cloned().collect::<Vec<_>>().join(", "));
             println!("LOG {seed} {} || exchange: {} || left {:?} blocked {} works {} || told {:?}", log.join("; "), t.x.log.join(", "), left.iter().map(|o| (o.ticket, o.left)).collect::<Vec<_>>(), t.a.entry_block().is_some(), t.a.working_orders().len(), t.toasts.last());
         }
@@ -867,4 +922,5 @@ fn random_5() { random(5) }
 fn named() {
     let Ok(seeds) = std::env::var("SEEDS") else { return };
     sequences(9, seeds.split(',').map(|s| s.parse().unwrap()).collect(), false, true);
+    sequences(9, vec![85_299, 112_513, 109_838], true, true);
 }
