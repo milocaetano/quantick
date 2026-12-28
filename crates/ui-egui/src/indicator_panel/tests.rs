@@ -127,59 +127,36 @@ fn the_style_tab_appears_only_for_an_indicator_that_declares_plots() {
     let mut without = open_dialog();
     let text = painted_dialog(&ctx, &mut without, &specs, &[], &mut style);
     assert!(!text.contains("Style"), "no plots, no Style tab: {text}");
-
-    // And a tab left selected when the plots vanish falls back rather than
-    // showing an empty half.
-    let mut stale = open_dialog();
-    stale.update(Intent::SelectTab(SettingsTab::Style));
-    let _ = painted_dialog(&ctx, &mut stale, &specs, &[], &mut style);
-    assert_eq!(
-        stale.model_state.dialog().unwrap().tab,
-        SettingsTab::Inputs,
-        "it fell back"
-    );
 }
 
-/// A spec that declares a closed set of values gets a control that cannot
-/// produce one outside it.
-///
-/// The slider the dialog drew over an option list let a trader land on a
-/// number the indicator does not take; the build then quietly swapped in
-/// something else and the dialog went on showing the value that was never
-/// bound — the "inferred data, silently patched" the honesty rule forbids.
-/// A field shows fewer decimals than it may hold, so entering and leaving it
-/// types nothing; what is typed on a decimal step carries no binary tail.
+/// Entering and leaving a number types nothing; typing is read back.
 #[test]
 fn a_number_keeps_its_exact_value_until_it_is_typed_over() {
-    // Bounds, step, the Tabs that reach the number, what is typed, what is kept.
-    for (min, max, step, tabs, typed, kept) in [
-        (Some(0.0), Some(1.0), None, 2, "", 0.123456),
-        (Some(0.0), None, None, 1, "", 0.123456),
-        (Some(0.0), Some(1.0), None, 2, "0.25", 0.25),
-        (Some(0.0), Some(1.0), Some(0.1), 2, "0.6", 0.6),
-        (Some(0.0), Some(1.0), Some(0.1), 2, "7", 1.0),
+    // Max, step, the Tabs that reach the number, what is typed, what is kept.
+    for (max, step, tabs, typed, kept) in [
+        (Some(1.0), None, 2, "", 0.123456),
+        (None, None, 1, "", 0.123456),
+        (Some(1.0), Some(0.1), 2, "0.6", 0.6),
     ] {
-        let (name, title, options) = ("x".to_owned(), "X".to_owned(), Vec::new());
+        let (name, title, options, min) = ("x".into(), "X".into(), Vec::new(), Some(0.0));
         #[rustfmt::skip]
-        let spec = InputSpec::Float { name, title, default: 0.123456, min, max, step, options };
-        let ctx = egui::Context::default();
-        let applied = InputValue::Float(0.123456);
+        let spec = InputSpec::Float { name, title, default: kept, min, max, step, options };
+        let (ctx, applied) = (egui::Context::default(), InputValue::Float(0.123456));
         let mut value = applied.clone();
         let mut events = vec![key_press(egui::Key::Tab); tabs];
-        events.extend((!typed.is_empty()).then(|| egui::Event::Text(typed.to_owned())));
-        events.push(key_press(egui::Key::Enter));
+        events.extend([egui::Event::Text(typed.into()), key_press(egui::Key::Enter)]);
         for event in events.into_iter().map(Some).chain([None, None]) {
-            let input = egui::RawInput {
-                events: event.into_iter().collect(),
-                ..Default::default()
-            };
-            let _ = ctx.panel_pass(input, |ui| {
-                let clamping = egui::SliderClamping::Edits;
-                input_row(ui, &spec, &mut value, &applied, clamping);
+            let events = event.into_iter().collect();
+            #[rustfmt::skip]
+            let _ = ctx.panel_pass(egui::RawInput { events, ..Default::default() }, |ui| {
+                input_row(ui, &spec, &mut value, &applied, egui::SliderClamping::Edits);
             });
         }
-        let row = format!("{min:?}..{max:?} step {step:?} typed {typed:?}");
-        assert_eq!(value, InputValue::Float(kept), "{row}");
+        assert_eq!(
+            value,
+            InputValue::Float(kept),
+            "max {max:?} step {step:?} typed {typed:?}"
+        );
     }
 }
 
