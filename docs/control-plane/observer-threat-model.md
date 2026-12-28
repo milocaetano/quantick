@@ -214,6 +214,10 @@ exception. `trade.lock.read` and `trade.lock.mark.read` ask only for
   with the rules, the size an entry may take, whether the auto-flatten
   fired, and whether entries are locked and why. While the active chart
   plays a recording, that is the recording's own simulator day (`replay`).
+  It also names the file of each counting lock script that says what stands
+  against any entry, and whether that is nothing, a warning, a refusal or a
+  fault. The script's title and sentences are user text: only
+  `trade.lock.script.answers`, which asks for `observe.user_text`, has them.
 - `trade.lock.mark.read` exposes the prices where closing the open position
   would lock the day or bring it back to zero. With a position open, it
   states the position's side, size and average entry on the active chart's

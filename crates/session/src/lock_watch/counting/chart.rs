@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use quantick_chart::state::ChartState;
-use quantick_indicators::javascript::{JsError, Missing, QUESTION_LIMIT, ask_together};
+use quantick_indicators::javascript::{JsError, LockAsk, Missing, QUESTION_LIMIT, ask_together};
 use quantick_paper::account::{Became, LockQuestion, OrderLocks};
 use quantick_paper::plugin_api::{Answer, Failure, Question, Route};
 use quantick_paper::trading_lock::LockHandle;
@@ -25,7 +25,8 @@ use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
 
 use super::day::{DayList, InForce};
-use super::{Counted, CountingLocks, Decided, Lists, Outcome, strictest};
+use super::standing::{About, StandingAnswer};
+use super::{Counted, CountingLock, CountingLocks, Decided, Lists, Outcome, strictest};
 use crate::lock_watch::bars::Prints;
 use crate::lock_watch::facts;
 use crate::lock_watch::saved::MAX_WATCHED;
@@ -183,6 +184,60 @@ impl ChartLocks {
         self.all.reads_bars() || played.any(|lock| lock.reads_bars())
     }
 
+    /// `order` as `locks` read it on `day`, with every bar any of them reads.
+    fn facts<'a>(
+        &self,
+        order: LockQuestion,
+        day: &LockHandle,
+        locks: impl Iterator<Item = &'a Rc<CountingLock>>,
+    ) -> LockAsk {
+        let chart = self.chart.borrow();
+        let here = chart.symbol == order.symbol
+            && (chart.day.as_ref()).is_some_and(|known| known.same(day));
+        let mut ask = facts::ask(order, chart.step.filter(|_| here));
+        for (timeframe, (interval_ms, most)) in reads(locks) {
+            let bars = if here {
+                chart.prints.newest(interval_ms, most)
+            } else {
+                Err(Missing::new("the chart's prints are read a moment later"))
+            };
+            ask.bars.insert(timeframe, bars);
+        }
+        ask
+    }
+
+    fn about(&self, day: &LockHandle) -> About {
+        About {
+            chart: self.number,
+            day: day.clone(),
+        }
+    }
+
+    /// Ask the locks in force on `day` what stands against any entry, once a
+    /// look is due ([`super::standing`]). `question` holds the facts, without an
+    /// order; `None`, no lock is asked about this chart's orders.
+    pub fn look(&self, day: &LockHandle, question: impl FnOnce() -> Option<LockQuestion>) {
+        let lists = self.all.lists.borrow();
+        let look = |list: &DayList| {
+            let locks: Vec<_> = list.locks().filter(|lock| lock.stands()).cloned().collect();
+            let facts = || Some(self.facts(question()?, day, locks.iter()));
+            let (hints, now_ms) = (self.all.hints, self.all.now_ms.get());
+            let mut standing = self.all.standing.borrow_mut();
+            standing.look(hints, self.about(day), &locks, facts, now_ms);
+        };
+        if lists.is_live(day) {
+            look(&lists.live);
+        } else if lists.live_lock.is_some() {
+            self.on_recording(&lists, day, |list| look(list));
+        }
+    }
+
+    /// Each lock asked what stands against any entry on `day`, and what it said;
+    /// `None`, nothing yet.
+    pub fn stood(&self, day: &LockHandle) -> Vec<(Rc<CountingLock>, Option<StandingAnswer>)> {
+        self.all.standing.borrow().said(&self.about(day))
+    }
+
     /// Ask every lock of `list` about `order`.
     fn ask(
         &self,
@@ -198,18 +253,7 @@ impl ChartLocks {
         let (runtime, clock) = (self.all.runtime, self.all.clock);
         let started = clock();
         list.prepare(runtime);
-        let chart = self.chart.borrow();
-        let here = chart.symbol == order.symbol
-            && (chart.day.as_ref()).is_some_and(|known| known.same(day));
-        let mut ask = facts::ask(order.clone(), chart.step.filter(|_| here));
-        for (timeframe, (interval_ms, most)) in reads(list) {
-            let bars = if here {
-                chart.prints.newest(interval_ms, most)
-            } else {
-                Err(Missing::new("the chart's prints are read a moment later"))
-            };
-            ask.bars.insert(timeframe, bars);
-        }
+        let ask = self.facts(order.clone(), day, list.locks());
         let mut locks: Vec<Counted> = (list.each())
             .map(|held| Counted {
                 lock: Rc::clone(&held.lock),
@@ -250,11 +294,11 @@ impl ChartLocks {
     }
 }
 
-/// The bars the locks of `list` read between them: each timeframe once, with its
+/// The bars `locks` read between them: each timeframe once, with its
 /// interval and as many as the one that reads most.
-fn reads(list: &DayList) -> BTreeMap<String, (i64, usize)> {
+fn reads<'a>(locks: impl Iterator<Item = &'a Rc<CountingLock>>) -> BTreeMap<String, (i64, usize)> {
     let mut reads = BTreeMap::new();
-    let declared = (list.locks()).filter_map(|lock| lock.loaded.as_ref().ok());
+    let declared = locks.filter_map(|lock| lock.loaded.as_ref().ok());
     for read in declared.flat_map(|(declaration, _)| &declaration.reads) {
         let (_, most) = (reads.entry(read.timeframe.clone())).or_insert((read.interval_ms, 0));
         *most = read.bars.max(*most);
@@ -273,6 +317,10 @@ fn not_begun() -> JsError {
 impl OrderLocks for ChartLocks {
     fn asks(&self, route: Route) -> bool {
         route == Route::Sim && self.any()
+    }
+
+    fn standing(&self, day: &LockHandle) -> Answer {
+        self.all.standing.borrow().word(&self.about(day))
     }
 
     fn judge(

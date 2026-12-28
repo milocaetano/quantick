@@ -58,6 +58,7 @@ use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
 use quantick_paper::{PaperAccount, format::PositionSummary, risk_sizing::RiskState};
+use quantick_session::lock_watch::counting::StandingAnswer;
 use quantick_session::paper::{
     BRACKET_EVENT_KIND, BracketInput, CANCEL_EVENT_KIND, CancelInput, FLATTEN_EVENT_KIND,
     FlattenInput, PLACE_EVENT_KIND, PlaceInput, REVERSE_EVENT_KIND, ReverseInput, SharedChange,
@@ -354,6 +355,9 @@ pub trait TradeDesk: DeskReport {
     fn risk_report(&self) -> (RiskState, bool);
     /// The open position, as the desk's own surfaces summarise it.
     fn position_summary(&self) -> Option<PositionSummary>;
+    /// What each counting lock script says stands against any entry:
+    /// `quantick_session::paper::TabPaper::scripts_standing`.
+    fn scripts_standing(&self) -> Vec<(String, Option<StandingAnswer>)>;
     /// Where the trading lock's price-axis marks stand:
     /// `quantick_session::paper::TabPaper::lock_marks`.
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks>;
@@ -387,6 +391,9 @@ where
     }
     fn position_summary(&self) -> Option<PositionSummary> {
         (**self).position_summary()
+    }
+    fn scripts_standing(&self) -> Vec<(String, Option<StandingAnswer>)> {
+        (**self).scripts_standing()
     }
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
         (**self).lock_marks()

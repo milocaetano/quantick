@@ -11,7 +11,7 @@ use quantick_control_host::authority::TRADE_MODULE_ID;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::lock_script::{
     self as wire, ANSWERS_READ, Answer, AnswersInput, AnswersResult, Became, CountInput,
-    CountResult, InputsInput, LockFile, LockInput, StopInput, StopResult, WatchInput,
+    CountResult, InputsInput, LockFile, LockInput, StandingLock, StopInput, StopResult, WatchInput,
 };
 use quantick_control_wire::native_indicator::{Value, accepted};
 use quantick_paper::route::Actor;
@@ -223,6 +223,12 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             list_problem: locks.problem(),
             counting_today: (locks.counting().in_force().iter())
                 .map(|lock| lock.saved.script.clone())
+                .collect(),
+            standing: (locks.counting().standing().iter())
+                .map(|(lock, said)| StandingLock {
+                    script: lock.saved.script.clone(),
+                    answer: said.as_ref().map(Into::into),
+                })
                 .collect(),
             decisions_problem: locks.not_kept().map(str::to_owned),
             answers: new.iter().map(|answered| told(answered)).collect(),

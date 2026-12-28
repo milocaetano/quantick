@@ -66,7 +66,7 @@ mod warm_up;
 pub use detached::{Detached, Progress};
 pub use lock::{
     AskKind, BarsRead, DAY_CLOSES, Fact, JS_LOCK, LockAnswer, LockAsk, LockBar, LockClose, LockDay,
-    LockDeclaration, LockOrder, LockPosition, LockScript, LockStop, Missing, QUESTION_LIMIT,
+    LockDeclaration, LockOrder, LockPosition, LockScript, LockStop, Missing, QUESTION_LIMIT, Stood,
     ask_together,
 };
 pub use lock_sample::{SAMPLE_FIGURES, Sampled, Samples};

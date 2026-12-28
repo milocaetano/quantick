@@ -33,6 +33,10 @@ impl OrderLocks for StandIn {
         self.said.clone()
     }
 
+    fn standing(&self, _: &LockHandle) -> Answer {
+        self.said.clone().unwrap_or(Answer::Pass)
+    }
+
     fn became(&self, order: u64, what: Became<'_>) {
         let what = match what {
             Became::Refused(why) => format!("refused: {}", why.sentence),
@@ -610,4 +614,31 @@ fn a_stop_passed_at_the_fill_closes_without_asking() {
     let position = account.venue().position().expect("open");
     assert_eq!(position.stop_loss, Some(Decimal::from(90)));
     assert!(locks.asked.borrow().is_empty());
+}
+
+#[test]
+fn what_stands_beside_the_trading_lock_is_only_on_the_buttons() {
+    let dir = ScratchDir::new("order-locks-standing");
+    let mut account = long_two(&dir, LockRules::default());
+    let desk = crate::desk::Desk::default();
+    let warn = Ok(Answer::Warn(reason("careful")));
+    for (said, held, warned) in [
+        (refuse(), true, false),
+        (warn, false, true),
+        (trim(1), false, false),
+    ] {
+        let locks = beside(&mut account, said);
+        let bar = desk.trade_bar(&account, "");
+        let blocked = held.then_some("locked by your stand-in rule - not now");
+        assert_eq!((bar.blocked.as_deref(), bar.rule_locked), (blocked, held));
+        let warning = "lock warning - your stand-in rule - careful";
+        assert_eq!(
+            bar.buy.hover.starts_with(warning),
+            warned,
+            "{}",
+            bar.buy.hover
+        );
+        assert!(matches!(account.lock_standing(), Answer::Pass));
+        assert!(locks.asked.borrow().is_empty(), "no order");
+    }
 }

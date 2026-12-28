@@ -146,6 +146,10 @@ crate::define_capability! {
         /// The locks asked on the live simulator today, without a change that
         /// waits.
         pub counting_today: Vec<String>,
+        /// What the locks with `standing: true` last said without an order, about
+        /// the chart in view: what holds its entry buttons, never an order.
+        #[serde(default)]
+        pub standing: Vec<StandingLock>,
         /// Why the newest decision is not in lock-decisions.jsonl.
         pub decisions_problem: Option<String>,
         /// In the order they were taken.
@@ -186,6 +190,15 @@ pub struct WatchedLock {
     pub counts: bool,
     /// Its last change starts at the next session date.
     pub waits_until_next_session: bool,
+}
+
+/// What one lock says stands against any new entry.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StandingLock {
+    /// The file name it counts under.
+    pub script: String,
+    /// Absent until it answered; a fault holds no button.
+    pub answer: Option<Verdict>,
 }
 
 /// One input a lock declares.

@@ -401,12 +401,13 @@ function lock(title, reads, answer) {
   if (typeof title !== "string" || title.trim() === "" || title.length > 200) {
     __fail('lock("Title", reads, answer): the title must be a string of 1 to 200 characters');
   }
-  const { bars = {} } = __options("lock()", reads, ["bars"]);
+  const { bars = {}, standing = false } = __options("lock()", reads, ["bars", "standing"]);
+  if (typeof standing !== "boolean") __fail("lock(): standing must be true or false");
   if (bars === null || typeof bars !== "object" || Array.isArray(bars)) {
     __fail('lock(): bars must be an object such as { "1m": 5 }');
   }
   if (typeof answer !== "function") __fail("lock(title, reads, answer): the answer must be a function such as (ask) => { ... }");
-  if (__declaring) __declared = { kind: "lock", title, bars: Object.entries(bars), data: [] };
+  if (__declaring) __declared = { kind: "lock", title, bars: Object.entries(bars), standing, data: [] };
   __lockAnswer = answer;
   __onlyTheQuestion();
 }
@@ -972,6 +973,25 @@ function __answered(answer) {
   return ["fault", told + say];
 }
 
+// `ask` without an order: a field of one stops the script, whatever it is used
+// for, and each other field notes in `read` that it was read.
+function __standing(ask, read) {
+  const asked = Object.create(__partGuard);
+  for (const key of Object.keys(ask)) {
+    const get = () => {
+      read.add(key);
+      return ask[key];
+    };
+    Object.defineProperty(asked, key, { get, enumerable: true });
+  }
+  for (const key of ["side", "quantity", "price", "stops"]) {
+    const get = () => __fail("ask." + key + ' was read, and there is no order yet: ask.kind is "standing"');
+    Object.defineProperty(asked, key, { get, enumerable: true });
+  }
+  __named.set(asked, "ask");
+  return Object.freeze(asked);
+}
+
 // One question to a lock. The host loads the script again for each, so nothing
 // a script keeps reaches the next one.
 function __quantickAsk(input) {
@@ -981,5 +1001,8 @@ function __quantickAsk(input) {
   __guardValues();
   __quantickBody();
   if (__lockAnswer === null) __fail("lock() was not called: call it at the top of the script, outside any if");
-  return __answered(__lockAnswer(__facts("ask", input.ask)));
+  const ask = __facts("ask", input.ask);
+  if (input.standing !== true) return __answered(__lockAnswer(ask));
+  const read = new Set();
+  return { said: __answered(__lockAnswer(__standing(ask, read))), read: [...read] };
 }

@@ -7,8 +7,11 @@
 
 use quantick_control_host::actions::ActionRegistry;
 use quantick_engine::civil::CivilDate;
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use quantick_paper::PaperAccount;
 use quantick_paper::trading_lock::{LockDay, LockHandle, LockRules, RouteDay, TradingLock};
+use quantick_session::lock_watch::LockWatch;
+use quantick_session::lock_watch::saved::WatchedLocks;
 use quantick_trading::{Bracket, OrderIntent};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -784,4 +787,58 @@ fn a_refusal_names_the_call_that_reads_the_lock_behind_it() {
     };
     assert!(next(own).contains("trade.lock.read"));
     assert!(next(SCRIPT_LOCK).contains("trade.lock.script.answers"));
+}
+
+/// A lock that says `shut` stands against any entry and lets every order go.
+struct Shut;
+
+impl ScriptRuntime for Shut {
+    fn load(&self, _: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        Ok(Box::new(Self))
+    }
+}
+
+impl Script for Shut {
+    fn call(&mut self, hook: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
+        Ok(if input["standing"] == true {
+            json!({ "said": ["refuse", "shut"], "read": [] })
+        } else if hook == "__quantickAsk" {
+            json!(["nothing"])
+        } else {
+            let declared = json!({ "kind": "lock", "title": "Mine", "bars": [], "standing": true });
+            json!({ "declared": declared, "inputs": [] })
+        })
+    }
+}
+
+#[test]
+fn the_read_lists_what_a_lock_script_says_stands_and_not_its_words() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut window = desk_under(LockRules::default());
+    let mut scripts = |window: &mut DeskWindow| {
+        let (agent, mut access) = (FakeWindow::assistant(), FakeAccess::with_budget(0));
+        let answer = (read.handler)(window, &mut access, &agent, &json!({})).expect("read");
+        read.output.validate(&answer).expect("the published result");
+        answer["scripts"].clone()
+    };
+    assert_eq!(scripts(&mut window), json!([]));
+
+    let scratch = crate::scratch::ScratchDir::new("trade-lock-scripts");
+    let mut locks = WatchedLocks::new(LockWatch::new(&Shut, std::time::Instant::now), &Shut);
+    locks.open(&scratch.path().join("watched-locks.json"));
+    locks.watch("mine.js", "a lock", false).expect("a lock");
+    locks.count("mine.js", true, false).expect("listed");
+    let paper = &mut window.desk.paper;
+    let host = paper.account().host_lock().expect("a lock").clone();
+    locks.counting().follow_live(&host, 0);
+    paper.count_with(locks.counting());
+    paper.ask_standing();
+    assert_eq!(scripts(&mut window), json!([{ "script": "mine.js" }]));
+    window.desk.paper.ask_standing();
+    let said = json!([{ "script": "mine.js", "says": "refuse" }]);
+    assert_eq!(scripts(&mut window), said);
 }
