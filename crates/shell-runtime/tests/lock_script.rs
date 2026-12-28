@@ -317,9 +317,14 @@ fn the_entry_risk_lock_lets_nothing_unknown_grow_the_risk() {
             far,
         ),
         (
-            "another order may close it first",
+            "it only closes, beside another order that may",
             closing(Ok(0), Ok(vec![sell_resting(Ok(points(100_600)))])),
-            "refuse: a resting order has contracts without a stop, so its risk is not known",
+            "nothing",
+        ),
+        (
+            "it only closes, the resting orders not known",
+            closing(Ok(0), Err(why())),
+            "nothing",
         ),
         (
             "a market traded in tenths",

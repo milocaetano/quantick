@@ -337,6 +337,13 @@ const RULES: &[Case] = &[
     ("closing 1 and opening 2", 100, &[HOLD_ONE, Price(300), Price(0)], Market(Sell, 3, None),
         &["trim 2: ", "300 points away, over 250; sent 2"]),
     ("reversing near", 100, &[HOLD_ONE], Reverse, &["nothing; sent 2"]),
+    // One that rests may fill once the position is gone, so all of it counts.
+    ("resting, closing 1 and opening 2", 100, &[HOLD_ONE], Limit(Sell, 3, 50, Some(300)),
+        &["trim 2: ", "its own stop is 250 points away, with 500 of 500 points left to risk; sent 2"]),
+    ("resting, too far for more than what closes", 100, &[HOLD_ONE], Limit(Sell, 3, 50, Some(500)),
+        &["trim 1: ", "450 points away, over 400: only what closes goes; sent 1"]),
+    ("closing beside one that would turn the position", 100, &[HOLD_ONE, Limit(Sell, 2, 50, Some(300))],
+        Market(Sell, 1, None), &["nothing; sent 1"]),
 ];
 
 #[test]

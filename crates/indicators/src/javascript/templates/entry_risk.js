@@ -17,16 +17,16 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
   const against = held > 0 && position.side !== ask.side;
   const orders = ask.orders.unknown ? [] : ask.orders.filter((order) => order.side === ask.side);
 
-  // Contracts that close the position risk nothing, unless something else on its
-  // way may close them first.
-  let closes = 0;
-  if (against && !ask.orders.unknown && ask.closing === 0) {
-    closes = Math.min(Math.max(round(held - sum(orders)), 0), quantity);
-  }
+  // An order no larger than the position always goes, unless a close is on its
+  // way already: quantick asks again once it has nothing left to close.
+  const reduces = against && ask.closing === 0 ? Math.min(held, quantity) : 0;
+  if (reduces === quantity) return;
+  // A larger one that rests may find the position gone, and open with all of it.
+  const rests = ask.kind === "reprice" || ask.price.unknown || ask.last.unknown || Number(ask.price) !== Number(ask.last);
+  const closes = rests ? 0 : reduces;
   const opens = round(quantity - closes);
-  if (opens === 0) return;
   const no = (why, question) => {
-    if (closes > 0) return { trim: closes, reason: `${why}: only what closes goes` };
+    if (reduces > 0) return { trim: reduces, reason: `${why}: only what closes goes` };
     return question ? { refuse: why, question } : { refuse: why };
   };
 
@@ -107,7 +107,7 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
   const why = few && alone <= room
     ? `${where}, over ${most}`
     : `${set > away ? `the stop already set is ${set} points away` : where}, with ${Math.max(left, 0)} of ${total} points left to risk`;
-  if (!(goes > 0)) return no(`risk too high: ${why}`);
+  if (!(goes > 0) || round(closes + goes) <= reduces) return no(`risk too high: ${why}`);
   return { trim: round(closes + goes), reason: `risk too high: ${why}` };
 });
 
