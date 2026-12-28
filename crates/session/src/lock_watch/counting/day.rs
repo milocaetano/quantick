@@ -1,18 +1,27 @@
 //! The counting locks one trading lock's day goes by, each with the engine its
 //! next question runs on.
 //!
-//! Contract: a later session date, or a day that still takes an edit, goes by the
-//! wanted list as it is. Any other day only gains: a lock that is new counts at
-//! once, one that is gone or changed stays as it was. The same text and inputs
-//! that load again take the place of a lock that did not load.
+//! Contract: a later session date goes by the wanted list as it is, and so does a
+//! day that still takes an edit, but for the inputs an agent set ([`Held`]). Any
+//! other day only gains: a lock that is new counts at once, one that is gone or
+//! has another text stays as it was, and an input takes a new value as far as it
+//! is stricter ([`LockInputs::waiting`]). The same text and inputs that load
+//! again take the place of a lock that did not load.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use quantick_indicators::javascript::{JsError, LockScript};
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::trading_lock::EditDay;
 
 use super::CountingLock;
+use crate::lock_watch::inputs::{InputPlace, LockInputs};
+
+/// By lock, the inputs an agent set last: until the next session date they are
+/// never looser than they were, on a day that takes an edit too.
+pub(super) type Held = BTreeMap<String, BTreeSet<InputPlace>>;
 
 /// One lock in force and its next engine.
 pub(super) struct InForce {
@@ -53,13 +62,42 @@ impl DayList {
         self.locks.iter_mut()
     }
 
-    /// What is in force on `day` once `wanted` is the list.
-    pub fn after(&self, wanted: &[Rc<CountingLock>], day: &EditDay) -> Vec<Rc<CountingLock>> {
+    /// Whether `day` is a later session date than this list's.
+    pub fn ends(&self, day: &EditDay) -> bool {
         // Until a date is known, what the last run left stands.
         let known = !self.date.is_empty();
-        let later = known && day.date.as_ref().is_some_and(|date| *date > self.date);
-        if later || day.takes_edits {
+        known && day.date.as_ref().is_some_and(|date| *date > self.date)
+    }
+
+    /// `wanted` with the inputs `agent` holds as strict as they are here.
+    pub fn holding(&self, wanted: &[Rc<CountingLock>], agent: &Held) -> Vec<Rc<CountingLock>> {
+        let locks = wanted.iter().map(|lock| {
+            let mut own = self.locks();
+            let own = own.find(|own| own.saved.script == lock.saved.script);
+            let (Some(own), Some(places)) = (own, agent.get(&lock.saved.script)) else {
+                return Rc::clone(lock);
+            };
+            let held = waiting(own, lock, |asset, name| {
+                (places.iter()).any(|(of, input)| of.as_deref() == asset && input == name)
+            });
+            held.unwrap_or_else(|| Rc::clone(lock))
+        });
+        locks.collect()
+    }
+
+    /// What is in force on `day` once `wanted` is the list, of which `agent`
+    /// holds some inputs.
+    pub fn after(
+        &self,
+        wanted: &[Rc<CountingLock>],
+        day: &EditDay,
+        agent: &Held,
+    ) -> Vec<Rc<CountingLock>> {
+        if self.ends(day) {
             return wanted.to_vec();
+        }
+        if day.takes_edits {
+            return self.holding(wanted, agent);
         }
         let mut locks: Vec<_> = self.locks().cloned().collect();
         for lock in wanted {
@@ -69,15 +107,20 @@ impl DayList {
                 Some(held) if held.saved.same(&lock.saved) && held.loaded.is_err() => {
                     *held = Rc::clone(lock);
                 }
+                Some(held) if held.saved.source == lock.saved.source => {
+                    if let Some(strict) = waiting(held, lock, |_, _| true) {
+                        *held = strict;
+                    }
+                }
                 Some(_) => {}
             }
         }
         locks
     }
 
-    /// Go by `wanted` as far as `day` lets it.
-    pub fn follow(&mut self, wanted: &[Rc<CountingLock>], day: &EditDay) {
-        let locks = self.after(wanted, day);
+    /// Go by `wanted` as far as `day` and `agent` let it.
+    pub fn follow(&mut self, wanted: &[Rc<CountingLock>], day: &EditDay, agent: &Held) {
+        let locks = self.after(wanted, day, agent);
         self.put(locks);
         if let Some(date) = day.date.as_ref().filter(|date| **date > self.date) {
             self.date.clone_from(date);
@@ -118,6 +161,36 @@ impl DayList {
             held.prepare(runtime);
         }
     }
+}
+
+/// `wanted` with the inputs that `wait` as strict as `own`, the same lock in
+/// force, has them; `None` when either does not load.
+fn waiting(
+    own: &Rc<CountingLock>,
+    wanted: &Rc<CountingLock>,
+    wait: impl Fn(Option<&str>, &str) -> bool,
+) -> Option<Rc<CountingLock>> {
+    let (Ok((old, was)), Ok((declaration, wants))) = (&own.loaded, &wanted.loaded) else {
+        return None;
+    };
+    if Rc::ptr_eq(own, wanted) {
+        return Some(Rc::clone(own));
+    }
+    let inputs = LockInputs::waiting((was, old), (wants, declaration), wait);
+    // The one there, whose engine is ready.
+    if inputs == *was && own.saved.source == wanted.saved.source {
+        return Some(Rc::clone(own));
+    }
+    if inputs == *wants {
+        return Some(Rc::clone(wanted));
+    }
+    let mut saved = wanted.saved.clone();
+    inputs.save(declaration, &mut saved);
+    Some(Rc::new(CountingLock {
+        saved,
+        source: Arc::clone(&wanted.source),
+        loaded: Ok((declaration.clone(), inputs)),
+    }))
 }
 
 impl InForce {

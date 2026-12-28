@@ -12,7 +12,8 @@
 //!
 //! It is written as version 1, which older builds read, until a lock counts:
 //! then as version 2, which they leave alone, as they would drop what counts.
-//! With a value of one asset it is version 3 for the same reason.
+//! With a value of one asset, or an input an agent loosened that waits, it is
+//! version 3 for the same reason.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -94,8 +95,20 @@ pub struct CountsToday {
     /// The change that waits is an agent's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub by_agent: bool,
+    /// The inputs an agent set last on that date: they are looser no earlier.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent: Vec<AgentInput>,
     #[serde(default)]
     pub locks: Vec<SavedLock>,
+}
+
+/// One input of a lock in the list, for one asset or in common.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInput {
+    pub script: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    pub name: String,
 }
 
 /// What [`WatchedLocksFile`] keeps.
@@ -179,6 +192,7 @@ impl WatchedLocksFile {
         let waiting = today.iter().flat_map(|today| &today.locks);
         let mut all = locks.iter().chain(waiting);
         let version = match counts {
+            _ if today.is_some_and(|today| !today.agent.is_empty()) => FORMAT.current,
             _ if all.any(|lock| !lock.assets.is_empty()) => FORMAT.current,
             true => COUNTED,
             false => WATCHED_ONLY,

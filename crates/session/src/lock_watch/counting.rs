@@ -13,14 +13,19 @@
 //!   something else. One lock's failure takes no time from another's answer.
 //! - **Two lists.** The wanted one is the trader's; the one in force is a day's
 //!   ([`day`]), and an order is judged by the second. A lock added counts at
-//!   once. One taken off, or with another text or other inputs, stays as it was
-//!   until the day's next session date, unless the trading lock still takes an
+//!   once. One taken off or with another text stays as it was until the day's
+//!   next session date, unless the trading lock still takes an edit today; values
+//!   set after such a text wait with it.
+//! - **An input that is tightened counts at once, on any day.** One that is
+//!   loosened, or does not say which way is looser, waits for the next session
+//!   date: an agent's always, the trader's unless the trading lock still takes an
 //!   edit today.
 //! - **Each trading lock's day has a list of its own**: the live one, shared by
 //!   every chart, and one for each recording, which starts from what is wanted.
 //!   While an agent's change waits on the live day, a recording takes the live
-//!   list, as it does the trading lock's rules. A recording's day refuses no
-//!   change, so to stay within [`super::saved::MAX_WATCHED`] it lets the ones taken off go early.
+//!   list, as it does the trading lock's rules, and what an agent loosened waits
+//!   there too. A recording's day refuses no change, so to stay within
+//!   [`super::saved::MAX_WATCHED`] it lets the ones taken off go early.
 //! - **What stands against any entry** ([`standing`]) is asked apart, for the
 //!   chart in view, and no order goes by it.
 //! - Nothing here waits for an engine to load: a load is begun ahead, after each
@@ -46,14 +51,14 @@ use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclarat
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason, Rule};
 use quantick_paper::trading_lock::{EditDay, LockHandle};
-use quantick_stores::watched_locks::{CountsToday, SavedLock};
+use quantick_stores::watched_locks::{AgentInput, CountsToday, SavedLock};
 use rust_decimal::Decimal;
 
-use super::inputs::LockInputs;
+use super::inputs::{InputChange, LockInputs};
 use super::saved::LOST_LIST;
 use super::{LATE, NOT_ASKED, NOT_RUN, no_asset};
 pub use chart::ChartLocks;
-use day::DayList;
+use day::{DayList, Held};
 use standing::Standing;
 pub use standing::StandingAnswer;
 
@@ -164,10 +169,31 @@ pub struct CountingLocks {
     now_ms: Cell<i64>,
 }
 
+/// A change of the list.
+#[derive(Default)]
+pub(super) struct Edit<'a> {
+    /// An agent's, not the trader's.
+    pub by_agent: bool,
+    /// The inputs it sets, and of which lock.
+    pub inputs: Option<(&'a str, &'a [InputChange])>,
+}
+
+impl Edit<'_> {
+    /// One that sets no input.
+    pub fn by(by_agent: bool) -> Self {
+        Self {
+            by_agent,
+            inputs: None,
+        }
+    }
+}
+
 struct Lists {
     wanted: Vec<Rc<CountingLock>>,
     /// The last change that waits is an agent's.
     by_agent: bool,
+    /// The inputs an agent set last, since the live date began.
+    agent: Held,
     live: DayList,
     /// The lock whose day is the live one.
     live_lock: Option<LockHandle>,
@@ -198,6 +224,7 @@ impl CountingLocks {
             lists: RefCell::new(Lists {
                 wanted: Vec::new(),
                 by_agent: false,
+                agent: Held::new(),
                 live: DayList::default(),
                 live_lock: None,
                 adopted: false,
@@ -220,6 +247,10 @@ impl CountingLocks {
         lists.live = match today {
             Some((today, locks)) => {
                 lists.by_agent = today.by_agent;
+                for input in today.agent {
+                    let of = lists.agent.entry(input.script).or_default();
+                    of.insert((input.asset, input.name));
+                }
                 DayList::kept(today.date, locks)
             }
             None => DayList::kept(String::new(), wanted.clone()),
@@ -242,23 +273,43 @@ impl CountingLocks {
 
     /// What the live day would count besides `wanted`, were that the list from
     /// now on: nothing changes yet.
-    pub(super) fn today(&self, wanted: &[Rc<CountingLock>], by_agent: bool) -> Option<CountsToday> {
+    pub(super) fn today(
+        &self,
+        wanted: &[Rc<CountingLock>],
+        edit: &Edit<'_>,
+    ) -> Option<CountsToday> {
         let lists = self.lists.borrow();
         let day = lists.live_day();
-        let locks = lists.live.after(wanted, &day);
+        let agent = lists.held_after(wanted, edit);
+        let locks = lists.live.after(wanted, &day, &agent);
         (!same(&locks, wanted)).then(|| CountsToday {
             date: day.date.unwrap_or_else(|| lists.live.date().to_owned()),
-            by_agent,
+            by_agent: edit.by_agent,
+            agent: (agent.into_iter())
+                .flat_map(|(script, inputs)| {
+                    inputs.into_iter().map(move |(asset, name)| AgentInput {
+                        script: script.clone(),
+                        asset,
+                        name,
+                    })
+                })
+                .collect(),
             locks: locks.iter().map(|lock| lock.saved.clone()).collect(),
         })
     }
 
-    /// Want `wanted` from now on, an agent's change or the trader's.
-    pub(super) fn want(&self, wanted: Vec<Rc<CountingLock>>, by_agent: bool) {
+    /// Whether the live day's session date was told in this run.
+    pub(super) fn dated(&self) -> bool {
+        self.lists.borrow().live_day().date.is_some()
+    }
+
+    /// Want `wanted` from now on, which `edit` made of the last list.
+    pub(super) fn want(&self, wanted: Vec<Rc<CountingLock>>, edit: &Edit<'_>) {
         self.changes.update(|changes| changes + 1);
         let mut lists = self.lists.borrow_mut();
+        lists.agent = lists.held_after(&wanted, edit);
         lists.wanted = wanted;
-        lists.by_agent = by_agent;
+        lists.by_agent = edit.by_agent;
         lists.follow_live();
         lists.adopted = false;
         lists.live.prepare(self.runtime);
@@ -366,8 +417,33 @@ impl Lists {
     fn follow_live(&mut self) {
         let waited = self.waits();
         let day = self.live_day();
-        self.live.follow(&self.wanted, &day);
+        if self.live.ends(&day) {
+            self.agent.clear();
+        }
+        self.live.follow(&self.wanted, &day, &self.agent);
         self.adopted |= waited && !self.waits();
+    }
+
+    /// The inputs an agent set last, once `edit` made `wanted` the list. What the
+    /// trader sets is his again, and one of a lock that no longer counts is
+    /// forgotten.
+    fn held_after(&self, wanted: &[Rc<CountingLock>], edit: &Edit<'_>) -> Held {
+        let mut held = self.agent.clone();
+        if let Some((script, changes)) = edit.inputs {
+            let of = held.entry(script.to_owned()).or_default();
+            for change in changes {
+                let input = (change.asset.clone(), change.name.clone());
+                if edit.by_agent {
+                    of.insert(input);
+                } else {
+                    of.remove(&input);
+                }
+            }
+        }
+        held.retain(|script, inputs| {
+            !inputs.is_empty() && wanted.iter().any(|lock| lock.saved.script == *script)
+        });
+        held
     }
 
     /// The list a recording's day starts with.
@@ -375,7 +451,7 @@ impl Lists {
         if self.by_agent && self.waits() {
             self.live.locks().cloned().collect()
         } else {
-            self.wanted.clone()
+            self.live.holding(&self.wanted, &self.agent)
         }
     }
 }

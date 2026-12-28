@@ -42,7 +42,18 @@ fn the_text_and_the_inputs_read_back_as_they_were() {
     let today = CountsToday {
         date: "2026-12-28".to_owned(),
         by_agent: true,
+        agent: Vec::new(),
         locks: vec![counting("a.js")],
+    };
+    let of_an_agent = CountsToday {
+        agent: [None, Some("WIN".to_owned())]
+            .map(|asset| AgentInput {
+                script: "a.js".to_owned(),
+                asset,
+                name: "n".to_owned(),
+            })
+            .to_vec(),
+        ..today.clone()
     };
     let of_one_asset = CountsToday {
         locks: vec![by_asset("a.js")],
@@ -56,6 +67,7 @@ fn the_text_and_the_inputs_read_back_as_they_were() {
         (vec![lock("a.js")], Some(today), 2),
         (vec![counting("a.js"), by_asset("b.js")], None, 3),
         (vec![lock("a.js")], Some(of_one_asset), 3),
+        (vec![counting("a.js")], Some(of_an_agent), 3),
         (vec![], None, 1),
     ];
     for (locks, today, version) in cases {

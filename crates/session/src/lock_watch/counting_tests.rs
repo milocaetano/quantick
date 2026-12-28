@@ -76,6 +76,7 @@ impl Script for Lock {
                 },
                 "inputs": [{
                     "type": "int", "title": "Most", "default": "3", "perAsset": true,
+                    "looser": self.0["looser"],
                 }],
             }));
         }
@@ -500,6 +501,112 @@ fn a_traded_day_counts_no_more_locks_than_may_be_watched() {
     let refused = desk.locks.count("M", true, false);
     assert!(matches!(refused, Err(WatchRefusal::TooManyToday)));
     assert_eq!(desk.in_force().len(), MAX_WATCHED);
+}
+
+/// The number the lock said to an order on `chart`, which is flat again then.
+fn asked_most(chart: &mut TabPaper, case: &str) -> i64 {
+    let (_, said) = buy(chart, 1);
+    chart.account_mut().close_position();
+    chart.account_mut().on_trade(&print(2));
+    let number = said.split("most ").nth(1).and_then(|said| said.get(..1));
+    let number = number.unwrap_or_else(|| panic!("{case}: {said}"));
+    number.parse().expect("a number")
+}
+
+/// Each way a value may go, whoever sets it, in common or for one asset, on each
+/// kind of day, live and on a recording.
+#[test]
+fn a_tighter_input_counts_at_once_and_a_looser_one_waits() {
+    // What `looser` says, the value asked for instead of 5, whether it loosens.
+    let ways = [
+        (json!("up"), 4, false),
+        (json!("up"), 6, true),
+        (json!("down"), 6, false),
+        (json!("down"), 4, true),
+        (Value::Null, 4, true),
+        (Value::Null, 6, true),
+    ];
+    let elsewhere = RouteAsset {
+        route: Route::Sim,
+        asset: "ELSEWHERE",
+    };
+    for (at, (looser, asked, loosens)) in ways.iter().enumerate() {
+        for (by_agent, day) in [false, true]
+            .into_iter()
+            .flat_map(|by| ["quiet", "traded", "locked"].map(|day| (by, day)))
+        {
+            let asset = Some("LOCKX").filter(|_| (at + usize::from(by_agent)) % 2 == 0);
+            let case = format!("{looser} to {asked}, agent {by_agent}, {day}, {asset:?}");
+            let mut desk = Desk::new();
+            let text = json!({ "title": "A", "says": "most", "looser": looser });
+            (desk.locks.watch("A", &text.to_string(), false)).expect("a lock");
+            desk.locks.trades("LOCKX");
+            (desk.locks.set_inputs("A", &most(5, None), false)).expect("listed");
+            desk.locks.count("A", true, false).expect("it counts");
+            let mut charts =
+                [SessionSource::Live, SessionSource::Replay].map(|source| desk.chart(source));
+            for chart in &mut charts {
+                match day {
+                    "traded" => assert_eq!(asked_most(chart, &case), 5, "{case}"),
+                    "locked" => (chart.account_mut().trading_lock().expect("one"))
+                        .lock_now(elsewhere)
+                        .expect("a date is told"),
+                    _ => {}
+                }
+            }
+            desk.tick(1);
+            let change = most(*asked, asset);
+            (desk.locks.set_inputs("A", &change, by_agent)).expect("listed");
+            let waits = *loosens && (by_agent || day != "quiet");
+            let now = if waits { 5 } else { *asked };
+            assert_eq!(desk.locks.counting().waits("A"), waits, "{case}");
+            let [live, played] = &mut charts;
+            assert_eq!(asked_most(played, &case), now, "{case}, on a recording");
+            assert_eq!(asked_most(live, &case), now, "{case}");
+            // As the file has it.
+            desk.restart();
+            assert_eq!(desk.locks.counting().waits("A"), waits, "{case}");
+            let mut live = desk.chart(SessionSource::Live);
+            assert_eq!(asked_most(&mut live, &case), now, "{case}, again");
+            desk.tick(DAY);
+            assert!(!desk.locks.counting().waits("A"), "{case}");
+            assert_eq!(asked_most(&mut live, &case), *asked, "{case}, next day");
+        }
+    }
+}
+
+#[test]
+fn what_an_agent_loosened_waits_until_the_trader_sets_it() {
+    let mut desk = Desk::new();
+    desk.count("A", json!("most"));
+    let mut undated = list(&desk.dir);
+    let refused = undated.set_inputs("A", &most(7, None), true).map(|_| ());
+    assert!(matches!(refused, Err(WatchRefusal::NoDate)));
+    undated
+        .set_inputs("A", &most(2, None), true)
+        .expect("tighter");
+    drop(undated);
+
+    desk.restart();
+    let set = |desk: &mut Desk, value, by_agent| {
+        let change = most(value, None);
+        (desk.locks.set_inputs("A", &change, by_agent)).expect("listed");
+        desk.tick(1);
+        desk.locks.counting().waits("A")
+    };
+    assert!(set(&mut desk, 7, true));
+    // The trader's other changes do not let it through, nor does a restart.
+    desk.count("B", json!(["nothing"]));
+    desk.restart();
+    assert!(desk.locks.counting().waits("A"));
+    desk.locks.stop("B", false).expect("saves");
+    assert!(desk.locks.counting().waits("A"));
+    assert!(set(&mut desk, 6, true), "looser than the 2 it had");
+    assert!(!set(&mut desk, 1, true), "tighter");
+    assert!(set(&mut desk, 2, true), "looser than the 1 it has");
+    assert!(!set(&mut desk, 2, false), "his own, on a quiet day");
+    let mut live = desk.chart(SessionSource::Live);
+    assert_eq!(asked_most(&mut live, "his"), 2);
 }
 
 /// A recording's day refuses no change, so a lock taken off makes room early.
