@@ -369,6 +369,9 @@ impl LockWatch {
 /// The code of a script that ran out of time.
 const OUT_OF_TIME: &str = "JS_OUT_OF_TIME";
 
+/// The code of a script that spent its budget of work.
+const OUT_OF_FUEL: &str = "JS_OUT_OF_FUEL";
+
 /// The code of a script the engine had no thread or core for.
 pub const NOT_RUN: &str = "JS_HOST";
 

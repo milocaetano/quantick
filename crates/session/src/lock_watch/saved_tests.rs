@@ -10,7 +10,7 @@ use crate::lock_watch::tests::{Engine, NO_CORE, REFUSES};
 use crate::scratch::ScratchDir;
 
 fn open(path: &Path) -> WatchedLocks {
-    let mut locks = WatchedLocks::new(LockWatch::new(Engine::new(), Instant::now));
+    let mut locks = WatchedLocks::new(LockWatch::new(Engine::new(), Instant::now), Engine::new());
     locks.open(path);
     locks
 }
@@ -111,7 +111,7 @@ fn an_engine_with_no_core_holds_the_launch_twice_and_loses_nothing() {
     )
     .expect("saves");
     let engine = Engine::new();
-    let mut locks = WatchedLocks::new(LockWatch::new(engine, Instant::now));
+    let mut locks = WatchedLocks::new(LockWatch::new(engine, Instant::now), engine);
     locks.open(&path);
     assert_eq!(engine.loads.load(Ordering::Relaxed), 2);
     assert!(locks.broken().all(|(_, fault)| fault.code == NOT_RUN));
@@ -123,7 +123,7 @@ fn an_engine_with_no_core_holds_the_launch_twice_and_loses_nothing() {
 
 #[test]
 fn a_change_that_cannot_be_saved_changes_nothing() {
-    let mut nowhere = WatchedLocks::new(LockWatch::new(Engine::new(), Instant::now));
+    let mut nowhere = WatchedLocks::new(LockWatch::new(Engine::new(), Instant::now), Engine::new());
     assert!(matches!(
         nowhere.watch("a.js", REFUSES, false),
         Err(WatchRefusal::NoFile)

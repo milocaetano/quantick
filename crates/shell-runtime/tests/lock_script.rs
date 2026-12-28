@@ -1093,6 +1093,11 @@ fn a_lock_that_does_not_load_says_why() {
             "alert() is not for a lock",
         ),
         (
+            "lock('x', {}, () => {}); input.time('From', '9:30');",
+            "JS_THROWN",
+            "the default must be a time of day from \"00:00\" to \"23:59\"",
+        ),
+        (
             "lock('x', {}, () => {}); input.source('s', 'close');",
             "JS_THROWN",
             "input.source() is not for a lock",
@@ -1204,6 +1209,81 @@ fn a_lock_is_refused_wherever_a_script_over_bars_is_loaded() {
     assert_eq!(chart.to_string(), words);
     let armed = Script::open("candle_risk.js", CANDLE_RISK, Some(runtime)).expect_err("no lock");
     assert!(armed.to_string().contains(words), "{armed}");
+}
+
+/// What `used` comes to in a lock asked what stands.
+fn stands(used: &str) -> String {
+    let source = format!("lock('t', {{ standing: true }}, (ask) => {{ {used} }});");
+    told(load(&source).stands(&buy(1, 40), None).answer)
+}
+
+#[test]
+fn what_stands_is_asked_without_an_order() {
+    assert!(
+        load("lock('t', { standing: true }, () => {});")
+            .declaration()
+            .standing
+    );
+    assert!(!load("lock('t', {}, () => {});").declaration().standing);
+    let refused = LockScript::load(script_runtime(), "lock('t', { standing: 1 }, () => {});");
+    let refused = refused.err().expect("no flag").to_string();
+    assert!(
+        refused.contains("standing must be true or false"),
+        "{refused}"
+    );
+    for (used, said) in [
+        ("return { warn: ask.kind };", "warn: standing"),
+        (
+            "return { refuse: `${ask.day.lost} lost` };",
+            "refuse: 200 lost",
+        ),
+        (
+            "if (ask.kind === 'position_stop' || ask.kind === 'order_stop') return; return { refuse: 'x' };",
+            "refuse: x",
+        ),
+        ("", "nothing"),
+    ] {
+        assert_eq!(stands(used), said, "{used}");
+    }
+    // An order's field stops it, however it is used, and so does a trim.
+    for field in ["side", "quantity", "price", "stops"] {
+        for used in ["> 5", ".unknown", ".length === 0"] {
+            let said = stands(&format!("if (ask.{field}{used}) return {{ refuse: 'x' }};"));
+            assert!(
+                said.contains(&format!("ask.{field} was read, and there is no order yet")),
+                "{said}"
+            );
+        }
+    }
+    let said = stands("return { trim: 1, reason: 'less' };");
+    assert!(said.contains("no order to trim yet"), "{said}");
+    let said = stands("return ask.dya;");
+    assert!(said.contains("`day`"), "a misspelt field: {said}");
+}
+
+/// The answer given back is `last`, made here by another text, so nothing ran.
+#[test]
+fn what_stands_is_asked_again_only_when_a_field_it_read_changed() {
+    let lock = |says: &str| {
+        let text = "lock('t', { standing: true }, (ask) => ({ warn: `NAME ${ask.day.lost}` }));";
+        load(&text.replace("NAME", says))
+    };
+    let before = buy(1, 40);
+    let last = lock("old").stands(&before, None);
+    let mut other = before.clone();
+    (other.clock, other.quantity, other.last) = (Ok("12:01".to_owned()), points(9), Ok(points(7)));
+    let mut changed = before.clone();
+    changed.day.as_mut().expect("a day").lost = points(300);
+    for (ask, said) in [
+        (&before, "warn: old 200"),
+        (&other, "warn: old 200"),
+        (&changed, "warn: new 300"),
+    ] {
+        assert_eq!(
+            told(lock("new").stands(ask, Some(last.clone())).answer),
+            said
+        );
+    }
 }
 
 /// What one question costs, for the record. Run on a release build:

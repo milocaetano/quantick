@@ -84,6 +84,18 @@ impl DayList {
         }
     }
 
+    /// At most `most` in force: past that the ones no longer in `wanted` go, the
+    /// oldest first.
+    pub fn make_room(&mut self, wanted: &[Rc<CountingLock>], most: usize) {
+        let mut over = self.locks.len().saturating_sub(most);
+        self.locks.retain(|held| {
+            let script = &held.lock.saved.script;
+            let goes = over > 0 && !wanted.iter().any(|lock| lock.saved.script == *script);
+            over -= usize::from(goes);
+            !goes
+        });
+    }
+
     /// `locks` in force from here on; the ones already there keep their engine.
     fn put(&mut self, locks: Vec<Rc<CountingLock>>) {
         let same = |(own, other): (&Rc<_>, &Rc<_>)| Rc::ptr_eq(own, other);

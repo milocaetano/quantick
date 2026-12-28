@@ -180,10 +180,12 @@ fn runtime_in(dir: &ScratchDir) -> WorkspaceRuntime<TestShell> {
     let mut runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
     // A minute ahead of the engine's clock, so a busy machine makes no
     // watched lock late.
-    runtime.watched_locks = WatchedLocks::new(LockWatch::new(
-        crate::scripts::lock_script_runtime(),
-        || Instant::now() + Duration::from_secs(60),
-    ));
+    runtime.watched_locks = WatchedLocks::new(
+        LockWatch::new(crate::scripts::lock_script_runtime(), || {
+            Instant::now() + Duration::from_secs(60)
+        }),
+        crate::scripts::lock_hint_runtime(),
+    );
     runtime
 }
 

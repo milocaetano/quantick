@@ -71,6 +71,24 @@ fn native_input_patches_validate_every_field_before_dispatch() {
     );
 }
 #[test]
+fn a_time_of_day_is_text_in_the_form_that_compares_in_order() {
+    let spec = InputSpec::Time {
+        name: "from".into(),
+        title: "From".into(),
+        default: "12:00".into(),
+    };
+    let text = |text: &str| Value::Str(text.into());
+    let set = text("09:30").validate(&spec).unwrap();
+    assert_eq!(set, InputValue::Str("09:30".into()));
+    for wrong in [text("noon"), text("9:30"), text("25:00"), Value::Int(930)] {
+        let why = wrong.validate(&spec).unwrap_err().to_string();
+        assert!(why.contains("such as 09:30"), "{wrong:?}: {why}");
+    }
+    let snapshot = crate::analysis::input_snapshot(&spec, Some(&set));
+    assert_eq!(snapshot.kind, "time");
+    assert_eq!(snapshot.value.as_deref(), Some("09:30"), "no free text");
+}
+#[test]
 fn new_native_contracts_are_valid_and_require_retry_keys() {
     let edit = quantick_control_host::authority::spec_descriptor::<EditInput, EditResult>(&EDIT);
     assert_eq!(edit.idempotency, IdempotencyPolicy::Required);

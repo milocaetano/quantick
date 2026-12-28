@@ -25,6 +25,7 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::manifest::{self, Dependency};
+use crate::plugin_folders;
 use crate::walk::{self, Missed};
 
 /// What a crate is: which scans read it and which dependency tables may name it.
@@ -185,6 +186,8 @@ pub const RANK: &[Crate] = &[
     Crate::new("operability", 0, Headless, Wasm),
     Crate::new("orderbook", 0, Headless, Wasm),
     Crate::new("platform", 0, Unscanned, Native).consumed_only_by(Shell),
+    Crate::new("plugin-api", 0, Headless, Wasm)
+        .one_consumer("the one crate a built-in plugin links; its other consumers are the plugins"),
     Crate::new("plugin-protocol", 0, Headless, Native),
     Crate::new("test-support", 0, DevOnly, Native),
 ];
@@ -374,6 +377,7 @@ pub const REMEDY_EXEMPTION: &str = "`.one_consumer(<reason>)` on a `RANK` row in
 pub fn check(root: &Path) -> Vec<Finding> {
     let mut findings = check_against(root, APP_DEPENDENCY_CEILING);
     findings.extend(unsigned_consumers(root, RANK));
+    findings.extend(plugin_folders::check(root));
     findings
 }
 
@@ -635,7 +639,9 @@ fn nothing_depends_upwards(manifests: &[Manifest]) -> Vec<Finding> {
             let Some(theirs) = rank_of(&dependency) else {
                 // A crate under `crates/` without a rank is reported once, as
                 // that crate; a path that leads to no crate here is this one's.
-                if !manifests.iter().any(|m| m.name == dependency) {
+                if !manifests.iter().any(|m| m.name == dependency)
+                    && !plugin_folders::may_link(&manifest.name, &dependency)
+                {
                     findings.push(Finding::new(
                         format!(
                             "crates/{}/Cargo.toml: depends by path on `{dependency}`, which is no \

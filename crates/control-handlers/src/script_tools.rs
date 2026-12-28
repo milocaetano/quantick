@@ -522,6 +522,9 @@ fn lock_checked(lock: &mut LockScript) -> CheckResult {
     let (mut answers, mut unchecked): (Vec<SampleAnswer>, Vec<String>) = Default::default();
     let mut faults: Vec<DraftDiagnostic> = Vec::new();
     let asked = samples.asked.len();
+    let mut standing = (samples.asked.iter().filter(|sample| sample.standing)).peekable();
+    let silent = standing.peek().is_some()
+        && standing.all(|sample| matches!(sample.answer, Ok(LockAnswer::Nothing)));
     for sample in samples.asked {
         let answer = match &sample.answer {
             Ok(answer) => told(answer),
@@ -554,6 +557,8 @@ fn lock_checked(lock: &mut LockScript) -> CheckResult {
         summary += &format!(
             "; WARNING: \"{title}\" said nothing to any of them, so nothing shows that it works: a comparison may never hold, such as with a misspelt word, an answer may lack its return, or its limits may lie beyond the samples ({SAMPLE_FIGURES})"
         );
+    } else if declared.standing && silent {
+        summary += "; WARNING: it said nothing to any question of the kind \"standing\", so nothing shows that it can hold the entry buttons";
     }
     if samples.left > 0 {
         summary += &format!("; the last fault ended it with {} left", samples.left);

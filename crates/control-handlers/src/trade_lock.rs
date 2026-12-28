@@ -32,12 +32,13 @@ use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, Posture, READ, Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_indicators::javascript::LockAnswer;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::PaperAccount;
 use quantick_paper::trading_lock::{
     LockHandle, LockMarks, LockReport, LockRules, MarkDisplay, Preset, ROUTES, Reason, RouteAsset,
 };
-use quantick_session::lock_watch::counting::SCRIPT_LOCK;
+use quantick_session::lock_watch::counting::{SCRIPT_LOCK, StandingAnswer};
 use quantick_session::paper::SharedChange;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,51 @@ const EDIT: Posture = Posture {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LockReadInput {}
+
+/// The trading lock, and the lock scripts beside it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LockRead {
+    #[serde(flatten)]
+    pub lock: LockReport,
+    /// The counting lock scripts asked what stands against any entry of the
+    /// active chart now; absent while there is none, and on a broker's route.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scripts: Vec<ScriptStanding>,
+}
+
+/// One lock script's hint on the entry buttons.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct ScriptStanding {
+    /// The file name it counts under.
+    pub script: String,
+    /// Absent until it answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub says: Option<StandingWord>,
+}
+
+/// Its kind of answer; the sentence is the script's text, which
+/// `trade.lock.script.answers` reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StandingWord {
+    Nothing,
+    Warn,
+    /// The entry buttons are held.
+    Refuse,
+    /// It did not answer, which holds no button.
+    Fault,
+}
+
+impl StandingWord {
+    const fn of(said: &StandingAnswer) -> Self {
+        match said {
+            Ok(LockAnswer::Refuse(_)) => Self::Refuse,
+            Ok(LockAnswer::Warn(_)) => Self::Warn,
+            Ok(LockAnswer::Nothing | LockAnswer::Trim { .. }) => Self::Nothing,
+            Err(_) => Self::Fault,
+        }
+    }
+}
 
 /// An entry the trading lock, or a lock script, refused: the rule and the number in the
 /// message, the rule's id in `details.trading_lock`. Nothing was sent.
@@ -118,14 +164,14 @@ fn no_lock() -> ControlError {
 
 impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
     type Input = Self;
-    type Answer = LockReport;
+    type Answer = LockRead;
 
     const SPEC: CallSpec = CallSpec {
         spec: Spec {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read the trading lock",
-            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules tomorrow starts with (from midnight in the app's time zone), if they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (0 while no entry goes; an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why (with no rule named, why alone says it: the cutoff, the trader's own lock, or a lock that should be on and cannot answer, with what to do), and when an edit made now would take effect (today while the day has no activity and no position is held, else tomorrow; an agent's loosening waits for tomorrow whatever it says), and whether the trader's rules file read: while rules_file is unreadable it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). While the disk refuses a write, not_saved names the file and why: rules are in use but a restart would lose them, day is today's losses and locks a restart would forget. While day_unread is there, the saved day did not read, and today's earlier losses and locks may be missing. day_disagreement: its two files differ; the stricter answer stands. While replay is true the chart plays a recording and this is that recording's own day and clock, the simulator only: the live day is read on a live chart. Changes nothing.",
+            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules tomorrow starts with (from midnight in the app's time zone), if they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (0 while no entry goes; an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why (with no rule named, why alone says it: the cutoff, the trader's own lock, or a lock that should be on and cannot answer, with what to do), and when an edit made now would take effect (today while the day has no activity and no position is held, else tomorrow; an agent's loosening waits for tomorrow whatever it says), and whether the trader's rules file read: while rules_file is unreadable it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). While the disk refuses a write, not_saved names the file and why: rules are in use but a restart would lose them, day is today's losses and locks a restart would forget. While day_unread is there, the saved day did not read, and today's earlier losses and locks may be missing. day_disagreement: its two files differ; the stricter answer stands. While replay is true the chart plays a recording and this is that recording's own day and clock, the simulator only: the live day is read on a live chart. scripts lists the lock scripts that count and say, without an order, what stands against any entry of the active chart: refuse holds its entry buttons, a hint only, as each order is still asked about; trade.lock.script.answers has their sentences. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -139,8 +185,17 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
         _input: Self,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
-    ) -> Result<LockReport, ControlError> {
-        Ok(active_lock(host, PaperAccount::trading_lock)?.report())
+    ) -> Result<LockRead, ControlError> {
+        let lock = active_lock(host, PaperAccount::trading_lock)?.report();
+        let owner = host.lend();
+        let desk = owner.active_desk().ok_or_else(no_chart_open)?;
+        let scripts = (desk.scripts_standing().into_iter())
+            .map(|(script, said)| ScriptStanding {
+                script,
+                says: said.as_ref().map(StandingWord::of),
+            })
+            .collect();
+        Ok(LockRead { lock, scripts })
     }
 }
 
@@ -153,7 +208,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockSetInput {
             id: SET_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Edit the trading lock's rules",
-            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; otherwise tomorrow, from midnight in the app's time zone, so loosening never unlocks today. An agent's loosening of any rule waits for tomorrow even on a quiet day, and is refused before any date is told. Answers as trade.lock.read does; edit_takes_effect says which date, next_rules what waits. Trader's grant only.",
+            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; otherwise tomorrow, from midnight in the app's time zone, so loosening never unlocks today. An agent's loosening waits for tomorrow even on a quiet day, and is refused before any date is told. Answers as trade.lock.read, less scripts; edit_takes_effect says which date, next_rules what waits. Trader's grant only.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The rules it names replace the rules wanted, whatever they were.",
@@ -477,16 +532,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.lock.rules.edit",
         title: "Choose the trading lock's rules",
-        keys: &[
-            (Source::ToolbarAction, "OpenDiscipline"),
-            (Source::MenuEntry, "Discipline rules…"),
-        ],
+        keys: &[(Source::MenuEntry, "Discipline rules…")],
         mapping: Mapping::Capabilities(&["trade.lock.set"]),
     },
     UiBehaviour {
         id: "trade.lock.lock_now",
         title: "Lock the chart's route and asset for the rest of the day",
-        keys: &[(Source::ToolbarAction, "LockNow")],
+        keys: &[(Source::ToolbarAction, "LampAct")],
         mapping: Mapping::Capabilities(&["trade.lock.lock_now"]),
     },
 ];

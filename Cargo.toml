@@ -26,6 +26,7 @@ members = [
     "crates/session",
     "crates/platform",
     "crates/plugin-conformance",
+    "crates/plugin-api",
     "crates/plugin-protocol",
     "crates/sources",
     "crates/stores",
@@ -48,6 +49,7 @@ members = [
     "crates/test-support",
     "crates/shell-runtime",
     "crates/ui-egui",
+    "plugins/trading-lock",
 ]
 exclude = ["fuzz"]
 

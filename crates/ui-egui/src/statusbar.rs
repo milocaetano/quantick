@@ -17,10 +17,11 @@ use quantick_chart::connection_state::StatusWord;
 use quantick_chart_interaction::frame_stats::perf_readout;
 use quantick_engine::civil::TzOffset;
 use quantick_orderflow as orderflow;
+use quantick_paper::plugin_api::top_bar::Tone;
 use quantick_replay::recorder::RecState;
 use quantick_shell_runtime::metrics;
 use quantick_sources::timing::FeedLatency;
-use quantick_ui_model::discipline::Tone;
+use quantick_ui_model::lamps::rgb;
 
 /// Height of the status line, in pixels (§5 zone 7).
 pub const STATUS_BAR_HEIGHT: f32 = 28.0;
@@ -393,7 +394,7 @@ fn draw_content(ui: &mut egui::Ui, model: &StatusModel) -> bool {
 fn draw_kill(ui: &mut egui::Ui, model: &StatusModel) {
     let Some(kill) = &model.kill else { return };
     let palette = theme::get(ui.ctx());
-    let [r, g, b] = (Tone::Near.rgb(palette.resolved.dark)).unwrap_or_default();
+    let [r, g, b] = rgb(Tone::Near, palette.resolved.dark).unwrap_or_default();
     let color = egui::Color32::from_rgb(r, g, b);
     let words = |ui: &egui::Ui, text: &str| {
         let text = egui::WidgetText::from(egui::RichText::new(text).strong().color(color));

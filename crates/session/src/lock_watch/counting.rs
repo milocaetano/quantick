@@ -19,7 +19,10 @@
 //! - **Each trading lock's day has a list of its own**: the live one, shared by
 //!   every chart, and one for each recording, which starts from what is wanted.
 //!   While an agent's change waits on the live day, a recording takes the live
-//!   list, as it does the trading lock's rules.
+//!   list, as it does the trading lock's rules. A recording's day refuses no
+//!   change, so to stay within [`super::saved::MAX_WATCHED`] it lets the ones taken off go early.
+//! - **What stands against any entry** ([`standing`]) is asked apart, for the
+//!   chart in view, and no order goes by it.
 //! - Nothing here waits for an engine to load: a load is begun ahead, after each
 //!   order and when a lock is switched on, and an order waits for what is left of
 //!   it within its own limit.
@@ -31,6 +34,7 @@
 mod chart;
 mod day;
 mod record;
+mod standing;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -49,6 +53,8 @@ use super::saved::LOST_LIST;
 use super::{LATE, NOT_RUN};
 pub use chart::ChartLocks;
 use day::DayList;
+use standing::Standing;
+pub use standing::StandingAnswer;
 
 /// The rule a counting lock's word stands on.
 pub const SCRIPT_LOCK: Rule = Rule {
@@ -81,6 +87,11 @@ impl CountingLock {
         (self.loaded.iter()).any(|(declaration, _)| {
             (declaration.reads.iter()).any(|read| read.timeframe == timeframe)
         })
+    }
+
+    /// Whether it is asked what stands against any entry.
+    fn stands(&self) -> bool {
+        (self.loaded.as_ref()).is_ok_and(|(declaration, _)| declaration.standing)
     }
 
     fn reads_bars(&self) -> bool {
@@ -133,10 +144,15 @@ pub enum Outcome {
 /// The counting locks of every chart.
 pub struct CountingLocks {
     runtime: &'static dyn ScriptRuntime,
+    /// Where [`standing`] runs its scripts.
+    hints: &'static dyn ScriptRuntime,
+    standing: RefCell<Standing>,
     clock: fn() -> Instant,
     lists: RefCell<Lists>,
     decided: RefCell<Vec<Decided>>,
     charts: Cell<u64>,
+    /// How often the wanted list was set.
+    changes: Cell<u64>,
     now_ms: Cell<i64>,
 }
 
@@ -158,11 +174,18 @@ impl std::fmt::Debug for CountingLocks {
 }
 
 impl CountingLocks {
-    /// None counts yet: scripts will run on `runtime`, timed by `clock`.
+    /// None counts yet: scripts will run on `runtime`, timed by `clock`, and on
+    /// `hints` when asked without an order, so one stuck there stops no order's.
     #[must_use]
-    pub fn new(runtime: &'static dyn ScriptRuntime, clock: fn() -> Instant) -> Self {
+    pub fn new(
+        runtime: &'static dyn ScriptRuntime,
+        hints: &'static dyn ScriptRuntime,
+        clock: fn() -> Instant,
+    ) -> Self {
         Self {
             runtime,
+            hints,
+            standing: RefCell::default(),
             clock,
             lists: RefCell::new(Lists {
                 wanted: Vec::new(),
@@ -173,6 +196,7 @@ impl CountingLocks {
             }),
             decided: RefCell::default(),
             charts: Cell::new(0),
+            changes: Cell::new(0),
             now_ms: Cell::new(0),
         }
     }
@@ -183,6 +207,7 @@ impl CountingLocks {
         wanted: Vec<Rc<CountingLock>>,
         today: Option<(CountsToday, Vec<Rc<CountingLock>>)>,
     ) {
+        self.changes.update(|changes| changes + 1);
         let mut lists = self.lists.borrow_mut();
         lists.live = match today {
             Some((today, locks)) => {
@@ -222,6 +247,7 @@ impl CountingLocks {
 
     /// Want `wanted` from now on, an agent's change or the trader's.
     pub(super) fn want(&self, wanted: Vec<Rc<CountingLock>>, by_agent: bool) {
+        self.changes.update(|changes| changes + 1);
         let mut lists = self.lists.borrow_mut();
         lists.wanted = wanted;
         lists.by_agent = by_agent;
@@ -239,6 +265,20 @@ impl CountingLocks {
     #[must_use]
     pub fn in_force(&self) -> Vec<Rc<CountingLock>> {
         self.lists.borrow().live.locks().cloned().collect()
+    }
+
+    /// Each lock asked what stands against any entry on the chart in view, and
+    /// what it said; `None`, nothing yet.
+    #[must_use]
+    pub fn standing(&self) -> Vec<(Rc<CountingLock>, Option<StandingAnswer>)> {
+        self.standing.borrow().newest()
+    }
+
+    /// Whether a look at what stands is under way.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn looking(&self) -> bool {
+        self.standing.borrow().looking()
     }
 
     /// Whether what was last asked of `script` starts with the next session date:

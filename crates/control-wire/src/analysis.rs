@@ -326,7 +326,7 @@ pub fn input_snapshot(spec: &InputSpec, bound: Option<&InputValue>) -> Indicator
         InputSpec::Int { options, .. } => options.iter().map(i64::to_string).collect(),
         InputSpec::Float { options, .. } => options.iter().map(f64::to_string).collect(),
         InputSpec::Str { options, .. } => options.clone(),
-        InputSpec::Bool { .. } | InputSpec::Color { .. } => Vec::new(),
+        InputSpec::Bool { .. } | InputSpec::Color { .. } | InputSpec::Time { .. } => Vec::new(),
         InputSpec::Source { .. } => SourceId::ALL
             .iter()
             .map(|id| source_name(*id).to_owned())
@@ -403,6 +403,7 @@ pub const fn input_kind_name(spec: &InputSpec) -> &'static str {
         InputSpec::Bool { .. } => "bool",
         InputSpec::Color { .. } => "color",
         InputSpec::Str { .. } => "string",
+        InputSpec::Time { .. } => "time",
         InputSpec::Source { .. } => "source",
     }
 }

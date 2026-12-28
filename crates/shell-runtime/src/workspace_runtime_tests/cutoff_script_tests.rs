@@ -1,8 +1,9 @@
 //! The trading lock's cutoff written as a lock script, saved and switched on
 //! through the named calls alone, beside the cutoff itself: two apps live the
-//! same day of real simulator orders. Every order, exit and sentence is the same
-//! in both, but for:
+//! same day of real simulator orders. Every order, exit and sentence, and what
+//! the entry buttons show, is the same in both, but for:
 //!
+//! - the buttons, held up to a second later by the script;
 //! - the lock's name before the script's sentences, and the last digit where
 //!   points are rounded;
 //! - the two cases of [`the_script_is_stricter_past_200_closes_and_switched_on_late`];
@@ -12,7 +13,7 @@
 //! What it reads in the lock's report, the rule and the size allowed now, a
 //! script has no place for. Its other two cases decide no order. A rules file
 //! that lacks the cutoff or holds no time: a script's list has a file of its own
-//! (`crates/stores/src/watched_locks_tests.rs`), and a time it cannot read is
+//! (`crates/stores/src/watched_locks_tests.rs`), and what is no time is refused
 //! below. A later time that loosens: once the day has a trade, every change of a
 //! script that counts waits for the next session date, an earlier time too;
 //! before that it holds at once (`crates/session/src/lock_watch/counting_tests.rs`).
@@ -35,12 +36,10 @@ use super::*;
 
 const FILE_NAME: &str = "cutoff.js";
 const CUTOFF: &str = r#"
-lock("Cutoff", {}, (ask) => {
+lock("Cutoff", { standing: true }, (ask) => {
   // A stop moved away or taken off is no entry: the cutoff lets it go.
-  if (ask.kind !== "entry" && ask.kind !== "reprice") return;
+  if (ask.kind === "position_stop" || ask.kind === "order_stop") return;
   const say = (why) => (onlyWarn ? { warn: why } : { refuse: why });
-  // Times compare as text, so "9:30" would come after "12:00".
-  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(from)) return say(`From must be a time like 12:00, not ${from}`);
   if (ask.day.unknown) return say(`the day is not known: ${ask.day.unknown}`);
   const closes = ask.day.closes;
   if (closes.unknown) return say(`the closes are not known: ${closes.unknown}`);
@@ -57,7 +56,7 @@ lock("Cutoff", {}, (ask) => {
   if (lost(first)) why.push(`the last position lost ${points(-first.positionResult)} pts`);
   return say(`from ${from} ${why.join(" and ")} - no entries until tomorrow`);
 });
-const from = input.string("From", "12:00");
+const from = input.time("From", "12:00");
 const whenDown = input.bool("While the day is down", true);
 const whenLastLost = input.bool("While the last position lost", true);
 const onlyWarn = input.bool("Only warn", false);
@@ -220,6 +219,17 @@ impl App {
         runtime.drain_tabs(&test_config());
     }
 
+    /// Until no lock is being asked what stands.
+    fn wait_for_the_look(&mut self, deadline: Instant) {
+        let runtime = &mut self.host.desk.runtime;
+        crate::metrics::pin_wall_clock(Some(self.wall_ms.unwrap_or(self.now_ms)));
+        while runtime.watched_locks.counting().looking() {
+            assert!(Instant::now() < deadline, "no answer came");
+            std::thread::sleep(Duration::from_millis(1));
+            runtime.drain_tabs(&test_config());
+        }
+    }
+
     /// The clock reads `hour`:`minute` in the app's zone, `day` days after the
     /// first, and a print comes.
     fn at(&mut self, day: i64, hour: i64, minute: i64) {
@@ -326,6 +336,35 @@ impl App {
             venue.closed_trades()
         )
     }
+}
+
+/// What the entry buttons of the tab in view show, a second later in both apps
+/// and the script asked in that second.
+fn buttons(apps: &mut [App; 2]) -> [(bool, Option<String>, String); 2] {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        for app in &mut *apps {
+            // One begun on the step before knows nothing of this second.
+            app.wait_for_the_look(deadline);
+            app.now_ms += 1_000;
+            app.print(app.price);
+            app.wait_for_the_look(deadline);
+        }
+        // One that got no core in time says nothing: ask again.
+        let counting = apps[1].host.desk.runtime.watched_locks.counting();
+        if matches!(counting.standing()[..], [(_, Some(Ok(_)))]) {
+            break;
+        }
+    }
+    apps.each_ref().map(|app| {
+        let bar = app.host.desk.runtime.active_tab().paper.trade_bar("");
+        // Each names its rule first.
+        let same = |text: String| {
+            text.replace("lock script rule - Cutoff: ", "rule - ")
+                .replace("no entries after cutoff rule - ", "rule - ")
+        };
+        (bar.rule_locked, bar.blocked.map(same), same(bar.buy.hover))
+    })
 }
 
 /// `day` lived by both apps; what each step told, the same in both.
@@ -767,7 +806,7 @@ fn random_days_are_the_same_order_by_order() {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         i64::try_from(seed >> 33).expect("31 bits") % most
     };
-    let (mut refused, mut went, mut exits) = (0, 0, 0);
+    let (mut refused, mut went, mut exits, mut held) = (0, 0, 0, 0);
     for round in 0..24 {
         let start = pick(24 * 60);
         let from = (start + pick(240)) % (24 * 60) * MINUTE;
@@ -803,6 +842,9 @@ fn random_days_are_the_same_order_by_order() {
             let stands = matches!(apps[0].account().lock_standing(), Answer::Refuse(_));
             let [native, script] = apps.each_mut().map(|app| (app.take(step), app.state()));
             assert_eq!(native, script, "{name}: the cutoff, the script");
+            let [shown, by_script] = buttons(&mut apps);
+            assert_eq!(shown, by_script, "{name}: the buttons");
+            held += u32::from(shown.0);
             let Some(told) = native.0 else {
                 continue;
             };
@@ -816,8 +858,8 @@ fn random_days_are_the_same_order_by_order() {
         }
     }
     assert!(
-        refused > 50 && went > 50 && exits > 5,
-        "{refused} refused, {went} went, {exits} exits while it stood"
+        refused > 50 && went > 50 && exits > 5 && held > 50,
+        "{refused} refused, {went} went, {exits} exits while it stood, buttons held {held} times"
     );
 }
 
@@ -855,20 +897,23 @@ fn the_script_is_stricter_past_200_closes_and_switched_on_late() {
     }
 }
 
-/// The trading lock refuses such a setting; a script's text input takes any
-/// words, so the script has to check them itself.
+/// As the trading lock refuses such a setting. The time set before stays.
 #[test]
-fn a_time_that_is_none_is_taken_and_then_refuses_every_entry() {
+fn a_time_that_is_none_is_refused_when_it_is_set() {
     let _healthy = healthy();
     let mut app = App::open(false, BOTH, HOME_ZONE);
-    for (from, refuses) in [("noon", true), ("9:30", true), ("09:30", false)] {
+    app.trade(&[(0, -100)]);
+    app.at(0, 11, 59);
+    for from in ["noon", "9:30", "25:00", "12:00 "] {
         let input = json!({ "script": FILE_NAME, "values": {
             "From": { "type": "str", "value": from },
         }});
-        (app.host.invoke("trade.lock.script.inputs.set", &input)).expect("any text");
-        app.at(0, 9, 0);
-        let told = app.probe();
-        assert_eq!(told.refused, refuses, "{from}");
-        assert_eq!(told.said.contains("must be a time"), refuses, "{told:?}");
+        let refused = app.host.invoke("trade.lock.script.inputs.set", &input);
+        let why = format!("{:?}", refused.expect_err(from));
+        let form = "a time of day from 00:00 to 23:59, such as 09:30";
+        assert!(why.contains(form), "{from}: {why}");
+        assert!(!app.probe().refused, "{from}");
     }
+    app.at(0, 12, 0);
+    assert!(app.probe().refused, "12:00 stands");
 }
