@@ -45,6 +45,7 @@ use quantick_ui_model::indicator_settings::{
 pub(crate) use quantick_ui_model::indicator_settings::{
     DISPLAY_SECTION, SettingsTab, split_section,
 };
+use quantick_ui_model::number_field::{ShownNumber, field_hover};
 
 /// Paint native widgets against the registered owner's readonly projection.
 /// The caller settles the final outcome after all native precedence is known.
@@ -323,28 +324,6 @@ fn draw_plot_preview(ui: &mut egui::Ui, resolved: ResolvedPlot, visible: bool) {
     crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
 }
 
-/// A numeric input with no declared range, drawn as a *field* rather than a
-/// bare number.
-///
-/// egui's `DragValue` has always been typeable — click it and it becomes a text
-/// box — but nothing said so, so it read as a number you could only nudge, and
-/// nudging a period from 9 to 200 is not a thing anyone will do. A fixed width
-/// gives it the shape of a field and the hover says the rest, bounds included:
-/// a trader who types 500 into a field capped at 100 deserves to know that
-/// before the value silently clamps. (A spec with *both* bounds is a slider
-/// instead, and carries its own hover.)
-fn number_field(
-    ui: &mut egui::Ui,
-    drag: egui::DragValue<'_>,
-    bounds: Option<String>,
-) -> egui::Response {
-    let response = ui.add_sized([NUMBER_FIELD_WIDTH_PX, ui.spacing().interact_size.y], drag);
-    match bounds {
-        Some(bounds) => response.on_hover_text(format!("click to type, or drag  ({bounds})")),
-        None => response.on_hover_text("click to type, or drag"),
-    }
-}
-
 /// A numeric input the spec closed to a fixed set: a dropdown of exactly those
 /// values, which is the only control that cannot produce one outside it.
 fn number_options<T: NumericInput>(
@@ -376,10 +355,18 @@ fn numeric_row<T: NumericInput + egui::emath::Numeric>(
     applied: Option<T>,
     clamping: egui::SliderClamping,
 ) -> bool {
+    let shown = ShownNumber::default();
+    let format = ui.style().number_formatter.clone();
+    let show = |value: f64, decimals| shown.show(format.format(value, decimals));
+    let typed = |text: &str| shown.typed(text);
     match NumericControl::of(spec) {
         Some(NumericControl::Options(options)) => number_options(ui, salt, current, options),
         Some(NumericControl::Slider { lo, hi, step }) => {
-            let mut slider = egui::Slider::new(current, lo..=hi).clamping(clamping);
+            let before = *current;
+            let mut slider = egui::Slider::new(current, lo..=hi)
+                .clamping(clamping)
+                .custom_formatter(show)
+                .custom_parser(typed);
             if let Some(step) = step {
                 slider = slider.step_by(step);
             }
@@ -392,17 +379,22 @@ fn numeric_row<T: NumericInput + egui::emath::Numeric>(
                 *current = applied;
                 return true;
             }
-            response.changed()
+            *current = current.kept_on_step(before, lo, step);
+            *current != before
         }
         Some(NumericControl::Field { range, speed, hint }) => {
-            let mut drag = egui::DragValue::new(current);
+            let mut drag = egui::DragValue::new(current)
+                .custom_formatter(show)
+                .custom_parser(typed);
             if let Some(range) = range {
                 drag = drag.range(range);
             }
             if let Some(speed) = speed {
                 drag = drag.speed(speed);
             }
-            number_field(ui, drag, hint).changed()
+            let size = [NUMBER_FIELD_WIDTH_PX, ui.spacing().interact_size.y];
+            let field = ui.add_sized(size, drag);
+            field.on_hover_text(field_hover(hint)).changed()
         }
         None => false,
     }

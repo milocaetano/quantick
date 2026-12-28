@@ -32,6 +32,7 @@ pub mod live_desk;
 pub mod lock_inputs_form;
 pub mod lock_strip;
 pub mod manage_workspaces;
+pub mod number_field;
 pub mod pane;
 pub mod pane_menu;
 pub mod pane_menu_apply;
