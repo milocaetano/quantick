@@ -769,7 +769,7 @@ fn a_lock_this_build_does_not_have_stands_until_the_trader_saves_his_own() {
         }
         std::fs::write(
             home.file(store::REQUIRED_FILE),
-            "version = 2\nlock = \"another\"\nrules = false\nlater = 1\n[day_rules]\nlater = 1\n",
+            "version = 99\nlock = \"another\"\nrules = false\nlater = 1\n[day_rules]\nlater = 1\n",
         )
         .expect("written");
         for _ in 0..2 {

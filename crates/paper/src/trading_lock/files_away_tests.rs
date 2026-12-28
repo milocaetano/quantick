@@ -165,6 +165,21 @@ fn a_lost_day_is_not_let_go_when_its_files_are_held_for_a_moment() {
     }
 }
 
+/// Yesterday the required file was damaged with the record out of reach; both day
+/// files are then deleted. They were yesterday's.
+#[test]
+fn a_doubt_of_yesterday_refuses_nothing_today_once_its_files_are_deleted() {
+    let home = traded(&on());
+    home.damage(&[store::REQUIRED_FILE]);
+    let back = hide(&home, store::RECORD_FILE);
+    drop(home.start(today()));
+    back();
+    for name in [store::DAY_FILE, store::RECORD_FILE] {
+        std::fs::remove_file(home.file(name)).expect("there");
+    }
+    assert_eq!(told(&home.start(tomorrow()).handle), None);
+}
+
 /// Random days with restarts and either file out of reach for a while, beside the
 /// same days on files nothing happens to: what those refuse is refused, and so is
 /// nothing else on a day whose files were always there.

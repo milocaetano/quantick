@@ -192,11 +192,12 @@ impl TradingLock {
         let may_hold =
             |iso: Option<&str>| iso.zip(self.date()).is_some_and(|(iso, date)| iso >= date);
         let unread = self.must.unread_day.as_deref();
+        let damaged = self.must.damaged && self.must.found.is_none();
         self.must.undecided
             && (may_hold(found)
                 || (files.none_read()
                     && (may_hold(unread)
-                        || ((files.any_unread() || self.must.damaged)
+                        || ((files.any_unread() || damaged)
                             && (unread.is_none() || files.awaits())))))
     }
 
