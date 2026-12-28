@@ -3652,6 +3652,7 @@ dependencies = [
  "proptest",
  "quantick-appearance",
  "quantick-engine",
+ "quantick-plugin-api",
  "quantick-sim",
  "quantick-test-support",
  "quantick-trading",
@@ -3676,6 +3677,13 @@ dependencies = [
  "rodio",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "quantick-plugin-api"
+version = "0.1.0"
+dependencies = [
+ "rust_decimal",
 ]
 
 [[package]]

@@ -12,8 +12,8 @@
 //!   flattening and the kill switch are quantick's own and never are.
 //! - A failure is never a yes. What becomes of the order is quantick's to say.
 //!
-//! This file names nothing else of its crate, so that it can become one of its own
-//! that a plugin links without the rest.
+//! A plugin links this crate and no other of quantick's, so it names the decimal
+//! type and nothing else.
 
 use rust_decimal::Decimal;
 
@@ -162,5 +162,5 @@ pub trait OrderGate: std::fmt::Debug {
 }
 
 #[cfg(test)]
-#[path = "plugin_api_tests.rs"]
+#[path = "lib_tests.rs"]
 mod tests;
