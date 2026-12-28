@@ -1410,3 +1410,92 @@ fn a_lock_reads_what_the_trader_answered_before() {
     }]);
     assert_eq!(told(lock.ask(&buy(1, 5))), "warn: told pauseno10:15");
 }
+
+/// Odd but right questions are asked as written.
+#[test]
+fn probe_right_questions_at_their_limits() {
+    let rows = [
+        (
+            "{ onYes: { pause: 15, lockDay: undefined } }",
+            "no new entries for 15 min",
+        ),
+        (
+            "{ onYes: { lockDay: true, pause: undefined } }",
+            "no new entries until tomorrow",
+        ),
+        ("{ onYes: { pause: 240 } }", "no new entries for 240 min"),
+        (
+            "{ seconds: 3, onYes: { pause: 1 } }",
+            "no new entries for 1 min",
+        ),
+        ("{ seconds: 30.0 }", "no new entries for 15 min"),
+        (
+            "{ text: \"\u{e9}\".repeat(200), id: \"x\".repeat(40) }",
+            "no new entries for 15 min",
+        ),
+        (
+            "{ yes: \"y\".repeat(24), no: \"n\".repeat(24) }",
+            "no new entries for 15 min",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (with, does) in rows {
+        match ask(&asks("refuse: \"no\"", with), &buy(1, 5)) {
+            Ok(LockAnswer::Refuse(_, Some(asks))) if asks.on_yes.to_string() == does => {}
+            other => wrong.push(format!("{with}: {other:?}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Wrong ones are a fault with a sentence, whatever the value.
+#[test]
+fn probe_wrong_questions_are_never_asked_nor_dropped_in_silence() {
+    let rows = [
+        "{ seconds: 31 }",
+        "{ seconds: 2.5 }",
+        "{ seconds: NaN }",
+        "{ seconds: Infinity }",
+        "{ seconds: 1e400 }",
+        "{ seconds: -3 }",
+        "{ seconds: 259 }",
+        "{ seconds: null }",
+        "{ onYes: { pause: 241 } }",
+        "{ onYes: { pause: 65551 } }",
+        "{ onYes: { pause: 0 } }",
+        "{ onYes: { pause: -1 } }",
+        "{ onYes: { pause: \"15\" } }",
+        "{ onYes: { lockDay: false } }",
+        "{ onYes: { lockDay: 1 } }",
+        "{ onYes: { lockDay: \"yes\" } }",
+        "{ onYes: { pause: 15, lockDay: false } }",
+        "{ onYes: null }",
+        "{ onYes: [] }",
+        "{ onYes: \"pause\" }",
+        "{ onNo: { pause: 15 } }",
+        "{ id: 7 }",
+        "{ id: \"\" }",
+        "{ id: \"x\".repeat(41) }",
+        "{ text: \"  \" }",
+        "{ text: \"x\".repeat(201) }",
+        "{ yes: \"y\".repeat(25) }",
+        "{ no: null }",
+    ];
+    let mut wrong = Vec::new();
+    for with in rows {
+        let said = told(ask(&asks("refuse: \"no\"", with), &buy(1, 5)));
+        if !said.starts_with("fault") || !said.contains("question") {
+            wrong.push(format!("{with}: {said}"));
+        }
+    }
+    for question in ["null", "[]", "true", "\"Pause?\"", "() => 1", "{}"] {
+        let source = format!("lock(\"Q\", {{}}, () => ({{ warn: \"x\", question: {question} }}));");
+        let said = told(ask(&source, &buy(1, 5)));
+        if !said.starts_with("fault") || !said.contains("question") {
+            wrong.push(format!("question: {question}: {said}"));
+        }
+    }
+    let alone = "lock(\"Q\", {}, () => ({ warn: \"x\", question: undefined }));";
+    assert_eq!(told(ask(alone, &buy(1, 5))), "warn: x");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

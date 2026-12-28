@@ -102,6 +102,14 @@ impl Script for Lock {
                 let told = format!("told {}", input["ask"]["answers"]);
                 Ok(asking_that("warn", &told, "pause"))
             }
+            Some("by_size") => {
+                let five = input["ask"]["quantity"].to_string().contains('5');
+                Ok(if five {
+                    json!(["refuse", "too big"])
+                } else {
+                    asking_that("warn", "two losses", "pause")
+                })
+            }
             Some("most") => Ok(json!(["warn", format!("most {}", input["inputs"]["Most"])])),
             _ => Ok(self.0["says"].clone()),
         }
@@ -1018,4 +1026,121 @@ fn a_lock_in_force_on_two_days_is_told_the_answers_of_its_own() {
     desk.tick(DAY);
     let said = buy(&mut paper, 1).1;
     assert!(said.contains("told []"), "{said}");
+}
+
+fn probe_said(paper: &TabPaper) -> String {
+    let said = paper.lock_notices().message();
+    said.map(|said| said.message.text.clone())
+        .unwrap_or_default()
+}
+
+/// A big order refused, then a small one that goes with a warning and a question.
+#[test]
+fn probe_the_sentence_above_a_question_is_the_one_it_was_asked_beside() {
+    let mut desk = Desk::new();
+    desk.count("A", json!("by_size"));
+    let mut paper = desk.chart(SessionSource::Live);
+    let now = Instant::now();
+    let five = OrderIntent::market(Side::Buy, 5.into());
+    assert!(paper.account_mut().try_place_intent(five).is_err());
+    assert_eq!(settled(&mut paper, now, 0), None);
+    assert!(probe_said(&paper).contains("too big"));
+    assert!(buy_one(&mut paper));
+    assert!(settled(&mut paper, now, 2).is_some(), "it asks");
+    let at_once = probe_said(&paper);
+    let _ = settled(&mut paper, now, 11);
+    let near_the_end = probe_said(&paper);
+    assert!(
+        at_once.contains("two losses") && near_the_end.contains("two losses"),
+        "above the question: at once '{at_once}', near its end '{near_the_end}'"
+    );
+}
+
+/// The market changed and nobody ticked the strip yet.
+#[test]
+fn probe_a_yes_before_the_tick_after_a_market_change_pauses_no_other_market() {
+    let mut desk = Desk::new();
+    desk.count("A", asking("refuse", "pause"));
+    let mut paper = desk.chart(SessionSource::Live);
+    assert!(!buy_one(&mut paper));
+    assert!(settled(&mut paper, Instant::now(), 0).is_some());
+    paper.set_symbol("OTHERX");
+    paper.account_mut().set_lock_asset("OTHERX");
+    let answered = paper.answer_lock_question("pause", Reply::Yes);
+    let there = paper.account().lock_standing();
+    assert!(
+        !matches!(there, Answer::Refuse(_)),
+        "answered {answered:?}, OTHERX: {there:?}"
+    );
+}
+
+#[test]
+fn probe_after_the_tick_a_market_change_drops_the_question_for_good() {
+    let mut desk = Desk::new();
+    desk.count("A", asking("refuse", "pause"));
+    let mut paper = desk.chart(SessionSource::Live);
+    let now = Instant::now();
+    assert!(!buy_one(&mut paper));
+    assert!(settled(&mut paper, now, 0).is_some());
+    paper.set_symbol("OTHERX");
+    paper.account_mut().set_lock_asset("OTHERX");
+    assert_eq!(settled(&mut paper, now, 1), None);
+    assert!(paper.answer_lock_question("pause", Reply::Yes).is_err());
+    for asset in ["OTHERX", "LOCKX"] {
+        paper.account_mut().set_lock_asset(asset);
+        let standing = paper.account().lock_standing();
+        assert!(!matches!(standing, Answer::Refuse(_)), "{asset}");
+    }
+}
+
+/// Away and back within the minute, and a second chart of the same market.
+#[test]
+fn probe_the_same_question_is_asked_once_a_minute_whatever_chart_asks() {
+    let mut desk = Desk::new();
+    desk.count("A", asking("refuse", "pause"));
+    let mut paper = desk.chart(SessionSource::Live);
+    let mut beside = desk.chart(SessionSource::Live);
+    let now = Instant::now();
+    assert!(!buy_one(&mut paper));
+    assert!(settled(&mut paper, now, 0).is_some());
+    assert!(!buy_one(&mut beside));
+    let second_chart = settled(&mut beside, now, 1).is_some();
+    paper.set_symbol("OTHERX");
+    let _ = settled(&mut paper, now, 2);
+    paper.set_symbol("LOCKX");
+    let _ = settled(&mut paper, now, 3);
+    paper.account_mut().on_trade(&print(1));
+    assert!(!buy_one(&mut paper));
+    let back = settled(&mut paper, now, 4).is_some();
+    assert!(
+        !second_chart && !back,
+        "asked again: on a second chart {second_chart}, back on the market {back}"
+    );
+}
+
+/// The chart's orders go to a broker when the yes comes: the simulator alone is
+/// paused.
+#[test]
+fn probe_a_yes_on_a_brokers_chart_pauses_the_simulator_alone() {
+    let mut desk = Desk::new();
+    desk.count("A", asking("refuse", "pause"));
+    let mut paper = desk.chart(SessionSource::Live);
+    let now = Instant::now();
+    assert!(!buy_one(&mut paper));
+    assert!(settled(&mut paper, now, 0).is_some());
+    let (venue, _script) = broker(TradeMode::Demo);
+    paper.account_mut().attach_broker(venue);
+    assert!(settled(&mut paper, now, 1).is_some(), "it still stands");
+    paper
+        .answer_lock_question("pause", Reply::Yes)
+        .expect("it stands");
+    let on = |route| {
+        let at = RouteAsset {
+            route,
+            asset: "LOCKX",
+        };
+        matches!(desk.host.judge(at, None), Answer::Refuse(_))
+    };
+    assert!(on(Route::Sim), "the simulator");
+    assert!(!on(Route::Demo) && !on(Route::Real), "no broker's");
 }

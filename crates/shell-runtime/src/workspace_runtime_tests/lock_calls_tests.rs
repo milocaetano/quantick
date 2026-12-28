@@ -528,3 +528,118 @@ fn what_stands_without_an_order_is_checked_and_read_by_name() {
     };
     assert_eq!(standing, "refuse: shut");
 }
+
+/// Asks beside every refusal, and says what it was answered before.
+const PROBE: &str = r#"lock("Asks", {}, (ask) => ({
+  refuse: "no [" + ask.answers.map((a) => a.id + ":" + a.answer).join() + "]",
+  question: { id: "stop", text: "Stop here?", seconds: 10, yes: "Stop", no: "Go on", onYes: ON_YES },
+}));"#;
+
+fn probe_settle(host: &mut Host, seconds: u64) {
+    let tab = host.desk.runtime.active_tab_mut();
+    tab.core.now.at += Duration::from_secs(seconds);
+    let _ = crate::frame_upkeep::settle_paper(&mut host.desk.runtime.tabs, |_| true);
+}
+
+fn probe_asked(host: &mut Host) -> bool {
+    let tab = host.desk.runtime.active_tab_mut();
+    tab.paper.lock_notices().question().is_some()
+}
+
+fn probe_refusal(host: &mut Host) -> String {
+    let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
+    match host.account().try_place_intent(one) {
+        Ok(_) => "it went".to_owned(),
+        Err(why) => format!("{why:?}"),
+    }
+}
+
+/// Real script, both kinds of yes: asked, no, out of time, yes, exits, restart.
+#[test]
+fn probe_a_question_from_the_script_to_the_restart() {
+    use quantick_paper::plugin_api::notices::Reply;
+    let _healthy = super::lock_count_tests::healthy();
+    for on_yes in ["{ pause: 15 }", "{ lockDay: true }"] {
+        let home = ScratchDir::new("lock-probe");
+        home.write("library/asks.js", &PROBE.replace("ON_YES", on_yes));
+        let mut host = Host::open(&home);
+        host.prints(1, 3);
+        host.buy();
+        host.prints(4, 1);
+        host.call("watch", &json!({ "script": "asks.js" }))
+            .expect("a lock");
+        host.call("count", &json!({ "script": "asks.js", "counts": true }))
+            .expect("it counts");
+        host.prints(5, 1);
+        let said = probe_refusal(&mut host);
+        assert!(said.contains("no []"), "{on_yes}: {said}");
+        probe_settle(&mut host, 0);
+        assert!(probe_asked(&mut host), "{on_yes}: asked");
+        let tab = host.desk.runtime.active_tab_mut();
+        (tab.paper.answer_lock_question("stop", Reply::No)).expect("it stands");
+        let said = probe_refusal(&mut host);
+        assert!(said.contains("[stop:no]"), "{on_yes}: {said}");
+        probe_settle(&mut host, 30);
+        assert!(!probe_asked(&mut host), "{on_yes}: within a minute");
+        probe_settle(&mut host, 31);
+        let _ = probe_refusal(&mut host);
+        probe_settle(&mut host, 0);
+        assert!(probe_asked(&mut host), "{on_yes}: after a minute");
+        probe_settle(&mut host, 11);
+        assert!(!probe_asked(&mut host), "{on_yes}: out of time");
+        let said = probe_refusal(&mut host);
+        assert!(said.contains("[stop:no,stop:none]"), "{on_yes}: {said}");
+        probe_settle(&mut host, 61);
+        let _ = probe_refusal(&mut host);
+        probe_settle(&mut host, 0);
+        let tab = host.desk.runtime.active_tab_mut();
+        (tab.paper.answer_lock_question("stop", Reply::Yes)).expect("it stands");
+        let shut = probe_refusal(&mut host);
+        assert!(!shut.contains("no ["), "{on_yes}: the day's own: {shut}");
+        // What is held may still be closed.
+        let one = OrderIntent::market(quantick_engine::Side::Sell, Decimal::ONE);
+        assert!(host.account().try_place_intent(one).is_ok(), "{on_yes}");
+        host.prints(6, 1);
+        assert!(host.account().position_summary().is_none(), "{on_yes}");
+
+        host.restart(&home);
+        host.prints(7, 1);
+        let after = probe_refusal(&mut host);
+        assert!(
+            !after.contains("no ["),
+            "{on_yes}: after a restart: {after}"
+        );
+        assert_ne!(after, "it went", "{on_yes}: after a restart");
+    }
+}
+
+/// `script.check` answers a wrong question with a sentence that names the field.
+#[test]
+fn probe_a_check_names_the_field_of_a_wrong_question() {
+    let _healthy = super::lock_count_tests::healthy();
+    let home = ScratchDir::new("lock-probe-check");
+    let mut host = Host::open(&home);
+    let right = PROBE.replace("ON_YES", "{ pause: 15 }");
+    let mut wrong = Vec::new();
+    for (from, to, names) in [
+        ("seconds: 10", "seconds: 31", "question.seconds"),
+        ("seconds: 10", "second: 10", "seconds"),
+        ("yes: \"Stop\"", "yes: \"\"", "question.yes"),
+        ("no: \"Go on\", ", "", "question.no"),
+        ("{ pause: 15 }", "{ pause: 241 }", "question.onYes.pause"),
+        ("{ pause: 15 }", "{ unlock: true }", "question.onYes"),
+        ("id: \"stop\"", "id: 7", "question.id"),
+    ] {
+        let source = right.replace(from, to);
+        assert_ne!(source, right, "{from}");
+        let told = host.invoke("script.check", &json!({ "source": source }));
+        let told = format!("{told:?}");
+        if !told.contains(names) || !told.contains("JS_LOCK_ANSWER") {
+            wrong.push(format!("{to}: {told}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let told = host.invoke("script.check", &json!({ "source": right }));
+    let told = format!("{told:?}");
+    assert!(told.contains("asks: Stop here?"), "{told}");
+}

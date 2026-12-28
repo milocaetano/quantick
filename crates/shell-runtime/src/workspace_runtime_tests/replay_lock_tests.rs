@@ -192,3 +192,36 @@ fn a_pause_lasts_fifteen_market_minutes_at_any_speed() {
         assert!((due..due + frame).contains(&lasted), "{speed}x: {lasted}");
     }
 }
+
+/// A yes while a recording plays: that recording's day alone, by market time.
+#[test]
+fn probe_a_yes_in_a_recording_stays_in_it_for_its_market_minutes() {
+    use quantick_paper::plugin_api::notices::Reply;
+    let _healthy = super::lock_count_tests::healthy();
+    let mut desk = desk_with(2);
+    let file = desk.dir.join(quantick_stores::watched_locks::FILE);
+    super::lock_count_tests::timed_by(&mut desk, super::lock_count_tests::patient, &file);
+    let source = r#"lock("Asks", {}, () => ({ warn: "careful", question: { id: "pause",
+        text: "Pause?", seconds: 10, yes: "Pause", no: "No", onYes: { pause: 15 } } }));"#;
+    let locks = &mut desk.runtime.watched_locks;
+    locks.watch("asks.js", source, false).expect("a lock");
+    locks.count("asks.js", true, false).expect("it counts");
+    let at = |minute: i64| RECORDED_MS + minute * MINUTE;
+    play(&mut desk, 0, vec![print(LIVE_MS, 1000)]);
+    play(&mut desk, 1, vec![print(at(0), 1000)]);
+    play(&mut desk, 2, vec![print(at(0), 1000)]);
+    assert!(buy(&mut desk, 1), "a warning lets it go");
+    let _ = crate::frame_upkeep::settle_paper(&mut desk.runtime.tabs, |_| true);
+    let tab = desk.runtime.tabs.runtime_mut(1);
+    (tab.paper.answer_lock_question("pause", Reply::Yes)).expect("it stands");
+    // The wall clock runs on while the recording is stopped.
+    crate::metrics::pin_wall_clock(Some(LIVE_MS + 60 * MINUTE));
+    let _ = desk.runtime.drain_tabs(&test_config());
+    assert!(!buy(&mut desk, 1), "stopped, it stays paused");
+    assert!(buy(&mut desk, 0), "the live day is free");
+    assert!(buy(&mut desk, 2), "the other recording is free");
+    play(&mut desk, 1, vec![print(at(14), 1000)]);
+    assert!(!buy(&mut desk, 1), "14 minutes on");
+    play(&mut desk, 1, vec![print(at(16), 1000)]);
+    assert!(buy(&mut desk, 1), "16 minutes on");
+}
