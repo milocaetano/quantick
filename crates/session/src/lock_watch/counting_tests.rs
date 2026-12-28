@@ -36,6 +36,8 @@ type Job = Box<dyn FnOnce() + Send>;
 thread_local! {
     /// How often a lock ran to say what stands.
     static LOOKS: Cell<u32> = const { Cell::new(0) };
+    /// The engine loads nothing.
+    static DOWN: Cell<bool> = const { Cell::new(false) };
     /// The jobs begun while they are held back.
     static HELD: RefCell<Option<Vec<Job>>> = const { RefCell::new(None) };
 }
@@ -48,6 +50,9 @@ fn release() {
 
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        if DOWN.get() {
+            return Err(ScriptFault::OutOfMemory);
+        }
         let text = source.lines().find(|line| line.starts_with('{'));
         let lock = text.and_then(|text| serde_json::from_str(text).ok());
         Ok(Box::new(Lock(lock.ok_or(ScriptFault::OutOfMemory)?)))
@@ -638,6 +643,7 @@ fn an_edited_text_that_waits_lets_a_tighter_value_through() {
     assert_eq!(asked_most(&mut live, "first"), 5);
     let edited = looser_up("most").replace("\"title\":\"A\"", "\"title\":\"A2\"");
     (desk.locks.watch("A", &edited, false)).expect("a lock");
+    desk.locks.trades("LOCKX");
     for (value, asset, now) in [
         (8, None, 5),
         (4, None, 4),
@@ -668,6 +674,23 @@ fn an_agents_looser_value_still_waits_under_the_inputs_first_key() {
     let in_force = desk.locks.counting().in_force();
     let (_, inputs) = in_force[0].loaded.as_ref().expect("loads");
     assert_eq!(inputs.common, [InputValue::Int(3)]);
+}
+
+#[test]
+fn an_agents_looser_value_still_waits_after_a_start_that_loaded_nothing() {
+    let mut desk = Desk::new();
+    let _flat = desk.chart(SessionSource::Live);
+    desk.count_text(&looser_up("most"));
+    (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+    DOWN.set(true);
+    desk.restart();
+    desk.tick(1);
+    DOWN.set(false);
+    (desk.locks.watch("A", &looser_up("most"), false)).expect("a lock now");
+    desk.tick(1);
+    assert!(desk.locks.counting().waits("A"));
+    let mut live = desk.chart(SessionSource::Live);
+    assert_eq!(asked_most(&mut live, "after it loads"), 3);
 }
 
 /// The live day is traded, one input is the agent's and another the trader's:

@@ -321,10 +321,13 @@ fn an_edited_text_reaches_the_one_in_force_by_name_and_only_tighter() {
         ],
         &["few"],
     );
+    let own = |asset, value| change("few", Some(asset), Some(InputValue::Int(value)));
     let mut wanted = LockInputs::defaults(&new);
-    let own = change("few", Some("WIN"), Some(InputValue::Int(2)));
-    wanted.change(&new, &own).expect("it takes it");
-    let reached = LockInputs::defaults(&old).tightened(&old, (&wanted, &new));
+    (wanted.change(&new, &own("WIN", 2))).expect("it takes it");
+    // Its own looser value was taken off in the edited text.
+    let mut was = LockInputs::defaults(&old);
+    (was.change(&old, &own("BTC", 50))).expect("it takes it");
+    let reached = was.tightened(&old, (&wanted, &new));
     assert_eq!(reached.common, [4, 5, 5, 5].map(InputValue::Int));
     let few = BTreeMap::from([("few".to_owned(), InputValue::Int(2))]);
     assert_eq!(reached.assets, BTreeMap::from([("WIN".to_owned(), few)]));
