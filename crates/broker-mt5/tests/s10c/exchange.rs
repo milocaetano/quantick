@@ -94,6 +94,10 @@ pub struct Exchange {
     pub apart: std::collections::BTreeMap<usize, usize>,
     given: std::collections::BTreeSet<usize>,
     pub states: usize,
+    /// The deal that closed each position, the state a deal was read in, and the one a position was first listed in.
+    closed_by: Vec<(u64, usize)>,
+    read_at: std::collections::BTreeMap<usize, usize>,
+    listed_at: std::collections::BTreeMap<u64, usize>,
     seen_len: usize,
     /// What the account holds on the other asset, never traded here.
     pub other_net: i64,
@@ -156,6 +160,9 @@ impl Exchange {
             apart: Default::default(),
             given: Default::default(),
             states: 0,
+            closed_by: Vec::new(),
+            read_at: Default::default(),
+            listed_at: Default::default(),
             seen_len: 0,
             other_net: 0,
             average: Decimal::from(10_000),
@@ -504,6 +511,9 @@ impl Exchange {
             self.crossed
                 .push(format!("a close took {before} to {}", self.net));
         }
+        if before != 0 && (self.net == 0 || turned) {
+            self.closed_by.push((self.position, self.deals.len()));
+        }
         if before == 0 || turned {
             self.position = order;
         }
@@ -553,6 +563,14 @@ impl Exchange {
             self.given.extend(0..self.deals_sent);
         }
         self.apart.insert(self.deals.len(), late.map_or(usize::MAX, |late| self.states + 1 + late));
+    }
+
+    /// Some position was listed only with its closing deal or after it, or never.
+    pub fn listed_too_late(&self) -> bool {
+        self.closed_by.iter().any(|(position, deal)| {
+            let read = self.read_at.get(deal).copied().unwrap_or(usize::MAX);
+            self.listed_at.get(position).is_none_or(|listed| *listed >= read)
+        })
     }
 
     /// The net the deals told so far leave open.
@@ -765,10 +783,17 @@ impl Exchange {
         let end = end.max(self.deals_sent);
         let mut deals = self.deals[self.deals_sent..end].to_vec();
         self.states += 1;
+        if self.apart.is_empty() {
+            for at in self.deals_sent..end { self.read_at.entry(at).or_insert(self.states); }
+        }
+        if !positions.is_empty() { self.listed_at.entry(position).or_insert(self.states); }
         if !self.apart.is_empty() {
+            // In the order they were made: none comes before an older one still on its way.
             let due: Vec<usize> = (0..self.deals.len())
-                .filter(|at| !self.given.contains(at) && self.apart.get(at).is_none_or(|state| *state <= self.states))
+                .filter(|at| !self.given.contains(at) && self.apart.get(at) != Some(&usize::MAX))
+                .take_while(|at| self.apart.get(at).is_none_or(|state| *state <= self.states))
                 .collect();
+            for at in &due { self.read_at.entry(*at).or_insert(self.states); }
             deals = due.iter().map(|at| self.deals[*at].clone()).collect();
             self.given.extend(due);
         }

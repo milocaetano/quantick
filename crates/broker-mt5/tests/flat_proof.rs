@@ -579,7 +579,7 @@ fn end_of(t: &mut T, name: &str, key: String) {
     if t.x.net != 0 { t.x.elsewhere(-t.x.net, "client", 0); }
     for _ in 0..14 { t.pump(1); t.x.fill_market(); }
     let exits = t.x.queue.iter().filter(|o| t.exits.contains(&o.tag)).count();
-    println!("CASE {name} | {key} | {taken}, exits left {exits}, all left {}, blocked {} | {acks} exchange {} | sent {:?}", t.rests(false), usize::from(t.a.entry_block().is_some()), t.x.log.join(", "), t.sent.iter().filter(|s| s.kind != "watch").map(|s| s.text.clone()).collect::<Vec<_>>());
+    println!("CASE {name} | {key} | {taken}, exits left {exits}, all left {}, blocked {}, brief {} | {acks} exchange {} | sent {:?}", t.rests(false), usize::from(t.a.entry_block().is_some()), usize::from(t.x.listed_too_late()), t.x.log.join(", "), t.sent.iter().filter(|s| s.kind != "watch").map(|s| s.text.clone()).collect::<Vec<_>>());
 }
 
 /// A position that opens and closes unseen, in parts, across a break.
@@ -864,6 +864,68 @@ fn twice_one_added() { twice(1) }
 fn twice_two_off() { twice(-2) }
 #[test]
 fn twice_turned() { twice(-5) }
+
+/// The first state after a break carries deals its list does not show yet: the app takes them
+/// as history. The list then differs, and the trader acknowledges it.
+fn hidden(broken: &str) {
+    let events: [(&str, &[i64]); 7] = [("-1", &[-1]), ("+1", &[1]), ("-2", &[-2]), ("-3", &[-3]), ("-5", &[-5]), ("-1+1", &[-1, 1]), ("+1-2", &[1, -2])];
+    let thens = ["real close", "wrong list for 4", "one off, then wrong", "a wrong list with the close", "off one by one", "off one by one, a wrong list after each"];
+    let mut n = 0usize;
+    for (event, steps) in events { for list in [1usize, 2, 3, 5, 8] { for (second, late) in [(0i64, 0usize), (-1, 0), (-1, 3), (1, 0), (1, 3)] { for wait in [0usize, 4, 5, 6, 10] { for then in thens {
+        n += 1;
+        let h = if (n + n / 6 + n / 30) % 2 == 0 { 1 } else { -1 };
+        let dir = ScratchDir::new("s10c-14");
+        let mut t = T::start(&dir, 3 * h, LockRules::default());
+        if broken != "restart" { assert!(t.stop(h, 3)); t.answer(); t.pump(3); }
+        t.lock_day(); t.pump(1);
+        let mut seen = vec![(t.x.net, t.x.position, t.x.average); list];
+        t.x.lag = Some(seen[0]);
+        for by in steps { t.x.elsewhere(by * h, "client", if *by < 0 && by.abs() <= t.x.net.abs() { 0 } else { MAGIC }); }
+        match broken { "restart" => t.restart(true), "new bridge" => t.drop_link(false, 500), "same bridge" => t.drop_link(true, 500), _ => { t.x.logged_out = true; t.pump(1); t.x.logged_out = false; } }
+        let (mut acked, mut wrong_for, mut at, mut told) = (Vec::<usize>::new(), 0usize, usize::MAX, usize::MAX);
+        let mut k = 0;
+        while k < 60 && (at == usize::MAX || k < at + 14) {
+            if t.ack_shown() { acked.push(k); }
+            let (net, shown) = (t.x.net, t.shown());
+            if net != 0 && shown.signum() == net.signum() && t.a.entry_block().is_none() && k < at.saturating_add(1) && !t.x.queue.iter().any(|o| o.left.signum() == -net.signum()) { t.stop(shown.signum(), shown.abs()); t.answer(); }
+            if second != 0 && told == usize::MAX && (acked.len() == 1 || k > list + 6) { told = k; if late > 0 { t.x.hold_deals(true) } t.x.elsewhere(second * h, "client", if second < 0 { 0 } else { MAGIC }); }
+            if late > 0 && told != usize::MAX && k == told + late { t.x.hold_deals(false) }
+            let since = if second == 0 { acked.first().copied().or((k > list + 6).then_some(k)) } else { (told != usize::MAX).then(|| acked.iter().find(|a| **a > told).copied().or((k > told + list + 6).then_some(k))).flatten() };
+            if at == usize::MAX && let Some(from) = since { at = (from + wait).max(k) }
+            if at != usize::MAX && k >= at {
+                let (net, step) = (t.x.net, k - at);
+                match then {
+                    "real close" if step == 0 && net != 0 => t.x.elsewhere(-net, "client", 0),
+                    "wrong list for 4" if step == 0 => wrong_for = 4,
+                    "one off, then wrong" => { if step == 0 && net != 0 { t.x.elsewhere(-net.signum(), "client", 0) } if step == 1 { wrong_for = 4 } }
+                    "a wrong list with the close" if step == 0 => { wrong_for = 4; if net != 0 { t.x.elsewhere(-net, "client", 0) } }
+                    "off one by one" if step % 2 == 0 && net != 0 => t.x.elsewhere(-net.signum(), "client", 0),
+                    "off one by one, a wrong list after each" => { if step % 3 == 0 && net != 0 { t.x.elsewhere(-net.signum(), "client", 0) } if step % 3 == 1 { wrong_for = 1 } }
+                    _ => {}
+                }
+            }
+            t.x.wrong = u8::from(wrong_for > 0);
+            wrong_for = wrong_for.saturating_sub(1);
+            seen.push((t.x.net, t.x.position, t.x.average));
+            t.x.lag = Some(seen[k]);
+            t.pump(1);
+            k += 1;
+        }
+        t.x.wrong = 0; t.x.lag = None; t.x.hold_deals(false);
+        t.pump(6);
+        let count = acked.len();
+        t.toasts.push(format!("{count} acknowledged"));
+        end_of(&mut t, "hidden", format!("{event} hidden at a {broken}, then {second:+} {late} late after its acknowledgement, {then} after {wait}, list {list} behind, side {h}"));
+    } } } } }
+}
+#[test]
+fn hidden_restart() { hidden("restart") }
+#[test]
+fn hidden_new_bridge() { hidden("new bridge") }
+#[test]
+fn hidden_same_bridge() { hidden("same bridge") }
+#[test]
+fn hidden_log_in() { hidden("log-in") }
 
 /// 5. Random sequences.
 fn random(part: u64) {
