@@ -27,6 +27,7 @@
 //! venue needs two reads to say that its lists disagree. Not known here, and so
 //! left alone: orders resting since before a restart, or since the broker served
 //! another chart, and one whose answer was lost and that the broker showed later.
+//! An exit placed beside one of them is asked about, as beside an entry.
 
 use std::collections::BTreeMap;
 
@@ -197,10 +198,9 @@ impl PaperAccount {
         let against = (self.venue().position()).filter(|open| open.side != order.side);
         let reduces = against.is_some_and(|open| order.quantity <= open.quantity);
         let what = self.order_words(order);
-        // Beside a close on its way the lock has just let it go as an entry. A
-        // broker may tell it late, so there it is asked again.
-        let asked = self.reads().is_none()
-            && self.asks(order.side, order.quantity, Some(order.id), order.flat_only);
+        // Beside a close of everything on its way the lock has just let it go as
+        // an entry. A broker may tell it late, so there it is asked again.
+        let asked = self.reads().is_none() && against.is_some_and(|open| self.kept(open).is_zero());
         let orders = &mut self.venue.reducing_mut().orders;
         if reduces && !order.is_protective() && !order.flat_only {
             let watched = orders.entry(order.id).or_default();

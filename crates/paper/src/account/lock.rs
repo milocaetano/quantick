@@ -266,7 +266,7 @@ impl PaperAccount {
     /// [`Self::grows_exposure`], but an exit resting on that side is one more
     /// way out and not ahead of it. Whichever is left without a position is
     /// judged then (`reducing.rs`).
-    pub(super) fn asks(
+    fn asks(
         &self,
         side: Side,
         quantity: Decimal,
@@ -297,7 +297,7 @@ impl PaperAccount {
     }
 
     /// What of `open` no close on its way takes off.
-    fn kept(&self, open: &Position) -> Decimal {
+    pub(super) fn kept(&self, open: &Position) -> Decimal {
         open.quantity.saturating_sub(self.venue().closing())
     }
 
