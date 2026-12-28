@@ -476,3 +476,17 @@ fn the_control_hooks_are_still_declared() {
         assert!(declared.contains(name.as_str()), "{name}");
     }
 }
+
+#[test]
+fn apply_sends_no_value_the_trader_left_alone() {
+    let mut h = opened(
+        r#"input.float("Risk", 0.75, { key: "risk", min: 0, max: 10, step: 0.5, looser: "up" });
+input.int("Held", 4321, { key: "held" });"#,
+        TEST_WINDOW,
+    );
+    let at = place(&h, "4321");
+    type_in(&mut h, at, "77");
+    press(&mut h, "Apply");
+    assert_eq!(kept(&h, 1), InputValue::Int(77));
+    assert_eq!(kept(&h, 0), InputValue::Float(0.75), "nobody touched it");
+}

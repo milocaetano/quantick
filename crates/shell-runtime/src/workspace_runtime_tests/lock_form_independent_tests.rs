@@ -161,6 +161,7 @@ fn two_assets_keep_their_own_values_and_the_order_goes_by_its_assets() {
     // Reset one: it follows the common value, the other keeps its own.
     frame(&mut host, false, |form| form.choose(Some(mine.clone())));
     frame(&mut host, true, LockInputsForm::reset);
+    frame(&mut host, false, |_| {});
     assert_eq!(value(&mut host, "most"), InputValue::Int(7));
     frame(&mut host, false, |form| {
         form.choose(Some("OTHER".to_owned()))
@@ -205,6 +206,9 @@ fn a_counting_lock_takes_tighter_at_once_and_looser_waits_after_a_trade() {
     assert!(note.contains("starts tomorrow"), "{note}");
     let row = rows(&host.desk.runtime.watched_locks).remove(0);
     assert_eq!(row.state, "changes tomorrow");
+    // Closed, so the day keeps its trade: the simulator's position ends here.
+    let _ = host.account().close_position();
+    host.prints(7, 2);
     host.restart(&home);
     assert_eq!(in_force(&host).common[0], InputValue::Int(4), "restarted");
     host.prints(1, 1);
@@ -227,6 +231,7 @@ fn a_counting_lock_takes_tighter_at_once_and_looser_waits_after_a_trade() {
     // Back to the common 4 is looser than 2: it waits too.
     set(&mut host, 2);
     frame(&mut host, true, LockInputsForm::reset);
+    frame(&mut host, false, |_| {});
     assert_eq!(value(&mut host, "most"), InputValue::Int(4));
     let own = in_force(&host).assets[&mine]["most"].clone();
     assert_eq!(own, InputValue::Int(2), "the reset loosens");
