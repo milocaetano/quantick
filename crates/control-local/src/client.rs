@@ -51,6 +51,9 @@ pub struct ConnectOptions {
     pub client_version: String,
     pub requested_profile: ProfileId,
     pub requested_scopes: BTreeSet<PermissionId>,
+    /// Asked for too, unless the instance refuses the connection: one from before
+    /// a scope refuses whoever names it, and is asked again without these.
+    pub newer_scopes: BTreeSet<PermissionId>,
 }
 
 impl ConnectOptions {
@@ -83,6 +86,7 @@ impl ConnectOptions {
             client_version: client_version.into(),
             requested_profile: ProfileId::new(profile).invariant("a static profile ID is valid"),
             requested_scopes,
+            newer_scopes: BTreeSet::new(),
         }
     }
 }
@@ -125,6 +129,24 @@ impl LocalClient {
         descriptor: InstanceDescriptor,
         options: &ConnectOptions,
     ) -> Result<Self, ControlError> {
+        let asked = &options.requested_scopes;
+        if options.newer_scopes.is_empty() {
+            return Self::connect_asking(descriptor, options, asked.clone());
+        }
+        let all = asked.union(&options.newer_scopes).cloned().collect();
+        match Self::connect_asking(descriptor.clone(), options, all) {
+            Err(error) if error.code.as_str() == codes::PERMISSION_DENIED => {
+                Self::connect_asking(descriptor, options, asked.clone())
+            }
+            outcome => outcome,
+        }
+    }
+
+    fn connect_asking(
+        descriptor: InstanceDescriptor,
+        options: &ConnectOptions,
+        requested_scopes: BTreeSet<PermissionId>,
+    ) -> Result<Self, ControlError> {
         let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, descriptor.port);
         let handshake_timeout = Duration::from_millis(CONTROL_HANDSHAKE_TIMEOUT_MS);
         let mut stream = TcpStream::connect_timeout(&address.into(), handshake_timeout)
@@ -161,7 +183,7 @@ impl LocalClient {
             client_version: options.client_version.clone(),
             bearer_token: descriptor.bearer_token.clone(),
             requested_profile: options.requested_profile.clone(),
-            requested_scopes: options.requested_scopes.clone(),
+            requested_scopes,
         };
         let frame = handshake_codec
             .encode(FrameRole::Request, &request)

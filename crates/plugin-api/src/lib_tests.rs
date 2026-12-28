@@ -7,6 +7,7 @@ fn the_contract_names_nothing_else_of_quantick() {
         include_str!("notices.rs"),
         include_str!("plugin.rs"),
         include_str!("settings.rs"),
+        include_str!("storage.rs"),
         include_str!("top_bar.rs"),
     ]
     .concat();

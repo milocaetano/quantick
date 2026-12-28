@@ -25,6 +25,7 @@ quantick-indicators = { path = "../indicators" }
 # The chart-layer vocabulary and document the visibility file stores.
 quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
+quantick-plugin-api = { path = "../plugin-api" }
 # The feed-shaped config types and the history reach the catalogue speaks.
 quantick-sources = { path = "../sources" }
 # The strategy preset the bank stores, and its load-time migration.

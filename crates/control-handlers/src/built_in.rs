@@ -5,4 +5,4 @@ use quantick_paper::plugin_api::plugin::Plugin;
 
 pub use quantick_trading_lock::PLUGIN as TRADING_LOCK;
 
-pub const PLUGINS: &[Plugin] = &[TRADING_LOCK];
+pub const PLUGINS: &[Plugin] = &[TRADING_LOCK, quantick_trade_notes::PLUGIN];

@@ -372,7 +372,7 @@ human action.
 | `annotate` | Adds reversible state; cannot remove existing work or affect a position | `annotate` |
 | `notify` | Interrupts the user with a popup, toast or sound | `annotate` |
 | `strategy.provider` | Sends chart context to an outside provider | `annotate.strategy_describe` |
-| `cockpit` | Rearranges the session; calls that overwrite or forget saved desk work also need `cockpit.desk` | `cockpit` |
+| `cockpit` | Rearranges the session; calls that overwrite or forget saved desk work also need `cockpit.desk`, those that change a plugin's texts `cockpit.plugin_texts` | `cockpit` |
 | `cockpit.recover`, `cockpit.indicators`, `cockpit.journal.delete`, `cockpit.alert.delete` | Can discard work; recovery can also close paper positions and disarm strategies | the permission of the same name |
 | `trade` | Can change orders, positions or trading settings | `trade` |
 
@@ -400,7 +400,7 @@ Profiles grant permissions:
 | `observer` | `observe` plus the user-granted ordinary `observe.*` scopes; no private read, no write permission |
 | `analyst` | Observer permissions plus the user-granted sensitive `observe.*` scopes — the paper account, user text, diagnostic logs, evidence bundles and screenshots. Read-only |
 | `annotator` | Analyst permissions plus `annotate` and its `annotate.*` scopes |
-| `cockpit` | Annotator permissions plus `cockpit` and its `cockpit.*` scopes; `cockpit.recover`, `cockpit.alert.delete`, `cockpit.desk`, `cockpit.journal.delete` and `cockpit.indicators` are sensitive and each needs its own tick |
+| `cockpit` | Annotator permissions plus `cockpit` and its `cockpit.*` scopes; `cockpit.recover`, `cockpit.alert.delete`, `cockpit.desk`, `cockpit.journal.delete`, `cockpit.plugin_texts` and `cockpit.indicators` are sensitive and each needs its own tick |
 | `trader` | Cockpit permissions plus `trade` |
 
 The `trader` profile is the ceiling the `trade.*` capabilities sit under, and

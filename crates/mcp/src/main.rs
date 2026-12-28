@@ -50,6 +50,9 @@ const ANNOTATOR_SCOPES: &[&str] = &[
 /// buys is the *ceiling*: without it the gateway refuses every `layout.*` call
 /// however the trader ticked their panel.
 const COCKPIT_SCOPES: &[&str] = &["cockpit", "cockpit.layout"];
+/// The texts a built-in plugin keeps, asked for with the cockpit profile of an
+/// app that knows the scope.
+const COCKPIT_NEWER_SCOPES: &[&str] = &["cockpit.plugin_texts"];
 /// Requested only by the explicit cockpit recovery opt-in.
 const COCKPIT_RECOVERY_SCOPES: &[&str] = &["cockpit.recover"];
 /// Requested only by the explicit alert deletion opt-in.
@@ -350,12 +353,17 @@ fn connect_options(
         // The scope IDs are static strings that a unit test validates.
         .map(|id| static_id(PermissionId::new(*id)))
         .collect();
-    ConnectOptions::for_profile(
+    let mut options = ConnectOptions::for_profile(
         profile,
         format!("quantick-mcp {}", env!("CARGO_PKG_VERSION")),
         env!("CARGO_PKG_VERSION"),
         scopes,
-    )
+    );
+    if cockpit {
+        let newer = COCKPIT_NEWER_SCOPES.iter();
+        options.newer_scopes = newer.map(|id| static_id(PermissionId::new(*id))).collect();
+    }
+    options
 }
 
 fn serve(
