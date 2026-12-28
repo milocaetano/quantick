@@ -36,6 +36,7 @@ pub mod indicator_presets;
 pub mod indicator_state;
 pub mod launch_env;
 pub mod layouts;
+pub mod lock_decisions;
 pub mod market_settings;
 pub mod pane_setting;
 pub mod pane_style;

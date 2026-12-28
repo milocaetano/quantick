@@ -36,6 +36,10 @@ crates/stores/src/script_library/create_source.rs fs::rename installs the synced
 crates/stores/src/script_library/persistence.rs OpenOptions `write_source` writes the exclusive `.js.saving` staging file (create_new, synced) or a new script; never follows a link or truncates a concurrent writer's temp.
 crates/stores/src/script_library/persistence.rs fs::rename installs the synced `.js.saving` staging file over the script, leaving the old source on failure.
 
+# The record of what the counting lock scripts decided: only ever added to.
+crates/stores/src/lock_decisions.rs OpenOptions appends whole rows after the session write gate; one cut short is ended before the next and read as nothing.
+crates/stores/src/lock_decisions.rs fs::rename makes the full record the older one, after the session write gate; nothing is replaced in place.
+
 # Renames that move a whole file and write no bytes.
 crates/stores/src/bundle.rs fs::rename the import transaction's install step: each staged file was written by `durable_file::write_synced` after the saves-off gate, and the rename is injected so recovery tests can fail it.
 crates/stores/src/versioned_store.rs fs::rename sets an unusable store file aside under a kept name so the store opens on defaults; nothing is written, the trader's bytes are moved intact.

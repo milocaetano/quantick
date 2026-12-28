@@ -206,3 +206,30 @@ fn measure_a_whole_question() {
         stop.store(true, Ordering::Relaxed);
     });
 }
+
+/// A second order right after a first finds each lock's next engine begun, not
+/// ready: it waits for the load within the one limit, and is answered.
+#[test]
+fn a_question_waits_for_the_load_begun_for_it_within_the_limit() {
+    let throws = "lock('Throws', {}, () => { throw new Error('no'); });";
+    let mut locks = [lock(REFUSES), lock(throws)];
+    for _ in 0..5 {
+        for lock in &mut locks {
+            lock.prepare_ahead().expect("a load is begun");
+        }
+        assert_eq!(asked(&mut locks, AMPLE), ["no", "JS_THROWN"]);
+    }
+    for lock in &mut locks {
+        lock.prepare_ahead().expect("a load is begun");
+    }
+    assert_eq!(asked(&mut locks, Duration::ZERO), ["JS_LATE"; 2]);
+    let stuck = format!("lock('Stuck ahead', {{}}, () => {{ if ({SEARCH} > 0) return; }});");
+    let mut locks = [lock(REFUSES), lock(&stuck)];
+    assert_eq!(asked(&mut locks, AMPLE), ["no", "JS_OUT_OF_TIME"]);
+    let begun = Instant::now();
+    let refused = locks[1].prepare_ahead().expect_err("its thread is inside");
+    assert_eq!(refused.code, "JS_HOST");
+    locks[0].prepare_ahead().expect("a load is begun");
+    assert!(begun.elapsed() < AMPLE, "it waits for nothing");
+    assert_eq!(asked(&mut locks, AMPLE), ["no", "JS_HOST"]);
+}
