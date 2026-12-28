@@ -338,3 +338,234 @@ fn a_locks_question_is_answered_by_its_button_and_by_no_key() {
     let standing = app.active_tab().paper.account().entry_standing();
     assert!(matches!(standing, Refuse(_)), "{standing:?}");
 }
+
+fn probe_harness(floats: bool, focus: PaneSide) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
+    let (mut h, commands) = super::canvas_support::split_harness(200);
+    if floats {
+        float_flow(h.state_mut(), 300.0);
+    }
+    let tab = h.state_mut().active_tab_mut();
+    tab.ingest_live_trade_at(&trade(4), 0);
+    tab.focus = focus;
+    h.run_steps(3);
+    (h, commands)
+}
+
+fn probe_area(h: &AppHarness, side: PaneSide) -> egui::Rect {
+    let chart = h.state().active_tab().pane(side).frame.chart_area;
+    chart.expect("drawn").egui()
+}
+
+fn probe_texts(h: &mut AppHarness) -> Vec<(String, egui::Pos2)> {
+    h.step();
+    crate::paint_test_support::painted_texts_at(h.output())
+}
+
+fn probe_say(h: &mut AppHarness) -> (PaneSide, PaneSide) {
+    let tab = h.state_mut().active_tab_mut();
+    tab.paper.say_on_strip("too far", Instant::now());
+    (tab.strip_side(), tab.focused_side())
+}
+
+fn probe_menu_order(floats: bool, sender: PaneSide, focus: PaneSide) {
+    let (mut h, _commands) = probe_harness(floats, focus);
+    let mut tried = Vec::new();
+    for entry in ["BUY 1 limit", "BUY 1 stop", "SELL 1 limit", "SELL 1 stop"] {
+        let at = probe_area(&h, sender).left_center() + egui::vec2(150.0, 40.0);
+        secondary_click(&mut h, at);
+        let texts = probe_texts(&mut h);
+        let Some(row) = texts.iter().find(|(text, _)| text.starts_with(entry)) else {
+            tried = texts;
+            break;
+        };
+        let row = row.1;
+        h.state_mut().active_tab_mut().focus = focus;
+        click_at(&mut h, row);
+        if !h.state().active_tab().paper.working_orders().is_empty() {
+            break;
+        }
+    }
+    let resting = h.state().active_tab().paper.working_orders().len();
+    assert_eq!(resting, 1, "no menu order; painted {tried:?}");
+    let said = probe_say(&mut h);
+    assert_eq!(said, (sender, focus), "(strip, focus) floats={floats}");
+}
+
+#[test]
+fn probe_menu_order_on_the_unfocused_docked_chart() {
+    probe_menu_order(false, PaneSide::Time(0), PaneSide::Flow);
+}
+
+#[test]
+fn probe_menu_order_on_the_unfocused_floating_chart() {
+    probe_menu_order(true, PaneSide::Flow, PaneSide::Time(0));
+}
+
+/// The menu left open on the other chart while the toolbar's BUY is pressed.
+fn probe_toolbar_with_menu_open(floats: bool, menu_on: PaneSide, focus: PaneSide) {
+    let (mut h, _commands) = probe_harness(floats, focus);
+    let at = probe_area(&h, menu_on).left_center() + egui::vec2(150.0, 40.0);
+    secondary_click(&mut h, at);
+    let texts = probe_texts(&mut h);
+    assert!(
+        texts.iter().any(|(t, _)| t == "trade"),
+        "menu open: {texts:?}"
+    );
+    let buys: Vec<_> = texts.iter().filter(|(t, _)| t == "BUY 1").collect();
+    let buy = buys
+        .iter()
+        .min_by(|a, b| a.1.y.total_cmp(&b.1.y))
+        .expect("BUY 1")
+        .1;
+    h.state_mut().active_tab_mut().focus = focus;
+    click_at(&mut h, buy);
+    let sent = h.state().active_tab().paper.working_orders().len();
+    let open = h.state().active_tab().paper.status_cell().is_some();
+    let said = probe_say(&mut h);
+    assert_eq!(
+        said,
+        (focus, focus),
+        "toolbar BUY at {buy} of {buys:?}, menu on {menu_on:?}; orders={sent} position={open}"
+    );
+}
+
+#[test]
+fn probe_toolbar_buy_with_a_menu_open_on_the_unfocused_docked_chart() {
+    probe_toolbar_with_menu_open(false, PaneSide::Time(0), PaneSide::Flow);
+}
+
+#[test]
+fn probe_toolbar_buy_with_a_menu_open_on_the_unfocused_floating_chart() {
+    probe_toolbar_with_menu_open(true, PaneSide::Flow, PaneSide::Time(0));
+}
+
+fn probe_question(floats: bool, sender: PaneSide, focus: PaneSide) {
+    let (mut h, _commands) = probe_harness(floats, focus);
+    let at = probe_area(&h, sender).left_center() + egui::vec2(150.0, 40.0);
+    click_with(&mut h, at, egui::Modifiers::SHIFT);
+    let tab = h.state_mut().active_tab_mut();
+    assert_eq!(tab.paper.working_orders().len(), 1);
+    tab.focus = focus;
+    let asks = quantick_session::lock_notices::pause_question();
+    assert!(tab.paper.ask_on_strip(asks, Instant::now()));
+    h.run_steps(60);
+    let texts = probe_texts(&mut h);
+    let asked = texts.iter().find(|(t, _)| t == "Pause for 15 minutes?");
+    let asked = asked.expect("asked").1;
+    let area = probe_area(&h, sender);
+    assert!(
+        area.contains(asked),
+        "{asked} outside {area}, floats={floats}"
+    );
+    let yes = texts.iter().find(|(t, _)| t == "Pause").expect("button").1;
+    click_at(&mut h, yes);
+    h.run_steps(2);
+    let texts = probe_texts(&mut h);
+    let tab = h.state().active_tab();
+    assert!(
+        !texts.iter().any(|(t, _)| t == "Pause for 15 minutes?"),
+        "not answered by a click, floats={floats} sender={sender:?}"
+    );
+    assert_eq!(
+        tab.paper.working_orders().len(),
+        1,
+        "no order under the button"
+    );
+}
+
+#[test]
+fn probe_question_on_the_unfocused_docked_chart() {
+    probe_question(false, PaneSide::Time(0), PaneSide::Flow);
+}
+
+#[test]
+fn probe_question_on_the_unfocused_docked_flow_chart() {
+    probe_question(false, PaneSide::Flow, PaneSide::Time(0));
+}
+
+#[test]
+fn probe_question_on_the_unfocused_floating_chart() {
+    probe_question(true, PaneSide::Flow, PaneSide::Time(0));
+}
+
+#[test]
+fn probe_question_on_the_docked_chart_under_a_float() {
+    probe_question(true, PaneSide::Time(0), PaneSide::Flow);
+}
+
+#[test]
+fn probe_toolbar_buy_right_after_a_hand_order_on_the_other_chart() {
+    let (mut h, _commands) = probe_harness(false, PaneSide::Flow);
+    let at = probe_area(&h, PaneSide::Time(0)).left_center() + egui::vec2(150.0, 40.0);
+    click_with(&mut h, at, egui::Modifiers::SHIFT);
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
+    h.step();
+    let texts = probe_texts(&mut h);
+    let buys = texts.iter().filter(|(t, _)| t == "BUY 1");
+    let buy = buys
+        .min_by(|a, b| a.1.y.total_cmp(&b.1.y))
+        .expect("BUY 1")
+        .1;
+    click_at(&mut h, buy);
+    assert_eq!(probe_say(&mut h), (PaneSide::Flow, PaneSide::Flow));
+}
+
+#[test]
+fn probe_the_floating_sender_taken_off_the_canvas() {
+    let (mut h, _commands) = probe_harness(true, PaneSide::Time(0));
+    let at = probe_area(&h, PaneSide::Flow).left_center() + egui::vec2(150.0, 40.0);
+    click_with(&mut h, at, egui::Modifiers::SHIFT);
+    let tab = h.state_mut().active_tab_mut();
+    tab.focus = PaneSide::Time(0);
+    assert_eq!(probe_say(&mut h), (PaneSide::Flow, PaneSide::Time(0)));
+    let canvas = &mut h.state_mut().active_tab_mut().canvas;
+    let panes = canvas.state.panes();
+    let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
+    canvas.state.remove(flow.unwrap().0).unwrap();
+    h.run_steps(2);
+    let texts = probe_texts(&mut h);
+    let said = texts.iter().find(|(t, _)| t == "too far");
+    let area = probe_area(&h, PaneSide::Time(0));
+    let strip = h.state().active_tab().strip_side();
+    assert!(
+        said.is_some_and(|(_, at)| area.contains(*at)),
+        "strip={strip:?} said={said:?} area={area}"
+    );
+}
+
+/// Whether "too far" is painted after (over) the Discipline window's words.
+fn probe_message_over_window(floats: bool) {
+    let (mut h, _commands) = probe_harness(floats, PaneSide::Time(0));
+    let ctx = h.ctx.clone();
+    crate::app::menu_bar::apply_menu_command_on(
+        h.state_mut(),
+        &ctx,
+        crate::app::menu_bar::MenuCommand::window(quantick_session::window_act::WindowAct::Open(
+            "discipline",
+        )),
+    );
+    h.run_steps(3);
+    probe_say(&mut h);
+    h.run_steps(2);
+    let texts = probe_texts(&mut h);
+    let message = texts
+        .iter()
+        .position(|(t, _)| t == "too far")
+        .expect("said");
+    let window = texts.iter().position(|(t, _)| t.starts_with("Lock now"));
+    let window = window.unwrap_or_else(|| panic!("window words: {texts:?}"));
+    assert!(
+        message < window,
+        "the message (shape {message}) is painted over the window (shape {window}), floats={floats}"
+    );
+}
+
+#[test]
+fn probe_message_stays_under_a_window_without_floats() {
+    probe_message_over_window(false);
+}
+
+#[test]
+fn probe_message_stays_under_a_window_with_a_float() {
+    probe_message_over_window(true);
+}

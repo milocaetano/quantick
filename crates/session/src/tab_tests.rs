@@ -650,3 +650,24 @@ fn the_strip_stands_on_the_chart_that_sent_the_order_while_it_is_drawn() {
     tab.set_layout(CanvasLayout::Time);
     assert_eq!(tab.strip_side(), Time(0), "the sender is not drawn");
 }
+
+#[test]
+fn probe_the_strip_follows_its_chart_among_three_when_seats_move() {
+    use PaneSide::{Flow, Time};
+    let mut tab = tab_with_context_panes(2);
+    tab.set_layout(CanvasLayout::TimeTimeAndFlow);
+    tab.focus = Flow;
+    let (now, id) = (std::time::Instant::now(), tab.pane(Time(1)).id);
+    tab.paper.settle_lock_words(now, 0, Some(id));
+    tab.paper.say_on_strip("too far", now);
+    assert_eq!(tab.strip_side(), Time(1));
+    assert!(tab.move_context_pane(1, 2, 1), "moved");
+    assert_eq!(
+        tab.strip_side(),
+        Time(0),
+        "follows the chart to its new seat"
+    );
+    assert_eq!(tab.pane(tab.strip_side()).id, id);
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    assert_eq!(tab.strip_side(), Time(0));
+}
