@@ -60,6 +60,8 @@ use crate::window_capture::WindowCapture;
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_owners::WorkspaceOwners;
 
+#[path = "workspace_runtime_tests/cutoff_script_tests.rs"]
+mod cutoff_script_tests;
 #[path = "workspace_runtime_tests/ended_feed_tests.rs"]
 mod ended_feed_tests;
 #[path = "workspace_runtime_tests/lock_calls_tests.rs"]
@@ -167,25 +169,30 @@ impl Lent {
     }
 }
 
+/// A workspace over what `dir` holds.
+fn runtime_in(dir: &ScratchDir) -> WorkspaceRuntime<TestShell> {
+    let book = LayoutBook::starter(Vec::new());
+    let layouts = LayoutStore::new(book, dir.join("layouts.toml"), false);
+    let lock = HostedLock::open(dir.join(RULES_FILE), dir.join(DAY_FILE));
+    let tab = tab_in(dir, "first", 10);
+    let opening = (dir.join("trades"), 60);
+    let home = (HOME, WorkspaceBookStore::open_beside as fn(&_) -> _);
+    let mut runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
+    // A minute ahead of the engine's clock, so a busy machine makes no
+    // watched lock late.
+    runtime.watched_locks = WatchedLocks::new(LockWatch::new(
+        crate::scripts::lock_script_runtime(),
+        || Instant::now() + Duration::from_secs(60),
+    ));
+    runtime
+}
+
 impl Desk {
     fn new() -> Self {
         let dir = ScratchDir::new("workspace-runtime");
-        let book = LayoutBook::starter(Vec::new());
-        let layouts = LayoutStore::new(book, dir.join("layouts.toml"), false);
-        let lock = HostedLock::open(dir.join(RULES_FILE), dir.join(DAY_FILE));
-        let tab = tab_in(&dir, "first", 10);
-        let opening = (dir.join("trades"), 60);
-        let home = (HOME, WorkspaceBookStore::open_beside as fn(&_) -> _);
-        let mut runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
-        // A minute ahead of the engine's clock, so a busy machine makes no
-        // watched lock late.
-        runtime.watched_locks = WatchedLocks::new(LockWatch::new(
-            crate::scripts::lock_script_runtime(),
-            || Instant::now() + Duration::from_secs(60),
-        ));
         Self {
+            runtime: runtime_in(&dir),
             dir,
-            runtime,
             chrome: Chrome::default(),
         }
     }
