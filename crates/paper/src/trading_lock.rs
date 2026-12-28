@@ -62,7 +62,6 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::kept_day::ClockTime;
 use crate::kept_day::{DayLock, KeptDay};
-use crate::order_gate;
 use crate::plugin_api::{Ask, Failure, OrderGate, Question, Rule};
 use crate::route::{AccountKey, Actor, Route};
 
@@ -72,6 +71,7 @@ mod edit;
 mod mark;
 mod replay;
 mod report;
+mod required;
 mod rule_fields;
 mod rules_file;
 pub mod store;
@@ -90,7 +90,11 @@ pub use rules_file::{LockRulesState, NotSaved};
 pub use unread_day::{DayRead, DayRetry};
 
 use day::Today;
+use required::MustAnswer;
 use unread_day::{Counted, DayFiles};
+
+/// What is said of a day a lost file held some of, once that file is no more.
+const LOST_DAY: &str = "a file with some of today's rules, losses or locks was damaged or lost";
 
 /// Every route a day is kept for, in the order the read lists them.
 pub const ROUTES: [Route; 3] = [Route::Sim, Route::Demo, Route::Real];
@@ -526,6 +530,8 @@ pub struct TradingLock {
     not_saved: NotSaved,
     /// What the day's two files could not say (`unread_day.rs`).
     files: DayFiles,
+    /// The lock that should be on (`required.rs`).
+    must: MustAnswer,
     /// A recording's own (`replay.rs`): its day is no live one and has no file.
     replay: bool,
 }
@@ -560,6 +566,7 @@ impl TradingLock {
             last_good: None,
             not_saved: NotSaved::default(),
             files: DayFiles::default(),
+            must: MustAnswer::default(),
             replay: false,
         }
     }
@@ -571,16 +578,19 @@ impl TradingLock {
     }
 
     /// The day is quiet, every seat told and none holds a position: an edit
-    /// that does not wait as an agent's loosening is today's.
+    /// that does not wait as an agent's loosening is today's. One whose losses are
+    /// not known is not quiet.
     fn quiet_now(&self) -> bool {
         self.day.as_ref().is_none_or(|day| day.kept.quiet())
             && self.live.iter().all(|seat| self.told.contains_key(seat))
             && self.open.is_empty()
+            && !self.day_is_unknown()
     }
 
     /// While an edit changes today's rules, they become the rules wanted.
     fn adopt_while_quiet(&mut self) {
-        if !self.edits_today() {
+        // Rules nobody could read are not the ones to go by.
+        if self.rules_unknown() || !self.edits_today() {
             return;
         }
         if let Some(day) = self.day.as_mut()
@@ -626,6 +636,12 @@ impl TradingLock {
         self.due_accounts.clear();
         self.wait = false;
         self.changed = true;
+        self.must.unruled = self.must.rules && self.last_good.is_none();
+        if was_dated {
+            self.day_is_known();
+        } else {
+            self.open_day();
+        }
     }
 
     /// Count one close journaled on `at` (a partial exit is one), at the time last told.
@@ -679,15 +695,8 @@ impl TradingLock {
         let rules = day.rules.for_asset(at.asset);
         let ledger = day.kept.ledger(at).unwrap_or(&empty);
         let open = self.open_points(at);
-        if day.kept.killed() {
-            let sentence = "kill switch tripped today - no entries until the next session".into();
-            return Answer::Refuse(
-                LockRefusal {
-                    rule: LockRule::Manual,
-                    sentence,
-                }
-                .into(),
-            );
+        if let Some(killed) = self.kill_refusal() {
+            return killed;
         }
         if let Some(refusal) = day.breach(at, rules, self.now_ms) {
             // The trader's own lock refuses in warn mode too, and so does one
@@ -703,6 +712,15 @@ impl TradingLock {
         }
         entry.map_or(Answer::Pass, |entry| {
             budget::judge_entry(rules, ledger, open, entry)
+        })
+    }
+
+    /// What a kill switch tripped today says to every entry.
+    fn kill_refusal(&self) -> Option<Answer> {
+        self.tripped_today().then(|| {
+            let sentence = "kill switch tripped today - no entries until the next session".into();
+            let rule = LockRule::Manual;
+            Answer::Refuse(LockRefusal { rule, sentence }.into())
         })
     }
 
@@ -864,18 +882,26 @@ impl TradingLock {
     /// The day as a caller reads it.
     #[must_use]
     pub fn report(&self) -> LockReport {
+        let no_answer = self.no_answer();
+        // As an order hears it: a tripped kill switch first.
+        let refusal = no_answer.map(|why| match self.kill_refusal() {
+            Some(Answer::Refuse(killed)) => killed.sentence,
+            _ => why.of_entry().sentence,
+        });
         let mut report = LockReport {
             replay: self.replay,
             rules_file: self.rules_file.clone(),
             not_saved: self.not_saved.clone(),
-            day_unread: self.files.unread(),
+            day_unread: self.day_unread(),
             day_disagreement: self.files.disagreement(),
+            no_answer,
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
                 self.quiet_now(),
                 self.now_ms,
                 &self.told,
+                refusal.as_deref(),
                 &|at| self.open_points(at),
             )
         };
@@ -954,6 +980,12 @@ impl TradingLock {
         self.set_rules_by(rules, Actor::Trader)
     }
 
+    /// Why today's earlier losses and locks may be missing.
+    fn day_unread(&self) -> Option<String> {
+        let lost = self.day_is_lost() || self.day.as_ref().is_some_and(|day| day.kept.lost());
+        (self.files.unread(self.day_is_pending())).or_else(|| lost.then(|| LOST_DAY.to_owned()))
+    }
+
     /// [`Self::set_rules`] by `actor`: an agent's set that loosens today's
     /// rules ([`LockRules::loosens`]) waits for the next session date even
     /// on a quiet day; its tightening, and anything the trader sets, goes
@@ -967,7 +999,8 @@ impl TradingLock {
     /// A number the rules cannot hold, named, or an agent's loosening
     /// before the host told a date in this run, which would start the first
     /// day under it - or, over a day the store had from an earlier date,
-    /// the new one; nothing changed.
+    /// the new one; or an agent's set while nobody can tell which rules it
+    /// would replace; nothing changed.
     pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), PaperError> {
         rules.validate()?;
         let agent = actor == Actor::Agent;
@@ -980,7 +1013,16 @@ impl TradingLock {
                 "no session date is told yet - an agent's loosening waits for one",
             ));
         }
-        let Some(day) = saved else {
+        if agent && self.rules_unknown() {
+            return Err(PaperError::refused(
+                "the rules that stood cannot be read - only the trader replaces them",
+            ));
+        }
+        if !agent {
+            self.replace_other_lock();
+            self.end_wait_on_record();
+        }
+        let Some(day) = &self.day else {
             return self.want(rules);
         };
         let wait = agent && rules.loosens(&day.rules);
@@ -998,6 +1040,7 @@ impl TradingLock {
             self.wanted = rules;
             self.rules_changed = true;
         }
+        self.rule_the_day_by_hand();
         self.adopt_while_quiet();
         Ok(())
     }
@@ -1088,12 +1131,12 @@ impl LockHandle {
         (self.0.borrow_mut()).count_on(at.into(), Counted::Points(points));
     }
 
-    /// The gate's word on `question`; without one, a refusal that says why.
+    /// The lock's word on `ask`; while one that should be on has none, a refusal
+    /// that says why (`required.rs`).
     fn ask(&self, at: RouteAsset<'_>, ask: Ask) -> Answer {
         let RouteAsset { route, asset } = at;
         let question = Question { route, asset, ask };
-        order_gate::ask(&*self.0.borrow(), &question)
-            .unwrap_or_else(|failure| Answer::Refuse(order_gate::refusal(failure)))
+        self.0.borrow().answer(&question)
     }
 
     /// [`TradingLock::judge`], through the [`OrderGate`].
@@ -1198,11 +1241,15 @@ impl LockHandle {
         self.0.borrow().rules_file().clone()
     }
 
-    /// Whether a file of the lock did not read or could not be written.
+    /// Whether a file of the lock did not read or could not be written, or no
+    /// entry goes for want of its answer.
     #[must_use]
     pub fn files_fault(&self) -> bool {
         let lock = self.0.borrow();
-        lock.rules_file != LockRulesState::Read || lock.not_saved.any() || lock.files.fault()
+        lock.rules_file != LockRulesState::Read
+            || lock.not_saved.any()
+            || lock.files.fault()
+            || lock.no_answer().is_some()
     }
 
     /// [`TradingLock::restorable`].

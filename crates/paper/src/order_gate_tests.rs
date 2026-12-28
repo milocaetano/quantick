@@ -3,9 +3,33 @@ use crate::plugin_api::{Entry, Route};
 
 /// A gate that answers what a test wants, or crashes without one.
 #[derive(Debug)]
-struct Fake {
+pub struct Fake {
     contract: u32,
     answer: Option<Result<Answer, Failure>>,
+}
+
+/// Each way a gate fails, with what the trader reads of it.
+pub fn failing() -> [(Fake, &'static str); 5] {
+    let fake = |contract, answer| Fake { contract, answer };
+    [
+        (
+            fake(CONTRACT, Some(Err(Failure::Missing))),
+            "this version of Quantick does not have it",
+        ),
+        (fake(CONTRACT, None), "it stopped working"),
+        (
+            fake(CONTRACT, Some(Err(Failure::Late))),
+            "it did not answer in time",
+        ),
+        (
+            fake(CONTRACT - 1, Some(Ok(Answer::Pass))),
+            "it was made for another version of Quantick",
+        ),
+        (
+            fake(CONTRACT, Some(Ok(Answer::Refuse(reason(""))))),
+            "its answer makes no sense",
+        ),
+    ]
 }
 
 impl OrderGate for Fake {

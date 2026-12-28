@@ -10,8 +10,10 @@
 //! a lock where either build finds it. All are written temp file and rename,
 //! so a restart resumes the same day and the same rules. Anything unreadable is
 //! skipped with a warning: a day is the other file's, or none until one reads
-//! (`unread_day.rs`); rules fall back to all off, and the lock
-//! says so ([`super::LockRulesState::Unreadable`]). A number too large to
+//! (`unread_day.rs`); rules are the last ones that read, else all off, and the
+//! lock says so ([`super::LockRulesState::Unreadable`]). That a lock should be on is
+//! kept apart ([`REQUIRED_FILE`], `required.rs`): entries wait while it cannot
+//! answer. A number too large to
 //! compute with reads as the shipped one, with a warning. Every load and save of
 //! the rules that reads keeps a copy beside them ([`LAST_GOOD_FILE`]) to
 //! restore from. A write the disk refuses leaves the lock as it stands and
@@ -29,7 +31,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{DayRead, DayRetry, LockDay, LockHandle, LockMode, LockRules, TradingLock};
+use super::required::{MustAnswer, Required};
+use super::{
+    DayRead, DayRetry, LockDay, LockHandle, LockMode, LockRules, LockRulesState, TradingLock,
+};
 
 /// The trader's rules, beside the other stores in the cockpit home.
 pub const RULES_FILE: &str = "trading-lock.toml";
@@ -41,6 +46,9 @@ pub const DAY_FILE: &str = "trading-lock-day.toml";
 /// The day's own record, beside the day file ([`beside`] names it for a day
 /// kept elsewhere).
 pub const RECORD_FILE: &str = "trading-lock-day.record.toml";
+/// That a lock should be on (`required.rs`), beside the rules ([`beside`] names it
+/// for rules kept elsewhere); no file while none should.
+pub const REQUIRED_FILE: &str = "trading-lock.required.toml";
 /// Present while an agent's loosening waits, naming the date it waits out.
 pub const WAIT_FILE: &str = "trading-lock-wait.toml";
 /// The MetaTrader execution bridge's kill-switch latch, beside the rules
@@ -155,7 +163,18 @@ pub fn read_record(path: &Path) -> Result<Option<KeptDay>, PaperError> {
     }
 }
 
-/// The text of a file of the day; `None` without a file.
+/// The record of the lock that should be on; `None` without a file.
+fn read_required(path: &Path) -> Result<Option<Required>, PaperError> {
+    let Some(text) = read_text(path)? else {
+        return Ok(None);
+    };
+    match toml::from_str::<Required>(&text) {
+        Ok(record) => Ok(Some(record)),
+        Err(error) => Err(PaperError::unreadable(one_line(&error.to_string()))),
+    }
+}
+
+/// The text of a file; `None` without one.
 fn read_text(path: &Path) -> Result<Option<String>, PaperError> {
     use std::io::ErrorKind::{InvalidData, NotFound};
     match std::fs::read_to_string(path) {
@@ -209,7 +228,15 @@ pub struct HostedLock {
     rules: PathBuf,
     day: PathBuf,
     record: PathBuf,
+    required: PathBuf,
+    /// The record of the lock that should be on, as written or tried last.
+    required_tried: RefCell<Option<Required>>,
+    /// Its file does not hold it: the write was refused, or it did not read.
+    required_behind: Cell<bool>,
     wait: PathBuf,
+    /// The text of rules that read again, until a second read finds the same: a
+    /// file being written may read half way.
+    rules_text: RefCell<Option<String>>,
     /// Why the rules file did not read, while it is still there: kept
     /// aside before a save replaces it.
     unreadable: RefCell<Option<String>>,
@@ -233,8 +260,23 @@ impl HostedLock {
         let (kept, record_fault) = or_fault(&record, read_record(&record));
         let wait = day.with_file_name(WAIT_FILE);
         let last_good = beside(&rules, "last-good");
-        let mut unreadable = None;
-        let mut lock = match read_rules(&rules) {
+        let required = beside(&rules, "required");
+        let should = read_required(&required);
+        if let Err(error) = &should {
+            warn_unreadable(&required, &error.to_string());
+        }
+        let ruled = (should.as_ref()).map_or(true, |record| {
+            record.as_ref().is_some_and(|record| record.rules)
+        });
+        let read = match read_rules(&rules) {
+            Ok(None) if ruled => Err(PaperError::unreadable("the file is not there")),
+            Ok(Some((_, text))) if ruled && text.trim().is_empty() => {
+                Err(PaperError::unreadable("the file is empty"))
+            }
+            read => read,
+        };
+        let (mut unreadable, mut waits_for_rules) = (None, false);
+        let mut lock = match read {
             Ok(read) => {
                 let (wanted, text) = read.unzip();
                 if let Some(text) = text
@@ -250,22 +292,39 @@ impl HostedLock {
                 let copy = read_rules(&last_good)
                     .ok()
                     .flatten()
-                    .map(|(rules, _)| rules);
+                    .map(|(rules, _)| rules)
+                    // One with no rule on is older than a record of one that was.
+                    .filter(|copy| copy.any_on() || !ruled);
+                // Without a copy or a record nothing says that no rule was on.
+                let unknown = ruled || matches!(should, Ok(None));
+                waits_for_rules = copy.as_ref().map_or(unknown, LockRules::any_on);
                 lock.unreadable(rules.display().to_string(), reason.to_string(), copy);
                 unreadable = Some(reason.to_string());
                 lock
             }
         };
+        let required_tried = RefCell::new(should.as_ref().ok().cloned().flatten());
+        let required_behind = Cell::new(should.is_err());
+        lock.must = MustAnswer::new(should);
+        lock.must.rules = waits_for_rules;
         lock.files.name(&day, &record);
         lock.start(kept, [day_fault.as_ref(), record_fault.as_ref()]);
-        lock.wait = (lock.kept_day()).is_some_and(|day| waits(&wait, day.session_date()));
+        lock.rule_saved_day();
+        lock.wait = (lock.kept_day()).is_some_and(|day| {
+            let date = day.session_date();
+            waits(&wait, date) || lock.waits_on_record(date)
+        });
         let unreadable = RefCell::new(unreadable);
         Self {
             handle: LockHandle::new(lock),
             rules,
             day,
             record,
+            required,
+            required_tried,
+            required_behind,
             wait,
+            rules_text: RefCell::new(None),
             unreadable,
             kept_aside: Cell::new(false),
             day_to_keep: Cell::new(day_fault.is_some()),
@@ -290,7 +349,9 @@ impl HostedLock {
     fn day_retry(&self) -> Option<DayRetry> {
         let lock = self.handle.0.borrow();
         let (day, record) = (lock.files.awaits_day(), lock.files.awaits_record());
-        (day || record).then(|| DayRetry {
+        let rules = lock.rules_file != LockRulesState::Read;
+        (day || record || rules).then(|| DayRetry {
+            rules: rules.then(|| self.rules.clone()),
             day: day.then(|| self.day.clone()),
             record: record.then(|| self.record.clone()),
             wait: self.wait.clone(),
@@ -299,7 +360,8 @@ impl HostedLock {
     }
 
     /// Take what a [`DayRetry`] found.
-    pub fn join_day(&self, read: DayRead) {
+    pub fn join_day(&self, mut read: DayRead) {
+        self.rules_read(read.rules.take());
         if let Some(day) = &read.day {
             self.day_to_keep.set(day.unread());
         }
@@ -307,6 +369,23 @@ impl HostedLock {
             self.record_to_keep.set(record.unread());
         }
         self.handle.0.borrow_mut().join_day(read);
+    }
+
+    /// The rules read again, unless the trader saved others meanwhile: once two
+    /// reads agree they are in use, as at a start.
+    fn rules_read(&self, read: Option<(LockRules, String)>) {
+        let found = read.filter(|(_, text)| {
+            !text.trim().is_empty() && self.handle.rules_file() != LockRulesState::Read
+        });
+        let (rules, text) = found.unzip();
+        let same = text.is_some() && *self.rules_text.borrow() == text;
+        if let (true, Some(rules), Some(text)) = (same, rules, &text) {
+            let _ = write_text(&beside(&self.rules, "last-good"), text);
+            *self.unreadable.borrow_mut() = None;
+            self.kept_aside.set(false);
+            self.handle.0.borrow_mut().rules_back(rules);
+        }
+        *self.rules_text.borrow_mut() = text;
     }
 
     /// Save what changed since the last save: the day, the rules; with
@@ -319,10 +398,17 @@ impl HostedLock {
     fn save_all(&self, at_exit: bool) {
         self.handle.0.borrow_mut().retry_with_changes();
         let stood_later = self.handle.0.borrow_mut().take_stood_later(at_exit);
+        let changed = {
+            let lock = self.handle.0.borrow();
+            lock.changed || lock.rules_changed
+        };
         if let Some(day) = self.handle.take_changed() {
             // A day not written here is saved once the file's place is free:
             // that counts as a change.
-            let held = self.handle.0.borrow().files.holds_day();
+            let held = {
+                let lock = self.handle.0.borrow();
+                lock.files.holds_day() || lock.day_is_pending()
+            };
             let mut saved = if held { Ok(()) } else { self.replace_day(&day) };
             saved = saved.and(self.replace_record());
             if self.handle.0.borrow().wait {
@@ -335,6 +421,7 @@ impl HostedLock {
         } else if stood_later && let Some(why) = refusal(self.replace_record()) {
             self.handle.0.borrow_mut().not_saved.day = Some(why);
         }
+        self.save_required(changed);
         let Some(rules) = self.handle.take_rules_changed() else {
             return;
         };
@@ -347,6 +434,32 @@ impl HostedLock {
             _ => *broken = None,
         }
         self.handle.0.borrow_mut().not_saved.rules = refused;
+    }
+
+    /// Keep that a lock should be on, or that none should. What the disk refused
+    /// is tried again once something else `changed`.
+    fn save_required(&self, changed: bool) {
+        let Ok(record) = self.handle.0.borrow_mut().required() else {
+            return;
+        };
+        let same = *self.required_tried.borrow() == record;
+        if same && !(changed && self.required_behind.get()) {
+            return;
+        }
+        let saved = match &record {
+            Some(record) => write(&self.required, record).map(drop),
+            None => match std::fs::remove_file(&self.required) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(not_saved(&self.required, &error))
+                }
+                _ => Ok(()),
+            },
+        };
+        *self.required_tried.borrow_mut() = record;
+        self.required_behind.set(saved.is_err());
+        if let Some(why) = refusal(saved) {
+            self.handle.0.borrow_mut().not_saved.day.get_or_insert(why);
+        }
     }
 
     /// Write `day` over the saved one, an earlier date's that never read
@@ -405,7 +518,8 @@ impl HostedLock {
     /// took down becomes warn mode, saved at once so it is never read again.
     /// A rules file already written wins, whatever its mode says.
     pub fn adopt_retired_risk_lock(&self, refused: Option<bool>) {
-        if refused != Some(false) || self.rules.exists() {
+        let read = self.handle.rules_file() == LockRulesState::Read;
+        if refused != Some(false) || self.rules.exists() || !read {
             return;
         }
         let mut rules = self.handle.report().wanted().clone();

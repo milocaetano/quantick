@@ -39,12 +39,12 @@ impl Hidden {
     }
 }
 
-fn read_again(hosted: &store::HostedLock) {
+pub(super) fn read_again(hosted: &store::HostedLock) {
     let retry = hosted.day_to_read().expect("due");
     hosted.join_day(retry.read());
 }
 
-fn lose(lock: &LockHandle, opened: i64, points: i64) {
+pub(super) fn lose(lock: &LockHandle, opened: i64, points: i64) {
     lock.record_close(Route::Sim, &closed(at(opened), 1, -points));
 }
 
@@ -78,7 +78,7 @@ fn a_day_that_reads_late_counts_what_happened_since_as_if_it_had_read_at_the_sta
         let path = hidden.home.day.display().to_string();
         assert!(unread.starts_with(&path), "{row}: {unread}");
         assert!(late.handle.files_fault(), "{row}");
-        assert!(!refused(&late.handle), "{row}: no order waits on it");
+        assert!(refused(&late.handle), "{row}: entries wait for it");
 
         let read = store::HostedLock::open(hidden.home.rules.clone(), hidden.aside.clone());
         read.handle.tell(at(10), today(), ClockTime::hm(9, 10));
@@ -135,7 +135,7 @@ fn every_lock_of_either_day_stands_after_they_are_joined() {
             let hidden = Hidden::new("trading-lock-day-locks", &rules, before);
             let hosted = hidden.open();
             since(&hosted.handle);
-            assert_eq!(refused(&hosted.handle), when == "since", "{row} {when}");
+            assert!(refused(&hosted.handle), "{row} {when}: it waits");
             // A win since the start buys no lock back.
             (hosted.handle).record_close(Route::Sim, &closed(at(20), 1, 5000));
             hidden.back();
@@ -338,7 +338,8 @@ fn a_damaged_day_is_kept_aside_before_today_is_saved_and_still_said() {
     std::fs::remove_dir_all(staged).expect("writes go again");
     hosted.save_at_exit();
     assert_eq!(std::fs::read_to_string(aside).expect("kept"), DAMAGED);
-    assert_eq!(home.open().handle.report().day_unread, None);
+    let said = home.open().handle.report().day_unread;
+    assert!(said.is_some(), "the day stays one not known");
 }
 
 #[test]

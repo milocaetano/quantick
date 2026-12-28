@@ -11,6 +11,7 @@ use super::Desk;
 use super::ticket::{ENTRY_FACE_MAX_CHARS, entry_face, entry_label};
 use crate::PaperAccount;
 use crate::account::REVERSE_WAITS;
+use crate::order_gate::NO_ANSWER;
 use crate::trading_lock::{Answer, Reason};
 
 // The toolbar paints these widths; they live beside the faces that fit them.
@@ -161,7 +162,11 @@ fn opening_block(
     } else if !account.ready() {
         Some(NO_MARKET_YET.to_owned())
     } else if let Answer::Refuse(refusal) = standing {
-        Some(format!("locked by your {}", rule_sentence(refusal)))
+        Some(if refusal.rule == NO_ANSWER {
+            refusal.sentence.clone()
+        } else {
+            format!("locked by your {}", rule_sentence(refusal))
+        })
     } else if account.halted() {
         Some(KILL_SWITCH_ON.to_owned())
     } else if locked {

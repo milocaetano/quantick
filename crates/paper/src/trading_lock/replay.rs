@@ -6,7 +6,9 @@
 //! has no file. Its account tells it the market time of the recording
 //! (`account/replay_lock.rs`), so its pauses, its cutoff and its session date
 //! are the recording's; and it keeps the simulator's day only, as a broker's
-//! orders and closes are the host's lock's also on such a chart.
+//! orders and closes are the host's lock's also on such a chart. While nobody can
+//! read the host's rules no entry goes here either (`required.rs`); what is not
+//! known of its day alone stops nothing, as this day never uses it.
 
 use super::{LockHandle, LockRules, RouteAsset, TradingLock};
 
@@ -47,6 +49,8 @@ impl TradingLock {
         }
         if self.rules_file != host.rules_file {
             self.rules_file.clone_from(&host.rules_file);
+            self.last_good.clone_from(&host.last_good);
         }
+        self.follow_required(host);
     }
 }

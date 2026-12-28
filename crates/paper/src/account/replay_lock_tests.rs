@@ -9,7 +9,7 @@ use super::super::lock_tests::env;
 use super::*;
 use crate::route::Actor;
 use crate::scratch::ScratchDir;
-use crate::trading_lock::{LockReport, LockRules, TradingLock};
+use crate::trading_lock::{LockReport, LockRules, TradingLock, store};
 
 const MINUTE: i64 = 60_000;
 /// 09:00 at -03:00 on 2025-12-03.
@@ -358,4 +358,90 @@ fn a_question_carries_the_recordings_time_and_closes() {
     let closes = asked.closes.expect("whole");
     let stood: Vec<_> = (closes.iter()).map(|one| (one.at_ms, one.points)).collect();
     assert_eq!(stood, [(OPEN + 2_000, Decimal::from(-10))]);
+}
+
+/// The live lock's files as another run left them, then `harm`ed.
+fn opened(dir: &ScratchDir, harm: impl Fn(&std::path::Path)) -> store::HostedLock {
+    let files = || {
+        let rules = dir.path().join(store::RULES_FILE);
+        store::HostedLock::open(rules, dir.path().join(store::DAY_FILE))
+    };
+    store::save_rules(&dir.path().join(store::RULES_FILE), &pausing()).expect("saved");
+    let before = files();
+    tell(&before.handle, LIVE);
+    before.save();
+    harm(dir.path());
+    let hosted = files();
+    tell(&hosted.handle, LIVE + MINUTE);
+    if hosted.day_to_read().is_some() {
+        tell(&hosted.handle, LIVE + 2 * MINUTE);
+        hosted.join_day(hosted.day_to_read().expect("due").read());
+    }
+    hosted
+}
+
+/// A recording goes by the live rules: while nobody can read them, no entry goes
+/// there either, before its first print included. The live day is no part of it.
+#[test]
+fn a_recording_waits_for_the_live_rules_and_never_for_the_live_day() {
+    let damage = |dir: &std::path::Path, names: &[&str]| {
+        for name in names {
+            std::fs::write(dir.join(name), "day = \"half").expect("damaged");
+        }
+    };
+    let another = "version = 1\nlock = \"another\"\nrules = false\n";
+    type Harm<'a> = &'a dyn Fn(&std::path::Path);
+    let rows: [(&str, Harm<'_>, bool, bool); 5] = [
+        ("nothing", &|_| {}, true, true),
+        (
+            "rules",
+            &|dir| damage(dir, &[store::RULES_FILE]),
+            false,
+            false,
+        ),
+        (
+            "rules and copy",
+            &|dir| damage(dir, &[store::RULES_FILE, store::LAST_GOOD_FILE]),
+            false,
+            false,
+        ),
+        (
+            "day files",
+            &|dir| damage(dir, &[store::DAY_FILE, store::RECORD_FILE]),
+            false,
+            true,
+        ),
+        (
+            "a lock not in this build",
+            &|dir| std::fs::write(dir.join(store::REQUIRED_FILE), another).expect("written"),
+            false,
+            false,
+        ),
+    ];
+    for (row, harm, live, recording) in rows {
+        for played in [false, true] {
+            let dir = ScratchDir::new("replay-required");
+            let hosted = opened(&dir, harm);
+            let mut on_live = chart(&dir, &hosted.handle, SessionSource::Live);
+            on_live.on_trade(&print(LIVE, 1000));
+            assert_eq!(buy(&mut on_live), live, "{row}: live");
+            let mut account = chart(&dir, &hosted.handle, SessionSource::Replay);
+            if played {
+                account.on_trade(&print(OPEN, 1000));
+            } else {
+                account.seed(&print(LIVE, 1000));
+            }
+            assert_eq!(buy(&mut account), recording, "{row} {played}");
+            let report = account.trading_lock().expect("one is set").report();
+            assert!(report.replay, "{row}");
+            assert_eq!(report.routes[0].locked, !recording, "{row} {played}");
+
+            // The trader's rules bring it back, on the recording's own day.
+            (hosted.handle).set_rules(pausing()).expect("valid");
+            account.set_trading_lock(hosted.handle.clone());
+            assert!(buy(&mut account), "{row} {played}: saved again");
+            let rules = account.trading_lock().expect("one").report().rules;
+            assert_eq!(rules, pausing(), "{row} {played}");
+        }
+    }
 }

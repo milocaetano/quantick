@@ -194,6 +194,8 @@ fn a_lock_that_refused_still_refuses_under_rules_that_only_warn() {
     hosted.handle.set_rules(warns).expect("for tomorrow");
     hosted.save();
     std::fs::remove_file(&home.day).expect("saved");
+    // It keeps today's rules too.
+    std::fs::remove_file(home.day.with_file_name(store::REQUIRED_FILE)).expect("saved");
     let hosted = home.open();
     hosted.handle.tell(at(1), today(), ClockTime::hm(9, 1));
     assert!(shut(&hosted.handle, REAL));

@@ -8,7 +8,7 @@
 //!   answer, so a gate never waits: one that depends on something slower gives up
 //!   in time and answers [`Failure::Late`].
 //! - Only an order that opens or grows a position, and a stop moved away or taken
-//!   off, is asked about. Closing, reducing, cancelling, tightening a stop,
+//!   off, is asked about; what stands is asked at any time, to be shown. Closing, reducing, cancelling, tightening a stop,
 //!   flattening and the kill switch are quantick's own and never are.
 //! - A failure is never a yes. What becomes of the order is quantick's to say.
 //!
