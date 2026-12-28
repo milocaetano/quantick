@@ -64,6 +64,8 @@ use crate::workspace_owners::WorkspaceOwners;
 mod cutoff_script_tests;
 #[path = "workspace_runtime_tests/ended_feed_tests.rs"]
 mod ended_feed_tests;
+#[path = "workspace_runtime_tests/input_probe_tests.rs"]
+mod input_probe_tests;
 #[path = "workspace_runtime_tests/lock_calls_tests.rs"]
 mod lock_calls_tests;
 #[path = "workspace_runtime_tests/lock_count_tests.rs"]
