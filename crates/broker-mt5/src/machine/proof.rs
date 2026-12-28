@@ -5,6 +5,11 @@
 
 use rust_decimal::Decimal;
 
+/// How many lists in a row, with no deal between them, make a position the
+/// trader accepted the one to go on from: a deal may come some states late, and
+/// would count twice after an earlier start.
+const SETTLED: u8 = 5;
+
 /// The own net position by its deals alone, bought positive.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Proof {
@@ -17,6 +22,10 @@ pub(super) struct Proof {
     /// The ticket of that position: as listed, or the order that opened or
     /// turned it since.
     ticket: Option<u64>,
+    /// The trader accepted a position these deals do not lead to.
+    accepted: bool,
+    /// How many lists in a row agreed with the book, since the last deal.
+    steady: u8,
 }
 
 impl Proof {
@@ -34,7 +43,17 @@ impl Proof {
 
     /// Go on from `net`, which was listed.
     pub(super) fn start(&mut self, net: Decimal) {
-        (self.passed, self.unexplained) = (vec![net], None);
+        *self = Self {
+            passed: vec![net],
+            ticket: self.ticket,
+            ..Self::default()
+        };
+    }
+
+    /// The trader accepts the position listed in place of what the book has. Its
+    /// deals may be on their way, or read already with the list behind them.
+    pub(super) fn accept(&mut self) {
+        (self.accepted, self.steady) = (true, 0);
     }
 
     /// The next deal opens a position: nothing was open before it. A position
@@ -53,6 +72,7 @@ impl Proof {
     }
 
     pub(super) fn deal(&mut self, signed: Decimal, order: u64) {
+        self.steady = 0;
         let Some(last) = self.passed.last() else {
             return;
         };
@@ -69,8 +89,17 @@ impl Proof {
     /// the deals read with it, so any net they passed explains it.
     pub(super) fn listed(&mut self, shown: Decimal, booked: Decimal) {
         let open = !shown.is_zero();
+        let agrees = open && shown == booked;
+        if open {
+            self.steady = if agrees {
+                self.steady.saturating_add(1)
+            } else {
+                0
+            };
+        }
+        let news = !self.accepted && !self.passed.contains(&shown);
         // A list of nothing never overrules what the deals leave open.
-        if (open && shown == booked) || self.holds(shown) {
+        if self.holds(shown) || (agrees && (news || self.steady >= SETTLED)) {
             self.start(shown);
         } else if open {
             self.unexplained = Some(shown).filter(|shown| !self.passed.contains(shown));

@@ -16,7 +16,7 @@ use Step::{Accept, Deal, List, Open};
 
 #[test]
 fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
-    let cases: [(&str, i64, &[Step], bool); 23] = [
+    let cases: [(&str, i64, &[Step], bool); 29] = [
         ("wrong once", 2, &[List(0)], false),
         ("wrong for long", 2, &[List(0), List(0), List(0)], false),
         (
@@ -100,6 +100,52 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
             true,
         ),
         (
+            "closed, and an older list accepted",
+            2,
+            &[Deal(-2), List(2), Accept, List(2), List(0)],
+            true,
+        ),
+        (
+            "a part accepted, then its deal",
+            2,
+            &[List(1), Accept, List(1), Deal(-1), List(0)],
+            false,
+        ),
+        (
+            "a part accepted for long, then the rest closed",
+            2,
+            &[
+                List(1),
+                Accept,
+                List(1),
+                List(1),
+                List(1),
+                List(1),
+                List(1),
+                Deal(-1),
+                List(0),
+            ],
+            true,
+        ),
+        (
+            "added to, an older list accepted, then taken off",
+            2,
+            &[Deal(2), List(2), Accept, List(2), Deal(-2), List(0)],
+            false,
+        ),
+        (
+            "closed, an older list accepted, then another one opened",
+            -2,
+            &[Deal(2), List(-2), Accept, List(-2), Deal(2), List(0)],
+            false,
+        ),
+        (
+            "gone and accepted, added to, and an older list",
+            2,
+            &[List(0), Accept, Deal(2), List(2), Deal(-2), List(0)],
+            false,
+        ),
+        (
             "opened since a flat start, and closed",
             0,
             &[Deal(1), List(1), Deal(-1), List(0)],
@@ -124,7 +170,12 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
                     shown = Decimal::from(net);
                     proof.listed(shown, booked);
                 }
-                Accept => booked = shown,
+                Accept => {
+                    booked = shown;
+                    if !shown.is_zero() {
+                        proof.accept();
+                    }
+                }
             }
         }
         assert_eq!(proof.holds(shown), gone, "{name}");
