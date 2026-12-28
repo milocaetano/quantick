@@ -7,8 +7,10 @@
 //!   as an asset's own. Nothing changes before Apply.
 //! - Another writer may change the lock while the form is open: [`refresh`]
 //!   shows the new values and keeps the draft as far as the inputs still take it.
+//! - A form holding edits gives way to no other lock's: [`open_over`].
 //!
 //! [`refresh`]: LockInputsForm::refresh
+//! [`open_over`]: LockInputsForm::open_over
 
 use std::collections::BTreeMap;
 
@@ -27,6 +29,8 @@ pub const GEAR_HOVER: &str = "set this lock's inputs";
 /// The common values, in the choice of assets.
 pub const EVERY_ASSET: &str = "Every asset";
 pub const ASSET_LOCKED: &str = "apply or reset the edits first";
+/// Said by a form with edits when another lock's is asked for.
+const EDITS_HELD: &str = "Edits not applied. Apply them or close this form to open another lock's.";
 pub const RESET: &str = "Reset";
 pub const RESET_HOVER: &str = "each value back to the script's own";
 pub const RESET_ASSET_HOVER: &str = "this asset goes by the common values again";
@@ -99,6 +103,24 @@ impl LockInputsForm {
         };
         form.read(locks, lock);
         Some(form)
+    }
+
+    /// Open `script`'s form where `open` stands; whether it did. One already on
+    /// that lock stays as it is, and one holding edits stays and says so, as the
+    /// script editor opens nothing over unsaved text.
+    pub fn open_over(open: &mut Option<Self>, locks: &WatchedLocks, script: &str) -> bool {
+        if (open.as_ref()).is_some_and(|open| open.script == script) {
+            return false;
+        }
+        let Some(form) = Self::open(locks, script) else {
+            return false;
+        };
+        if let Some(held) = open.as_mut().filter(|held| held.dirty()) {
+            held.error = Some(EDITS_HELD.to_owned());
+            return false;
+        }
+        *open = Some(form);
+        true
     }
 
     /// Show the lock as it is now; `false` when there is none to show.

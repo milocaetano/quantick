@@ -133,14 +133,8 @@ where
             }
             WindowAct::OpenIndicatorSettings(slot) => return self.open_indicator_settings(slot),
             WindowAct::OpenLockInputs(script) => {
-                let form = LockInputsForm::open(&self.runtime.watched_locks, &script);
-                let open = &mut self.runtime.lock_inputs;
-                // One open on it already keeps what the trader typed.
-                let same = (open.as_ref()).is_some_and(|open| open.script() == script);
-                if same || form.is_none() {
-                    return false;
-                }
-                *open = form;
+                let locks = &self.runtime.watched_locks;
+                return LockInputsForm::open_over(&mut self.runtime.lock_inputs, locks, &script);
             }
         }
         true
