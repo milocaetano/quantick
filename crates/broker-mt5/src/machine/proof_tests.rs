@@ -16,7 +16,7 @@ use Step::{Accept, Deal, List, Open};
 
 #[test]
 fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
-    let cases: [(&str, i64, &[Step], bool); 35] = [
+    let cases: [(&str, i64, &[Step], bool); 37] = [
         ("wrong once", 2, &[List(0)], false),
         ("wrong for long", 2, &[List(0), List(0), List(0)], false),
         (
