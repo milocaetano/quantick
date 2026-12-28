@@ -172,6 +172,7 @@ class WorkflowPolicy(unittest.TestCase):
                      "crates=$(cargo run -q -p quantick-guards -- --wasm-crates)\n"
                      "          cargo check --target wasm32-unknown-unknown $crates\n",
                      "cargo test --target wasm32-wasip1 -p quantick-engine --test '*'\n",
+                     "        run: cargo test -p quantick-trading-lock\n",
                      "        run: cargo check --manifest-path fuzz/Cargo.toml --target-dir target/fuzz\n",
                      "        run: python3 tools/ci/run_job_tests.py\n"):
             with self.subTest(step=step):

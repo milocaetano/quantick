@@ -3906,6 +3906,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-trading-lock"
+version = "0.1.0"
+dependencies = [
+ "quantick-plugin-api",
+]
+
+[[package]]
 name = "quantick-ui-egui"
 version = "0.1.0"
 dependencies = [
@@ -3986,6 +3993,7 @@ dependencies = [
  "quantick-strategy",
  "quantick-test-support",
  "quantick-trading",
+ "quantick-trading-lock",
  "quantick-workspace",
  "rust_decimal",
  "serde",

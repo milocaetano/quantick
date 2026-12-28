@@ -7,12 +7,14 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    ClockTime, Flattened, LockHandle, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved,
-    ROUTES, RouteAsset, RouteDay, Today, budget, fmt,
+    ClockTime, Flattened, LockHandle, LockMode, LockRefusal, LockRule, LockRules, LockRulesState,
+    NotSaved, ROUTES, RouteAsset, RouteDay, Today, budget, fmt,
 };
 
 use crate::kept_day::DayClose;
 use crate::order_gate::NoAnswer;
+use crate::plugin_api::top_bar::{Day, RouteToday};
+use quantick_engine::display::display_decimal;
 
 // Its docs are published in `trade.lock.set`'s descriptor, which is near its
 // size limit.
@@ -125,6 +127,55 @@ impl LockReport {
     #[must_use]
     pub fn wanted(&self) -> &LockRules {
         self.next_rules.as_ref().unwrap_or(&self.rules)
+    }
+
+    /// What a lamp is told of the day on `route` (`sim`, `demo`, `real`) and
+    /// `asset` (empty for the route's own row); `None` while every rule is off,
+    /// today and for the next session, and nothing locks it.
+    #[must_use]
+    pub fn day_on(&self, route: &str, asset: &str) -> Option<Day> {
+        let view = (self.routes.iter()).find(|view| {
+            view.route == route && view.asset.as_deref().unwrap_or_default() == asset
+        })?;
+        let on = self.rules.any_on() || self.wanted().any_on();
+        if !on && !view.locked && !view.manual {
+            return None;
+        }
+        let rules = self.rules.for_asset(asset);
+        let (loss, stop, pause) = (&rules.daily_loss, &rules.stop, &rules.pause);
+        Some(Day {
+            replay: self.replay,
+            edited: self.next_rules.is_some(),
+            edits_today: self.edit_takes_effect == EditTakesEffect::Today,
+            warns: rules.mode == LockMode::Warn,
+            loss_limit: (loss.enabled).then(|| display_decimal(loss.limit_points)),
+            loss_basis: loss.basis.words(),
+            stop_limit: (stop.enabled).then(|| display_decimal(stop.max_points_per_contract)),
+            pause: (pause.enabled).then_some((pause.after_losses, pause.minutes)),
+            here: view.told(),
+            routes: self.routes.iter().map(RouteLockView::told).collect(),
+        })
+    }
+}
+
+impl RouteLockView {
+    fn told(&self) -> RouteToday {
+        let route = self.route.to_uppercase();
+        RouteToday {
+            place: match &self.asset {
+                Some(asset) => format!("{route} {asset}"),
+                None => route,
+            },
+            result: self.result_points.clone(),
+            loss: self.loss_points.clone(),
+            loss_left: self.budget_left_points.clone(),
+            size_allowed: self.size_allowed_now.clone(),
+            losing_streak: self.losing_streak,
+            pause_left_ms: self.pause_left_ms,
+            locked: self.locked,
+            rule: self.rule.map(LockRule::id),
+            why: self.why.clone(),
+        }
     }
 }
 

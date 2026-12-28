@@ -42,6 +42,7 @@ fn each_capsule_button_names_its_workspace_command_and_no_other_action_does() {
 fn each_trade_and_window_button_names_its_command_or_call_and_no_other_action_does() {
     use ToolbarAction as A;
     use serde_json::json;
+    let [rules, lock_now] = day_card_acts();
     let call = |id: &'static str, input| Some((id, input));
     let market = |side| {
         call(
@@ -54,14 +55,14 @@ fn each_trade_and_window_button_names_its_command_or_call_and_no_other_action_do
         (A::PaperSell, market("sell")),
         (A::PaperClose, call("trade.position.close", json!({}))),
         (A::PaperReverse, call("trade.position.reverse", json!({}))),
-        (A::LockNow, call("trade.lock.lock_now", json!({}))),
+        (A::LampAct(lock_now), call("trade.lock.lock_now", json!({}))),
         (A::ToggleDock, call("dock.toggle", json!({}))),
         (
             A::OpenIndicatorSettings(7),
             call("indicator.settings.open", json!({ "slot": "7" })),
         ),
         (
-            A::OpenDiscipline,
+            A::LampAct(rules),
             call("window.open", json!({ "id": "discipline" })),
         ),
         // Opens the Trading tab and presses the route list: its own arm.
@@ -77,13 +78,27 @@ fn each_trade_and_window_button_names_its_command_or_call_and_no_other_action_do
         let named = action.invoke().map(|call| (call.id, call.input));
         assert_eq!(named, call, "{action:?} call");
     }
+    let lock = quantick_control_handlers::trade_lock::lock_now();
+    assert_eq!(A::LampAct(lock_now).invoke(), Some(lock));
+}
+
+/// The trading lock's day card's buttons: its window, and Lock now.
+fn day_card_acts() -> [Act; 2] {
+    use quantick_paper::trading_lock::{LockMode, Preset};
+    let rules = Preset::Standard.rules(LockMode::Refuse);
+    let report = crate::discipline::tests::lock(&rules, "").report();
+    let lamp = crate::lamps::lamps_tests::lamp_of(&report, "").expect("rules on");
+    let acts = lamp.card.expect("a card").acts;
+    acts.try_into().expect("two buttons")
 }
 
 #[test]
 fn a_refused_lock_or_older_candles_press_is_toasted_and_a_trade_is_the_desks() {
     use ToolbarAction as A;
+    let [rules, lock_now] = day_card_acts();
     for (action, toasts) in [
-        (A::LockNow, true),
+        (A::LampAct(lock_now), true),
+        (A::LampAct(rules), false),
         (A::LoadOlderCandles, true),
         (A::PaperBuy, false),
         (A::ToggleDock, false),

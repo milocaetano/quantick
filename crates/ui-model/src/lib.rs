@@ -21,6 +21,7 @@ pub mod indicator_layout;
 pub mod indicator_manager;
 pub mod input_orders;
 pub mod key_presses;
+pub mod lamps;
 pub mod late_effects;
 #[cfg(any(feature = "harness", test))]
 pub mod launch_scenario;

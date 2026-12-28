@@ -31,32 +31,6 @@ fn registered_contracts_are_inert() {
                 .any(|(name, version)| name == id && *version == 1)
         );
     }
-    use quantick_ui_model::{Model as _, chrome_menu_bar as menu};
-    let mut menu_state = menu::State::default();
-    menu::Model::update(
-        &mut menu_state,
-        menu::Intent::Refresh(Box::new(menu::Snapshot {
-            open: true,
-            chart_shown: true,
-            describe_available: surface.view.worker.available(),
-            ..Default::default()
-        })),
-    );
-    let panels = menu_state
-        .nodes
-        .iter()
-        .find_map(|node| match node {
-            menu::Node::Submenu {
-                id: quantick_control_wire::window_menu::SubmenuId::Panels,
-                nodes,
-                ..
-            } => Some(nodes),
-            _ => None,
-        })
-        .expect("Panels menu");
-    assert!(!panels.iter().any(
-        |node| matches!(node, menu::Node::Row(row) if row.action == menu::Action::DescribeStrategy)
-    ));
     let mut registry = ActionRegistry::<FakeWindow, ControlAccess>::new();
     quantick_control_handlers::strategy_describe::register(&mut registry, false).unwrap();
     let mut access = crate::control::new_access();

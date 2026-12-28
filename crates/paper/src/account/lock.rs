@@ -93,6 +93,8 @@ pub(super) struct Admit {
     pub quantity: Decimal,
     /// A trim to say, or a warn-mode breach.
     pub(super) note: Option<Reason>,
+    /// `note` holds a warning, and not only a trim.
+    pub(super) warns: bool,
     /// The contracts trimmed off the order.
     pub(super) cut: Decimal,
     /// What a script lock would be asked, while the account records it.
@@ -106,6 +108,7 @@ impl Admit {
         Self {
             quantity,
             note: None,
+            warns: false,
             cut: Decimal::ZERO,
             question: None,
             order: None,
@@ -824,7 +827,14 @@ impl PaperAccount {
                 // Rejected, nothing went: its reason is the toast.
                 let rejected = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
                 if !events.iter().any(rejected) {
-                    self.say_on_strip(note, if trimmed { Level::Info } else { Level::Warn });
+                    self.say_on_strip(
+                        note,
+                        if admit.warns {
+                            Level::Warn
+                        } else {
+                            Level::Info
+                        },
+                    );
                 }
                 return;
             }
@@ -898,6 +908,7 @@ fn gate(quantity: Decimal, verdict: Answer) -> LockGate {
         }),
         Answer::Warn(warning) => Ok(Admit {
             note: Some(warning),
+            warns: true,
             ..Admit::whole(quantity)
         }),
         Answer::Refuse(refusal) => Err(refusal),
