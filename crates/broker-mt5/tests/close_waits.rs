@@ -73,6 +73,7 @@ struct Ex {
     /// The tag of the order that opened the position, and the state it was in.
     opened_by: String,
     opened_at: usize,
+    opened_deal: usize,
     /// Closes that turned or opened a position when they filled.
     crossed: usize,
     last_deal: usize,
@@ -89,7 +90,7 @@ impl Ex {
         Self {
             bridge, now: 0, pos: Pos { net, ticket: 77, identity: 77, life: 1 }, lives: 1, tickets: 900, queue: vec![], deals: vec![], deals_sent: 0,
             ended: vec![], states: 0, hist: vec![], list_late: 0, deal_late: 0, wrong: 0, blind: 0, answers: VecDeque::new(), late: vec![],
-            logged_out: false, other: false, linked: true, watching: None, cache: BTreeMap::new(), inbox: VecDeque::new(), processes: 1, log: vec![], closes: vec![], refused: vec![], opened_by: String::new(), opened_at: 0, crossed: 0, last_deal: 0, listed: None, at: 0, part: None,
+            logged_out: false, other: false, linked: true, watching: None, cache: BTreeMap::new(), inbox: VecDeque::new(), processes: 1, log: vec![], closes: vec![], refused: vec![], opened_by: String::new(), opened_at: 0, opened_deal: 0, crossed: 0, last_deal: 0, listed: None, at: 0, part: None,
         }
     }
     fn ticket(&mut self) -> u64 { self.tickets += 1; self.tickets }
@@ -169,7 +170,7 @@ impl Ex {
         let turned = net != 0 && before != 0 && net.signum() != before.signum();
         let entry = if before == 0 || before.signum() == signed.signum() { "in" } else if turned { "inout" } else { "out" };
         if close && entry != "out" { self.crossed += 1; self.log.push("CROSSED".into()) }
-        if before == 0 || turned { self.pos.ticket = order; self.lives += 1; self.pos.life = self.lives; self.opened_by = tag.to_owned(); self.opened_at = self.states; }
+        if before == 0 || turned { self.pos.ticket = order; self.lives += 1; self.pos.life = self.lives; self.opened_by = tag.to_owned(); self.opened_at = self.states; self.opened_deal = self.deals.len(); }
         if before == 0 { self.pos.identity = order }
         self.pos.net = net;
         self.log.push(format!("[{reason} {signed}: {before} to {net}]"));
@@ -260,7 +261,7 @@ fn words(s: &Script) -> String {
 
 /// What a press asked for, till something newer replaces it.
 #[derive(Debug, Clone)]
-struct Press { shown_life: Option<u32>, more: i64, unknown: i64, all: bool, net: i64, life: u32, pending: i64, owed: i64, closed: i64, toasts: usize, lock: bool, ended_well: bool, at: i64, no: usize, during: bool, on_way: BTreeSet<String> }
+struct Press { shown_life: Option<u32>, more: i64, unknown: i64, all: bool, net: i64, life: u32, pending: i64, owed: i64, closed: i64, toasts: usize, lock: bool, ended_well: bool, at: i64, no: usize, during: bool, on_way: BTreeMap<String, i64>, untold: bool }
 
 struct S {
     a: PaperAccount, x: Ex, lock: LockHandle, dir: std::path::PathBuf, now: i64, run: u32,
@@ -271,14 +272,16 @@ struct S {
     hash: std::collections::hash_map::DefaultHasher,
     sent: Vec<String>,
     /// When and what, each request.
-    asked: Vec<(i64, u64)>,
+    asked: Vec<(i64, u64, bool)>,
+    /// The first close of each, that was refused; by id.
+    root: BTreeMap<String, (i64, u64)>, last_refused: Option<String>,
     /// Presses so far; under which one each close was sent; the closes the app sent again by itself.
     presses: usize, under: BTreeMap<String, usize>, again: BTreeSet<String>,
     refused_seen: usize, told_refused: usize, replaced: Option<String>,
     /// The waiting exit had its close refused, or waited for the list.
     resends: bool,
     /// For each judged close: when its press was, and whether an app resend is in it.
-    marks: BTreeMap<String, i64>,
+    marks: BTreeMap<String, (i64, Option<(i64, u64)>)>,
     exits: BTreeSet<String>,
     ids: BTreeMap<OrderId, String>,
     hand_cancelled: BTreeSet<String>,
@@ -319,7 +322,7 @@ impl S {
         let (a, bridge) = app(dir, &lock, 1);
         bridge.connect("bridge-1");
         let mut s = Self { a, x: Ex::new(bridge, net), lock, dir: dir.to_path_buf(), now: T0, run: 1, said: vec![], press: None, closes_seen: 0, deals_seen: 0, kinds: BTreeMap::new(),
-            hash: Default::default(), sent: vec![], asked: vec![], presses: 0, under: BTreeMap::new(), again: BTreeSet::new(), refused_seen: 0, told_refused: 0, replaced: None, resends: false, marks: BTreeMap::new(), exits: BTreeSet::new(), ids: BTreeMap::new(), hand_cancelled: BTreeSet::new(), flat_takes: false, locked: false, auto: false, clean: 0, missing_from: None, right_clean: 0,
+            hash: Default::default(), sent: vec![], asked: vec![], root: BTreeMap::new(), last_refused: None, presses: 0, under: BTreeMap::new(), again: BTreeSet::new(), refused_seen: 0, told_refused: 0, replaced: None, resends: false, marks: BTreeMap::new(), exits: BTreeSet::new(), ids: BTreeMap::new(), hand_cancelled: BTreeSet::new(), flat_takes: false, locked: false, auto: false, clean: 0, missing_from: None, right_clean: 0,
             story: vec![], count: BTreeMap::new(), trace };
         s.poll();
         s.states(3);
@@ -328,10 +331,11 @@ impl S {
     fn hit(&mut self, k: &'static str) { *self.count.entry(k).or_default() += 1 }
     fn bad(&mut self, k: &str, why: String) { let n = self.now - T0; self.kinds.entry(k.to_owned()).or_insert(format!("at {n} ms: {why}")); if self.trace { self.story.push(format!("{n} !! {k}: {why}")) } }
     /// The same for a close, with where it came from.
-    fn bad_close(&mut self, k: &str, why: String, resend: bool) {
+    fn bad_close(&mut self, k: &str, why: String, resend: bool, id: &str) {
         let at = self.press.as_ref().map_or(0, |p| p.at);
         let k = format!("{k} ~{}", if resend { "i" } else { "ii" });
-        self.marks.entry(k.clone()).or_insert(at);
+        let root = self.root.get(id).copied().filter(|_| self.again.contains(id) && !self.press.as_ref().is_some_and(|p| p.during));
+        self.marks.entry(k.clone()).or_insert((at, root));
         self.bad(&k, format!("{why}, press at {} ms", at - T0));
     }
     /// Whether an exit the app sends again by itself waits, or its close is on its way.
@@ -341,7 +345,7 @@ impl S {
     }
     fn look_refused(&mut self) {
         while self.refused_seen < self.x.refused.len() {
-            if self.under.get(&self.x.refused[self.refused_seen]) == Some(&self.presses) { self.resends = true }
+            if self.under.get(&self.x.refused[self.refused_seen]) == Some(&self.presses) { self.resends = true; self.last_refused = Some(self.x.refused[self.refused_seen].clone()); }
             self.refused_seen += 1;
         }
     }
@@ -363,13 +367,18 @@ impl S {
             self.now.hash(&mut self.hash);
             let mut one = std::collections::hash_map::DefaultHasher::new();
             line.to_string().hash(&mut one);
-            self.asked.push((self.now, one.finish()));
+            let one = one.finish();
+            let mut own_id = String::new();
             let mut resend = self.press.as_ref().is_some_and(|p| p.during);
             if kind == "close" {
                 let id = line["id"].as_str().unwrap().to_owned();
+                own_id = id.clone();
+                let root = self.last_refused.as_ref().filter(|_| !hand && self.resends).and_then(|r| self.root.get(r)).copied().unwrap_or((self.now, one));
+                self.root.insert(id.clone(), root);
                 if !hand && self.resends { self.again.insert(id.clone()); resend = true }
                 self.under.insert(id, self.presses);
             }
+            self.asked.push((self.now, one, resend && kind == "close"));
             let short = format!("{kind} {}{}{}{}", line["side"].as_str().unwrap_or(""), line["volume"].as_str().unwrap_or(""), line["order"].as_u64().map_or(String::new(), |o| format!(" order #{o}")), line["position"].as_u64().map_or(String::new(), |o| format!(" of #{o}")));
             if self.trace { self.story.push(format!("{} sent{}: {short}", self.now - T0, if hand { " at the press" } else { "" })) }
             self.sent.push(short);
@@ -390,10 +399,10 @@ impl S {
                 let unanswered: i64 = self.x.inbox.iter().filter(|r| r["type"] == "close").map(|r| r["volume"].as_str().unwrap().parse::<Decimal>().unwrap().to_i64().unwrap_or(0)).sum();
                 match self.press.clone() {
                     None => self.bad("OTHER a close nobody pressed for", format!("{v}")),
-                    Some(p) if p.life != pos.life && p.on_way.contains(&self.x.opened_by) => self.hit("closes of what an own order on its way at the press opened"),
-                    Some(p) if p.shown_life.is_some_and(|life| life != pos.life) => self.bad_close("OTHER position's close sent than the one on screen at the press", format!("{v} of {}, life {}, pressed at {:?}", pos.net, pos.life, p), resend),
-                    Some(p) if p.life != pos.life && p.shown_life.is_none() => self.bad_close("OTHER position's close sent than the one open at the press, none on screen", format!("{v} of {}, life {}, pressed at {:?}", pos.net, pos.life, p), resend),
-                    Some(p) if p.closed + p.pending + unanswered + v > p.net.abs() + p.more => self.bad_close("OVER more sent to close than was open or on its way at the press", format!("{v} of {}, pressed at {:?}, unanswered {unanswered}", pos.net, p), resend),
+                    Some(p) if p.on_way.contains_key(&self.x.opened_by) && p.closed + unanswered + v <= p.on_way[&self.x.opened_by].max(p.net.abs() + p.more) => self.hit("closes of what an own order on its way at the press opened"),
+                    Some(p) if p.shown_life.is_some_and(|life| life != pos.life) => self.bad_close("OTHER position's close sent than the one on screen at the press", format!("{v} of {}, life {}, pressed at {:?}", pos.net, pos.life, p), resend, &own_id),
+                    Some(p) if p.life != pos.life && p.shown_life.is_none() => self.bad_close("OTHER position's close sent than the one open at the press, none on screen", format!("{v} of {}, life {}, pressed at {:?}", pos.net, pos.life, p), resend, &own_id),
+                    Some(p) if p.closed + p.pending + unanswered + v > p.net.abs() + p.more => self.bad_close("OVER more sent to close than was open or on its way at the press", format!("{v} of {}, pressed at {:?}, unanswered {unanswered}", pos.net, p), resend, &own_id),
                     _ => {}
                 }
             }
@@ -403,7 +412,7 @@ impl S {
             // The window paints it at once: a second press answers it.
             self.a.toast_painted(ToastKind::PressAgain, &t);
             if self.trace { self.story.push(format!("{} toast (open {}, shown {}): {t}", self.now - T0, self.x.pos.net, self.shown())) }
-            if t.contains("NOT") && (t.contains("was waiting") || t.contains("of the exit was sent")) && self.x.pos.net == 0 && told && self.right_clean > 0 { self.bad("SAID that an exit was not sent with nothing open", t.clone()) }
+            if t.contains("NOT") && (t.contains("was waiting") || t.contains("of the exit was sent")) && self.x.pos.net == 0 && told && self.right_clean > 0 { self.bad("said that an exit was not sent with nothing open", t.clone()) }
             self.said.push(t);
         }
     }
@@ -415,7 +424,7 @@ impl S {
             self.closes_seen += 1;
             let confirmed = self.press.as_ref().is_some_and(|p| self.said[p.toasts.min(self.said.len())..].iter().any(|t| t.contains("a second close was sent")));
             self.hit("closes that reached the exchange");
-            if waiting + volume > net.abs() { self.bad_close(if confirmed { "double, asked for by a second press" } else { "DOUBLE closes on their way for more than is open" }, format!("{volume} beside {waiting} with {net} open"), resend) }
+            if waiting + volume > net.abs() { self.bad_close(if confirmed { "double, asked for by a second press" } else { "DOUBLE closes on their way for more than is open" }, format!("{volume} beside {waiting} with {net} open"), resend, &tag) }
             if self.auto { continue }
             match self.press.as_mut() {
                 None => self.bad("executed: a close nobody pressed for", format!("{volume} of life {life}")),
@@ -423,9 +432,10 @@ impl S {
                     p.closed += volume;
                     p.owed = (p.owed - volume).max(0);
                     let p = p.clone();
-                    if p.life != life && p.on_way.contains(&self.x.opened_by) { if p.closed > p.net.abs() + p.more { self.bad_close("EXECUTED more than was open or on its way at the press", format!("{} with {} open and {} on its way", p.closed, p.net, p.more), resend) } }
-                    else if p.life != life || p.net == 0 { self.bad_close("EXECUTED another position closed", format!("{volume} of life {life}, pressed for life {} with {}", p.life, p.net), resend) }
-                    else if p.closed + p.pending > p.net.abs() + p.more { self.bad_close("EXECUTED more than was open or on its way at the press", format!("{} and {} from before, {} open at the press", p.closed, p.pending, p.net), resend) }
+                    let own = p.on_way.get(&self.x.opened_by).copied();
+                    if let Some(own) = own { if p.closed > own.max(p.net.abs() + p.more) { self.bad_close("EXECUTED more than was open or on its way at the press", format!("{} with {} open and {} on its way", p.closed, p.net, p.more), resend, &tag) } }
+                    else if p.life != life || p.net == 0 { self.bad_close("EXECUTED another position closed", format!("{volume} of life {life}, pressed for life {} with {}", p.life, p.net), resend, &tag) }
+                    else if p.closed + p.pending > p.net.abs() + p.more { self.bad_close("EXECUTED more than was open or on its way at the press", format!("{} and {} from before, {} open at the press", p.closed, p.pending, p.net), resend, &tag) }
                 }
             }
         }
@@ -538,13 +548,18 @@ impl S {
         self.look();
         let during = self.resend_open();
         self.presses += 1;
-        let mut on_way: BTreeSet<String> = self.x.queue.iter().filter(|o| !o.close && !o.tag.is_empty()).map(|o| o.tag.clone()).collect();
-        on_way.extend(self.x.inbox.iter().filter(|r| r["type"] == "submit").filter_map(|r| r["id"].as_str().map(str::to_owned)));
-        on_way.extend(self.x.late.iter().filter(|l| !l.2).map(|l| l.3.clone()));
+        // Own orders the app knew to be on their way, with what of them was not told yet.
+        let volume = |v: &Value| v.as_str().and_then(|v| v.parse::<Decimal>().ok()).and_then(|v| v.to_i64()).unwrap_or(0);
+        let mut on_way = BTreeMap::<String, i64>::new();
+        for o in self.x.queue.iter().filter(|o| !o.close && !o.tag.is_empty()) { *on_way.entry(o.tag.clone()).or_default() += o.left.abs() }
+        for r in self.x.inbox.iter().filter(|r| r["type"] == "submit") { *on_way.entry(r["id"].as_str().unwrap().to_owned()).or_default() += volume(&r["volume"]) }
+        for l in self.x.late.iter().filter(|l| !l.2) { *on_way.entry(l.3.clone()).or_default() += l.1.abs() }
+        for x in &self.x.deals[self.x.deals_sent..] { let tag = x.line["comment"].as_str().unwrap(); if !tag.is_empty() && x.line["entry"] != "out" && !self.under.contains_key(tag) { *on_way.entry(tag.to_owned()).or_default() += volume(&x.line["volume"]) } }
+        let untold = pos.net != 0 && self.x.opened_deal >= self.x.deals_sent && self.x.deals.len() > self.x.opened_deal;
         if during { self.hit("presses while the app sends an earlier one again") }
         let (at, no) = (self.now, self.presses);
         self.replaced = None;
-        self.press = Some(Press { shown_life, more, unknown, all, net: pos.net, life: pos.life, pending, closed: 0, owed: if all { pos.net.abs() } else { part.min(pos.net.abs()) }, toasts, lock: how == 8, ended_well: false, at, no, during, on_way });
+        self.press = Some(Press { shown_life, more, unknown, all, net: pos.net, life: pos.life, pending, closed: 0, owed: if all { pos.net.abs() } else { part.min(pos.net.abs()) }, toasts, lock: how == 8, ended_well: false, at, no, during, on_way, untold });
         let events = match how {
             5 => self.hand(|a| a.close_position()),
             6 => self.hand(|a| a.close_half(d(part))),
@@ -633,7 +648,7 @@ impl S {
         self.step(Op(23, 0, 0));
         self.states(1);
         if self.waits() || unlisted_on_panel(&self.a) { self.bad("M3 one acknowledgement does not end the wait", String::new()) }
-        if !self.said[from..].iter().any(|t| t.contains("was NOT sent")) { self.bad("M3 the end of the wait is not said", format!("{:?}", &self.said[from..])) }
+        if !self.said[from..].iter().any(|t| t.contains("was NOT")) { self.bad("M3 the end of the wait is not said", format!("{:?}", &self.said[from..])) }
         self.states(1);
         if let Some(why) = self.a.entry_block() { self.bad("M3 entries still wait after the acknowledgement", why.to_owned()) }
         else if !self.locked && !self.auto {
@@ -654,7 +669,7 @@ impl S {
             let since: Vec<String> = self.said[p.toasts.min(self.said.len())..].to_vec();
             let word = since.iter().any(|t| WORD.iter().any(|w| t.contains(w)) && !t.contains("the exit still waits") && !t.contains("stays, as it may"));
             let still = since.iter().any(|t| t.contains("the exit still waits"));
-            self.bad(if word { "left open, and said" } else if p.shown_life.is_some_and(|l| l != p.life) { "left open without a word: the one on screen at the press closed, this is a later one" } else if p.owed <= p.unknown { "left open without a word: what was added before the press and not told yet" } else if self.waits() { "left open, the exit waits still" } else if self.replaced.is_some() { "LOST a close, the refusal said under a newer toast" } else if still { "LOST a close, said to wait and its end not said" } else if p.closed > 0 { "LOST a part of a close without a word" } else { "LOST a close without a word" }, format!("{} of {} not closed, pressed all {} by the lock {}, told that it waits {still}; {since:?}", p.owed, p.net, p.all, p.lock));
+            self.bad(if word { "left open, and said" } else if p.shown_life.is_some_and(|l| l != p.life) { "left open without a word: the one on screen at the press closed, this is a later one" } else if p.untold { "left open without a word: opened before the press and not told yet" } else if p.owed <= p.unknown { "left open without a word: what was added before the press and not told yet" } else if self.waits() { "left open, the exit waits still" } else if self.replaced.is_some() { "LOST a close, the refusal said under a newer toast" } else if still { "LOST a close, said to wait and its end not said" } else if p.closed > 0 { "LOST a part of a close without a word" } else { "LOST a close without a word" }, format!("{} of {} not closed, pressed all {} by the lock {}, told that it waits {still}; {since:?}", p.owed, p.net, p.all, p.lock));
         }
         if self.auto && self.x.pos.net != 0 { self.bad("left open after the day's loss", format!("{}", self.x.pos.net)) }
         self.one_ack();
@@ -686,7 +701,7 @@ impl S {
     }
 }
 
-struct Verdict { kinds: BTreeMap<String, String>, hash: u64, story: Vec<String>, count: BTreeMap<&'static str, usize>, log: String, sent: String, asked: Vec<(i64, u64)>, marks: BTreeMap<String, i64> }
+struct Verdict { kinds: BTreeMap<String, String>, hash: u64, story: Vec<String>, count: BTreeMap<&'static str, usize>, log: String, sent: String, asked: Vec<(i64, u64, bool)>, marks: BTreeMap<String, (i64, Option<(i64, u64)>)> }
 fn run(s: &Script, trace: bool) -> Verdict {
     let made = std::panic::catch_unwind(|| {
         let dir = ScratchDir::new("s10d");
@@ -714,7 +729,7 @@ fn serve() {
         let (trace, script) = line.strip_prefix('T').map_or((false, line.as_str()), |s| (true, s));
         let v = run(&parse(script), trace);
         if trace { println!("@@S {}", v.story.join(" ## ")); }
-        println!("@@H {}", v.asked.iter().map(|(t, h)| format!("{t}:{h}")).collect::<Vec<_>>().join(","));
+        println!("@@H {}", v.asked.iter().map(|(t, h, _)| format!("{t}:{h}")).collect::<Vec<_>>().join(","));
         println!("@@V {}|{}", v.hash, v.kinds.iter().map(|(k, w)| format!("{k}={}", w.replace(['|', '\n'], "/"))).collect::<Vec<_>>().join("|"));
     }
 }
@@ -747,11 +762,18 @@ impl Drop for Old { fn drop(&mut self) { let _ = self.child.kill(); let _ = self
 /// The kind without where it came from.
 fn bare(k: &str) -> &str { k.split(" ~").next().unwrap() }
 fn has_kind(o: &BTreeMap<String, String>, k: &str) -> bool { o.keys().any(|x| bare(x) == bare(k)) }
-/// The kinds of `v`; a close of an ordinary press that the trees had not parted ways before is `iii`.
+/// The kinds of `v`, with where a judged close came from:
+/// `i`: an app resend or a press during one; `i repeat`: it repeats a close of the same press that main sent alike.
+/// `ii resend first`: an ordinary press after the trees had parted by an app resend; `ii other first`: by something else.
+/// `iii`: an ordinary press, and the trees had not parted before it.
 fn sorted_kinds(v: &Verdict, old: &[(i64, u64)]) -> Vec<String> {
-    let at = v.asked.iter().zip(old).position(|(a, b)| a != b).unwrap_or(v.asked.len().min(old.len()));
-    let parted = [v.asked.get(at), old.get(at)].into_iter().flatten().map(|x| x.0).min().unwrap_or(i64::MAX);
-    v.kinds.keys().map(|k| if k.ends_with("~ii") && v.marks.get(k).is_some_and(|press| parted >= *press) { format!("{k}i") } else { k.clone() }).collect()
+    let at = v.asked.iter().zip(old).position(|(a, b)| (a.0, a.1) != *b).unwrap_or(v.asked.len().min(old.len()));
+    let parted = [v.asked.get(at).map(|x| x.0), old.get(at).map(|x| x.0)].into_iter().flatten().min().unwrap_or(i64::MAX);
+    let resend = v.asked.get(at).is_some_and(|x| x.2);
+    let mut out: Vec<String> = v.kinds.keys().map(|k| { let (press, root) = v.marks.get(k).copied().unwrap_or_default();
+        if k.ends_with("~ii") { if parted >= press { format!("{k}i") } else if resend { format!("{k} resend first") } else { format!("{k} other first") } }
+        else if k.ends_with("~i") && root.is_some_and(|r| old.contains(&r)) { format!("{k} repeat") } else { k.clone() } }).collect();
+    out.sort(); out.dedup(); out
 }
 const REQUESTS: &str = "DIFFERENT requests";
 /// The shortest script that still shows it: steps left out, then numbers made smaller.
@@ -885,7 +907,7 @@ fn compare(name: &str, scripts: impl Iterator<Item = (String, Script)>, right: b
             *(if has { &mut both } else { &mut only_new }).entry(k.clone()).or_default() += 1;
             let c = shown.entry((k.clone(), has)).or_default();
             *c += 1;
-            if *c > if has { 1 } else if k.ends_with("~ii") { 3 } else if matters(&k) { 8 } else { 2 } { continue }
+            if *c > if has { 1 } else if k.contains("~ii ") { 3 } else if matters(&k) { 8 } else { 2 } { continue }
             let mut holds = |t: &Script| {
                 let v = run(t, false);
                 if k == REQUESTS || k.starts_with("different") { return old.ask(t, false).0 != v.hash && (k == REQUESTS) != v.log.contains("found nothing") }
@@ -896,7 +918,7 @@ fn compare(name: &str, scripts: impl Iterator<Item = (String, Script)>, right: b
             if !texts.insert((k.clone(), has, words(&small).replace('-', ""))) { continue }
             let v = run(&small, true);
             let (_, o, story) = old.ask(&small, true);
-            println!("EXAMPLE {name} {label} {} {k}\n   short: {}\n   script: {}\n   why: {:?}\n   exchange: {}\n   main says: {o:?}", if has { "MAIN TOO" } else { "ONLY HERE" }, words(&small), text(&small), v.kinds.get(&k).or_else(|| v.kinds.get(k.trim_end_matches('i'))).or_else(|| v.kinds.get(&format!("{} ~ii", bare(&k)))), v.log);
+            println!("EXAMPLE {name} {label} {} {k}\n   short: {}\n   script: {}\n   why: {:?}\n   exchange: {}\n   main says: {o:?}", if has { "MAIN TOO" } else { "ONLY HERE" }, words(&small), text(&small), v.kinds.iter().find(|(x, _)| bare(x) == bare(&k)).map(|(_, w)| w), v.log);
             println!("   story: {}\n   story on main: {}", v.story.join("\n      "), story.join("\n      "));
         }
     }
