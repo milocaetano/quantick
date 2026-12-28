@@ -465,3 +465,33 @@ fn a_row_offers_the_action_its_status_takes() {
         );
     }
 }
+
+/// The list limited to a drawing shows its alerts alone, until the trader
+/// asks for all of them or closes the list.
+#[test]
+fn a_drawing_list_shows_only_that_drawings_alerts() {
+    let target = DurableDrawingRef {
+        workspace: "w".into(),
+        origin: "o".into(),
+        pane: "p".into(),
+        drawing: 1,
+        incarnation: "i".into(),
+    };
+    let mut book = AlertBook::default();
+    for watched in [TargetRef::Value(1.0), TargetRef::Drawing(target.clone())] {
+        let mut spec = opened_draft().draft().unwrap().spec.clone();
+        spec.conditions[0].target = watched;
+        book.command(AlertCommand::Create(spec), 0).unwrap();
+    }
+    for leave in [Intent::ShowEveryDrawing, Intent::Close] {
+        let row = format!("{leave:?}");
+        let mut state = State::default();
+        Model::update(&mut state, Intent::Search("kept out".into()));
+        Model::update(&mut state, Intent::ListDrawing(target.clone()));
+        let listed = state.listed(book.views().unwrap(), None);
+        assert_eq!(listed.len(), 1, "{row}");
+        assert!(listed[0].spec.uses_drawing(&target), "{row}");
+        Model::update(&mut state, leave);
+        assert_eq!(state.listed(book.views().unwrap(), None).len(), 2, "{row}");
+    }
+}

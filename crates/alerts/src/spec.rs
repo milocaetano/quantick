@@ -151,6 +151,16 @@ pub struct AlertSpec {
 }
 
 impl AlertSpec {
+    /// Whether any condition watches `target`.
+    #[must_use]
+    pub fn uses_drawing(&self, target: &DurableDrawingRef) -> bool {
+        (self.conditions.iter()).any(
+            |condition| matches!(&condition.target, TargetRef::Drawing(found) if found == target),
+        )
+    }
+}
+
+impl AlertSpec {
     /// What a toast says when this alert fires: always its name, then the
     /// trader's message when there is one.
     pub fn notice(&self) -> String {

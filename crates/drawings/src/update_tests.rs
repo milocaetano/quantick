@@ -427,3 +427,88 @@ fn a_projection_places_from_two_anchors_or_its_legacy_three() {
     assert!(!matches!(effects[..], [DrawingEffect::Placed { .. }]));
     assert!(store.draft().is_none());
 }
+
+/// Only the delete commands note an alert target: a refused delete, emptying
+/// the store and undoing a placement note none.
+#[test]
+fn a_delete_notes_the_targets_it_removed() {
+    use quantick_workspace::market_settings::DrawingKey;
+    type Act = fn(&mut Drawings<DrawingTool>);
+    let cases: [(&str, Act, &[usize]); 7] = [
+        (
+            "selected",
+            |store| {
+                store.select(Some(0));
+                store.delete_selected(false);
+            },
+            &[0],
+        ),
+        (
+            "locked, unforced",
+            |store| {
+                store.set_locked_at(0, true);
+                store.select(Some(0));
+                store.delete_selected(false);
+            },
+            &[],
+        ),
+        (
+            "all",
+            |store| {
+                store.delete_all();
+            },
+            &[0, 1],
+        ),
+        (
+            "by id",
+            |store| {
+                let id = store.items()[1].id;
+                store.remove_by_id(id);
+            },
+            &[1],
+        ),
+        (
+            "authored",
+            |store| {
+                let author = crate::DrawingAuthor {
+                    actor_kind: "agent".to_owned(),
+                    client_name: "assistant".to_owned(),
+                };
+                store.set_author_at(1, Some(author));
+                store.remove_authored();
+            },
+            &[1],
+        ),
+        (
+            "emptied",
+            |store| {
+                store.take_all();
+            },
+            &[],
+        ),
+        (
+            "placement undone",
+            |store| {
+                store.undo();
+            },
+            &[],
+        ),
+    ];
+    let key = DrawingKey::of_pane("fixture", "A".to_owned(), None);
+    for (row, act, noted) in cases {
+        let mut store = lines(2);
+        let targets: Vec<_> = (0..2)
+            .map(|index| {
+                let id = store.items()[index].id;
+                let proposed =
+                    quantick_workspace::drawing_identity::issue("workspace", &key, id.0, "entropy")
+                        .expect("an identity");
+                store.ensure_identity(id, proposed).expect("one drawing")
+            })
+            .collect();
+        act(&mut store);
+        let expected: Vec<_> = noted.iter().map(|&at| targets[at].clone()).collect();
+        assert_eq!(store.take_deleted_targets(), expected, "{row}");
+        assert_eq!(store.take_deleted_targets(), [], "{row}: taken once");
+    }
+}

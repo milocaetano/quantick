@@ -57,6 +57,14 @@ pub(super) fn draw_manager(
             }
         });
     }
+    if !state.history() && state.lists_one_drawing() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Alerts on this drawing.");
+            if ui.button("Show all alerts").clicked() {
+                intents.push(Intent::ShowEveryDrawing);
+            }
+        });
+    }
     ui.separator();
     let body_height = (ui.ctx().content_rect().height() - 180.0).max(40.0);
     egui::ScrollArea::vertical()
@@ -94,6 +102,7 @@ fn draw_rows(
     if views.is_empty() {
         ui.label(match total {
             0 => "No alerts. Create one for a price or drawing.",
+            _ if state.lists_one_drawing() => "No alerts match on this drawing.",
             _ if state.current_asset() => "No alerts for the current asset match.",
             _ => "No alerts match the search.",
         });
