@@ -90,6 +90,7 @@ pub struct Exchange {
     /// The newest deals are not in the terminal's list yet.
     pub withhold: bool,
     held_from: usize,
+    seen_len: usize,
     /// What the account holds on the other asset, never traded here.
     pub other_net: i64,
     /// Average entry, and the points every close made: what a day must count.
@@ -148,6 +149,7 @@ impl Exchange {
             other_login: false,
             withhold: false,
             held_from: 0,
+            seen_len: 0,
             other_net: 0,
             average: Decimal::from(10_000),
             realised: Decimal::ZERO,
@@ -525,6 +527,11 @@ impl Exchange {
         }
     }
 
+    /// Whether a deal was made since the last state.
+    pub fn unseen(&self) -> bool {
+        self.seen_len < self.deals.len()
+    }
+
     /// The deals made from here on are not listed until let go.
     pub fn hold_deals(&mut self, on: bool) {
         if on && !self.withhold {
@@ -727,6 +734,7 @@ impl Exchange {
         let ended: Vec<Value> = (ended.iter())
             .map(|(ticket, state)| json!({"ticket": ticket, "state": state}))
             .collect();
+        self.seen_len = self.deals.len();
         let end = if self.withhold { self.held_from } else { self.deals.len().saturating_sub(self.hold_last) };
         let end = end.max(self.deals_sent);
         let deals = self.deals[self.deals_sent..end].to_vec();
