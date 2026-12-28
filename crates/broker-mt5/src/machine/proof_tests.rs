@@ -157,6 +157,26 @@ fn a_position_is_gone_only_once_the_deals_took_off_all_that_was_listed() {
             &[List(0), Accept, Deal(2), List(2), Deal(-4), List(0)],
             false,
         ),
+        (
+            "a deal never read, closed in part, the difference accepted",
+            2,
+            &[
+                List(4),
+                List(4),
+                Deal(-2),
+                List(2),
+                List(2),
+                Accept,
+                List(0),
+            ],
+            false,
+        ),
+        (
+            "the same, and nothing accepted",
+            2,
+            &[List(4), List(4), Deal(-2), List(2), List(2), List(0)],
+            false,
+        ),
         // It may be a late deal of the difference: the exit stays.
         (
             "a deal never read, the difference accepted, closed at once",
