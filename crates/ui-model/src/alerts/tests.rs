@@ -112,10 +112,7 @@ fn delete_and_save_ask_the_host_and_wait() {
         panic!("a submit on a saved draft edits it: {edit:?}");
     };
     assert_eq!(edit.id, quantick_control_wire::alerts::EDIT);
-    assert_eq!(
-        edit.input["expected_revision"], 3,
-        "at the draft's revision"
-    );
+    assert_eq!(edit.input["expected_revision"], 3, "at the draft's revision");
     assert_eq!(edit.input["spec"]["id"], 7);
     let pause = AlertCommand::Pause {
         id: AlertId(7),
@@ -402,11 +399,7 @@ fn a_removal_runs_only_after_its_confirmation() {
                 history: false,
             },
         );
-        for keep in [
-            Intent::KeepRemoval,
-            Intent::Escape,
-            Intent::Search("a".into()),
-        ] {
+        for keep in [Intent::KeepRemoval, Intent::Search("a".into())] {
             let asked = Model::update(&mut state, Intent::AskRemoval(removal.clone()));
             assert_eq!(asked.invoke, None, "{removal:?}");
             Model::update(&mut state, keep);

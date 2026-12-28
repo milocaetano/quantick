@@ -147,7 +147,7 @@ fn draw_bulk_removal(
 ) {
     let (count, total) = (listed.len(), all.len());
     let (listed, all) = (Removal::Listed(listed), Removal::All(all));
-    if state.removal() == Some(&listed) && count > 0 {
+    if state.removal() == Some(&listed) {
         let question = format!("Delete {count} listed alerts? History is kept.");
         confirm(ui, &question, intents);
     } else if state.removal() == Some(&all) {

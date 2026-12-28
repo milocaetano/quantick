@@ -294,7 +294,7 @@ impl crate::Model for Model {
     type Intent = Intent;
     type Effects = Effects;
     fn update(state: &mut State, intent: Intent) -> Effects {
-        // Anything that changes what the list shows withdraws its question.
+        // A new view of the list withdraws its question.
         if matches!(
             intent,
             Intent::Close
@@ -332,7 +332,6 @@ impl crate::Model for Model {
             Intent::Escape => match &mut state.draft {
                 Some(draft) if draft.confirming_delete => draft.confirming_delete = false,
                 Some(_) => state.draft = None,
-                None if state.removal.is_some() => state.removal = None,
                 None => state.open = false,
             },
             Intent::ConsumePending(context) => {
