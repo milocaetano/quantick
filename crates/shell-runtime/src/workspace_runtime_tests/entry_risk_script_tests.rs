@@ -86,6 +86,8 @@ impl App {
         let input = json!({ "script": FILE_NAME, "counts": true });
         let counts = self.host.invoke("trade.lock.script.count", &input);
         counts.unwrap_or_else(|refused| panic!("{refused:?}"));
+        // A chart hands its prints over with the next tick.
+        self.play(Vec::new());
     }
 
     /// Saved and watched, so that a looser value holds at once.
