@@ -11,6 +11,8 @@
 //! The facts are read, never configured: a route the trader picks is checked
 //! against [`AccountFacts::trade_mode`], not the other way round.
 
+use std::collections::BTreeMap;
+
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -102,18 +104,6 @@ impl AccountFacts {
         }
     }
 
-    /// A trade mode that cannot be read is the one `last` had under the same
-    /// login and server: a moment without it is no change of account. Asked
-    /// by the venue of each account read, before it is compared.
-    pub fn keep_mode_of(&mut self, last: &Self) {
-        if self.trade_mode == TradeMode::Unknown
-            && self.login == last.login
-            && self.server == last.server
-        {
-            self.trade_mode = last.trade_mode;
-        }
-    }
-
     /// The short name a label wears: the broker's first word and the login
     /// (`XP 51234567`). The company is the broker's own spelling; an empty
     /// one leaves the login alone.
@@ -123,6 +113,28 @@ impl AccountFacts {
             Some(word) => format!("{word} {}", self.login),
             None => self.login.to_string(),
         }
+    }
+}
+
+/// The last trade mode read under each login and server: one that cannot be
+/// read is that one, whatever was logged in between. A venue keeps one and
+/// asks it of each account it reads, before comparing it.
+#[derive(Debug, Default)]
+pub struct ModesRead(BTreeMap<(u64, String), TradeMode>);
+
+impl ModesRead {
+    /// Give `facts` that mode where its own cannot be read. Whether this is
+    /// the first mode read under its login and server: what was made there
+    /// before has no mode of its own.
+    pub fn keep(&mut self, facts: &mut AccountFacts) -> bool {
+        let pair = (facts.login, facts.server.clone());
+        if facts.trade_mode != TradeMode::Unknown {
+            return self.0.insert(pair, facts.trade_mode).is_none();
+        }
+        if let Some(mode) = self.0.get(&pair) {
+            facts.trade_mode = *mode;
+        }
+        false
     }
 }
 

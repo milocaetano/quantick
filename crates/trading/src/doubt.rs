@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::broker::{AccountFacts, LinkState};
+use crate::broker::{AccountFacts, LinkState, TradeMode};
 use crate::order::{Order, OrderId};
 use crate::reconcile::{Mismatch, MismatchKind};
 
@@ -75,6 +75,19 @@ impl Doubt {
 }
 
 impl DoubtLedger {
+    /// The first mode read under the login and server of `facts`: an order
+    /// sent there before is that account's.
+    pub fn mode_read(&mut self, facts: &AccountFacts) {
+        for doubt in self.sent.values_mut().chain(&mut self.open) {
+            let of = &mut doubt.account;
+            if of.trade_mode == TradeMode::Unknown
+                && (of.login, &of.server) == (facts.login, &facts.server)
+            {
+                of.trade_mode = facts.trade_mode;
+            }
+        }
+    }
+
     /// Remember `order`, sent to `symbol` on `account` with `tag` as its name
     /// at the broker, in case its answer is not clear.
     pub fn note_sent(&mut self, order: &Order, tag: String, symbol: &str, account: AccountFacts) {

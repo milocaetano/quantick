@@ -135,3 +135,45 @@ fn an_exit_not_sent_on_demo_stays_said_whatever_the_real_account_does() {
     push(&mut venue, &bridge, &on("real"));
     assert_eq!(unsent(&venue), 1, "flat on real says nothing of demo");
 }
+
+/// The mode last read of a login and server, with another login between.
+#[test]
+fn an_unreadable_mode_after_another_login_is_still_the_last_one_read() {
+    let (mut venue, bridge) = connected();
+    venue.submit(OrderIntent::limit(Side::Buy, dec(1), dec(124_000)));
+    let sent = only(&bridge.take_sent(), "submit");
+    let id = sent["id"].as_str().expect("an id");
+    bridge.push(&reply(id, 10012, "timeout", 0));
+    venue.poll();
+    let other = Snapshot::new().account(account(LOGIN + 1, "demo", "exchange"));
+    log_in(&mut venue, &bridge, &other);
+    log_in(&mut venue, &bridge, &on("unknown"));
+    let mode = venue.account().map(|facts| facts.trade_mode);
+    assert_eq!(mode, Some(TradeMode::Demo));
+    assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT));
+}
+
+/// What is made before any mode is read is the account's once one is.
+#[test]
+fn what_was_made_before_the_mode_was_read_follows_the_account() {
+    let (mut venue, bridge) = support::venue();
+    bridge.connect("bridge-1");
+    venue.poll();
+    push(&mut venue, &bridge, &long("unknown"));
+    venue.tick(0);
+    bridge.take_sent();
+    venue.submit(OrderIntent::limit(Side::Buy, dec(1), dec(124_000)));
+    let sent = only(&bridge.take_sent(), "submit");
+    let id = sent["id"].as_str().expect("an id");
+    bridge.push(&reply(id, 10012, "timeout", 0));
+    venue.poll();
+    venue.flatten();
+    assert!(venue.core().exit_waits());
+
+    let demo = on("demo").position(position(78, "buy", 2, 125_000, MAGIC));
+    log_in(&mut venue, &bridge, &demo);
+    assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "the doubt");
+    assert_eq!(unsent(&venue), 1, "the exit dropped");
+    venue.flatten();
+    assert_eq!(unsent(&venue), 0, "carried out on the same account");
+}

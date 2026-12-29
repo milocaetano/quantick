@@ -785,3 +785,31 @@ fn a_locked_day_and_a_waiting_close_saved_before_are_still_found() {
     let at = RouteAsset::from(Route::Real);
     assert!(hosted.handle.flatten_due(at).is_none(), "said, never sent");
 }
+
+/// A position noted open before any mode was read is closed once its account
+/// reads flat. A mode read from the start is the control.
+#[test]
+fn a_mode_read_late_leaves_no_login_marked_open() {
+    for first in [TradeMode::Demo, TradeMode::Unknown] {
+        let dir = ScratchDir::new("account-lock-due-mode-late");
+        let (mut account, _lock, script) = long_on(&dir, first);
+        let seconds = |account: &mut PaperAccount, from: i64| {
+            for at in from..from + 20 {
+                let _ = frame(account, at * 1_000);
+                account.on_trade(&print(100 + u64::try_from(at).unwrap_or(0), 10_000));
+            }
+        };
+        seconds(&mut account, 1);
+        {
+            let mut script = script.borrow_mut();
+            let changed = VenueEvent::Notice(VenueNotice::AccountChanged);
+            script.said.push(changed);
+            script.trade_mode = Some(TradeMode::Demo);
+        }
+        seconds(&mut account, 30);
+        assert!(account.broker_exposed(), "{first:?}: it is still open");
+        script.borrow_mut().flat = true;
+        seconds(&mut account, 60);
+        assert!(!account.broker_exposed(), "{first:?}: flat and read");
+    }
+}

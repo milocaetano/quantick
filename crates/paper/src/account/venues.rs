@@ -15,9 +15,9 @@ use quantick_engine::Trade;
 use quantick_sim::history;
 use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{
-    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts,
-    LinkState, Order, OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue,
-    VenueEvent, VenueNotice,
+    AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command,
+    FillCosts, LinkState, Order, OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin,
+    TradingVenue, VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -76,6 +76,16 @@ pub(crate) struct Guarded {
     reducing: Reducing,
 }
 
+/// What was noted open under `facts`' login and server before a mode was read
+/// is that account's now: a real account's own key is never one of those.
+fn join_unread(exposed: &mut BTreeSet<AccountKey>, facts: &AccountFacts) {
+    let mut unread = facts.clone();
+    unread.trade_mode = TradeMode::Unknown;
+    if facts.trade_mode != TradeMode::Unknown && exposed.remove(&AccountKey::as_read(&unread)) {
+        exposed.insert(AccountKey::as_read(facts));
+    }
+}
+
 /// Notices kept for the route at most; the route reads them every frame.
 const ROUTE_NOTICE_CAP: usize = 16;
 
@@ -111,8 +121,11 @@ impl Guarded {
         self.kind = (self.venue.account())
             .map(|facts| crate::route::of_mode(facts.trade_mode))
             .or(self.kind);
-        if let Some(facts) = self.venue.account().filter(|_| !self.venue.is_idle()) {
-            self.exposed.insert(AccountKey::of(facts));
+        if let Some(facts) = self.venue.account() {
+            join_unread(&mut self.exposed, facts);
+            if !self.venue.is_idle() {
+                self.exposed.insert(AccountKey::as_read(facts));
+            }
         }
     }
 
@@ -127,7 +140,7 @@ impl Guarded {
             && self.venue.is_idle()
             && let Some(facts) = self.venue.account()
         {
-            self.exposed.remove(&AccountKey::of(facts));
+            self.exposed.remove(&AccountKey::as_read(facts));
         }
     }
 

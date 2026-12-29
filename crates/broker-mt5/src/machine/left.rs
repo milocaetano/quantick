@@ -6,9 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_trading::broker::{Fact, SymbolReadout};
-use quantick_trading::{Position, TradeMode};
+use quantick_trading::{AccountFacts, Position, TradeMode};
 use rust_decimal::Decimal;
 
+use super::unsent::ExitKey;
 use super::{BrokerCore, OwnElsewhere, Pending, exit::Closing, net_of, proof::Proof};
 
 /// An account's name (login, server, mode: `AccountFacts::same_account`) and a
@@ -47,6 +48,47 @@ impl BrokerCore {
 
     pub(super) fn view_key(&self) -> Option<AssetKey> {
         self.key_of(&self.config.symbol)
+    }
+
+    /// The first mode read under the login and server of `facts`: all that was
+    /// kept there before was made without one, under the name of real money,
+    /// and is this account's now.
+    pub(super) fn join_unread(&mut self, facts: &AccountFacts) {
+        self.doubts.mode_read(facts);
+        let (login, server, mode) = (facts.login, &facts.server, facts.named_mode());
+        let unread = |of: (u64, &String, TradeMode)| of == (login, server, TradeMode::Real);
+        let join = |key: &mut AssetKey| {
+            if unread((key.0, &key.1, key.2)) {
+                key.2 = mode;
+            }
+        };
+        let exit = |mut key: ExitKey| {
+            if let Some(of) = &mut key.0
+                && unread((of.0, &of.1, of.2))
+            {
+                of.2 = mode;
+            }
+            key
+        };
+        let left = std::mem::take(&mut self.left).into_iter();
+        self.left = left
+            .map(|(mut key, view)| {
+                join(&mut key);
+                (key, view)
+            })
+            .collect();
+        let unsent = std::mem::take(&mut self.unsent).into_iter();
+        self.unsent = unsent.map(|(key, said)| (exit(key), said)).collect();
+        let stopless = std::mem::take(&mut self.stopless).into_iter();
+        self.stopless = stopless.map(exit).collect();
+        for request in self.requests.values_mut() {
+            if let Pending::Close { of: Some(of), .. } = &mut request.pending {
+                join(of);
+            }
+        }
+        for of in self.closes.values_mut().filter_map(|sent| sent.of.as_mut()) {
+            join(of);
+        }
     }
 
     /// Keep this asset's view. Logged out, or in again and not read yet, there

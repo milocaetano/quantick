@@ -40,7 +40,7 @@ pub(super) struct Over {
 
 #[derive(Debug)]
 pub(super) struct SentClose {
-    of: Option<AssetKey>,
+    pub(super) of: Option<AssetKey>,
     side: Side,
     /// What no deal accounts for yet.
     left: Decimal,

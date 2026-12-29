@@ -34,26 +34,27 @@ fn the_trade_mode_is_part_of_the_accounts_name() {
 }
 
 #[test]
-fn an_unreadable_mode_keeps_the_last_one_of_the_same_login_and_server() {
+fn an_unreadable_mode_is_the_last_one_read_of_its_own_login_and_server() {
     use TradeMode::{Demo, Real, Unknown};
-    let other_login = AccountFacts {
+    let mut modes = ModesRead::default();
+    let other_login = |mode| AccountFacts {
         login: 7,
-        ..on(Demo)
+        ..on(mode)
     };
-    let other_server = AccountFacts {
+    let other_server = |mode| AccountFacts {
         server: "Broker-Demo".to_owned(),
-        ..on(Demo)
+        ..on(mode)
     };
-    for (what, read, last, kept) in [
-        ("unreadable after demo", Unknown, on(Demo), Demo),
-        ("unreadable after real", Unknown, on(Real), Real),
-        ("readable", Real, on(Demo), Real),
-        ("none known", Unknown, on(Unknown), Unknown),
-        ("another login", Unknown, other_login, Unknown),
-        ("another server", Unknown, other_server, Unknown),
+    for (what, mut facts, kept, first) in [
+        ("none known", on(Unknown), Unknown, false),
+        ("first read", on(Demo), Demo, true),
+        ("another login", other_login(Unknown), Unknown, false),
+        ("another server", other_server(Real), Real, true),
+        ("back after them", on(Unknown), Demo, false),
+        ("read again as real", on(Real), Real, false),
+        ("unreadable after real", on(Unknown), Real, false),
     ] {
-        let mut facts = on(read);
-        facts.keep_mode_of(&last);
+        assert_eq!(modes.keep(&mut facts), first, "{what}");
         assert_eq!(facts.trade_mode, kept, "{what}");
     }
 }
