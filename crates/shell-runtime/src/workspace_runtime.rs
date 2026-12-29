@@ -34,6 +34,7 @@ use quantick_workspace::lifetime::{
 };
 
 use crate::latest_read::{LatestRead, Read};
+use crate::lock_window::LockWindow;
 use crate::metrics::{instant_now, wall_clock_ms};
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_store::WorkspaceStore;
@@ -83,6 +84,8 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub watched_locks: WatchedLocks,
     /// The form open over one of them's inputs.
     pub lock_inputs: Option<LockInputsForm>,
+    /// The Discipline window's draft and the rules banner's last refusal.
+    pub lock_window: LockWindow,
     /// What a capture staged for the route.
     pub stage: RouteStage,
     /// Where this run's cockpit lives.
@@ -161,6 +164,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 crate::scripts::lock_hint_runtime(),
             ),
             lock_inputs: None,
+            lock_window: LockWindow::default(),
             stage: |_, _| Some((None, None)),
             home,
         }

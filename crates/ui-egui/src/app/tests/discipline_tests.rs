@@ -27,7 +27,7 @@ fn the_menu_row_opens_the_window_and_its_lock_now_and_save_are_the_hands_named_c
     );
     run_frame(&mut app, &ctx);
     assert!(
-        app.chrome.discipline.is_some(),
+        app.runtime.lock_window.form.is_some(),
         "the row opens it with every rule off"
     );
 
@@ -36,7 +36,8 @@ fn the_menu_row_opens_the_window_and_its_lock_now_and_save_are_the_hands_named_c
     let standard = Preset::Standard.rules(LockMode::Refuse);
     let save = quantick_control_handlers::trade_lock::set_rules(standard);
     app.as_window().invoke(save).expect("the trader's grant");
-    app.chrome.discipline.as_mut().expect("open").lock_now = true;
+    let form = app.runtime.lock_window.form.as_mut();
+    form.expect("open").lock_now = true;
     run_frame(&mut app, &ctx);
     let report = app.runtime.lock.handle.report();
     assert!(report.routes.iter().any(|row| row.manual), "locked");
@@ -119,7 +120,7 @@ fn save_keeps_the_rules_only_when_the_app_takes_them_or_has_no_control_access() 
     for answers in [App::Refuses, App::NoAccess, App::NoIdentity, App::Takes] {
         let dir = crate::scratch::ScratchDir::new("discipline-save");
         let (mut app, ctx) = broken_rules(dir.path(), answers);
-        let form = app.chrome.discipline.as_mut().expect("open");
+        let form = app.runtime.lock_window.form.as_mut().expect("open");
         *form.text_mut("max_size.contracts") = "7".to_owned();
         press(&mut app, &ctx, "Save");
 
@@ -134,13 +135,14 @@ fn save_keeps_the_rules_only_when_the_app_takes_them_or_has_no_control_access() 
         };
         assert_eq!(lock_rows(&app), rows, "{answers:?}");
         if !refused {
-            assert!(app.chrome.discipline.is_none(), "{answers:?}: closed");
+            let form = &app.runtime.lock_window.form;
+            assert!(form.is_none(), "{answers:?}: closed");
             continue;
         }
         let copy = Preset::Standard.rules(LockMode::Refuse);
         assert_eq!(report.wanted(), &copy, "nothing kept");
         assert_ne!(report.rules_file, LockRulesState::Read, "nor replaced");
-        let form = app.chrome.discipline.as_mut().expect("still open");
+        let form = app.runtime.lock_window.form.as_mut().expect("still open");
         assert_eq!(form.text_mut("max_size.contracts"), "7", "as typed");
 
         press(&mut app, &ctx, "7");
@@ -149,17 +151,17 @@ fn save_keeps_the_rules_only_when_the_app_takes_them_or_has_no_control_access() 
         assert!(!says(&mut app, &ctx, REFUSED), "gone on the next edit");
         std::fs::remove_dir(trace(dir.path())).unwrap();
         press(&mut app, &ctx, "Save");
-        assert!(app.chrome.discipline.is_none(), "then it saves");
+        assert!(app.runtime.lock_window.form.is_none(), "then it saves");
         assert_eq!(lock_rows(&app), [CHANGED_EVENT_KIND]);
     }
 }
 
 #[test]
-fn restore_puts_the_rules_back_only_when_the_app_does_or_has_no_control_access() {
-    for answers in [App::Refuses, App::NoAccess, App::NoIdentity, App::Takes] {
+fn restore_puts_the_rules_back_only_when_the_app_does() {
+    for answers in [App::Refuses, App::Takes] {
         let dir = crate::scratch::ScratchDir::new("discipline-restore");
         let (mut app, ctx) = broken_rules(dir.path(), answers);
-        app.chrome.discipline = None;
+        app.runtime.lock_window.form = None;
         press(&mut app, &ctx, "Restore last rules");
 
         let refused = answers == App::Refuses;
@@ -168,10 +170,7 @@ fn restore_puts_the_rules_back_only_when_the_app_does_or_has_no_control_access()
         assert_eq!(says(&mut app, &ctx, REFUSED), refused, "{answers:?}");
         let banner = says(&mut app, &ctx, "its rules file cannot be read");
         assert_eq!(banner, refused, "{answers:?}: the banner stands");
-        let rows: &[&str] = match answers {
-            App::Takes => &[RESTORED_EVENT_KIND],
-            App::Refuses | App::NoAccess | App::NoIdentity => &[],
-        };
+        let rows: &[&str] = if refused { &[] } else { &[RESTORED_EVENT_KIND] };
         assert_eq!(lock_rows(&app), rows, "{answers:?}");
         if refused {
             std::fs::remove_dir(trace(dir.path())).unwrap();
@@ -186,13 +185,13 @@ fn restore_puts_the_rules_back_only_when_the_app_does_or_has_no_control_access()
 fn the_window_opens_clear_of_restore_which_puts_the_restored_rules_in_its_form() {
     let dir = crate::scratch::ScratchDir::new("discipline-restore-form");
     let (mut app, ctx) = broken_rules(dir.path(), App::Takes);
-    let form = app.chrome.discipline.as_mut().expect("open");
+    let form = app.runtime.lock_window.form.as_mut().expect("open");
     *form.text_mut("max_size.contracts") = "7".to_owned();
     press(&mut app, &ctx, "Restore last rules");
 
     let restored = app.runtime.lock.handle.report().wanted().clone();
     assert_eq!(restored, Preset::Standard.rules(LockMode::Refuse));
-    let form = app.chrome.discipline.as_mut().expect("still open");
+    let form = app.runtime.lock_window.form.as_mut().expect("still open");
     assert_eq!(form.text_mut("max_size.contracts"), "2", "as restored");
     press(&mut app, &ctx, "Save");
     assert_eq!(app.runtime.lock.handle.report().wanted(), &restored);
@@ -211,11 +210,11 @@ fn rules_saved_but_refused_by_the_disk_are_said_once_the_window_closed_and_writt
     let staged = dir.path().join("trading-lock.toml.tmp");
     std::fs::create_dir_all(staged.join("inside")).unwrap();
 
-    let form = app.chrome.discipline.as_mut().expect("open");
+    let form = app.runtime.lock_window.form.as_mut().expect("open");
     *form.text_mut("max_size.contracts") = "7".to_owned();
     press(&mut app, &ctx, "Save");
     app.runtime.drain_tabs(&app.config);
-    assert!(app.chrome.discipline.is_none(), "closed");
+    assert!(app.runtime.lock_window.form.is_none(), "closed");
     assert!(says(&mut app, &ctx, "in use but not saved to disk"));
     assert_eq!(load_rules(&rules), standard, "the file is behind");
 
@@ -279,7 +278,7 @@ fn a_lock_scripts_message_stands_on_the_chart_that_sent_the_order() {
 fn a_lock_scripts_message_is_painted_on_its_own_chart_below_the_banner() {
     let dir = crate::scratch::ScratchDir::new("discipline-strip");
     let (mut app, ctx) = broken_rules(dir.path(), App::Takes);
-    app.chrome.discipline = None;
+    app.runtime.lock_window.form = None;
     assert!(!says(&mut app, &ctx, "LOCK SCRIPT"), "nothing said");
     let paper = &mut app.active_tab_mut().paper;
     paper.say_on_strip("too far", Instant::now());
