@@ -139,21 +139,17 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
     use quantick_engine::Side::{Buy, Sell};
     let (shut, tall, short) = (PaneSizing::Collapsed, TEST_WINDOW.y, 360.0);
     let whole = [10175, 10137, 10086, 10034, 9992];
+    let low = [10194, 10149, 10087, 10025, 9975];
     let rows: [(f32, bool, &[PaneSizing], [i64; 5]); 9] = [
         (tall, false, &[], whole),
-        (tall, false, &[OPEN], [10175, 10137, 10086, 10034, 9993]),
+        (tall, false, &[OPEN], whole),
         (tall, false, &[shut], whole),
-        (
-            tall,
-            false,
-            &[OPEN, shut, OPEN],
-            [10176, 10138, 10086, 10034, 9992],
-        ),
-        (short, false, &[OPEN], [10199, 10152, 10087, 10022, 9970]),
+        (tall, false, &[OPEN, shut, OPEN], whole),
+        (short, false, &[OPEN], low),
         (tall, true, &[], whole),
         (tall, true, &[OPEN], whole),
         (tall, true, &[OPEN, shut, OPEN], whole),
-        (short, true, &[OPEN], [10194, 10149, 10087, 10025, 9975]),
+        (short, true, &[OPEN], low),
     ];
     let clicked = rows.map(|(height, alone, cvds, _)| {
         let mut h = tape_pane(height, alone, cvds, true);

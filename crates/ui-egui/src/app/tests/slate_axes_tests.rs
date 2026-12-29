@@ -117,7 +117,12 @@ fn slate_crosshair_keeps_plot_lines_and_light_axis_tags_separate() {
         match &clipped.shape {
             egui::Shape::Rect(rect) if rect.fill == ui.tag_bg() => {
                 for (index, area) in [
-                    frame.price_gutter.unwrap().egui(),
+                    // Over the trail, the price tag stands in its own gutter.
+                    frame
+                        .sides
+                        .inner_gutter(crate::scene_painter::flow_rect(chart))
+                        .unwrap()
+                        .egui(),
                     frame.time_strip.unwrap().egui(),
                 ]
                 .iter()

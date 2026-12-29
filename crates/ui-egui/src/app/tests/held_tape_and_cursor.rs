@@ -88,7 +88,7 @@ fn the_cursor_reads_the_live_tape_unmoved_by_the_strip() {
     );
     assert_eq!(
         app.active_tab().tape().trail_strip_px,
-        strip,
+        pane.frame.price_gutter.unwrap().egui().width() + strip,
         "from a live edge"
     );
     let lane = lane_rect(&app);
@@ -171,7 +171,7 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
     let strip = crate::live_strip::LIVE_STRIP_WIDTH_PX;
     assert_eq!(
         pane.frame.candles_right,
-        Some(open - strip),
+        Some(open - pane.frame.price_gutter.unwrap().egui().width() - strip),
         "the strip is shown"
     );
     let (y, back) = (chart.center().y, open - 20.0);

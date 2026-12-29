@@ -1092,7 +1092,9 @@ impl ChartPane {
                 frame.areas.side_rect(span.side),
                 frame.areas.side_gutter(span.side),
             );
-            let other = (span.scale != frame.scale)
+            // A line measured on the trail ends at its gutter: the tape needs its own.
+            let own = gutter != frame.areas.side_gutter(self.axis_side());
+            let other = (own || span.scale != frame.scale)
                 .then(|| self.last_price(frame, &span.scale, (chart_rect, gutter), chrome))
                 .flatten();
             let same = self

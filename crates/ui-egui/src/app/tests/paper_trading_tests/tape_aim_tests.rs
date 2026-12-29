@@ -505,7 +505,16 @@ fn an_order_line_cut_at_the_seam_covers_the_one_line() {
         assert!(clips.windows(2).all(|p| p[0].right() == p[1].left()));
         let whole = [chart.left(), gutter.left].map(|x| egui::pos2(x, y));
         assert!(clips[0].left() <= chart.left() && clips[stretches - 1].right() >= gutter.left);
+        let pane = &h.state().active_tab().flow_pane;
+        let inner = pane
+            .frame
+            .sides
+            .inner_gutter(crate::scene_painter::flow_rect(chart));
         for clip in clips {
+            // The trail's stretch stops where its own gutter starts.
+            let right = inner
+                .filter(|gutter| clip.left() < gutter.left)
+                .map_or(clip.right(), |gutter| gutter.left);
             let stroke = dashes(clip).next().unwrap().1;
             let one = egui::Shape::dashed_line(&whole, stroke, ORDER_DASH_PX, ORDER_GAP_PX);
             let one: Vec<_> = one
@@ -513,7 +522,7 @@ fn an_order_line_cut_at_the_seam_covers_the_one_line() {
                 .filter_map(segment)
                 .filter(|(d, _)| {
                     let half = stroke.width / 2.0;
-                    d[0].x - half <= clip.right() && d[1].x + half >= clip.left()
+                    d[0].x - half <= right && d[1].x + half >= clip.left()
                 })
                 .collect();
             assert_eq!(
