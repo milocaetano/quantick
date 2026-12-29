@@ -654,7 +654,8 @@ impl PaperAccount {
 
     /// Whether an add of `quantity` on `side` under the ladder `bracket`, filled,
     /// leaves fewer contracts with a stop than the position's own ladder does, and
-    /// than the ladder the add `has` would.
+    /// than the ladder the add `has` would. One that stops none of them is dropped
+    /// by the venue, and the position keeps its own.
     fn uncovers(
         &self,
         side: Side,
@@ -666,9 +667,12 @@ impl PaperAccount {
         held.filter(|open| bracket.is_laddered() && open.stop_loss.is_none())
             .is_some_and(|open| {
                 let total = open.quantity.saturating_add(quantity);
-                let left = total - bare(bracket, total);
-                left < covered(&self.guards(open, None))
-                    && has.is_none_or(|has| !has.is_laddered() || left < total - bare(has, total))
+                let stopped = |ladder: &Bracket| total - bare(ladder, total);
+                let left = stopped(bracket);
+                let had = has.filter(|has| has.is_laddered()).map(stopped);
+                !left.is_zero()
+                    && left < covered(&self.guards(open, None))
+                    && had.is_none_or(|had| had.is_zero() || left < had)
             })
     }
 

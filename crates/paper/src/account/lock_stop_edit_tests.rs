@@ -451,7 +451,7 @@ fn an_add_placed_with_a_bare_part_takes_no_stops_away() {
         ),
         ("a whole stop stays", &[], [near, bare], false),
         ("none held", &[bare, bare], [near, bare], false),
-        ("no stop for two", &[near, near], [bare, bare], true),
+        ("dropped by the venue", &[near, near], [bare, bare], false),
     ];
     for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
         let &(name, held, add, refused) = row;
@@ -544,7 +544,13 @@ fn a_second_ladder_of_an_add_is_judged_by_what_the_position_keeps() {
             false,
         ),
         ("as many", &[near, near], &[all, bare], &[all, near], true),
-        ("no stop", &[near, near], &[], &[bare, bare], false),
+        (
+            "dropped by the venue",
+            &[near, near],
+            &[],
+            &[bare, bare],
+            true,
+        ),
         ("none held", &[bare, bare], &[], &[bare, bare], true),
     ];
     for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
