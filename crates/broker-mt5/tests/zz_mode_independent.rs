@@ -245,11 +245,18 @@ fn run(seed: u64) -> Result<(), String> {
                 let stands = unclear
                     .iter()
                     .any(|(of, any)| (of.0, of.1) == (name.0, name.1) && (*any || of.2 == name.2));
-                events.extend(venue.flatten_by_hand(&TradeOrigin::Trader, &[]));
+                let pressed_events = venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
+                let warned = notices(&pressed_events).iter().any(|notice| {
+                    matches!(
+                        notice,
+                        VenueNotice::SecondClose | VenueNotice::ClosedBeside { .. }
+                    )
+                });
+                events.extend(pressed_events);
                 for line in bridge.take_sent() {
                     let kind = kind_of(&line);
                     if kind == "close" {
-                        if stands && !at.logged_out {
+                        if stands && !warned && !at.logged_out {
                             return Err(format!(
                                 "seed {seed}: a second close with no warning on {name:?}\n{}",
                                 history.join("\n")
@@ -449,7 +456,7 @@ fn unsent_lines(venue: &Mt5Venue) -> Vec<bool> {
 }
 
 /// A real account's exit is dropped by the move to demo. A close done on demo
-/// takes nothing off it, and a flat real account does: so the line is real's.
+/// takes nothing off it, and a close on real does: so the line is real's.
 #[test]
 fn the_real_line_and_its_cancels_outlive_a_close_on_demo() {
     for first in ["real", "unknown"] {
@@ -482,10 +489,10 @@ fn the_real_line_and_its_cancels_outlive_a_close_on_demo() {
         settle(&mut venue, &bridge, at, &mut sent);
         assert_eq!(unsent_lines(&venue), [true], "{first}: back on real");
 
-        at.flat = true;
-        settle(&mut venue, &bridge, at, &mut sent);
+        // A close on the real account takes it off: it was that account's.
         venue.flatten();
-        assert!(unsent_lines(&venue).is_empty(), "{first}: flat on real");
+        only(&bridge.take_sent(), "close");
+        assert!(unsent_lines(&venue).is_empty(), "{first}: closed on real");
     }
 }
 
