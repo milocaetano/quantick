@@ -89,13 +89,13 @@ impl PluginCore {
         let reaches = self.account_to_close();
         if let Ok(pressed) = &reaches {
             self.halt.pressed = Some(pressed.clone());
-            let shown = self.symbol().filter(|_| self.link_ends);
-            self.halt.blind = shown.map(str::to_owned);
+            let shown = self.symbol().filter(|_| self.link_ends).map(str::to_owned);
             self.halt.left = self
                 .mapped_elsewhere()
-                .chain(shown)
                 .map(str::to_owned)
+                .chain(shown.clone())
                 .collect();
+            self.halt.blind = shown;
         }
         let mut events = Vec::new();
         if self.link_ends && reaches.is_ok() {
