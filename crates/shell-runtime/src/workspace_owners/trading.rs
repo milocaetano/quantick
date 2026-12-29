@@ -6,7 +6,8 @@
 use std::path::PathBuf;
 
 use quantick_control_handlers::built_in::PLUGINS;
-use quantick_control_handlers::lock_script::LockDesk;
+use quantick_control_handlers::lock_list::LockList;
+use quantick_control_handlers::lock_script::{LockDesk, files};
 use quantick_control_handlers::plugin_storage::PluginFiles;
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 use quantick_control_handlers::session_journal_export::ExportRefusal;
@@ -21,6 +22,7 @@ use quantick_session::pane_live_trade::PrintPaper;
 use quantick_session::paper::SharedChange;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
+use quantick_ui_model::lock_list;
 use quantick_ui_model::paper_report::LedgerAction;
 
 use super::WorkspaceOwners;
@@ -92,6 +94,18 @@ impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<
             locks: &mut owners.runtime.watched_locks,
             library: S::strategy_library(),
         }
+    }
+}
+
+/// The locks over the active tab's chart, in one list.
+impl<S: TabHooks + 'static, C> From<WorkspaceOwners<'_, S, C>> for LockList {
+    fn from(owners: WorkspaceOwners<'_, S, C>) -> Self {
+        let tabs = &owners.runtime.tabs;
+        let Some(tab) = tabs.get(tabs.active_index()) else {
+            return LockList::default();
+        };
+        let locks = &owners.runtime.watched_locks;
+        lock_list::read(&tab.paper, locks, files(S::strategy_library()))
     }
 }
 

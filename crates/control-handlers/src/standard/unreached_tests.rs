@@ -119,6 +119,12 @@ impl From<Unreached> for crate::home_tab::HomeTab<'_> {
     }
 }
 
+impl From<Unreached> for crate::lock_list::LockList {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
 impl From<Unreached> for crate::lock_script::LockDesk<'_> {
     fn from(never: Unreached) -> Self {
         match never {}
