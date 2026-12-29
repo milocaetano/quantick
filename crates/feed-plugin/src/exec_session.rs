@@ -24,10 +24,10 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 use tracing::{info, warn};
 
 use crate::PluginError;
-use crate::process_end::may_still_run;
+use crate::process_end::{may_still_run, within};
 use crate::supervisor::{
-    LaunchOptions, SHUTDOWN_GRACE_TIMEOUT, SHUTDOWN_WRITE_TIMEOUT, SessionReader, SessionTransport,
-    SessionWriter, SupervisedProcess,
+    KILL_TIMEOUT, LaunchOptions, SHUTDOWN_GRACE_TIMEOUT, SHUTDOWN_WRITE_TIMEOUT, SessionReader,
+    SessionTransport, SessionWriter, SupervisedProcess,
 };
 
 /// Messages that may wait for the plugin to read them.
@@ -79,7 +79,7 @@ pub enum ExecEvent {
         session: u64,
         reason: String,
         /// `false` when a process of this plugin may still run: it outlived its
-        /// kill, or the caller dropped the future, which kills without waiting.
+        /// kill, or was killed without a wait, as when the caller drops the future.
         process_gone: bool,
     },
 }
@@ -168,19 +168,19 @@ impl ExecSession {
 /// Prepare a session with the plugin of `manifest`, installed in `install_dir`.
 ///
 /// Nothing starts until the future runs, nor while an earlier process of the
-/// plugin outlives its kill: that start fails. The future finishes when the
-/// process has ended or outlived its kill; dropping it instead kills the process
-/// without a `shutdown`, and so does dropping the [`ExecSession`] before the
-/// plugin connected: neither waits for the process to be gone. A caller that starts the plugin again waits for
-/// [`ExecEvent::Disconnected`] of a future that ran to its end, so that two
-/// processes never run side by side.
+/// plugin may still run: that start waits a moment and then fails. The future
+/// finishes when the process has ended or outlived its kill. Dropping it instead
+/// kills the process without a `shutdown`, and so does dropping the
+/// [`ExecSession`] before the plugin connected: neither waits for the process to
+/// be gone. A caller that starts the plugin again waits for
+/// [`ExecEvent::Disconnected`] of a future that ran to its end.
 pub fn exec_session(
     manifest: PluginManifest,
     install_dir: PathBuf,
     options: LaunchOptions,
 ) -> (ExecSession, impl Future<Output = ()> + Send + 'static) {
     let plugin_id = manifest.id.clone();
-    let open = async move { open(&manifest, &install_dir, &options).await };
+    let open = async move { open(&manifest, &install_dir, &options, KILL_TIMEOUT).await };
     session_over(plugin_id, open)
 }
 
@@ -263,14 +263,17 @@ async fn run(
     reason
 }
 
-/// Start the plugin and require execution in its manifest and its `hello`.
-async fn open(
+/// Start the plugin and require execution in its manifest and its `hello`. An
+/// earlier process of it has `limit` to be gone.
+pub(crate) async fn open(
     manifest: &PluginManifest,
     install_dir: &Path,
     options: &LaunchOptions,
+    limit: Duration,
 ) -> Result<Opened, PluginError> {
     let plugin_id = manifest.id.clone();
-    if may_still_run(&plugin_id) {
+    let gone = || (!may_still_run(&plugin_id)).then_some(());
+    if within(limit, gone).await.is_none() {
         return Err(PluginError::EarlierProcess { plugin_id });
     }
     if !manifest

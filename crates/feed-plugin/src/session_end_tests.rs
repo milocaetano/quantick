@@ -7,13 +7,16 @@ use quantick_sources::plugin::{FlattenCancels, PluginExecution, StopStyle};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
 
-use crate::exec_session::{ExecEvent, ExecSession, exec_session, session_over};
+use crate::exec_session::{ExecEvent, ExecSession, open, session_over};
 use crate::process_end::may_still_run;
-use crate::process_end::process_end_tests::{LONG, SHORT, Stuck};
+use crate::process_end::process_end_tests::Stuck;
 use crate::supervisor::{LaunchOptions, SessionTransport, SupervisedProcess};
-use crate::{PluginManifest, PluginSessionHub};
+use crate::{PluginError, PluginManifest, PluginSessionHub};
 
 const PATIENCE: Duration = Duration::from_secs(20);
+/// Longer than any test waits.
+const LONG: Duration = Duration::from_secs(60);
+const SHORT: Duration = Duration::from_millis(30);
 
 /// Both ends of a connection to a plugin of this test.
 async fn connection() -> (TcpStream, SessionTransport) {
@@ -111,7 +114,9 @@ async fn a_process_that_does_not_end_is_reported_and_nothing_starts_beside_it() 
     .expect("a manifest");
     for (process_ended, why) in [(false, "may still be running"), (true, "cannot be checked")] {
         process.gone.store(process_ended, SeqCst);
-        let (mut session, work) = exec_session(manifest.clone(), "unused".into(), options());
+        let (manifest, options) = (manifest.clone(), options());
+        let start = async move { open(&manifest, "unused".as_ref(), &options, SHORT).await };
+        let (mut session, work) = session_over(id.to_owned(), start);
         tokio::spawn(work);
         match next(&mut session).await {
             ExecEvent::Disconnected {
@@ -128,27 +133,69 @@ async fn a_process_that_does_not_end_is_reported_and_nothing_starts_beside_it() 
 }
 
 #[tokio::test]
-async fn a_market_data_session_ends_though_its_process_does_not() {
-    let id = "hub-never-ends";
+async fn work_dropped_while_it_waits_leaves_its_process_in_mind() {
+    let id = "work-dropped";
     let process = Stuck::default();
-    let (_plugin, transport) = connection().await;
-    let hello = crate::PluginHello {
-        plugin_id: id.to_owned(),
-        version: "0.1.0".to_owned(),
-        data_mode: crate::PluginDataMode::Realtime,
-        capabilities: crate::PluginCapabilitiesWire::default(),
-        execution: None,
-    };
-    let supervised = SupervisedProcess::of(id, Box::new(process.clone()), SHORT, SHORT);
-    let hub = PluginSessionHub::from_transport(hello, transport, Some(supervised));
-    drop(hub.subscribe("X", None).expect("subscribed"));
-    let closed = async {
-        while !hub.is_closed() {
-            sleep(Duration::from_millis(2)).await;
-        }
-    };
-    timeout(PATIENCE, closed).await.expect("the slot is free");
+    let mut ending = SupervisedProcess::of(id, Box::new(process.clone()), LONG, LONG);
+    let dropped = timeout(SHORT, async move { ending.wait_or_kill().await }).await;
+    assert!(dropped.is_err(), "it was still waiting");
+    assert!(process.killed.load(SeqCst));
     assert!(may_still_run(id));
     process.gone.store(true, SeqCst);
     assert!(!may_still_run(id));
+}
+
+#[tokio::test]
+async fn a_failed_start_says_when_its_process_may_still_run() {
+    let id = "failed-start";
+    let failure = || PluginError::ConnectTimeout {
+        plugin_id: id.to_owned(),
+        port: 1,
+    };
+    let process = Stuck::default();
+    let failed = |limit| {
+        SupervisedProcess::of(id, Box::new(process.clone()), LONG, limit).failed_start(failure())
+    };
+    let stuck = failed(SHORT).await.to_string();
+    assert!(stuck.contains("timed out waiting"), "{stuck}");
+    assert!(stuck.contains("may still be running"), "{stuck}");
+    assert!(may_still_run(id));
+    process.gone.store(true, SeqCst);
+    assert_eq!(failed(LONG).await.to_string(), failure().to_string());
+}
+
+/// The last tab closes, or the plugin closes the connection.
+#[tokio::test]
+async fn a_market_data_session_ends_though_its_process_does_not() {
+    for (id, plugin_closes) in [("hub-last-tab", false), ("hub-plugin-closes", true)] {
+        let process = Stuck::default();
+        let (plugin, transport) = connection().await;
+        let hello = crate::PluginHello {
+            plugin_id: id.to_owned(),
+            version: "0.1.0".to_owned(),
+            data_mode: crate::PluginDataMode::Realtime,
+            capabilities: crate::PluginCapabilitiesWire::default(),
+            execution: None,
+        };
+        let supervised = SupervisedProcess::of(id, Box::new(process.clone()), SHORT, SHORT);
+        let hub = PluginSessionHub::from_transport(hello, transport, Some(supervised));
+        let tab = hub.subscribe("X", None).expect("subscribed");
+        let _stays = if plugin_closes {
+            drop(plugin);
+            (None, Some(tab))
+        } else {
+            drop(tab);
+            (Some(plugin), None)
+        };
+        let ended = async {
+            while !(hub.is_closed() && may_still_run(id)) {
+                sleep(Duration::from_millis(2)).await;
+            }
+        };
+        let ended = timeout(PATIENCE, ended).await;
+        ended.unwrap_or_else(|_| panic!("{id}: open, or its process forgotten"));
+        assert!(process.killed.load(SeqCst), "{id}");
+        process.gone.store(true, SeqCst);
+        assert!(!may_still_run(id), "{id}");
+    }
 }
