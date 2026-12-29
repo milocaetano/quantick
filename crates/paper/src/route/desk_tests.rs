@@ -1039,7 +1039,13 @@ fn an_exit_not_carried_out_is_acknowledged_while_no_chart_holds_the_venue() {
 fn a_venue_with_no_stop_at_the_broker_is_not_said_to_keep_one() {
     let (mut desk, mut tabs, script) = armed(TradeMode::Demo);
     script.borrow_mut().no_stops = true;
+    // A position keeps the broker in view once the route disarms.
+    go_long(tabs.active());
     script.borrow_mut().link = Some(LinkState::Lost);
+    script
+        .borrow_mut()
+        .said
+        .push(VenueEvent::Notice(VenueNotice::LinkLost));
     desk.frame(&mut tabs, LIVE, 5_000);
     let status = desk.sheet(&tabs, LIVE, None, 12_000).status;
     assert_eq!(
