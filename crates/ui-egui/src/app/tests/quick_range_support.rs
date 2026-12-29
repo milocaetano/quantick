@@ -55,11 +55,7 @@ pub(super) fn click_quick_range_action(
 /// 160.5, above and below the chart's middle.
 pub(super) fn quick_range_ends(app: &QuantickApp) -> (egui::Rect, egui::Pos2, egui::Pos2) {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the first frame laid out the chart")
-        .egui();
+    let chart = pane_chart(app, PaneSide::Flow);
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     let x_at = |bar: f32| {
         pane.model

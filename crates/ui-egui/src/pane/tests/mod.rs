@@ -208,7 +208,6 @@ fn pane_with_timed_bars(count: usize) -> ChartPane {
 const BAR_ZERO_MS: i64 = 1_700_000_000_000;
 
 /// Drive `handle_navigation` for one frame with the given pointer events,
-/// Drive `handle_navigation` for one frame with the given pointer events,
 /// and hand back whatever settings request the gestures raised.
 ///
 /// The pane's input pass needs a whole `PaneChrome` — the tool rail, the
@@ -363,7 +362,6 @@ fn painted_with_tool(
 }
 
 /// Every level the pane would write on the price axis this frame.
-/// Every level the pane would write on the price axis this frame.
 fn axis_levels_of(pane: &ChartPane, scale: &PriceScale) -> Vec<PriceAxisLevel> {
     let mut levels = Vec::new();
     price_axis::price_axis_levels(
@@ -383,7 +381,6 @@ fn test_scale() -> PriceScale {
 }
 
 /// A right-click at `pos`, driven through the pane's own input pass, and
-/// A right-click at `pos`, driven through the pane's own input pass, and
 /// one more frame for the menu it opened to draw itself.
 fn right_click_menu(pane: &mut ChartPane, ctx: &egui::Context, pos: egui::Pos2) {
     for pressed in [true, false] {
@@ -397,7 +394,6 @@ fn right_click_menu(pane: &mut ChartPane, ctx: &egui::Context, pos: egui::Pos2) 
     let _ = drive_navigation(pane, ctx, TEST_PLOT, Vec::new());
 }
 
-/// A double click at `pos`, as two press/release pairs in two frames —
 /// A double click at `pos`, as two press/release pairs in two frames —
 /// egui reports the second as `double_clicked`.
 fn double_click_at(

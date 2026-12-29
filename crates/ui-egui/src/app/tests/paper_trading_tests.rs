@@ -244,13 +244,5 @@ fn buy_gutter_chip_ys(output: &egui::FullOutput, pane: egui::Rect, hollow: bool)
 
 /// The price at `y` on `side`'s axis, the inverse of `price_y`.
 fn price_at_y(app: &QuantickApp, side: PaneSide, y: f32) -> f64 {
-    let pane = app.active_tab().pane(side);
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui();
-    let auto = pane.frame.auto_range.expect("the pane fitted a range");
-    let (lo, hi) = pane.price_view.resolve(auto);
-    PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).price_at(y)
+    pane_scale(app, side).price_at(y)
 }

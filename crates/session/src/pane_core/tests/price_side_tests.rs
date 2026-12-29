@@ -61,6 +61,7 @@ fn an_order_reads_the_side_it_was_pressed_on_until_its_release() {
         ),
     ] {
         assert_eq!(pane.order_side(under, pressed, held), side, "{row}");
+        assert_eq!(pane.hand_side(under), side, "{row}: painted");
     }
 }
 
