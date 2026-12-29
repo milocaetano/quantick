@@ -18,6 +18,7 @@ use crate::paper_trading::{ChartInput, paint_ctx::point};
 use crate::plot_area::PlotAreas;
 use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::toolrail::Tool;
+use quantick_orderflow::LaneSide;
 
 use super::{PaneChrome, SharedPointer};
 use quantick_chart::price_tag::in_closed_grab;
@@ -34,6 +35,8 @@ pub(super) struct PaperArbitration<'a> {
     /// The scale of the side the hand orders on ([`super::PaneCore::order_side`]).
     pub(super) scale: Option<PriceScale>,
     pub(super) tape: bool,
+    /// Where that side's hand may act.
+    pub(super) aim_area: egui::Rect,
     pub(super) layer_visible: bool,
     /// The lane divider's grip, or a folded side's rail: chrome, never an aim.
     pub(super) lane_handle: Option<egui::Rect>,
@@ -69,7 +72,7 @@ impl PaperArbitration<'_> {
         let (pointer_position, drawing_area) = (pointer_position.map(pos), egui_rect(drawing_area));
         // The aim, armed click and line grab live on the whole plot, tape lane
         // included; tags anchor in `order_tag_band`, clear of a closed axis's tags.
-        let aim_area = areas.chart;
+        let aim_area = self.aim_area;
         let candles = flow_rect(drawing_area);
         let tags = order_tag_band(candles, flow_rect(aim_area), self.scale.as_ref()).egui();
         // Order lines take the pointer before the drawings: they sit higher in
@@ -184,13 +187,17 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 /// this, arming a tool silently kills the chevron and the pane resize.
 pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsule_hit(areas, pos)
-        || (areas.chart.contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x))
+        || areas
+            .inner_gutter()
+            .is_some_and(|gutter| gutter.contains(pos))
+        || (areas.plot().contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x))
         || areas.indicator_panes.iter().any(|slot| {
             pane_disclosure_rect(slot.rect, slot.collapsed).contains(pos)
             // The header opens the pane's settings; like the chevron and
             // the divider, arming a drawing tool must not silently kill it.
             || pane_header_rect(slot.rect, slot.collapsed, slot.header_height).contains(pos)
-            // At any x, the tape included: no order starts beside the edge.
-            || pane_divider_rect(areas.chart, slot.rect.top()).y_range().contains(pos.y)
+            // Left of the tape, at any x: no order starts beside the edge.
+            || pane_divider_rect(areas.side_rect(LaneSide::Trail), slot.rect.top())
+                .contains(pos)
         })
 }

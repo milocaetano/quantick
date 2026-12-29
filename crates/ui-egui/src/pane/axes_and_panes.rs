@@ -255,7 +255,7 @@ pub(super) fn handle_axis_gestures(
     paper_held: bool,
 ) {
     let auto = pane.frame.auto_range;
-    super::lane_rail::handle_lane_divider(pane, ui, areas.chart);
+    super::lane_rail::handle_lane_divider(pane, ui, areas.plot());
 
     // Bottom time strip: drag or scroll to zoom. The segment under the
     // lane zooms the lane's window, the rest zooms the candle spacing —
@@ -318,9 +318,37 @@ pub(super) fn handle_axis_gestures(
         let id = quantick_stores::pane_setting::PRICE_AXIS.id.to_owned();
         pane.apply_menu_intent(MenuIntent::SetPaneSwitch { id, on }, chrome);
     }
-    // The axis's own menu: about the scale and what is written on it, the compass's price half
-    // included, not the canvas (the layer menu stays the canvas's right-click).
-    crate::menus::context_menu(&price_gutter, |ui| {
+    price_menu(pane, &price_gutter, side, chrome);
+    // The trail's own gutter scales the same view; only a menu or a call closes it.
+    if let Some(inner) = areas.inner_gutter() {
+        let view = pane.price_view_of(side);
+        let (inverted, flip) = (
+            view.is_inverted(),
+            view.drag_flip_span(auto, pane.frame.flip_span),
+        );
+        let (response, intent) = axis_zoom_gesture(
+            ui,
+            pane.interaction_id("trail_price_nav"),
+            inner,
+            ScaleTarget::Price { tape },
+            auto,
+            inverted,
+            flip,
+        );
+        pane.core.navigate(intent);
+        price_menu(pane, &response, side, chrome);
+    }
+}
+
+/// The price axis's own menu: about the scale and what is written on it, the compass's price
+/// half included, not the canvas (the layer menu stays the canvas's right-click).
+fn price_menu(
+    pane: &mut ChartPane,
+    gutter: &egui::Response,
+    side: LaneSide,
+    chrome: &mut PaneChrome<'_>,
+) {
+    crate::menus::context_menu(gutter, |ui| {
         let entries = price_axis_entries(
             &pane.layer_read(),
             chrome.capabilities,
@@ -462,7 +490,8 @@ pub(super) fn handle_indicator_pane_gestures(
         .zip(&areas.indicator_panes)
     {
         let id = egui::Id::unique(("pane_divider", pane_id, view.slot));
-        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, areas.chart));
+        let trail = areas.side_rect(LaneSide::Trail);
+        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, trail));
     }
     (intents.into_iter()).for_each(|intent| pane.core.navigate(intent));
 }

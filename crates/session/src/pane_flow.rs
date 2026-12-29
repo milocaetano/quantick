@@ -205,6 +205,8 @@ macro_rules! orderflow_pane {
             /// The live strip's width left of the divider, as the pane's last
             /// frame carved it.
             pub trail_strip_px: f32,
+            /// Each side's own rectangle, as the pane's last frame split it.
+            pub sides: quantick_chart::pane_split::PaneSides,
             /// The venue bars before the first state bar, as the pane's last
             /// frame counted them: no book was recorded under them.
             pub prefix_len: usize,
@@ -263,6 +265,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             strip_glide: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
+            sides: Default::default(),
             prefix_len: 0,
             stage_timings: Default::default(),
             feed_gaps: Vec::new(),
@@ -445,6 +448,19 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// width left of the divider, and the venue bars before the first state bar.
     pub fn set_slice_marks(&mut self, trail_strip_px: f32, prefix_len: usize) {
         (self.trail_strip_px, self.prefix_len) = (trail_strip_px, prefix_len);
+    }
+
+    /// The split of this frame's `chart`: every painter and the pointer put
+    /// each side in its own rectangle, and the tape's dots are sized on its
+    /// own height.
+    pub fn set_sides(
+        &mut self,
+        sides: quantick_chart::pane_split::PaneSides,
+        chart: quantick_chart::flow_geometry::FlowRect,
+    ) {
+        self.sides = sides;
+        let tape = sides.seam(chart).map(|_| sides.plot(chart).height());
+        self.dot_rungs.set_tape_height(tape);
     }
 
     /// State that a surface other than the bubbles (the live strip beside the price axis) reads the

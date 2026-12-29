@@ -16,6 +16,7 @@ use quantick_ui_model::pane::LIVE_LADDER_REFRESH_S;
 use crate::orderflow_view::LiveLane;
 use crate::plot_area::PlotAreas;
 use crate::style::CandleStyle;
+use quantick_orderflow::LaneSide;
 
 use super::PaneChrome;
 use super::PaneFootprint;
@@ -156,7 +157,15 @@ impl FrameLayout {
             native_tape: self.native_tape,
             tape_range,
             previous_auto: last_auto_range,
-            bounds: (self.chart_rect.top(), self.chart_rect.bottom()),
+            bounds: {
+                let tape = self.areas.side_rect(LaneSide::Tape);
+                let own = if self.native_tape {
+                    tape
+                } else {
+                    self.chart_rect
+                };
+                (own.top(), own.bottom())
+            },
             tape_padding_px: self.tape_padding_px,
         }
         .resolve(fit_prefix.iter().chain(fit_state), fit_partial, newest)

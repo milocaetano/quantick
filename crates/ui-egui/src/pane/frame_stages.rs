@@ -181,6 +181,7 @@ impl<'a> FlowFrame<'a> {
                     .request_repaint_after(FLOW_PENDING_REPAINT);
             }
             orderflow.set_slice_marks(window.trail_strip_px, self.prefix_len);
+            orderflow.set_sides(frame.areas.sides, flow_rect(self.rect));
             orderflow.set_projection_demand(demand);
             let window_ms = orderflow.live_lane_window_ms(frame.closed);
             // The tape's automatic window comes from the newest bars of the
@@ -532,7 +533,6 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
         indicators: &mut IndicatorViews,
         guide_x: Option<f32>,
         grid: egui::Color32,
-        mut tape: Option<[f32; 2]>,
     ) {
         let frame = self.frame;
         let plot_x = self.plot_x();
@@ -546,7 +546,6 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             let pane_frame = PaneFrame {
                 rect: flow_rect(pane_rect),
                 gutter: flow_rect(*gutter),
-                tape: tape.take(),
                 background: premultiplied(frame.canvas_background),
                 grid: premultiplied(grid),
                 collapsed: pane.collapsed,

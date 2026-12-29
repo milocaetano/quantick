@@ -135,22 +135,15 @@ fn side_row_fill_uses_canvas_token() {
 }
 
 #[test]
-fn flow_divider_paints_one_line_in_its_own_ink_and_optional_indicator_trace() {
+fn flow_divider_paints_one_line_in_its_own_ink() {
     let prims = flow_divider_prims(
         Some(LaneView::Beside),
         (0.0, 400.0),
         Some(240.0),
         30.0,
         230.0,
-        Some(350.0),
     );
-    assert_golden(
-        &prims,
-        &[
-            "rect 239,30 241,230 r0 FlowDivider*1",
-            "segment 240,230 240,350 w1 FlowDivider*0.5",
-        ],
-    );
+    assert_golden(&prims, &["rect 239,30 241,230 r0 FlowDivider*1"]);
 
     // Closed tape leaves no open divider.
     assert!(
@@ -160,7 +153,6 @@ fn flow_divider_paints_one_line_in_its_own_ink_and_optional_indicator_trace() {
             Some(240.0),
             30.0,
             230.0,
-            None,
         )
         .is_empty()
     );

@@ -35,17 +35,14 @@ const AXIS_LABEL_EDGE_MARGIN_PX: f32 = 7.0;
 
 /// Where one pane paints, and in what colours.
 pub struct PaneFrame<'a> {
-    /// The pane's plot area: the candles' x-range. The strip under the tape
-    /// is no part of it and stays empty.
+    /// The pane's plot area: the candles' x-range. The tape beside it runs
+    /// the whole height and is no part of it.
     pub rect: FlowRect,
     /// `true` when the band is too short to draw this pane legibly: the name
     /// and the live value are still written, the curve is dropped.
     pub collapsed: bool,
     /// The gutter band beside `rect`, where this pane's value labels go.
     pub gutter: FlowRect,
-    /// The x-range of the tape right above the strip beside `rect`, which
-    /// closes the tape's bottom edge; `None` where no tape ends.
-    pub tape: Option<[f32; 2]>,
     /// The canvas colour behind the pane.
     pub background: PremultipliedRgba,
     /// Gridline and axis-rule colour, shared with the price axis.
@@ -119,15 +116,6 @@ pub fn pane_scene(
             ),
         ],
     }];
-    if let Some([left, right]) = frame.tape {
-        let edge = FlowRect {
-            left,
-            right,
-            ..pane
-        };
-        let closing = across(edge, pane.top, rule(muted(PANE_FRAME_ALPHA)));
-        layers[0].prims.push(closing);
-    }
     let clipped = |prims| SceneLayer {
         clip: Some(pane),
         axes: false,

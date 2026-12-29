@@ -43,7 +43,7 @@ impl OrderflowView {
             lane_px,
         );
         (layout.trail_strip_px, layout.prefix_len) = (self.trail_strip_px, self.prefix_len);
-        layout
+        layout.with_sides(self.sides)
     }
 
     /// The render style over `background`, in the pane's surface palette.

@@ -5,14 +5,13 @@
 //! tape its window, its time and the shared price axis, never the other side.
 //! Tape only is the tape across the whole canvas.
 use eframe::egui;
-use quantick_chart::pane_split::side_at;
 use quantick_chart_interaction::pane::{CanvasRepeat, Intent, WindowClick};
 use quantick_orderflow::LaneSide;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_session::pane_core::PaneHand;
 
 use super::ChartPane;
-use crate::scene_painter::flow_rect;
+use crate::scene_painter::{EguiRect as _, flow_rect};
 
 /// What the canvas gestures read from this frame's input pass.
 pub(super) struct CanvasInput<'r> {
@@ -89,17 +88,17 @@ impl ChartPane {
             primary_free,
             scroll_taken,
         } = input;
-        let (tape_only, native_tape) = self.tape_modes();
-        // Tape only has no divider to grab: its left edge is the canvas's.
-        let divider = self.frame.lane_divider_x.filter(|_| !tape_only);
+        let (_, native_tape) = self.tape_modes();
         let handle = super::lane_rail::lane_handle(self, area);
         let on_divider = |at: egui::Pos2| handle.is_some_and(|rect| rect.x_range().contains(at.x));
         // The wheel and the double click act on any lane; a drag only on the
         // native tape, the one with a time of its own to pan.
         // A press that egui gave the canvas from a pixel off it is on the side it is nearest.
+        let sides = self.frame.sides;
+        let candles = self.frame.chart_area.map(|chart| flow_rect(chart.egui()));
         let over_lane = |at: egui::Pos2| {
             let at = area.clamp(at).into();
-            side_at(flow_rect(area), tape_only, divider, at) == Some(LaneSide::Tape)
+            candles.and_then(|chart| sides.side_at(chart, at)) == Some(LaneSide::Tape)
         };
         let (press, pressed_at, travel, middle_down, delta, scroll, any_click) = ui.input(|i| {
             let p = &i.pointer;
@@ -196,7 +195,15 @@ impl ChartPane {
     /// Up and down pans the pressed side's price axis; sideways, the candles or the
     /// tape's own time: rightward reveals older prints.
     fn pan_canvas(&mut self, delta: egui::Vec2, total: usize, [tape, tape_price]: [bool; 2]) {
-        let height = self.frame.chart_height;
+        let side = if tape_price {
+            LaneSide::Tape
+        } else {
+            LaneSide::Trail
+        };
+        let chart = self.frame.chart_area.map(|chart| flow_rect(chart.egui()));
+        let height = chart.map_or(self.frame.chart_height, |chart| {
+            self.frame.sides.rect(chart, side).height()
+        });
         let span_px = self
             .frame
             .chart_area

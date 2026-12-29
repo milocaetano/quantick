@@ -2,7 +2,7 @@
 //! strip's width, the side a point stands on, and the candles' fit width in
 //! either view.
 
-use super::{fit_width, mark_spans, resolve, side_at, span_scale, tag_scale};
+use super::{PaneSides, fit_width, mark_spans, resolve, span_scale, tag_scale};
 use crate::flow_band::TRAIL_CANDLES_MIN_PX;
 use crate::flow_geometry::FlowRect;
 use crate::geometry::PriceScale;
@@ -17,6 +17,16 @@ const CHART: FlowRect = FlowRect {
 };
 const STRIP_TOP: f32 = 610.0;
 const STRIP_PX: f32 = 40.0;
+
+/// A split at `divider` with no gutter of the trail's own.
+fn sides(tape_only: bool, divider: Option<f32>) -> PaneSides {
+    PaneSides {
+        tape_only,
+        divider,
+        gutter_px: 0.0,
+        tape_bottom: CHART.bottom,
+    }
+}
 
 /// The shipped lane with `edit` applied.
 fn lane(edit: impl FnOnce(&mut LiveLaneStyle)) -> Option<LiveLaneStyle> {
@@ -93,7 +103,7 @@ fn the_split_follows_the_lane_view_and_the_strip() {
         ),
     ];
     for (row, lane, strip_px, divider, candles_right, strip_left) in rows {
-        let split = resolve(CHART, STRIP_TOP, lane.as_ref(), strip_px);
+        let split = resolve(CHART, STRIP_TOP, lane.as_ref(), (strip_px, 0.0));
         assert_eq!(split.lane_divider_x, divider, "{row}: divider");
         assert_eq!(split.candles_right, candles_right, "{row}: candles");
         let strip = strip_left.zip(divider).map(|(left, right)| FlowRect {
@@ -143,7 +153,7 @@ fn a_point_stands_on_one_side_of_the_divider() {
         ("above the chart", true, None, [300.0, 29.0], None),
         ("below the chart", true, None, [300.0, 631.0], None),
     ] {
-        assert_eq!(side_at(CHART, tape_only, divider, at), side, "{row}");
+        assert_eq!(sides(tape_only, divider).side_at(CHART, at), side, "{row}");
     }
 }
 
@@ -175,7 +185,8 @@ fn a_price_mark_stands_on_the_scale_of_the_side_it_crosses() {
         ),
         ("the divider held at the axis", false, Some(AXIS_X), vec![]),
     ] {
-        let spans: Vec<_> = mark_spans(canvas, AXIS_X, tape_only, divider, [trail, tape]).collect();
+        let of = sides(tape_only, divider);
+        let spans: Vec<_> = mark_spans(canvas, AXIS_X, of, CHART, [trail, tape]).collect();
         let mut left = canvas.left;
         for (span, right) in spans.iter().zip(edges.iter().chain([&canvas.right])) {
             assert_eq!((span.clip.left, span.clip.right), (left, *right), "{row}");
@@ -192,7 +203,7 @@ fn a_price_mark_stands_on_the_scale_of_the_side_it_crosses() {
             span.scale.y(101.0)
         };
         for x in [20.0, 699.9, 700.0, 1019.9] {
-            let own = match side_at(CHART, tape_only, divider, [x, 300.0]).unwrap() {
+            let own = match of.side_at(CHART, [x, 300.0]).unwrap() {
                 LaneSide::Trail => trail,
                 LaneSide::Tape => tape,
             };
@@ -227,7 +238,8 @@ fn the_price_tags_stand_on_the_side_under_them() {
             own,
             "tag_scale closed {closed}, {divider:?}: {side:?}"
         );
-        let spans: Vec<_> = mark_spans(canvas, 1020.0, tape_only, divider, scales).collect();
+        let of = sides(tape_only, divider);
+        let spans: Vec<_> = mark_spans(canvas, 1020.0, of, CHART, scales).collect();
         for span in &spans {
             assert_eq!(span.tags, own, "closed {closed}, {divider:?}: {side:?}");
         }
@@ -261,15 +273,21 @@ fn the_live_strip_stands_on_the_scale_mark_spans_gives_it() {
         ),
         ("tape off (gutter strip)", None),
     ] {
-        let split = resolve(CHART, STRIP_TOP, lane.as_ref(), STRIP_PX);
+        let split = resolve(CHART, STRIP_TOP, lane.as_ref(), (STRIP_PX, 0.0));
         let strip = split.live_strip.unwrap_or(FlowRect {
             left: AXIS_X - STRIP_PX,
             top: CHART.top,
             right: AXIS_X,
             bottom: STRIP_TOP,
         });
-        let spans: Vec<_> =
-            mark_spans(canvas, AXIS_X, false, split.lane_divider_x, scales).collect();
+        let spans: Vec<_> = mark_spans(
+            canvas,
+            AXIS_X,
+            sides(false, split.lane_divider_x),
+            CHART,
+            scales,
+        )
+        .collect();
         let covering: Vec<_> = spans
             .iter()
             .filter(|s| s.clip.left < strip.right && strip.left < s.clip.right)
@@ -289,4 +307,130 @@ fn tape_only_fits_the_candles_of_the_view_it_returns_to() {
     let fit = |tape_only| fit_width(tape_only, CHART.width(), STRIP_PX, history_width);
     assert_eq!(fit(false), history_width);
     assert_eq!(fit(true), tape_only_candles_px(CHART.width(), STRIP_PX));
+}
+
+/// The trail ends above its indicator panes and left of its own gutter, the
+/// tape reaches the time strip: heights and widths that never agree.
+const SPLIT: PaneSides = PaneSides {
+    tape_only: false,
+    divider: Some(700.0),
+    gutter_px: 60.0,
+    tape_bottom: STRIP_TOP,
+};
+const TRAIL_CHART: FlowRect = FlowRect {
+    bottom: 430.0,
+    ..CHART
+};
+
+#[test]
+fn each_side_has_its_own_rectangle_and_gutter() {
+    let outer = FlowRect {
+        left: 1020.0,
+        right: 1080.0,
+        ..CHART
+    };
+    let inner = FlowRect {
+        left: 640.0,
+        right: 700.0,
+        ..TRAIL_CHART
+    };
+    assert_eq!(SPLIT.inner_gutter(TRAIL_CHART), Some(inner));
+    assert_eq!(
+        SPLIT.rect(TRAIL_CHART, LaneSide::Trail),
+        TRAIL_CHART.with_right(640.0)
+    );
+    let tape = FlowRect {
+        left: 700.0,
+        bottom: STRIP_TOP,
+        ..CHART
+    };
+    assert_eq!(SPLIT.rect(TRAIL_CHART, LaneSide::Tape), tape);
+    assert_eq!(SPLIT.gutter(TRAIL_CHART, outer, LaneSide::Trail), inner);
+    assert_eq!(SPLIT.gutter(TRAIL_CHART, outer, LaneSide::Tape), outer);
+    // A hand keeps its side's heights across the whole chart.
+    let reach = SPLIT.reach(TRAIL_CHART, LaneSide::Tape);
+    assert_eq!(
+        (reach.left, reach.right, reach.bottom),
+        (20.0, 1020.0, STRIP_TOP)
+    );
+    // With one side on screen there is one rectangle and one gutter.
+    for alone in [sides(false, None), sides(true, Some(20.0))] {
+        for side in [LaneSide::Trail, LaneSide::Tape] {
+            assert_eq!(alone.rect(TRAIL_CHART, side), TRAIL_CHART);
+            assert_eq!(alone.gutter(TRAIL_CHART, outer, side), outer);
+        }
+    }
+}
+
+#[test]
+fn a_point_over_the_gutter_or_under_the_trail_is_no_sides() {
+    let (trail, tape) = (Some(LaneSide::Trail), Some(LaneSide::Tape));
+    for (row, at, side) in [
+        ("the trail's last pixel", [639.9, 300.0], trail),
+        ("the gutter's first", [640.0, 300.0], None),
+        ("the gutter's last", [699.9, 300.0], None),
+        ("on the divider", [700.0, 300.0], tape),
+        ("under the trail, on its panes", [300.0, 500.0], None),
+        (
+            "under the trail, beside them on the tape",
+            [800.0, 500.0],
+            tape,
+        ),
+        ("the tape's foot", [800.0, STRIP_TOP], tape),
+        ("the time strip", [800.0, STRIP_TOP + 1.0], None),
+    ] {
+        assert_eq!(SPLIT.side_at(TRAIL_CHART, at), side, "{row}");
+    }
+}
+
+/// Each stretch ends in its side's gutter and stands on its side's scale,
+/// closed axis or open: the trail's gutter is never written on the tape's.
+#[test]
+fn a_mark_beside_two_gutters_stands_on_its_sides_scale() {
+    let canvas = CHART.with_right(1090.0);
+    let trail = PriceScale::from_range(90.0, 110.0, CHART.top, TRAIL_CHART.bottom);
+    let tape = PriceScale::from_range(90.0, 110.0, CHART.top, STRIP_TOP);
+    assert_ne!(trail.y(101.0), tape.y(101.0));
+    for room in [60.0, -60.0] {
+        let scales = [trail, tape].map(|scale| scale.with_tag_room(room));
+        let spans: Vec<_> = mark_spans(canvas, 1020.0, SPLIT, TRAIL_CHART, scales).collect();
+        let found: Vec<_> = (spans.iter())
+            .map(|s| {
+                (
+                    s.clip.left,
+                    s.clip.right,
+                    s.side,
+                    s.scale,
+                    s.tags,
+                    s.tags_here,
+                )
+            })
+            .collect();
+        let [a, b] = scales;
+        assert_eq!(
+            found,
+            [
+                (20.0, 700.0, LaneSide::Trail, a, a, true),
+                (700.0, 1090.0, LaneSide::Tape, b, b, false),
+            ]
+        );
+        assert_eq!(SPLIT.tag_scales(TRAIL_CHART, 1020.0, scales), scales);
+    }
+}
+
+/// The trail's gutter comes out of the candles' side, the strip left of it;
+/// the tape keeps its width.
+#[test]
+fn the_gutter_is_carved_off_the_candles() {
+    let lane = lane(|_| {});
+    let whole = resolve(CHART, STRIP_TOP, lane.as_ref(), (STRIP_PX, 0.0));
+    let split = resolve(CHART, STRIP_TOP, lane.as_ref(), (STRIP_PX, 60.0));
+    let divider = whole.lane_divider_x.expect("beside");
+    assert_eq!(split.lane_divider_x, Some(divider));
+    assert_eq!(split.candles_right, Some(divider - 60.0 - STRIP_PX));
+    let strip = split.live_strip.expect("a strip");
+    assert_eq!(
+        (strip.left, strip.right),
+        (divider - 60.0 - STRIP_PX, divider - 60.0)
+    );
 }

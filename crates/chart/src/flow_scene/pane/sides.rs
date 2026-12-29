@@ -13,10 +13,9 @@ use super::{BubblePass, DepthPass, Half, bubble_half, depth_half, with_bubble_co
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 
-/// Left of the divider, the live strip there included, and right of it.
-fn halves(layout: ProjectedLayout<'_>) -> [FlowRect; 2] {
-    let lane = layout.lane_rect();
-    [layout.chart_rect.with_right(lane.left), lane]
+/// The candles' half and the tape's, each as tall as its own layout.
+fn halves(trail: ProjectedLayout<'_>, tape: ProjectedLayout<'_>) -> [FlowRect; 2] {
+    [trail.trail_half(), tape.lane_rect()]
 }
 
 /// `layers` within `half` alone: a mark across the divider is cut at it.
@@ -54,7 +53,7 @@ pub fn depth_layers_apart(
         (trail.layout.viewport.px_per_bar(), trail.frame.live_edge),
         (tape.layout.lane_width_px, tape.frame.live_edge),
     );
-    let [candles, lane] = halves(trail.layout);
+    let [candles, lane] = halves(trail.layout, tape.layout);
     let mut half = |pass, side, rect| {
         let half = Half { side, depth_only };
         let layers = depth_half(pass, Some(half), marks).into_iter();
@@ -86,7 +85,7 @@ pub fn bubble_layers_apart(
     measure: &dyn TextMeasure,
     fold_glyph: &str,
 ) -> Vec<SceneLayer> {
-    let [candles, lane] = halves(trail.layout);
+    let [candles, lane] = halves(trail.layout, tape.layout);
     let write = (measure, fold_glyph);
     let own = painted.sizes_only();
     let side = Some(LaneSide::Trail);

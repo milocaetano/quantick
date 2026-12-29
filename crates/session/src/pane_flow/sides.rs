@@ -141,17 +141,18 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         [frame, tape].map(|frame| std::ptr::from_ref(frame).addr())
     }
 
-    /// `pass` over the tape's own frame, when the halves have one each and
-    /// `pass` is the candles'.
+    /// `pass`, the candles', for the tape's half alone: when the halves have
+    /// a frame each, or stand on rectangles of their own.
     pub(super) fn tape_half<'a>(&'a self, pass: &BubblePass<'a>) -> Option<BubblePass<'a>> {
-        let frame = &**self.tape_frame.as_ref()?;
+        let frame = self.tape_frame.as_deref().unwrap_or(pass.frame);
         let tape_edge = self.tape_edge(frame);
-        (!std::ptr::eq(frame, pass.frame)).then(|| BubblePass {
+        let apart = !std::ptr::eq(frame, pass.frame) || pass.layout.sides_apart();
+        apart.then(|| BubblePass {
             frame,
             layout: ProjectedLayout {
                 first_bar_index: frame.first_bar_index,
                 slot_count: frame.slot_count,
-                ..pass.layout
+                ..pass.layout.on_tape_side()
             },
             carried: self.carried_dots(tape_edge, pass.price_range),
             tape_edge,
