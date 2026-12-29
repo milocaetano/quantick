@@ -91,7 +91,9 @@ pub enum Ask {
     /// This entry is about to go.
     Entry(Entry),
     /// The stop of a working entry or of the open position is about to be moved
-    /// away; `farthest` is the farthest one left, `None` when one is taken off.
+    /// away, or an entry goes with a part that has none; `farthest` is the farthest
+    /// one left, or what the contracts of a ladder risk shared out where that is
+    /// less, `None` when one is taken off.
     /// `own` is the open result of that position, in points times contracts: it
     /// goes with the position when the stop fills. Zero for an entry.
     LooserStop {

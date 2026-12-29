@@ -207,7 +207,7 @@ impl PaperAccount {
             return Ok(admit);
         };
         let left = bracket.cut(side, whole, whole - to);
-        let again = self.judge_entry(side, to, except, stop(&left), flat_only);
+        let again = self.judge_entry(side, to, except, (&left, reference), flat_only);
         let again = again.inspect_err(|refusal| {
             locks.became(order.id, Became::Refused(refusal));
         })?;

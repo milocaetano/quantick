@@ -348,13 +348,7 @@ impl PaperAccount {
         bracket: &Bracket,
         flat_only: bool,
     ) -> LockGate {
-        self.judge_entry(
-            side,
-            quantity,
-            None,
-            stop_points(bracket, Away::Around(reference)),
-            flat_only,
-        )
+        self.judge_entry(side, quantity, None, (bracket, reference), flat_only)
     }
 
     /// The size and bracket an entry at `price` goes out with, as
@@ -405,9 +399,9 @@ impl PaperAccount {
     /// It goes whole or not at all: `instead` is what a trimmed one is told to do.
     pub(super) fn judge_working(&self, order: &Order, price: Decimal, instead: &str) -> LockGate {
         let id = order.id;
-        let stop = stop_points(&order.bracket, Away::Around(price));
+        let exits = (&order.bracket, price);
         let admit =
-            self.judge_entry(order.side, order.quantity, Some(id), stop, order.flat_only)?;
+            self.judge_entry(order.side, order.quantity, Some(id), exits, order.flat_only)?;
         let kind = QuestionKind::Reprice(id);
         let asked = AskedEntry {
             kind,
@@ -498,12 +492,59 @@ impl PaperAccount {
         self.beside_stop(admit, stop)
     }
 
+    /// [`Self::lock_rebracket`], and where it refuses or warns of an order that adds to nothing
+    /// new parts that cover nothing of it, its word on `bracket` without them,
+    /// which is then what goes: left in, they would cover what an order placed
+    /// later opens first.
+    pub(super) fn lock_order_bracket(&self, id: OrderId, bracket: &mut Bracket) -> LockGate {
+        let word = self.lock_rebracket(id, bracket);
+        let rule = match &word {
+            Err(refusal) if refusal.rule != SCRIPT_LOCK => refusal.rule,
+            Ok(Admit {
+                warns: true,
+                note: Some(note),
+                ..
+            }) => note.rule,
+            _ => return word,
+        };
+        let mut orders = self.venue().working_orders().iter();
+        let Some(order) = orders.find(|order| order.id == id) else {
+            return word;
+        };
+        let held = (self.venue().position()).is_some_and(|open| open.side == order.side);
+        let joins = held || !self.pending(order.side, Some(id)).is_zero();
+        let within = bracket.within(order.quantity);
+        if within == *bracket || joins || order.bracket.outsizes(order.quantity) {
+            return word;
+        }
+        let mut admit = self.lock_rebracket(id, &within)?;
+        if word.is_ok() && admit.warns {
+            return word;
+        }
+        *bracket = within;
+        if admit.note.is_none() {
+            admit.warns = true;
+            admit.note = Some(Reason {
+                rule,
+                sentence: format!(
+                    "the exits beyond the order's {} contracts are left out, as they cover nothing",
+                    quantick_engine::display::display_decimal(order.quantity),
+                ),
+                question: None,
+            });
+        }
+        Ok(admit)
+    }
+
     /// The lock's word on giving working order `id` `bracket`: when it
     /// grows exposure and the edit loosens its stop ([`loosens`]), the new
     /// stop judged by the stop rules alone at the order's size. So is an edit
     /// that has its fill replace a stop beside it by a farther one
-    /// ([`Self::stop_beside`]). A tighter stop, a stop where there was none to
-    /// replace, and a target never ask.
+    /// ([`Self::stop_beside`]), or the position's by fewer ([`Self::uncovers`]) or
+    /// by ones that risk more together ([`Self::spreads`]).
+    /// An order that adds to nothing is judged by what its contracts risk
+    /// together, or by the farthest stop moved away where that is more. A tighter
+    /// stop, a stop where there was none to replace, and a target never ask.
     pub(super) fn lock_rebracket(&self, id: OrderId, bracket: &Bracket) -> LockGate {
         let orders = self.venue().working_orders();
         let Some(order) = orders.iter().find(|order| order.id == id) else {
@@ -528,31 +569,41 @@ impl PaperAccount {
             .flatten()
             .map(|stop| Bracket::whole(Some(stop), None));
         let losing = Away::Losing(order.side, reference);
+        let spreads = !order.flat_only && self.spreads(order, bracket);
+        let takes = !order.flat_only
+            && self.uncovers(order.side, order.quantity, Some(&order.bracket), bracket);
         let (from, away) = beside
-            .filter(|beside| loosens(beside, bracket, losing, order.quantity))
+            .filter(|beside| spreads || loosens(beside, bracket, losing, order.quantity))
             .map_or((order.bracket, Away::Around(reference)), |beside| {
                 (beside, losing)
             });
-        if !loosens(&from, bracket, away, order.quantity) {
+        if !spreads && !takes && !loosens(&from, bracket, away, order.quantity) {
             return Ok(Admit::whole(order.quantity));
         }
-        let kept = !strips(&from, bracket, order.quantity);
+        let kept = !takes && !strips(&from, bracket, order.quantity);
         let farthest = reach(bracket, away).filter(|_| kept);
         let stop = stop_points(bracket, Away::Around(reference));
         let entry = self.growing_entry(order.side, order.quantity, Some(id), stop, order.flat_only);
         let kind = QuestionKind::StopLoosened(BracketTarget::Order(id));
-        // An add's part without a stop reads as if it took nothing away.
-        let why = |mut reason: Reason| {
-            if beside == Some(from) && !kept {
-                reason.sentence = format!(
-                    "filled, these exits replace the stops already there and one part has none - {}",
-                    reason.sentence
-                );
+        let why = |reason: Reason| {
+            if (takes || beside == Some(from)) && !kept {
+                takes_stops(reason)
+            } else {
+                reason
             }
-            reason
         };
         let mut admit = match entry {
             Some((lock, entry)) => {
+                // Filled beside others, its parts would cover other contracts.
+                let alone = beside != Some(from)
+                    && entry.held.is_zero()
+                    && entry.reducing.is_zero()
+                    && self.pending(order.side, Some(id)).is_zero()
+                    && !bracket.outsizes(order.quantity);
+                let farthest = farthest.map(|farthest| {
+                    let each = alone.then(|| each_risks(&from, bracket, away, order.quantity));
+                    each.flatten().map_or(farthest, |each| each.min(farthest))
+                });
                 let answer = lock.judge_stop(self.lock_at(), &entry, farthest, Decimal::ZERO);
                 let stop = LooserStop {
                     kind,
@@ -580,6 +631,49 @@ impl PaperAccount {
             order.flat_only,
         );
         Ok(admit)
+    }
+
+    /// Whether the fill of `order` under the ladder `bracket` has the contracts the
+    /// position's own ladder guards risk more together, however near its farthest
+    /// stop is, and more than under the ladder the order has.
+    fn spreads(&self, order: &Order, bracket: &Bracket) -> bool {
+        let held = (self.venue().position()).filter(|open| open.side == order.side);
+        held.filter(|open| bracket.is_laddered() && open.stop_loss.is_none())
+            .is_some_and(|open| {
+                let away = Away::Losing(open.side, open.avg_price);
+                let guards = self.guards(open, None);
+                let total = open.quantity.saturating_add(order.quantity);
+                let left = nearest(bracket, away, total, covered(&guards));
+                let has = &order.bracket;
+                risk(&left, away) > risk(&guards, away)
+                    && (!has.is_laddered()
+                        || reach(has, away).is_none()
+                        || loosens(has, bracket, away, total))
+            })
+    }
+
+    /// Whether an add of `quantity` on `side` under the ladder `bracket`, filled,
+    /// leaves fewer contracts with a stop than the position's own ladder does, and
+    /// than the ladder the add `has` would. One that stops none of them is dropped
+    /// by the venue, and the position keeps its own.
+    fn uncovers(
+        &self,
+        side: Side,
+        quantity: Decimal,
+        has: Option<&Bracket>,
+        bracket: &Bracket,
+    ) -> bool {
+        let held = (self.venue().position()).filter(|open| open.side == side);
+        held.filter(|open| bracket.is_laddered() && open.stop_loss.is_none())
+            .is_some_and(|open| {
+                let total = open.quantity.saturating_add(quantity);
+                let stopped = |ladder: &Bracket| total - bare(ladder, total);
+                let left = stopped(bracket);
+                let had = has.filter(|has| has.is_laddered()).map(stopped);
+                !left.is_zero()
+                    && left < covered(&self.guards(open, None))
+                    && had.is_none_or(|had| had.is_zero() || left < had)
+            })
     }
 
     /// The stop beside `order` that its fill would leave in place as it is, and
@@ -704,28 +798,52 @@ impl PaperAccount {
         Ok(admit)
     }
 
+    /// The trading lock's word on an order of `quantity` on `side` with its exits
+    /// and the price they are measured from. Where a part has no stop, those the
+    /// others have are judged too, as an edit to them would be, and so are the
+    /// position's own that its fill would replace.
     pub(super) fn judge_entry(
         &self,
         side: Side,
         quantity: Decimal,
         except: Option<OrderId>,
-        stop_points: Option<Decimal>,
+        (bracket, reference): (&Bracket, Decimal),
         flat_only: bool,
     ) -> LockGate {
-        let growing = self.growing_entry(side, quantity, except, stop_points, flat_only);
+        let away = Away::Around(reference);
+        let stop = stop_points(bracket, away);
+        let growing = self.growing_entry(side, quantity, except, stop, flat_only);
         let Some((lock, entry)) = growing else {
             return Ok(Admit::whole(quantity));
         };
-        gate(quantity, lock.judge(self.lock_at(), Some(&entry)))
+        let mut admit = gate(quantity, lock.judge(self.lock_at(), Some(&entry)))?;
+        // A part that covers nothing, whatever fills before, risks nothing.
+        let filled = (entry.exposure - admit.cut).max(admit.quantity);
+        let goes = admit.protection(side, bracket).within(filled);
+        let takes = !flat_only && self.uncovers(side, admit.quantity, None, &goes);
+        let farthest = reach(&goes, away).filter(|_| stop.is_none());
+        if !takes && farthest.is_none() {
+            return Ok(admit);
+        }
+        let entry = Entry {
+            quantity: admit.quantity,
+            ..entry
+        };
+        let left = farthest.filter(|_| !takes);
+        let answer = lock.judge_stop(self.lock_at(), &entry, left, Decimal::ZERO);
+        let why = |reason| if takes { takes_stops(reason) } else { reason };
+        let stops = gate(admit.quantity, answer).map_err(why)?;
+        admit.warns |= stops.warns;
+        admit.note = admit.note.or(stops.note.map(why));
+        Ok(admit)
     }
 
     /// The trading lock's word alone on resting `order` where it rests, `None`
     /// when it refuses it.
     pub(super) fn judge_as_entry(&self, order: &Order) -> Option<Admit> {
-        let price = order.price.unwrap_or_default();
-        let stop = stop_points(&order.bracket, Away::Around(price));
+        let exits = (&order.bracket, order.price.unwrap_or_default());
         let id = Some(order.id);
-        (self.judge_entry(order.side, order.quantity, id, stop, order.flat_only)).ok()
+        (self.judge_entry(order.side, order.quantity, id, exits, order.flat_only)).ok()
     }
 
     /// The lock to ask and what an order of `quantity` on `side` would do,
@@ -952,6 +1070,16 @@ fn gate(quantity: Decimal, verdict: Answer) -> LockGate {
     }
 }
 
+/// `reason` against exits with a part that has no stop, where the fill takes the
+/// stops of what is open: read alone, that part takes nothing away.
+fn takes_stops(mut reason: Reason) -> Reason {
+    reason.sentence = format!(
+        "filled, these exits replace the stops already there and one part has none - {}",
+        reason.sentence
+    );
+    reason
+}
+
 /// Where a stop's distance is measured from.
 #[derive(Clone, Copy)]
 pub(super) enum Away {
@@ -1022,6 +1150,34 @@ fn loosens(from: &Bracket, to: &Bracket, away: Away, quantity: Decimal) -> bool 
         }
         (None, _) => false,
     }
+}
+
+/// The points a contract of an order of `quantity` risks once its exits go from
+/// `from` to `to`, measured `away`: what all of them risk shared out, or the
+/// farthest stop moved away where that is more. `None` where one has no stop.
+fn each_risks(from: &Bracket, to: &Bracket, away: Away, quantity: Decimal) -> Option<Decimal> {
+    let was = nearest(from, away, quantity, quantity);
+    let now = nearest(to, away, quantity, quantity);
+    if covered(&now) < quantity {
+        return None;
+    }
+    let mut before = Decimal::ZERO;
+    let mut moved = Decimal::ZERO;
+    for (contracts, stop) in &now {
+        // The nearest of the stops the same contracts had.
+        let mut ahead = before;
+        let old = was.iter().find(|(old, _)| {
+            ahead -= old;
+            ahead < Decimal::ZERO
+        });
+        if old.is_none_or(|(_, old)| away.of(*old) < away.of(*stop)) {
+            moved = moved.max(away.of(*stop));
+        }
+        before += contracts;
+    }
+    let each = risk(&now, away).checked_div(quantity)?;
+    // Rounded down, so that a loss exactly at the limit goes.
+    Some(moved.max(each.trunc_with_scale(RISK_DECIMALS)))
 }
 
 /// Whether `to` is not `from` part for part with every stop of the `side` order

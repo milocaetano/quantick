@@ -193,7 +193,8 @@ impl PaperAccount {
     /// Replace a working order's protective prices. A working entry's stop
     /// removed or moved farther from its price, or a first one farther than the
     /// stop its fill would replace, is judged by the trading lock's stop rules
-    /// first, with nothing sent when refused.
+    /// first, with nothing sent when refused. Refused for parts beyond the order's
+    /// size alone, it goes without them, and that is said.
     ///
     /// # Errors
     ///
@@ -201,9 +202,9 @@ impl PaperAccount {
     pub fn set_order_bracket(
         &mut self,
         id: OrderId,
-        bracket: Bracket,
+        mut bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, Reason> {
-        let admit = (self.lock_rebracket(id, &bracket))
+        let admit = (self.lock_order_bracket(id, &mut bracket))
             .inspect_err(|refusal| self.strip_refusal(refusal))?;
         let events =
             (self.venue).act(|venue| venue.amend_bracket(BracketTarget::Order(id), bracket));
@@ -239,9 +240,9 @@ impl PaperAccount {
     /// A chart gesture's bracket for `owner`, asking the lock as
     /// [`Self::set_order_bracket`] or [`Self::set_position_bracket`] does;
     /// a refusal is said and nothing is sent.
-    fn send_bracket(&mut self, owner: BracketTarget, bracket: Bracket) {
+    fn send_bracket(&mut self, owner: BracketTarget, mut bracket: Bracket) {
         let judged = match owner {
-            BracketTarget::Order(id) => self.lock_rebracket(id, &bracket),
+            BracketTarget::Order(id) => self.lock_order_bracket(id, &mut bracket),
             BracketTarget::Position => self.lock_position_stop(&bracket),
         };
         match judged {
@@ -275,7 +276,7 @@ impl PaperAccount {
         let events = self.venue.act(|venue| venue.amend_price(id, price));
         self.note_repriced(id, &events);
         self.handle_events(events.clone());
-        self.say_lock_note(&admit, &events);
+        self.say_edit_note(&admit, &events);
         events
     }
 
@@ -537,7 +538,7 @@ impl PaperAccount {
                 return self.lock_position_stop(&bracket).map(Some);
             }
             Command::SetOrderBracket { id, bracket } => {
-                return self.lock_rebracket(*id, bracket).map(Some);
+                return self.lock_order_bracket(*id, bracket).map(Some);
             }
             _ => return Ok(None),
         };
