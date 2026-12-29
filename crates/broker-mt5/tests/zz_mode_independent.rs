@@ -174,7 +174,7 @@ fn doubted_unread() -> (Mt5Venue, FakeBridgeHandle) {
 
 fn run(seed: u64) -> Result<(), String> {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let late = seed % 2 == 0;
+    let late = seed.is_multiple_of(2);
     let (mut venue, bridge) = if late {
         doubted_unread()
     } else {
@@ -418,11 +418,12 @@ fn an_exit_not_sent_on_the_real_account_is_not_cleared_on_demo() {
         bridge.take_sent();
 
         let mut sent = Vec::new();
-        (at.mode, at.flat) = ("demo", true);
+        // The demo account holds its own position, and it is closed there.
+        (at.mode, at.stop_rests) = ("demo", false);
         settle(&mut venue, &bridge, at, &mut sent);
         venue.flatten();
         settle(&mut venue, &bridge, at, &mut sent);
-        (at.mode, at.flat) = ("real", false);
+        at.mode = "real";
         settle(&mut venue, &bridge, at, &mut sent);
         let report = venue.core().reconcile_report();
         if !report.mismatches.iter().any(|line| line.is_unsent()) {
