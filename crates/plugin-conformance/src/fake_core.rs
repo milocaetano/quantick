@@ -1,12 +1,11 @@
 //! The smallest [`Driver`]: it sends what it is told, and decides nothing.
 
 use quantick_plugin_protocol::{
-    AccountName, HostToPluginMsg, OrderKind, OrderPlace, OrderRole, OrderSide, PluginToHostMsg,
-    TradeMode,
+    AccountName, HostToPluginMsg, OrderKind, OrderPlace, OrderRole, OrderSide, TradeMode,
 };
 
 use crate::driver::{Driver, ENTRY_SIZE, Market};
-use crate::session::{Failure, Goodbye, PluginCommand, Session, now_ms};
+use crate::session::{Failure, Goodbye, PluginCommand, Session, account_in, now_ms};
 
 /// Also the only driver that sends what a correct core never does, through
 /// [`Session::send`].
@@ -161,21 +160,4 @@ pub(crate) fn limit_order(
         stop_price: None,
         stop_limit: None,
     })
-}
-
-/// The account an `exec_account` names.
-pub(crate) fn account_in(message: &PluginToHostMsg) -> Option<AccountName> {
-    match message {
-        PluginToHostMsg::ExecAccount {
-            login,
-            server,
-            trade_mode,
-            ..
-        } => Some(AccountName {
-            login: *login,
-            server: server.clone(),
-            trade_mode: *trade_mode,
-        }),
-        _ => None,
-    }
 }

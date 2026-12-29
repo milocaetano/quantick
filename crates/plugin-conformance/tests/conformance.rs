@@ -29,10 +29,11 @@ const PATIENT: Duration = Duration::from_secs(20);
 /// a machine too slow for it fails there instead of passing for the wrong reason.
 const SILENCE: Duration = Duration::from_secs(5);
 
-/// The limits of every run but one of each scenario: only the 6 s are shorter.
+/// The limits of every run but one of each scenario: only the 6 s and the 12 s are shorter.
 const SHORT: Limits = Limits {
     cancel: Duration::from_secs(2),
     flatten: Duration::from_secs(3),
+    close: Duration::from_secs(6),
 };
 
 fn command(dir: &ScratchDir, config: &Value, deadline: Duration) -> PluginCommand {
@@ -72,6 +73,7 @@ fn run_stalled(
     let mut broker = Stalling { broker, stalls };
     config["cancel_ms"] = json!(limits.cancel.as_millis() as u64);
     config["flatten_ms"] = json!(limits.flatten.as_millis() as u64);
+    config["close_ms"] = json!(limits.close.as_millis() as u64);
     let mut command = command(&dir, &config, deadline);
     command.limits = limits;
     let mut core = FakeCore::launch(&command, broker.market())?;
@@ -211,6 +213,7 @@ healthy! {
     unanswered_close_is_unknown,
     lagging_position_is_said,
     flatten_leaves_the_part_an_earlier_close_covers,
+    flatten_closes_what_an_old_close_left,
     unknown_position_is_said,
     lost_link_ends_a_position,
     account_change_refuses_requests,
@@ -263,6 +266,8 @@ flatten_counts_the_fills_of_a_stop | flatten_does_not_wait | closed before its c
 flatten_names_a_stop_still_live | flatten_result_hides_orders | did not name the stop
 flatten_order_keeps_its_id | snapshot_omits_flatten_orders | the snapshot must list
 flatten_leaves_the_part_an_earlier_close_covers | flatten_counts_no_earlier_close | left a position of -1
+flatten_leaves_the_part_an_earlier_close_covers | listed_close_is_called_unknown | must be listed as Working
+flatten_leaves_the_part_an_earlier_close_covers | ended_close_is_sent_again | a close nobody asked for reached the broker
 lagging_position_is_said | lag_is_unknown | only lacks a reported fill has no net
 lagging_position_is_said | position_lag_is_hidden | is not inferred
 lagging_position_is_said | inferred_flat_is_sure | was answered sent: true
@@ -295,6 +300,7 @@ refused_line_is_answered | refused_line_ends_the_session | closed the connection
 /// The same, for a plugin that leaves the scenario waiting for this.
 const SILENT: &str = "
 flatten_waits_two_seconds_for_its_cancels | flatten_waits_for_every_cancel | the broker to receive a flatten
+flatten_closes_what_an_old_close_left | old_close_is_left_out_for_good | the broker to receive a flatten
 flatten_names_a_stop_still_live | flatten_waits_for_every_cancel | a flatten_result
 second_set_waits_for_a_live_one | unknown_set_blocks | to receive Place(Some(four-stop))
 cancel_passes_waiting_entries | waits_for_answers | the broker to receive Cancel

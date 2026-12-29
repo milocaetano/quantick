@@ -3,13 +3,13 @@
 
 use std::thread;
 
-use quantick_plugin_protocol::{AccountName, Decimal, OrderSide, OrderStatus};
+use quantick_plugin_protocol::{Decimal, OrderSide, OrderStatus};
 
 use super::stage::{Outcome, Stage, ensure};
 use super::{Broker, BrokerRequest, Hold};
 use crate::driver::Driver;
 use crate::fake_core::FakeCore;
-use crate::session::Goodbye;
+use crate::session::{Failure, Goodbye};
 
 pub(super) fn end_of_file_sends_nothing(core: &mut dyn Driver, broker: &mut dyn Broker) -> Outcome {
     leaves_the_broker_alone(core, broker, Goodbye::EndOfFile)
@@ -137,8 +137,8 @@ pub(super) fn refused_line_is_answered(core: &mut FakeCore, broker: &mut dyn Bro
     let before = stage.broker.requests_received();
     let (amend, flatten) = (stage.core.request(), stage.core.request());
     let symbol = stage.market.symbol.clone();
-    let AccountName { login, server, .. } = stage.core.account().clone();
-    let account = format!(r#"{{"login":{login},"server":"{server}","trade_mode":"demo"}}"#);
+    let account = serde_json::to_string(stage.core.account())
+        .map_err(|error| Failure::Broken(error.to_string()))?;
     // A price and a quantity as JSON numbers, and a line that names nothing.
     stage.send_line(&format!(
         r#"{{"type":"order_amend","account":{account},"request":{amend},"id":"a","price":5}}"#

@@ -18,8 +18,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use quantick_plugin_protocol::{
-    ExecutionQuote, HostToPluginMsg, OrderReport, PLUGIN_PROTOCOL_VERSION_V1, PluginExecution,
-    PluginToHostMsg,
+    AccountName, ExecutionQuote, HostToPluginMsg, OrderReport, PLUGIN_PROTOCOL_VERSION_V1,
+    PluginExecution, PluginToHostMsg,
 };
 
 /// How long a launched plugin has to connect, and then to say `hello`.
@@ -66,15 +66,17 @@ impl From<io::Error> for Failure {
     }
 }
 
-/// The limits of a flatten. The default is the protocol's own, which a plugin's
-/// tests must run with; shorter ones only save time, and the plugin has to be told
-/// the same.
+/// The limits of a flatten and of the closes before it. The default is the protocol's
+/// own, which a plugin's tests must run with; shorter ones only save time, and the
+/// plugin has to be told the same.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// How long a flatten waits for its cancels.
     pub cancel: Duration,
     /// The latest answer to a flatten, from its arrival.
     pub flatten: Duration,
+    /// How long after it was sent a close without an end is left to fill.
+    pub close: Duration,
 }
 
 impl Default for Limits {
@@ -82,6 +84,7 @@ impl Default for Limits {
         Self {
             cancel: Duration::from_secs(2),
             flatten: Duration::from_secs(6),
+            close: Duration::from_secs(12),
         }
     }
 }
@@ -285,6 +288,11 @@ impl Session {
                 .validate()
                 .map_err(|error| Failure::Broken(error.to_string()))?;
         }
+        if let Some(account) = account_in(&message) {
+            account
+                .validate()
+                .map_err(|error| Failure::Broken(error.to_string()))?;
+        }
         if let PluginToHostMsg::ExecSnapshot {
             symbol, position, ..
         } = &message
@@ -441,6 +449,23 @@ impl SecretFile {
 impl Drop for SecretFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// The account an `exec_account` names.
+pub(crate) fn account_in(message: &PluginToHostMsg) -> Option<AccountName> {
+    match message {
+        PluginToHostMsg::ExecAccount {
+            login,
+            server,
+            trade_mode,
+            ..
+        } => Some(AccountName {
+            login: *login,
+            server: server.clone(),
+            trade_mode: *trade_mode,
+        }),
+        _ => None,
     }
 }
 

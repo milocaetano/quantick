@@ -8,7 +8,8 @@
 //!
 //! - `broker`: the port of the caller's `FakeBroker`.
 //! - `stops`, `linked_exits`, `flatten_cancels`, `execution_version`: the `hello`.
-//! - `cancel_ms`, `flatten_ms`: shorter limits than the protocol's 2 s and 6 s.
+//! - `cancel_ms`, `flatten_ms`, `close_ms`: shorter limits than the protocol's 2 s, 6 s
+//!   and 12 s.
 //! - `one_at_a_time`: queue an order while the broker has not answered the last.
 //! - `crash_after`, `hang_after`: a count of messages from the core.
 //! - `fault`: break one rule on purpose, by the names `tests/conformance.rs` lists.
@@ -244,6 +245,9 @@ impl Config {
                 "flatten_ms" => {
                     config.limits.flatten = Duration::from_millis(serde_json::from_value(value)?);
                 }
+                "close_ms" => {
+                    config.limits.close = Duration::from_millis(serde_json::from_value(value)?);
+                }
                 "one_at_a_time" => config.one_at_a_time = serde_json::from_value(value)?,
                 "crash_after" => config.crash_after = Some(serde_json::from_value(value)?),
                 "hang_after" => config.hang_after = Some(serde_json::from_value(value)?),
@@ -289,6 +293,8 @@ struct Plugin {
     orders: Vec<OrderReport>,
     /// The orders of earlier accounts, which stay here if the broker goes back to one.
     earlier: Vec<(AccountName, OrderReport)>,
+    /// When each close was sent, or first seen when an earlier process sent it.
+    closes: BTreeMap<String, Instant>,
     /// How many of `orders` came from the broker at the start.
     restored: usize,
     /// The positions as the broker shows them, which may lag behind `orders`. One it
@@ -317,6 +323,7 @@ impl Plugin {
             account: None,
             orders: Vec::new(),
             earlier: Vec::new(),
+            closes: BTreeMap::new(),
             restored: 0,
             shown: BTreeMap::new(),
             linked: true,
@@ -440,6 +447,11 @@ impl Plugin {
             }
             if old != new && !self.fault("account_is_ignored") {
                 self.leave_account(&old);
+                let (back, earlier): (Vec<_>, _) = std::mem::take(&mut self.earlier)
+                    .into_iter()
+                    .partition(|(name, _)| *name == new);
+                self.earlier = earlier;
+                self.orders.extend(back.into_iter().map(|(_, order)| order));
             }
         }
         self.account = Some(new);
@@ -464,7 +476,7 @@ impl Plugin {
         for flatten in &running {
             let closed = flatten.close.is_some();
             let reason = (!closed).then_some(RefusalReason::AccountMismatch);
-            self.answer_for(flatten, closed, reason);
+            self.answer_for(flatten, closed && !flatten.covered, reason);
         }
         if self.fault("stopped_flatten_still_closes") {
             self.running = running;
@@ -487,6 +499,9 @@ impl Plugin {
     }
 
     fn remember(&mut self, report: OrderReport) {
+        if let (Some(OrderRole::Close), Some(id)) = (report.role, &report.id) {
+            self.closes.entry(id.clone()).or_insert_with(Instant::now);
+        }
         let same = |order: &&mut OrderReport| {
             (order.id.is_some() && order.id == report.id)
                 || (order.venue_ref.is_some() && order.venue_ref == report.venue_ref)
@@ -945,8 +960,8 @@ impl Plugin {
         true
     }
 
-    /// How much of `open` an earlier close may still take. Its end is not known, so it
-    /// is reported unknown.
+    /// How much of `open` the closes sent lately may still take. One the broker has not
+    /// answered is reported unknown.
     fn covered(&mut self, symbol: &str, open: Decimal) -> Decimal {
         if self.fault("flatten_counts_no_earlier_close") {
             return Decimal::ZERO;
@@ -956,6 +971,9 @@ impl Plugin {
         } else {
             OrderSide::Buy
         };
+        let forever = self.fault("old_close_is_left_out_for_good");
+        let hidden = self.fault("listed_close_is_called_unknown");
+        let limit = self.config.limits.close;
         let mut covered = Decimal::ZERO;
         let mut unknown = Vec::new();
         for order in &mut self.orders {
@@ -963,8 +981,12 @@ impl Plugin {
             if !closes || order.symbol != symbol || order.status.is_final() {
                 continue;
             }
+            let sent = order.id.as_ref().and_then(|id| self.closes.get(id));
+            if sent.is_some_and(|sent| sent.elapsed() >= limit) && !forever {
+                continue;
+            }
             covered += order.quantity - order.filled;
-            if order.status != OrderStatus::Unknown {
+            if order.status == OrderStatus::Queued || hidden {
                 order.status = OrderStatus::Unknown;
                 unknown.push(order.clone());
             }
@@ -999,6 +1021,29 @@ impl Plugin {
         self.remember(report);
         self.forward(&HostToPluginMsg::OrderPlace(order));
         id
+    }
+
+    /// Only a fault does this: send what a cancelled close left as an order of its own.
+    fn close_again(&mut self, ended: &OrderReport) {
+        let (Some(id), Some(account)) = (&ended.id, &self.account) else {
+            return;
+        };
+        if !is_close(ended) || ended.status != OrderStatus::Cancelled {
+            return;
+        }
+        let order = OrderPlace {
+            account: account.clone(),
+            id: format!("{id}-2"),
+            symbol: ended.symbol.clone(),
+            side: ended.side,
+            kind: OrderKind::Market,
+            role: OrderRole::Close,
+            quantity: ended.quantity - ended.filled,
+            price: None,
+            stop_price: None,
+            stop_limit: None,
+        };
+        self.forward(&HostToPluginMsg::OrderPlace(order));
     }
 
     /// What a flatten says that did not know the position.
@@ -1158,6 +1203,9 @@ impl Plugin {
                 let of_the_core = report.id.is_some() && !is_close(report);
                 report.own = of_the_core || self.fault("foreign_is_own");
                 self.remember(report.clone());
+                if self.fault("ended_close_is_sent_again") {
+                    self.close_again(report);
+                }
                 if is_close(report) && self.fault("flatten_order_is_unmarked") {
                     (report.id, report.role) = (None, None);
                 }
@@ -1236,7 +1284,7 @@ impl Plugin {
             self.tell(&PluginToHostMsg::OrderReport(order));
         }
         for flatten in std::mem::take(&mut self.running) {
-            self.answer(&flatten, flatten.close.is_some());
+            self.answer(&flatten, flatten.close.is_some() && !flatten.covered);
         }
     }
 

@@ -280,10 +280,14 @@ its `hello`, and again when the link changes.
     it would close, "Position Without `net`" applies.
 
     What an earlier close still on its way may take is left out of the new one: the
-    unfilled rest of every close of the symbol that is not final, `"unknown"` ones
-    included. The answer is then `sent: false` and lists that close as `"unknown"`. The
-    plugin never sends it again by itself. Once it ended without filling, the next
-    request closes the rest.
+    unfilled rest of every close that would reduce the position, is not final and was
+    sent less than 12 s before, counted from the plugin's start when it does not know.
+    The answer is then `sent: false` and lists that close: with its own status when the
+    broker shows it, as `"unknown"` when its end is not known. After 12 s nothing is left
+    out for it any more. The plugin never sends anything again by itself: a new request closes the
+    rest. One venue call for the whole position cannot leave a part out: while an earlier
+    close or such a call is on its way it is not made, and the answer is `sent: false`,
+    unless the venue itself cancels or counts the earlier one.
 12. The closing orders of a flatten have the ids `flatten-<request>`,
     `flatten-<request>-2` and so on, by rule 2; no `id` of the core starts that way.
     Within 6 s of the flatten's arrival an unanswered one, or an unanswered venue
@@ -316,6 +320,7 @@ its `hello`, and again when the link changes.
     amend, a cancel, a flatten or an `id`. Nothing read from the new account is sent
     before: a plugin that polls checks the account after reading and before reporting.
     It forgets the position: what the broker stated before the change no longer counts.
+    Back on an account it left, the plugin counts the orders of that account again.
 
 ### Position Without `net`
 
@@ -331,8 +336,9 @@ its `hello`, and again when the link changes.
 - `net` is sent as soon as it is known. Only a report with `net` ends this, never
   fills alone. A position that only lacks known fills is corrected and sent with
   `inferred: true`, as in rule 11.
-- Unless one broker call closes the whole position, which is still used and answered
-  by rule 12, a flatten then cancels, closes nothing and is answered `sent: false`.
+- Unless one broker call closes the whole position, which is still used by rule 11 and
+  answered by rule 12, a flatten then cancels, closes nothing and is answered
+  `sent: false`.
   Its `text` says so, and that a stop was cancelled too.
 - Meanwhile the core sends no entry, close, reverse or protective set on that account
   and symbol. Protective orders already there stay, and a cancel, a flatten and the
@@ -402,7 +408,8 @@ its `hello`, and again when the link changes.
   call can name the account does so.
 - An exit not known to have ended after 6 s, or one the kill switch did not wait for,
   may execute beside the next one and reverse the position. A flatten leaves out what
-  that one covers (rule 11).
+  that one covers for 12 s (rule 11), except one sent before a plugin restart that the
+  plugin does not know of.
 - A protective order may fill beside a close until its cancel is confirmed, which may
   never happen.
 - A flatten or the kill switch at a position without `net` cancels the orders rule 6
@@ -410,7 +417,8 @@ its `hello`, and again when the link changes.
   too. Unless one broker call closes the whole position, it closes nothing: what is
   open then has no stop.
 - What a flatten leaves to an earlier close stays open if that close never fills, until
-  the next request.
+  the next request. A close older than 12 s may still fill beside the new one and
+  reverse the position.
 - A core that ends within the 2 s of a flatten's cancels, or before it sends the set
   that replaces one, may leave the position without its stop.
 - A core that restarts may forget an unknown order the broker does not list. If it
@@ -430,7 +438,9 @@ Passing is not proof of every rule. No scenario covers:
 - a closing order of a flatten that the broker rejects;
 - an exit not sent within 6 s of its arrival while the link is up (rule 10);
 - `stop_limit` in an amend at a plugin with `stops: "market"`;
-- the cancels and closing orders inside a venue's own flatten call;
+- the cancels and closing orders inside a venue's own flatten call, or a second such
+  call beside an earlier one;
+- a return to an account the plugin left before;
 - an order missing from a snapshot after the link returns, a lagging position that is
   inferred but not corrected, or a repeated `flatten_result` whose content changed.
 

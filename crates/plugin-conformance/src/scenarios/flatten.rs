@@ -396,15 +396,47 @@ pub(super) fn flatten_leaves_the_part_an_earlier_close_covers(
     let second = stage.halt()?;
     let (sent, left) = stage.flatten_result(second)?;
     // Half of the first close fills, and the rest of it ends without a fill.
+    let before = stage.broker.requests_received();
     stage.broker.fill(&id, Decimal::ONE, stage.price(0));
     stage.broker.hold(Hold::Cancels, false);
+    stage.nothing_since(&before, "a close nobody asked for")?;
     stage.left_after_the_flatten(Decimal::ONE)?;
+    ensure(!sent, "a flatten that left a part out says sent: true")?;
     let named = status_in(&left, &id);
     ensure(
-        !sent && named == Some(OrderStatus::Unknown),
-        format!("a flatten beside an earlier close says sent: {sent}, and that one is {named:?}"),
+        named == Some(OrderStatus::Working),
+        format!("the earlier close must be listed as Working, and is {named:?}"),
     )?;
     stage.flatten_all().map(drop)
+}
+
+/// The end of the first close is never known, and its 12 s pass.
+pub(super) fn flatten_closes_what_an_old_close_left(
+    core: &mut dyn Driver,
+    broker: &mut dyn Broker,
+) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position()?;
+    stage.broker.hold(Hold::Orders, true);
+    stage.broker.hold(Hold::Cancels, true);
+    let first = stage.flatten()?;
+    if stage.venue_flattens(0)? {
+        return Ok(());
+    }
+    let seen = Instant::now();
+    stage.flatten_result(first)?;
+    stage.order(&flatten_id(first), OrderStatus::Unknown)?;
+    let old = stage.core.session().limits().close;
+    stage.listen(old.saturating_sub(seen.elapsed()))?;
+    // Nothing went out by itself.
+    stage.closes(1)?;
+    let second = stage.halt()?;
+    stage.closes(2)?;
+    // The old close ends without a fill, and the new one fills.
+    stage.broker.hold(Hold::Cancels, false);
+    stage.broker.hold(Hold::Orders, false);
+    stage.flattened(second, true)?;
+    stage.flat_after_the_flatten()
 }
 
 pub(super) fn unknown_position_is_said(core: &mut dyn Driver, broker: &mut dyn Broker) -> Outcome {

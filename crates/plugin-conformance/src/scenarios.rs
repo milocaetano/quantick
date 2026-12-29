@@ -157,6 +157,7 @@ scenarios! {
     unanswered_close_is_unknown Core "rule 12: an unanswered closing order is reported unknown, and the flatten answered, within 6 s",
     lagging_position_is_said Core "a position includes every fill reported, or is inferred; flat by inference is not sent: true",
     flatten_leaves_the_part_an_earlier_close_covers Core "rule 11: a flatten beside a close whose end is not known closes only the rest, says so, and the next one closes what that close left",
+    flatten_closes_what_an_old_close_left Core "rule 11: 12 s after a close was sent, a flatten closes what is open though the end of that close is still unknown",
     unknown_position_is_said Core "a position the plugin cannot know has no net, whatever fills follow, and a flatten closes nothing and says so",
     lost_link_ends_a_position Core "after a lost link the last stated position no longer counts: net is right again or left out",
     account_change_refuses_requests Core "rules 13 and 15: once a plugin hears of another server or trade_mode under the same login, open orders are unknown, and what names the old account, a queued order included, is refused for that and never sent",
