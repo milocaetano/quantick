@@ -800,10 +800,11 @@ fn market_windows_answer_left_clicks_after_a_held_range_loses_its_release() {
     assert!(missed.is_empty(), "clicks unanswered: {missed:#?}");
 }
 
-/// Painting an unfocused detached window in the same frame must not close the
-/// focused window's bar switch, locked-delete confirmation or colour popover.
+/// Unfocused detached paint must not disturb focused popups or render Alerts.
 #[test]
 fn market_windows_keep_bar_switch_confirm_and_popover_on_focused_window() {
+    use super::super::native_windows::viewport;
+    use quantick_ui_model::feed_notice::Intent::InitializeOpen;
     let (mut app, ctx, child, _ends) = range_windows();
     let paint_both = |app: &mut QuantickApp, events| {
         let input = viewport_input(WindowId::ROOT, 1.0, egui::Pos2::ZERO, events);
@@ -832,4 +833,16 @@ fn market_windows_keep_bar_switch_confirm_and_popover_on_focused_window() {
     paint_both(&mut app, press_at(color, false));
     paint_both(&mut app, vec![]);
     assert!(app.surfaces.drawing_chrome.context_bar().popover_open());
+    let tab = app.runtime.tabs.active_id();
+    let chip = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(20.0, 20.0));
+    _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(&mut app.owners());
+    paint_window(&mut app, &ctx, WindowId::ROOT, 1.0, egui::Pos2::ZERO);
+    app.surfaces.feed_notice.update(InitializeOpen(tab));
+    app.chrome.feed_drawn.chip = Some(chip);
+    paint_window(&mut app, &ctx, child, 1.0, egui::pos2(-1920.0, 0.0));
+    assert_eq!(app.surfaces.feed_notice.model_state.open(), Some(tab));
+    assert_eq!(app.chrome.feed_drawn.chip, Some(chip));
+    let id = |w| egui::Id::unique((viewport(w), "alerts_manager_panel"));
+    assert!(crate::dock::panel_rect(&ctx, id(WindowId::ROOT)).is_some());
+    assert!(crate::dock::panel_rect(&ctx, id(child)).is_none());
 }

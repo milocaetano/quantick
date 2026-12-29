@@ -196,20 +196,13 @@ fn a_letter_and_enter_in_one_frame_answer_the_lettered_list() {
 fn a_focused_widget_keeps_typed_digits_and_escape_surrenders_query_focus() {
     let ctx = egui::Context::default();
     let mut surface = new_surface();
+    let id = egui::Id::unique("bar_switch");
     let button = egui::Id::unique("other button");
     ctx.memory_mut(|memory| memory.request_focus(button));
     frame(&mut surface, &ctx, vec![egui::Event::Text("1".into())]);
-    assert!(
-        surface.is_open(),
-        "a focused non-text button does not swallow typed digits"
-    );
-    let rect = ctx
-        .memory(|memory| memory.area_rect(egui::Id::unique("bar_switch")))
-        .expect("bar_switch window laid out on frame 1");
-    assert!(
-        rect.height() > 10.0,
-        "bar_switch must not be clipped to zero height on frame 1: {rect:?}"
-    );
+    assert!(surface.is_open(), "non-text focus ignores digits");
+    let rect = ctx.memory(|m| m.area_rect(id)).unwrap();
+    assert!(rect.height() > 10.0, "frame-1 height clipped: {rect:?}");
     frame(&mut surface, &ctx, vec![key_press(egui::Key::Escape)]);
     assert!(!surface.is_open());
 

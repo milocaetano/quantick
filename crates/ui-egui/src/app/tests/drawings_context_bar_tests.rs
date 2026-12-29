@@ -305,9 +305,7 @@ fn the_context_bar_shares_a_drawing_across_charts_in_one_click() {
     );
 }
 
-/// The locked delete confirm row widens the floating bar beyond its icon-only
-/// size; the stored bar rect must cover the rendered Area so both "Keep" and
-/// "Delete anyway" stay owned by the bar instead of dismissing it.
+/// Confirm row widens the floating bar; its rect must own Keep and Delete anyway.
 #[test]
 fn locked_rectangle_confirm_row_keeps_and_deletes_without_dismissing() {
     let mut h = canvas_harness();
@@ -317,28 +315,28 @@ fn locked_rectangle_confirm_row_keeps_and_deletes_without_dismissing() {
     flow.select(Some(idx));
     flow.set_selected_locked(true);
     h.run_steps(2);
+    let bar_rect = |h: &AppHarness| h.state().surfaces.drawing_chrome.context_bar().last_rect();
     let ask_trash = |h: &mut AppHarness| {
         let out = frame(h);
-        let rect = h.state().surfaces.drawing_chrome.context_bar().last_rect();
-        let rect = rect.expect("bar shown");
+        let rect = bar_rect(h).expect("bar shown");
         let icon = egui_phosphor::regular::TRASH_SIMPLE;
-        let mut texts = painted_texts_at(&out).into_iter();
-        let pos = texts.find_map(|(t, p)| (t.contains(icon) && rect.contains(p)).then_some(p));
+        let texts = painted_texts_at(&out);
+        let pos = texts
+            .into_iter()
+            .find_map(|(t, p)| (t.contains(icon) && rect.contains(p)).then_some(p));
         click_at(h, pos.expect("trash icon inside bar"));
         h.run_steps(2);
         frame(h)
     };
     let out = ask_trash(&mut h);
-    let bar = h.state().surfaces.drawing_chrome.context_bar().last_rect();
-    let bar = bar.expect("confirm bar");
+    let bar = bar_rect(&h).expect("confirm bar");
     let keep = painted_text_center(&out, "Keep").expect("Keep");
-    let del = painted_text_center(&out, "Delete anyway").expect("Delete anyway");
+    let del = painted_text_center(&out, "Delete anyway").unwrap();
     assert!(bar.contains(keep) && bar.contains(del), "{bar:?}");
     click_at(&mut h, keep);
     h.run_steps(2);
     let chrome = &h.state().surfaces.drawing_chrome;
-    assert!(!chrome.delete_confirm());
-    assert!(chrome.context_bar().last_rect().is_some());
+    assert!(!chrome.delete_confirm() && bar_rect(&h).is_some());
     assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
     let out = ask_trash(&mut h);
     click_at(&mut h, painted_text_center(&out, "Delete anyway").unwrap());
