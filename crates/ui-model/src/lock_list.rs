@@ -9,7 +9,7 @@
 //! shown as one with nothing to say. The rows are `trade.lock.list`'s, so what a
 //! window shows and what the call answers are the same.
 
-use std::borrow::{Borrow as _, BorrowMut};
+use std::borrow::BorrowMut;
 use std::rc::Rc;
 
 use quantick_control_handlers::lock_list::{
