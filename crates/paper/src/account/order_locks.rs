@@ -3,9 +3,9 @@
 //!
 //! Contract:
 //! - **After the trading lock, and only where it was asked** (`account/lock.rs`):
-//!   an order that opens or grows a position at the size it let go, an exit left
-//!   resting without a position to reduce (`account/reducing.rs`), and a stop
-//!   moved away or taken off; here alone also one of the position moved away
+//!   an order that opens or grows a position at the size it let go, an exit or a
+//!   reversal left resting without a position to reduce (`account/reducing.rs`),
+//!   and a stop moved away or taken off; here alone also one of the position moved away
 //!   within a profit. Closing, reducing, cancelling, tightening a stop,
 //!   flattening and the kill switch never reach this door, whatever stands
 //!   behind it. Capture orders and the scripted demo ask no lock at all.

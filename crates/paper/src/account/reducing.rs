@@ -1,5 +1,6 @@
-//! The orders that went without a word of the trading lock because they only
-//! reduced the position, and what becomes of them once they no longer do.
+//! The orders that went for what they reduce of the position, without a word of
+//! the trading lock when they only reduce it, and what becomes of them once they
+//! no longer do.
 //!
 //! Contract: an order counts while it works when it alone took off no more than
 //! was open as it was placed or last moved. Other orders and closes on their way
@@ -106,6 +107,8 @@ struct Done {
     id: OrderId,
     what: String,
     side: Side,
+    /// What it was let go to open.
+    opens: Decimal,
     cancelled: bool,
     let_go: bool,
     /// The broker's state count when it was heard.
@@ -147,12 +150,12 @@ impl PaperAccount {
                     done.at = at;
                 } else if let Some(watched) = reducing.orders.get(&id)
                     && !watched.opened
-                    && (watched.opens.is_zero() || watched.now != Filled::Reduces)
                 {
                     reducing.done.push(Done {
                         id,
                         what: watched.what.clone(),
                         side: fill.side,
+                        opens: watched.opens,
                         cancelled: watched.cancel.is_some(),
                         let_go: watched.let_go(),
                         at,
@@ -389,11 +392,11 @@ impl PaperAccount {
         if done.is_empty() {
             return Vec::new();
         }
-        let side = self.venue().position().map(|open| open.side);
+        let open = (self.venue().position()).map(|open| (open.side, open.quantity));
         let (reads, certain) = (self.reads(), self.position_certain());
         let mut said = Vec::new();
         for order in done {
-            if side == Some(order.side) {
+            if open.is_some_and(|(side, open)| side == order.side && open > order.opens) {
                 let late = if order.cancelled {
                     " before its cancel took effect"
                 } else {
@@ -514,7 +517,8 @@ impl PaperAccount {
                 continue;
             };
             let refused = word.is_err();
-            if now == Filled::Opens && !refused && !opens.is_zero() {
+            let goes = now == Filled::Opens && !refused && watched.cancel.is_none();
+            if goes && !opens.is_zero() {
                 // It works on as any entry the lock let go.
                 orders.remove(&order.id);
                 said.extend(said_of(word).map(|why| nothing_left(&what, &order, &why)));
@@ -637,6 +641,8 @@ impl PaperAccount {
             return Filled::Reduces;
         }
         match venue.position().filter(|open| open.side != order.side) {
+            // A broker may have filled the part that closed.
+            None if !opens.is_zero() && order.quantity <= opens => Filled::Reduces,
             None => Filled::Opens,
             Some(open) if order.quantity - open.quantity > opens => {
                 Filled::Turns(order.quantity - open.quantity)
