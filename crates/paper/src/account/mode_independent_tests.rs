@@ -222,3 +222,21 @@ fn a_flat_demo_read_does_not_free_an_open_real_account() {
     seconds(&mut account, 30, 10_000);
     assert!(account.broker_exposed(), "the real account is still open");
 }
+
+/// The same with the mode not read yet when the position was noted: it may be
+/// a real account's. `real` is the control.
+#[test]
+fn a_flat_demo_read_does_not_free_what_was_open_before_any_mode_was_read() {
+    let mut freed = Vec::new();
+    for first in [TradeMode::Real, TradeMode::Unknown] {
+        let dir = ScratchDir::new("mode-independent-unread-open");
+        let (mut account, _lock, script) = long_on(&dir, first);
+        seconds(&mut account, 1, 10_000);
+        moves(&script, (LOGIN, SERVER, TradeMode::Demo), true);
+        seconds(&mut account, 30, 10_000);
+        if !account.broker_exposed() {
+            freed.push(first);
+        }
+    }
+    assert!(freed.is_empty(), "freed by a flat demo read: {freed:?}");
+}
