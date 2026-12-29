@@ -84,13 +84,14 @@ fn plugin_process() {
             "trade_mode": "demo", "margin_mode": "netting", "currency": "BRL"
         })),
         "linked" => say(json!({"type": "exec_link", "up": true})),
-        "dies" => die(),
         _ => {}
     }
     for line in lines.map_while(Result::ok) {
         let message: Value = serde_json::from_str(&line).unwrap();
         match message["type"].as_str().unwrap() {
             "shutdown" => return,
+            // Its hello was read by now.
+            _ if mode == "dies" => die(),
             "exec_snapshot_request" => {
                 std::fs::write(ASKED, message["request"].to_string()).unwrap();
             }
@@ -422,6 +423,8 @@ fn a_plugin_that_dies_at_once_again_and_again_waits_for_the_trader() {
         bench.connector.revive(CHART);
         assert_eq!(bench.runs(), start < 5, "after start {start}");
     }
+    let trouble = bench.connector.trouble().unwrap();
+    assert!(trouble.contains("only when you ask"), "{trouble}");
     bench.connector.revive_by_hand(CHART);
     assert!(bench.runs());
 }
@@ -490,7 +493,7 @@ fn an_unanswered_flatten_holds_the_end_for_six_seconds() {
         assert!(link.entry_block().is_some(), "{mode}");
         if !answered {
             // Neither a clock set back nor one that jumps shortens the wait.
-            for step in [-5_000, 3_600_000, 1_000, 1_000, 1_000, 999] {
+            for step in [-5_000, 3_600_000, 1_000, 1_000, 1_000, 1_000, 999] {
                 bench.pass(step);
                 for _ in 0..5 {
                     assert!(!bench.connector.has_ended(), "{mode}");
@@ -616,12 +619,17 @@ fn a_close_and_a_flatten_leave_while_no_number_can_be_stored() {
     assert_eq!(bench.starts(), 1);
 }
 
-/// The end waits for the answer that a real flatten gets.
+/// The plugin waits 2 s for a cancel before it closes, and closes nothing once it was
+/// told to end.
 #[test]
 fn a_flatten_pressed_before_the_end_closes_the_position() {
     let mut bench = Bench::trading(json!({}));
+    let limit = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(100));
+    bench.venue().submit(limit);
+    bench.until("the resting order", |bench| bench.placed() == 1);
+    bench.broker.hold(Hold::Cancels, true);
     bench.venue().submit(buy());
-    bench.until("the entry", |bench| bench.placed() == 1);
+    bench.until("the entry", |bench| bench.placed() == 2);
     fill_last(&mut bench, Decimal::ONE);
     bench.until("the position", |bench| {
         open(bench) == Decimal::ONE && bench.venue().is_read() && bench.venue().in_flight() == 0
@@ -633,7 +641,7 @@ fn a_flatten_pressed_before_the_end_closes_the_position() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(bench.placed(), 2);
+    assert_eq!(bench.placed(), 3);
     // Its last words waited for the venue.
     bench.frame(0);
     assert_eq!(bench.venue().link_state(), LinkState::Lost);

@@ -4,12 +4,13 @@
 //! of milliseconds at a time, before a request above it goes out. When that fails
 //! the request goes out all the same, because it may be a flatten, but
 //! [`Numbers::has_failed`] holds entries back and no session starts until storing
-//! works again. A number repeats only after the clock was set back, and only if storing
-//! had failed until the app ended, or the file was deleted, restored or is another one
-//! in a second data folder.
+//! works again. After a clock set back a number may repeat if storing had failed until
+//! the app ended, or if the file was deleted or restored. Two data folders do not know
+//! of each other's numbers at all.
 //!
-//! The lock beside the file is held for as long as a process of the plugin is known to
-//! run, so there is one session at a time, whichever copy of the app over the same data folder asks.
+//! The lock beside the file is held for as long as an execution process of the plugin
+//! is known to run, so there is one session at a time, whichever copy of the
+//! app over the same data folder asks.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;

@@ -278,6 +278,10 @@ impl Runner {
         self.renewed |= live.ending == Some(Ending::Renewal);
         self.trouble = Some(match live.ending {
             Some(Ending::Silent) => WAS_SILENT.to_owned(),
+            None if self.short >= SHORT_SESSIONS => format!(
+                "{reason} - {SHORT_SESSIONS} times in a row soon after it started, so it starts \
+                 again only when you ask"
+            ),
             _ => reason,
         });
     }

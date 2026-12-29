@@ -1,8 +1,8 @@
 //! The connector that starts an installed execution plugin and trades over it.
 //!
 //! **Contract:** a process starts only with the plugin's own grant
-//! (`[broker.plugins.<id>]`), and never beside another that this app, or a copy over
-//! the same data folder, knows to run. One whose app died may still be on its way out:
+//! (`[broker.plugins.<id>]`), and never beside another
+//! execution process that this app, or a copy over the same data folder, knows to run. One whose app died may still be on its way out:
 //! it has lost its connection, after which a plugin sends nothing more. The session
 //! runs on a thread owned here; everything else happens on the thread that polls the
 //! venue, which waits for nothing but a small file, written about twice a minute. The venue is told the time and decides about orders;
