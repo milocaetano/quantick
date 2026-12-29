@@ -841,10 +841,9 @@ impl PaperAccount {
     /// The trading lock's word alone on resting `order` where it rests, `None`
     /// when it refuses it.
     pub(super) fn judge_as_entry(&self, order: &Order) -> Option<Admit> {
-        let price = order.price.unwrap_or_default();
-        let stop = stop_points(&order.bracket, Away::Around(price));
+        let exits = (&order.bracket, order.price.unwrap_or_default());
         let id = Some(order.id);
-        (self.judge_entry(order.side, order.quantity, id, stop, order.flat_only)).ok()
+        (self.judge_entry(order.side, order.quantity, id, exits, order.flat_only)).ok()
     }
 
     /// The lock to ask and what an order of `quantity` on `side` would do,
