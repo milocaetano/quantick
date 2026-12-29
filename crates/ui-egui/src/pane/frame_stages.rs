@@ -339,6 +339,7 @@ impl<'a> FlowFrame<'a> {
         &self,
         owner: Option<&mut OrderflowView>,
         frame: &DrawFrame<'_>,
+        scale: &crate::chart::PriceScale,
         forming: Option<&quantick_engine::BarFootprint>,
     ) {
         if let Some(owner) = owner
@@ -348,7 +349,7 @@ impl<'a> FlowFrame<'a> {
                 owner,
                 painter: self.painter,
                 rect: strip,
-                scale: &frame.scale,
+                scale,
                 background: self.background,
                 partial_time: frame.partial.map(|bar| bar.open_time),
                 forming,

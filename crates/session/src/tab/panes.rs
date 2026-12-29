@@ -912,7 +912,8 @@ impl<S: TabShell> Tab<S> {
         let reason = quantick_strategy::DisarmReason::BarSpecChanged;
         self.recut_pane_with(index, reason, |pane| {
             pane.set_spec(spec);
-            pane.price_view.fit_new_rule();
+            pane.price_view_mut(quantick_orderflow::LaneSide::Trail)
+                .fit_new_rule();
         });
     }
 

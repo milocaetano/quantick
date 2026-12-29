@@ -391,7 +391,9 @@ fn the_first_context_chart_is_built_a_frame_later_seeded_and_turned_like_the_flo
         tab.port.events.push_back(FeedEvent::Backfilled(backfill));
         tab.drain_feed(0);
         tab.ingest_live_trade_at(&trade(101), 101);
-        tab.flow_pane.price_view.set_inverted(true);
+        tab.flow_pane
+            .price_view_mut(quantick_orderflow::LaneSide::Trail)
+            .set_inverted(true);
         tab.set_layout(layout);
         assert!(
             tab.time_panes.is_empty(),
@@ -424,7 +426,8 @@ fn the_first_context_chart_is_built_a_frame_later_seeded_and_turned_like_the_flo
             "{layout:?}: backfill"
         );
         assert!(
-            time.price_view.is_inverted(),
+            time.price_view_of(quantick_orderflow::LaneSide::Trail)
+                .is_inverted(),
             "{layout:?}: turned over like the flow chart"
         );
         assert!(

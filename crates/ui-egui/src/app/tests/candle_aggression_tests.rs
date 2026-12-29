@@ -210,7 +210,7 @@ fn candle_aggression_keeps_same_millisecond_tick_ownership_and_current_partial()
         (Decimal::from(25), Decimal::ZERO, 2)
     );
     let chart = left.frame.chart_rect.unwrap().egui();
-    let range = left.price_view.resolve(left.frame.auto_range.unwrap());
+    let range = left.pv().resolve(left.frame.auto_range.unwrap());
     let scale = PriceScale::from_range(range.0, range.1, chart.top(), chart.bottom());
     let x = left.model.viewport.x_center(6, chart.right(), left.slots());
     assert!(

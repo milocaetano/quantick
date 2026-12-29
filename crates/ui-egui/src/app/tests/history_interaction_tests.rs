@@ -45,8 +45,8 @@ fn input_and_an_unfinished_drawing_survive_publication_on_every_pane() {
             gutter.center() - egui::vec2(0.0, 32.0),
         );
         let pane = h.state().active_tab().pane(side);
-        let price = pane.price_view.resolve((0.0, 0.0));
-        assert!(!pane.price_view.is_auto());
+        let price = pane.pv().resolve((0.0, 0.0));
+        assert!(!pane.pv().is_auto());
         // Context charts on one bar rule hold one set: the last pane's line is here too.
         let held = pane.drawings.items().len();
         let app = h.state_mut();
@@ -78,7 +78,7 @@ fn input_and_an_unfinished_drawing_survive_publication_on_every_pane() {
         let pane = h.state().active_tab().pane(side);
         assert_eq!(pane.series.state.trades()[0].agg_id, first);
         assert_eq!(pane.model.viewport.px_per_bar(), zoom);
-        assert_eq!(pane.price_view.resolve((0.0, 0.0)), price);
+        assert_eq!(pane.pv().resolve((0.0, 0.0)), price);
         let published = pane
             .drawings
             .draft()
@@ -222,7 +222,7 @@ fn history_wait_keeps_chart_drag_zoom_price_and_drawing_input_available() {
         gutter.center() - egui::vec2(0.0, 40.0),
     );
     let app = h.state_mut();
-    assert!(!app.active_tab().flow_pane.price_view.is_auto());
+    assert!(!app.active_tab().flow_pane.pv().is_auto());
     app.surfaces
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
