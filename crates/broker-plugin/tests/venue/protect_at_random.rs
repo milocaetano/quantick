@@ -205,7 +205,11 @@ impl Broker {
         if size != self.net.abs() {
             return;
         }
-        self.net = 0;
+        // One on the wrong side adds to the position.
+        self.net += match leg.unwrap().side {
+            OrderSide::Buy => size,
+            OrderSide::Sell => -size,
+        };
         self.end(&id, OrderStatus::Filled, size);
         for other in self.live() {
             self.end(&other, OrderStatus::Cancelled, 0);

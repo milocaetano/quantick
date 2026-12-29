@@ -4,7 +4,7 @@
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
     NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, NOT_DEMO, OFF_TICK,
-    SET_WAITS, STOP_AWAY, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED,
+    SET_WAITS, STOP_AWAY, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_WRONG,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -628,6 +628,33 @@ fn a_position_that_turned_loses_the_old_set_at_once_and_inherits_no_level() {
     rig.wait_out();
     assert_eq!(rig.sets().len(), 1);
     assert_eq!(rig.core.stop_trouble(), None, "no stop was wanted");
+}
+
+#[test]
+fn an_old_stop_left_on_the_wrong_side_is_said_for_as_long_as_it_rests() {
+    let above = Bracket::whole(Some(dec(PRICE + 100)), None);
+    for bracket in [Bracket::whole(None, None), above] {
+        let (mut rig, set) = protected(1, stop_only());
+        let reverse = OrderIntent::market(Side::Sell, dec(2)).with_bracket(bracket);
+        let (_, sent) = rig.submit(reverse);
+        rig.order(report(&sent, OrderStatus::Filled, 2));
+        state(&mut rig, position(-1));
+        let (request, _) = rig.cancels()[0].clone();
+        rig.say(PluginToHostMsg::RequestResult {
+            request,
+            ok: false,
+            reason: None,
+            text: Some("not now".to_owned()),
+        });
+        assert_eq!(rig.core.stop_trouble(), Some(STOP_WRONG));
+        assert_eq!(rig.core.entry_block(), Some(STOP_WRONG));
+        assert!(says(&rig.after(GRACE_MS), STOP_WRONG));
+
+        // It sells into the short, which the broker then holds twice.
+        rig.order(leg(&set, OrderRole::Stop, OrderStatus::Filled, 1));
+        state(&mut rig, position(-2));
+        assert_eq!(rig.net(), dec(-2));
+    }
 }
 
 #[test]

@@ -28,6 +28,7 @@ pub use position::RESULT_UNREAD;
 pub use protect::{
     NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, OFF_TICK, SET_WAITS, STOP_AWAY,
     STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_TURNED,
+    STOP_WRONG,
 };
 
 use std::collections::{BTreeMap, BTreeSet};

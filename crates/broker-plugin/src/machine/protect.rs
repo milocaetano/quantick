@@ -47,6 +47,7 @@ pub const STOP_TRIGGERED: &str =
 pub const STOP_SIZE: &str = "the stop at the broker covers less than the open position";
 pub const STOP_LEFT: &str = "a stop or target may still rest at the broker with no open position known, and IT CAN OPEN ONE - if it stays, press Flatten, or cancel it at the broker's own terminal";
 pub const STOP_OVER: &str = "the stop or target at the broker is larger than the open position, and WHAT IS OVER CAN OPEN ONE THE OTHER WAY - if it stays, press Flatten, or cancel it at the broker's own terminal";
+pub const STOP_WRONG: &str = "a stop or target of an earlier position still rests at the broker: it does not protect this one, and IT CAN ADD TO IT - if it stays, press Flatten, or cancel it at the broker's own terminal";
 pub const STOP_TURNED: &str =
     "THE POSITION TURNED, and its old stop does not protect it - set a new one, or close it";
 pub const STOP_AWAY: &str = "the stop on the contract this chart left is not confirmed, and nothing is sent for it until a chart shows it again";
