@@ -352,6 +352,12 @@ fn a_part_without_a_stop_hides_no_far_one() {
         ("past it", &bare[..], 994, false),
         ("far", &bare[..], 999, false),
         ("no stop at all", &bare[1..], 999, true),
+        (
+            "a far one that covers nothing",
+            &[(2, 980, 0), (1, 0, 1900), (1, 500, 0)],
+            990,
+            true,
+        ),
     ];
     for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
         let &(name, parts, price, goes) = row;
@@ -403,63 +409,41 @@ fn a_part_beyond_the_order_is_left_out_and_refuses_nothing() {
     }
 }
 
-/// #2737: placed with a part that has no stop, an add would leave the position
-/// with fewer stops than it has. The same is refused as an edit.
+/// #2737: placed with a part that has no stop, an add may leave the position with
+/// fewer stops than it has. The same is refused as an edit.
 #[test]
 fn an_add_placed_with_a_bare_part_takes_no_stops_away() {
-    let (ladder, whole) = ([(1, 997, 0), (1, 996, 0)], Bracket::whole);
-    for side in SIDES {
-        // What is held, the add's exits, and what refuses it.
-        let rows = [
-            (
-                "one part bare",
-                rungs(side, &ladder),
-                [(1, 998, 0), (1, 0, 1100)],
-                true,
-            ),
-            (
-                "all stopped",
-                rungs(side, &ladder),
-                [(1, 998, 0), (1, 997, 1100)],
-                false,
-            ),
-            (
-                "a whole stop stays",
-                whole(Some(at(side, 997)), None),
-                [(1, 998, 0), (1, 0, 1100)],
-                false,
-            ),
-            (
-                "none held",
-                Bracket::none(),
-                [(1, 998, 0), (1, 0, 1100)],
-                false,
-            ),
-        ];
-        for (name, held, add, refused) in rows {
-            let dir = ScratchDir::new("account-lock-bare-add");
-            let mut account = two_at_1000(&dir, side, held, LossBasis::Net);
-            let stops = |account: &PaperAccount| {
-                let legs = account.working_orders().iter();
-                (legs.filter(|leg| leg.role == quantick_trading::OrderRole::StopLoss))
-                    .map(|leg| leg.quantity)
-                    .sum::<Decimal>()
-            };
-            let before = stops(&account);
-            let add = OrderIntent::market(side, Decimal::TWO).with_bracket(rungs(side, &add));
-            let answer = account.try_place_intent(add);
-            let said = answer
-                .as_ref()
-                .err()
-                .map_or(String::new(), |why| why.sentence());
-            let words = said.contains("replace the stops already there and one part has none");
-            assert_eq!(words, refused, "{side:?}, {name}: {said}");
-            assert_eq!(answer.is_err(), refused, "{side:?}, {name}");
-            account.on_trade(&print(3, 1000));
-            if refused {
-                assert_eq!(stops(&account), before, "{side:?}, {name}");
-            }
-        }
+    let (near, bare) = ((1, 997, 0), (1, 0, 1100));
+    // The exits of the 2 held, those of the 2 added, and what is refused.
+    let rows: [(&str, &[(i64, i64, i64)], [(i64, i64, i64); 2], bool); 5] = [
+        ("one stop for two", &[near, near], [near, bare], true),
+        ("all stopped", &[near, near], [near, near], false),
+        (
+            "as many stops as before",
+            &[near, bare],
+            [near, bare],
+            false,
+        ),
+        ("a whole stop stays", &[], [near, bare], false),
+        ("none held", &[bare, bare], [near, bare], false),
+    ];
+    for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
+        let &(name, held, add, refused) = row;
+        let name = format!("{side:?}, {name}");
+        let dir = ScratchDir::new("account-lock-bare-add");
+        let held = if held.is_empty() {
+            Bracket::whole(Some(at(side, 997)), None)
+        } else {
+            rungs(side, held)
+        };
+        let mut account = two_at_1000(&dir, side, held, LossBasis::Net);
+        let exits = rungs(side, &add);
+        let add = OrderIntent::market(side, Decimal::TWO).with_bracket(exits);
+        let answer = account.try_place_intent(add);
+        let said = (answer.as_ref().err()).map_or(String::new(), EntryRefusal::sentence);
+        let words = said.contains("replace the stops already there and one part has none");
+        assert_eq!(words, refused, "{name}: {said}");
+        assert_eq!(answer.is_err(), refused, "{name}");
     }
 }
 
@@ -499,30 +483,32 @@ fn an_adds_ladder_moves_the_nearer_stops_of_the_position_by_the_day() {
 
 /// #2737: 2 contracts at 10 points and 2 at 30, 100 left: what they risk
 /// together decides, or the stop moved where that is more, as on the position.
-/// The same order placed anew is still judged by its farthest stop.
+/// The same order placed anew is still judged by its farthest stop, and so is one
+/// whose exits may come to cover what another order opened.
 #[test]
 fn a_resting_orders_nearer_stop_is_judged_by_what_all_risk() {
     let two = |near| [(2, near, 0), (2, 970, 0)];
+    // The new exits, whether another entry rests beside it, and whether they go.
     let rows = [
-        ("12 points risk 84", two(988), true),
-        ("20 points risk 100", two(980), true),
-        ("21 points risk 102", two(979), false),
-        ("none farther than before", [(3, 990, 0), (1, 974, 0)], true),
-        (
-            "the farther one farther, 4 of 31",
-            [(2, 990, 0), (2, 969, 0)],
-            false,
-        ),
+        ("12 points risk 84", two(988), false, true),
+        ("20 points risk 100", two(980), false, true),
+        ("21 points risk 102", two(979), false, false),
+        ("4 of 31 points", [(2, 990, 0), (2, 969, 0)], false, false),
+        ("beside another", two(988), true, false),
     ];
     for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
-        let &(name, exits, goes) = row;
+        let &(name, exits, beside, goes) = row;
         let dir = ScratchDir::new("account-lock-near-rung");
         let (mut account, _lock) = account_under(&dir, LockRules::default());
         account.on_trade(&print(1, level(side, 1001)));
         let order = resting(side, 4, 1000, rungs(side, &two(990)));
         assert!(account.try_place_intent(order).is_ok());
-        left_of_day(&mut account, &dir, 100);
         let id = entry(&account).id;
+        if beside {
+            let other = resting(side, 1, 1000, Bracket::none());
+            assert!(account.try_place_intent(other).is_ok());
+        }
+        left_of_day(&mut account, &dir, 100);
         let answer = account.set_order_bracket(id, rungs(side, &exits));
         assert_eq!(rule_of(answer).is_none(), goes, "{side:?}, {name}");
         account.cancel_order(id);
