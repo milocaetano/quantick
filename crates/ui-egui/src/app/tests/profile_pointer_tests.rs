@@ -66,7 +66,7 @@ fn target(app: &QuantickApp, bar: f32, price: f64) -> egui::Pos2 {
     let chart = pane.frame.chart_area.unwrap().egui();
     let right = pane.frame.candles_right.unwrap_or(chart.right());
     let (low, high) = pane.frame.auto_range.unwrap();
-    let scale = pane.price_view.scale(
+    let scale = pane.pv().scale(
         (low, high),
         pane.frame.chart_top,
         pane.frame.chart_top + pane.frame.chart_height,
@@ -83,7 +83,7 @@ fn profile_handle(app: &QuantickApp, index: usize) -> egui::Pos2 {
     let pane = &app.active_tab().flow_pane;
     let chart = pane.frame.chart_area.unwrap().egui();
     let scale = pane
-        .price_view
+        .pv()
         .scale(pane.frame.auto_range.unwrap(), chart.top(), chart.bottom());
     let drawing = &pane.drawings.items()[0];
     let points: Vec<_> = drawing

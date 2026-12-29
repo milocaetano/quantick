@@ -610,9 +610,11 @@ fn a_lock_close_refused_while_another_symbol_is_watched_is_said_by_its_own_name(
     let said: Vec<_> = (0..200)
         .filter_map(|tick| frame(&mut second, tick * 100))
         .collect();
-    let [unknown] = said.as_slice() else {
-        panic!("one popup while away: {said:?}");
+    let [left, unknown] = said.as_slice() else {
+        panic!("two popups while away: {said:?}");
     };
+    assert_eq!(left.title, "DEMO: the lock closes nothing in OTHER");
+    assert!(left.message.contains("LOCKX may still be open too"));
     assert_eq!(unknown.title, "DEMO: close of LOCKX not confirmed");
 
     first.attach_broker(second.detach_broker().expect("attached"));

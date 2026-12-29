@@ -4,6 +4,7 @@
 //! new one changes no plugin that is there.
 
 use crate::settings::Row;
+use crate::storage::Storage;
 use crate::top_bar::TopBar;
 
 /// One built-in plugin.
@@ -20,6 +21,8 @@ pub struct Plugin {
     pub top_bar: Option<&'static dyn TopBar>,
     /// What it lets the trader set, as quantick lays it out; empty for nothing.
     pub settings: &'static [Row],
+    /// What quantick keeps for it over a restart.
+    pub storage: Option<Storage>,
 }
 
 impl Plugin {
@@ -32,6 +35,7 @@ impl Plugin {
             calls: &[],
             top_bar: None,
             settings: &[],
+            storage: None,
         }
     }
 
@@ -53,6 +57,14 @@ impl Plugin {
         Self { settings, ..self }
     }
 
+    #[must_use]
+    pub const fn storage(self, storage: Storage) -> Self {
+        Self {
+            storage: Some(storage),
+            ..self
+        }
+    }
+
     /// The doors it answers at, by name.
     #[must_use]
     pub fn doors(&self) -> Vec<&'static str> {
@@ -60,6 +72,7 @@ impl Plugin {
             ("top_bar", self.top_bar.is_some()),
             ("settings", !self.settings.is_empty()),
             ("calls", !self.calls.is_empty()),
+            ("storage", self.storage.is_some()),
         ];
         let open = doors.into_iter().filter(|(_, open)| *open);
         open.map(|(door, _)| door).collect()

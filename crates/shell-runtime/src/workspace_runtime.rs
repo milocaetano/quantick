@@ -13,6 +13,7 @@ use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_paper::PaperAccount;
 use quantick_paper::route::{BrokerSession, RouteCall, Staged};
+use quantick_paper::trading_lock::AssetMove;
 use quantick_paper::trading_lock::store::HostedLock;
 use quantick_paper::trading_lock::{DayRead, DayRetry};
 use quantick_session::lock_watch::LockWatch;
@@ -188,8 +189,10 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         if let Some(found) = self.lock_day.poll() {
             self.lock.join_day(found);
         }
+        let moved = config.assets_moved().into_iter();
+        lock.tell_moves(moved.map(|(name, to)| (name, AssetMove::from(to))));
         let counting = self.watched_locks.counting();
-        counting.follow_live(&self.lock.handle, now);
+        counting.follow_live(&self.lock.handle, now, self.tz);
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
             let (venue, symbol) = quantick_ui_model::tab_layout::market_of(tab);
             let asset = config.market_asset(venue, symbol);

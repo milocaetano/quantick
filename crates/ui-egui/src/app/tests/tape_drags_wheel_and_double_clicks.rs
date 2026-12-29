@@ -39,8 +39,8 @@ fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
     drag_on(&mut h, candles, candles + egui::vec2(0.0, 90.0));
     h.step();
     let pane = &h.state().active_tab().flow_pane;
-    assert!(!pane.price_view.is_auto(), "manual Y from the candles");
-    let primary = pane.price_view.resolve(auto);
+    assert!(!pane.pv().is_auto(), "manual Y from the candles");
+    let primary = pane.pv().resolve(auto);
     assert_eq!(
         candles_view(h.state()),
         before,
@@ -62,11 +62,7 @@ fn a_vertical_drag_over_the_candles_pans_the_shared_axis_and_never_the_tape() {
         vec![egui::Event::PointerMoved(end), middle(end, false)],
     );
     let pane = &h.state().active_tab().flow_pane;
-    assert_ne!(
-        pane.price_view.resolve(auto),
-        primary,
-        "the middle button pans Y"
-    );
+    assert_ne!(pane.pv().resolve(auto), primary, "the middle button pans Y");
     assert_eq!(candles_view(h.state()), before);
     assert_eq!(h.state().active_tab().tape().tape_end(), TapeEnd::Live);
 }
@@ -85,7 +81,7 @@ fn a_horizontal_drag_pans_the_tape_through_time_and_never_the_candles() {
     };
     assert!(end_ms < 41_000, "{end_ms}");
     assert_eq!(candles_view(h.state()), before, "the candles stayed put");
-    assert!(h.state().active_tab().flow_pane.price_view.is_auto());
+    assert!(h.state().active_tab().flow_pane.pv().is_auto());
 
     // The candles' own drag never moves the tape back.
     drag_on(&mut h, candles, candles + egui::vec2(150.0, 0.0));
@@ -167,7 +163,7 @@ fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live() {
         let live = ends.iter().all(|end| end.is_live());
         assert!(live, "tape only {tape_only}: the wobble moved it: {ends:?}");
         // The drag panned the price axis, and never the candles.
-        assert!(!h.state().active_tab().flow_pane.price_view.is_auto());
+        assert!(!h.state().active_tab().flow_pane.pv().is_auto());
         assert_eq!(candles_view(h.state()), before);
         // A sideways one pans its time, in tape only too (trader 2026-09-30).
         drag_on(&mut h, tape, tape + egui::vec2(120.0, 0.0));
@@ -211,8 +207,8 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                         (90.455, 111.545)
                     };
                     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-                    assert!(pane.price_view.set_manual_range(manual.0, manual.1));
-                    pane.price_view.set_inverted(inverted);
+                    assert!(pane.pv_mut().set_manual_range(manual.0, manual.1));
+                    pane.pv_mut().set_inverted(inverted);
                     pane.core.model.viewport.zoom(1.375);
                     pane.core.model.viewport.pan_pixels(64.0, pane.slots());
                     (h.state_mut().active_tab_mut().tape_mut())
@@ -249,7 +245,7 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     h.step();
                     let pane = &h.state().active_tab().flow_pane;
                     assert_last_price_centred(pane);
-                    assert_eq!(pane.price_view.is_inverted(), inverted);
+                    assert_eq!(pane.pv().is_inverted(), inverted);
                     assert_eq!(pane.model.viewport.px_per_bar(), candles_px);
                     assert_eq!(h.state().active_tab().tape().live_lane_window(), window);
                     let expected_tape = if on_tape { TapeEnd::Live } else { tape_before };
@@ -272,16 +268,16 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     );
                     let height = pane.frame.chart_height;
                     let price = (manual.0 + manual.1) * 0.5;
-                    let before_y = pane.price_view.scale(auto, 0.0, height).y(price);
+                    let before_y = pane.pv().scale(auto, 0.0, height).y(price);
                     if middle {
                         middle_drag(&mut h, at, at + egui::vec2(0.0, dy));
                     } else {
                         drag_on(&mut h, at, at + egui::vec2(0.0, dy));
                     }
                     let pane = &h.state().active_tab().flow_pane;
-                    let after_y = pane.price_view.scale(auto, 0.0, height).y(price);
-                    assert!(!pane.price_view.is_auto());
-                    assert_eq!(pane.price_view.is_inverted(), inverted);
+                    let after_y = pane.pv().scale(auto, 0.0, height).y(price);
+                    assert!(!pane.pv().is_auto());
+                    assert_eq!(pane.pv().is_inverted(), inverted);
                     assert!(
                         (after_y - before_y - dy).abs() < 1.0,
                         "screen pan {dy}, actual {}, Tape {on_tape}, Tape only {tape_only}, middle {middle}, inverted {inverted}",
@@ -305,8 +301,8 @@ fn an_empty_canvas_double_click_returns_to_live_at_its_spacing_with_the_last_pri
         run_frame(&mut app, &ctx);
         let pane = &mut app.active_tab_mut().flow_pane;
         let manual = (98.25, 104.75);
-        assert!(pane.price_view.set_manual_range(manual.0, manual.1));
-        pane.price_view.set_inverted(inverted);
+        assert!(pane.pv_mut().set_manual_range(manual.0, manual.1));
+        pane.pv_mut().set_inverted(inverted);
         pane.core.model.viewport.set_px_per_bar(23.0);
         pane.core.model.viewport.pan_pixels(120.0, pane.slots());
         run_frame(&mut app, &ctx);
@@ -323,9 +319,9 @@ fn an_empty_canvas_double_click_returns_to_live_at_its_spacing_with_the_last_pri
             pane.slots().saturating_sub(1) as f32
         );
         assert_eq!(pane.model.viewport.px_per_bar(), 23.0, "spacing kept");
-        assert_ne!(pane.price_view.manual_range(), Some(manual));
+        assert_ne!(pane.pv().manual_range(), Some(manual));
         assert_last_price_centred(pane);
-        assert_eq!(pane.price_view.is_inverted(), inverted);
+        assert_eq!(pane.pv().is_inverted(), inverted);
     }
 }
 

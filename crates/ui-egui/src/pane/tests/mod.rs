@@ -59,6 +59,16 @@ fn painted(draw: impl Fn(&egui::Painter)) -> String {
 /// The fixture tape's first print.
 const TAPE_START_MS: i64 = 1_700_000_000_000;
 
+impl ChartPane {
+    pub(crate) fn pv(&self) -> &crate::price_view::PriceView {
+        self.price_view_of(self.axis_side())
+    }
+    pub(crate) fn pv_mut(&mut self) -> &mut crate::price_view::PriceView {
+        let side = self.axis_side();
+        self.price_view_mut(side)
+    }
+}
+
 /// One print of that tape: a second apart, flat at a hundred.
 fn print_at(index: u64) -> quantick_engine::Trade {
     use rust_decimal::Decimal;
@@ -207,7 +217,6 @@ fn pane_with_timed_bars(count: usize) -> ChartPane {
 /// so a failure prints a difference rather than two magic numbers.
 const BAR_ZERO_MS: i64 = 1_700_000_000_000;
 
-/// Drive `handle_navigation` for one frame with the given pointer events,
 /// Drive `handle_navigation` for one frame with the given pointer events,
 /// and hand back whatever settings request the gestures raised.
 ///
@@ -363,7 +372,6 @@ fn painted_with_tool(
 }
 
 /// Every level the pane would write on the price axis this frame.
-/// Every level the pane would write on the price axis this frame.
 fn axis_levels_of(pane: &ChartPane, scale: &PriceScale) -> Vec<PriceAxisLevel> {
     let mut levels = Vec::new();
     price_axis::price_axis_levels(
@@ -383,7 +391,6 @@ fn test_scale() -> PriceScale {
 }
 
 /// A right-click at `pos`, driven through the pane's own input pass, and
-/// A right-click at `pos`, driven through the pane's own input pass, and
 /// one more frame for the menu it opened to draw itself.
 fn right_click_menu(pane: &mut ChartPane, ctx: &egui::Context, pos: egui::Pos2) {
     for pressed in [true, false] {
@@ -397,7 +404,6 @@ fn right_click_menu(pane: &mut ChartPane, ctx: &egui::Context, pos: egui::Pos2) 
     let _ = drive_navigation(pane, ctx, TEST_PLOT, Vec::new());
 }
 
-/// A double click at `pos`, as two press/release pairs in two frames —
 /// A double click at `pos`, as two press/release pairs in two frames —
 /// egui reports the second as `double_clicked`.
 fn double_click_at(

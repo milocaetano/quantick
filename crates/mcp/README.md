@@ -61,7 +61,9 @@ is destructive.
 `feed.reload` and `feed.source.set` rebuild the timeline, close open paper
 positions and disarm strategies. They also require the separately sensitive
 `cockpit.recover` permission. A default cockpit connection requests only
-`cockpit` and `cockpit.layout`; recovery remains excluded. To request recovery,
+`cockpit`, `cockpit.layout` and `cockpit.plugin_texts`, the last for changing
+the texts a built-in plugin keeps (an older app that does not know it is asked
+without it); recovery remains excluded. To request recovery,
 launch `quantick-mcp --profile cockpit --allow-recovery` and separately grant
 `cockpit.recover` in the window's Local agent access panel. The flag is valid
 only with the cockpit profile and never grants access on its own. The normal
@@ -74,8 +76,8 @@ and whether a change rebuilt the timeline.
 Alert definition deletion and history clearing require a separate opt-in:
 `quantick-mcp --profile cockpit --allow-alert-delete` requests
 `cockpit.alert.delete`. The window must grant that sensitive permission too.
-Default cockpit scopes remain unchanged. `alerts.delete` and
-`alerts.clear_history` are refused without either the client request or the
+Default cockpit scopes remain unchanged. `alerts.delete`, `alerts.delete_many`
+and `alerts.clear_history` are refused without either the client request or the
 window grant; inspect effective scopes with `quantick_describe` before acting.
 Setup preserves this flag and explains its destructive scope.
 

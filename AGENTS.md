@@ -38,10 +38,12 @@ Load only relevant `.agents/skills/` adapters.
 | `sim` | `TradingVenue` impl; fills only on tape, never quotes. |
 | `trading` | Orders, `TradingVenue` port, rates. |
 | `broker-mt5` | MT5 broker `TradingVenue`; owns one socket. |
+| `broker-plugin` | `TradingVenue` over an execution plugin: entries, cancels and exits, one exit at a time; told the time. |
 | `feed` | `FeedEvent`/`FeedCommand`, adapters. |
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `plugin-protocol` | The provider plugin wire: manifest, messages, execution types; links no sibling. |
-| `plugin-api` | What a plugin built into quantick links: its doors, the order gate, the top bar's lamp, a form's rows, and a lock's message and question, plain data; links no sibling. |
+| `plugin-api` | What a plugin built into quantick links: its doors, the order gate, the top bar's lamp, a form's rows, the texts quantick keeps for it, and a lock's message and question, plain data; links no sibling. |
+| `plugins/trade-notes` | Built-in plugin: a short written note for a trade; links `plugin-api` alone. |
 | `plugins/trading-lock` | Built-in plugin: the trading lock's lamp, day card and the words of its rules; links `plugin-api` alone, registered in `control-handlers/src/built_in.rs`. |
 | `plugin-conformance` | The execution contract as tests: a fake core, a fake broker and plugin, scenarios for its rules; dev-only. |
 | `sources` | Feed config vocabulary and history reach. |

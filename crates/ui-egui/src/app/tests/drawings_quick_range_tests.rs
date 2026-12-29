@@ -67,13 +67,7 @@ fn a_secondary_drag_is_temporary_until_it_is_dismissed_or_converted() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = bare_app_with_history(200);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the first frame laid out the chart")
-        .egui();
+    let chart = pane_chart(&app, PaneSide::Flow);
     let pane = &app.active_tab().flow_pane;
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     let start = egui::pos2(

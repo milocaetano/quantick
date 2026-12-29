@@ -169,3 +169,35 @@ fn a_cut_takes_the_contracts_without_a_stop_then_the_farthest() {
         assert_eq!(fitted, expected, "{row}");
     }
 }
+
+#[test]
+fn a_ladder_within_a_size_keeps_only_the_parts_that_cover_it() {
+    let part = |quantity: Option<i64>, stop: i64| ExitPart {
+        quantity: quantity.map(Decimal::from),
+        stop_loss: Some(Decimal::from(stop)),
+        take_profit: None,
+    };
+    let ladder = |parts: &[ExitPart]| Bracket::ladder(parts).expect("a ladder");
+    let two = ladder(&[part(Some(1), 95), part(Some(1), 90)]);
+    // The bracket, the size, and the stops left with their own quantities.
+    let rows = [
+        (two, 2, two),
+        (two, 5, two),
+        (two, 1, ladder(&[part(Some(1), 95)])),
+        (
+            ladder(&[part(None, 95), part(Some(1), 90)]),
+            2,
+            ladder(&[part(Some(2), 95)]),
+        ),
+        (ladder(&[part(None, 95)]), 1, ladder(&[part(None, 95)])),
+        (two, 0, two),
+        (Bracket::none(), 1, Bracket::none()),
+    ];
+    for (bracket, size, left) in rows {
+        assert_eq!(
+            bracket.within(Decimal::from(size)),
+            left,
+            "{bracket:?} within {size}"
+        );
+    }
+}

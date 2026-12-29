@@ -369,12 +369,39 @@ fn a_lost_read_reply_uses_the_runtime_read_only_descriptor_to_allow_retry() {
     assert_eq!(lost["structuredContent"]["error"]["retryable"], true);
 }
 
-fn server_over(directory: &Path) -> McpServer {
-    let options = ConnectOptions::observer(
+/// The fake knows no `cockpit.plugin_texts`, as an app from before it does not.
+#[test]
+fn an_app_from_before_a_scope_is_asked_again_without_it_and_serves() {
+    let newer = BTreeSet::from([PermissionId::new("cockpit.plugin_texts").unwrap()]);
+    for (known, served) in [(false, true), (true, false)] {
+        let directory = scratch_directory("older-app");
+        let _gateway = FakeGateway::start(&directory, 0x75, 1_700_000_000_000);
+        let mut options = observer_options();
+        if known {
+            options.requested_scopes.extend(newer.clone());
+        } else {
+            options.newer_scopes = newer.clone();
+        }
+        let mut server = server_with(&directory, options);
+        let read = json!({ "scopes": ["system.info"] });
+        let read = call(&mut server, 2, tools::GET_SNAPSHOT, read);
+        assert_eq!(read["isError"], !served, "asked for as known: {known}");
+    }
+}
+
+fn observer_options() -> ConnectOptions {
+    ConnectOptions::observer(
         "quantick-mcp test",
         "0",
         BTreeSet::from([PermissionId::new("observe").unwrap()]),
-    );
+    )
+}
+
+fn server_over(directory: &Path) -> McpServer {
+    server_with(directory, observer_options())
+}
+
+fn server_with(directory: &Path, options: ConnectOptions) -> McpServer {
     let link = LocalLink::new(options, Some(directory.to_path_buf()), None);
     let mut server = McpServer::new(Box::new(link), "observer");
     let reply = server

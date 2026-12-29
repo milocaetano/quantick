@@ -1,19 +1,20 @@
 //! Headless scene builders for the drawing context bar, its colour/width
-//! popovers, the linked-alert bell marker, and the drawing inspector title bar.
+//! popovers, the linked-alert clock marker, and the drawing inspector title bar.
 //!
 //! Coordinates are window points `[left, top, right, bottom]`; the painter
 //! blits at the origin.
 
 use quantick_appearance::color::with_opacity;
 use quantick_appearance::contrast::ACTIVE_TINT_ALPHA;
-use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextRun};
-use quantick_appearance::{FontFamily, FontRole, PremultipliedRgba, ResolvedTheme, Token};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
+use quantick_appearance::{FontRole, PremultipliedRgba, ResolvedTheme, Token};
+use quantick_drawings::alerts::MARK_CHIP_PX;
 use quantick_drawings::context_bar::SEPARATOR_WIDTH_PX;
+use quantick_drawings::icons;
 
 /// Phosphor icon codepoints painted by the drawing chrome scenes; pinned to
 /// `egui_phosphor::regular` by the app's pin tests.
 pub const DOTS_SIX_VERTICAL: &str = "\u{EAE2}";
-pub const BELL: &str = "\u{E0CE}";
 
 /// Context bar separator inset from the bar's top and bottom edges.
 pub const SEPARATOR_INSET_Y_PX: f32 = 8.0;
@@ -35,8 +36,10 @@ pub const WIDTH_ROW_PAD_X_PX: f32 = 8.0;
 pub const WIDTH_ROW_LABEL_PX: f32 = 11.0;
 /// Corner radius of a width-popover row highlight.
 pub const WIDTH_ROW_RADIUS_PX: f32 = 4.0;
-/// Linked-alert bell glyph size on the selected drawing's bounds.
-pub const ALERT_MARKER_PX: f32 = 16.0;
+/// Linked-alert clock glyph size on the selected drawing.
+pub const ALERT_MARKER_PX: f32 = 14.0;
+/// Corner radius of the chip under it.
+pub const ALERT_CHIP_RADIUS_PX: f32 = 4.0;
 /// Inspector title bar horizontal metrics and font sizes.
 pub const INSPECTOR_TITLE_PAD_X_PX: f32 = 2.0;
 pub const INSPECTOR_TITLE_TEXT_X_PX: f32 = 18.0;
@@ -216,23 +219,32 @@ pub fn width_popover_row(
     prims
 }
 
-/// The bell badge anchored above the selected drawing's top-right corner when
-/// alerts are linked to it.
+/// The alarm clock on its chip, centred where the selected drawing places it,
+/// when alerts are linked to it. The glyph comes from a fallback font, so it
+/// is centred on its ink rather than on its line box.
 #[must_use]
-pub fn alert_marker([_, top, right, _]: [f32; 4], ink: Ink) -> ScenePrim {
-    ScenePrim::FixedText(FixedRun {
-        at: [right, top],
-        text: BELL.to_owned(),
-        ink,
-        align: Align::BottomRight,
-        font: FixedFont {
-            family: FontFamily::Proportional,
+pub fn alert_marker([x, y]: [f32; 2], ink: Ink) -> [ScenePrim; 3] {
+    let half = MARK_CHIP_PX * 0.5;
+    let chip = [x - half, y - half, x + half, y + half];
+    [
+        ScenePrim::Rect(chip, ALERT_CHIP_RADIUS_PX, Token::Chrome.into()),
+        ScenePrim::RectStroke(
+            chip,
+            ALERT_CHIP_RADIUS_PX,
+            Stroke {
+                width: 1.0,
+                ink: Token::Border.into(),
+            },
+        ),
+        ScenePrim::Text(TextRun {
+            at: [x, y],
+            text: icons::ALARM.to_owned(),
+            ink,
+            align: Align::InkCentre,
+            font: FontRole::Body,
             size: ALERT_MARKER_PX,
-            bold: false,
-            italic: false,
-        },
-        wrap: None,
-    })
+        }),
+    ]
 }
 
 /// The drawing inspector's title bar: optional drag grip (when floating) and

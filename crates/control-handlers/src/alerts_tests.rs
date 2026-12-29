@@ -170,6 +170,42 @@ fn draft() -> Value {
     json!({"version":1,"id":0,"name":"Price threshold","market":{"source":{"Live":{"feed":"fixture"}},"symbol":"ABC","aggregation":"tick:2"},"conditions":[{"operator":"GreaterThan","target":{"Value":"100.25"}}],"frequency":"Once","expiration":"Never","message":"Threshold reached","notification":{"popup":true,"toast":true,"sound":"beep","sound_seconds":null}})
 }
 #[test]
+fn a_created_alert_naming_no_sound_gets_the_default_and_null_stays_silent() {
+    let directory = scratch::thread_dir("alert-default-sound");
+    let mut host = Host {
+        runtime: quantick_stores::alerts::AlertRuntime::open(directory.join("alerts.toml"), 100),
+        resolutions: 0,
+    };
+    let client = Client::new();
+    for (key, sent, sound, seconds) in [
+        ("omitted", json!({}), json!("short-beep"), json!(2)),
+        (
+            "whole",
+            json!({"sound_seconds":null}),
+            json!("short-beep"),
+            json!(null),
+        ),
+        ("silent", json!({"sound":null}), json!(null), json!(null)),
+        ("named", json!({"sound":"rain"}), json!("rain"), json!(null)),
+    ] {
+        let mut spec = draft();
+        spec["notification"] = sent;
+        spec["notification"]["popup"] = json!(true);
+        spec["notification"]["toast"] = json!(true);
+        let id = client
+            .call(&mut host, schema::CREATE, json!({"spec":spec}), Some(key))
+            .unwrap()["id"]
+            .clone();
+        let saved = client
+            .call(&mut host, schema::READ, json!({"id":id}), None)
+            .unwrap();
+        let notification = &saved["spec"]["notification"];
+        assert_eq!(notification["sound"], sound, "{key}");
+        assert_eq!(notification["sound_seconds"], seconds, "{key}");
+    }
+}
+
+#[test]
 fn alert_crud_and_history() {
     let directory = scratch::thread_dir("alert-admission");
     let path = directory.join("alerts.toml");
@@ -567,7 +603,10 @@ fn alert_removal_contract_is_irreversible_and_separately_granted() {
     assert!(!effect.constraints.durable_requires_reversible);
     for operation in schema::OPERATIONS {
         let descriptor = schema::descriptor(operation);
-        let removal = matches!(*operation, schema::DELETE | schema::CLEAR_HISTORY);
+        let removal = matches!(
+            *operation,
+            schema::DELETE | schema::DELETE_MANY | schema::CLEAR_HISTORY
+        );
         assert_eq!(
             descriptor.effect.as_str() == authority::ALERT_DELETE_EFFECT_ID,
             removal
@@ -657,7 +696,11 @@ fn each_alert_command_invokes_the_call_its_id_names() {
     ]
     .into_iter()
     .chain(revised(2))
-    .chain([AlertCommand::ClearHistory]);
+    .chain([
+        AlertCommand::Create(read_spec(draft()).unwrap()),
+        AlertCommand::DeleteMany(vec![(AlertId(2), 1)]),
+        AlertCommand::ClearHistory,
+    ]);
     for (at, command) in commands.enumerate() {
         let call = invoke(command);
         let action = client.actions.lookup(call.id, call.version).unwrap();
@@ -668,7 +711,7 @@ fn each_alert_command_invokes_the_call_its_id_names() {
         assert_eq!(event.payload["operation"], call.id, "{at}");
         assert_eq!(event.actor.as_ref().unwrap().kind, ActorKind::HumanUi);
     }
-    assert_eq!(client.access.borrow().events.len(), 7);
+    assert_eq!(client.access.borrow().events.len(), 9);
     assert!(
         host.runtime.views().unwrap().is_empty(),
         "the delete removed it"

@@ -64,6 +64,7 @@ use crate::{
     orderflow::OrderflowPort,
     orderflow_settings::OrderflowSettings,
     pane_marks::PaneMarks,
+    plugin_storage::PluginStorage,
     replay::Replay,
     script_strategy::ScriptStrategyHost,
     session::SessionTab,
@@ -123,6 +124,7 @@ standard_host! {
     + MarketTabHost
     + NativeWindowHost
     + Lend<OrderflowSettings>
+    + Lend<PluginStorage>
     + Lend<RailMagnet>
     + Lend<Replay>
     + ScriptStrategyHost

@@ -11,7 +11,7 @@ use eframe::egui;
 use super::{Chrome, DrawingChromeAsk, DrawingEnv, gesture_settled};
 use crate::drawings::{self, egui_rect, pos, px, px_rect};
 use quantick_drawings::bar_placement as placement;
-use quantick_drawings::context_bar::{BarFacts, BarPress, capabilities};
+use quantick_drawings::context_bar::{BarButton, BarFacts, BarPress, Slot, button, capabilities};
 use quantick_ui_model::drawing_chrome::bar_dismissal::BarTarget;
 use quantick_ui_model::drawing_chrome::bar_frame::{BarFrame, BarScene, BarSelection, PressLayer};
 use quantick_ui_model::drawing_chrome::bar_press::BarPressed;
@@ -46,22 +46,18 @@ pub(crate) fn draw(
         return ask;
     };
     let index = selected.index;
-    if env.linked_alerts > 0
-        && let Some(bounds) = env.selected_bbox
-    {
+    // Under every window and popup, over the chart, and cut to its band.
+    if let Some((at, clip)) = env.alarm_mark {
         let palette = crate::theme::get(ctx);
-        let painter = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::unique(("drawing_alert_marker", env.facts.pane_id)),
-        ));
+        let layer = egui::Id::unique(("drawing_alert_marker", env.facts.pane_id));
+        let painter = ctx
+            .layer_painter(egui::LayerId::new(egui::Order::Background, layer))
+            .with_clip_rect(egui_rect(clip));
         let ink = quantick_appearance::scene::Ink::Rgba(crate::scene_painter::premultiplied(
             ctx.global_style().visuals.selection.stroke.color,
         ));
-        let prim = quantick_ui_model::drawing_chrome::scene::alert_marker(
-            crate::scene_painter::boxed(bounds),
-            ink,
-        );
-        crate::scene_painter::paint(&painter, egui::Pos2::ZERO, &[prim], &palette);
+        let prims = quantick_ui_model::drawing_chrome::scene::alert_marker([at.x, at.y], ink);
+        crate::scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
     }
     if show.hidden.is_some() {
         return ask;
@@ -71,7 +67,7 @@ pub(crate) fn draw(
     } else {
         env.facts.chart_area
     };
-    let (Some(mut chart), Some(bbox)) = (chart_area, env.selected_bbox) else {
+    let (Some(chart), Some(bbox)) = (chart_area, env.selected_bbox) else {
         return ask;
     };
     // Read the object, never clone it, on the way in: the copy the undo
@@ -84,49 +80,30 @@ pub(crate) fn draw(
         chrome.shared.pinned,
         chrome.shared.delete_confirm,
     );
+    object.alarms = object.alarms.map(|_| env.linked_alerts);
     let size =
         drawings::context_bar::bar_size(&drawings::context_bar::slots(capabilities(&object)));
-    let mut occupied = size;
-    if drawing.supports_alert_target() {
-        occupied.y += ctx.global_style().spacing.interact_size.y;
-        // Keep the action clear of the chart's bottom annotation line.
-        chart.max.y -= ctx.global_style().spacing.interact_size.y;
-    }
     let inspector = inspector_rect(chrome, ctx);
-    let placement = Placement::resolve(&chrome.view.bar.bar, env, chart, bbox, occupied, inspector);
-    if inspector.is_some_and(|rect| {
-        rect.intersects(egui::Rect::from_min_size(placement.position, occupied))
-    }) {
+    let placement = Placement::resolve(&chrome.view.bar.bar, env, chart, bbox, size, inspector);
+    if inspector
+        .is_some_and(|rect| rect.intersects(egui::Rect::from_min_size(placement.position, size)))
+    {
         // The open inspector already owns the drawing controls. In a cramped
         // pane keep only the distinct alert action, without moving the parked bar.
-        if drawing.supports_alert_target() {
-            let style = ctx.global_style();
-            let compact_size = ctx.fonts_mut(|fonts| {
-                fonts
-                    .layout_no_wrap(
-                        "Create alert".into(),
-                        egui::TextStyle::Body.resolve(&style),
-                        style.visuals.text_color(),
-                    )
-                    .size()
-            }) + egui::vec2(2.0 * style.spacing.button_padding.x, 0.0);
-            let compact = Placement::resolve(
-                &chrome.view.bar.bar,
-                env,
-                chart,
-                bbox,
-                compact_size,
-                inspector,
-            );
-            let compact_rect = egui::Rect::from_min_size(compact.position, compact_size);
+        if let Some(spec) = button(Slot::Alarm, &object) {
+            let size = drawings::context_bar::bar_size(&[Slot::Alarm]);
+            let compact =
+                Placement::resolve(&chrome.view.bar.bar, env, chart, bbox, size, inspector);
+            let compact_rect = egui::Rect::from_min_size(compact.position, size);
             if chart.contains_rect(compact_rect)
                 && inspector.is_none_or(|rect| !rect.intersects(compact_rect))
                 && env
                     .facts
                     .legends
                     .is_none_or(|rect| !rect.intersects(compact_rect))
+                && lone_alarm(ctx, env.facts.pane_id, compact.position, &spec)
             {
-                alert_action(ctx, env, compact.position, drawing.id.0, &mut ask);
+                ask_alert(env, drawing.id.0, &mut ask);
             }
         }
         return ask;
@@ -138,14 +115,8 @@ pub(crate) fn draw(
         placement.popover_bounds,
         &mut object,
     );
-    if drawing.supports_alert_target() {
-        alert_action(
-            ctx,
-            env,
-            placement.position + egui::vec2(0.0, size.y),
-            drawing.id.0,
-            &mut ask,
-        );
+    if bar_ask.pressed(BarPress::Alarm) {
+        ask_alert(env, drawing.id.0, &mut ask);
     }
     #[cfg(test)]
     {
@@ -217,42 +188,34 @@ fn popover_bounds(chart: egui::Rect, limit: f32, at: egui::Pos2, size: egui::Vec
     ))
 }
 
-fn alert_action(
-    ctx: &egui::Context,
-    env: &DrawingEnv<'_>,
-    position: egui::Pos2,
-    drawing_id: u64,
-    ask: &mut DrawingChromeAsk,
-) {
-    egui::Area::new(alert_area(env.facts.pane_id))
+/// The alarm clock alone, where the inspector displaces the bar; true on a
+/// click.
+fn lone_alarm(ctx: &egui::Context, pane_id: u64, position: egui::Pos2, spec: &BarButton) -> bool {
+    let palette = crate::theme::get(ctx);
+    egui::Area::new(alert_area(pane_id))
+        .order(egui::Order::Foreground)
         .fixed_pos(position)
         .show(ctx, |ui| {
-            if env.linked_alerts > 0 {
-                ui.label(format!(
-                    "{} {} alerts",
-                    egui_phosphor::regular::BELL,
-                    env.linked_alerts
-                ));
-            }
-            if ui
-                .add(
-                    egui::Button::new("Create alert")
-                        .small()
-                        .selected(env.linked_alerts > 0),
-                )
+            let frame = drawings::context_bar::floating_frame(&palette);
+            frame
+                .show(ui, |ui| drawings::context_bar::draw_button(ui, spec))
+                .inner
                 .clicked()
-            {
-                let readbacks = ask.readbacks.get_or_insert_with(Default::default);
-                readbacks.alert_target = Some(quantick_control_wire::alerts::DrawingSelector {
-                    tab_id: env.facts.tab,
-                    pane_id: env.facts.pane_id,
-                    drawing_id,
-                });
-            }
-        });
+        })
+        .inner
 }
 
-/// The "Create alert" area below the bar: part of the bar for a press.
+/// Ask the host to open the alert editor on the selected drawing.
+fn ask_alert(env: &DrawingEnv<'_>, drawing_id: u64, ask: &mut DrawingChromeAsk) {
+    let readbacks = ask.readbacks.get_or_insert_with(Default::default);
+    readbacks.alert_target = Some(quantick_control_wire::alerts::DrawingSelector {
+        tab_id: env.facts.tab,
+        pane_id: env.facts.pane_id,
+        drawing_id,
+    });
+}
+
+/// The lone alarm button's area: part of the bar for a press.
 fn alert_area(pane_id: u64) -> egui::Id {
     egui::Id::unique(("drawing_alert", pane_id))
 }

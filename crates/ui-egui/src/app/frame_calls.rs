@@ -246,8 +246,15 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
         hand_calls::run_all(app.as_window(), [quantick_control_wire::alerts::open()]);
     }
-    let asked = super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ui);
-    alert_invokes(app, asked);
+    // Single-instance alert manager follows the focused window.
+    let is_focused = {
+        let windows = app.runtime.tabs.windows();
+        windows.presented() == windows.focused()
+    };
+    if is_focused {
+        let asked = super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ui);
+        alert_invokes(app, asked);
+    }
     let asking = super::native_windows::question_up(app);
     let script = (app.chrome.window_menu.tab_workspace.close.script_question()).is_some();
     let panel = &mut app.surfaces.script_editor;
@@ -322,6 +329,7 @@ pub(super) fn drawing_chrome(
 /// Every alarm raised this tick sounds, and the script alarms among them
 /// are journaled as the trader's hand.
 pub(super) fn play_alerts(app: &mut QuantickApp) {
+    super::alerts_runtime::drop_deleted_drawing_alerts(app);
     let surfaces = &mut app.surfaces;
     let (toast, popup) = (&mut surfaces.toast, &mut surfaces.agent_popup);
     let (alerts, tabs) = (&mut app.runtime.alerts, &mut app.runtime.tabs);

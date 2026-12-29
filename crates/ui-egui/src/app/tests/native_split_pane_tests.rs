@@ -110,7 +110,7 @@ fn tape_pane(height: f32, alone: bool, cvds: &[PaneSizing], trade: bool) -> AppH
     // settled one afresh.
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     assert_eq!(pane.indicators.visible_panes().count(), cvds.len());
-    pane.price_view.reset();
+    pane.pv_mut().reset();
     pane.frame.auto_range = None;
     h.step();
     h
@@ -249,10 +249,10 @@ fn the_tape_paints_the_same_with_and_without_indicators() {
         let mut h = tape_pane(height, false, &[OPEN; 2][..cvds], false);
         // A CVD's numbers widen an open axis; closed, it is as wide without one.
         let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-        pane.price_view.set_axis_open(false);
+        pane.pv_mut().set_axis_open(false);
         h.run_steps(2);
         let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-        pane.price_view.reset();
+        pane.pv_mut().reset();
         pane.frame.auto_range = None;
         h.run_steps(2);
         let (frame, chart) = (&h.state().active_tab().flow_pane.frame, chart_of(&h));
@@ -427,10 +427,7 @@ fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time()
         pane.model.viewport.right_edge_bar(total) < edge,
         "the candles moved back through history"
     );
-    assert!(
-        !pane.price_view.is_auto(),
-        "the shared axis panned: manual Y"
-    );
+    assert!(!pane.pv().is_auto(), "the shared axis panned: manual Y");
     let tape = app.active_tab().tape();
     assert!(tape.tape_end().is_live(), "the tape's time did not move");
     assert_eq!(tape.live_lane_window(), window);
@@ -447,7 +444,7 @@ fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time()
     drag_on(&mut h, start, end);
     h.step();
     assert!(
-        !h.state().active_tab().flow_pane.price_view.is_auto(),
+        !h.state().active_tab().flow_pane.pv().is_auto(),
         "without the tape a vertical drag pans prices, as it always did"
     );
 }
@@ -515,17 +512,17 @@ fn entering_tape_only_from_the_split_starts_at_the_tapes_own_fit() {
     h.state_mut()
         .active_tab_mut()
         .flow_pane
-        .price_view
+        .pv_mut()
         .pan(25.0, auto);
     h.step();
     assert!(
-        !h.state().active_tab().flow_pane.price_view.is_auto(),
+        !h.state().active_tab().flow_pane.pv().is_auto(),
         "the split keeps the trader's own Y"
     );
     switch_layer(h.state_mut(), ChartLayer::TapeOnly, true);
     h.step();
     assert!(
-        h.state().active_tab().flow_pane.price_view.is_auto(),
+        h.state().active_tab().flow_pane.pv().is_auto(),
         "tape only opens at the tape's own fit"
     );
 }
@@ -554,9 +551,9 @@ fn flip_travel(mut app: QuantickApp) -> Option<f32> {
     h.state_mut().active_tab_mut().tape_mut().flush_for_test();
     h.run_steps(2);
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-    assert!(pane.price_view.is_auto());
+    assert!(pane.pv().is_auto());
     // The flow pane opens with "Flip on drag" off; the flip is what this measures.
-    pane.price_view.set_flip_on_drag(true);
+    pane.pv_mut().set_flip_on_drag(true);
     let gutter = pane.frame.price_gutter;
     let start = gutter
         .expect("the draw published the gutter")
@@ -579,7 +576,7 @@ fn flip_travel(mut app: QuantickApp) -> Option<f32> {
         }
         let at = start + egui::vec2(0.0, travel);
         step_with(&mut h, [vec![egui::Event::PointerMoved(at)]]);
-        if h.state().active_tab().flow_pane.price_view.is_inverted() {
+        if h.state().active_tab().flow_pane.pv().is_inverted() {
             return Some(travel);
         }
     }

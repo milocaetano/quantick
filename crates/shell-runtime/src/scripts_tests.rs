@@ -63,7 +63,15 @@ fn a_load_that_ended_too_late_and_one_dropped_early_leave_no_thread_unwatched() 
     assert!(matches!(fault, Err(ScriptFault::Late)), "{fault:?}");
     let told = |state: &AtomicU8| state.load(Ordering::SeqCst) != RUNNING;
     assert!(told(&late.state), "the runaway behind the load");
-    let dropped = LOCKS.start(&source, LIMITS).expect("a thread");
+    // A load that cannot end before the drop; once told to stop it exits at
+    // its next interrupt poll.
+    let endless = ScriptLimits {
+        fuel: u64::MAX,
+        ..LIMITS
+    };
+    let dropped = LOCKS
+        .start("while (true) {} // this test's dropped", endless)
+        .expect("a thread");
     let state = Arc::clone(&dropped.state);
     drop(dropped);
     assert!(told(&state), "the load nobody waits for");

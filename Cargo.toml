@@ -44,11 +44,13 @@ members = [
     "crates/feed-mt5",
     "crates/feed-plugin",
     "crates/broker-mt5",
+    "crates/broker-plugin",
     "crates/backtest",
     "crates/guards",
     "crates/test-support",
     "crates/shell-runtime",
     "crates/ui-egui",
+    "plugins/trade-notes",
     "plugins/trading-lock",
 ]
 exclude = ["fuzz"]

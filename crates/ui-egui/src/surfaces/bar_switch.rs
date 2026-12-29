@@ -23,7 +23,8 @@ impl super::View<Model> for View {
         };
         let ctx = target.context();
         let query_id = egui::Id::unique(ID).with("query");
-        let idle = session.state().open().is_none() && !ctx.memory(|m| m.focused().is_some());
+        let text_focused = text_field_focused(ctx);
+        let idle = session.state().open().is_none() && !text_focused;
         let text = if idle { typed_text(ctx) } else { String::new() };
         let address_changed = session
             .state()
@@ -34,7 +35,7 @@ impl super::View<Model> for View {
                 tab: env.active_tab,
                 side: env.focused_side,
                 text,
-                widget_focused: ctx.memory(|memory| memory.focused().is_some()),
+                widget_focused: text_focused,
                 modified: ctx.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.alt),
             });
         }
@@ -53,12 +54,15 @@ impl super::View<Model> for View {
                 typing && input.key_pressed(egui::Key::ArrowUp),
             )
         });
+        let was_focus_pending = session
+            .state()
+            .open()
+            .is_some_and(|open| open.focus_pending);
         let mut window = egui::Window::new("Bars")
             .id(egui::Id::unique(ID))
             .title_bar(false)
             .collapsible(false)
-            .resizable(false)
-            .fixed_size(egui::vec2(WIDTH_PX, 0.0))
+            .auto_sized()
             .order(egui::Order::Foreground);
         window = match env.focused_chart_area {
             Some(area) => {
@@ -75,7 +79,7 @@ impl super::View<Model> for View {
             return;
         };
         let abandoned =
-            !open.focus_pending && !ctx.memory(|memory| memory.has_focus(query_id)) && !over_list;
+            !was_focus_pending && !ctx.memory(|memory| memory.has_focus(query_id)) && !over_list;
         if clicked.is_some() || enter || escape || abandoned || open.query.is_empty() {
             session.update(Intent::Finish {
                 clicked,
@@ -101,6 +105,13 @@ impl super::View<Model> for View {
     }
 }
 
+/// Whether a text field currently holds keyboard focus; non-text widgets
+/// (such as a focused button) still let typed digits open the switch.
+fn text_field_focused(ctx: &egui::Context) -> bool {
+    ctx.memory(|memory| memory.focused())
+        .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some())
+}
+
 /// The text typed this frame, which opens the switch when nothing else is listening.
 fn typed_text(ctx: &egui::Context) -> String {
     ctx.input(|input| {
@@ -119,6 +130,7 @@ fn switch_body(
     query_id: egui::Id,
     (down, up): (bool, bool),
 ) -> Option<usize> {
+    ui.set_width(WIDTH_PX);
     let (ctx, palette) = (ui.ctx().clone(), theme::get(ui.ctx()));
     let open = session.state().open()?;
     let mut query = open.query.clone();

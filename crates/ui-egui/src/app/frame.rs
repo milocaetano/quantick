@@ -250,27 +250,56 @@ impl QuantickApp {
         if !stage.runs(presented, self.chrome.title_bar.surface.is_home()) {
             return;
         }
+        // Single-instance surfaces (bar switch, drawing chrome, popovers and
+        // dialogs) follow the focused window so painting another detached
+        // window cannot wipe their state in the same frame.
+        let is_focused = {
+            let windows = self.runtime.tabs.windows();
+            windows.presented() == windows.focused()
+        };
         match stage {
             #[cfg(any(feature = "harness", test))]
             FrameStage::WindowStartupHook => self.chrome.window_startup.apply(ctx),
-            FrameStage::TabKeys => self.tab_keys_stage(ctx, scratch),
-            FrameStage::MarketKeys => frame_calls::handle_market_keys(self, ctx, now),
+            FrameStage::TabKeys => self.tab_keys_stage(ctx, scratch, is_focused),
+            FrameStage::MarketKeys => {
+                if is_focused {
+                    frame_calls::handle_market_keys(self, ctx, now);
+                }
+            }
             FrameStage::MenuBar => self.draw_menu_bar(ui),
             FrameStage::HomeToolbar => super::home_wiring::stand_in_for_toolbar(self),
             FrameStage::Toolbar => super::chrome::toolbar::draw(self, ui),
-            FrameStage::IndicatorDialogs => self.indicator_wiring().draw_indicator_surfaces(ctx),
-            FrameStage::Surfaces => self.draw_surface_stage(ui, now),
+            FrameStage::IndicatorDialogs => {
+                if is_focused {
+                    self.indicator_wiring().draw_indicator_surfaces(ctx);
+                }
+            }
+            FrameStage::Surfaces => {
+                if is_focused {
+                    self.draw_surface_stage(ui, now);
+                }
+            }
             FrameStage::StatusLine => self.draw_status_line(ui, scratch),
-            FrameStage::LayoutDialogs => delete_confirm(&mut self.layout_adapter(), ctx),
+            FrameStage::LayoutDialogs => {
+                if is_focused {
+                    delete_confirm(&mut self.layout_adapter(), ctx);
+                }
+            }
             FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ui),
             FrameStage::DrawingRail => self.draw_drawing_rail_stage(ui),
             FrameStage::Dock => self.draw_dock_stage(ui),
-            FrameStage::PinnedInspector => self.draw_pinned_inspector_stage(ui, now),
+            FrameStage::PinnedInspector => {
+                if is_focused {
+                    self.draw_pinned_inspector_stage(ui, now);
+                }
+            }
             FrameStage::FeedSwitch => frame_calls::apply_feed_switch(self),
             FrameStage::HomeCanvas => draw_home_canvas_stage(self, ui, scratch),
             FrameStage::Canvas => self.draw_canvas_stage(ui, scratch),
             FrameStage::DrawingChrome => {
-                frame_calls::drawing_chrome(self, ctx, now, scratch.canvas.begin_text_edit)
+                if is_focused {
+                    frame_calls::drawing_chrome(self, ctx, now, scratch.canvas.begin_text_edit);
+                }
             }
             FrameStage::StrategyCleanup => self.active_tab_mut().apply_strategy_cleanup(),
             FrameStage::Tail => {
@@ -284,12 +313,19 @@ impl QuantickApp {
 
     /// The chart background, then the keyboard claims: none while the app asks a
     /// question, else the surfaces', then the tab keys, which may enter or leave Home.
-    fn tab_keys_stage(&mut self, ctx: &egui::Context, scratch: &mut FrameScratch) {
+    fn tab_keys_stage(
+        &mut self,
+        ctx: &egui::Context,
+        scratch: &mut FrameScratch,
+        is_focused: bool,
+    ) {
         scratch.background = Some(pane::background_color(&self.runtime.style));
         super::home_wiring::observe_market(&self.runtime.tabs, &mut self.chrome.title_bar.surface);
         if !super::native_windows::question_up(self) {
             super::menu_bar::order_keys::drop_held_buttons(ctx);
-            self.surfaces.capture_keyboard(ctx);
+            if is_focused {
+                self.surfaces.capture_keyboard(ctx);
+            }
             self.handle_tab_keys(ctx);
         }
     }

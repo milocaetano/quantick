@@ -92,7 +92,7 @@ fn a_pane_body_drag_pans_that_pane_and_time_once_and_a_double_click_refits() {
         assert!(pane_is_auto(&app, other), "one pane, one scale");
         assert!(!pane_is_auto(&app, dragged), "the dragged one took control");
         assert!(
-            app.active_tab().flow_pane.price_view.is_auto(),
+            app.active_tab().flow_pane.pv().is_auto(),
             "and the candles' own price scale is not a pane's to move"
         );
 
@@ -157,7 +157,7 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
     );
     assert_eq!(pane_range(&app, other), untouched, "one pane, one scale");
     assert!(
-        app.active_tab().flow_pane.price_view.is_auto(),
+        app.active_tab().flow_pane.pv().is_auto(),
         "the candles never felt it: their gutter ends where they do"
     );
 
@@ -185,7 +185,7 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
         "scrolling up over the gutter zooms the pane in: {refitted:?} -> {wheeled:?}"
     );
     assert!(
-        app.active_tab().flow_pane.price_view.is_auto(),
+        app.active_tab().flow_pane.pv().is_auto(),
         "the candles kept auto-fitting"
     );
 
@@ -195,7 +195,7 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
     let from = price_gutter.center();
     drag_chart(&mut app, &ctx, from, from - down);
     assert!(
-        !app.active_tab().flow_pane.price_view.is_auto(),
+        !app.active_tab().flow_pane.pv().is_auto(),
         "the candles took the drag on their own gutter"
     );
     assert_eq!(pane_range(&app, flow), wheeled, "and no pane felt it");
@@ -203,16 +203,16 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
     assert!(pane_is_auto(&app, other));
     // The flip itself is `price_view`'s; the window builds the flow pane
     // with it off.
-    assert!(!app.active_tab().flow_pane.price_view.flips_on_drag());
+    assert!(!app.active_tab().flow_pane.pv().flips_on_drag());
     // Turned over with "Flip on drag" on, the gutter mirrors: a drag down,
     // which stretches the upright candles' span, now compresses it.
     let span = |app: &QuantickApp| {
-        let view = &app.active_tab().flow_pane.price_view;
+        let view = app.active_tab().flow_pane.pv();
         let (lo, hi) = view.manual_range().expect("the drag took manual control");
         hi - lo
     };
     let upright = span(&app);
-    let view = &mut app.active_tab_mut().flow_pane.price_view;
+    let view = app.active_tab_mut().flow_pane.pv_mut();
     view.set_inverted(true);
     assert!(view.set_flip_on_drag(true));
     run_frame(&mut app, &ctx);
@@ -321,7 +321,7 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     assert!(app.active_tab().flow_pane.model.viewport.follows_live());
     drag_chart(&mut app, &ctx, edge, edge - egui::vec2(80.0, 0.0));
     let tab = app.active_tab();
-    assert!(!tab.flow_pane.price_view.is_auto(), "the drag scaled");
+    assert!(!tab.flow_pane.pv().is_auto(), "the drag scaled");
     assert!(!tab.flow_pane.model.viewport.follows_live(), "it panned");
     assert!(tab.paper.desk.armed.is_some() && tab.paper.working_orders().is_empty());
     click_chart(&mut app, &ctx, edge - egui::vec2(100.0, 0.0));
@@ -334,7 +334,7 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     }
     click_chart(&mut app, &ctx, strip.center());
     click_chart(&mut app, &ctx, strip.center());
-    let view = &app.active_tab().flow_pane.price_view;
+    let view = app.active_tab().flow_pane.pv();
     assert!(view.is_axis_open() && !view.is_auto(), "opened, not refit");
 }
 
@@ -386,7 +386,7 @@ fn the_chart_beside_a_closed_axis_keeps_its_pointer_and_its_menu() {
         let range = pane
             .price_view
             .resolve(pane.frame.auto_range.expect("fitted"));
-        let scale = pane.price_view.scale(range, plot.top(), plot.bottom());
+        let scale = pane.pv().scale(range, plot.top(), plot.bottom());
         let off = pane
             .model
             .menu
@@ -418,7 +418,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
         let frame = &app.active_tab().flow_pane.frame;
         [frame.chart_area, frame.price_gutter].map(|at| at.expect("drawn").egui())
     };
-    let is_open = |app: &QuantickApp| app.active_tab().flow_pane.price_view.is_axis_open();
+    let is_open = |app: &QuantickApp| app.active_tab().flow_pane.pv().is_axis_open();
     let [plot, gutter] = areas(&app);
     let y = gutter.bottom() - 40.0;
     let grip = egui::pos2(gutter.left() + 3.0, y);
@@ -456,7 +456,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
     assert!(is_open(&app), "pulled off the wall it opens");
     go(&mut app, Vec::new());
 
-    assert!(app.active_tab().flow_pane.price_view.is_auto());
+    assert!(app.active_tab().flow_pane.pv().is_auto());
     for events in [
         press_at(grip, true),
         to(grip - egui::vec2(0.0, 20.0)),
@@ -464,14 +464,14 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
     ] {
         go(&mut app, events);
     }
-    let view = &app.active_tab().flow_pane.price_view;
+    let view = app.active_tab().flow_pane.pv();
     assert!(is_open(&app) && !view.is_auto(), "up and down it scales");
     // A frame so late that it holds the press and the move onto the plot.
     go(&mut app, [press_at(grip, true), to(inside)].concat());
     go(&mut app, press_at(inside, false));
     // One that holds the release too, off the divider and off the closed strip.
     for (from, open) in [(grip, true), (wall, false)] {
-        let view = &mut app.active_tab_mut().flow_pane.price_view;
+        let view = app.active_tab_mut().flow_pane.pv_mut();
         view.set_axis_open(open);
         go(&mut app, Vec::new());
         let whole = [press_at(from, true), press_at(inside, false)].concat();
@@ -513,10 +513,10 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
             let gutter = app.active_tab().time_panes[0].frame.price_gutter;
             gutter.expect("the left chart drew").egui()
         };
-        let is_open = |app: &QuantickApp| app.active_tab().time_panes[0].price_view.is_axis_open();
+        let is_open = |app: &QuantickApp| app.active_tab().time_panes[0].pv().is_axis_open();
         // Idle frames, so no press is read as the second of a double click.
         let close = |app: &mut QuantickApp| {
-            let view = &mut app.active_tab_mut().time_panes[0].price_view;
+            let view = app.active_tab_mut().time_panes[0].pv_mut();
             view.set_axis_open(false);
             for _ in 0..30 {
                 run_frame(app, &ctx);
@@ -632,14 +632,18 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
     let entry =
         rust_decimal::prelude::ToPrimitive::to_f64(&fill.price).expect("the fill price is finite");
     for side in [PaneSide::Time(0), PaneSide::Flow] {
-        (h.state_mut().active_tab_mut().pane_mut(side).price_view).reset();
+        h.state_mut()
+            .active_tab_mut()
+            .pane_mut(side)
+            .pv_mut()
+            .reset();
         let chart = (h.state().active_tab().pane(side).frame.chart_area)
             .expect("the pane reported its rect")
             .egui();
         let start = egui::pos2(chart.center().x, price_y(h.state(), side, entry));
         assert!(chart.contains(start), "{side:?}: the line crosses it");
         drag_on(&mut h, start, start + egui::vec2(0.0, 40.0));
-        let view = &h.state().active_tab().pane(side).price_view;
+        let view = h.state().active_tab().pane(side).pv();
         assert!(view.is_auto(), "{side:?}: the entry line owns the gesture");
         assert_eq!(focused(&h), side, "the press that traded focused");
     }

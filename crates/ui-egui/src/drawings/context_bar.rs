@@ -24,12 +24,14 @@ use crate::drawings::StyleColor32;
 use eframe::egui;
 use egui_phosphor::regular as icons;
 #[cfg(test)]
+pub use quantick_drawings::context_bar::BAR_HEIGHT_PX;
+#[cfg(test)]
 use quantick_drawings::context_bar::Capabilities;
-pub use quantick_drawings::context_bar::{BAR_HEIGHT_PX, Slot, slots};
 use quantick_drawings::context_bar::{
     BAR_PAD_X_PX, BAR_PAD_Y_PX, BarAsk, BarButton, BarFacts, BarPress, GRIP_WIDTH_PX, ITEM_GAP_PX,
     RISK_REWARD_WIDTH_PX, SEPARATOR_WIDTH_PX, button,
 };
+pub use quantick_drawings::context_bar::{Slot, slots};
 use quantick_drawings::position_edit::{
     PositionAsk, PositionDefault, PositionEdit, PositionFace, PositionLeg,
 };
@@ -38,7 +40,7 @@ use quantick_ui_model::drawing_chrome::bar_state::{BarState, Popover};
 use super::geometry::{pos, px, px_rect};
 use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
-use crate::widgets::{IconButton, TOOLRAIL_ICON};
+use crate::widgets::{IconButton, TOOLBAR_ICON, TOOLRAIL_ICON};
 use quantick_drawings::bar_placement as placement;
 use quantick_drawings::{GlyphSize, MAX_DRAWING_FILL_ALPHA};
 use quantick_ui_model::drawing_chrome::scene;
@@ -47,6 +49,10 @@ use quantick_ui_model::drawing_chrome::scene;
 /// surface floats free instead of hanging off an edge.
 const CORNER_RADIUS_PX: f32 = 8.0;
 pub use quantick_drawings::bar_placement::OBJECT_GAP_PX;
+/// The context bar's button family; `BAR_BUTTON_PX` states its target.
+const BAR_ICON: crate::widgets::IconSize = TOOLBAR_ICON;
+/// Gap between swatches in the popovers, which keep their own spacing.
+const PALETTE_GAP_PX: f32 = 4.0;
 /// Side of one swatch inside the colour popover.
 const PALETTE_SWATCH_PX: f32 = 22.0;
 /// Width of one row inside the width and size popovers.
@@ -82,13 +88,13 @@ pub fn bar_size(slots: &[Slot]) -> egui::Vec2 {
 
 /// Size of a contextual bar containing one ordinary icon action.
 ///
-/// The temporary-range surface uses the same frame and touch target as this
-/// bar, so the two pieces of chart chrome cannot drift apart.
+/// The temporary-range surface uses the same frame as this bar, with the
+/// rail's touch target.
 #[must_use]
 pub(crate) fn single_action_bar_size() -> egui::Vec2 {
     egui::vec2(
         2.0f32.mul_add(BAR_PAD_X_PX, TOOLRAIL_ICON.hit),
-        BAR_HEIGHT_PX,
+        2.0f32.mul_add(BAR_PAD_Y_PX, TOOLRAIL_ICON.hit),
     )
 }
 
@@ -209,7 +215,6 @@ pub fn show(
     let cells = slots(quantick_drawings::context_bar::capabilities(object));
     let size = bar_size(&cells);
     let rect = egui::Rect::from_min_size(position, size);
-    bar.state.set_rect(px_rect(rect));
     #[cfg(test)]
     {
         bar.probe.draw_again = None;
@@ -221,10 +226,14 @@ pub fn show(
 
     // One opacity for the whole surface: near the pointer it is a tool, away
     // from it it steps back behind the price without disappearing.
+    let wake_rect = bar
+        .state
+        .last_rect()
+        .map_or(rect, super::geometry::egui_rect);
     let awake = bar.state.popover() != Popover::None
         || ctx
             .pointer_latest_pos()
-            .is_some_and(|pointer| rect.expand(WAKE_RADIUS_PX).contains(pointer));
+            .is_some_and(|pointer| wake_rect.expand(WAKE_RADIUS_PX).contains(pointer));
     let opacity = ctx.animate_value_with_time(
         egui::Id::unique("drawing_context_bar_opacity"),
         if awake { 1.0 } else { IDLE_OPACITY },
@@ -233,7 +242,7 @@ pub fn show(
 
     let frame = floating_frame(&palette);
 
-    egui::Area::new(egui::Id::unique("drawing_context_bar"))
+    let area = egui::Area::new(egui::Id::unique("drawing_context_bar"))
         .order(egui::Order::Foreground)
         .fixed_pos(position)
         .interactable(true)
@@ -248,6 +257,9 @@ pub fn show(
                 });
             });
         });
+    // Record the laid-out, constrained rect (which grows for `confirm_row`),
+    // so clicks on "Keep" / "Delete anyway" stay owned by the bar.
+    bar.state.set_rect(px_rect(area.response.rect));
     draw_popover(bar, ctx, popover_bounds, object, &mut intent);
     intent
 }
@@ -284,7 +296,7 @@ fn draw_slot(
             // The glyph earns its place through the tooltip that names the
             // object, the toast that names it again on the way out, and the
             // undo behind both.
-            if IconButton::new(icons::TRASH_SIMPLE, TOOLRAIL_ICON)
+            if IconButton::new(icons::TRASH_SIMPLE, BAR_ICON)
                 .accent(palette.warn())
                 .hover_text(&bar.delete_hover)
                 .show(ui)
@@ -307,8 +319,8 @@ fn draw_slot(
 }
 
 /// One of [`button`]'s icon buttons, painted as it says.
-fn draw_button(ui: &mut egui::Ui, spec: &BarButton) -> egui::Response {
-    let mut icon = IconButton::new(spec.glyph, TOOLRAIL_ICON)
+pub(crate) fn draw_button(ui: &mut egui::Ui, spec: &BarButton) -> egui::Response {
+    let mut icon = IconButton::new(spec.glyph, BAR_ICON)
         .active(spec.active)
         .enabled(spec.enabled)
         .hover_text(&spec.hover)
@@ -325,7 +337,7 @@ fn draw_button(ui: &mut egui::Ui, spec: &BarButton) -> egui::Response {
 fn draw_grip(ui: &mut egui::Ui, intent: &mut BarAsk) {
     let palette = theme::get(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(GRIP_WIDTH_PX, TOOLRAIL_ICON.hit),
+        egui::vec2(GRIP_WIDTH_PX, BAR_ICON.hit),
         egui::Sense::click_and_drag(),
     );
     if ui.is_rect_visible(rect) {
@@ -343,7 +355,7 @@ fn draw_grip(ui: &mut egui::Ui, intent: &mut BarAsk) {
 fn draw_separator(ui: &mut egui::Ui) {
     let palette = theme::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(SEPARATOR_WIDTH_PX, TOOLRAIL_ICON.hit),
+        egui::vec2(SEPARATOR_WIDTH_PX, BAR_ICON.hit),
         egui::Sense::hover(),
     );
     if ui.is_rect_visible(rect) {
@@ -372,10 +384,8 @@ fn swatch_slot(
     hover: &'static str,
 ) {
     let palette = theme::get(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(TOOLRAIL_ICON.hit, TOOLRAIL_ICON.hit),
-        egui::Sense::click(),
-    );
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(BAR_ICON.hit, BAR_ICON.hit), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let prims = scene::swatch_slot(boxed(rect), premultiplied(color));
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
@@ -415,7 +425,7 @@ fn draw_ratio_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarFacts) {
         return;
     };
     let palette = theme::get(ui.ctx());
-    let size = egui::vec2(RISK_REWARD_WIDTH_PX, TOOLRAIL_ICON.hit);
+    let size = egui::vec2(RISK_REWARD_WIDTH_PX, BAR_ICON.hit);
     let Some(button) = face.ratio.as_ref().map(|menu| &menu.button) else {
         ui.add_sized(size, egui::Label::new("R/R –"))
             .on_hover_text("A flat plan states no risk/reward");
@@ -436,10 +446,8 @@ fn draw_ratio_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarFacts) {
 /// it sets.
 fn draw_width_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarFacts) {
     let palette = theme::get(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(TOOLRAIL_ICON.hit, TOOLRAIL_ICON.hit),
-        egui::Sense::click(),
-    );
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(BAR_ICON.hit, BAR_ICON.hit), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let prim = scene::width_slot(boxed(rect), object.style.width_px, response.hovered());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
@@ -455,7 +463,7 @@ fn draw_width_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarFacts) {
 }
 
 fn draw_glyph_size_slot(ui: &mut egui::Ui, bar: &mut ContextBar) {
-    let response = IconButton::new(icons::TEXT_AA, TOOLRAIL_ICON)
+    let response = IconButton::new(icons::TEXT_AA, BAR_ICON)
         .hover_text("Text size")
         .show(ui);
     if response.clicked() {
@@ -654,7 +662,7 @@ fn draw_palette(
 ) -> Option<egui::Color32> {
     let palette = theme::get(ui.ctx());
     // Both axes: the selected ring sits outside its swatch.
-    ui.spacing_mut().item_spacing = egui::vec2(ITEM_GAP_PX, ITEM_GAP_PX);
+    ui.spacing_mut().item_spacing = egui::vec2(PALETTE_GAP_PX, PALETTE_GAP_PX);
     let primaries = quantick_appearance::palette::DRAWING_PRIMARIES.map(super::to_color32);
     let rows = [&palette.drawing_swatches()[..], &primaries[..]];
     rows.into_iter().fold(None, |picked, row| {

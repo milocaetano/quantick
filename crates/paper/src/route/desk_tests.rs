@@ -29,6 +29,36 @@ fn a_waiting_exit_is_on_screen_until_it_is_done() {
     let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
     assert_eq!((sheet.notice.lead, sheet.status), (NOTICE_LEAD, None));
 }
+/// One that was refused or ended unsent stays in the Trading panel.
+#[test]
+fn an_exit_not_carried_out_is_on_screen_until_it_is_settled() {
+    use quantick_trading::reconcile::MismatchKind;
+    let (desk, tabs, script) = armed(TradeMode::Real);
+    let unsent = |cancels| MismatchKind::ExitUnsent {
+        account: None,
+        said: "the broker refused".to_owned(),
+        cancels,
+    };
+    let of_flatten = ["the broker refused", "no stop now", "or acknowledge this"];
+    let of_close = ["last exit on", "the broker refused", "press it again"];
+    for (kind, words) in [(unsent(true), of_flatten), (unsent(false), of_close)] {
+        let stands = quantick_trading::reconcile::Mismatch {
+            symbol: String::new(),
+            ticket: None,
+            kind,
+        };
+        script.borrow_mut().reconcile.mismatches = vec![stands.clone()];
+        let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+        assert_eq!(sheet.status, None);
+        let said = stands.to_string();
+        assert!(words.iter().all(|word| said.contains(word)), "{said}");
+        let shown = script.borrow().reconcile.revision;
+        assert_eq!(sheet.reconcile, Some((said, Some(shown))));
+    }
+    script.borrow_mut().reconcile.mismatches.clear();
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    assert_eq!(sheet.reconcile, None);
+}
 #[test]
 fn a_position_that_does_not_read_is_on_screen_until_it_does() {
     let (desk, tabs, script) = armed(TradeMode::Real);

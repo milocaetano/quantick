@@ -63,6 +63,9 @@ pub struct Drawings<T> {
     pub(crate) redo: Vec<UndoEntry<T>>,
     /// Snapshot from a pointer gesture's start, committed as one undo entry.
     pub(crate) gesture_baseline: Option<UndoEntry<T>>,
+    /// Alert targets an explicit delete removed, until the host takes them
+    /// ([`Self::take_deleted_targets`]).
+    pub(crate) deleted_targets: Vec<quantick_workspace::drawing_identity::DurableDrawingRef>,
     /// The strip layout this chart shows, named by its host; `None` shows all.
     pub(crate) layout: Option<quantick_workspace::layout_document::LayoutId>,
     /// The strip layouts the book holds, named by its host: a mark whose
@@ -101,6 +104,7 @@ impl<T> Default for Drawings<T> {
             undo: Vec::new(),
             redo: Vec::new(),
             gesture_baseline: None,
+            deleted_targets: Vec::new(),
             layout: None,
             live_layouts: Vec::new(),
             unclaimed: Vec::new(),

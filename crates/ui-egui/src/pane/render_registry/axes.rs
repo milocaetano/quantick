@@ -96,7 +96,7 @@ fn last_price(p: &mut LastPricePass<'_>) {
     if let Some(ms) = p.last.repaint_after_ms {
         ctx.request_repaint_after(std::time::Duration::from_millis(ms.unsigned_abs()));
     }
-    blit(p.painter, &theme::axes(ctx), &p.last.prims);
+    scene_painter::paint_inside(p.painter, &p.last.prims, &theme::axes(ctx));
 }
 fn crosshair(p: &mut CrosshairPass<'_>) {
     let (true, Some(pos)) = (p.armed, p.pointer) else {
@@ -265,6 +265,9 @@ impl AxisMarksPass<'_> {
     }
     /// The trader's levels on the axis, each in its drawing's own colour.
     fn draw_drawing_axis_tags(&self) {
+        if self.levels.is_empty() {
+            return;
+        }
         let ctx = self.painter.ctx();
         let (palette, surface) = (theme::axes(ctx), theme::get(ctx));
         let levels = self.levels.iter().map(|level| AxisLevel {
@@ -275,6 +278,6 @@ impl AxisMarksPass<'_> {
         let axis = price_axis(self.chart_rect, self.axis_x, self.scale);
         let measure = FontMeasure(ctx, &palette);
         let prims = scene::level_tags(&axis, levels, &surface.resolved, &measure);
-        blit(self.painter, &palette, &prims);
+        scene_painter::paint_inside(self.painter, &prims, &palette);
     }
 }

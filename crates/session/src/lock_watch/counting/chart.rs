@@ -168,9 +168,22 @@ impl ChartLocks {
         recordings.push(entry);
         let (_, list) = &mut recordings[at];
         let wanted = lists.for_recordings();
-        list.follow(&wanted, &day.edit_day(), &Held::new());
+        list.follow(&wanted, &day.edit_day(), &Held::default(), None);
         list.make_room(&wanted, MAX_WATCHED);
         with(list)
+    }
+
+    /// The locks an order here is asked at on `day`, the live one or a
+    /// recording's.
+    #[must_use]
+    pub fn in_force(&self, day: &LockHandle) -> Vec<Rc<CountingLock>> {
+        let lists = self.all.lists.borrow();
+        let locks = |list: &DayList| list.locks().cloned().collect();
+        if lists.live_lock.is_none() || lists.is_live(day) {
+            locks(&lists.live)
+        } else {
+            self.on_recording(&lists, day, |list| locks(list))
+        }
     }
 
     /// Whether a lock counts on the live day, on a recording's here, or will.
@@ -366,7 +379,7 @@ impl OrderLocks for ChartLocks {
     ) -> Result<Answer, Failure> {
         let mut lists = self.all.lists.borrow_mut();
         if lists.is_live(day) {
-            lists.follow_live();
+            lists.follow_live(None);
             return Ok(self.ask(&mut lists.live, question, order, day, false));
         }
         Ok(self.on_recording(&lists, day, |list| {

@@ -236,6 +236,19 @@ pub struct Held {
     pub why: String,
 }
 
+/// The lock's own close, sent or not, that the broker never showed done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseDue {
+    pub symbol: String,
+    /// The account the lock fired on, in words, where it was known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// How long, in told time, nothing was open there without a break, and
+    /// the time told last.
+    #[serde(skip)]
+    pub flat: Option<(i64, i64)>,
+}
+
 /// One route's ledger and what its older file has no place for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct RouteRecord {
@@ -254,6 +267,8 @@ struct RouteRecord {
     asked_pause_until_ms: Option<i64>,
     #[serde(default)]
     held: Option<Held>,
+    #[serde(default)]
+    closes_due: Vec<CloseDue>,
     #[serde(default)]
     closes: Vec<DayClose>,
 }
@@ -415,6 +430,11 @@ impl RouteRecord {
         self.asked_pause_until_ms = self.asked_pause_until_ms.max(other.asked_pause_until_ms);
         let held = self.held.take().into_iter().chain(other.held.take());
         self.held = held.min_by_key(|held| held.since_ms);
+        for due in std::mem::take(&mut other.closes_due) {
+            if !(self.closes_due.iter()).any(|ours| ours.symbol == due.symbol) {
+                self.closes_due.push(due);
+            }
+        }
     }
 }
 
@@ -704,6 +724,43 @@ impl KeptDay {
         route.asked_pause_until_ms = route.asked_pause_until_ms.max(Some(until_ms));
         route.ledger.pause_until_ms = route.ledger.pause_until_ms.max(Some(until_ms));
         new
+    }
+
+    /// The lock's close `due` on the ledger `key` names was not shown done: one
+    /// per symbol. Whether that is new.
+    pub fn close_is_due(&mut self, key: &str, due: CloseDue) -> bool {
+        let Some(route) = self.routes.get_mut(key) else {
+            return false;
+        };
+        let same = |kept: &CloseDue| (&kept.symbol, &kept.account) == (&due.symbol, &due.account);
+        if route.closes_due.iter().any(same) {
+            return false;
+        }
+        route.closes_due.retain(|kept| kept.symbol != due.symbol);
+        route.closes_due.push(due);
+        true
+    }
+
+    /// The lock's close of `symbol` there, while it is due.
+    pub fn close_due(&mut self, key: &str, symbol: &str) -> Option<&mut CloseDue> {
+        let mut closes = self.routes.get_mut(key)?.closes_due.iter_mut();
+        closes.find(|kept| kept.symbol == symbol)
+    }
+
+    /// The lock's close of `symbol` there is done. Whether one was due.
+    pub fn close_is_done(&mut self, key: &str, symbol: &str) -> bool {
+        let Some(route) = self.routes.get_mut(key) else {
+            return false;
+        };
+        let before = route.closes_due.len();
+        route.closes_due.retain(|kept| kept.symbol != symbol);
+        route.closes_due.len() != before
+    }
+
+    /// Each ledger's key with every close of the lock not shown done there.
+    pub fn closes_due(&self) -> impl Iterator<Item = (&str, &CloseDue)> {
+        (self.routes.iter())
+            .flat_map(|(key, route)| route.closes_due.iter().map(move |due| (&**key, due)))
     }
 
     /// Until when the trader's own pause stands on `at`'s own ledger.

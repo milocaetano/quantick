@@ -9,6 +9,7 @@ const PLAIN: Capabilities = Capabilities {
     position: false,
     draw_again: false,
     preset: false,
+    alarm: false,
 };
 
 #[test]
@@ -38,7 +39,7 @@ fn the_bar_has_no_overflow_menu() {
 #[test]
 fn the_bar_is_one_row_of_touch_targets() {
     // Whatever the object's capabilities, the bar stays one row tall and
-    // every slot keeps the rail's 32 px target: it is a strip, and a
+    // every slot keeps the bar's button target: it is a strip, and a
     // strip that grew a second row would be a panel again.
     for caps in [
         PLAIN,
@@ -51,6 +52,7 @@ fn the_bar_is_one_row_of_touch_targets() {
             position: false,
             draw_again: true,
             preset: false,
+            alarm: true,
         },
     ] {
         let cells = slots(caps);
@@ -59,7 +61,7 @@ fn the_bar_is_one_row_of_touch_targets() {
             if !matches!(cell, Slot::Grip | Slot::Separator) {
                 assert_eq!(
                     quantick_drawings::context_bar::slot_width(cell),
-                    TOOLRAIL_ICON.hit,
+                    BAR_ICON.hit,
                     "{cell:?} lost its target"
                 );
             }

@@ -114,3 +114,53 @@ fill_alpha = 0
     let roundtrip: SavedDrawing = toml::from_str(&toml::to_string(&drawing).unwrap()).unwrap();
     assert_eq!(roundtrip, drawing);
 }
+
+#[test]
+fn removing_many_is_all_or_nothing() {
+    let mut book = AlertBook::default();
+    let spec = AlertSpec {
+        version: FORMAT_VERSION,
+        id: AlertId(0),
+        name: "level".into(),
+        market: MarketRef {
+            source: SourceContext::Live {
+                feed: "fixture".into(),
+            },
+            symbol: "TEST".into(),
+            aggregation: "tick:2".into(),
+        },
+        conditions: vec![Predicate {
+            operator: Operator::Crossing,
+            target: TargetRef::Value(1.0),
+        }],
+        frequency: Frequency::Once,
+        expiration: Expiration::Never,
+        message: String::new(),
+        notification: Notification {
+            popup: false,
+            toast: true,
+            sound: None,
+            sound_seconds: None,
+        },
+    };
+    for _ in 0..3 {
+        book.command(AlertCommand::Create(spec.clone()), 0).unwrap();
+    }
+    let (first, second) = ((AlertId(1), 1), (AlertId(2), 1));
+    for (named, refusal) in [
+        (vec![first, (AlertId(9), 1)], "UnknownId"),
+        (vec![first, (AlertId(2), 7)], "StaleRevision"),
+        (vec![first, first], "named twice"),
+        (vec![], "at least one"),
+    ] {
+        let error = book
+            .command(AlertCommand::DeleteMany(named), 0)
+            .unwrap_err();
+        assert!(format!("{error:?}").contains(refusal), "{error:?}");
+        assert_eq!(book.views().unwrap().len(), 3, "{refusal}");
+    }
+    book.command(AlertCommand::DeleteMany(vec![first, second]), 0)
+        .unwrap();
+    let left: Vec<_> = book.views().unwrap().iter().map(|v| v.spec.id).collect();
+    assert_eq!(left, [AlertId(3)]);
+}

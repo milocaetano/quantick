@@ -725,8 +725,10 @@ impl<S: TabShell> Tab<S> {
         // Headless policy selects inheritable switches and marks their effects
         // as opening state, so feature owners do not create user undo entries.
         pane.inherit_layer_states(&self.flow_pane, style);
-        pane.price_view
-            .set_inverted(self.flow_pane.price_view.is_inverted());
+        for side in [LaneSide::Trail, LaneSide::Tape] {
+            let inverted = self.flow_pane.price_view_of(side).is_inverted();
+            pane.price_view_mut(side).set_inverted(inverted);
+        }
         match reseed {
             Some(seat) => {
                 // Whatever rode the chart this one replaces goes with it.
@@ -910,7 +912,8 @@ impl<S: TabShell> Tab<S> {
         let reason = quantick_strategy::DisarmReason::BarSpecChanged;
         self.recut_pane_with(index, reason, |pane| {
             pane.set_spec(spec);
-            pane.price_view.fit_new_rule();
+            pane.price_view_mut(quantick_orderflow::LaneSide::Trail)
+                .fit_new_rule();
         });
     }
 

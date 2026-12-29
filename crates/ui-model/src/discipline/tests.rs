@@ -301,6 +301,40 @@ fn the_banner_says_what_the_disk_refused_and_what_a_restart_would_do() {
     );
 }
 
+#[test]
+fn the_banner_names_a_close_from_before_a_restart_that_was_not_confirmed() {
+    let mut report = lock(&LockRules::default(), "").report();
+    assert_eq!(UnreadableBanner::of(&report), None);
+    report.unconfirmed_closes = vec!["REAL: one".to_owned(), "DEMO: two".to_owned()];
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    let headline = unreadable::CLOSE_UNCONFIRMED;
+    assert_eq!(banner.text, format!("{headline}\nREAL: one.\nDEMO: two."));
+    assert!(!banner.restore);
+}
+
+#[test]
+fn the_banner_names_a_section_whose_symbol_a_family_holds_and_where_to_change_it() {
+    use quantick_paper::trading_lock::AssetMove;
+    let mut rules = LockRules::default();
+    rules.assets.insert("WINFUT".into(), LockRules::default());
+    let lock = lock(&rules, "");
+    assert_eq!(UnreadableBanner::read(&lock), None);
+    let to = AssetMove::from((vec!["WIN*".to_owned()], false));
+    lock.tell_moves([("WINFUT".to_owned(), to)]);
+    let banner = UnreadableBanner::read(&lock).expect("a banner");
+    assert_eq!(
+        banner.text,
+        format!(
+            "{}\n[assets.WINFUT] no longer applies: WINFUT is part of WIN* now, under the rules \
+             shared by all. Rename every heading of it: [assets.WINFUT] becomes \
+             [assets.\"WIN*\"], and one with more after the name keeps that part.\n{}",
+            unreadable::SECTION_MOVED,
+            unreadable::SECTION_EDIT
+        )
+    );
+    assert!(!banner.restore);
+}
+
 /// A lock that should be on and cannot answer: the lamp is locked though no
 /// rule is known, and the banner says why and what to do.
 #[test]

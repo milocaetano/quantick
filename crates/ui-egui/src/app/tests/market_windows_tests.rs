@@ -672,6 +672,7 @@ fn range_windows() -> (QuantickApp, egui::Context, WindowId, impl Sized) {
         .runtime
         .tabs
         .transfer_tab(other, TransferTarget::NewWindow, 0);
+    app.runtime.tabs.focus_window(WindowId::ROOT).unwrap();
     app.runtime.tabs.present_window(WindowId::ROOT).unwrap();
     app.runtime.tabs.select(0);
     (app, ctx, moved.unwrap().destination, (commands, ends))
@@ -797,4 +798,51 @@ fn market_windows_answer_left_clicks_after_a_held_range_loses_its_release() {
         }
     }
     assert!(missed.is_empty(), "clicks unanswered: {missed:#?}");
+}
+
+/// Unfocused detached paint must not disturb focused popups or render Alerts.
+#[test]
+fn market_windows_keep_bar_switch_confirm_and_popover_on_focused_window() {
+    use super::super::native_windows::viewport;
+    use quantick_ui_model::feed_notice::Intent::InitializeOpen;
+    let (mut app, ctx, child, _ends) = range_windows();
+    let paint_both = |app: &mut QuantickApp, events| {
+        let input = viewport_input(WindowId::ROOT, 1.0, egui::Pos2::ZERO, events);
+        paint_window_with(app, &ctx, WindowId::ROOT, input);
+        paint_window(app, &ctx, child, 1.0, egui::pos2(-1920.0, 0.0));
+        super::super::native_windows::present(app, WindowId::ROOT);
+    };
+    paint_both(&mut app, vec![]);
+    for ch in ["1", "5", "m"] {
+        paint_both(&mut app, vec![egui::Event::Text(ch.into())]);
+    }
+    let open = app.surfaces.bar_switch.model_state.open();
+    assert_eq!(open.map(|o| o.query.as_str()), Some("15m"));
+    paint_both(&mut app, vec![key_press(egui::Key::Escape)]);
+    let flow = &mut app.active_tab_mut().flow_pane.drawings;
+    flow.place(drawing_tool("horizontal-line"), ChartPoint::at(5.0, 100.5));
+    flow.set_selected_locked(true);
+    app.surfaces.drawing_chrome.edit().set_delete_confirm(true);
+    for _ in 0..3 {
+        paint_both(&mut app, vec![]);
+    }
+    let chrome = &app.surfaces.drawing_chrome;
+    assert!(chrome.delete_confirm() && chrome.context_bar().last_rect().is_some());
+    let color = chrome.context_bar().color_rect().expect("color").center();
+    paint_both(&mut app, press_at(color, true));
+    paint_both(&mut app, press_at(color, false));
+    paint_both(&mut app, vec![]);
+    assert!(app.surfaces.drawing_chrome.context_bar().popover_open());
+    let tab = app.runtime.tabs.active_id();
+    let chip = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(20.0, 20.0));
+    _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(&mut app.owners());
+    paint_window(&mut app, &ctx, WindowId::ROOT, 1.0, egui::Pos2::ZERO);
+    app.surfaces.feed_notice.update(InitializeOpen(tab));
+    app.chrome.feed_drawn.chip = Some(chip);
+    paint_window(&mut app, &ctx, child, 1.0, egui::pos2(-1920.0, 0.0));
+    assert_eq!(app.surfaces.feed_notice.model_state.open(), Some(tab));
+    assert_eq!(app.chrome.feed_drawn.chip, Some(chip));
+    let id = |w| egui::Id::unique((viewport(w), "alerts_manager_panel"));
+    assert!(crate::dock::panel_rect(&ctx, id(WindowId::ROOT)).is_some());
+    assert!(crate::dock::panel_rect(&ctx, id(child)).is_none());
 }

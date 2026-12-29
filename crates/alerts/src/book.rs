@@ -55,6 +55,9 @@ pub enum AlertCommand {
         id: AlertId,
         expected_revision: u64,
     },
+    /// Remove every named definition or none: an unknown id, a moved
+    /// revision, a repeat or an empty list refuses the whole call.
+    DeleteMany(Vec<(AlertId, u64)>),
     ClearHistory,
 }
 
@@ -284,11 +287,7 @@ impl AlertBook {
     pub fn drawing_alert_count(&self, target: &crate::DurableDrawingRef) -> usize {
         self.entries
             .iter()
-            .filter(|entry| {
-                entry.saved.spec.conditions.iter().any(|condition|
-            matches!(&condition.target, crate::TargetRef::Drawing(found) if found == target)
-        )
-            })
+            .filter(|entry| entry.saved.spec.uses_drawing(target))
             .count()
     }
 

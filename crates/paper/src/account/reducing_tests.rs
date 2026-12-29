@@ -377,6 +377,45 @@ fn at_a_broker_an_exit_stays_until_a_fill_shows_that_its_position_closed() {
     assert!(said.contains("the trading lock cancels order #2"), "{said}");
 }
 
+/// Said while a position on its own side is listed, and again once that one is
+/// gone too: nobody may take the first word for the second. A second exit is
+/// named as well.
+#[test]
+fn an_exit_that_stays_is_said_again_when_the_next_position_goes() {
+    let dir = ScratchDir::new("reducing-unproven-again");
+    let (mut account, script) = long_four(&dir, LockMode::Warn, LOCKED, true, Bracket::none());
+    rest(&mut account, 4, 95);
+    rest(&mut account, 1, 105);
+    let turn = OrderIntent::market(Side::Sell, Decimal::from(6));
+    account.try_place_intent(turn).expect("a lock that warns");
+    script.borrow_mut().unproven = true;
+    shown(&mut account, print(2, 100));
+    assert_eq!(net(&account), Decimal::from(-2));
+    let mut now = 2_000;
+    let mut stays = |account: &mut PaperAccount| {
+        let mut said = Vec::new();
+        for _ in 0..12 {
+            now += 1;
+            account.poll_broker(now);
+            said.extend(account.take_toast().filter(|said| said.contains("stays")));
+        }
+        said
+    };
+    for (hidden, why) in [
+        (false, "a position these exits only add to"),
+        (true, "lists no position"),
+    ] {
+        script.borrow_mut().flat = hidden;
+        let said = stays(&mut account);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains(why), "{said:?}");
+        for exit in ["sell 4 @ 95", "sell 1 @ 105"] {
+            assert!(said[0].contains(exit), "{said:?}");
+        }
+    }
+    assert_eq!(account.working_orders().len(), 2);
+}
+
 fn refuse_a_cancel(account: &mut PaperAccount, script: &RefCell<Script>) {
     let no = RejectReason::Venue {
         code: None,
@@ -610,6 +649,210 @@ fn an_exit_beside_a_resting_reversal_is_judged_with_it() {
     }
 }
 
+/// #2737: at most 4, long 4, a sell of 8 rests and may open 4. The position gone
+/// another way, it would open 8.
+#[test]
+fn a_resting_reversal_opens_no_more_than_the_lock_let_go() {
+    let warns = LockRules {
+        mode: LockMode::Warn,
+        ..at_most(4)
+    };
+    // The rules, whether it goes once the position is gone, and what is said.
+    let cases = [
+        (
+            at_most(4),
+            true,
+            Some("cancels order #2 (sell 8 @ 105), with nothing left to reduce: a working order"),
+        ),
+        (
+            warns,
+            false,
+            Some("lock warning - order #2 (sell 8 @ 105) has nothing left"),
+        ),
+        (at_most(8), false, None),
+        (LockRules::default(), false, None),
+    ];
+    for (rules, goes, words) in cases {
+        for at_broker in [false, true] {
+            let name = format!("{:?}, broker {at_broker}", rules.max_size);
+            let dir = ScratchDir::new("reversal-gone");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+            under(&mut account, &dir, rules.clone());
+            rest(&mut account, 8, 105);
+            shown(&mut account, print(2, 100));
+            assert_eq!(account.working_orders().len(), 1, "{name}: as let go");
+            let _ = account.take_toast();
+            let _ = account.close_position();
+            shown(&mut account, print(3, 100));
+            assert_eq!(account.working_orders().is_empty(), goes, "{name}");
+            let toast = account.take_toast().unwrap_or_default();
+            match words {
+                Some(words) => assert!(toast.contains(words), "{name}: {toast}"),
+                None => assert!(!toast.contains("nothing left"), "{name}: {toast}"),
+            }
+            shown(&mut account, print(4, 100));
+            assert_eq!(account.take_toast(), None, "{name}: said once");
+            shown(&mut account, print(5, 105));
+            let end = if goes { 0 } else { -8 };
+            assert_eq!(net(&account), Decimal::from(end), "{name}");
+        }
+    }
+}
+
+/// What a broker does with the cancel is said of a reversal too, and one that
+/// still rests goes once the day is locked.
+#[test]
+fn a_reversal_whose_cancel_is_late_or_refused_is_still_followed() {
+    for (refused, fills) in [(false, true), (true, true), (true, false)] {
+        let dir = ScratchDir::new("reversal-late");
+        let (mut account, script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
+        let lock = under(&mut account, &dir, at_most(4));
+        rest(&mut account, 8, 105);
+        let _ = account.close_position();
+        script.borrow_mut().loses_cancels = true;
+        shown(&mut account, print(2, 100));
+        let toast = account.take_toast().unwrap_or_default();
+        assert!(
+            toast.contains("the trading lock cancels order #2"),
+            "{toast}"
+        );
+        shown(&mut account, print(3, 100));
+        let said = |account: &mut PaperAccount, words: &str| {
+            let toast = account.take_toast().unwrap_or_default();
+            assert!(toast.contains(words), "refused {refused}: {toast}");
+        };
+        if refused {
+            refuse_a_cancel(&mut account, &script);
+            said(
+                &mut account,
+                "the cancel of order #2 (sell 8 @ 105) did not go through",
+            );
+        }
+        if fills {
+            shown(&mut account, print(4, 105));
+            assert_eq!(net(&account), Decimal::from(-8), "the broker was first");
+            said(
+                &mut account,
+                "order #2 (sell 8 @ 105) filled before its cancel took effect",
+            );
+        } else {
+            script.borrow_mut().loses_cancels = false;
+            lock.lock_now(account.lock_at()).expect("a date is told");
+            shown(&mut account, print(4, 100));
+            assert!(account.working_orders().is_empty(), "locked, it goes");
+        }
+    }
+}
+
+/// Filled with the close, before the lock was asked again, it is said.
+#[test]
+fn a_reversal_that_opened_more_before_a_cancel_went_is_said() {
+    for (closes, held) in [(true, -8), (false, -4)] {
+        let dir = ScratchDir::new("reversal-first");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
+        under(&mut account, &dir, at_most(4));
+        rest(&mut account, 8, 95);
+        if closes {
+            let _ = account.close_position();
+        }
+        shown(&mut account, print(2, 90));
+        assert_eq!(net(&account), Decimal::from(held));
+        let toast = account.take_toast().unwrap_or_default();
+        let words = "order #2 (sell 8 @ 95) filled, and a short position is open against";
+        assert_eq!(toast.contains(words), closes, "{toast}");
+    }
+}
+
+/// A broker fills in parts: a reversal of 8 let go to open 4 is no news while
+/// what is left of it and what is open on its side are no more than that.
+#[test]
+fn what_is_left_of_a_reversal_filled_in_part_counts_what_is_open() {
+    // What is open on its side, what is left of it, what it was let go to open.
+    for (held, left, let_go, does) in [
+        (0, 4, 4, Filled::Reduces),
+        (1, 3, 4, Filled::Reduces),
+        (0, 5, 4, Filled::Opens),
+        (4, 4, 4, Filled::Opens),
+        (2, 6, 4, Filled::Opens),
+        (0, 4, 0, Filled::Opens),
+        (4, 4, 0, Filled::Opens),
+    ] {
+        let name = format!("{held} open, {left} left, {let_go} let go");
+        let dir = ScratchDir::new("reversal-parts");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
+        rest(&mut account, 8, 105);
+        let order = Order {
+            quantity: Decimal::from(left),
+            ..account.working_orders()[0].clone()
+        };
+        let _ = account.close_position();
+        shown(&mut account, print(2, 100));
+        if held > 0 {
+            let sell = OrderIntent::market(Side::Sell, Decimal::from(held));
+            account.try_place_intent(sell).expect("the day is open");
+            shown(&mut account, print(3, 100));
+        }
+        assert_eq!(net(&account), Decimal::from(-held), "{name}");
+        let now = account.filled_whole(&order, Decimal::from(let_go));
+        assert_eq!(now, does, "{name}");
+    }
+}
+
+/// What it was let go to open it opens, also on a day locked since; a smaller
+/// position lets it open more, and that is stopped or said.
+#[test]
+fn a_reversal_of_a_smaller_position_closes_what_is_left() {
+    for (closed, locked, held) in [(0, LOCKED, -4), (0, !LOCKED, -4), (1, !LOCKED, 0)] {
+        for at_broker in [false, true] {
+            let name = format!("{closed} closed, locked {locked}, broker {at_broker}");
+            let dir = ScratchDir::new("reversal-part");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+            let lock = under(&mut account, &dir, at_most(4));
+            rest(&mut account, 8, 105);
+            if locked {
+                lock.lock_now(account.lock_at()).expect("a date is told");
+            }
+            if closed > 0 {
+                close(&mut account, closed);
+            }
+            shown(&mut account, print(2, 100));
+            let toast = account.take_toast().unwrap_or_default();
+            let said = toast.contains("larger than the 3 still open: filled whole it opens 5");
+            assert_eq!(said, at_broker && closed > 0, "{name}: {toast}");
+            let resting = account.working_orders()[0].clone();
+            assert_eq!(resting.quantity, Decimal::from(8), "{name}: whole");
+            shown(&mut account, print(3, 106));
+            // A broker fills it whole: the 4 it was let go for and one more.
+            let held = if at_broker && closed > 0 { -5 } else { held };
+            assert_eq!(net(&account), Decimal::from(held), "{name}");
+        }
+    }
+}
+
+/// One print takes the close by hand and the reversal: the close goes, and what
+/// may open waits for the lock. Allowed whole, it fills on that print.
+#[test]
+fn a_reversal_on_the_print_of_a_close_opens_nothing_it_may_not() {
+    for (allowed, held) in [(4, 0), (8, -8)] {
+        let dir = ScratchDir::new("reversal-print");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, false, Bracket::none());
+        under(&mut account, &dir, at_most(allowed));
+        rest(&mut account, 8, 105);
+        let _ = account.close_position();
+        for agg_id in [2, 3] {
+            account.on_trade(&print(agg_id, 106));
+            assert_eq!(net(&account), Decimal::from(held), "at most {allowed}");
+        }
+        assert!(account.working_orders().is_empty(), "at most {allowed}");
+    }
+}
+
 /// Let go by its own terms, it goes once no entry does.
 #[test]
 fn an_exit_the_lock_left_resting_goes_when_the_day_is_locked() {
@@ -723,6 +966,66 @@ fn an_order_that_fills_only_while_flat_is_judged_as_an_entry() {
             "a named one"
         );
         assert_eq!(account.working_orders().len(), if goes { 2 } else { 0 });
+    }
+}
+
+/// #2737: a close on its way takes the position, so an order resting on the
+/// other side closes nothing and opens beside one that fills only while flat.
+#[test]
+fn an_order_that_fills_only_while_flat_counts_the_others_beside_a_close() {
+    for (closing, plain, goes) in [
+        (true, true, false),
+        (true, false, false),
+        (false, true, true),
+        (false, false, true),
+    ] {
+        let dir = ScratchDir::new("reducing-flat-beside");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, false, Bracket::none());
+        under(&mut account, &dir, at_most(2));
+        if closing {
+            let _ = account.close_position();
+        }
+        let sell = |price| OrderIntent::limit(Side::Sell, Decimal::TWO, Decimal::from(price));
+        let mut first = sell(110);
+        first.flat_only = !plain;
+        assert!(account.try_place_intent(first).is_ok());
+        let mut second = sell(105);
+        second.flat_only = true;
+        let went = account.try_place_intent(second).is_ok();
+        assert_eq!(went, goes, "closing {closing}, plain {plain}");
+        for (agg_id, price) in [(2, 100), (3, 106), (4, 111)] {
+            account.on_trade(&print(agg_id, price));
+            assert!(net(&account) >= Decimal::from(-2), "closing {closing}");
+        }
+    }
+}
+
+/// #2737: an order that went as an entry from flat rests on beside a position the
+/// other way, and nothing judges it again once that one is closed.
+#[test]
+fn an_order_that_fills_only_while_flat_counts_the_entries_that_rest() {
+    for at_broker in [false, true] {
+        for (allowed, goes) in [(4, false), (8, true)] {
+            let dir = ScratchDir::new("reducing-flat-entry");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+            let _ = account.close_position();
+            shown(&mut account, print(2, 100));
+            under(&mut account, &dir, at_most(allowed));
+            rest(&mut account, 4, 110);
+            let buy = OrderIntent::market(Side::Buy, Decimal::from(4));
+            account.try_place_intent(buy).expect("it closes nothing");
+            shown(&mut account, print(3, 100));
+            let sell = OrderIntent::limit(Side::Sell, Decimal::from(4), Decimal::from(105));
+            let went = account.try_place_intent(sell.only_when_flat()).is_ok();
+            assert_eq!(went, goes, "broker {at_broker}, at most {allowed}");
+            let _ = account.close_position();
+            for (agg_id, price) in [(4, 100), (5, 106), (6, 111)] {
+                shown(&mut account, print(agg_id, price));
+                assert!(net(&account) >= Decimal::from(-allowed), "{at_broker}");
+            }
+        }
     }
 }
 

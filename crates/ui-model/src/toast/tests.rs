@@ -254,3 +254,20 @@ fn a_warning_covers_an_undo_and_lasts_one_window() {
     tick(&mut state, WINDOW + 2 * MS);
     assert_eq!(state.message(), None, "what waited is gone too");
 }
+
+#[test]
+fn an_appended_sentence_keeps_the_undo_on_offer() {
+    let mut surface = State::default();
+    let append = |surface: &mut State, now| {
+        let message = "1 alert removed.".to_owned();
+        Model::update(surface, Intent::Append { message, now });
+    };
+    undo_note(&mut surface, "Ray deleted.", 0);
+    append(&mut surface, MS);
+    assert_eq!(surface.message(), Some("Ray deleted. 1 alert removed."));
+    assert!(surface.offers_undo());
+    tick(&mut surface, WINDOW);
+    append(&mut surface, WINDOW);
+    assert_eq!(surface.message(), Some("1 alert removed."));
+    assert!(!surface.offers_undo());
+}

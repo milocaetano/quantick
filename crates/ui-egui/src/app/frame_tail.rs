@@ -83,6 +83,11 @@ impl FrameTailOwners<'_> {
                 );
             }
             FrameTailStage::PublishFeedPopup => {
+                // Single-instance feed popup follows the focused window.
+                let windows = self.tabs.windows();
+                if windows.presented() != windows.focused() {
+                    return SurfaceResponse::default();
+                }
                 *self.drawn = input.drawn;
                 self.surfaces
                     .feed_notice

@@ -12,7 +12,7 @@ use std::time::Duration;
 use quantick_plugin_protocol::Decimal;
 
 use crate::driver::Market;
-use crate::scenarios::{Broker, BrokerRequest, Hold};
+use crate::scenarios::{AccountChange, Broker, BrokerRequest, Hold};
 
 pub mod book;
 
@@ -139,6 +139,10 @@ impl Broker for FakeBroker {
                 desk.hang_up();
             }
         });
+    }
+
+    fn change_account(&mut self, what: AccountChange) {
+        self.book(|book| book.change_account(what));
     }
 }
 

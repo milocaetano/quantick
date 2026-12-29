@@ -115,6 +115,12 @@ pub enum PluginError {
     /// The child exited before connecting; carries the exit status text.
     #[error("plugin '{plugin_id}' exited before connecting ({status})")]
     ExitedBeforeConnect { plugin_id: String, status: String },
+    /// The start failed, and its process outlived the kill.
+    #[error("{0}; its process was stopped but may still be running")]
+    StartOutlived(#[source] Box<PluginError>),
+    /// Two processes of one plugin could both act on its account.
+    #[error("an earlier process of plugin '{plugin_id}' may still be running, so none is started")]
+    EarlierProcess { plugin_id: String },
     /// The hub's control queue is full.
     #[error("plugin session '{plugin_id}' control queue is full")]
     ControlQueueFull { plugin_id: String },

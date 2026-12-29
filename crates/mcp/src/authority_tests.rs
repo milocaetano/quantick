@@ -21,6 +21,17 @@ fn strategy_description_scope_is_requested_only_by_writing_profiles() {
 }
 
 #[test]
+fn only_a_cockpit_asks_for_the_newer_scopes_and_apart() {
+    let permission = PermissionId::new("cockpit.plugin_texts").unwrap();
+    for profile in AVAILABLE_PROFILES {
+        let options = connect_options(profile, false, false, false);
+        let newer = options.newer_scopes.contains(&permission);
+        assert_eq!(newer, *profile == "cockpit");
+        assert!(!options.requested_scopes.contains(&permission));
+    }
+}
+
+#[test]
 fn recovery_requires_both_explicit_cockpit_opt_in_and_the_window_grant() {
     let registry = super::main_tests::authority_registry();
     let recovery = PermissionId::new("cockpit.recover").unwrap();

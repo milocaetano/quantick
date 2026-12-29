@@ -22,6 +22,7 @@ use quantick_stores::alerts::{
 };
 use quantick_ui_model::alerts::requests::{self, DrawingCopy, RequestHost, ShownPane};
 use quantick_ui_model::alerts::{Context, DrawingChoice};
+use quantick_ui_model::layout_ops::LayoutPanes as _;
 use quantick_workspace::arrangement::Arrangement;
 
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
@@ -192,6 +193,23 @@ where
     fn note(&mut self, message: String) {
         self.layout.chrome.note(message, instant_now());
     }
+    fn held_drawings(&mut self) -> Vec<DurableDrawingRef> {
+        self.layout.persist_changed_drawings(instant_now());
+        (self.layout.tabs.iter_with_ids())
+            .flat_map(|(_, tab)| tab.panes())
+            .flat_map(|(pane, _)| pane.drawings.items())
+            .filter_map(|drawing| drawing.durable_identity.clone())
+            .collect()
+    }
+}
+
+/// The alert targets explicit drawing deletes removed since the last call, on
+/// every pane of every tab.
+pub fn take_deleted_targets<S: TabShell>(tabs: &mut Arrangement<Tab<S>>) -> Vec<DurableDrawingRef> {
+    (tabs.iter_with_ids_mut())
+        .flat_map(|(_, tab)| tab.panes_mut())
+        .flat_map(|pane| pane.drawings.take_deleted_targets())
+        .collect()
 }
 
 #[cfg(test)]

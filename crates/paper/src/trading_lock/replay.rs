@@ -51,6 +51,9 @@ impl TradingLock {
             self.rules_file.clone_from(&host.rules_file);
             self.last_good.clone_from(&host.last_good);
         }
+        if self.moves != host.moves {
+            self.moves.clone_from(&host.moves);
+        }
         self.follow_required(host);
     }
 }

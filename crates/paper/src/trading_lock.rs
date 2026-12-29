@@ -67,9 +67,11 @@ use crate::plugin_api::{Ask, Failure, OrderGate, Question, Rule};
 use crate::route::{AccountKey, Actor, Route};
 
 mod budget;
+mod close_due;
 mod day;
 mod edit;
 mod mark;
+mod moved;
 mod replay;
 mod report;
 mod required;
@@ -83,8 +85,10 @@ mod tests;
 
 pub use crate::kept_day::{Flattened, RouteAsset, RouteDay};
 pub use crate::plugin_api::{Answer, Entry, Reason};
+pub(crate) use close_due::{LONGEST_STEP_MS, flat_for};
 pub use edit::{EditDay, Preset};
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
+pub use moved::{AssetMove, MovedSection};
 pub use report::{AssetDay, DayUnknown, EditTakesEffect, LockReport, RouteLockView};
 pub use rule_fields::{RULE_FIELDS, RuleField};
 pub use rules_file::{LockRulesState, NotSaved};
@@ -480,10 +484,11 @@ pub struct DueAccount {
     /// The account the lock fired on: no other gets the close. `None` if none
     /// was known, and then none gets it.
     pub of: Option<AccountFacts>,
-    /// Where something was open or working when it fired.
+    /// Where something was, or may have been, open or working when it fired: no
+    /// other contract gets the close. `None` if nothing was: then none gets it.
     pub symbol: Option<String>,
-    /// The accounts on which the trader was told that nothing is sent.
-    pub said_on: BTreeSet<Option<AccountKey>>,
+    /// The accounts and contracts where it was told that nothing is sent.
+    pub said_on: BTreeSet<(Option<AccountKey>, String)>,
     /// The trader was told that it is not sent: its sending is said too.
     pub told: bool,
     /// How long, in told time, that account has read as holding nothing there
@@ -548,6 +553,8 @@ pub struct TradingLock {
     must: MustAnswer,
     /// A recording's own (`replay.rs`): its day is no live one and has no file.
     replay: bool,
+    /// The assets a family took over (`moved.rs`).
+    moves: moved::Moves,
 }
 
 impl TradingLock {
@@ -582,6 +589,7 @@ impl TradingLock {
             files: DayFiles::default(),
             must: MustAnswer::default(),
             replay: false,
+            moves: BTreeMap::new(),
         }
     }
 
@@ -713,15 +721,12 @@ impl TradingLock {
         if let Some(killed) = self.kill_refusal() {
             return killed;
         }
-        if let Some((refusal, always)) = day.breach(at, rules, self.now_ms) {
-            return if always {
-                Answer::Refuse(refusal.into())
+        if let Some(breach) = day.breach(at, rules, self.now_ms, open, &self.moves) {
+            return if breach.always {
+                Answer::Refuse(breach.refusal.into())
             } else {
-                said(rules.mode, refusal)
+                said(rules.mode, breach.refusal)
             };
-        }
-        if let Some(refusal) = budget::standing(rules, ledger, open) {
-            return said(rules.mode, refusal);
         }
         entry.map_or(Answer::Pass, |entry| {
             budget::judge_entry(rules, ledger, open, entry)
@@ -931,10 +936,13 @@ impl TradingLock {
             day_unread: self.day_unread(),
             day_disagreement: self.files.disagreement(),
             no_answer,
+            unconfirmed_closes: self.unconfirmed_closes().collect(),
+            moved_sections: self.moved_sections().collect(),
+            edit_takes_effect: EditTakesEffect::of(self.quiet_now()),
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
-                self.quiet_now(),
+                &self.moves,
                 self.now_ms,
                 &self.told,
                 refusal.as_deref(),
@@ -1310,7 +1318,8 @@ impl LockHandle {
     }
 
     /// Whether a file of the lock did not read or could not be written, or no
-    /// entry goes for want of its answer.
+    /// entry goes for want of its answer, or a section judges nothing of its family,
+    /// or a close from before a restart was not confirmed.
     #[must_use]
     pub fn files_fault(&self) -> bool {
         let lock = self.0.borrow();
@@ -1318,6 +1327,8 @@ impl LockHandle {
             || lock.not_saved.any()
             || lock.files.fault()
             || lock.no_answer().is_some()
+            || lock.unconfirmed_closes().next().is_some()
+            || lock.moved_sections().next().is_some()
     }
 
     /// [`TradingLock::restorable`].

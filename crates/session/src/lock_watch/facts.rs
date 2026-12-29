@@ -145,8 +145,14 @@ fn orders(
     moved: Option<OrderId>,
 ) -> Fact<Vec<LockOrder>> {
     let all = known(working)?.into_iter().chain(known(unanswered)?);
-    Ok(all
-        .filter(|order| Some(order.id) != moved)
+    let others: Vec<_> = all.filter(|order| Some(order.id) != moved).collect();
+    // Such a part has no size to tell, and may cover what another order opens.
+    if (others.iter()).any(|order| order.bracket.outsizes(order.quantity)) {
+        return Err(Missing::new(
+            "a resting order's ladder has a part beyond its size - cancel that order",
+        ));
+    }
+    Ok((others.into_iter())
         .map(|order| LockOrder {
             side: order.side,
             quantity: order.quantity,

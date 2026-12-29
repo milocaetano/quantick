@@ -3,9 +3,9 @@
 //!
 //! Contract:
 //! - **After the trading lock, and only where it was asked** (`account/lock.rs`):
-//!   an order that opens or grows a position at the size it let go, an exit left
-//!   resting without a position to reduce (`account/reducing.rs`), and a stop
-//!   moved away or taken off; here alone also one of the position moved away
+//!   an order that opens or grows a position at the size it let go, an exit or a
+//!   reversal left resting without a position to reduce (`account/reducing.rs`),
+//!   and a stop moved away or taken off; here alone also one of the position moved away
 //!   within a profit. Closing, reducing, cancelling, tightening a stop,
 //!   flattening and the kill switch never reach this door, whatever stands
 //!   behind it. Capture orders and the scripted demo ask no lock at all.
@@ -18,6 +18,10 @@
 //! - **A trim is judged again** by the trading lock at the new size, which may
 //!   trim more or refuse; the order keeps the stops its size leaves it. A working
 //!   order is not trimmed, so its new price is refused.
+//! - **No part of a ladder goes untold.** One beyond the order's size, which would
+//!   cover contracts held before, is left out of a new order, and that is said; a
+//!   resting order is not given one, and one that has it is not moved, nor its
+//!   stop loosened.
 //! - **What became of the order is told** ([`Became`]) under the number it was
 //!   judged by. Nothing told: it was refused here, or never went.
 //! - **What stands against any entry is only shown** ([`OrderLocks::standing`],
@@ -117,6 +121,8 @@ pub(super) struct LooserStop<'a> {
     pub farthest: Option<Decimal>,
     /// What the position the stop is on already adds to the open result.
     pub own: Decimal,
+    /// The order it is on fills only while flat.
+    pub flat_only: bool,
 }
 
 impl PaperAccount {
@@ -179,6 +185,8 @@ impl PaperAccount {
             flat_only,
         } = asked;
         let whole = admit.quantity + admit.cut;
+        let beyond = bracket.outsizes(whole);
+        let bracket = &bracket.within(whole);
         let stop = |bracket: &Bracket| stop_points(bracket, Away::Around(reference));
         let goes = admit.protection(side, bracket);
         let growing = self.growing_entry(side, admit.quantity, except, stop(&goes), flat_only);
@@ -186,21 +194,27 @@ impl PaperAccount {
         let Some((day, entry)) = growing else {
             return Ok(admit);
         };
+        if beyond && except.is_some() {
+            return Err(untold());
+        }
+        let left_out = beyond.then(|| script_reason(LEFT_OUT));
         let sizes = (whole, admit.quantity);
-        let order = self.judged_order(kind, side, sizes, reference, &goes);
+        let order = self.judged_order(kind, side, sizes, reference, &goes, flat_only);
         let answer = self.ask_beside(locks, Ask::Entry(entry), &order, day);
         let Answer::Trim { to, note } = answer else {
-            return admit.answered(answer, order.id);
+            let mut admit = admit.answered(answer, order.id)?;
+            admit.note = spoken(admit.note, left_out);
+            return Ok(admit);
         };
         let left = bracket.cut(side, whole, whole - to);
-        let again = self.judge_entry(side, to, except, stop(&left), flat_only);
+        let again = self.judge_entry(side, to, except, (&left, reference), flat_only);
         let again = again.inspect_err(|refusal| {
             locks.became(order.id, Became::Refused(refusal));
         })?;
         Ok(Admit {
             quantity: again.quantity,
             cut: whole - again.quantity,
-            note: spoken(Some(note), again.note),
+            note: spoken(spoken(Some(note), again.note), left_out),
             warns: again.warns,
             question: None,
             order: Some(order.id),
@@ -213,8 +227,18 @@ impl PaperAccount {
         let (Some(locks), Some(day)) = (self.locks_beside(), self.trading_lock()) else {
             return Ok(admit);
         };
+        if stop.bracket.outsizes(stop.quantity) {
+            return Err(untold());
+        }
         let sizes = (stop.quantity, stop.quantity);
-        let order = self.judged_order(stop.kind, stop.side, sizes, stop.reference, stop.bracket);
+        let order = self.judged_order(
+            stop.kind,
+            stop.side,
+            sizes,
+            stop.reference,
+            stop.bracket,
+            stop.flat_only,
+        );
         let ask = Ask::LooserStop {
             entry: stop.entry,
             farthest: stop.farthest,
@@ -279,10 +303,12 @@ impl PaperAccount {
         sizes: (Decimal, Decimal),
         reference: Decimal,
         bracket: &Bracket,
+        flat_only: bool,
     ) -> LockQuestion {
         let id = self.order_locks.judged.get() + 1;
         self.order_locks.judged.set(id);
         self.whole_question(id, kind, side, sizes, reference, bracket)
+            .when_filled(flat_only)
     }
 }
 
@@ -302,6 +328,24 @@ impl Admit {
             ..self
         })
     }
+}
+
+/// Said of a new order whose ladder had parts its size does not reach.
+const LEFT_OUT: &str = "the part of its ladder beyond its size was left out";
+
+fn script_reason(sentence: &str) -> Reason {
+    Reason {
+        rule: SCRIPT_LOCK,
+        sentence: sentence.to_owned(),
+        question: None,
+    }
+}
+
+/// Why a resting order whose ladder has a part no lock can be told of stays.
+pub(super) fn untold() -> Reason {
+    script_reason(
+        "its ladder has a part beyond its size, which no lock script can judge: a new order with parts that fit it goes",
+    )
 }
 
 /// [`both`], standing on [`SCRIPT_LOCK`] when a lock script spoke: one message, on

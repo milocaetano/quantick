@@ -541,13 +541,16 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
         home.path().join(store::RULES_FILE),
         home.path().join(store::DAY_FILE),
     );
-    std::fs::write(&rules_path, "[max_size]\nenabled = true\n").expect("rules written");
+    let written = "[max_size]\nenabled = true\n[assets.WINFUT]\nenabled = false\n";
+    std::fs::write(&rules_path, written).expect("rules written");
     drop(store::HostedLock::open(
         rules_path.clone(),
         day_path.clone(),
     ));
     std::fs::write(&rules_path, "[max_size]\nenabled = \"yes\"\n").expect("broken by hand");
     let hosted = store::HostedLock::open(rules_path, day_path);
+    let to = quantick_paper::trading_lock::AssetMove::from((vec!["WIN*".to_owned()], false));
+    hosted.handle.tell_moves([("WINFUT".to_owned(), to)]);
     hosted.handle.tell(
         0,
         CivilDate::from_ymd(2026, 12, 3),
@@ -584,6 +587,10 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
             .is_some_and(|reason| !reason.is_empty())
     );
     assert_eq!(before["rules"]["max_size"]["enabled"], true, "the copy's");
+    let moved = &before["moved_sections"][0];
+    assert_eq!(moved["section"], "WINFUT");
+    assert_eq!(moved["use_instead"], "WIN*");
+    assert!(moved["why"].as_str().is_some_and(|why| !why.is_empty()));
     let row = &before["routes"][0];
     assert_eq!(row["locked"], true, "no entry goes meanwhile");
     assert_eq!(
@@ -839,11 +846,48 @@ fn the_read_lists_what_a_lock_script_says_stands_and_not_its_words() {
     locks.count("mine.js", true, false).expect("listed");
     let paper = &mut window.desk.paper;
     let host = paper.account().host_lock().expect("a lock").clone();
-    locks.counting().follow_live(&host, 0);
+    locks
+        .counting()
+        .follow_live(&host, 0, quantick_engine::civil::TzOffset::default());
     paper.count_with(locks.counting());
     paper.ask_standing();
     assert_eq!(scripts(&mut window), json!([{ "script": "mine.js" }]));
     window.desk.paper.ask_standing();
     let said = json!([{ "script": "mine.js", "says": "refuse" }]);
     assert_eq!(scripts(&mut window), said);
+}
+
+#[test]
+fn the_read_names_a_close_from_before_a_restart_that_was_not_confirmed() {
+    use quantick_paper::trading_lock::store;
+    let home = crate::scratch::ScratchDir::new("trade-lock-unconfirmed-close");
+    let record = "version = 1\n[day]\nsession_date = \"2026-12-03\"\n\
+        [day.routes.\"real:WIN\".ledger]\nmanual = true\n\
+        [[day.routes.\"real:WIN\".closes_due]]\nsymbol = \"WINZ26\"\naccount = \"7 at DESK-1\"\n";
+    std::fs::write(home.path().join(store::RECORD_FILE), record).expect("recorded");
+    let hosted = store::HostedLock::open(
+        home.path().join(store::RULES_FILE),
+        home.path().join(store::DAY_FILE),
+    );
+    hosted.handle.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
+    let mut account = PaperAccount::with_trades_dir(home.path().join("paper"));
+    account.set_trading_lock(hosted.handle.clone());
+    let mut window = DeskWindow::new(account);
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let (agent, mut access) = (FakeWindow::assistant(), FakeAccess::with_budget(0));
+    let answer = (read.handler)(&mut window, &mut access, &agent, &json!({})).expect("read");
+    read.output.validate(&answer).expect("the published result");
+    let closes = answer["unconfirmed_closes"].as_array().expect("listed");
+    assert_eq!(closes.len(), 1);
+    let said = closes[0].as_str().unwrap_or_default();
+    assert!(said.starts_with("REAL: "), "{said}");
+    assert!(said.contains("WINZ26 on account 7 at DESK-1"), "{said}");
 }

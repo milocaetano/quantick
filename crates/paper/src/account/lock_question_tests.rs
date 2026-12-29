@@ -287,6 +287,8 @@ fn every_door_asks_once_with_its_kind_side_and_quantities() {
             (quantity, quantity),
             "{name}"
         );
+        let told_flat = asked.position == Ok(None);
+        assert_eq!(told_flat, name.contains("only while flat"), "{name}");
     }
 }
 
@@ -1074,6 +1076,9 @@ proptest! {
         let (mut recorded, recorded_lock) = start("recorded", true);
         let mut before = 0;
         for (count, step) in (1_u64..).zip(steps) {
+            let mut resting: Vec<_> =
+                recorded.venue().working_orders().iter().map(|order| order.id).collect();
+            recorded.venue().in_flight_entries(&mut resting);
             let answer = take(&mut plain, step, count);
             prop_assert_eq!(&answer, &take(&mut recorded, step, count), "{:?}", step);
             prop_assert_eq!(plain.drain_bot_events(), recorded.drain_bot_events());
@@ -1087,8 +1092,8 @@ proptest! {
             prop_assert_eq!(plain.take_lock_questions(), (Vec::new(), 0));
 
             let (asked, dropped) = recorded.take_lock_questions();
-            // One print may leave several exits with nothing to reduce.
-            let most = if matches!(step, Step::Print(_)) { asked.len() } else { 1 };
+            // One print may leave every order resting with nothing to reduce.
+            let most = if matches!(step, Step::Print(_)) { resting.len().max(1) } else { 1 };
             prop_assert!(asked.len() <= most && dropped == 0, "{:?}: {:?}", step, asked);
             for question in asked {
                 prop_assert_eq!(question.id, before, "ids count up");

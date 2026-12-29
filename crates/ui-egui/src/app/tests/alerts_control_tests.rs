@@ -406,8 +406,7 @@ fn alert_socket_target_binding_and_reopen() {
     let target = resolved["target"].clone();
     // The selected drawing action uses the same persistent bridge as admission.
     let output = run_frame(&mut app, &ctx);
-    let button =
-        painted_text_center(&output, "Create alert").expect("selected drawing alert action");
+    let button = painted_text_center(&output, ALARM).expect("selected drawing alert action");
     click_chart(&mut app, &ctx, button);
     run_frame(&mut app, &ctx);
     assert_eq!(

@@ -16,18 +16,21 @@
 //! could be read, it is due again (`other_account.rs`) until that account
 //! shows nothing open and nothing working for [`RESULT_WAIT_MS`]: a terminal
 //! that just logged in may list nothing yet. It goes only to the
-//! account it fired on: another, or any if none was known, gets nothing, and
-//! that is said.
+//! account and the contract it fired on: another, or any if none was known,
+//! gets nothing, and that is said. It fires once per asset, so a second
+//! contract of it is the trader's to close.
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
 //! control-plane call can fire it.
 
 use quantick_trading::{
-    BrokerVenue, LinkState, OrderId, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+    AccountFacts, BrokerVenue, LinkState, OrderId, RejectReason, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 
 use super::PaperAccount;
 use super::other_account::NOT_AFTER_A_RESTART;
 use crate::route::{AccountKey, Route};
+pub(super) use crate::trading_lock::LONGEST_STEP_MS;
 use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
 
 /// What the lock's notice adds on a broker route.
@@ -43,10 +46,6 @@ const NOT_RESENT: &str =
 /// How long the lock's close may stay without a result before the trader is
 /// told: longer than a silent link takes to be declared lost.
 pub(super) const RESULT_WAIT_MS: i64 = 10_000;
-
-/// The most one told time counts towards [`RESULT_WAIT_MS`]. After a stall
-/// the time jumps before the broker's lines are in; the jump is no wait.
-pub(super) const LONGEST_STEP_MS: i64 = 1_000;
 
 /// The trading lock's close did not go through, or an exit was not sent: what
 /// the window keeps in front of the trader until it is dismissed.
@@ -120,11 +119,14 @@ impl PaperAccount {
                 route,
                 asset: &asset,
             };
-            let due = lock.due_account(at).filter(|_| symbol == self.symbol);
+            let ours = |due: &DueAccount| due.symbol.as_ref() == Some(&symbol);
+            let due = lock.due_account(at).filter(ours);
             let still = if due.as_ref().is_some_and(|due| due.of.is_some()) {
-                " It still goes out once if the first account is back today."
+                format!(
+                    " It still goes out once if the first account is back today on a chart of {symbol}."
+                )
             } else {
-                ""
+                String::new()
             };
             if let Some(mut due) = due {
                 due.told = true;
@@ -181,6 +183,7 @@ impl PaperAccount {
         };
         let route =
             (broker.account()).map_or(self.route_kind(), |of| crate::route::of_mode(of.trade_mode));
+        self.confirm_close(route, now_ms);
         let waits = self.drop_due(route, now_ms);
         let (Some((lock, mut close)), Some(broker)) = (self.followed_close(route), self.broker())
         else {
@@ -204,6 +207,8 @@ impl PaperAccount {
         let symbol = close.symbol.clone();
         if read_since && !open && (close.on_its_way || !waits) {
             lock.follow_close(route, None);
+            let asset = self.lock_at().asset;
+            lock.close_is_done(RouteAsset { route, asset }, &symbol);
             if close.said {
                 self.say_lock_close(
                     format!("{}: {symbol} is closed", route.word()),
@@ -244,6 +249,29 @@ impl PaperAccount {
             }
         }
         lock.follow_close(route, Some(close));
+    }
+
+    /// Tell the lock's day whether the broker shows nothing open here.
+    fn confirm_close(&self, route: Route, now_ms: i64) {
+        let (Some(lock), Some(broker)) = (self.lock_on(route), self.broker()) else {
+            return;
+        };
+        let flat = route.is_broker()
+            && !self.unread(false)
+            && broker.link_state() == LinkState::Up
+            && broker.is_read()
+            && broker.position().is_none()
+            && broker.position_proven()
+            && !broker.position_unknown()
+            && broker.closes_in_flight() == 0;
+        let asset = self.lock_at().asset;
+        lock.confirm_close(
+            RouteAsset { route, asset },
+            &self.symbol,
+            broker.account().filter(|_| flat),
+            now_ms,
+            RESULT_WAIT_MS,
+        );
     }
 
     /// The lock's close on `route`, while it is followed.
@@ -321,9 +349,12 @@ impl PaperAccount {
             if route.is_broker() && lock.flatten_due(at).is_some() {
                 let due = DueAccount {
                     of: self.broker().and_then(BrokerVenue::account).cloned(),
-                    symbol: (!self.is_flat()).then(|| self.symbol.clone()),
+                    symbol: (unseen || !self.is_flat()).then(|| self.symbol.clone()),
                     ..DueAccount::default()
                 };
+                if held || (unseen && (!self.is_flat() || due.of.is_some())) {
+                    lock.close_is_due(at, &self.symbol, due.of.as_ref());
+                }
                 lock.keep_due_account(at, due);
             }
             let if_refused =
@@ -338,7 +369,7 @@ impl PaperAccount {
                 self.say_lock_close(
                     format!("{}: {symbol} is open, nothing was sent", route.word()),
                     format!(
-                        "The trading lock fired on {symbol}, but the broker link is down or only just back: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand.{NOT_AFTER_A_RESTART}"
+                        "The trading lock fired on {symbol}, but the broker link is down or only just back: nothing was sent. The lock tries once when the link is back on a chart of {symbol}, and that may not work. Check the position in the terminal and close it by hand.{NOT_AFTER_A_RESTART}"
                     ),
                     false,
                 );
@@ -365,6 +396,8 @@ impl PaperAccount {
             seat.flattened_for.set(Some(fired));
         }
         if held {
+            let of = self.broker().and_then(BrokerVenue::account);
+            lock.close_is_due(at, &self.symbol, of);
             let symbol = self.symbol.clone();
             let waited = (lock.followed_close(route)).filter(|waits| waits.symbol == symbol);
             let said = told || waited.as_ref().is_some_and(|waits| waits.said);
@@ -385,6 +418,9 @@ impl PaperAccount {
                 ..FollowedClose::default()
             };
             lock.follow_close(route, Some(sent));
+        } else if route.is_broker() {
+            // Only orders are left to cancel.
+            lock.close_is_done(at, &self.symbol);
         }
         // The venue's flatten cancels what is working; an entry still in
         // flight is cancelled first so it cannot open after the close.
@@ -410,32 +446,82 @@ impl PaperAccount {
         );
     }
 
-    /// Whether the due flatten of `at` may go to the account on screen: the one
-    /// it fired on. On another, that nothing is sent is said once.
+    /// Whether the due flatten of `at` may go to the account and the contract on
+    /// screen: those it fired on. Elsewhere, that nothing is sent is said once.
     fn due_here(&mut self, lock: &LockHandle, at: RouteAsset<'_>) -> bool {
         let Some(mut due) = lock.due_account(at) else {
             return true;
         };
         let here = self.broker().and_then(BrokerVenue::account);
         let symbol = &self.symbol;
-        let message = match (&due.of, here) {
-            (Some(of), Some(here)) if of.same_account(here) => return true,
-            (Some(of), Some(_)) if !self.is_flat() => format!(
-                "The trading lock fired on {symbol} on account {} at {}. Another account is logged in, so nothing was sent. The lock closes nothing on this one today. A close still due there goes out once if that account is back today. Check both in the terminal and close by hand, or press Flatten, what has to be closed.",
+        let fired_on = due.symbol.as_ref().unwrap_or(symbol);
+        let same = |of: &AccountFacts| here.is_some_and(|here| of.same_account(here));
+        let mut title = format!("{}: the lock sent no close for {fired_on}", at.route.word());
+        let message = match (&due.of, &due.symbol) {
+            (Some(of), Some(fired_on)) if same(of) => {
+                if fired_on == symbol {
+                    return true;
+                }
+                title = format!(
+                    "{}: {fired_on} may still have to be closed",
+                    at.route.word()
+                );
+                format!(
+                    "The trading lock fired on {fired_on} and its close was not sent. This chart shows {symbol}, so nothing is sent or cancelled here. The close goes out once if {fired_on} is back on the chart of this account today, and that may not work. {fired_on} may still be open: check it in the terminal and close it by hand. What is open or working in {symbol} is left to you.{NOT_AFTER_A_RESTART}"
+                )
+            }
+            (Some(_), _) if here.is_none() || self.is_flat() => return false,
+            (Some(of), None) if same(of) => format!(
+                "The trading lock fired while nothing was open or working on its chart, so it closes nothing later. What is open or working in {symbol} now is left to you: close it by hand or press Flatten."
+            ),
+            (Some(of), None) => format!(
+                "The trading lock fired on account {} at {} while nothing was open or working on its chart. Another account is logged in. The lock closes nothing on either today: close by hand, or press Flatten, what has to be closed.",
                 of.login, of.server
             ),
-            (Some(_), _) => return false,
+            (Some(of), Some(_)) => format!(
+                "The trading lock fired on {fired_on} on account {} at {}. Another account is logged in, so nothing was sent. The lock closes nothing on this one today. A close still due there goes out once if that account is back today on a chart of {fired_on}. Check both in the terminal and close by hand, or press Flatten, what has to be closed.",
+                of.login, of.server
+            ),
             (None, _) => format!(
-                "The trading lock fired on {symbol}, but the account was not known: nothing was sent and nothing will be. If a position is open, close it by hand or press Flatten."
+                "The trading lock fired on {fired_on}, but the account was not known: nothing was sent and nothing will be. If a position is open, close it by hand or press Flatten."
             ),
         };
-        if due.said_on.insert(here.map(AccountKey::of)) {
-            let title = format!("{}: the lock sent no close for {symbol}", at.route.word());
+        if (due.said_on).insert((here.map(AccountKey::of), symbol.clone())) {
             due.told = true;
             lock.keep_due_account(at, due);
             self.say_lock_close(title, message, false);
         }
         false
+    }
+
+    /// The lock's one close was for another contract of the asset: that it closes
+    /// nothing in this one is said once, if something is open or working here.
+    /// Asked last in a poll: a notice that waits is not replaced by this one.
+    pub(super) fn say_left_open(&mut self) {
+        let shown = self.may_be_open() || !self.venue().working_orders().is_empty();
+        if !shown || self.outbox.lock_close.is_some() {
+            return;
+        }
+        let at = self.lock_at();
+        let symbol = &self.symbol;
+        let here = self.broker().and_then(BrokerVenue::account);
+        let Some(lock) = self.lock_on(at.route) else {
+            return;
+        };
+        let Some((fired_on, due)) = here.and_then(|here| lock.left_open(at, here, symbol)) else {
+            return;
+        };
+        // This popup covers the one that said how that close stands.
+        let there = if due {
+            format!(" {fired_on} may still be open too: check it in the terminal.")
+        } else {
+            String::new()
+        };
+        let title = format!("{}: the lock closes nothing in {symbol}", at.route.word());
+        let message = format!(
+            "The trading lock fired on {fired_on} and closes no other contract today. What is open or working in {symbol} is left to you: close it by hand or press Flatten.{there}"
+        );
+        self.say_lock_close(title, message, false);
     }
 
     /// Whether what the broker shows is from before its link was last down;

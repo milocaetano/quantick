@@ -84,7 +84,7 @@ where
         PaneCore::layer_read(self)
     }
     fn price_view(&self) -> &PriceView {
-        &self.price_view
+        self.price_view_of(quantick_orderflow::LaneSide::Trail)
     }
 }
 

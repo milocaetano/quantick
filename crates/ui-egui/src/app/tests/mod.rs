@@ -33,6 +33,7 @@ use crate::toolrail::ToolRailExt as _;
 use crate::toolrail::tests::ToolRailTestExt as _;
 use crate::toolrail::{Tool, ToolboxDock};
 use crate::viewport::Viewport;
+use egui_phosphor::regular::ALARM;
 use quantick_chart::indicator_session::SlotId;
 use quantick_control_handlers::market_palette::MarketPaletteOwner;
 use quantick_drawings::DrawingScope;

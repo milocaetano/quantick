@@ -8,9 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     ClockTime, Flattened, LockHandle, LockMode, LockRefusal, LockRule, LockRules, LockRulesState,
-    NotSaved, ROUTES, RouteAsset, RouteDay, Today, budget, fmt,
+    MovedSection, NotSaved, ROUTES, RouteAsset, RouteDay, Today, budget, fmt,
 };
 
+use super::moved::Moves;
 use crate::kept_day::DayClose;
 use crate::order_gate::NoAnswer;
 use crate::plugin_api::top_bar::{Day, RouteToday};
@@ -52,6 +53,11 @@ pub struct LockReport {
     // Every row says it in `why`, which is what the wire carries.
     #[serde(skip)]
     pub no_answer: Option<NoAnswer>,
+    // `trade.lock.read` lists them beside this.
+    #[serde(skip)]
+    pub unconfirmed_closes: Vec<String>,
+    #[serde(skip)]
+    pub moved_sections: Vec<MovedSection>,
 }
 
 /// One route's day.
@@ -98,6 +104,9 @@ pub struct RouteLockView {
     /// The auto-flatten, once it fired this session date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_flattened: Option<Flattened>,
+    // It refuses in warn mode too; `why` names the old name.
+    #[serde(skip)]
+    pub held_by_old_name: bool,
 }
 
 /// The rule as the v1 wire names it: the cutoff and the trader's lock are
@@ -119,6 +128,16 @@ pub enum EditTakesEffect {
     /// is held. A set answers it too for its own rules while they wait as
     /// an agent's loosening.
     NextSession,
+}
+
+impl EditTakesEffect {
+    pub(super) const fn of(quiet: bool) -> Self {
+        if quiet {
+            Self::Today
+        } else {
+            Self::NextSession
+        }
+    }
 }
 
 impl LockReport {
@@ -147,7 +166,7 @@ impl LockReport {
             replay: self.replay,
             edited: self.next_rules.is_some(),
             edits_today: self.edit_takes_effect == EditTakesEffect::Today,
-            warns: rules.mode == LockMode::Warn,
+            warns: rules.mode == LockMode::Warn && !view.held_by_old_name,
             loss_limit: (loss.enabled).then(|| display_decimal(loss.limit_points)),
             loss_basis: loss.basis.words(),
             stop_limit: (stop.enabled).then(|| display_decimal(stop.max_points_per_contract)),
@@ -253,7 +272,7 @@ impl LockHandle {
 pub(super) fn of(
     wanted: &LockRules,
     day: Option<&Today>,
-    today: bool,
+    moves: &Moves,
     now_ms: i64,
     told: &BTreeMap<u64, String>,
     refusal: Option<&str>,
@@ -280,9 +299,14 @@ pub(super) fn of(
                 let at = RouteAsset { route, asset };
                 let rules = rules.for_asset(asset);
                 let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
-                let breach = day.and_then(|day| day.breach(at, rules, now_ms));
-                let breach = breach.map(|(breach, _)| breach);
-                route_view(at, rules, ledger, breach, now_ms, open(at))
+                let breach = day.and_then(|day| day.breach(at, rules, now_ms, open(at), moves));
+                let old = breach.as_ref().is_some_and(|breach| breach.old);
+                let pause = breach.as_ref().and_then(|breach| breach.lasts_ms);
+                let breach = breach.map(|breach| breach.refusal);
+                let mut row = route_view(at, rules, ledger, breach, now_ms, open(at));
+                row.held_by_old_name = old;
+                row.pause_left_ms = pause.filter(|_| old).or(row.pause_left_ms);
+                row
             })
             .collect();
         if rows.is_empty() {
@@ -307,17 +331,15 @@ pub(super) fn of(
         replay: false,
         rules: rules.clone(),
         next_rules: (wanted != rules).then(|| wanted.clone()),
-        edit_takes_effect: if today {
-            EditTakesEffect::Today
-        } else {
-            EditTakesEffect::NextSession
-        },
+        edit_takes_effect: EditTakesEffect::Today,
         routes,
         rules_file: LockRulesState::Read,
         not_saved: NotSaved::default(),
         day_unread: None,
         day_disagreement: None,
         no_answer: None,
+        unconfirmed_closes: Vec::new(),
+        moved_sections: Vec::new(),
     }
 }
 
@@ -357,5 +379,6 @@ fn route_view(
         auto_flatten_at_points: flattens
             .then(|| fmt(loss.limit_points + rules.auto_flatten.overshoot_points)),
         auto_flattened: ledger.flattened.clone(),
+        held_by_old_name: false,
     }
 }

@@ -1,6 +1,6 @@
 //! What a plugin and quantick say to each other: plain data and the doors a
-//! plugin answers at: [`OrderGate`], every order's, [`top_bar`], a lamp's, and
-//! [`settings`], a form's. [`plugin`] is one plugin with its doors, and
+//! plugin answers at: [`OrderGate`], every order's, [`top_bar`], a lamp's,
+//! [`settings`], a form's, and [`storage`], a file's. [`plugin`] is one plugin with its doors, and
 //! [`notices`] holds what a plugin says to the trader.
 //!
 //! Contract:
@@ -22,6 +22,7 @@ use rust_decimal::Decimal;
 pub mod notices;
 pub mod plugin;
 pub mod settings;
+pub mod storage;
 pub mod top_bar;
 
 /// The version of this contract. A gate states the one it was written for.
@@ -90,7 +91,9 @@ pub enum Ask {
     /// This entry is about to go.
     Entry(Entry),
     /// The stop of a working entry or of the open position is about to be moved
-    /// away; `farthest` is the farthest one left, `None` when one is taken off.
+    /// away, or an entry goes with a part that has none; `farthest` is the farthest
+    /// one left, or what the contracts of a ladder risk shared out where that is
+    /// less, `None` when one is taken off.
     /// `own` is the open result of that position, in points times contracts: it
     /// goes with the position when the stop fills. Zero for an entry.
     LooserStop {

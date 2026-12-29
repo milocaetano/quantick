@@ -31,7 +31,9 @@ impl Market {
 /// and returns them; a scenario never invents one.
 ///
 /// The scenario reads the plugin's messages into [`Session::messages`]; a driver
-/// that acts on them takes the new ones from there in [`Driver::pump`].
+/// that acts on them takes the new ones from there in [`Driver::pump`], and only
+/// there: until the next one, each call names the account that the last one read. The
+/// scenarios change the account between the two.
 ///
 /// # Errors
 ///

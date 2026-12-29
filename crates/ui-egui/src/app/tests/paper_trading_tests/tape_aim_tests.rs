@@ -46,8 +46,7 @@ fn tape_app(mode: TapeMode) -> AppHarness {
 
 /// The flow pane's plot, tape lane included.
 fn plot(app: &QuantickApp) -> egui::Rect {
-    let area = app.active_tab().flow_pane.frame.chart_area;
-    area.expect("the pane laid out").egui()
+    pane_chart(app, PaneSide::Flow)
 }
 
 /// A quarter down the plot, at `x`: above the mark in every mode's fit.
@@ -461,5 +460,67 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
         click_with(&mut h, at, egui::Modifiers::SHIFT);
         let order = (Side::Buy, price);
         assert_eq!(the_order(h.state()), order, "{fold:?}: the open side aims");
+    }
+}
+
+/// An order's line cut at the seam covers what one line across the pane did:
+/// every stretch holds the very dashes of that line it touches, and the
+/// stretches cover the plot once.
+#[test]
+fn an_order_line_cut_at_the_seam_covers_the_one_line() {
+    use quantick_chart::paper_scene::{ORDER_DASH_PX, ORDER_GAP_PX};
+    let segment = |shape| match shape {
+        egui::Shape::LineSegment { points, stroke } => Some((points, stroke)),
+        _ => None,
+    };
+    for (tape, only, stretches) in [(true, false, 2), (false, false, 1), (true, true, 1)] {
+        let mut h = tape_app(TapeMode::Chart);
+        switch_layer(h.state_mut(), ChartLayer::TapeChart, tape);
+        switch_layer(h.state_mut(), ChartLayer::TapeOnly, only);
+        h.run_steps(2);
+        let at = at_x(h.state(), plot(h.state()).center().x);
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
+        let price = the_order(h.state()).1;
+        let shapes = move_with(&mut h, at + egui::vec2(0.0, 80.0), egui::Modifiers::NONE).shapes;
+        let (chart, y) = (plot(h.state()), row_of(h.state(), price));
+        let gutter = (h.state().active_tab().flow_pane.frame.price_gutter).unwrap();
+        let dashes = |clip| {
+            shapes
+                .iter()
+                .filter(move |s| s.clip_rect == clip)
+                .filter_map(move |s| {
+                    segment(s.shape.clone()).filter(|(p, _)| p[0].y == y && p[1].y == y)
+                })
+        };
+        let mut clips: Vec<_> = shapes.iter().map(|s| s.clip_rect).collect();
+        clips.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        clips.retain(|clip| dashes(*clip).next().is_some());
+        clips.dedup();
+        // A last dash that ends on the axis's edge touches the gutter's stretch too.
+        let in_plot = clips
+            .iter()
+            .filter(|clip| clip.left() < gutter.left)
+            .count();
+        assert_eq!(in_plot, stretches, "tape {tape}, only {only}: {clips:?}");
+        assert!(clips.windows(2).all(|p| p[0].right() == p[1].left()));
+        let whole = [chart.left(), gutter.left].map(|x| egui::pos2(x, y));
+        assert!(clips[0].left() <= chart.left() && clips[stretches - 1].right() >= gutter.left);
+        for clip in clips {
+            let stroke = dashes(clip).next().unwrap().1;
+            let one = egui::Shape::dashed_line(&whole, stroke, ORDER_DASH_PX, ORDER_GAP_PX);
+            let one: Vec<_> = one
+                .into_iter()
+                .filter_map(segment)
+                .filter(|(d, _)| {
+                    let half = stroke.width / 2.0;
+                    d[0].x - half <= clip.right() && d[1].x + half >= clip.left()
+                })
+                .collect();
+            assert_eq!(
+                Vec::from_iter(dashes(clip)),
+                one,
+                "tape {tape}, only {only}"
+            );
+        }
     }
 }

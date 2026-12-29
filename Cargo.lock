@@ -3267,6 +3267,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-broker-plugin"
+version = "0.1.0"
+dependencies = [
+ "quantick-engine",
+ "quantick-plugin-protocol",
+ "quantick-trading",
+ "rust_decimal",
+]
+
+[[package]]
 name = "quantick-chart"
 version = "0.1.0"
 dependencies = [
@@ -3360,6 +3370,7 @@ dependencies = [
  "quantick-sources",
  "quantick-stores",
  "quantick-test-support",
+ "quantick-trade-notes",
  "quantick-trading",
  "quantick-trading-lock",
  "quantick-workspace",
@@ -3457,6 +3468,7 @@ dependencies = [
  "futures-util",
  "quantick-backpressure",
  "quantick-broker-mt5",
+ "quantick-broker-plugin",
  "quantick-control-local",
  "quantick-engine",
  "quantick-feed-binance",
@@ -3466,6 +3478,7 @@ dependencies = [
  "quantick-operability",
  "quantick-orderbook",
  "quantick-orderflow-core",
+ "quantick-plugin-conformance",
  "quantick-replay",
  "quantick-sources",
  "quantick-test-support",
@@ -3692,8 +3705,11 @@ dependencies = [
 name = "quantick-plugin-conformance"
 version = "0.1.0"
 dependencies = [
+ "quantick-broker-plugin",
+ "quantick-engine",
  "quantick-plugin-protocol",
  "quantick-test-support",
+ "quantick-trading",
  "serde_json",
 ]
 
@@ -3857,6 +3873,7 @@ dependencies = [
  "quantick-layers",
  "quantick-orderbook",
  "quantick-orderflow",
+ "quantick-plugin-api",
  "quantick-sources",
  "quantick-strategy",
  "quantick-test-support",
@@ -3893,6 +3910,13 @@ dependencies = [
 [[package]]
 name = "quantick-test-support"
 version = "0.1.0"
+
+[[package]]
+name = "quantick-trade-notes"
+version = "0.1.0"
+dependencies = [
+ "quantick-plugin-api",
+]
 
 [[package]]
 name = "quantick-trading"

@@ -45,6 +45,7 @@ pub(super) struct Host {
 impl Lend<LockScripts> for Host {
     fn lend(&mut self) -> LockDesk<'_> {
         LockDesk {
+            chart: self.desk.runtime.active_tab_mut().paper.counted_at(),
             locks: &mut self.desk.runtime.watched_locks,
             library: Some(&self.library),
         }
@@ -228,6 +229,7 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
     let first = host.answers(0, 1).remove(0);
     assert_eq!(first["answer"]["says"], "refuse", "{first}");
     assert_eq!(first["answer"]["reason"], "needs a stop of 1");
+    assert_eq!(first["order"], json!(null), "only watched");
     assert_eq!(
         (&first["route"], &first["replay"]),
         (&json!("sim"), &json!(false))
@@ -423,18 +425,13 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     let expected = |counts: bool, waits: bool| json!({ "script": "range.js", "counts": counts, "waits_until_next_session": waits });
     assert_eq!(counted, expected(true, false));
 
-    // Nothing was traded: off and on again at once.
-    assert_eq!(
-        host.call("count", &count(false)),
-        Ok(expected(false, false))
-    );
-    host.buy();
+    // Nothing was traded, but it is an agent that asks.
+    let off = host.call("count", &count(false));
+    assert_eq!(off, Ok(expected(false, true)));
     host.prints(7, 1);
-    assert_eq!(host.answers(0, 1)[0]["order"], json!(null), "only watched");
-    let _ = host.account().close_position();
+    let on = host.call("count", &count(true));
+    assert_eq!(on, Ok(expected(true, false)));
     host.prints(8, 1);
-    host.call("count", &count(true)).expect("counts");
-    host.prints(9, 1);
     let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
     let refused = host.account().try_place_intent(one).expect_err("no stop");
     assert!(
@@ -446,7 +443,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     host.account()
         .try_place_intent(one.with_bracket(stop))
         .expect("it has one");
-    let answers = host.answers(1, 2);
+    let answers = host.answers(0, 2);
     assert_eq!(answers[0]["order"], json!({ "became": "refused" }));
     assert_eq!(
         answers[1]["order"],
@@ -454,7 +451,19 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     );
     assert_eq!(answers[1]["answer"]["says"], "nothing");
 
-    // The day has a trade: it counts until the next session date.
+    // The day has a trade: it counts as it did until the next session date.
+    let times = |value: &str| json!({ "type": "float", "value": value });
+    let set = json!({ "script": "range.js", "values": { "Times": times("2") } });
+    let set = host.call("inputs.set", &set).expect("sets");
+    let read = host.call("answers", &json!({})).expect("reads");
+    for lock in [&set, &read["locks"][0]] {
+        assert_eq!(lock["inputs"][0]["value"], times("2"));
+        let today = &lock["inputs_in_force"][0];
+        assert_eq!(
+            (&today["name"], &today["value"]),
+            (&json!("Times"), &times("1"))
+        );
+    }
     for (call, input) in [
         ("count", count(false)),
         ("stop", json!({ "script": "range.js" })),

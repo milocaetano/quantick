@@ -52,7 +52,7 @@ crate::define_capability! {
     spec: WATCH = {
         module: TRADE_MODULE_ID,
         title: "Watch a lock script",
-        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry, exit left resting once its position is gone, or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings, until trade.lock.script.count has it count. The text watched is the file's now, not one edited later; watch it again to take an edit. Its inputs keep their values by key, or by title without one; a value never changed follows the text's new default, and inputs_dropped names each value the new text no longer takes, with why. One that counts goes on counting, and takes the new text at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session). Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
+        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry, exit left resting once its position is gone, or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings, until trade.lock.script.count has it count. The text watched is the file's now, not one edited later; watch it again to take an edit. Its inputs keep their values by key, or by title without one; a value never changed follows the text's new default, and inputs_dropped names each value the new text no longer takes, with why. One that counts goes on counting, and takes the new text at once when the trader watches it and today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session); until then a tighter input counts on the old one. Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants watched; repeating it watches the file as it is then, under the same name."),
         posture: SCRIPT,
@@ -79,7 +79,7 @@ crate::define_capability! {
     spec: COUNT = {
         module: TRADE_MODULE_ID,
         title: "Have a lock script count, or only watch",
-        description: "Switches one watched lock script (trade.lock.script.watch) between watching and counting. One that counts is asked before each order the trading lock let go that opens or grows a position on the simulator, live or on a recording, and before a stop there is moved away or taken off; all of them are asked at once and the strictest answer stands: a refusal, the smallest trim, a warning, nothing. One that is late, broken, stuck or does not load refuses new entries, naming itself. The close and flatten calls, a cancel, a tighter stop and the kill switch never ask. An order that only reduces the position is not asked about, whatever other exits rest; one still resting once that position is gone is asked about then, as a reprice, and cancelled if refused. A position's stop is asked about whenever it moves away, within a profit too; a stop of a resting order is not while the farthest ends no farther, its stops risk no more together and no contract loses its stop. On a demo or real account it is only watched. Counting starts at once. Ending it takes effect at once while today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone; waits_until_next_session says which. Kept across restarts. Each order asked about is kept in lock-decisions.jsonl with its question and answers. Journaled as trade.lock.script.count_changed.",
+        description: "Switches one watched lock script (trade.lock.script.watch) between watching and counting. One that counts is asked before each order the trading lock let go that opens or grows a position on the simulator, live or on a recording, and before a stop there is moved away or taken off; all of them are asked at once and the strictest answer stands: a refusal, the smallest trim, a warning, nothing. One that is late, broken, stuck or does not load refuses new entries, naming itself. The close and flatten calls, a cancel, a tighter stop and the kill switch never ask. An order that only reduces the position is not asked about, whatever other exits rest; one still resting once that position is gone is asked about then, as a reprice, and cancelled if refused. A position's stop is asked about whenever it moves away, within a profit too; a stop of a resting order is not while the farthest ends no farther, its stops risk no more together and no contract loses its stop. A part of an exit ladder beyond the order's size, which no script can be told of, is left out of a new order, and a resting order is given none; one that has one can only have its stops moved closer, get a ladder within its size or be cancelled. On a demo or real account it is only watched. Counting starts at once. Ending it takes effect at once when the trader does it and today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone; waits_until_next_session says which. Kept across restarts. Each order asked about is kept in lock-decisions.jsonl with its question and answers. Journaled as trade.lock.script.count_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock and what it wants of it; repeating it leaves the same."),
         posture: SCRIPT,
@@ -104,7 +104,7 @@ crate::define_capability! {
     spec: STOP = {
         module: TRADE_MODULE_ID,
         title: "Stop watching a lock script",
-        description: "Takes one lock script off the watched list, also after a restart; the answers it gave stay readable. One that counts ends at once while today has no trade, lock or open position, else it counts until midnight in the app's time zone (waits_until_next_session). A name nothing is watched under answers stopped: false. A stop that took one off is journaled as trade.lock.script.stopped.",
+        description: "Takes one lock script off the watched list, also after a restart; the answers it gave stay readable. One that counts ends at once when the trader stops it and today has no trade, lock or open position, else it counts until midnight in the app's time zone (waits_until_next_session); no change of the zone brings the end of what an agent changed nearer. A name nothing is watched under answers stopped: false. A stop that took one off is journaled as trade.lock.script.stopped.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants off the list; repeating it answers stopped: false."),
         posture: SCRIPT,
@@ -174,14 +174,15 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Changes nothing.",
+        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved; the run log has each too. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
     },
 }
 
-/// One watched lock script.
+// One watched lock script. Short comments here are no doc comments: they would
+// go into the descriptor of the answers, which is near its limit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WatchedLock {
     /// The file name it is watched under.
@@ -191,7 +192,10 @@ pub struct WatchedLock {
     /// Absent when it no longer loads, as what it declares is not known then;
     /// the values stay kept.
     pub inputs: Option<Vec<LockInput>>,
-    /// Whether its file still is the text being watched.
+    /// While it counts by other inputs than those: what the next order on the
+    /// chart in view is asked with, until the next session date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs_in_force: Option<Vec<LockInput>>,
     pub file: LockFile,
     /// Why it is not watched; one that counts is still asked.
     pub not_asked: Option<String>,
@@ -204,7 +208,7 @@ pub struct WatchedLock {
     pub standing: Option<String>,
 }
 
-/// One input a lock declares.
+// One input a lock declares.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LockInput {
     /// What `trade.lock.script.inputs.set` calls it.
@@ -240,14 +244,13 @@ pub enum LockFile {
     Unreadable,
 }
 
-/// What one lock would have answered about one order.
+// What one lock answered, or would have, about one order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Answer {
     /// Increasing from 1 for the session; never reused.
     pub sequence: WireU64,
     /// When the answer was taken, UTC milliseconds.
     pub utc_ms: i64,
-    /// The lock's name.
     pub script: String,
     /// `sim`, `demo` or `real`.
     pub route: String,
@@ -354,7 +357,7 @@ pub struct Stop {
     pub price: String,
 }
 
-/// The open position.
+// The open position.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Position {
     pub side: ActionSide,
@@ -389,7 +392,7 @@ pub struct Day {
     pub closes: Fact<u32>,
 }
 
-/// The bars of one timeframe, in short.
+// The bars of one timeframe, in short.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Bars {
     /// How many there were, the forming one included.

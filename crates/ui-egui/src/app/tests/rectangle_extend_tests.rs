@@ -34,7 +34,7 @@ fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
     let action = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique(("drawing_alert", pane_id))))
         .unwrap();
-    assert!(painted_text_center(&output, "Create alert").is_some());
+    assert!(painted_text_center(&output, ALARM).is_some());
     assert!(
         !action.intersects(inspector),
         "action {action:?}, inspector body {inspector:?}"
@@ -95,11 +95,7 @@ fn extent(app: &QuantickApp) -> (bool, bool) {
 /// placement snapped its anchors.
 fn drawn_sides(app: &QuantickApp) -> (f32, f32) {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the first frame laid out the chart")
-        .egui();
+    let chart = pane_chart(app, PaneSide::Flow);
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     let xs: Vec<f32> = pane.drawings.items()[0]
         .points

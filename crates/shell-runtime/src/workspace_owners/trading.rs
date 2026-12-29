@@ -5,7 +5,9 @@
 
 use std::path::PathBuf;
 
+use quantick_control_handlers::built_in::PLUGINS;
 use quantick_control_handlers::lock_script::LockDesk;
+use quantick_control_handlers::plugin_storage::PluginFiles;
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 use quantick_control_handlers::session_journal_export::ExportRefusal;
 use quantick_control_handlers::tab_doors::TabHooks;
@@ -83,9 +85,22 @@ where
 /// The watched lock scripts, with the launch's strategy library.
 impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<'a> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        let tabs = &owners.runtime.tabs;
+        let tab = tabs.get(tabs.active_index());
         LockDesk {
+            chart: tab.and_then(|tab| tab.paper.counted_at()),
             locks: &mut owners.runtime.watched_locks,
             library: S::strategy_library(),
+        }
+    }
+}
+
+/// The files quantick keeps for its built-in plugins, beside the other stores.
+impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for PluginFiles<'a> {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        PluginFiles {
+            plugins: PLUGINS,
+            path: Box::new(owners.runtime.home.path),
         }
     }
 }

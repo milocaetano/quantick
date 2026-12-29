@@ -2,11 +2,12 @@
 //! next question runs on.
 //!
 //! Contract: a later session date goes by the wanted list as it is, and so does a
-//! day that still takes an edit, but for the inputs an agent set ([`Held`]). Any
-//! other day only gains: a lock that is new counts at once, one that is gone or
-//! has another text stays as it was, and an input takes a new value, one of
-//! another text too, as far as it is stricter ([`LockInputs::waiting`]). The same text and inputs that load
-//! again take the place of a lock that did not load.
+//! day that still takes an edit, but for what an agent changed ([`Held`]). Any
+//! other day, and a lock an agent changed as a whole, only gains: a lock that is
+//! new counts at once, one that is gone or has another text stays as it was, and
+//! an input takes a new value, one of another text too, as far as it is stricter
+//! ([`LockInputs::waiting`]). The same text and inputs that load again take the
+//! place of a lock that did not load.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -15,13 +16,39 @@ use std::sync::Arc;
 use quantick_indicators::javascript::{JsError, LockDeclaration, LockReply, LockScript};
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::trading_lock::EditDay;
+use quantick_stores::watched_locks::DayEnd;
 
 use super::CountingLock;
-use crate::lock_watch::inputs::{InputPlace, LockInputs};
+use crate::lock_watch::inputs::{InputChange, InputPlace, LockInputs};
 
-/// By lock, the inputs an agent set last: until the next session date they are
-/// never looser than they were, on a day that takes an edit too.
-pub(super) type Held = BTreeMap<String, BTreeSet<InputPlace>>;
+/// What an agent changed last. Until the session date it did so on is over, none
+/// of it makes a lock looser, on a day that takes an edit too.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Held {
+    /// The inputs it set, by lock.
+    pub inputs: BTreeMap<String, BTreeSet<InputPlace>>,
+    /// The locks it stopped, had count or gave another text.
+    pub locks: BTreeSet<String>,
+    /// `None` until a date is told.
+    pub until: Option<DayEnd>,
+}
+
+impl Held {
+    pub fn is_empty(&self) -> bool {
+        self.inputs.is_empty() && self.locks.is_empty()
+    }
+
+    /// Whether, at `now_ms` on `day`, its session date is over.
+    pub fn over(&self, day: &EditDay, now_ms: i64) -> bool {
+        let date = day.date.as_ref();
+        (self.until.as_ref())
+            .is_some_and(|end| now_ms >= end.ms && date.is_some_and(|date| *date > end.date))
+    }
+}
+
+/// The inputs of one lock the trader sets now, which wait for nothing an agent
+/// changed.
+pub(super) type Free<'a> = Option<(&'a str, &'a [InputChange])>;
 
 /// One lock in force and its next engine.
 pub(super) struct InForce {
@@ -77,40 +104,45 @@ impl DayList {
         known && day.date.as_ref().is_some_and(|date| *date > self.date)
     }
 
-    /// `wanted` with the inputs `agent` holds as strict as they are here.
-    pub fn holding(&self, wanted: &[Rc<CountingLock>], agent: &Held) -> Vec<Rc<CountingLock>> {
-        let locks = wanted.iter().map(|lock| {
-            let mut own = self.locks();
-            let own = own.find(|own| own.saved.script == lock.saved.script);
-            let (Some(own), Some(places)) = (own, agent.get(&lock.saved.script)) else {
-                return Rc::clone(lock);
-            };
-            let held = waiting(own, lock, |asset, name| {
-                (places.iter()).any(|(of, input)| of.as_deref() == asset && input == name)
-            });
-            // One that does not load stays as strict too, for when it does.
-            let there = if lock.loaded.is_ok() { lock } else { own };
-            held.unwrap_or_else(|| Rc::clone(there))
+    /// `lock` with the inputs `agent` holds as strict as they are here.
+    fn holding(&self, lock: &Rc<CountingLock>, agent: &Held) -> Rc<CountingLock> {
+        let mut own = self.locks();
+        let own = own.find(|own| own.saved.script == lock.saved.script);
+        let (Some(own), Some(places)) = (own, agent.inputs.get(&lock.saved.script)) else {
+            return Rc::clone(lock);
+        };
+        let held = waiting(own, lock, |asset, name| {
+            (places.iter()).any(|(of, input)| of.as_deref() == asset && input == name)
         });
-        locks.collect()
+        // One that does not load stays as strict too, for when it does.
+        let there = if lock.loaded.is_ok() { lock } else { own };
+        held.unwrap_or_else(|| Rc::clone(there))
     }
 
     /// What is in force on `day` once `wanted` is the list, of which `agent`
-    /// holds some inputs.
+    /// holds some.
     pub fn after(
         &self,
         wanted: &[Rc<CountingLock>],
         day: &EditDay,
         agent: &Held,
+        free: Free<'_>,
     ) -> Vec<Rc<CountingLock>> {
-        if self.ends(day) {
-            return wanted.to_vec();
-        }
-        if day.takes_edits {
-            return self.holding(wanted, agent);
-        }
-        let mut locks: Vec<_> = self.locks().cloned().collect();
+        let open = day.takes_edits || self.ends(day);
+        let stays = |lock: &CountingLock| !open || agent.locks.contains(&lock.saved.script);
+        let own = self.locks().filter(|own| stays(own));
+        let mut locks: Vec<_> = own.cloned().collect();
         for lock in wanted {
+            if !stays(lock) {
+                locks.push(self.holding(lock, agent));
+                continue;
+            }
+            let wait = |asset: Option<&str>, name: &str| {
+                let sets =
+                    |change: &InputChange| change.asset.as_deref() == asset && change.name == name;
+                let own = free.filter(|(script, _)| open && *script == lock.saved.script);
+                !own.is_some_and(|(_, changes)| changes.iter().any(sets))
+            };
             let held = (locks.iter_mut()).find(|held| held.saved.script == lock.saved.script);
             match held {
                 None => locks.push(Rc::clone(lock)),
@@ -118,12 +150,12 @@ impl DayList {
                     *held = Rc::clone(lock);
                 }
                 Some(held) if held.saved.source == lock.saved.source => {
-                    if let Some(strict) = waiting(held, lock, |_, _| true) {
+                    if let Some(strict) = waiting(held, lock, wait) {
                         *held = strict;
                     }
                 }
                 Some(held) => {
-                    if let Some(strict) = tightened(held, lock) {
+                    if let Some(strict) = tightened(held, lock, wait) {
                         *held = strict;
                     }
                 }
@@ -133,8 +165,14 @@ impl DayList {
     }
 
     /// Go by `wanted` as far as `day` and `agent` let it.
-    pub fn follow(&mut self, wanted: &[Rc<CountingLock>], day: &EditDay, agent: &Held) {
-        let locks = self.after(wanted, day, agent);
+    pub fn follow(
+        &mut self,
+        wanted: &[Rc<CountingLock>],
+        day: &EditDay,
+        agent: &Held,
+        free: Free<'_>,
+    ) {
+        let locks = self.after(wanted, day, agent, free);
         self.put(locks);
         if let Some(date) = day.date.as_ref().filter(|date| **date > self.date) {
             self.date.clone_from(date);
@@ -244,11 +282,16 @@ fn waiting(
 }
 
 /// `own`, in force while the edited text of `wanted` waits, with the values of
-/// `wanted` that are stricter; `None` when there is none, or one does not load.
-fn tightened(own: &Rc<CountingLock>, wanted: &CountingLock) -> Option<Rc<CountingLock>> {
+/// `wanted` that are stricter or do not `wait`; `None` when there is none, or one
+/// does not load.
+fn tightened(
+    own: &Rc<CountingLock>,
+    wanted: &CountingLock,
+    wait: impl Fn(Option<&str>, &str) -> bool,
+) -> Option<Rc<CountingLock>> {
     let (old, was) = own.loaded.as_ref().ok()?;
     let (edited, wants) = wanted.loaded.as_ref().ok()?;
-    let inputs = was.tightened(old, (wants, edited));
+    let inputs = was.tightened(old, (wants, edited), wait);
     (inputs != *was).then(|| with_inputs(own, old, inputs))
 }
 

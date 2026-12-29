@@ -42,7 +42,7 @@ fn close_of(app: &QuantickApp, price: f64) -> egui::Rect {
     let pane = &app.active_tab().flow_pane;
     let chart = pane.frame.chart_area.expect("the pane laid out");
     let auto = pane.frame.auto_range.expect("fitted");
-    let scale = pane.price_view.scale(auto, chart.top, chart.bottom);
+    let scale = pane.pv().scale(auto, chart.top, chart.bottom);
     let plot = crate::scene_painter::flow_rect(chart.egui());
     let candles = plot.with_right(pane.frame.candles_right.unwrap_or(plot.right));
     let band = quantick_session::paper::order_tag_band(candles, plot, Some(&scale));
@@ -70,13 +70,13 @@ fn clicking_a_tag_close_cancels_its_order_alone_beside_an_open_and_a_closed_axis
         rest_a_limit(&mut app, &evt_tx, &ctx);
         let gone = app.active_tab().paper.working_orders()[0].id;
         let kept = buy_limit(&mut app, 1002);
-        (app.active_tab_mut().flow_pane.price_view).set_axis_open(open);
+        app.active_tab_mut().flow_pane.pv_mut().set_axis_open(open);
         run_frame(&mut app, &ctx);
         run_frame(&mut app, &ctx);
         let close = close_of(&app, 100.5);
         let axis = |app: &QuantickApp| {
             let pane = &app.active_tab().flow_pane;
-            let (view, frame) = (&pane.price_view, &pane.frame);
+            let (view, frame) = (pane.pv(), &pane.frame);
             let gutter = frame.price_gutter.expect("drawn");
             (
                 view.is_axis_open(),
@@ -162,7 +162,7 @@ fn a_fractional_average_stands_on_the_axis_at_tick_and_whole_in_its_tag() {
             .unwrap();
         let tab_id = app.runtime.tabs.active_id();
         app.active_tab_mut().drain_feed(tab_id);
-        (app.active_tab_mut().flow_pane.price_view).set_axis_open(open);
+        app.active_tab_mut().flow_pane.pv_mut().set_axis_open(open);
         run_frame(&mut app, &ctx);
         run_frame(&mut app, &ctx);
         let plot = |app: &QuantickApp| app.active_tab().flow_pane.frame.chart_area.expect("drawn");
@@ -207,7 +207,7 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
     for open in [true, false] {
         let (mut app, _cmd_rx) = app_with_history(50);
         let ctx = egui::Context::default();
-        let view = &mut app.active_tab_mut().flow_pane.price_view;
+        let view = app.active_tab_mut().flow_pane.pv_mut();
         view.set_axis_open(open);
         assert!(view.set_manual_range(98.995, 102.0));
         for _ in 0..3 {

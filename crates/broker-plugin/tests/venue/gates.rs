@@ -1,0 +1,165 @@
+//! The gates of an entry, one closed at a time.
+
+use quantick_broker_plugin::machine::{
+    ENTRIES_BLOCKED, EXPIRED, LINK_DOWN, NO_STATE, NOT_DEMO, NOT_NETTING, POSITION_UNKNOWN,
+    PRICE_GAP, PRICE_UNCHECKED, QUOTE_RECENT_MS, UNMAPPED,
+};
+use quantick_plugin_protocol::{EntryGate, MarginMode, PluginToHostMsg, TradeMode};
+use quantick_trading::LinkState;
+use quantick_trading::fake::print_at;
+
+use crate::rig::{
+    CHART, LOGIN, OTHER, PRICE, Rig, SYMBOL, account_of, broker_link, config, dec, gate, no_net,
+    quote,
+};
+
+#[test]
+fn with_every_gate_open_nothing_blocks() {
+    assert_eq!(Rig::ready().core.entry_block(), None);
+}
+
+#[test]
+fn no_session_blocks() {
+    let rig = Rig::unconnected(config());
+    assert_eq!(rig.core.entry_block(), Some(LINK_DOWN));
+}
+
+#[test]
+fn a_plugin_without_its_broker_blocks() {
+    let mut rig = Rig::ready();
+    rig.say(broker_link(false));
+    assert_eq!(rig.core.entry_block(), Some(LINK_DOWN));
+}
+
+#[test]
+fn a_chart_outside_the_symbol_map_blocks_and_the_link_is_up() {
+    let mut rig = Rig::ready();
+    rig.core.set_symbol("PETR4");
+    rig.after(1_000);
+    assert_eq!(rig.core.entry_block(), Some(UNMAPPED));
+    assert_eq!(rig.core.link_state(), LinkState::Up);
+}
+
+#[test]
+fn an_unread_state_blocks() {
+    let mut rig = Rig::unconnected(config());
+    rig.connect(LOGIN);
+    assert_eq!(rig.core.entry_block(), Some(NO_STATE));
+}
+
+#[test]
+fn an_incomplete_snapshot_leaves_the_state_unread() {
+    let mut rig = Rig::unconnected(config());
+    rig.connect(LOGIN);
+    rig.answer(&[], crate::rig::position(0), false);
+    assert_eq!(rig.core.entry_block(), Some(NO_STATE));
+}
+
+#[test]
+fn an_account_not_known_to_net_blocks() {
+    for mode in [MarginMode::Hedging, MarginMode::Unknown] {
+        let mut rig = Rig::ready();
+        rig.say(account_of(LOGIN, "example-demo", TradeMode::Demo, mode));
+        assert_eq!(rig.core.entry_block(), Some(NOT_NETTING), "{mode:?}");
+    }
+}
+
+#[test]
+fn an_account_not_known_to_be_a_demo_blocks() {
+    for mode in [TradeMode::Real, TradeMode::Contest, TradeMode::Unknown] {
+        let mut rig = Rig::ready();
+        rig.say(account_of(LOGIN, "example-demo", mode, MarginMode::Netting));
+        rig.next_snapshot(0);
+        assert_eq!(rig.core.entry_block(), Some(NOT_DEMO), "{mode:?}");
+    }
+}
+
+#[test]
+fn a_demo_configured_as_real_blocks() {
+    let mut as_real = config();
+    as_real.treat_as_real = true;
+    assert_eq!(Rig::open(as_real, 0).core.entry_block(), Some(NOT_DEMO));
+}
+
+#[test]
+fn a_contract_past_its_date_blocks_from_that_millisecond() {
+    let mut dated = config();
+    dated.symbols.get_mut(CHART).unwrap().until_ms = Some(2_000);
+    let mut rig = Rig::open(dated, 0);
+    rig.after(999);
+    assert_eq!(rig.core.entry_block(), None);
+    rig.after(1);
+    assert_eq!(rig.core.entry_block(), Some(EXPIRED));
+}
+
+#[test]
+fn a_plugin_that_has_not_said_or_says_no_blocks() {
+    let mut rig = Rig::unconnected(config());
+    rig.start_session();
+    rig.say(broker_link(true));
+    rig.say(crate::rig::account(LOGIN));
+    rig.after(1_000);
+    rig.snapshot(0);
+    assert_eq!(rig.core.entry_block(), Some(ENTRIES_BLOCKED));
+    rig.say(gate(EntryGate::Allowed));
+    assert_eq!(rig.core.entry_block(), None);
+    rig.say(gate(EntryGate::Blocked));
+    assert_eq!(rig.core.entry_block(), Some(ENTRIES_BLOCKED));
+}
+
+#[test]
+fn an_unknown_position_blocks() {
+    let mut rig = Rig::ready();
+    rig.say(PluginToHostMsg::PositionReport(no_net()));
+    assert_eq!(rig.core.entry_block(), Some(POSITION_UNKNOWN));
+}
+
+fn with_price_check() -> Rig {
+    let mut checked = config();
+    checked.max_price_gap_percent = Some(dec(1));
+    Rig::open(checked, 0)
+}
+
+#[test]
+fn without_a_price_of_the_contract_the_check_blocks() {
+    let mut rig = with_price_check();
+    assert_eq!(rig.core.entry_block(), Some(PRICE_UNCHECKED));
+    rig.say(quote(OTHER, PRICE));
+    assert_eq!(rig.core.entry_block(), Some(PRICE_UNCHECKED));
+    rig.say(quote(SYMBOL, PRICE));
+    assert_eq!(rig.core.entry_block(), None);
+}
+
+#[test]
+fn a_price_of_the_contract_older_than_a_minute_blocks() {
+    let mut rig = with_price_check();
+    rig.say(quote(SYMBOL, PRICE));
+    for seq in 0..(QUOTE_RECENT_MS / 5_000) {
+        rig.after(5_000);
+        rig.say(PluginToHostMsg::Pong {
+            seq: seq.unsigned_abs(),
+        });
+    }
+    assert_eq!(rig.core.entry_block(), None);
+    rig.after(1);
+    assert_eq!(rig.core.entry_block(), Some(PRICE_UNCHECKED));
+}
+
+#[test]
+fn a_chart_price_further_away_than_allowed_blocks() {
+    let mut rig = with_price_check();
+    rig.say(quote(SYMBOL, 100_000));
+    rig.core.seed(&print_at(2, dec(101_000), 900));
+    assert_eq!(rig.core.entry_block(), None, "exactly 1 percent");
+    rig.core.seed(&print_at(3, dec(101_001), 901));
+    assert_eq!(rig.core.entry_block(), Some(PRICE_GAP));
+    rig.core.seed(&print_at(4, dec(98_999), 902));
+    assert_eq!(rig.core.entry_block(), Some(PRICE_GAP));
+}
+
+#[test]
+fn a_contract_price_of_nothing_never_passes_the_check() {
+    let mut rig = with_price_check();
+    rig.say(quote(SYMBOL, 0));
+    assert_eq!(rig.core.entry_block(), Some(PRICE_GAP));
+}
