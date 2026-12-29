@@ -13,7 +13,8 @@
 //! that only reduces leave none; one still working when the position it reduced
 //! is gone leaves one then, if the lock lets it stay. While a close is on its way or the venue is not
 //! known, an opposite order may open, and asks; one that fills only while flat
-//! always does. A fact the account does not know
+//! always does, and against the position open it is told flat, as it will find the
+//! account. A fact the account does not know
 //! carries its reason ([`Unknown`]), never a zero or an empty list. Off until
 //! asked, and then nothing is built.
 
@@ -98,7 +99,7 @@ pub struct LockQuestion {
     pub mark: Result<Decimal, Unknown>,
     /// The market's own time of that price.
     pub mark_ms: Result<i64, Unknown>,
-    /// `Ok(None)` is known flat.
+    /// `Ok(None)` is known flat, or to be flat before the order can fill.
     pub position: Result<Option<HeldPosition>, Unknown>,
     /// The entries resting, answered by the venue; one being changed is here as it stood.
     pub working: Result<Vec<Order>, Unknown>,
@@ -112,6 +113,17 @@ pub struct LockQuestion {
     pub told_ms: Result<i64, Unknown>,
     /// The local time of day told with it.
     pub told_time: Result<ClockTime, Unknown>,
+}
+
+impl LockQuestion {
+    /// This question as its order fills: one that is `flat_only` never meets a
+    /// position of the other side, and opens once that is gone.
+    pub(super) fn as_filled(mut self, flat_only: bool) -> Self {
+        let side = self.side;
+        let meets = |held: &HeldPosition| !flat_only || held.position.side == side;
+        self.position = self.position.map(|held| held.filter(meets));
+        self
+    }
 }
 
 /// The questions waiting for the host.
@@ -164,7 +176,7 @@ impl PaperAccount {
         }
         let id = self.lock_questions.next_id;
         let question = self.whole_question(id, kind, side, (asked, admitted), reference, bracket);
-        Some(Box::new(question))
+        Some(Box::new(question.as_filled(flat_only)))
     }
 
     /// Everything known of an order about to go, as question `id`: `asked`

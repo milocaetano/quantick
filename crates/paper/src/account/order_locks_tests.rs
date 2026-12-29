@@ -563,6 +563,38 @@ fn a_flat_only_order_against_the_position_asks() {
     assert!(matches!(asked[0].0, Ask::Entry(entry) if entry.reducing.is_zero()));
 }
 
+/// #2831: told the position, a lock would take it for the close it never is.
+#[test]
+fn a_flat_only_order_is_told_flat_however_it_is_changed() {
+    let price = |points: i64| Decimal::from(points);
+    for flat_only in [true, false] {
+        let dir = ScratchDir::new("order-locks-flat-only-moved");
+        let mut account = long_two(&dir, LockRules::default());
+        let locks = beside(&mut account, Ok(Answer::Pass));
+        let order = Command::PlaceLimit {
+            side: Side::Sell,
+            quantity: price(3),
+            price: price(120),
+            bracket: stopped(125),
+            cancel_at: None,
+            flat_only,
+        };
+        by_strategy(&mut account, order).expect("it rests");
+        let resting = account.working_orders().iter();
+        let id = resting.map(|order| order.id).max().expect("one rests");
+        assert!(!account.amend_order_price(id, price(110)).is_empty());
+        (account.set_order_bracket(id, stopped(130))).expect("nobody refuses");
+        let asked = locks.asked.borrow();
+        let kinds = asked.iter().map(|(_, order)| order.kind);
+        let loosened = QuestionKind::StopLoosened(BracketTarget::Order(id));
+        assert!(kinds.eq([QuestionKind::Entry, QuestionKind::Reprice(id), loosened]));
+        for (_, order) in asked.iter() {
+            let position = order.position.as_ref().expect("known");
+            assert_eq!(position.is_none(), flat_only, "{:?}", order.kind);
+        }
+    }
+}
+
 #[test]
 fn a_ladders_own_stop_asks_when_it_is_moved_away_alone() {
     let dir = ScratchDir::new("order-locks-leg");

@@ -121,6 +121,8 @@ pub(super) struct LooserStop<'a> {
     pub farthest: Option<Decimal>,
     /// What the position the stop is on already adds to the open result.
     pub own: Decimal,
+    /// The order it is on fills only while flat.
+    pub flat_only: bool,
 }
 
 impl PaperAccount {
@@ -197,7 +199,7 @@ impl PaperAccount {
         }
         let left_out = beyond.then(|| script_reason(LEFT_OUT));
         let sizes = (whole, admit.quantity);
-        let order = self.judged_order(kind, side, sizes, reference, &goes);
+        let order = self.judged_order(kind, side, sizes, reference, &goes, flat_only);
         let answer = self.ask_beside(locks, Ask::Entry(entry), &order, day);
         let Answer::Trim { to, note } = answer else {
             let mut admit = admit.answered(answer, order.id)?;
@@ -229,7 +231,14 @@ impl PaperAccount {
             return Err(untold());
         }
         let sizes = (stop.quantity, stop.quantity);
-        let order = self.judged_order(stop.kind, stop.side, sizes, stop.reference, stop.bracket);
+        let order = self.judged_order(
+            stop.kind,
+            stop.side,
+            sizes,
+            stop.reference,
+            stop.bracket,
+            stop.flat_only,
+        );
         let ask = Ask::LooserStop {
             entry: stop.entry,
             farthest: stop.farthest,
@@ -294,10 +303,12 @@ impl PaperAccount {
         sizes: (Decimal, Decimal),
         reference: Decimal,
         bracket: &Bracket,
+        flat_only: bool,
     ) -> LockQuestion {
         let id = self.order_locks.judged.get() + 1;
         self.order_locks.judged.set(id);
         self.whole_question(id, kind, side, sizes, reference, bracket)
+            .as_filled(flat_only)
     }
 }
 

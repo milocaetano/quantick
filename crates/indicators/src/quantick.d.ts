@@ -731,7 +731,10 @@ type Ask = {
    * the one its own cutoff goes by. It compares as text: `ask.clock >= "12:00"`.
    */
   readonly clock: Known<string>;
-  /** The open position; `side` is `"flat"` without one. */
+  /**
+   * The open position; `side` is `"flat"` without one, and also for an order that
+   * fills only while flat, as a strategy's may, against the position open now.
+   */
   readonly position: Known<{
     readonly side: Side | "flat";
     readonly quantity: Decimal;
