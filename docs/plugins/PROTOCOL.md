@@ -284,10 +284,10 @@ its `hello`, and again when the link changes.
     sent less than 12 s before, counted from the plugin's start when it does not know.
     The answer is then `sent: false` and lists that close: with its own status when the
     broker shows it, as `"unknown"` when its end is not known. After 12 s nothing is left
-    out for it any more. The plugin never sends anything again by itself: a new request closes the
-    rest. One venue call for the whole position cannot leave a part out: while an earlier
-    close or such a call is on its way it is not made, and the answer is `sent: false`,
-    unless the venue itself cancels or counts the earlier one.
+    out for it any more. The plugin never sends anything again by itself: a new request
+    closes the rest. One venue call for the whole position cannot leave a part out. It
+    is not made within 12 s of an earlier close or such a call that has not ended, and
+    the answer is `sent: false`, unless the venue itself cancels or counts that one.
 12. The closing orders of a flatten have the ids `flatten-<request>`,
     `flatten-<request>-2` and so on, by rule 2; no `id` of the core starts that way.
     Within 6 s of the flatten's arrival an unanswered one, or an unanswered venue
