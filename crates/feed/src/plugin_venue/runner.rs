@@ -1,5 +1,6 @@
 //! The sessions of one plugin, one after the other: when each starts and ends.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -71,8 +72,8 @@ pub(super) struct Live {
     lived_ms: i64,
     seen_ms: i64,
     pub(super) ending: Option<Ending>,
-    /// It lost a line of [`SAID_ONCE`].
-    lost_a_line: bool,
+    /// Which of [`SAID_ONCE`] it lost and did not say since.
+    lost: BTreeSet<&'static str>,
     /// The flattens without a result, and [`Self::lived_ms`] when each was sent.
     flattens: Vec<(u64, i64)>,
 }
@@ -84,6 +85,33 @@ impl Live {
         self.quiet_ms += gap;
         self.lived_ms += gap;
         self.seen_ms = now_ms;
+    }
+
+    /// An account the venue cannot take is as good as a lost line.
+    fn note_said(&mut self, message: &PluginToHostMsg) {
+        let (name, readable) = match message {
+            PluginToHostMsg::ExecAccount {
+                login,
+                server,
+                trade_mode,
+                ..
+            } => {
+                let name = AccountName {
+                    login: *login,
+                    server: server.clone(),
+                    trade_mode: *trade_mode,
+                };
+                ("exec_account", name.validate().is_ok())
+            }
+            PluginToHostMsg::ExecLink { .. } => ("exec_link", true),
+            PluginToHostMsg::ExecStatus { .. } => ("exec_status", true),
+            _ => return,
+        };
+        if readable {
+            self.lost.remove(name);
+        } else {
+            self.lost.insert(name);
+        }
     }
 }
 
@@ -97,7 +125,7 @@ pub(super) struct Runner {
     next: Next,
     pub(super) started_ms: i64,
     /// A lost line had its new session, and the trader asked for none since.
-    renewed: bool,
+    pub(super) renewed: bool,
     /// Sessions in a row that ended by themselves before [`HEALTHY_MS`].
     short: u32,
     /// Why no session runs.
@@ -160,7 +188,7 @@ impl Runner {
             lived_ms: 0,
             seen_ms: now_ms,
             ending: None,
-            lost_a_line: false,
+            lost: BTreeSet::new(),
             flattens: Vec::new(),
         });
         Ok(())
@@ -171,7 +199,7 @@ impl Runner {
         if by_hand {
             self.renewed = false;
             self.short = 0;
-            if let Some(live) = self.live.as_mut().filter(|live| live.lost_a_line) {
+            if let Some(live) = self.live.as_mut().filter(|live| !live.lost.is_empty()) {
                 live.ending.get_or_insert(Ending::Renewal);
             }
         }
@@ -227,12 +255,12 @@ impl Runner {
                     if let PluginToHostMsg::FlattenResult { request, .. } = &message {
                         live.flattens.retain(|(waits, _)| waits != request);
                     }
-                    live.lost_a_line |= names_no_account(&message);
+                    live.note_said(&message);
                     ExecEvent::Message(Box::new(message))
                 }
                 Said::Refused { kind, .. } => {
-                    live.lost_a_line |=
-                        (kind.as_deref()).is_none_or(|kind| SAID_ONCE.contains(&kind));
+                    let may_be = |name: &&str| kind.as_deref().is_none_or(|kind| kind == *name);
+                    live.lost.extend(SAID_ONCE.into_iter().filter(may_be));
                     ExecEvent::Refused { kind }
                 }
                 Said::Disconnected {
@@ -250,7 +278,7 @@ impl Runner {
         if live.connected && live.quiet_ms >= SILENT_MS {
             live.ending.get_or_insert(Ending::Silent);
         }
-        if live.lost_a_line && !self.renewed {
+        if !live.lost.is_empty() && !self.renewed {
             live.ending.get_or_insert(Ending::Renewal);
         }
         let lived_ms = live.lived_ms;
@@ -336,23 +364,4 @@ impl Runner {
         self.parked = heard;
         self.live.is_none()
     }
-}
-
-/// Whether it is an account the venue cannot take: as good as a lost line.
-fn names_no_account(message: &PluginToHostMsg) -> bool {
-    let PluginToHostMsg::ExecAccount {
-        login,
-        server,
-        trade_mode,
-        ..
-    } = message
-    else {
-        return false;
-    };
-    let name = AccountName {
-        login: *login,
-        server: server.clone(),
-        trade_mode: *trade_mode,
-    };
-    name.validate().is_err()
 }

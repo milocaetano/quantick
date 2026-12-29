@@ -83,6 +83,13 @@ fn plugin_process() {
             "type": "exec_account", "login": 1, "server": " ", "company": "Test",
             "trade_mode": "demo", "margin_mode": "netting", "currency": "BRL"
         })),
+        "says_it_again" => {
+            say(json!({"type": "exec_status", "entries": "no word of the protocol"}));
+            // Late enough for a poll between the two.
+            std::thread::sleep(Duration::from_millis(200));
+            say(json!({"type": "exec_status", "entries": "allowed"}));
+            std::fs::write(ASKED, "0").unwrap();
+        }
         "linked" => say(json!({"type": "exec_link", "up": true})),
         _ => {}
     }
@@ -456,6 +463,22 @@ fn one_new_session(mode: &str) {
     bench.connector.revive_by_hand(CHART);
     assert_eq!(bench.ending(), Some(Ending::Renewal));
     settled(&mut bench, 3);
+}
+
+/// The trader may ask while all is well.
+#[test]
+fn a_line_said_again_is_not_lost_any_more() {
+    let mut bench = Bench::new("says_it_again", json!({}));
+    assert!(bench.connect());
+    bench.runner().renewed = true;
+    bench.until("both lines", |bench| bench.dir.join(ASKED).exists());
+    for _ in 0..40 {
+        bench.frame(5);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    bench.connector.revive_by_hand(CHART);
+    assert_eq!(bench.ending(), None);
+    assert!(bench.runs());
 }
 
 #[test]
