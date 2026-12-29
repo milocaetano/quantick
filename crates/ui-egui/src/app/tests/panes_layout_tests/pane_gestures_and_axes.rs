@@ -499,7 +499,7 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
             let view = app.active_tab_mut().time_panes[0].pv_mut();
             view.set_axis_open(open);
             run_frame(&mut app, &ctx);
-            let at = egui::pos2(gutter(&app).right().max(line) + past, y);
+            let at = egui::pos2(line + past, strip.bottom() - 40.0);
             run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
             click_chart(&mut app, &ctx, at);
             let resting = app.active_tab().paper.working_orders().len();
