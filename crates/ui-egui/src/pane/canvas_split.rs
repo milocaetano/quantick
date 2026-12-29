@@ -9,5 +9,5 @@ pub use quantick_chart_interaction::pane::PaneSide;
 pub use quantick_workspace::canvas_layout::clamp_pane_fraction;
 
 /// How far the divider's grab area reaches into each pane beside it: 14 px in
-/// all with the 6 px divider.
-pub const CANVAS_DIVIDER_HANDLE_PX: f32 = 4.0;
+/// all around the 1 px line.
+pub const CANVAS_DIVIDER_HANDLE_PX: f32 = 6.5;

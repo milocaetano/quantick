@@ -9,6 +9,7 @@
 //! folded strip beside a seam is skipped: the seam trades with the nearest
 //! open child past it, and the strip slides along.
 
+use super::metrics::CLOSED_AXIS_REACH_PX;
 use super::presets::{LayoutPreset, PaneKind};
 use super::rail_look::{Rail, RailHolds, rail_line, runs};
 use super::state::{CanvasRefusal, CanvasState};
@@ -96,9 +97,9 @@ impl TreeSeam {
     }
 }
 
-/// What takes the drag of the upright `line`: `handle` points either side, but
-/// exactly the line where a closed price axis in `strips` ends at it: the strip
-/// has no other place to be pressed, and the chart past it keeps its own.
+/// What takes the drag of the upright `line`: `handle` points either side. Where
+/// a closed price axis in `strips` ends at the line it takes none of the strip,
+/// which has no other place to be pressed, and [`CLOSED_AXIS_REACH_PX`] past it.
 #[must_use]
 pub fn upright_grab(line: CanvasRect, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
     let from = line.x - handle;
@@ -106,12 +107,12 @@ pub fn upright_grab(line: CanvasRect, handle: f32, strips: &[CanvasRect]) -> Can
         let along = strip.y < line.bottom() && strip.bottom() > line.y;
         along && strip.x < line.x && strip.right() > from
     };
-    let reach = if strips.iter().any(beside) {
-        0.0
+    let (left, right) = if strips.iter().any(beside) {
+        (0.0, CLOSED_AXIS_REACH_PX)
     } else {
-        handle
+        (handle, handle)
     };
-    CanvasRect::new(line.x - reach, line.y, line.w + 2.0 * reach, line.h)
+    CanvasRect::new(line.x - left, line.y, line.w + left + right, line.h)
 }
 
 /// Every seam of `state`'s docked tree when the canvas is `area` with
