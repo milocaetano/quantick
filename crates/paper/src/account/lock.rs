@@ -38,7 +38,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::order_locks::{AskedEntry, Became, LooserStop, SCRIPT_LOCK};
+use super::order_locks::{AskedEntry, Became, LooserStop, SCRIPT_LOCK, untold};
 use super::{AccountEnv, LockQuestion, PaperAccount, QuestionKind, RiskRefusal};
 use crate::plugin_api::notices::{Level, Message, YesNo};
 use crate::route::Route;
@@ -116,9 +116,12 @@ impl Admit {
     }
 
     /// `bracket` as the `side` order it was sent with goes: its parts are cut
-    /// with the order's size.
+    /// with the order's size, and one beyond it stays out where the locks beside
+    /// were asked.
     pub(super) fn protection(&self, side: Side, bracket: &Bracket) -> Bracket {
-        bracket.cut(side, self.quantity + self.cut, self.cut)
+        let whole = self.quantity + self.cut;
+        let told = self.order.map(|_| bracket.within(whole));
+        told.as_ref().unwrap_or(bracket).cut(side, whole, self.cut)
     }
 
     /// This word on a reversal that is only the close it still is: a close
@@ -509,6 +512,16 @@ impl PaperAccount {
         let reference = (order.price)
             .or_else(|| self.mark_price())
             .unwrap_or_default();
+        let untells = bracket.outsizes(order.quantity)
+            && (!order.bracket.outsizes(order.quantity)
+                || slackens(&order.bracket, bracket, order.side));
+        if self.locks_beside().is_some()
+            && untells
+            && (self.growing_entry(order.side, order.quantity, Some(id), None, order.flat_only))
+                .is_some()
+        {
+            return Err(untold());
+        }
         let beside = (!order.flat_only && bracket.parts().any(|part| part.stop_loss.is_some()))
             .then(|| self.stop_beside(order, reference, bracket))
             .flatten()
@@ -985,6 +998,19 @@ fn loosens(from: &Bracket, to: &Bracket, away: Away, quantity: Decimal) -> bool 
         }
         (None, _) => false,
     }
+}
+
+/// Whether `to` is not `from` part for part with every stop of the `side` order
+/// where it was or closer. Another size or number of parts moves what the ones
+/// beyond the order cover.
+fn slackens(from: &Bracket, to: &Bracket, side: Side) -> bool {
+    let closer = |was: &ExitPart, now: &ExitPart| {
+        let stop = |part: &ExitPart| part.stop_loss.map(|stop| depth(side, stop));
+        was.quantity == now.quantity
+            && stop(was).is_none_or(|was| stop(now).is_some_and(|now| now <= was))
+    };
+    to.parts().count() != from.parts().count()
+        || !(from.parts().zip(to.parts())).all(|(was, now)| closer(was, now))
 }
 
 /// The stops of the `covered` contracts of `quantity` that `bracket` guards

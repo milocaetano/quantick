@@ -41,13 +41,13 @@ fn account() -> PaperAccount {
 }
 
 /// One contract at each of `stops`.
-fn rungs(stops: [i64; 2]) -> Bracket {
+fn rungs<const N: usize>(stops: [i64; N]) -> Bracket {
     let part = |stop| ExitPart {
         quantity: Some(Decimal::ONE),
         stop_loss: Some(points(stop)),
         take_profit: None,
     };
-    Bracket::ladder(&stops.map(part)).expect("two parts")
+    Bracket::ladder(&stops.map(part)).expect("a ladder")
 }
 
 fn place(account: &mut PaperAccount, intent: OrderIntent, bracket: Bracket) {
@@ -87,7 +87,7 @@ fn an_order_is_told_with_what_was_known_before_it_went() {
 
     account.on_trade(&print(1, 100));
     let rest = OrderIntent::limit(Side::Buy, Decimal::ONE, points(97));
-    place(&mut account, rest, rungs([80, 70]));
+    place(&mut account, rest, rungs([80]));
     let second = ask(only(&mut account), None);
     let position = second.position.clone().expect("known").expect("long");
     assert_eq!(
@@ -100,7 +100,7 @@ fn an_order_is_told_with_what_was_known_before_it_went() {
     assert_eq!(second.price, Ok(points(97)), "the order's own price");
     assert_eq!(second.last, Ok(points(100)));
     assert_eq!(second.time, Ok(1_000));
-    assert_eq!(told(&second.stops), [(1, 80)], "fitted to the one contract");
+    assert_eq!(told(&second.stops), [(1, 80)]);
     let named: Vec<_> = missing(&second).into_iter().map(|(name, _)| name).collect();
     assert_eq!(named, ["step"]);
 
@@ -160,6 +160,26 @@ fn a_fact_the_account_does_not_know_stays_unknown() {
         ("day", "the saved day could not be read".to_owned()),
     ];
     assert_eq!(told, expected.map(|(name, why)| (name.to_owned(), why)));
+}
+
+/// What it may cover cannot be told, so nothing of the orders is.
+#[test]
+fn a_resting_ladder_with_a_part_beyond_its_order_is_not_told_as_less() {
+    let mut account = account();
+    let part = |stop_loss: Option<i64>| ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: stop_loss.map(points),
+        take_profit: Some(points(150)),
+    };
+    let ladder = Bracket::ladder(&[part(Some(90)), part(None)]).expect("a ladder");
+    let resting = OrderIntent::limit(Side::Buy, Decimal::ONE, points(95));
+    place(&mut account, resting, ladder);
+    let _ = only(&mut account);
+    let one = OrderIntent::market(Side::Buy, Decimal::ONE);
+    place(&mut account, one, Bracket::none());
+    let ask = ask(only(&mut account), None);
+    let why = ask.orders.expect_err("not known").to_string();
+    assert!(why.contains("beyond its size"), "{why}");
 }
 
 /// Each close is told with the day after it; one too many and none is.
