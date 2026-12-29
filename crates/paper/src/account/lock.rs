@@ -38,7 +38,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::order_locks::{AskedEntry, Became, LooserStop, SCRIPT_LOCK};
+use super::order_locks::{AskedEntry, Became, LooserStop, SCRIPT_LOCK, untold};
 use super::{AccountEnv, LockQuestion, PaperAccount, QuestionKind, RiskRefusal};
 use crate::plugin_api::notices::{Level, Message, YesNo};
 use crate::route::Route;
@@ -512,6 +512,16 @@ impl PaperAccount {
         let reference = (order.price)
             .or_else(|| self.mark_price())
             .unwrap_or_default();
+        let adds = |order: &Order| {
+            bracket.outsizes(order.quantity) && !order.bracket.outsizes(order.quantity)
+        };
+        if self.locks_beside().is_some()
+            && adds(order)
+            && (self.growing_entry(order.side, order.quantity, Some(id), None, order.flat_only))
+                .is_some()
+        {
+            return Err(untold());
+        }
         let beside = (!order.flat_only && bracket.parts().any(|part| part.stop_loss.is_some()))
             .then(|| self.stop_beside(order, reference, bracket))
             .flatten()

@@ -331,6 +331,12 @@ impl Bracket {
         Self::ladder(&parts).unwrap_or(*self)
     }
 
+    /// Whether a part covers nothing of an entry of `total`.
+    #[must_use]
+    pub fn outsizes(&self, total: Decimal) -> bool {
+        self.within(total) != *self
+    }
+
     /// This bracket without the parts that cover nothing of an entry of `total`:
     /// beside contracts already open they would cover those.
     #[must_use]

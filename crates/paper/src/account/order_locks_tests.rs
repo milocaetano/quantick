@@ -365,7 +365,7 @@ fn told_stops(locks: &StandIn) -> Vec<(Decimal, Option<Decimal>)> {
 #[test]
 fn a_ladder_part_beyond_the_orders_size_never_goes_untold() {
     let one = Decimal::ONE;
-    for (beyond, stops) in [(Some(80), 1), (None, 1)] {
+    for beyond in [Some(80), None] {
         let dir = ScratchDir::new("order-locks-beyond");
         let (mut account, _) = account_under(&dir, LockRules::default());
         let two = OrderIntent::market(Side::Buy, Decimal::TWO);
@@ -387,13 +387,40 @@ fn a_ladder_part_beyond_the_orders_size_never_goes_untold() {
             .filter(|order| order.role == quantick_trading::OrderRole::StopLoss)
             .map(|order| (order.quantity, order.price))
             .collect();
-        assert_eq!(guards.len(), stops);
+        assert_eq!(guards.len(), 1);
         assert_eq!(
             guards[0],
             (Decimal::from(3), Some(Decimal::from(95))),
             "all three stop where the locks were told"
         );
     }
+}
+
+/// Of three contracts the trading lock leaves two and a script one.
+#[test]
+fn a_part_beyond_the_size_stays_out_of_a_trimmed_order_too() {
+    let dir = ScratchDir::new("order-locks-beyond-trim");
+    let mut rules = LockRules::default();
+    rules.max_size.enabled = true;
+    rules.max_size.contracts = Decimal::TWO;
+    let (mut account, _) = account_under(&dir, rules);
+    let locks = beside(&mut account, trim(1));
+    let ladder = rungs(&[Some(93), Some(94), Some(95), Some(80)]);
+    let three = OrderIntent::market(Side::Buy, Decimal::from(3)).with_bracket(ladder);
+    account.try_place_intent(three).expect("it goes trimmed");
+    assert_eq!(
+        told_stops(&locks),
+        [94, 95].map(|stop| (Decimal::ONE, Some(Decimal::from(stop))))
+    );
+    account.on_trade(&print(1, 100));
+    let stops: Vec<_> = (account.working_orders().iter())
+        .filter(|order| order.role == quantick_trading::OrderRole::StopLoss)
+        .map(|order| (order.quantity, order.price))
+        .collect();
+    assert_eq!(
+        stops,
+        [95].map(|stop| (Decimal::ONE, Some(Decimal::from(stop))))
+    );
 }
 
 /// One that rests has its ladder already: it stays as it is.
@@ -416,6 +443,12 @@ fn a_resting_order_with_a_part_beyond_its_size_is_not_moved_or_loosened() {
     assert!(locks.asked.borrow().is_empty());
     let words = account.take_lock_words();
     assert_eq!(words.len(), 2, "{words:?}");
+    // Nor is it given one, no farther than its stop is.
+    let fits = rungs(&[Some(80)]);
+    let long = rungs(&[Some(80), Some(80)]);
+    account.set_order_bracket(id, fits).expect("tighter");
+    let refused = account.set_order_bracket(id, long).expect_err("given one");
+    assert!(refused.sentence.contains("beyond its size"), "{refused:?}");
     // Its ladder within its size, it moves again.
     account
         .set_order_bracket(id, rungs(&[Some(80)]))

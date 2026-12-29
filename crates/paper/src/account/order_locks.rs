@@ -20,7 +20,8 @@
 //!   order is not trimmed, so its new price is refused.
 //! - **No part of a ladder goes untold.** One beyond the order's size, which would
 //!   cover contracts held before, is left out of a new order, and that is said; a
-//!   resting order that has one is not moved, nor its stop loosened.
+//!   resting order is not given one, and one that has it is not moved, nor its
+//!   stop loosened.
 //! - **What became of the order is told** ([`Became`]) under the number it was
 //!   judged by. Nothing told: it was refused here, or never went.
 //! - **What stands against any entry is only shown** ([`OrderLocks::standing`],
@@ -182,9 +183,8 @@ impl PaperAccount {
             flat_only,
         } = asked;
         let whole = admit.quantity + admit.cut;
-        let within = bracket.within(whole);
-        let beyond = within != *bracket;
-        let bracket = &within;
+        let beyond = bracket.outsizes(whole);
+        let bracket = &bracket.within(whole);
         let stop = |bracket: &Bracket| stop_points(bracket, Away::Around(reference));
         let goes = admit.protection(side, bracket);
         let growing = self.growing_entry(side, admit.quantity, except, stop(&goes), flat_only);
@@ -225,7 +225,7 @@ impl PaperAccount {
         let (Some(locks), Some(day)) = (self.locks_beside(), self.trading_lock()) else {
             return Ok(admit);
         };
-        if stop.bracket.within(stop.quantity) != *stop.bracket {
+        if stop.bracket.outsizes(stop.quantity) {
             return Err(untold());
         }
         let sizes = (stop.quantity, stop.quantity);
@@ -331,9 +331,9 @@ fn script_reason(sentence: &str) -> Reason {
 }
 
 /// Why a resting order whose ladder has a part no lock can be told of stays.
-fn untold() -> Reason {
+pub(super) fn untold() -> Reason {
     script_reason(
-        "its ladder has a part beyond its size, which no lock script can judge - cancel it and place it again",
+        "its ladder has a part beyond its size, which no lock script can judge: a new order with parts that fit it goes",
     )
 }
 
