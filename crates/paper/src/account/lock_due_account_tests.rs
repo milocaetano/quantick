@@ -592,6 +592,34 @@ fn after_the_close_was_sent_the_other_contract_is_said_to_be_the_traders() {
     assert_eq!(script.borrow().flattens, 1, "never a second");
 }
 
+/// The wait for the close's result ends in the very poll that first reads the
+/// other contract: both are said, one after the other.
+#[test]
+fn the_other_contract_is_said_after_a_close_not_confirmed_in_the_same_poll() {
+    let dir = ScratchDir::new("account-lock-due-same-poll");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    script.borrow_mut().loses_flattens = true;
+    let _ = second(&mut account, 1);
+    let _ = account.set_symbol("OTHER");
+    let mut titles = Vec::new();
+    for at in 2..30 {
+        script.borrow_mut().flat = at < 12;
+        let said = frame(&mut account, at * 1_000).map(|said| said.title);
+        titles.extend(said.map(|title| (at, title)));
+    }
+    let titles: Vec<_> = titles
+        .iter()
+        .map(|(at, said)| (*at, said.as_str()))
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            (12, "REAL: close of LOCKX not confirmed"),
+            (13, "REAL: the lock closes nothing in OTHER"),
+        ]
+    );
+}
+
 /// The close was sent, then never reached the broker: the other contract, told of
 /// the one, is told that it waits again.
 #[test]

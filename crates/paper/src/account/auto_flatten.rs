@@ -450,7 +450,6 @@ impl PaperAccount {
     /// screen: those it fired on. Elsewhere, that nothing is sent is said once.
     fn due_here(&mut self, lock: &LockHandle, at: RouteAsset<'_>) -> bool {
         let Some(mut due) = lock.due_account(at) else {
-            self.say_left_open(lock, at);
             return true;
         };
         let here = self.broker().and_then(BrokerVenue::account);
@@ -497,12 +496,18 @@ impl PaperAccount {
 
     /// The lock's one close was for another contract of the asset: that it closes
     /// nothing in this one is said once, if something is open or working here.
-    fn say_left_open(&mut self, lock: &LockHandle, at: RouteAsset<'_>) {
-        if !self.may_be_open() && self.venue().working_orders().is_empty() {
+    /// Asked last in a poll: a notice that waits is not replaced by this one.
+    pub(super) fn say_left_open(&mut self) {
+        let shown = self.may_be_open() || !self.venue().working_orders().is_empty();
+        if !shown || self.outbox.lock_close.is_some() {
             return;
         }
+        let at = self.lock_at();
         let symbol = &self.symbol;
         let here = self.broker().and_then(BrokerVenue::account);
+        let Some(lock) = self.lock_on(at.route) else {
+            return;
+        };
         let Some((fired_on, due)) = here.and_then(|here| lock.left_open(at, here, symbol)) else {
             return;
         };

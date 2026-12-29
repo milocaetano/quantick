@@ -996,6 +996,7 @@ impl PaperAccount {
         self.watch_lock();
         self.watch_reductions();
         self.check_lock_close(now_ms);
+        self.say_left_open();
         notices
     }
 
