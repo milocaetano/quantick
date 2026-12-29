@@ -246,8 +246,15 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
         hand_calls::run_all(app.as_window(), [quantick_control_wire::alerts::open()]);
     }
-    let asked = super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ui);
-    alert_invokes(app, asked);
+    // Single-instance alert manager follows the focused window.
+    let is_focused = {
+        let windows = app.runtime.tabs.windows();
+        windows.presented() == windows.focused()
+    };
+    if is_focused {
+        let asked = super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ui);
+        alert_invokes(app, asked);
+    }
     let asking = super::native_windows::question_up(app);
     let script = (app.chrome.window_menu.tab_workspace.close.script_question()).is_some();
     let panel = &mut app.surfaces.script_editor;

@@ -215,7 +215,6 @@ pub fn show(
     let cells = slots(quantick_drawings::context_bar::capabilities(object));
     let size = bar_size(&cells);
     let rect = egui::Rect::from_min_size(position, size);
-    bar.state.set_rect(px_rect(rect));
     #[cfg(test)]
     {
         bar.probe.draw_again = None;
@@ -227,10 +226,14 @@ pub fn show(
 
     // One opacity for the whole surface: near the pointer it is a tool, away
     // from it it steps back behind the price without disappearing.
+    let wake_rect = bar
+        .state
+        .last_rect()
+        .map_or(rect, super::geometry::egui_rect);
     let awake = bar.state.popover() != Popover::None
         || ctx
             .pointer_latest_pos()
-            .is_some_and(|pointer| rect.expand(WAKE_RADIUS_PX).contains(pointer));
+            .is_some_and(|pointer| wake_rect.expand(WAKE_RADIUS_PX).contains(pointer));
     let opacity = ctx.animate_value_with_time(
         egui::Id::unique("drawing_context_bar_opacity"),
         if awake { 1.0 } else { IDLE_OPACITY },
@@ -239,7 +242,7 @@ pub fn show(
 
     let frame = floating_frame(&palette);
 
-    egui::Area::new(egui::Id::unique("drawing_context_bar"))
+    let area = egui::Area::new(egui::Id::unique("drawing_context_bar"))
         .order(egui::Order::Foreground)
         .fixed_pos(position)
         .interactable(true)
@@ -254,6 +257,9 @@ pub fn show(
                 });
             });
         });
+    // Record the laid-out, constrained rect (which grows for `confirm_row`),
+    // so clicks on "Keep" / "Delete anyway" stay owned by the bar.
+    bar.state.set_rect(px_rect(area.response.rect));
     draw_popover(bar, ctx, popover_bounds, object, &mut intent);
     intent
 }
