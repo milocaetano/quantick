@@ -766,28 +766,39 @@ fn a_reversal_that_opened_more_before_a_cancel_went_is_said() {
     }
 }
 
-/// A broker fills in parts: what is left of a reversal once it closed the
-/// position is what it was let go for, and no news. An exit then opens.
+/// A broker fills in parts: a reversal of 8 let go to open 4 is no news while
+/// what is left of it and what is open on its side are no more than that.
 #[test]
-fn what_is_left_of_a_reversal_filled_in_part_is_no_news() {
-    let dir = ScratchDir::new("reversal-parts");
-    let (mut account, _script) = long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
-    rest(&mut account, 8, 105);
-    let order = account.working_orders()[0].clone();
-    let _ = account.close_position();
-    shown(&mut account, print(2, 100));
-    for (left, let_go, does) in [
-        (4, 4, Filled::Reduces),
-        (3, 4, Filled::Reduces),
-        (5, 4, Filled::Opens),
-        (4, 0, Filled::Opens),
+fn what_is_left_of_a_reversal_filled_in_part_counts_what_is_open() {
+    // What is open on its side, what is left of it, what it was let go to open.
+    for (held, left, let_go, does) in [
+        (0, 4, 4, Filled::Reduces),
+        (1, 3, 4, Filled::Reduces),
+        (0, 5, 4, Filled::Opens),
+        (4, 4, 4, Filled::Opens),
+        (2, 6, 4, Filled::Opens),
+        (0, 4, 0, Filled::Opens),
+        (4, 4, 0, Filled::Opens),
     ] {
+        let name = format!("{held} open, {left} left, {let_go} let go");
+        let dir = ScratchDir::new("reversal-parts");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
+        rest(&mut account, 8, 105);
         let order = Order {
             quantity: Decimal::from(left),
-            ..order.clone()
+            ..account.working_orders()[0].clone()
         };
+        let _ = account.close_position();
+        shown(&mut account, print(2, 100));
+        if held > 0 {
+            let sell = OrderIntent::market(Side::Sell, Decimal::from(held));
+            account.try_place_intent(sell).expect("the day is open");
+            shown(&mut account, print(3, 100));
+        }
+        assert_eq!(net(&account), Decimal::from(-held), "{name}");
         let now = account.filled_whole(&order, Decimal::from(let_go));
-        assert_eq!(now, does, "{left} left, {let_go} let go");
+        assert_eq!(now, does, "{name}");
     }
 }
 

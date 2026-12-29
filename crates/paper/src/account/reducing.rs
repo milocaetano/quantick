@@ -640,10 +640,13 @@ impl PaperAccount {
         if order.quantity <= Decimal::ZERO || opens_first {
             return Filled::Reduces;
         }
-        match venue.position().filter(|open| open.side != order.side) {
-            // A broker may have filled the part that closed.
-            None if !opens.is_zero() && order.quantity <= opens => Filled::Reduces,
+        // What is open on its side already it may have opened itself.
+        let within = |held: Decimal| order.quantity.saturating_add(held) <= opens;
+        match venue.position() {
+            None if within(Decimal::ZERO) => Filled::Reduces,
             None => Filled::Opens,
+            Some(open) if open.side == order.side && within(open.quantity) => Filled::Reduces,
+            Some(open) if open.side == order.side => Filled::Opens,
             Some(open) if order.quantity - open.quantity > opens => {
                 Filled::Turns(order.quantity - open.quantity)
             }
