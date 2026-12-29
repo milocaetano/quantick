@@ -1,13 +1,17 @@
 //! A core told what a plugin would say, and the plugin's messages in short.
+//! [`Rig`] fails any test in which an order id leaves twice.
+
+use std::collections::BTreeSet;
 
 use quantick_broker_plugin::{ExecEvent, ExecSymbols, MappedSymbol, PluginCore, PluginVenueConfig};
 use quantick_plugin_protocol::{
-    EntryGate, FlattenCancels, HostToPluginMsg, MarginMode, OrderKind, OrderReport, OrderSide,
-    OrderStatus, PluginDataMode, PluginExecution, PluginToHostMsg, PositionReport, StopStyle,
-    TradeMode,
+    AccountName, EntryGate, FlattenCancels, HostToPluginMsg, MarginMode, OrderKind, OrderPlace,
+    OrderReport, OrderSide, OrderStatus, PluginDataMode, PluginExecution, PluginToHostMsg,
+    PositionReport, StopStyle, TradeMode,
 };
 use quantick_trading::fake::print_at;
-use quantick_trading::{VenueEvent, VenueNotice};
+use quantick_trading::reconcile::MismatchKind;
+use quantick_trading::{OrderId, OrderIntent, VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
 /// The chart's symbol, and what it trades as.
@@ -29,6 +33,7 @@ pub fn config() -> PluginVenueConfig {
         until_ms: None,
     };
     PluginVenueConfig {
+        run: "k7f2".to_owned(),
         symbols: ExecSymbols::from([
             (CHART.to_owned(), mapped(SYMBOL)),
             (OTHER_CHART.to_owned(), mapped(OTHER)),
@@ -62,6 +67,15 @@ pub fn account_of(
         margin_mode,
         balance: Some(dec(10_000)),
         currency: "BRL".to_owned(),
+    }
+}
+
+/// What a message for that account names.
+pub fn account_name(login: u64) -> AccountName {
+    AccountName {
+        login,
+        server: "example-demo".to_owned(),
+        trade_mode: TradeMode::Demo,
     }
 }
 
@@ -148,6 +162,28 @@ pub fn foreign(venue_ref: &str, status: OrderStatus) -> OrderReport {
     }
 }
 
+/// The state of an order the venue sent; its fills are all at [`PRICE`].
+pub fn report(sent: &OrderPlace, status: OrderStatus, filled: i64) -> OrderReport {
+    OrderReport {
+        id: Some(sent.id.clone()),
+        own: true,
+        venue_ref: Some("998876".to_owned()),
+        symbol: sent.symbol.clone(),
+        side: sent.side,
+        kind: sent.kind,
+        role: Some(sent.role),
+        status,
+        quantity: sent.quantity,
+        filled: dec(filled),
+        avg_price: (filled != 0).then(|| dec(PRICE)),
+        price: sent.price,
+        stop_price: None,
+        triggered: None,
+        reason: None,
+        text: None,
+    }
+}
+
 pub struct Rig {
     pub core: PluginCore,
     /// Everything sent, oldest first, each with its session.
@@ -201,7 +237,7 @@ impl Rig {
 
     pub fn hear(&mut self, event: ExecEvent) -> Vec<VenueEvent> {
         let events = self.core.on_event(event);
-        self.log.extend(self.core.take_outbox());
+        self.pump();
         events
     }
 
@@ -214,8 +250,73 @@ impl Rig {
         self.now_ms += ms;
         self.core.tell_time(self.now_ms);
         let events = self.core.on_clock(self.now_ms);
-        self.log.extend(self.core.take_outbox());
+        self.pump();
         events
+    }
+
+    /// Read what was sent, holding the one rule above all others.
+    fn pump(&mut self) {
+        self.log.extend(self.core.take_outbox());
+        let mut ids = BTreeSet::new();
+        for order in self.placed() {
+            assert!(ids.insert(order.id.clone()), "{} left twice", order.id);
+        }
+    }
+
+    /// Every order that ever left.
+    pub fn placed(&self) -> Vec<OrderPlace> {
+        let order = |(_, message): &(u64, HostToPluginMsg)| match message {
+            HostToPluginMsg::OrderPlace(order) => Some(order.clone()),
+            _ => None,
+        };
+        self.log.iter().filter_map(order).collect()
+    }
+
+    /// Submit: the order's id here, and the one message sent for it.
+    pub fn submit(&mut self, intent: OrderIntent) -> (OrderId, OrderPlace) {
+        let before = self.placed().len();
+        let events = self.core.submit(intent);
+        self.pump();
+        let [VenueEvent::Placed(order)] = events.as_slice() else {
+            panic!("not placed: {events:?}");
+        };
+        let placed = self.placed();
+        assert_eq!(placed.len(), before + 1, "one message for one order");
+        (order.id, placed.last().unwrap().clone())
+    }
+
+    pub fn cancel(&mut self, id: OrderId) -> Vec<VenueEvent> {
+        let events = self.core.cancel(id);
+        self.pump();
+        events
+    }
+
+    pub fn order(&mut self, report: OrderReport) -> Vec<VenueEvent> {
+        self.say(PluginToHostMsg::OrderReport(report))
+    }
+
+    /// The ids of the orders in doubt here.
+    pub fn in_doubt(&self) -> Vec<String> {
+        let listed = self.core.reconcile_report().mismatches;
+        let tag = |kind| match kind {
+            MismatchKind::OrderInDoubt { tag, .. } => Some(tag),
+            _ => None,
+        };
+        (listed.into_iter())
+            .filter_map(|line| tag(line.kind))
+            .collect()
+    }
+
+    pub fn acknowledge(&mut self) {
+        let shown = self.core.reconcile_report().revision;
+        assert_eq!(self.core.ack_doubts(shown), Ok(()));
+    }
+
+    /// The link drops, comes back `ms` later, and says all but its snapshot.
+    pub fn reconnect(&mut self, ms: i64, login: u64) {
+        self.hear(ExecEvent::Disconnected);
+        self.after(ms);
+        self.connect(login);
     }
 
     /// The numbers of the snapshot requests sent so far.
