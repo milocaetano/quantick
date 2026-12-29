@@ -2,7 +2,7 @@
 //!
 //! Contract: the host says which ([`LockHandle::tell_moves`]); no name is guessed
 //! here. What stands against entries on the old name's day stands on the
-//! family too, whichever is stricter; its losses are not counted there, so
+//! family too, unless it only warned there, whichever is stricter; its losses are not counted there, so
 //! nothing here closes a position. A section written for the old name judges
 //! nothing of the family: it is named, with the section to use
 //! ([`MovedSection`]), and never applied by guess.
@@ -15,7 +15,9 @@ use serde::Serialize;
 
 use super::budget;
 use super::day::Today;
-use super::{LockHandle, LockMode, LockRefusal, LockRules, RouteAsset, RouteDay, TradingLock};
+use super::{
+    LockHandle, LockMode, LockRefusal, LockRule, LockRules, RouteAsset, RouteDay, TradingLock,
+};
 
 /// Where an asset went.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +26,17 @@ pub struct AssetMove {
     pub families: Vec<String>,
     /// Some feed's charts still go by the old name.
     pub still_used: bool,
+}
+
+impl From<(Vec<String>, bool)> for AssetMove {
+    /// As the feeds' config answers it: the families, and whether a feed still
+    /// uses the old name.
+    fn from((families, still_used): (Vec<String>, bool)) -> Self {
+        Self {
+            families,
+            still_used,
+        }
+    }
 }
 
 /// Each old name with a section or a day here, and where it went.
@@ -93,7 +106,7 @@ fn why(name: &str, family: &str, still_used: bool, has_own: bool) -> Option<Stri
             "{old} does not judge every chart of {name}: on some feeds it is part of {family} now, under the rules shared by all. Add {new} with the same rules"
         ),
         (false, false) => format!(
-            "{old} no longer applies: {name} is part of {family} now, under the rules shared by all. Rename it to {new}"
+            "{old} no longer applies: {name} is part of {family} now, under the rules shared by all. Write its rules, those under its own headings included, as the one section {new}, then remove {old}"
         ),
         (false, true) => format!(
             "{old} no longer applies: {name} is part of {family} now, under {new}. Check the numbers there, then remove {old}"
@@ -101,34 +114,59 @@ fn why(name: &str, family: &str, still_used: bool, has_own: bool) -> Option<Stri
     })
 }
 
+/// What stands against entries on an asset, by its own name or an old one.
+pub(super) struct Breach {
+    pub refusal: LockRefusal,
+    /// It refuses in warn mode too.
+    pub always: bool,
+    /// An old name's day holds it; with what is left of that day's pause.
+    pub old: Option<Option<i64>>,
+}
+
+impl Breach {
+    /// Longest first: a pause ends within the date, any other lock with it.
+    fn lasts(&self, own_pause: Option<i64>) -> i64 {
+        match self.refusal.rule {
+            LockRule::Pause => self.old.unwrap_or(own_pause).unwrap_or(0),
+            _ => i64::MAX,
+        }
+    }
+}
+
 impl Today {
-    /// What stands against any entry on `at` ([`Self::breach_here`]), or stood
-    /// on the day of a name its family took over: the first that refuses.
+    /// What stands against any entry on `at` ([`Self::breach_here`]), or refuses
+    /// on the day of a name its family took over: a refusal before a warning,
+    /// then the one that lasts longest.
     pub(super) fn breach(
         &self,
         at: RouteAsset<'_>,
         rules: &LockRules,
         now_ms: i64,
         moves: &Moves,
-    ) -> Option<(LockRefusal, bool)> {
-        let mut found = self.breach_here(at, rules, now_ms);
-        let refuses = |(_, always): &(LockRefusal, bool)| *always || rules.mode == LockMode::Refuse;
+    ) -> Option<Breach> {
+        let own_pause = (self.kept.ledger(at)).and_then(|day| day.pause_left_ms(now_ms));
+        let own = self.breach_here(at, rules, now_ms);
+        let mut found = own.map(|(refusal, always)| Breach {
+            refusal,
+            always,
+            old: None,
+        });
         let old = (moves.iter()).filter(|(_, to)| to.families.iter().any(|to| to == at.asset));
-        for (name, _) in old {
-            if found.as_ref().is_some_and(refuses) {
-                break;
-            }
-            let stood = self.stood_on(at, name, now_ms);
-            if found.is_none() || stood.as_ref().is_some_and(refuses) {
-                found = stood;
+        for stood in old.filter_map(|(name, _)| self.stood_on(at, name, now_ms)) {
+            let stays = found.as_ref().is_some_and(|found| {
+                (found.always || rules.mode == LockMode::Refuse)
+                    && found.lasts(own_pause) >= stood.lasts(None)
+            });
+            if !stays {
+                found = Some(stood);
             }
         }
         found
     }
 
-    /// What stands on the day of `name`, by its own rules, as said to entries
-    /// on `at`.
-    fn stood_on(&self, at: RouteAsset<'_>, name: &str, now_ms: i64) -> Option<(LockRefusal, bool)> {
+    /// What refuses entries on the day of `name`, by its own rules, as said to
+    /// entries on `at`. A day that only warns there holds nothing here.
+    fn stood_on(&self, at: RouteAsset<'_>, name: &str, now_ms: i64) -> Option<Breach> {
         let old = RouteAsset {
             route: at.route,
             asset: name,
@@ -138,11 +176,18 @@ impl Today {
         let (mut refusal, always) = self.breach_here(old, rules, now_ms).or_else(|| {
             budget::standing(rules, ledger, Decimal::ZERO).map(|refusal| (refusal, false))
         })?;
+        if !always && rules.mode == LockMode::Warn {
+            return None;
+        }
         refusal.sentence = format!(
             "{name} is part of {} now, and its day stands: {}",
             at.asset, refusal.sentence
         );
-        Some((refusal, always || rules.mode == LockMode::Refuse))
+        Some(Breach {
+            refusal,
+            always: true,
+            old: Some(ledger.pause_left_ms(now_ms)),
+        })
     }
 }
 

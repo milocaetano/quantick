@@ -189,13 +189,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         if let Some(found) = self.lock_day.poll() {
             self.lock.join_day(found);
         }
-        lock.tell_moves(|asset| {
-            let (families, still_used) = config.asset_moved(asset)?;
-            Some(AssetMove {
-                families,
-                still_used,
-            })
-        });
+        lock.tell_moves(|asset| config.asset_moved(asset).map(AssetMove::from));
         let counting = self.watched_locks.counting();
         counting.follow_live(&self.lock.handle, now);
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {

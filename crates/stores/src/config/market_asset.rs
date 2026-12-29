@@ -68,10 +68,9 @@ impl AppConfig {
     }
 
     /// The families that took over the asset named `asset`, and whether a feed's
-    /// symbol still goes by that name; `None` while no family did. A family
-    /// takes it on the feed that offers it, and one no feed offers any more, such
-    /// as an expired contract, by its prefix; never a symbol only another venue
-    /// offers under its own name.
+    /// symbol still goes by that name; `None` while no family did. Only a feed
+    /// that offers the symbol says so: a name no feed lists may be another
+    /// venue's, whatever family its prefix matches.
     #[must_use]
     pub fn asset_moved(&self, asset: &str) -> Option<(Vec<String>, bool)> {
         let (mut families, mut still_used) = (BTreeSet::new(), false);
@@ -86,13 +85,6 @@ impl AppConfig {
                     families.extend(family.cloned());
                 }
             }
-        }
-        if !still_used {
-            let matching = self
-                .feeds
-                .iter()
-                .filter_map(|feed| feed.asset_family(asset));
-            families.extend(matching.filter(|family| *family != asset).cloned());
         }
         (!families.is_empty()).then(|| (families.into_iter().collect(), still_used))
     }

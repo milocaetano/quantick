@@ -550,10 +550,10 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
     std::fs::write(&rules_path, "[max_size]\nenabled = \"yes\"\n").expect("broken by hand");
     let hosted = store::HostedLock::open(rules_path, day_path);
     hosted.handle.tell_moves(|_| {
-        Some(quantick_paper::trading_lock::AssetMove {
-            families: vec!["WIN*".to_owned()],
-            still_used: false,
-        })
+        Some(quantick_paper::trading_lock::AssetMove::from((
+            vec!["WIN*".to_owned()],
+            false,
+        )))
     });
     hosted.handle.tell(
         0,

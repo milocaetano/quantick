@@ -37,10 +37,7 @@ fn tell(lock: &LockHandle, hour: u16) {
 /// `WIN*` took `WINFUT` over; `still_used` as another feed says it.
 fn moved(lock: &LockHandle, still_used: bool) {
     lock.tell_moves(|asset| {
-        (asset == "WINFUT").then(|| AssetMove {
-            families: vec!["WIN*".to_owned()],
-            still_used,
-        })
+        (asset == "WINFUT").then(|| AssetMove::from((vec!["WIN*".to_owned()], still_used)))
     });
 }
 
@@ -171,6 +168,52 @@ fn a_refusal_of_either_name_stands_before_a_warning_of_the_other() {
     assert!(own.sentence.starts_with("you locked"), "{}", own.sentence);
 }
 
+/// A day whose own orders still go with a warning holds nothing of the family,
+/// and hides none of its rules.
+#[test]
+fn an_old_day_that_only_warns_holds_nothing_of_the_family() {
+    let text = format!(
+        "{LIMIT}[max_size]\nenabled = true\n[assets.WINFUT]\nmode = \"warn\"\n\
+         [assets.WINFUT.daily_loss]\nenabled = true\nlimit_points = \"300\"\n"
+    );
+    let lock = lock_under(&text);
+    lose(&lock, OLD, 400);
+    assert!(matches!(lock.judge(OLD, None), Answer::Warn(_)));
+    moved(&lock, false);
+    assert_eq!(lock.judge(NOW, None), Answer::Pass);
+    lose(&lock, NOW, 1_200);
+    let Answer::Refuse(why) = lock.judge(NOW, None) else {
+        panic!("its own limit refuses");
+    };
+    assert!(!why.sentence.contains("WINFUT"), "{}", why.sentence);
+}
+
+/// Of a pause and a lock for the date, and of two pauses, the longer is said,
+/// also on a family that only warns.
+#[test]
+fn the_refusal_that_lasts_longest_is_said() {
+    let row = |lock: &LockHandle| {
+        let report = lock.report();
+        let warns = report.day_on("real", "WIN*").expect("a day").warns;
+        let mut rows = report.routes.into_iter();
+        let row = rows.find(|row| row.asset.as_deref() == Some("WIN*"));
+        (row.expect("the family's row"), warns)
+    };
+    for mode in ["warn", "refuse"] {
+        let lock = lock_under(&format!("mode = \"{mode}\"\n"));
+        lock.pause_now(NOW, 1).unwrap();
+        lock.pause_now(OLD, 9).unwrap();
+        moved(&lock, false);
+        let (paused, warns) = row(&lock);
+        assert_eq!(paused.pause_left_ms, Some(9 * 60_000), "{mode}");
+        assert_eq!(paused.rule, Some(Pause), "{mode}");
+        assert!(paused.why.unwrap().starts_with("WINFUT"), "{mode}");
+        assert!(!warns, "{mode}: the order is refused");
+        lock.lock_now(OLD).unwrap();
+        assert_eq!(row(&lock).0.rule, Some(Manual), "{mode}");
+    }
+}
+
 /// The lock of the old name is found again after a restart, and ends with its
 /// date.
 #[test]
@@ -199,7 +242,7 @@ fn a_section_of_the_old_name_is_named_with_the_one_to_use() {
     let old = "[assets.WINFUT.max_size]\nenabled = true\n";
     let both = &format!("{old}[assets.\"WIN*\".max_size]\nenabled = true\n");
     let cases = [
-        (old, false, Some("Rename it to [assets.\"WIN*\"]")),
+        (old, false, Some("as the one section [assets.\"WIN*\"]")),
         (old, true, Some("Add [assets.\"WIN*\"]")),
         (both.as_str(), false, Some("then remove [assets.WINFUT]")),
         (both.as_str(), true, None),

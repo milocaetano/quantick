@@ -309,17 +309,15 @@ fn the_banner_names_a_section_whose_symbol_a_family_holds_and_where_to_change_it
     let lock = lock(&rules, "");
     assert_eq!(UnreadableBanner::read(&lock), None);
     lock.tell_moves(|asset| {
-        (asset == "WINFUT").then(|| AssetMove {
-            families: vec!["WIN*".to_owned()],
-            still_used: false,
-        })
+        (asset == "WINFUT").then(|| AssetMove::from((vec!["WIN*".to_owned()], false)))
     });
     let banner = UnreadableBanner::read(&lock).expect("a banner");
     assert_eq!(
         banner.text,
         format!(
             "{}\n[assets.WINFUT] no longer applies: WINFUT is part of WIN* now, under the rules \
-             shared by all. Rename it to [assets.\"WIN*\"].\n{}",
+             shared by all. Write its rules, those under its own headings included, as the one \
+             section [assets.\"WIN*\"], then remove [assets.WINFUT].\n{}",
             unreadable::SECTION_MOVED,
             unreadable::SECTION_EDIT
         )

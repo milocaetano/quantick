@@ -35,8 +35,8 @@ fn an_undeclared_symbol_is_its_own_asset_and_a_mode_does_not_rename_it() {
     assert_eq!(config.market_asset("binance", "NOTLISTED"), "NOTLISTED");
 }
 
-/// A family takes over what its own feed offers and what no feed offers any
-/// more; another venue's symbol of the same prefix stays that venue's.
+/// A family takes over what its own feed offers, never what merely starts the
+/// same.
 #[test]
 fn an_old_asset_name_says_which_family_took_it_and_whether_a_feed_still_uses_it() {
     let mut config = shipped();
@@ -49,7 +49,7 @@ fn an_old_asset_name_says_which_family_took_it_and_whether_a_feed_still_uses_it(
     let wdo = |still_used| Some((vec!["WDO*".to_owned()], still_used));
     let cases = [
         ("WDOFUT", wdo(false), "offered by the family's feed"),
-        ("WDOZ26", wdo(false), "an expired contract"),
+        ("WDOZ26", None, "no feed lists it"),
         ("WDO*", None, "the family itself"),
         ("WDOGE", None, "another venue's own"),
         ("BTCUSDT", None, "no family"),

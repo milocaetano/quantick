@@ -718,11 +718,11 @@ impl TradingLock {
         if let Some(killed) = self.kill_refusal() {
             return killed;
         }
-        if let Some((refusal, always)) = day.breach(at, rules, self.now_ms, &self.moves) {
-            return if always {
-                Answer::Refuse(refusal.into())
+        if let Some(breach) = day.breach(at, rules, self.now_ms, &self.moves) {
+            return if breach.always {
+                Answer::Refuse(breach.refusal.into())
             } else {
-                said(rules.mode, refusal)
+                said(rules.mode, breach.refusal)
             };
         }
         if let Some(refusal) = budget::standing(rules, ledger, open) {

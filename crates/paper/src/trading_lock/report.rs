@@ -102,6 +102,9 @@ pub struct RouteLockView {
     /// The auto-flatten, once it fired this session date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_flattened: Option<Flattened>,
+    // It refuses in warn mode too; `why` names the old name.
+    #[serde(skip)]
+    pub held_by_old_name: bool,
 }
 
 /// The rule as the v1 wire names it: the cutoff and the trader's lock are
@@ -161,7 +164,7 @@ impl LockReport {
             replay: self.replay,
             edited: self.next_rules.is_some(),
             edits_today: self.edit_takes_effect == EditTakesEffect::Today,
-            warns: rules.mode == LockMode::Warn,
+            warns: rules.mode == LockMode::Warn && !view.held_by_old_name,
             loss_limit: (loss.enabled).then(|| display_decimal(loss.limit_points)),
             loss_basis: loss.basis.words(),
             stop_limit: (stop.enabled).then(|| display_decimal(stop.max_points_per_contract)),
@@ -295,8 +298,14 @@ pub(super) fn of(
                 let rules = rules.for_asset(asset);
                 let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
                 let breach = day.and_then(|day| day.breach(at, rules, now_ms, moves));
-                let breach = breach.map(|(breach, _)| breach);
-                route_view(at, rules, ledger, breach, now_ms, open(at))
+                let old = breach.as_ref().and_then(|breach| breach.old);
+                let breach = breach.map(|breach| breach.refusal);
+                let mut row = route_view(at, rules, ledger, breach, now_ms, open(at));
+                if let Some(pause) = old {
+                    row.held_by_old_name = true;
+                    row.pause_left_ms = row.pause_left_ms.max(pause);
+                }
+                row
             })
             .collect();
         if rows.is_empty() {
@@ -368,5 +377,6 @@ fn route_view(
         auto_flatten_at_points: flattens
             .then(|| fmt(loss.limit_points + rules.auto_flatten.overshoot_points)),
         auto_flattened: ledger.flattened.clone(),
+        held_by_old_name: false,
     }
 }

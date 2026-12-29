@@ -84,10 +84,11 @@ asset_families = []
   the drawing they watch; alarms set on a fixed price keep working. The
   market's last-price progress and drawing autosave settings, and the trading
   lock's count of the day, also start afresh under the family. A lock section
-  written for the old symbol does not apply to the family until it is renamed,
+  written for the old symbol does not apply to the family until it is moved,
   for example to `[assets."WIN*"]`; a notice and `trade.lock.read`
   (`moved_sections`) name it. A day locked on the old symbol, by the trader or
-  a rule, holds entries on the family too, until the next date.
+  a rule, holds entries on the family too, until the next date. Both need a
+  feed of the family that still lists the old symbol.
 
   A family must hold one market only: `W*` would join `WIN` and `WDO`, their
   drawings and their loss limit. One without `*`, or only `*`, joins nothing;
