@@ -352,7 +352,12 @@ its `hello`, and again when the link changes.
 - It sends each `id` once and never again, and treats an unanswered `id` or flatten
   as `"unknown"`. That blocks entries on its account and symbol until a report or
   snapshot shows it with another status, or the trader acknowledges it. Absence
-  never settles it, at any venue.
+  never settles it, at any venue. An `id` counts as unanswered 6 s after it was
+  sent, and at once when its session ends. Before that it is on its way and blocks
+  no other entry.
+- After a line it cannot read, but for a `quote_reference`, it sends no entry until it
+  has read a new snapshot. If that line may have been an `exec_account`, `exec_link` or
+  `exec_status`, the plugin has to say it again first.
 - It never trusts `exec_status` to block an exit.
 - A message names the account it was decided on, never a newer one. When `exec_account`
   names another, a waiting exit is dropped, and the trader is told.
@@ -419,8 +424,18 @@ its `hello`, and again when the link changes.
 - What a flatten leaves to an earlier close stays open if that close never fills, until
   the next request. A close older than 12 s may still fill beside the new one and
   reverse the position.
+- A plugin that infers a position of 0 while the account holds one: the core sends no
+  close, and a flatten closes only what the plugin infers. That position can be
+  closed only at the broker's own terminal, and the trader is told so.
 - A core that ends within the 2 s of a flatten's cancels, or before it sends the set
   that replaces one, may leave the position without its stop.
+- A position may include a fill that is reported later. When the core has taken a
+  position as the plugin said it, it shows a later fill of an order it knew then and
+  books nothing for it. The result is counted once, from the change of the position,
+  at a price the core estimates. Fills on both sides before the next complete snapshot
+  may be a round trip that the position does not show: the trader reads that a result
+  could not be read and the day's loss may be higher. A round trip made elsewhere in
+  that time is not seen at all.
 - A core that restarts may forget an unknown order the broker does not list. If it
   executes later, it shows as a position nobody pressed for, or reverses one that is
   open by then.

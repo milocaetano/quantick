@@ -1,12 +1,14 @@
 //! What is said of a symbol, and when the position counts as proven.
 
 use quantick_broker_plugin::ExecEvent;
+use quantick_engine::Side;
 use quantick_plugin_protocol::{OrderStatus, PluginToHostMsg, PositionReport};
+use quantick_trading::OrderIntent;
 use quantick_trading::broker::{Fact, SymbolReadout};
 
 use crate::rig::{
-    CHART, LOGIN, OTHER, OTHER_CHART, Rig, account, broker_link, config, dec, foreign, no_net,
-    position, position_on,
+    CHART, LOGIN, OTHER, OTHER_CHART, PRICE, Rig, account, broker_link, config, dec, foreign,
+    no_net, position, position_on, report,
 };
 
 fn open(rig: &Rig, chart: &str) -> Fact {
@@ -28,15 +30,34 @@ fn inferred(net: i64) -> PositionReport {
 }
 
 #[test]
-fn a_venue_that_sends_nothing_has_no_exit_and_no_fill_to_read() {
-    for chart in [CHART, OTHER_CHART, "PETR4"] {
+fn no_exit_waits_to_be_read_and_a_fill_elsewhere_is_not_known() {
+    for (chart, fill) in [
+        (CHART, Fact::No),
+        (OTHER_CHART, Fact::Unknown),
+        ("PETR4", Fact::No),
+    ] {
         let SymbolReadout {
             exit_unread,
             fill_to_fetch,
             ..
         } = Rig::open(config(), 2).core.readout(chart);
-        assert_eq!((exit_unread, fill_to_fetch), (Fact::No, Fact::No));
+        assert_eq!((exit_unread, fill_to_fetch), (Fact::No, fill), "{chart}");
     }
+}
+
+#[test]
+fn an_order_sent_from_here_is_open_until_it_ends() {
+    let mut rig = Rig::ready();
+    let (_, sent) = rig.submit(OrderIntent::limit(Side::Buy, dec(1), dec(PRICE)));
+    assert_eq!(open(&rig, CHART), Fact::Yes);
+    rig.core.set_symbol(OTHER_CHART);
+    assert_eq!(open(&rig, CHART), Fact::Yes, "also when left");
+    rig.core.set_symbol(CHART);
+    rig.next_snapshot(0);
+    rig.order(report(&sent, OrderStatus::Cancelled, 0));
+    assert_eq!(open(&rig, CHART), Fact::No);
+    rig.core.set_symbol(OTHER_CHART);
+    assert_eq!(open(&rig, CHART), Fact::Unknown, "left with nothing open");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "quantick-broker-plugin"
-description = "What an execution plugin says of its broker account, over the execution extension of the plugin protocol"
+description = "A TradingVenue that executes through an out-of-process plugin, over the execution extension of the plugin protocol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,7 +13,7 @@ quantick-trading = { path = "../trading" }
 rust_decimal = { workspace = true }
 
 [dev-dependencies]
-# `quantick_trading::fake::print_at`, a chart's print.
+# `quantick_trading::conduct`, the rules every broker venue keeps, and its prints.
 quantick-trading = { path = "../trading", features = ["fake"] }
 
 [lints]

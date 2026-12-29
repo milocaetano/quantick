@@ -217,17 +217,22 @@ fn another_login_after_a_reconnect_is_noticed() {
 }
 
 #[test]
-fn a_refused_line_that_may_have_named_another_account_closes_the_gate() {
-    for kind in [None, Some("exec_account")] {
+fn a_refused_line_that_may_have_changed_the_place_closes_the_gate() {
+    for (kind, sentence) in [
+        (None, LINK_DOWN),
+        (Some("exec_link"), LINK_DOWN),
+        (Some("exec_account"), NO_ACCOUNT),
+    ] {
         let mut rig = Rig::ready();
         let events = rig.hear(refused(kind));
         let told = |n: &VenueNotice| *n == VenueNotice::AccountRefused(NO_ACCOUNT);
-        assert_eq!(said(&events, told), 1, "{kind:?}");
+        let of_account = usize::from(kind != Some("exec_link"));
+        assert_eq!(said(&events, told), of_account, "{kind:?}");
         rig.after(1_000);
         rig.snapshot(0);
-        assert!(!rig.core.is_read(), "{kind:?}: whose position is it?");
-        assert_eq!(rig.core.entry_block(), Some(NO_STATE), "{kind:?}");
+        assert_eq!(rig.core.entry_block(), Some(sentence), "{kind:?}");
 
+        rig.say(broker_link(true));
         rig.say(account(LOGIN));
         rig.say(gate(EntryGate::Allowed));
         rig.after(1_000);
@@ -245,7 +250,7 @@ fn an_account_whose_server_breaks_the_rules_is_not_taken() {
         let told = |n: &VenueNotice| *n == VenueNotice::AccountRefused(NO_ACCOUNT);
         assert_eq!(said(&events, told), 1, "{server:?}");
         rig.next_snapshot(0);
-        assert_eq!(rig.core.entry_block(), Some(NO_STATE), "{server:?}");
+        assert_eq!(rig.core.entry_block(), Some(NO_ACCOUNT), "{server:?}");
         rig.say(account(LOGIN));
         rig.next_snapshot(0);
         assert_eq!(rig.core.entry_block(), None, "{server:?}: said again");

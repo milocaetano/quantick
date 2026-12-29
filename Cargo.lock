@@ -3703,8 +3703,11 @@ dependencies = [
 name = "quantick-plugin-conformance"
 version = "0.1.0"
 dependencies = [
+ "quantick-broker-plugin",
+ "quantick-engine",
  "quantick-plugin-protocol",
  "quantick-test-support",
+ "quantick-trading",
  "serde_json",
 ]
 
