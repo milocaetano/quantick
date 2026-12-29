@@ -310,14 +310,11 @@ impl BrokerSession {
         if let RoutePress::HoldToClear { fresh } = press {
             return self.hold_to_clear(host, fresh);
         }
-        if press == RoutePress::ProtectAgain {
-            if let Err(refusal) = self.protect_again(host, Actor::Trader) {
-                host.toast(refusal.sentence().to_owned());
-            }
-            return;
-        }
-        if matches!(press, RoutePress::OpenList | RoutePress::ToggleList) {
-            self.ask_venue(host);
+        // Only a press that opens the list asks for the link again.
+        match press {
+            RoutePress::ToggleList if self.desk.sheet_open => self.ensure_venue(host),
+            RoutePress::OpenList | RoutePress::ToggleList => self.ask_venue(host),
+            _ => {}
         }
         let (source, now_ms) = (self.source(host), host.now_ms());
         self.desk.press(host, source, press, now_ms);

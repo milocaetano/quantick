@@ -9,6 +9,7 @@ use super::{GatewayPort as _, QuantickApp, resolve_drawing_response};
 use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
+use quantick_paper::route::RoutePress;
 use quantick_session::close_queue::CloseAnswer;
 use quantick_session::window_act::WindowAct;
 use quantick_shell_runtime::frame_upkeep::{HandJournal, record_hand_event, settle_auto_rolls};
@@ -241,7 +242,13 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     if let Ok(effects) = begun.as_mut()
         && let Some(press) = effects.route.take()
     {
-        app.runtime.route(&app.config).press(press);
+        // The press for the stop has a named call; the rest are the session's.
+        if press == RoutePress::ProtectAgain {
+            let call = quantick_control_handlers::trade_position::protect_again();
+            hand_calls::run_all(app.as_window(), [call]);
+        } else {
+            app.runtime.route(&app.config).press(press);
+        }
     }
     if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
         hand_calls::run_all(app.as_window(), [quantick_control_wire::alerts::open()]);

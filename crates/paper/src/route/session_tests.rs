@@ -1199,8 +1199,10 @@ fn the_traders_press_asks_for_the_link_also_while_it_reads_up_and_says_why_not()
 fn the_press_for_the_stop_reaches_the_venue_and_an_agent_is_held_to_the_route() {
     let (mut session, wiring) = session(Some(TradeMode::Demo), None);
     let mut host = Host::new(LIVE);
-    session.press(&mut host, RoutePress::ProtectAgain);
-    assert_eq!(host.toasts.len(), 1, "no account holds a venue yet");
+    assert_eq!(
+        session.protect_again(&mut host, Actor::Trader),
+        Err(Refusal::NoAccount)
+    );
     session
         .request(
             &mut host,
@@ -1208,7 +1210,7 @@ fn the_press_for_the_stop_reaches_the_venue_and_an_agent_is_held_to_the_route() 
         )
         .expect("DEMO arms for the trader");
     let script = wiring.borrow().script.clone().expect("built");
-    session.press(&mut host, RoutePress::ProtectAgain);
+    assert_eq!(session.protect_again(&mut host, Actor::Trader), Ok(None));
     assert_eq!(script.borrow().protects, 1);
     assert_eq!(
         session.protect_again(&mut host, Actor::Agent),

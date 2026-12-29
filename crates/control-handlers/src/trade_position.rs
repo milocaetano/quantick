@@ -50,6 +50,15 @@ pub const PROTECT_AGAIN_EVENT_KIND: &str = "trade.position.protect_asked";
 pub const CLOSE_COMMAND: CommandId<ClosePositionInput> = CommandId::new(CLOSE_CAPABILITY_ID);
 pub const CANCEL_ALL_COMMAND: CommandId<CancelAllInput> = CommandId::new(CANCEL_ALL_CAPABILITY_ID);
 
+pub const PROTECT_AGAIN_COMMAND: CommandId<ProtectAgainInput> =
+    CommandId::new(PROTECT_AGAIN_CAPABILITY_ID);
+
+/// The Trading panel's Set stop again.
+#[must_use]
+pub fn protect_again() -> Invoke {
+    Invoke::new(PROTECT_AGAIN_COMMAND, &ProtectAgainInput {})
+}
+
 /// Shift+X.
 #[must_use]
 pub fn cancel_all() -> Invoke {

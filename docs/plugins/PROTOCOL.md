@@ -425,7 +425,8 @@ its `hello`, and again when the link changes.
   sent, the core says so and does not retry by itself.
 - It shows a `sent: false`, names the orders a `flatten_result` left, and says that an
   `"unknown"` one may still execute. A plugin that declared `flatten_cancels: "all"`
-  gets no entries, only exits: orders placed by hand would go with a flatten.
+  gets no entries, only exits. A flatten or the kill switch there still cancels
+  orders placed by hand.
 - When the session ends, a waiting exit is dropped, and the trader is told. Before it
   sends `shutdown`, the core waits for the answer to a flatten, 6 s at most, and 7 s at
   most for a waiting exit to go out and a close to be answered. After `shutdown` it sends

@@ -76,7 +76,8 @@ pub enum RoutePress {
     /// The kill switch's row has the button down on it; `fresh` when it went
     /// down there in this very frame. The session's own, never the desk's.
     HoldToClear { fresh: bool },
-    /// Set the wanted stop and target again. The session's own too.
+    /// Set the wanted stop and target again: the window sends its named call,
+    /// never this press to the session.
     ProtectAgain,
 }
 

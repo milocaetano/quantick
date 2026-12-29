@@ -15,9 +15,9 @@
 //! - **One exit at a time.** `machine/exit.rs` holds that rule. No gate of an entry
 //!   stops one, and nothing repeats one.
 //! - **Demo accounts only**, that net their positions.
-//! - An order this application did not send is counted and never touched here. A
-//!   flatten would cancel it where the plugin declares `flatten_cancels: "all"`, so
-//!   such a plugin gets exits only.
+//! - An order this application did not send is counted and never touched here. But a
+//!   flatten cancels it where the plugin declares `flatten_cancels: "all"`, so such
+//!   a plugin gets exits only, the flatten among them.
 //! - **One protective set at a time.** `machine/protect.rs` holds that rule: a stop is
 //!   the position's only once the broker holds it, and nothing sends one again but a hand.
 //!

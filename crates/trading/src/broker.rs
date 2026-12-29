@@ -519,8 +519,8 @@ pub trait BrokerConnector {
     /// only drops on its own, so the default does nothing.
     fn sever(&mut self) {}
 
-    /// The venue built earlier has lost its link and a route asks for it
-    /// again: restart whatever it needs running beside it, trading `symbol`,
+    /// The venue built earlier has lost its link, or [`Self::trouble`] says
+    /// something, and a route asks for it again: restart whatever it needs running beside it, trading `symbol`,
     /// if that has ended. The same venue then hears the new link's hello.
     /// The default has nothing to restart.
     fn revive(&mut self, _symbol: &str) {}
