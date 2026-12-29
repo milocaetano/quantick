@@ -10,7 +10,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use crate::link::{ExecEvent, ExecLink};
-use crate::machine::{NO_AMEND, NO_BRACKET, PluginCore, PluginVenueConfig};
+use crate::machine::{NO_AMEND, PluginCore, PluginVenueConfig};
 
 /// A venue that executes through a plugin. Every write returns at once with what
 /// was sent; the plugin's answers arrive from [`BrokerVenue::poll`] or
@@ -48,6 +48,30 @@ impl PluginVenue {
         self
     }
 
+    /// See [`PluginCore::with_stop_offset`].
+    #[must_use]
+    pub fn with_stop_offset(mut self, ticks: u32) -> Self {
+        self.core = self.core.with_stop_offset(ticks);
+        self
+    }
+
+    /// Set the stop and target that were wanted here again, with the same levels.
+    pub fn protect_again(&mut self) -> Vec<VenueEvent> {
+        self.write(PluginCore::protect_again)
+    }
+
+    /// What is wrong with the stop of the open position, if one was wanted.
+    #[must_use]
+    pub fn stop_trouble(&self) -> Option<&'static str> {
+        self.core.stop_trouble()
+    }
+
+    /// The same with the ids of the orders it is about.
+    #[must_use]
+    pub fn stop_trouble_in_full(&self) -> Option<String> {
+        self.core.stop_trouble_in_full()
+    }
+
     /// Ask the plugin for its state again.
     pub fn refresh(&mut self) {
         self.write(PluginCore::ask);
@@ -80,8 +104,8 @@ impl TradingVenue for PluginVenue {
         PluginCore::blocked(NO_AMEND)
     }
 
-    fn amend_bracket(&mut self, _target: BracketTarget, _bracket: Bracket) -> Vec<VenueEvent> {
-        PluginCore::blocked(NO_BRACKET)
+    fn amend_bracket(&mut self, target: BracketTarget, bracket: Bracket) -> Vec<VenueEvent> {
+        self.write(|core| core.amend_bracket(target, bracket))
     }
 
     fn cancel(&mut self, id: OrderId) -> Vec<VenueEvent> {
@@ -166,6 +190,7 @@ impl TradingVenue for PluginVenue {
             && !self.core.position_inferred()
             && self.working_orders().is_empty()
             && self.in_flight() == 0
+            && !self.core.holds_a_set()
     }
 }
 

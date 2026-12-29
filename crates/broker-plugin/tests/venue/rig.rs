@@ -8,7 +8,7 @@ use quantick_broker_plugin::{ExecEvent, ExecSymbols, MappedSymbol, PluginCore, P
 use quantick_plugin_protocol::{
     AccountName, EntryGate, FlattenCancels, HostToPluginMsg, MarginMode, OrderKind, OrderPlace,
     OrderReport, OrderRole, OrderSide, OrderStatus, PluginDataMode, PluginExecution,
-    PluginToHostMsg, PositionReport, RefusalReason, StopStyle, TradeMode,
+    PluginToHostMsg, PositionReport, ProtectPlace, RefusalReason, StopStyle, TradeMode,
 };
 use quantick_trading::fake::print_at;
 use quantick_trading::reconcile::MismatchKind;
@@ -23,6 +23,8 @@ pub const OTHER_CHART: &str = "WDOFUT";
 pub const OTHER: &str = "WDOF27";
 pub const PRICE: i64 = 168_000;
 pub const LOGIN: u64 = 100_200;
+/// How far a stop's limit is from its price, in steps.
+pub const OFFSET: u32 = 40;
 
 pub fn dec(value: i64) -> Decimal {
     Decimal::from(value)
@@ -185,11 +187,22 @@ pub fn report(sent: &OrderPlace, status: OrderStatus, filled: i64) -> OrderRepor
     }
 }
 
+/// The ids of a set, the stop's first.
+pub fn ids_of(set: &ProtectPlace) -> Vec<String> {
+    [&set.stop_id, &set.target_id]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect()
+}
+
 pub struct Rig {
     pub core: PluginCore,
     /// Everything sent, oldest first, each with its session.
     pub log: Vec<(u64, HostToPluginMsg)>,
     pub now_ms: i64,
+    /// What the next session declares.
+    pub execution: PluginExecution,
     session: u64,
 }
 
@@ -209,9 +222,10 @@ impl Rig {
 
     pub fn unconnected(config: PluginVenueConfig) -> Self {
         let mut rig = Self {
-            core: PluginCore::new(config, CHART),
+            core: PluginCore::new(config, CHART).with_stop_offset(OFFSET),
             log: Vec::new(),
             now_ms: 0,
+            execution: execution(),
             session: 0,
         };
         rig.after(1_000);
@@ -223,7 +237,7 @@ impl Rig {
         self.session += 1;
         self.hear(ExecEvent::Connected {
             session: self.session,
-            execution: execution(),
+            execution: self.execution.clone(),
         })
     }
 
@@ -271,6 +285,9 @@ impl Rig {
         for order in self.placed() {
             assert!(ids.insert(order.id.clone()), "{} left twice", order.id);
         }
+        for id in self.sets().into_iter().flat_map(|set| ids_of(&set)) {
+            assert!(ids.insert(id.clone()), "{id} left twice");
+        }
         let mut requests = BTreeSet::new();
         for (request, ..) in self.flattens() {
             assert!(requests.insert(request), "flatten {request} left twice");
@@ -284,6 +301,24 @@ impl Rig {
             _ => None,
         };
         self.log.iter().filter_map(order).collect()
+    }
+
+    /// Every protective set that ever left.
+    pub fn sets(&self) -> Vec<ProtectPlace> {
+        let set = |(_, message): &(u64, HostToPluginMsg)| match message {
+            HostToPluginMsg::ProtectPlace(set) => Some(set.clone()),
+            _ => None,
+        };
+        self.log.iter().filter_map(set).collect()
+    }
+
+    /// The request and the order of every cancel that ever left.
+    pub fn cancels(&self) -> Vec<(u64, String)> {
+        let cancel = |(_, message): &(u64, HostToPluginMsg)| match message {
+            HostToPluginMsg::OrderCancel { request, id, .. } => Some((*request, id.clone())),
+            _ => None,
+        };
+        self.log.iter().filter_map(cancel).collect()
     }
 
     /// Every flatten that ever left: its number, account and symbol.

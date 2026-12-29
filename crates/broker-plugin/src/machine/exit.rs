@@ -114,6 +114,11 @@ pub(super) struct SentExit {
 }
 
 impl SentExit {
+    /// Whether it was answered and none of its orders can trade any more.
+    pub(super) fn is_over(&self) -> bool {
+        self.over_at.is_some()
+    }
+
     pub(super) fn is_flatten(&self, row: OrderId) -> bool {
         self.id == row && self.request.is_some()
     }
@@ -264,6 +269,7 @@ impl PluginCore {
         } else {
             Side::Sell
         };
+        self.owe_no_set(&symbol);
         let request = self.take_request(sent_ms);
         let row = self.track(
             format!("{FLATTEN_ROW}{request}"),
@@ -290,6 +296,7 @@ impl PluginCore {
         let order = self.place(intent, wire::OrderRole::Close);
         let order = order.map_err(|_| CLOSE_NOT_SENT)?;
         self.follow_exit(order.id, sent_ms, None);
+        self.cancel_triggered();
         Ok(())
     }
 
@@ -327,7 +334,7 @@ impl PluginCore {
     }
 
     /// Whether the position was read since the link was last lost.
-    fn is_position_read(&self) -> bool {
+    pub(super) fn is_position_read(&self) -> bool {
         self.baselined && !self.unknown && self.link == LinkState::Up
     }
 
@@ -387,6 +394,11 @@ impl PluginCore {
     /// Whether a flatten here is neither finished nor in doubt yet.
     pub(super) fn flatten_runs(&self) -> bool {
         (self.exits_here()).any(|exit| exit.request.is_some() && self.is_on_its_way(exit))
+    }
+
+    /// Whether a flatten here is not finished: it cancels the set itself.
+    pub(super) fn a_flatten_is_open(&self) -> bool {
+        self.exits_here().any(|exit| exit.request.is_some())
     }
 
     fn is_on_its_way(&self, exit: &SentExit) -> bool {

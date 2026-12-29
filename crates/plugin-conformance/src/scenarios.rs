@@ -33,6 +33,8 @@ pub trait Broker {
     fn requests_received(&mut self) -> Vec<BrokerRequest>;
     /// Trade `quantity` of the order the core calls `id`.
     fn fill(&mut self, id: &str, quantity: Decimal, price: Decimal);
+    /// Trade through the price of the stop `id`, and fill nothing of what it becomes.
+    fn trigger(&mut self, id: &str);
     /// Turn a [`Hold`] on or off; off does what waited, but a resting close stays.
     fn hold(&mut self, what: Hold, held: bool);
     /// Bring about whatever makes this plugin report `entries: "blocked"`.
@@ -164,6 +166,9 @@ scenarios! {
     account_change_stops_a_flatten Core "rules 14 and 15: after another login or trade_mode a flatten sends nothing more, and names what it cancelled and what is open, unless its venue does it all",
     amend_keeps_omitted_prices Raw "an amend changes the prices it carries, and carries at least one",
     linked_exits_match_the_declaration Raw "a pair is linked, or refused without linked_exits",
+    amend_moves_a_protective_stop Raw "rule 4: the stop of a set moves alone, keeps its size, and stays linked to its target",
+    part_of_a_pair_keeps_the_other_order Raw "a part of one order of a pair that fills cancels nothing: the other stays, for the rest of the position or more, until the first is filled",
+    triggered_stop_is_said Raw "a stop that became a limit order and rests is reported triggered, in a snapshot too",
     lost_link_is_said Raw "rules 1 and 7: without a link, unknown is said and nothing is guessed, and a link that returns sends nothing again",
     refused_line_is_answered Raw "a line that cannot be read is answered when it names an id or a request, and the session goes on",
 }

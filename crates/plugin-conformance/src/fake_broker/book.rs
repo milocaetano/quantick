@@ -302,26 +302,36 @@ impl Book {
                 OrderStatus::PartiallyFilled
             },
         );
+        let left = self.orders[index].quantity - self.orders[index].filled;
         self.say_position(&symbol);
-        if let (true, Some(id)) = (done, id) {
-            self.cancel_linked(&id);
+        let Some(id) = id else { return };
+        for other in self.linked(&id) {
+            if done {
+                self.set_status(other, OrderStatus::Cancelled);
+            } else {
+                self.orders[other].quantity = left;
+                self.report(other);
+            }
         }
     }
 
-    fn cancel_linked(&mut self, filled: &str) {
+    /// The price of the stop `id` traded: what it becomes rests until [`Book::fill`].
+    pub fn trigger(&mut self, id: &str) {
+        if let Some(index) = self.live(id) {
+            self.orders[index].triggered = Some(true);
+            self.report(index);
+        }
+    }
+
+    /// The live orders linked to `filled`.
+    fn linked(&self, filled: &str) -> Vec<usize> {
         let others: Vec<String> = self
             .links
             .iter()
             .filter(|pair| pair.iter().any(|id| id == filled))
             .flat_map(|pair| pair.iter().filter(|id| *id != filled).cloned())
             .collect();
-        for index in others
-            .iter()
-            .filter_map(|id| self.live(id))
-            .collect::<Vec<_>>()
-        {
-            self.set_status(index, OrderStatus::Cancelled);
-        }
+        others.iter().filter_map(|id| self.live(id)).collect()
     }
 
     fn set_status(&mut self, index: usize, status: OrderStatus) {

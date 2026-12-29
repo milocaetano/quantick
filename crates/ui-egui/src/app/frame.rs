@@ -487,7 +487,7 @@ impl QuantickApp {
             });
         scratch.canvas = answers;
         if let Some((question, yes)) = answered {
-            super::chrome::discipline_window::answer(self, &question, yes);
+            quantick_shell_runtime::lock_window::answer(self.as_window(), &question, yes);
         }
     }
 

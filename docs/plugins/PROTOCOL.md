@@ -128,7 +128,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 | `book_delta` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Incremental L2 book update (`quantity == 0` removes a level). |
 | `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool` | Response slice to `fetch_ohlcv`. |
 | `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool` | Response to `load_older`, in timestamp order. The host drops trades at or after `before_ms` and refuses a page out of order. |
-| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
+| `quote_reference` | `symbol: String`, `timestamp_ms?: i64`, `prev_close?: Decimal`, `open?: Decimal`, `high?: Decimal`, `low?: Decimal`, `last?: Decimal`, `tick_size?: Decimal`, `data_mode?: PluginDataMode` | Venue session reference prices (previous close, OHLC, last), optional tick size, and timeliness mode. A plugin that declared `stops: "limit"` has to say the tick size of the watched symbol: without it the core cannot work out a `stop_limit` and sends no stop. Until the first live print, a `last` that differs from the newest print and is stated 5 s or more after it hides that print's price on the tab. |
 | `deal_counter` | `symbol: String`, `timestamp_ms: i64`, `deals: u64` | Venue-reported running session deal counter. |
 | `symbols_list` | `request_id: u64`, `symbols: PluginSymbolInfoWire[]` | Response to `list_symbols`. |
 
@@ -196,7 +196,7 @@ its `hello`, and again when the link changes.
 | --- | --- | --- |
 | `exec_watch` | `symbol: String` | Execution symbol to report on. |
 | `order_place` | `account: AccountName`, `id: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role: OrderRole`, `quantity: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Create one order. `role` is `"entry"` or `"close"` only. `kind` decides the prices, and no other is sent: `"market"` none; `"limit"` `price`; `"stop"` `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`. |
-| `protect_place` | `account: AccountName`, `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | The protective set of `symbol`; at most one exists at a time. `stop_id` comes with `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`; `target_id` comes with `target_price`. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A plugin with `linked_exits: false` refuses the two-id form. |
+| `protect_place` | `account: AccountName`, `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | The protective set of `symbol`; at most one exists at a time. `stop_id` comes with `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`; `target_id` comes with `target_price`. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A part that fills cancels nothing: the other order stays, or is reported with a smaller `quantity`. A plugin with `linked_exits: false` refuses the two-id form. |
 | `order_amend` | `account: AccountName`, `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change the prices of a working order, never its quantity. An omitted price stays as it is, and at least one is present: a plugin answers an amend without a price with `ok: false`. `stop_limit` is refused at a plugin that declared `stops: "market"`. A new size is a cancel, its confirmation, then a new order. |
 | `order_cancel` | `account: AccountName`, `request: u64`, `id: String` | Cancel an order. |
 | `flatten` | `account: AccountName`, `request: u64`, `symbol: String` | Close the account's whole net position on `symbol`, by rules 11, 12 and 14. |
@@ -209,7 +209,7 @@ its `hello`, and again when the link changes.
 | `exec_account` | `login: u64`, `server: String`, `company: String`, `trade_mode: TradeMode`, `margin_mode: MarginMode`, `balance?: Decimal`, `currency: String` | The broker account. `server` is not blank and has no white space around it; the core refuses an `exec_account` that breaks this. Sent after `hello`, and again when `login`, `server` or `trade_mode` changes, by rule 15. |
 | `exec_link` | `up: bool`, `sentence?: String` | The plugin's link to the broker. |
 | `exec_status` | `entries: "allowed" \| "blocked"`, `sentence?: String` | Whether the plugin takes new entries. |
-| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `reason?: RefusalReason`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id`. The closing orders of a flatten are reported `own: false`, `role: "close"`, with the `id` of rule 12; no other foreign order has that role. |
+| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `reason?: RefusalReason`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. `triggered: true` says that a stop became a limit order and rests: a plugin with `stops: "limit"` reports it as soon as it sees that. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id`. The closing orders of a flatten are reported `own: false`, `role: "close"`, with the `id` of rule 12; no other foreign order has that role. |
 | `position_report` | `symbol: String`, `net?: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`, negative when short. It includes every fill reported before it. A plugin that cannot assure that, or has no link to the broker, says `inferred: true`. Without `net` (absent or null) the position is unknown, never zero; that needs `inferred: true` and no `avg_price`. |
 | `request_result` | `request: u64`, `ok: bool`, `reason?: RefusalReason`, `text?: String` | Result of the `order_amend` or `order_cancel` that carried `request`. |
 | `flatten_result` | `request: u64`, `sent: bool`, `orders: order_report[]`, `reason?: RefusalReason`, `text?: String` | Answer to `flatten`, by rules 12 and 14. |
@@ -401,7 +401,20 @@ its `hello`, and again when the link changes.
   core cancels the set and, once that is final, sends one for what is open; at a
   flat position it sends none. For a set of two orders, which the venue may still be
   correcting, it acts when this still holds 2 s after the last report of that set.
-  At an `inferred` 0 the stop is kept, and the notice stays while it is live.
+  At an `inferred` 0 the stop is kept, and the notice stays while it is live. So it is
+  at a 0 that no fill explains, after a lost link for one.
+- A new size takes the stop away for a round trip. So the earlier set stays until an
+  entry that adds to the position is final, unless it is larger than what is open. A
+  close goes first: the set is cancelled once that is final and the position was read,
+  and the new one follows at once. The target is cancelled before the stop; one whose
+  cancel is refused or unanswered does not hold back that of a stop larger than the
+  position.
+- When the chart leaves a contract where a set rests beside an order that may close
+  the position, the trader reads that the set can open one afterwards.
+- A stop that triggered and rests is cancelled together with the close that leaves
+  beside it. A position that turned loses the old set and inherits none of its levels.
+  While an order on the wrong side still rests, the trader reads that it can add to the
+  position, and no entry goes out.
 - It sends no protective set while an exit waits, or while a sent one is unanswered
   or has an order that is not final, unless the trader acknowledged it. An
   acknowledgement given while a flatten is not answered, for 6 s at most, is not taken:
@@ -439,7 +452,12 @@ its `hello`, and again when the link changes.
   close, and a flatten closes only what the plugin infers. That position can be
   closed only at the broker's own terminal, and the trader is told so.
 - A core that ends within the 2 s of a flatten's cancels, or before it sends the set
-  that replaces one, may leave the position without its stop.
+  that replaces one, may leave the position without its stop. So may one that ends
+  between the fill of an entry and its set: the levels are lost with it, and the next
+  start shows a position without a stop, for that is all it knows.
+- A stop whose cancel the venue refuses or never answers may rest with nothing open and
+  open a position. The core asks once, names the order, says so, and sends no entry
+  meanwhile.
 - A position may include a fill that is reported later. When the core has taken a
   position as the plugin said it, it shows a later fill of an order it knew then and
   books nothing for it. The result is counted once, from the change of the position,
