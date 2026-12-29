@@ -6,8 +6,8 @@
 //! [`PluginCore::take_outbox`]. The same calls give the same answers.
 //!
 //! `orders` holds the rule for one order, `position` what is known of the net
-//! position, `exit` the rule for closing it, `hand` its presses by hand, `halt` the
-//! kill switch, `readout` what is known of any symbol. This file holds the session,
+//! position, `exit` the rule for closing it, `hand` its presses by hand, `protect` its
+//! stop and target, `halt` the kill switch, `readout` what is known of any symbol. This file holds the session,
 //! the gates of an entry and the reads.
 
 mod exit;
@@ -15,6 +15,7 @@ mod halt;
 mod hand;
 mod orders;
 mod position;
+mod protect;
 mod readout;
 
 pub use exit::{
@@ -24,6 +25,10 @@ pub use exit::{
 };
 pub use halt::{HALT_MAPPED_ONLY, HALT_UNREAD};
 pub use position::RESULT_UNREAD;
+pub use protect::{
+    NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, OFF_TICK, SET_WAITS, STOP_AWAY,
+    STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_TURNED,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,6 +49,7 @@ use exit::{SentExit, Unsent, Waiting};
 use halt::Halt;
 use orders::{Tracked, engine_side, tag_of, was_not_sent};
 use position::Unbooked;
+use protect::Protection;
 
 pub const LINK_DOWN: &str = "the execution plugin cannot reach the broker - nothing was sent";
 pub const NO_STATE: &str =
@@ -61,8 +67,7 @@ pub const ENTRIES_BLOCKED: &str = "the plugin takes no new entries now";
 pub const POSITION_UNKNOWN: &str = "the plugin does not know the open position, so new orders are refused - check it at the broker's own terminal";
 pub const PRICE_UNCHECKED: &str = "the chart's price and the contract's price cannot be compared, one is missing or old - entries wait for it";
 pub const PRICE_GAP: &str = "the chart's price and the contract's price are too far apart - check the symbol map before trading";
-pub const NO_BRACKET: &str =
-    "this venue does not carry a stop or target yet - place the order without one";
+pub const NO_BRACKET: &str = "a resting order cannot carry a stop or target here yet - place it without one, or enter at the market";
 pub const NO_STOP_ENTRY: &str = "this venue does not carry a stop entry yet - use a limit order";
 pub const NO_CONDITION: &str =
     "the broker cannot hold a cancel-at price or a fill-only-when-flat order - place it without";
@@ -169,6 +174,7 @@ pub struct PluginCore {
     /// Cancels without an answer, by request number.
     cancels: BTreeMap<u64, (OrderId, i64)>,
     halt: Halt,
+    protection: Protection,
     /// Every exit sent, on any symbol and account.
     exits: Vec<SentExit>,
     /// The one pressed since, for the symbol and account shown.
@@ -243,6 +249,7 @@ impl PluginCore {
             entries: Vec::new(),
             cancels: BTreeMap::new(),
             halt: Halt::default(),
+            protection: Protection::default(),
             exits: Vec::new(),
             waiting: None,
             unsent: Vec::new(),
@@ -329,6 +336,9 @@ impl PluginCore {
         if self.flatten_runs() {
             return Some(FLATTEN_RUNS);
         }
+        if let Some(sentence) = self.stop_trouble() {
+            return Some(sentence);
+        }
         self.price_block(now_ms)
     }
 
@@ -371,6 +381,9 @@ impl PluginCore {
             return Vec::new();
         }
         let mut events = self.reset();
+        if self.leaves_no_stop() {
+            events.extend(Self::blocked(STOP_AWAY));
+        }
         self.drop_waiting(&mut events);
         self.note_flat();
         self.chart = chart.to_owned();
@@ -390,6 +403,7 @@ impl PluginCore {
         self.forget_position(events);
         self.foreign = 0;
         self.quote = None;
+        self.protection.trouble = None;
         self.drop_reads();
         // Another list of doubts is shown now.
         self.revision = self.revision.saturating_add(1);
@@ -492,6 +506,7 @@ impl PluginCore {
         self.doubt_unanswered(Some(now_ms), &mut events);
         self.drop_cancels(Some(now_ms), &mut events);
         self.run_exits(&mut events);
+        self.run_protection(&mut events);
         self.ask_if_unsettled();
         self.note_link(&mut events);
         self.refresh_views();
@@ -544,6 +559,7 @@ impl PluginCore {
             }
         }
         self.run_exits(&mut events);
+        self.run_protection(&mut events);
         self.ask_if_unsettled();
         self.note_link(&mut events);
         self.refresh_views();
@@ -662,7 +678,15 @@ impl PluginCore {
                 };
                 self.on_account(name, facts, events);
             }
-            PluginToHostMsg::QuoteReference { symbol, last, .. } => {
+            PluginToHostMsg::QuoteReference {
+                symbol,
+                last,
+                tick_size,
+                ..
+            } => {
+                if let Some(tick) = tick_size.filter(|tick| *tick > Decimal::ZERO) {
+                    self.protection.ticks.insert(symbol.clone(), tick);
+                }
                 if Some(symbol.as_str()) == self.symbol()
                     && let (Some(last), Some(now_ms)) = (last, self.clock)
                 {
@@ -761,6 +785,7 @@ impl PluginCore {
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
             self.leave_place(events);
             self.open_on.clear();
+            self.protection.wants.clear();
             self.ended_unseen.clear();
             self.halt.checked.clear();
             self.filled_away.clear();

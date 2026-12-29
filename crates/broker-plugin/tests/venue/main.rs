@@ -9,6 +9,8 @@ mod gates;
 mod halt;
 mod orders;
 mod position;
+mod protect;
+mod protect_at_random;
 mod readout;
 mod rig;
 mod session;

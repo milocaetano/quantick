@@ -127,16 +127,20 @@ pub(super) struct Tracked {
     paid: Option<Decimal>,
     venue_ref: Option<u64>,
     /// A cancel was sent from here.
-    cancelled: bool,
+    pub(super) cancelled: bool,
     /// The position was taken as the plugin said it since this was known, so it may
     /// include a fill that is reported later.
     pub(super) maybe_counted: bool,
+    /// Its bracket was taken as what is wanted of the position.
+    pub(super) armed: bool,
+    /// A protective stop that became an order at the venue.
+    pub(super) triggered: bool,
     /// A snapshot asked for above this number was asked for after it was sent.
     asked_before: u64,
 }
 
 impl Tracked {
-    fn left(&self) -> Order {
+    pub(super) fn left(&self) -> Order {
         let left = self.order.quantity.saturating_sub(self.filled);
         Order {
             quantity: left.max(Decimal::ZERO),
@@ -166,13 +170,41 @@ impl Tracked {
     fn request(&self) -> VenueRequest {
         match self.role {
             wire::OrderRole::Close => VenueRequest::Close,
-            _ => VenueRequest::Submit,
+            wire::OrderRole::Stop | wire::OrderRole::Target => VenueRequest::Stops,
+            wire::OrderRole::Entry => VenueRequest::Submit,
         }
     }
 
     /// Whether it trades or ends by itself: a market order, or a close.
     fn is_at_market(&self) -> bool {
         self.order.kind == EntryKind::Market || self.role == wire::OrderRole::Close
+    }
+
+    /// Whether it is an order of a protective set.
+    pub(super) fn is_protective(&self) -> bool {
+        self.is_stop() || self.role == wire::OrderRole::Target
+    }
+
+    /// Whether it is the stop of a protective set.
+    pub(super) fn is_stop(&self) -> bool {
+        self.role == wire::OrderRole::Stop
+    }
+
+    /// Whether it is an entry at the market, or a resting one that began to fill.
+    pub(super) fn is_filling_entry(&self) -> bool {
+        self.role == wire::OrderRole::Entry && (self.is_at_market() || !self.filled.is_zero())
+    }
+
+    pub(super) fn id(&self) -> OrderId {
+        self.order.id
+    }
+
+    pub(super) fn price(&self) -> Option<Decimal> {
+        self.order.price
+    }
+
+    pub(super) fn bracket(&self) -> Bracket {
+        self.order.bracket
     }
 
     pub(super) fn place(&self) -> Place {
@@ -212,7 +244,9 @@ impl Tracked {
     pub(super) fn fill_role(&self) -> (FillRole, ExitReason) {
         match self.role {
             wire::OrderRole::Close => (FillRole::Close, ExitReason::Manual),
-            _ => (FillRole::Entry(self.order.id), ExitReason::Reversal),
+            wire::OrderRole::Stop => (FillRole::StopLoss, ExitReason::StopLoss),
+            wire::OrderRole::Target => (FillRole::TakeProfit, ExitReason::TakeProfit),
+            wire::OrderRole::Entry => (FillRole::Entry(self.order.id), ExitReason::Reversal),
         }
     }
 }
@@ -226,6 +260,9 @@ impl PluginCore {
         }
         if let Some(sentence) = self.entry_block().or_else(|| not_carried(&intent)) {
             return Self::blocked(sentence);
+        }
+        if let Some(reason) = self.bracket_block(intent.side, &intent.bracket) {
+            return vec![VenueEvent::Rejected(reason)];
         }
         let half = self.closing_half(&intent);
         if let Some(half) = half
@@ -307,11 +344,15 @@ impl PluginCore {
             kind: intent.kind,
             price: intent.price,
             quantity: intent.quantity,
-            bracket: Bracket::none(),
+            bracket: intent.bracket,
             cancel_at: None,
             flat_only: false,
             placed_ms: self.mark_timestamp_ms().unwrap_or_default(),
-            role: OrderRole::Entry,
+            role: match role {
+                wire::OrderRole::Stop => OrderRole::StopLoss,
+                wire::OrderRole::Target => OrderRole::TakeProfit,
+                wire::OrderRole::Entry | wire::OrderRole::Close => OrderRole::Entry,
+            },
             oco: None,
             reduce_only: false,
             origin: None,
@@ -332,6 +373,8 @@ impl PluginCore {
             venue_ref: None,
             cancelled: false,
             maybe_counted: false,
+            armed: false,
+            triggered: false,
             asked_before: self.last_request,
         };
         self.orders.insert(id, one);
@@ -454,8 +497,16 @@ impl PluginCore {
         let line = (one.venue_ref, one.order.price);
         let said_ref = (report.venue_ref.as_deref()).and_then(|said| said.parse().ok());
         one.venue_ref = one.venue_ref.or(said_ref);
-        if one.order.kind == EntryKind::Limit && report.price.is_some() {
-            one.order.price = report.price;
+        let said_price = match one.order.kind {
+            EntryKind::Market => None,
+            EntryKind::Limit => report.price,
+            EntryKind::Stop => report.stop_price,
+        };
+        one.order.price = said_price.or(one.order.price);
+        if one.is_protective() {
+            // The venue may shrink one order of a pair as the other fills.
+            one.order.quantity = report.quantity;
+            one.triggered = report.triggered == Some(true);
         }
         if one.stage == Stage::InDoubt && line != (one.venue_ref, one.order.price) {
             self.revision = self.revision.saturating_add(1);
@@ -477,6 +528,12 @@ impl PluginCore {
         if !fresh.is_zero() {
             self.fill(&one, fresh, price, events);
         }
+        if !said.is_zero() {
+            self.arm(id);
+        }
+        if one.is_protective() {
+            self.hear_set(&one.symbol);
+        }
         if next == Stage::Ended && was != Stage::Ended {
             self.say_cut_short(id, report);
             match report.status {
@@ -484,7 +541,11 @@ impl PluginCore {
                     events.push(refused(report, &one));
                 }
                 OrderStatus::Cancelled | OrderStatus::Expired => {
-                    let reason = if one.cancelled {
+                    let reason = if one.is_protective() && self.book.position().is_none() {
+                        CancelReason::PositionClosed
+                    } else if one.is_protective() && one.cancelled {
+                        CancelReason::BracketReplaced
+                    } else if one.cancelled {
                         CancelReason::User
                     } else {
                         CancelReason::Venue
@@ -616,11 +677,19 @@ impl PluginCore {
         let Some((id, _)) = self.cancels.remove(&request) else {
             return;
         };
-        if let Some(refused) = refused {
-            if let Some(one) = self.orders.get_mut(&id) {
-                one.cancelled = false;
-            }
-            events.push(refused);
+        let (Some(refused), Some(one)) = (refused, self.orders.get_mut(&id)) else {
+            return;
+        };
+        // The venue may have ended the other order of a pair by itself.
+        if one.is_protective() && one.stage == Stage::Ended {
+            return;
+        }
+        // Nothing asks twice for the end of a set.
+        one.cancelled = one.is_protective();
+        events.push(refused);
+        if one.is_protective() {
+            let one = one.clone();
+            self.say_cancel_refused(&one, events);
         }
     }
 
@@ -759,9 +828,10 @@ impl PluginCore {
     }
 
     /// Rebuild what the port lends out: resting orders and market entries, with
-    /// what is left of each. A close is in neither: it cannot be cancelled here.
+    /// what is left of each. A close is in neither: it cannot be cancelled here. Nor is
+    /// a protective order: the position has its price.
     pub(super) fn refresh_views(&mut self) {
-        let rests = |one: &&Tracked| !one.is_at_market();
+        let rests = |one: &&Tracked| !one.is_at_market() && !one.is_protective();
         let enters = |one: &&Tracked| {
             one.order.kind == EntryKind::Market && one.role == wire::OrderRole::Entry
         };
@@ -864,7 +934,7 @@ fn refused(report: &OrderReport, one: &Tracked) -> VenueEvent {
 
 /// What the venue does not carry yet, if `intent` asks for it.
 fn not_carried(intent: &OrderIntent) -> Option<&'static str> {
-    if !intent.bracket.is_empty() {
+    if !intent.bracket.is_empty() && intent.kind != EntryKind::Market {
         Some(NO_BRACKET)
     } else if intent.cancel_at.is_some() || intent.flat_only {
         Some(NO_CONDITION)
@@ -875,7 +945,7 @@ fn not_carried(intent: &OrderIntent) -> Option<&'static str> {
     }
 }
 
-fn wire_side(side: Side) -> wire::OrderSide {
+pub(super) fn wire_side(side: Side) -> wire::OrderSide {
     match side {
         Side::Buy => wire::OrderSide::Buy,
         Side::Sell => wire::OrderSide::Sell,
