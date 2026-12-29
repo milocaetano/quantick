@@ -796,6 +796,26 @@ fn a_time_zone_brings_an_agents_value_no_nearer() {
     }
 }
 
+/// The later of the two days is kept: the one the agent's last change ends on,
+/// and the one a time zone told since then does.
+#[test]
+fn a_restart_keeps_the_latest_end_of_the_day() {
+    let hour = 3_600_000;
+    let (mut desk, _live) = four_in_force();
+    (desk.locks.set_inputs("A", &most(3, None), true)).expect("listed");
+    for zone in [-3, 9] {
+        desk.zone = TzOffset::new(zone * 60);
+        desk.tick(1);
+    }
+    desk.restart();
+    (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+    // An hour past the midnight of the first zone, two before the second's.
+    desk.tick(13 * hour);
+    assert!(desk.locks.counting().waits("A"));
+    desk.tick(2 * DAY);
+    assert!(!desk.locks.counting().waits("A"));
+}
+
 /// A traded day keeps the text that counts. A value set in the edited one counts
 /// today where it is tighter, and nothing the agent loosened slips through a
 /// quiet day's edit that gives the input its first key.

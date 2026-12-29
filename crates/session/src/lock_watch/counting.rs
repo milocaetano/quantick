@@ -325,8 +325,11 @@ impl CountingLocks {
         (zone_moved || !same(&locks, wanted)).then(|| CountsToday {
             date: day.date.unwrap_or_else(|| lists.live.date().to_owned()),
             by_agent: edit.script().map_or(lists.by_agent, |_| edit.by_agent),
+            // Without it an older build can still read the list.
+            agent_until: (zone_moved || !agent.is_empty())
+                .then(|| later(agent.until, lists.day_end.clone()))
+                .flatten(),
             agent_locks: agent.locks.into_iter().collect(),
-            agent_until: agent.until.or_else(|| lists.day_end.clone()),
             agent: (agent.inputs.into_iter())
                 .flat_map(|(script, inputs)| {
                     inputs.into_iter().map(move |(asset, name)| AgentInput {
@@ -532,9 +535,7 @@ impl Lists {
             agent.until = None;
         } else if edit.by_agent {
             // The later of two: the time zone may have changed in between.
-            agent.until = (agent.until.into_iter())
-                .chain(self.day_end.clone())
-                .max_by_key(|end| end.ms);
+            agent.until = later(agent.until, self.day_end.clone());
         }
         agent
     }
@@ -551,6 +552,10 @@ impl Lists {
             (self.live).after(&self.wanted, &quiet, &self.agent, None)
         }
     }
+}
+
+fn later(one: Option<DayEnd>, other: Option<DayEnd>) -> Option<DayEnd> {
+    one.into_iter().chain(other).max_by_key(|end| end.ms)
 }
 
 /// Whether two lists count the same locks, in whatever order.
