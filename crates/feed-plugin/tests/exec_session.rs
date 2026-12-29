@@ -15,6 +15,7 @@ use quantick_feed_plugin::{
     ExecEvent, ExecSession, HostToPluginMsg, LaunchOptions, MAX_LINE_BYTES, PluginManifest,
     PluginToHostMsg, SendRefused, exec_session,
 };
+use quantick_sources::plugin::{AccountName, TradeMode};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncReadExt as _;
@@ -284,8 +285,17 @@ async fn next_result(session: &mut ExecSession) -> u64 {
     }
 }
 
+fn account() -> AccountName {
+    AccountName {
+        login: 100_200,
+        server: "example-server".to_owned(),
+        trade_mode: TradeMode::Demo,
+    }
+}
+
 fn cancel(request: u64) -> HostToPluginMsg {
     HostToPluginMsg::OrderCancel {
+        account: account(),
         request,
         id: format!("t-{request}"),
     }
@@ -323,6 +333,7 @@ async fn a_flatten_queued_just_before_the_drop_reaches_the_plugin() {
     let number = connected(&mut session).await;
     session.send(number, cancel(1)).unwrap();
     let flatten = HostToPluginMsg::Flatten {
+        account: account(),
         request: 2,
         symbol: "X".to_owned(),
     };
