@@ -24,6 +24,7 @@ use quantick_stores::config::AppConfig;
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::workspaces::WorkspaceBookStore;
+use quantick_ui_model::discipline::LockWindow;
 use quantick_ui_model::indicator_manager::IndicatorManager;
 use quantick_ui_model::lock_inputs_form::LockInputsForm;
 use quantick_ui_model::tab_layout::LayoutRead;
@@ -34,7 +35,6 @@ use quantick_workspace::lifetime::{
 };
 
 use crate::latest_read::{LatestRead, Read};
-use crate::lock_window::LockWindow;
 use crate::metrics::{instant_now, wall_clock_ms};
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_store::WorkspaceStore;

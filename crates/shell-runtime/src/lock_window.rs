@@ -20,22 +20,16 @@ use quantick_paper::plugin_api::notices::Reply;
 use quantick_paper::route::Actor;
 use quantick_paper::trading_lock::LockHandle;
 use quantick_session::tab_shell::TabShell;
-use quantick_ui_model::discipline::{Change, NOT_RESTORED, RESTORE_UNREAD, RulesForm};
+use quantick_ui_model::discipline::{Change, LockWindow, NOT_RESTORED, RESTORE_UNREAD, RulesForm};
 use quantick_ui_model::error::ModelError;
 
 use crate::hand_calls::{Hand, toast_refusal};
 use crate::workspace_owners::{HandChrome, WorkspaceOwners};
 
-/// What the window and the banner keep between frames.
-#[derive(Default)]
-pub struct LockWindow {
-    /// The draft, while the window is up.
-    pub form: Option<RulesForm>,
-    /// Why the last Restore was refused.
-    pub restore_refused: Option<String>,
-}
+/// The window's family: a call is lent its state and the lock.
+pub struct RulesDesks;
 
-impl Family for LockWindow {
+impl Family for RulesDesks {
     type Lent<'a> = RulesDesk<'a>;
 }
 
@@ -59,11 +53,11 @@ impl<'a, S: TabShell + 'static, C: HandChrome> From<WorkspaceOwners<'a, S, C>> f
 }
 
 /// The host the window's acts run against.
-pub trait LockHand: Hand + Lend<Notify> + Lend<LockWindow> {}
-impl<H: Hand + Lend<Notify> + Lend<LockWindow> + ?Sized> LockHand for H {}
+pub trait LockHand: Hand + Lend<Notify> + Lend<RulesDesks> {}
+impl<H: Hand + Lend<Notify> + Lend<RulesDesks> + ?Sized> LockHand for H {}
 
 fn desk<H: LockHand + ?Sized>(host: &mut H) -> RulesDesk<'_> {
-    Lend::<LockWindow>::lend(host)
+    Lend::<RulesDesks>::lend(host)
 }
 
 /// Open the window on the next session's rules.

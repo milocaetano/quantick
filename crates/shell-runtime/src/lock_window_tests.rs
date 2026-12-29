@@ -71,7 +71,7 @@ impl Hand for Window {
     }
 }
 
-impl Lend<LockWindow> for Window {
+impl Lend<RulesDesks> for Window {
     fn lend(&mut self) -> RulesDesk<'_> {
         RulesDesk {
             window: &mut self.window,
