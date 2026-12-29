@@ -28,6 +28,7 @@ use quantick_trading::{
 use super::PaperAccount;
 use super::other_account::NOT_AFTER_A_RESTART;
 use crate::route::{AccountKey, Route};
+pub(super) use crate::trading_lock::LONGEST_STEP_MS;
 use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
 
 /// What the lock's notice adds on a broker route.
@@ -43,10 +44,6 @@ const NOT_RESENT: &str =
 /// How long the lock's close may stay without a result before the trader is
 /// told: longer than a silent link takes to be declared lost.
 pub(super) const RESULT_WAIT_MS: i64 = 10_000;
-
-/// The most one told time counts towards [`RESULT_WAIT_MS`]. After a stall
-/// the time jumps before the broker's lines are in; the jump is no wait.
-pub(super) const LONGEST_STEP_MS: i64 = 1_000;
 
 /// The trading lock's close did not go through, or an exit was not sent: what
 /// the window keeps in front of the trader until it is dismissed.
@@ -181,6 +178,7 @@ impl PaperAccount {
         };
         let route =
             (broker.account()).map_or(self.route_kind(), |of| crate::route::of_mode(of.trade_mode));
+        self.confirm_close(route, now_ms);
         let waits = self.drop_due(route, now_ms);
         let (Some((lock, mut close)), Some(broker)) = (self.followed_close(route), self.broker())
         else {
@@ -246,6 +244,29 @@ impl PaperAccount {
             }
         }
         lock.follow_close(route, Some(close));
+    }
+
+    /// Tell the lock's day whether the broker shows nothing open here.
+    fn confirm_close(&self, route: Route, now_ms: i64) {
+        let (Some(lock), Some(broker)) = (self.lock_on(route), self.broker()) else {
+            return;
+        };
+        let flat = route.is_broker()
+            && !self.unread(false)
+            && broker.link_state() == LinkState::Up
+            && broker.is_read()
+            && broker.position().is_none()
+            && broker.position_proven()
+            && !broker.position_unknown()
+            && broker.closes_in_flight() == 0;
+        let asset = self.lock_at().asset;
+        lock.confirm_close(
+            RouteAsset { route, asset },
+            &self.symbol,
+            broker.account().filter(|_| flat),
+            now_ms,
+            RESULT_WAIT_MS,
+        );
     }
 
     /// The lock's close on `route`, while it is followed.
@@ -326,7 +347,7 @@ impl PaperAccount {
                     symbol: (!self.is_flat()).then(|| self.symbol.clone()),
                     ..DueAccount::default()
                 };
-                if held || (unseen && !self.is_flat()) {
+                if held || (unseen && (due.symbol.is_some() || due.of.is_some())) {
                     lock.close_is_due(at, &self.symbol, due.of.as_ref());
                 }
                 lock.keep_due_account(at, due);

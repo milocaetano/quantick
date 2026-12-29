@@ -4,11 +4,14 @@
 //! Contract: it is only said, never sent: what is to be sent is known to the
 //! run in which the lock fired alone. A later run of the same date says that a
 //! close was due and not confirmed. It says so until the next date, whatever
-//! the broker lists then: this run did not follow that close. A firing while
-//! the broker lists nothing at all keeps none, as after any stop that filled.
+//! the broker lists then: this run did not follow that close.
 
 use super::{AccountFacts, LockHandle, RouteAsset, TradingLock};
 use crate::kept_day::CloseDue;
+
+/// The most one told time counts towards a wait for the broker. After a stall
+/// the time jumps before the broker's lines are in; the jump is no wait.
+pub(crate) const LONGEST_STEP_MS: i64 = 1_000;
 
 impl LockHandle {
     /// The lock fired on what is open in `symbol` on the account `of`: keep
@@ -16,7 +19,8 @@ impl LockHandle {
     pub(crate) fn close_is_due(&self, at: RouteAsset<'_>, symbol: &str, of: Option<&AccountFacts>) {
         let due = CloseDue {
             symbol: symbol.to_owned(),
-            account: of.map(|of| format!("{} at {}", of.login, of.server)),
+            account: of.map(in_words),
+            flat: None,
         };
         let mut lock = self.0.borrow_mut();
         let day = lock.day.as_mut();
@@ -32,12 +36,55 @@ impl LockHandle {
         lock.changed |= new;
     }
 
+    /// Once a poll of the broker showing `symbol`: `flat_on` is the account it
+    /// is on while nothing is open there. A close this run fired, on that
+    /// account, is done once that lasted for `wait_ms`, whatever else the lock
+    /// closed or followed since.
+    pub(crate) fn confirm_close(
+        &self,
+        at: RouteAsset<'_>,
+        symbol: &str,
+        flat_on: Option<&AccountFacts>,
+        now_ms: i64,
+        wait_ms: i64,
+    ) {
+        let mut lock = self.0.borrow_mut();
+        let key = at.key();
+        if !lock.due.contains_key(&key) {
+            return;
+        }
+        let day = lock.day.as_mut();
+        let Some(due) = day.and_then(|day| day.kept.close_due(&key, symbol)) else {
+            return;
+        };
+        let here = flat_on.map(in_words);
+        let waited = flat_for(due.flat, now_ms);
+        due.flat = (here.is_some() && here == due.account).then_some((waited, now_ms));
+        let done = due.flat.is_some() && waited >= wait_ms;
+        drop(lock);
+        if done {
+            self.close_is_done(at, symbol);
+        }
+    }
+
     /// How many closes the day keeps as due, this run's own included.
     #[cfg(test)]
     pub(crate) fn closes_kept(&self) -> usize {
         let lock = self.0.borrow();
         (lock.kept_day()).map_or(0, |day| day.closes_due().count())
     }
+}
+
+fn in_words(of: &AccountFacts) -> String {
+    format!("{} at {}", of.login, of.server)
+}
+
+/// How long it has been flat at `now_ms`, `flat` being that and the time told
+/// before. Time in which nothing was read starts the count again.
+pub(crate) fn flat_for(flat: Option<(i64, i64)>, now_ms: i64) -> i64 {
+    let steady = |(_, told): &(i64, i64)| now_ms.saturating_sub(*told) <= LONGEST_STEP_MS;
+    let (waited, told) = flat.filter(steady).unwrap_or((0, now_ms));
+    waited + now_ms.saturating_sub(told).max(0)
 }
 
 impl TradingLock {
@@ -50,7 +97,9 @@ impl TradingLock {
         before.map(|(key, due)| {
             let route = key.split(':').next().unwrap_or(key).to_uppercase();
             let of = (due.account.as_ref())
-                .map_or_else(String::new, |account| format!(" on account {account}"));
+                .map_or(" on an account not known then".to_owned(), |account| {
+                    format!(" on account {account}")
+                });
             format!(
                 "{route}: the trading lock's close of {}{of} was not confirmed before Quantick was closed. Quantick will not send it. The position may still be open: check it in the terminal and close it by hand if it is",
                 due.symbol

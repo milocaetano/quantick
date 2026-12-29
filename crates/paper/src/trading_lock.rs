@@ -85,6 +85,7 @@ mod tests;
 
 pub use crate::kept_day::{Flattened, RouteAsset, RouteDay};
 pub use crate::plugin_api::{Answer, Entry, Reason};
+pub(crate) use close_due::{LONGEST_STEP_MS, flat_for};
 pub use edit::{EditDay, Preset};
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use moved::{AssetMove, MovedSection};

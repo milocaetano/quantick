@@ -243,6 +243,10 @@ pub struct CloseDue {
     /// The account the lock fired on, in words, where it was known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// How long, in told time, nothing was open there without a break, and
+    /// the time told last.
+    #[serde(skip)]
+    pub flat: Option<(i64, i64)>,
 }
 
 /// One route's ledger and what its older file has no place for.
@@ -728,12 +732,19 @@ impl KeptDay {
         let Some(route) = self.routes.get_mut(key) else {
             return false;
         };
-        if route.closes_due.contains(&due) {
+        let same = |kept: &CloseDue| (&kept.symbol, &kept.account) == (&due.symbol, &due.account);
+        if route.closes_due.iter().any(same) {
             return false;
         }
         route.closes_due.retain(|kept| kept.symbol != due.symbol);
         route.closes_due.push(due);
         true
+    }
+
+    /// The lock's close of `symbol` there, while it is due.
+    pub fn close_due(&mut self, key: &str, symbol: &str) -> Option<&mut CloseDue> {
+        let mut closes = self.routes.get_mut(key)?.closes_due.iter_mut();
+        closes.find(|kept| kept.symbol == symbol)
     }
 
     /// The lock's close of `symbol` there is done. Whether one was due.

@@ -379,6 +379,7 @@ fn a_close_done_in_one_contract_leaves_the_others_due() {
     let due = |symbol: &str| CloseDue {
         symbol: symbol.to_owned(),
         account: None,
+        flat: None,
     };
     let at = RouteAsset {
         route: Route::Real,
@@ -408,4 +409,92 @@ fn a_close_done_in_one_contract_leaves_the_others_due() {
         let symbols: Vec<_> = read.closes_due().map(|(_, due)| &*due.symbol).collect();
         assert_eq!(symbols, ["WINZ26", "WING27"], "each once");
     }
+}
+
+/// The link drops as the lock fires, and the broker moves to a chart of
+/// another symbol, of the same asset or not, whose close the lock follows
+/// instead. Each is done once its own chart shows nothing open.
+#[test]
+fn a_close_no_longer_followed_is_done_once_its_symbol_shows_nothing_open() {
+    for other_asset in ["WIN", "WDO"] {
+        let dir = ScratchDir::new("account-lock-due-two-symbols");
+        let (mut first, lock, script) = long_on(&dir, TradeMode::Real);
+        first.set_lock_asset("WIN");
+        let mut other = PaperAccount::with_trades_dir(dir.path().join("other"));
+        other.set_symbol("OTHER");
+        other.set_trading_lock(lock.clone());
+        other.set_lock_asset(other_asset);
+        script.borrow_mut().link = Some(LinkState::Lost);
+        script.borrow_mut().silent = true;
+        first.on_trade(&print(3, 8_900));
+        assert_eq!(lock.closes_kept(), 1, "{other_asset}");
+
+        // The double keeps its position, so OTHER shows one of its own.
+        other.attach_broker(first.detach_broker().expect("held"));
+        {
+            let mut script = script.borrow_mut();
+            (script.link, script.silent, script.loses_flattens) = (None, false, true);
+        }
+        for at in 1..20 {
+            let _ = second(&mut other, at);
+        }
+        assert_eq!(lock.closes_kept(), 2, "{other_asset}: both open");
+        script.borrow_mut().flat = true;
+        for at in 20..40 {
+            let _ = second(&mut other, at);
+        }
+        assert_eq!(lock.closes_kept(), 1, "{other_asset}: LOCKX not read");
+        first.attach_broker(other.detach_broker().expect("held"));
+        for at in 40..45 {
+            let _ = second(&mut first, at);
+        }
+        assert_eq!(lock.closes_kept(), 1, "{other_asset}: too soon to say");
+        for at in 45..60 {
+            let _ = second(&mut first, at);
+        }
+        assert_eq!(lock.closes_kept(), 0, "{other_asset}");
+    }
+}
+
+/// Refused, then another account logs in: what that one shows says nothing of
+/// the close; the first one back, with nothing open, does.
+#[test]
+fn a_close_refused_before_a_login_change_is_done_on_its_own_account_alone() {
+    let dir = ScratchDir::new("account-lock-due-login-and-back");
+    let (mut account, lock, script) = long_on(&dir, TradeMode::Real);
+    script.borrow_mut().loses_flattens = true;
+    let _ = second(&mut account, 1);
+    script.borrow_mut().said.push(close_refused());
+    let _ = second(&mut account, 2);
+    {
+        let mut script = script.borrow_mut();
+        let changed = VenueEvent::Notice(VenueNotice::AccountChanged);
+        script.said.push(changed);
+        (script.login, script.flat) = (Some(7), true);
+    }
+    for at in 3..30 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(lock.closes_kept(), 1, "another account's");
+    script.borrow_mut().login = Some(51_234_567);
+    for at in 30..50 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(lock.closes_kept(), 0);
+}
+
+/// Nothing is listed and nothing shows why: the position may be open.
+#[test]
+fn a_firing_while_the_position_is_gone_without_a_fill_is_kept() {
+    let dir = ScratchDir::new("account-lock-due-hidden");
+    let (mut account, lock, script) = long_on(&dir, TradeMode::Real);
+    let _ = account.close_position();
+    script.borrow_mut().hide_position(true);
+    account.on_trade(&print(3, 8_900));
+    assert_eq!(lock.closes_kept(), 1);
+    script.borrow_mut().hide_position(false);
+    for at in 1..20 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(lock.closes_kept(), 0, "read as closed");
 }
