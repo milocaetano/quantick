@@ -713,3 +713,73 @@ fn a_close_due_waits_for_its_contract_and_its_account_together() {
     let _ = second(&mut account, 22);
     assert_eq!(script.borrow().flattens, 1);
 }
+
+/// A demo and a contest account share a route: the lock's close of one is
+/// neither sent to the other nor shown done by it.
+#[test]
+fn a_close_due_on_an_account_is_not_done_by_one_of_another_mode() {
+    let dir = ScratchDir::new("account-lock-due-other-mode");
+    let (mut account, lock, script) = long_on(&dir, TradeMode::Demo);
+    script.borrow_mut().loses_flattens = true;
+    account.on_trade(&print(3, 8_900));
+    let _ = second(&mut account, 1);
+    assert_eq!(lock.closes_kept(), 1);
+    {
+        let mut script = script.borrow_mut();
+        script.trade_mode = Some(TradeMode::Contest);
+        script.flat = true;
+    }
+    for at in 2..40 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(
+        lock.closes_kept(),
+        1,
+        "the other account shows nothing of it"
+    );
+}
+
+/// The files as a day before the trade mode joined the account's name holds
+/// them: the account is login and server in words.
+#[test]
+fn a_locked_day_and_a_waiting_close_saved_before_are_still_found() {
+    use crate::trading_lock::RouteAsset;
+    use crate::trading_lock::store::{DAY_FILE, HostedLock};
+    let dir = ScratchDir::new("account-lock-saved-before");
+    let [rules, day] = ["trading-lock.toml", DAY_FILE].map(|file| dir.path().join(file));
+    let record = dir.path().join("trading-lock-day.record.toml");
+    std::fs::write(
+        &day,
+        "version = 1\nsession_date = \"2026-12-03\"\n\
+         [rules.daily_loss]\nenabled = true\nlimit_points = \"1200\"\n\
+         [routes.real]\nnet_points = \"-1455\"\ngross_loss_points = \"1455\"\n\
+         locked = \"day loss -1455 passed your limit of -1200 pts\"\n",
+    )
+    .expect("written");
+    std::fs::write(
+        record,
+        "version = 1\n[day]\nsession_date = \"2026-12-03\"\n\
+         [day.routes.real]\nrefuses = true\n\
+         [day.routes.real.ledger]\nnet_points = \"-1455\"\ngross_loss_points = \"1455\"\n\
+         locked = \"day loss -1455 passed your limit of -1200 pts\"\n\
+         [[day.routes.real.closes_due]]\nsymbol = \"LOCKX\"\n\
+         account = \"51234567 at XPMT5-PRD\"\n",
+    )
+    .expect("written");
+
+    let hosted = HostedLock::open(rules, day);
+    let date = CivilDate::from_ymd(2026, 12, 3);
+    hosted.handle.tell(0, date, ClockTime::hm(9, 0));
+    let report = hosted.handle.report();
+    let real = report.routes.iter().find(|view| view.route == "real");
+    assert!(real.is_some_and(|view| view.locked), "{report:?}");
+    let [close] = report.unconfirmed_closes.as_slice() else {
+        panic!("one waiting close: {report:?}");
+    };
+    assert!(
+        close.contains("LOCKX on account 51234567 at XPMT5-PRD"),
+        "{close}"
+    );
+    let at = RouteAsset::from(Route::Real);
+    assert!(hosted.handle.flatten_due(at).is_none(), "said, never sent");
+}

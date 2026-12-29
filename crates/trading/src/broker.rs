@@ -21,12 +21,14 @@ use crate::venue::TradingVenue;
 use crate::{CloseAmount, OrderIntent, TradeOrigin};
 
 mod readout;
+#[cfg(test)]
+mod tests;
 
 pub use readout::{Fact, SymbolReadout};
 
 /// Whether real money is at stake, as the terminal reports it. Read, never
 /// configured.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TradeMode {
     Demo,
     Contest,
@@ -80,10 +82,36 @@ pub struct AccountFacts {
 }
 
 impl AccountFacts {
-    /// Whether `other` is the same account: same login on the same server.
+    /// Whether `other` is the same account: its name, which is the login, the
+    /// server and [`Self::named_mode`]. A demo and a real account may share
+    /// login and server, and never what is remembered about them.
     #[must_use]
     pub fn same_account(&self, other: &Self) -> bool {
-        self.login == other.login && self.server == other.server
+        self.login == other.login
+            && self.server == other.server
+            && self.named_mode() == other.named_mode()
+    }
+
+    /// The trade mode as the account's name holds it: one that cannot be read
+    /// counts as real money, and so never as a demo account's.
+    #[must_use]
+    pub fn named_mode(&self) -> TradeMode {
+        match self.trade_mode {
+            TradeMode::Unknown => TradeMode::Real,
+            mode => mode,
+        }
+    }
+
+    /// A trade mode that cannot be read is the one `last` had under the same
+    /// login and server: a moment without it is no change of account. Asked
+    /// by the venue of each account read, before it is compared.
+    pub fn keep_mode_of(&mut self, last: &Self) {
+        if self.trade_mode == TradeMode::Unknown
+            && self.login == last.login
+            && self.server == last.server
+        {
+            self.trade_mode = last.trade_mode;
+        }
     }
 
     /// The short name a label wears: the broker's first word and the login

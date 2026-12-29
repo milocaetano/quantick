@@ -569,7 +569,10 @@ impl BrokerCore {
             self.account = None;
             return false;
         };
-        let facts = facts_from_line(line);
+        let mut facts = facts_from_line(line);
+        if let Some(known) = &self.known_account {
+            facts.keep_mode_of(known);
+        }
         let changed = self
             .known_account
             .as_ref()

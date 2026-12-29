@@ -5,14 +5,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use quantick_trading::Position;
 use quantick_trading::broker::{Fact, SymbolReadout};
+use quantick_trading::{Position, TradeMode};
 use rust_decimal::Decimal;
 
 use super::{BrokerCore, OwnElsewhere, Pending, exit::Closing, net_of, proof::Proof};
 
-/// A login, its server and a symbol.
-pub(super) type AssetKey = (u64, String, String);
+/// An account's name (login, server, mode: `AccountFacts::same_account`) and a
+/// symbol.
+pub(super) type AssetKey = (u64, String, TradeMode, String);
 
 /// One view per asset. In memory: a new run starts none.
 pub(super) type LeftViews = BTreeMap<AssetKey, LeftView>;
@@ -40,7 +41,8 @@ pub(super) struct LeftView {
 impl BrokerCore {
     pub(super) fn key_of(&self, symbol: &str) -> Option<AssetKey> {
         let account = self.known_account.as_ref()?;
-        Some((account.login, account.server.clone(), symbol.to_owned()))
+        let (server, mode) = (account.server.clone(), account.named_mode());
+        Some((account.login, server, mode, symbol.to_owned()))
     }
 
     pub(super) fn view_key(&self) -> Option<AssetKey> {
@@ -79,8 +81,9 @@ impl BrokerCore {
     pub(super) fn listed_open_on(&mut self) {
         let own = &self.recon.elsewhere;
         if let Some(account) = &self.known_account {
-            for ((login, server, symbol), view) in &mut self.left {
-                if *login == account.login && *server == account.server {
+            for ((login, server, mode, symbol), view) in &mut self.left {
+                let here = (account.login, &account.server, account.named_mode());
+                if (*login, server, *mode) == here {
                     let line = own.iter().find(|line| line.symbol == *symbol);
                     view.open = line.is_some();
                     view.net = line
