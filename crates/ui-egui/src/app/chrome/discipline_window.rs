@@ -1,23 +1,17 @@
 //! The Discipline window: presets, each rule's switch and number, the loss
-//! basis, the mode, and Save. The draft and what an answer makes of it are
-//! `quantick_ui_model::discipline::RulesForm`'s; this file paints it and
-//! sends its calls.
+//! basis, the mode, and Save. The draft is
+//! `quantick_ui_model::discipline::RulesForm`'s and what is pressed is sent by
+//! `quantick_shell_runtime::lock_window`; this file paints.
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_paper::error::PaperError;
-use quantick_paper::plugin_api::notices::Reply;
 use quantick_paper::plugin_api::top_bar::Tone;
-use quantick_paper::route::Actor;
 use quantick_paper::trading_lock::Preset;
-use quantick_ui_model::discipline::{self, Change, Part, RulesForm};
-use quantick_ui_model::error::ModelError;
+use quantick_ui_model::discipline::{self, Part, RulesForm};
 use quantick_ui_model::lamps::rgb;
 
 use crate::app::{GatewayPort as _, QuantickApp};
-use quantick_control_handlers::{notify, trade_lock};
-use quantick_control_wire::command::Invoke;
 use quantick_control_wire::windows::DISCIPLINE;
-use quantick_shell_runtime::hand_calls::{Hand as _, toast_refusal};
+use quantick_shell_runtime::lock_window;
 
 /// How far down the unreadable-rules banner hangs.
 const BANNER_TOP: f32 = 96.0;
@@ -39,79 +33,21 @@ pub(in crate::app) fn harness(window: &mut QuantickApp, ctx: &egui::Context) {
 }
 
 /// Open on the next session's rules once asked, paint the window and send
-/// what its Lock now and Save asked for as the hand's `trade.lock.lock_now`
-/// and `trade.lock.set`.
+/// what was pressed.
 pub(in crate::app) fn settle(window: &mut QuantickApp, ctx: &egui::Context) {
     if window.chrome.windows.remove(DISCIPLINE) {
-        window.chrome.discipline = Some(RulesForm::open(&window.runtime.lock.handle));
+        lock_window::open(window.as_window());
     }
     unreadable(window, ctx);
-    let save = draw(&mut window.chrome.discipline, ctx);
-    let Some(mut form) = window.chrome.discipline.take() else {
-        return;
-    };
-    if std::mem::take(&mut form.edited) {
-        window.chrome.restore_refused = None;
-    }
-    if std::mem::take(&mut form.lock_now) {
-        let answer = window.as_window().invoke(trade_lock::lock_now());
-        _ = toast_refusal(window.as_window(), answer);
-    }
-    let lock = window.runtime.lock.handle.clone();
-    let saved = save
-        && form.save(&lock, |rules| {
-            let call = trade_lock::set_rules(rules.clone());
-            send(window, call, || lock.set_rules(rules))
-        });
-    if !saved {
-        window.chrome.discipline = Some(form);
-    }
-}
-
-/// The trader pressed a button of the strip's `question`: `plugin.notice.answer`.
-pub(in crate::app) fn answer(window: &mut QuantickApp, question: &str, yes: bool) {
-    let refused = if signs(window) {
-        let call = quantick_control_handlers::plugin_notice::answer(question, yes);
-        window.as_window().invoke(call).err().map(|why| why.message)
-    } else {
-        let reply = if yes { Reply::Yes } else { Reply::No };
-        let answered = (window.active_tab_mut().paper).answer_lock_question(question, reply);
-        answered.err().map(|why| why.to_string())
-    };
-    if let Some(why) = refused {
-        notify::toast(window.as_window(), why);
-    }
-}
-
-/// Whether there is a control access to send a call of the hand's through.
-fn signs(window: &mut QuantickApp) -> bool {
-    let access = window.gateway_slot().as_ref();
-    access.is_some_and(|access| access.seat().identity().is_some())
-}
-
-/// Send `call` as the trader's hand. Only a window with no control access to
-/// send it through runs `by_hand` on the lock instead: a refusal is final.
-/// That way leaves no journal row, for the journal and the name it signs
-/// with are the control access's own.
-fn send(
-    window: &mut QuantickApp,
-    call: Invoke,
-    by_hand: impl FnOnce() -> Result<(), PaperError>,
-) -> Result<(), ModelError> {
-    if signs(window) {
-        let answer = window.as_window().invoke(call);
-        return answer
-            .map(drop)
-            .map_err(|refused| ModelError::host(refused.message));
-    }
-    by_hand().map_err(|error| ModelError::invalid(error.to_string()))
+    let save = draw(&mut window.runtime.lock_window.form, ctx);
+    lock_window::settle(window.as_window(), save);
 }
 
 /// The unreadable-rules banner; Restore is `trade.lock.restore_last_good`.
 fn unreadable(window: &mut QuantickApp, ctx: &egui::Context) {
-    let lock = window.runtime.lock.handle.clone();
-    let refused = &mut window.chrome.restore_refused;
-    let Some(banner) = discipline::UnreadableBanner::read(&lock) else {
+    let runtime = &mut window.runtime;
+    let refused = &mut runtime.lock_window.restore_refused;
+    let Some(banner) = discipline::UnreadableBanner::read(&runtime.lock.handle) else {
         *refused = None;
         return;
     };
@@ -120,23 +56,10 @@ fn unreadable(window: &mut QuantickApp, ctx: &egui::Context) {
     let shown = area.show(ctx, |ui| banner_body(ui, &banner, refused.as_deref()));
     let [restore, settings] = shown.inner;
     if restore {
-        let change = Change::of(&lock, || {
-            send(window, trade_lock::restore(), || {
-                lock.restore_last_good(Actor::Trader)
-            })
-        });
-        if change == Change::Unread {
-            notify::toast(window.as_window(), discipline::RESTORE_UNREAD.to_owned());
-        }
-        let chrome = &mut window.chrome;
-        if let Change::Refused(why) = change {
-            chrome.restore_refused = Some(format!("{}: {why}", discipline::NOT_RESTORED));
-        } else if let Some(form) = &mut chrome.discipline {
-            *form = RulesForm::open(&lock);
-        }
+        lock_window::restore(window.as_window());
     }
     if settings {
-        window.chrome.discipline = Some(RulesForm::open(&lock));
+        lock_window::open(window.as_window());
     }
 }
 

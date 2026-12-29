@@ -35,6 +35,15 @@ pub struct RuleRow {
     pub row: &'static Row,
 }
 
+/// What the window and the banner of the rules file keep between frames.
+#[derive(Default)]
+pub struct LockWindow {
+    /// The draft, while the window is up.
+    pub form: Option<RulesForm>,
+    /// Why the last Restore was refused.
+    pub restore_refused: Option<String>,
+}
+
 /// The window's draft. See the module docs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RulesForm {
