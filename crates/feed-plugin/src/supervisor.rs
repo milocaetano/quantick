@@ -26,11 +26,12 @@ use subtle::ConstantTimeEq as _;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::time::timeout;
 use tracing::{debug, warn};
 
 use crate::PluginError;
+use crate::process_end::{Process, remember, within};
 
 /// Maximum accepted NDJSON line length (4 MiB) to protect against runaway
 /// frames from a misbehaving plugin process.
@@ -43,6 +44,12 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Maximum time to wait for a plugin process to exit after receiving
 /// [`HostToPluginMsg::Shutdown`] before forcefully killing it.
 pub const SHUTDOWN_GRACE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// How long a killed process may take to be gone.
+pub(crate) const KILL_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long a plugin that stopped reading may hold back its `shutdown`.
+pub(crate) const SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Monotonic counter so concurrent sessions in one process never collide on a
 /// secret filename.
@@ -370,14 +377,32 @@ pub async fn connect_accepted_stream(
     }
 }
 
-/// Supervised out-of-process plugin child handle.
+/// Supervised out-of-process plugin child handle. Dropped before the process is
+/// seen to be gone, it kills it and keeps it in mind (`process_end`).
 #[derive(Debug)]
 pub struct SupervisedProcess {
     plugin_id: String,
-    child: Option<Child>,
+    process: Option<Box<dyn Process>>,
+    grace: Duration,
+    kill_limit: Duration,
 }
 
 impl SupervisedProcess {
+    /// Supervise `process`: `grace` to end by itself, `kill_limit` once killed.
+    pub(crate) fn of(
+        plugin_id: &str,
+        process: Box<dyn Process>,
+        grace: Duration,
+        kill_limit: Duration,
+    ) -> Self {
+        Self {
+            plugin_id: plugin_id.to_owned(),
+            process: Some(process),
+            grace,
+            kill_limit,
+        }
+    }
+
     /// Launch a plugin process from `manifest` in `install_dir`, listen on
     /// `127.0.0.1:0`, accept its loopback connection, and verify its `hello`.
     ///
@@ -454,11 +479,14 @@ impl SupervisedProcess {
             .kill_on_drop(true);
         crate::hide_console(cmd.as_std_mut());
 
-        let mut child = cmd.spawn().map_err(|source| PluginError::Launch {
+        let child = cmd.spawn().map_err(|source| PluginError::Launch {
             plugin_id: manifest.id.clone(),
             program: program.clone(),
             source,
         })?;
+
+        let child = Box::new(child);
+        let mut process = Self::of(&manifest.id, child, SHUTDOWN_GRACE_TIMEOUT, KILL_TIMEOUT);
 
         debug!(
             plugin_id = %manifest.id,
@@ -467,87 +495,97 @@ impl SupervisedProcess {
             "launched plugin child process, awaiting loopback connection"
         );
 
-        let stream = tokio::select! {
-            accepted = timeout(HANDSHAKE_TIMEOUT, listener.accept()) => {
-                match accepted {
-                    Ok(Ok((stream, _addr))) => stream,
-                    Ok(Err(e)) => {
-                        let _ = child.start_kill();
-                        let _ = child.wait().await;
-                        return Err(PluginError::Accept {
-                            plugin_id: manifest.id.clone(),
-                            source: e,
-                        });
-                    }
-                    Err(_) => {
-                        let _ = child.start_kill();
-                        let _ = child.wait().await;
-                        return Err(PluginError::ConnectTimeout {
-                            plugin_id: manifest.id.clone(),
-                            port,
-                        });
-                    }
-                }
-            }
-            exited = child.wait() => {
-                let status = exited.map_or_else(|e| format!("wait error: {e}"), |s| s.to_string());
-                return Err(PluginError::ExitedBeforeConnect {
+        let accepted = tokio::select! {
+            accepted = timeout(HANDSHAKE_TIMEOUT, listener.accept()) => match accepted {
+                Ok(Ok((stream, _addr))) => Ok(stream),
+                Ok(Err(source)) => Err(PluginError::Accept {
+                    plugin_id: manifest.id.clone(),
+                    source,
+                }),
+                Err(_) => Err(PluginError::ConnectTimeout {
+                    plugin_id: manifest.id.clone(),
+                    port,
+                }),
+            },
+            Some(status) = within(Duration::MAX, || process.end()) => {
+                Err(PluginError::ExitedBeforeConnect {
                     plugin_id: manifest.id.clone(),
                     status,
-                });
+                })
             }
         };
 
-        let (hello, transport) =
-            match connect_accepted_stream(stream, &manifest.id, &secret, HANDSHAKE_TIMEOUT).await {
-                Ok(pair) => pair,
-                Err(err) => {
-                    let _ = child.start_kill();
-                    let _ = child.wait().await;
-                    return Err(err);
-                }
-            };
-
-        // Handshake succeeded: remove the secret file immediately to minimize
-        // on-disk exposure.
+        let connected = match accepted {
+            Ok(stream) => {
+                connect_accepted_stream(stream, &manifest.id, &secret, HANDSHAKE_TIMEOUT).await
+            }
+            Err(error) => Err(error),
+        };
+        // Remove the secret file immediately to minimize on-disk exposure.
         drop(secret_file);
-
-        Ok((
-            hello,
-            transport,
-            Self {
-                plugin_id: manifest.id.clone(),
-                child: Some(child),
-            },
-        ))
+        match connected {
+            Ok((hello, transport)) => Ok((hello, transport, process)),
+            Err(error) => Err(process.failed_start(error).await),
+        }
     }
 
     /// Gracefully shut down the plugin: send [`HostToPluginMsg::Shutdown`],
     /// wait up to [`SHUTDOWN_GRACE_TIMEOUT`] for clean exit, and kill the child
-    /// if still running.
+    /// if still running. Every step has a limit.
     pub async fn shutdown(&mut self, writer: &mut SessionWriter) {
-        let _ = writer.send(&HostToPluginMsg::Shutdown).await;
+        let shutdown = writer.send(&HostToPluginMsg::Shutdown);
+        let _ = timeout(SHUTDOWN_WRITE_TIMEOUT, shutdown).await;
         self.wait_or_kill().await;
     }
 
     /// Wait up to [`SHUTDOWN_GRACE_TIMEOUT`] for the exit of a plugin that was
-    /// told to end, and kill the child if still running.
+    /// told to end, and kill it if still running.
     pub(crate) async fn wait_or_kill(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            match timeout(SHUTDOWN_GRACE_TIMEOUT, child.wait()).await {
-                Ok(Ok(status)) => {
-                    debug!(plugin_id = %self.plugin_id, %status, "plugin process exited cleanly");
-                }
-                Ok(Err(e)) => {
-                    warn!(plugin_id = %self.plugin_id, error = %e, "error waiting for plugin exit");
-                }
-                Err(_) => {
-                    warn!(plugin_id = %self.plugin_id, "plugin did not exit in time; killing child");
-                    let _ = child.start_kill();
-                    let _ = child.wait().await;
-                }
-            }
+        if within(self.grace, || self.end()).await.is_none() {
+            warn!(plugin_id = %self.plugin_id, "plugin did not exit in time; killing child");
+            self.kill().await;
         }
+    }
+
+    /// Kill the process, wait at most [`KILL_TIMEOUT`] and say whether it is gone.
+    async fn kill(&mut self) -> bool {
+        if let Some(process) = &mut self.process {
+            process.kill();
+        }
+        let gone = within(self.kill_limit, || self.end()).await.is_some();
+        if !gone {
+            warn!(plugin_id = %self.plugin_id, "a killed plugin process may still be running");
+            self.let_go();
+        }
+        gone
+    }
+
+    /// End the process of a start that failed with `error`, which then also says
+    /// when the process may still run.
+    pub(crate) async fn failed_start(mut self, error: PluginError) -> PluginError {
+        if self.kill().await {
+            return error;
+        }
+        PluginError::StartOutlived(Box::new(error))
+    }
+
+    /// How the process ended, once it is gone.
+    fn end(&mut self) -> Option<String> {
+        let ended = || Some("ended before".to_owned());
+        self.process.as_mut().map_or_else(ended, |it| it.end())
+    }
+
+    fn let_go(&mut self) {
+        if let Some(mut process) = self.process.take() {
+            process.kill();
+            remember(&self.plugin_id, process);
+        }
+    }
+}
+
+impl Drop for SupervisedProcess {
+    fn drop(&mut self) {
+        self.let_go();
     }
 }
 

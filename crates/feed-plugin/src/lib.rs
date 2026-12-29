@@ -15,6 +15,9 @@ mod deal_tally;
 mod error;
 pub mod exec_session;
 pub mod hub;
+mod process_end;
+#[cfg(test)]
+mod session_end_tests;
 pub mod supervisor;
 mod tape_cache;
 mod tape_out;
