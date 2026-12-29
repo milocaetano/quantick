@@ -42,7 +42,7 @@ use super::orders::{FLATTEN_ROW, Place, Stage, Tracked, tag_of};
 use super::{PluginCore, refusal, said_why, waited};
 
 pub const NOTHING_SENT: &str = "NOTHING WAS CLOSED and no order was cancelled: the execution plugin does not answer - do both at the broker's own terminal";
-pub const SESSION_ENDING: &str = "NOTHING WAS CLOSED and no order was cancelled: the session with the execution plugin is ending - press again once the link is back, or do both at the broker's own terminal";
+pub const SESSION_ENDING: &str = "NOTHING WAS CLOSED and no order was cancelled, as nothing was sent: the session with the execution plugin is ending - press again once the link is back, or do both at the broker's own terminal";
 pub const NO_ACCOUNT_TO_CLOSE: &str = "NOTHING WAS CLOSED and no order was cancelled: the plugin has not named its account in a way that can be read - do both at the broker's own terminal";
 pub const UNMAPPED_EXIT: &str = "NOTHING WAS CLOSED and no order was cancelled: this chart's symbol is not in the plugin's symbol map - do both at the broker's own terminal";
 pub const CLOSE_UNKNOWN: &str = "NOTHING WAS CLOSED: the position is not known now - flatten instead, or close it at the broker's own terminal";
@@ -209,9 +209,14 @@ impl PluginCore {
         self.link_ends = hold;
     }
 
+    /// Whether it was, while it still answers: nothing that needs it leaves then.
+    pub(super) fn session_ends(&self) -> bool {
+        self.link_ends && self.answers()
+    }
+
     /// The account and the time an exit would leave with.
     fn exit_account(&self) -> Result<(AccountName, i64), &'static str> {
-        if self.link_ends && self.answers() {
+        if self.session_ends() {
             return Err(SESSION_ENDING);
         }
         self.account_to_close()

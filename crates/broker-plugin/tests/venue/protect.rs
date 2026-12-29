@@ -4,7 +4,7 @@
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
     NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, NOT_DEMO, OFF_TICK,
-    SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE,
+    SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE,
     STOP_TRIGGERED, STOP_WRONG,
 };
 use quantick_engine::Side;
@@ -989,4 +989,33 @@ fn a_chart_that_leaves_a_working_stop_says_nothing_of_it() {
     let events = rig.press(|core| core.set_symbol(OTHER_CHART));
     assert!(!says(&events, STOP_AWAY));
     assert!(cancelled(&rig).is_empty());
+}
+
+/// Told to end, the plugin takes nothing more, so no set may be in doubt for it: a
+/// hand is refused, and the set an entry is owed goes in the next session.
+#[test]
+fn a_set_waits_for_the_next_session_while_this_one_ends() {
+    for by_hand in [true, false] {
+        let mut rig = holding(if by_hand { 2 } else { 0 });
+        if by_hand {
+            rig.core.hold_exits(true);
+            let events = rig.press(|core| core.amend_bracket(BracketTarget::Position, stop_only()));
+            assert_eq!(blocked(&events), Some(SET_ENDING));
+        } else {
+            let (_, sent) = rig.submit(buy(2, stop_only()));
+            rig.core.hold_exits(true);
+            rig.order(report(&sent, OrderStatus::Filled, 2));
+            state(&mut rig, position(2));
+        }
+        assert!(
+            rig.sets().is_empty() && rig.in_doubt().is_empty(),
+            "by hand {by_hand}"
+        );
+        rig.reconnect(0, LOGIN);
+        rig.core.hold_exits(false);
+        rig.snapshot(2);
+        rig.after(0);
+        assert_eq!(rig.sets().len(), usize::from(!by_hand), "by hand {by_hand}");
+        assert!(rig.in_doubt().is_empty(), "by hand {by_hand}");
+    }
 }
