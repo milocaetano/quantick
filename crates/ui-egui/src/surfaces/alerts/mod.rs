@@ -96,14 +96,13 @@ fn paint_window(
         "Create alert"
     };
     let mut actions = Vec::new();
-    egui::Window::new(title)
-        .id(egui::Id::unique("alerts_surface"))
+    let id = egui::Id::unique("alerts_surface");
+    crate::popup::centred(egui::Window::new(title), id, ctx)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .default_size(crate::popup::window_size(ctx, egui::vec2(width, 420.0)))
         .max_width(crate::popup::window_width(ctx, width))
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
             ui.set_width(width);
             if let Some(storage_error) = env.alert_error {
