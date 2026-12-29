@@ -96,6 +96,8 @@ pub struct Script {
     /// What is wrong with the stop, and every press to set it again.
     pub stop_trouble: Option<String>,
     pub protects: u32,
+    /// The venue's refusal of that press.
+    pub refuses_stop: Option<&'static str>,
 }
 
 impl Script {
@@ -397,8 +399,10 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().stop_trouble.clone()
     }
     fn protect_again(&mut self) -> Vec<VenueEvent> {
-        self.script.borrow_mut().protects += 1;
-        Vec::new()
+        let mut script = self.script.borrow_mut();
+        script.protects += 1;
+        let refused = script.refuses_stop.map(RejectReason::Blocked);
+        refused.map(VenueEvent::Rejected).into_iter().collect()
     }
     fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
         self.script.borrow().reconcile.clone()

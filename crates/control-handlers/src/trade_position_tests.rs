@@ -251,3 +251,13 @@ fn a_locked_desynced_desk_takes_exposure_off_and_judges_a_loosened_stop() {
     assert!(window.desk.is_flat(), "the closes filled at the next print");
     assert!(window.desk.working_orders().is_empty());
 }
+
+/// The panel's Set stop again, like Close, is no act a replay places again.
+#[test]
+fn the_press_for_the_stop_by_hand_stays_off_a_replays_trace() {
+    use crate::call::Call;
+    use crate::trade_position::ProtectAgainInput;
+    use quantick_control_host::actions::ReplayTrace;
+    let spec = <ProtectAgainInput as Call<crate::test_support::FakeWindow>>::SPEC;
+    assert_eq!(spec.replay, ReplayTrace::AgentsOnly);
+}

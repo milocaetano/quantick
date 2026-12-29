@@ -257,7 +257,8 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ProtectAgainInput {
             pagination: None,
         },
         PROTECT_AGAIN_EVENT_KIND,
-    );
+    )
+    .untraced_by_hand();
 
     fn run<A: JournalAccess>(
         _input: Self,
