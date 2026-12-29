@@ -285,6 +285,7 @@ impl PluginCore {
             Side::Sell
         };
         self.owe_no_set(&symbol);
+        self.halt.left.remove(&symbol);
         let request = self.take_request(sent_ms);
         let row = self.track(
             format!("{FLATTEN_ROW}{request}"),
@@ -600,6 +601,17 @@ impl PluginCore {
     #[must_use]
     pub fn exit_waits(&self) -> bool {
         self.waiting.is_some()
+    }
+
+    /// Whether an exit has yet to leave, or a close or the closing half of a reverse to
+    /// be answered. A flatten's answer the link hears itself.
+    #[must_use]
+    pub fn needs_session(&self) -> bool {
+        let unanswered = |exit: &SentExit| {
+            let stage = self.orders.get(&exit.id).map(Tracked::stage);
+            exit.request.is_none() && matches!(stage, Some(Stage::OnItsWay { .. } | Stage::Queued))
+        };
+        self.exit_waits() || self.owes_a_flatten() || self.exits.iter().any(unanswered)
     }
 
     // --- not carried out --------------------------------------------------

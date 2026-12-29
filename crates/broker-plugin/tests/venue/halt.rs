@@ -2,12 +2,12 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    HALT_MAPPED_ONLY, HALT_UNREAD, NOTHING_SENT, SESSION_ENDING, WAIT_MS,
+    HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_UNREAD, NOTHING_SENT, WAIT_MS,
 };
 use quantick_plugin_protocol::{OrderReport, OrderStatus, PluginToHostMsg, PositionReport};
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::MismatchKind;
-use quantick_trading::{CloseAmount, OrderIntent, VenueEvent};
+use quantick_trading::{CloseAmount, OrderIntent, RejectReason, VenueEvent};
 
 use crate::rig::{
     CHART, LOGIN, OTHER, OTHER_CHART, Rig, SYMBOL, account, account_name, blocked, broker_link,
@@ -113,6 +113,30 @@ fn a_position_elsewhere_gets_one_flatten_of_its_own_and_never_a_second() {
     assert_eq!(flattened(&rig), [SYMBOL, OTHER, SYMBOL, OTHER]);
 }
 
+/// What was said of the contracts that the switch still owes.
+fn cut_off(events: &[VenueEvent]) -> Vec<String> {
+    let said = events.iter().filter_map(|event| match event {
+        VenueEvent::Rejected(RejectReason::Venue { message, .. }) => Some(message.to_string()),
+        _ => None,
+    });
+    said.collect()
+}
+
+#[test]
+fn the_end_of_the_session_names_what_the_switch_has_not_closed() {
+    let mut rig = Rig::open(config(), 2);
+    halt(&mut rig);
+    assert!(rig.core.needs_session());
+    let events = rig.hear(ExecEvent::Disconnected);
+    assert_eq!(cut_off(&events), [format!("{HALT_CUT_OFF}: {OTHER}")]);
+
+    let mut rig = Rig::open(config(), 2);
+    halt(&mut rig);
+    there(&mut rig, &[], position_on(OTHER, 0), true);
+    assert!(!rig.core.needs_session());
+    assert!(cut_off(&rig.hear(ExecEvent::Disconnected)).is_empty());
+}
+
 /// Whether it was pressed before the session was told to end or after, each contract
 /// that got no flatten gets its one in the next session.
 #[test]
@@ -124,7 +148,11 @@ fn a_press_while_the_session_ends_closes_in_the_next_one() {
         }
         rig.core.hold_exits(true);
         if !before {
-            assert_eq!(blocked(&halt(&mut rig)), Some(SESSION_ENDING));
+            let events = halt(&mut rig);
+            assert_eq!(
+                cut_off(&events),
+                [format!("{HALT_CUT_OFF}: {OTHER}, {SYMBOL}")]
+            );
         }
         let early = flattened(&rig);
         there(&mut rig, &[], position_on(OTHER, -3), true);

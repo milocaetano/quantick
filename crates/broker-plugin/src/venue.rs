@@ -92,7 +92,7 @@ impl PluginVenue {
         for (session, message) in self.core.take_outbox() {
             self.link.send(session, message);
         }
-        self.link.note_waiting(self.core.exit_waits());
+        self.link.hold_end(self.core.needs_session());
         done
     }
 }

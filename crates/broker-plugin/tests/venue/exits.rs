@@ -1276,6 +1276,28 @@ fn an_exit_pressed_while_the_session_ends_is_refused_and_goes_in_the_next() {
     assert!(rig.unsent().is_empty(), "{:?}", rig.unsent());
 }
 
+/// A close and the closing half of a reverse, until they are answered.
+#[test]
+fn an_exit_without_an_answer_needs_its_session() {
+    for reverse in [false, true] {
+        let mut rig = long(2);
+        assert!(!rig.core.needs_session());
+        if reverse {
+            rig.submit(OrderIntent::market(Side::Sell, dec(3)));
+        } else {
+            close(&mut rig, CloseAmount::All);
+        }
+        let sent = rig.placed().pop().unwrap();
+        assert!(rig.core.needs_session(), "reverse {reverse}");
+        rig.order(report(&sent, OrderStatus::Queued, 0));
+        assert!(rig.core.needs_session(), "reverse {reverse}");
+        rig.order(report(&sent, OrderStatus::Working, 0));
+        assert!(!rig.core.needs_session(), "reverse {reverse}");
+        flatten(&mut rig);
+        assert!(rig.core.needs_session(), "reverse {reverse}: it waits");
+    }
+}
+
 // --- by hand --------------------------------------------------------------
 
 fn agent(name: &str) -> TradeOrigin {
