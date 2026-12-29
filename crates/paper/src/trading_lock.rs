@@ -67,6 +67,7 @@ use crate::plugin_api::{Ask, Failure, OrderGate, Question, Rule};
 use crate::route::{AccountKey, Actor, Route};
 
 mod budget;
+mod close_due;
 mod day;
 mod edit;
 mod mark;
@@ -84,6 +85,7 @@ mod tests;
 
 pub use crate::kept_day::{Flattened, RouteAsset, RouteDay};
 pub use crate::plugin_api::{Answer, Entry, Reason};
+pub(crate) use close_due::{LONGEST_STEP_MS, flat_for};
 pub use edit::{EditDay, Preset};
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use moved::{AssetMove, MovedSection};
@@ -933,6 +935,7 @@ impl TradingLock {
             day_unread: self.day_unread(),
             day_disagreement: self.files.disagreement(),
             no_answer,
+            unconfirmed_closes: self.unconfirmed_closes().collect(),
             moved_sections: self.moved_sections().collect(),
             edit_takes_effect: EditTakesEffect::of(self.quiet_now()),
             ..report::of(
@@ -1314,7 +1317,8 @@ impl LockHandle {
     }
 
     /// Whether a file of the lock did not read or could not be written, or no
-    /// entry goes for want of its answer, or a section judges nothing of its family.
+    /// entry goes for want of its answer, or a section judges nothing of its family,
+    /// or a close from before a restart was not confirmed.
     #[must_use]
     pub fn files_fault(&self) -> bool {
         let lock = self.0.borrow();
@@ -1322,6 +1326,7 @@ impl LockHandle {
             || lock.not_saved.any()
             || lock.files.fault()
             || lock.no_answer().is_some()
+            || lock.unconfirmed_closes().next().is_some()
             || lock.moved_sections().next().is_some()
     }
 

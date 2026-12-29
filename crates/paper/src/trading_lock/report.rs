@@ -55,6 +55,8 @@ pub struct LockReport {
     pub no_answer: Option<NoAnswer>,
     // `trade.lock.read` lists them beside this.
     #[serde(skip)]
+    pub unconfirmed_closes: Vec<String>,
+    #[serde(skip)]
     pub moved_sections: Vec<MovedSection>,
 }
 
@@ -336,6 +338,7 @@ pub(super) fn of(
         day_unread: None,
         day_disagreement: None,
         no_answer: None,
+        unconfirmed_closes: Vec::new(),
         moved_sections: Vec::new(),
     }
 }

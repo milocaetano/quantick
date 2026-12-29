@@ -5,7 +5,8 @@
 //! while the disk refuses the rules or the day ([`NotSaved`]): a restart
 //! would lose them, and the window that saved the rules has closed; and
 //! while the saved day did not read, or its two files differ; and while a
-//! section's symbol belongs to a family now.
+//! section's symbol belongs to a family now; and, after a restart, for the rest
+//! of a day whose lock's close was not confirmed.
 
 use quantick_paper::trading_lock::{LockHandle, LockReport, LockRulesState, NotSaved};
 
@@ -30,6 +31,9 @@ pub const DAY_UNREAD: &str = "Today's losses and locks may be missing — the fi
 /// The headline while the day's two files do not say the same, one that does
 /// not read included.
 pub const DAY_DISAGREES: &str = "The two files that keep today's losses and locks do not say the same — the stricter answer stands until tomorrow.";
+/// The headline while a close from before a restart was not confirmed.
+pub const CLOSE_UNCONFIRMED: &str =
+    "Trading lock: a close was due and not confirmed — check your position.";
 /// The headline while a section judges nothing of the family that holds its symbol.
 pub const SECTION_MOVED: &str = "Trading lock rules written for an old asset name do not apply.";
 /// Where such a section is changed.
@@ -72,6 +76,10 @@ impl UnreadableBanner {
             let sentence = why.of_entry().sentence;
             let sentence = sentence.strip_prefix("your").unwrap_or(&sentence);
             parts.push(format!("{NO_ENTRIES}\nYour{sentence}."));
+        }
+        if !report.unconfirmed_closes.is_empty() {
+            parts.push(CLOSE_UNCONFIRMED.to_owned());
+            parts.extend((report.unconfirmed_closes.iter()).map(|close| format!("{close}.")));
         }
         let (unreadable, restore) = unreadable(report).unzip();
         parts.extend(unreadable);

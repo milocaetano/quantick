@@ -81,6 +81,9 @@ pub struct LockRead {
     /// active chart now; absent while there is none, and on a broker's route.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scripts: Vec<ScriptStanding>,
+    /// Closes by the lock that were due before a restart and not confirmed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unconfirmed_closes: Vec<String>,
     /// Rules sections that no longer apply, as a family holds their symbol now.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved_sections: Vec<MovedSection>,
@@ -176,7 +179,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read the trading lock",
-            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules tomorrow starts with (from midnight in the app's time zone), if they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (0 while no entry goes; an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why (with no rule named, why alone says it: the cutoff, the trader's own lock, or a lock that should be on and cannot answer, with what to do), and when an edit made now would take effect (today while the day has no activity and no position is held, else tomorrow; an agent's loosening waits for tomorrow whatever it says), and whether the trader's rules file read: while rules_file is unreadable it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). While the disk refuses a write, not_saved names the file and why: rules are in use but a restart would lose them, day is today's losses and locks a restart would forget. While day_unread is there, the saved day did not read, and today's earlier losses and locks may be missing. day_disagreement: its two files differ; the stricter answer stands. While replay is true the chart plays a recording and this is that recording's own day and clock, the simulator only: the live day is read on a live chart. moved_sections names each assets section that no longer applies because its symbol now belongs to a family, and the section to use instead. scripts lists the lock scripts that count and say, without an order, what stands against any entry of the active chart: refuse holds its entry buttons, a hint only, as each order is still asked about; trade.lock.script.answers has their sentences. Changes nothing.",
+            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules tomorrow starts with (from midnight in the app's time zone), if they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (0 while no entry goes; an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why (with no rule named, why alone says it: the cutoff, the trader's own lock, or a lock that should be on and cannot answer, with what to do), and when an edit made now would take effect (today while the day has no activity and no position is held, else tomorrow; an agent's loosening waits for tomorrow whatever it says), and whether the trader's rules file read: while rules_file is unreadable it names the file, the reason and whether the last rules that read can be put back (trade.lock.restore_last_good). While the disk refuses a write, not_saved names the file and why: rules are in use but a restart would lose them, day is today's losses and locks a restart would forget. While day_unread is there, the saved day did not read, and today's earlier losses and locks may be missing. day_disagreement: its two files differ; the stricter answer stands. While replay is true the chart plays a recording and this is that recording's own day and clock, the simulator only: the live day is read on a live chart. moved_sections names each assets section that no longer applies because its symbol now belongs to a family, and the section to use instead. unconfirmed_closes: closes by the lock that were due before the app was last closed today and never shown done; none is sent again, so the position has to be checked in the terminal. scripts lists the lock scripts that count and say, without an order, what stands against any entry of the active chart: refuse holds its entry buttons, a hint only, as each order is still asked about; trade.lock.script.answers has their sentences. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -201,6 +204,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockReadInput {
             })
             .collect();
         Ok(LockRead {
+            unconfirmed_closes: lock.unconfirmed_closes.clone(),
             moved_sections: lock.moved_sections.clone(),
             lock,
             scripts,
@@ -217,7 +221,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockSetInput {
             id: SET_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Edit the trading lock's rules",
-            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; otherwise tomorrow, from midnight in the app's time zone, so loosening never unlocks today. An agent's loosening waits for tomorrow even on a quiet day, and is refused before any date is told. Answers as trade.lock.read, less scripts and moved_sections; edit_takes_effect says which date, next_rules what waits. Trader's grant only.",
+            description: "Sets the trader's day discipline from a preset (the mode and each asset's own rules stay) or the whole rules; an assets section replaces them for that asset (enabled false frees it). While today has no activity (no close, fired auto-flatten or losing run) and no position is held, the edit takes effect today; else tomorrow, from midnight in the app's time zone, so loosening never unlocks today. An agent's loosening always waits for tomorrow, and is refused before any date is told. Answers as trade.lock.read, less scripts, moved_sections, unconfirmed_closes; edit_takes_effect says which date, next_rules what waits. Trader's grant only.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The rules it names replace the rules wanted, whatever they were.",

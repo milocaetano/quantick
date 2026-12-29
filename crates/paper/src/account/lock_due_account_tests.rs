@@ -211,3 +211,290 @@ fn a_close_due_goes_out_and_is_not_done_while_the_position_does_not_read() {
     assert_eq!(said[0].title, "REAL: LOCKX is closed");
     assert_eq!(script.borrow().flattens, 1, "never a second");
 }
+
+/// REAL armed again, or its terminal logged out, before the first state is
+/// read: the one try is kept for the first state (#2377).
+#[test]
+fn a_close_due_before_the_first_state_goes_out_once_after_it() {
+    for logged_out in [false, true] {
+        let dir = ScratchDir::new("account-lock-due-first-state");
+        let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+        let away = |away: bool| {
+            let mut script = script.borrow_mut();
+            if logged_out {
+                (script.logged_out, script.remembers) = (away, away);
+            } else {
+                (script.silent, script.unread) = (away, away);
+            }
+        };
+        let venue = account.detach_broker().expect("held");
+        away(true);
+        account.attach_broker(venue);
+        for at in 1..5 {
+            let _ = second(&mut account, at);
+        }
+        assert_eq!(script.borrow().flattens, 0, "not spent: {logged_out}");
+        away(false);
+        for at in 5..20 {
+            let _ = second(&mut account, at);
+        }
+        assert_eq!(script.borrow().flattens, 1, "once: {logged_out}");
+    }
+}
+
+/// The app is closed with the lock's close waiting, refused, or unanswered:
+/// the next run says so until the next date and sends nothing. One the broker
+/// showed done is not said (#2377).
+#[test]
+fn after_a_restart_a_close_not_confirmed_is_said_for_the_day_and_not_sent() {
+    use crate::trading_lock::store::{DAY_FILE, HostedLock};
+    type Then = fn(&mut PaperAccount, &std::cell::RefCell<crate::fake_broker::Script>);
+    fn seconds(account: &mut PaperAccount, from: i64) {
+        for at in from..from + 20 {
+            let _ = second(account, at);
+        }
+    }
+    let lost: Then = |account, script| {
+        script.borrow_mut().link = Some(LinkState::Lost);
+        script.borrow_mut().silent = true;
+        seconds(account, 1);
+    };
+    let cases: [(&str, Then, bool); 6] = [
+        ("the link was down", lost, true),
+        (
+            "refused",
+            |account, script| {
+                script.borrow_mut().loses_flattens = true;
+                let _ = second(account, 1);
+                script.borrow_mut().said.push(close_refused());
+                seconds(account, 2);
+            },
+            true,
+        ),
+        (
+            "unanswered",
+            |account, script| {
+                script.borrow_mut().loses_flattens = true;
+                script.borrow_mut().silent = true;
+                seconds(account, 1);
+            },
+            true,
+        ),
+        ("filled", |account, _| seconds(account, 1), false),
+        (
+            "refused, then closed by hand",
+            |account, script| {
+                script.borrow_mut().loses_flattens = true;
+                seconds(account, 1);
+                script.borrow_mut().flat = true;
+                seconds(account, 21);
+            },
+            false,
+        ),
+        (
+            "closed in the terminal while the link was down",
+            |account, script| {
+                script.borrow_mut().link = Some(LinkState::Lost);
+                script.borrow_mut().silent = true;
+                seconds(account, 1);
+                {
+                    let mut script = script.borrow_mut();
+                    (script.link, script.silent, script.flat) = (None, false, true);
+                }
+                seconds(account, 21);
+            },
+            false,
+        ),
+    ];
+    for (name, then, said) in cases {
+        let dir = ScratchDir::new("account-lock-due-restart");
+        let [rules, day] = ["trading-lock.toml", DAY_FILE].map(|file| dir.path().join(file));
+        let open = |date: i64| {
+            let hosted = HostedLock::open(rules.clone(), day.clone());
+            let date = CivilDate::from_ymd(2026, 12, date);
+            hosted.handle.tell(0, date, ClockTime::hm(9, 0));
+            hosted
+        };
+        let first = open(3);
+        let set = first.handle.set_rules(budget_rules(LockMode::Refuse));
+        set.expect("a quiet day");
+        let (mut account, _, script) = long_on(&dir, TradeMode::Real);
+        account.set_trading_lock(first.handle.clone());
+        then(&mut account, &script);
+        assert!(first.handle.report().unconfirmed_closes.is_empty());
+        assert!(
+            !first.handle.files_fault(),
+            "{name}: this run has its popup"
+        );
+        first.save();
+        drop(account);
+
+        for run in 0..2 {
+            let again = open(3);
+            let dir = ScratchDir::new("account-lock-due-restarted");
+            let (mut account, _, script) = long_on(&dir, TradeMode::Real);
+            account.set_trading_lock(again.handle.clone());
+            seconds(&mut account, 1);
+            assert_eq!(script.borrow().flattens, 0, "{name}: never again");
+            let closes = again.handle.report().unconfirmed_closes;
+            assert_eq!(closes.len(), usize::from(said), "{name}, run {run}");
+            assert_eq!(again.handle.files_fault(), said, "{name}, run {run}");
+            for close in closes {
+                for part in ["REAL", "LOCKX on account 51234567 at XPMT5-PRD", "by hand"] {
+                    assert!(close.contains(part), "{name}: {close}");
+                }
+            }
+            again.save();
+        }
+        let next = open(4);
+        assert!(!next.handle.files_fault(), "{name}: it ends with the day");
+    }
+}
+
+/// The lock fires with an order listed and no proof that the position is gone;
+/// once it is proven gone, no close was left to confirm.
+#[test]
+fn a_close_due_beside_orders_alone_is_kept_until_the_position_is_proven_gone() {
+    let dir = ScratchDir::new("account-lock-due-orders-kept");
+    let (mut account, lock, script) = long_on(&dir, TradeMode::Real);
+    assert!(rest_buy(&mut account, 8_000, Bracket::none()));
+    let _ = account.close_position();
+    script.borrow_mut().hide_position(true);
+    account.on_trade(&print(3, 8_900));
+    assert_eq!(lock.closes_kept(), 1, "it may still be open");
+    script.borrow_mut().hide_position(false);
+    for at in 1..20 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(script.borrow().flattens, 1, "its order is cancelled");
+    assert_eq!(lock.closes_kept(), 0);
+}
+
+/// Two contracts of one asset share a day: what one shows done says nothing of
+/// the other, and both records of the day keep theirs.
+#[test]
+fn a_close_done_in_one_contract_leaves_the_others_due() {
+    use crate::kept_day::{CloseDue, KeptDay};
+    use crate::trading_lock::RouteAsset;
+    let due = |symbol: &str| CloseDue {
+        symbol: symbol.to_owned(),
+        account: None,
+        flat: None,
+    };
+    let at = RouteAsset {
+        route: Route::Real,
+        asset: "WIN",
+    };
+    let key = at.key();
+    let day = || {
+        let mut day = KeptDay::new("2026-12-03".to_owned());
+        day.lock(&key, crate::kept_day::DayLock::Manual, true, 0);
+        day
+    };
+    let mut ours = day();
+    assert!(ours.close_is_due(&key, due("WINZ26")));
+    assert!(!ours.close_is_due(&key, due("WINZ26")), "known");
+    assert!(ours.close_is_due(&key, due("WING27")));
+    assert!(ours.close_is_done(&key, "WING27"));
+    assert!(!ours.close_is_done(&key, "WING27"), "gone");
+
+    let joins: [fn(&mut KeptDay, KeptDay); 2] = [KeptDay::strictest, KeptDay::keep_locks_of];
+    for join in joins {
+        let mut other = day();
+        other.close_is_due(&key, due("WINZ26"));
+        other.close_is_due(&key, due("WING27"));
+        let mut both = ours.clone();
+        join(&mut both, other);
+        let read = KeptDay::from_text(&both.to_text().expect("written")).expect("read");
+        let symbols: Vec<_> = read.closes_due().map(|(_, due)| &*due.symbol).collect();
+        assert_eq!(symbols, ["WINZ26", "WING27"], "each once");
+    }
+}
+
+/// The link drops as the lock fires, and the broker moves to a chart of
+/// another symbol, of the same asset or not, whose close the lock follows
+/// instead. Each is done once its own chart shows nothing open.
+#[test]
+fn a_close_no_longer_followed_is_done_once_its_symbol_shows_nothing_open() {
+    for other_asset in ["WIN", "WDO"] {
+        let dir = ScratchDir::new("account-lock-due-two-symbols");
+        let (mut first, lock, script) = long_on(&dir, TradeMode::Real);
+        first.set_lock_asset("WIN");
+        let mut other = PaperAccount::with_trades_dir(dir.path().join("other"));
+        other.set_symbol("OTHER");
+        other.set_trading_lock(lock.clone());
+        other.set_lock_asset(other_asset);
+        script.borrow_mut().link = Some(LinkState::Lost);
+        script.borrow_mut().silent = true;
+        first.on_trade(&print(3, 8_900));
+        assert_eq!(lock.closes_kept(), 1, "{other_asset}");
+
+        // The double keeps its position, so OTHER shows one of its own.
+        other.attach_broker(first.detach_broker().expect("held"));
+        {
+            let mut script = script.borrow_mut();
+            (script.link, script.silent, script.loses_flattens) = (None, false, true);
+        }
+        for at in 1..20 {
+            let _ = second(&mut other, at);
+        }
+        assert_eq!(lock.closes_kept(), 2, "{other_asset}: both open");
+        script.borrow_mut().flat = true;
+        for at in 20..40 {
+            let _ = second(&mut other, at);
+        }
+        assert_eq!(lock.closes_kept(), 1, "{other_asset}: LOCKX not read");
+        first.attach_broker(other.detach_broker().expect("held"));
+        for at in 40..45 {
+            let _ = second(&mut first, at);
+        }
+        assert_eq!(lock.closes_kept(), 1, "{other_asset}: too soon to say");
+        for at in 45..60 {
+            let _ = second(&mut first, at);
+        }
+        assert_eq!(lock.closes_kept(), 0, "{other_asset}");
+    }
+}
+
+/// Refused, then another account logs in: what that one shows says nothing of
+/// the close; the first one back, with nothing open, does.
+#[test]
+fn a_close_refused_before_a_login_change_is_done_on_its_own_account_alone() {
+    let dir = ScratchDir::new("account-lock-due-login-and-back");
+    let (mut account, lock, script) = long_on(&dir, TradeMode::Real);
+    script.borrow_mut().loses_flattens = true;
+    let _ = second(&mut account, 1);
+    script.borrow_mut().said.push(close_refused());
+    let _ = second(&mut account, 2);
+    {
+        let mut script = script.borrow_mut();
+        let changed = VenueEvent::Notice(VenueNotice::AccountChanged);
+        script.said.push(changed);
+        (script.login, script.flat) = (Some(7), true);
+    }
+    for at in 3..30 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(lock.closes_kept(), 1, "another account's");
+    script.borrow_mut().login = Some(51_234_567);
+    for at in 30..50 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(lock.closes_kept(), 0);
+}
+
+/// Nothing is listed and nothing shows why: the position may be open.
+#[test]
+fn a_firing_while_the_position_is_gone_without_a_fill_is_kept() {
+    let dir = ScratchDir::new("account-lock-due-hidden");
+    let (mut account, lock, script) = long_on(&dir, TradeMode::Real);
+    let _ = account.close_position();
+    script.borrow_mut().hide_position(true);
+    account.on_trade(&print(3, 8_900));
+    assert_eq!(lock.closes_kept(), 1);
+    script.borrow_mut().hide_position(false);
+    for at in 1..20 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(lock.closes_kept(), 0, "read as closed");
+}

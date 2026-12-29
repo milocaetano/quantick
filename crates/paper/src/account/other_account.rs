@@ -4,10 +4,10 @@
 
 use quantick_trading::{LinkState, VenueNotice, VenueRequest};
 
-use super::auto_flatten::{LONGEST_STEP_MS, RESULT_WAIT_MS};
+use super::auto_flatten::RESULT_WAIT_MS;
 use super::{LockCloseNotice, PaperAccount};
 use crate::route::Route;
-use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
+use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset, flat_for};
 
 /// The title of the popup of an exit not sent: what the lock says while it is
 /// up is added to it.
@@ -86,16 +86,14 @@ impl PaperAccount {
                     && broker.is_idle()
                     && broker.position_proven()
             });
-        // Time in which nothing was read here starts the count again.
-        let steady = |(_, told): &(i64, i64)| now_ms.saturating_sub(*told) <= LONGEST_STEP_MS;
-        let (waited, told) = due.flat.filter(steady).unwrap_or((0, now_ms));
-        let waited = waited + now_ms.saturating_sub(told).max(0);
+        let waited = flat_for(due.flat, now_ms);
         if !flat || waited < RESULT_WAIT_MS {
             due.flat = flat.then_some((waited, now_ms));
             lock.keep_due_account(at, due);
             return true;
         }
         lock.claim_flatten(at);
+        lock.close_is_done(at, &self.symbol);
         if due.told && lock.followed_close(route).is_none() {
             let symbol = self.symbol.clone();
             self.say_lock_close(
