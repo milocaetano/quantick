@@ -306,8 +306,8 @@ def one_left_behind_that_hangs(sending, thaws):
     else:
         freeze_between_locks(desk, old)
         let_fill(desk)
-    since = time.monotonic()
     app = App(desk).meet()
+    since = time.monotonic()  # a busy machine is slow to start them
     first = app.close_position()
     if sending:
         check("by hand", "already closing" in first["error"], first)
@@ -315,7 +315,8 @@ def one_left_behind_that_hangs(sending, thaws):
         # On a busy machine the new bridge's own sweep may close before the hand
         # does. Refused with no close of its own sent, it waits for the hung one.
         swept = [pid for pid, _ in closes(desk)] == [app.bridge]
-        check("by hand, or closed by the new bridge", first["retcode"] == 10009 or swept, (first, desk.sent))
+        late = swept and any(why in first.get("error", "") for why in ("already closing", "is not open"))
+        check("by hand, or closed by the new bridge", first["retcode"] == 10009 or late, (first, desk.sent))
     wait_for(desk.flat, "flat")
     took = time.monotonic() - since
     check(f"hangs {'as it sends' if sending else 'between closes'}: soon enough", took < (REST * 1.6 if sending else REST / 2), took)
