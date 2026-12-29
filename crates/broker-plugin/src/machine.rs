@@ -21,14 +21,14 @@ mod readout;
 pub use exit::{
     CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
     CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
-    NOTHING_SENT, REVERSE_CUT, UNMAPPED_EXIT,
+    NOTHING_SENT, REVERSE_CUT, SESSION_ENDING, UNMAPPED_EXIT,
 };
-pub use halt::{HALT_MAPPED_ONLY, HALT_UNREAD};
+pub use halt::{HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_UNREAD};
 pub use position::RESULT_UNREAD;
 pub use protect::{
-    NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, OFF_TICK, SET_WAITS, STOP_AWAY,
-    STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_TURNED,
-    STOP_WRONG,
+    NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, OFF_TICK, SET_ENDING, SET_WAITS,
+    STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED,
+    STOP_TURNED, STOP_WRONG,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -186,6 +186,8 @@ pub struct PluginCore {
 
     /// Why the link lets no entry out, if it does not.
     link_block: Option<&'static str>,
+    /// Whether the session was told to end, so that no exit reaches the plugin.
+    link_ends: bool,
     last_request: u64,
     /// Snapshots asked for up to this number say nothing any more.
     stale_request: u64,
@@ -256,6 +258,7 @@ impl PluginCore {
             unsent: Vec::new(),
             filled_away: BTreeSet::new(),
             link_block: None,
+            link_ends: false,
             last_request: 0,
             stale_request: 0,
             asked_ms: None,
@@ -541,6 +544,7 @@ impl PluginCore {
                 self.watch();
             }
             ExecEvent::Disconnected => {
+                self.say_owed(&mut events);
                 self.lose_session(&mut events);
                 self.session = None;
             }
