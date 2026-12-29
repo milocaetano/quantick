@@ -470,11 +470,10 @@ pub trait BrokerConnector {
     /// The default has nothing to restart.
     fn revive(&mut self, _symbol: &str) {}
 
-    /// The trader asks for the link again. An implementor that waits for the
-    /// trader after some ends starts again here, and not in [`Self::revive`].
-    fn revive_by_hand(&mut self, symbol: &str) {
-        self.revive(symbol);
-    }
+    /// The trader asks for the link again, asked after [`Self::revive`] and also
+    /// while the link is up. An implementor that waits for the trader after some
+    /// ends starts again here. The default has nothing that waits.
+    fn revive_by_hand(&mut self, _symbol: &str) {}
 
     /// Why the broker cannot be reached, in the trader's words, while the
     /// implementor knows it.
