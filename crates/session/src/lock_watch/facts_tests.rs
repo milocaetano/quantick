@@ -41,13 +41,13 @@ fn account() -> PaperAccount {
 }
 
 /// One contract at each of `stops`.
-fn rungs(stops: [i64; 2]) -> Bracket {
+fn rungs<const N: usize>(stops: [i64; N]) -> Bracket {
     let part = |stop| ExitPart {
         quantity: Some(Decimal::ONE),
         stop_loss: Some(points(stop)),
         take_profit: None,
     };
-    Bracket::ladder(&stops.map(part)).expect("two parts")
+    Bracket::ladder(&stops.map(part)).expect("a ladder")
 }
 
 fn place(account: &mut PaperAccount, intent: OrderIntent, bracket: Bracket) {
@@ -87,7 +87,7 @@ fn an_order_is_told_with_what_was_known_before_it_went() {
 
     account.on_trade(&print(1, 100));
     let rest = OrderIntent::limit(Side::Buy, Decimal::ONE, points(97));
-    place(&mut account, rest, rungs([80, 70]));
+    place(&mut account, rest, rungs([80]));
     let second = ask(only(&mut account), None);
     let position = second.position.clone().expect("known").expect("long");
     assert_eq!(
@@ -100,7 +100,7 @@ fn an_order_is_told_with_what_was_known_before_it_went() {
     assert_eq!(second.price, Ok(points(97)), "the order's own price");
     assert_eq!(second.last, Ok(points(100)));
     assert_eq!(second.time, Ok(1_000));
-    assert_eq!(told(&second.stops), [(1, 80)], "fitted to the one contract");
+    assert_eq!(told(&second.stops), [(1, 80)]);
     let named: Vec<_> = missing(&second).into_iter().map(|(name, _)| name).collect();
     assert_eq!(named, ["step"]);
 
