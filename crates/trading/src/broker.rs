@@ -441,6 +441,25 @@ pub trait BrokerVenue: TradingVenue {
     /// the bridge names, and for no other.
     fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent>;
 
+    /// Whether the stop and target of the position stay with the broker while
+    /// this application cannot reach it. A venue that may have none answers
+    /// from what it last saw rest there.
+    fn stops_rest_at_broker(&self) -> bool {
+        true
+    }
+
+    /// What is wrong with the stop of the open position, with the orders it is
+    /// about, while the venue knows of something.
+    fn stop_trouble_in_full(&self) -> Option<String> {
+        None
+    }
+
+    /// The trader asks for the wanted stop and target to be set again. The
+    /// default has none to set and says nothing.
+    fn protect_again(&mut self) -> Vec<VenueEvent> {
+        Vec::new()
+    }
+
     /// The book against the broker's state.
     fn reconcile(&self) -> crate::reconcile::ReconcileReport;
 

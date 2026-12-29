@@ -991,3 +991,79 @@ fn a_broker_route_counts_ticks_in_the_instrument_tick() {
         );
     }
 }
+
+#[test]
+fn an_exit_not_carried_out_is_acknowledged_while_no_chart_holds_the_venue() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+    let line = |kind| Mismatch {
+        symbol: "WINZ26".to_owned(),
+        ticket: None,
+        kind,
+    };
+    let unsent = line(MismatchKind::ExitUnsent {
+        account: None,
+        said: "the broker refused".to_owned(),
+        cancels: false,
+    });
+    let other = line(MismatchKind::PositionMissing {
+        local: Decimal::ONE,
+    });
+    for (case, lines, answer) in [
+        ("an unsent exit", vec![unsent.clone()], Ok(())),
+        (
+            "beside one that must be journaled",
+            vec![other, unsent],
+            Err(Refusal::NoAccount),
+        ),
+    ] {
+        let (venue, script) = broker(TradeMode::Real);
+        let mut desk = BrokerDesk::new();
+        desk.install(venue);
+        let mut tabs = Tabs::new();
+        script.borrow_mut().reconcile.mismatches = lines;
+        let shown = script.borrow().reconcile.revision;
+        assert_eq!(
+            desk.ack(&mut tabs, Actor::Trader, shown, 5_000),
+            answer,
+            "{case}"
+        );
+        let stands = desk.sheet(&tabs, LIVE, None, 5_000).reconcile;
+        assert_eq!(stands.is_none(), answer.is_ok(), "{case}");
+        assert_eq!(desk.take_toast().is_some(), answer.is_ok(), "{case}");
+        let script = script.borrow();
+        assert_eq!((script.submits, script.flattens), (0, 0), "{case}");
+    }
+}
+
+#[test]
+fn a_venue_with_no_stop_at_the_broker_is_not_said_to_keep_one() {
+    let (mut desk, mut tabs, script) = armed(TradeMode::Demo);
+    script.borrow_mut().no_stops = true;
+    script.borrow_mut().link = Some(LinkState::Lost);
+    desk.frame(&mut tabs, LIVE, 5_000);
+    let status = desk.sheet(&tabs, LIVE, None, 12_000).status;
+    assert_eq!(
+        status.as_deref(),
+        Some("no link with the broker for 7 s · RECONNECTING · orders refused")
+    );
+    desk.frame(&mut tabs, LIVE, 5_000 + RECONNECT_GRACE_MS);
+    let status = desk.sheet(&tabs, LIVE, None, 49_000).status;
+    assert_eq!(
+        status.as_deref(),
+        Some("no link with the broker for 44 s · disarmed")
+    );
+}
+
+#[test]
+fn what_is_wrong_with_the_stop_stands_with_a_press_until_it_is_right() {
+    let (desk, tabs, script) = armed(TradeMode::Demo);
+    let wrong = "the stop is not at the broker";
+    script.borrow_mut().stop_trouble = Some(wrong.to_owned());
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    assert_eq!(sheet.reconcile, Some((wrong.to_owned(), None)));
+    assert_eq!(sheet.rows[1].subs.last().map(String::as_str), Some(wrong));
+    assert!(sheet.protect_again);
+    script.borrow_mut().stop_trouble = None;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    assert_eq!((sheet.reconcile, sheet.protect_again), (None, false));
+}

@@ -35,6 +35,10 @@ const BETWEEN_READS_MS: i64 = 5_000;
 /// An order in doubt was cleared with no account to journal it.
 const NOT_RECORDED: &str = "order in doubt cleared - not recorded, no chart holds the broker now";
 
+/// The same for the exits not carried out.
+const EXIT_NOT_RECORDED: &str =
+    "exit not carried out acknowledged - not recorded, no chart holds the broker now";
+
 /// The host's tabs, as the desk reaches them: which one is active, and each
 /// one's account by a key the host keeps stable for the tab's life.
 pub trait AccountsPort {
@@ -72,6 +76,8 @@ pub enum RoutePress {
     /// The kill switch's row has the button down on it; `fresh` when it went
     /// down there in this very frame. The session's own, never the desk's.
     HoldToClear { fresh: bool },
+    /// Set the wanted stop and target again. The session's own too.
+    ProtectAgain,
 }
 
 /// What the host knows about the active chart and the config.
@@ -412,7 +418,7 @@ impl BrokerDesk {
                 Ok(())
             }
             RoutePress::AckReconcile(rev) => self.ack(port, Actor::Trader, rev, now_ms),
-            RoutePress::HoldToClear { .. } => Ok(()),
+            RoutePress::HoldToClear { .. } | RoutePress::ProtectAgain => Ok(()),
             RoutePress::Leave(Some(leave)) => self
                 .request(
                     port,
@@ -613,8 +619,8 @@ impl BrokerDesk {
 
     /// The trader's ack, on the account that holds the venue, at the told
     /// `now_ms`; what it could not do is left as the toast. With no account
-    /// holding it there is no journal: an order in doubt is cleared and that
-    /// is said.
+    /// holding it there is no journal: an order in doubt and an exit not
+    /// carried out are cleared and that is said. Nothing is sent.
     pub fn ack(
         &mut self,
         port: &mut dyn AccountsPort,
@@ -628,10 +634,31 @@ impl BrokerDesk {
         let said = if let Some(home) = self.home.and_then(|key| port.account_mut(key)) {
             home.ack_reconcile(rev, now_ms)
         } else {
-            let loose = (self.loose.as_mut())
-                .filter(|venue| venue.reconcile().unacked().any(Mismatch::is_doubt));
-            let acked = loose.ok_or(Refusal::NoAccount)?.ack_doubts(rev);
-            acked.map(|()| Some(NOT_RECORDED.to_owned()))
+            let loose = self.loose.as_mut().ok_or(Refusal::NoAccount)?;
+            let report = loose.reconcile();
+            let doubts = report.unacked().any(Mismatch::is_doubt);
+            // Any other mismatch must be journaled, so it waits for an account.
+            let exits = report.unacked().any(Mismatch::is_unsent)
+                && report.unacked().all(|m| m.is_doubt() || m.is_unsent());
+            if !doubts && !exits {
+                return Err(Refusal::NoAccount);
+            }
+            let cleared = if doubts {
+                loose.ack_doubts(rev)
+            } else {
+                Ok(())
+            };
+            cleared.and_then(|()| {
+                let ended = if exits {
+                    loose.ack_reconcile(rev)
+                } else {
+                    Ok(())
+                };
+                if doubts {
+                    return Ok(Some(NOT_RECORDED.to_owned()));
+                }
+                ended.map(|()| Some(EXIT_NOT_RECORDED.to_owned()))
+            })
         };
         if let Some(said) = said.map_err(Refusal::Reconcile)? {
             self.toast = Some(said);

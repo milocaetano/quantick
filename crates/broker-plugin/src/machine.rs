@@ -26,17 +26,17 @@ pub use exit::{
 pub use halt::{HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_UNREAD};
 pub use position::RESULT_UNREAD;
 pub use protect::{
-    NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, OFF_TICK, SET_ENDING, SET_WAITS,
-    STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED,
-    STOP_TURNED, STOP_WRONG,
+    CANCEL_STUCK, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, OFF_TICK, SET_ENDING,
+    SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE,
+    STOP_TRIGGERED, STOP_TURNED, STOP_WRONG,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::Trade;
 use quantick_plugin_protocol::{
-    self as wire, AccountName, EntryGate, HostToPluginMsg, OrderReport, PluginExecution,
-    PluginToHostMsg, PositionReport, RefusalReason,
+    self as wire, AccountName, EntryGate, FlattenCancels, HostToPluginMsg, OrderReport,
+    PluginExecution, PluginToHostMsg, PositionReport, RefusalReason,
 };
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
 use quantick_trading::{
@@ -75,6 +75,7 @@ pub const NO_CONDITION: &str =
 pub const NO_AMEND: &str = "this venue does not move an order yet - cancel it and place a new one";
 pub const OTHER_ACCOUNT: &str = "the plugin is on another account now - nothing was sent";
 pub const NOT_VALID: &str = "this order does not fit the plugin's rules - nothing was sent";
+pub const CANCELS_EVERY_ORDER: &str = "this plugin's flatten also cancels orders placed outside this application, so it takes no new entries - exits still go";
 
 /// How long an order or a cancel may go unanswered, and a session silent.
 pub const WAIT_MS: i64 = 6_000;
@@ -309,6 +310,9 @@ impl PluginCore {
         };
         if self.link_block.is_some() {
             return self.link_block;
+        }
+        if session.execution.flatten_cancels == FlattenCancels::All {
+            return Some(CANCELS_EVERY_ORDER);
         }
         let Some(mapped) = &self.mapped else {
             return Some(UNMAPPED);

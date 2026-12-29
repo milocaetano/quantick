@@ -42,6 +42,7 @@ pub const NO_MOVE: &str = "this venue does not move or remove a stop or target t
 pub const NO_LEVELS: &str = "no stop or target is known for this position, so there is none to set again - set one by its price";
 pub const SET_WAITS: &str =
     "an exit is not finished yet - set the stop once the position was read after it";
+pub const CANCEL_STUCK: &str = "nothing was sent: the cancel of a stop or target here was refused or got no answer - press Flatten, or cancel it at the broker's own terminal";
 pub const SET_ENDING: &str = "the session with the execution plugin is ending - nothing was sent, set the stop or target again once the link is back";
 pub const STOP_COMING: &str = "the stop is on its way, not confirmed yet";
 pub const NO_STOP: &str =
@@ -260,7 +261,25 @@ impl PluginCore {
             return Self::blocked(NO_LEVELS);
         };
         let bracket = Bracket::whole(want.stop, want.target);
-        self.amend_bracket(BracketTarget::Position, bracket)
+        let (may, sent) = (self.set_block().is_none(), self.outbox.len());
+        let mut events = self.amend_bracket(BracketTarget::Position, bracket);
+        let stuck = self.set_here().any(|one| one.cancel_failed);
+        if may && stuck && self.outbox.len() == sent {
+            events.extend(Self::blocked(CANCEL_STUCK));
+        }
+        events
+    }
+
+    /// Whether the broker was last seen holding the stop, and the target where
+    /// one is wanted, with nothing wrong known of them.
+    #[must_use]
+    pub fn stops_rest_at_broker(&self) -> bool {
+        let rests = |stop: bool| {
+            self.set_here()
+                .any(|one| one.is_stop() == stop && one.stage() == Stage::Working && !one.triggered)
+        };
+        let target = self.want().is_some_and(|want| want.target.is_some());
+        self.stop_trouble().is_none() && rests(true) && (!target || rests(false))
     }
 
     /// Why a hand cannot set a stop or a target now.

@@ -310,8 +310,14 @@ impl BrokerSession {
         if let RoutePress::HoldToClear { fresh } = press {
             return self.hold_to_clear(host, fresh);
         }
+        if press == RoutePress::ProtectAgain {
+            if let Err(refusal) = self.protect_again(host, Actor::Trader) {
+                host.toast(refusal.sentence().to_owned());
+            }
+            return;
+        }
         if matches!(press, RoutePress::OpenList | RoutePress::ToggleList) {
-            self.ensure_venue(host);
+            self.ask_venue(host);
         }
         let (source, now_ms) = (self.source(host), host.now_ms());
         self.desk.press(host, source, press, now_ms);
@@ -351,7 +357,7 @@ impl BrokerSession {
         // Asking for a broker route needs the venue's account; going back to
         // the simulator starts nothing, nor does an agent, who never arms.
         if request.route.is_broker() && request.actor == Actor::Trader {
-            self.ensure_venue(host);
+            self.ask_venue(host);
         }
         let (actor, leave) = (request.actor, request.leave);
         if let Some(refusal) = AccountRoute::leave_block(actor, leave, self.allow_agent_orders) {
@@ -361,6 +367,30 @@ impl BrokerSession {
         let answer = self.desk.request(host, source, request);
         self.refresh(host);
         answer
+    }
+
+    /// `actor` asks the broker venue to set the wanted stop and target again.
+    /// Answers the venue's refusal, if it refused; the account says it too.
+    ///
+    /// # Errors
+    ///
+    /// The route's refusal of an order from `actor`, or no account holds the venue.
+    pub fn protect_again(
+        &mut self,
+        host: &mut dyn RouteHost,
+        actor: Actor,
+    ) -> Result<Option<String>, Refusal> {
+        if let Some(refusal) = self.write_block(host, actor) {
+            return Err(refusal);
+        }
+        // Off a broker route the venue is parked, and answers the trader only.
+        if actor == Actor::Agent && !self.desk.route().route().is_broker() {
+            return Err(Refusal::ParkedAtBroker);
+        }
+        let home = self.desk.home_tab().and_then(|key| host.account_mut(key));
+        let refused = home.ok_or(Refusal::NoAccount)?.protect_again();
+        self.refresh(host);
+        Ok(refused)
     }
 
     /// Why an order from `actor` on the active chart is refused now, if it
@@ -518,6 +548,25 @@ impl BrokerSession {
         }
     }
 
+    /// The trader's own press asks for the link: a venue waiting for the
+    /// trader starts again, one that reads up too.
+    fn ask_venue(&mut self, host: &dyn RouteHost) {
+        let built = self.desk.has_venue();
+        self.ensure_venue(host);
+        if !built || !host.source().broker_enabled {
+            return;
+        }
+        let Some(account) = host.account(host.active_tab()) else {
+            return;
+        };
+        let up = (self.desk.venue(host)).is_some_and(|venue| venue.link_state() == LinkState::Up);
+        // A link that is down was revived just now; a healthy one needs nothing.
+        if up && self.desk.connector.trouble().is_some() {
+            self.desk.connector.revive(account.symbol());
+        }
+        self.desk.connector.revive_by_hand(account.symbol());
+    }
+
     /// What became of the last clear, while the switch is still on.
     fn clear_words(&self, host: &dyn RouteHost) -> Option<String> {
         let asked = self.clearing?;
@@ -600,6 +649,22 @@ impl<'a> RouteCall<'a> {
         let acked = (self.session.desk).ack(&mut *self.host, actor, revision, now_ms);
         self.session.refresh(&*self.host);
         acked
+    }
+
+    /// The trader's press for the stop and target. See [`BrokerSession::protect_again`].
+    ///
+    /// # Errors
+    ///
+    /// The route's refusal.
+    pub fn protect_again(&mut self, actor: Actor) -> Result<Option<String>, Refusal> {
+        self.session.protect_again(&mut *self.host, actor)
+    }
+
+    /// What is wrong with the stop at the broker, while the venue knows of something.
+    #[must_use]
+    pub fn stop_trouble(&self) -> Option<String> {
+        let venue = self.session.desk.venue(&*self.host);
+        venue.and_then(BrokerVenue::stop_trouble_in_full)
     }
 
     /// The broker against the book, without the sheet.

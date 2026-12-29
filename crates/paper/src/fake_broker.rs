@@ -91,6 +91,11 @@ pub struct Script {
     /// What it answers about a symbol in place of the three lists above.
     pub readouts: BTreeMap<String, SymbolReadout>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
+    /// No stop rests at the broker.
+    pub no_stops: bool,
+    /// What is wrong with the stop, and every press to set it again.
+    pub stop_trouble: Option<String>,
+    pub protects: u32,
 }
 
 impl Script {
@@ -384,6 +389,16 @@ impl BrokerVenue for FakeBroker {
     }
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.script.borrow().tickets.contains_key(&id)
+    }
+    fn stops_rest_at_broker(&self) -> bool {
+        !self.script.borrow().no_stops
+    }
+    fn stop_trouble_in_full(&self) -> Option<String> {
+        self.script.borrow().stop_trouble.clone()
+    }
+    fn protect_again(&mut self) -> Vec<VenueEvent> {
+        self.script.borrow_mut().protects += 1;
+        Vec::new()
     }
     fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
         self.script.borrow().reconcile.clone()
