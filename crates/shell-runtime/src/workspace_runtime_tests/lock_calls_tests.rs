@@ -7,13 +7,17 @@ use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::indicator_host::{IndicatorOwner, Indicators};
 use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::lock_list::{self, LockList, LockLists};
 use quantick_control_handlers::lock_script::{LockDesk, LockScripts, register};
 use quantick_control_handlers::script_strategy::{ScriptStrategyHost, ScriptTab};
 use quantick_control_handlers::{JournalAccess, TabDirectory, script_tools};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
+use quantick_indicators::InputValue;
 use quantick_paper::PaperAccount;
 use quantick_paper::fake_broker::{TradeMode, broker};
+use quantick_paper::report::SessionSource;
+use quantick_session::lock_watch::inputs::InputChange;
 use quantick_sources::feed_event::FeedEvent;
 use quantick_stores::watched_locks::FILE;
 use quantick_trading::{LinkState, OrderIntent};
@@ -21,6 +25,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::workspace_owners::trading::{lock_desk, lock_rows};
 
 /// Refuses under a stop as wide as the last bar, times an input.
 const RANGE: &str = r#"lock("Range", { bars: { "1s": 2 } }, (ask) => {
@@ -37,6 +42,7 @@ const BLIND: &str = r#"lock("Blind", {}, (ask) => {
 
 pub(super) struct Host {
     pub(super) desk: Desk,
+    lent: Lent,
     library: String,
     /// Every event journaled: its kind and payload.
     journal: Vec<(String, Value)>,
@@ -44,11 +50,13 @@ pub(super) struct Host {
 
 impl Lend<LockScripts> for Host {
     fn lend(&mut self) -> LockDesk<'_> {
-        LockDesk {
-            chart: self.desk.runtime.active_tab_mut().paper.counted_at(),
-            locks: &mut self.desk.runtime.watched_locks,
-            library: Some(&self.library),
-        }
+        lock_desk(self.desk.owners(&mut self.lent), Some(&self.library))
+    }
+}
+
+impl Lend<LockLists> for Host {
+    fn lend(&mut self) -> LockList {
+        lock_rows(self.desk.owners(&mut self.lent), Some(&self.library))
     }
 }
 
@@ -106,8 +114,10 @@ impl Host {
         let mut desk = Desk::new();
         desk.runtime.watched_locks.open(&home.join(FILE));
         let library = home.join("library").to_string_lossy().into_owned();
+        let lent = Lent::new(&desk);
         Self {
             desk,
+            lent,
             library,
             journal: Vec::new(),
         }
@@ -132,6 +142,7 @@ impl Host {
         let mut registry: ActionRegistry<Self, Access> = ActionRegistry::new();
         register(&mut registry).expect("docks");
         script_tools::register(&mut registry).expect("docks");
+        lock_list::register(&mut registry).expect("docks");
         let actor = ActorContext {
             actor_kind: ActorKind::Agent,
             principal_id: PrincipalId::from_bytes([1; CONTROL_RUNTIME_ID_BYTES]),
@@ -452,6 +463,12 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     assert_eq!(answers[1]["answer"]["says"], "nothing");
 
     // The day has a trade: it counts as it did until the next session date.
+    // Another text with the same values puts none other in force.
+    let reworded = format!("{}\n// reworded", RANGE.replace("null", "undefined"));
+    home.write("library/range.js", &reworded);
+    let again = host.call("watch", &json!({ "script": "range.js" }));
+    let again = again.expect("a lock");
+    assert!(again.get("inputs_in_force").is_none(), "{again}");
     let times = |value: &str| json!({ "type": "float", "value": value });
     let set = json!({ "script": "range.js", "values": { "Times": times("2") } });
     let set = host.call("inputs.set", &set).expect("sets");
@@ -623,4 +640,47 @@ fn what_stands_without_an_order_is_checked_and_read_by_name() {
         std::thread::sleep(Duration::from_millis(1));
     };
     assert_eq!(standing, "refuse: shut");
+}
+
+#[test]
+fn the_calls_read_the_chart_in_view_whose_day_may_differ_from_the_live_one() {
+    let _healthy = super::lock_count_tests::healthy();
+    let home = ScratchDir::new("lock-calls-recording");
+    home.write("library/range.js", &RANGE.replace("null", "undefined"));
+    let mut host = Host::open(&home);
+    let patient = super::lock_count_tests::patient;
+    super::lock_count_tests::timed_by(&mut host.desk, patient, &home.join(FILE));
+    host.prints(1, 6);
+    // The trader's own hand: an agent's change would follow onto a recording.
+    let source = RANGE.replace("null", "undefined");
+    let locks = &mut host.desk.runtime.watched_locks;
+    locks.watch("range.js", &source, false).expect("a lock");
+    locks.count("range.js", true, false).expect("counts");
+    host.prints(7, 1);
+    let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
+    let stop = quantick_trading::Bracket::whole(Some(Decimal::from(50)), None);
+    let bought = host.account().try_place_intent(one.with_bracket(stop));
+    bought.expect("it has a stop");
+    host.prints(8, 1);
+    let times = InputChange {
+        name: "Times".to_owned(),
+        asset: None,
+        value: Some(InputValue::Float(2.0)),
+    };
+    let locks = &mut host.desk.runtime.watched_locks;
+    locks.set_inputs("range.js", &[times], false).expect("sets");
+
+    let held = |host: &mut Host| {
+        let read = host.call("answers", &json!({})).expect("reads");
+        read["locks"][0].get("inputs_in_force").is_some()
+    };
+    assert!(held(&mut host), "the live day has a trade");
+    host.account().set_session_source(SessionSource::Replay);
+    host.prints(9, 1);
+    assert!(!held(&mut host), "the recording's day has none");
+    let list = host.invoke("trade.lock.list", &json!({})).expect("lists");
+    assert_eq!(
+        (&list["account"], &list["replay"]),
+        (&json!("sim"), &json!(true))
+    );
 }

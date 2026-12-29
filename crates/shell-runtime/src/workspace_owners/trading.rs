@@ -87,26 +87,43 @@ where
 /// The watched lock scripts, with the launch's strategy library.
 impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<'a> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        let tabs = &owners.runtime.tabs;
-        let tab = tabs.get(tabs.active_index());
-        LockDesk {
-            chart: tab.and_then(|tab| tab.paper.counted_at()),
-            locks: &mut owners.runtime.watched_locks,
-            library: S::strategy_library(),
-        }
+        lock_desk(owners, S::strategy_library())
+    }
+}
+
+/// [`LockDesk`] over the library folder `library`.
+pub(crate) fn lock_desk<'a, S: TabShell + 'static, C>(
+    owners: WorkspaceOwners<'a, S, C>,
+    library: Option<&'a str>,
+) -> LockDesk<'a> {
+    let tabs = &owners.runtime.tabs;
+    let tab = tabs.get(tabs.active_index());
+    LockDesk {
+        chart: tab.and_then(|tab| tab.paper.counted_at()),
+        locks: &mut owners.runtime.watched_locks,
+        library,
     }
 }
 
 /// The locks over the active tab's chart, in one list.
 impl<S: TabHooks + 'static, C> From<WorkspaceOwners<'_, S, C>> for LockList {
     fn from(owners: WorkspaceOwners<'_, S, C>) -> Self {
-        let tabs = &owners.runtime.tabs;
-        let Some(tab) = tabs.get(tabs.active_index()) else {
-            return LockList::default();
-        };
-        let locks = &owners.runtime.watched_locks;
-        lock_list::read(&tab.paper, locks, files(S::strategy_library()))
+        lock_rows(owners, S::strategy_library())
     }
+}
+
+/// [`LockList`] over the library folder `library`; the default, naming no
+/// account, with no chart open.
+pub(crate) fn lock_rows<S: TabShell + 'static, C>(
+    owners: WorkspaceOwners<'_, S, C>,
+    library: Option<&str>,
+) -> LockList {
+    let tabs = &owners.runtime.tabs;
+    let Some(tab) = tabs.get(tabs.active_index()) else {
+        return LockList::default();
+    };
+    let locks = &owners.runtime.watched_locks;
+    lock_list::read(&tab.paper, locks, files(library))
 }
 
 /// The files quantick keeps for its built-in plugins, beside the other stores.

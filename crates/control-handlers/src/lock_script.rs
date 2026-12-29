@@ -368,11 +368,14 @@ fn watched(
     lock: &WatchedLock,
     file: LockFile,
 ) -> wire::WatchedLock {
+    let inputs = values(&lock.declaration, &lock.inputs);
+    // An edited text with the same inputs names none in force.
+    let inputs_in_force = still(locks, in_force, &lock.script).filter(|held| *held != inputs);
     wire::WatchedLock {
         script: lock.script.clone(),
         title: Some(lock.declaration.title.clone()),
-        inputs: Some(values(&lock.declaration, &lock.inputs)),
-        inputs_in_force: still(locks, in_force, &lock.script),
+        inputs: Some(inputs),
+        inputs_in_force,
         file,
         not_asked: not_asked(lock),
         counts: lock.counts,

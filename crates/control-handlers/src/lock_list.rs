@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
+use crate::trade::no_chart_open;
 
 pub const LIST_CAPABILITY_ID: &str = "trade.lock.list";
 
@@ -33,6 +34,11 @@ pub struct LockListInput {}
 /// The locks over the chart in view.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LockList {
+    /// Where the next order on the chart goes: `sim`, `demo` or `real`. A
+    /// script counts on `sim` only. `None` with no chart open, which the call
+    /// refuses rather than answer an empty list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// The chart plays a recording: this is that recording's own day.
     pub replay: bool,
     /// What the trading lock says to every entry there now: a rule, the trader's
@@ -157,7 +163,7 @@ impl<H: Lend<LockLists> + ?Sized> Call<H> for LockListInput {
         id: LIST_CAPABILITY_ID,
         module: TRADE_MODULE_ID,
         title: "List every lock",
-        description: "Reads every lock over the active chart in one list, each in the same shape: the trading lock's rules, on or off, and every lock script that is watched, counts today or no longer loads. Each says what it is set to, today and from the next session date, for which asset, whether it counts and on which accounts, what it says now, what it answered last, and why it cannot answer when it cannot. trade.lock.read has the day's numbers of each account, trade.lock.script.answers each answer with its question. Changes nothing.",
+        description: "Reads every lock over the active chart in one list, each in the same shape: the trading lock's rules, on or off, and every lock script that is watched, counts today or no longer loads. Each says what it is set to, today and from the next session date, for which asset, whether it counts and on which accounts, what it says now, what it answered last, and why it cannot answer when it cannot. trade.lock.read has the day's numbers of each account, trade.lock.script.answers each answer with its question. Refused with no chart open. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
@@ -169,7 +175,11 @@ impl<H: Lend<LockLists> + ?Sized> Call<H> for LockListInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LockList, ControlError> {
-        Ok(host.lend())
+        let list = host.lend();
+        match list.account {
+            Some(_) => Ok(list),
+            None => Err(no_chart_open()),
+        }
     }
 }
 
@@ -185,3 +195,7 @@ where
 {
     dock_call::<LockListInput, _, _>(registry)
 }
+
+#[cfg(test)]
+#[path = "lock_list_tests.rs"]
+mod tests;

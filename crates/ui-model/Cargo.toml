@@ -65,6 +65,8 @@ quantick-drawings = { path = "../drawings", features = ["test-support"] }
 quantick-chart = { path = "../chart", features = ["test-support"] }
 # The fake script engine (`javascript::fake`).
 quantick-indicators = { path = "../indicators", features = ["test-support"] }
+# The broker double a chart on a broker account trades on.
+quantick-paper = { path = "../paper", features = ["test-support"] }
 # The pane stack a print folds across, on the test host's threads.
 quantick-session = { path = "../session", features = ["test-support"] }
 # The test threads a headless order-flow pane runs its book worker on.

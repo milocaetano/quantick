@@ -4,13 +4,16 @@
 use std::cell::Cell;
 use std::time::Instant;
 
+use quantick_chart::state::ChartState;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_engine::{Side, Trade};
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
+use quantick_paper::fake_broker::{TradeMode, broker};
 use quantick_paper::trading_lock::store::HostedLock;
 use quantick_paper::trading_lock::{ClockTime, LockHandle, TradingLock};
-use quantick_session::lock_watch::LockWatch;
 use quantick_session::lock_watch::inputs::InputChange;
+use quantick_session::lock_watch::{LockAsks, LockWatch, MAX_TIMEOUTS};
 use quantick_stores::watched_locks::FILE;
 use quantick_trading::OrderIntent;
 use rust_decimal::Decimal;
@@ -24,8 +27,8 @@ const NOON: i64 = 1_798_459_200_000;
 const SOURCES: [SessionSource; 2] = [SessionSource::Live, SessionSource::Replay];
 
 thread_local! {
-    /// The engine loads nothing.
-    static DOWN: Cell<bool> = const { Cell::new(false) };
+    /// The engine loads no text holding this; empty, none at all.
+    static DOWN: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
 struct Engine;
@@ -34,7 +37,7 @@ struct Lock(Value);
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
         let text = source.lines().find(|line| line.starts_with('{'));
-        let text = text.filter(|_| !DOWN.get());
+        let text = text.filter(|_| DOWN.get().is_none_or(|held| !source.contains(held)));
         let lock = text.and_then(|text| serde_json::from_str(text).ok());
         Ok(Box::new(Lock(lock.ok_or(ScriptFault::OutOfMemory)?)))
     }
@@ -48,13 +51,15 @@ impl Script for Lock {
         if hook != "__quantickAsk" {
             return Ok(json!({
                 "declared": {
-                    "kind": "lock", "title": self.0["title"], "bars": [], "standing": false,
+                    "kind": "lock", "title": self.0["title"], "bars": [],
+                    "standing": self.0.get("stands").is_some(),
                 },
                 "inputs": self.0["inputs"],
             }));
         }
         match self.0["says"].as_str() {
             Some("late") => Err(ScriptFault::Late),
+            Some("stuck") => Err(ScriptFault::OutOfTime { measured: None }),
             _ => Ok(self.0["says"].clone()),
         }
     }
@@ -378,7 +383,7 @@ fn a_script_that_is_late_gone_or_does_not_load_says_so() {
         assert_eq!(row(&list, "max_size").file, None);
     }
 
-    DOWN.set(true);
+    DOWN.set(Some(""));
     desk.locks = self::list(&desk.dir);
     let paper = desk.chart(SessionSource::Live);
     let list = desk.read(&paper);
@@ -387,7 +392,7 @@ fn a_script_that_is_late_gone_or_does_not_load_says_so() {
     assert_eq!(dark.counts_today, Counts::Simulator, "it refuses entries");
     let why = dark.problem.as_deref().unwrap_or_default();
     assert!(why.starts_with("it does not load: "), "{why}");
-    DOWN.set(false);
+    DOWN.set(None);
 }
 
 #[test]
@@ -410,4 +415,100 @@ fn rules_whose_file_does_not_read_say_so_and_not_that_all_is_well() {
         );
         assert_eq!(row.now, None, "{}", row.id);
     }
+}
+
+#[test]
+fn the_list_names_the_account_the_next_order_goes_to() {
+    let mut desk = Desk::new();
+    desk.count("a.js", &text("A", &[], json!(["nothing"])));
+    let mut paper = desk.chart(SessionSource::Live);
+    assert_eq!(desk.read(&paper).account.as_deref(), Some("sim"));
+    for (mode, account) in [(TradeMode::Demo, "demo"), (TradeMode::Real, "real")] {
+        paper.account_mut().attach_broker(broker(mode).0);
+        let list = desk.read(&paper);
+        assert_eq!(list.account.as_deref(), Some(account));
+        assert_eq!(row(&list, "a.js").counts_today, Counts::Simulator);
+    }
+}
+
+#[test]
+fn a_script_that_stands_against_every_entry_says_so_without_an_order() {
+    let mut desk = Desk::new();
+    let shut = json!({
+        "title": "Shut", "inputs": [], "says": ["warn", "shut"], "stands": true,
+    });
+    desk.count("shut.js", &shut.to_string());
+    let paper = desk.chart(SessionSource::Live);
+    desk.tick();
+    paper.tell_locks(&ChartState::new(TICK.of(50)));
+    paper.ask_standing();
+    // The second takes what the first asked for.
+    paper.ask_standing();
+    let list = desk.read(&paper);
+    let said = row(&list, "shut.js").now.clone().expect("it stands");
+    assert_eq!((said.word, said.text.as_str()), (Word::Warns, "shut"));
+}
+
+#[test]
+fn a_script_too_slow_while_watched_is_told_to_be_watched_again_only_if_no_order_asks_it() {
+    let mut desk = Desk::new();
+    let late = text("Late", &[], json!("stuck"));
+    desk.locks.watch("late.js", &late, false).expect("a lock");
+    // Ask it about orders of an account no day is counted on.
+    let mut scratch = PaperAccount::with_trades_dir(desk.dir.join("scratch"));
+    scratch.set_symbol("LOCKX");
+    scratch.set_trading_lock(LockHandle::new(TradingLock::new(
+        LockRules::default(),
+        None,
+    )));
+    scratch.set_lock_asset("LOCKX");
+    scratch.record_lock_questions(true);
+    let mut asks = LockAsks::default();
+    scratch.on_trade(&print(0, 1_000));
+    let chart = ChartState::new(TICK.of(50));
+    for _ in 0..MAX_TIMEOUTS {
+        let one = OrderIntent::market(Side::Buy, Decimal::ONE);
+        let _ = scratch.try_place_intent(one);
+        asks.take(&mut scratch, &chart, false);
+        desk.locks.watch.hear(&mut asks);
+        desk.locks.tick(NOON);
+        desk.locks.tick(NOON);
+    }
+    let paper = desk.chart(SessionSource::Live);
+    let why = |list: LockList| row(&list, "late.js").problem.clone().unwrap_or_default();
+    let watched = why(desk.read(&paper));
+    assert!(watched.ends_with("watch it again to ask it"), "{watched}");
+    desk.locks.count("late.js", true, false).expect("it counts");
+    let paper = desk.chart(SessionSource::Live);
+    assert_eq!(why(desk.read(&paper)), STILL_ASKED);
+}
+
+#[test]
+fn a_waiting_text_that_does_not_load_is_said_while_todays_still_does() {
+    let mut desk = Desk::new();
+    desk.count("a.js", &text("A", &[], json!(["nothing"])));
+    let mut paper = desk.chart(SessionSource::Live);
+    assert!(trade(&mut paper, 1_010));
+    let waiting = text("Waiting", &[], json!(["nothing"]));
+    desk.locks.watch("a.js", &waiting, false).expect("a lock");
+    DOWN.set(Some("Waiting"));
+    desk.locks = self::list(&desk.dir);
+    let paper = desk.chart(SessionSource::Live);
+    let list = desk.read(&paper);
+    DOWN.set(None);
+    let held = row(&list, "a.js");
+    assert_eq!((held.name.as_str(), held.text_waits), ("A", true));
+    let why = held.problem.as_deref().unwrap_or_default();
+    let said = "from the next session date it does not load: ";
+    assert!(why.starts_with(said), "{why}");
+}
+
+#[test]
+fn a_saved_list_that_did_not_read_is_said_and_not_shown_as_no_scripts() {
+    let mut desk = Desk::new();
+    std::fs::write(desk.dir.join(FILE), "version = 9\n").expect("writes");
+    desk.locks = self::list(&desk.dir);
+    let paper = desk.chart(SessionSource::Live);
+    let why = desk.read(&paper).list_problem.unwrap_or_default();
+    assert!(why.contains("newer quantick"), "{why}");
 }

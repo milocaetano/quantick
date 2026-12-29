@@ -192,8 +192,8 @@ pub struct WatchedLock {
     /// Absent when it no longer loads, as what it declares is not known then;
     /// the values stay kept.
     pub inputs: Option<Vec<LockInput>>,
-    /// While it counts by other inputs than those: what the next order on the
-    /// chart in view is asked with, until the next session date.
+    /// While it counts by inputs that differ from those: what the next simulator
+    /// order on the chart in view is asked with, until the next session date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inputs_in_force: Option<Vec<LockInput>>,
     pub file: LockFile,

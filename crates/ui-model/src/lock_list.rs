@@ -39,6 +39,9 @@ const STOP_ASKED: &str = "every entry needs a stop";
 const STOP_WARNED: &str = "an entry without a stop is warned";
 const NOT_FIRED: &str = "not fired today";
 const NOT_REACHED: &str = "not tripped";
+/// A counting script too slow while watched: only the watching stopped.
+const STILL_ASKED: &str = "it ran out of time too often while watched, so it is no longer \
+    asked without an order; orders on the simulator still ask it";
 /// The loss basis among a rule's settings.
 const BASIS: &str = "counted as";
 
@@ -53,6 +56,7 @@ pub fn read<A: BorrowMut<PaperAccount>>(
     let account: &PaperAccount = paper.account().borrow();
     let replay = account.session_source() == SessionSource::Replay;
     let mut list = LockList {
+        account: Some(account.route_kind().id().to_owned()),
         replay,
         list_problem: locks.problem(),
         ..LockList::default()
@@ -289,8 +293,16 @@ impl Scripts<'_> {
         let source = source.or(wanted.map(|lock| lock.source));
         let source = source.unwrap_or_default();
         let (now, last) = (self.standing(script), self.last(script, source));
-        let fault = today.and_then(Result::err);
+        let fault = today.and_then(Result::err).map(does_not_load);
+        let waiting = next.and_then(Result::err);
+        let waiting =
+            waiting.map(|fault| format!("from the next session date {}", does_not_load(fault)));
+        // Watching it again is advice only for one no order asks.
         let not_asked = wanted.and_then(|lock| lock.not_asked.clone());
+        let not_asked = not_asked.map(|why| match own {
+            Some(_) => STILL_ASKED.to_owned(),
+            None => why,
+        });
         let title = |of: Option<Result<Loaded<'_>, &JsError>>| Some(of?.ok()?.0.title.clone());
         ListedLock {
             kind: LockKind::Script,
@@ -312,7 +324,7 @@ impl Scripts<'_> {
             file: Some(file(script, source)),
             now,
             last,
-            problem: fault.map(does_not_load).or(not_asked),
+            problem: fault.or(waiting).or(not_asked),
         }
     }
 
