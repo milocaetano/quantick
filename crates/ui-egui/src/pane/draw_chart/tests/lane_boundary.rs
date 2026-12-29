@@ -45,7 +45,7 @@ fn the_requested_tape_boundary_survives_missing_book_and_clock() {
         flow_rect(chart),
         strip_top,
         Some(lane),
-        (strip_px, 0.0),
+        (strip_px, pane.frame.price_gutter.unwrap().egui().width()),
     );
     assert!(
         split.lane_divider_x.is_some(),

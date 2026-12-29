@@ -132,6 +132,7 @@ impl TabPane for ChartPane {
     }
     fn forget_lane_divider(&mut self) {
         self.frame.lane_divider_x = None;
+        self.frame.sides = Default::default();
     }
     fn sync_price_axis_mode(&mut self) {
         if self.core.refit_on_axis_mode() {
@@ -402,7 +403,6 @@ impl ChartPane {
         let areas = self.plot_areas(area, chrome.capabilities);
         (self.core.price_view_mut(side)).set_gutter_width(areas.price_gutter.width());
         self.frame.chart_area = Some(pixel_rect(areas.chart));
-        self.frame.sides = areas.sides;
         let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         self.core.model.candles_px = history_right - areas.chart.left();
         // One carve for placement, hit-testing, dragging and the paint after them.

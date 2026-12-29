@@ -83,7 +83,7 @@ fn the_cursor_reads_the_live_tape_unmoved_by_the_strip() {
     let divider = pane.frame.lane_divider_x.expect("the divider");
     assert_eq!(
         pane.frame.candles_right,
-        Some(divider - strip),
+        Some(divider - pane.frame.price_gutter.unwrap().egui().width() - strip),
         "on the trail"
     );
     assert_eq!(

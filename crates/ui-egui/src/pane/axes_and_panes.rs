@@ -255,6 +255,29 @@ pub(super) fn handle_axis_gestures(
     paper_held: bool,
 ) {
     let auto = pane.frame.auto_range;
+    // The trail's own gutter scales the same view; only a menu or a call closes it.
+    // Claimed before the divider, whose handle keeps the pixels they share.
+    if let Some(inner) = areas.inner_gutter() {
+        let side = pane.axis_side();
+        let view = pane.price_view_of(side);
+        let (inverted, flip) = (
+            view.is_inverted(),
+            view.drag_flip_span(auto, pane.frame.flip_span),
+        );
+        let (response, intent) = axis_zoom_gesture(
+            ui,
+            pane.interaction_id("trail_price_nav"),
+            inner,
+            ScaleTarget::Price {
+                tape: side == LaneSide::Tape,
+            },
+            auto,
+            inverted,
+            flip,
+        );
+        pane.core.navigate(intent);
+        price_menu(pane, &response, side, chrome);
+    }
     super::lane_rail::handle_lane_divider(pane, ui, areas.plot());
 
     // Bottom time strip: drag or scroll to zoom. The segment under the
@@ -319,25 +342,6 @@ pub(super) fn handle_axis_gestures(
         pane.apply_menu_intent(MenuIntent::SetPaneSwitch { id, on }, chrome);
     }
     price_menu(pane, &price_gutter, side, chrome);
-    // The trail's own gutter scales the same view; only a menu or a call closes it.
-    if let Some(inner) = areas.inner_gutter() {
-        let view = pane.price_view_of(side);
-        let (inverted, flip) = (
-            view.is_inverted(),
-            view.drag_flip_span(auto, pane.frame.flip_span),
-        );
-        let (response, intent) = axis_zoom_gesture(
-            ui,
-            pane.interaction_id("trail_price_nav"),
-            inner,
-            ScaleTarget::Price { tape },
-            auto,
-            inverted,
-            flip,
-        );
-        pane.core.navigate(intent);
-        price_menu(pane, &response, side, chrome);
-    }
 }
 
 /// The price axis's own menu: about the scale and what is written on it, the compass's price

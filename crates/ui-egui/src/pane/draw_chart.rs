@@ -451,6 +451,8 @@ impl ChartPane {
         // rect the candles scale to is the same one the input handler uses.
         let chart_rect = areas.chart;
         self.frame.price_gutter = Some(pixel_rect(areas.price_gutter));
+        // What orders are priced by: the split the trader is looking at.
+        self.frame.sides = areas.sides;
         let indicator_guide_x = self
             .hover_pos
             .filter(|position| chart_rect.contains(pos(*position)))
@@ -816,7 +818,7 @@ impl ChartPane {
             self.layer_renderers.paper(&mut PaperPass {
                 paper: chrome.paper,
                 painter: &painter,
-                rect: areas.side_rect(span.side),
+                rect: areas.sides.reach(flow_rect(chart_rect), span.side).egui(),
                 tag_right: band.right,
                 gutter: areas.side_gutter(span.side),
                 scale: span.scale,
