@@ -102,6 +102,10 @@ impl Broker for Stalling {
         self.broker.fill(id, quantity, price);
     }
 
+    fn trigger(&mut self, id: &str) {
+        self.broker.trigger(id);
+    }
+
     fn hold(&mut self, what: Hold, held: bool) {
         self.broker.hold(what, held);
     }
@@ -220,6 +224,9 @@ healthy! {
     account_change_stops_a_flatten,
     amend_keeps_omitted_prices,
     linked_exits_match_the_declaration,
+    amend_moves_a_protective_stop,
+    part_of_a_pair_keeps_the_other_order,
+    triggered_stop_is_said,
     lost_link_is_said,
     refused_line_is_answered,
 }
@@ -289,6 +296,8 @@ account_change_stops_a_flatten | stopped_flatten_hides_its_cancels | must name o
 amend_keeps_omitted_prices | amend_drops_omitted_prices | the amend must leave
 amend_keeps_omitted_prices | empty_amend_is_sent | was answered ok: true
 linked_exits_match_the_declaration | pair_is_taken_undeclared | 'one-stop' must be rejected
+amend_moves_a_protective_stop | protective_stop_is_fixed | was answered ok: false
+part_of_a_pair_keeps_the_other_order | part_ends_the_pair | must stay for the rest
 lost_link_is_said | offline_snapshot_is_complete | says complete: true
 lost_link_is_said | link_resends_unanswered | 'a' reached the broker more than once
 lost_link_is_said | offline_position_is_sure | is not inferred
@@ -313,6 +322,7 @@ flatten_buys_back_a_short | net_has_no_sign | a position of -2
 flatten_order_keeps_its_id | flatten_order_is_unmarked | order 'flatten-
 unanswered_close_is_unknown | unanswered_close_is_silent | a flatten_result
 linked_exits_match_the_declaration | pair_is_not_linked | 'one-stop' to be reported Cancelled
+triggered_stop_is_said | trigger_is_not_said | the stop to be reported triggered
 refused_line_is_answered | refused_line_is_silent | the result of request
 ";
 

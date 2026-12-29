@@ -120,6 +120,10 @@ impl Broker for FakeBroker {
         self.book(|book| book.fill(id, quantity, price));
     }
 
+    fn trigger(&mut self, id: &str) {
+        self.book(|book| book.trigger(id));
+    }
+
     fn hold(&mut self, what: Hold, held: bool) {
         self.book(|book| book.hold(what, held));
     }
