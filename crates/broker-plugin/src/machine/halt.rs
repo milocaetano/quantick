@@ -4,7 +4,8 @@
 //! asked about until a snapshot says what is there, and the first one that shows a
 //! position or an order of ours gets one flatten of its own. No press sends two to one
 //! contract, nor any on another account. A lost link ends no press: a contract not
-//! heard of yet is closed when it is, until it is acknowledged or the switch cleared. A
+//! heard of yet is closed when it is, until it is acknowledged or the switch cleared. So
+//! is every one, that shown too, of a press while the session ends. A
 //! halt that only stands ([`PluginCore::hold_halt`]) sends none.
 //!
 //! A contract the plugin does not state for [`super::WAIT_MS`] is named in the reconcile
@@ -17,18 +18,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_plugin_protocol::{
     AccountName, HostToPluginMsg, OrderReport, PluginToHostMsg, PositionReport,
 };
-use quantick_trading::VenueEvent;
 use quantick_trading::broker::{HaltedAccount, KillBridge};
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
+use quantick_trading::{VenueEvent, VenueRequest};
 use rust_decimal::Decimal;
 
 use super::exit::Exit;
 use super::orders::Stage;
-use super::{PluginCore, SNAPSHOT_EVERY_MS, is_past, waited};
+use super::{PluginCore, SNAPSHOT_EVERY_MS, is_past, refusal, waited};
 
 pub const HALT_MAPPED_ONLY: &str = "the kill switch closes and checks only the contracts of the plugin's symbol map - what is open on any other is not seen here, check the broker's own terminal";
 
 pub const HALT_UNREAD: &str = "the kill switch could not read whether anything is open there - look at the broker's own terminal";
+
+/// Short, so that the names after it fit in what a venue may say.
+pub const HALT_CUT_OFF: &str = "NOT CLOSED OR READ by the kill switch before the session ended";
 
 /// How long what a press closes may stay open before the trader is sent to the
 /// terminal: until then a flatten leaves out what an earlier close may still take.
@@ -42,7 +46,10 @@ pub(super) struct Halt {
     /// Where it was pressed last, and when.
     pressed: Option<(AccountName, i64)>,
     /// The contracts this press has not closed, nor seen with nothing open.
-    left: BTreeSet<String>,
+    pub(super) left: BTreeSet<String>,
+    /// The contract shown at a press made while the session ended: it had no read to
+    /// wait for.
+    blind: Option<String>,
     /// The contracts stated since the halt and the last lost link, and when.
     stated: BTreeMap<String, i64>,
     /// The newest answer about each since then, whatever it said.
@@ -79,13 +86,21 @@ impl PluginCore {
         self.halt.checked.clear();
         self.halt.pressed = None;
         self.halt.left.clear();
-        let reaches = self.exit_account();
+        let reaches = self.account_to_close();
         if let Ok(pressed) = &reaches {
             self.halt.pressed = Some(pressed.clone());
-            self.halt.left = self.mapped_elsewhere().map(str::to_owned).collect();
+            let shown = self.symbol().filter(|_| self.link_ends).map(str::to_owned);
+            self.halt.left = self
+                .mapped_elsewhere()
+                .map(str::to_owned)
+                .chain(shown.clone())
+                .collect();
+            self.halt.blind = shown;
         }
         let mut events = Vec::new();
-        if reaches.is_err() || self.symbol().is_some() {
+        if self.link_ends && reaches.is_ok() {
+            self.say_owed(&mut events);
+        } else if reaches.is_err() || self.symbol().is_some() {
             self.send_exit(&Exit::Flatten, &mut events);
         }
         // An order known to be live elsewhere needs no answer first. A position waits for
@@ -317,9 +332,24 @@ impl PluginCore {
         }
     }
 
+    /// Whether the last press has contracts left, on the account named.
+    pub(super) fn owes_a_flatten(&self) -> bool {
+        self.pressed_here().is_some() && !self.halt.left.is_empty()
+    }
+
+    /// The session ends before the switch closed or read every contract.
+    pub(super) fn say_owed(&self, events: &mut Vec<VenueEvent>) {
+        if self.owes_a_flatten() {
+            let left: Vec<&str> = self.halt.left.iter().map(String::as_str).collect();
+            let said = format!("{HALT_CUT_OFF}: {}", left.join(", "));
+            events.push(refusal(None, Some(&said), VenueRequest::Close));
+        }
+    }
+
     /// Send what the last press still owes `symbol`, if `net` or an order of ours is
-    /// open there; it owes nothing once the broker `stated` that nothing is. Answers
-    /// whether something is open.
+    /// open there; it owes nothing once the broker `stated` that nothing is. The contract
+    /// shown at a press that had to wait, and shown still, gets it blind where no net is
+    /// known, as a press does. Answers whether something is open.
     pub(super) fn sweep(
         &mut self,
         symbol: &str,
@@ -329,8 +359,13 @@ impl PluginCore {
     ) -> bool {
         let known = net.unwrap_or(Decimal::ZERO);
         let open = !known.is_zero() || self.shown_at(symbol).next().is_some();
-        if self.pressed_here().is_none() || !self.halt.left.contains(symbol) {
+        if self.link_ends || self.pressed_here().is_none() || !self.halt.left.contains(symbol) {
             return open;
+        }
+        let blind = self.halt.blind.as_deref() == Some(symbol) && self.symbol() == Some(symbol);
+        if net.is_none() && blind {
+            self.send_exit(&Exit::Flatten, events);
+            return true;
         }
         // Nothing is said of a flatten that left: its answer and its row do that.
         let sent = if open {

@@ -1,4 +1,4 @@
-//! One application-wide owner for the toolbar popovers.
+//! Per-window owner (keyed via `Adapter::scopes`) for the toolbar popovers.
 use quantick_workspace::canvas::{CanvasCommand, LayoutPreset, WidgetSpec, preset};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

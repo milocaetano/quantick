@@ -51,6 +51,7 @@ use quantick_stores::footprint_presentation::CandleDress;
 use super::draw_frame::{AxisChips, DrawFrame};
 use super::frame_layout::{FrameLayout, FrameStart, Series, nothing_in_view};
 use super::frame_stages::{FlowFrame, HistoryStage, refresh_drawing_folds};
+use super::primary_button::on_scaled_plot;
 use super::render_registry::*;
 use super::{
     ChartPane, DrawPass, PaneChrome, PointerCompass, PriceAxisClaims, PriceAxisLevel,
@@ -825,7 +826,8 @@ impl ChartPane {
                 hand_scale: scales[hand],
                 tag_scale: span.tags,
                 reserved_chip_y,
-                pointer: self.hover_pos.map(pos).filter(|_| !drawing),
+                pointer: (self.hover_pos.map(pos))
+                    .filter(|at| !drawing && !on_scaled_plot(frame.areas, *at)),
                 takes_input: chrome.paper_takes_input,
                 // The rows the strip numbers, past the outer gutter's edge, stand aside for.
                 chip_rows: (span.clip.right >= areas.price_gutter.left()).then_some(&mut chip_rows),

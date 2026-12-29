@@ -31,6 +31,7 @@ pub mod layout_picker;
 pub mod layout_strip;
 pub mod live_desk;
 pub mod lock_inputs_form;
+pub mod lock_list;
 pub mod lock_strip;
 pub mod manage_workspaces;
 pub mod number_field;
@@ -206,6 +207,16 @@ where
     pub fn scoped(&mut self, scope: u64) -> (&mut M::State, &mut V) {
         let (state, view) = self.scopes.entry(scope).or_default();
         (state, view)
+    }
+    pub fn with_scoped_pass<R>(
+        &mut self,
+        scope: u64,
+        slot: Slot,
+        sink: impl FnMut(E),
+        paint: impl FnOnce(&mut V, &mut UpdateSession<'_, M>) -> R,
+    ) -> Option<R> {
+        self.supports_pass(slot)
+            .then(|| self.with_scoped_updates(scope, sink, paint))
     }
     pub fn with_scoped_updates<R>(
         &mut self,

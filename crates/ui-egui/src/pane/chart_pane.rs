@@ -424,12 +424,19 @@ impl ChartPane {
             self.interaction_id("chart_nav"),
             egui::Sense::click_and_drag(),
         );
+        // Under a closed axis's band the pointer's marks and the menu stay the chart's.
+        let hand = ui.input(|i| i.pointer.press_origin().or(i.pointer.latest_pos()));
+        let scaled = hand.is_some_and(|at| primary_button::on_scaled_plot(&areas, at));
+        let band = (ui.ctx().read_response(self.interaction_id("price_nav"))).filter(|_| scaled);
+        let shown = band.map_or_else(|| chart.clone(), |band| chart.union(band));
+        // No order starts there, so one armed or aimed reads no price.
+        let idle = chrome.paper.desk.armed.is_none() && !chrome.paper.desk.gesture.aim_held;
         // Under an armed tool neither the placement surface nor the chart reads as hovered, so
         // the pointer itself says where it is.
         let hover = if tool_armed {
             (ui.input(|i| i.pointer.latest_pos())).filter(|_| ui.rect_contains_pointer(plot))
         } else {
-            chart.hover_pos()
+            shown.hover_pos().filter(|_| idle || !scaled)
         };
         self.hover_pos = hover.map(drawings::px);
         self.quick_range_view(chrome.tab, chrome.side).handle(
@@ -440,7 +447,7 @@ impl ChartPane {
             magnet,
             chrome,
         );
-        self.handle_context_menu(&chart, &areas, &bands, chrome);
+        self.handle_context_menu(&shown, &areas, &bands, chrome);
         let hand = gesture_input::hand(ui, None);
         // A press acts where the button went down, not where its frame left the hand, and
         // chrome under either place keeps it.

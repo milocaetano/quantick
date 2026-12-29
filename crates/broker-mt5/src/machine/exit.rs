@@ -169,7 +169,7 @@ impl BrokerCore {
         });
         let here = self.view_key();
         let sent = (self.requests.iter()).filter_map(move |(number, sent)| match &sent.pending {
-            Pending::Close { side, volume, of } if *of == here => {
+            Pending::Close { side, volume, of } if self.close_stands(*number, of, &here) => {
                 Some(Unsettled::close(*side, *volume).of(*number))
             }
             _ => None,

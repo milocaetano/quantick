@@ -1,11 +1,13 @@
 //! The kill switch on every contract of the symbol map.
 
 use quantick_broker_plugin::ExecEvent;
-use quantick_broker_plugin::machine::{HALT_MAPPED_ONLY, HALT_UNREAD, NOTHING_SENT, WAIT_MS};
+use quantick_broker_plugin::machine::{
+    HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_UNREAD, NOTHING_SENT, WAIT_MS,
+};
 use quantick_plugin_protocol::{OrderReport, OrderStatus, PluginToHostMsg, PositionReport};
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::MismatchKind;
-use quantick_trading::{CloseAmount, OrderIntent, VenueEvent};
+use quantick_trading::{CloseAmount, OrderIntent, RejectReason, VenueEvent};
 
 use crate::rig::{
     CHART, LOGIN, OTHER, OTHER_CHART, Rig, SYMBOL, account, account_name, blocked, broker_link,
@@ -109,6 +111,89 @@ fn a_position_elsewhere_gets_one_flatten_of_its_own_and_never_a_second() {
     halt(&mut rig);
     there(&mut rig, &[], position_on(OTHER, -3), true);
     assert_eq!(flattened(&rig), [SYMBOL, OTHER, SYMBOL, OTHER]);
+}
+
+/// What was said of the contracts that the switch still owes.
+fn cut_off(events: &[VenueEvent]) -> Vec<String> {
+    let said = events.iter().filter_map(|event| match event {
+        VenueEvent::Rejected(RejectReason::Venue { message, .. }) => Some(message.to_string()),
+        _ => None,
+    });
+    said.collect()
+}
+
+#[test]
+fn the_end_of_the_session_names_what_the_switch_has_not_closed() {
+    let mut rig = Rig::open(config(), 2);
+    halt(&mut rig);
+    assert!(rig.core.needs_session());
+    let events = rig.hear(ExecEvent::Disconnected);
+    assert_eq!(cut_off(&events), [format!("{HALT_CUT_OFF}: {OTHER}")]);
+
+    let mut rig = Rig::open(config(), 2);
+    halt(&mut rig);
+    there(&mut rig, &[], position_on(OTHER, 0), true);
+    assert!(!rig.core.needs_session());
+    assert!(cut_off(&rig.hear(ExecEvent::Disconnected)).is_empty());
+}
+
+/// Whether it was pressed before the session was told to end or after, each contract
+/// that got no flatten gets its one in the next session.
+#[test]
+fn a_press_while_the_session_ends_closes_in_the_next_one() {
+    for before in [true, false] {
+        let mut rig = Rig::open(config(), 2);
+        if before {
+            halt(&mut rig);
+        }
+        rig.core.hold_exits(true);
+        if !before {
+            let events = halt(&mut rig);
+            assert_eq!(
+                cut_off(&events),
+                [format!("{HALT_CUT_OFF}: {OTHER}, {SYMBOL}")]
+            );
+        }
+        let early = flattened(&rig);
+        there(&mut rig, &[], position_on(OTHER, -3), true);
+        rig.next_snapshot(2);
+        assert_eq!(flattened(&rig), early, "before {before}");
+        rig.reconnect(1_000, LOGIN);
+        rig.core.hold_exits(false);
+        for _ in 0..4 {
+            rig.next_snapshot(2);
+            there(&mut rig, &[], position_on(OTHER, -3), true);
+        }
+        assert_eq!(flattened(&rig), [SYMBOL, OTHER], "before {before}");
+    }
+}
+
+/// A press flattens the contract shown without knowing its net, so one that waited for
+/// the next session does too.
+#[test]
+fn a_kill_that_waited_flattens_the_contract_shown_without_its_net() {
+    let mut rig = Rig::open(config(), 2);
+    rig.core.hold_exits(true);
+    halt(&mut rig);
+    rig.reconnect(1_000, LOGIN);
+    rig.core.hold_exits(false);
+    assert!(flattened(&rig).is_empty());
+    rig.after(1_000);
+    rig.answer(&[], no_net(), true);
+    assert_eq!(flattened(&rig), [SYMBOL]);
+
+    // Shown only since a press that did not wait, a contract waits for its net.
+    let mut rig = Rig::open(config(), 2);
+    halt(&mut rig);
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig.after(1_000);
+    let request = *rig.asked_for(OTHER).last().expect("asked");
+    let said = PositionReport {
+        symbol: OTHER.to_owned(),
+        ..no_net()
+    };
+    rig.answer_to(request, OTHER, &[], said, true);
+    assert_eq!(flattened(&rig), [SYMBOL]);
 }
 
 #[test]

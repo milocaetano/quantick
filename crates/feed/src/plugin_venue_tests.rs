@@ -7,12 +7,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
-use quantick_broker_plugin::machine::NOT_DEMO;
+use quantick_broker_plugin::machine::{HALT_CUT_OFF, NOT_DEMO, SESSION_ENDING};
 use quantick_engine::Side;
 use quantick_plugin_conformance::{Broker as _, BrokerRequest, FakeBroker, Hold, reference};
 use quantick_sources::plugin::{AccountName, TradeMode};
 use quantick_trading::broker::LinkState;
-use quantick_trading::{CloseAmount, OrderIntent, VenueEvent};
+use quantick_trading::{CloseAmount, OrderIntent, RejectReason, VenueEvent, VenueNotice};
 use quantick_workspace::write_refusal::refuse_test_writes;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -179,6 +179,12 @@ impl Bench {
 
     fn ending(&self) -> Option<Ending> {
         self.runner().live.as_ref()?.ending
+    }
+
+    /// End the session as after a lost line.
+    fn renew(&self) {
+        let mut runner = self.runner();
+        runner.live.as_mut().unwrap().ending = Some(Ending::Renewal);
     }
 
     fn pass(&self, ms: i64) {
@@ -481,26 +487,44 @@ fn a_line_said_again_is_not_lost_any_more() {
     assert!(bench.runs());
 }
 
+/// What keeps a session that is to end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Held {
+    Flatten,
+    /// Something that the venue has yet to send, or to hear.
+    Venue,
+}
+
 #[test]
-fn an_unanswered_flatten_holds_the_end_for_six_seconds() {
-    for (mode, answered) in [("mute", false), ("answers", true)] {
-        let mut bench = Bench::new(mode, json!({}));
-        assert!(bench.connect());
-        let mut link = Link(Arc::clone(bench.connector.runner.as_ref().unwrap()));
-        let deadline = Instant::now() + PATIENCE;
-        let mut heard = Vec::new();
-        let session = loop {
-            link.poll(&mut heard);
-            let connected = heard.iter().find_map(|event| match event {
-                ExecEvent::Connected { session, .. } => Some(*session),
-                _ => None,
-            });
-            if let Some(session) = connected {
-                break session;
-            }
-            assert!(Instant::now() < deadline, "{mode}");
-            std::thread::sleep(Duration::from_millis(5));
-        };
+fn an_exit_holds_the_end_until_it_is_answered_or_its_time_is_over() {
+    for held in [Held::Flatten, Held::Venue] {
+        for answered in [false, true] {
+            holds_the_end(held, answered);
+        }
+    }
+}
+
+fn holds_the_end(held: Held, answered: bool) {
+    let case = format!("{held:?}, answered {answered}");
+    let mode = if answered { "answers" } else { "mute" };
+    let mut bench = Bench::new(mode, json!({}));
+    assert!(bench.connect());
+    let mut link = Link(Arc::clone(bench.connector.runner.as_ref().unwrap()));
+    let deadline = Instant::now() + PATIENCE;
+    let mut heard = Vec::new();
+    let session = loop {
+        link.poll(&mut heard);
+        let connected = heard.iter().find_map(|event| match event {
+            ExecEvent::Connected { session, .. } => Some(*session),
+            _ => None,
+        });
+        if let Some(session) = connected {
+            break session;
+        }
+        assert!(Instant::now() < deadline, "{case}");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    if held == Held::Flatten {
         let account = AccountName {
             login: 1,
             server: "example-demo".to_owned(),
@@ -512,27 +536,179 @@ fn an_unanswered_flatten_holds_the_end_for_six_seconds() {
             symbol: "WINZ26".to_owned(),
         };
         link.send(session, flatten);
-        bench.connector.begin_end();
-        assert!(link.entry_block().is_some(), "{mode}");
-        if !answered {
-            // Neither a clock set back nor one that jumps shortens the wait.
-            for step in [-5_000, 3_600_000, 1_000, 1_000, 1_000, 1_000, 999] {
-                bench.pass(step);
-                for _ in 0..5 {
-                    assert!(!bench.connector.has_ended(), "{mode}");
-                    std::thread::sleep(Duration::from_millis(5));
-                }
+    } else {
+        link.hold_end(true);
+    }
+    bench.connector.begin_end();
+    assert!(!bench.connector.has_ended(), "{case}");
+    assert!(link.entry_block().is_some(), "{case}");
+    if !answered {
+        // Neither a clock set back nor one that jumps shortens the wait.
+        let steps = [-5_000, 3_600_000, 1_000, 1_000, 1_000, 1_000, 999];
+        let longer = (held == Held::Venue).then_some(1_000);
+        for step in longer.into_iter().chain(steps) {
+            bench.pass(step);
+            for _ in 0..5 {
+                assert!(!bench.connector.has_ended(), "{case}");
+                assert!(link.takes_exits(), "{case}");
+                std::thread::sleep(Duration::from_millis(5));
             }
         }
-        while !bench.connector.has_ended() {
-            if !answered {
-                bench.pass(1_000);
-            }
-            assert!(Instant::now() < deadline, "{mode}");
-            std::thread::sleep(Duration::from_millis(5));
+        bench.pass(1);
+    } else if held == Held::Venue {
+        link.hold_end(false);
+    }
+    while !bench.connector.has_ended() {
+        assert!(Instant::now() < deadline, "{case}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!link.takes_exits(), "{case}");
+    bench.connector.revive_by_hand(CHART);
+    assert!(!bench.runs(), "{case}: ended for good");
+}
+
+/// Long two, with a close of one that rests at the broker, and a flatten that waits
+/// for it.
+fn with_a_waiting_flatten() -> Bench {
+    let mut bench = Bench::trading(json!({}));
+    bought(&mut bench, 2);
+    bench.broker.hold(Hold::Closes, true);
+    bench.venue().close(CloseAmount::Partial(Decimal::ONE));
+    bench.until("the close", |bench| bench.placed() == 2);
+    bench.venue().flatten();
+    assert!(bench.venue().exit_waits());
+    bench
+}
+
+fn bought(bench: &mut Bench, quantity: i64) {
+    let quantity = Decimal::from(quantity);
+    let entry = OrderIntent::market(Side::Buy, quantity);
+    bench.venue().submit(entry);
+    bench.until("the entry", |bench| bench.placed() == 1);
+    fill_last(bench, quantity);
+    bench.until("the position", |bench| {
+        open(bench) == quantity && bench.venue().is_read() && bench.venue().in_flight() == 0
+    });
+}
+
+/// The app's exit, turn by turn: what the trader was told.
+fn wind_down(bench: &mut Bench) -> Vec<VenueEvent> {
+    let deadline = Instant::now() + PATIENCE;
+    let mut said = Vec::new();
+    loop {
+        bench.pass(5);
+        let now_ms = bench.clock.load(Ordering::Relaxed);
+        let venue = bench.venue.as_deref_mut().unwrap();
+        if bench.connector.wind_down(venue, now_ms, &mut said) {
+            return said;
         }
-        bench.connector.revive_by_hand(CHART);
-        assert!(!bench.runs(), "{mode}: ended for good");
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn drops_an_exit(said: &[VenueEvent]) -> bool {
+    said.contains(&VenueEvent::Notice(VenueNotice::ExitDropped))
+}
+
+#[test]
+fn a_flatten_that_waits_goes_out_before_the_app_ends() {
+    let mut bench = with_a_waiting_flatten();
+    bench.broker.hold(Hold::Closes, false);
+    fill_last(&mut bench, Decimal::ONE);
+    let said = wind_down(&mut bench);
+    assert!(!drops_an_exit(&said), "{said:?}");
+    assert_eq!(bench.placed(), 3);
+    assert!(!bench.venue().exit_waits());
+}
+
+#[test]
+fn a_flatten_that_could_not_go_out_is_told_before_the_app_ends() {
+    let mut bench = with_a_waiting_flatten();
+    bench.dir.write(DIE, "");
+    let said = wind_down(&mut bench);
+    assert!(drops_an_exit(&said), "{said:?}");
+    assert_eq!(bench.placed(), 2);
+}
+
+fn cuts_off(said: &[VenueEvent]) -> bool {
+    let cut = |event: &VenueEvent| match event {
+        VenueEvent::Rejected(RejectReason::Venue { message, .. }) => {
+            message.to_string().contains(HALT_CUT_OFF)
+        }
+        _ => false,
+    };
+    said.iter().any(cut)
+}
+
+/// The switch has to read a contract that is not shown before it closes it.
+#[test]
+fn the_app_ends_after_the_kill_switch_closed_the_other_contract() {
+    let symbols = json!({"symbols": {
+        CHART: {"symbol": "WINZ26", "tick": "5"},
+        "WDOFUT": {"symbol": "WDOF27", "tick": "0.5"}
+    }});
+    let mut bench = Bench::new("reference", symbols);
+    assert!(bench.connect());
+    bench.venue().set_symbol("WDOFUT");
+    bench.until("an open gate", |bench| {
+        bench.venue().entry_block().is_none()
+    });
+    bought(&mut bench, 1);
+    bench.venue().set_symbol(CHART);
+    bench.until("the contract shown", |bench| bench.venue().is_read());
+    bench.venue().halt();
+    let said = wind_down(&mut bench);
+    assert_eq!(bench.placed(), 2, "{said:?}");
+    assert!(!cuts_off(&said), "{said:?}");
+}
+
+/// An unanswered close would be in doubt in the next session.
+#[test]
+fn a_new_session_waits_for_the_answer_to_a_close() {
+    let mut bench = Bench::trading(json!({}));
+    bought(&mut bench, 1);
+    bench.broker.hold(Hold::Orders, true);
+    bench.venue().close(CloseAmount::All);
+    bench.until("the close", |bench| bench.placed() == 2);
+    bench.renew();
+    for _ in 0..20 {
+        bench.frame(50);
+        assert!(bench.runner().takes_exits());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The plugin takes nothing once it was told to end.
+#[test]
+fn an_exit_pressed_while_a_session_ends_goes_out_in_the_next() {
+    for kill in [false, true] {
+        let mut bench = Bench::trading(json!({}));
+        bought(&mut bench, 1);
+        bench.renew();
+        bench.frame(0);
+        let events = if kill {
+            bench.venue().halt()
+        } else {
+            bench.venue().flatten()
+        };
+        let refused = VenueEvent::Rejected(RejectReason::Blocked(SESSION_ENDING));
+        let told = if kill {
+            cuts_off(&events)
+        } else {
+            events.contains(&refused)
+        };
+        assert!(told, "kill {kill}: {events:?}");
+        bench.until("the new session", |bench| {
+            bench.starts() == 2 && bench.venue().is_read()
+        });
+        assert!(bench.venue().unclear_closes().is_empty(), "kill {kill}");
+        if !kill {
+            assert_eq!(bench.placed(), 1);
+            bench.venue().flatten();
+        }
+        bench.until("a flat book", |bench| open(bench).is_zero());
+        assert_eq!(bench.placed(), 2, "kill {kill}");
     }
 }
 

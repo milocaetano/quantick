@@ -429,3 +429,21 @@ mod kill_notice_tests;
 mod session_tests;
 #[path = "stay_tests.rs"]
 mod stay_tests;
+
+#[test]
+fn a_demo_and_a_real_account_of_one_login_and_server_have_their_own_keys() {
+    let key = |trade_mode| {
+        AccountKey::of(&AccountFacts {
+            login: 51_234_567,
+            server: "Broker-Live".into(),
+            company: "Broker".into(),
+            trade_mode,
+            margin_mode: quantick_trading::MarginMode::Netting,
+            balance: None,
+            currency: "USD".into(),
+        })
+    };
+    assert_ne!(key(TradeMode::Demo), key(TradeMode::Real));
+    assert_ne!(key(TradeMode::Demo), key(TradeMode::Unknown));
+    assert_eq!(key(TradeMode::Real), key(TradeMode::Unknown));
+}

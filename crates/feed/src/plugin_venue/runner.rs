@@ -36,6 +36,9 @@ const SHORT_SESSIONS: u32 = 5;
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// How long an unanswered flatten keeps its session.
 const FLATTEN_MS: i64 = 6_000;
+/// How long the venue may hold the end. It lets a waiting exit go after 6 s, on a tick
+/// that may come one gap later.
+const HELD_MS: i64 = FLATTEN_MS + LONGEST_GAP_MS;
 /// What nothing asks a plugin to say again, so only a new session does.
 const SAID_ONCE: [&str; 3] = ["exec_account", "exec_link", "exec_status"];
 
@@ -76,6 +79,12 @@ pub(super) struct Live {
     lost: BTreeSet<&'static str>,
     /// The flattens without a result, and [`Self::lived_ms`] when each was sent.
     flattens: Vec<(u64, i64)>,
+    /// The venue has an exit that needs this session.
+    held: bool,
+    /// [`Self::lived_ms`] when its end came due.
+    due_ms: Option<i64>,
+    /// It was told to end, and takes nothing more.
+    told: bool,
 }
 
 impl Live {
@@ -85,6 +94,14 @@ impl Live {
         self.quiet_ms += gap;
         self.lived_ms += gap;
         self.seen_ms = now_ms;
+    }
+
+    /// Whether no exit has to leave or to be answered before the end.
+    fn may_end(&mut self) -> bool {
+        let due_ms = *self.due_ms.get_or_insert(self.lived_ms);
+        let within = |since: i64, ms| self.lived_ms - since < ms;
+        let unanswered = |(_, sent_ms): &(u64, i64)| within(*sent_ms, FLATTEN_MS);
+        !(self.held && within(due_ms, HELD_MS)) && !self.flattens.iter().any(unanswered)
     }
 
     /// An account the venue cannot take is as good as a lost line.
@@ -190,6 +207,9 @@ impl Runner {
             ending: None,
             lost: BTreeSet::new(),
             flattens: Vec::new(),
+            held: false,
+            due_ms: None,
+            told: false,
         });
         Ok(())
     }
@@ -281,9 +301,8 @@ impl Runner {
         if !live.lost.is_empty() && !self.renewed {
             live.ending.get_or_insert(Ending::Renewal);
         }
-        let lived_ms = live.lived_ms;
-        let waits = |(_, sent_ms): &(u64, i64)| lived_ms - sent_ms < FLATTEN_MS;
-        if live.ending.is_some() && !live.flattens.iter().any(waits) {
+        if live.ending.is_some() && live.may_end() {
+            live.told = true;
             live.session.end();
         }
     }
@@ -340,6 +359,18 @@ impl Runner {
         }
     }
 
+    /// Without a session too: an exit pressed before the venue heard of its end
+    /// would be dropped, and be in doubt for nothing.
+    pub(super) fn takes_exits(&self) -> bool {
+        self.live.as_ref().is_some_and(|live| !live.told)
+    }
+
+    pub(super) fn hold_end(&mut self, hold: bool) {
+        if let Some(live) = &mut self.live {
+            live.held = hold;
+        }
+    }
+
     pub(super) fn entry_block(&self) -> Option<&'static str> {
         if self.numbers.has_failed() {
             return Some(NUMBER_NOT_STORED);
@@ -348,7 +379,7 @@ impl Runner {
         live.ending.map(|_| SESSION_ENDS)
     }
 
-    /// End for good, as soon as no flatten waits for its result.
+    /// End for good, as soon as no exit needs the session.
     pub(super) fn begin_end(&mut self) {
         self.next = Next::Nobody;
         if let Some(live) = &mut self.live {

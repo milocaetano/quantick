@@ -11,13 +11,13 @@ use std::collections::BTreeSet;
 use std::ops::Deref;
 use std::path::PathBuf;
 
-use quantick_engine::Trade;
+use quantick_engine::{Side, Trade};
 use quantick_sim::history;
 use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{
-    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts,
-    LinkState, Order, OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue,
-    VenueEvent, VenueNotice,
+    AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command,
+    FillCosts, LinkState, Order, OrderId, OrderIntent, Position, RejectReason, TradeMode,
+    TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -63,6 +63,8 @@ pub(crate) struct Guarded {
     /// The logins something was open on when each was last read: only a new
     /// read of the same login finding nothing takes one off.
     exposed: BTreeSet<AccountKey>,
+    /// The position last noted open before any mode was read.
+    unread_open: Option<(AccountKey, Noted)>,
     /// The state count at the last look, and whether a request's outcome was
     /// lost since: a read then proves nothing yet.
     reads: u64,
@@ -74,6 +76,20 @@ pub(crate) struct Guarded {
     for_route: Vec<VenueNotice>,
     /// Its orders that went because they only reduced.
     reducing: Reducing,
+}
+
+/// A position as far as two reads can tell it is the same one.
+type Noted = (Side, Decimal, Decimal);
+
+fn noted(position: &Position) -> Noted {
+    (position.side, position.quantity, position.avg_price)
+}
+
+/// The key of `facts`' login and server while no mode was read.
+fn unread_key(facts: &AccountFacts) -> AccountKey {
+    let mut unread = facts.clone();
+    unread.trade_mode = TradeMode::Unknown;
+    AccountKey::as_read(&unread)
 }
 
 /// Notices kept for the route at most; the route reads them every frame.
@@ -111,8 +127,26 @@ impl Guarded {
         self.kind = (self.venue.account())
             .map(|facts| crate::route::of_mode(facts.trade_mode))
             .or(self.kind);
-        if let Some(facts) = self.venue.account().filter(|_| !self.venue.is_idle()) {
-            self.exposed.insert(AccountKey::of(facts));
+        if let Some(facts) = self.venue.account() {
+            let open = self.venue.position().map(noted);
+            let unread = unread_key(facts);
+            // The first read of a mode that shows the very position noted
+            // before it tells that it was this account's. Anything else leaves
+            // it to a real account's flat read.
+            if facts.trade_mode != TradeMode::Unknown
+                && self.venue.is_read()
+                && let Some((_, before)) = self.unread_open.take_if(|(of, _)| *of == unread)
+                && open == Some(before)
+                && self.exposed.remove(&unread)
+            {
+                self.exposed.insert(AccountKey::as_read(facts));
+            }
+            if !self.venue.is_idle() {
+                self.exposed.insert(AccountKey::as_read(facts));
+                if facts.trade_mode == TradeMode::Unknown {
+                    self.unread_open = open.map(|open| (unread, open));
+                }
+            }
         }
     }
 
@@ -127,7 +161,11 @@ impl Guarded {
             && self.venue.is_idle()
             && let Some(facts) = self.venue.account()
         {
-            self.exposed.remove(&AccountKey::of(facts));
+            self.exposed.remove(&AccountKey::as_read(facts));
+            // What was noted before any mode was read counts as real money.
+            if facts.named_mode() == TradeMode::Real {
+                self.exposed.remove(&unread_key(facts));
+            }
         }
     }
 
@@ -507,6 +545,7 @@ impl PaperAccount {
             held: false,
             entries_wait: false,
             exposed: BTreeSet::new(),
+            unread_open: None,
             doubt: false,
             let_go: false,
             for_route: Vec::new(),

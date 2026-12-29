@@ -428,7 +428,9 @@ fn taken(
     Ok((at, value.clone()))
 }
 
-fn text(value: &InputValue) -> String {
+/// `value` as it is written for a reader.
+#[must_use]
+pub fn text(value: &InputValue) -> String {
     match value {
         InputValue::Int(value) => value.to_string(),
         InputValue::Float(value) => value.to_string(),

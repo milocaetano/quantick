@@ -194,7 +194,7 @@ impl ChartPane {
 
     /// Up and down pans the pressed side's price axis; sideways, the candles or the
     /// tape's own time: rightward reveals older prints.
-    fn pan_canvas(&mut self, delta: egui::Vec2, total: usize, [tape, tape_price]: [bool; 2]) {
+    pub fn pan_canvas(&mut self, delta: egui::Vec2, total: usize, [tape, tape_price]: [bool; 2]) {
         let side = if tape_price {
             LaneSide::Tape
         } else {

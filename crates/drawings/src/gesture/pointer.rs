@@ -166,7 +166,7 @@ impl PaneGestures {
             self.interact_shared(
                 projection,
                 frame.cached_bands,
-                frame.shared_pick,
+                frame.shared_pick.filter(|_| !frame.on_pane_chrome),
                 &mut outcome,
                 SharedPointer {
                     position: pointer.position,

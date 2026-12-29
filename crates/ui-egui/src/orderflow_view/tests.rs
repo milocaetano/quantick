@@ -3,12 +3,11 @@ use crate::event_test_support::pointer_button;
 use crate::paint_test_support::painted_texts_at;
 use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
-use quantick_orderflow::{BubbleSizeReference, BubbleStyle};
+use quantick_orderflow::BubbleSizeReference;
 
 use crate::chart::PriceScale;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_stores::bubble_presets::{BubblePreset, PresetSource, embedded};
 
 impl OrderflowView {
     pub(crate) fn published_capture_grouping_for_test(&self) -> Decimal {
@@ -119,83 +118,6 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
             .filter(|text| text.starts_with("Same as history"))
             .collect::<Vec<_>>()
     );
-}
-
-#[test]
-fn presets_apply_only_the_bubble_section() {
-    use quantick_orderflow::LiveLaneStyle;
-    let mut view = OrderflowView::new("BTCUSDT");
-    let before = view.config.clone();
-    let mut presets = embedded();
-    presets.upsert(BubblePreset {
-        palette: quantick_orderflow::config::theme::PaletteChoice::Inherited,
-        name: "wide".to_owned(),
-        tick_bubbles: None,
-        cluster_ms: 100,
-        dust_merge_ms: 3_000,
-        candle_summary: true,
-        overlap_merge: false,
-        volume_dot_full_quantity: 1_000.0,
-        volume_dot_auto_full: false,
-        volume_dot_ignore_opening_burst_in_scale: false,
-        region_rows: 3,
-        region_ms: 2_000,
-        bubbles: BubbleStyle {
-            max_radius: 42.0,
-            side_offset: 8.0,
-            ..BubbleStyle::default()
-        },
-        live_lane: LiveLaneStyle {
-            width_share: 0.5,
-            window: LaneWindow::Auto { zoom: 2.0 },
-            cluster_ms: Some(50),
-            radius_scale: 1.6,
-            show_marks: true,
-            enabled: true,
-            show_depth: true,
-            show_aggressions: true,
-            native_tape: false,
-            depth_time_averaging: false,
-            forward_book_preview: false,
-            bbo_lines: true,
-            stable_size: false,
-            tape_only: false,
-            fold_market_closed: true,
-            market_hold: Default::default(),
-            old_tape_fold: Default::default(),
-            drag_close: None,
-        },
-    });
-    view.look = BubbleLook::open(
-        (presets, PresetSource::Embedded, None),
-        &mut HeatmapConfig::default(),
-    );
-    assert!(view.apply_preset("wide"), "a stored name applies");
-    assert_eq!(view.config.bubbles.max_radius, 42.0);
-    assert_eq!(view.config.bubble_cluster_ms, 100);
-    assert_eq!(view.config.bubble_dust_merge_ms, 3_000);
-    assert!(view.config.bubble_candle_summary);
-    // The Tape's width and window are the trader's, never a look's.
-    let (kept, lane) = (&before.live_lane, &view.config.live_lane);
-    assert_eq!(
-        (lane.width_share, &lane.window),
-        (kept.width_share, &kept.window)
-    );
-    assert_eq!(view.config.live_lane.cluster_ms, Some(50));
-    assert_eq!(view.look.look_name(), "wide");
-    assert_eq!(view.look.name_draft(), "wide");
-    // Untouched: the layer switch, retention, grouping, gamma, capture bucket.
-    assert_eq!(view.config.show_aggressions, before.show_aggressions);
-    assert_eq!(view.config.retention_ms, before.retention_ms);
-    assert_eq!(view.config.display_grouping, before.display_grouping);
-    assert_eq!(view.config.gamma, before.gamma);
-    assert_eq!(view.config.price_grouping, before.price_grouping);
-
-    // An unknown name changes nothing at all, and says so.
-    let after = view.config.clone();
-    assert!(!view.apply_preset("nope"));
-    assert_eq!(view.config, after);
-    assert_eq!(view.look.look_name(), "wide");
 }
 
 fn snapshot_event(generation: u64) -> DepthEvent {

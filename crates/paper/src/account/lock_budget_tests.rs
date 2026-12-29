@@ -715,6 +715,8 @@ fn an_edit_waits_while_the_account_holds_a_position_or_cannot_say() {
 
 #[path = "lock_due_account_tests.rs"]
 mod lock_due_account_tests;
+#[path = "mode_independent_tests.rs"]
+mod mode_independent_tests;
 
 #[path = "other_account_tests.rs"]
 mod other_account_tests;

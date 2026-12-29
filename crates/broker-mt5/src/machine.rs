@@ -242,6 +242,8 @@ pub struct BrokerCore {
     /// The last account ever seen, kept through a log-out so a log-in to a
     /// different one is still noticed.
     known_account: Option<AccountFacts>,
+    /// The mode last read under each login and server.
+    modes: quantick_trading::ModesRead,
     /// A state for this symbol arrived since the link last came up.
     has_state: bool,
     state_reads: u64,
@@ -449,6 +451,7 @@ impl BrokerCore {
             instance: None,
             account: None,
             known_account: None,
+            modes: quantick_trading::ModesRead::default(),
             has_state: false,
             state_reads: 0,
             mark: Mark::default(),

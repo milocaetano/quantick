@@ -354,7 +354,8 @@ pub enum Intent {
     CloseEditor {
         keep_draft: bool,
     },
-    /// Another dock tab took the right edge; an editor keeps it open.
+    /// Another dock tab took the right edge, or the rail bell was pressed on the
+    /// open list; an editor keeps it open.
     CloseManager,
     /// Escape with no popup open: confirmation, then draft, then manager.
     Escape,
@@ -409,6 +410,7 @@ impl crate::Model for Model {
         if matches!(
             intent,
             Intent::Close
+                | Intent::CloseManager
                 | Intent::EditExisting { .. }
                 | Intent::ShowHistory(_)
                 | Intent::Search(_)
@@ -762,6 +764,15 @@ impl<V, E> crate::Adapter<Model, V, E> {
     }
     pub fn close_manager(&mut self) {
         self.update(Intent::CloseManager);
+    }
+    /// The rail bell: closes the list it finds open, as a rail tab does. `true`
+    /// asks the host to open a closed one.
+    pub fn press_bell(&mut self) -> bool {
+        let opens = !self.is_open();
+        if !opens {
+            self.close_manager();
+        }
+        opens
     }
     pub fn open_drawing(&mut self, target: Option<DurableDrawingRef>) {
         self.update(Intent::OpenDrawing(target));

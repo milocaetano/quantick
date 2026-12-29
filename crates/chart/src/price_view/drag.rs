@@ -21,6 +21,11 @@ const DIVIDER_GRIP_PX: f32 = 10.0;
 /// narrower than twice this, so the wall is never short of it.
 const ARM_PX: f32 = 24.0;
 
+/// How far a press on the plot beside a closed gutter goes up or down to scale, and
+/// how far sideways to pan, which takes over twice the travel up or down.
+const PLOT_SCALE_PX: f32 = 3.0;
+const PLOT_PAN_PX: f32 = 6.0;
+
 /// How far above the pointer the hint stands, clear of the cursor.
 const HINT_RISE_PX: f32 = 20.0;
 
@@ -35,6 +40,8 @@ pub(super) struct AxisDrag {
     open: bool,
     direction: TapeDrag,
     sideways: bool,
+    /// Pressed on the plot beside a closed gutter: how far it has panned.
+    panned: Option<[f32; 2]>,
     /// Esc spent this press: it asks nothing more until the button is up.
     cancelled: bool,
 }
@@ -63,6 +70,8 @@ pub struct AxisDragStep {
     pub scales: bool,
     /// The pointer reads as a sideways handle.
     pub sideways: bool,
+    /// Where the press went down, and what it now pans the chart by.
+    pub pan: Option<([f32; 2], [f32; 2])>,
     /// A release now moves the axis: paint
     /// [`PriceView::axis_drag_preview`] at this height.
     pub armed_at: Option<f32>,
@@ -74,7 +83,7 @@ impl PriceView {
     /// Whether a press that may still move the axis is in the hand.
     #[must_use]
     pub fn is_axis_held(&self) -> bool {
-        self.drag.is_some_and(|drag| !drag.cancelled)
+        (self.drag).is_some_and(|drag| !drag.cancelled && drag.panned.is_none())
     }
 
     /// One frame of `hand` on this axis, whose gutter was drawn at `gutter` in
@@ -100,12 +109,14 @@ impl PriceView {
             ..AxisDragStep::default()
         };
         if let Some(press) = hand.press {
-            let ours = !hand.taken && outer && (!open || on_divider(press));
+            let on_plot = !open && press[0] < gutter.left;
+            let ours = !hand.taken && (on_plot || outer && (!open || on_divider(press)));
             self.drag = ours.then_some(AxisDrag {
                 press,
                 open,
                 direction: TapeDrag::default(),
                 sideways: false,
+                panned: on_plot.then_some([0.0; 2]),
                 cancelled: false,
             });
         }
@@ -124,6 +135,21 @@ impl PriceView {
             return AxisDragStep::default();
         };
         let travel = [x - drag.press[0], y - drag.press[1]];
+        if let Some(panned) = &mut drag.panned {
+            let [across, along] = travel.map(f32::abs);
+            let leans = across > 2.0 * along;
+            if !drag.sideways && (hand.released || !leans && across.hypot(along) >= PLOT_SCALE_PX) {
+                return free;
+            }
+            drag.sideways |= leans && across >= PLOT_PAN_PX;
+            let mut step = AxisDragStep::default();
+            if drag.sideways && !hand.released {
+                let [x, y] = std::mem::replace(panned, travel);
+                step.pan = Some((drag.press, [travel[0] - x, travel[1] - y]));
+            }
+            self.drag = (!hand.released).then_some(drag);
+            return step;
+        }
         if !drag.sideways {
             // One press, so one identity.
             drag.sideways = !hand.released && drag.direction.moves_time(Some(0.0), travel);

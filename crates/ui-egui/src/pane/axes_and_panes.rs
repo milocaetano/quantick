@@ -15,7 +15,7 @@ use quantick_chart::{flow_geometry::FlowRect, indicator_views::MIN_PANE_HEIGHT_P
 use quantick_chart_interaction::pane_menu::Entry;
 use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
 
-use super::{ChartPane, PaneChrome};
+use super::{ChartPane, PaneChrome, primary_button::on_scaled_plot};
 use quantick_chart_interaction::pane::{Intent, MenuIntent};
 use quantick_chart_interaction::pane_axis::{AxisGesture, IndicatorGesture, ScaleTarget};
 use quantick_orderflow::LaneSide;
@@ -333,10 +333,18 @@ pub(super) fn handle_axis_gestures(
     if step.scales {
         pane.core.navigate(intent);
     }
+    if let Some((press, by)) = step.pan {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
+        let tape = pane.side_at(areas.plot().clamp(press.into())) == Some(LaneSide::Tape);
+        pane.pan_canvas(by.into(), pane.slots(), [tape && pane.tape_modes().1, tape]);
+    }
     // The menu row's own command, so the drag and the double click write as it does.
     if let Some(on) = step.set_open {
         let id = quantick_stores::pane_setting::PRICE_AXIS.id.to_owned();
         pane.apply_menu_intent(MenuIntent::SetPaneSwitch { id, on }, chrome);
+    }
+    if (price_gutter.interact_pointer_pos()).is_some_and(|at| on_scaled_plot(areas, at)) {
+        return; // The chart's menu opens there.
     }
     price_menu(pane, &price_gutter, side, chrome);
 }
