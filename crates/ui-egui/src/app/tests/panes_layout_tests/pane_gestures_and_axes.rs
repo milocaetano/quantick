@@ -493,12 +493,18 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
                 "{preset}: the split's drag is not the axis's"
             );
         }
-        let paper = &app.active_tab().paper;
-        let resting = paper.working_orders().len();
-        assert!(
-            resting == 0 && paper.desk.armed.is_some(),
-            "{preset}: {resting}"
-        );
+        // A still press in the grab is the split's too; clear of it the ticket places.
+        for (open, past) in [(false, 3.0), (true, 3.0), (true, 30.0)] {
+            let line = close(&mut app).right();
+            let view = app.active_tab_mut().time_panes[0].pv_mut();
+            view.set_axis_open(open);
+            run_frame(&mut app, &ctx);
+            let at = egui::pos2(gutter(&app).right().max(line) + past, y);
+            run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
+            click_chart(&mut app, &ctx, at);
+            let resting = app.active_tab().paper.working_orders().len();
+            assert_eq!(resting, usize::from(past > 7.0), "{preset}: {open} {past}");
+        }
     }
 }
 
