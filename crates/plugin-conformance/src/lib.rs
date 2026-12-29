@@ -10,7 +10,7 @@
 //! that is [`Run::Core`] is a sequence a correct core can produce and takes any
 //! [`Driver`]: the application's venue has to pass these too, once it exists.
 //!
-//! [`FakeBroker`] and the `fake-exec-plugin` binary are the reference pair: they
+//! [`FakeBroker`] and the `fake-exec-plugin` binary ([`reference`]) are the reference pair: they
 //! pass every scenario, and stand in for a real plugin in the core's own tests.
 //! [`Book`] is that broker without its socket, for tests in memory.
 //!
@@ -20,6 +20,7 @@
 pub mod driver;
 pub mod fake_broker;
 pub mod fake_core;
+pub mod reference;
 pub mod scenarios;
 pub mod session;
 

@@ -37,6 +37,7 @@ pub mod metatrader;
 pub mod mt5_bridge;
 pub mod ohlcv_plan;
 pub mod plugin;
+pub mod plugin_venue;
 pub mod port;
 pub mod rates;
 pub mod replay;

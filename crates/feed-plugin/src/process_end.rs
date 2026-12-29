@@ -60,7 +60,8 @@ pub(crate) fn remember(plugin_id: &str, process: Box<dyn Process>) {
 }
 
 /// Whether a process of `plugin_id` was let go and is not gone yet.
-pub(crate) fn may_still_run(plugin_id: &str) -> bool {
+#[must_use]
+pub fn may_still_run(plugin_id: &str) -> bool {
     let mut let_go = let_go();
     prune(&mut let_go);
     let_go.contains_key(plugin_id)

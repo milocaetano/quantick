@@ -177,6 +177,8 @@ pub struct PluginCore {
     /// The contracts where a close filled while another was shown.
     filled_away: BTreeSet<String>,
 
+    /// Why the link lets no entry out, if it does not.
+    link_block: Option<&'static str>,
     last_request: u64,
     /// Snapshots asked for up to this number say nothing any more.
     stale_request: u64,
@@ -245,6 +247,7 @@ impl PluginCore {
             waiting: None,
             unsent: Vec::new(),
             filled_away: BTreeSet::new(),
+            link_block: None,
             last_request: 0,
             stale_request: 0,
             asked_ms: None,
@@ -293,6 +296,9 @@ impl PluginCore {
         let Some(session) = self.session.as_ref().filter(|_| self.reached()) else {
             return Some(LINK_DOWN);
         };
+        if self.link_block.is_some() {
+            return self.link_block;
+        }
         let Some(mapped) = &self.mapped else {
             return Some(UNMAPPED);
         };
@@ -418,6 +424,16 @@ impl PluginCore {
         if let Some(symbol) = self.symbol().map(str::to_owned) {
             self.push(HostToPluginMsg::ExecWatch { symbol });
         }
+    }
+
+    /// The highest number an earlier run may have used.
+    pub fn start_after(&mut self, last: u64) {
+        self.last_request = self.last_request.max(last);
+    }
+
+    /// Whether the link lets entries out, asked before every act.
+    pub fn hold_entries(&mut self, block: Option<&'static str>) {
+        self.link_block = block;
     }
 
     /// A request number above every earlier one and above the time.
