@@ -11,6 +11,8 @@
 //! The facts are read, never configured: a route the trader picks is checked
 //! against [`AccountFacts::trade_mode`], not the other way round.
 
+use std::collections::BTreeMap;
+
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,12 +23,14 @@ use crate::venue::TradingVenue;
 use crate::{CloseAmount, OrderIntent, TradeOrigin};
 
 mod readout;
+#[cfg(test)]
+mod tests;
 
 pub use readout::{Fact, SymbolReadout};
 
 /// Whether real money is at stake, as the terminal reports it. Read, never
 /// configured.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TradeMode {
     Demo,
     Contest,
@@ -80,10 +84,24 @@ pub struct AccountFacts {
 }
 
 impl AccountFacts {
-    /// Whether `other` is the same account: same login on the same server.
+    /// Whether `other` is the same account: its name, which is the login, the
+    /// server and [`Self::named_mode`]. A demo and a real account may share
+    /// login and server, and never what is remembered about them.
     #[must_use]
     pub fn same_account(&self, other: &Self) -> bool {
-        self.login == other.login && self.server == other.server
+        self.login == other.login
+            && self.server == other.server
+            && self.named_mode() == other.named_mode()
+    }
+
+    /// The trade mode as the account's name holds it: one that cannot be read
+    /// counts as real money, and so never as a demo account's.
+    #[must_use]
+    pub fn named_mode(&self) -> TradeMode {
+        match self.trade_mode {
+            TradeMode::Unknown => TradeMode::Real,
+            mode => mode,
+        }
     }
 
     /// The short name a label wears: the broker's first word and the login
@@ -94,6 +112,24 @@ impl AccountFacts {
         match self.company.split_whitespace().next() {
             Some(word) => format!("{word} {}", self.login),
             None => self.login.to_string(),
+        }
+    }
+}
+
+/// The last trade mode read under each login and server: one that cannot be
+/// read is that one, whatever was logged in between. A venue keeps one and
+/// asks it of each account it reads, before comparing it.
+#[derive(Debug, Default)]
+pub struct ModesRead(BTreeMap<(u64, String), TradeMode>);
+
+impl ModesRead {
+    /// Give `facts` that mode where its own cannot be read.
+    pub fn keep(&mut self, facts: &mut AccountFacts) {
+        let pair = (facts.login, facts.server.clone());
+        if facts.trade_mode != TradeMode::Unknown {
+            self.0.insert(pair, facts.trade_mode);
+        } else if let Some(mode) = self.0.get(&pair) {
+            facts.trade_mode = *mode;
         }
     }
 }

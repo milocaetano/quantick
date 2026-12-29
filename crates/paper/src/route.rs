@@ -66,7 +66,8 @@ pub fn of_mode(mode: TradeMode) -> Route {
 }
 
 /// Which account a terminal is logged into: its login and a fingerprint of
-/// its server. Two REAL accounts share a route word; they never share this.
+/// its server and trade mode, the name of [`AccountFacts::same_account`]. Two
+/// REAL accounts share a route word; they never share this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct AccountKey {
     pub login: u64,
@@ -74,13 +75,25 @@ pub struct AccountKey {
 }
 
 impl AccountKey {
-    /// The key of `facts`. The server is folded with FNV-1a: fixed, so the
-    /// same account always has the same key.
+    /// The key of `facts`. The server and the mode are folded with FNV-1a:
+    /// fixed, so the same account always has the same key.
     #[must_use]
     pub fn of(facts: &AccountFacts) -> Self {
+        Self::folded(facts, facts.named_mode())
+    }
+
+    /// As [`Self::of`], but a mode never read has a key of its own, so that
+    /// what is noted under it can be told from a real account's and moved once
+    /// the mode is read.
+    pub(crate) fn as_read(facts: &AccountFacts) -> Self {
+        Self::folded(facts, facts.trade_mode)
+    }
+
+    fn folded(facts: &AccountFacts, mode: TradeMode) -> Self {
         let server = facts
             .server
             .bytes()
+            .chain([mode as u8])
             .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
                 (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
             });

@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::broker::{AccountFacts, LinkState};
+use crate::broker::{AccountFacts, LinkState, TradeMode};
 use crate::order::{Order, OrderId};
 use crate::reconcile::{Mismatch, MismatchKind};
 
@@ -51,9 +51,16 @@ pub struct Doubt {
 }
 
 impl Doubt {
+    /// An order sent before any mode was read may be live on whichever account
+    /// of its login and server: it holds all of them, the real one above all.
     fn is_on(&self, symbol: &str, account: Option<&AccountFacts>) -> bool {
+        let of = &self.account;
+        let either = |known: &AccountFacts| {
+            of.trade_mode == TradeMode::Unknown
+                && (known.login, &known.server) == (of.login, &of.server)
+        };
         self.order.symbol == symbol
-            && account.is_some_and(|known| known.same_account(&self.account))
+            && account.is_some_and(|known| known.same_account(of) || either(known))
     }
 
     /// Whether the broker's ticket, or the tag on it, is this order's.
