@@ -523,6 +523,55 @@ fn a_locked_shared_mark_is_selected_and_its_drag_left_to_the_chart() {
     });
 }
 
+/// A press on the pane's own chrome never takes another pane's mark under it, and
+/// a mark already in the hand is still let go there.
+#[test]
+fn a_shared_mark_under_the_panes_chrome_is_not_taken() {
+    with_projection(|projection, bands| {
+        let mut gestures = PaneGestures::default();
+        let mut marks = Marks::default();
+        let pick = SharedPick {
+            owner: 7,
+            index: 3,
+            anchor: None,
+            locked: false,
+            magnet: false,
+            snap: crate::AnchorSnap::Pointer,
+        };
+        let at = bands[0].rect.center();
+        for (on_pane_chrome, pressed, takes) in [
+            (true, true, false),
+            (false, true, true),
+            (true, false, false),
+        ] {
+            let pointer = SharedPointer {
+                pressed,
+                down: pressed,
+                released: !pressed,
+                ..pointer_at(at, bands)
+            };
+            let frame = PointerFrame {
+                bands,
+                cached_bands: bands,
+                pointer: &pointer,
+                on_pane_chrome,
+                alt: false,
+                shift: false,
+                double_clicked: false,
+                paper_gesture: false,
+                pointer_tool: true,
+                shared_pick: Some(pick),
+                shared: SharedInteraction::default(),
+                held: &|_| false,
+            };
+            let outcome = gestures.handle_pointer_tool(&mut marks, projection, frame);
+            assert_eq!(gestures.shared_drag.is_active(), takes);
+            assert_eq!(outcome.shared.edit.is_some(), takes);
+            assert_eq!(outcome.shared.commit_gesture, !pressed);
+        }
+    });
+}
+
 /// A press on a locked rectangle, body or handle, does not take the
 /// gesture: the chart pans under the drag and the geometry stays. A press
 /// on a stroke selects it; one off every stroke is the chart's alone.
