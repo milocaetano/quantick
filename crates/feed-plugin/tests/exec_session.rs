@@ -23,7 +23,6 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
-const PLUGIN_ID: &str = "small-plugin";
 /// Longer than any end the session allows a plugin.
 const PATIENCE: Duration = Duration::from_secs(20);
 /// What the plugin writes down, in its folder.
@@ -61,7 +60,7 @@ fn small_plugin() {
     let mut host = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut say = |line: String| host.write_all(format!("{line}\n").as_bytes()).unwrap();
     let mut hello = json!({
-        "type": "hello", "protocol": 1, "plugin_id": PLUGIN_ID, "version": "0.1.0",
+        "type": "hello", "protocol": 1, "plugin_id": plugin_id(alive_port), "version": "0.1.0",
         "secret": secret,
         "execution": {
             "version": 1, "venue": "Test", "stops": "limit", "linked_exits": true,
@@ -138,6 +137,11 @@ fn small_plugin() {
     }
 }
 
+/// Another for each [`Bench`]: a start waits for earlier processes of its plugin.
+fn plugin_id(alive_port: u16) -> String {
+    format!("small-plugin-{alive_port}")
+}
+
 fn manifest(mode: &str, alive_port: u16) -> PluginManifest {
     let program = std::env::current_exe().unwrap();
     let mut command = vec![program.to_str().unwrap().to_owned()];
@@ -145,7 +149,7 @@ fn manifest(mode: &str, alive_port: u16) -> PluginManifest {
     command.extend(["small_plugin", "--exact", "--nocapture", "--", mode].map(str::to_owned));
     command.push(alive_port.to_string());
     serde_json::from_value(json!({
-        "schema": 1, "id": PLUGIN_ID, "name": "Small Plugin", "short_name": "SML", "chip": "S",
+        "schema": 1, "id": plugin_id(alive_port), "name": "Small Plugin", "short_name": "SML", "chip": "S",
         "version": "0.1.0", "capabilities": ["execution"], "command": command
     }))
     .unwrap()
