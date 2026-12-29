@@ -625,8 +625,6 @@ fn full_book_paint_cost() {
         let _ = ask_axis(&mut of);
         of.pane.flush_for_test();
     }
-    let frame = ask_axis(&mut of);
-
     let measure = |of: &mut Recorded, split: bool| -> (f64, f64) {
         let iters = 60;
         let started = Instant::now();
@@ -657,7 +655,6 @@ fn full_book_paint_cost() {
         of.pane.set_tape_end(TapeEnd::Live);
         (update_ms, drag_ms)
     };
-    let _ = frame;
     let (upd_shared, drag_shared) = measure(&mut of, false);
     let (upd_split, drag_split) = measure(&mut of, true);
     println!(
