@@ -240,3 +240,48 @@ fn a_flat_demo_read_does_not_free_what_was_open_before_any_mode_was_read() {
     }
     assert!(freed.is_empty(), "freed by a flat demo read: {freed:?}");
 }
+
+/// Noted before any mode was read, then the first mode read shows the position
+/// given: what a later flat read of each account leaves marked open.
+#[test]
+fn an_open_mark_moves_only_to_the_account_that_shows_it() {
+    let mut wrong = Vec::new();
+    // The first read shows the position or not, then that account reads flat.
+    for first in [TradeMode::Demo, TradeMode::Contest, TradeMode::Real] {
+        for shows in [true, false] {
+            let dir = ScratchDir::new("mode-independent-mark");
+            let (mut account, _lock, script) = long_on(&dir, TradeMode::Unknown);
+            seconds(&mut account, 1, 10_000);
+            moves(&script, (LOGIN, SERVER, first), !shows);
+            seconds(&mut account, 30, 10_000);
+            script.borrow_mut().flat = true;
+            seconds(&mut account, 60, 10_000);
+            // A real read frees it; a demo one only if it showed it.
+            let expected = !shows && first != TradeMode::Real;
+            if account.broker_exposed() != expected {
+                wrong.push((first, shows, "first flat"));
+            }
+            moves(&script, (LOGIN, SERVER, TradeMode::Real), true);
+            seconds(&mut account, 90, 10_000);
+            if account.broker_exposed() {
+                wrong.push((first, shows, "real flat"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Another login's demo showing the same position takes no mark.
+#[test]
+fn another_login_takes_no_open_mark() {
+    let dir = ScratchDir::new("mode-independent-mark-login");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Unknown);
+    seconds(&mut account, 1, 10_000);
+    for name in [(LOGIN + 1, SERVER), (LOGIN, "OTHER-1")] {
+        moves(&script, (name.0, name.1, TradeMode::Demo), false);
+        seconds(&mut account, 30, 10_000);
+        moves(&script, (name.0, name.1, TradeMode::Demo), true);
+        seconds(&mut account, 60, 10_000);
+        assert!(account.broker_exposed(), "{name:?}");
+    }
+}

@@ -9,6 +9,9 @@ use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::TradeMode;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_engine::Side;
+use quantick_trading::CloseAmount;
+use quantick_trading::broker::Fact;
+use quantick_trading::reconcile::MismatchKind;
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
 use quantick_trading::{
     BrokerVenue, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
@@ -16,7 +19,8 @@ use quantick_trading::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use support::{
-    LOGIN, MAGIC, Snapshot, account, connected, dec, notices, only, order, position, reply,
+    LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, notices, only, order, position,
+    reply,
 };
 
 const MODES: [&str; 4] = ["demo", "real", "contest", "unknown"];
@@ -195,6 +199,8 @@ fn run(seed: u64) -> Result<(), String> {
     let mut pressed: Option<Name> = None;
     let mut halted = false;
     let mut history = Vec::new();
+    // The closes with no answer: their name, and whether no mode was read.
+    let mut unclear: Vec<(Name, bool)> = Vec::new();
     let mut now = 0;
     let mut sent = Vec::new();
     settle(&mut venue, &bridge, at, &mut sent);
@@ -202,7 +208,7 @@ fn run(seed: u64) -> Result<(), String> {
         let waited = venue.core().exit_waits();
         let mut sent = Vec::new();
         let mut events = Vec::new();
-        let action = random.below(12);
+        let action = random.below(14);
         match action {
             0..=2 => at.mode = MODES[random.below(4) as usize],
             3 => at.login = LOGIN + random.below(2),
@@ -233,6 +239,33 @@ fn run(seed: u64) -> Result<(), String> {
                 halted = !halted;
                 events.extend(if halted { venue.halt() } else { venue.resume() });
                 halted = venue.halted();
+            }
+            12 | 13 => {
+                let name: Name = (known.0, known.1, named(known.2));
+                let stands = unclear
+                    .iter()
+                    .any(|(of, any)| (of.0, of.1) == (name.0, name.1) && (*any || of.2 == name.2));
+                events.extend(venue.flatten_by_hand(&TradeOrigin::Trader, &[]));
+                for line in bridge.take_sent() {
+                    let kind = kind_of(&line);
+                    if kind == "close" {
+                        if stands && !at.logged_out {
+                            return Err(format!(
+                                "seed {seed}: a second close with no warning on {name:?}\n{}",
+                                history.join("\n")
+                            ));
+                        }
+                        pressed = Some(name);
+                        let id = line["id"].as_str().unwrap_or_default();
+                        bridge.push(&reply(id, 10012, "timeout", 0));
+                        unclear.push((name, known.2 == "unknown"));
+                    }
+                    sent.push(kind);
+                }
+                events.extend(venue.poll());
+                if venue.core().exit_waits() {
+                    pressed = Some(name);
+                }
             }
             _ => {}
         }
@@ -273,7 +306,7 @@ fn run(seed: u64) -> Result<(), String> {
             return fail("an exit waits over an account change".to_owned());
         }
         let gone = waited && !venue.core().exit_waits();
-        if gone && !closed && !dropped(&events) && !at.flat && !at.logged_out && action != 7 {
+        if gone && !closed && !dropped(&events) && !at.flat && !at.logged_out && action < 7 {
             return fail(format!("a waiting exit left without a word: {events:?}"));
         }
         if !at.logged_out {
@@ -402,11 +435,23 @@ fn an_unclear_close_on_the_real_account_is_still_there_after_a_visit_to_demo() {
     );
 }
 
-/// The same for an exit kept as not sent: nothing done on the demo account
-/// takes it off.
+/// The "not sent" lines shown, each with whether it says cancels went.
+fn unsent_lines(venue: &Mt5Venue) -> Vec<bool> {
+    let report = venue.core().reconcile_report();
+    report
+        .mismatches
+        .iter()
+        .filter_map(|line| match &line.kind {
+            MismatchKind::ExitUnsent { cancels, .. } => Some(*cancels),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A real account's exit is dropped by the move to demo. A close done on demo
+/// takes nothing off it, and a flat real account does: so the line is real's.
 #[test]
-fn an_exit_not_sent_on_the_real_account_is_not_cleared_on_demo() {
-    let mut lost = Vec::new();
+fn the_real_line_and_its_cancels_outlive_a_close_on_demo() {
     for first in ["real", "unknown"] {
         let mut at = Terminal {
             mode: first,
@@ -418,20 +463,179 @@ fn an_exit_not_sent_on_the_real_account_is_not_cleared_on_demo() {
         bridge.take_sent();
 
         let mut sent = Vec::new();
-        // The demo account holds its own position, and it is closed there.
         (at.mode, at.stop_rests) = ("demo", false);
         settle(&mut venue, &bridge, at, &mut sent);
+        assert_eq!(unsent_lines(&venue), [true], "{first}: dropped");
+
         venue.flatten();
+        let close = only(&bridge.take_sent(), "close");
+        let id = close["id"].as_str().expect("an id");
+        bridge.push(&reply(id, 10009, "Request executed", 900));
+        venue.poll();
+        at.flat = true;
+        for _ in 0..3 {
+            settle(&mut venue, &bridge, at, &mut sent);
+        }
+        assert_eq!(unsent_lines(&venue), [true], "{first}: after demo");
+
+        (at.mode, at.flat) = ("real", false);
         settle(&mut venue, &bridge, at, &mut sent);
-        at.mode = "real";
+        assert_eq!(unsent_lines(&venue), [true], "{first}: back on real");
+
+        at.flat = true;
         settle(&mut venue, &bridge, at, &mut sent);
-        let report = venue.core().reconcile_report();
-        if !report.mismatches.iter().any(|line| line.is_unsent()) {
-            lost.push(first);
+        venue.flatten();
+        assert!(unsent_lines(&venue).is_empty(), "{first}: flat on real");
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Answer {
+    Timeout,
+    AnsweredOnDemo,
+    Never,
+    NewBridge,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Visit {
+    DemoFlat,
+    DemoHolding,
+    DemoFlattenedTwice,
+    ContestThenDemo,
+    LoggedOutThenDemo,
+}
+
+/// Flatten on real, a visit elsewhere, and Flatten and Close on real again: no
+/// close goes out without the warning.
+#[test]
+fn no_second_close_goes_out_unwarned_after_any_visit() {
+    use Answer::{AnsweredOnDemo, Never, NewBridge, Timeout};
+    use Visit::{ContestThenDemo, DemoFlat, DemoFlattenedTwice, DemoHolding, LoggedOutThenDemo};
+    let mut failed = Vec::new();
+    let visits = [
+        DemoFlat,
+        DemoHolding,
+        DemoFlattenedTwice,
+        ContestThenDemo,
+        LoggedOutThenDemo,
+    ];
+    for first in ["real", "unknown"] {
+        for answer in [Timeout, AnsweredOnDemo, Never, NewBridge] {
+            for visit in visits {
+                for back in ["real", "unknown-then-real"] {
+                    let case = format!("{first}, {answer:?}, {visit:?}, back {back}");
+                    let mut at = Terminal {
+                        mode: first,
+                        stop_rests: false,
+                        ..START
+                    };
+                    let (mut venue, bridge) = started(at);
+                    venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
+                    let close = only(&bridge.take_sent(), "close");
+                    let id = close["id"].as_str().expect("an id").to_owned();
+                    match answer {
+                        Timeout => bridge.push(&reply(&id, 10012, "timeout", 0)),
+                        NewBridge => {
+                            bridge.disconnect();
+                            venue.poll();
+                            bridge.connect("bridge-2");
+                        }
+                        AnsweredOnDemo | Never => {}
+                    }
+                    venue.poll();
+
+                    let mut sent = Vec::new();
+                    match visit {
+                        ContestThenDemo => {
+                            (at.mode, at.flat) = ("contest", true);
+                            settle(&mut venue, &bridge, at, &mut sent);
+                        }
+                        LoggedOutThenDemo => {
+                            at.logged_out = true;
+                            settle(&mut venue, &bridge, at, &mut sent);
+                            at.logged_out = false;
+                        }
+                        _ => {}
+                    }
+                    at.mode = "demo";
+                    at.flat = matches!(visit, DemoFlat | ContestThenDemo | LoggedOutThenDemo);
+                    settle(&mut venue, &bridge, at, &mut sent);
+                    if matches!(answer, AnsweredOnDemo) {
+                        bridge.push(&reply(&id, 10012, "timeout", 0));
+                        venue.poll();
+                        settle(&mut venue, &bridge, at, &mut sent);
+                    }
+                    if matches!(visit, DemoFlattenedTwice) {
+                        venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
+                        let beside = venue.unclear_closes();
+                        venue.flatten_by_hand(&TradeOrigin::Trader, &beside);
+                        bridge.take_sent();
+                        at.flat = true;
+                        settle(&mut venue, &bridge, at, &mut sent);
+                    }
+
+                    if back != "real" {
+                        (at.mode, at.flat) = ("unknown", false);
+                        settle(&mut venue, &bridge, at, &mut sent);
+                    }
+                    (at.mode, at.flat) = ("real", false);
+                    settle(&mut venue, &bridge, at, &mut sent);
+                    bridge.take_sent();
+                    venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
+                    venue.close_by_hand(&TradeOrigin::Trader, CloseAmount::All, &[], "warned");
+                    if bridge
+                        .take_sent()
+                        .iter()
+                        .any(|line| kind_of(line) == "close")
+                    {
+                        failed.push(case);
+                    }
+                }
+            }
         }
     }
-    assert!(
-        lost.is_empty(),
-        "the real account's line is gone, first read as {lost:?}"
-    );
+    assert!(failed.is_empty(), "{} unwarned: {failed:#?}", failed.len());
+}
+
+/// A close answered while nobody is logged in, then seen filled on the demo
+/// account: nothing is left unread. `demo` read from the start is the control.
+#[test]
+fn a_close_sent_before_the_mode_was_read_is_done_once_its_fill_is_seen() {
+    let mut stuck = Vec::new();
+    for first in ["demo", "unknown"] {
+        let mut at = Terminal {
+            mode: first,
+            stop_rests: false,
+            ..START
+        };
+        let (mut venue, bridge) = started(at);
+        venue.flatten();
+        let close = only(&bridge.take_sent(), "close");
+        let id = close["id"].as_str().expect("an id").to_owned();
+        let mut sent = Vec::new();
+        at.logged_out = true;
+        settle(&mut venue, &bridge, at, &mut sent);
+        bridge.push(&reply(&id, 10009, "Request executed", 900));
+        venue.poll();
+
+        (at.logged_out, at.mode, at.flat) = (false, "demo", true);
+        let filled = || state(at).deal(deal(901, 900, 77, "sell", "out", "expert", 2, 125_000));
+        for _ in 0..3 {
+            bridge.push(&filled().line());
+            venue.poll();
+            for line in bridge.take_sent() {
+                if line["type"] == "watch" {
+                    bridge.push(&json!({"type": "reply", "id": line["id"], "retcode": null}));
+                }
+            }
+        }
+        at.logged_out = true;
+        settle(&mut venue, &bridge, at, &mut sent);
+        let unread = venue.readout(SYMBOL).exit_unread;
+        if unread != Fact::No {
+            stuck.push((first, unread));
+        }
+    }
+    assert!(stuck.is_empty(), "still unread: {stuck:?}");
 }
