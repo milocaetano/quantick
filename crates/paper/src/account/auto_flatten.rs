@@ -204,6 +204,8 @@ impl PaperAccount {
         let symbol = close.symbol.clone();
         if read_since && !open && (close.on_its_way || !waits) {
             lock.follow_close(route, None);
+            let asset = self.lock_at().asset;
+            lock.close_is_done(RouteAsset { route, asset });
             if close.said {
                 self.say_lock_close(
                     format!("{}: {symbol} is closed", route.word()),
@@ -324,6 +326,9 @@ impl PaperAccount {
                     symbol: (!self.is_flat()).then(|| self.symbol.clone()),
                     ..DueAccount::default()
                 };
+                if held || (unseen && !self.is_flat()) {
+                    lock.close_is_due(at, &self.symbol, due.of.as_ref());
+                }
                 lock.keep_due_account(at, due);
             }
             let if_refused =
@@ -365,6 +370,8 @@ impl PaperAccount {
             seat.flattened_for.set(Some(fired));
         }
         if held {
+            let of = self.broker().and_then(BrokerVenue::account);
+            lock.close_is_due(at, &self.symbol, of);
             let symbol = self.symbol.clone();
             let waited = (lock.followed_close(route)).filter(|waits| waits.symbol == symbol);
             let said = told || waited.as_ref().is_some_and(|waits| waits.said);
@@ -385,6 +392,9 @@ impl PaperAccount {
                 ..FollowedClose::default()
             };
             lock.follow_close(route, Some(sent));
+        } else if route.is_broker() {
+            // Only orders are left to cancel.
+            lock.close_is_done(at);
         }
         // The venue's flatten cancels what is working; an entry still in
         // flight is cancelled first so it cannot open after the close.

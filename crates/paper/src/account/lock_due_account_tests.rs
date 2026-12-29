@@ -211,3 +211,142 @@ fn a_close_due_goes_out_and_is_not_done_while_the_position_does_not_read() {
     assert_eq!(said[0].title, "REAL: LOCKX is closed");
     assert_eq!(script.borrow().flattens, 1, "never a second");
 }
+
+/// REAL armed again, or its terminal logged out, before the first state is
+/// read: the one try is kept for the first state (#2377).
+#[test]
+fn a_close_due_before_the_first_state_goes_out_once_after_it() {
+    for logged_out in [false, true] {
+        let dir = ScratchDir::new("account-lock-due-first-state");
+        let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+        let away = |away: bool| {
+            let mut script = script.borrow_mut();
+            if logged_out {
+                (script.logged_out, script.remembers) = (away, away);
+            } else {
+                (script.silent, script.unread) = (away, away);
+            }
+        };
+        let venue = account.detach_broker().expect("held");
+        away(true);
+        account.attach_broker(venue);
+        for at in 1..5 {
+            let _ = second(&mut account, at);
+        }
+        assert_eq!(script.borrow().flattens, 0, "not spent: {logged_out}");
+        away(false);
+        for at in 5..20 {
+            let _ = second(&mut account, at);
+        }
+        assert_eq!(script.borrow().flattens, 1, "once: {logged_out}");
+    }
+}
+
+/// The app is closed with the lock's close waiting, refused, or unanswered:
+/// the next run says so until the next date and sends nothing. One the broker
+/// showed done is not said (#2377).
+#[test]
+fn after_a_restart_a_close_not_confirmed_is_said_for_the_day_and_not_sent() {
+    use crate::trading_lock::store::{DAY_FILE, HostedLock};
+    type Then = fn(&mut PaperAccount, &std::cell::RefCell<crate::fake_broker::Script>);
+    fn seconds(account: &mut PaperAccount, from: i64) {
+        for at in from..from + 20 {
+            let _ = second(account, at);
+        }
+    }
+    let lost: Then = |account, script| {
+        script.borrow_mut().link = Some(LinkState::Lost);
+        script.borrow_mut().silent = true;
+        seconds(account, 1);
+    };
+    let cases: [(&str, Then, bool); 6] = [
+        ("the link was down", lost, true),
+        (
+            "refused",
+            |account, script| {
+                script.borrow_mut().loses_flattens = true;
+                let _ = second(account, 1);
+                script.borrow_mut().said.push(close_refused());
+                seconds(account, 2);
+            },
+            true,
+        ),
+        (
+            "unanswered",
+            |account, script| {
+                script.borrow_mut().loses_flattens = true;
+                script.borrow_mut().silent = true;
+                seconds(account, 1);
+            },
+            true,
+        ),
+        ("filled", |account, _| seconds(account, 1), false),
+        (
+            "refused, then closed by hand",
+            |account, script| {
+                script.borrow_mut().loses_flattens = true;
+                seconds(account, 1);
+                script.borrow_mut().flat = true;
+                seconds(account, 21);
+            },
+            false,
+        ),
+        (
+            "closed in the terminal while the link was down",
+            |account, script| {
+                script.borrow_mut().link = Some(LinkState::Lost);
+                script.borrow_mut().silent = true;
+                seconds(account, 1);
+                {
+                    let mut script = script.borrow_mut();
+                    (script.link, script.silent, script.flat) = (None, false, true);
+                }
+                seconds(account, 21);
+            },
+            false,
+        ),
+    ];
+    for (name, then, said) in cases {
+        let dir = ScratchDir::new("account-lock-due-restart");
+        let [rules, day] = ["trading-lock.toml", DAY_FILE].map(|file| dir.path().join(file));
+        let open = |date: i64| {
+            let hosted = HostedLock::open(rules.clone(), day.clone());
+            let date = CivilDate::from_ymd(2026, 12, date);
+            hosted.handle.tell(0, date, ClockTime::hm(9, 0));
+            hosted
+        };
+        let first = open(3);
+        let set = first.handle.set_rules(budget_rules(LockMode::Refuse));
+        set.expect("a quiet day");
+        let (mut account, _, script) = long_on(&dir, TradeMode::Real);
+        account.set_trading_lock(first.handle.clone());
+        then(&mut account, &script);
+        assert!(first.handle.report().unconfirmed_closes.is_empty());
+        assert!(
+            !first.handle.files_fault(),
+            "{name}: this run has its popup"
+        );
+        first.save();
+        drop(account);
+
+        for run in 0..2 {
+            let again = open(3);
+            let dir = ScratchDir::new("account-lock-due-restarted");
+            let (mut account, _, script) = long_on(&dir, TradeMode::Real);
+            account.set_trading_lock(again.handle.clone());
+            seconds(&mut account, 1);
+            assert_eq!(script.borrow().flattens, 0, "{name}: never again");
+            let closes = again.handle.report().unconfirmed_closes;
+            assert_eq!(closes.len(), usize::from(said), "{name}, run {run}");
+            assert_eq!(again.handle.files_fault(), said, "{name}, run {run}");
+            for close in closes {
+                for part in ["REAL", "LOCKX on account 51234567 at XPMT5-PRD", "by hand"] {
+                    assert!(close.contains(part), "{name}: {close}");
+                }
+            }
+            again.save();
+        }
+        let next = open(4);
+        assert!(!next.handle.files_fault(), "{name}: it ends with the day");
+    }
+}

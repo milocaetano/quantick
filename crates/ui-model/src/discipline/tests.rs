@@ -301,6 +301,17 @@ fn the_banner_says_what_the_disk_refused_and_what_a_restart_would_do() {
     );
 }
 
+#[test]
+fn the_banner_names_a_close_from_before_a_restart_that_was_not_confirmed() {
+    let mut report = lock(&LockRules::default(), "").report();
+    assert_eq!(UnreadableBanner::of(&report), None);
+    report.unconfirmed_closes = vec!["REAL: one".to_owned(), "DEMO: two".to_owned()];
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    let headline = unreadable::CLOSE_UNCONFIRMED;
+    assert_eq!(banner.text, format!("{headline}\nREAL: one.\nDEMO: two."));
+    assert!(!banner.restore);
+}
+
 /// A lock that should be on and cannot answer: the lamp is locked though no
 /// rule is known, and the banner says why and what to do.
 #[test]

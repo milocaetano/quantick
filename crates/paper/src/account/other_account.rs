@@ -96,6 +96,7 @@ impl PaperAccount {
             return true;
         }
         lock.claim_flatten(at);
+        lock.close_is_done(at);
         if due.told && lock.followed_close(route).is_none() {
             let symbol = self.symbol.clone();
             self.say_lock_close(

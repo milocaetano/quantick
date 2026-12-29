@@ -67,6 +67,7 @@ use crate::plugin_api::{Ask, Failure, OrderGate, Question, Rule};
 use crate::route::{AccountKey, Actor, Route};
 
 mod budget;
+mod close_due;
 mod day;
 mod edit;
 mod mark;
@@ -931,6 +932,7 @@ impl TradingLock {
             day_unread: self.day_unread(),
             day_disagreement: self.files.disagreement(),
             no_answer,
+            unconfirmed_closes: self.unconfirmed_closes().collect(),
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
@@ -1310,7 +1312,8 @@ impl LockHandle {
     }
 
     /// Whether a file of the lock did not read or could not be written, or no
-    /// entry goes for want of its answer.
+    /// entry goes for want of its answer, or a close from before a restart was
+    /// not confirmed.
     #[must_use]
     pub fn files_fault(&self) -> bool {
         let lock = self.0.borrow();
@@ -1318,6 +1321,7 @@ impl LockHandle {
             || lock.not_saved.any()
             || lock.files.fault()
             || lock.no_answer().is_some()
+            || lock.unconfirmed_closes().next().is_some()
     }
 
     /// [`TradingLock::restorable`].

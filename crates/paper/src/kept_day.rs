@@ -236,6 +236,15 @@ pub struct Held {
     pub why: String,
 }
 
+/// The lock's own close, sent or not, that the broker never showed done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseDue {
+    pub symbol: String,
+    /// The account the lock fired on, in words, where it was known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+}
+
 /// One route's ledger and what its older file has no place for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct RouteRecord {
@@ -254,6 +263,8 @@ struct RouteRecord {
     asked_pause_until_ms: Option<i64>,
     #[serde(default)]
     held: Option<Held>,
+    #[serde(default)]
+    close_due: Option<CloseDue>,
     #[serde(default)]
     closes: Vec<DayClose>,
 }
@@ -415,6 +426,7 @@ impl RouteRecord {
         self.asked_pause_until_ms = self.asked_pause_until_ms.max(other.asked_pause_until_ms);
         let held = self.held.take().into_iter().chain(other.held.take());
         self.held = held.min_by_key(|held| held.since_ms);
+        self.close_due = self.close_due.take().or(other.close_due.take());
     }
 }
 
@@ -704,6 +716,22 @@ impl KeptDay {
         route.asked_pause_until_ms = route.asked_pause_until_ms.max(Some(until_ms));
         route.ledger.pause_until_ms = route.ledger.pause_until_ms.max(Some(until_ms));
         new
+    }
+
+    /// The lock's close on the ledger `key` names is `due`, or done. Whether
+    /// that is new.
+    pub fn close_is_due(&mut self, key: &str, due: Option<CloseDue>) -> bool {
+        let Some(route) = self.routes.get_mut(key) else {
+            return false;
+        };
+        let new = route.close_due != due;
+        route.close_due = due;
+        new
+    }
+
+    /// Each ledger's key with the lock's close not shown done there.
+    pub fn closes_due(&self) -> impl Iterator<Item = (&str, &CloseDue)> {
+        (self.routes.iter()).filter_map(|(key, route)| Some((&**key, route.close_due.as_ref()?)))
     }
 
     /// Until when the trader's own pause stands on `at`'s own ledger.

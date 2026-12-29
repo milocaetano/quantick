@@ -52,6 +52,9 @@ pub struct LockReport {
     // Every row says it in `why`, which is what the wire carries.
     #[serde(skip)]
     pub no_answer: Option<NoAnswer>,
+    // `trade.lock.read` lists them beside this.
+    #[serde(skip)]
+    pub unconfirmed_closes: Vec<String>,
 }
 
 /// One route's day.
@@ -318,6 +321,7 @@ pub(super) fn of(
         day_unread: None,
         day_disagreement: None,
         no_answer: None,
+        unconfirmed_closes: Vec::new(),
     }
 }
 
