@@ -117,7 +117,7 @@ impl WatchedLocks {
     /// Keep what was decided since the last tick, then [`LockWatch::tick`].
     pub fn tick(&mut self, now_ms: i64) {
         self.keep_decided();
-        if self.counting.take_adopted()
+        if self.counting.take_unsaved()
             && let Err(error) = self.save(&self.kept(), None, &Edit::default())
         {
             tracing::warn!(
@@ -125,7 +125,7 @@ impl WatchedLocks {
                 schema_version = 1_u8,
                 event_code = "COUNTING_LOCKS_NOT_SAVED",
                 %error,
-                "a change that waited took effect; a restart today would undo it"
+                "what the day did to the counting locks is not kept; a restart today would undo it"
             );
         }
         self.watch.tick(now_ms);

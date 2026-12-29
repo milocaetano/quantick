@@ -95,7 +95,7 @@ impl SavedLock {
 }
 
 /// The locks that count on one session date, while they are not the ones of the
-/// list: those wait for the next.
+/// list, which wait for the next, or the time zone moved on that date.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CountsToday {
     /// `YYYY-MM-DD`.
@@ -110,7 +110,7 @@ pub struct CountsToday {
     /// none of it makes them looser earlier.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_locks: Vec<String>,
-    /// When what the agent did may count.
+    /// When what an agent did or does on that date may count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_until: Option<DayEnd>,
     #[serde(default)]

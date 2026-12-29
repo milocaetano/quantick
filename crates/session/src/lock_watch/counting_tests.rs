@@ -769,6 +769,9 @@ fn a_time_zone_brings_an_agents_value_no_nearer() {
             if let Some(zone) = before {
                 desk.zone = zone;
                 desk.tick(1);
+                if restarted {
+                    desk.restart();
+                }
             }
             (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
             if let Some(zone) = after {

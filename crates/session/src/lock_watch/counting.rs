@@ -220,8 +220,11 @@ struct Lists {
     now_ms: i64,
     /// Where the live date ends, in the latest of the time zones told on it.
     day_end: Option<DayEnd>,
-    /// A change that waited took effect, and the file does not say so yet.
-    adopted: bool,
+    /// The zone told now ends it sooner than that.
+    zone_moved: bool,
+    /// A change that waited took effect, or the time zone moved, and the file does
+    /// not say so yet.
+    unsaved: bool,
 }
 
 impl std::fmt::Debug for CountingLocks {
@@ -252,7 +255,8 @@ impl CountingLocks {
                 live_lock: None,
                 now_ms: 0,
                 day_end: None,
-                adopted: false,
+                zone_moved: false,
+                unsaved: false,
             }),
             decided: RefCell::default(),
             charts: Cell::new(0),
@@ -283,6 +287,7 @@ impl CountingLocks {
                     date: date.clone(),
                     ms: i64::MIN,
                 });
+                lists.day_end.clone_from(&today.agent_until);
                 lists.agent.until = today.agent_until.or(before);
                 DayList::kept(today.date, locks)
             }
@@ -316,11 +321,12 @@ impl CountingLocks {
         let day = lists.live_day();
         let agent = lists.held_after(wanted, edit);
         let locks = lists.live.after(wanted, &day, &agent, edit.free());
-        (!same(&locks, wanted)).then(|| CountsToday {
+        let zone_moved = lists.zone_moved && !locks.is_empty();
+        (zone_moved || !same(&locks, wanted)).then(|| CountsToday {
             date: day.date.unwrap_or_else(|| lists.live.date().to_owned()),
-            by_agent: edit.by_agent,
+            by_agent: edit.script().map_or(lists.by_agent, |_| edit.by_agent),
             agent_locks: agent.locks.into_iter().collect(),
-            agent_until: agent.until,
+            agent_until: agent.until.or_else(|| lists.day_end.clone()),
             agent: (agent.inputs.into_iter())
                 .flat_map(|(script, inputs)| {
                     inputs.into_iter().map(move |(asset, name)| AgentInput {
@@ -345,15 +351,17 @@ impl CountingLocks {
         let mut lists = self.lists.borrow_mut();
         lists.agent = lists.held_after(&wanted, edit);
         lists.wanted = wanted;
-        lists.by_agent = edit.by_agent;
+        if edit.script().is_some() {
+            lists.by_agent = edit.by_agent;
+        }
         lists.follow_live(edit.free());
-        lists.adopted = false;
+        lists.unsaved = false;
         lists.live.prepare(self.runtime);
     }
 
-    /// Whether a change that waited took effect since the last take or change.
-    pub(super) fn take_adopted(&self) -> bool {
-        std::mem::take(&mut self.lists.borrow_mut().adopted)
+    /// Whether the file misses what the day did since the last take or change.
+    pub(super) fn take_unsaved(&self) -> bool {
+        std::mem::take(&mut self.lists.borrow_mut().unsaved)
     }
 
     /// The locks that count on the live day now.
@@ -460,7 +468,7 @@ impl Lists {
             self.agent.until.clone_from(&self.day_end);
         }
         self.live.follow(&self.wanted, &day, &self.agent, free);
-        self.adopted |= waited && !self.waits();
+        self.unsaved |= waited && !self.waits();
     }
 
     /// It is `now_ms`, in the time zone `zone`.
@@ -476,6 +484,10 @@ impl Lists {
         let ms = day.end_ms(zone);
         let latest = (self.day_end.as_ref()).map_or(ms, |end| end.ms.max(ms));
         self.day_end = Some(DayEnd { date, ms: latest });
+        let moved = latest > ms;
+        // Kept at once, for a restart before anything else is.
+        self.unsaved |= moved && !self.zone_moved && self.live.locks().next().is_some();
+        self.zone_moved = moved;
     }
 
     /// What an agent changed last, once `edit` made `wanted` the list. What the
@@ -652,7 +664,7 @@ fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
     };
     format!(
         "{name} counts, but it {wrong} - {what}. {first}, or stop it with \
-         trade.lock.script.stop; a change after a trade today starts tomorrow"
+         trade.lock.script.stop; a change after a trade today, or by an agent, starts tomorrow"
     )
 }
 
