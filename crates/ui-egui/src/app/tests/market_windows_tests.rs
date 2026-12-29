@@ -878,7 +878,8 @@ fn market_windows_keep_layout_picker_independent_across_detach_and_return() {
     let areas: Rc<RefCell<egui::ViewportIdMap<Areas>>> = Default::default();
     let (rvp, cvp) = (viewport(WindowId::ROOT), viewport(child));
     let id = |vp| egui::Id::unique(("layout_popover", vp));
-    let snap = |c: &egui::Context| c.memory(|m| (m.area_rect(id(rvp)), m.area_rect(id(cvp))));
+    let (rid, cid) = (id(rvp), id(cvp));
+    let snap = move |c: &egui::Context| c.memory(|m| (m.area_rect(rid), m.area_rect(cid)));
     let (p_cb, a_cb) = (Rc::clone(&pending), Rc::clone(&areas));
     ctx.set_embed_viewports(false);
     egui::Context::set_immediate_viewport_renderer(move |c, mut vp| {
@@ -928,7 +929,7 @@ fn market_windows_keep_layout_picker_independent_across_detach_and_return() {
         a.active_tab().canvas.state.preset()
     };
     let cell = |a: &QuantickApp| {
-        let c = a.chrome.toolbar_controls.iter();
+        let mut c = a.chrome.toolbar_controls.iter();
         c.find(|c| c.id == "toolbar.layout_popover.charts-2")
             .unwrap()
             .rect

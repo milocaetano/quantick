@@ -3,7 +3,7 @@ use crate::event_test_support::pointer_button;
 use crate::paint_test_support::painted_texts_at;
 use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
-use quantick_orderflow::{BubbleSizeReference, BubbleStyle};
+use quantick_orderflow::BubbleSizeReference;
 
 use crate::chart::PriceScale;
 use quantick_chart::flow_geometry::ProjectedLayout;
