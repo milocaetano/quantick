@@ -189,3 +189,36 @@ fn probe_a_mode_read_late_leaves_no_login_marked_open() {
     }
     assert!(stuck.is_empty(), "flat and read, yet still open: {stuck:?}");
 }
+
+/// The lock fires before any mode was read: the close is a real account's, so
+/// it goes to no demo account and goes out once the account reads real.
+#[test]
+fn a_close_fired_before_any_mode_was_read_goes_to_real_alone() {
+    let dir = ScratchDir::new("mode-independent-unread-fired");
+    let (mut account, lock, script) = long_on(&dir, TradeMode::Unknown);
+    script.borrow_mut().link = Some(LinkState::Lost);
+    script.borrow_mut().silent = true;
+    seconds(&mut account, 1, 8_900);
+    seconds(&mut account, 21, 10_000);
+    assert_eq!(lock.closes_kept(), 1, "it fired");
+    for mode in [TradeMode::Demo, TradeMode::Contest] {
+        moves(&script, (LOGIN, SERVER, mode), false);
+        seconds(&mut account, 40, 10_000);
+        assert_eq!(script.borrow().flattens, 0, "{mode:?}");
+        assert_eq!(lock.closes_kept(), 1, "{mode:?}");
+    }
+    moves(&script, (LOGIN, SERVER, TradeMode::Real), false);
+    seconds(&mut account, 80, 10_000);
+    assert_eq!(script.borrow().flattens, 1);
+}
+
+/// A real account open, then its demo namesake read flat: still open.
+#[test]
+fn a_flat_demo_read_does_not_free_an_open_real_account() {
+    let dir = ScratchDir::new("mode-independent-real-open");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    seconds(&mut account, 1, 10_000);
+    moves(&script, (LOGIN, SERVER, TradeMode::Demo), true);
+    seconds(&mut account, 30, 10_000);
+    assert!(account.broker_exposed(), "the real account is still open");
+}

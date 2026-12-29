@@ -10,8 +10,9 @@ use quantick_broker_mt5::TradeMode;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_engine::Side;
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
-use quantick_trading::{OrderIntent, TradingVenue, VenueEvent, VenueNotice};
+use quantick_trading::{OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use support::{
     LOGIN, MAGIC, Snapshot, account, connected, dec, notices, only, order, position, reply,
 };
@@ -141,13 +142,54 @@ fn doubted_on_demo() -> (Mt5Venue, FakeBridgeHandle) {
     (venue, bridge)
 }
 
+/// A venue whose terminal is at `at` from its first state on.
+fn started(at: Terminal) -> (Mt5Venue, FakeBridgeHandle) {
+    let (mut venue, bridge) = support::venue();
+    bridge.connect("bridge-1");
+    venue.poll();
+    let mut sent = Vec::new();
+    settle(&mut venue, &bridge, at, &mut sent);
+    venue.tick(0);
+    bridge.take_sent();
+    (venue, bridge)
+}
+
+/// The same buy limit, sent before any mode was read.
+fn doubted_unread() -> (Mt5Venue, FakeBridgeHandle) {
+    let at = Terminal {
+        mode: "unknown",
+        ..START
+    };
+    let (mut venue, bridge) = started(at);
+    venue.submit(OrderIntent::limit(Side::Buy, dec(1), dec(124_000)));
+    let sent = only(&bridge.take_sent(), "submit");
+    let id = sent["id"].as_str().expect("an id");
+    bridge.push(&reply(id, 10012, "timeout", 0));
+    venue.poll();
+    assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT));
+    (venue, bridge)
+}
+
 fn run(seed: u64) -> Result<(), String> {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let (mut venue, bridge) = doubted_on_demo();
+    let late = seed % 2 == 0;
+    let (mut venue, bridge) = if late {
+        doubted_unread()
+    } else {
+        doubted_on_demo()
+    };
     let doubted: Name = (LOGIN, "Broker-DEMO", "demo");
     let mut at = START;
-    // The login, server and mode last kept.
-    let mut known = (LOGIN, "Broker-DEMO", "demo");
+    if late {
+        at.mode = "unknown";
+    }
+    // The login, server and mode last kept, and the mode last read of each
+    // login and server.
+    let mut known = (LOGIN, "Broker-DEMO", at.mode);
+    let mut memory = BTreeMap::new();
+    if !late {
+        memory.insert((LOGIN, "Broker-DEMO"), "demo");
+    }
     let mut pressed: Option<Name> = None;
     let mut halted = false;
     let mut history = Vec::new();
@@ -197,10 +239,13 @@ fn run(seed: u64) -> Result<(), String> {
 
         let mut changed = false;
         if !at.logged_out {
-            let same_place = (known.0, known.1) == (at.login, at.server);
-            let mode = if at.mode == "unknown" && same_place {
-                known.2
+            let mode = if at.mode == "unknown" {
+                memory
+                    .get(&(at.login, at.server))
+                    .copied()
+                    .unwrap_or("unknown")
             } else {
+                memory.insert((at.login, at.server), at.mode);
                 at.mode
             };
             changed = (known.0, known.1, named(known.2)) != (at.login, at.server, named(mode));
@@ -235,11 +280,17 @@ fn run(seed: u64) -> Result<(), String> {
                 return fail(format!("mode read {mode:?}, expected {}", known.2));
             }
             let block = venue.entry_block();
-            if name == doubted && block.is_none() {
+            // Sent before any mode was read: every mode of its login and server.
+            let held = if late {
+                (name.0, name.1) == (doubted.0, doubted.1)
+            } else {
+                name == doubted
+            };
+            if held && block.is_none() {
                 return fail("entries are open over the order in doubt".to_owned());
             }
-            if name != doubted && block == Some(ORDER_IN_DOUBT) {
-                return fail(format!("the demo's doubt holds {name:?}"));
+            if !held && block == Some(ORDER_IN_DOUBT) {
+                return fail(format!("the doubt holds {name:?}"));
             }
         }
         if venue.core().doubt_on().is_none() {
@@ -292,7 +343,7 @@ fn the_lock_owners_case_demo_real_demo_sends_nothing_on_real() {
 
 /// The mode last read for a login and server, with another login between.
 #[test]
-fn probe_an_unreadable_mode_after_another_login_keeps_the_last_known_one() {
+fn an_unreadable_mode_after_another_login_keeps_the_last_known_one() {
     let (mut venue, bridge) = doubted_on_demo();
     let mut sent = Vec::new();
     let mut at = START;
@@ -308,5 +359,76 @@ fn probe_an_unreadable_mode_after_another_login_keeps_the_last_known_one() {
         (mode, block),
         (Some(TradeMode::Demo), Some(ORDER_IN_DOUBT)),
         "demo, then another login, then the first one with no readable mode"
+    );
+}
+
+/// A real account, its mode read or not yet, a visit to the demo account of
+/// the same login and server, and back: a close with no clear answer still
+/// stands before a second one. `real` is the control.
+#[test]
+fn an_unclear_close_on_the_real_account_is_still_there_after_a_visit_to_demo() {
+    let mut lost = Vec::new();
+    for first in ["real", "unknown"] {
+        let mut at = Terminal {
+            mode: first,
+            stop_rests: false,
+            ..START
+        };
+        let (mut venue, bridge) = started(at);
+        venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
+        let close = only(&bridge.take_sent(), "close");
+        let id = close["id"].as_str().expect("an id");
+        bridge.push(&reply(id, 10012, "timeout", 0));
+        venue.poll();
+        assert_eq!(venue.unclear_closes().len(), 1, "{first}: unclear");
+
+        let mut sent = Vec::new();
+        (at.mode, at.flat) = ("demo", true);
+        settle(&mut venue, &bridge, at, &mut sent);
+        (at.mode, at.flat) = ("real", false);
+        settle(&mut venue, &bridge, at, &mut sent);
+        sent.clear();
+        venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
+        sent.extend(bridge.take_sent().iter().map(kind_of));
+        if sent.iter().any(|kind| kind == "close") {
+            lost.push(first);
+        }
+    }
+    assert!(
+        lost.is_empty(),
+        "a second close went out with no warning, first read as {lost:?}"
+    );
+}
+
+/// The same for an exit kept as not sent: nothing done on the demo account
+/// takes it off.
+#[test]
+fn an_exit_not_sent_on_the_real_account_is_not_cleared_on_demo() {
+    let mut lost = Vec::new();
+    for first in ["real", "unknown"] {
+        let mut at = Terminal {
+            mode: first,
+            ..START
+        };
+        let (mut venue, bridge) = started(at);
+        venue.flatten();
+        assert!(venue.core().exit_waits(), "{first}");
+        bridge.take_sent();
+
+        let mut sent = Vec::new();
+        (at.mode, at.flat) = ("demo", true);
+        settle(&mut venue, &bridge, at, &mut sent);
+        venue.flatten();
+        settle(&mut venue, &bridge, at, &mut sent);
+        (at.mode, at.flat) = ("real", false);
+        settle(&mut venue, &bridge, at, &mut sent);
+        let report = venue.core().reconcile_report();
+        if !report.mismatches.iter().any(|line| line.is_unsent()) {
+            lost.push(first);
+        }
+    }
+    assert!(
+        lost.is_empty(),
+        "the real account's line is gone, first read as {lost:?}"
     );
 }
