@@ -1074,6 +1074,10 @@ proptest! {
         let (mut recorded, recorded_lock) = start("recorded", true);
         let mut before = 0;
         for (count, step) in (1_u64..).zip(steps) {
+            let mut resting: Vec<_> =
+                recorded.venue().working_orders().iter().map(|order| order.id).collect();
+            recorded.venue().in_flight_entries(&mut resting);
+            let exits = resting.iter().filter(|id| recorded.rests_as_exit(**id)).count();
             let answer = take(&mut plain, step, count);
             prop_assert_eq!(&answer, &take(&mut recorded, step, count), "{:?}", step);
             prop_assert_eq!(plain.drain_bot_events(), recorded.drain_bot_events());
@@ -1087,8 +1091,8 @@ proptest! {
             prop_assert_eq!(plain.take_lock_questions(), (Vec::new(), 0));
 
             let (asked, dropped) = recorded.take_lock_questions();
-            // One print may leave several exits with nothing to reduce.
-            let most = if matches!(step, Step::Print(_)) { asked.len() } else { 1 };
+            // One print may leave every resting exit with nothing to reduce.
+            let most = if matches!(step, Step::Print(_)) { exits.max(1) } else { 1 };
             prop_assert!(asked.len() <= most && dropped == 0, "{:?}: {:?}", step, asked);
             for question in asked {
                 prop_assert_eq!(question.id, before, "ids count up");

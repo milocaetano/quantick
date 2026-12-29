@@ -106,6 +106,13 @@ pub enum MismatchKind {
         volume: Decimal,
         price: Option<Decimal>,
     },
+    /// An exit was refused, or its wait ended without sending it: `said` tells
+    /// which. If it `cancels`, a flatten asked to cancel the orders there.
+    ExitUnsent {
+        account: Option<u64>,
+        said: String,
+        cancels: bool,
+    },
 }
 
 impl Mismatch {
@@ -119,6 +126,7 @@ impl Mismatch {
             MismatchKind::OrderUnknown(_) => 4,
             MismatchKind::ExposureElsewhere(_) => 5,
             MismatchKind::OrderInDoubt { .. } => 6,
+            MismatchKind::ExitUnsent { .. } => 7,
         };
         MismatchKey(self.symbol.clone(), rank, self.ticket)
     }
@@ -127,6 +135,12 @@ impl Mismatch {
     #[must_use]
     pub fn is_doubt(&self) -> bool {
         matches!(self.kind, MismatchKind::OrderInDoubt { .. })
+    }
+
+    /// Whether it is an exit that was refused or not sent.
+    #[must_use]
+    pub fn is_unsent(&self) -> bool {
+        matches!(self.kind, MismatchKind::ExitUnsent { .. })
     }
 
     /// What acking it moves the deal-booked net by: the broker's less the book's.
@@ -170,6 +184,22 @@ impl std::fmt::Display for Mismatch {
                     "order may be live: {side} {volume} {s} {at} - check the terminal ({ticket}comment {tag})"
                 );
             }
+            K::ExitUnsent {
+                account,
+                said,
+                cancels,
+            } => {
+                let of = account.map_or(String::new(), |login| format!(", account {login}"));
+                let stop = if *cancels {
+                    "; a flatten asked to cancel the orders resting there, so the position may have no stop now"
+                } else {
+                    ""
+                };
+                return write!(
+                    f,
+                    "last exit on {s}{of}: {said}{stop}; press it again if a position is open, or acknowledge this"
+                );
+            }
             K::ExposureElsewhere(e) => return write!(f, "own exposure on {s}: net {}", e.net),
         };
         write!(f, "{s} position: broker {broker}, book {book}")
@@ -192,7 +222,7 @@ pub struct ReconcileReport {
 }
 
 impl ReconcileReport {
-    /// What blocks entries until acked; own exposure elsewhere is reported only.
+    /// What waits to be acked, and blocks entries unless it [is unsent](Mismatch::is_unsent); own exposure elsewhere is reported only.
     pub fn unacked(&self) -> impl Iterator<Item = &Mismatch> {
         let blocks = |m: &&Mismatch| !matches!(m.kind, MismatchKind::ExposureElsewhere(_));
         (self.mismatches.iter().filter(blocks)).filter(|m| !self.acked.contains(m))

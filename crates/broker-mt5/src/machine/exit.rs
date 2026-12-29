@@ -374,6 +374,9 @@ impl BrokerCore {
             return events;
         }
         self.exit = None;
+        if self.note_flat() {
+            self.exit_carried();
+        }
         self.close_whatever_is_open()
     }
 
@@ -627,11 +630,13 @@ impl BrokerCore {
     /// not finished, on this symbol or any other, and that is said.
     pub(super) fn drop_exit(&mut self, events: &mut Vec<VenueEvent>) {
         if let Some(WaitingExit { sent, .. }) = self.exit.take() {
-            events.push(VenueEvent::Notice(if sent.is_zero() {
+            let said = if sent.is_zero() {
                 VenueNotice::ExitDropped
             } else {
                 VenueNotice::ExitCut { sent }
-            }));
+            };
+            self.keep_unsent(self.view_key(), said.to_string());
+            events.push(VenueEvent::Notice(said));
         }
     }
 

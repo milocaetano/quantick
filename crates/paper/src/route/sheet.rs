@@ -342,6 +342,10 @@ impl BrokerDesk {
             ),
         };
         let exit_waits = venue.is_some_and(BrokerVenue::exit_waits);
+        let report = venue.map(BrokerVenue::reconcile);
+        let exits: Vec<_> = (report.iter())
+            .flat_map(|report| report.unacked().filter(|m| m.is_unsent()).cloned())
+            .collect();
         let unknown = venue.is_some_and(|venue| venue.position_unknown());
         let halt = venue.and_then(|venue| venue.kill_bridge().note);
         let status = match reconnecting {
@@ -376,11 +380,12 @@ impl BrokerDesk {
             leave_prompt: route.leaving(),
             open: self.sheet_open || route.leaving(),
             status,
-            reconcile: venue.map(BrokerVenue::reconcile).and_then(|r| {
+            reconcile: report.and_then(|r| {
                 let open: Vec<_> = r.unacked().collect();
                 let ack = open.first().map(|_| r.revision);
-                let (doubts, rest): (Vec<&Mismatch>, _) =
-                    (open.iter().copied()).partition(|m| m.is_doubt());
+                let (doubts, rest): (Vec<&Mismatch>, Vec<_>) = (open.iter().copied())
+                    .filter(|m| !m.is_unsent())
+                    .partition(|m| m.is_doubt());
                 let n = rest.len();
                 let line = |m| format!("broker and book disagree ({n}): {m}");
                 // One press acknowledges them all, so every order is named.
@@ -394,7 +399,11 @@ impl BrokerDesk {
                 let first = open.or(unread);
                 let rest = first.or(exit).or(elsewhere);
                 let unknown = unknown.then(|| POSITION_UNKNOWN.to_owned());
-                let lines: Vec<_> = halt.into_iter().chain(unknown).chain(rest).collect();
+                let lines: Vec<_> = (halt.into_iter())
+                    .chain(unknown)
+                    .chain(exits.iter().map(ToString::to_string))
+                    .chain(rest)
+                    .collect();
                 (!lines.is_empty()).then(|| (lines.join("; "), ack))
             }),
         }

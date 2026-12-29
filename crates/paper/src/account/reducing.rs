@@ -74,6 +74,9 @@ struct Watched {
     cancel: Option<Cancel>,
     /// That it opened a position was said: its next part says nothing.
     opened: bool,
+    /// That it stays with no fill to explain it was said, and whether another
+    /// position was listed then.
+    unproven: Option<bool>,
 }
 
 impl Watched {
@@ -111,8 +114,8 @@ pub(super) struct Reducing {
     filled: bool,
     /// The broker's state count while its position was last in doubt.
     doubt: Option<u64>,
-    /// The count when its position was first gone with no fill to show for it,
-    /// and whether that was said.
+    /// The count when a position was first gone with no fill to show for it, and
+    /// whether another one was listed then.
     unproven: Option<(u64, bool)>,
     done: Vec<Done>,
     /// What to say at the next look.
@@ -288,32 +291,52 @@ impl PaperAccount {
         }
     }
 
-    /// That exits rest beside a position the broker no longer lists, with no fill
-    /// that closed it: once, until it is listed again or a fill explains it.
+    /// That exits rest with nothing listed they would reduce, and no fill that
+    /// closed it: once for each, and again once another position listed beside
+    /// them is gone too.
     fn say_unproven(&mut self) -> Option<String> {
-        let left: Vec<String> = if self.position_proven() || !self.locks_on() {
+        let mut left: Vec<(OrderId, String)> = if self.position_proven() || !self.locks_on() {
             Vec::new()
         } else {
             let orders = self.venue().working_orders().iter();
             (orders.filter(|order| self.rests_as_exit(order.id)))
                 .filter(|order| self.filled_whole(order) == Filled::Opens)
-                .map(|order| self.order_words(order))
+                .map(|order| (order.id, self.order_words(order)))
                 .collect()
         };
+        let listed = self.venue().position().is_some();
         // Nothing is read while the link or the account is away.
         let reads = self.reads().filter(|_| !self.cannot_write());
-        let unproven = &mut self.venue.reducing_mut().unproven;
+        let reducing = self.venue.reducing_mut();
+        for (id, watched) in &mut reducing.orders {
+            if left.iter().all(|(left, _)| left != id) {
+                watched.unproven = None;
+            }
+        }
         if left.is_empty() {
-            *unproven = None;
+            reducing.unproven = None;
             return None;
         }
-        let (since, said) = unproven.get_or_insert((reads?, false));
-        if *said || reads? < *since + READS_FOR_FILL {
+        let since = (reducing.unproven).filter(|(_, beside)| *beside == listed);
+        let (since, _) = *reducing.unproven.insert(since.unwrap_or((reads?, listed)));
+        if reads? < since + READS_FOR_FILL {
             return None;
         }
-        *said = true;
+        left.retain(|(id, _)| {
+            (reducing.orders.get_mut(id))
+                .is_some_and(|watched| watched.unproven.replace(listed) != Some(listed))
+        });
+        if left.is_empty() {
+            return None;
+        }
+        let left: Vec<String> = left.into_iter().map(|(_, what)| what).collect();
+        let why = if listed {
+            "the terminal lists a position these exits only add to, but no fill shows that theirs closed"
+        } else {
+            "the terminal lists no position, but no fill shows that it closed"
+        };
         Some(format!(
-            "the terminal lists no position, but no fill shows that it closed: {} stays, as it may be your protection - check the position in the terminal, and cancel by hand what is not needed",
+            "{why}: {} stays, as it may be your protection - check the position in the terminal, and cancel by hand what is not needed",
             left.join(", ")
         ))
     }

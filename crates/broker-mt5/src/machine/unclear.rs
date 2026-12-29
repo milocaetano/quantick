@@ -12,13 +12,15 @@ use std::collections::BTreeSet;
 
 use quantick_engine::Side;
 use quantick_trading::broker::UNCLEAR_CLOSE;
-use quantick_trading::{CloseAmount, OrderIntent, Position, TradeOrigin, VenueEvent, VenueNotice};
+use quantick_trading::{
+    CloseAmount, OrderIntent, Position, TradeOrigin, VenueEvent, VenueNotice, VenueRequest,
+};
 use rust_decimal::Decimal;
 
-use super::apply::NOT_COUNTED;
+use super::apply::{NOT_COUNTED, refusal};
 use super::exit::{Unsettled, WaitingExit, is_whole, unsure};
 use super::left::AssetKey;
-use super::{BrokerCore, CLOSE_PENDING, ORDER_CROSSES, PRESS_AFTER_ORDER, accepted};
+use super::{BrokerCore, CLOSE_PENDING, ORDER_CROSSES, PRESS_AFTER_ORDER, Pending, accepted};
 use crate::wire::{self, DealLine, Reply, State};
 
 /// How a close's order ends with nothing more to fill. `filled` waits for one
@@ -108,6 +110,7 @@ impl BrokerCore {
             told: false,
         };
         self.closes.insert(self.next_request, sent);
+        self.exit_carried();
     }
 
     /// The closes of this asset and account that may fill unseen.
@@ -616,8 +619,23 @@ impl BrokerCore {
     /// received, it is settled; a ticket is what its deals are known by.
     pub(super) fn close_answered(&mut self, number: u64, reply: &Reply) {
         if reply.unknown || !(accepted(reply.retcode) || unsure(reply)) {
-            if let Some(sent) = self.closes.remove(&number) {
+            let sent = self.closes.remove(&number);
+            if let Some(sent) = &sent {
                 self.ended_unfilled(number, sent.left);
+            }
+            // One a deal was counted for already is still refused.
+            let asked = (self.requests.get(&number)).and_then(|sent| match &sent.pending {
+                Pending::Close { of, .. } => Some(of.clone()),
+                _ => None,
+            });
+            if let Some(of) = sent.map(|sent| sent.of).or(asked) {
+                let close = VenueRequest::Close;
+                let said = if reply.unknown {
+                    close.not_sent().to_owned()
+                } else {
+                    refusal(reply, Some(close)).to_string()
+                };
+                self.keep_unsent(of, said);
             }
             return;
         }

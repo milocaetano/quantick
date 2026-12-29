@@ -1089,7 +1089,10 @@ impl PaperAccount {
         let venue = self.broker().ok_or("no broker venue on this chart")?;
         let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
         report.ack_block(revision).map_or(Ok(()), Err)?;
-        let rows = journal_rows(ADJUSTED, report.unacked().filter(|m| !m.is_doubt()));
+        let (exits, rest): (Vec<_>, Vec<_>) =
+            (report.unacked().filter(|m| !m.is_doubt())).partition(|m| m.is_unsent());
+        let rows =
+            journal_rows(ADJUSTED, rest.into_iter()) + &journal_rows(EXIT_ENDED, exits.into_iter());
         let stamp_ms = stamp_ms.ok_or("no broker time yet to name the journal by")?;
         if !rows.is_empty() && !self.append_broker(stamp_ms, &rows) {
             return Err("the adjustment could not be journaled - nothing was acknowledged");
@@ -1190,5 +1193,6 @@ fn journal_rows<'a>(lead: &str, acked: impl Iterator<Item = &'a Mismatch>) -> St
 }
 
 const DOUBT_ACKED: &str = "# order with no clear answer acknowledged, outcome not known here: ";
+const EXIT_ENDED: &str = "# exit not carried out, acknowledged: ";
 const ADJUSTED: &str =
     "# unattributed broker adjustment acknowledged, P&L unknown without a price, quantity only: ";
