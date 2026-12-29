@@ -1,6 +1,6 @@
+use crate::event_test_support::key_press;
 use crate::event_test_support::pointer_button;
 use crate::paint_test_support::painted_text_center;
-use crate::event_test_support::key_press;
 use crate::panel_test_support::TestPass as _;
 use std::time::Instant;
 
@@ -94,7 +94,10 @@ fn letters_and_modified_digits_leave_it_closed() {
     assert!(!surface.is_open());
     let _ = ctx.test_pass(
         egui::RawInput {
-            events: vec![egui::Event::ModifiersChanged(egui::Modifiers::CTRL), egui::Event::Text("1".into())],
+            events: vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::CTRL),
+                egui::Event::Text("1".into()),
+            ],
             ..Default::default()
         },
         |ctx| {
@@ -193,10 +196,28 @@ fn a_letter_and_enter_in_one_frame_answer_the_lettered_list() {
 fn a_focused_widget_keeps_typed_digits_and_escape_surrenders_query_focus() {
     let ctx = egui::Context::default();
     let mut surface = new_surface();
+    let button = egui::Id::unique("other button");
+    ctx.memory_mut(|memory| memory.request_focus(button));
+    frame(&mut surface, &ctx, vec![egui::Event::Text("1".into())]);
+    assert!(
+        surface.is_open(),
+        "a focused non-text button does not swallow typed digits"
+    );
+    let rect = ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("bar_switch")))
+        .expect("bar_switch window laid out on frame 1");
+    assert!(
+        rect.height() > 10.0,
+        "bar_switch must not be clipped to zero height on frame 1: {rect:?}"
+    );
+    frame(&mut surface, &ctx, vec![key_press(egui::Key::Escape)]);
+    assert!(!surface.is_open());
+
     let other = egui::Id::unique("other editor");
+    egui::text_edit::TextEditState::default().store(&ctx, other);
     ctx.memory_mut(|memory| memory.request_focus(other));
     frame(&mut surface, &ctx, vec![egui::Event::Text("1".into())]);
-    assert!(!surface.is_open());
+    assert!(!surface.is_open(), "a focused TextEdit keeps typed digits");
     ctx.memory_mut(|memory| memory.surrender_focus(other));
     frame(&mut surface, &ctx, vec![egui::Event::Text("1".into())]);
     let query = egui::Id::unique("bar_switch").with("query");
@@ -230,17 +251,13 @@ fn clicking_a_painted_row_routes_its_current_candidate() {
         surface.draw(ctx, &env);
     });
     let label = surface.candidates()[1].quick_label();
-    let pos = painted_text_center(&output, &label)
-        .expect("candidate row painted");
+    let pos = painted_text_center(&output, &label).expect("candidate row painted");
     let mut request = None;
     for pressed in [true, false] {
         request = request.or(frame_in(
             &mut surface,
             &ctx,
-            vec![
-                egui::Event::PointerMoved(pos),
-                pointer_button(pos, pressed),
-            ],
+            vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
             &env,
         )
         .hand());
