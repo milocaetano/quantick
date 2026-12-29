@@ -176,4 +176,10 @@ fn what_was_made_before_the_mode_was_read_follows_the_account() {
     assert_eq!(unsent(&venue), 1, "the exit dropped");
     venue.flatten();
     assert_eq!(unsent(&venue), 0, "carried out on the same account");
+    log_in(&mut venue, &bridge, &on("real"));
+    assert_eq!(
+        venue.entry_block(),
+        Some(ORDER_IN_DOUBT),
+        "nor free on real"
+    );
 }

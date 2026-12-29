@@ -52,9 +52,9 @@ impl BrokerCore {
 
     /// The first mode read under the login and server of `facts`: all that was
     /// kept there before was made without one, under the name of real money,
-    /// and is this account's now.
+    /// and is this account's now. Orders in doubt are not moved: they hold
+    /// every mode of their login and server.
     pub(super) fn join_unread(&mut self, facts: &AccountFacts) {
-        self.doubts.mode_read(facts);
         let (login, server, mode) = (facts.login, &facts.server, facts.named_mode());
         let unread = |of: (u64, &String, TradeMode)| of == (login, server, TradeMode::Real);
         let join = |key: &mut AssetKey| {

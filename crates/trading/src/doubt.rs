@@ -51,9 +51,16 @@ pub struct Doubt {
 }
 
 impl Doubt {
+    /// An order sent before any mode was read may be live on whichever account
+    /// of its login and server: it holds all of them, the real one above all.
     fn is_on(&self, symbol: &str, account: Option<&AccountFacts>) -> bool {
+        let of = &self.account;
+        let either = |known: &AccountFacts| {
+            of.trade_mode == TradeMode::Unknown
+                && (known.login, &known.server) == (of.login, &of.server)
+        };
         self.order.symbol == symbol
-            && account.is_some_and(|known| known.same_account(&self.account))
+            && account.is_some_and(|known| known.same_account(of) || either(known))
     }
 
     /// Whether the broker's ticket, or the tag on it, is this order's.
@@ -75,19 +82,6 @@ impl Doubt {
 }
 
 impl DoubtLedger {
-    /// The first mode read under the login and server of `facts`: an order
-    /// sent there before is that account's.
-    pub fn mode_read(&mut self, facts: &AccountFacts) {
-        for doubt in self.sent.values_mut().chain(&mut self.open) {
-            let of = &mut doubt.account;
-            if of.trade_mode == TradeMode::Unknown
-                && (of.login, &of.server) == (facts.login, &facts.server)
-            {
-                of.trade_mode = facts.trade_mode;
-            }
-        }
-    }
-
     /// Remember `order`, sent to `symbol` on `account` with `tag` as its name
     /// at the broker, in case its answer is not clear.
     pub fn note_sent(&mut self, order: &Order, tag: String, symbol: &str, account: AccountFacts) {
