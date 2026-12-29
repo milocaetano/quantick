@@ -24,9 +24,10 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 use tracing::{info, warn};
 
 use crate::PluginError;
+use crate::process_end::may_still_run;
 use crate::supervisor::{
-    LaunchOptions, SHUTDOWN_GRACE_TIMEOUT, SessionReader, SessionTransport, SessionWriter,
-    SupervisedProcess,
+    LaunchOptions, SHUTDOWN_GRACE_TIMEOUT, SHUTDOWN_WRITE_TIMEOUT, SessionReader, SessionTransport,
+    SessionWriter, SupervisedProcess,
 };
 
 /// Messages that may wait for the plugin to read them.
@@ -38,10 +39,8 @@ pub const EVENT_CAPACITY: usize = 4_096;
 /// How often the session sends `ping`. The caller sees each `pong`.
 pub const PING_INTERVAL: Duration = Duration::from_secs(2);
 
-/// How long a plugin that stopped reading may hold back its `shutdown`.
-const SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
-
-/// How long an ending plugin is still heard: longer than [`end`] lets it live.
+/// How long an ending plugin is still heard: longer than [`end`] waits before it
+/// kills the plugin.
 const LAST_WORDS_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Longer than any `type` of the protocol.
@@ -73,11 +72,16 @@ pub enum ExecEvent {
         kind: Option<String>,
         why: String,
     },
-    /// The session ended or never started. Its process is gone, unless the
-    /// caller dropped the future, which kills without waiting. The last
-    /// event, reported once. Every order [`ExecSession::send`] took and no
-    /// report showed as final is now unknown, never "not sent": it may be live.
-    Disconnected { session: u64, reason: String },
+    /// The session ended or never started. The last event, reported once. Every
+    /// order [`ExecSession::send`] took and no report showed as final is now
+    /// unknown, never "not sent": it may be live.
+    Disconnected {
+        session: u64,
+        reason: String,
+        /// `false` when a process of this plugin may still run: it outlived its
+        /// kill, or the caller dropped the future, which kills without waiting.
+        process_gone: bool,
+    },
 }
 
 /// Why [`ExecSession::send`] took no message. The plugin never gets that one.
@@ -107,7 +111,7 @@ pub struct ExecSession {
     /// Ends the session at once, with the reason.
     stop: Option<oneshot::Sender<&'static str>>,
     /// The reason of the end. `None` once reported.
-    ended: Option<oneshot::Receiver<String>>,
+    ended: Option<oneshot::Receiver<(String, bool)>>,
 }
 
 impl ExecSession {
@@ -148,10 +152,13 @@ impl ExecSession {
             Ok(event) => Some(event),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => {
-                let reason = self.ended.take()?.try_recv();
+                let ended = self.ended.take()?.try_recv();
+                let (reason, process_gone) =
+                    ended.unwrap_or_else(|_| ("the session was stopped".to_owned(), false));
                 Some(ExecEvent::Disconnected {
                     session: self.session,
-                    reason: reason.unwrap_or_else(|_| "the session was stopped".to_owned()),
+                    reason,
+                    process_gone,
                 })
             }
         }
@@ -160,10 +167,11 @@ impl ExecSession {
 
 /// Prepare a session with the plugin of `manifest`, installed in `install_dir`.
 ///
-/// Nothing starts until the future runs. It finishes when the process has ended;
-/// dropping it instead kills the process without a `shutdown`, and so does
-/// dropping the [`ExecSession`] before the plugin connected: neither waits for
-/// the process to be gone. A caller that starts the plugin again waits for
+/// Nothing starts until the future runs, nor while an earlier process of the
+/// plugin outlives its kill: that start fails. The future finishes when the
+/// process has ended or outlived its kill; dropping it instead kills the process
+/// without a `shutdown`, and so does dropping the [`ExecSession`] before the
+/// plugin connected: neither waits for the process to be gone. A caller that starts the plugin again waits for
 /// [`ExecEvent::Disconnected`] of a future that ran to its end, so that two
 /// processes never run side by side.
 pub fn exec_session(
@@ -171,25 +179,30 @@ pub fn exec_session(
     install_dir: PathBuf,
     options: LaunchOptions,
 ) -> (ExecSession, impl Future<Output = ()> + Send + 'static) {
+    let plugin_id = manifest.id.clone();
+    let open = async move { open(&manifest, &install_dir, &options).await };
+    session_over(plugin_id, open)
+}
+
+/// What a started plugin gives its session.
+type Opened = (PluginExecution, SessionTransport, SupervisedProcess);
+
+/// [`exec_session`] over the plugin that `open` starts.
+pub(crate) fn session_over(
+    plugin_id: String,
+    open: impl Future<Output = Result<Opened, PluginError>> + Send + 'static,
+) -> (ExecSession, impl Future<Output = ()> + Send + 'static) {
     let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
     let (outgoing, to_send) = mpsc::channel(OUTGOING_CAPACITY);
     let (events_in, events) = mpsc::channel(EVENT_CAPACITY);
     let (stop, stopped) = oneshot::channel();
     let (ended_in, ended) = oneshot::channel();
     let work = async move {
-        let reason = run(
-            session,
-            &manifest,
-            &install_dir,
-            &options,
-            to_send,
-            &events_in,
-            stopped,
-        )
-        .await;
-        info!(plugin_id = %manifest.id, session, %reason, "execution session ended");
+        let reason = run(session, &plugin_id, open, to_send, &events_in, stopped).await;
+        let process_gone = !may_still_run(&plugin_id);
+        info!(%plugin_id, session, %reason, process_gone, "execution session ended");
         // Before the events close: `poll` reads it when they do.
-        let _ = ended_in.send(reason);
+        let _ = ended_in.send((reason, process_gone));
         drop(events_in);
     };
     let handle = ExecSession {
@@ -205,9 +218,8 @@ pub fn exec_session(
 /// Run the session to its end and return the reason.
 async fn run(
     session: u64,
-    manifest: &PluginManifest,
-    install_dir: &Path,
-    options: &LaunchOptions,
+    plugin_id: &str,
+    open: impl Future<Output = Result<Opened, PluginError>>,
     mut to_send: mpsc::Receiver<HostToPluginMsg>,
     events: &mpsc::Sender<ExecEvent>,
     mut stop: oneshot::Receiver<&'static str>,
@@ -216,7 +228,7 @@ async fn run(
         biased;
         // Dropping the unfinished start kills a process already launched.
         _ = &mut stop => return CALLER_ENDED.to_owned(),
-        opened = open(manifest, install_dir, options) => opened,
+        opened = open => opened,
     };
     let (execution, transport, mut process) = match opened {
         Ok(opened) => opened,
@@ -231,7 +243,7 @@ async fn run(
         biased;
         reason = stopped(&mut stop) => Some(reason.to_owned()),
         ended = write(&mut writer, &mut to_send) => ended,
-        reason = read(&manifest.id, session, &mut reader, events) => {
+        reason = read(plugin_id, session, &mut reader, events) => {
             heard_all = true;
             Some(reason)
         }
@@ -243,7 +255,7 @@ async fn run(
     // the session, a line may be lost, and a later one would hide the hole.
     let last_words = async {
         if !heard_all {
-            let last = read(&manifest.id, session, &mut reader, events);
+            let last = read(plugin_id, session, &mut reader, events);
             let _ = timeout(LAST_WORDS_TIMEOUT, last).await;
         }
     };
@@ -256,8 +268,11 @@ async fn open(
     manifest: &PluginManifest,
     install_dir: &Path,
     options: &LaunchOptions,
-) -> Result<(PluginExecution, SessionTransport, SupervisedProcess), PluginError> {
+) -> Result<Opened, PluginError> {
     let plugin_id = manifest.id.clone();
+    if may_still_run(&plugin_id) {
+        return Err(PluginError::EarlierProcess { plugin_id });
+    }
     if !manifest
         .capabilities
         .contains(&PluginCapabilityKind::Execution)
@@ -414,6 +429,7 @@ fn start_failure(error: PluginError) -> String {
         PluginError::PluginIdMismatch { expected, .. } => {
             format!("the plugin's hello names another id than '{expected}'")
         }
+        PluginError::StartOutlived(error) => start_failure(*error),
         other => other.to_string(),
     }
 }
