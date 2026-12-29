@@ -343,8 +343,9 @@ impl PluginCore {
     }
 
     /// Send what the last press still owes `symbol`, if `net` or an order of ours is
-    /// open there; it owes nothing once the broker `stated` that nothing is. Answers
-    /// whether something is open.
+    /// open there; it owes nothing once the broker `stated` that nothing is. The contract
+    /// shown gets it blind where no net is known, as a press does. Answers whether
+    /// something is open.
     pub(super) fn sweep(
         &mut self,
         symbol: &str,
@@ -356,6 +357,10 @@ impl PluginCore {
         let open = !known.is_zero() || self.shown_at(symbol).next().is_some();
         if self.link_ends || self.pressed_here().is_none() || !self.halt.left.contains(symbol) {
             return open;
+        }
+        if net.is_none() && self.symbol() == Some(symbol) {
+            self.send_exit(&Exit::Flatten, events);
+            return true;
         }
         // Nothing is said of a flatten that left: its answer and its row do that.
         let sent = if open {

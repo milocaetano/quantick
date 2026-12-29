@@ -168,6 +168,21 @@ fn a_press_while_the_session_ends_closes_in_the_next_one() {
     }
 }
 
+/// A press flattens the contract shown without knowing its net, so one that waited for
+/// the next session does too.
+#[test]
+fn a_kill_that_waited_flattens_the_contract_shown_without_its_net() {
+    let mut rig = Rig::open(config(), 2);
+    rig.core.hold_exits(true);
+    halt(&mut rig);
+    rig.reconnect(1_000, LOGIN);
+    rig.core.hold_exits(false);
+    assert!(flattened(&rig).is_empty());
+    rig.after(1_000);
+    rig.answer(&[], no_net(), true);
+    assert_eq!(flattened(&rig), [SYMBOL]);
+}
+
 #[test]
 fn an_order_of_ours_elsewhere_is_cancelled_too_and_a_foreign_one_is_left() {
     for own in [true, false] {
