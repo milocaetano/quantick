@@ -726,6 +726,8 @@ fn a_close_due_on_an_account_is_not_done_by_one_of_another_mode() {
     assert_eq!(lock.closes_kept(), 1);
     {
         let mut script = script.borrow_mut();
+        let changed = VenueEvent::Notice(VenueNotice::AccountChanged);
+        script.said.push(changed);
         script.trade_mode = Some(TradeMode::Contest);
         script.flat = true;
     }
@@ -750,9 +752,9 @@ fn a_locked_day_and_a_waiting_close_saved_before_are_still_found() {
     let record = dir.path().join("trading-lock-day.record.toml");
     std::fs::write(
         &day,
-        "version = 1\nsession_date = \"2026-12-03\"\n\
-         [rules.daily_loss]\nenabled = true\nlimit_points = \"1200\"\n\
-         [routes.real]\nnet_points = \"-1455\"\ngross_loss_points = \"1455\"\n\
+        "version = 1\n[day]\nsession_date = \"2026-12-03\"\n\
+         [day.rules.daily_loss]\nenabled = true\nlimit_points = \"1200\"\n\
+         [day.routes.real]\nnet_points = \"-1455\"\ngross_loss_points = \"1455\"\n\
          locked = \"day loss -1455 passed your limit of -1200 pts\"\n",
     )
     .expect("written");

@@ -8,7 +8,7 @@ use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_broker_mt5::{Mt5Venue, TradeMode};
 use quantick_engine::Side;
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
-use quantick_trading::{BrokerVenue, OrderIntent, TradingVenue, VenueEvent, VenueNotice};
+use quantick_trading::{OrderIntent, TradingVenue, VenueEvent, VenueNotice};
 use serde_json::Value;
 use support::{
     LOGIN, MAGIC, Snapshot, account, connected, dec, log_in, notices, only, order, position, reply,
@@ -107,4 +107,31 @@ fn an_order_in_doubt_stays_with_its_own_account() {
     assert!(venue.core().doubt_on().is_some(), "not forgotten");
     log_in(&mut venue, &bridge, &on("demo"));
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "back on demo");
+}
+
+/// The exits kept as never carried out.
+fn unsent(venue: &Mt5Venue) -> usize {
+    let report = venue.core().reconcile_report();
+    report
+        .mismatches
+        .iter()
+        .filter(|line| line.is_unsent())
+        .count()
+}
+
+#[test]
+fn an_exit_not_sent_on_demo_stays_said_whatever_the_real_account_does() {
+    let (mut venue, bridge) = connected();
+    push(&mut venue, &bridge, &long("demo"));
+    venue.flatten();
+    let real = on("real").position(position(78, "buy", 2, 125_000, MAGIC));
+    log_in(&mut venue, &bridge, &real);
+    assert_eq!(unsent(&venue), 1, "dropped on demo");
+    bridge.take_sent();
+    venue.flatten();
+    let sent = kinds(&bridge);
+    assert_eq!(sent, ["close"], "the real account's own");
+    assert_eq!(unsent(&venue), 1, "a close on real is not the demo's");
+    push(&mut venue, &bridge, &on("real"));
+    assert_eq!(unsent(&venue), 1, "flat on real says nothing of demo");
 }

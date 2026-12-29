@@ -1,19 +1,22 @@
 //! An exit that was refused or ended unsent stands in the reconcile report until
 //! the trader acknowledges it or a later exit is carried out: one per account
-//! and symbol.
+//! name and symbol.
 
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
-use quantick_trading::{EntryKind, VenueEvent};
+use quantick_trading::{EntryKind, TradeMode, VenueEvent};
 
 use super::BrokerCore;
 use super::left::AssetKey;
 
-/// The account, if it was known, and the symbol.
-pub(super) type ExitKey = (Option<u64>, String);
+/// The account's name, if it was known, and the symbol.
+pub(super) type ExitKey = (Option<(u64, String, TradeMode)>, String);
 
 impl BrokerCore {
     fn exit_key(&self, of: Option<AssetKey>) -> ExitKey {
-        of.map_or((None, self.config.symbol.clone()), |of| (Some(of.0), of.2))
+        of.map_or(
+            (None, self.config.symbol.clone()),
+            |(login, server, mode, symbol)| (Some((login, server, mode)), symbol),
+        )
     }
 
     /// Keep that an exit of `of` was not carried out, and why.
@@ -58,7 +61,7 @@ impl BrokerCore {
             symbol: of.1.clone(),
             ticket: None,
             kind: MismatchKind::ExitUnsent {
-                account: of.0,
+                account: of.0.as_ref().map(|name| name.0),
                 said: said.clone(),
                 cancels: self.stopless.contains(of) && !(*of == here && self.has_stop()),
             },
