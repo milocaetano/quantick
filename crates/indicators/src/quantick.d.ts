@@ -733,7 +733,9 @@ type Ask = {
   readonly clock: Known<string>;
   /**
    * The open position; `side` is `"flat"` without one, and also for an order that
-   * fills only while flat, as a strategy's may, against the position open now.
+   * fills only while flat, as a strategy's may, against the position open now. Its
+   * stop may close it before another opposite order fills, a market one too: one
+   * larger than it then opens with all of it.
    */
   readonly position: Known<{
     readonly side: Side | "flat";

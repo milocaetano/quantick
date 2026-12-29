@@ -21,10 +21,8 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
   // way already: quantick asks again once it has nothing left to close.
   const reduces = against && ask.closing === 0 ? Math.min(held, quantity) : 0;
   if (reduces === quantity) return;
-  // A larger one that rests may find the position gone, and open with all of it.
-  const rests = ask.kind === "reprice" || ask.price.unknown || ask.last.unknown || Number(ask.price) !== Number(ask.last);
-  const closes = rests ? 0 : reduces;
-  const opens = round(quantity - closes);
+  // A larger one, a market order too, may find the position gone as it fills, by
+  // its stop, and open with all of it: so all of it counts.
   const no = (why, question) => {
     if (reduces > 0) return { trim: reduces, reason: `${why}: only what closes goes` };
     return question ? { refuse: why, question } : { refuse: why };
@@ -100,15 +98,15 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
   // Only a first entry of the few may go past the total.
   const first = orders.length === 0 && (held === 0 || against);
   const room = Math.max(left > 0 ? round(left / each) : 0, first ? alone : 0);
-  const fits = Math.min(few ? alone : opens, room);
-  if (opens <= fits) return;
+  const fits = Math.min(few ? alone : quantity, room);
+  if (quantity <= fits) return;
   const step = ask.step.unknown ? 1 : Number(ask.step);
   const goes = round(Math.floor(round(fits / step)) * step);
   const why = few && alone <= room
     ? `${where}, over ${most}`
     : `${set > away ? `the stop already set is ${set} points away` : where}, with ${Math.max(left, 0)} of ${total} points left to risk`;
-  if (!(goes > 0) || round(closes + goes) <= reduces) return no(`risk too high: ${why}`);
-  return { trim: round(closes + goes), reason: `risk too high: ${why}` };
+  if (goes <= reduces) return no(`risk too high: ${why}`);
+  return { trim: goes, reason: `risk too high: ${why}` };
 });
 
 const count = input.int("Candles", 5, { key: "candles", unit: "candles", min: 1, max: 10, looser: "down", perAsset: true, hint: "How many candles the low or high is taken from, the forming one included." });
