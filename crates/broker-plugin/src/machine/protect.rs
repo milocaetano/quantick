@@ -516,6 +516,10 @@ impl PluginCore {
         let Some(open) = self.book.position() else {
             return self.holds_a_set().then_some(STOP_LEFT);
         };
+        // Its size says nothing: filled, it adds to the position.
+        if self.set_here().any(|one| one.side() == open.side) {
+            return Some(STOP_WRONG);
+        }
         let over = [true, false].map(|stops| self.set_left(stops) > open.quantity);
         let over = over.contains(&true).then_some(STOP_OVER);
         let Some(want) = self.want().filter(|want| want.stop.is_some()) else {

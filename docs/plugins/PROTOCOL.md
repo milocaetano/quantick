@@ -409,6 +409,8 @@ its `hello`, and again when the link changes.
   target is cancelled before the stop.
 - A stop that triggered and rests is cancelled together with the close that leaves
   beside it. A position that turned loses the old set and inherits none of its levels.
+  While an order on the wrong side still rests, the trader reads that it can add to the
+  position, and no entry goes out.
 - It sends no protective set while an exit waits, or while a sent one is unanswered
   or has an order that is not final, unless the trader acknowledged it. An
   acknowledgement given while a flatten is not answered, for 6 s at most, is not taken:
