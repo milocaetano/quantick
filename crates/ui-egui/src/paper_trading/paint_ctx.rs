@@ -46,7 +46,10 @@ pub(crate) struct PaintCtx<'a> {
     /// Left edge of the price axis — lines run to it, gutter chips sit past
     /// it.
     pub(crate) axis_x: f32,
+    /// The scale of the side being painted.
     pub(crate) scale: &'a PriceScale,
+    /// The scale of the side the hand is on.
+    pub(crate) hand: &'a PriceScale,
     pub(crate) prices: quantick_paper::format::Prices,
     /// The pointer, `Some` only on the pane that owns paper input.
     pub(crate) pointer: Option<egui::Pos2>,
@@ -57,8 +60,10 @@ impl PaintCtx<'_> {
         y >= self.chart_rect.top() && y <= self.chart_rect.bottom()
     }
 
-    /// Whether the pointer is within grab range of the line at `y`.
-    pub(super) fn hovers_line(&self, y: f32) -> bool {
+    /// Whether the pointer is within grab range of the line at `price`, on the
+    /// hand's own side: every side of one line lights up together.
+    pub(super) fn hovers_line(&self, price: f64) -> bool {
+        let y = self.hand.y(price);
         self.pointer.is_some_and(|pointer| {
             self.chart_rect.contains(pointer) && (pointer.y - y).abs() <= LINE_GRAB_RADIUS_PX
         })
