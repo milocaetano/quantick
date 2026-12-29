@@ -592,6 +592,41 @@ fn after_the_close_was_sent_the_other_contract_is_said_to_be_the_traders() {
     assert_eq!(script.borrow().flattens, 1, "never a second");
 }
 
+/// The close was sent, then never reached the broker: the other contract, told of
+/// the one, is told that it waits again.
+#[test]
+fn a_close_taken_back_is_said_again_on_the_other_contract() {
+    let dir = ScratchDir::new("account-lock-due-taken-back");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    script.borrow_mut().loses_flattens = true;
+    let _ = second(&mut account, 1);
+    let _ = account.set_symbol("OTHER");
+    let said: Vec<_> = (2..5).flat_map(|at| second(&mut account, at)).collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].title, "REAL: the lock closes nothing in OTHER");
+    assert!(said[0].message.contains("LOCKX may still be open too"));
+
+    let _ = account.set_symbol("LOCKX");
+    let never_reached = VenueNotice::OtherAccount {
+        request: quantick_trading::VenueRequest::Close,
+        made_for: Some("51234567 at XPMT5-PRD".into()),
+        logged_in: None,
+        exit: true,
+    };
+    (script.borrow_mut().said).push(VenueEvent::Notice(never_reached));
+    script.borrow_mut().silent = true;
+    let _ = second(&mut account, 5);
+    let _ = account.set_symbol("OTHER");
+    script.borrow_mut().silent = false;
+    let said: Vec<_> = (6..12).flat_map(|at| second(&mut account, at)).collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].title, "REAL: LOCKX may still have to be closed");
+    assert_eq!(script.borrow().flattens, 1, "nothing for OTHER");
+    let _ = account.set_symbol("LOCKX");
+    let _ = second(&mut account, 12);
+    assert_eq!(script.borrow().flattens, 2, "the first one was never sent");
+}
+
 /// Nothing was open or working when the lock fired: what is open later, on that
 /// contract or another, is said and left to the trader.
 #[test]

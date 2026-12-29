@@ -68,19 +68,26 @@ impl LockHandle {
     }
 
     /// The contract `at`'s one close was for, if that is not `symbol` and nobody
-    /// was told so on it yet, on the account the lock fired on. Asked to say it.
+    /// was told so on it yet, on the account the lock fired on; and whether that
+    /// close is still due. Asked to say it.
     pub(crate) fn left_open(
         &self,
         at: RouteAsset<'_>,
         here: &AccountFacts,
         symbol: &str,
-    ) -> Option<String> {
+    ) -> Option<(String, bool)> {
         let mut lock = self.0.borrow_mut();
         let due = lock.sent.get_mut(&at.key())?.as_mut()?;
         let fired_on = due.symbol.clone().filter(|fired_on| fired_on != symbol)?;
         let same = due.of.as_ref().is_some_and(|of| of.same_account(here));
         let on = (Some(AccountKey::of(here)), symbol.to_owned());
-        (same && due.said_on.insert(on)).then_some(fired_on)
+        if !same || !due.said_on.insert(on) {
+            return None;
+        }
+        let day = lock.day.as_mut();
+        let due = day.and_then(|day| day.kept.close_due(&at.key(), &fired_on));
+        let still_due = due.is_some();
+        Some((fired_on, still_due))
     }
 
     /// How many closes the day keeps as due, this run's own included.
