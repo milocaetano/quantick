@@ -306,6 +306,9 @@ fn a_ladder_in_between_does_not_hide_a_whole_stop() {
     }
 }
 
+/// Contracts, stop and target; zero for none.
+type Rungs<'a> = &'a [(i64, i64, i64)];
+
 /// Rungs of `side`: contracts, stop and target as a buy at 1000 has them, 0 for
 /// none.
 fn rungs(side: Side, parts: &[(i64, i64, i64)]) -> Bracket {
@@ -440,7 +443,7 @@ fn a_part_beyond_the_order_is_left_out_and_refuses_nothing() {
 fn an_add_placed_with_a_bare_part_takes_no_stops_away() {
     let (near, bare) = ((1, 997, 0), (1, 0, 1100));
     // The exits of the 2 held, those of the 2 added, and what is refused.
-    let rows: [(&str, &[(i64, i64, i64)], [(i64, i64, i64); 2], bool); 6] = [
+    let rows: [(&str, Rungs, [(i64, i64, i64); 2], bool); 6] = [
         ("one stop for two", &[near, near], [near, bare], true),
         ("all stopped", &[near, near], [near, near], false),
         (
@@ -512,7 +515,6 @@ fn an_adds_ladder_moves_the_nearer_stops_of_the_position_by_the_day() {
 #[test]
 fn a_second_ladder_of_an_add_is_judged_by_what_the_position_keeps() {
     let (near, bare, all) = ((1, 997, 0), (1, 0, 1100), (2, 997, 0));
-    type Rungs<'a> = &'a [(i64, i64, i64)];
     // The exits held, those the add of 1 has, its next ones, and whether they go.
     let rows: [(&str, Rungs, Rungs, Rungs, bool); 7] = [
         (
