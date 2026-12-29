@@ -133,7 +133,8 @@ pub struct PluginCore {
     last_known: Option<Position>,
     /// The entry price is an estimate, so no result is worked out from it.
     estimated: bool,
-    /// The last snapshot with a net stated a position the plugin only inferred.
+    /// The plugin only inferred the position, by its last snapshot with a net or by a
+    /// line since.
     inferred: bool,
     /// See [`PluginCore::position_proven`].
     proven: bool,
@@ -390,7 +391,11 @@ impl PluginCore {
     /// A line nobody could read said something that is not known now. It may have
     /// been another login or `entries: "blocked"`: nothing asks the plugin for
     /// those again, so entries wait until it says them, in this session or a new.
+    /// A price alone says nothing of a position.
     fn refuse_line(&mut self, kind: Option<&str>, events: &mut Vec<VenueEvent>) {
+        if kind == Some("quote_reference") {
+            return;
+        }
         self.refuse_position();
         if let Some(session) = &mut self.session {
             if matches!(kind, None | Some("exec_account")) {
@@ -465,6 +470,10 @@ impl PluginCore {
                     server: server.clone(),
                     trade_mode,
                 };
+                if name.validate().is_err() {
+                    self.refuse_line(Some("exec_account"), events);
+                    return;
+                }
                 let facts = AccountFacts {
                     login,
                     server,
@@ -488,7 +497,13 @@ impl PluginCore {
             _ if !session.account_said => {}
             // Nothing sent from here exists yet: the next snapshot counts them.
             PluginToHostMsg::OrderReport(row) => {
-                self.recount |= Some(row.symbol.as_str()) == self.symbol();
+                if Some(row.symbol.as_str()) == self.symbol() {
+                    self.recount = true;
+                    if !row.filled.is_zero() {
+                        // It moved the position, or did so before: only a snapshot tells.
+                        self.disagree();
+                    }
+                }
                 self.note_order(&row);
             }
             PluginToHostMsg::PositionReport(said) => self.on_position(&said),
@@ -545,14 +560,12 @@ impl PluginCore {
         complete: bool,
         events: &mut Vec<VenueEvent>,
     ) {
-        self.note_net(position);
         rows.iter().for_each(|row| self.note_order(row));
         if !complete {
-            if position.net.is_none() {
-                self.refuse_position();
-            }
+            self.on_position(position);
             return;
         }
+        self.note_net(position);
         // An answer may not say it twice, nor may an older one follow.
         self.stale_request = request;
         self.recount = false;

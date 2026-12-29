@@ -106,6 +106,57 @@ fn a_refused_line_makes_it_unknown_and_asks_at_once() {
 }
 
 #[test]
+fn a_refused_price_leaves_the_position_known() {
+    let mut rig = Rig::open(config(), 2);
+    rig.hear(refused(Some("quote_reference")));
+    assert!(!rig.core.position_unknown());
+    assert_eq!(rig.net(), dec(2));
+}
+
+#[test]
+fn a_fill_holds_entries_until_the_next_snapshot() {
+    let mut rig = Rig::ready();
+    let mut row = foreign("1", OrderStatus::Filled);
+    row.filled = row.quantity;
+    row.avg_price = row.price;
+    rig.say(PluginToHostMsg::OrderReport(row));
+    assert_eq!(rig.core.entry_block(), Some(NO_STATE));
+    assert_eq!(rig.net(), dec(0));
+    rig.next_snapshot(-2);
+    assert_eq!(rig.net(), dec(-2));
+    assert_eq!(rig.core.entry_block(), None);
+}
+
+#[test]
+fn an_incomplete_snapshot_that_disagrees_holds_entries() {
+    let mut rig = Rig::ready();
+    rig.core.ask();
+    rig.after(0);
+    rig.answer(&[], position(3), false);
+    assert_eq!(rig.core.entry_block(), Some(NO_STATE));
+    assert_eq!(rig.net(), dec(0));
+    rig.next_snapshot(3);
+    assert_eq!(rig.net(), dec(3));
+}
+
+#[test]
+fn the_entry_price_of_a_smaller_position_is_the_one_stated() {
+    let mut rig = Rig::open(config(), 3);
+    rig.hear(ExecEvent::Disconnected);
+    rig.connect(LOGIN);
+    let smaller = PositionReport {
+        avg_price: Some(dec(PRICE + 2_000)),
+        ..position(1)
+    };
+    rig.answer(&[], smaller, true);
+    let open = rig.core.book().position().unwrap();
+    assert_eq!(
+        (open.quantity, open.avg_price),
+        (dec(1), dec(PRICE + 2_000))
+    );
+}
+
+#[test]
 fn a_plugin_whose_every_line_is_refused_is_asked_once_a_second() {
     let mut rig = Rig::ready();
     rig.after(SNAPSHOT_EVERY_MS);
@@ -371,6 +422,22 @@ fn a_position_the_plugin_infers_gives_no_result_to_count() {
     let mut events = rig.say(PluginToHostMsg::PositionReport(position(0)));
     rig.after(1_000);
     events.extend(rig.answer(&[], position(0), true));
+    assert_eq!(points(&events), [None]);
+}
+
+#[test]
+fn an_inferred_entry_price_gives_no_result_to_count() {
+    let mut rig = Rig::open(config(), 2);
+    let inferred = PositionReport {
+        avg_price: Some(dec(PRICE - 1_000)),
+        inferred: true,
+        ..position(2)
+    };
+    rig.core.ask();
+    rig.after(0);
+    rig.answer(&[], inferred, true);
+    let mut events = read(&mut rig, 0);
+    events.extend(read(&mut rig, 0));
     assert_eq!(points(&events), [None]);
 }
 

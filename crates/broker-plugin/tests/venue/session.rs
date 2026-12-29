@@ -237,6 +237,33 @@ fn a_refused_line_that_may_have_named_another_account_closes_the_gate() {
 }
 
 #[test]
+fn an_account_whose_server_breaks_the_rules_is_not_taken() {
+    for server in ["", " example-demo"] {
+        let mut rig = Rig::ready();
+        let broken = account_of(LOGIN, server, TradeMode::Demo, MarginMode::Netting);
+        let events = rig.say(broken);
+        let told = |n: &VenueNotice| *n == VenueNotice::AccountRefused(NO_ACCOUNT);
+        assert_eq!(said(&events, told), 1, "{server:?}");
+        rig.next_snapshot(0);
+        assert_eq!(rig.core.entry_block(), Some(NO_STATE), "{server:?}");
+        rig.say(account(LOGIN));
+        rig.next_snapshot(0);
+        assert_eq!(rig.core.entry_block(), None, "{server:?}: said again");
+    }
+}
+
+#[test]
+fn an_account_left_and_come_back_to_is_read_from_the_start() {
+    let mut rig = Rig::open(config(), 2);
+    rig.say(account(LOGIN + 1));
+    rig.say(account(LOGIN));
+    assert_eq!(rig.net(), dec(0));
+    assert_eq!(rig.core.entry_block(), Some(NO_STATE));
+    rig.next_snapshot(3);
+    assert_eq!(rig.net(), dec(3));
+}
+
+#[test]
 fn a_refused_line_that_may_have_blocked_entries_blocks_them() {
     let mut rig = Rig::ready();
     rig.hear(refused(Some("exec_status")));

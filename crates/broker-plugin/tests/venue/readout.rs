@@ -143,6 +143,23 @@ fn a_position_unknown_or_inferred_never_says_that_nothing_is_open() {
 }
 
 #[test]
+fn a_line_that_changes_only_whether_it_is_inferred_is_followed() {
+    let mut rig = Rig::ready();
+    rig.after(1_000);
+    let before = rig.asked().len();
+    rig.say(PluginToHostMsg::PositionReport(inferred(0)));
+    assert_eq!(open(&rig, CHART), Fact::Unknown, "no longer stated");
+    assert_eq!(rig.asked().len(), before + 1);
+    rig.answer(&[], inferred(0), true);
+    rig.after(1_000);
+    let before = rig.asked().len();
+    rig.say(PluginToHostMsg::PositionReport(position(0)));
+    assert_eq!(rig.asked().len(), before + 1, "stated again: read it");
+    rig.answer(&[], position(0), true);
+    assert_eq!(open(&rig, CHART), Fact::No);
+}
+
+#[test]
 fn another_account_takes_no_readout_over() {
     let mut rig = Rig::open(config(), 2);
     rig.core.set_symbol(OTHER_CHART);
@@ -196,6 +213,8 @@ fn a_position_not_read_now_is_not_proven() {
     rig.hear(ExecEvent::Disconnected);
     rig.connect(LOGIN);
     assert!(!rig.core.position_proven(), "a new session");
-    rig.snapshot(2);
+    rig.answer(&[], inferred(2), true);
+    assert!(!rig.core.position_proven(), "not stated since the loss");
+    read(&mut rig, position(2));
     assert!(rig.core.position_proven());
 }

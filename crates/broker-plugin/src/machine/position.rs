@@ -45,14 +45,22 @@ impl PluginCore {
         match said.net {
             None => self.refuse_position(),
             Some(net) if net != self.booked() => self.disagree(),
-            Some(_) if self.estimated => self.take_average(said),
-            Some(_) => {}
+            Some(_) => {
+                if self.estimated {
+                    self.take_average(said);
+                }
+                if said.inferred != self.inferred {
+                    // The next snapshot says which; until then it is not stated.
+                    self.inferred = true;
+                    self.recount = true;
+                }
+            }
         }
     }
 
-    /// The plugin said another position than the one shown, so that is not current:
-    /// entries wait, and the next complete snapshot is taken as it is.
-    fn disagree(&mut self) {
+    /// The plugin said another position than the one shown, or a fill, so that is not
+    /// current: entries wait, and the next complete snapshot is taken as it is.
+    pub(super) fn disagree(&mut self) {
         if let Some(session) = &mut self.session {
             session.read = false;
         }
@@ -67,7 +75,7 @@ impl PluginCore {
             return true;
         };
         self.state_reads = self.state_reads.saturating_add(1);
-        let first_witness = self.is_read() && !self.unknown;
+        let current = self.is_read() && !self.unknown;
         let stated = !said.inferred && !net.is_zero();
         if std::mem::take(&mut self.unknown) {
             let last = self.last_known.take();
@@ -81,17 +89,19 @@ impl PluginCore {
                 events.push(self.adopted(net));
             }
         } else if net != self.booked() {
-            if first_witness {
+            if current {
                 return false;
             }
             // The broker may lag, so no result is counted from it.
             self.estimated |= said.inferred;
             self.move_unexplained(net, said.avg_price, events);
+            self.take_average(said);
             self.estimated |= said.inferred && !net.is_zero();
             self.proven = false;
         } else {
             self.take_average(said);
-            self.proven |= stated;
+            // What was proven before a loss is not after it.
+            self.proven = stated || (self.proven && current);
         }
         self.inferred = said.inferred;
         true
@@ -101,7 +111,7 @@ impl PluginCore {
     fn take_average(&mut self, said: &PositionReport) {
         if let (Some(average), Some(open)) = (said.avg_price, self.book.position_mut()) {
             open.avg_price = average;
-            self.estimated &= said.inferred;
+            self.estimated = said.inferred;
         }
     }
 
