@@ -306,12 +306,11 @@ fn a_ladder_in_between_does_not_hide_a_whole_stop() {
     }
 }
 
-/// Contracts, stop and target; zero for none.
-type Rungs<'a> = &'a [(i64, i64, i64)];
+/// Contracts, stop and target as a buy at 1000 has them, 0 for none.
+type Rung = (i64, i64, i64);
+type Rungs<'a> = &'a [Rung];
 
-/// Rungs of `side`: contracts, stop and target as a buy at 1000 has them, 0 for
-/// none.
-fn rungs(side: Side, parts: &[(i64, i64, i64)]) -> Bracket {
+fn rungs(side: Side, parts: Rungs) -> Bracket {
     let level = |price: i64| (price != 0).then(|| at(side, price));
     let parts: Vec<_> = (parts.iter())
         .map(|&(quantity, stop, target)| quantick_trading::ExitPart {
@@ -399,6 +398,37 @@ fn a_trimmed_order_is_not_judged_by_a_stop_that_covers_nothing() {
     }
 }
 
+/// #2737: a reversal with such a part is judged by the stops of the others at its
+/// whole size once its position is gone, and opens nothing before.
+#[test]
+fn a_reversal_with_a_bare_part_is_judged_by_its_stops_again() {
+    for (side, hit) in SIDES
+        .iter()
+        .flat_map(|side| [(*side, true), (*side, false)])
+    {
+        for (stop, rests) in [(970, false), (985, true)] {
+            let dir = ScratchDir::new("account-lock-bare-reversal");
+            let (mut account, _lock) = account_under(&dir, forty_left());
+            account.on_trade(&print(1, 1000));
+            let open = OrderIntent::market(side.opposite(), Decimal::from(4));
+            assert!(account.try_place_intent(open).is_ok());
+            account.on_trade(&print(2, 1000));
+            let exits = rungs(side, &[(4, stop, 0), (1, 0, 1900)]);
+            let placed = account.try_place_intent(resting(side, 5, 990, exits));
+            assert!(placed.is_ok(), "{side:?}: it opens 1");
+            let _ = account.close_position();
+            account.on_trade(&print(3, if hit { level(side, 989) } else { 1000 }));
+            let name = format!("{side:?}, stop {stop}, hit {hit}");
+            let opened = account.venue().position().map(|open| open.quantity);
+            let whole = (hit && rests).then_some(Decimal::from(5));
+            assert_eq!(opened, whole, "{name}");
+            let left = account.working_orders().iter();
+            let entries = left.filter(|order| !order.is_protective()).count();
+            assert_eq!(entries == 1, rests && !hit, "{name}");
+        }
+    }
+}
+
 /// #2737 row 5: a part beyond the order's size covers nothing and takes no stop
 /// off. It stays out, so that nothing another order opens first is left to it.
 #[test]
@@ -443,7 +473,7 @@ fn a_part_beyond_the_order_is_left_out_and_refuses_nothing() {
 fn an_add_placed_with_a_bare_part_takes_no_stops_away() {
     let (near, bare) = ((1, 997, 0), (1, 0, 1100));
     // The exits of the 2 held, those of the 2 added, and what is refused.
-    let rows: [(&str, Rungs, [(i64, i64, i64); 2], bool); 6] = [
+    let rows: [(&str, Rungs, [Rung; 2], bool); 6] = [
         ("one stop for two", &[near, near], [near, bare], true),
         ("all stopped", &[near, near], [near, near], false),
         (
