@@ -39,9 +39,10 @@ const STOP_ASKED: &str = "every entry needs a stop";
 const STOP_WARNED: &str = "an entry without a stop is warned";
 const NOT_FIRED: &str = "not fired today";
 const NOT_REACHED: &str = "not tripped";
-/// A counting script too slow while watched: only the watching stopped.
+/// A counting script too slow while watched: only the watch, which asks about
+/// orders it does not count, stopped.
 const STILL_ASKED: &str = "it ran out of time too often while watched, so it is no longer \
-    asked without an order; orders on the simulator still ask it";
+    asked about demo and real orders; orders on the simulator still ask it";
 /// The loss basis among a rule's settings.
 const BASIS: &str = "counted as";
 

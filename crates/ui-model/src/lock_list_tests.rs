@@ -47,7 +47,7 @@ impl ScriptRuntime for Engine {
 }
 
 impl Script for Lock {
-    fn call(&mut self, hook: &str, _: &Value, _: u64) -> Result<Value, ScriptFault> {
+    fn call(&mut self, hook: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
         if hook != "__quantickAsk" {
             return Ok(json!({
                 "declared": {
@@ -56,6 +56,9 @@ impl Script for Lock {
                 },
                 "inputs": self.0["inputs"],
             }));
+        }
+        if input["standing"] == true {
+            return Ok(json!({ "said": self.0["says"], "read": ["day"] }));
         }
         match self.0["says"].as_str() {
             Some("late") => Err(ScriptFault::Late),
