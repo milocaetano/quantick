@@ -243,7 +243,7 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     {
         app.runtime.route(&app.config).press(press);
     }
-    if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
+    if begun.as_ref().is_ok_and(|effects| effects.open_alerts) && app.surfaces.alerts.press_bell() {
         hand_calls::run_all(app.as_window(), [quantick_control_wire::alerts::open()]);
     }
     // Single-instance alert manager follows the focused window.

@@ -495,3 +495,29 @@ fn a_drawing_list_shows_only_that_drawings_alerts() {
         assert_eq!(state.listed(book.views().unwrap(), None).len(), 2, "{row}");
     }
 }
+
+/// The bell closes the list it finds open; a closed one it leaves to the host
+/// to open, and an editor keeps its draft.
+#[test]
+fn the_bell_closes_an_open_list_and_leaves_an_editor_alone() {
+    let mut listed = State::default();
+    Model::update(&mut listed, Intent::Apply(Box::new(Request::opening())));
+    Model::update(&mut listed, Intent::AskRemoval(Removal::All(Vec::new())));
+    let mut waiting = State::default();
+    Model::update(&mut waiting, Intent::OpenDrawing(None));
+    let rows = [
+        ("closed", State::default(), true, false),
+        ("list", listed, false, false),
+        ("editor", opened_draft(), false, true),
+        ("pending drawing", waiting, false, true),
+    ];
+    for (row, state, asks_to_open, stays_open) in rows {
+        let drafted = state.draft().cloned();
+        let mut surface = crate::Adapter::<Model, (), ()>::new((), |_| ());
+        surface.model_state = state;
+        assert_eq!(surface.press_bell(), asks_to_open, "{row}");
+        assert_eq!(surface.is_open(), stays_open, "{row}");
+        assert_eq!(surface.model_state.draft(), drafted.as_ref(), "{row}");
+        assert_eq!(surface.model_state.removal(), None, "{row}");
+    }
+}
