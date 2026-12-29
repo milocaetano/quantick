@@ -192,7 +192,7 @@ fn the_rules_say_the_day_of_the_chart_quiet_traded_or_locked() {
             }
             let list = desk.read(&paper);
             assert_eq!(list.replay, source == SessionSource::Replay, "{case}");
-            assert_eq!(list.locked.is_some(), word == Word::Refuses, "{case}");
+            assert_eq!(list.standing.is_some(), word == Word::Refuses, "{case}");
             let ids: Vec<_> = list.locks.iter().map(|row| row.id.as_str()).collect();
             let rules = [
                 "daily_loss",
@@ -208,16 +208,58 @@ fn the_rules_say_the_day_of_the_chart_quiet_traded_or_locked() {
             let said = loss.now.clone().expect("it is on");
             assert_eq!(said.word, word, "{case}: {said:?}");
             if word == Word::Refuses {
-                assert_eq!(Some(&said.text), list.locked.as_ref(), "{case}");
+                assert_eq!(Some(&said), list.standing.as_ref(), "{case}");
+                assert_eq!(row(&list, "pause").now, None, "{case}: another stands");
             } else {
                 assert_eq!(said.text, says, "{case}");
+                let pause = row(&list, "pause").now.clone().expect("it is on");
+                assert_eq!(pause.word, Word::Allows, "{case}");
+                assert_eq!(pause.text, format!("{streak} losses in a row"), "{case}");
             }
-            let pause = row(&list, "pause").now.clone().expect("it is on");
-            assert_eq!(pause.word, Word::Allows, "{case}");
-            assert_eq!(pause.text, format!("{streak} losses in a row"), "{case}");
             let stop = row(&list, "stop");
             assert_eq!((stop.counts_today, &stop.now), (Counts::Off, &None));
             assert!(list.locks.iter().all(|row| row.problem.is_none()), "{case}");
+        }
+    }
+}
+
+#[test]
+fn what_stands_says_whether_it_refuses_and_no_other_rule_says_it_allows() {
+    type Act = fn(&LockHandle, RouteAsset<'_>);
+    let lost = |_: &LockHandle, at: RouteAsset<'_>| assert_eq!(at.asset, "LOCKX");
+    let paused = |lock: &LockHandle, at: RouteAsset<'_>| lock.pause_now(at, 5).expect("it pauses");
+    let shut = |lock: &LockHandle, at: RouteAsset<'_>| lock.lock_now(at).expect("it locks");
+    let killed = |lock: &LockHandle, _: RouteAsset<'_>| lock.trip_day().expect("it trips");
+    let cases: [(LockMode, Act, Word, Option<&str>); 5] = [
+        (LockMode::Refuse, lost, Word::Refuses, Some("daily_loss")),
+        (LockMode::Warn, lost, Word::Warns, Some("daily_loss")),
+        (LockMode::Warn, paused, Word::Refuses, Some("pause")),
+        (LockMode::Warn, shut, Word::Refuses, None),
+        (LockMode::Warn, killed, Word::Refuses, None),
+    ];
+    for (mode, act, word, says) in cases {
+        let mut desk = Desk::new();
+        let mut rules = desk.host.report().rules.clone();
+        rules.mode = mode;
+        desk.host = LockHandle::new(TradingLock::new(rules, None));
+        let mut paper = desk.chart(SessionSource::Live);
+        let counts = match mode {
+            LockMode::Refuse => Counts::EveryAccount,
+            LockMode::Warn => Counts::Warns,
+        };
+        let quiet = desk.read(&paper);
+        assert_eq!(quiet.standing, None);
+        assert_eq!(row(&quiet, "max_size").counts_today, counts);
+        assert_eq!(row(&quiet, "stop").counts_next, Counts::Off);
+
+        assert!(trade(&mut paper, 880));
+        act(&desk.host, paper.account().lock_at());
+        let list = desk.read(&paper);
+        let standing = list.standing.clone().expect("it stands");
+        assert_eq!(standing.word, word, "{standing:?}");
+        for row in &list.locks {
+            let said = (says == Some(row.id.as_str())).then(|| standing.clone());
+            assert_eq!(row.now, said, "{}: {standing:?}", row.id);
         }
     }
 }

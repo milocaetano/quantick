@@ -23,7 +23,7 @@ use quantick_paper::PaperAccount;
 use quantick_paper::plugin_api::settings::Part;
 use quantick_paper::report::SessionSource;
 use quantick_paper::trading_lock::{
-    LockMode, LockReport, LockRule, LockRules, LockRulesState, RULE_FIELDS, RouteAsset,
+    Answer, LockMode, LockReport, LockRule, LockRules, LockRulesState, RULE_FIELDS, RouteAsset,
     RouteLockView,
 };
 use quantick_session::lock_watch::Answered;
@@ -36,8 +36,8 @@ use crate::discipline::{RuleRow, RulesForm};
 
 /// What a rule says while nothing stands against an entry.
 const STOP_ASKED: &str = "every entry needs a stop";
+const STOP_WARNED: &str = "an entry without a stop is warned";
 const NOT_FIRED: &str = "not fired today";
-const FIRED: &str = "fired today";
 const NOT_REACHED: &str = "not tripped";
 /// The loss basis among a rule's settings.
 const BASIS: &str = "counted as";
@@ -59,9 +59,19 @@ pub fn read<A: BorrowMut<PaperAccount>>(
     };
     if let Some(lock) = account.trading_lock() {
         let (report, at) = (lock.report(), account.lock_at());
-        let view = view(&report, at);
-        list.locked = view.and_then(|view| view.why.clone());
-        list.locks = rules(&report, at, view);
+        // As an order there would hear it, the kill switch included.
+        let standing = match lock.judge(at, None) {
+            Answer::Pass | Answer::Trim { .. } => None,
+            Answer::Warn(why) => Some((Word::Warns, why)),
+            Answer::Refuse(why) => Some((Word::Refuses, why)),
+        };
+        let standing = standing.map(|(word, why)| {
+            let text = why.sentence;
+            let at_ms = None;
+            (why.rule.id, Said { word, text, at_ms })
+        });
+        list.locks = rules(&report, at, standing.as_ref());
+        list.standing = standing.map(|(_, said)| said);
     }
     let in_force = paper.counted_at().map_or_else(
         || locks.counting().in_force(),
@@ -87,11 +97,18 @@ fn view<'a>(report: &'a LockReport, at: RouteAsset<'_>) -> Option<&'a RouteLockV
     on(Some(at.asset)).or_else(|| on(None))
 }
 
-/// The rules judging `at`, on or off.
-fn rules(report: &LockReport, at: RouteAsset<'_>, view: Option<&RouteLockView>) -> Vec<ListedLock> {
+/// The rules judging `at`, on or off, with the one that is `standing` against
+/// every entry. The others say nothing then: one of them may hold too.
+fn rules(
+    report: &LockReport,
+    at: RouteAsset<'_>,
+    standing: Option<&(&str, Said)>,
+) -> Vec<ListedLock> {
+    let view = view(report, at);
     let (today, next) = (&report.rules, report.wanted());
     let own = [today, next].map(|rules| rules.assets.contains_key(at.asset));
-    let (now, then) = (today.for_asset(at.asset), next.for_asset(at.asset));
+    // The asset's own section also while it is switched off, as its numbers are.
+    let [now, then] = [today, next].map(|rules| rules.assets.get(at.asset).unwrap_or(rules));
     let problem = report.no_answer.map(|why| why.of_entry().sentence);
     let problem = problem.or_else(|| match &report.rules_file {
         LockRulesState::Unreadable { reason, .. } => {
@@ -99,23 +116,28 @@ fn rules(report: &LockReport, at: RouteAsset<'_>, view: Option<&RouteLockView>) 
         }
         LockRulesState::Read => None,
     });
+    let unread = |why| format!("today's losses and locks may be missing: {why}");
+    let problem = problem.or_else(|| report.day_unread.as_ref().map(unread));
     let rows = RulesForm::new(now).rows().into_iter();
     rows.map(|RuleRow { rule, row, .. }| {
         let on = on(now, rule);
-        let say = view.filter(|_| on && problem.is_none());
+        let says = match standing {
+            Some((id, said)) => (*id == rule.id()).then(|| said.clone()),
+            None => view.map(|view| quiet(rule, now, view)),
+        };
         ListedLock {
             kind: LockKind::Rule,
             id: rule.id().to_owned(),
             name: rule.name().to_owned(),
             asset: own.contains(&true).then(|| at.asset.to_owned()),
-            counts_today: counts(on),
-            counts_next: counts(self::on(then, rule)),
+            counts_today: counts(on, now.mode),
+            counts_next: counts(self::on(then, rule), then.mode),
             settings: (row.parts.iter())
                 .filter_map(|part| setting(part, now, then))
                 .collect(),
             text_waits: false,
             file: None,
-            now: say.map(|view| rule_says(rule, now, view)),
+            now: says.filter(|_| on && problem.is_none()),
             last: None,
             problem: problem.clone(),
         }
@@ -123,11 +145,11 @@ fn rules(report: &LockReport, at: RouteAsset<'_>, view: Option<&RouteLockView>) 
     .collect()
 }
 
-const fn counts(on: bool) -> Counts {
-    if on {
-        Counts::EveryAccount
-    } else {
-        Counts::Off
+const fn counts(on: bool, mode: LockMode) -> Counts {
+    match mode {
+        _ if !on => Counts::Off,
+        LockMode::Refuse => Counts::EveryAccount,
+        LockMode::Warn => Counts::Warns,
     }
 }
 
@@ -169,36 +191,28 @@ fn setting(part: &Part, today: &LockRules, next: &LockRules) -> Option<Setting> 
     }
 }
 
-/// What `rule`, on under `rules`, says of an entry on the day `view`.
-fn rule_says(rule: LockRule, rules: &LockRules, view: &RouteLockView) -> Said {
-    let fired = rule == LockRule::AutoFlatten && view.auto_flattened.is_some();
-    let stands = view.rule.is_some_and(|stands| stands == rule);
-    let word = if !stands && !fired {
-        Word::Allows
-    } else if rules.mode == LockMode::Warn && !view.held_by_old_name {
-        Word::Warns
-    } else {
-        Word::Refuses
-    };
-    let why = view.why.clone().filter(|_| stands);
-    let text = why.unwrap_or_else(|| match rule {
+/// How `rule`, on under `rules`, stands on the day `view` while nothing is held
+/// against every entry.
+fn quiet(rule: LockRule, rules: &LockRules, view: &RouteLockView) -> Said {
+    let text = match rule {
         LockRule::DailyLoss | LockRule::StopBudget => {
             let left = view.budget_left_points.as_deref().unwrap_or("0");
             format!("{} pts lost, {left} left", view.loss_points)
         }
-        LockRule::AutoFlatten if fired => FIRED.to_owned(),
         LockRule::AutoFlatten => NOT_FIRED.to_owned(),
         LockRule::MaxSize => match view.size_allowed_now.as_deref() {
-            Some(size) => format!("up to {size} contracts now"),
+            Some(size) if rules.mode == LockMode::Refuse => format!("up to {size} contracts now"),
+            Some(size) => format!("warns over {size} contracts now"),
             None => String::new(),
         },
-        LockRule::Stop => STOP_ASKED.to_owned(),
+        LockRule::Stop if rules.mode == LockMode::Refuse => STOP_ASKED.to_owned(),
+        LockRule::Stop => STOP_WARNED.to_owned(),
         LockRule::Pause => format!("{} losses in a row", view.losing_streak),
         LockRule::Cutoff => NOT_REACHED.to_owned(),
         LockRule::Manual => String::new(),
-    });
+    };
     Said {
-        word,
+        word: Word::Allows,
         text,
         at_ms: None,
     }

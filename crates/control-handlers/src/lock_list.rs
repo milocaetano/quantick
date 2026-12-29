@@ -6,7 +6,7 @@
 
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{READ, Spec, TRADE_MODULE_ID};
 use quantick_control_wire::lock_script::LockFile;
 use schemars::JsonSchema;
@@ -35,10 +35,10 @@ pub struct LockListInput {}
 pub struct LockList {
     /// The chart plays a recording: this is that recording's own day.
     pub replay: bool,
-    /// What the trading lock holds against every entry there now, the trader's
-    /// own lock included.
+    /// What the trading lock says to every entry there now: a rule, the trader's
+    /// own lock or pause, or the kill switch.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub locked: Option<String>,
+    pub standing: Option<Said>,
     /// Why the saved list of scripts was not used, when it was not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list_problem: Option<String>,
@@ -63,6 +63,8 @@ pub enum Counts {
     Off,
     /// None: it only says what it would have answered.
     Watches,
+    /// None: the rules' mode lets the order go and warns, on every account.
+    Warns,
     /// The simulator's, live or on a recording.
     Simulator,
     /// Those of SIM, DEMO and REAL.
@@ -90,15 +92,16 @@ pub struct ListedLock {
     /// Whether the script's file still holds the text in use; absent for a rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<LockFile>,
-    /// What it says of any entry now; absent for a rule that is off and a script
-    /// that is asked only about an order.
+    /// What it says of any entry now; absent for a rule that is off, or that is
+    /// not the one in `standing` while there is one, and for a script that is
+    /// asked only about an order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub now: Option<Said>,
     /// What a script answered about the last order on such a chart, live or a
     /// recording, since the app started.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last: Option<Said>,
-    /// Why it cannot answer.
+    /// Why it cannot answer, or not in full.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }
@@ -150,20 +153,16 @@ impl<H: Lend<LockLists> + ?Sized> Call<H> for LockListInput {
     type Input = Self;
     type Answer = LockList;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
-            id: LIST_CAPABILITY_ID,
-            module: TRADE_MODULE_ID,
-            title: "List every lock",
-            description: "Reads every lock over the active chart in one list, each in the same shape: the trading lock's rules, on or off, and every lock script that is watched, counts today or no longer loads. Each says what it is set to, today and from the next session date, for which asset, whether it counts and on which accounts, what it says now, what it answered last, and why it cannot answer when it cannot. trade.lock.read has the day's numbers of each account, trade.lock.script.answers each answer with its question. Changes nothing.",
-            permissions: &["observe", "observe.paper", "observe.user_text"],
-            stale_input_safety: None,
-            posture: READ,
-            pagination: None,
-        },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    const SPEC: CallSpec = CallSpec::untraced(Spec {
+        id: LIST_CAPABILITY_ID,
+        module: TRADE_MODULE_ID,
+        title: "List every lock",
+        description: "Reads every lock over the active chart in one list, each in the same shape: the trading lock's rules, on or off, and every lock script that is watched, counts today or no longer loads. Each says what it is set to, today and from the next session date, for which asset, whether it counts and on which accounts, what it says now, what it answered last, and why it cannot answer when it cannot. trade.lock.read has the day's numbers of each account, trade.lock.script.answers each answer with its question. Changes nothing.",
+        permissions: &["observe", "observe.paper", "observe.user_text"],
+        stale_input_safety: None,
+        posture: READ,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         _: Self,
