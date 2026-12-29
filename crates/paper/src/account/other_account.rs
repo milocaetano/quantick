@@ -136,6 +136,11 @@ impl PaperAccount {
         // Only a state read from here on says what is open, and where.
         self.unread(true);
         let symbol = close.symbol;
+        if let Some(mut due) = lock.due_account(at) {
+            // Another contract was told of a close that was sent; now it waits.
+            due.said_on.retain(|(_, on)| *on == symbol);
+            lock.keep_due_account(at, due);
+        }
         // A cancel is said beside this.
         let why = match notice {
             VenueNotice::CancelNotSent { .. } => String::new(),
@@ -144,7 +149,7 @@ impl PaperAccount {
         self.say_lock_close(
             format!("{}: the lock's close of {symbol} was not sent", route.word()),
             format!(
-                "{why}The trading lock tries to close {symbol} again when that account is read. Until then the position may be open: check it in the terminal.{NOT_AFTER_A_RESTART}"
+                "{why}The trading lock tries to close {symbol} again when that account is read on a chart of {symbol}. Until then the position may be open: check it in the terminal.{NOT_AFTER_A_RESTART}"
             ),
             close.said,
         );
