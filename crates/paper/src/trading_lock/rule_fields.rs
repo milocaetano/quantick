@@ -41,8 +41,9 @@ pub struct RuleField {
     /// Its path in the rules file, e.g. `daily_loss.limit_points`.
     pub key: &'static str,
     /// As the trader is told it.
-    label: &'static str,
-    unit: &'static str,
+    pub label: &'static str,
+    /// Empty for a count and a time.
+    pub unit: &'static str,
     floor: Floor,
     /// The key of a number this one may not pass.
     max: Option<&'static str>,

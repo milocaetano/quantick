@@ -17,7 +17,7 @@ use quantick_control_wire::lock_script::{
 };
 use quantick_control_wire::native_indicator::{Value, accepted};
 use quantick_indicators::Looser;
-use quantick_indicators::javascript::{LockAnswer, LockDeclaration};
+use quantick_indicators::javascript::{JsError, LockAnswer, LockDeclaration};
 use quantick_paper::route::Actor;
 use quantick_paper::trading_lock::LockHandle;
 use quantick_session::lock_watch::counting::{ChartLocks, CountingLock, Outcome};
@@ -226,9 +226,8 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             library,
             chart,
         } = host.lend();
-        let library = library_of(library);
+        let file = files(library);
         let in_force = in_force(locks, chart.as_ref());
-        let file = |script: &str, source: &str| file_state(&library, script, source);
         let mut listed: Vec<_> = (locks.watch.locks().iter())
             .map(|lock| watched(locks, &in_force, lock, file(&lock.script, &lock.source)))
             .collect();
@@ -238,7 +237,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             inputs: None,
             inputs_in_force: still(locks, &in_force, &saved.script),
             file: file(&saved.script, &saved.source),
-            not_asked: Some(format!("it does not load: {fault}")),
+            not_asked: Some(does_not_load(fault)),
             counts: saved.counts,
             waits_until_next_session: locks.counting().waits(&saved.script),
             standing: standing(locks, &saved.script),
@@ -283,6 +282,27 @@ fn refused(refusal: WatchRefusal) -> ControlError {
         retryable,
         ..write_failed("watched_locks_not_changed", refusal.to_string())
     }
+}
+
+/// Why a kept lock is not asked, whose text gives `fault`.
+#[must_use]
+pub fn does_not_load(fault: &JsError) -> String {
+    format!("it does not load: {fault}")
+}
+
+/// Why a watched lock is no longer asked; `None` while it is.
+#[must_use]
+pub fn not_asked(lock: &WatchedLock) -> Option<String> {
+    (lock.timeouts >= MAX_TIMEOUTS).then(|| {
+        format!("it ran out of time {MAX_TIMEOUTS} times in a row; watch it again to ask it")
+    })
+}
+
+/// What became of the files of the scripts in `library`, the strategy library's
+/// folder (`None`: the default), by a script's name and the text in use.
+pub fn files(library: Option<&str>) -> impl Fn(&str, &str) -> LockFile {
+    let library = library_of(library);
+    move |script, source| file_state(&library, script, source)
 }
 
 /// `read` says whether the library's folder could be read at all: a file it
@@ -354,9 +374,7 @@ fn watched(
         inputs: Some(values(&lock.declaration, &lock.inputs)),
         inputs_in_force: still(locks, in_force, &lock.script),
         file,
-        not_asked: (lock.timeouts >= MAX_TIMEOUTS).then(|| {
-            format!("it ran out of time {MAX_TIMEOUTS} times in a row; watch it again to ask it")
-        }),
+        not_asked: not_asked(lock),
         counts: lock.counts,
         waits_until_next_session: locks.counting().waits(&lock.script),
         standing: standing(locks, &lock.script),

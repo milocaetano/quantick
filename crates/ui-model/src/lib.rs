@@ -31,6 +31,7 @@ pub mod layout_picker;
 pub mod layout_strip;
 pub mod live_desk;
 pub mod lock_inputs_form;
+pub mod lock_list;
 pub mod lock_strip;
 pub mod manage_workspaces;
 pub mod number_field;
