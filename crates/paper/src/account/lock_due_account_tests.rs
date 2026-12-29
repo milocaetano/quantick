@@ -588,6 +588,7 @@ fn after_the_close_was_sent_the_other_contract_is_said_to_be_the_traders() {
     };
     assert_eq!(popup.title, "REAL: the lock closes nothing in OTHER");
     assert!(popup.message.contains("fired on LOCKX"), "{popup:?}");
+    assert!(!popup.message.contains("may still be open"), "{popup:?}");
     assert_eq!(script.borrow().flattens, 1, "never a second");
 }
 

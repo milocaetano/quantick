@@ -506,9 +506,14 @@ impl PaperAccount {
         let Some(fired_on) = here.and_then(|here| lock.left_open(at, here, symbol)) else {
             return;
         };
+        // This popup covers the one that said how that close stands.
+        let unproven = (lock.followed_close(at.route)).filter(|close| close.symbol == fired_on);
+        let there = unproven.map_or_else(String::new, |_| {
+            format!(" {fired_on} may still be open too: check it in the terminal.")
+        });
         let title = format!("{}: the lock closes nothing in {symbol}", at.route.word());
         let message = format!(
-            "The trading lock fired on {fired_on} and closes no other contract today. What is open or working in {symbol} is left to you: close it by hand or press Flatten."
+            "The trading lock fired on {fired_on} and closes no other contract today. What is open or working in {symbol} is left to you: close it by hand or press Flatten.{there}"
         );
         self.say_lock_close(title, message, false);
     }
