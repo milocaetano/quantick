@@ -85,7 +85,10 @@ where
 /// The watched lock scripts, with the launch's strategy library.
 impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<'a> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        let tabs = &owners.runtime.tabs;
+        let tab = tabs.get(tabs.active_index());
         LockDesk {
+            chart: tab.and_then(|tab| tab.paper.counted_at()),
             locks: &mut owners.runtime.watched_locks,
             library: S::strategy_library(),
         }
