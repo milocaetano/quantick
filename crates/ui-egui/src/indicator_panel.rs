@@ -11,6 +11,7 @@
 //! and Close reverts the chart to the last committed values.
 
 use eframe::egui;
+use egui_phosphor::regular as icons;
 use quantick_chart::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
 use quantick_engine::civil::{fmt_time_of_day, parse_time_of_day};
 
@@ -433,16 +434,30 @@ fn preset_row(
                 {
                     *outcome = SettingsOutcome::LoadPreset(None);
                 }
+                let right = egui::Layout::right_to_left(egui::Align::Center);
                 for name in names {
-                    let row = ui
-                        .selectable_label(preset_label.as_deref() == Some(name.as_str()), name)
-                        .on_hover_text("click previews; right-click deletes");
-                    if row.clicked() {
-                        *outcome = SettingsOutcome::LoadPreset(Some(name.clone()));
-                    }
-                    if row.secondary_clicked() {
-                        crate::widgets::ask_delete(ui, asking.with(name), name);
-                    }
+                    ui.push_id(name, |ui| {
+                        ui.horizontal(|ui| {
+                            let selected = preset_label.as_deref() == Some(name.as_str());
+                            let row = ui
+                                .selectable_label(selected, name)
+                                .on_hover_text("click previews; right-click deletes");
+                            if row.clicked() {
+                                *outcome = SettingsOutcome::LoadPreset(Some(name.clone()));
+                            }
+                            if row.secondary_clicked() {
+                                crate::widgets::ask_delete(ui, asking.with(name), name);
+                                ui.close();
+                            }
+                            ui.with_layout(right, |ui| {
+                                let hover = format!("delete \"{name}\"");
+                                if ui.small_button(icons::TRASH).on_hover_text(hover).clicked() {
+                                    crate::widgets::ask_delete(ui, asking.with(name), name);
+                                    ui.close();
+                                }
+                            });
+                        });
+                    });
                 }
             });
         ui.add(

@@ -51,22 +51,14 @@ fn draw(
     let mut outcome = SettingsOutcome::Open;
     editor.with_updates(
         |response| {
-            for effect in response.model_effects {
-                if let crate::surfaces::HostEffect::IndicatorSettings(effects) = effect {
-                    for change in effects.changes {
-                        outcome = match change {
-                            quantick_ui_model::indicator_settings::Change::Inputs {
-                                commit: true,
-                                ..
-                            } => SettingsOutcome::Apply,
-                            quantick_ui_model::indicator_settings::Change::Inputs { .. } => {
-                                SettingsOutcome::Preview
-                            }
-                            quantick_ui_model::indicator_settings::Change::Style(_) => {
-                                SettingsOutcome::StyleChanged
-                            }
-                        };
-                    }
+            use quantick_ui_model::indicator_settings::Change;
+            for crate::surfaces::HostEffect::IndicatorSettings(effects) in response.model_effects {
+                for change in effects.changes {
+                    outcome = match change {
+                        Change::Inputs { commit: true, .. } => SettingsOutcome::Apply,
+                        Change::Inputs { .. } => SettingsOutcome::Preview,
+                        Change::Style(_) => SettingsOutcome::StyleChanged,
+                    };
                 }
             }
         },
@@ -298,4 +290,133 @@ fn first_frame_widget_normalization_is_not_a_preview() {
         dialog.model_state.dialog().unwrap().committed,
         "whatever the widgets normalized became the baseline"
     );
+}
+
+fn text_rects(output: &egui::FullOutput, needle: &str) -> Vec<egui::Rect> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::epaint::Shape::Text(t) if t.galley.text() == needle => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn click(pos: egui::Pos2, button: egui::PointerButton) -> Vec<egui::Event> {
+    let modifiers = egui::Modifiers::NONE;
+    vec![
+        egui::Event::PointerMoved(pos),
+        egui::Event::PointerButton {
+            pos,
+            button,
+            pressed: true,
+            modifiers,
+        },
+        egui::Event::PointerButton {
+            pos,
+            button,
+            pressed: false,
+            modifiers,
+        },
+    ]
+}
+
+fn pass_presets(
+    ctx: &egui::Context,
+    names: &[String],
+    events: Vec<egui::Event>,
+) -> (egui::FullOutput, SettingsOutcome) {
+    let (mut draft, mut outcome) = (String::new(), SettingsOutcome::Open);
+    let input = egui::RawInput {
+        events,
+        ..Default::default()
+    };
+    let out = ctx.panel_pass(input, |ui| {
+        preset_row(ui, 1, names, &None, &mut draft, &mut outcome);
+    });
+    (out, outcome)
+}
+
+fn open_presets(ctx: &egui::Context, names: &[String]) -> egui::FullOutput {
+    let (first, _) = pass_presets(ctx, names, vec![]);
+    let combo = text_rects(&first, "custom")[0].center();
+    let _ = pass_presets(ctx, names, click(combo, egui::PointerButton::Primary));
+    pass_presets(ctx, names, vec![]).0
+}
+
+#[test]
+fn preset_delete_control_is_visible_confirms_without_loading_and_works_without_mouse() {
+    let names = vec!["fast".to_owned(), "slow".to_owned()];
+    let ctx = egui::Context::default();
+    let open = open_presets(&ctx, &names);
+    let default_y = text_rects(&open, DEFAULT_PRESET)[0].center().y;
+    let trash = text_rects(&open, icons::TRASH);
+    assert_eq!(trash.len(), names.len(), "one delete button per preset");
+    assert!(trash.iter().all(|r| (r.center().y - default_y).abs() > 4.0));
+
+    for (case, via_button, confirm) in [
+        ("button_confirm", true, true),
+        ("button_keep", true, false),
+        ("right_click_confirm", false, true),
+    ] {
+        let ctx = egui::Context::default();
+        let open = open_presets(&ctx, &names);
+        let (pos, btn) = if via_button {
+            (
+                text_rects(&open, icons::TRASH)[0].center(),
+                egui::PointerButton::Primary,
+            )
+        } else {
+            (
+                text_rects(&open, "fast")[0].center(),
+                egui::PointerButton::Secondary,
+            )
+        };
+        let (_, ask_out) = pass_presets(&ctx, &names, click(pos, btn));
+        assert_eq!(ask_out, SettingsOutcome::Open, "{case}: no load on ask");
+        let (settled, _) = pass_presets(&ctx, &names, vec![]);
+        assert!(text_rects(&settled, icons::TRASH).is_empty(), "{case}");
+        assert_eq!(text_rects(&settled, "Delete \"fast\"?").len(), 1, "{case}");
+        let answer = text_rects(&settled, if confirm { "Delete" } else { "Keep" })[0].center();
+        let (_, end_out) = pass_presets(&ctx, &names, click(answer, egui::PointerButton::Primary));
+        let want = if confirm {
+            SettingsOutcome::DeletePreset("fast".into())
+        } else {
+            SettingsOutcome::Open
+        };
+        assert_eq!(end_out, want, "{case}");
+        let (after, _) = pass_presets(&ctx, &names, vec![]);
+        assert!(text_rects(&after, "Delete \"fast\"?").is_empty(), "{case}");
+    }
+
+    let (ctx, one) = (egui::Context::default(), vec!["fast".to_owned()]);
+    let _ = pass_presets(&ctx, &one, vec![]);
+    for key in [egui::Key::Tab, egui::Key::Enter] {
+        let _ = pass_presets(&ctx, &one, vec![key_press(key)]);
+    }
+    assert!(!text_rects(&pass_presets(&ctx, &one, vec![]).0, icons::TRASH).is_empty());
+    for _ in 0..3 {
+        let _ = pass_presets(&ctx, &one, vec![key_press(egui::Key::Tab)]);
+    }
+    let (asked, ask_out) = pass_presets(&ctx, &one, vec![key_press(egui::Key::Enter)]);
+    assert_eq!(ask_out, SettingsOutcome::Open, "keyboard ask must not load");
+    assert_eq!(text_rects(&asked, "Delete \"fast\"?").len(), 1);
+    let mut deleted = false;
+    for _ in 0..6 {
+        let _ = pass_presets(&ctx, &one, vec![key_press(egui::Key::Tab)]);
+        let delete_pos = text_rects(&pass_presets(&ctx, &one, vec![]).0, "Delete")[0].center();
+        if ctx
+            .memory(|m| m.focused())
+            .and_then(|id| ctx.read_response(id))
+            .is_some_and(|r| r.rect.contains(delete_pos))
+        {
+            let (_, out) = pass_presets(&ctx, &one, vec![key_press(egui::Key::Enter)]);
+            deleted = out == SettingsOutcome::DeletePreset("fast".into());
+            break;
+        }
+    }
+    assert!(deleted, "Tab + Enter must confirm Delete without a mouse");
 }
