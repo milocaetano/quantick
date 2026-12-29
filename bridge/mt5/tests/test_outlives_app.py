@@ -288,8 +288,20 @@ def the_next_quantick_dies_too_beside_one_that_hangs():
     check("by the later one, and the other is gone", {pid for pid, _ in closes(desk)} == {app.bridge} and old not in desk.connected, desk.sent)
 
 
+def usual_start() -> float:
+    """How long an app and its bridge take to start here, beside no other."""
+    desk = a_desk()
+    since = time.monotonic()
+    app = App(desk).meet()
+    took = time.monotonic() - since
+    app.die()
+    gone(desk, app.bridge)
+    return took
+
+
 def one_left_behind_that_hangs(sending, thaws):
     """It keeps nobody waiting for longer than its own close may take."""
+    usual = usual_start()
     desk = a_desk(0.3, WINZ26=2.0)
     old, frozen = left_behind(desk), []
 
@@ -306,8 +318,8 @@ def one_left_behind_that_hangs(sending, thaws):
     else:
         freeze_between_locks(desk, old)
         let_fill(desk)
+    since = time.monotonic()
     app = App(desk).meet()
-    since = time.monotonic()  # a busy machine is slow to start them
     first = app.close_position()
     if sending:
         check("by hand", "already closing" in first["error"], first)
@@ -318,7 +330,7 @@ def one_left_behind_that_hangs(sending, thaws):
         late = swept and any(why in first.get("error", "") for why in ("already closing", "is not open"))
         check("by hand, or closed by the new bridge", first["retcode"] == 10009 or late, (first, desk.sent))
     wait_for(desk.flat, "flat")
-    took = time.monotonic() - since
+    took = time.monotonic() - since - usual
     check(f"hangs {'as it sends' if sending else 'between closes'}: soon enough", took < (REST * 1.6 if sending else REST / 2), took)
     # Only the close that vanished and the one after it.
     check("closed once", len(closes(desk)) == (2 if sending else 1) and not desk.turned, desk.sent)
