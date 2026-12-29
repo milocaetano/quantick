@@ -19,7 +19,7 @@ const SPLIT_HANDLES: &str = "canvas_split_handles";
 
 /// A split's drag over `at`, known to the panes that read the raw pointer.
 pub(crate) fn split_handle(ui: &egui::Ui, at: egui::Rect, id: egui::Id) -> egui::Response {
-    let key = egui::Id::new(SPLIT_HANDLES);
+    let key = egui::Id::unique(SPLIT_HANDLES);
     ui.data_mut(|data| data.get_temp_mut_or_default::<egui::IdSet>(key).insert(id));
     ui.interact(at, id, egui::Sense::drag())
 }
@@ -27,7 +27,7 @@ pub(crate) fn split_handle(ui: &egui::Ui, at: egui::Rect, id: egui::Id) -> egui:
 /// Whether a split takes a press where the pointer is now: egui's own hit test,
 /// which the resize cursor follows too.
 pub(super) fn split_takes_press(ctx: &egui::Context) -> bool {
-    let key = egui::Id::new(SPLIT_HANDLES);
+    let key = egui::Id::unique(SPLIT_HANDLES);
     let ids = ctx.data(|data| data.get_temp::<egui::IdSet>(key));
     let takes = |id| {
         ctx.read_response(id)
