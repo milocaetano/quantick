@@ -8,7 +8,8 @@
 //!
 //! - `broker`: the port of the caller's `FakeBroker`.
 //! - `stops`, `linked_exits`, `flatten_cancels`, `execution_version`: the `hello`.
-//! - `cancel_ms`, `flatten_ms`: shorter limits than the protocol's 2 s and 6 s.
+//! - `cancel_ms`, `flatten_ms`, `close_ms`: shorter limits than the protocol's 2 s, 6 s
+//!   and 12 s.
 //! - `one_at_a_time`: queue an order while the broker has not answered the last.
 //! - `crash_after`, `hang_after`: a count of messages from the core.
 //! - `fault`: break one rule on purpose, by the names `tests/conformance.rs` lists.
@@ -27,10 +28,10 @@ use std::time::{Duration, Instant};
 use quantick_plugin_conformance::Limits;
 use quantick_plugin_conformance::fake_broker::book::{queued, queued_set, signed_fill};
 use quantick_plugin_protocol::{
-    Decimal, EntryGate, FLATTEN_ID_PREFIX, FlattenCancels, HostToPluginMsg, OrderKind, OrderPlace,
-    OrderReport, OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1,
+    AccountName, Decimal, EntryGate, FLATTEN_ID_PREFIX, FlattenCancels, HostToPluginMsg, OrderKind,
+    OrderPlace, OrderReport, OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1,
     PLUGIN_PROTOCOL_VERSION_V1, PluginCapabilitiesWire, PluginDataMode, PluginExecution,
-    PluginToHostMsg, PositionReport, ProtectPlace, StopStyle,
+    PluginToHostMsg, PositionReport, ProtectPlace, RefusalReason, StopStyle,
 };
 use serde_json::Value;
 
@@ -42,6 +43,7 @@ const LONGEST_HANG: Duration = Duration::from_secs(60);
 const RECONNECT: Duration = Duration::from_millis(20);
 /// Request numbers from here on are the plugin's own, never the core's.
 const OWN_REQUESTS: u64 = 1 << 63;
+const OTHER_ACCOUNT: &str = "The account is another one now, so nothing more was sent.";
 
 fn main() -> ExitCode {
     match run() {
@@ -243,6 +245,9 @@ impl Config {
                 "flatten_ms" => {
                     config.limits.flatten = Duration::from_millis(serde_json::from_value(value)?);
                 }
+                "close_ms" => {
+                    config.limits.close = Duration::from_millis(serde_json::from_value(value)?);
+                }
                 "one_at_a_time" => config.one_at_a_time = serde_json::from_value(value)?,
                 "crash_after" => config.crash_after = Some(serde_json::from_value(value)?),
                 "hang_after" => config.hang_after = Some(serde_json::from_value(value)?),
@@ -257,6 +262,7 @@ impl Config {
 /// A flatten that is not answered yet.
 struct Flatten {
     request: u64,
+    account: AccountName,
     symbol: String,
     arrived: Instant,
     /// When its wait for the cancels began: the arrival of the first flatten it
@@ -264,8 +270,12 @@ struct Flatten {
     since: Instant,
     /// The cancels not answered yet, by the plugin's own request numbers.
     cancels: BTreeSet<u64>,
+    /// The orders they are for, by `id` or `venue_ref`.
+    targets: Vec<String>,
     /// The id of its closing order, once sent.
     close: Option<String>,
+    /// Whether it left a part of the position to an earlier close.
+    covered: bool,
     /// The stops it asked to cancel, with those of the flattens it replaced.
     stops: BTreeSet<String>,
 }
@@ -277,12 +287,19 @@ struct Plugin {
     config: Config,
     core: TcpStream,
     broker: TcpStream,
-    /// The last state of every order seen, the refused ones included.
+    /// The account the broker last named.
+    account: Option<AccountName>,
+    /// The last state of every order seen on it, the refused ones included.
     orders: Vec<OrderReport>,
+    /// The orders of earlier accounts, which stay here if the broker goes back to one.
+    earlier: Vec<(AccountName, OrderReport)>,
+    /// When each close was sent, or first seen when an earlier process sent it.
+    closes: BTreeMap<String, Instant>,
     /// How many of `orders` came from the broker at the start.
     restored: usize,
-    /// The positions as the broker shows them, which may lag behind `orders`.
-    shown: BTreeMap<String, Decimal>,
+    /// The positions as the broker shows them, which may lag behind `orders`. One it
+    /// does not show is unknown: fills alone do not say what was open before them.
+    shown: BTreeMap<String, Option<Decimal>>,
     linked: bool,
     blocked: bool,
     /// The flattens of this session, with the answer each was given.
@@ -303,7 +320,10 @@ impl Plugin {
             config,
             core,
             broker,
+            account: None,
             orders: Vec::new(),
+            earlier: Vec::new(),
+            closes: BTreeMap::new(),
             restored: 0,
             shown: BTreeMap::new(),
             linked: true,
@@ -396,7 +416,92 @@ impl Plugin {
             .find(|order| id.is_some() && order.id.as_deref() == id)
     }
 
+    /// The same, on an earlier account too: an id is never sent twice.
+    fn seen(&self, id: Option<&str>) -> Option<&OrderReport> {
+        let mut earlier = self.earlier.iter().map(|(_, order)| order);
+        self.known(id)
+            .or_else(|| earlier.find(|order| id.is_some() && order.id.as_deref() == id))
+    }
+
+    /// Whether the broker is on the account of this name.
+    fn is_on(&self, name: &AccountName) -> bool {
+        let login_only = self.fault("only_the_login_is_compared");
+        let any_mode = login_only || self.fault("the_trade_mode_is_not_compared");
+        self.account.as_ref().is_some_and(|now| {
+            now.login == name.login
+                && (now.server == name.server || login_only)
+                && (now.trade_mode == name.trade_mode || any_mode)
+        })
+    }
+
+    /// Whether a request for `account` must not be sent now.
+    fn other_account(&self, account: Option<&AccountName>) -> bool {
+        account.is_some_and(|name| !self.is_on(name)) && !self.fault("account_is_ignored")
+    }
+
+    /// The broker names its account. If it is another one, nothing of the old one goes on.
+    fn on_account(&mut self, mut new: AccountName) {
+        if let Some(old) = self.account.clone() {
+            if self.fault("trade_mode_is_ignored") {
+                new.trade_mode = old.trade_mode;
+            }
+            if old != new && !self.fault("account_is_ignored") {
+                self.leave_account(&old);
+                let (back, earlier): (Vec<_>, _) = std::mem::take(&mut self.earlier)
+                    .into_iter()
+                    .partition(|(name, _)| *name == new);
+                self.earlier = earlier;
+                self.orders.extend(back.into_iter().map(|(_, order)| order));
+            }
+        }
+        self.account = Some(new);
+    }
+
+    fn leave_account(&mut self, old: &AccountName) {
+        if !self.fault("account_change_keeps_queue") {
+            for order in std::mem::take(&mut self.queue) {
+                let reason = Some(RefusalReason::AccountMismatch);
+                self.refuse(queued(&order), OTHER_ACCOUNT, reason);
+            }
+        }
+        let mut orders = std::mem::take(&mut self.orders);
+        for order in &mut orders {
+            if !order.status.is_final() && !self.fault("open_orders_stay_as_they_were") {
+                order.status = OrderStatus::Unknown;
+                self.tell(&PluginToHostMsg::OrderReport(order.clone()));
+            }
+        }
+        self.orders = orders;
+        let running = std::mem::take(&mut self.running);
+        for flatten in &running {
+            let closed = flatten.close.is_some();
+            let reason = (!closed).then_some(RefusalReason::AccountMismatch);
+            self.answer_for(flatten, closed && !flatten.covered, reason);
+        }
+        if self.fault("stopped_flatten_still_closes") {
+            self.running = running;
+            return;
+        }
+        let orders = std::mem::take(&mut self.orders);
+        let orders = orders.into_iter().map(|order| (old.clone(), order));
+        self.earlier.extend(orders);
+        self.shown.clear();
+        self.restored = 0;
+    }
+
+    /// Report an order as refused, and remember it.
+    fn refuse(&mut self, mut report: OrderReport, text: &str, reason: Option<RefusalReason>) {
+        report.status = OrderStatus::Rejected;
+        report.text = Some(text.to_string());
+        report.reason = reason.filter(|_| !self.fault("account_refusal_has_no_reason"));
+        self.tell(&PluginToHostMsg::OrderReport(report.clone()));
+        self.remember(report);
+    }
+
     fn remember(&mut self, report: OrderReport) {
+        if let (Some(OrderRole::Close), Some(id)) = (report.role, &report.id) {
+            self.closes.entry(id.clone()).or_insert_with(Instant::now);
+        }
         let same = |order: &&mut OrderReport| {
             (order.id.is_some() && order.id == report.id)
                 || (order.venue_ref.is_some() && order.venue_ref == report.venue_ref)
@@ -453,6 +558,7 @@ impl Plugin {
         let invalid = message.validate(&declared).err().map(|e| e.to_string());
         let shut = self.blocked && self.fault("blocked_stops_exits");
         let shut = shut.then(|| "Orders are blocked.".to_string());
+        let other_account = self.other_account(message.account());
         match message {
             HostToPluginMsg::Ping { seq } => self.tell(&PluginToHostMsg::Pong { seq }),
             HostToPluginMsg::ExecWatch { .. } => self.forward(&message),
@@ -465,6 +571,7 @@ impl Plugin {
                 self.place(&message, reports, invalid.or(shut));
             }
             HostToPluginMsg::OrderAmend {
+                account,
                 request,
                 id,
                 price,
@@ -480,6 +587,7 @@ impl Plugin {
                 let limit = current.as_ref().and_then(|order| order.price);
                 let stop = current.as_ref().is_some_and(is_stop);
                 let message = HostToPluginMsg::OrderAmend {
+                    account,
                     request,
                     id,
                     price: price.or(limit.filter(|_| !stop)),
@@ -488,11 +596,14 @@ impl Plugin {
                 };
                 self.request(request, &message, refusal);
             }
-            HostToPluginMsg::OrderCancel { request, ref id } => {
-                if shut.is_none() && self.drop_queued(|order| order.id == *id) {
+            HostToPluginMsg::OrderCancel {
+                request, ref id, ..
+            } => {
+                if shut.is_none() && !other_account && self.drop_queued(|order| order.id == *id) {
                     self.tell(&PluginToHostMsg::RequestResult {
                         request,
                         ok: true,
+                        reason: None,
                         text: None,
                     });
                     return;
@@ -500,18 +611,23 @@ impl Plugin {
                 let refusal = shut.or_else(|| self.not_working(id));
                 self.request(request, &message, refusal);
             }
-            HostToPluginMsg::Flatten { request, symbol } => {
-                self.flatten(request, symbol, shut.is_none());
+            HostToPluginMsg::Flatten {
+                account,
+                request,
+                symbol,
+            } => {
+                self.flatten(account, request, symbol, shut.is_none());
             }
             HostToPluginMsg::ExecSnapshotRequest { request, symbol } => {
                 if self.linked {
                     self.forward(&HostToPluginMsg::ExecSnapshotRequest { request, symbol });
                 } else {
+                    let sure = self.fault("offline_position_is_sure");
                     let position = PositionReport {
-                        net: self.shown.contains_key(&symbol).then(|| self.net(&symbol)),
+                        net: (self.shown(&symbol).is_some() || sure).then(|| self.net(&symbol)),
                         symbol,
                         avg_price: None,
-                        inferred: !self.fault("offline_position_is_sure"),
+                        inferred: !sure,
                     };
                     let complete = self.fault("offline_snapshot_is_complete");
                     self.tell_snapshot(request, position, complete);
@@ -529,7 +645,7 @@ impl Plugin {
         reports: Vec<OrderReport>,
         invalid: Option<String>,
     ) {
-        let seen = |report: &OrderReport| self.known(report.id.as_deref()).is_some();
+        let seen = |report: &OrderReport| self.seen(report.id.as_deref()).is_some();
         let mut repeat = reports.iter().any(seen);
         if self.fault("part_repeat_is_new") {
             repeat = reports.iter().all(seen);
@@ -541,14 +657,15 @@ impl Plugin {
         }
         if repeat {
             let restored = |report: &OrderReport| {
-                let mut before = self.orders.iter().take(self.restored);
+                let earlier = self.earlier.iter().map(|(_, order)| order);
+                let mut before = self.orders.iter().take(self.restored).chain(earlier);
                 before.any(|order| order.id == report.id)
             };
             // An id that came with one of an earlier session may be from there too.
             let unsure = self.fault("new_id_is_unknown")
                 || (reports.iter().any(restored) && !self.fault("new_id_is_rejected"));
             for report in reports {
-                let known = self.known(report.id.as_deref()).cloned();
+                let known = self.seen(report.id.as_deref()).cloned();
                 let new = known.is_none();
                 let mut current = known.unwrap_or(report);
                 if new && unsure {
@@ -565,18 +682,18 @@ impl Plugin {
             }
             return;
         }
-        let refusal = invalid.or_else(|| self.refusal(&reports));
-        let busy = self.config.one_at_a_time && self.unanswered();
-        for mut report in reports {
-            if let Some(reason) = &refusal {
-                report.status = OrderStatus::Rejected;
-                report.text = Some(reason.clone());
-                self.tell(&PluginToHostMsg::OrderReport(report.clone()));
+        let other_account = self.other_account(message.account());
+        let reason = other_account.then_some(RefusalReason::AccountMismatch);
+        let refusal = reason.map(|_| OTHER_ACCOUNT.to_string()).or(invalid);
+        if let Some(text) = refusal.or_else(|| self.refusal(&reports)) {
+            for report in reports {
+                self.refuse(report, &text, reason);
             }
-            self.remember(report);
-        }
-        if refusal.is_some() {
             return;
+        }
+        let busy = self.config.one_at_a_time && self.unanswered();
+        for report in reports {
+            self.remember(report);
         }
         if self.fault("link_resends_unanswered") {
             self.late.push(message.clone());
@@ -631,7 +748,10 @@ impl Plugin {
     }
 
     /// The open position: the fills of every order, which the broker's own number
-    /// may not include yet.
+    /// may not include yet. That is right here only because a `FakeBroker` begins with
+    /// nothing open and lists every order. A real plugin must start from the last
+    /// number its broker stated and add only the fills this does not include, by a
+    /// time or a sequence of the broker's; when it cannot tell, it leaves `net` out.
     fn net(&self, symbol: &str) -> Decimal {
         let traded = self.orders.iter().filter(|order| order.symbol == symbol);
         traded.map(signed_fill).sum()
@@ -639,15 +759,18 @@ impl Plugin {
 
     /// Note what the broker shows, and say what is open instead when that lags.
     fn correct(&mut self, position: &mut PositionReport) {
-        let Some(shown) = position.net else {
-            // The number the broker stated before says nothing about now.
-            self.shown.remove(&position.symbol);
+        if position.net.is_none() && self.fault("lost_link_keeps_the_position") {
+            position.net = self.shown(&position.symbol);
             return;
-        };
-        self.shown.insert(position.symbol.clone(), shown);
-        let net = self.net(&position.symbol);
-        if shown != net && !self.fault("position_lag_is_hidden") {
-            position.net = Some(net);
+        }
+        self.shown.insert(position.symbol.clone(), position.net);
+        if position.net.is_none() {
+            position.net = self.fault("unknown_is_flat").then_some(Decimal::ZERO);
+            return;
+        }
+        let net = Some(self.net(&position.symbol));
+        if position.net != net && !self.fault("position_lag_is_hidden") {
+            position.net = net.filter(|_| !self.fault("lag_is_unknown"));
             position.inferred = true;
         }
         if self.fault("net_has_no_sign") {
@@ -655,13 +778,13 @@ impl Plugin {
         }
     }
 
-    fn shown(&self, symbol: &str) -> Decimal {
-        self.shown.get(symbol).copied().unwrap_or_default()
+    fn shown(&self, symbol: &str) -> Option<Decimal> {
+        self.shown.get(symbol).copied().flatten()
     }
 
     /// Begin a flatten: drop what is queued and cancel what may be cancelled.
     /// [`Plugin::advance`] does the rest.
-    fn flatten(&mut self, request: u64, symbol: String, taken: bool) {
+    fn flatten(&mut self, account: AccountName, request: u64, symbol: String, taken: bool) {
         if let Some(answer) = self.answered.get(&request).cloned()
             && !self.fault("flatten_runs_again")
         {
@@ -673,20 +796,27 @@ impl Plugin {
             return;
         }
         self.answered.insert(request, None);
-        if !self.fault("flatten_keeps_queue") {
-            let every = self.fault("flatten_drops_every_queue");
-            self.drop_queued(|order| order.symbol == symbol || every);
-        }
         let now = Instant::now();
         let mut flatten = Flatten {
+            account,
             request,
             symbol,
             arrived: now,
             since: now,
             cancels: BTreeSet::new(),
+            targets: Vec::new(),
             close: None,
+            covered: false,
             stops: BTreeSet::new(),
         };
+        if self.other_account(Some(&flatten.account)) {
+            self.answer_for(&flatten, false, Some(RefusalReason::AccountMismatch));
+            return;
+        }
+        if !self.fault("flatten_keeps_queue") {
+            let every = self.fault("flatten_drops_every_queue");
+            self.drop_queued(|order| order.symbol == flatten.symbol || every);
+        }
         if !taken || !self.linked {
             self.answer(&flatten, false);
             return;
@@ -719,7 +849,9 @@ impl Plugin {
             if self.find(&id).is_some_and(is_stop) {
                 flatten.stops.insert(id.clone());
             }
+            flatten.targets.push(id.clone());
             self.forward(&HostToPluginMsg::OrderCancel {
+                account: flatten.account.clone(),
                 request: self.own_request,
                 id,
             });
@@ -779,12 +911,12 @@ impl Plugin {
             if patient && !flatten.cancels.is_empty() && !self.fault("flatten_does_not_wait") {
                 return false;
             }
-            // Not stated since the start, so unknown: nothing is closed.
-            if !self.shown.contains_key(&flatten.symbol) {
+            let shown = self.shown(&flatten.symbol);
+            if shown.is_none() && !self.config.fault.starts_with("unknown_is_closed") {
                 self.answer(flatten, false);
                 return true;
             }
-            let shown = self.shown(&flatten.symbol);
+            let shown = shown.unwrap_or_default();
             let open = if self.fault("flatten_trusts_the_shown_position") {
                 shown
             } else {
@@ -796,7 +928,15 @@ impl Plugin {
                 self.answer(flatten, sure);
                 return true;
             }
-            flatten.close = Some(self.close(flatten, open));
+            let covered = self.covered(&flatten.symbol, open);
+            let free = (open.abs() - covered).max(Decimal::ZERO);
+            flatten.covered = !covered.is_zero();
+            if free.is_zero() {
+                self.answer(flatten, false);
+                return true;
+            }
+            let free = if open > Decimal::ZERO { free } else { -free };
+            flatten.close = Some(self.close(flatten, free));
             return false;
         };
         let status = self.known(Some(id)).map(|order| order.status);
@@ -815,14 +955,53 @@ impl Plugin {
                 self.tell(&PluginToHostMsg::OrderReport(order));
             }
         }
-        self.answer(flatten, status != Some(OrderStatus::Rejected));
+        let sent = status != Some(OrderStatus::Rejected) && !flatten.covered;
+        self.answer(flatten, sent && !self.fault("unknown_is_closed_unsaid"));
         true
+    }
+
+    /// How much of `open` the closes sent lately may still take. One the broker has not
+    /// answered is reported unknown.
+    fn covered(&mut self, symbol: &str, open: Decimal) -> Decimal {
+        if self.fault("flatten_counts_no_earlier_close") {
+            return Decimal::ZERO;
+        }
+        let against = if open > Decimal::ZERO {
+            OrderSide::Sell
+        } else {
+            OrderSide::Buy
+        };
+        let forever = self.fault("old_close_is_left_out_for_good");
+        let hidden = self.fault("listed_close_is_called_unknown");
+        let limit = self.config.limits.close;
+        let mut covered = Decimal::ZERO;
+        let mut unknown = Vec::new();
+        for order in &mut self.orders {
+            let closes = order.role == Some(OrderRole::Close) && order.side == against;
+            if !closes || order.symbol != symbol || order.status.is_final() {
+                continue;
+            }
+            let sent = order.id.as_ref().and_then(|id| self.closes.get(id));
+            if sent.is_some_and(|sent| sent.elapsed() >= limit) && !forever {
+                continue;
+            }
+            covered += order.quantity - order.filled;
+            if order.status == OrderStatus::Queued || hidden {
+                order.status = OrderStatus::Unknown;
+                unknown.push(order.clone());
+            }
+        }
+        for order in unknown {
+            self.tell(&PluginToHostMsg::OrderReport(order));
+        }
+        covered
     }
 
     /// Send the closing order of a flatten and return its id.
     fn close(&mut self, flatten: &Flatten, open: Decimal) -> String {
         let id = format!("{FLATTEN_ID_PREFIX}{}", flatten.request);
         let order = OrderPlace {
+            account: flatten.account.clone(),
             id: id.clone(),
             symbol: flatten.symbol.clone(),
             side: if open > Decimal::ZERO || self.fault("flatten_always_sells") {
@@ -844,6 +1023,29 @@ impl Plugin {
         id
     }
 
+    /// Only a fault does this: send what a cancelled close left as an order of its own.
+    fn close_again(&mut self, ended: &OrderReport) {
+        let (Some(id), Some(account)) = (&ended.id, &self.account) else {
+            return;
+        };
+        if !is_close(ended) || ended.status != OrderStatus::Cancelled {
+            return;
+        }
+        let order = OrderPlace {
+            account: account.clone(),
+            id: format!("{id}-2"),
+            symbol: ended.symbol.clone(),
+            side: ended.side,
+            kind: OrderKind::Market,
+            role: OrderRole::Close,
+            quantity: ended.quantity - ended.filled,
+            price: None,
+            stop_price: None,
+            stop_limit: None,
+        };
+        self.forward(&HostToPluginMsg::OrderPlace(order));
+    }
+
     /// What a flatten says that did not know the position.
     fn nothing_closed(&self, flatten: &Flatten) -> String {
         let cancelled = |name: &String| {
@@ -858,18 +1060,39 @@ impl Plugin {
     }
 
     fn answer(&mut self, flatten: &Flatten, sent: bool) {
-        let unknown = !sent && !self.shown.contains_key(&flatten.symbol);
-        let text = unknown.then(|| self.nothing_closed(flatten));
+        self.answer_for(flatten, sent, None);
+    }
+
+    fn answer_for(&mut self, flatten: &Flatten, sent: bool, reason: Option<RefusalReason>) {
+        let cancelled = |order: &OrderReport| {
+            let names = [&order.id, &order.venue_ref];
+            let mut names = names.into_iter().flatten();
+            reason.is_some()
+                && order.status == OrderStatus::Cancelled
+                && names.any(|name| flatten.targets.contains(name))
+                && !self.fault("stopped_flatten_hides_its_cancels")
+        };
         let left = |order: &&OrderReport| {
             order.symbol == flatten.symbol
-                && !order.status.is_final()
+                && (!order.status.is_final() || cancelled(order))
                 && !self.fault("flatten_result_hides_orders")
+        };
+        let same = self.is_on(&flatten.account) || self.fault("account_is_ignored");
+        let now = self.orders.iter().filter(|_| same);
+        let earlier = self.earlier.iter();
+        let earlier = earlier.filter(|(name, _)| !same && *name == flatten.account);
+        let orders = now.chain(earlier.map(|(_, order)| order));
+        let unknown = !sent && self.linked && self.shown(&flatten.symbol).is_none();
+        let text = match reason {
+            Some(_) => Some(OTHER_ACCOUNT.to_string()),
+            None => unknown.then(|| self.nothing_closed(flatten)),
         };
         let answer = PluginToHostMsg::FlattenResult {
             request: flatten.request,
             sent,
-            orders: self.orders.iter().filter(left).cloned().collect(),
-            text,
+            orders: orders.filter(left).cloned().collect(),
+            reason,
+            text: text.filter(|_| !self.fault("unknown_is_not_explained")),
         };
         self.tell(&answer);
         self.answered.insert(flatten.request, Some(answer));
@@ -889,12 +1112,14 @@ impl Plugin {
                     request,
                     sent: false,
                     orders: Vec::new(),
+                    reason: None,
                     text,
                 }
             } else {
                 PluginToHostMsg::RequestResult {
                     request,
                     ok: false,
+                    reason: None,
                     text,
                 }
             };
@@ -905,7 +1130,7 @@ impl Plugin {
             let Some(id) = line[id].as_str() else {
                 continue;
             };
-            let report = self.known(Some(id)).cloned().unwrap_or(OrderReport {
+            let report = self.seen(Some(id)).cloned().unwrap_or(OrderReport {
                 id: Some(id.to_string()),
                 own: true,
                 venue_ref: None,
@@ -920,6 +1145,7 @@ impl Plugin {
                 price: None,
                 stop_price: None,
                 triggered: None,
+                reason: None,
                 text: text.clone(),
             });
             self.remember(report.clone());
@@ -930,7 +1156,10 @@ impl Plugin {
     /// Forward a message that carries a `request`, or answer why not.
     fn request(&mut self, request: u64, message: &HostToPluginMsg, refusal: Option<String>) {
         let offline = (!self.linked).then(|| "There is no link to the broker.".to_string());
-        let text = refusal.or(offline);
+        let other_account = self.other_account(message.account());
+        let reason = other_account.then_some(RefusalReason::AccountMismatch);
+        let text = reason.map(|_| OTHER_ACCOUNT.to_string());
+        let text = text.or(refusal).or(offline);
         if text.is_none() {
             self.forward(message);
             return;
@@ -938,11 +1167,12 @@ impl Plugin {
         self.tell(&PluginToHostMsg::RequestResult {
             request,
             ok: false,
+            reason,
             text,
         });
     }
 
-    fn tell_snapshot(&mut self, request: u64, position: PositionReport, complete: bool) {
+    fn tell_snapshot(&mut self, request: u64, mut position: PositionReport, complete: bool) {
         let finals = |order: &OrderReport| {
             (order.own && !self.fault("snapshot_omits_final_orders"))
                 || (is_close(order) && !self.fault("snapshot_omits_flatten_orders"))
@@ -954,9 +1184,13 @@ impl Plugin {
             .filter(|order| !order.status.is_final() || finals(order))
             .cloned()
             .collect();
+        let symbol = position.symbol.clone();
+        if self.fault("snapshot_mixes_symbols") {
+            position.symbol.push('X');
+        }
         self.tell(&PluginToHostMsg::ExecSnapshot {
             request,
-            symbol: position.symbol.clone(),
+            symbol,
             orders,
             position,
             complete,
@@ -969,10 +1203,23 @@ impl Plugin {
                 let of_the_core = report.id.is_some() && !is_close(report);
                 report.own = of_the_core || self.fault("foreign_is_own");
                 self.remember(report.clone());
+                if self.fault("ended_close_is_sent_again") {
+                    self.close_again(report);
+                }
                 if is_close(report) && self.fault("flatten_order_is_unmarked") {
                     (report.id, report.role) = (None, None);
                 }
             }
+            PluginToHostMsg::ExecAccount {
+                login,
+                server,
+                trade_mode,
+                ..
+            } => self.on_account(AccountName {
+                login: *login,
+                server: server.clone(),
+                trade_mode: *trade_mode,
+            }),
             PluginToHostMsg::PositionReport(position) => self.correct(position),
             PluginToHostMsg::RequestResult { request, .. } if *request >= OWN_REQUESTS => {
                 for flatten in &mut self.running {
@@ -1011,6 +1258,10 @@ impl Plugin {
 
     fn on_broker_closed(&mut self) {
         self.linked = false;
+        // Fills may be missed from here on, so what the broker showed is no longer known.
+        if !self.fault("lost_link_keeps_the_position") {
+            self.shown.clear();
+        }
         let _ = self.broker.shutdown(Shutdown::Both);
         self.tell(&PluginToHostMsg::ExecLink {
             up: false,
@@ -1033,7 +1284,7 @@ impl Plugin {
             self.tell(&PluginToHostMsg::OrderReport(order));
         }
         for flatten in std::mem::take(&mut self.running) {
-            self.answer(&flatten, flatten.close.is_some());
+            self.answer(&flatten, flatten.close.is_some() && !flatten.covered);
         }
     }
 
@@ -1046,8 +1297,14 @@ impl Plugin {
                 .filter(|order| !order.status.is_final())
                 .filter_map(|order| order.id.clone())
                 .collect();
-            for id in ids {
-                self.forward(&HostToPluginMsg::OrderCancel { request: 0, id });
+            if let Some(account) = self.account.clone() {
+                for id in ids {
+                    self.forward(&HostToPluginMsg::OrderCancel {
+                        account: account.clone(),
+                        request: 0,
+                        id,
+                    });
+                }
             }
             // An exit with unread answers could drop what was just sent.
             thread::sleep(Duration::from_millis(200));

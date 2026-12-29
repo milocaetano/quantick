@@ -26,5 +26,5 @@ pub mod session;
 pub use driver::{Driver, ENTRY_SIZE, Market};
 pub use fake_broker::{Book, FakeBroker};
 pub use fake_core::FakeCore;
-pub use scenarios::{Broker, BrokerRequest, Hold, Run, Scenario};
+pub use scenarios::{AccountChange, Broker, BrokerRequest, Hold, Run, Scenario};
 pub use session::{Failure, Goodbye, Limits, PluginCommand, Session};

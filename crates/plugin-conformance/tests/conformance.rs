@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use quantick_plugin_conformance::scenarios::ALL;
 use quantick_plugin_conformance::{
-    Broker, BrokerRequest, Driver, Failure, FakeBroker, FakeCore, Hold, Limits, Market,
-    PluginCommand, Scenario, Session,
+    AccountChange, Broker, BrokerRequest, Driver, Failure, FakeBroker, FakeCore, Hold, Limits,
+    Market, PluginCommand, Scenario, Session,
 };
 use quantick_plugin_protocol::{
     Decimal, FLATTEN_ID_PREFIX, HostToPluginMsg, OrderSide, OrderStatus, PluginToHostMsg,
@@ -29,10 +29,11 @@ const PATIENT: Duration = Duration::from_secs(20);
 /// a machine too slow for it fails there instead of passing for the wrong reason.
 const SILENCE: Duration = Duration::from_secs(5);
 
-/// The limits of every run but one of each scenario: only the 6 s are shorter.
+/// The limits of every run but one of each scenario: only the 6 s and the 12 s are shorter.
 const SHORT: Limits = Limits {
     cancel: Duration::from_secs(2),
     flatten: Duration::from_secs(3),
+    close: Duration::from_secs(6),
 };
 
 fn command(dir: &ScratchDir, config: &Value, deadline: Duration) -> PluginCommand {
@@ -72,6 +73,7 @@ fn run_stalled(
     let mut broker = Stalling { broker, stalls };
     config["cancel_ms"] = json!(limits.cancel.as_millis() as u64);
     config["flatten_ms"] = json!(limits.flatten.as_millis() as u64);
+    config["close_ms"] = json!(limits.close.as_millis() as u64);
     let mut command = command(&dir, &config, deadline);
     command.limits = limits;
     let mut core = FakeCore::launch(&command, broker.market())?;
@@ -114,6 +116,10 @@ impl Broker for Stalling {
 
     fn link(&mut self, up: bool) {
         self.broker.link(up);
+    }
+
+    fn change_account(&mut self, what: AccountChange) {
+        self.broker.change_account(what);
     }
 }
 
@@ -206,6 +212,12 @@ healthy! {
     flatten_order_keeps_its_id,
     unanswered_close_is_unknown,
     lagging_position_is_said,
+    flatten_leaves_the_part_an_earlier_close_covers,
+    flatten_closes_what_an_old_close_left,
+    unknown_position_is_said,
+    lost_link_ends_a_position,
+    account_change_refuses_requests,
+    account_change_stops_a_flatten,
     amend_keeps_omitted_prices,
     linked_exits_match_the_declaration,
     lost_link_is_said,
@@ -217,7 +229,7 @@ healthy! {
 const BROKEN: &str = "
 flatten_waits_two_seconds_for_its_cancels | replaced_flatten_restarts_the_wait | began its wait again
 flatten_waits_two_seconds_for_its_cancels | flatten_is_never_replaced | after a later one replaced it
-flatten_waits_two_seconds_for_its_cancels | replaced_flatten_still_closes | flattens, not 1
+flatten_waits_two_seconds_for_its_cancels | replaced_flatten_still_closes | after a later one replaced it
 repeated_order_is_sent_once | repeat_is_sent | a repeated id reached the broker
 unanswered_order_is_never_rejected | repeat_is_rejected | was reported Rejected
 repeated_set_is_a_repeat_as_a_whole | part_repeat_is_new | was reported Rejected
@@ -237,6 +249,7 @@ restart_keeps_ids | leaves_by_cancelling | the snapshot must list 'b' as Partial
 restart_keeps_ids | restored_order_is_new | repeated after a restart reached the broker
 restart_keeps_ids | new_id_is_rejected | 'new-target' must be unknown
 snapshot_lists_final_orders | snapshot_omits_final_orders | the snapshot must list 'e1'
+snapshot_lists_final_orders | snapshot_mixes_symbols | has the position of
 snapshot_lists_final_orders | position_lag_is_hidden | is not inferred
 foreign_order_is_left_alone | foreign_is_own | has no id
 foreign_order_is_left_alone | flatten_cancels_foreign | the flatten reached a foreign order
@@ -252,14 +265,34 @@ flatten_closes_what_is_open_after_its_cancels | flatten_trusts_the_shown_positio
 flatten_counts_the_fills_of_a_stop | flatten_does_not_wait | closed before its cancels were answered
 flatten_names_a_stop_still_live | flatten_result_hides_orders | did not name the stop
 flatten_order_keeps_its_id | snapshot_omits_flatten_orders | the snapshot must list
+flatten_leaves_the_part_an_earlier_close_covers | flatten_counts_no_earlier_close | left a position of -1
+flatten_leaves_the_part_an_earlier_close_covers | listed_close_is_called_unknown | must be listed as Working
+flatten_leaves_the_part_an_earlier_close_covers | ended_close_is_sent_again | a close nobody asked for reached the broker
+lagging_position_is_said | lag_is_unknown | only lacks a reported fill has no net
 lagging_position_is_said | position_lag_is_hidden | is not inferred
 lagging_position_is_said | inferred_flat_is_sure | was answered sent: true
+unknown_position_is_said | unknown_is_flat | an unknown position has no net
+unknown_position_is_said | unknown_is_closed | was answered sent: true
+unknown_position_is_said | unknown_is_closed_unsaid | closed a position the plugin does not know
+unknown_position_is_said | unknown_is_not_explained | did not say why it closed nothing
+lost_link_ends_a_position | lost_link_keeps_the_position | the position is 3 or unknown, not Some(2)
+account_change_refuses_requests | account_is_ignored | must be unknown before the new account
+account_change_refuses_requests | only_the_login_is_compared | for an earlier account reached the broker
+account_change_refuses_requests | the_trade_mode_is_not_compared | for an earlier account reached the broker
+account_change_refuses_requests | account_change_keeps_queue | for an earlier account reached the broker
+account_change_refuses_requests | account_refusal_has_no_reason | must be rejected for its account
+account_change_refuses_requests | open_orders_stay_as_they_were | must be unknown before the new account
+account_change_stops_a_flatten | stopped_flatten_still_closes | what a stopped flatten still sent
+account_change_stops_a_flatten | account_is_ignored | did not stop for its account
+account_change_stops_a_flatten | trade_mode_is_ignored | did not stop for its account
+account_change_stops_a_flatten | stopped_flatten_hides_its_cancels | must name one order cancelled
 amend_keeps_omitted_prices | amend_drops_omitted_prices | the amend must leave
 amend_keeps_omitted_prices | empty_amend_is_sent | was answered ok: true
 linked_exits_match_the_declaration | pair_is_taken_undeclared | 'one-stop' must be rejected
 lost_link_is_said | offline_snapshot_is_complete | says complete: true
 lost_link_is_said | link_resends_unanswered | 'a' reached the broker more than once
 lost_link_is_said | offline_position_is_sure | is not inferred
+lost_link_is_said | lost_link_keeps_the_position | a net without a link
 lost_link_is_said | drop_is_a_rejection | unknown, not Some(Rejected)
 refused_line_is_answered | refused_line_ends_the_session | closed the connection
 ";
@@ -267,6 +300,7 @@ refused_line_is_answered | refused_line_ends_the_session | closed the connection
 /// The same, for a plugin that leaves the scenario waiting for this.
 const SILENT: &str = "
 flatten_waits_two_seconds_for_its_cancels | flatten_waits_for_every_cancel | the broker to receive a flatten
+flatten_closes_what_an_old_close_left | old_close_is_left_out_for_good | the broker to receive a flatten
 flatten_names_a_stop_still_live | flatten_waits_for_every_cancel | a flatten_result
 second_set_waits_for_a_live_one | unknown_set_blocks | to receive Place(Some(four-stop))
 cancel_passes_waiting_entries | waits_for_answers | the broker to receive Cancel
@@ -338,8 +372,13 @@ fn a_flatten_without_a_known_position_closes_nothing_and_says_so() {
         let market = broker.market();
         let command = command(&dir, &json!({"broker": broker.port()}), PATIENT);
         let mut core = FakeCore::launch(&command, market.clone()).expect("a session");
+        wait_for(&mut core, |message| {
+            matches!(message, PluginToHostMsg::ExecAccount { .. }).then_some(())
+        });
+        core.pump(0).expect("the core reads its account");
         if with_stop {
             let stop = HostToPluginMsg::ProtectPlace(ProtectPlace {
+                account: core.account().clone(),
                 stop_id: Some("stop".to_string()),
                 target_id: None,
                 symbol: market.symbol.clone(),

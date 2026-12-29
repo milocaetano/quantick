@@ -5,18 +5,21 @@
 //! keeping the rules is the plugin's work.
 
 use quantick_plugin_protocol::{
-    Decimal, EntryGate, HostToPluginMsg, MarginMode, OrderKind, OrderPlace, OrderReport, OrderRole,
-    OrderSide, OrderStatus, PluginToHostMsg, PositionReport, ProtectPlace, TradeMode,
+    AccountName, Decimal, EntryGate, HostToPluginMsg, MarginMode, OrderKind, OrderPlace,
+    OrderReport, OrderRole, OrderSide, OrderStatus, PluginToHostMsg, PositionReport, ProtectPlace,
+    TradeMode,
 };
 
 use crate::driver::Market;
-use crate::scenarios::{BrokerRequest, Hold};
+use crate::scenarios::{AccountChange, BrokerRequest, Hold};
 
 /// An order rests until [`Book::fill`]; the closing order of a flatten fills at once
 /// unless [`Hold::Closes`] is on.
 #[derive(Debug, Default)]
 pub struct Book {
     blocked: bool,
+    /// What of the account changed since the start.
+    changed: Vec<AccountChange>,
     holds: Vec<Hold>,
     orders: Vec<OrderReport>,
     /// Pairs of ids of which the fill of one cancels the other.
@@ -50,22 +53,56 @@ impl Book {
         &self.requests
     }
 
+    /// Go on with another account, on which there is nothing yet. Each part of its
+    /// name has two values, so a second change of one goes back.
+    pub fn change_account(&mut self, what: AccountChange) {
+        if self.changed.contains(&what) {
+            self.changed.retain(|changed| *changed != what);
+        } else {
+            self.changed.push(what);
+        }
+        self.orders.clear();
+        self.links.clear();
+        self.cancels.clear();
+        self.frozen.clear();
+        self.say_account();
+    }
+
     /// Say what a new connection gets: the account, every order but the ones not
     /// answered yet, and `exec_status` last.
     pub fn greet(&mut self) {
-        self.out = vec![PluginToHostMsg::ExecAccount {
-            login: 100_200,
-            server: "example-server".to_string(),
-            company: "Example Broker".to_string(),
-            trade_mode: TradeMode::Demo,
-            margin_mode: MarginMode::Netting,
-            balance: Some(Decimal::from(10_000)),
-            currency: "BRL".to_string(),
-        }];
+        self.out.clear();
+        self.say_account();
         let answered = |order: &&OrderReport| order.status != OrderStatus::Queued;
         let known = self.orders.iter().filter(answered).cloned();
         self.out.extend(known.map(PluginToHostMsg::OrderReport));
         self.say_entry_gate();
+    }
+
+    fn say_account(&mut self) {
+        let changed = |what| self.changed.contains(&what);
+        let (login, server, trade_mode) = (
+            100_200 + u64::from(changed(AccountChange::Login)),
+            if changed(AccountChange::Server) {
+                "other-server"
+            } else {
+                "example-server"
+            },
+            if changed(AccountChange::TradeMode) {
+                TradeMode::Contest
+            } else {
+                TradeMode::Demo
+            },
+        );
+        self.out.push(PluginToHostMsg::ExecAccount {
+            login,
+            server: server.to_string(),
+            company: "Example Broker".to_string(),
+            trade_mode,
+            margin_mode: MarginMode::Netting,
+            balance: Some(Decimal::from(10_000)),
+            currency: "BRL".to_string(),
+        });
     }
 
     fn say_entry_gate(&mut self) {
@@ -109,12 +146,12 @@ impl Book {
                     self.cancel(request, &id);
                 }
             }
-            Hold::Position => {
+            Hold::Position | Hold::NoPosition => {
                 let now = self.positions();
                 self.out
                     .extend(now.into_iter().map(PluginToHostMsg::PositionReport));
             }
-            Hold::Closes => {}
+            Hold::CancelsAfterFirst | Hold::Closes => {}
         }
     }
 
@@ -136,6 +173,7 @@ impl Book {
                 price,
                 stop_price,
                 stop_limit,
+                ..
             } => {
                 self.requests.push(BrokerRequest::Amend(Some(id.clone())));
                 let live = self.live(&id);
@@ -147,7 +185,7 @@ impl Book {
                 }
                 self.send_result(request, live.is_some());
             }
-            HostToPluginMsg::OrderCancel { request, id } => {
+            HostToPluginMsg::OrderCancel { request, id, .. } => {
                 let named = self.live(&id).map(|index| self.orders[index].id.clone());
                 let named = named.unwrap_or_else(|| Some(id.clone()));
                 self.requests.push(BrokerRequest::Cancel(named));
@@ -155,6 +193,10 @@ impl Book {
                     self.cancels.push((request, id));
                 } else {
                     self.cancel(request, &id);
+                    if self.holds.contains(&Hold::CancelsAfterFirst) {
+                        self.hold(Hold::CancelsAfterFirst, false);
+                        self.hold(Hold::Cancels, true);
+                    }
                 }
             }
             HostToPluginMsg::ExecSnapshotRequest { request, symbol } => {
@@ -203,6 +245,11 @@ impl Book {
     pub fn place_foreign(&mut self) {
         let market = Self::market();
         let mut order = queued(&OrderPlace {
+            account: AccountName {
+                login: 0,
+                server: String::new(),
+                trade_mode: TradeMode::Unknown,
+            },
             id: String::new(),
             symbol: market.symbol,
             side: OrderSide::Buy,
@@ -291,6 +338,7 @@ impl Book {
         self.out.push(PluginToHostMsg::RequestResult {
             request,
             ok,
+            reason: None,
             text: (!ok).then(|| "The order is not working.".to_string()),
         });
     }
@@ -312,8 +360,17 @@ impl Book {
             .collect()
     }
 
-    /// The position the broker shows, which lags under [`Hold::Position`].
+    /// The position the broker shows, which lags under [`Hold::Position`]
+    /// and has no `net` under [`Hold::NoPosition`].
     fn shown(&self, symbol: &str) -> PositionReport {
+        if self.holds.contains(&Hold::NoPosition) {
+            return PositionReport {
+                symbol: symbol.to_string(),
+                net: None,
+                avg_price: None,
+                inferred: true,
+            };
+        }
         let positions = if self.holds.contains(&Hold::Position) {
             self.frozen.clone()
         } else {
@@ -366,6 +423,7 @@ pub fn queued(order: &OrderPlace) -> OrderReport {
         price: order.price.or(order.stop_limit),
         stop_price: order.stop_price,
         triggered: None,
+        reason: None,
         text: None,
     }
 }
@@ -375,6 +433,7 @@ pub fn queued(order: &OrderPlace) -> OrderReport {
 pub fn queued_set(set: &ProtectPlace) -> Vec<OrderReport> {
     let order = |id: &String, kind, role, price, stop_price, stop_limit| {
         let mut report = queued(&OrderPlace {
+            account: set.account.clone(),
             id: id.clone(),
             symbol: set.symbol.clone(),
             side: set.side,

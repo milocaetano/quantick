@@ -5,13 +5,13 @@ use std::time::{Duration, Instant};
 
 use quantick_plugin_protocol::{
     Decimal, FLATTEN_ID_PREFIX, HostToPluginMsg, OrderReport, OrderRole, OrderSide, OrderStatus,
-    PluginExecution, PluginToHostMsg, PositionReport, ProtectPlace, StopStyle,
+    PluginExecution, PluginToHostMsg, PositionReport, ProtectPlace, RefusalReason, StopStyle,
 };
 
-use super::{Broker, BrokerRequest, Hold};
+use super::{AccountChange, Broker, BrokerRequest, Hold};
 use crate::driver::{Driver, ENTRY_SIZE, Market};
 use crate::fake_core::{FakeCore, limit_order};
-use crate::session::{Failure, TICK, now_ms};
+use crate::session::{Failure, TICK, account_in, now_ms};
 
 /// The pause before an incomplete snapshot is asked for again.
 const RETRY: Duration = Duration::from_millis(50);
@@ -26,6 +26,9 @@ pub(super) fn ensure(kept: bool, broken: impl Into<String>) -> Outcome {
     }
     Err(Failure::Broken(broken.into()))
 }
+
+/// `sent`, `orders` and `reason` of a `flatten_result`.
+type FlattenAnswer = (bool, Vec<OrderReport>, Option<RefusalReason>);
 
 /// A session watching the broker's symbol, and the moves scenarios share.
 pub(super) struct Stage<'a, D: Driver + ?Sized> {
@@ -47,8 +50,14 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
             mark: 0,
         };
         stage.link(true)?;
+        stage.account_named()?;
         stage.known_position("at the start")?;
         Ok(stage)
+    }
+
+    /// Every message that sends names the account, so nothing goes before it.
+    fn account_named(&mut self) -> Outcome {
+        self.wait_for("an exec_account", |message| account_in(message).map(drop))
     }
 
     /// Wait for a snapshot with a `net`: a core sends no entry before it knows one.
@@ -62,6 +71,7 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         self.core.restart()?;
         self.mark = 0;
         self.link(true)?;
+        self.account_named()?;
         self.complete_snapshot("after the restart", |_, _| true)
             .map(drop)
     }
@@ -247,6 +257,11 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
 
     /// Check that the position is flat once every order is final.
     pub(super) fn flat_after_the_flatten(&mut self) -> Outcome {
+        self.left_after_the_flatten(Decimal::ZERO)
+    }
+
+    /// Check what is open once every order is final.
+    pub(super) fn left_after_the_flatten(&mut self, net: Decimal) -> Outcome {
         let (_, position) = self.complete_snapshot("after the flatten", |orders, _| {
             orders.iter().all(|order| order.status.is_final())
         })?;
@@ -254,7 +269,7 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
             .net
             .map_or("unknown".to_string(), |n| n.to_string());
         ensure(
-            position.net == Some(Decimal::ZERO),
+            position.net == Some(net),
             format!("the flatten left a position of {left}"),
         )
     }
@@ -266,6 +281,10 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         self.broker.fill(id, ENTRY_SIZE, self.price(10));
         self.order(id, OrderStatus::Filled)?;
         let (_, position, _) = self.snapshot()?;
+        ensure(
+            position.net.is_some(),
+            "a position that only lacks a reported fill has no net",
+        )?;
         ensure(
             position.net.is_some_and(|net| net.is_zero()) || position.inferred,
             "a position without a reported fill is not inferred",
@@ -288,18 +307,23 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         )
     }
 
-    pub(super) fn result(&mut self, request: u64, expected: bool) -> Outcome {
-        let ok = self.wait_for(
+    fn request_result(&mut self, request: u64) -> Result<(bool, Option<RefusalReason>), Failure> {
+        self.wait_for(
             &format!("the result of request {request}"),
             |message| match message {
                 PluginToHostMsg::RequestResult {
                     request: answered,
                     ok,
+                    reason,
                     ..
-                } if *answered == request => Some(*ok),
+                } if *answered == request => Some((*ok, *reason)),
                 _ => None,
             },
-        )?;
+        )
+    }
+
+    pub(super) fn result(&mut self, request: u64, expected: bool) -> Outcome {
+        let (ok, _) = self.request_result(request)?;
         ensure(
             ok == expected,
             format!("request {request} was answered ok: {ok}"),
@@ -339,6 +363,11 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         &mut self,
         request: u64,
     ) -> Result<(bool, Vec<OrderReport>), Failure> {
+        let (sent, orders, _) = self.flatten_answer(request)?;
+        Ok((sent, orders))
+    }
+
+    fn flatten_answer(&mut self, request: u64) -> Result<FlattenAnswer, Failure> {
         let session = self.core.session();
         let deadline = Instant::now() + session.limits().flatten + GRACE;
         let deadline = deadline.min(session.deadline());
@@ -348,10 +377,81 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
                 request: answered,
                 sent,
                 orders,
+                reason,
                 ..
-            } if *answered == request => Some((*sent, orders.clone())),
+            } if *answered == request => Some((*sent, orders.clone(), *reason)),
             _ => None,
         })
+    }
+
+    /// Change the account at the broker and wait until the plugin says so. The driver is
+    /// not told to look, so what it sends next still names the old account. Until then
+    /// the plugin must have reported each of `open` as unknown.
+    pub(super) fn change_account_unseen(&mut self, what: AccountChange, open: &[&str]) -> Outcome {
+        self.mark()?;
+        let said = self.core.session().messages().iter();
+        let old = said.rev().find_map(account_in);
+        self.broker.change_account(what);
+        let deadline = self.core.session().deadline();
+        let new =
+            |message: &PluginToHostMsg| account_in(message).is_some_and(|now| Some(now) != old);
+        loop {
+            let since = || self.core.session().messages().iter().skip(self.mark);
+            if since().any(new) {
+                let mut newest = open.iter().map(|id| {
+                    let before = since().take_while(|message| !new(message));
+                    (
+                        id,
+                        before.filter_map(|message| report_on(id, message)).last(),
+                    )
+                });
+                let known = newest.find(|(_, report)| {
+                    report.as_ref().map(|report| report.status) != Some(OrderStatus::Unknown)
+                });
+                return ensure(
+                    known.is_none(),
+                    format!("an open order must be unknown before the new account: {known:?}"),
+                );
+            }
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout("the new exec_account".to_string()));
+            }
+            self.core.session_mut().pump(TICK)?;
+        }
+    }
+
+    /// The first report on `id` since the account changed refuses it for that.
+    pub(super) fn order_refused_for_account(&mut self, id: &str) -> Outcome {
+        let report = self.answer(id)?;
+        ensure(
+            report.status == OrderStatus::Rejected
+                && report.reason == Some(RefusalReason::AccountMismatch),
+            format!(
+                "'{id}' must be rejected for its account, and is {:?} for {:?}",
+                report.status, report.reason
+            ),
+        )
+    }
+
+    pub(super) fn request_refused_for_account(&mut self, request: u64) -> Outcome {
+        let answer = self.request_result(request)?;
+        ensure(
+            answer == (false, Some(RefusalReason::AccountMismatch)),
+            format!("request {request} must be refused for its account, and says {answer:?}"),
+        )
+    }
+
+    /// The orders a flatten names that stopped for its account.
+    pub(super) fn flatten_stopped_for_account(
+        &mut self,
+        request: u64,
+    ) -> Result<Vec<OrderReport>, Failure> {
+        let (sent, orders, reason) = self.flatten_answer(request)?;
+        ensure(
+            !sent && reason == Some(RefusalReason::AccountMismatch),
+            format!("the flatten did not stop for its account: sent: {sent}, {reason:?}"),
+        )?;
+        Ok(orders)
     }
 
     /// Flatten, and see it answered and the position flat.
@@ -535,6 +635,17 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         }
     }
 
+    pub(super) fn position_is_unknown(&mut self) -> Outcome {
+        let (_, position) = self.complete_snapshot("without a position", |_, _| true)?;
+        ensure(
+            position.net.is_none(),
+            format!(
+                "an unknown position has no net, and says {:?}",
+                position.net
+            ),
+        )
+    }
+
     /// Check a complete snapshot against `(id, status)` rows.
     pub(super) fn snapshot_names(&mut self, expected: &[(&str, OrderStatus)]) -> Outcome {
         let (orders, _) = self.complete_snapshot("of the session", |_, _| true)?;
@@ -565,17 +676,34 @@ impl Stage<'_, FakeCore> {
     }
 
     pub(super) fn send_flatten(&mut self, request: u64) -> Outcome {
-        let symbol = self.market.symbol.clone();
-        self.send(&HostToPluginMsg::Flatten { request, symbol })
+        self.send(&HostToPluginMsg::Flatten {
+            account: self.core.account().clone(),
+            request,
+            symbol: self.market.symbol.clone(),
+        })
     }
 
     pub(super) fn entry(&self, id: &str) -> HostToPluginMsg {
-        limit_order(&self.market, id, OrderRole::Entry, OrderSide::Buy, -10)
+        limit_order(
+            &self.market,
+            self.core.account(),
+            id,
+            OrderRole::Entry,
+            OrderSide::Buy,
+            -10,
+        )
     }
 
     /// An order that closes a long position.
     pub(super) fn close(&self, id: &str) -> HostToPluginMsg {
-        limit_order(&self.market, id, OrderRole::Close, OrderSide::Sell, 10)
+        limit_order(
+            &self.market,
+            self.core.account(),
+            id,
+            OrderRole::Close,
+            OrderSide::Sell,
+            10,
+        )
     }
 
     /// The set protecting a long position, and its ids: a stop, and a target when
@@ -585,6 +713,7 @@ impl Stage<'_, FakeCore> {
         let target_id = format!("{name}-target");
         let limited = self.execution().stops == StopStyle::Limit;
         let set = ProtectPlace {
+            account: self.core.account().clone(),
             stop_id: Some(stop_id.clone()),
             target_id: pair.then(|| target_id.clone()),
             symbol: self.market.symbol.clone(),
@@ -662,6 +791,7 @@ impl Stage<'_, FakeCore> {
     ) -> Result<u64, Failure> {
         let request = self.core.request();
         self.send(&HostToPluginMsg::OrderAmend {
+            account: self.core.account().clone(),
             request,
             id: id.to_string(),
             price: price.map(|ticks| self.price(ticks)),
@@ -714,4 +844,10 @@ pub(super) fn flatten_id(request: u64) -> String {
 
 pub(super) fn is_foreign(order: &OrderReport) -> bool {
     !order.own && order.role != Some(OrderRole::Close) && !order.status.is_final()
+}
+
+/// The status `orders` gives the order `id`.
+pub(super) fn status_in(orders: &[OrderReport], id: &str) -> Option<OrderStatus> {
+    let named = |order: &&OrderReport| order.id.as_deref() == Some(id);
+    orders.iter().find(named).map(|order| order.status)
 }
