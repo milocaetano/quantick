@@ -140,7 +140,7 @@ fn assert_last_price_centred(pane: &crate::pane::ChartPane) {
         .partial()
         .or(pane.series.state.bars().last());
     let last = newest.unwrap().close.to_f64().unwrap();
-    let (low, high) = pane.price_view.manual_range().expect("a held frame");
+    let (low, high) = pane.pv().manual_range().expect("a held frame");
     assert!(
         (f64::midpoint(low, high) - last).abs() < 1e-9,
         "{last} mid-axis in {low}..{high}"

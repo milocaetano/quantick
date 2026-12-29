@@ -545,7 +545,7 @@ pub(super) fn pane_chart(app: &QuantickApp, side: PaneSide) -> egui::Rect {
 pub(super) fn pane_scale(app: &QuantickApp, side: PaneSide) -> PriceScale {
     let (pane, chart) = (app.active_tab().pane(side), pane_chart(app, side));
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
-    let (lo, hi) = pane.price_view.resolve(auto);
+    let (lo, hi) = pane.pv().resolve(auto);
     PriceScale::from_range(lo, hi, chart.top(), chart.bottom())
 }
 

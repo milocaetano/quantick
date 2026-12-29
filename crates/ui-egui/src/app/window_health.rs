@@ -78,7 +78,7 @@ pub(super) fn status_model(
         // A broker account shown without its link says so where the P&L sits.
         sim_pnl: (runtime.broker.status_cell()).or_else(|| tab.paper.status_cell()),
         kill: runtime.kill_notice(),
-        price_auto: pane.price_view.is_auto(),
+        price_auto: pane.price_view_of(pane.axis_side()).is_auto(),
         fps: health.frames.fps(),
         frame_avg_ms: health.frames.avg_ms(),
         frame_cpu_ms: health.cpu_frames.avg_ms(),

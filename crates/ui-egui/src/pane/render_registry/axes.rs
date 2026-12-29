@@ -265,6 +265,9 @@ impl AxisMarksPass<'_> {
     }
     /// The trader's levels on the axis, each in its drawing's own colour.
     fn draw_drawing_axis_tags(&self) {
+        if self.levels.is_empty() {
+            return;
+        }
         let ctx = self.painter.ctx();
         let (palette, surface) = (theme::axes(ctx), theme::get(ctx));
         let levels = self.levels.iter().map(|level| AxisLevel {
@@ -275,6 +278,6 @@ impl AxisMarksPass<'_> {
         let axis = price_axis(self.chart_rect, self.axis_x, self.scale);
         let measure = FontMeasure(ctx, &palette);
         let prims = scene::level_tags(&axis, levels, &surface.resolved, &measure);
-        blit(self.painter, &palette, &prims);
+        scene_painter::paint_inside(self.painter, &prims, &palette);
     }
 }

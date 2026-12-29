@@ -15,7 +15,6 @@ use quantick_ui_model::pane::LIVE_LADDER_REFRESH_S;
 
 use crate::orderflow_view::LiveLane;
 use crate::plot_area::PlotAreas;
-use crate::price_view::PriceView;
 use crate::style::CandleStyle;
 
 use super::PaneChrome;
@@ -111,14 +110,22 @@ pub(super) struct FrameLayout {
 
 /// Both bar series the frame reads: the venue prefix, the engine's closed
 /// bars and the forming one.
+#[derive(Clone, Copy)]
 pub(super) struct Series<'a> {
     pub(super) prefix: &'a [Bar],
     pub(super) closed: &'a [Bar],
     pub(super) partial: Option<&'a Bar>,
 }
 
-/// [`FrameLayout::resolve`]'s frame, auto-fit range, flip span and newest bar.
-type Resolved<'a> = (DrawFrame<'a>, (f64, f64), f64, Option<&'a Bar>);
+impl<'a> Series<'a> {
+    pub(super) fn of(series: &'a quantick_session::series::PaneSeries) -> Self {
+        Self {
+            prefix: series.history_prefix.as_slice(),
+            closed: series.state.bars(),
+            partial: series.state.partial(),
+        }
+    }
+}
 
 impl FrameLayout {
     /// The width the live lane takes off the chart's right edge, `0` without
@@ -134,79 +141,60 @@ impl FrameLayout {
         }
     }
 
-    /// The visible slices and the price scale, as the [`DrawFrame`] every
-    /// painter reads, plus the auto-fitted range the next frame's input
-    /// handler converts pixels with, the span its gutter drag flips
-    /// against and the newest bar, the last price. `None` when nothing yields a scale. The native tape fits its
-    /// prints with the `fit_slots` candles; ordinary charts fit their own bars.
-    pub(super) fn resolve<'a>(
-        &'a self,
-        painter: &'a egui::Painter,
-        series: Series<'a>,
+    /// Auto-fit the pane's price range and flip span. `None` when nothing yields a scale.
+    pub(super) fn fit_price(
+        &self,
+        series: Series<'_>,
         tape_range: Option<(f64, f64)>,
         last_auto_range: Option<(f64, f64)>,
-        price_view: &PriceView,
-        canvas_background: egui::Color32,
-    ) -> Option<Resolved<'a>> {
-        let Series {
-            prefix,
-            closed,
-            partial,
-        } = series;
-        let Self {
-            chart_rect,
-            history_rect,
-            total,
-            closed_total,
-            start,
-            end,
-            cw,
-            ..
-        } = *self;
-        use quantick_chart::price_axis_fit::window_slices;
-        let closed_start = start.min(closed_total);
-        let shown = window_slices((prefix, closed, partial), (start, end));
-        let (visible_prefix, visible_state, partial_visible) = shown;
+    ) -> Option<((f64, f64), f64)> {
+        let bars = (series.prefix, series.closed, series.partial);
         let (fit_prefix, fit_state, fit_partial) =
-            window_slices((prefix, closed, partial), self.fit_slots);
-        // Auto-fit the pane's own source, then apply explicit price pan/zoom. A
-        // window with no bars in it still gets a scale (the last one, then the
-        // newest bar), because a chart that draws nothing at all is
-        // indistinguishable from a hung app — which is exactly how the blank
-        // frame after a rebuild read.
-        let newest = partial.or_else(|| closed.last());
-        let (auto_range, flip_span) = quantick_chart::price_axis_fit::PriceAxisFit {
+            quantick_chart::price_axis_fit::window_slices(bars, self.fit_slots);
+        let newest = series.partial.or_else(|| series.closed.last());
+        quantick_chart::price_axis_fit::PriceAxisFit {
             native_tape: self.native_tape,
             tape_range,
             previous_auto: last_auto_range,
-            bounds: (chart_rect.top(), chart_rect.bottom()),
+            bounds: (self.chart_rect.top(), self.chart_rect.bottom()),
             tape_padding_px: self.tape_padding_px,
         }
-        .resolve(fit_prefix.iter().chain(fit_state), fit_partial, newest)?;
-        let scale = price_view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
-        let frame = DrawFrame {
+        .resolve(fit_prefix.iter().chain(fit_state), fit_partial, newest)
+    }
+
+    /// The [`DrawFrame`] over `series` using `scale`.
+    pub(super) fn draw_frame<'a>(
+        &'a self,
+        painter: &'a egui::Painter,
+        series: Series<'a>,
+        scale: crate::chart::PriceScale,
+        canvas_background: egui::Color32,
+    ) -> DrawFrame<'a> {
+        let bars = (series.prefix, series.closed, series.partial);
+        let (visible_prefix, visible_state, partial_visible) =
+            quantick_chart::price_axis_fit::window_slices(bars, (self.start, self.end));
+        DrawFrame {
             painter,
             areas: &self.areas,
-            chart_rect,
-            history_rect,
-            right: history_rect.right(),
-            total,
-            start,
-            end,
-            closed_start,
-            closed_total,
+            chart_rect: self.chart_rect,
+            history_rect: self.history_rect,
+            right: self.history_rect.right(),
+            total: self.total,
+            start: self.start,
+            end: self.end,
+            closed_start: self.start.min(self.closed_total),
+            closed_total: self.closed_total,
             scale,
-            prefix,
-            closed,
-            partial,
+            prefix: series.prefix,
+            closed: series.closed,
+            partial: series.partial,
             partial_visible,
             visible_prefix,
             visible_state,
             canvas_background,
             view: self.view,
-            cw,
-        };
-        Some((frame, auto_range, flip_span, newest))
+            cw: self.cw,
+        }
     }
 }
 

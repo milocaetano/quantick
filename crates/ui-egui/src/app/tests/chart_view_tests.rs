@@ -593,7 +593,7 @@ fn arrow_nudges_follow_the_screen_when_the_chart_is_inverted() {
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
     let start = app.active_tab().flow_pane.drawings.items()[0].points[0];
 
-    app.active_tab_mut().flow_pane.price_view.set_inverted(true);
+    app.active_tab_mut().flow_pane.pv_mut().set_inverted(true);
     // One frame so the bands are re-carved with the new orientation —
     // the nudge reads the band the last frame published.
     run_frame(&mut app, &ctx);

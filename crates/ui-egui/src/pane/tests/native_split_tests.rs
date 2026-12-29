@@ -69,25 +69,15 @@ fn a_native_split_pane_fits_the_shared_axis_to_visible_candles_and_tape() {
     let mut offline_layout = layout(true);
     offline_layout.live_lane = None;
     assert_eq!(offline_layout.lane_width_px(), LANE_PX);
-    let ctx = egui::Context::default();
-    let painter = egui::Painter::new(ctx, egui::LayerId::background(), rect);
     let fitted = |native_tape: bool, price_view: &PriceView, tape_range| {
-        layout(native_tape)
-            .resolve(
-                &painter,
-                Series {
-                    prefix: &[],
-                    closed: &bars,
-                    partial: None,
-                },
-                tape_range,
-                None,
-                price_view,
-                egui::Color32::BLACK,
-            )
-            .expect("a scale")
-            .0
-            .scale
+        let l = layout(native_tape);
+        let series = Series {
+            prefix: &[],
+            closed: &bars,
+            partial: None,
+        };
+        let (auto, _) = l.fit_price(series, tape_range, None).expect("a scale");
+        price_view.scale(auto, l.chart_rect.top(), l.chart_rect.bottom())
     };
     let tape_range = Some((995.0, 1_015.0));
     let (lo, hi) = fitted(true, &PriceView::new(), tape_range).range();
@@ -139,20 +129,16 @@ fn a_native_split_pane_fits_the_shared_axis_to_visible_candles_and_tape() {
         layout.start = start;
         layout.end = end;
         layout.fit_slots = (start, end);
-        let (frame, ..) = layout
-            .resolve(
-                &painter,
-                Series {
-                    prefix: &prefix,
-                    closed: &closed,
-                    partial: Some(&partial),
-                },
-                tape_range,
-                Some((-10_000.0, 20_000.0)),
-                &PriceView::new(),
-                egui::Color32::BLACK,
-            )
+        let series = Series {
+            prefix: &prefix,
+            closed: &closed,
+            partial: Some(&partial),
+        };
+        let (auto, _) = layout
+            .fit_price(series, tape_range, Some((-10_000.0, 20_000.0)))
             .expect("visible candles and tape have a scale");
-        assert_eq!(frame.scale.range(), expected, "slots {start}..{end}");
+        let scale =
+            PriceView::new().scale(auto, layout.chart_rect.top(), layout.chart_rect.bottom());
+        assert_eq!(scale.range(), expected, "slots {start}..{end}");
     }
 }

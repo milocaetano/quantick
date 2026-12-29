@@ -50,7 +50,7 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
     );
     let slot = total - 20;
     let bar = pane.closed_bar(slot).expect("a closed bar");
-    let scale = pane.price_view.scale(
+    let scale = pane.pv().scale(
         pane.frame.auto_range.expect("a price range"),
         pane.frame.chart_top,
         pane.frame.chart_top + pane.frame.chart_height,

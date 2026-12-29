@@ -12,7 +12,7 @@ fn the_price_range_launch_hook_reaches_the_active_flow_axis() {
     };
     let (app, _events, _commands, _book) = test_app_with_launch(launch);
     assert_eq!(
-        app.active_tab().flow_pane.price_view.manual_range(),
+        app.active_tab().flow_pane.pv().manual_range(),
         Some((90.0, 110.0))
     );
 }
@@ -131,16 +131,16 @@ fn the_tape_price_gutter_accepts_drag_and_wheel_without_changing_its_time_window
     h.step();
     let pane = &h.state().active_tab().flow_pane;
     assert!(
-        !pane.price_view.is_auto(),
+        !pane.pv().is_auto(),
         "the tape's own gutter takes manual control"
     );
-    let dragged = pane.price_view.resolve(auto);
+    let dragged = pane.pv().resolve(auto);
     assert!(dragged.1 - dragged.0 > auto.1 - auto.0);
     let wheel = crate::event_test_support::wheel_at(gutter.center(), 80.0);
     step_events(&mut h, wheel);
     h.step();
     let pane = &h.state().active_tab().flow_pane;
-    let wheeled = pane.price_view.resolve(auto);
+    let wheeled = pane.pv().resolve(auto);
     assert!(wheeled.1 - wheeled.0 < dragged.1 - dragged.0);
     assert_eq!(
         pane.orderflow
@@ -159,9 +159,8 @@ fn entering_tape_through_layers_or_a_source_preset_discards_candle_manual_framin
         let (mut app, _commands) = app_with_history(40);
         run_frame(&mut app, &ctx);
         let pane = &mut app.active_tab_mut().flow_pane;
-        pane.core
-            .price_view
-            .pan(10_000.0, pane.frame.auto_range.unwrap());
+        let auto = pane.frame.auto_range.unwrap();
+        pane.pv_mut().pan(10_000.0, auto);
         if source_preset {
             assert!(
                 pane.orderflow
@@ -175,10 +174,10 @@ fn entering_tape_through_layers_or_a_source_preset_discards_candle_manual_framin
         run_frame(&mut app, &ctx);
         let pane = &app.active_tab().flow_pane;
         assert!(
-            pane.price_view.is_auto(),
+            pane.pv().is_auto(),
             "every mode-entry door starts at the tape's own fit"
         );
-        let range = pane.price_view.resolve(pane.frame.auto_range.unwrap());
+        let range = pane.pv().resolve(pane.frame.auto_range.unwrap());
         assert!(
             range.1 < 200.0,
             "the former candle manual range cannot stretch the tape"
@@ -298,7 +297,7 @@ fn the_live_centre_call_refuses_a_tape_only_pane() {
     let pane = &mut app.active_tab_mut().flow_pane;
     let pane_id = pane.id.to_string();
     pane.model.viewport.pan_pixels(640.0, 200);
-    let before = pane.price_view.manual_range();
+    let before = pane.pv().manual_range();
     let tab_id = app.runtime.tabs.active_id().to_string();
     for to in ["live_centre", "live_centre_zoom_in"] {
         let input = json!({"tab_id": tab_id, "pane_id": pane_id, "axis": "candles", "to": to});
@@ -314,11 +313,7 @@ fn the_live_centre_call_refuses_a_tape_only_pane() {
         run_frame(&mut app, &ctx);
         let pane = &app.active_tab().flow_pane;
         assert!(!pane.model.viewport.follows_live(), "{to}: nothing moved");
-        assert_eq!(
-            pane.price_view.manual_range(),
-            before,
-            "{to}: nor the price"
-        );
+        assert_eq!(pane.pv().manual_range(), before, "{to}: nor the price");
     }
 }
 

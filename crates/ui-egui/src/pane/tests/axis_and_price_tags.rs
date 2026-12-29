@@ -24,7 +24,7 @@ fn a_band_scale_is_the_range_its_curve_was_drawn_with() {
     let areas = test_areas(&pane, TEST_PLOT);
     let bands = crate::bands::BandGeometry {
         auto_range: pane.frame.auto_range,
-        price_view: &pane.price_view,
+        price_view: pane.pv(),
         candles_right: pane.frame.candles_right,
         indicators: &pane.indicators,
         price_label: &pane.price_band_label,
@@ -348,7 +348,7 @@ fn the_price_band_scale_turns_over_with_the_chart() {
     let areas = test_areas(&pane, TEST_PLOT);
     let upright = crate::bands::BandGeometry {
         auto_range: pane.frame.auto_range,
-        price_view: &pane.price_view,
+        price_view: pane.pv(),
         candles_right: pane.frame.candles_right,
         indicators: &pane.indicators,
         price_label: &pane.price_band_label,
@@ -358,10 +358,10 @@ fn the_price_band_scale_turns_over_with_the_chart() {
         .expect("a range is set");
     assert!(!upright.is_inverted());
 
-    pane.price_view.set_inverted(true);
+    pane.pv_mut().set_inverted(true);
     let scale = crate::bands::BandGeometry {
         auto_range: pane.frame.auto_range,
-        price_view: &pane.price_view,
+        price_view: pane.pv(),
         candles_right: pane.frame.candles_right,
         indicators: &pane.indicators,
         price_label: &pane.price_band_label,

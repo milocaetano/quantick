@@ -15,7 +15,7 @@ use super::*;
 fn the_chrome_speaks_for_the_active_tab_and_the_focused_pane() {
     let (mut h, _commands) = split_harness(200);
     let time = h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0));
-    assert!(time.price_view.set_manual_range(99.0, 103.0));
+    assert!(time.pv_mut().set_manual_range(99.0, 103.0));
     let status_on = |h: &mut AppHarness, side| {
         let point = pane_point(h.state(), side);
         click_at(h, point);

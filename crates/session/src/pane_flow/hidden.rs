@@ -26,6 +26,7 @@ where
         let demand = self.layer_read().projection_demand();
         let (view, total) = (self.shown_viewport(), self.slots());
         let (tape_only, native_tape) = self.tape_modes();
+        let price_view = *self.price_view_of(self.axis_side());
         let (state, prefix) = (&self.series.state, self.series.history_prefix.as_slice());
         let series = (prefix, state.bars(), state.partial());
         let Some(flow) = self.orderflow.as_mut().filter(|_| total > 0) else {
@@ -83,7 +84,7 @@ where
                 window.on_newest_bar,
                 Some(reserved_span_ms(series.1)),
             ),
-            self.price_view.scale(fitted, 0.0, height).range(),
+            price_view.scale(fitted, 0.0, height).range(),
             Some(window.pane_geometry(series.1, series.2, window_ms)),
         );
         // Its clock stopped when it was last on screen.

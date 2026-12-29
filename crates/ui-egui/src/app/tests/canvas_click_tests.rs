@@ -48,7 +48,7 @@ fn into_history(h: &mut AppHarness, px_per_bar: f32, far_prices: bool) {
         .viewport
         .pan_pixels(40.0 * px_per_bar, pane.slots());
     if far_prices {
-        assert!(pane.price_view.set_manual_range(10_000.0, 20_000.0));
+        assert!(pane.pv_mut().set_manual_range(10_000.0, 20_000.0));
     }
     h.step();
     assert!(!live(h));
@@ -169,7 +169,7 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
     let (mut h, tape, _) = tape_split();
     let manual = (90.455, 111.545);
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-    assert!(pane.price_view.set_manual_range(manual.0, manual.1));
+    assert!(pane.pv_mut().set_manual_range(manual.0, manual.1));
     pane.core.model.viewport.pan_pixels(64.0, pane.slots());
     let tab = h.state_mut().active_tab_mut();
     tab.tape_mut()

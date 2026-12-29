@@ -107,37 +107,33 @@ impl ChartPane {
             .orderflow
             .as_ref()
             .and_then(OrderflowView::tape_price_range);
-        // Field borrows, not `self` borrows: the tape below needs `&mut
-        // self.core.orderflow` while these are alive.
-        let series = Series {
-            prefix: self.core.series.history_prefix.as_slice(),
-            closed: self.core.series.state.bars(),
-            partial: self.core.series.state.partial(),
-        };
-        let Some((mut frame, auto_range, flip_span, newest)) = layout.resolve(
-            painter,
-            series,
+        let chart_rect = layout.chart_rect;
+        let (edge, axis_side) = (
+            self.core.live_frame(centre, chart_rect.height()),
+            self.axis_side(),
+        );
+        self.core.measure_inside_tags(&self.frame.axis_metrics);
+        let Some((auto_range, flip_span)) = layout.fit_price(
+            Series::of(&self.core.series),
             tape_range,
             self.frame.auto_range,
-            self.price_view_of(self.axis_side()),
-            start.canvas_background,
         ) else {
             return;
         };
-        let chart_rect = frame.chart_rect;
-        let edge = self.core.live_frame(centre, chart_rect.height());
-        let view = match self.axis_side() {
-            LaneSide::Trail | LaneSide::Tape => &mut self.core.price_view,
-        };
-        view.measure_inside_tags(&self.frame.axis_metrics);
-        if view.follow(newest, auto_range, edge) {
-            frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
-        }
+        self.core.follow_price(axis_side, auto_range, edge);
         let scales = [LaneSide::Trail, LaneSide::Tape].map(|side| {
             (self.price_view_of(side)).scale(auto_range, chart_rect.top(), chart_rect.bottom())
         });
+        let frame = layout.draw_frame(
+            painter,
+            Series::of(&self.core.series),
+            scales[axis_side as usize],
+            start.canvas_background,
+        );
+        let (axis_x, div) = (layout.areas.price_gutter.left(), self.frame.lane_divider_x);
+        let tag_scale = pane_split::tag_scale(axis_x, layout.tape_only, div, scales);
         let pointer_scale = scales[self.pointed_side() as usize];
-        if let Some(wait) = self.price_view_of(self.axis_side()).moves_in() {
+        if let Some(wait) = self.price_view_of(axis_side).moves_in() {
             let wait = std::time::Duration::from_secs_f64(wait);
             painter.ctx().request_repaint_after(wait);
         }
@@ -149,7 +145,7 @@ impl ChartPane {
             &frame,
             layout.lane_width_px(),
             &frame.view,
-            self.price_view.is_inverted(),
+            self.price_view_of(axis_side).is_inverted(),
         );
         let demand = self.layer_read().projection_demand();
         (self.core.orderflow.iter_mut()).for_each(|flow| flow.note_feed_gaps(chrome.feed_gaps));
@@ -194,11 +190,10 @@ impl ChartPane {
         } = self.axis_claims(&frame, &pointer_scale, chrome);
         // Share the levels between grid claims and gutter marks; retain the allocation.
         let mut levels = std::mem::take(&mut self.price_axis_levels);
-        self.fill_price_axis_levels(&frame, chrome, &mut levels);
+        self.fill_price_axis_levels(&frame, &tag_scale, chrome, &mut levels);
 
         // Grid + price labels first, behind the candles. Labels anchor on the
         // gutter's edge, past the live strip when one is shown.
-        let axis_x = layout.areas.price_gutter.left();
         let claims = PriceAxisClaims {
             marks: price_claims,
             levels: &levels,
@@ -302,9 +297,13 @@ impl ChartPane {
         let guide_x = layout.indicator_guide_x;
         history.indicator_panes(&mut self.core.indicators, guide_x, grid, tape);
         flow.aggressions(self.core.orderflow.as_ref());
+        let strip = frame.areas.live_strip.map_or(frame.scale, |s| {
+            pane_split::span_scale(flow_rect(s), axis_x, layout.tape_only, div, scales)
+        });
         flow.strip(
             self.core.orderflow.as_mut(),
             &frame,
+            &strip,
             self.core.series.state.partial_footprint(),
         );
 
@@ -322,7 +321,7 @@ impl ChartPane {
         let (hud_anchor, chips) = self.paint_paper(&frame, scales, chrome);
         self.paper_hud_anchor = hud_anchor.map(|(rect, scale)| (pixel_rect(rect), scale));
         let heights = claims.heights().chain(chips.iter().copied());
-        self.paint_strip_numbers(&frame, layout.areas.price_gutter, heights, numbers);
+        self.paint_strip_numbers(&frame, &tag_scale, heights, numbers);
         self.paint_axis_marks(
             &frame,
             scales,
@@ -619,6 +618,7 @@ impl ChartPane {
     fn fill_price_axis_levels(
         &self,
         frame: &DrawFrame<'_>,
+        scale: &PriceScale,
         chrome: &PaneChrome<'_>,
         levels: &mut Vec<PriceAxisLevel>,
     ) {
@@ -633,7 +633,7 @@ impl ChartPane {
                 frame.chart_rect,
                 frame.right,
                 frame.total,
-                &frame.scale,
+                scale,
                 levels,
             );
         } else {
@@ -654,12 +654,12 @@ impl ChartPane {
     }
 
     /// `frame`'s painter over each stretch of [`pane_split::mark_spans`], beside
-    /// the scales its price marks and its price tags stand on.
+    /// the span it paints.
     fn mark_painters(
         &self,
         frame: &DrawFrame<'_>,
         scales: [PriceScale; 2],
-    ) -> impl Iterator<Item = (egui::Painter, PriceScale, PriceScale)> {
+    ) -> impl Iterator<Item = (egui::Painter, pane_split::MarkSpan)> {
         let painter = frame.painter.clone();
         pane_split::mark_spans(
             flow_rect(painter.clip_rect()),
@@ -668,13 +668,7 @@ impl ChartPane {
             self.frame.lane_divider_x,
             scales,
         )
-        .map(move |span| {
-            (
-                painter.with_clip_rect(span.clip.egui()),
-                span.scale,
-                span.tags,
-            )
-        })
+        .map(move |span| (painter.with_clip_rect(span.clip.egui()), span))
     }
 
     /// The newest close on `scale`, while its layer is on.
@@ -731,20 +725,20 @@ impl ChartPane {
     fn paint_strip_numbers(
         &self,
         frame: &DrawFrame<'_>,
-        gutter: egui::Rect,
+        scale: &PriceScale,
         heights: impl Iterator<Item = f32> + Clone,
         slot: egui::layers::ShapeIdx,
     ) {
-        let (ctx, layer) = (frame.painter.ctx(), frame.painter.layer_id());
+        let (ctx, gutter) = (frame.painter.ctx(), frame.areas.price_gutter);
         let band = gutter.with_min_x(grab_left(flow_rect(gutter)));
-        let over = |at| band.contains(at) && ctx.layer_id_at(at) == Some(layer);
+        let over = |at| band.contains(at) && ctx.layer_id_at(at) == Some(frame.painter.layer_id());
         if !ctx.pointer_hover_pos().is_some_and(over) {
             return;
         }
         let axis = PriceAxis {
             chart: flow_rect(frame.chart_rect),
             axis_x: gutter.left(),
-            scale: &frame.scale,
+            scale,
         };
         let palette = theme::axes(ctx);
         let measure = FontMeasure(ctx, &palette);
@@ -793,20 +787,20 @@ impl ChartPane {
         let aim = (chrome.paper.desk.gesture.cmd_preview).filter(|_| chrome.paper_takes_input);
         let under = (self.hover_pos).and_then(|at| self.side_at(pos(at)));
         let hand = aim.map_or(self.hand_side(under) as usize, |aim| aim.tape.into());
-        for (painter, scale, tag_scale) in self.mark_painters(frame, scales) {
+        for (painter, span) in self.mark_painters(frame, scales) {
             self.layer_renderers.paper(&mut PaperPass {
                 paper: chrome.paper,
                 painter: &painter,
                 rect: chart_rect,
                 tag_right: band.right,
                 gutter: frame.areas.price_gutter,
-                scale,
+                scale: span.scale,
                 hand_scale: scales[hand],
-                tag_scale,
+                tag_scale: span.tags,
                 reserved_chip_y,
                 pointer: self.hover_pos.map(pos).filter(|_| !drawing),
                 takes_input: chrome.paper_takes_input,
-                chip_rows: &mut chip_rows,
+                chip_rows: span.tags_here.then_some(&mut chip_rows),
             });
         }
         let hud_anchor = (chrome.paper_hud_here).then_some((chart_rect, axis_scale));
@@ -1066,21 +1060,22 @@ impl ChartPane {
         // the gutter. The trader's own levels first and the market's price over
         // them: when price arrives at a level, the live number must not be the
         // one that gets covered.
-        for (painter, scale, _) in self.mark_painters(frame, scales) {
-            let side = (scale != frame.scale)
-                .then(|| self.last_price(frame, &scale, chrome))
+        for (painter, span) in self.mark_painters(frame, scales) {
+            let side = (span.scale != frame.scale)
+                .then(|| self.last_price(frame, &span.scale, chrome))
                 .flatten();
-            let last = if scale == frame.scale {
-                self.frame.last_price.as_ref()
-            } else {
-                side.as_ref()
-            };
+            let same = self
+                .frame
+                .last_price
+                .as_ref()
+                .filter(|_| span.scale == frame.scale);
+            let last = side.as_ref().or(same);
             crate::pane::render_registry::AxisMarksPass {
                 painter: &painter,
                 chart_rect,
                 axis_x: frame.areas.price_gutter.left(),
-                scale: &scale,
-                levels,
+                scale: &span.scale,
+                levels: if span.tags_here { levels } else { &[] },
                 last,
             }
             .paint(self.layer_renderers);

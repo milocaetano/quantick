@@ -151,7 +151,7 @@ fn a_pick_switches_the_pane_and_leaves_the_chart_no_click() {
         let tab = h.state().active_tab();
         let (pane, orders) = (tab.pane(side), tab.paper.working_orders().len());
         let view = pane.model.viewport.gesture_fingerprint();
-        (orders, view, pane.price_view.is_auto())
+        (orders, view, pane.pv().is_auto())
     };
     let before = chart(&h);
 

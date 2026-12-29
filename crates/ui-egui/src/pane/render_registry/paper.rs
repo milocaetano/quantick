@@ -19,7 +19,7 @@ pub(in crate::pane) struct PaperPass<'a> {
     pub reserved_chip_y: Option<f32>,
     pub pointer: Option<egui::Pos2>,
     pub takes_input: bool,
-    pub chip_rows: &'a mut Vec<f32>,
+    pub chip_rows: Option<&'a mut Vec<f32>>,
 }
 pub(in crate::pane) struct TradesPass<'a> {
     pub painter: &'a egui::Painter,
@@ -45,7 +45,9 @@ fn paper(p: &mut PaperPass<'_>) {
         pointer,
         p.takes_input,
     );
-    p.chip_rows.extend(rows);
+    if let Some(chip_rows) = p.chip_rows.as_deref_mut() {
+        chip_rows.extend(rows);
+    }
     let palette = crate::theme::get(p.painter.ctx());
     let frame = quantick_session::paper::MarkFrame {
         chart: crate::drawings::px_rect(p.rect),

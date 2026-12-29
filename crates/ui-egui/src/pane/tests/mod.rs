@@ -59,6 +59,16 @@ fn painted(draw: impl Fn(&egui::Painter)) -> String {
 /// The fixture tape's first print.
 const TAPE_START_MS: i64 = 1_700_000_000_000;
 
+impl ChartPane {
+    pub(crate) fn pv(&self) -> &crate::price_view::PriceView {
+        self.price_view_of(self.axis_side())
+    }
+    pub(crate) fn pv_mut(&mut self) -> &mut crate::price_view::PriceView {
+        let side = self.axis_side();
+        self.price_view_mut(side)
+    }
+}
+
 /// One print of that tape: a second apart, flat at a hundred.
 fn print_at(index: u64) -> quantick_engine::Trade {
     use rust_decimal::Decimal;
