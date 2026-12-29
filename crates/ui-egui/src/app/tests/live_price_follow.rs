@@ -15,7 +15,7 @@ fn framed((native, only): (bool, bool), (lo, hi): (f64, f64)) -> (AppHarness, Po
     view.edit_config(|config| config.live_lane.native_tape = native);
     view.switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, only);
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-    assert!(pane.price_view.set_manual_range(lo, hi));
+    assert!(pane.pv_mut().set_manual_range(lo, hi));
     h.run_steps(2);
     assert_eq!(
         h.state().active_tab().flow_pane.tape_modes(),
@@ -26,7 +26,7 @@ fn framed((native, only): (bool, bool), (lo, hi): (f64, f64)) -> (AppHarness, Po
 
 fn range(h: &AppHarness) -> (f64, f64) {
     let pane = &h.state().active_tab().flow_pane;
-    (pane.price_view).resolve(pane.frame.auto_range.expect("fitted"))
+    pane.pv().resolve(pane.frame.auto_range.expect("fitted"))
 }
 
 fn assert_shown(h: &AppHarness, name: &str) {
@@ -64,7 +64,7 @@ fn a_live_price_never_leaves_the_pane_nor_changes_its_span_at_any_layout() {
                 let (mut h, _, _) = framed(layout, (95.0, 107.0));
                 let pane = &mut h.state_mut().active_tab_mut().flow_pane;
                 if auto {
-                    pane.price_view.reset();
+                    pane.pv_mut().reset();
                 }
                 h.step();
                 rest(&mut h);

@@ -88,22 +88,14 @@ impl<'a, F> PaneMenuWrite<'a, F> {
     /// The writable fields of a headless pane, borrowed one by one, with the
     /// price view of `side` ([`PaneCore::price_view_of`]).
     pub fn of<T: WorkerThreads>(core: &'a mut PaneCore<T, F>, side: LaneSide) -> Self {
+        let (layer, model, gestures, price_view, series, drawings_key) = core.menu_parts_mut(side);
         PaneMenuWrite {
-            layer: PaneLayerWrite {
-                pane: core.id,
-                layers: &mut core.layers,
-                orderflow: core.orderflow.as_mut(),
-                state: &core.series.state,
-                presentation: &mut core.presentation,
-                drawings: &mut core.drawings,
-            },
-            model: &mut core.model,
-            gestures: &mut core.gestures,
-            price_view: match side {
-                LaneSide::Trail | LaneSide::Tape => &mut core.price_view,
-            },
-            series: core.series.read(&core.spec),
-            drawings_key: core.layout.drawings_key.as_ref(),
+            layer,
+            model,
+            gestures,
+            price_view,
+            series,
+            drawings_key,
         }
     }
 }

@@ -46,26 +46,15 @@ fn a_tape_only_pane_fits_the_tape_and_the_candles_beside_it() {
         native_tape: tape_only,
         tape_padding_px: 0.0,
     };
-    let ctx = egui::Context::default();
-    let painter = egui::Painter::new(ctx, egui::LayerId::background(), rect);
     let fitted = |tape_only: bool, price_view: &PriceView, tape_range| {
-        let layout = layout(tape_only);
-        layout
-            .resolve(
-                &painter,
-                Series {
-                    prefix: &[],
-                    closed: &bars,
-                    partial: None,
-                },
-                tape_range,
-                None,
-                price_view,
-                egui::Color32::BLACK,
-            )
-            .expect("a scale")
-            .0
-            .scale
+        let l = layout(tape_only);
+        let series = Series {
+            prefix: &[],
+            closed: &bars,
+            partial: None,
+        };
+        let (auto, _) = l.fit_price(series, tape_range, None).expect("a scale");
+        price_view.scale(auto, l.chart_rect.top(), l.chart_rect.bottom())
     };
     let tape_range = Some((995.0, 1_015.0));
     let (lo, hi) = fitted(true, &PriceView::new(), tape_range).range();

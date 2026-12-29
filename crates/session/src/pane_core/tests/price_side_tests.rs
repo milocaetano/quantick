@@ -121,3 +121,20 @@ fn only_a_hand_that_moved_pans_and_a_press_waits_for_the_next_frame() {
         assert!(!pane.take_pan(false), "{row}: said once");
     }
 }
+
+#[test]
+fn measure_inside_tags_updates_both_sides() {
+    let mut pane = flow_pane(false);
+    for side in [LaneSide::Trail, LaneSide::Tape] {
+        pane.price_view_mut(side).set_axis_open(false);
+    }
+    let metrics = quantick_appearance::AxisMetrics {
+        gutter: 96.0,
+        ..Default::default()
+    };
+    pane.measure_inside_tags(&metrics);
+    for side in [LaneSide::Trail, LaneSide::Tape] {
+        let scale = pane.price_view_of(side).scale((100.0, 200.0), 0.0, 500.0);
+        assert_eq!(scale.inside_tags(), Some(metrics.gutter), "{side:?}");
+    }
+}

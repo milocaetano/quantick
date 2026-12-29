@@ -14,7 +14,7 @@ fn captured_scenario_inputs_reach_the_launch_phase() {
         ..AppLaunch::default()
     };
     let (app, _evt, _cmd, _book) = test_app_with_launch(launch);
-    assert!(app.active_tab().flow_pane.price_view.is_inverted());
+    assert!(app.active_tab().flow_pane.pv().is_inverted());
     assert_eq!(app.surfaces.dock.tab(), Some(crate::dock::DockTab::Trades));
 }
 
@@ -129,7 +129,7 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
     let launch = quantick_control_wire::local_invoke::ActionOrigin::LaunchHook;
     _ = app.run_hook_action(call.clone(), launch);
     let pane = &app.active_tab().flow_pane;
-    assert_eq!(pane.price_view.manual_range(), Some((90.0, 110.0)));
+    assert_eq!(pane.pv().manual_range(), Some((90.0, 110.0)));
     assert!(!traced().contains(capability), "{}", traced());
 
     let frame_hook = quantick_control_wire::local_invoke::ActionOrigin::Remote;
@@ -143,7 +143,7 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
 #[test]
 fn an_app_without_scenario_inputs_applies_no_scenario() {
     let (app, _evt, _cmd, _book) = test_app();
-    assert!(!app.active_tab().flow_pane.price_view.is_inverted());
+    assert!(!app.active_tab().flow_pane.pv().is_inverted());
     assert_ne!(app.surfaces.dock.tab(), Some(crate::dock::DockTab::Trades));
 }
 

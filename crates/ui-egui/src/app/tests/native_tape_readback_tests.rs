@@ -168,7 +168,7 @@ fn assert_complete_flow_fixture(app: &mut QuantickApp, observer: &mut LocalClien
 fn fit_flow_fixture(app: &mut QuantickApp) {
     let pane = &mut app.active_tab_mut().flow_pane;
     pane.model.viewport.set_px_per_bar(1.0);
-    assert!(pane.price_view.set_manual_range(99.0, 103.0));
+    assert!(pane.pv_mut().set_manual_range(99.0, 103.0));
 }
 
 /// The per-candle summary's marks a frame painted: its one translucent colour
@@ -345,7 +345,7 @@ fn assert_regional_circles(
     let pane = &app.active_tab().flow_pane;
     let rect = pane.frame.chart_rect.unwrap().egui();
     let right = pane.frame.candles_right.unwrap_or(rect.right());
-    let (low, high) = pane.price_view.resolve(pane.frame.auto_range.unwrap());
+    let (low, high) = pane.pv().resolve(pane.frame.auto_range.unwrap());
     let total = pane.series.state.bars().len() + usize::from(pane.series.state.partial().is_some());
     let history = rect.with_max_x(right);
     let geometry = quantick_chart::flow_execution::FlowExecutionGeometry::new(

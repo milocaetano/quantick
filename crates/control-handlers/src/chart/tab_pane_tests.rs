@@ -43,7 +43,10 @@ fn tab_with_prints(count: u64) -> TestTab {
 fn a_manual_price_range_is_reported_before_the_first_automatic_fit() {
     let mut tab = tab();
     let pane = &mut tab.flow_pane;
-    assert!(pane.price_view.set_manual_range(90.0, 110.0));
+    assert!(
+        pane.price_view_mut(quantick_orderflow::LaneSide::Trail)
+            .set_manual_range(90.0, 110.0)
+    );
     let snapshot = viewport_snapshot(pane);
     assert!(!snapshot.price_auto_fit);
     let range = snapshot
@@ -76,7 +79,10 @@ fn the_price_axis_reads_open_until_it_is_closed() {
     let mut tab = tab();
     let pane = &mut tab.flow_pane;
     assert_eq!(viewport_snapshot(pane).price_axis_open, Some(true));
-    assert!(pane.price_view.set_axis_open(false));
+    assert!(
+        pane.price_view_mut(quantick_orderflow::LaneSide::Trail)
+            .set_axis_open(false)
+    );
     assert_eq!(viewport_snapshot(pane).price_axis_open, Some(false));
 }
 
@@ -106,7 +112,10 @@ fn the_settings_read_the_panes_own_axis_and_footprint_over_the_windows() {
     let word = |word: &str| PaneSettingValue::Picked(word.to_owned());
     assert_eq!(read(&tab), (PaneSettingValue::On(true), word("split")));
     let pane = &mut tab.flow_pane;
-    assert!(pane.price_view.set_axis_open(false));
+    assert!(
+        pane.price_view_mut(quantick_orderflow::LaneSide::Trail)
+            .set_axis_open(false)
+    );
     let footprint = &mut pane.presentation.footprint.config;
     footprint.pin_style(FootprintStyle::Ladder, &window);
     assert_eq!(read(&tab), (PaneSettingValue::On(false), word("ladder")));
