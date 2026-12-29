@@ -1,6 +1,6 @@
 //! The rule for one order, whole.
 //!
-//! An order leaves once, from [`PluginCore::submit`], under an id drawn for that
+//! An order leaves once, from [`PluginCore::place`], under an id drawn for that
 //! call. From then on it is in one [`Stage`]:
 //!
 //! ```text
@@ -25,7 +25,8 @@
 //! Three kinds of order come here: those of this run, those an earlier run sent
 //! (`own: true` under another id), and the closing orders of a flatten
 //! (`flatten-<request>`, role close). Any other is foreign: counted, never
-//! touched, and it blocks nothing.
+//! touched, and it blocks nothing. The request of a flatten has a row too, as
+//! `flatten <request>`: no report names that, and `exit` says when it ends.
 
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -39,6 +40,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
+use super::exit::{FLATTEN_LOST, FLATTEN_RUNS, closes_for};
 use super::{
     LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID, PluginCore, refusal,
     waited,
@@ -46,6 +48,12 @@ use super::{
 
 /// Places a price derived from two averages is rounded to.
 const PRICE_PLACES: u32 = 8;
+
+/// How the row of a flatten is named, before its number.
+pub(super) const FLATTEN_ROW: &str = "flatten ";
+
+/// The account and the contract an order was sent to.
+pub(super) type Place = (Option<AccountName>, String);
 
 /// What is known of an order. See the module doc.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,7 +95,7 @@ impl Stage {
     }
 
     /// Whether it may still trade, as far as the trader is shown.
-    fn is_shown(self) -> bool {
+    pub(super) fn is_shown(self) -> bool {
         !matches!(self, Self::Acknowledged | Self::Ended)
     }
 }
@@ -108,6 +116,8 @@ pub(super) struct Tracked {
     adopted: bool,
     /// The account it was sent on.
     account: AccountName,
+    /// It left as an exit of its own: a close, or a reverse.
+    pub(super) exits: bool,
     stage: Stage,
     /// Cumulative: it never falls.
     filled: Decimal,
@@ -163,6 +173,28 @@ impl Tracked {
         self.order.kind == EntryKind::Market || self.role == wire::OrderRole::Close
     }
 
+    pub(super) fn place(&self) -> Place {
+        (Some(self.account.clone()), self.symbol.clone())
+    }
+
+    pub(super) fn is_on(&self, account: Option<&AccountName>) -> bool {
+        account == Some(&self.account)
+    }
+
+    /// Whether it is a closing order of the flatten `request`.
+    pub(super) fn closes_for(&self, request: u64) -> bool {
+        self.role == wire::OrderRole::Close && closes_for(&self.tag, request)
+    }
+
+    /// Whether it is the row of a flatten itself, and not one of its orders.
+    fn is_a_flatten(&self) -> bool {
+        self.tag.starts_with(FLATTEN_ROW)
+    }
+
+    pub(super) fn stage(&self) -> Stage {
+        self.stage
+    }
+
     pub(super) fn side(&self) -> Side {
         self.order.side
     }
@@ -176,8 +208,8 @@ impl Tracked {
 }
 
 impl PluginCore {
-    /// Send one new order. The only place a message that creates one is built:
-    /// its id is drawn here and never again, so no order leaves twice.
+    /// Send an entry. A market order against the open position closes too: while an
+    /// exit here is not finished, only that half goes, and it waits its turn.
     pub fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
         if self.halted {
             return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
@@ -185,10 +217,38 @@ impl PluginCore {
         if let Some(sentence) = self.entry_block().or_else(|| not_carried(&intent)) {
             return Self::blocked(sentence);
         }
+        let half = self.closing_half(&intent);
+        if let Some(half) = half
+            && self.exits_here().next().is_some()
+        {
+            return self.cut_reverse(&intent, half);
+        }
+        let order = match self.place(intent, wire::OrderRole::Entry) {
+            Ok(order) => order,
+            Err(sentence) => return Self::blocked(sentence),
+        };
+        if let (Some(_), Some(sent_ms)) = (half, self.clock) {
+            self.follow_exit(order.id, sent_ms, None);
+        }
+        self.refresh_views();
+        let mut events = vec![VenueEvent::Placed(order)];
+        if half.is_some() && self.position_inferred() {
+            events.push(VenueEvent::Notice(VenueNotice::CloseWhileChanging));
+        }
+        events
+    }
+
+    /// Send one new order. The only place a message that creates one is built:
+    /// its id is drawn here and never again, so no order leaves twice.
+    pub(super) fn place(
+        &mut self,
+        intent: OrderIntent,
+        role: wire::OrderRole,
+    ) -> Result<Order, &'static str> {
         let (Some(session), Some(account), Some(symbol), Some(sent_ms)) =
             (&self.session, &self.named, self.symbol(), self.clock)
         else {
-            return Self::blocked(LINK_DOWN);
+            return Err(LINK_DOWN);
         };
         let message = OrderPlace {
             account: account.clone(),
@@ -200,28 +260,25 @@ impl PluginCore {
                 EntryKind::Limit => wire::OrderKind::Limit,
                 EntryKind::Stop => wire::OrderKind::Stop,
             },
-            role: wire::OrderRole::Entry,
+            role,
             quantity: intent.quantity,
             price: intent.price,
             stop_price: None,
             stop_limit: None,
         };
         if message.validate(&session.execution).is_err() {
-            return Self::blocked(NOT_VALID);
+            return Err(NOT_VALID);
         }
         let (tag, symbol) = (message.id.clone(), message.symbol.clone());
         let stage = Stage::OnItsWay { sent_ms };
-        let Some(order) = self.track(tag, symbol, intent, message.role, true, stage) else {
-            return Self::blocked(LINK_DOWN);
-        };
+        let order = (self.track(tag, symbol, intent, role, true, stage)).ok_or(LINK_DOWN)?;
         self.push(HostToPluginMsg::OrderPlace(message));
-        self.refresh_views();
-        vec![VenueEvent::Placed(order)]
+        Ok(order)
     }
 
     /// Keep an order under the next number. `None` while the account is not known:
     /// nobody could say later where it is.
-    fn track(
+    pub(super) fn track(
         &mut self,
         tag: String,
         symbol: String,
@@ -252,6 +309,7 @@ impl PluginCore {
         let one = Tracked {
             adopted: false,
             account,
+            exits: false,
             tag,
             symbol,
             order: order.clone(),
@@ -271,7 +329,7 @@ impl PluginCore {
 
     /// Move an order to `next`. The only place a stage changes, so the revision
     /// moves with the list of those in doubt.
-    fn move_to(&mut self, id: OrderId, next: Stage, events: &mut Vec<VenueEvent>) {
+    pub(super) fn move_to(&mut self, id: OrderId, next: Stage, events: &mut Vec<VenueEvent>) {
         let Some(one) = self.orders.get_mut(&id) else {
             return;
         };
@@ -284,6 +342,10 @@ impl PluginCore {
                 request: one.request(),
                 id: Some(id),
             }));
+            let at = one.place();
+            if (self.exits.iter()).any(|exit| exit.is_flatten(id)) {
+                self.keep(at, FLATTEN_LOST.to_owned(), true, false);
+            }
         }
         if was == Stage::InDoubt || next == Stage::InDoubt {
             self.revision = self.revision.saturating_add(1);
@@ -342,11 +404,12 @@ impl PluginCore {
                     let id = *id;
                     events.push(refused(report, one));
                     self.move_to(id, Stage::Ended, events);
+                    self.say_cut_short(id, report);
                 }
                 return;
             }
             // Not sent from here to this place, and over.
-            None if report.status.is_final() => return,
+            None if report.status.is_final() && self.closes_for_a_flatten(tag).is_none() => return,
             None => match self.adopt(tag, report) {
                 Some(id) => id,
                 None => return,
@@ -357,11 +420,12 @@ impl PluginCore {
         let Some(one) = self.orders.get_mut(&id) else {
             return;
         };
-        let fresh = if here {
-            (report.filled.saturating_sub(one.filled)).max(Decimal::ZERO)
-        } else {
-            Decimal::ZERO
-        };
+        let said = (report.filled.saturating_sub(one.filled)).max(Decimal::ZERO);
+        let fresh = if here { said } else { Decimal::ZERO };
+        let closes = one.exits || one.role == wire::OrderRole::Close;
+        if !here && closes && !said.is_zero() {
+            self.filled_away.insert(one.symbol.clone());
+        }
         let mut price = None;
         if !fresh.is_zero() {
             let paid = paid(report);
@@ -396,6 +460,7 @@ impl PluginCore {
             self.fill(&one, fresh, price, events);
         }
         if next == Stage::Ended && was != Stage::Ended {
+            self.say_cut_short(id, report);
             match report.status {
                 OrderStatus::Rejected => {
                     events.push(refused(report, &one));
@@ -447,8 +512,8 @@ impl PluginCore {
         self.orders.values().any(|one| one.tag == tag)
     }
 
-    /// Keep an order this run did not send. What it filled before is in the
-    /// position already.
+    /// Keep an order heard of before it was known: of an earlier run, whose fills so
+    /// far are in the position already, or the close of a flatten sent from here.
     fn adopt(&mut self, tag: &str, report: &OrderReport) -> Option<OrderId> {
         let (kind, price) = match report.kind {
             wire::OrderKind::Market => (EntryKind::Market, None),
@@ -462,8 +527,13 @@ impl PluginCore {
         };
         let role = report.role.unwrap_or(wire::OrderRole::Entry);
         let (tag, symbol) = (tag.to_owned(), report.symbol.clone());
+        let of_a_flatten = self.closes_for_a_flatten(&tag);
         let order = self.track(tag, symbol, intent, role, report.own, Stage::Queued)?;
         let one = self.orders.get_mut(&order.id)?;
+        if let Some(maybe_counted) = of_a_flatten {
+            one.maybe_counted = maybe_counted;
+            return Some(order.id);
+        }
         one.adopted = true;
         one.filled = report.filled;
         one.paid = paid(report);
@@ -569,25 +639,33 @@ impl PluginCore {
         })
     }
 
-    /// The orders in doubt here; the position is the broker's own number, so
-    /// there is nothing else to compare.
+    /// The orders in doubt here and the exits not carried out anywhere; the position
+    /// is the broker's own number, so there is nothing else to compare.
     #[must_use]
     pub fn reconcile_report(&self) -> ReconcileReport {
         ReconcileReport {
-            mismatches: self.doubts_here().map(Tracked::doubt).collect(),
+            mismatches: (self.doubts_here().map(Tracked::doubt))
+                .chain(self.unsent_exits())
+                .collect(),
             acked: Vec::new(),
             account_unread: self.unknown,
-            paused: !self.is_read(),
+            // With no contract there is nothing to read.
+            paused: self.symbol().is_some() && !self.is_read(),
             revision: self.revision,
         }
     }
 
-    /// The trader checked the orders in doubt that `revision` showed.
+    /// The trader checked the orders in doubt that `revision` showed. The number stays,
+    /// so one press acknowledges the exits it showed too.
     ///
     /// # Errors
     ///
-    /// The list moved since.
+    /// The list moved since, or a flatten is not answered yet: what the trader saw
+    /// is about to change then, so he looks again after it.
     pub fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
+        if self.exits_here().any(|exit| self.awaits_answer(exit)) {
+            return Err(FLATTEN_RUNS);
+        }
         if let Some(sentence) = self.reconcile_report().doubt_ack_block(revision) {
             return Err(sentence);
         }
@@ -595,19 +673,23 @@ impl PluginCore {
         for id in checked {
             self.move_to(id, Stage::Acknowledged, &mut Vec::new());
         }
+        self.revision = revision;
         self.refresh_views();
         Ok(())
     }
 
-    /// The report lists orders in doubt only, and those are [`Self::ack_doubts`]'s.
+    /// The trader read of the exits not carried out that `revision` showed. The orders
+    /// in doubt are [`Self::ack_doubts`]'s.
     ///
     /// # Errors
     ///
-    /// The list moved since `revision`, or the position is not read.
-    pub fn ack_reconcile(&self, revision: u64) -> Result<(), &'static str> {
-        self.reconcile_report()
-            .ack_block(revision)
-            .map_or(Ok(()), Err)
+    /// The list moved since, or the position is not read.
+    pub fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
+        if let Some(sentence) = self.reconcile_report().ack_block(revision) {
+            return Err(sentence);
+        }
+        self.end_unsent(|_| true);
+        Ok(())
     }
 
     // --- views ------------------------------------------------------------
@@ -618,8 +700,13 @@ impl PluginCore {
     }
 
     /// Whether it was sent to the symbol and account shown.
-    fn is_here(&self, one: &Tracked) -> bool {
-        self.symbol() == Some(one.symbol.as_str()) && self.named.as_ref() == Some(&one.account)
+    pub(super) fn is_here(&self, one: &Tracked) -> bool {
+        (self.symbol()).is_some_and(|symbol| self.is_at(one, symbol))
+    }
+
+    /// Whether it was sent to `symbol` on the account named.
+    pub(super) fn is_at(&self, one: &Tracked, symbol: &str) -> bool {
+        one.symbol == symbol && one.is_on(self.named.as_ref())
     }
 
     /// Those here that may still trade.
@@ -640,13 +727,15 @@ impl PluginCore {
         self.entries = entries;
     }
 
-    /// Market orders here that may still trade, and closes of any kind.
+    /// Market orders here that may still trade, closes of any kind, and the exit that
+    /// waits.
     #[must_use]
     pub fn in_flight(&self) -> usize {
-        self.shown().filter(|one| one.is_at_market()).count()
+        let sent = self.shown().filter(|one| one.is_at_market()).count();
+        sent + usize::from(self.exit_waits())
     }
 
-    /// Closes here that may still trade: those of a flatten an earlier run sent.
+    /// Closes here that may still trade, each flatten a row beside its own.
     fn closes(&self) -> impl Iterator<Item = &Tracked> {
         self.shown()
             .filter(|one| one.role == wire::OrderRole::Close)
@@ -654,7 +743,7 @@ impl PluginCore {
 
     #[must_use]
     pub fn closes_in_flight(&self) -> usize {
-        self.closes().count()
+        self.closes().count() + usize::from(self.exit_waits())
     }
 
     /// The closes in doubt here, by their id.
@@ -664,17 +753,32 @@ impl PluginCore {
         unclear.map(|one| one.tag.clone()).collect()
     }
 
-    /// What the closes nobody doubts may still take off the open position.
+    /// What the closes and the market orders here on `side` may still take, those in
+    /// doubt too. A flatten is asked about apart: [`Self::a_flatten_covers`].
+    pub(super) fn covered(&self, side: Side) -> Decimal {
+        let closes = (self.shown())
+            .filter(|one| one.is_at_market() && one.order.side == side && !one.is_a_flatten());
+        closes
+            .map(|one| one.left().quantity)
+            .fold(Decimal::ZERO, Decimal::saturating_add)
+    }
+
+    /// What the closes nobody doubts may still take off the open position, and all of
+    /// it while an exit waits or a flatten runs.
     #[must_use]
     pub fn closing(&self) -> Decimal {
         let Some(open) = self.book.position() else {
             return Decimal::ZERO;
         };
-        let known = (self.closes())
-            .filter(|one| one.stage != Stage::InDoubt && one.order.side != open.side);
-        let left = known.fold(Decimal::ZERO, |sum, one| {
-            sum.saturating_add(one.left().quantity)
+        if self.exit_waits() || self.flatten_runs() {
+            return open.quantity;
+        }
+        let known = self.closes().filter(|one| {
+            one.stage != Stage::InDoubt && one.order.side != open.side && !one.is_a_flatten()
         });
+        let left = known
+            .map(|one| one.left().quantity)
+            .fold(Decimal::ZERO, Decimal::saturating_add);
         left.min(open.quantity)
     }
 
@@ -729,7 +833,7 @@ fn wire_side(side: Side) -> wire::OrderSide {
     }
 }
 
-fn engine_side(side: wire::OrderSide) -> Side {
+pub(super) fn engine_side(side: wire::OrderSide) -> Side {
     match side {
         wire::OrderSide::Buy => Side::Buy,
         wire::OrderSide::Sell => Side::Sell,

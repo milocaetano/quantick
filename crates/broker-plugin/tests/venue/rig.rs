@@ -3,15 +3,16 @@
 
 use std::collections::BTreeSet;
 
+use quantick_broker_plugin::machine::WAIT_MS;
 use quantick_broker_plugin::{ExecEvent, ExecSymbols, MappedSymbol, PluginCore, PluginVenueConfig};
 use quantick_plugin_protocol::{
     AccountName, EntryGate, FlattenCancels, HostToPluginMsg, MarginMode, OrderKind, OrderPlace,
-    OrderReport, OrderSide, OrderStatus, PluginDataMode, PluginExecution, PluginToHostMsg,
-    PositionReport, StopStyle, TradeMode,
+    OrderReport, OrderRole, OrderSide, OrderStatus, PluginDataMode, PluginExecution,
+    PluginToHostMsg, PositionReport, RefusalReason, StopStyle, TradeMode,
 };
 use quantick_trading::fake::print_at;
 use quantick_trading::reconcile::MismatchKind;
-use quantick_trading::{OrderId, OrderIntent, VenueEvent, VenueNotice};
+use quantick_trading::{OrderId, OrderIntent, RejectReason, VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
 /// The chart's symbol, and what it trades as.
@@ -254,12 +255,25 @@ impl Rig {
         events
     }
 
+    /// [`WAIT_MS`] later, with a plugin that is still there: all that was said meanwhile.
+    pub fn wait_out(&mut self) -> Vec<VenueEvent> {
+        let mut events = self.say(PluginToHostMsg::Pong { seq: 0 });
+        events.extend(self.after(WAIT_MS - 1));
+        events.extend(self.say(PluginToHostMsg::Pong { seq: 0 }));
+        events.extend(self.after(1));
+        events
+    }
+
     /// Read what was sent, holding the one rule above all others.
     fn pump(&mut self) {
         self.log.extend(self.core.take_outbox());
         let mut ids = BTreeSet::new();
         for order in self.placed() {
             assert!(ids.insert(order.id.clone()), "{} left twice", order.id);
+        }
+        let mut requests = BTreeSet::new();
+        for (request, ..) in self.flattens() {
+            assert!(requests.insert(request), "flatten {request} left twice");
         }
     }
 
@@ -270,6 +284,51 @@ impl Rig {
             _ => None,
         };
         self.log.iter().filter_map(order).collect()
+    }
+
+    /// Every flatten that ever left: its number, account and symbol.
+    pub fn flattens(&self) -> Vec<(u64, AccountName, String)> {
+        let flatten = |(_, message): &(u64, HostToPluginMsg)| match message {
+            HostToPluginMsg::Flatten {
+                account,
+                request,
+                symbol,
+            } => Some((*request, account.clone(), symbol.clone())),
+            _ => None,
+        };
+        self.log.iter().filter_map(flatten).collect()
+    }
+
+    /// Press something and carry what that sent.
+    pub fn press(
+        &mut self,
+        act: impl FnOnce(&mut PluginCore) -> Vec<VenueEvent>,
+    ) -> Vec<VenueEvent> {
+        let events = act(&mut self.core);
+        self.pump();
+        events
+    }
+
+    /// The answer to a flatten, as a broker gives it that did what was asked.
+    pub fn flattened(&mut self, request: u64) -> Vec<VenueEvent> {
+        self.flatten_answer(request, true, &[], None, None)
+    }
+
+    pub fn flatten_answer(
+        &mut self,
+        request: u64,
+        sent: bool,
+        orders: &[OrderReport],
+        reason: Option<RefusalReason>,
+        text: Option<&str>,
+    ) -> Vec<VenueEvent> {
+        self.say(PluginToHostMsg::FlattenResult {
+            request,
+            sent,
+            orders: orders.to_vec(),
+            reason,
+            text: text.map(str::to_owned),
+        })
     }
 
     /// Submit: the order's id here, and the one message sent for it.
@@ -304,6 +363,18 @@ impl Rig {
         };
         (listed.into_iter())
             .filter_map(|line| tag(line.kind))
+            .collect()
+    }
+
+    /// What the report says of each exit not carried out.
+    pub fn unsent(&self) -> Vec<String> {
+        let listed = self.core.reconcile_report().mismatches;
+        let said = |kind| match kind {
+            MismatchKind::ExitUnsent { said, .. } => Some(said),
+            _ => None,
+        };
+        (listed.into_iter())
+            .filter_map(|line| said(line.kind))
             .collect()
     }
 
@@ -367,6 +438,12 @@ impl Rig {
         self.snapshot(net)
     }
 
+    /// The same with these orders in it.
+    pub fn next_snapshot_of(&mut self, rows: &[OrderReport], net: i64) -> Vec<VenueEvent> {
+        self.after(1_000);
+        self.answer(rows, position(net), true)
+    }
+
     /// The net position shown, bought positive.
     pub fn net(&self) -> Decimal {
         self.core.book().position().map_or(dec(0), |open| {
@@ -376,6 +453,42 @@ impl Rig {
                 -open.quantity
             }
         })
+    }
+}
+
+/// The closing order `id` of a flatten, which sells `quantity` at [`PRICE`].
+pub fn closing(id: &str, status: OrderStatus, quantity: i64, filled: i64) -> OrderReport {
+    OrderReport {
+        id: Some(id.to_owned()),
+        own: false,
+        kind: OrderKind::Market,
+        role: Some(OrderRole::Close),
+        status,
+        quantity: dec(quantity),
+        filled: dec(filled),
+        avg_price: (filled != 0).then(|| dec(PRICE)),
+        price: None,
+        ..foreign("998879", status)
+    }
+}
+
+/// What was said in passing of an exit that goes out or waits.
+pub fn exits_said(events: &[VenueEvent]) -> Vec<&VenueNotice> {
+    let said = events.iter().filter_map(|event| match event {
+        VenueEvent::Notice(
+            notice @ (VenueNotice::ExitWaits
+            | VenueNotice::SecondClose
+            | VenueNotice::CloseWhileChanging),
+        ) => Some(notice),
+        _ => None,
+    });
+    said.collect()
+}
+
+pub fn blocked(events: &[VenueEvent]) -> Option<&'static str> {
+    match events {
+        [VenueEvent::Rejected(RejectReason::Blocked(sentence))] => Some(sentence),
+        _ => None,
     }
 }
 

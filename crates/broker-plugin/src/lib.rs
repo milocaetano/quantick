@@ -12,11 +12,16 @@
 //!   that rule, whole.
 //! - **An unknown position is not zero.** Nothing is sized from it, and no entry
 //!   goes out beside it.
+//! - **One exit at a time.** `machine/exit.rs` holds that rule. No gate of an entry
+//!   stops one, and nothing repeats one.
 //! - **Demo accounts only**, that net their positions.
-//! - An order this application did not send is counted and never touched.
+//! - An order this application did not send is counted and never touched here. But a
+//!   flatten cancels it too where the plugin declares `flatten_cancels: "all"`, and
+//!   nothing on the screen says so yet.
 //!
-//! Not here yet, and refused in words: close, flatten, stops, targets, amends.
-//! So nothing may link this crate until they are.
+//! Not here yet, and refused in words: stops, targets, amends. The kill switch
+//! closes the contract shown and no other, and an exit by hand is refused beside a
+//! close in doubt. So nothing may link this crate until they are.
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

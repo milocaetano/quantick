@@ -10,7 +10,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use crate::link::{ExecEvent, ExecLink};
-use crate::machine::{NO_AMEND, NO_BRACKET, NO_EXIT, PluginCore, PluginVenueConfig};
+use crate::machine::{NO_AMEND, NO_BRACKET, PluginCore, PluginVenueConfig};
 
 /// A venue that executes through a plugin. Every write returns at once with what
 /// was sent; the plugin's answers arrive from [`BrokerVenue::poll`] or
@@ -80,16 +80,16 @@ impl TradingVenue for PluginVenue {
         self.write(|core| core.cancel(id))
     }
 
-    fn close(&mut self, _amount: CloseAmount) -> Vec<VenueEvent> {
-        PluginCore::blocked(NO_EXIT)
+    fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
+        self.write(|core| core.close(amount))
     }
 
     fn flatten(&mut self) -> Vec<VenueEvent> {
-        PluginCore::blocked(NO_EXIT)
+        self.write(PluginCore::flatten)
     }
 
     fn halt(&mut self) -> Vec<VenueEvent> {
-        self.core.halt()
+        self.write(PluginCore::halt)
     }
 
     fn resume(&mut self) -> Vec<VenueEvent> {
@@ -150,6 +150,15 @@ impl TradingVenue for PluginVenue {
         let mut entries = self.core.entries_in_flight().iter();
         entries.find(|order| order.id == id)
     }
+
+    /// Never while nobody knows the position, or the broker has not stated it.
+    fn is_idle(&self) -> bool {
+        self.position().is_none()
+            && !self.position_unknown()
+            && !self.core.position_inferred()
+            && self.working_orders().is_empty()
+            && self.in_flight() == 0
+    }
 }
 
 impl BrokerVenue for PluginVenue {
@@ -203,34 +212,38 @@ impl BrokerVenue for PluginVenue {
     }
 
     fn exit_waits(&self) -> bool {
-        false
+        self.core.exit_waits()
     }
 
     fn unclear_closes(&self) -> Vec<String> {
         self.core.unclear_closes()
     }
 
+    /// `beside` changes nothing yet: over a close in doubt every press by hand is
+    /// refused, until the trader acknowledged that one.
     fn flatten_by_hand(&mut self, _hand: &TradeOrigin, _beside: &[String]) -> Vec<VenueEvent> {
-        PluginCore::blocked(NO_EXIT)
+        self.write(PluginCore::flatten_by_hand)
     }
 
     fn close_by_hand(
         &mut self,
         _hand: &TradeOrigin,
-        _amount: CloseAmount,
+        amount: CloseAmount,
         _beside: &[String],
         _warning: &'static str,
     ) -> Vec<VenueEvent> {
-        PluginCore::blocked(NO_EXIT)
+        self.write(|core| core.close_by_hand(amount))
     }
 
+    /// An order in doubt holds every entry, a close included, so there is never one
+    /// to be warned about.
     fn reverse_by_hand(
         &mut self,
-        _intent: OrderIntent,
+        intent: OrderIntent,
         _beside: &[String],
         _warning: &'static str,
     ) -> Vec<VenueEvent> {
-        PluginCore::blocked(NO_EXIT)
+        self.submit(intent)
     }
 
     fn others_in_flight(&self) -> usize {
