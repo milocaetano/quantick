@@ -1000,14 +1000,17 @@ fn loosens(from: &Bracket, to: &Bracket, away: Away, quantity: Decimal) -> bool 
     }
 }
 
-/// Whether `to`, part by part, has one more than `from` or a stop of a `side`
-/// order farther out than the one in its place, or none there.
+/// Whether `to` is not `from` part for part with every stop of the `side` order
+/// where it was or closer. Another size or number of parts moves what the ones
+/// beyond the order cover.
 fn slackens(from: &Bracket, to: &Bracket, side: Side) -> bool {
-    let farther = (from.parts().zip(to.parts())).any(|(was, now)| {
+    let closer = |was: &ExitPart, now: &ExitPart| {
         let stop = |part: &ExitPart| part.stop_loss.map(|stop| depth(side, stop));
-        stop(was).is_some_and(|was| stop(now).is_none_or(|now| now > was))
-    });
-    farther || to.parts().count() > from.parts().count()
+        was.quantity == now.quantity
+            && stop(was).is_none_or(|was| stop(now).is_some_and(|now| now <= was))
+    };
+    to.parts().count() != from.parts().count()
+        || !(from.parts().zip(to.parts())).all(|(was, now)| closer(was, now))
 }
 
 /// The stops of the `covered` contracts of `quantity` that `bracket` guards

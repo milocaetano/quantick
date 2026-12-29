@@ -455,6 +455,12 @@ fn a_resting_order_with_a_part_beyond_its_size_is_not_moved_or_loosened() {
     account
         .set_order_bracket(id, rungs(&[Some(80), Some(86)]))
         .expect("closer");
+    // Another size of a part changes what the others cover.
+    let mut parts: Vec<_> = (rungs(&[Some(80), Some(86)]).parts().copied()).collect();
+    parts[1].quantity = Some(Decimal::from(5));
+    let sized = Bracket::ladder(&parts).expect("a ladder");
+    let refused = account.set_order_bracket(id, sized).expect_err("refused");
+    assert!(refused.sentence.contains("beyond its size"), "{refused:?}");
     // Nor is it given one, no farther than its stop is.
     let fits = rungs(&[Some(80)]);
     let long = rungs(&[Some(80), Some(80)]);
