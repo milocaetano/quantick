@@ -315,8 +315,8 @@ fn the_banner_names_a_section_whose_symbol_a_family_holds_and_where_to_change_it
         banner.text,
         format!(
             "{}\n[assets.WINFUT] no longer applies: WINFUT is part of WIN* now, under the rules \
-             shared by all. In every heading that starts with [assets.WINFUT, write \"WIN*\", with \
-             the quotes, in place of WINFUT.\n{}",
+             shared by all. Rename every heading of it: [assets.WINFUT] becomes \
+             [assets.\"WIN*\"], and one with more after the name keeps that part.\n{}",
             unreadable::SECTION_MOVED,
             unreadable::SECTION_EDIT
         )

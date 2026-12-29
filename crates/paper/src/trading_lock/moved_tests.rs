@@ -241,7 +241,11 @@ fn a_section_of_the_old_name_is_named_with_the_one_to_use() {
     let old = "[assets.WINFUT.max_size]\nenabled = true\n";
     let both = &format!("{old}[assets.\"WIN*\".max_size]\nenabled = true\n");
     let cases = [
-        (old, false, Some("with [assets.WINFUT, write \"WIN*\"")),
+        (
+            old,
+            false,
+            Some("[assets.WINFUT] becomes [assets.\"WIN*\"]"),
+        ),
         (old, true, Some("Add [assets.\"WIN*\"]")),
         (both.as_str(), false, Some("then remove [assets.WINFUT]")),
         (both.as_str(), true, None),
@@ -265,6 +269,16 @@ fn a_section_of_the_old_name_is_named_with_the_one_to_use() {
         assert!(section.why.starts_with("[assets.WINFUT]"), "{section:?}");
         assert!(section.why.contains(wanted), "{section:?}");
     }
+}
+
+#[test]
+fn a_name_the_file_writes_in_quotes_is_shown_as_the_file_writes_it() {
+    let lock = lock_under("[assets.\"WDO$N\"]\nenabled = false\n");
+    let to = AssetMove::from((vec!["WDO*".to_owned()], false));
+    lock.tell_moves([("WDO$N".to_owned(), to)]);
+    let why = &lock.report().moved_sections[0].why;
+    let shown = "[assets.\"WDO$N\"] becomes [assets.\"WDO*\"]";
+    assert!(why.contains(shown), "{why}");
 }
 
 /// With two, the text never leads to the same heading twice: that file reads
@@ -328,6 +342,12 @@ fn an_old_names_lock_holds_from_the_call_and_after_its_symbol_leaves_the_list() 
         matches!(lock.judge(NOW, None), Answer::Refuse(_)),
         "at once"
     );
+    let other = AssetMove::from((vec!["WINF*".to_owned()], false));
+    lock.tell_moves([("WINFUT".to_owned(), other)]);
+    for held in [NOW, real("WINF*")] {
+        let answer = lock.judge(held, None);
+        assert!(matches!(answer, Answer::Refuse(_)), "on one feed: {held:?}");
+    }
     lock.tell_moves([]);
     assert!(
         matches!(lock.judge(NOW, None), Answer::Refuse(_)),

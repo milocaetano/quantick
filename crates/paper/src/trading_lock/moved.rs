@@ -54,7 +54,8 @@ pub struct MovedSection {
 impl LockHandle {
     /// Every asset the host's feeds moved, told as often as the time, since the
     /// feeds' symbols are edited while the app runs. One whose symbol was
-    /// taken off since keeps its place while it has a day here: that lifts no lock.
+    /// taken off since keeps its families while it has a day here, until a
+    /// restart: that lifts no lock.
     pub fn tell_moves(&self, moved: impl IntoIterator<Item = (String, AssetMove)>) {
         let mut lock = self.0.borrow_mut();
         let mut moves: Moves = moved.into_iter().collect();
@@ -62,7 +63,10 @@ impl LockHandle {
             let kept =
                 |day: &Today| (day.kept.routes()).any(|(key, _)| RouteAsset::asset_of(key) == name);
             if lock.day.as_ref().is_some_and(kept) {
-                moves.entry(name).or_insert(to);
+                let AssetMove { families, .. } = moves.entry(name).or_insert_with(|| to.clone());
+                let gone = |family: &String| !families.contains(family);
+                let before: Vec<_> = to.families.into_iter().filter(gone).collect();
+                families.extend(before);
             }
         }
         lock.moves = moves;
@@ -118,8 +122,7 @@ fn why(name: &str, family: &str, still_used: bool, has_own: bool) -> Option<Stri
             "{old} does not judge every chart of {name}: on some feeds it is part of {family} now, under the rules shared by all. Add {new} with the same rules"
         ),
         (false, false) => format!(
-            "{old} no longer applies: {name} is part of {family} now, under the rules shared by all. In every heading that starts with {}, write \"{family}\", with the quotes, in place of {name}",
-            old.trim_end_matches(']')
+            "{old} no longer applies: {name} is part of {family} now, under the rules shared by all. Rename every heading of it: {old} becomes {new}, and one with more after the name keeps that part"
         ),
         (false, true) => format!(
             "{old} no longer applies: {name} is part of {family} now, under {new}. Check the numbers there, then remove {old}"
