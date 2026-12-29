@@ -10,7 +10,9 @@ use quantick_broker_mt5::TradeMode;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_engine::Side;
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
-use quantick_trading::{OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice};
+use quantick_trading::{
+    BrokerVenue, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use support::{
