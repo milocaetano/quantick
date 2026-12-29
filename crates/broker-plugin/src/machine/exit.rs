@@ -215,7 +215,7 @@ impl PluginCore {
     }
 
     /// The account and the time an exit would leave with.
-    fn exit_account(&self) -> Result<(AccountName, i64), &'static str> {
+    pub(super) fn exit_account(&self) -> Result<(AccountName, i64), &'static str> {
         if self.session_ends() {
             return Err(SESSION_ENDING);
         }
