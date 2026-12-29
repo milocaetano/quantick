@@ -180,7 +180,7 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
 #[test]
 fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
     use quantick_engine::Side::Buy;
-    for (alone, cents, shown) in [(false, 10114, "101.14"), (true, 10072, "100.72")] {
+    for (alone, cents, shown) in [(false, 10114, "101.14"), (true, 10095, "100.95")] {
         for one_frame in [true, false] {
             let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
             let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);

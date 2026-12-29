@@ -255,28 +255,25 @@ pub(super) fn handle_axis_gestures(
     paper_held: bool,
 ) {
     let auto = pane.frame.auto_range;
-    // The trail's own gutter scales the same view; only a menu or a call closes it.
     // Claimed before the divider, whose handle keeps the pixels they share.
     if let Some(inner) = areas.inner_gutter() {
         let side = pane.axis_side();
         let view = pane.price_view_of(side);
-        let (inverted, flip) = (
-            view.is_inverted(),
-            view.drag_flip_span(auto, pane.frame.flip_span),
-        );
-        let (response, intent) = axis_zoom_gesture(
+        let flip = view.drag_flip_span(auto, pane.frame.flip_span);
+        let target = ScaleTarget::Price {
+            tape: side == LaneSide::Tape,
+        };
+        let (res, intent) = axis_zoom_gesture(
             ui,
             pane.interaction_id("trail_price_nav"),
             inner,
-            ScaleTarget::Price {
-                tape: side == LaneSide::Tape,
-            },
+            target,
             auto,
-            inverted,
+            view.is_inverted(),
             flip,
         );
         pane.core.navigate(intent);
-        price_menu(pane, &response, side, chrome);
+        price_menu(pane, &res, side, chrome);
     }
     super::lane_rail::handle_lane_divider(pane, ui, areas.plot());
 

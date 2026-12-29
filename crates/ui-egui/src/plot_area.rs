@@ -75,9 +75,8 @@ pub fn plot_split_with_metrics(
 }
 
 impl PlotAreas {
-    /// Give each side its own rectangle under `lane`: the tape the whole
-    /// height and the outer gutter, the trail's indicator panes the gutter
-    /// left of the divider.
+    /// Give each side its own rectangle under `lane`: the tape full height and
+    /// outer gutter; the trail's sub-panes its inner gutter left of the divider.
     pub fn split_sides(&mut self, tape_only: bool, lane: Option<&LiveLaneStyle>) {
         let chart = flow_rect(self.chart);
         self.sides = PaneSides {
@@ -91,27 +90,24 @@ impl PlotAreas {
             for gutter in &mut self.pane_gutters {
                 (gutter.min.x, gutter.max.x) = (inner.left, inner.right);
             }
+            for slot in &mut self.indicator_panes {
+                slot.rect = slot.rect.with_max_x(slot.rect.right().min(inner.left));
+            }
         }
     }
 
-    /// `side`'s chart, where its prices and its orders stand.
     pub fn side_rect(&self, side: LaneSide) -> egui::Rect {
         self.sides.rect(flow_rect(self.chart), side).egui()
     }
-
-    /// The gutter `side`'s prices are written in.
     pub fn side_gutter(&self, side: LaneSide) -> egui::Rect {
         let (chart, outer) = (flow_rect(self.chart), flow_rect(self.price_gutter));
         self.sides.gutter(chart, outer, side).egui()
     }
-
-    /// The trail's own gutter, while it stands beside the tape.
     pub fn inner_gutter(&self) -> Option<egui::Rect> {
-        let inner = self.sides.inner_gutter(flow_rect(self.chart));
-        inner.map(|gutter| gutter.egui())
+        self.sides
+            .inner_gutter(flow_rect(self.chart))
+            .map(EguiRect::egui)
     }
-
-    /// The chart down to the tape's foot, where the pane reads the pointer.
     pub fn plot(&self) -> egui::Rect {
         self.sides.plot(flow_rect(self.chart)).egui()
     }

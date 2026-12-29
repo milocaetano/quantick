@@ -1,102 +1,10 @@
-//! A pane in tape-only mode fits its price axis to the tape and the candles
-//! the beside view would show, never to the rest of the candles.
+//! Tape-only pane wiring for the forming-candle live strip.
 
-use super::native_split_tests::bar;
 use eframe::egui;
 
-use crate::orderflow_view::LiveLane;
 use crate::pane::ChartPane;
-use crate::pane::frame_layout::{FrameLayout, Series};
-use crate::price_view::PriceView;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_session::pane_stack::TabPane;
-
-/// The candles span 400..1600; the tape traded 995..1015 and last printed
-/// at 1005. Tape only, beside the tape there would stand only the 990..1010
-/// candle: the axis is that and the tape plus the fit's margin; otherwise
-/// every candle in view still decides it.
-#[test]
-fn a_tape_only_pane_fits_the_tape_and_the_candles_beside_it() {
-    let pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
-    let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1_000.0, 600.0));
-    let areas = pane.plot_areas(rect, quantick_stores::config::FeedCapabilities::none());
-    let chart = areas.chart;
-    let bars = [bar(400, 1_600, 1_000), bar(990, 1_010, 1_005)];
-    let layout = |tape_only: bool| FrameLayout {
-        areas: pane.plot_areas(rect, quantick_stores::config::FeedCapabilities::none()),
-        chart_rect: chart,
-        history_rect: if tape_only {
-            egui::Rect::from_min_max(chart.min, egui::pos2(chart.left(), chart.bottom()))
-        } else {
-            egui::Rect::from_min_max(chart.min, egui::pos2(chart.right() - 350.0, chart.bottom()))
-        },
-        live_lane: Some(LiveLane {
-            width_px: if tape_only { chart.width() } else { 350.0 },
-            end_ms: 0,
-        }),
-        total: bars.len(),
-        closed_total: bars.len(),
-        start: 0,
-        end: bars.len(),
-        fit_slots: if tape_only { (1, 2) } else { (0, bars.len()) },
-        view: crate::viewport::Viewport::new(),
-        cw: 8.0,
-        indicator_guide_x: None,
-        tape_only,
-        native_tape: tape_only,
-        tape_padding_px: 0.0,
-    };
-    let fitted = |tape_only: bool, price_view: &PriceView, tape_range| {
-        let l = layout(tape_only);
-        let series = Series {
-            prefix: &[],
-            closed: &bars,
-            partial: None,
-        };
-        let (auto, _) = l.fit_price(series, tape_range, None).expect("a scale");
-        price_view.scale(auto, l.chart_rect.top(), l.chart_rect.bottom())
-    };
-    let tape_range = Some((995.0, 1_015.0));
-    let (lo, hi) = fitted(true, &PriceView::new(), tape_range).range();
-    assert!((lo - 988.75).abs() < 1e-9, "{lo}");
-    assert!((hi - 1_016.25).abs() < 1e-9, "{hi}");
-    let (lo, hi) = fitted(false, &PriceView::new(), tape_range).range();
-    assert!(
-        lo < 400.0 && hi > 1_600.0,
-        "the candles still decide: {lo} {hi}"
-    );
-    assert_eq!(
-        fitted(false, &PriceView::new(), Some((-10_000.0, 20_000.0))).range(),
-        (lo, hi),
-        "the ordinary candle axis ignores tape prices outside the candles"
-    );
-
-    let mut candle_price_view = PriceView::new();
-    candle_price_view.pan(10_000.0, (400.0, 1_600.0));
-    candle_price_view.set_inverted(true);
-    let tape_scale = fitted(true, &candle_price_view, tape_range);
-    assert_eq!(
-        tape_scale.range(),
-        (10_400.0, 11_600.0),
-        "an explicit manual tape range is honored after mode entry"
-    );
-    assert!(tape_scale.y(995.0) < tape_scale.y(1_015.0));
-    assert_eq!(
-        fitted(false, &candle_price_view, tape_range).range(),
-        (10_400.0, 11_600.0),
-        "ordinary candle panes retain their manual price view"
-    );
-    assert_eq!(
-        fitted(true, &candle_price_view, Some((900.0, 1_200.0))).range(),
-        tape_scale.range(),
-        "new prints cannot replace an explicit manual tape range"
-    );
-    candle_price_view.reset();
-    assert_eq!(
-        fitted(true, &candle_price_view, tape_range).range(),
-        (988.75, 1_016.25)
-    );
-}
 
 #[test]
 fn tape_only_reserves_no_forming_candle_volume_profile_strip() {

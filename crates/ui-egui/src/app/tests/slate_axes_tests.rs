@@ -225,27 +225,35 @@ fn authored_dark_axes_keep_their_surface_ink_and_timestamp_backing() {
     );
 
     app.surfaces.toolrail.arm(crate::toolrail::Tool::Crosshair);
-    let point = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_rect
-        .unwrap()
+    let frame = &app.active_tab().flow_pane.frame;
+    let chart = crate::scene_painter::flow_rect(frame.chart_rect.unwrap().egui());
+    let trail_point = frame
+        .sides
+        .rect(chart, quantick_orderflow::LaneSide::Trail)
         .egui()
         .center();
-    run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(point)]);
-    let output = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(point)]);
-    let frame = &app.active_tab().flow_pane.frame;
-    for region in [
-        frame.price_gutter.unwrap().egui(),
-        frame.time_strip.unwrap().egui(),
+    let tape_point = frame
+        .sides
+        .rect(chart, quantick_orderflow::LaneSide::Tape)
+        .egui()
+        .center();
+    let inner_gutter = frame.sides.inner_gutter(chart).unwrap().egui();
+    let outer_gutter = frame.price_gutter.unwrap().egui();
+    let time_strip = frame.time_strip.unwrap().egui();
+    for (point, regions) in [
+        (trail_point, vec![inner_gutter, time_strip]),
+        (tape_point, vec![outer_gutter]),
     ] {
-        assert!(
-            output.shapes.iter().any(|clipped| matches!(&clipped.shape,
-            egui::Shape::Rect(rect) if rect.fill == egui::Color32::from_rgb(181, 198, 215)
-                && region.contains(rect.rect.center()))),
-            "authored crosshair tag in {region:?}"
-        );
+        run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(point)]);
+        let output = run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(point)]);
+        for region in regions {
+            assert!(
+                output.shapes.iter().any(|clipped| matches!(&clipped.shape,
+                egui::Shape::Rect(rect) if rect.fill == egui::Color32::from_rgb(181, 198, 215)
+                    && region.contains(rect.rect.center()))),
+                "authored crosshair tag in {region:?}"
+            );
+        }
     }
 }
 

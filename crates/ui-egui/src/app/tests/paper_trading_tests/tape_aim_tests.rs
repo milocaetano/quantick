@@ -503,7 +503,6 @@ fn an_order_line_cut_at_the_seam_covers_the_one_line() {
             .count();
         assert_eq!(in_plot, stretches, "tape {tape}, only {only}: {clips:?}");
         assert!(clips.windows(2).all(|p| p[0].right() == p[1].left()));
-        let whole = [chart.left(), gutter.left].map(|x| egui::pos2(x, y));
         assert!(clips[0].left() <= chart.left() && clips[stretches - 1].right() >= gutter.left);
         let pane = &h.state().active_tab().flow_pane;
         let inner = pane
@@ -516,7 +515,11 @@ fn an_order_line_cut_at_the_seam_covers_the_one_line() {
                 .filter(|gutter| clip.left() < gutter.left)
                 .map_or(clip.right(), |gutter| gutter.left);
             let stroke = dashes(clip).next().unwrap().1;
-            let one = egui::Shape::dashed_line(&whole, stroke, ORDER_DASH_PX, ORDER_GAP_PX);
+            let span_end = inner
+                .filter(|gutter| clip.left() < gutter.left)
+                .map_or(gutter.left, |gutter| gutter.left);
+            let span = [chart.left(), span_end].map(|x| egui::pos2(x, y));
+            let one = egui::Shape::dashed_line(&span, stroke, ORDER_DASH_PX, ORDER_GAP_PX);
             let one: Vec<_> = one
                 .into_iter()
                 .filter_map(segment)

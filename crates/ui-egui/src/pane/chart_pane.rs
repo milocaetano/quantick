@@ -355,7 +355,7 @@ impl ChartPane {
         // A sub-pane ends with the candles: nothing under the tape takes the pointer.
         let candles = bands::drawing_area(areas.chart, self.frame.candles_right);
         for slot in &mut areas.indicator_panes {
-            slot.rect = slot.rect.with_max_x(candles.right());
+            slot.rect = slot.rect.with_max_x(slot.rect.right().min(candles.right()));
         }
         areas
     }

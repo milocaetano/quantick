@@ -200,9 +200,8 @@ impl ChartPane {
         } else {
             LaneSide::Trail
         };
-        let chart = self.frame.chart_area.map(|chart| flow_rect(chart.egui()));
-        let height = chart.map_or(self.frame.chart_height, |chart| {
-            self.frame.sides.rect(chart, side).height()
+        let height = self.frame.chart_area.map_or(self.frame.chart_height, |c| {
+            self.frame.sides.rect(flow_rect(c.egui()), side).height()
         });
         let span_px = self
             .frame
