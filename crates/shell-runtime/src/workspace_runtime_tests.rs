@@ -575,6 +575,23 @@ fn a_lock_day_that_opens_late_is_read_beside_the_frames() {
     assert!(matches!(refused, Answer::Refuse(_)), "the kill switch");
 }
 
+/// The feeds' families reach the lock with the frame that tells its day.
+#[test]
+fn a_family_a_feed_declares_reaches_the_lock_with_the_first_frame() {
+    let mut desk = Desk::new();
+    let mut config = test_config();
+    let feed = &mut config.feeds[0];
+    feed.symbols.push("WINFUT".to_owned());
+    feed.asset_families.push("WIN*".to_owned());
+    let text = "[assets.WINFUT]\nenabled = false\n";
+    std::fs::write(desk.dir.join(RULES_FILE), text).unwrap();
+    desk.runtime.lock = HostedLock::open(desk.dir.join(RULES_FILE), desk.dir.join(DAY_FILE));
+    desk.runtime.drain_tabs(&config);
+    let named = desk.runtime.lock.handle.report().moved_sections;
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0].use_instead, "WIN*");
+}
+
 /// Something open at the broker keeps the tab open and on its asset, and the
 /// tab says why.
 #[test]

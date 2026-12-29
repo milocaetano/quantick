@@ -541,13 +541,16 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
         home.path().join(store::RULES_FILE),
         home.path().join(store::DAY_FILE),
     );
-    std::fs::write(&rules_path, "[max_size]\nenabled = true\n").expect("rules written");
+    let written = "[max_size]\nenabled = true\n[assets.WINFUT]\nenabled = false\n";
+    std::fs::write(&rules_path, written).expect("rules written");
     drop(store::HostedLock::open(
         rules_path.clone(),
         day_path.clone(),
     ));
     std::fs::write(&rules_path, "[max_size]\nenabled = \"yes\"\n").expect("broken by hand");
     let hosted = store::HostedLock::open(rules_path, day_path);
+    let to = quantick_paper::trading_lock::AssetMove::from((vec!["WIN*".to_owned()], false));
+    hosted.handle.tell_moves([("WINFUT".to_owned(), to)]);
     hosted.handle.tell(
         0,
         CivilDate::from_ymd(2026, 12, 3),
@@ -584,6 +587,10 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
             .is_some_and(|reason| !reason.is_empty())
     );
     assert_eq!(before["rules"]["max_size"]["enabled"], true, "the copy's");
+    let moved = &before["moved_sections"][0];
+    assert_eq!(moved["section"], "WINFUT");
+    assert_eq!(moved["use_instead"], "WIN*");
+    assert!(moved["why"].as_str().is_some_and(|why| !why.is_empty()));
     let row = &before["routes"][0];
     assert_eq!(row["locked"], true, "no entry goes meanwhile");
     assert_eq!(
