@@ -45,16 +45,16 @@ fn an_unreadable_mode_is_the_last_one_read_of_its_own_login_and_server() {
         server: "Broker-Demo".to_owned(),
         ..on(mode)
     };
-    for (what, mut facts, kept, first) in [
-        ("none known", on(Unknown), Unknown, false),
-        ("first read", on(Demo), Demo, true),
-        ("another login", other_login(Unknown), Unknown, false),
-        ("another server", other_server(Real), Real, true),
-        ("back after them", on(Unknown), Demo, false),
-        ("read again as real", on(Real), Real, false),
-        ("unreadable after real", on(Unknown), Real, false),
+    for (what, mut facts, kept) in [
+        ("none known", on(Unknown), Unknown),
+        ("first read", on(Demo), Demo),
+        ("another login", other_login(Unknown), Unknown),
+        ("another server", other_server(Real), Real),
+        ("back after them", on(Unknown), Demo),
+        ("read again as real", on(Real), Real),
+        ("unreadable after real", on(Unknown), Real),
     ] {
-        assert_eq!(modes.keep(&mut facts), first, "{what}");
+        modes.keep(&mut facts);
         assert_eq!(facts.trade_mode, kept, "{what}");
     }
 }

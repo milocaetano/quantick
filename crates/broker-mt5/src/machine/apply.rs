@@ -570,7 +570,7 @@ impl BrokerCore {
             return false;
         };
         let mut facts = facts_from_line(line);
-        let first_read = self.modes.keep(&mut facts);
+        self.modes.keep(&mut facts);
         let changed = self
             .known_account
             .as_ref()
@@ -582,10 +582,6 @@ impl BrokerCore {
             self.deals.baselined = false;
             self.recon.listed.clear();
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
-        }
-        // After the drop above, which files under the name still unread.
-        if first_read {
-            self.join_unread(&facts);
         }
         let was_refused = self
             .account

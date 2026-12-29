@@ -13,7 +13,8 @@ use std::collections::BTreeSet;
 use quantick_engine::Side;
 use quantick_trading::broker::UNCLEAR_CLOSE;
 use quantick_trading::{
-    CloseAmount, OrderIntent, Position, TradeOrigin, VenueEvent, VenueNotice, VenueRequest,
+    AccountFacts, CloseAmount, OrderIntent, Position, TradeMode, TradeOrigin, VenueEvent,
+    VenueNotice, VenueRequest,
 };
 use rust_decimal::Decimal;
 
@@ -40,7 +41,10 @@ pub(super) struct Over {
 
 #[derive(Debug)]
 pub(super) struct SentClose {
-    pub(super) of: Option<AssetKey>,
+    of: Option<AssetKey>,
+    /// Sent before any mode was read: it may be out on any account of this
+    /// login and server.
+    any_mode: bool,
     side: Side,
     /// What no deal accounts for yet.
     left: Decimal,
@@ -70,6 +74,15 @@ pub(super) struct SentClose {
 }
 
 impl SentClose {
+    /// Whether it stands for the asset `here`: sent there, or sent before any
+    /// mode was read, under any mode of its login and server.
+    pub(super) fn stands(&self, here: &Option<AssetKey>) -> bool {
+        let pair = self.of.as_ref().zip(here.as_ref());
+        self.of == *here
+            || self.any_mode
+                && pair.is_some_and(|(of, here)| (of.0, &of.1, &of.3) == (here.0, &here.1, &here.3))
+    }
+
     pub(super) fn count(&mut self, deal: u64, quantity: Decimal) {
         if self.deals.insert(deal) {
             self.left = self.left.saturating_sub(quantity);
@@ -84,6 +97,16 @@ impl SentClose {
 }
 
 impl BrokerCore {
+    /// Whether the unanswered close `number` of `of` stands for `here`.
+    pub(super) fn close_stands(
+        &self,
+        number: u64,
+        of: &Option<AssetKey>,
+        here: &Option<AssetKey>,
+    ) -> bool {
+        of == here || (self.closes.get(&number)).is_some_and(|sent| sent.stands(here))
+    }
+
     /// The next request is a close.
     pub(super) fn note_close(
         &mut self,
@@ -93,7 +116,9 @@ impl BrokerCore {
         of: Option<AssetKey>,
     ) {
         let price = self.recon.held.get(&position);
+        let unread = |account: &AccountFacts| account.trade_mode == TradeMode::Unknown;
         let sent = SentClose {
+            any_mode: self.known_account.as_ref().is_some_and(unread),
             of,
             side,
             left: volume,
@@ -119,7 +144,7 @@ impl BrokerCore {
         (self.closes.iter())
             .filter(move |(number, sent)| {
                 let followed = sent.ended || self.is_working(**number, sent);
-                sent.of == here && sent.left > Decimal::ZERO && !followed
+                sent.stands(&here) && sent.left > Decimal::ZERO && !followed
             })
             .map(|(number, _)| *number)
     }
@@ -152,7 +177,7 @@ impl BrokerCore {
         let here = self.view_key();
         (self.closes.iter())
             .filter(|(number, sent)| {
-                sent.of == here
+                sent.stands(&here)
                     // A filled one may have its last deal still to be read.
                     && (!sent.ended || sent.filled)
                     && sent.takes_off(open)
@@ -178,7 +203,7 @@ impl BrokerCore {
         let here = self.view_key();
         (self.closes.iter())
             .filter(|(number, sent)| {
-                sent.of == here && sent.takes_off(open) && !beside.contains(number)
+                sent.stands(&here) && sent.takes_off(open) && !beside.contains(number)
             })
             .fold(self.surely_held(open), |left, (_, sent)| {
                 left.saturating_sub(sent.left)
@@ -375,7 +400,7 @@ impl BrokerCore {
     ) -> Vec<VenueEvent> {
         let here = self.view_key();
         let sent_before = (self.closes.iter())
-            .filter(|(_, sent)| sent.of == here && sent.takes_off(open))
+            .filter(|(_, sent)| sent.stands(&here) && sent.takes_off(open))
             .map(|(number, _)| *number)
             .collect();
         // Before it is sized: a target may fill before its cancel.
@@ -442,7 +467,7 @@ impl BrokerCore {
     /// fill may be missing there.
     pub(super) fn reads_once_more(&self) -> bool {
         let here = self.view_key();
-        let ended = |sent: &SentClose| sent.ended && sent.of == here;
+        let ended = |sent: &SentClose| sent.ended && sent.stands(&here);
         !self.loose.just_cancelled.is_empty() || self.closes.values().any(ended)
     }
 
@@ -491,7 +516,7 @@ impl BrokerCore {
     pub(super) fn sent_close(&self, deal: &DealLine) -> Option<u64> {
         let (here, named) = (self.view_key(), self.named_by(deal));
         (self.closes.iter())
-            .filter(|(_, sent)| sent.of == here)
+            .filter(|(_, sent)| sent.stands(&here))
             .find(|(number, sent)| named == Some(**number) || sent.ticket == Some(deal.order))
             .map(|(number, _)| *number)
     }
@@ -501,7 +526,7 @@ impl BrokerCore {
     pub(super) fn close_unread_since(&self, known: &BTreeSet<u64>) -> bool {
         let here = self.view_key();
         !self.close_tickets.is_subset(known)
-            || (self.closes.values()).any(|sent| sent.unread && sent.of == here)
+            || (self.closes.values()).any(|sent| sent.unread && sent.stands(&here))
     }
 
     /// Of the first `deals` read here, those of a close sent before: the rest
@@ -509,7 +534,7 @@ impl BrokerCore {
     pub(super) fn unread_deals<'a>(&mut self, deals: &'a [DealLine]) -> Vec<&'a DealLine> {
         let here = self.view_key();
         let closed = (self.closes.values())
-            .filter(|sent| sent.of == here)
+            .filter(|sent| sent.stands(&here))
             .filter_map(|sent| Some(sent.entry?.0));
         let held: BTreeSet<u64> = self.recon.held.keys().copied().chain(closed).collect();
         let own: Vec<_> = (deals.iter())
@@ -529,7 +554,7 @@ impl BrokerCore {
                 && (wire::decimal(&deal.price).and(wire::decimal(&deal.volume))).is_some()
         };
         for (number, sent) in &mut self.closes {
-            if sent.of != here {
+            if !sent.stands(&here) {
                 continue;
             }
             let mut its = (own.iter())
@@ -703,7 +728,7 @@ impl BrokerCore {
         let flat = self.position_ticket.is_none();
         let mut unfilled = Vec::new();
         self.closes.retain(|number, sent| {
-            if sent.of != here {
+            if !sent.stands(&here) {
                 return true;
             }
             let mut is_its = |ticket: u64, name: Option<u64>| {
