@@ -472,6 +472,7 @@ impl PaperAccount {
             entry: held_entry(open, Some(points)),
             farthest: Some(points.max(each)),
             own: self.open_points().unwrap_or_default(),
+            flat_only: false,
         };
         let mut admit = self.judge_held_stop(stop, away.of(price) > away.of(from))?;
         admit.question = bracket.ok().and_then(|bracket| {
@@ -562,6 +563,7 @@ impl PaperAccount {
                     entry,
                     farthest,
                     own: Decimal::ZERO,
+                    flat_only: order.flat_only,
                 };
                 let mut admit = gate(order.quantity, answer).map_err(why)?;
                 admit.note = admit.note.map(why);
@@ -688,6 +690,7 @@ impl PaperAccount {
             entry: held_entry(open, points),
             farthest: points,
             own: self.open_points().unwrap_or_default(),
+            flat_only: false,
         };
         let mut admit = self.judge_held_stop(stop, loosens)?;
         admit.question = self.lock_question(
