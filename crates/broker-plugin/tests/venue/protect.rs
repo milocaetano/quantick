@@ -1,7 +1,6 @@
 //! The protective set: one at a time, sent once, of the size that is open, and never
 //! called confirmed before the broker holds it.
 
-use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
     NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, NOT_DEMO, OFF_TICK,
@@ -300,7 +299,11 @@ fn an_entry_that_fills_on_keeps_the_first_stop_until_it_is_final() {
     let [stop, target] = &ids_of(&first)[..] else {
         panic!("a pair");
     };
-    assert_eq!(cancelled(&rig), [target.clone()], "the stop goes last");
+    assert_eq!(
+        cancelled(&rig),
+        std::slice::from_ref(target),
+        "the stop goes last"
+    );
     confirm_cancels(&mut rig, &first);
     assert_eq!(cancelled(&rig), [target.clone(), stop.clone()]);
     assert_eq!(rig.sets().len(), 1, "one set at a time");
