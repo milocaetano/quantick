@@ -335,9 +335,12 @@ const RULES: &[Case] = &[
     ("reversing by its button, too far", 100, &[HOLD_ONE, Price(450), Price(0)], Reverse,
         &["trim 1: ", "over 400: only what closes goes; "]),
     ("closing 1 and opening 2", 100, &[HOLD_ONE, Price(300), Price(0)], Market(Sell, 3, None),
-        &["trim 2: ", "300 points away, over 250; sent 2"]),
+        &["trim 1: ", "300 points away, over 250: only what closes goes; sent 1"]),
     ("reversing near", 100, &[HOLD_ONE], Reverse, &["nothing; sent 2"]),
-    // One that rests may fill once the position is gone, so all of it counts.
+    // A larger one may fill once the position is gone, so all of it counts.
+    ("a reversal within the total", 100, &[HOLD_ONE], Market(Sell, 5, None), &["nothing; sent 5"]),
+    ("a reversal of more", 100, &[HOLD_ONE], Market(Sell, 6, None),
+        &["trim 5: ", "100 points away, with 500 of 500 points left to risk; sent 5"]),
     ("resting, closing 1 and opening 2", 100, &[HOLD_ONE], Limit(Sell, 3, 50, Some(300)),
         &["trim 2: ", "its own stop is 250 points away, with 500 of 500 points left to risk; sent 2"]),
     ("resting, too far for more than what closes", 100, &[HOLD_ONE], Limit(Sell, 3, 50, Some(500)),
@@ -364,6 +367,24 @@ fn every_rule_decides_a_real_order() {
             assert!(told.contains(part), "{name}: {told}");
         }
     }
+}
+
+/// The print that fills a reversal reaches the stop of the position first: what
+/// opens then, the whole order, was judged.
+#[test]
+fn a_reversal_that_finds_the_position_stopped_opens_no_more_than_was_judged() {
+    let _healthy = healthy();
+    let mut app = App::open();
+    app.candles(100);
+    assert_eq!(
+        app.tell(Market(Buy, 2, Some(-200))),
+        "nothing; sent 2",
+        "held"
+    );
+    let decided = app.decided(Market(Sell, 6, Some(100))).expect("asked");
+    app.print(PRICE - 200);
+    let held = app.held();
+    assert_eq!(held, Some((Sell, Decimal::from(5))), "{}", line(&decided));
 }
 
 /// With 150 points for each of 2, the total is 300: a first entry of 1 may go past
