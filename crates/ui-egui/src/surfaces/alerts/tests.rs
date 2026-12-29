@@ -462,3 +462,51 @@ fn alerts_parity_surface_harness() {
         }
     }
 }
+
+/// The editor opens centred, goes where its title bar is dragged without
+/// leaving the window, and stays there across its tabs.
+#[test]
+fn the_editor_drags_and_holds_its_place_across_tabs() {
+    let ctx = egui::Context::default();
+    let mut surface = surface(Some(&context()));
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 800.0));
+    let settle = |surface: &mut AlertSurface, events: Vec<egui::Event>| {
+        let _ = confirmation::frame(surface, &ctx, events);
+        for _ in 0..2 {
+            let _ = confirmation::frame(surface, &ctx, vec![]);
+        }
+        ctx.memory(|memory| memory.area_rect(egui::Id::unique("alerts_surface")))
+            .expect("the editor was laid out")
+    };
+    let drag = |surface: &mut AlertSurface, at: egui::Rect, by: egui::Vec2| {
+        let from = egui::pos2(at.center().x, at.top() + 10.0);
+        let press = vec![egui::Event::PointerMoved(from), pointer_button(from, true)];
+        let _ = confirmation::frame(surface, &ctx, press);
+        let _ = confirmation::frame(surface, &ctx, vec![egui::Event::PointerMoved(from + by)]);
+        settle(surface, vec![pointer_button(from + by, false)])
+    };
+    // Past the frames that centre a window on its first opening.
+    let _ = settle(&mut surface, vec![]);
+    let opened = settle(&mut surface, vec![]);
+    assert!(
+        opened.center().distance(screen.center()) < 2.0,
+        "{opened:?}"
+    );
+    let dragged = drag(&mut surface, opened, egui::vec2(-10.0, -40.0));
+    assert!(dragged.top() < opened.top() - 20.0, "{dragged:?}");
+    for subview in [
+        Subview::Message,
+        Subview::Notifications,
+        Subview::Conditions,
+    ] {
+        edit(&mut surface, |draft| draft.subview = subview);
+        let shown = settle(&mut surface, vec![]);
+        assert!(
+            shown.min.distance(dragged.min) < 1.0,
+            "{subview:?}: {shown:?}"
+        );
+    }
+    let shown = settle(&mut surface, vec![]);
+    let pushed = drag(&mut surface, shown, egui::vec2(2000.0, 2000.0));
+    assert!(screen.expand(1.0).contains_rect(pushed), "{pushed:?}");
+}
