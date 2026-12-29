@@ -57,6 +57,7 @@ pub(in crate::app) fn settle(
     actions: Vec<ToolbarAction>,
 ) -> Vec<ToolbarAction> {
     let viewport = ctx.viewport_id();
+    let scope = app.runtime.tabs.windows().presented().0;
     app.chrome.capsule = rects;
     app.chrome.window_menu.toolbar_door = door;
     #[cfg(any(feature = "harness", test))]
@@ -71,7 +72,10 @@ pub(in crate::app) fn settle(
         let stage = quantick_ui_model::canvas_popovers::Intent::StageLayout;
         let staged = stage(hook, state.marks.current, now_ms);
         rest.extend(picked(
-            app.surfaces.canvas_popovers.update(staged).model_effects,
+            app.surfaces
+                .canvas_popovers
+                .update_scoped(scope, staged)
+                .model_effects,
         ));
     }
     for action in actions {
@@ -90,13 +94,19 @@ pub(in crate::app) fn settle(
     let shown = (state.workspace.as_str(), state.colour, state.marks);
     let hang = (rects.miniature, rects.miniature.union(rects.name));
     let tab = app.runtime.tabs.active_id();
-    let drawn = (app.surfaces.canvas_popovers)
-        .with_pass(
-            quantick_ui_model::Slot::Toolbar,
+    let drawn = if app
+        .surfaces
+        .canvas_popovers
+        .supports_pass(quantick_ui_model::Slot::Toolbar)
+    {
+        app.surfaces.canvas_popovers.with_scoped_updates(
+            scope,
             |response| rest.extend(picked(response.model_effects)),
             |view, session| view.layout(session, (ctx, hang, tab), shown),
         )
-        .unwrap_or_default();
+    } else {
+        layout_popover::Drawn::default()
+    };
     crate::app::menu_bar::workspace_cell(app, ctx, Some(rects.name), workspace_clicked);
     app.chrome.add_menu.door = rects.add;
     crate::app::canvas_wiring::add_from_menu(app, ctx);
@@ -122,7 +132,8 @@ fn publish(
         description: None,
     };
     let (viewport, dark) = (ctx.viewport_id(), crate::theme::get(ctx).resolved.dark);
-    let popovers = app.surfaces.canvas_popovers.model_state.projection();
+    let scope = app.runtime.tabs.windows().presented().0;
+    let popovers = app.surfaces.canvas_popovers.scoped(scope).0.projection();
     let tab = app.runtime.tabs.active_id();
     let menu = &app.chrome.window_menu;
     let mut controls = Vec::new();

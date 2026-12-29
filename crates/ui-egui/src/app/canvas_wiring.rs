@@ -80,9 +80,11 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
             },
         );
         if open {
-            app.surfaces
-                .canvas_popovers
-                .update(quantick_ui_model::canvas_popovers::Intent::SetAddOpen(true));
+            let scope = app.runtime.tabs.windows().presented().0;
+            app.surfaces.canvas_popovers.update_scoped(
+                scope,
+                quantick_ui_model::canvas_popovers::Intent::SetAddOpen(true),
+            );
         }
         acts
     };
@@ -232,18 +234,25 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
     let capabilities = app.active_tab().capabilities(&app.config);
     let serves = |widget: &WidgetSpec| crate::widget_surfaces::serves(widget.id, &capabilities);
     let rows = add_menu(&app.active_tab().canvas.state, serves);
+    let scope = app.runtime.tabs.windows().presented().0;
     let mut picked = None;
-    app.surfaces.canvas_popovers.with_pass(
-        quantick_ui_model::Slot::Toolbar,
-        |response| {
-            for effect in response.model_effects {
-                if let quantick_ui_model::HostEffect::CanvasPopovers(effect) = effect {
-                    picked = effect.0.or(picked.take());
+    if app
+        .surfaces
+        .canvas_popovers
+        .supports_pass(quantick_ui_model::Slot::Toolbar)
+    {
+        app.surfaces.canvas_popovers.with_scoped_updates(
+            scope,
+            |response| {
+                for effect in response.model_effects {
+                    if let quantick_ui_model::HostEffect::CanvasPopovers(effect) = effect {
+                        picked = effect.0.or(picked.take());
+                    }
                 }
-            }
-        },
-        |_, session| crate::add_widget::hang(ctx, &rows, &mut app.chrome.add_menu, session),
-    );
+            },
+            |_, session| crate::add_widget::hang(ctx, &rows, &mut app.chrome.add_menu, session),
+        );
+    }
     hand::run_all(app.as_window(), picked.map(by_hand));
 }
 

@@ -139,11 +139,13 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
 fn add_widget_opens_a_centred_floating_chart() {
     let mut h = saved_tab("time+flow");
     press(&mut h, "toolbar.add_widget");
+    let scope = h.state().runtime.tabs.windows().presented().0;
     assert!(
-        h.state()
+        h.state_mut()
             .surfaces
             .canvas_popovers
-            .model_state
+            .scoped(scope)
+            .0
             .projection()
             .add_open,
         "the + opens ADD TO CANVAS"
@@ -155,10 +157,11 @@ fn add_widget_opens_a_centred_floating_chart() {
     assert_eq!(rows, registry, "one row per WIDGETS entry");
     press(&mut h, "add_widget.timeframe-chart");
     assert!(
-        !h.state()
+        !h.state_mut()
             .surfaces
             .canvas_popovers
-            .model_state
+            .scoped(scope)
+            .0
             .projection()
             .add_open,
         "a pick closes the menu"
@@ -328,16 +331,18 @@ fn canvas_hooks_add_hold_and_open_the_menu() {
     let floating = tab.canvas.state.floating();
     assert_eq!(floating.len(), 1, "{:?}", tab.canvas.state.panes());
     assert_eq!(floating[0].slot, 2, "the slot the hook holds");
+    assert!(tab.ui.floats.held.is_some(), "the chart is held");
+    let scope = h.state().runtime.tabs.windows().presented().0;
     assert!(
-        h.state()
+        h.state_mut()
             .surfaces
             .canvas_popovers
-            .model_state
+            .scoped(scope)
+            .0
             .projection()
             .add_open,
         "the + menu is up"
     );
-    assert!(tab.ui.floats.held.is_some(), "the chart is held");
     assert!(
         drawn(h.state(), "canvas.dock.left").is_some(),
         "the drop targets"

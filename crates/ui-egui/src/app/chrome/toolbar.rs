@@ -110,7 +110,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
     );
     app.surfaces.chrome_toolbar.scoped(scope).1.recording_menu = deal_recording_menu;
     app.surfaces.chrome_toolbar.scoped(scope).1.popovers =
-        Some(app.surfaces.canvas_popovers.model_state.projection());
+        Some(app.surfaces.canvas_popovers.scoped(scope).0.projection());
     let response = app.surfaces.draw_slot_scoped(
         scope,
         quantick_ui_model::Slot::Toolbar,
@@ -125,14 +125,16 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
             for action in effects.0 {
                 match action {
                     ToolbarAction::ToggleLayoutPopover => {
-                        app.surfaces
-                            .canvas_popovers
-                            .update(quantick_ui_model::canvas_popovers::Intent::ToggleLayout);
+                        app.surfaces.canvas_popovers.update_scoped(
+                            scope,
+                            quantick_ui_model::canvas_popovers::Intent::ToggleLayout,
+                        );
                     }
                     ToolbarAction::ToggleAddMenu => {
-                        app.surfaces
-                            .canvas_popovers
-                            .update(quantick_ui_model::canvas_popovers::Intent::ToggleAdd);
+                        app.surfaces.canvas_popovers.update_scoped(
+                            scope,
+                            quantick_ui_model::canvas_popovers::Intent::ToggleAdd,
+                        );
                     }
                     action => actions.push(action),
                 }

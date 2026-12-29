@@ -288,7 +288,8 @@ fn canvas_actions_drive_through_the_control_plane() {
     let layout = serde_json::json!({ "preset_id": "time+flow" });
     let picked = call(&mut app, wire::PICK_LAYOUT_CAPABILITY_ID, layout);
     assert_eq!(picked["preset_id"], "time+flow");
-    (app.surfaces.canvas_popovers).update(Popover::SetLayoutOpen(true));
+    let scope = app.runtime.tabs.windows().presented().0;
+    (app.surfaces.canvas_popovers).update_scoped(scope, Popover::SetLayoutOpen(true));
     settle(&mut app);
     look(&app);
     let widget = serde_json::json!({ "widget_id": "timeframe-chart" });
@@ -300,7 +301,7 @@ fn canvas_actions_drive_through_the_control_plane() {
     assert!(in_mode(&added, "floating"));
     app.surfaces
         .canvas_popovers
-        .update(Popover::SetAddOpen(true));
+        .update_scoped(scope, Popover::SetAddOpen(true));
     settle(&mut app);
     look(&app);
     let pane = serde_json::json!({ "slot": slot });

@@ -145,6 +145,7 @@ impl GatewayPort for QuantickApp {
         control_host::HealthReads::new(save_on_exit, &self.health, &self.runtime.history)
     }
     fn owners(&mut self) -> arrangement_adapter::WorkspaceOwners<'_> {
+        let popovers_scope = self.runtime.tabs.windows().presented().0;
         arrangement_adapter::WorkspaceOwners {
             runtime: self.runtime.bound_mut(&self.presentation.binding),
             config: &mut self.config,
@@ -157,7 +158,7 @@ impl GatewayPort for QuantickApp {
             strip: &mut self.chrome.title_bar.surface,
             replay: &self.surfaces.replay_browser.model_state,
             chart_settings: &mut self.surfaces.chart_settings.model_state,
-            popovers: &self.surfaces.canvas_popovers.model_state,
+            popovers: self.surfaces.canvas_popovers.scoped(popovers_scope).0,
             indicator_picker: &mut self.surfaces.indicator_picker.model_state,
             script_editor: &mut self.surfaces.script_editor.model_state,
             compilation: &mut self.surfaces.script_editor.view.compilation,
