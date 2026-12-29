@@ -327,6 +327,21 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     click_chart(&mut app, &ctx, edge - egui::vec2(100.0, 0.0));
     let resting = app.active_tab().paper.working_orders().len();
     assert_eq!(resting, 1, "the same row clear of the edge takes the click");
+    // Its line, back in view, is taken from the clear plot and never from the zone.
+    app.active_tab_mut().flow_pane.pv_mut().reset();
+    run_frame(&mut app, &ctx);
+    let price = app.active_tab().paper.working_orders()[0].price;
+    let price = price.expect("a limit").try_into().expect("finite");
+    let row = price_y(&app, PaneSide::Flow, price);
+    for (x, taken) in [(edge.x - 300.0, true), (edge.x, false)] {
+        let at = egui::pos2(x, row);
+        let press = vec![egui::Event::PointerMoved(at), pointer_button(at, true)];
+        run_frame_with_events(&mut app, &ctx, press);
+        let held = app.active_tab().paper.desk.gesture.active();
+        assert_eq!(held, taken, "from {at:?}");
+        run_frame_with_events(&mut app, &ctx, vec![pointer_button(at, false)]);
+    }
+    drag_chart(&mut app, &ctx, edge, edge - egui::vec2(0.0, 20.0));
 
     // Idle frames, so the double click is not read as a triple.
     for _ in 0..30 {
@@ -345,10 +360,7 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
 fn the_chart_beside_a_closed_axis_keeps_its_pointer_and_its_menu() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
-    app.active_tab_mut()
-        .flow_pane
-        .price_view
-        .set_axis_open(false);
+    app.active_tab_mut().flow_pane.pv_mut().set_axis_open(false);
     for _ in 0..3 {
         run_frame(&mut app, &ctx);
     }
@@ -381,19 +393,10 @@ fn the_chart_beside_a_closed_axis_keeps_its_pointer_and_its_menu() {
             ];
             run_frame_with_events(&mut app, &ctx, events);
         }
-        let texts = painted_text(&run_frame(&mut app, &ctx)).concat();
         let pane = &app.active_tab().flow_pane;
-        let range = pane
-            .price_view
-            .resolve(pane.frame.auto_range.expect("fitted"));
-        let scale = pane.pv().scale(range, plot.top(), plot.bottom());
-        let off = pane
-            .model
-            .menu
-            .price
-            .map(|price| (scale.y(price) - spot.y).abs());
-        eprintln!("MENU {spot:?} {off:?} {texts}");
-        off
+        let auto = pane.frame.auto_range.expect("fitted");
+        let scale = pane.pv().scale(auto, plot.top(), plot.bottom());
+        (pane.model.menu.price).map(|price| (scale.y(price) - spot.y).abs())
     };
     assert!(menu_at(at).is_some_and(|off| off < 0.5));
     assert_eq!(menu_at(egui::pos2(plot.right() + 5.0, at.y)), None);
