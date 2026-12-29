@@ -490,4 +490,24 @@ pub trait BrokerConnector {
     fn has_ended(&mut self) -> bool {
         true
     }
+
+    /// One turn of the app's exit with its `venue`, asked again and again like
+    /// [`Self::has_ended`] and in its place: an exit that waits in the venue goes
+    /// out only while the venue hears its broker and is told the time. Never waits.
+    /// `said` gets what the trader has to know, an exit that was not sent included;
+    /// after `true` it is complete.
+    fn wind_down(
+        &mut self,
+        venue: &mut dyn BrokerVenue,
+        now_ms: i64,
+        said: &mut Vec<VenueEvent>,
+    ) -> bool {
+        self.begin_end();
+        // Asked first, so that the venue hears the last words before the answer.
+        let ended = self.has_ended();
+        venue.clock(now_ms);
+        said.extend(venue.poll());
+        said.extend(venue.tick(now_ms));
+        ended
+    }
 }

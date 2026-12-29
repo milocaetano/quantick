@@ -427,7 +427,8 @@ its `hello`, and again when the link changes.
   `"unknown"` one may still execute. With `flatten_cancels: "all"` it says, before
   orders are enabled and on every flatten, that orders placed by hand go too.
 - When the session ends, a waiting exit is dropped, and the trader is told. Before it
-  sends `shutdown`, the core waits for the answer to a flatten, 6 s at most.
+  sends `shutdown`, the core lets a waiting exit go out and waits for the answer to a
+  flatten or a close, 6 s at most for each.
 
 ### Accepted Risks
 

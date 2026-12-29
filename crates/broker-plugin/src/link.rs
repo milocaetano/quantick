@@ -35,4 +35,14 @@ pub trait ExecLink: Send {
     fn entry_block(&self) -> Option<&'static str> {
         None
     }
+
+    /// Whether the session still takes an exit. One that was told to end takes
+    /// nothing more, though its [`ExecEvent::Disconnected`] is yet to come.
+    fn takes_exits(&self) -> bool {
+        true
+    }
+
+    /// Told after every act whether an exit waits in the venue for the one before
+    /// it. A link that ends its session by itself lets that one out first.
+    fn note_waiting(&mut self, _exit_waits: bool) {}
 }

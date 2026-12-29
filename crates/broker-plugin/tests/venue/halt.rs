@@ -1,7 +1,9 @@
 //! The kill switch on every contract of the symbol map.
 
 use quantick_broker_plugin::ExecEvent;
-use quantick_broker_plugin::machine::{HALT_MAPPED_ONLY, HALT_UNREAD, NOTHING_SENT, WAIT_MS};
+use quantick_broker_plugin::machine::{
+    HALT_MAPPED_ONLY, HALT_UNREAD, NOTHING_SENT, SESSION_ENDING, WAIT_MS,
+};
 use quantick_plugin_protocol::{OrderReport, OrderStatus, PluginToHostMsg, PositionReport};
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::MismatchKind;
@@ -109,6 +111,33 @@ fn a_position_elsewhere_gets_one_flatten_of_its_own_and_never_a_second() {
     halt(&mut rig);
     there(&mut rig, &[], position_on(OTHER, -3), true);
     assert_eq!(flattened(&rig), [SYMBOL, OTHER, SYMBOL, OTHER]);
+}
+
+/// Whether it was pressed before the session was told to end or after, each contract
+/// that got no flatten gets its one in the next session.
+#[test]
+fn a_press_while_the_session_ends_closes_in_the_next_one() {
+    for before in [true, false] {
+        let mut rig = Rig::open(config(), 2);
+        if before {
+            halt(&mut rig);
+        }
+        rig.core.hold_exits(true);
+        if !before {
+            assert_eq!(blocked(&halt(&mut rig)), Some(SESSION_ENDING));
+        }
+        let early = flattened(&rig);
+        there(&mut rig, &[], position_on(OTHER, -3), true);
+        rig.next_snapshot(2);
+        assert_eq!(flattened(&rig), early, "before {before}");
+        rig.reconnect(1_000, LOGIN);
+        rig.core.hold_exits(false);
+        for _ in 0..4 {
+            rig.next_snapshot(2);
+            there(&mut rig, &[], position_on(OTHER, -3), true);
+        }
+        assert_eq!(flattened(&rig), [SYMBOL, OTHER], "before {before}");
+    }
 }
 
 #[test]

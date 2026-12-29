@@ -5,7 +5,7 @@ use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
     CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
     CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
-    NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT, UNMAPPED_EXIT, WAIT_MS,
+    NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT, SESSION_ENDING, UNMAPPED_EXIT, WAIT_MS,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -1254,6 +1254,26 @@ fn an_acknowledgement_of_an_older_list_ends_no_line() {
     rig.next_snapshot(2);
     assert!(rig.core.ack_reconcile(shown).is_err());
     assert_eq!(rig.unsent().len(), 1);
+}
+
+/// Told to end, the plugin takes nothing more, so nothing may be in doubt for it.
+#[test]
+fn an_exit_pressed_while_the_session_ends_is_refused_and_goes_in_the_next() {
+    let mut rig = long(2);
+    rig.core.hold_exits(true);
+    let events = close_by_hand(&mut rig, CloseAmount::All, &[]);
+    assert_eq!(blocked(&events), Some(SESSION_ENDING));
+    let events = flatten_by_hand(&mut rig, &[]);
+    assert_eq!(blocked(&events), Some(SESSION_ENDING));
+    assert_eq!(rig.unsent(), [SESSION_ENDING]);
+    rig.reconnect(0, LOGIN);
+    rig.core.hold_exits(false);
+    rig.snapshot(2);
+    assert!(rig.placed().is_empty() && rig.flattens().is_empty());
+    assert!(rig.core.unclear_closes().is_empty() && rig.in_doubt().is_empty());
+    flatten_by_hand(&mut rig, &[]);
+    assert_eq!(rig.flattens().len(), 1);
+    assert!(rig.unsent().is_empty(), "{:?}", rig.unsent());
 }
 
 // --- by hand --------------------------------------------------------------

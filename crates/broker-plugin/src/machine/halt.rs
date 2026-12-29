@@ -4,7 +4,8 @@
 //! asked about until a snapshot says what is there, and the first one that shows a
 //! position or an order of ours gets one flatten of its own. No press sends two to one
 //! contract, nor any on another account. A lost link ends no press: a contract not
-//! heard of yet is closed when it is, until it is acknowledged or the switch cleared. A
+//! heard of yet is closed when it is, until it is acknowledged or the switch cleared. So
+//! is every one, that shown too, of a press while the session ends. A
 //! halt that only stands ([`PluginCore::hold_halt`]) sends none.
 //!
 //! A contract the plugin does not state for [`super::WAIT_MS`] is named in the reconcile
@@ -79,10 +80,15 @@ impl PluginCore {
         self.halt.checked.clear();
         self.halt.pressed = None;
         self.halt.left.clear();
-        let reaches = self.exit_account();
+        let reaches = self.account_to_close();
         if let Ok(pressed) = &reaches {
             self.halt.pressed = Some(pressed.clone());
-            self.halt.left = self.mapped_elsewhere().map(str::to_owned).collect();
+            let shown = self.symbol().filter(|_| self.link_ends);
+            self.halt.left = self
+                .mapped_elsewhere()
+                .chain(shown)
+                .map(str::to_owned)
+                .collect();
         }
         let mut events = Vec::new();
         if reaches.is_err() || self.symbol().is_some() {
@@ -329,7 +335,7 @@ impl PluginCore {
     ) -> bool {
         let known = net.unwrap_or(Decimal::ZERO);
         let open = !known.is_zero() || self.shown_at(symbol).next().is_some();
-        if self.pressed_here().is_none() || !self.halt.left.contains(symbol) {
+        if self.link_ends || self.pressed_here().is_none() || !self.halt.left.contains(symbol) {
             return open;
         }
         // Nothing is said of a flatten that left: its answer and its row do that.

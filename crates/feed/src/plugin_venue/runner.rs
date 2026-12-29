@@ -10,7 +10,7 @@ use quantick_feed_plugin::{
     ExecEvent as Said, ExecSession, HostToPluginMsg, LaunchOptions, PluginManifest,
     PluginToHostMsg, exec_session, may_still_run,
 };
-use quantick_sources::plugin::AccountName;
+use quantick_sources::plugin::{AccountName, OrderRole, OrderStatus};
 use tokio::runtime::Builder;
 use tracing::info;
 
@@ -34,8 +34,11 @@ const HEALTHY_MS: i64 = 30_000;
 const SHORT_SESSIONS: u32 = 5;
 /// How often a process that outlived its session is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
-/// How long an unanswered flatten keeps its session.
-const FLATTEN_MS: i64 = 6_000;
+/// How long an unanswered exit keeps its session.
+const ANSWER_MS: i64 = 6_000;
+/// How long an exit that waits in the venue keeps it. The venue lets it go after 6 s,
+/// on a tick that may come one gap later.
+const LEAVES_MS: i64 = ANSWER_MS + LONGEST_GAP_MS;
 /// What nothing asks a plugin to say again, so only a new session does.
 const SAID_ONCE: [&str; 3] = ["exec_account", "exec_link", "exec_status"];
 
@@ -64,6 +67,36 @@ enum Next {
     Nobody,
 }
 
+/// An exit, by what its answer names.
+#[derive(Debug, PartialEq, Eq)]
+enum Exit {
+    Flatten(u64),
+    Close(String),
+}
+
+impl Exit {
+    fn sent(message: &HostToPluginMsg) -> Option<Self> {
+        match message {
+            HostToPluginMsg::Flatten { request, .. } => Some(Self::Flatten(*request)),
+            HostToPluginMsg::OrderPlace(order) if order.role == OrderRole::Close => {
+                Some(Self::Close(order.id.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// The one that `message` answers. A row that says `unknown` answers none.
+    fn answered(message: &PluginToHostMsg) -> Option<Self> {
+        match message {
+            PluginToHostMsg::FlattenResult { request, .. } => Some(Self::Flatten(*request)),
+            PluginToHostMsg::OrderReport(row) if row.status != OrderStatus::Unknown => {
+                row.id.clone().map(Self::Close)
+            }
+            _ => None,
+        }
+    }
+}
+
 pub(super) struct Live {
     session: ExecSession,
     pub(super) connected: bool,
@@ -74,8 +107,12 @@ pub(super) struct Live {
     pub(super) ending: Option<Ending>,
     /// Which of [`SAID_ONCE`] it lost and did not say since.
     lost: BTreeSet<&'static str>,
-    /// The flattens without a result, and [`Self::lived_ms`] when each was sent.
-    flattens: Vec<(u64, i64)>,
+    /// The exits without an answer, and [`Self::lived_ms`] when each was sent.
+    exits: Vec<(Exit, i64)>,
+    /// The same of when an exit began to wait in the venue, while one does.
+    waits_since: Option<i64>,
+    /// It was told to end, and takes nothing more.
+    told: bool,
 }
 
 impl Live {
@@ -85,6 +122,13 @@ impl Live {
         self.quiet_ms += gap;
         self.lived_ms += gap;
         self.seen_ms = now_ms;
+    }
+
+    /// Whether an exit has to leave or to be answered before the end.
+    fn holds_an_exit(&self) -> bool {
+        let within = |since: i64, ms| self.lived_ms - since < ms;
+        self.exits.iter().any(|(_, sent)| within(*sent, ANSWER_MS))
+            || self.waits_since.is_some_and(|at| within(at, LEAVES_MS))
     }
 
     /// An account the venue cannot take is as good as a lost line.
@@ -189,7 +233,9 @@ impl Runner {
             seen_ms: now_ms,
             ending: None,
             lost: BTreeSet::new(),
-            flattens: Vec::new(),
+            exits: Vec::new(),
+            waits_since: None,
+            told: false,
         });
         Ok(())
     }
@@ -252,8 +298,8 @@ impl Runner {
                     ExecEvent::Connected { session, execution }
                 }
                 Said::Message(message) => {
-                    if let PluginToHostMsg::FlattenResult { request, .. } = &message {
-                        live.flattens.retain(|(waits, _)| waits != request);
+                    if let Some(answered) = Exit::answered(&message) {
+                        live.exits.retain(|(exit, _)| *exit != answered);
                     }
                     live.note_said(&message);
                     ExecEvent::Message(Box::new(message))
@@ -281,9 +327,8 @@ impl Runner {
         if !live.lost.is_empty() && !self.renewed {
             live.ending.get_or_insert(Ending::Renewal);
         }
-        let lived_ms = live.lived_ms;
-        let waits = |(_, sent_ms): &(u64, i64)| lived_ms - sent_ms < FLATTEN_MS;
-        if live.ending.is_some() && !live.flattens.iter().any(waits) {
+        if live.ending.is_some() && !live.holds_an_exit() {
+            live.told = true;
             live.session.end();
         }
     }
@@ -317,10 +362,7 @@ impl Runner {
     /// Send `message`, its number stored first.
     pub(super) fn send(&mut self, session: u64, message: HostToPluginMsg) {
         let now_ms = (self.clock)();
-        let flatten = match &message {
-            HostToPluginMsg::Flatten { request, .. } => Some(*request),
-            _ => None,
-        };
+        let exit = Exit::sent(&message);
         if let HostToPluginMsg::Flatten { request, .. }
         | HostToPluginMsg::OrderAmend { request, .. }
         | HostToPluginMsg::OrderCancel { request, .. }
@@ -333,10 +375,29 @@ impl Runner {
         };
         // A refused message needs no word: `Disconnected` follows.
         if live.session.send(session, message).is_ok()
-            && let Some(request) = flatten
+            && let Some(exit) = exit
         {
             live.pass_to(now_ms);
-            live.flattens.push((request, live.lived_ms));
+            live.exits.push((exit, live.lived_ms));
+        }
+    }
+
+    /// Without a session too: an exit pressed before the venue heard of its end
+    /// would be dropped, and be in doubt for nothing.
+    pub(super) fn takes_exits(&self) -> bool {
+        self.live.as_ref().is_some_and(|live| !live.told)
+    }
+
+    pub(super) fn note_waiting(&mut self, exit_waits: bool) {
+        let now_ms = (self.clock)();
+        let Some(live) = &mut self.live else {
+            return;
+        };
+        if exit_waits {
+            live.pass_to(now_ms);
+            live.waits_since.get_or_insert(live.lived_ms);
+        } else {
+            live.waits_since = None;
         }
     }
 
@@ -348,7 +409,7 @@ impl Runner {
         live.ending.map(|_| SESSION_ENDS)
     }
 
-    /// End for good, as soon as no flatten waits for its result.
+    /// End for good, as soon as no exit waits to leave or for its answer.
     pub(super) fn begin_end(&mut self) {
         self.next = Next::Nobody;
         if let Some(live) = &mut self.live {
