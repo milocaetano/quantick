@@ -68,6 +68,9 @@ fn a_close_never_sent_waits_for_its_own_name() {
                 assert_eq!(lock.closes_kept(), 1, "{case}: it fired");
                 assert_eq!(script.borrow().flattens, 0, "{case}");
 
+                // The mark goes back to the entry first, so that no other
+                // account's lock has a loss to fire on.
+                seconds(&mut account, 21, 10_000);
                 let submits = script.borrow().submits;
                 moves(&script, other, !holds);
                 seconds(&mut account, 30, 10_000);
@@ -104,6 +107,9 @@ fn a_close_sent_and_lost_is_not_shown_done_by_another_name() {
                 let case = format!("fired on {fired:?}, moved to {other:?}, holds {holds}");
                 assert_eq!(script.borrow().flattens, 1, "{case}: it fired");
 
+                // The mark goes back to the entry first, so that no other
+                // account's lock has a loss to fire on.
+                seconds(&mut account, 21, 10_000);
                 moves(&script, other, !holds);
                 seconds(&mut account, 30, 10_000);
                 let (sent, kept) = (script.borrow().flattens, lock.closes_kept());
@@ -164,18 +170,22 @@ fn a_demo_lock_survives_a_restart_and_a_visit_to_real() {
     assert!(buy_refused(&mut account, &script), "demo stays locked");
 }
 
-/// A mode never read, then read: nothing may stay marked open for good.
+/// A mode never read, then read: nothing may stay marked open for good. Read
+/// from the start is the control.
 #[test]
 fn probe_a_mode_read_late_leaves_no_login_marked_open() {
-    let dir = ScratchDir::new("mode-independent-late");
-    let (mut account, _lock, script) = long_on(&dir, TradeMode::Unknown);
-    seconds(&mut account, 1, 10_000);
-    moves(&script, (LOGIN, SERVER, TradeMode::Demo), false);
-    seconds(&mut account, 30, 10_000);
-    script.borrow_mut().flat = true;
-    seconds(&mut account, 60, 10_000);
-    assert!(
-        !account.broker_exposed(),
-        "flat and read, yet still counted as open"
-    );
+    let mut stuck = Vec::new();
+    for first in [TradeMode::Demo, TradeMode::Unknown] {
+        let dir = ScratchDir::new("mode-independent-late");
+        let (mut account, _lock, script) = long_on(&dir, first);
+        seconds(&mut account, 1, 10_000);
+        moves(&script, (LOGIN, SERVER, TradeMode::Demo), false);
+        seconds(&mut account, 30, 10_000);
+        script.borrow_mut().flat = true;
+        seconds(&mut account, 60, 10_000);
+        if account.broker_exposed() {
+            stuck.push(first);
+        }
+    }
+    assert!(stuck.is_empty(), "flat and read, yet still open: {stuck:?}");
 }
