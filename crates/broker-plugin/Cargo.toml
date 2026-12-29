@@ -1,0 +1,20 @@
+[package]
+name = "quantick-broker-plugin"
+description = "What an execution plugin says of its broker account, over the execution extension of the plugin protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+quantick-engine = { path = "../engine" }
+quantick-plugin-protocol = { path = "../plugin-protocol" }
+quantick-trading = { path = "../trading" }
+rust_decimal = { workspace = true }
+
+[dev-dependencies]
+# `quantick_trading::fake::print_at`, a chart's print.
+quantick-trading = { path = "../trading", features = ["fake"] }
+
+[lints]
+workspace = true

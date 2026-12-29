@@ -1,0 +1,201 @@
+//! What is said of a symbol, and when the position counts as proven.
+
+use quantick_broker_plugin::ExecEvent;
+use quantick_plugin_protocol::{OrderStatus, PluginToHostMsg, PositionReport};
+use quantick_trading::broker::{Fact, SymbolReadout};
+
+use crate::rig::{
+    CHART, LOGIN, OTHER, OTHER_CHART, Rig, account, broker_link, config, dec, foreign, no_net,
+    position, position_on,
+};
+
+fn open(rig: &Rig, chart: &str) -> Fact {
+    rig.core.readout(chart).own_open
+}
+
+/// Ask anew and answer.
+fn read(rig: &mut Rig, said: PositionReport) {
+    rig.core.ask();
+    rig.after(0);
+    rig.answer(&[], said, true);
+}
+
+fn inferred(net: i64) -> PositionReport {
+    PositionReport {
+        inferred: true,
+        ..position(net)
+    }
+}
+
+#[test]
+fn a_venue_that_sends_nothing_has_no_exit_and_no_fill_to_read() {
+    for chart in [CHART, OTHER_CHART, "PETR4"] {
+        let SymbolReadout {
+            exit_unread,
+            fill_to_fetch,
+            ..
+        } = Rig::open(config(), 2).core.readout(chart);
+        assert_eq!((exit_unread, fill_to_fetch), (Fact::No, Fact::No));
+    }
+}
+
+#[test]
+fn the_symbol_shown_is_open_with_a_position_or_an_order_of_ours() {
+    assert_eq!(open(&Rig::open(config(), 2), CHART), Fact::Yes);
+    assert_eq!(open(&Rig::ready(), CHART), Fact::No);
+
+    let mut rig = Rig::ready();
+    let mut own = foreign("7", OrderStatus::Working);
+    (own.id, own.own) = (Some("a1b2-3".to_owned()), true);
+    rig.core.ask();
+    rig.after(0);
+    rig.answer(&[own], position(0), true);
+    assert_eq!(open(&rig, CHART), Fact::Yes);
+}
+
+#[test]
+fn a_symbol_never_read_or_not_mapped_is_not_known() {
+    let rig = Rig::ready();
+    assert_eq!(open(&rig, OTHER_CHART), Fact::Unknown);
+    assert_eq!(open(&rig, "PETR4"), Fact::Unknown);
+    let mut unread = Rig::unconnected(config());
+    unread.connect(LOGIN);
+    assert_eq!(open(&unread, CHART), Fact::Unknown);
+}
+
+#[test]
+fn a_symbol_left_stays_open_as_last_read_and_is_never_known_to_be_flat() {
+    for (net, wanted) in [(2, Fact::Yes), (0, Fact::Unknown)] {
+        let mut rig = Rig::open(config(), net);
+        rig.core.set_symbol(OTHER_CHART);
+        assert_eq!(open(&rig, CHART), wanted);
+        // Back, and away again before anything was read.
+        rig.core.set_symbol(CHART);
+        assert_eq!(open(&rig, CHART), wanted);
+        rig.core.set_symbol(OTHER_CHART);
+        assert_eq!(open(&rig, CHART), wanted);
+    }
+}
+
+#[test]
+fn a_line_that_shows_something_open_here_counts_before_the_next_snapshot() {
+    let mut row = foreign("7", OrderStatus::Working);
+    (row.id, row.own) = (Some("a1b2-3".to_owned()), true);
+    for line in [
+        PluginToHostMsg::PositionReport(position(2)),
+        PluginToHostMsg::OrderReport(row.clone()),
+    ] {
+        let mut rig = Rig::ready();
+        rig.say(line);
+        assert_eq!(open(&rig, CHART), Fact::Yes);
+        rig.core.set_symbol(OTHER_CHART);
+        assert_eq!(open(&rig, CHART), Fact::Yes);
+    }
+    let mut rig = Rig::ready();
+    rig.core.ask();
+    rig.after(0);
+    rig.answer(&[row], position(0), false);
+    assert_eq!(open(&rig, CHART), Fact::Yes, "in an incomplete snapshot");
+}
+
+#[test]
+fn only_a_snapshot_that_states_nothing_there_says_that_it_is_gone() {
+    let mut rig = Rig::open(config(), 2);
+    read(&mut rig, position(0));
+    assert_eq!(open(&rig, CHART), Fact::Yes, "the first that says so");
+    rig.next_snapshot(0);
+    assert_eq!(open(&rig, CHART), Fact::No);
+
+    let mut rig = Rig::open(config(), 2);
+    read(&mut rig, inferred(0));
+    rig.after(1_000);
+    rig.answer(&[], inferred(0), true);
+    assert_eq!(open(&rig, CHART), Fact::Yes, "the plugin only infers it");
+}
+
+#[test]
+fn a_line_that_shows_something_open_elsewhere_is_kept() {
+    let mut rig = Rig::ready();
+    rig.say(PluginToHostMsg::PositionReport(position_on(OTHER, 1)));
+    assert_eq!(open(&rig, OTHER_CHART), Fact::Yes);
+    // An order may still rest there.
+    rig.say(PluginToHostMsg::PositionReport(position_on(OTHER, 0)));
+    assert_eq!(open(&rig, OTHER_CHART), Fact::Yes);
+
+    let mut rig = Rig::ready();
+    let mut row = foreign("7", OrderStatus::Working);
+    (row.id, row.own) = (Some("a1b2-3".to_owned()), true);
+    row.symbol = OTHER.to_owned();
+    rig.say(PluginToHostMsg::OrderReport(row));
+    assert_eq!(open(&rig, OTHER_CHART), Fact::Yes);
+}
+
+#[test]
+fn a_position_unknown_or_inferred_never_says_that_nothing_is_open() {
+    let mut rig = Rig::ready();
+    rig.say(PluginToHostMsg::PositionReport(no_net()));
+    assert_eq!(open(&rig, CHART), Fact::Unknown);
+
+    let mut rig = Rig::ready();
+    read(&mut rig, inferred(0));
+    assert!(rig.core.position_inferred());
+    assert_eq!(open(&rig, CHART), Fact::Unknown);
+}
+
+#[test]
+fn another_account_takes_no_readout_over() {
+    let mut rig = Rig::open(config(), 2);
+    rig.core.set_symbol(OTHER_CHART);
+    rig.say(account(LOGIN + 1));
+    assert_eq!(open(&rig, CHART), Fact::Unknown);
+}
+
+/// A broker may say that nothing is open while something is.
+#[test]
+fn a_position_said_to_be_gone_is_never_proven() {
+    let mut rig = Rig::ready();
+    assert!(!rig.core.position_proven());
+    read(&mut rig, position(0));
+    assert!(!rig.core.position_proven(), "said again");
+
+    let mut rig = Rig::open(config(), 2);
+    assert!(rig.core.position_proven());
+    read(&mut rig, position(0));
+    assert!(!rig.core.position_proven(), "the first that says so");
+    assert_eq!(rig.net(), dec(2));
+    rig.next_snapshot(0);
+    assert_eq!(rig.net(), dec(0));
+    read(&mut rig, position(0));
+    assert!(!rig.core.position_proven(), "taken, and still not proven");
+}
+
+#[test]
+fn an_open_position_nothing_explains_is_proven_once_stated_again() {
+    let mut rig = Rig::open(config(), 5);
+    read(&mut rig, position(2));
+    rig.next_snapshot(2);
+    assert_eq!(rig.net(), dec(2));
+    assert!(!rig.core.position_proven());
+    read(&mut rig, inferred(2));
+    assert!(!rig.core.position_proven(), "the broker did not state it");
+    read(&mut rig, position(2));
+    assert!(rig.core.position_proven());
+}
+
+#[test]
+fn a_position_not_read_now_is_not_proven() {
+    let mut rig = Rig::open(config(), 2);
+    rig.say(PluginToHostMsg::PositionReport(no_net()));
+    assert!(!rig.core.position_proven(), "unknown");
+
+    let mut rig = Rig::open(config(), 2);
+    rig.say(broker_link(false));
+    assert!(!rig.core.position_proven(), "the broker is not reached");
+
+    let mut rig = Rig::open(config(), 2);
+    rig.hear(ExecEvent::Disconnected);
+    rig.connect(LOGIN);
+    assert!(!rig.core.position_proven(), "a new session");
+    rig.snapshot(2);
+    assert!(rig.core.position_proven());
+}

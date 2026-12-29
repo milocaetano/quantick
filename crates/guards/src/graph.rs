@@ -159,6 +159,7 @@ pub const RANK: &[Crate] = &[
     Crate::new("broker-mt5", 2, Unscanned, Native)
         .consumed_only_by(Named(&["ui-egui", "feed"]))
         .one_consumer("an execution venue behind the trading port, run by the feed host"),
+    Crate::new("broker-plugin", 2, Headless, Native).consumed_only_by(Named(&["feed"])),
     Crate::new("chart-interaction", 2, Headless, Wasm),
     Crate::new("feed-binance", 2, Unscanned, Native).one_consumer(VENUE),
     Crate::new("feed-hyperliquid", 2, Unscanned, Native).one_consumer(VENUE),
