@@ -378,6 +378,24 @@ fn a_part_without_a_stop_hides_no_far_one() {
     }
 }
 
+/// The part without a stop is what the size cuts: a far one beyond the order then
+/// still covers nothing.
+#[test]
+fn a_trimmed_order_is_not_judged_by_a_stop_that_covers_nothing() {
+    for side in SIDES {
+        let dir = ScratchDir::new("account-lock-trim-far");
+        let mut rules = forty_left();
+        rules.max_size.enabled = true;
+        rules.max_size.contracts = Decimal::TWO;
+        let (mut account, _lock) = account_under(&dir, rules);
+        account.on_trade(&print(1, 1000));
+        let exits = rungs(side, &[(2, 995, 0), (1, 0, 1900), (1, 500, 0)]);
+        let placed = account.try_place_intent(resting(side, 3, 999, exits));
+        assert!(placed.is_ok(), "{side:?}");
+        assert_eq!(entry(&account).quantity, Decimal::TWO, "{side:?}");
+    }
+}
+
 /// #2737 row 5: a part beyond the order's size covers nothing and takes no stop
 /// off. It stays out, so that nothing another order opens first is left to it.
 #[test]
@@ -385,9 +403,17 @@ fn a_part_beyond_the_order_is_left_out_and_refuses_nothing() {
     let three = [(1, 995, 0), (1, 994, 0), (1, 993, 0)];
     let surplus = |stop| [three[0], three[1], three[2], (1, stop, 1100)];
     for side in SIDES {
-        for (stop, kept) in [(0, 3), (992, 4)] {
+        for (mode, stop, kept) in [
+            (LockMode::Refuse, 0, 3),
+            (LockMode::Refuse, 992, 4),
+            (LockMode::Warn, 0, 3),
+        ] {
             let dir = ScratchDir::new("account-lock-surplus");
-            let (mut account, _lock) = account_under(&dir, forty_left());
+            let rules = LockRules {
+                mode,
+                ..forty_left()
+            };
+            let (mut account, _lock) = account_under(&dir, rules);
             account.on_trade(&print(1, 1000));
             let order = resting(side, 3, 999, rungs(side, &three));
             assert!(account.try_place_intent(order).is_ok());
@@ -401,10 +427,9 @@ fn a_part_beyond_the_order_is_left_out_and_refuses_nothing() {
             assert_eq!(said, stop == 0, "{side:?}, {stop}: {toast}");
             // A part that covers one of the three still takes its stop off.
             let short = rungs(side, &[three[0], three[1], (1, 0, 1100)]);
-            assert_eq!(
-                rule_of(account.set_order_bracket(id, short)),
-                Some(StopBudget.id())
-            );
+            let refused = rule_of(account.set_order_bracket(id, short));
+            let refuses = mode == LockMode::Refuse;
+            assert_eq!(refused, refuses.then_some(StopBudget.id()));
         }
     }
 }
@@ -415,7 +440,7 @@ fn a_part_beyond_the_order_is_left_out_and_refuses_nothing() {
 fn an_add_placed_with_a_bare_part_takes_no_stops_away() {
     let (near, bare) = ((1, 997, 0), (1, 0, 1100));
     // The exits of the 2 held, those of the 2 added, and what is refused.
-    let rows: [(&str, &[(i64, i64, i64)], [(i64, i64, i64); 2], bool); 5] = [
+    let rows: [(&str, &[(i64, i64, i64)], [(i64, i64, i64); 2], bool); 6] = [
         ("one stop for two", &[near, near], [near, bare], true),
         ("all stopped", &[near, near], [near, near], false),
         (
@@ -426,6 +451,7 @@ fn an_add_placed_with_a_bare_part_takes_no_stops_away() {
         ),
         ("a whole stop stays", &[], [near, bare], false),
         ("none held", &[bare, bare], [near, bare], false),
+        ("no stop for two", &[near, near], [bare, bare], true),
     ];
     for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
         let &(name, held, add, refused) = row;
@@ -477,6 +503,70 @@ fn an_adds_ladder_moves_the_nearer_stops_of_the_position_by_the_day() {
         left_of_day(&mut account, &dir, left - 5);
         let id = entry(&account).id;
         let answer = account.set_order_bracket(id, rungs(side, &exits));
+        assert_eq!(rule_of(answer).is_none(), goes, "{side:?}, {name}");
+    }
+}
+
+/// #2737: an add that has a ladder already is judged by what its next one makes
+/// of the position's stops, not only by what it makes of its own contract's.
+#[test]
+fn a_second_ladder_of_an_add_is_judged_by_what_the_position_keeps() {
+    let (near, bare, all) = ((1, 997, 0), (1, 0, 1100), (2, 997, 0));
+    type Rungs<'a> = &'a [(i64, i64, i64)];
+    // The exits held, those the add of 1 has, its next ones, and whether they go.
+    let rows: [(&str, Rungs, Rungs, Rungs, bool); 7] = [
+        (
+            "more far ones",
+            &[(3, 997, 0), (1, 980, 0)],
+            &[(3, 997, 0), (2, 980, 0)],
+            &[(1, 997, 0), (4, 980, 0)],
+            false,
+        ),
+        (
+            "a rung beyond the add",
+            &[(3, 997, 0), (1, 980, 0)],
+            &[near, all, (2, 980, 0)],
+            &[near, (2, 981, 0), (2, 980, 0)],
+            false,
+        ),
+        (
+            "nearer again",
+            &[(3, 997, 0), (1, 980, 0)],
+            &[near, all, (2, 980, 0)],
+            &[near, all, (2, 981, 0)],
+            true,
+        ),
+        (
+            "fewer stops",
+            &[near, near],
+            &[all, bare],
+            &[near, bare],
+            false,
+        ),
+        ("as many", &[near, near], &[all, bare], &[all, near], true),
+        ("no stop", &[near, near], &[], &[bare, bare], false),
+        ("none held", &[bare, bare], &[], &[bare, bare], true),
+    ];
+    for (row, side) in rows.iter().flat_map(|row| SIDES.map(|side| (row, side))) {
+        let &(name, held, has, next, goes) = row;
+        let dir = ScratchDir::new("account-lock-second-ladder");
+        let (mut account, _lock) = account_under(&dir, LockRules::default());
+        account.on_trade(&print(1, 1000));
+        let size = held.iter().map(|(size, ..)| *size).sum::<i64>();
+        let open = OrderIntent::market(side, Decimal::from(size));
+        let open = open.with_bracket(rungs(side, held));
+        assert!(account.try_place_intent(open).is_ok());
+        account.on_trade(&print(2, 1000));
+        let exits = if has.is_empty() {
+            Bracket::none()
+        } else {
+            rungs(side, has)
+        };
+        let add = resting(side, 1, 999, exits);
+        assert!(account.try_place_intent(add).is_ok());
+        let id = entry(&account).id;
+        left_of_day(&mut account, &dir, 40);
+        let answer = account.set_order_bracket(id, rungs(side, next));
         assert_eq!(rule_of(answer).is_none(), goes, "{side:?}, {name}");
     }
 }

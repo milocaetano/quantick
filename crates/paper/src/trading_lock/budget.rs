@@ -123,8 +123,8 @@ pub(super) fn judge_entry(
 /// The lock's word on a working entry's or the position's new stop: the stop
 /// rules alone, at its whole size. What stands against new entries and the size never ask,
 /// so a day locked by a pause or its loss judges the stop all the same.
-/// `farthest` is the farthest stop the edit leaves, `None` when it takes one
-/// off, and `open` what is open beside the position the stop is of. Taken off
+/// `farthest` is the farthest stop it leaves, or for a ladder what its contracts
+/// risk shared out where that is less, `None` when it takes one off, and `open` what is open beside the position the stop is of. Taken off
 /// risks more than any distance, so a day limit answers it as it
 /// answers one moved too far.
 pub(super) fn judge_stop(

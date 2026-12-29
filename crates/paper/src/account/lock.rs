@@ -492,33 +492,40 @@ impl PaperAccount {
         self.beside_stop(admit, stop)
     }
 
-    /// [`Self::lock_rebracket`], and where it refuses an order that adds to nothing
+    /// [`Self::lock_rebracket`], and where it refuses or warns of an order that adds to nothing
     /// new parts that cover nothing of it, its word on `bracket` without them,
     /// which is then what goes: left in, they would cover what an order placed
     /// later opens first.
     pub(super) fn lock_order_bracket(&self, id: OrderId, bracket: &mut Bracket) -> LockGate {
-        let refusal = match self.lock_rebracket(id, bracket) {
-            Err(refusal) if refusal.rule != SCRIPT_LOCK => refusal,
-            word => return word,
+        let word = self.lock_rebracket(id, bracket);
+        let rule = match &word {
+            Err(refusal) if refusal.rule != SCRIPT_LOCK => refusal.rule,
+            Ok(Admit {
+                warns: true,
+                note: Some(note),
+                ..
+            }) => note.rule,
+            _ => return word,
         };
         let mut orders = self.venue().working_orders().iter();
         let Some(order) = orders.find(|order| order.id == id) else {
-            return Err(refusal);
+            return word;
         };
         let held = (self.venue().position()).is_some_and(|open| open.side == order.side);
         let joins = held || !self.pending(order.side, Some(id)).is_zero();
         let within = bracket.within(order.quantity);
         if within == *bracket || joins || order.bracket.outsizes(order.quantity) {
-            return Err(refusal);
+            return word;
         }
-        let Ok(mut admit) = self.lock_rebracket(id, &within) else {
-            return Err(refusal);
-        };
+        let mut admit = self.lock_rebracket(id, &within)?;
+        if word.is_ok() && admit.warns {
+            return word;
+        }
         *bracket = within;
         if admit.note.is_none() {
             admit.warns = true;
             admit.note = Some(Reason {
-                rule: refusal.rule,
+                rule,
                 sentence: format!(
                     "the exits beyond the order's {} contracts are left out, as they cover nothing",
                     quantick_engine::display::display_decimal(order.quantity),
@@ -533,7 +540,8 @@ impl PaperAccount {
     /// grows exposure and the edit loosens its stop ([`loosens`]), the new
     /// stop judged by the stop rules alone at the order's size. So is an edit
     /// that has its fill replace a stop beside it by a farther one
-    /// ([`Self::stop_beside`]), or the position's by ones that risk more together.
+    /// ([`Self::stop_beside`]), or the position's by fewer ([`Self::uncovers`]) or
+    /// by ones that risk more together ([`Self::spreads`]).
     /// An order that adds to nothing is judged by what its contracts risk
     /// together, or by the farthest stop moved away where that is more. A tighter
     /// stop, a stop where there was none to replace, and a target never ask.
@@ -561,22 +569,24 @@ impl PaperAccount {
             .flatten()
             .map(|stop| Bracket::whole(Some(stop), None));
         let losing = Away::Losing(order.side, reference);
-        let spreads = beside.is_some() && self.spreads(order, bracket);
+        let spreads = !order.flat_only && self.spreads(order, bracket);
+        let takes = !order.flat_only
+            && self.uncovers(order.side, order.quantity, Some(&order.bracket), bracket);
         let (from, away) = beside
             .filter(|beside| spreads || loosens(beside, bracket, losing, order.quantity))
             .map_or((order.bracket, Away::Around(reference)), |beside| {
                 (beside, losing)
             });
-        if !spreads && !loosens(&from, bracket, away, order.quantity) {
+        if !spreads && !takes && !loosens(&from, bracket, away, order.quantity) {
             return Ok(Admit::whole(order.quantity));
         }
-        let kept = !strips(&from, bracket, order.quantity);
+        let kept = !takes && !strips(&from, bracket, order.quantity);
         let farthest = reach(bracket, away).filter(|_| kept);
         let stop = stop_points(bracket, Away::Around(reference));
         let entry = self.growing_entry(order.side, order.quantity, Some(id), stop, order.flat_only);
         let kind = QuestionKind::StopLoosened(BracketTarget::Order(id));
         let why = |reason: Reason| {
-            if beside == Some(from) && !kept {
+            if (takes || beside == Some(from)) && !kept {
                 takes_stops(reason)
             } else {
                 reason
@@ -625,27 +635,40 @@ impl PaperAccount {
 
     /// Whether the fill of `order` under the ladder `bracket` has the contracts the
     /// position's own ladder guards risk more together, however near its farthest
-    /// stop is.
+    /// stop is, and more than under the ladder the order has.
     fn spreads(&self, order: &Order, bracket: &Bracket) -> bool {
         let held = (self.venue().position()).filter(|open| open.side == order.side);
-        held.filter(|open| open.stop_loss.is_none())
+        held.filter(|open| bracket.is_laddered() && open.stop_loss.is_none())
             .is_some_and(|open| {
                 let away = Away::Losing(open.side, open.avg_price);
                 let guards = self.guards(open, None);
                 let total = open.quantity.saturating_add(order.quantity);
                 let left = nearest(bracket, away, total, covered(&guards));
+                let has = &order.bracket;
                 risk(&left, away) > risk(&guards, away)
+                    && (!has.is_laddered()
+                        || reach(has, away).is_none()
+                        || loosens(has, bracket, away, total))
             })
     }
 
     /// Whether an add of `quantity` on `side` under the ladder `bracket`, filled,
-    /// leaves fewer contracts with a stop than the position's own ladder does.
-    fn uncovers(&self, side: Side, quantity: Decimal, bracket: &Bracket) -> bool {
+    /// leaves fewer contracts with a stop than the position's own ladder does, and
+    /// than the ladder the add `has` would.
+    fn uncovers(
+        &self,
+        side: Side,
+        quantity: Decimal,
+        has: Option<&Bracket>,
+        bracket: &Bracket,
+    ) -> bool {
         let held = (self.venue().position()).filter(|open| open.side == side);
-        held.filter(|open| open.stop_loss.is_none())
+        held.filter(|open| bracket.is_laddered() && open.stop_loss.is_none())
             .is_some_and(|open| {
                 let total = open.quantity.saturating_add(quantity);
-                total - bare(bracket, total) < covered(&self.guards(open, None))
+                let left = total - bare(bracket, total);
+                left < covered(&self.guards(open, None))
+                    && has.is_none_or(|has| !has.is_laddered() || left < total - bare(has, total))
             })
     }
 
@@ -791,19 +814,18 @@ impl PaperAccount {
         };
         let mut admit = gate(quantity, lock.judge(self.lock_at(), Some(&entry)))?;
         // A part that covers nothing, whatever fills before, risks nothing.
-        let filled = entry.exposure.max(admit.quantity);
+        let filled = (entry.exposure - admit.cut).max(admit.quantity);
         let goes = admit.protection(side, bracket).within(filled);
-        let Some(farthest) = reach(&goes, away).filter(|_| stop.is_none()) else {
+        let takes = !flat_only && self.uncovers(side, admit.quantity, None, &goes);
+        let farthest = reach(&goes, away).filter(|_| stop.is_none());
+        if !takes && farthest.is_none() {
             return Ok(admit);
-        };
-        let takes = !flat_only
-            && stop_points(&goes, away).is_none()
-            && self.uncovers(side, admit.quantity, &goes);
+        }
         let entry = Entry {
             quantity: admit.quantity,
             ..entry
         };
-        let left = (!takes).then_some(farthest);
+        let left = farthest.filter(|_| !takes);
         let answer = lock.judge_stop(self.lock_at(), &entry, left, Decimal::ZERO);
         let why = |reason| if takes { takes_stops(reason) } else { reason };
         let stops = gate(admit.quantity, answer).map_err(why)?;
