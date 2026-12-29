@@ -4,8 +4,9 @@
 //! ([`LockRulesState::Unreadable`]); the app paints them. It also stands
 //! while the disk refuses the rules or the day ([`NotSaved`]): a restart
 //! would lose them, and the window that saved the rules has closed; and
-//! while the saved day did not read, or its two files differ; and, after a
-//! restart, for the rest of a day whose lock's close was not confirmed.
+//! while the saved day did not read, or its two files differ; and while a
+//! section's symbol belongs to a family now; and, after a restart, for the rest
+//! of a day whose lock's close was not confirmed.
 
 use quantick_paper::trading_lock::{LockHandle, LockReport, LockRulesState, NotSaved};
 
@@ -33,6 +34,11 @@ pub const DAY_DISAGREES: &str = "The two files that keep today's losses and lock
 /// The headline while a close from before a restart was not confirmed.
 pub const CLOSE_UNCONFIRMED: &str =
     "Trading lock: a close was due and not confirmed — check your position.";
+/// The headline while a section judges nothing of the family that holds its symbol.
+pub const SECTION_MOVED: &str = "Trading lock rules written for an old asset name do not apply.";
+/// Where such a section is changed.
+pub const SECTION_EDIT: &str =
+    "Change it in trading-lock.toml while Quantick is closed, or with trade.lock.set.";
 /// When a refused write is tried again.
 pub const TRIED_AGAIN: &str = "Quantick tries again when you press Save in the lock settings, at the lock's next change, and when it closes.";
 /// The action that puts back the last rules that read.
@@ -61,8 +67,8 @@ impl UnreadableBanner {
     }
 
     /// The banner `report` calls for: `None` while the rules file reads or
-    /// there is none, the saved day did and its files agree, and the disk
-    /// took every write.
+    /// there is none, the saved day did and its files agree, the disk
+    /// took every write, and every section applies.
     #[must_use]
     pub fn of(report: &LockReport) -> Option<Self> {
         let mut parts = Vec::new();
@@ -100,6 +106,11 @@ impl UnreadableBanner {
         }
         if rules.is_some() || day.is_some() {
             parts.push(TRIED_AGAIN.to_owned());
+        }
+        if !report.moved_sections.is_empty() {
+            parts.push(SECTION_MOVED.to_owned());
+            parts.extend((report.moved_sections.iter()).map(|moved| format!("{}.", moved.why)));
+            parts.push(SECTION_EDIT.to_owned());
         }
         (!parts.is_empty()).then(|| Self {
             text: parts.join("\n"),

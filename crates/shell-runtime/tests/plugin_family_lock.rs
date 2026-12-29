@@ -1,6 +1,6 @@
 //! The trading lock on the day an installed plugin first declares a family:
 //! the family starts its own day, judged by the shared rules, and what the
-//! dated symbol lost or locked stays with that symbol.
+//! dated symbol lost stays with that symbol; what locked it holds the family too.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::Path;
@@ -9,8 +9,8 @@ use quantick_engine::Side;
 use quantick_engine::civil::parse_iso_date;
 use quantick_paper::route::Route;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
-use quantick_paper::trading_lock::{Answer, ClockTime, LockRule, RouteAsset};
-use quantick_stores::config::{ConfigSource, EMBEDDED_DEFAULT, parse_config_source};
+use quantick_paper::trading_lock::{Answer, AssetMove, ClockTime, LockRule, RouteAsset};
+use quantick_stores::config::{AppConfig, ConfigSource, EMBEDDED_DEFAULT, parse_config_source};
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
@@ -24,8 +24,8 @@ fn rules(section: &str) -> String {
     format!("{SHARED}[assets.\"{section}\".daily_loss]\nenabled = true\nlimit_points = \"300\"\n")
 }
 
-/// The asset the lock is told for a chart, with `manifest` installed.
-fn lock_asset(manifest: &str, feed: &str, symbol: &str) -> String {
+/// The feeds with `manifest` installed.
+fn config(manifest: &str) -> AppConfig {
     let no_additions = Path::new("no-added-symbols.toml");
     let mut config =
         parse_config_source(EMBEDDED_DEFAULT, &ConfigSource::Embedded, no_additions).unwrap();
@@ -35,7 +35,12 @@ fn lock_asset(manifest: &str, feed: &str, symbol: &str) -> String {
     std::fs::write(folder.join("plugin.toml"), manifest).unwrap();
     let found = config.load_installed_plugins_from_home(Some(home.to_path_buf()));
     assert_eq!(found.len(), 1);
-    config.market_asset(feed, symbol)
+    config
+}
+
+/// The asset the lock is told for a chart, with `manifest` installed.
+fn lock_asset(manifest: &str, feed: &str, symbol: &str) -> String {
+    config(manifest).market_asset(feed, symbol)
 }
 
 /// `WINFUT` before and after the plugin declares its families.
@@ -55,6 +60,9 @@ fn launch(home: &Path, date: &str) -> HostedLock {
     let lock = HostedLock::open(home.join(RULES_FILE), home.join(DAY_FILE));
     let date = parse_iso_date(date).unwrap();
     lock.handle.tell(1_000, date, ClockTime::default());
+    let config = config(MANIFEST);
+    let moved = config.assets_moved().into_iter();
+    (lock.handle).tell_moves(moved.map(|(name, to)| (name, AssetMove::from(to))));
     lock
 }
 
@@ -84,34 +92,43 @@ fn standing(lock: &HostedLock, asset: &str) -> Option<&'static str> {
 const DAY: &str = "2026-12-28";
 
 #[test]
-fn a_family_starts_its_own_day_under_the_shared_rules_and_the_dated_day_is_kept() {
+fn a_family_counts_its_own_day_under_the_shared_rules_and_the_dated_section_is_named() {
     let (dated, family) = dated_and_family();
     let home = ScratchDir::new("plugin-family-lock-day");
     std::fs::write(home.join(RULES_FILE), rules(&dated)).unwrap();
     let lock = launch(&home, DAY);
-    lose_400(&lock, &dated);
-    assert_eq!(standing(&lock, &dated), Some(LockRule::DailyLoss.id()));
-    lock.save();
+    let named = lock.handle.report().moved_sections;
+    assert_eq!(named.len(), 1);
+    assert_eq!(
+        (&named[0].section, &named[0].use_instead),
+        (&dated, &family)
+    );
 
-    let lock = launch(&home, DAY);
-    assert_eq!(standing(&lock, &family), None, "a day of its own");
     lose_400(&lock, &family);
     assert_eq!(standing(&lock, &family), None, "not the dated 300");
     // The built-in feed's chart of the market spends the same allowance.
     let built_in = lock_asset(MANIFEST, "metatrader-b3", "WIN$N");
     lose_400(&lock, &built_in);
     lose_400(&lock, &built_in);
-    assert_eq!(standing(&lock, &family), Some(LockRule::DailyLoss.id()));
+    let limit = Some(LockRule::DailyLoss.id());
+    assert_eq!(standing(&lock, &family), limit);
     lock.save();
+    assert_eq!(standing(&launch(&home, DAY), &family), limit, "restarted");
+    let lock = launch(&home, "2026-12-29");
+    assert_eq!(standing(&lock, &family), None, "a new session date");
+}
 
+#[test]
+fn a_day_the_dated_symbol_ended_holds_the_family_until_the_next_date() {
+    let (dated, family) = dated_and_family();
+    let home = ScratchDir::new("plugin-family-lock-ended");
+    std::fs::write(home.join(RULES_FILE), rules(&dated)).unwrap();
+    let lock = launch(&home, DAY);
+    lose_400(&lock, &dated);
+    lock.save();
     let lock = launch(&home, DAY);
     for asset in [&dated, &family] {
-        let still = standing(&lock, asset);
-        assert_eq!(
-            still,
-            Some(LockRule::DailyLoss.id()),
-            "{asset} after a restart"
-        );
+        assert_eq!(standing(&lock, asset), Some(LockRule::DailyLoss.id()));
     }
     let lock = launch(&home, "2026-12-29");
     assert_eq!(standing(&lock, &family), None, "a new session date");
@@ -129,18 +146,20 @@ fn a_section_written_for_the_family_judges_every_contract_of_it() {
 }
 
 #[test]
-fn the_traders_own_lock_stays_on_the_dated_symbol_and_the_kill_switch_holds_the_family() {
+fn the_traders_own_lock_and_the_kill_switch_hold_the_family() {
     let (dated, family) = dated_and_family();
-    let home = ScratchDir::new("plugin-family-lock-manual");
-    let lock = launch(&home, DAY);
-    lock.handle.lock_now(on(&dated)).unwrap();
-    lock.save();
-
-    let lock = launch(&home, DAY);
-    assert_eq!(standing(&lock, &dated), Some(LockRule::Manual.id()));
-    assert_eq!(standing(&lock, &family), None);
-    lock.handle.trip_day().unwrap();
-    lock.save();
-    let lock = launch(&home, DAY);
-    assert_eq!(standing(&lock, &family), Some(LockRule::Manual.id()));
+    let shut: [fn(&HostedLock, &str); 2] = [
+        |lock, dated| lock.handle.lock_now(on(dated)).unwrap(),
+        |lock, _| lock.handle.trip_day().unwrap(),
+    ];
+    for shut in shut {
+        let home = ScratchDir::new("plugin-family-lock-manual");
+        let lock = launch(&home, DAY);
+        shut(&lock, &dated);
+        lock.save();
+        let lock = launch(&home, DAY);
+        for asset in [&dated, &family] {
+            assert_eq!(standing(&lock, asset), Some(LockRule::Manual.id()));
+        }
+    }
 }
