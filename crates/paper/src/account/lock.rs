@@ -744,7 +744,9 @@ impl PaperAccount {
         let open = self.venue().position();
         if let Some(open) = open.filter(|open| flat_only && open.side != side) {
             // The others on this side close first what no close on its way takes.
-            let beside = (self.pending(side, except) - self.kept(open)).max(Decimal::ZERO);
+            // One that rests as an entry is not judged again if a later close does.
+            let beside = (self.pending(side, except) - self.kept(open))
+                .max(self.resting_entries(side, except));
             let entry = Entry {
                 quantity,
                 reducing: Decimal::ZERO,
@@ -895,6 +897,16 @@ impl PaperAccount {
     /// `except`.
     pub(super) fn pending(&self, side: Side, except: Option<OrderId>) -> Decimal {
         (self.entries(side, except).iter())
+            .map(|order| order.quantity)
+            .fold(Decimal::ZERO, Decimal::saturating_add)
+    }
+
+    /// The quantity of those that rest as entries whatever is open: neither watched
+    /// ([`super::reducing`]) nor filling only while flat.
+    fn resting_entries(&self, side: Side, except: Option<OrderId>) -> Decimal {
+        (self.entries(side, except).iter())
+            .filter(|order| order.kind != EntryKind::Market && !order.flat_only)
+            .filter(|order| !self.is_watched(order.id))
             .map(|order| order.quantity)
             .fold(Decimal::ZERO, Decimal::saturating_add)
     }

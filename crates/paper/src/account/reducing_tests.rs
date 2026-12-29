@@ -1001,6 +1001,34 @@ fn an_order_that_fills_only_while_flat_counts_the_others_beside_a_close() {
     }
 }
 
+/// #2737: an order that went as an entry from flat rests on beside a position the
+/// other way, and nothing judges it again once that one is closed.
+#[test]
+fn an_order_that_fills_only_while_flat_counts_the_entries_that_rest() {
+    for at_broker in [false, true] {
+        for (allowed, goes) in [(4, false), (8, true)] {
+            let dir = ScratchDir::new("reducing-flat-entry");
+            let (mut account, _script) =
+                long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+            let _ = account.close_position();
+            shown(&mut account, print(2, 100));
+            under(&mut account, &dir, at_most(allowed));
+            rest(&mut account, 4, 110);
+            let buy = OrderIntent::market(Side::Buy, Decimal::from(4));
+            account.try_place_intent(buy).expect("it closes nothing");
+            shown(&mut account, print(3, 100));
+            let sell = OrderIntent::limit(Side::Sell, Decimal::from(4), Decimal::from(105));
+            let went = account.try_place_intent(sell.only_when_flat()).is_ok();
+            assert_eq!(went, goes, "broker {at_broker}, at most {allowed}");
+            let _ = account.close_position();
+            for (agg_id, price) in [(4, 100), (5, 106), (6, 111)] {
+                shown(&mut account, print(agg_id, price));
+                assert!(net(&account) >= Decimal::from(-allowed), "{at_broker}");
+            }
+        }
+    }
+}
+
 /// The orders beside it close the position first: they are not added to it.
 #[test]
 fn an_order_that_fills_only_while_flat_is_measured_from_flat() {
