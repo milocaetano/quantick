@@ -719,6 +719,15 @@ impl PaperAccount {
         gate(quantity, lock.judge(self.lock_at(), Some(&entry)))
     }
 
+    /// The trading lock's word alone on resting `order` where it rests, `None`
+    /// when it refuses it.
+    pub(super) fn judge_as_entry(&self, order: &Order) -> Option<Admit> {
+        let price = order.price.unwrap_or_default();
+        let stop = stop_points(&order.bracket, Away::Around(price));
+        let id = Some(order.id);
+        (self.judge_entry(order.side, order.quantity, id, stop, order.flat_only)).ok()
+    }
+
     /// The lock to ask and what an order of `quantity` on `side` would do,
     /// as it measures it; `None` without a lock, or when the order would not
     /// open or grow exposure. One that is `flat_only` fills once the position on
@@ -734,8 +743,8 @@ impl PaperAccount {
         let lock = self.told_lock()?;
         let open = self.venue().position();
         if let Some(open) = open.filter(|open| flat_only && open.side != side) {
-            // The others on this side close what is open first.
-            let beside = (self.pending(side, except) - open.quantity).max(Decimal::ZERO);
+            // The others on this side close first what no close on its way takes.
+            let beside = (self.pending(side, except) - self.kept(open)).max(Decimal::ZERO);
             let entry = Entry {
                 quantity,
                 reducing: Decimal::ZERO,

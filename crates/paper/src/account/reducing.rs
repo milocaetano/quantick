@@ -4,7 +4,9 @@
 //! Contract: an order counts while it works when it alone took off no more than
 //! was open as it was placed or last moved. Other orders and closes on their way
 //! do not matter. One that alone would have opened went as an entry and does
-//! not count. While a lock is on:
+//! not count, but for a resting order that also closed something then: once it
+//! would open more than it was let go for, what is said here holds for it too,
+//! until the lock lets it go as the entry it has become. While a lock is on:
 //! - With nothing left to reduce it is judged as the entry it has become, by the
 //!   trading lock and then by the locks beside it. Let go, it stays. Refused, or
 //!   allowed only smaller, it is cancelled, and that is said with the reason. A
@@ -36,7 +38,8 @@ use std::collections::BTreeMap;
 
 use quantick_engine::Side;
 use quantick_trading::{
-    BracketTarget, FillRole, Order, OrderId, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+    BracketTarget, EntryKind, FillRole, Order, OrderId, RejectReason, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 use rust_decimal::Decimal;
 
@@ -62,6 +65,9 @@ enum Filled {
 
 #[derive(Debug, Default)]
 struct Watched {
+    /// What it was let go to open beside what it closed: zero for an exit.
+    opens: Decimal,
+    /// What it would do now; no more than it was let go for reads as reducing.
     now: Filled,
     /// The lock was asked about it as it is `now`.
     judged: bool,
@@ -141,6 +147,7 @@ impl PaperAccount {
                     done.at = at;
                 } else if let Some(watched) = reducing.orders.get(&id)
                     && !watched.opened
+                    && (watched.opens.is_zero() || watched.now != Filled::Reduces)
                 {
                     reducing.done.push(Done {
                         id,
@@ -208,13 +215,20 @@ impl PaperAccount {
     fn watch_order(&mut self, order: &Order) {
         let against = (self.venue().position()).filter(|open| open.side != order.side);
         let reduces = against.is_some_and(|open| order.quantity <= open.quantity);
+        // A market order fills at the next print: nothing is judged in between.
+        let opens = (against.filter(|_| !reduces && order.kind != EntryKind::Market))
+            .map(|open| order.quantity - self.kept(open))
+            .filter(|opens| *opens < order.quantity);
         let what = self.order_words(order);
         // Beside a close of everything on its way the lock has just let it go as
         // an entry. A broker may tell it late, so there it is asked again.
-        let asked = self.reads().is_none() && against.is_some_and(|open| self.kept(open).is_zero());
+        let asked = reduces
+            && self.reads().is_none()
+            && against.is_some_and(|open| self.kept(open).is_zero());
         let orders = &mut self.venue.reducing_mut().orders;
-        if reduces && !order.is_protective() && !order.flat_only {
+        if (reduces || opens.is_some()) && !order.is_protective() && !order.flat_only {
             let watched = orders.entry(order.id).or_default();
+            watched.opens = opens.unwrap_or_default();
             watched.what = what;
             watched.judged = asked;
             watched.now = if asked {
@@ -230,13 +244,20 @@ impl PaperAccount {
     /// Whether order `id` went because it only reduced, and is judged again once it
     /// does not.
     pub(super) fn rests_as_exit(&self, id: OrderId) -> bool {
-        self.venue.reducing().orders.contains_key(&id)
+        let watched = self.venue.reducing().orders.get(&id);
+        watched.is_some_and(|watched| watched.opens.is_zero())
     }
 
     /// Before a print: which orders may only reduce now.
     pub(super) fn hold_to_reducing(&mut self) {
         let watched = self.venue.reducing().orders.iter();
-        let held = watched.filter(|(_, watched)| self.held(watched));
+        let held = watched.filter(|(id, watched)| {
+            if watched.opens.is_zero() {
+                self.held(watched)
+            } else {
+                self.outgrown(**id, watched.opens)
+            }
+        });
         let orders: Vec<OrderId> = held.map(|(id, _)| *id).collect();
         self.venue.shown_mut().only_reduce(orders);
     }
@@ -244,6 +265,22 @@ impl PaperAccount {
     /// Whether `watched` may only reduce on the simulator now.
     fn held(&self, watched: &Watched) -> bool {
         self.locks_on() && (!watched.let_go() || self.standing_word().is_err())
+    }
+
+    /// Whether resting order `id`, let go to open `opens`, may open more at the
+    /// next print, as a close took of the position or is on its way, and a lock
+    /// refuses that or has yet to be asked.
+    fn outgrown(&self, id: OrderId, opens: Decimal) -> bool {
+        let mut resting = self.venue().working_orders().iter();
+        let Some(order) = resting.find(|order| order.id == id) else {
+            return false;
+        };
+        let against = (self.venue().position()).filter(|open| open.side != order.side);
+        let kept = against.map_or(Decimal::ZERO, |open| self.kept(open));
+        let grew = order.quantity.saturating_sub(kept) > opens;
+        grew && self.locks_on()
+            && (self.locks_beside().is_some()
+                || (self.judge_as_entry(order)).is_none_or(|admit| !admit.cut.is_zero()))
     }
 
     fn locks_on(&self) -> bool {
@@ -256,11 +293,14 @@ impl PaperAccount {
     #[must_use]
     pub fn would_open(&self, order: &Order) -> Option<Decimal> {
         let watched = (self.venue.reducing().orders).get(&order.id)?;
+        if !watched.opens.is_zero() {
+            return None;
+        }
         let held = self.reads().is_none() && self.held(watched);
         if held || !self.position_certain() {
             return None;
         }
-        match self.filled_whole(order) {
+        match self.filled_whole(order, Decimal::ZERO) {
             Filled::Reduces => None,
             Filled::Turns(opens) => Some(opens),
             Filled::Opens => self.position_proven().then_some(order.quantity),
@@ -299,8 +339,9 @@ impl PaperAccount {
             Vec::new()
         } else {
             let orders = self.venue().working_orders().iter();
-            (orders.filter(|order| self.rests_as_exit(order.id)))
-                .filter(|order| self.filled_whole(order) == Filled::Opens)
+            let watched = &self.venue.reducing().orders;
+            (orders.filter(|order| watched.contains_key(&order.id)))
+                .filter(|order| self.filled_whole(order, Decimal::ZERO) == Filled::Opens)
                 .map(|order| (order.id, self.order_words(order)))
                 .collect()
         };
@@ -422,7 +463,11 @@ impl PaperAccount {
         let filled = std::mem::take(&mut self.venue.reducing_mut().filled);
         let mut said = Vec::new();
         for order in self.still_working() {
-            let now = self.filled_whole(&order);
+            let Some(opens) = (self.venue.reducing().orders.get(&order.id)).map(|it| it.opens)
+            else {
+                continue;
+            };
+            let now = self.filled_whole(&order, opens);
             let what = self.order_words(&order);
             let position = self.venue().position();
             let open = position.map_or(Decimal::ZERO, |open| open.quantity);
@@ -469,6 +514,12 @@ impl PaperAccount {
                 continue;
             };
             let refused = word.is_err();
+            if now == Filled::Opens && !refused && !opens.is_zero() {
+                // It works on as any entry the lock let go.
+                orders.remove(&order.id);
+                said.extend(said_of(word).map(|why| nothing_left(&what, &order, &why)));
+                continue;
+            }
             let Some(why) = said_of(word) else {
                 // Locked again, one whose cancel failed is cancelled again.
                 if watched.cancel != Some(Cancel::Sent) {
@@ -476,6 +527,7 @@ impl PaperAccount {
                 }
                 continue;
             };
+            let warning = nothing_left(&what, &order, &why);
             let why = why.sentence;
             let act = (now, refused && now == Filled::Opens);
             if watched.said == Some(act) {
@@ -503,10 +555,7 @@ impl PaperAccount {
                         "the trading lock cancels {what}, with nothing left to reduce: {why}{late}"
                     ));
                 }
-                Filled::Opens => said.push(format!(
-                    "lock warning - {what} has nothing left to reduce and would open {}: {why}",
-                    fmt_decimal(order.quantity),
-                )),
+                Filled::Opens => said.push(warning),
                 Filled::Turns(opens) => said.push(format!(
                     "{what} is larger than the {} still open: filled whole it opens {} the other way - it stays, as it may be your protection; cancel it or place a smaller one",
                     fmt_decimal(open),
@@ -574,8 +623,9 @@ impl PaperAccount {
         shown.is_none_or(|broker| broker.position_proven())
     }
 
-    /// What `order` would do, alone, on the position shown.
-    fn filled_whole(&self, order: &Order) -> Filled {
+    /// What `order` would do, alone, on the position shown; let go to open
+    /// `opens`, no more than that is no news.
+    fn filled_whole(&self, order: &Order, opens: Decimal) -> Filled {
         let venue = self.venue();
         let mut in_flight = Vec::new();
         venue.in_flight_entries(&mut in_flight);
@@ -588,7 +638,7 @@ impl PaperAccount {
         }
         match venue.position().filter(|open| open.side != order.side) {
             None => Filled::Opens,
-            Some(open) if order.quantity > open.quantity => {
+            Some(open) if order.quantity - open.quantity > opens => {
                 Filled::Turns(order.quantity - open.quantity)
             }
             Some(_) => Filled::Reduces,
@@ -608,6 +658,15 @@ impl PaperAccount {
             fmt_decimal(order.quantity)
         )
     }
+}
+
+/// What is said of `order`, `what` in words, that a lock only warns of.
+fn nothing_left(what: &str, order: &Order, why: &Reason) -> String {
+    format!(
+        "lock warning - {what} has nothing left to reduce and would open {}: {}",
+        fmt_decimal(order.quantity),
+        why.sentence,
+    )
 }
 
 /// What a lock's word says, a refusal or not.
