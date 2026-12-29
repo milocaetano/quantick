@@ -28,7 +28,7 @@ pub enum Intent {
 /// Host outputs of the complete borrowed paper-panel pass.
 #[derive(Default, Debug, PartialEq)]
 pub struct PaperPanelEffects {
-    /// The rail's bell: open the alert manager.
+    /// The rail's bell was pressed: open the alert manager, or close its list.
     pub open_alerts: bool,
     pub close_replay: bool,
     pub open_replay_browser: bool,

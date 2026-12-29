@@ -499,6 +499,28 @@ fn alerts_right_rail_entry() {
     }
 }
 
+/// A second press of the rail bell closes the list the first one opened.
+#[test]
+fn a_second_bell_press_closes_the_alert_list() {
+    use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
+    let (mut app, _commands) = app_with_history(20);
+    let ctx = egui::Context::default();
+    for (press, open) in [true, false, true].into_iter().enumerate() {
+        let bell = PaperPanelEffects {
+            open_alerts: true,
+            ..Default::default()
+        };
+        let mut asked = Some(SurfaceResponse::effect_if(true, PaperPanel(bell)));
+        let mut pass = ctx.run_ui(Default::default(), |ui| {
+            if let Some(response) = asked.take() {
+                frame_calls::settle_dock(&mut app, ui, response);
+            }
+        });
+        pass.textures_delta.clear();
+        assert_eq!(app.surfaces.alerts.is_open(), open, "press {press}");
+    }
+}
+
 /// The editor's alert command leaves the same `alerts.changed` record an
 /// agent's call does, signed by the trader's hand.
 #[test]
