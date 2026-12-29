@@ -287,6 +287,8 @@ fn every_door_asks_once_with_its_kind_side_and_quantities() {
             (quantity, quantity),
             "{name}"
         );
+        let told_flat = asked.position == Ok(None);
+        assert_eq!(told_flat, name.contains("only while flat"), "{name}");
     }
 }
 
