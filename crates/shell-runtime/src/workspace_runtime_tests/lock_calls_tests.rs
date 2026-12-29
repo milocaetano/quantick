@@ -45,6 +45,7 @@ pub(super) struct Host {
 impl Lend<LockScripts> for Host {
     fn lend(&mut self) -> LockDesk<'_> {
         LockDesk {
+            chart: self.desk.runtime.active_tab_mut().paper.counted_at(),
             locks: &mut self.desk.runtime.watched_locks,
             library: Some(&self.library),
         }
@@ -450,7 +451,19 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     );
     assert_eq!(answers[1]["answer"]["says"], "nothing");
 
-    // The day has a trade: it counts until the next session date.
+    // The day has a trade: it counts as it did until the next session date.
+    let times = |value: &str| json!({ "type": "float", "value": value });
+    let set = json!({ "script": "range.js", "values": { "Times": times("2") } });
+    let set = host.call("inputs.set", &set).expect("sets");
+    let read = host.call("answers", &json!({})).expect("reads");
+    for lock in [&set, &read["locks"][0]] {
+        assert_eq!(lock["inputs"][0]["value"], times("2"));
+        let today = &lock["inputs_in_force"][0];
+        assert_eq!(
+            (&today["name"], &today["value"]),
+            (&json!("Times"), &times("1"))
+        );
+    }
     for (call, input) in [
         ("count", count(false)),
         ("stop", json!({ "script": "range.js" })),

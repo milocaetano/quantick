@@ -274,6 +274,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         }
     }
 
+    /// This chart's place at the counting locks, and the day its simulator
+    /// answers to.
+    #[must_use]
+    pub fn counted_at(&self) -> Option<(Rc<ChartLocks>, LockHandle)> {
+        let day = self.account.borrow().lock_on(Route::Sim)?.clone();
+        Some((Rc::clone(self.locks.as_ref()?), day))
+    }
+
     /// Each lock asked [`Self::ask_standing`] by its file, and what it said;
     /// `None`, nothing yet.
     #[must_use]

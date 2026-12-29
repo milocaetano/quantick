@@ -544,6 +544,22 @@ fn asked_most(chart: &mut TabPaper, case: &str) -> i64 {
     number.parse().expect("a number")
 }
 
+/// The number an order on `chart` goes by, as the list says it: the wanted one
+/// where it names no other.
+fn told_most(desk: &Desk, chart: &TabPaper) -> i64 {
+    let (chart, day) = chart.counted_at().expect("it is asked about");
+    let in_force = chart.in_force(&day);
+    let wanted = &desk.locks.watch.locks()[0];
+    let (declaration, inputs) = (desk.locks.still("A", &in_force))
+        .map_or((&wanted.declaration, &wanted.inputs), |(own, inputs)| {
+            (own, inputs)
+        });
+    match inputs.on(declaration, Some("LOCKX")).as_deref() {
+        Some([quantick_indicators::InputValue::Int(most)]) => *most,
+        other => panic!("{other:?}"),
+    }
+}
+
 /// Each way a value may go, whoever sets it, in common or for one asset, on each
 /// kind of day, live and on a recording.
 #[test]
@@ -592,14 +608,19 @@ fn a_tighter_input_counts_at_once_and_a_looser_one_waits() {
             let now = if waits { 5 } else { *asked };
             assert_eq!(desk.locks.counting().waits("A"), waits, "{case}");
             let [live, played] = &mut charts;
+            assert_eq!(told_most(&desk, played), now, "{case}, on a recording");
+            assert_eq!(told_most(&desk, live), now, "{case}");
             assert_eq!(asked_most(played, &case), now, "{case}, on a recording");
             assert_eq!(asked_most(live, &case), now, "{case}");
             // As the file has it.
             desk.restart();
             assert_eq!(desk.locks.counting().waits("A"), waits, "{case}");
             let mut live = desk.chart(SessionSource::Live);
+            assert_eq!(told_most(&desk, &live), now, "{case}, again");
             assert_eq!(asked_most(&mut live, &case), now, "{case}, again");
             desk.tick(DAY);
+            let in_force = desk.locks.counting().in_force();
+            assert!(desk.locks.still("A", &in_force).is_none(), "{case}");
             assert!(!desk.locks.counting().waits("A"), "{case}");
             assert_eq!(asked_most(&mut live, &case), *asked, "{case}, next day");
         }
@@ -837,6 +858,7 @@ fn an_edited_text_that_waits_lets_a_tighter_value_through() {
     ] {
         (desk.locks.set_inputs("A", &most(value, asset), false)).expect("listed");
         desk.tick(1);
+        assert_eq!(told_most(&desk, &live), now, "{value}");
         assert_eq!(asked_most(&mut live, "edited"), now, "{value}");
         assert_eq!(desk.in_force(), ["A"], "the text waits");
         assert!(desk.locks.counting().waits("A"));

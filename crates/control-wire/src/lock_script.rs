@@ -174,14 +174,15 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved; each is also one LOCK_WATCH_ANSWER or LOCK_COUNT_ANSWER line in the run log. Changes nothing.",
+        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved; the run log has each too. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
     },
 }
 
-/// One watched lock script.
+// One watched lock script. Short comments here are no doc comments: they would
+// go into the descriptor of the answers, which is near its limit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WatchedLock {
     /// The file name it is watched under.
@@ -191,7 +192,10 @@ pub struct WatchedLock {
     /// Absent when it no longer loads, as what it declares is not known then;
     /// the values stay kept.
     pub inputs: Option<Vec<LockInput>>,
-    /// Whether its file still is the text being watched.
+    /// While it counts by other inputs than those: what the next order on the
+    /// chart in view is asked with, until the next session date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs_in_force: Option<Vec<LockInput>>,
     pub file: LockFile,
     /// Why it is not watched; one that counts is still asked.
     pub not_asked: Option<String>,
@@ -204,7 +208,7 @@ pub struct WatchedLock {
     pub standing: Option<String>,
 }
 
-/// One input a lock declares.
+// One input a lock declares.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LockInput {
     /// What `trade.lock.script.inputs.set` calls it.
@@ -240,14 +244,13 @@ pub enum LockFile {
     Unreadable,
 }
 
-/// What one lock would have answered about one order.
+// What one lock answered, or would have, about one order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Answer {
     /// Increasing from 1 for the session; never reused.
     pub sequence: WireU64,
     /// When the answer was taken, UTC milliseconds.
     pub utc_ms: i64,
-    /// The lock's name.
     pub script: String,
     /// `sim`, `demo` or `real`.
     pub route: String,
@@ -354,7 +357,7 @@ pub struct Stop {
     pub price: String,
 }
 
-/// The open position.
+// The open position.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Position {
     pub side: ActionSide,
@@ -389,7 +392,7 @@ pub struct Day {
     pub closes: Fact<u32>,
 }
 
-/// The bars of one timeframe, in short.
+// The bars of one timeframe, in short.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Bars {
     /// How many there were, the forming one included.
