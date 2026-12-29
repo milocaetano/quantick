@@ -205,7 +205,7 @@ impl PaperAccount {
         if read_since && !open && (close.on_its_way || !waits) {
             lock.follow_close(route, None);
             let asset = self.lock_at().asset;
-            lock.close_is_done(RouteAsset { route, asset });
+            lock.close_is_done(RouteAsset { route, asset }, &symbol);
             if close.said {
                 self.say_lock_close(
                     format!("{}: {symbol} is closed", route.word()),
@@ -394,7 +394,7 @@ impl PaperAccount {
             lock.follow_close(route, Some(sent));
         } else if route.is_broker() {
             // Only orders are left to cancel.
-            lock.close_is_done(at);
+            lock.close_is_done(at, &self.symbol);
         }
         // The venue's flatten cancels what is working; an entry still in
         // flight is cancelled first so it cannot open after the close.

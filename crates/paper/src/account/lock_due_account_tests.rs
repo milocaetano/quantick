@@ -350,3 +350,62 @@ fn after_a_restart_a_close_not_confirmed_is_said_for_the_day_and_not_sent() {
         assert!(!next.handle.files_fault(), "{name}: it ends with the day");
     }
 }
+
+/// The lock fires with an order listed and no proof that the position is gone;
+/// once it is proven gone, no close was left to confirm.
+#[test]
+fn a_close_due_beside_orders_alone_is_kept_until_the_position_is_proven_gone() {
+    let dir = ScratchDir::new("account-lock-due-orders-kept");
+    let (mut account, lock, script) = long_on(&dir, TradeMode::Real);
+    assert!(rest_buy(&mut account, 8_000, Bracket::none()));
+    let _ = account.close_position();
+    script.borrow_mut().hide_position(true);
+    account.on_trade(&print(3, 8_900));
+    assert_eq!(lock.closes_kept(), 1, "it may still be open");
+    script.borrow_mut().hide_position(false);
+    for at in 1..20 {
+        let _ = second(&mut account, at);
+    }
+    assert_eq!(script.borrow().flattens, 1, "its order is cancelled");
+    assert_eq!(lock.closes_kept(), 0);
+}
+
+/// Two contracts of one asset share a day: what one shows done says nothing of
+/// the other, and both records of the day keep theirs.
+#[test]
+fn a_close_done_in_one_contract_leaves_the_others_due() {
+    use crate::kept_day::{CloseDue, KeptDay};
+    use crate::trading_lock::RouteAsset;
+    let due = |symbol: &str| CloseDue {
+        symbol: symbol.to_owned(),
+        account: None,
+    };
+    let at = RouteAsset {
+        route: Route::Real,
+        asset: "WIN",
+    };
+    let key = at.key();
+    let day = || {
+        let mut day = KeptDay::new("2026-12-03".to_owned());
+        day.lock(&key, crate::kept_day::DayLock::Manual, true, 0);
+        day
+    };
+    let mut ours = day();
+    assert!(ours.close_is_due(&key, due("WINZ26")));
+    assert!(!ours.close_is_due(&key, due("WINZ26")), "known");
+    assert!(ours.close_is_due(&key, due("WING27")));
+    assert!(ours.close_is_done(&key, "WING27"));
+    assert!(!ours.close_is_done(&key, "WING27"), "gone");
+
+    let joins: [fn(&mut KeptDay, KeptDay); 2] = [KeptDay::strictest, KeptDay::keep_locks_of];
+    for join in joins {
+        let mut other = day();
+        other.close_is_due(&key, due("WINZ26"));
+        other.close_is_due(&key, due("WING27"));
+        let mut both = ours.clone();
+        join(&mut both, other);
+        let read = KeptDay::from_text(&both.to_text().expect("written")).expect("read");
+        let symbols: Vec<_> = read.closes_due().map(|(_, due)| &*due.symbol).collect();
+        assert_eq!(symbols, ["WINZ26", "WING27"], "each once");
+    }
+}

@@ -264,7 +264,7 @@ struct RouteRecord {
     #[serde(default)]
     held: Option<Held>,
     #[serde(default)]
-    close_due: Option<CloseDue>,
+    closes_due: Vec<CloseDue>,
     #[serde(default)]
     closes: Vec<DayClose>,
 }
@@ -426,7 +426,11 @@ impl RouteRecord {
         self.asked_pause_until_ms = self.asked_pause_until_ms.max(other.asked_pause_until_ms);
         let held = self.held.take().into_iter().chain(other.held.take());
         self.held = held.min_by_key(|held| held.since_ms);
-        self.close_due = self.close_due.take().or(other.close_due.take());
+        for due in std::mem::take(&mut other.closes_due) {
+            if !(self.closes_due.iter()).any(|ours| ours.symbol == due.symbol) {
+                self.closes_due.push(due);
+            }
+        }
     }
 }
 
@@ -718,20 +722,34 @@ impl KeptDay {
         new
     }
 
-    /// The lock's close on the ledger `key` names is `due`, or done. Whether
-    /// that is new.
-    pub fn close_is_due(&mut self, key: &str, due: Option<CloseDue>) -> bool {
+    /// The lock's close `due` on the ledger `key` names was not shown done: one
+    /// per symbol. Whether that is new.
+    pub fn close_is_due(&mut self, key: &str, due: CloseDue) -> bool {
         let Some(route) = self.routes.get_mut(key) else {
             return false;
         };
-        let new = route.close_due != due;
-        route.close_due = due;
-        new
+        if route.closes_due.contains(&due) {
+            return false;
+        }
+        route.closes_due.retain(|kept| kept.symbol != due.symbol);
+        route.closes_due.push(due);
+        true
     }
 
-    /// Each ledger's key with the lock's close not shown done there.
+    /// The lock's close of `symbol` there is done. Whether one was due.
+    pub fn close_is_done(&mut self, key: &str, symbol: &str) -> bool {
+        let Some(route) = self.routes.get_mut(key) else {
+            return false;
+        };
+        let before = route.closes_due.len();
+        route.closes_due.retain(|kept| kept.symbol != symbol);
+        route.closes_due.len() != before
+    }
+
+    /// Each ledger's key with every close of the lock not shown done there.
     pub fn closes_due(&self) -> impl Iterator<Item = (&str, &CloseDue)> {
-        (self.routes.iter()).filter_map(|(key, route)| Some((&**key, route.close_due.as_ref()?)))
+        (self.routes.iter())
+            .flat_map(|(key, route)| route.closes_due.iter().map(move |due| (&**key, due)))
     }
 
     /// Until when the trader's own pause stands on `at`'s own ledger.
