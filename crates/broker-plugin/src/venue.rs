@@ -41,6 +41,13 @@ impl PluginVenue {
         }
     }
 
+    /// Number every request above `last`, the highest an earlier run may have used.
+    #[must_use]
+    pub fn after_request(mut self, last: u64) -> Self {
+        self.core.start_after(last);
+        self
+    }
+
     /// Ask the plugin for its state again.
     pub fn refresh(&mut self) {
         self.write(PluginCore::ask);
@@ -55,6 +62,7 @@ impl PluginVenue {
 
     /// Act, then send what that queued: once, to the session it was queued for.
     fn write<T>(&mut self, act: impl FnOnce(&mut PluginCore) -> T) -> T {
+        self.core.hold_entries(self.link.entry_block());
         let done = act(&mut self.core);
         for (session, message) in self.core.take_outbox() {
             self.link.send(session, message);

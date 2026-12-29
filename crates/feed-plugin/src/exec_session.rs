@@ -93,7 +93,7 @@ pub enum SendRefused {
     Full,
 }
 
-/// The caller's end of one session. Dropping it ends the session: what is
+/// The caller's end of one session. Dropping it, or [`Self::end`], ends the session: what is
 /// queued is sent within the grace time, then `shutdown`. That lets a queued
 /// flatten or cancel out, and a queued entry too: nobody is left to hear what
 /// became of it. A plugin sends nothing to the broker after `shutdown`, so a
@@ -144,6 +144,13 @@ impl ExecSession {
                 Err(SendRefused::Full)
             }
         }
+    }
+
+    /// End the session as dropping it does, and still hear it: its last words, then
+    /// [`ExecEvent::Disconnected`].
+    pub fn end(&mut self) {
+        self.outgoing = None;
+        self.stop = None;
     }
 
     /// The next event, if one is waiting. Never blocks.

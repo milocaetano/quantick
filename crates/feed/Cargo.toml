@@ -28,6 +28,8 @@ quantick-feed-plugin = { path = "../feed-plugin" }
 # The MetaTrader broker venue, built here behind the route's connector port
 # (`mt5_bridge::exec::Mt5Connector`) beside the bridge process it needs.
 quantick-broker-mt5 = { path = "../broker-mt5" }
+# The venue over an execution plugin, built in `plugin_venue` behind the same port.
+quantick-broker-plugin = { path = "../broker-plugin" }
 # The private per-user directory the execution bridge's per-run secret is
 # published in, with the control descriptor's protections.
 quantick-control-local = { path = "../control-local" }
@@ -54,6 +56,8 @@ workspace = true
 [dev-dependencies]
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
+# The reference execution plugin and its broker, for `plugin_venue`.
+quantick-plugin-conformance = { path = "../plugin-conformance" }
 # The per-thread write refusal the rates test turns on.
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
 # The status bar's hover formatter, so the tape cell's tests read as it does.

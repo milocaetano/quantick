@@ -19,8 +19,8 @@
 //!   flatten cancels it too where the plugin declares `flatten_cancels: "all"`, and
 //!   nothing on the screen says so yet.
 //!
-//! Not here yet, and refused in words: stops, targets, amends. So nothing may link this
-//! crate until they are.
+//! Not here yet, and refused in words: stops, targets, amends. No route may offer it for
+//! a real account until they are.
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

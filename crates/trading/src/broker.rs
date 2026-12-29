@@ -469,4 +469,26 @@ pub trait BrokerConnector {
     /// if that has ended. The same venue then hears the new link's hello.
     /// The default has nothing to restart.
     fn revive(&mut self, _symbol: &str) {}
+
+    /// The trader asks for the link again. An implementor that waits for the
+    /// trader after some ends starts again here, and not in [`Self::revive`].
+    fn revive_by_hand(&mut self, symbol: &str) {
+        self.revive(symbol);
+    }
+
+    /// Why the broker cannot be reached, in the trader's words, while the
+    /// implementor knows it.
+    fn trouble(&self) -> Option<String> {
+        None
+    }
+
+    /// End what this started, for good, without waiting for it. The caller asks
+    /// [`Self::has_ended`] until it says yes, and may go on showing its window.
+    fn begin_end(&mut self) {}
+
+    /// Whether everything this started is gone. It moves the end on, so it is
+    /// asked again and again: once a frame, or in a loop after the window has gone.
+    fn has_ended(&mut self) -> bool {
+        true
+    }
 }

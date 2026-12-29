@@ -29,4 +29,10 @@ pub trait ExecLink: Send {
 
     /// Append everything observed since the last poll, in order.
     fn poll(&mut self, out: &mut Vec<ExecEvent>);
+
+    /// Why no entry may leave now for a reason of the link's own. Exits and reads
+    /// never ask.
+    fn entry_block(&self) -> Option<&'static str> {
+        None
+    }
 }

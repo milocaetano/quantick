@@ -1,0 +1,564 @@
+//! The connector against real child processes: this test program, started again as
+//! the reference plugin or as a small scripted one. The clock is the test's.
+
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::net::TcpStream;
+use std::path::Path;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Instant;
+
+use quantick_broker_plugin::machine::NOT_DEMO;
+use quantick_engine::Side;
+use quantick_plugin_conformance::{Broker as _, BrokerRequest, FakeBroker, Hold, reference};
+use quantick_sources::plugin::{AccountName, TradeMode};
+use quantick_trading::broker::LinkState;
+use quantick_trading::{OrderIntent, VenueEvent};
+use quantick_workspace::write_refusal::refuse_test_writes;
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+
+use super::runner::{Ending, NUMBER_NOT_STORED};
+use super::*;
+use crate::scratch::ScratchDir;
+
+/// Longer than any end the session allows a plugin.
+const PATIENCE: Duration = Duration::from_secs(20);
+const CHART: &str = "WINFUT";
+const NOW: i64 = 1_800_000_000_000;
+/// In the plugin's folder: one line for each start.
+const STARTS: &str = "starts.txt";
+/// In the plugin's folder: the process ends at once while it is there.
+const DIE: &str = "die";
+
+/// Not a test: the plugin process. It passes at once in a normal run.
+#[test]
+fn plugin_process() {
+    let args: Vec<String> = (std::env::args().skip_while(|arg| arg != "--").skip(1)).collect();
+    let Some((mode, args)) = args.split_first() else {
+        return;
+    };
+    let after = |name: &str| {
+        let at = args.iter().position(|arg| arg == name)?;
+        args.get(at + 1).cloned()
+    };
+    let Some(secret_file) = after("--secret-file") else {
+        return;
+    };
+    let mut starts = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(STARTS)
+        .unwrap();
+    writeln!(starts, "started").unwrap();
+    std::thread::spawn(|| {
+        loop {
+            if Path::new(DIE).exists() {
+                die();
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    if mode == "reference" {
+        reference::main(args.iter().cloned());
+        return;
+    }
+
+    let port: u16 = after("--port").unwrap().parse().unwrap();
+    let mut core = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let lines = BufReader::new(core.try_clone().unwrap()).lines();
+    let mut say = |line: Value| core.write_all(format!("{line}\n").as_bytes()).unwrap();
+    say(json!({
+        "type": "hello", "protocol": 1, "plugin_id": REFERENCE_PLUGIN, "version": "0.1.0",
+        "secret": std::fs::read_to_string(secret_file).unwrap(),
+        "execution": {
+            "version": 1, "venue": "Test", "stops": "limit", "linked_exits": true,
+            "flatten_cancels": "own"
+        }
+    }));
+    if mode == "loses_a_line" {
+        say(json!({"type": "exec_account", "login": "no number"}));
+    }
+    for line in lines.map_while(Result::ok) {
+        let message: Value = serde_json::from_str(&line).unwrap();
+        match message["type"].as_str().unwrap() {
+            "shutdown" => return,
+            "flatten" if mode == "answers" => say(json!({
+                "type": "flatten_result", "request": message["request"], "sent": true,
+                "orders": []
+            })),
+            _ => {}
+        }
+    }
+}
+
+#[expect(clippy::exit, reason = "a crash of the plugin, from beside its loop")]
+fn die() -> ! {
+    std::process::exit(101)
+}
+
+/// A plugin installed in a temporary home, its broker, and the connector over it.
+struct Bench {
+    clock: Arc<AtomicI64>,
+    connector: PluginVenueConnector,
+    venue: Option<Box<dyn BrokerVenue>>,
+    /// Outlives the plugin, as a real one does.
+    broker: FakeBroker,
+    dir: ScratchDir,
+}
+
+impl Bench {
+    /// With the plugin in `mode`, the grant changed by `grant`, and not started.
+    fn new(mode: &str, grant: Value) -> Self {
+        let dir = ScratchDir::new("plugin-venue");
+        let broker = FakeBroker::start().unwrap();
+        let mut settings = json!({
+            "enabled": true, "treat_as_real": false, "price_check": false,
+            "config": dir.write("plugin.json", &json!({"broker": broker.port()}).to_string()),
+            "symbols": {CHART: {"symbol": "WINZ26", "tick": "5"}}
+        });
+        for (key, value) in grant.as_object().unwrap() {
+            settings[key] = value.clone();
+        }
+        let clock = Arc::new(AtomicI64::new(NOW));
+        let connector = connector(&dir, mode, settings, &clock);
+        Self {
+            clock,
+            connector,
+            venue: None,
+            broker,
+            dir,
+        }
+    }
+
+    /// Started, and ready to take an entry.
+    fn trading(grant: Value) -> Self {
+        let mut bench = Self::new("reference", grant);
+        assert!(bench.connect(), "{:?}", bench.connector.trouble());
+        bench.until("an open gate", |bench| {
+            bench.venue().entry_block().is_none()
+        });
+        bench
+    }
+
+    fn connect(&mut self) -> bool {
+        self.venue = self.connector.connect(CHART);
+        self.venue.is_some()
+    }
+
+    fn venue(&mut self) -> &mut dyn BrokerVenue {
+        self.venue.as_deref_mut().unwrap()
+    }
+
+    fn runner(&self) -> MutexGuard<'_, Runner> {
+        self.connector.runner().unwrap()
+    }
+
+    fn runs(&self) -> bool {
+        self.runner().live.is_some()
+    }
+
+    fn ending(&self) -> Option<Ending> {
+        self.runner().live.as_ref()?.ending
+    }
+
+    fn pass(&self, ms: i64) {
+        self.clock.fetch_add(ms, Ordering::Relaxed);
+    }
+
+    /// One frame of the window, `ms` after the last.
+    fn frame(&mut self, ms: i64) -> Vec<VenueEvent> {
+        self.pass(ms);
+        let now_ms = self.clock.load(Ordering::Relaxed);
+        let venue = self.venue();
+        venue.clock(now_ms);
+        let mut events = venue.poll();
+        events.extend(venue.tick(now_ms));
+        events
+    }
+
+    fn until(&mut self, what: &str, ready: impl Fn(&mut Self) -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        while !ready(self) {
+            assert!(Instant::now() < deadline, "{what} never came");
+            self.frame(5);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn until_connected(&mut self) {
+        self.until("the hello", |bench| {
+            let runner = bench.runner();
+            runner.live.as_ref().is_some_and(|live| live.connected)
+        });
+    }
+
+    fn starts(&self) -> usize {
+        let written = std::fs::read_to_string(self.dir.join(STARTS));
+        written.map_or(0, |text| text.lines().count())
+    }
+
+    /// The process dies, and the connector hears of it.
+    fn kill(&mut self) {
+        self.dir.write(DIE, "");
+        self.until("the end", |bench| !bench.runs());
+        std::fs::remove_file(self.dir.join(DIE)).unwrap();
+    }
+
+    fn placed(&mut self) -> usize {
+        let requests = self.broker.requests_received();
+        let places = |request: &&BrokerRequest| matches!(request, BrokerRequest::Place(_));
+        requests.iter().filter(places).count()
+    }
+
+    fn doubts(&mut self) -> usize {
+        self.venue().reconcile().mismatches.len()
+    }
+}
+
+impl Drop for Bench {
+    /// The broker waits for its plugin to be gone.
+    fn drop(&mut self) {
+        let _ = std::fs::write(self.dir.join(DIE), "");
+    }
+}
+
+fn connector(
+    dir: &ScratchDir,
+    mode: &str,
+    grant: Value,
+    clock: &Arc<AtomicI64>,
+) -> PluginVenueConnector {
+    let grant = serde_json::from_value(grant).unwrap();
+    let numbers = dir.join("numbers").join("requests.json");
+    let mut connector = PluginVenueConnector::new(REFERENCE_PLUGIN.to_owned(), grant, numbers);
+    let manifest: PluginManifest = serde_json::from_value(json!({
+        "schema": 1, "id": REFERENCE_PLUGIN, "name": "Reference", "short_name": "REF",
+        "chip": "R", "version": "0.1.0", "capabilities": ["execution"],
+        // The test harness reads what follows `--` as names of tests.
+        "command": [
+            std::env::current_exe().unwrap(), "plugin_venue::tests::plugin_process", "--exact",
+            "--nocapture", "--", mode
+        ]
+    }))
+    .unwrap();
+    let folder = dir.path().to_path_buf();
+    connector.find = Box::new(move |_| Some((manifest.clone(), folder.clone())));
+    let time = Arc::clone(clock);
+    connector.clock = Arc::new(move || time.load(Ordering::Relaxed));
+    connector
+}
+
+fn buy() -> OrderIntent {
+    OrderIntent::market(Side::Buy, Decimal::ONE)
+}
+
+#[test]
+fn a_market_order_reaches_the_broker_once() {
+    let mut bench = Bench::trading(json!({}));
+    let events = bench.venue().submit(buy());
+    assert!(matches!(events[..], [VenueEvent::Placed(_)]), "{events:?}");
+    bench.until("the order", |bench| bench.placed() > 0);
+    for _ in 0..50 {
+        bench.frame(100);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(bench.placed(), 1);
+    assert_eq!(bench.starts(), 1);
+}
+
+#[test]
+fn a_plugin_that_dies_in_an_order_is_started_again_and_sends_nothing_twice() {
+    let mut bench = Bench::trading(json!({}));
+    bench.broker.hold(Hold::Orders, true);
+    bench.venue().submit(buy());
+    bench.until("the order", |bench| bench.placed() == 1);
+    bench.kill();
+    assert_eq!(bench.doubts(), 1);
+
+    // No two starts within 2 s.
+    bench.runner().started_ms = bench.clock.load(Ordering::Relaxed);
+    bench.pass(1_999);
+    bench.connector.revive(CHART);
+    assert!(!bench.runs());
+    bench.pass(1);
+    bench.connector.revive(CHART);
+    assert!(bench.runs());
+    bench.connector.revive(CHART);
+    bench.until("the link", |bench| {
+        bench.venue().link_state() == LinkState::Up
+    });
+    assert_eq!(bench.starts(), 2);
+    assert_eq!(bench.placed(), 1);
+    assert_eq!(bench.doubts(), 1);
+}
+
+#[test]
+fn a_wrong_hash_starts_nothing_and_waits_for_the_trader() {
+    let mut bench = Bench::new("reference", json!({"binary_sha256": "0".repeat(64)}));
+    assert!(bench.connect());
+    bench.until("the refusal", |bench| !bench.runs());
+    let trouble = bench.connector.trouble().unwrap();
+    assert!(trouble.contains("SHA-256"), "{trouble}");
+    bench.pass(60_000);
+    bench.connector.revive(CHART);
+    assert!(!bench.runs());
+    bench.connector.revive_by_hand(CHART);
+    assert!(bench.runs());
+    bench.until("the second refusal", |bench| !bench.runs());
+    assert_eq!(bench.starts(), 0);
+}
+
+#[test]
+fn a_plugin_that_may_not_start_does_not() {
+    let without = |change: fn(&mut PluginVenueConnector)| {
+        let mut bench = Bench::new("reference", json!({}));
+        change(&mut bench.connector);
+        bench
+    };
+    let mut cases = vec![
+        (
+            "no grant",
+            without(|it| it.grant = PluginVenueSettings::default()),
+        ),
+        ("not installed", without(|it| it.find = Box::new(|_| None))),
+        (
+            "another plugin",
+            without(|it| it.id = "example-broker".to_owned()),
+        ),
+        (
+            "no execution",
+            without(|it| {
+                let (mut manifest, folder) = (it.find)(REFERENCE_PLUGIN).unwrap();
+                manifest.capabilities.clear();
+                it.find = Box::new(move |_| Some((manifest.clone(), folder.clone())));
+            }),
+        ),
+    ];
+    let unreadable = without(|_| {});
+    unreadable.dir.write("numbers/requests.json", "?");
+    cases.push(("a number nobody can read", unreadable));
+    for (case, mut bench) in cases {
+        assert!(!bench.connect(), "{case}");
+        assert!(bench.connector.trouble().is_some(), "{case}");
+        assert!(bench.connector.has_ended(), "{case}");
+        assert_eq!(bench.starts(), 0, "{case}");
+    }
+
+    let mut bench = Bench::new("reference", json!({}));
+    let refusal = refuse_test_writes();
+    assert!(!bench.connect(), "a number that cannot be stored");
+    drop(refusal);
+    assert_eq!(bench.starts(), 0);
+}
+
+/// Requests go on above what an earlier run stored, though the clock is behind it.
+#[test]
+fn a_clock_set_back_repeats_no_request() {
+    let mut bench = Bench::new("reference", json!({}));
+    let earlier = u64::try_from(NOW).unwrap() * 2;
+    let document = json!({"version": 1, "last_request": earlier});
+    bench
+        .dir
+        .write("numbers/requests.json", &document.to_string());
+    assert!(bench.connect());
+    // Only an answer to a request of this run opens the gate.
+    bench.until("an open gate", |bench| {
+        bench.venue().entry_block().is_none()
+    });
+    assert!(bench.runner().numbers.stored > earlier);
+}
+
+#[test]
+fn half_a_minute_of_silence_ends_the_session_and_only_the_trader_starts_another() {
+    let mut bench = Bench::new("mute", json!({}));
+    assert!(bench.connect());
+    bench.until_connected();
+    let quiet = |bench: &Bench| bench.runner().live.as_ref().map_or(0, |live| live.quiet_ms);
+    let before = quiet(&bench);
+    // A window that stood still for an hour.
+    bench.frame(3_600_000);
+    assert_eq!(quiet(&bench), before + 1_000);
+    while quiet(&bench) < 29_000 {
+        bench.frame(1_000);
+        assert_eq!(bench.ending(), None);
+    }
+    bench.frame(1_000);
+    assert_eq!(bench.ending(), Some(Ending::Silent));
+    bench.until("the end", |bench| !bench.runs());
+    for _ in 0..20 {
+        bench.frame(1_000);
+        bench.connector.revive(CHART);
+    }
+    assert!(!bench.runs());
+    assert!(bench.connector.trouble().unwrap().contains("30 s"));
+    bench.connector.revive_by_hand(CHART);
+    bench.until_connected();
+    assert_eq!(bench.starts(), 2);
+}
+
+/// Nothing asks for the account again, so a new session does, once.
+#[test]
+fn a_lost_account_line_gets_one_new_session() {
+    let mut bench = Bench::new("loses_a_line", json!({}));
+    assert!(bench.connect());
+    let settled = |bench: &mut Bench, starts: usize| {
+        bench.until("the new session", |bench| bench.starts() == starts);
+        bench.until_connected();
+        for _ in 0..10 {
+            bench.frame(500);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(bench.runs());
+        assert_eq!(bench.ending(), None);
+        assert_eq!(bench.starts(), starts);
+        assert!(bench.venue().entry_block().is_some());
+    };
+    settled(&mut bench, 2);
+    bench.connector.revive_by_hand(CHART);
+    assert_eq!(bench.ending(), Some(Ending::Renewal));
+    settled(&mut bench, 3);
+}
+
+#[test]
+fn an_unanswered_flatten_holds_the_end_for_six_seconds() {
+    for (mode, answered) in [("mute", false), ("answers", true)] {
+        let mut bench = Bench::new(mode, json!({}));
+        assert!(bench.connect());
+        let mut link = Link(Arc::clone(bench.connector.runner.as_ref().unwrap()));
+        let deadline = Instant::now() + PATIENCE;
+        let mut heard = Vec::new();
+        let session = loop {
+            link.poll(&mut heard);
+            let connected = heard.iter().find_map(|event| match event {
+                ExecEvent::Connected { session, .. } => Some(*session),
+                _ => None,
+            });
+            if let Some(session) = connected {
+                break session;
+            }
+            assert!(Instant::now() < deadline, "{mode}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let account = AccountName {
+            login: 1,
+            server: "example-demo".to_owned(),
+            trade_mode: TradeMode::Demo,
+        };
+        let flatten = HostToPluginMsg::Flatten {
+            account,
+            request: 7,
+            symbol: "WINZ26".to_owned(),
+        };
+        link.send(session, flatten);
+        bench.connector.begin_end();
+        assert!(link.entry_block().is_some(), "{mode}");
+        if !answered {
+            bench.pass(5_999);
+            for _ in 0..20 {
+                assert!(!bench.connector.has_ended(), "{mode}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            bench.pass(1);
+        }
+        while !bench.connector.has_ended() {
+            assert!(Instant::now() < deadline, "{mode}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        bench.connector.revive_by_hand(CHART);
+        assert!(!bench.runs(), "{mode}: ended for good");
+    }
+}
+
+#[test]
+fn a_second_connector_waits_until_the_first_plugin_is_gone() {
+    let mut bench = Bench::new("mute", json!({}));
+    assert!(bench.connect());
+    bench.until_connected();
+    let grant = json!({"enabled": true, "symbols": {CHART: {"symbol": "WINZ26", "tick": "5"}}});
+    let mut second = connector(&bench.dir, "mute", grant, &bench.clock);
+    assert!(second.connect(CHART).is_none());
+    assert!(second.trouble().unwrap().contains("still runs"));
+    assert_eq!(bench.starts(), 1);
+
+    // Dropped, the first ends its plugin behind it.
+    bench.venue = None;
+    bench.connector.let_go();
+    let deadline = Instant::now() + PATIENCE;
+    while second.connect(CHART).is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A full disk may not keep the trader in a position.
+#[test]
+fn a_number_that_cannot_be_stored_holds_entries_and_starts_but_no_exit() {
+    let mut bench = Bench::trading(json!({}));
+    let limit = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(100));
+    let events = bench.venue().submit(limit);
+    let [VenueEvent::Placed(order)] = &events[..] else {
+        panic!("{events:?}");
+    };
+    let id = order.id;
+    bench.until("its report", |bench| bench.venue().is_acknowledged(id));
+
+    let refusal = refuse_test_writes();
+    bench.runner().numbers.stored = 0;
+    bench.venue().cancel(id);
+    bench.until("the cancel", |bench| {
+        let requests = bench.broker.requests_received();
+        (requests.iter()).any(|request| matches!(request, BrokerRequest::Cancel(_)))
+    });
+    assert_eq!(bench.venue().entry_block(), Some(NUMBER_NOT_STORED));
+    let events = bench.venue().submit(buy());
+    assert!(
+        matches!(events[..], [VenueEvent::Rejected(_)]),
+        "{events:?}"
+    );
+    assert_eq!(bench.placed(), 1);
+
+    bench.kill();
+    bench.pass(10_000);
+    bench.connector.revive(CHART);
+    assert!(!bench.runs());
+    let trouble = bench.connector.trouble().unwrap();
+    assert!(trouble.contains("cannot be stored"), "{trouble}");
+    drop(refusal);
+    bench.pass(10_000);
+    bench.connector.revive(CHART);
+    assert!(bench.runs());
+    bench.until("an open gate", |bench| {
+        bench.venue().entry_block().is_none()
+    });
+    assert_eq!(bench.starts(), 2);
+}
+
+#[test]
+fn an_account_counts_as_real_unless_the_grant_says_otherwise() {
+    let mut bench = Bench::new("reference", json!({"treat_as_real": true}));
+    assert!(bench.connect());
+    bench.until("the state", |bench| bench.venue().is_read());
+    let events = bench.venue().submit(buy());
+    assert!(
+        matches!(events[..], [VenueEvent::Rejected(_)]),
+        "{events:?}"
+    );
+    assert_eq!(bench.venue().entry_block(), Some(NOT_DEMO));
+    assert_eq!(bench.placed(), 0);
+}
+
+#[test]
+fn a_mapping_ends_at_midnight_utc_after_its_day() {
+    let day = CivilDate::from_ymd(2026, 12, 29);
+    let end = mapping_ends_ms(day);
+    assert_eq!(
+        end,
+        CivilDate::from_ymd(2026, 12, 30).start_ms(TzOffset::new(0))
+    );
+}
+
+#[test]
+fn no_two_runs_share_a_name() {
+    let (one, other) = (new_run(NOW).unwrap(), new_run(NOW).unwrap());
+    assert_ne!(one, other);
+}

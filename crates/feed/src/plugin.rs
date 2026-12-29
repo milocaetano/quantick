@@ -74,17 +74,19 @@ pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginMani
     }
 }
 
+/// The manifest and folder of plugin `id`, when it is installed and enabled.
+pub(crate) fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
+    let guard = installed_plugins()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.get(id).cloned()
+}
+
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the registered plugin
 /// `plugin_id`, falling back to [`spawn_unconfigured`] when not registered.
 #[must_use]
 pub fn spawn_registered(plugin_id: &str, symbol: &str) -> FeedHandle {
-    let found = {
-        let guard = installed_plugins()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.get(plugin_id).cloned()
-    };
-    match found {
+    match installed(plugin_id) {
         Some((manifest, install_dir)) => spawn(plugin_id, symbol, &manifest, &install_dir),
         None => spawn_unconfigured(plugin_id, symbol),
     }
