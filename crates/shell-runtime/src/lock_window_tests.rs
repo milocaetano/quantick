@@ -3,10 +3,10 @@ use quantick_control_handlers::notify::Attention;
 use quantick_control_wire::notify::AgentPopup;
 use quantick_paper::trading_lock::store::{HostedLock, beside, save_rules};
 use quantick_paper::trading_lock::{LockMode, LockRulesState, Preset};
-use quantick_test_support::ScratchDir;
 
 use super::*;
 use crate::hand_calls::HandResult;
+use crate::scratch::ScratchDir;
 
 /// How the window answers a rule change.
 #[derive(Clone, Copy, Debug, PartialEq)]
