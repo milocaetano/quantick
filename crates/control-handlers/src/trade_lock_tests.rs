@@ -839,7 +839,9 @@ fn the_read_lists_what_a_lock_script_says_stands_and_not_its_words() {
     locks.count("mine.js", true, false).expect("listed");
     let paper = &mut window.desk.paper;
     let host = paper.account().host_lock().expect("a lock").clone();
-    locks.counting().follow_live(&host, 0);
+    locks
+        .counting()
+        .follow_live(&host, 0, quantick_engine::civil::TzOffset::default());
     paper.count_with(locks.counting());
     paper.ask_standing();
     assert_eq!(scripts(&mut window), json!([{ "script": "mine.js" }]));

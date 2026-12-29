@@ -13,7 +13,8 @@
 //! It is written as version 1, which older builds read, until a lock counts:
 //! then as version 2, which they leave alone, as they would drop what counts.
 //! With a value of one asset, or an input an agent loosened that waits, it is
-//! version 3 for the same reason.
+//! version 3 for the same reason; with a lock an agent changed as a whole, or the
+//! end of the day what an agent changed waits for, version 4.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -31,8 +32,10 @@ const STORE: &str = "Watched locks";
 const WATCHED_ONLY: u32 = 1;
 /// The version of one in which a lock counts and no asset has its own values.
 const COUNTED: u32 = 2;
+/// The version of one in which nothing of an agent's waits for the end of a day.
+const BY_ASSET: u32 = 3;
 const FORMAT: Format = Format {
-    current: 3,
+    current: 4,
     oldest: WATCHED_ONLY,
     // What an older one cannot hold is not there, and nothing else differs.
     migrate: |_, _| Ok(()),
@@ -103,8 +106,31 @@ pub struct CountsToday {
     /// The inputs an agent set last on that date: they are looser no earlier.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent: Vec<AgentInput>,
+    /// The locks an agent stopped, had count or gave another text on that date:
+    /// none of it makes them looser earlier.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_locks: Vec<String>,
+    /// When what the agent did may count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_until: Option<DayEnd>,
     #[serde(default)]
     pub locks: Vec<SavedLock>,
+}
+
+/// The end of one session date, which no later change of the time zone brings
+/// nearer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DayEnd {
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    /// Its midnight, in UTC milliseconds.
+    pub ms: i64,
+}
+
+impl CountsToday {
+    fn ends(&self) -> bool {
+        self.agent_until.is_some() || !self.agent_locks.is_empty()
+    }
 }
 
 /// One input of a lock in the list, for one asset or in common.
@@ -150,6 +176,7 @@ impl WatchedLocksFile {
             // Tried first as each is still written: no migration.
             (versioned_store::parse_versioned(text, &Format::only(WATCHED_ONLY)))
                 .or_else(|_| versioned_store::parse_versioned(text, &Format::only(COUNTED)))
+                .or_else(|_| versioned_store::parse_versioned(text, &Format::only(BY_ASSET)))
                 .or_else(|_| versioned_store::parse_versioned::<Document>(text, &FORMAT))
         });
         let kept = match opened.loaded() {
@@ -197,8 +224,9 @@ impl WatchedLocksFile {
         let waiting = today.iter().flat_map(|today| &today.locks);
         let mut all = locks.iter().chain(waiting);
         let version = match counts {
-            _ if today.is_some_and(|today| !today.agent.is_empty()) => FORMAT.current,
-            _ if all.any(|lock| !lock.assets.is_empty()) => FORMAT.current,
+            _ if today.is_some_and(CountsToday::ends) => FORMAT.current,
+            _ if today.is_some_and(|today| !today.agent.is_empty()) => BY_ASSET,
+            _ if all.any(|lock| !lock.assets.is_empty()) => BY_ASSET,
             true => COUNTED,
             false => WATCHED_ONLY,
         };

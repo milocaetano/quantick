@@ -189,7 +189,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             self.lock.join_day(found);
         }
         let counting = self.watched_locks.counting();
-        counting.follow_live(&self.lock.handle, now);
+        counting.follow_live(&self.lock.handle, now, self.tz);
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
             let (venue, symbol) = quantick_ui_model::tab_layout::market_of(tab);
             let asset = config.market_asset(venue, symbol);
