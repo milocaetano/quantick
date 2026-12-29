@@ -176,7 +176,7 @@ pub(super) fn draw_tree_seams(
         }
         let row = seam.axis == SplitAxis::Row;
         let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX, &strips));
-        let handle = ui.interact(grab, id(&seam.address), egui::Sense::drag());
+        let handle = crate::pane::split_handle(ui, grab, id(&seam.address));
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(CURSORS[usize::from(row)]);
         }

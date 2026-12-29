@@ -83,7 +83,8 @@ impl PaperArbitration<'_> {
         let press = PanePointer {
             over_floating: on(&|at| super::gesture_input::over_chrome(ui, at)),
             on_pane_chrome: on(&|at| pane_chrome_hit(areas, at)),
-            on_lane_handle: on(&|at| self.lane_handle.is_some_and(|r| r.x_range().contains(at.x))),
+            on_lane_handle: on(&|at| self.lane_handle.is_some_and(|r| r.x_range().contains(at.x)))
+                || super::canvas_split::split_takes_press(ui.ctx()),
             pointer_tool: chrome.toolrail.tool() == Tool::Pointer,
             shift: hand.keys.shift,
             command: hand.keys.command,

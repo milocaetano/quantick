@@ -11,7 +11,7 @@ pub struct PanePointer {
     /// On the pane's own chrome: an indicator pane's header, chevron or
     /// divider, or a layer capsule.
     pub on_pane_chrome: bool,
-    /// Within the lane divider's grip or a folded side's rail.
+    /// Within the lane divider's grip, a folded side's rail or a split's grab.
     pub on_lane_handle: bool,
     /// The pointer tool is the armed tool.
     pub pointer_tool: bool,
