@@ -103,6 +103,31 @@ impl NativeViewportOutputReplay {
     }
 }
 
+struct ResetRenderer(egui::Context);
+impl Drop for ResetRenderer {
+    fn drop(&mut self) {
+        self.0.set_embed_viewports(true);
+        egui::Context::set_immediate_viewport_renderer(|_, _| {
+            panic!("unexpected immediate renderer after test cleanup");
+        });
+    }
+}
+
+fn immediate_input(
+    vp: &egui::ImmediateViewport<'_>,
+    scale: f32,
+    origin: egui::Pos2,
+    events: Vec<egui::Event>,
+) -> egui::RawInput {
+    let mut input = viewport_input(WindowId::ROOT, scale, origin, events);
+    input.viewport_id = vp.ids.this;
+    let info = input.viewports.entry(vp.ids.this).or_default();
+    info.parent = Some(vp.ids.parent);
+    info.native_pixels_per_point = Some(scale);
+    info.inner_rect = Some(egui::Rect::from_min_size(origin, TEST_WINDOW));
+    input
+}
+
 #[test]
 fn market_windows_positioned_children_recover_visibility_after_repeated_backend_output() {
     use std::{cell::RefCell, rc::Rc};
@@ -128,17 +153,14 @@ fn market_windows_positioned_children_recover_visibility_after_repeated_backend_
     let second = TabId(app.runtime.tabs.id_at(1));
     let replay = Rc::new(RefCell::new(NativeViewportOutputReplay::default()));
     let renderer = Rc::clone(&replay);
+    let _reset = ResetRenderer(ctx.clone());
     ctx.set_embed_viewports(false);
-    egui::Context::set_immediate_viewport_renderer(move |ctx, mut viewport| {
+    egui::Context::set_immediate_viewport_renderer(move |ctx, mut vp| {
         renderer
             .borrow_mut()
-            .update(viewport.ids.this, viewport.builder);
-        let mut input = viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]);
-        input.viewport_id = viewport.ids.this;
-        let info = input.viewports.entry(viewport.ids.this).or_default();
-        info.native_pixels_per_point = Some(1.5);
-        info.inner_rect = input.screen_rect;
-        let output = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| (viewport.viewport_ui_cb)(ui)));
+            .update(vp.ids.this, vp.builder.clone());
+        let input = immediate_input(&vp, 1.5, egui::Pos2::ZERO, vec![]);
+        let output = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| (vp.viewport_ui_cb)(ui)));
         renderer.borrow_mut().output(output.viewport_output);
     });
     let frame = |app: &mut QuantickApp| {
@@ -204,10 +226,6 @@ fn market_windows_positioned_children_recover_visibility_after_repeated_backend_
         }),
         "no stale hidden builder re-hides a shown child"
     );
-    ctx.set_embed_viewports(true);
-    egui::Context::set_immediate_viewport_renderer(|_, _| {
-        panic!("unexpected immediate renderer after test cleanup");
-    });
 }
 
 #[test]
@@ -845,4 +863,139 @@ fn market_windows_keep_bar_switch_confirm_and_popover_on_focused_window() {
     let id = |w| egui::Id::unique((viewport(w), "alerts_manager_panel"));
     assert!(crate::dock::panel_rect(&ctx, id(WindowId::ROOT)).is_some());
     assert!(crate::dock::panel_rect(&ctx, id(child)).is_none());
+}
+
+/// Issue #2889: layout popovers are scoped per window with viewport-salted egui ids.
+#[test]
+fn market_windows_keep_layout_picker_independent_across_detach_and_return() {
+    use super::super::native_windows::{present, viewport};
+    use quantick_workspace::canvas::preset;
+    use std::{cell::RefCell, rc::Rc};
+    type Areas = (Option<egui::Rect>, Option<egui::Rect>);
+    let (mut app, ctx, child, _ends) = range_windows();
+    let _reset = ResetRenderer(ctx.clone());
+    let pending: Rc<RefCell<egui::ViewportIdMap<Vec<egui::Event>>>> = Default::default();
+    let areas: Rc<RefCell<egui::ViewportIdMap<Areas>>> = Default::default();
+    let (rvp, cvp) = (viewport(WindowId::ROOT), viewport(child));
+    let id = |vp| egui::Id::unique(("layout_popover", vp));
+    let (rid, cid) = (id(rvp), id(cvp));
+    let snap = move |c: &egui::Context| c.memory(|m| (m.area_rect(rid), m.area_rect(cid)));
+    let (p_cb, a_cb) = (Rc::clone(&pending), Rc::clone(&areas));
+    ctx.set_embed_viewports(false);
+    egui::Context::set_immediate_viewport_renderer(move |c, mut vp| {
+        let ev = p_cb.borrow_mut().remove(&vp.ids.this).unwrap_or_default();
+        let input = immediate_input(&vp, 1.0, egui::pos2(-1920.0, 0.0), ev);
+        let _ = c.test_pass(input, |c| {
+            c.root_ui(|ui| (vp.viewport_ui_cb)(ui));
+            a_cb.borrow_mut().insert(vp.ids.this, snap(c));
+        });
+    });
+    let frame = |a: &mut QuantickApp, win: WindowId, ev: Vec<egui::Event>, n: usize| {
+        for i in 0..n {
+            let e = if i == 0 { ev.clone() } else { vec![] };
+            let root_ev = if win == WindowId::ROOT {
+                e
+            } else {
+                pending.borrow_mut().insert(cvp, e);
+                vec![]
+            };
+            let now = frame_instant(&ctx);
+            let input = viewport_input(WindowId::ROOT, 1.0, egui::Pos2::ZERO, root_ev);
+            let _ = ctx.test_pass(input, |c| {
+                areas.borrow_mut().insert(rvp, snap(c));
+                c.root_ui(|ui| a.draw_frame(ui, now));
+            });
+            present(a, WindowId::ROOT);
+        }
+    };
+    let click = |a: &mut QuantickApp, w, p| {
+        frame(a, w, press_at(p, true), 1);
+        frame(a, w, press_at(p, false), 1);
+    };
+    let btn = |a: &mut QuantickApp, w: WindowId| {
+        let view = a.surfaces.chrome_toolbar.scoped(w.0).1;
+        view.capsule.miniature.center()
+    };
+    let is_open = |a: &mut QuantickApp, w: WindowId| {
+        a.surfaces
+            .canvas_popovers
+            .scoped(w.0)
+            .0
+            .projection()
+            .layout_open
+    };
+    let preset_of = |a: &mut QuantickApp, w| {
+        present(a, w);
+        a.active_tab().canvas.state.preset()
+    };
+    let cell = |a: &QuantickApp| {
+        let mut c = a.chrome.toolbar_controls.iter();
+        c.find(|c| c.id == "toolbar.layout_popover.charts-2")
+            .unwrap()
+            .rect
+            .center()
+    };
+    let areas_eq = |r: bool, c: bool| {
+        let a = areas.borrow();
+        let (ra, ca) = (a[&rvp], a[&cvp]);
+        assert_eq!((ra.0.is_some(), ra.1.is_some()), (r, false));
+        assert_eq!((ca.0.is_some(), ca.1.is_some()), (false, c));
+    };
+
+    frame(&mut app, WindowId::ROOT, vec![], 1);
+    let (r0, c0) = (
+        preset_of(&mut app, WindowId::ROOT),
+        preset_of(&mut app, child),
+    );
+    let rb = btn(&mut app, WindowId::ROOT);
+    click(&mut app, WindowId::ROOT, rb);
+    frame(&mut app, WindowId::ROOT, vec![], 3);
+    assert!(is_open(&mut app, WindowId::ROOT) && !is_open(&mut app, child));
+    areas_eq(true, false);
+
+    let cb = btn(&mut app, child);
+    click(&mut app, child, cb);
+    frame(&mut app, child, vec![], 3);
+    assert!(is_open(&mut app, WindowId::ROOT) && is_open(&mut app, child));
+    areas_eq(true, true);
+
+    present(&mut app, WindowId::ROOT);
+    quantick_control_handlers::home_tab::show_home(app.as_window());
+    frame(&mut app, WindowId::ROOT, vec![], 2);
+    assert!(!is_open(&mut app, WindowId::ROOT) && is_open(&mut app, child));
+    present(&mut app, WindowId::ROOT);
+    app.chrome.title_bar.surface.show_market();
+    frame(&mut app, child, vec![], 1);
+
+    let cp = cell(&app);
+    click(&mut app, child, cp);
+    frame(&mut app, child, vec![], 2);
+    assert_eq!(
+        (
+            preset_of(&mut app, child),
+            preset_of(&mut app, WindowId::ROOT)
+        ),
+        (preset("charts-2"), r0)
+    );
+    assert!(c0 != preset("charts-2") && is_open(&mut app, child));
+
+    let child_tab = app.runtime.tabs.windows().window(child).unwrap().selected();
+    app.runtime
+        .tabs
+        .transfer_tab(child_tab, TransferTarget::Window(WindowId::ROOT), 1)
+        .unwrap();
+    assert!(app.runtime.tabs.windows().window(child).is_none());
+    frame(&mut app, WindowId::ROOT, vec![], 1);
+    assert!(
+        !is_open(&mut app, child),
+        "closing child prunes its popover scope"
+    );
+    let rb = btn(&mut app, WindowId::ROOT);
+    click(&mut app, WindowId::ROOT, rb);
+    frame(&mut app, WindowId::ROOT, vec![], 1);
+    assert!(is_open(&mut app, WindowId::ROOT));
+    let rp = cell(&app);
+    click(&mut app, WindowId::ROOT, rp);
+    frame(&mut app, WindowId::ROOT, vec![], 1);
+    assert_eq!(preset_of(&mut app, WindowId::ROOT), preset("charts-2"));
 }

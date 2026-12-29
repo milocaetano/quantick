@@ -139,30 +139,24 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
 fn add_widget_opens_a_centred_floating_chart() {
     let mut h = saved_tab("time+flow");
     press(&mut h, "toolbar.add_widget");
-    assert!(
-        h.state()
+    let add_open = |h: &mut AppHarness| {
+        let scope = h.state().runtime.tabs.windows().presented().0;
+        h.state_mut()
             .surfaces
             .canvas_popovers
-            .model_state
+            .scoped(scope)
+            .0
             .projection()
-            .add_open,
-        "the + opens ADD TO CANVAS"
-    );
+            .add_open
+    };
+    assert!(add_open(&mut h), "the + opens ADD TO CANVAS");
     let rows: Vec<_> = (h.state().chrome.add_menu.drawn.iter())
         .map(|control| control.id.trim_start_matches("add_widget.").to_owned())
         .collect();
     let registry: Vec<_> = WIDGETS.iter().map(|widget| widget.id.to_owned()).collect();
     assert_eq!(rows, registry, "one row per WIDGETS entry");
     press(&mut h, "add_widget.timeframe-chart");
-    assert!(
-        !h.state()
-            .surfaces
-            .canvas_popovers
-            .model_state
-            .projection()
-            .add_open,
-        "a pick closes the menu"
-    );
+    assert!(!add_open(&mut h), "a pick closes the menu");
     h.run_steps(6);
     let tab = h.state().active_tab();
     let floating = tab.canvas.state.floating();
@@ -328,16 +322,17 @@ fn canvas_hooks_add_hold_and_open_the_menu() {
     let floating = tab.canvas.state.floating();
     assert_eq!(floating.len(), 1, "{:?}", tab.canvas.state.panes());
     assert_eq!(floating[0].slot, 2, "the slot the hook holds");
-    assert!(
-        h.state()
-            .surfaces
-            .canvas_popovers
-            .model_state
-            .projection()
-            .add_open,
-        "the + menu is up"
-    );
     assert!(tab.ui.floats.held.is_some(), "the chart is held");
+    let scope = h.state().runtime.tabs.windows().presented().0;
+    let open = h
+        .state_mut()
+        .surfaces
+        .canvas_popovers
+        .scoped(scope)
+        .0
+        .projection()
+        .add_open;
+    assert!(open, "the + menu is up");
     assert!(
         drawn(h.state(), "canvas.dock.left").is_some(),
         "the drop targets"
