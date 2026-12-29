@@ -65,8 +65,8 @@ pub const SECOND_LINE_MIN_PX: f32 = 5.0;
 /// arrow and a pixel before its tip, so none reaches the newest candle.
 pub const CLOSED_GUTTER_PX: f32 = ARROW_BODY_PX + ARROW_TIP_PX + 1.0;
 
-/// How far in from the pane's right edge a closed gutter still takes the hand.
-pub const CLOSED_GRAB_PX: f32 = 12.0;
+/// How far in from the pane's edge a closed gutter takes the hand: 35 px of the plot too.
+pub const CLOSED_GRAB_PX: f32 = CLOSED_GUTTER_PX + 35.0;
 
 /// How far into a closed gutter the ruler tick of a value reaches, in pixels.
 pub(crate) const RULER_TICK_PX: f32 = 3.0;

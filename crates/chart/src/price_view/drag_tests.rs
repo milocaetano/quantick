@@ -257,6 +257,75 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
     }
 }
 
+/// A press on the chart beside a closed strip: up or down it scales at 3 px,
+/// clearly sideways it pans at 6 px by the whole travel since the press, and what
+/// it became it stays. It never moves the axis, and Esc is not its own.
+#[test]
+fn a_drag_on_the_chart_beside_a_strip_scales_or_pans_and_never_opens_it() {
+    let strip = gutter(WALL - CLOSED_GUTTER_PX);
+    let (still, scales) = ((false, [0.0; 2]), (true, [0.0; 2]));
+    for (name, taken, wall, path, expected) in [
+        ("a click", false, WALL, &[[2.0, 1.0]][..], still),
+        ("up", false, WALL, &[[0.0, -3.0]], scales),
+        ("as far up as sideways", false, WALL, &[[3.0, 3.0]], scales),
+        ("twice as far sideways", false, WALL, &[[8.0, 4.0]], scales),
+        ("sideways, short", false, WALL, &[[-5.5, 0.5]], still),
+        ("left", false, WALL, &[[-6.0, 2.0]], (false, [-6.0, 2.0])),
+        (
+            "left, on past the opening pull, then up",
+            false,
+            WALL,
+            &[[-5.0, 0.0], [-9.0, 1.0], [-80.0, 3.0], [-80.0, -60.0]],
+            (false, [-80.0, -60.0]),
+        ),
+        ("right", false, WALL, &[[30.0, 0.0]], (false, [30.0, 0.0])),
+        (
+            "down, then sideways",
+            false,
+            WALL,
+            &[[0.0, 4.0], [-80.0, 4.0]],
+            scales,
+        ),
+        (
+            "a gutter with another outside it",
+            false,
+            1044.0,
+            &[[-30.0, 0.0]],
+            (false, [-30.0, 0.0]),
+        ),
+        ("an order tag's press", true, WALL, &[[-30.0, 0.0]], scales),
+    ] {
+        let mut view = PriceView::new();
+        view.set_axis_open(false);
+        let from = [strip.left - 1.0, 200.0];
+        let mut hand = AxisHand {
+            press: Some(from),
+            taken,
+            at: Some(from),
+            down: true,
+            ..AxisHand::default()
+        };
+        view.drag_axis(hand, strip, wall);
+        hand.press = None;
+        let mut told = still;
+        for [dx, dy] in path {
+            hand.at = Some([from[0] + dx, from[1] + dy]);
+            let step = view.drag_axis(hand, strip, wall);
+            assert!(!view.is_axis_held(), "{name}: Esc is an armed order's");
+            assert_eq!((step.armed_at, step.set_open), (None, None), "{name}");
+            told.0 |= step.scales;
+            if let Some((press, [x, y])) = step.pan {
+                assert_eq!(press, from, "{name}");
+                told.1 = [told.1[0] + x, told.1[1] + y];
+            }
+        }
+        assert_eq!(told, expected, "{name}");
+        hand.released = true;
+        let up = view.drag_axis(hand, strip, wall);
+        assert_eq!((up.pan, up.set_open), (None, None), "{name}: let go");
+    }
+}
+
 /// A click moves nothing; a second one opens a strip, wherever it stands, and
 /// leaves an open axis to the price scale's own double click.
 #[test]

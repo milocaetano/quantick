@@ -173,6 +173,11 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsules.any(|rect| rect.contains(pos))
 }
 
+/// Whether `pos` is on the part of the chart a closed price axis is scaled from.
+pub(super) fn on_scaled_plot(areas: &PlotAreas, pos: egui::Pos2) -> bool {
+    areas.chart.contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x)
+}
+
 /// Pixels inside a band that belong to the pane's own chrome rather than
 /// to its canvas: the collapse chevron, the divider grab band, the layer
 /// capsules and the part of the plot a closed price axis is scaled from.
@@ -184,7 +189,7 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 /// this, arming a tool silently kills the chevron and the pane resize.
 pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsule_hit(areas, pos)
-        || (areas.chart.contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x))
+        || on_scaled_plot(areas, pos)
         || areas.indicator_panes.iter().any(|slot| {
             pane_disclosure_rect(slot.rect, slot.collapsed).contains(pos)
             // The header opens the pane's settings; like the chevron and
