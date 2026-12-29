@@ -487,7 +487,14 @@ fn the_real_line_and_its_cancels_outlive_a_close_on_demo() {
 
         (at.mode, at.flat) = ("real", false);
         settle(&mut venue, &bridge, at, &mut sent);
-        assert_eq!(unsent_lines(&venue), [true], "{first}: back on real");
+        let lines = unsent_lines(&venue);
+        let report = venue.core().reconcile_report();
+        assert_eq!(
+            lines,
+            [true],
+            "{first}: back on real {:#?}",
+            report.mismatches
+        );
 
         // A close on the real account takes it off: it was that account's.
         venue.flatten();
