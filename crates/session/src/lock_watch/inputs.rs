@@ -294,13 +294,14 @@ impl LockInputs {
     }
 
     /// These values, of `lock`, once those of `wanted`, of an edited text `edited`
-    /// that waits, reach them: each one stricter here counts, where this text
-    /// takes it.
+    /// that waits, reach them, where this text takes it: of those that `wait`, by
+    /// the edited text's names, the stricter one counts.
     #[must_use]
     pub fn tightened(
         &self,
         lock: &LockDeclaration,
         (wanted, edited): (&Self, &LockDeclaration),
+        wait: impl Fn(Option<&str>, &str) -> bool,
     ) -> Self {
         let mut wants = self.clone();
         for (at, spec) in lock.inputs.iter().enumerate() {
@@ -329,7 +330,9 @@ impl LockInputs {
                 }
             }
         }
-        Self::waiting((self, lock), (&wants, lock), |_, _| true)
+        Self::waiting((self, lock), (&wants, lock), |asset, name| {
+            wait(asset, &renamed(edited, name))
+        })
     }
 
     /// Whether the common value of `name` was set, also to what is the default.

@@ -20,6 +20,11 @@
 //!   loosened, or does not say which way is looser, waits for the next session
 //!   date: an agent's always, the trader's unless the trading lock still takes an
 //!   edit today.
+//! - **An agent takes nothing off a day.** A lock it stops, has count no more or
+//!   gives another text goes on as it was until the next session date, on a quiet
+//!   day too, unless the trader changes it by hand. Another time zone, told on that
+//!   day or after, brings its end no nearer. What else waits goes by the trading
+//!   lock's day, which turns with the time zone.
 //! - **Each trading lock's day has a list of its own**: the live one, shared by
 //!   every chart, and one for each recording, which starts from what is wanted.
 //!   While an agent's change waits on the live day, a recording takes the live
@@ -49,6 +54,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use quantick_engine::civil::{TzOffset, parse_iso_date};
 use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclaration, LockReply};
 use quantick_indicators::script_runtime::ScriptRuntime;
@@ -56,14 +62,14 @@ use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::plugin_api::notices::YesNo;
 use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason};
 use quantick_paper::trading_lock::{EditDay, LockHandle};
-use quantick_stores::watched_locks::{AgentInput, CountsToday, SavedLock};
+use quantick_stores::watched_locks::{AgentInput, CountsToday, DayEnd, SavedLock};
 use rust_decimal::Decimal;
 
 use super::inputs::{InputChange, LockInputs, renamed};
 use super::saved::LOST_LIST;
 use super::{LATE, NOT_ASKED, NOT_RUN, no_asset};
 pub use chart::ChartLocks;
-use day::{DayList, Held};
+use day::{DayList, Free, Held};
 use standing::Standing;
 pub use standing::StandingAnswer;
 
@@ -175,17 +181,30 @@ pub struct CountingLocks {
 pub(super) struct Edit<'a> {
     /// An agent's, not the trader's.
     pub by_agent: bool,
+    /// The lock it stops, has count or no more, or gives a text.
+    pub lock: Option<&'a str>,
     /// The inputs it sets, and of which lock.
     pub inputs: Option<(&'a str, &'a [InputChange])>,
 }
 
-impl Edit<'_> {
-    /// One that sets no input.
-    pub fn by(by_agent: bool) -> Self {
+impl<'a> Edit<'a> {
+    /// One of the whole lock `script`.
+    pub const fn of(script: &'a str, by_agent: bool) -> Self {
         Self {
             by_agent,
+            lock: Some(script),
             inputs: None,
         }
+    }
+
+    /// The lock it changes.
+    pub fn script(&self) -> Option<&'a str> {
+        self.lock.or(self.inputs.map(|(script, _)| script))
+    }
+
+    /// The inputs the trader sets.
+    fn free(&self) -> Free<'a> {
+        self.inputs.filter(|_| !self.by_agent)
     }
 }
 
@@ -193,13 +212,19 @@ struct Lists {
     wanted: Vec<Rc<CountingLock>>,
     /// The last change that waits is an agent's.
     by_agent: bool,
-    /// The inputs an agent set last, since the live date began.
+    /// What an agent changed last, on the live date.
     agent: Held,
     live: DayList,
     /// The lock whose day is the live one.
     live_lock: Option<LockHandle>,
-    /// A change that waited took effect, and the file does not say so yet.
-    adopted: bool,
+    now_ms: i64,
+    /// Where the live date ends, in the latest of the time zones told on it.
+    day_end: Option<DayEnd>,
+    /// The zone told now ends it sooner than that.
+    zone_moved: bool,
+    /// A change that waited took effect, or the time zone moved, and the file does
+    /// not say so yet.
+    unsaved: bool,
 }
 
 impl std::fmt::Debug for CountingLocks {
@@ -225,10 +250,13 @@ impl CountingLocks {
             lists: RefCell::new(Lists {
                 wanted: Vec::new(),
                 by_agent: false,
-                agent: Held::new(),
+                agent: Held::default(),
                 live: DayList::default(),
                 live_lock: None,
-                adopted: false,
+                now_ms: 0,
+                day_end: None,
+                zone_moved: false,
+                unsaved: false,
             }),
             decided: RefCell::default(),
             charts: Cell::new(0),
@@ -249,9 +277,18 @@ impl CountingLocks {
             Some((today, locks)) => {
                 lists.by_agent = today.by_agent;
                 for input in today.agent {
-                    let of = lists.agent.entry(input.script).or_default();
+                    let of = lists.agent.inputs.entry(input.script).or_default();
                     of.insert((input.asset, input.name));
                 }
+                lists.agent.locks = today.agent_locks.into_iter().collect();
+                // A list from before it was kept waits for a later date alone.
+                let date = &today.date;
+                let before = (!date.is_empty()).then(|| DayEnd {
+                    date: date.clone(),
+                    ms: i64::MIN,
+                });
+                lists.day_end.clone_from(&today.agent_until);
+                lists.agent.until = today.agent_until.or(before);
                 DayList::kept(today.date, locks)
             }
             None => DayList::kept(String::new(), wanted.clone()),
@@ -260,15 +297,16 @@ impl CountingLocks {
         lists.live.prepare(self.runtime);
     }
 
-    /// The live day is `lock`'s, and it is `now_ms`. Call it once a tick, after
-    /// `lock` was told the time.
-    pub fn follow_live(&self, lock: &LockHandle, now_ms: i64) {
+    /// The live day is `lock`'s, and it is `now_ms` in the time zone `zone`. Call it
+    /// once a tick, after `lock` was told the time.
+    pub fn follow_live(&self, lock: &LockHandle, now_ms: i64, zone: TzOffset) {
         self.now_ms.set(now_ms);
         let mut lists = self.lists.borrow_mut();
         if !lists.is_live(lock) {
             lists.live_lock = Some(lock.clone());
         }
-        lists.follow_live();
+        lists.tell(now_ms, zone);
+        lists.follow_live(None);
         lists.live.prepare(self.runtime);
     }
 
@@ -282,11 +320,17 @@ impl CountingLocks {
         let lists = self.lists.borrow();
         let day = lists.live_day();
         let agent = lists.held_after(wanted, edit);
-        let locks = lists.live.after(wanted, &day, &agent);
-        (!same(&locks, wanted)).then(|| CountsToday {
+        let locks = lists.live.after(wanted, &day, &agent, edit.free());
+        let zone_moved = lists.zone_moved && !locks.is_empty();
+        (zone_moved || !same(&locks, wanted)).then(|| CountsToday {
             date: day.date.unwrap_or_else(|| lists.live.date().to_owned()),
-            by_agent: edit.by_agent,
-            agent: (agent.into_iter())
+            by_agent: edit.script().map_or(lists.by_agent, |_| edit.by_agent),
+            // Without it an older build can still read the list.
+            agent_until: (zone_moved || !agent.is_empty())
+                .then(|| later(agent.until, lists.day_end.clone()))
+                .flatten(),
+            agent_locks: agent.locks.into_iter().collect(),
+            agent: (agent.inputs.into_iter())
                 .flat_map(|(script, inputs)| {
                     inputs.into_iter().map(move |(asset, name)| AgentInput {
                         script: script.clone(),
@@ -310,15 +354,17 @@ impl CountingLocks {
         let mut lists = self.lists.borrow_mut();
         lists.agent = lists.held_after(&wanted, edit);
         lists.wanted = wanted;
-        lists.by_agent = edit.by_agent;
-        lists.follow_live();
-        lists.adopted = false;
+        if edit.script().is_some() {
+            lists.by_agent = edit.by_agent;
+        }
+        lists.follow_live(edit.free());
+        lists.unsaved = false;
         lists.live.prepare(self.runtime);
     }
 
-    /// Whether a change that waited took effect since the last take or change.
-    pub(super) fn take_adopted(&self) -> bool {
-        std::mem::take(&mut self.lists.borrow_mut().adopted)
+    /// Whether the file misses what the day did since the last take or change.
+    pub(super) fn take_unsaved(&self) -> bool {
+        std::mem::take(&mut self.lists.borrow_mut().unsaved)
     }
 
     /// The locks that count on the live day now.
@@ -415,21 +461,53 @@ impl Lists {
         (self.live_lock.as_ref()).is_some_and(|live| live.same(day))
     }
 
-    fn follow_live(&mut self) {
+    fn follow_live(&mut self, free: Free<'_>) {
         let waited = self.waits();
         let day = self.live_day();
-        if self.live.ends(&day) {
-            self.agent.clear();
+        if self.agent.over(&day, self.now_ms) {
+            self.agent = Held::default();
         }
-        self.live.follow(&self.wanted, &day, &self.agent);
-        self.adopted |= waited && !self.waits();
+        if !self.agent.is_empty() && self.agent.until.is_none() {
+            self.agent.until.clone_from(&self.day_end);
+        }
+        self.live.follow(&self.wanted, &day, &self.agent, free);
+        self.unsaved |= waited && !self.waits();
     }
 
-    /// The inputs an agent set last, once `edit` made `wanted` the list. What the
-    /// trader sets is his again, and one of a lock that no longer counts is
-    /// forgotten. Each goes by the name `wanted`'s text gives it.
+    /// It is `now_ms`, in the time zone `zone`.
+    fn tell(&mut self, now_ms: i64, zone: TzOffset) {
+        self.now_ms = now_ms;
+        let date = self.live_day().date;
+        let Some((date, day)) = date.and_then(|date| {
+            let day = parse_iso_date(&date)?;
+            Some((date, day))
+        }) else {
+            return;
+        };
+        let ms = day.end_ms(zone);
+        let latest = (self.day_end.as_ref()).map_or(ms, |end| end.ms.max(ms));
+        self.day_end = Some(DayEnd { date, ms: latest });
+        let moved = latest > ms;
+        // Kept at once, for a restart before anything else is.
+        self.unsaved |= moved && !self.zone_moved && self.live.locks().next().is_some();
+        self.zone_moved = moved;
+    }
+
+    /// What an agent changed last, once `edit` made `wanted` the list. What the
+    /// trader changes is his again, and a lock that neither counts nor is wanted
+    /// is forgotten. Each input goes by the name `wanted`'s text gives it.
     fn held_after(&self, wanted: &[Rc<CountingLock>], edit: &Edit<'_>) -> Held {
-        let mut held = self.agent.clone();
+        let mut agent = self.agent.clone();
+        let counts = |script: &str| self.live.locks().any(|lock| lock.saved.script == script);
+        if let Some(script) = edit.lock {
+            if edit.by_agent {
+                agent.locks.insert(script.to_owned());
+            } else {
+                agent.locks.remove(script);
+            }
+        }
+        agent.locks.retain(|script| counts(script));
+        let held = &mut agent.inputs;
         for lock in wanted {
             if let Some(inputs) = held.get_mut(&lock.saved.script)
                 && let Ok((declaration, _)) = &lock.loaded
@@ -450,9 +528,16 @@ impl Lists {
             }
         }
         held.retain(|script, inputs| {
-            !inputs.is_empty() && wanted.iter().any(|lock| lock.saved.script == *script)
+            let wanted = || wanted.iter().any(|lock| lock.saved.script == *script);
+            !inputs.is_empty() && (counts(script) || wanted())
         });
-        held
+        if agent.is_empty() {
+            agent.until = None;
+        } else if edit.by_agent {
+            // The later of two: the time zone may have changed in between.
+            agent.until = later(agent.until, self.day_end.clone());
+        }
+        agent
     }
 
     /// The list a recording's day starts with.
@@ -460,9 +545,17 @@ impl Lists {
         if self.by_agent && self.waits() {
             self.live.locks().cloned().collect()
         } else {
-            self.live.holding(&self.wanted, &self.agent)
+            let quiet = EditDay {
+                date: None,
+                takes_edits: true,
+            };
+            (self.live).after(&self.wanted, &quiet, &self.agent, None)
         }
     }
+}
+
+fn later(one: Option<DayEnd>, other: Option<DayEnd>) -> Option<DayEnd> {
+    one.into_iter().chain(other).max_by_key(|end| end.ms)
 }
 
 /// Whether two lists count the same locks, in whatever order.
@@ -576,7 +669,7 @@ fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
     };
     format!(
         "{name} counts, but it {wrong} - {what}. {first}, or stop it with \
-         trade.lock.script.stop; a change after a trade today starts tomorrow"
+         trade.lock.script.stop; a change after a trade today, or by an agent, starts tomorrow"
     )
 }
 

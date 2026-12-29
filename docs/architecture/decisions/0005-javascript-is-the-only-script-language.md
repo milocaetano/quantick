@@ -84,7 +84,7 @@ With nothing else running, 16 locks of 500 bars take 42 ms, so they never fit. A
 
 **No answer refuses.** A lock that is late, broken, stuck, missing or answers nonsense refuses a new entry and leaves a loosened stop where it was, naming itself and the way back. The order path waits at most the 30 ms above, for all locks together.
 
-**Loosening waits, as the trading lock's does.** Counting starts at once. Ending it, a new text or new inputs start with the next session date once the day has a trade, a lock or an open position. The list in force is kept in `watched-locks.toml`, so a restart changes nothing.
+**Loosening waits, as the trading lock's does.** Counting starts at once. Ending it, a new text or new inputs start with the next session date once the day has a trade, a lock or an open position; what an agent changes always does, unless it is a tighter input. The list in force is kept in `watched-locks.toml`, so a restart changes nothing.
 
 **Grant.** Switching it asks for the script grant, as watching does, since it only ever holds orders back on the simulator. A broker account would need a grant of its own.
 

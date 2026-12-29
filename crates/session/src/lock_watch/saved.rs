@@ -117,7 +117,7 @@ impl WatchedLocks {
     /// Keep what was decided since the last tick, then [`LockWatch::tick`].
     pub fn tick(&mut self, now_ms: i64) {
         self.keep_decided();
-        if self.counting.take_adopted()
+        if self.counting.take_unsaved()
             && let Err(error) = self.save(&self.kept(), None, &Edit::default())
         {
             tracing::warn!(
@@ -125,7 +125,7 @@ impl WatchedLocks {
                 schema_version = 1_u8,
                 event_code = "COUNTING_LOCKS_NOT_SAVED",
                 %error,
-                "a change that waited took effect; a restart today would undo it"
+                "what the day did to the counting locks is not kept; a restart today would undo it"
             );
         }
         self.watch.tick(now_ms);
@@ -317,7 +317,7 @@ impl WatchedLocks {
         if kept.len() > MAX_WATCHED {
             return Err(WatchRefusal::TooMany);
         }
-        self.save(&kept, Some(&lock), &Edit::by(by_agent))?;
+        self.save(&kept, Some(&lock), &Edit::of(script, by_agent))?;
         self.broken.retain(|(broken, _)| broken.script != script);
         for dropped in &dropped {
             tracing::info!(
@@ -356,7 +356,7 @@ impl WatchedLocks {
             take_inputs(&mut lock, row);
             fresh = Some(lock);
         }
-        self.save(&kept, fresh.as_ref(), &Edit::by(by_agent))?;
+        self.save(&kept, fresh.as_ref(), &Edit::of(script, by_agent))?;
         if let Some(lock) = fresh {
             self.broken.retain(|(broken, _)| broken.script != script);
             self.watch.put(lock);
@@ -371,7 +371,8 @@ impl WatchedLocks {
     }
 
     /// Stop watching `script`, which no longer counts once the day lets it;
-    /// whether it was in the list.
+    /// whether it was in the list. The trader also ends one an agent stopped, which
+    /// still counts.
     ///
     /// # Errors
     ///
@@ -381,13 +382,15 @@ impl WatchedLocks {
         let mut kept = self.kept();
         let before = kept.len();
         kept.retain(|kept| kept.script != script);
-        if kept.len() == before {
+        let counts = |lock: &Rc<CountingLock>| lock.saved.script == script;
+        let ends = !by_agent && self.counting.in_force().iter().any(counts);
+        if kept.len() == before && !ends {
             return match self.unlisted(script) {
                 WatchRefusal::NotWatched(_) => Ok(false),
                 refusal => Err(refusal),
             };
         }
-        self.save(&kept, None, &Edit::by(by_agent))?;
+        self.save(&kept, None, &Edit::of(script, by_agent))?;
         self.broken.retain(|(broken, _)| broken.script != script);
         self.watch.stop(script);
         Ok(true)
@@ -422,6 +425,7 @@ impl WatchedLocks {
         kept[at] = saved(&lock);
         let edit = Edit {
             by_agent,
+            lock: None,
             inputs: Some((script, changes)),
         };
         self.save(&kept, None, &edit)?;
@@ -474,12 +478,19 @@ impl WatchedLocks {
             return Err(WatchRefusal::TooManyToday);
         }
         // Else the first date told would end the wait before a session passed.
-        if let (true, Some((script, _)), Some(today)) = (edit.by_agent, edit.inputs, &today)
+        if let (true, Some(script), Some(today)) = (edit.by_agent, edit.script(), &today)
             && !self.counting.dated()
-            && (wanted.iter().filter(|lock| lock.saved.script == script))
-                .any(|lock| !today.locks.iter().any(|now| now.same(&lock.saved)))
         {
-            return Err(WatchRefusal::NoDate);
+            let of = |lock: &&SavedLock| lock.script == script;
+            let counts = today.locks.iter().find(of);
+            let asked = wanted.iter().map(|lock| &lock.saved).find(of);
+            let waits = match (counts, asked) {
+                (Some(counts), Some(asked)) => !counts.same(asked),
+                (counts, asked) => counts.is_some() || asked.is_some(),
+            };
+            if waits {
+                return Err(WatchRefusal::NoDate);
+            }
         }
         file.save(kept, today.as_ref())?;
         self.counting.want(wanted, edit);
