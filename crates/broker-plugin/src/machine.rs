@@ -27,7 +27,8 @@ pub use halt::{HALT_MAPPED_ONLY, HALT_UNREAD};
 pub use position::RESULT_UNREAD;
 pub use protect::{
     NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, OFF_TICK, SET_WAITS, STOP_AWAY,
-    STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_TURNED, STOP_WRONG,
+    STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_TURNED,
+    STOP_WRONG,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -383,6 +384,8 @@ impl PluginCore {
         let mut events = self.reset();
         if self.leaves_no_stop() {
             events.extend(Self::blocked(STOP_AWAY));
+        } else if self.leaves_a_stop_behind() {
+            events.extend(Self::blocked(STOP_BEHIND));
         }
         self.drop_waiting(&mut events);
         self.note_flat();

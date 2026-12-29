@@ -128,6 +128,8 @@ pub(super) struct Tracked {
     venue_ref: Option<u64>,
     /// A cancel was sent from here.
     pub(super) cancelled: bool,
+    /// That of a protective order was refused or never answered.
+    pub(super) cancel_failed: bool,
     /// The position was taken as the plugin said it since this was known, so it may
     /// include a fill that is reported later.
     pub(super) maybe_counted: bool,
@@ -372,6 +374,7 @@ impl PluginCore {
             paid: Some(Decimal::ZERO),
             venue_ref: None,
             cancelled: false,
+            cancel_failed: false,
             maybe_counted: false,
             armed: false,
             triggered: false,
@@ -686,6 +689,7 @@ impl PluginCore {
         }
         // Nothing asks twice for the end of a set.
         one.cancelled = one.is_protective();
+        one.cancel_failed = one.is_protective();
         events.push(refused);
         if one.is_protective() {
             let one = one.clone();
@@ -696,6 +700,7 @@ impl PluginCore {
     /// Stop waiting for the cancels sent [`super::WAIT_MS`] before `now_ms`, or
     /// for all. The orders themselves are as known as before.
     pub(super) fn drop_cancels(&mut self, now_ms: Option<i64>, events: &mut Vec<VenueEvent>) {
+        let orders = &mut self.orders;
         self.cancels.retain(|_, (id, sent_ms)| {
             let over = now_ms.is_none_or(|now_ms| waited(*sent_ms, now_ms));
             if over {
@@ -703,6 +708,9 @@ impl PluginCore {
                     request: VenueRequest::Cancel,
                     id: Some(*id),
                 }));
+                if let Some(one) = orders.get_mut(id) {
+                    one.cancel_failed = one.is_protective();
+                }
             }
             !over
         });

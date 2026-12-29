@@ -4,7 +4,8 @@
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
     NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, NOT_DEMO, OFF_TICK,
-    SET_WAITS, STOP_AWAY, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_WRONG,
+    SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE,
+    STOP_TRIGGERED, STOP_WRONG,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -658,6 +659,87 @@ fn an_old_stop_left_on_the_wrong_side_is_said_for_as_long_as_it_rests() {
 }
 
 #[test]
+fn a_reverse_that_passes_through_flat_still_gets_its_stop() {
+    let above = Bracket::whole(Some(dec(PRICE + 100)), None);
+    for old in [false, true] {
+        let (mut rig, set) = if old {
+            let (rig, set) = protected(2, stop_only());
+            (rig, Some(set))
+        } else {
+            (holding(2), None)
+        };
+        let reverse = OrderIntent::market(Side::Sell, dec(3)).with_bracket(above);
+        let (_, sent) = rig.submit(reverse);
+        for (status, filled, net) in [
+            (OrderStatus::PartiallyFilled, 2, 0),
+            (OrderStatus::Filled, 3, -1),
+        ] {
+            rig.order(report(&sent, status, filled));
+            state(&mut rig, position(net));
+            if let Some(set) = &set {
+                confirm_cancels(&mut rig, set);
+            }
+        }
+        let second = last_set(&rig);
+        assert_eq!(
+            (second.side, second.quantity),
+            (OrderSide::Buy, dec(1)),
+            "old set: {old}"
+        );
+        assert_eq!(second.stop_price, Some(dec(PRICE + 100)), "old set: {old}");
+    }
+}
+
+#[test]
+fn a_set_larger_than_the_position_goes_though_an_entry_still_fills() {
+    let (mut rig, set) = protected(2, stop_only());
+    let limit = OrderIntent::limit(Side::Buy, dec(5), dec(PRICE));
+    let (_, resting) = rig.submit(limit);
+    rig.order(report(&resting, OrderStatus::PartiallyFilled, 1));
+    state(&mut rig, position(3));
+    let sent = close(&mut rig, CloseAmount::Partial(dec(2)));
+    rig.order(report(&sent, OrderStatus::Filled, 2));
+    assert!(cancelled(&rig).is_empty(), "the close is not read yet");
+    let mut listed = rows(&set, OrderStatus::Working);
+    listed.push(report(&resting, OrderStatus::PartiallyFilled, 1));
+    rig.next_snapshot_of(&listed, 1);
+    assert_eq!(cancelled(&rig), ids_of(&set));
+}
+
+#[test]
+fn an_oversized_stop_is_asked_to_go_though_its_target_would_not() {
+    for refused in [true, false] {
+        let (mut rig, set) = protected(2, both());
+        let sent = close(&mut rig, CloseAmount::Partial(dec(1)));
+        rig.order(report(&sent, OrderStatus::Filled, 1));
+        rig.next_snapshot_of(&rows(&set, OrderStatus::Working), 1);
+        rig.after(GRACE_MS);
+        let [stop, target] = &ids_of(&set)[..] else {
+            panic!("a pair");
+        };
+        assert_eq!(cancelled(&rig), std::slice::from_ref(target));
+        if refused {
+            let (request, _) = rig.cancels()[0].clone();
+            rig.say(PluginToHostMsg::RequestResult {
+                request,
+                ok: false,
+                reason: None,
+                text: None,
+            });
+        } else {
+            rig.wait_out();
+        }
+        assert_eq!(
+            cancelled(&rig),
+            [target.clone(), stop.clone()],
+            "refused: {refused}"
+        );
+        rig.order(leg(&set, OrderRole::Stop, OrderStatus::Cancelled, 0));
+        assert_eq!(rig.core.stop_trouble(), Some(NO_STOP), "refused: {refused}");
+    }
+}
+
+#[test]
 fn a_reverse_with_its_own_stop_gets_that_one() {
     let (mut rig, set) = protected(2, stop_only());
     let above = Bracket::whole(Some(dec(PRICE + 100)), None);
@@ -891,6 +973,14 @@ fn a_chart_that_leaves_an_entry_without_its_stop_says_so_and_sets_it_on_return()
     rig.answer(&[filled], position(2), true);
     rig.after(0);
     assert_eq!((rig.sets().len(), last_set(&rig).quantity), (1, dec(2)));
+}
+
+#[test]
+fn a_chart_that_leaves_a_stop_beside_a_close_says_it_may_open_a_position() {
+    let (mut rig, _) = protected(1, stop_only());
+    close(&mut rig, CloseAmount::All);
+    let events = rig.press(|core| core.set_symbol(OTHER_CHART));
+    assert!(says(&events, STOP_BEHIND), "{events:?}");
 }
 
 #[test]

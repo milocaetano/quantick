@@ -404,9 +404,13 @@ its `hello`, and again when the link changes.
   At an `inferred` 0 the stop is kept, and the notice stays while it is live. So it is
   at a 0 that no fill explains, after a lost link for one.
 - A new size takes the stop away for a round trip. So the earlier set stays until an
-  entry that adds to the position is final. A close goes first: the set is cancelled
-  once that is final and the position was read, and the new one follows at once. The
-  target is cancelled before the stop.
+  entry that adds to the position is final, unless it is larger than what is open. A
+  close goes first: the set is cancelled once that is final and the position was read,
+  and the new one follows at once. The target is cancelled before the stop; one whose
+  cancel is refused or unanswered does not hold back that of a stop larger than the
+  position.
+- When the chart leaves a contract where a set rests beside an order that may close
+  the position, the trader reads that the set can open one afterwards.
 - A stop that triggered and rests is cancelled together with the close that leaves
   beside it. A position that turned loses the old set and inherits none of its levels.
   While an order on the wrong side still rests, the trader reads that it can add to the

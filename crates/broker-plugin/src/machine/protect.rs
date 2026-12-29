@@ -48,6 +48,7 @@ pub const STOP_SIZE: &str = "the stop at the broker covers less than the open po
 pub const STOP_LEFT: &str = "a stop or target may still rest at the broker with no open position known, and IT CAN OPEN ONE - if it stays, press Flatten, or cancel it at the broker's own terminal";
 pub const STOP_OVER: &str = "the stop or target at the broker is larger than the open position, and WHAT IS OVER CAN OPEN ONE THE OTHER WAY - if it stays, press Flatten, or cancel it at the broker's own terminal";
 pub const STOP_WRONG: &str = "a stop or target of an earlier position still rests at the broker: it does not protect this one, and IT CAN ADD TO IT - if it stays, press Flatten, or cancel it at the broker's own terminal";
+pub const STOP_BEHIND: &str = "the chart left a contract where a stop or target rests beside an order that may close the position: after that, IT CAN OPEN ONE - show that contract again, or check the broker's own terminal";
 pub const STOP_TURNED: &str =
     "THE POSITION TURNED, and its old stop does not protect it - set a new one, or close it";
 pub const STOP_AWAY: &str = "the stop on the contract this chart left is not confirmed, and nothing is sent for it until a chart shows it again";
@@ -334,9 +335,14 @@ impl PluginCore {
             return;
         }
         if !self.holds_a_set() {
-            self.protection.wants.remove(symbol);
+            let fills = (self.want()).is_some_and(|want| self.an_entry_fills(want.side));
+            if !fills {
+                self.protection.wants.remove(symbol);
+            } else if let Some(want) = self.protection.wants.get_mut(symbol) {
+                want.due = true;
+            }
         } else if self.position_proven() && !self.venue_corrects() {
-            self.cancel_set(true, events);
+            self.cancel_set(true, Decimal::ZERO, events);
         }
     }
 
@@ -361,7 +367,7 @@ impl PluginCore {
                 self.venue_corrects()
             } else {
                 self.exits_here().next().is_some()
-                    || self.an_entry_fills(side)
+                    || (!over && self.an_entry_fills(side))
                     || (over && self.venue_corrects())
             };
             if waits {
@@ -373,7 +379,7 @@ impl PluginCore {
                 want.due
             });
             if owed || wrong {
-                self.cancel_set(wrong, events);
+                self.cancel_set(wrong, open, events);
             }
             return;
         }
@@ -428,11 +434,15 @@ impl PluginCore {
     }
 
     /// Ask for the end of the set, once for each order: `whole` at once, else the
-    /// target first and the stop when that is gone.
-    fn cancel_set(&mut self, whole: bool, events: &mut Vec<VenueEvent>) {
+    /// target first and the stop when that is gone. A target that would not go does
+    /// not hold back a stop larger than what is `open`.
+    fn cancel_set(&mut self, whole: bool, open: Decimal, events: &mut Vec<VenueEvent>) {
         let mut set: Vec<&Tracked> = self.set_here().collect();
         set.sort_by_key(|one| one.is_stop());
         if !whole {
+            if set.iter().any(|one| one.cancel_failed) {
+                set.retain(|one| !one.cancel_failed && one.left().quantity > open);
+            }
             set.truncate(1);
         }
         let asks = set.into_iter().filter(|one| !one.cancelled);
@@ -528,7 +538,9 @@ impl PluginCore {
         let stops: Vec<&Tracked> = self.set_here().filter(|one| one.is_stop()).collect();
         let any = |is: fn(&Tracked) -> bool| stops.iter().any(|one| is(one));
         let coming = any(|one| matches!(one.stage(), Stage::OnItsWay { .. } | Stage::Queued));
-        if coming || (stops.is_empty() && want.due) {
+        // No set leaves beside an order that would not go.
+        let stuck = self.set_here().any(|one| one.cancel_failed);
+        if coming || (stops.is_empty() && want.due && !stuck) {
             Some(STOP_COMING)
         } else if stops.is_empty() || any(|one| one.stage() == Stage::InDoubt) {
             Some(NO_STOP)
@@ -589,6 +601,14 @@ impl PluginCore {
     pub(super) fn leaves_no_stop(&self) -> bool {
         let unarmed = |one: &Tracked| !one.armed && !one.bracket().is_empty();
         self.stop_trouble().is_some() || self.shown().any(unarmed)
+    }
+
+    /// Before the chart leaves: whether a set stays beside an order that may close
+    /// its position, with nobody here to cancel it then.
+    pub(super) fn leaves_a_stop_behind(&self) -> bool {
+        let side = self.book.position().map(|open| open.side);
+        let closes = |one: &Tracked| !one.is_protective() && Some(one.side()) != side;
+        self.holds_a_set() && self.shown().any(closes)
     }
 
     /// The position's levels are those the broker holds, for all that is open.
