@@ -5,7 +5,7 @@ description: Recipe for adding a capability (feed, bar type, indicator, layer, p
 
 # New extension — ship a package, not a patch
 
-Design so `CLAUDE.md`'s docking rule (a new file plus one registration line) holds by construction.
+Dock at a port, as `CLAUDE.md` asks; [what each addition costs](../../../docs/architecture/docking-shape.md#what-each-addition-costs) lists the files.
 
 ## 1. Pick the docking port
 
@@ -17,11 +17,11 @@ Design so `CLAUDE.md`'s docking rule (a new file plus one registration line) hol
 | Chart layer / overlay | `LayerDescriptor` (`persistence` keeps the switch) + render `Package` | descriptor in `crates/layers/src/builtins.rs`; module in `ui-egui/src/pane/render_registry/` plus one `PACKAGES` entry |
 | Panel / dock tab | dock tab set | new `ui-egui` module, one tab registration |
 | Any UI surface (popup, toast, panel, chrome slot) — the default | `ui-model` `Model` + `ui-egui` `View` | model file in `crates/ui-model/src/`, view file in `crates/ui-egui/src/surfaces/`, one `surface_catalog!` line |
-| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`); only trade still needs converting first | one `impl Call` plus its `dock_call` line ([references/control-call.md](references/control-call.md)) |
+| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`) | a wire block and readback, one `impl Call` and its `dock_call` line ([references/control-call.md](references/control-call.md)) |
 | Look / preset | config (`bubbles.toml`, drawing presets) | data only |
 | Sim/backtest behaviour | `sim` fill model + metrics | `sim`, consumed by chart and runner alike |
 
-Scripts are JavaScript only ([ADR 0005](../../../docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)). Write one with `script.api`, check it with `script.check`, keep it with `script.save` and arm an alarm or strategy with `script.enable`.
+Scripts are JavaScript only ([ADR 0005](../../../docs/architecture/decisions/0005-javascript-is-the-only-script-language.md)). Write one with `script.api`, check it with `script.check`, keep it with `script.save` and arm an alarm or strategy with `script.enable`.
 An id no build ships becomes an error slot naming it, never a substitute.
 
 **The shape to copy** — a surface: a model in `crates/ui-model/src/` owns `State`, `Intent`, `Effects` and a pure `update` (no egui, no clock); a dumb `View` in `crates/ui-egui/src/surfaces/` paints state and emits intents; one entry in `crates/ui-model/src/catalog.rs` declares both, the slot and the effect conversion ([references/headless-ui.md](references/headless-ui.md)); a port: `TradingVenue` in `crates/trading/src/venue.rs`; a decision: the pure plan in `crates/feed/src/ohlcv_plan.rs` (inputs handed in, no clock or socket).
@@ -41,8 +41,7 @@ Gate on capabilities (`FeedCapabilities`), never identities — a consumer `matc
 - New options default to today's behaviour; existing files get registration lines, not rewrites.
 - Config *presence* never activates anything — the user or an explicit hook does.
 - Tunables: named config or unit-suffixed constants (`_MS`, `_PX`, `_TICKS`).
-- Blast radius before the PR: files added vs edited **and lines added vs lines poured into existing files**.
-  Mostly edits → a port was missed or needs carving; say which in the PR.
+- Mostly edits to existing files → a port was missed or needs carving; say which in the PR.
 
 ## 4. Performance is part of the port
 
@@ -58,4 +57,4 @@ Feed arithmetic saturates, never panics.
 ## 5. Born testable, born drivable
 
 - A fake second implementation exercises the registration path.
-- A visible surface gets its hook (`ui-harness`) and passes its QA and `trader-ux-review` before the PR.
+- A visible surface gets its hook (`ui-harness`) and passes its QA before the PR.

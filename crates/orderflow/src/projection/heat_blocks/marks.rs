@@ -661,7 +661,7 @@ fn settle(
 }
 
 /// The reductions a settle over `[from_ms, to_ms)` correlates: the window's
-/// own, and those at or before the window's start that a sweep observes
+/// own, and those before the window's start that a sweep observes
 /// after `floor`, so a bar settled at the left edge equals one settled
 /// inside.
 fn context_events(
@@ -675,16 +675,16 @@ fn context_events(
         return Vec::new();
     }
     let mut events = window.take(from_ms, to_ms);
-    if from_ms <= heat.start_ms {
+    if from_ms < heat.start_ms {
         // The heat blocks already hold what a sweep would observe there.
         let mut before = window
-            .kept_between(from_ms, heat.start_ms)
+            .kept_between(from_ms, heat.start_ms - 1)
             .unwrap_or_else(|| {
-                sweep(heat, heat.prices, from_ms, heat.start_ms.saturating_add(1))
+                sweep(heat, heat.prices, from_ms, heat.start_ms)
                     .events
                     .into_iter()
                     .filter(|event| {
-                        event.timestamp_ms >= from_ms && event.timestamp_ms <= heat.start_ms
+                        event.timestamp_ms >= from_ms && event.timestamp_ms < heat.start_ms
                     })
                     .collect()
             });

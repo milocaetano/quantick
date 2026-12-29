@@ -1,16 +1,22 @@
 //! What a tab forgets when its source resets, reconnects or switches market,
 //! and how a split's venue prefix meets the bars the tape built.
 
+use std::sync::Arc;
+
 use quantick_chart::loading::LoadingTask;
-use quantick_chart::state::BarSpec;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DrawingTool};
+use quantick_engine::bar_registry::definitions::{DOLLAR, IMBALANCE, TICK, TIME, VOLUME};
+use quantick_paper::instruments::InstrumentCatalog;
+use quantick_paper::pnl::PnlSettings;
 use quantick_sources::config::{
     BackfillState, FeedCapabilities, MetaTraderSettings, ProviderKind, TapeBackfill,
 };
 use quantick_sources::feed_event::{FeedEvent, FeedGap};
+use quantick_sources::link_request::LinkRequest;
 use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OhlcvSlice};
+use quantick_sources::seams::ResumeSeam;
 use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use rust_decimal::Decimal;
 
@@ -47,6 +53,35 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
         tab.link.feed_integrity.last_refill, None,
         "the new feed refills from the chart's seam and reports for itself"
     );
+}
+
+/// Older pages still waiting to be put on the chart are the chart's already:
+/// the new feed pages from the oldest of them, or it sends them twice.
+#[test]
+fn a_reconnect_pages_from_the_oldest_page_still_waiting() {
+    let mut tab = tab();
+    let backfill = FeedEvent::Backfilled((101..=110).map(trade).collect());
+    tab.port.events.push_back(backfill);
+    tab.drain_feed(0);
+    for page in [91..=100, 81..=90] {
+        let page = Arc::new(page.map(trade).collect());
+        assert!(tab.flow_pane.receive_history(page, true), "the page waits");
+    }
+
+    let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+    assert!(tab.reconnect_feed_with_spawn(&test_config(), &mut spawn));
+    let sent = tab.port.requests.iter().find_map(|request| match request {
+        LinkRequest::ResumeAfter(seam) => Some(*seam),
+        _ => None,
+    });
+    let expected = ResumeSeam {
+        last_ms: trade(110).timestamp_ms,
+        held_at_last: 1,
+        last_id: Some(110),
+        oldest_ms: trade(81).timestamp_ms,
+        oldest_id: Some(81),
+    };
+    assert_eq!(sent, Some(expected));
 }
 
 #[test]
@@ -138,7 +173,7 @@ fn history_tab() -> TestTab {
         }),
         ..FakePort::default()
     });
-    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.flow_pane.spec.retain(TICK.of(1));
     tab.apply_spec_changes();
     let trades = (0..200)
         .map(|minute: i64| {
@@ -351,6 +386,39 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
     assert_eq!(bars(&refilled), bars(&continuous), "the bars too");
 }
 
+/// Opening pages, the trades read by id behind them and the live tape cut the
+/// same bars as the same trades all heard live, under every rule.
+#[test]
+fn an_opening_cuts_the_bars_the_live_tape_cuts() {
+    let whole = prints(1..=9_300);
+    for spec in [
+        TICK.of(50),
+        TIME.of(60_000),
+        VOLUME.of(Decimal::from(37)),
+        DOLLAR.of(Decimal::from(5_000)),
+        IMBALANCE.of(50),
+    ] {
+        let cut = |events: Vec<FeedEvent>| {
+            let mut tab = tab();
+            tab.flow_pane.set_spec(spec);
+            tab.flow_pane.reset_series();
+            tab.port.events.extend(events);
+            drain_at_refill_now(&mut tab);
+            let state = &tab.flow_pane.series.state;
+            assert_eq!(state.trades().len(), whole.len(), "{spec:?}");
+            (state.bars().to_vec(), state.partial().cloned())
+        };
+        let live = cut(vec![FeedEvent::LiveBatch(whole.clone())]);
+        assert!(!live.0.is_empty(), "{spec:?} cuts bars");
+        let opened = cut(vec![
+            FeedEvent::Backfilled(whole[..9_000].to_vec()),
+            FeedEvent::Refilled(whole[9_000..9_020].to_vec()),
+            FeedEvent::LiveBatch(whole[9_020..].to_vec()),
+        ]);
+        assert_eq!(opened, live, "{spec:?}");
+    }
+}
+
 /// The decimals belong to the market, said or seen: a feed respawned on the
 /// same one keeps them, another symbol, venue or a recording's end starts them over.
 #[test]
@@ -404,6 +472,42 @@ fn the_decimals_last_as_long_as_the_market() {
         assert_eq!(tab.link.quote.tape_decimals, kept, "{row}");
         let said = (kept > 0).then_some(2);
         assert_eq!(tab.link.quote.decimals, said, "{row}: the venue's");
+    }
+}
+
+/// A catalog entry that names its feeds prices a tab just opened as it does
+/// one whose feed was attached again.
+#[test]
+fn a_cold_tab_prices_a_point_as_a_reattached_one() {
+    fn point_value(tab: &mut TestTab) -> Option<Decimal> {
+        let money = tab.paper.account_mut().symbol_money();
+        money.map(|money| money.point_value)
+    }
+    fn attach(tab: &mut TestTab, feed: &str) {
+        tab.core.feed_id = feed.to_owned();
+        tab.attach_for_test(FakePort::default());
+    }
+    // The feed the entry names, and what a tab on `binance` reads.
+    for (named, worth) in [("binance", Some(Decimal::new(2, 1))), ("elsewhere", None)] {
+        let catalog = InstrumentCatalog::parse(&format!(
+            "version = 1\n[instruments.BTCUSDT]\nfeeds = [\"{named}\"]\n\
+             currency = \"BRL\"\npoint_value = \"0.2\"\nsize_step = \"1\"\n"
+        ))
+        .expect("catalog");
+        let mut tab = tab();
+        let account = tab.paper.account_mut();
+        account.set_symbol("BTCUSDT");
+        account.set_pnl_settings(PnlSettings {
+            catalog: Arc::new(catalog),
+            ..PnlSettings::default()
+        });
+        assert_eq!(point_value(&mut tab), worth, "{named}: cold");
+        attach(&mut tab, "binance");
+        assert_eq!(point_value(&mut tab), worth, "{named}: attached again");
+        attach(&mut tab, "third");
+        assert_eq!(point_value(&mut tab), None, "{named}: another feed");
+        attach(&mut tab, "binance");
+        assert_eq!(point_value(&mut tab), worth, "{named}: and back");
     }
 }
 
@@ -485,8 +589,11 @@ fn a_position_never_moves_the_gutter() {
         tab.paper.market(Side::Buy);
         tab.paper.on_trade(&print(id, price));
         assert_eq!(gutter_after(&mut tab, 167_615), flat, "{words}");
-        let tag = tab.paper.account().position_tag();
-        assert_eq!(tag, Some(format!("SIM {words}")));
+        let tag = |on_axis| tab.paper.account().position_tag(on_axis);
+        assert_eq!(tag(true), Some(format!("SIM {words}")));
+        let average = ["167610", "167612.5"][usize::from(id == 3)];
+        let whole = format!(" @ {average}");
+        assert!(tag(false).is_some_and(|tag| tag.ends_with(&whole)));
     }
     let stop = Some(Decimal::new(1_676_125, 1));
     let account = tab.paper.account_mut();

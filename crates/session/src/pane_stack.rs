@@ -259,8 +259,8 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
 
     /// Move the context pane at `from` to `to`, keeping the rest in order.
     ///
-    /// **The one reposition path.** The View menu, the keyboard and the
-    /// control plane all arrive here, so none of them can grow its own idea of
+    /// **The one reposition path.** `window menu > Workspace > Move chart`, the
+    /// keyboard and the control plane all arrive here, so none of them can grow its own idea of
     /// what moving a pane does; a drag gesture, when it lands, is sugar over
     /// this call rather than a second implementation of it.
     ///

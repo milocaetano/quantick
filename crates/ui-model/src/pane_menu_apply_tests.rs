@@ -23,6 +23,7 @@ use quantick_stores::pane_style::PanePresentation;
 use quantick_strategy::ArmedState;
 use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::market_settings::MarketSettings;
+use quantick_workspace::orderflow_panel::PanelControl;
 
 /// The order-flow owner: the real headless pane, lent as the app lends it,
 /// behind a view that derefs to it.
@@ -720,11 +721,11 @@ fn header_lights_view_sample_and_window_land_on_the_flow_door() {
     let mut actions = LayerActions::default();
     let lane = LaneWindow::Fixed { ms: 30_000 };
     for intent in [
-        HeaderIntent::SetLights(true),
+        HeaderIntent::SetKey(PanelControl::Lights, true),
         HeaderIntent::SetView(LaneView::TapeOnly),
         HeaderIntent::SetSample(BubbleSample::Tape, 1.5),
         HeaderIntent::SetLaneWindow(lane),
-        HeaderIntent::ToggleSettings,
+        HeaderIntent::SetKey(PanelControl::Gear, true),
     ] {
         apply_header(pane.write(), &mut actions, intent);
     }

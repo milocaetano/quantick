@@ -14,7 +14,7 @@ use quantick_control_wire::session_reports::{
     EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
     ReportOutput, ReportResult, UnconvertedWire,
 };
-use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date};
+use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date, sanitize_symbol};
 use quantick_paper::pnl::PnlPick;
 use quantick_paper::rates::Currency;
 use quantick_paper::report::{
@@ -85,6 +85,13 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ReportInput {
             ReportInput::Inspect {} => report(desk, "inspect", None, tz)?,
             ReportInput::Symbols { symbols } => {
                 let known = journals::symbols(&dir);
+                let symbols: Vec<String> = symbols
+                    .into_iter()
+                    .map(|name| match known.contains(&name) {
+                        true => name,
+                        false => sanitize_symbol(&name),
+                    })
+                    .collect();
                 if let Some(unknown) = symbols.iter().find(|symbol| !known.contains(symbol)) {
                     let mut error =
                         invalid("unknown_symbol", &format!("no journal holds {unknown}"));

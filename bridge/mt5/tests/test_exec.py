@@ -845,5 +845,33 @@ def test_a_list_that_failed_is_never_sent_as_an_empty_one():
         check(f"{failed}: its deal was not lost", [d["ticket"] for d in state["deals"]] == [901], state["deals"])
 
 
+def test_reads_another_log_in_came_between_name_no_account():
+    broker = FakeBroker()
+    first, other = broker.account, ns(**{**vars(broker.account), "login": 7})
+    fill = ns(ticket=901, order=501, position_id=77, symbol=SYMBOL, type=1, entry=1, reason=3, volume=2.0, price=125000.0, magic=MAGIC, time_msc=5_000)
+    richer = ns(**{**vars(first), "balance": 5.0})
+    for name, last, read in (("another", other, False), ("the same, richer", richer, True), ("none just then", None, True)):
+        broker.account, broker.deals = first, [fill]
+
+        def deals(_from, _to, last=last):
+            broker.account = last
+            return list(broker.deals)
+
+        broker.history_deals_get = deals
+        state = session(broker).build_state()
+        check(f"{name}: account named", (state["account"] is not None) == read, state)
+        check(f"{name}: deals", len(state["deals"]) == int(read), state)
+
+
+def test_a_position_names_what_its_deals_name():
+    broker = FakeBroker()
+    broker.positions = [ns(**{**vars(position(ticket=77)), "identifier": 12})]
+    line = session(broker).build_state()["positions"][0]
+    check("a turned position's identifier", (line["ticket"], line["identifier"]) == (77, 12), line)
+    broker.positions = [position(ticket=77)]
+    line = session(broker).build_state()["positions"][0]
+    check("not said when it is the ticket", "identifier" not in line, line)
+
+
 if __name__ == "__main__":
     sys.exit(run_tests(dict(globals())))

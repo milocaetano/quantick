@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 pub mod execution;
 
 pub use execution::{
-    EntryGate, ExecutionQuote, FLATTEN_ID_PREFIX, FlattenCancels, MarginMode, OrderKind,
-    OrderPlace, OrderReport, OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1,
-    PluginExecution, PositionReport, ProtectPlace, StopStyle, TradeMode,
+    AccountName, EntryGate, ExecutionQuote, FLATTEN_ID_PREFIX, FlattenCancels, MarginMode,
+    OrderKind, OrderPlace, OrderReport, OrderRole, OrderSide, OrderStatus,
+    PLUGIN_EXECUTION_VERSION_V1, PluginExecution, PositionReport, ProtectPlace, RefusalReason,
+    StopStyle, TradeMode,
 };
 
 /// A manifest, plugin id or order that breaks a rule of the protocol. Display is
@@ -357,6 +358,7 @@ pub enum HostToPluginMsg {
     ProtectPlace(ProtectPlace),
     /// Changes prices only; a new size is a cancel, its confirmation, then a new order.
     OrderAmend {
+        account: AccountName,
         request: u64,
         id: String,
         #[serde(
@@ -379,11 +381,13 @@ pub enum HostToPluginMsg {
         stop_limit: Option<Decimal>,
     },
     OrderCancel {
+        account: AccountName,
         request: u64,
         id: String,
     },
     /// Closes the account's whole net position on `symbol`.
     Flatten {
+        account: AccountName,
         request: u64,
         symbol: String,
     },
@@ -394,6 +398,29 @@ pub enum HostToPluginMsg {
 }
 
 impl HostToPluginMsg {
+    /// The account a message is meant for: `None` if it can send nothing to the broker.
+    #[must_use]
+    pub fn account(&self) -> Option<&AccountName> {
+        match self {
+            Self::OrderPlace(order) => Some(&order.account),
+            Self::ProtectPlace(set) => Some(&set.account),
+            Self::OrderAmend { account, .. }
+            | Self::OrderCancel { account, .. }
+            | Self::Flatten { account, .. } => Some(account),
+            Self::Ping { .. }
+            | Self::SubscribeTape { .. }
+            | Self::UnsubscribeTape { .. }
+            | Self::SubscribeBook { .. }
+            | Self::UnsubscribeBook { .. }
+            | Self::FetchOhlcv { .. }
+            | Self::LoadOlder { .. }
+            | Self::ListSymbols { .. }
+            | Self::Shutdown
+            | Self::ExecWatch { .. }
+            | Self::ExecSnapshotRequest { .. } => None,
+        }
+    }
+
     /// Check an execution message against its rules at a plugin that declared
     /// `execution`. Every other message passes.
     ///
@@ -414,12 +441,14 @@ impl HostToPluginMsg {
                 "order_amend '{id}' carries no price"
             ))),
             Self::OrderAmend {
+                account,
                 id,
                 price,
                 stop_price,
                 stop_limit,
                 ..
             } => {
+                account.validate()?;
                 execution::validate_id(id)?;
                 if stop_limit.is_some() && execution.stops == StopStyle::Market {
                     return Err(ProtocolError::new(format!(
@@ -428,10 +457,19 @@ impl HostToPluginMsg {
                 }
                 execution::validate_prices(id, &[*price, *stop_price, *stop_limit])
             }
-            Self::OrderCancel { id, .. } => execution::validate_id(id),
-            Self::ExecWatch { symbol }
-            | Self::Flatten { symbol, .. }
-            | Self::ExecSnapshotRequest { symbol, .. } => execution::validate_symbol(symbol),
+            Self::OrderCancel { account, id, .. } => {
+                account.validate()?;
+                execution::validate_id(id)
+            }
+            Self::Flatten {
+                account, symbol, ..
+            } => {
+                account.validate()?;
+                execution::validate_symbol(symbol)
+            }
+            Self::ExecWatch { symbol } | Self::ExecSnapshotRequest { symbol, .. } => {
+                execution::validate_symbol(symbol)
+            }
             _ => Ok(()),
         }
     }
@@ -583,6 +621,8 @@ pub enum PluginToHostMsg {
         request: u64,
         ok: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<RefusalReason>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
     /// Answers `flatten`. It never says that the position is flat.
@@ -590,8 +630,11 @@ pub enum PluginToHostMsg {
         request: u64,
         /// `false` when part of the position may have got no close.
         sent: bool,
-        /// Every order of the symbol still working or unknown.
+        /// Every order of the symbol still working or unknown. With
+        /// [`RefusalReason::AccountMismatch`] also those this flatten cancelled.
         orders: Vec<OrderReport>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<RefusalReason>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },

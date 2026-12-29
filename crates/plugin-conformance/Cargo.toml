@@ -1,0 +1,21 @@
+[package]
+name = "quantick-plugin-conformance"
+description = "The execution contract as tests: a fake core, a fake broker, a fake plugin and scenarios for its rules"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+quantick-plugin-protocol = { path = "../plugin-protocol" }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+# With `quantick-trading`: the application's own core, in tests/plugin_venue.rs.
+quantick-broker-plugin = { path = "../broker-plugin" }
+quantick-engine = { path = "../engine" }
+quantick-test-support = { path = "../test-support" }
+quantick-trading = { path = "../trading" }
+
+[lints]
+workspace = true

@@ -62,10 +62,10 @@ pub struct ChoiceDescriptor {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BarConfigurationError {
-    #[error("'{text}' is not a kind:parameter bar spec")]
+    #[error("'{text}' is not a kind:parameter bar spec, like 'time:1m'")]
     NotKindParameter { text: String },
-    #[error("unknown bar kind '{kind}'")]
-    UnknownKind { kind: String },
+    #[error("unknown bar kind '{kind}'; one of {known}")]
+    UnknownKind { kind: String, known: String },
     #[error("unknown bar parameter '{parameter}'")]
     UnknownParameter { parameter: String },
     #[error("{kind} bars need a positive whole number, got '{parameter}'")]
@@ -74,8 +74,8 @@ pub enum BarConfigurationError {
     InvalidNumber { kind: String, parameter: String },
     #[error("{kind} bars need at least {minimum}")]
     BelowMinimum { kind: String, minimum: String },
-    #[error("unknown bar parameter choice '{choice}'")]
-    UnknownChoice { choice: String },
+    #[error("unknown bar parameter choice '{choice}'; one of {known}")]
+    UnknownChoice { choice: String, known: String },
     #[error("'{parameter}' is not a time interval, like '1m' or '30s'")]
     InvalidInterval { parameter: String },
     #[error(
@@ -87,8 +87,6 @@ pub enum BarConfigurationError {
     IntervalOutOfRange { ms: i64, parameter: String },
     #[error("duplicate bar registration '{kind}'")]
     DuplicateKind { kind: String },
-    #[error("bar kind '{kind}' has no legacy BarSpec representation")]
-    LegacyKindUnavailable { kind: String },
     #[error("invalid bar definition '{kind}': {reason}")]
     InvalidDefinition { kind: String, reason: &'static str },
 }

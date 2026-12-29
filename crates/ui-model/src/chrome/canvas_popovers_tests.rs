@@ -1,5 +1,6 @@
 use super::*;
 use crate::Model as _;
+use quantick_engine::bar_registry::definitions::TICK;
 #[test]
 fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
     use crate::chrome_toolbar as toolbar;
@@ -23,10 +24,7 @@ fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
         market: ('B', "Fixture".into()),
         replay: None,
         deal_recording: None,
-        focused_bars: <&quantick_engine::bar_registry::BarDefinition>::from(
-            quantick_engine::BarKind::Tick,
-        )
-        .default_config(),
+        focused_bars: TICK.default_config(),
         history: toolbar::HistoryButton {
             main: Default::default(),
             status: quantick_sources::history_run::RunStatus::Idle,
@@ -36,7 +34,7 @@ fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
         older_candles: quantick_sources::candles::OlderCandles::NotArrivedYet,
         capabilities: quantick_sources::config::ProviderKind::Binance.capabilities(),
         dock_visible: false,
-        discipline: None,
+        lamps: Vec::new(),
         paper: quantick_paper::desk::TradeBar {
             blocked: None,
             rule_locked: false,
@@ -69,9 +67,7 @@ fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
             &mut toolbar,
             toolbar::Intent::Actions(vec![toolbar::Action::SaveWorkspace])
         ),
-        toolbar::Effects(vec![toolbar::Effect::Action(
-            toolbar::Action::SaveWorkspace
-        )])
+        toolbar::Effects(vec![toolbar::Action::SaveWorkspace])
     );
 }
 #[test]

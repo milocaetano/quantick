@@ -1,7 +1,7 @@
 //! The trading lock: the trader's day discipline, judged before any order
 //! that would open or grow exposure, on SIM, DEMO and REAL alike.
 //!
-//! Owner of the rules, the per-route day ledger and the judgement. Four
+//! Owner of the rules and the judgement; the day is [`crate::kept_day`]'s. Four
 //! rules, each switched on by the trader and all off as shipped: a largest
 //! position ([`SizeRule`]), a daily loss limit counted net, gross or as the
 //! fall from the day's best ([`LossRule`]), a pause after consecutive losing
@@ -27,14 +27,14 @@
 //!   [`TradingLock::set_rules`] (`edit.rs`); an agent's set that loosens
 //!   today's rules waits for the next session date even on a quiet day
 //!   ([`TradingLock::set_rules_by`]).
-//! - The day ledger is the lock's own ([`store::DAY_FILE`]), fed close by
+//! - The day's ledger has its own files ([`store::DAY_FILE`]), fed close by
 //!   close as the account journals them. It is never derived from the
 //!   editable trade CSVs, so editing or deleting history rows changes
 //!   nothing here; it survives a restart through [`store`].
 //! - Only orders that open or grow exposure are judged; closes, reductions
 //!   and cancels never wait. A protective-leg edit on such an order asks
-//!   only when it loosens the stop, and only the stop rules; a position's
-//!   never asks (the account's doors, `account/lock.rs`).
+//!   only when it loosens the stop, and only the stop rules, and so does one
+//!   on the position (the account's doors, `account/lock.rs`).
 //! - Told the time, the session date and the local time of day
 //!   ([`TradingLock::tell`]); reads no clock. Only [`store`] touches a file.
 //! - The open result is told, never read: each account holds a [`LockSeat`]
@@ -50,36 +50,56 @@
 //! traded it.
 
 use crate::error::PaperError;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
+use quantick_engine::civil::CivilDate;
 use quantick_trading::{AccountFacts, ClosedTrade};
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use crate::kept_day::ClockTime;
+use crate::kept_day::{DayLock, KeptDay};
+use crate::plugin_api::notices::Tighten;
+use crate::plugin_api::{Ask, Failure, OrderGate, Question, Rule};
 use crate::route::{AccountKey, Actor, Route};
 
 mod budget;
+mod close_due;
 mod day;
 mod edit;
 mod mark;
+mod moved;
+mod replay;
 mod report;
+mod required;
 mod rule_fields;
 mod rules_file;
 pub mod store;
+mod unread_day;
 
 #[cfg(test)]
 mod tests;
 
-pub use day::{Flattened, RouteAsset, RouteDay};
-pub use edit::Preset;
+pub use crate::kept_day::{Flattened, RouteAsset, RouteDay};
+pub use crate::plugin_api::{Answer, Entry, Reason};
+pub(crate) use close_due::{LONGEST_STEP_MS, flat_for};
+pub use edit::{EditDay, Preset};
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
-pub use report::{EditTakesEffect, LockReport, RouteLockView};
+pub use moved::{AssetMove, MovedSection};
+pub use report::{AssetDay, DayUnknown, EditTakesEffect, LockReport, RouteLockView};
 pub use rule_fields::{RULE_FIELDS, RuleField};
-pub use rules_file::LockRulesState;
+pub use rules_file::{LockRulesState, NotSaved};
+pub use unread_day::{DayRead, DayRetry};
+
+use day::Today;
+use required::MustAnswer;
+use unread_day::{Counted, DayFiles};
+
+/// What is said of a day a lost file held some of, once that file is no more.
+const LOST_DAY: &str = "a file with some of today's rules, losses or locks was damaged or lost";
 
 /// Every route a day is kept for, in the order the read lists them.
 pub const ROUTES: [Route; 3] = [Route::Sim, Route::Demo, Route::Real];
@@ -106,6 +126,18 @@ pub enum LossBasis {
     Gross,
     /// The fall from the day's best result (zero before any gain).
     Peak,
+}
+
+impl LossBasis {
+    /// How the loss is counted, as the trader reads it.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Net => "net result",
+            Self::Gross => "gross losses",
+            Self::Peak => "fall from the day's best",
+        }
+    }
 }
 
 /// The largest position an entry may leave open.
@@ -178,66 +210,6 @@ pub struct CutoffRule {
     pub at: ClockTime,
     pub when_day_negative: bool,
     pub when_last_trade_lost: bool,
-}
-
-/// A time of day in the display timezone, written `HH:MM`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct ClockTime(u16);
-
-impl ClockTime {
-    /// `hour:minute`, both within a day.
-    #[must_use]
-    pub const fn hm(hour: u16, minute: u16) -> Self {
-        Self(hour % 24 * 60 + minute % 60)
-    }
-
-    /// The time of day `timestamp_ms` falls on in `tz`.
-    #[must_use]
-    pub fn from_ms(timestamp_ms: i64, tz: TzOffset) -> Self {
-        let (_, _, _, hour, minute, _) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
-        // Both are below 60, so the casts cannot truncate.
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        Self::hm(hour as u16, minute as u16)
-    }
-
-    /// Minutes since midnight.
-    #[must_use]
-    pub const fn minutes(self) -> u16 {
-        self.0
-    }
-}
-
-impl std::fmt::Display for ClockTime {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
-    }
-}
-
-impl std::str::FromStr for ClockTime {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let (hour, minute) = text.trim().split_once(':').unwrap_or_default();
-        match (hour.parse::<u16>(), minute.parse::<u16>()) {
-            (Ok(hour), Ok(minute)) if hour < 24 && minute < 60 => Ok(Self::hm(hour, minute)),
-            _ => Err(format!("'{text}' is not a time of day like 12:00")),
-        }
-    }
-}
-
-impl TryFrom<String> for ClockTime {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        text.parse()
-    }
-}
-
-impl From<ClockTime> for String {
-    fn from(time: ClockTime) -> Self {
-        time.to_string()
-    }
 }
 
 /// The trader's rules. Every rule ships off; the values are where a rule
@@ -396,6 +368,7 @@ pub enum LockRule {
     DailyLoss,
     Pause,
     Stop,
+    // Also a stop taken off. The line below is in a published schema.
     /// An entry's stop would lose more than is left of the day's limit.
     StopBudget,
     /// The day passed its limit by the overshoot and was flattened.
@@ -449,37 +422,22 @@ pub struct LockRefusal {
     pub sentence: String,
 }
 
-/// The lock's word on one entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Verdict {
-    Pass,
-    /// Refuse mode: the entry goes at `to`, the quantity the lock allows
-    /// (its reducing part kept whole), and `note` is said.
-    Trim {
-        to: Decimal,
-        note: LockRefusal,
-    },
-    /// Warn mode: the order goes and this is said.
-    Warn(LockRefusal),
-    Refuse(LockRefusal),
+impl From<LockRefusal> for Reason {
+    fn from(refusal: LockRefusal) -> Self {
+        let rule = Rule {
+            id: refusal.rule.id(),
+            name: refusal.rule.name(),
+        };
+        Self {
+            rule,
+            sentence: refusal.sentence,
+            question: None,
+        }
+    }
 }
 
-/// What an entry would do, as the lock measures it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Entry {
-    /// The order's own quantity.
-    pub quantity: Decimal,
-    /// The part of it that only reduces the open position; never trimmed.
-    pub reducing: Decimal,
-    /// The open position already on the order's side.
-    pub held: Decimal,
-    /// The position the order leaves on its side once it fills.
-    pub exposure: Decimal,
-    /// Price points from the entry to its stop; `None` without a stop.
-    pub stop_points: Option<Decimal>,
-}
-
-/// One session date's rules in force and each route's ledger.
+/// One session date as its file holds it ([`store::DAY_FILE`]): the rules in
+/// force and each route's ledger.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LockDay {
@@ -488,25 +446,13 @@ pub struct LockDay {
     /// The rules frozen at the day's first activity.
     pub rules: LockRules,
     /// By route and asset ([`RouteAsset::key`]: `real:WIN`); a bare route
-    /// id is a ledger from before assets ([`LockDay::ledger`]).
+    /// id is a ledger from before assets.
     #[serde(default)]
     pub routes: BTreeMap<String, RouteDay>,
     /// The kill switch tripped this session date: no entry on any route or
     /// asset until the next one, whatever clears it ([`TradingLock::trip_day`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub killed: bool,
-}
-
-impl LockDay {
-    /// Nothing happened yet on any route: no close, no fired auto-flatten,
-    /// no losing run. The lock adds that no position is held
-    /// ([`TradingLock::adopt_while_quiet`]).
-    #[must_use]
-    pub fn quiet(&self) -> bool {
-        self.routes
-            .values()
-            .all(|route| *route == RouteDay::default())
-    }
 }
 
 /// The lock's own close on a broker route ([`TradingLock::followed_close`]),
@@ -538,10 +484,11 @@ pub struct DueAccount {
     /// The account the lock fired on: no other gets the close. `None` if none
     /// was known, and then none gets it.
     pub of: Option<AccountFacts>,
-    /// Where something was open or working when it fired.
+    /// Where something was, or may have been, open or working when it fired: no
+    /// other contract gets the close. `None` if nothing was: then none gets it.
     pub symbol: Option<String>,
-    /// The accounts on which the trader was told that nothing is sent.
-    pub said_on: BTreeSet<Option<AccountKey>>,
+    /// The accounts and contracts where it was told that nothing is sent.
+    pub said_on: BTreeSet<(Option<AccountKey>, String)>,
     /// The trader was told that it is not sent: its sending is said too.
     pub told: bool,
     /// How long, in told time, that account has read as holding nothing there
@@ -553,12 +500,17 @@ pub struct DueAccount {
 #[derive(Debug, Default)]
 pub struct TradingLock {
     wanted: LockRules,
-    day: Option<LockDay>,
+    day: Option<Today>,
     now_ms: i64,
     /// The local time of day told with `now_ms`.
     time: ClockTime,
     /// The day moved since the host last saved it.
     changed: bool,
+    /// A close stood until later than its saved record says: saved with the
+    /// next change, once the clock is set back, and at exit.
+    stood_later: bool,
+    /// The clock was set back since.
+    set_back: bool,
     /// The rules wanted changed since the host last saved them.
     rules_changed: bool,
     /// The rules wanted are an agent's loosening of today's: no quiet day
@@ -593,6 +545,16 @@ pub struct TradingLock {
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
     last_good: Option<LockRules>,
+    /// What the store's last writes failed to keep.
+    not_saved: NotSaved,
+    /// What the day's two files could not say (`unread_day.rs`).
+    files: DayFiles,
+    /// The lock that should be on (`required.rs`).
+    must: MustAnswer,
+    /// A recording's own (`replay.rs`): its day is no live one and has no file.
+    replay: bool,
+    /// The assets a family took over (`moved.rs`).
+    moves: moved::Moves,
 }
 
 impl TradingLock {
@@ -603,10 +565,12 @@ impl TradingLock {
     pub fn new(wanted: LockRules, day: Option<LockDay>) -> Self {
         Self {
             wanted,
-            day,
+            day: day.map(Today::from),
             now_ms: 0,
             time: ClockTime::default(),
             changed: false,
+            stood_later: false,
+            set_back: false,
             rules_changed: false,
             wait: false,
             dated: false,
@@ -621,6 +585,11 @@ impl TradingLock {
             told: BTreeMap::new(),
             rules_file: LockRulesState::Read,
             last_good: None,
+            not_saved: NotSaved::default(),
+            files: DayFiles::default(),
+            must: MustAnswer::default(),
+            replay: false,
+            moves: BTreeMap::new(),
         }
     }
 
@@ -631,16 +600,19 @@ impl TradingLock {
     }
 
     /// The day is quiet, every seat told and none holds a position: an edit
-    /// that does not wait as an agent's loosening is today's.
+    /// that does not wait as an agent's loosening is today's. One whose losses are
+    /// not known is not quiet.
     fn quiet_now(&self) -> bool {
-        self.day.as_ref().is_none_or(LockDay::quiet)
+        self.day.as_ref().is_none_or(|day| day.kept.quiet())
             && self.live.iter().all(|seat| self.told.contains_key(seat))
             && self.open.is_empty()
+            && !self.day_is_unknown()
     }
 
     /// While an edit changes today's rules, they become the rules wanted.
     fn adopt_while_quiet(&mut self) {
-        if !self.edits_today() {
+        // Rules nobody could read are not the ones to go by.
+        if self.rules_unknown() || !self.edits_today() {
             return;
         }
         if let Some(day) = self.day.as_mut()
@@ -659,21 +631,27 @@ impl TradingLock {
     /// nobody told of yet may be held.
     pub fn tell(&mut self, now_ms: i64, date: CivilDate, time: ClockTime) {
         self.now_ms = now_ms;
+        self.set_back |= time < self.time;
         self.time = time;
-        self.dated = true;
+        let was_dated = std::mem::replace(&mut self.dated, true);
         let iso = date.iso();
-        if self.day.as_ref().is_some_and(|day| day.session_date >= iso) {
+        if !was_dated {
+            self.choose_day(&iso);
+            self.settle_files();
+        }
+        if (self.day.as_ref()).is_some_and(|day| *day.kept.session_date() >= *iso) {
             if !self.live.is_empty() {
                 self.adopt_while_quiet();
             }
             self.trip_cutoff();
+            self.files.tell(time);
             return;
         }
-        self.day = Some(LockDay {
-            session_date: iso,
+        self.files.new_date(was_dated);
+        self.files.tell(time);
+        self.day = Some(Today {
             rules: self.wanted.clone(),
-            routes: BTreeMap::new(),
-            killed: false,
+            kept: KeptDay::new(iso),
         });
         self.due.clear();
         self.sent.clear();
@@ -681,33 +659,37 @@ impl TradingLock {
         self.due_accounts.clear();
         self.wait = false;
         self.changed = true;
+        self.must.unruled = self.must.rules && self.last_good.is_none();
+        if was_dated {
+            self.day_is_known();
+        } else {
+            self.open_day();
+        }
     }
 
     /// Count one close journaled on `at` (a partial exit is one), at the time last told.
     pub fn record_close<'a>(&mut self, at: impl Into<RouteAsset<'a>>, trade: &ClosedTrade) {
-        let now_ms = self.now_ms;
-        self.count_on(at.into(), |day, rules| day.record(rules, trade, now_ms));
+        self.count_on(at.into(), Counted::Close(trade.clone()));
     }
 
     /// Count on `at`'s ledger under its rules, if a day runs, and keep the cutoff.
-    fn count_on(&mut self, at: RouteAsset<'_>, count: impl FnOnce(&mut RouteDay, &LockRules)) {
+    fn count_on(&mut self, at: RouteAsset<'_>, counted: Counted) {
         let Some(day) = &mut self.day else {
             return;
         };
-        let rules = day.rules.for_asset(at.asset).clone();
-        count(day.ledger_mut(at), &rules);
+        let key = at.key();
+        day.count(&key, &counted, self.now_ms, self.time);
+        self.files.count(key, counted, self.now_ms, self.time);
         self.changed = true;
         self.trip_cutoff();
     }
 
     /// Keep the cutoff on every route whose day it holds now.
     fn trip_cutoff(&mut self) {
-        let Some(day) = &mut self.day else {
-            return;
-        };
-        for (key, route_day) in &mut day.routes {
-            let rules = day.rules.for_asset(RouteAsset::asset_of(key));
-            self.changed |= route_day.trip_cutoff(rules, self.time);
+        if let Some(day) = &mut self.day {
+            // With the rule, so that the closes tell a script what it went by.
+            self.stood_later |= day.kept.tell(self.time);
+            self.changed |= day.trip_cutoff(self.time, self.now_ms);
         }
     }
 
@@ -722,49 +704,69 @@ impl TradingLock {
     /// Judge an order that would open or grow exposure on `at`; `None`
     /// judges the day's rules alone — what stands against any entry.
     #[must_use]
-    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Verdict {
+    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Answer {
         let at = at.into();
+        let empty = RouteDay::default();
         let Some(day) = &self.day else {
-            return Verdict::Pass;
+            return match (self.untold_rules(at), entry) {
+                (Some(rules), Some(entry)) => {
+                    budget::judge_entry(rules, &empty, self.open_points(at), entry)
+                }
+                _ => Answer::Pass,
+            };
         };
         let rules = day.rules.for_asset(at.asset);
-        let empty = RouteDay::default();
-        let ledger = day.ledger(at).unwrap_or(&empty);
+        let ledger = day.kept.ledger(at).unwrap_or(&empty);
         let open = self.open_points(at);
-        if day.killed {
-            let sentence = "kill switch tripped today - no entries until the next session".into();
-            return Verdict::Refuse(LockRefusal {
-                rule: LockRule::Manual,
-                sentence,
-            });
+        if let Some(killed) = self.kill_refusal() {
+            return killed;
         }
-        let standing =
-            (day.breach(at, rules, self.now_ms)).or_else(|| budget::standing(rules, ledger, open));
-        if let Some(refusal) = standing {
-            // The trader's own lock refuses in warn mode too.
-            return match refusal.rule {
-                LockRule::Manual => Verdict::Refuse(refusal),
-                _ => said(rules.mode, refusal),
+        if let Some(breach) = day.breach(at, rules, self.now_ms, open, &self.moves) {
+            return if breach.always {
+                Answer::Refuse(breach.refusal.into())
+            } else {
+                said(rules.mode, breach.refusal)
             };
         }
-        entry.map_or(Verdict::Pass, |entry| {
+        entry.map_or(Answer::Pass, |entry| {
             budget::judge_entry(rules, ledger, open, entry)
         })
     }
 
-    /// Judge the stop a working entry that would grow exposure on `route`
-    /// is edited to, by the stop rules alone: a bracket edit that loosens it.
-    /// Nothing the day holds against new entries asks.
+    /// What a kill switch tripped today says to every entry.
+    fn kill_refusal(&self) -> Option<Answer> {
+        self.tripped_today().then(|| {
+            let sentence = "kill switch tripped today - no entries until tomorrow".into();
+            let rule = LockRule::Manual;
+            Answer::Refuse(LockRefusal { rule, sentence }.into())
+        })
+    }
+
+    /// Judge the stop a working entry that would grow exposure on `route`, or
+    /// its open position, is edited to, by the stop rules alone: an edit that
+    /// loosens it.
+    /// Nothing the day holds against new entries asks. `farthest` is the
+    /// farthest stop it leaves, `None` when it takes one off. `own` is that
+    /// position's open points, which its stop would replace.
     #[must_use]
-    pub fn judge_stop<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: &Entry) -> Verdict {
+    pub fn judge_stop<'a>(
+        &self,
+        at: impl Into<RouteAsset<'a>>,
+        entry: &Entry,
+        farthest: Option<Decimal>,
+        own: Decimal,
+    ) -> Answer {
         let at = at.into();
-        let Some(day) = &self.day else {
-            return Verdict::Pass;
+        let day = self.day.as_ref();
+        let Some(rules) = day.map_or_else(
+            || self.untold_rules(at),
+            |day| Some(day.rules.for_asset(at.asset)),
+        ) else {
+            return Answer::Pass;
         };
         let empty = RouteDay::default();
-        let ledger = day.ledger(at).unwrap_or(&empty);
-        let rules = day.rules.for_asset(at.asset);
-        budget::judge_stop(rules, ledger, self.open_points(at), entry)
+        let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
+        budget::judge_stop(rules, ledger, self.open_points(at) - own, entry, farthest)
     }
 
     /// The open points every seat on `at` last told, summed.
@@ -786,16 +788,24 @@ impl TradingLock {
         let open = self.open_points(at);
         let now_ms = self.now_ms;
         let day = self.day.as_mut()?;
-        let rules = day.rules.for_asset(at.asset).clone();
+        let rules = day.rules.for_asset(at.asset);
         // A route's day is kept only once something happened on it.
-        let mut ledger = day.ledger(at).cloned().unwrap_or_default();
-        let fired = budget::fire(&rules, &mut ledger, open, now_ms)?;
-        *day.ledger_mut(at) = ledger;
-        if rules.mode == LockMode::Refuse {
+        let empty = RouteDay::default();
+        let ledger = day.kept.ledger(at).unwrap_or(&empty);
+        let loss_points = budget::flattens_at(rules, ledger, open)?;
+        let sentence = day::flatten_sentence(rules, loss_points, day::CLOSING);
+        let fired = Flattened {
+            at_ms: now_ms,
+            loss_points,
+        };
+        let refuses = rules.mode == LockMode::Refuse;
+        let lock = DayLock::AutoFlatten(fired, day::flatten_sentence(rules, loss_points, ""));
+        day.kept.lock(&at.key(), lock, refuses, now_ms);
+        if refuses {
             self.due.insert(at.key(), now_ms);
         }
         self.changed = true;
-        Some(fired)
+        Some(sentence)
     }
 
     /// When `route`'s auto-flatten fired in this run, while it is due: the
@@ -855,6 +865,29 @@ impl TradingLock {
     /// No asset is named (an empty one, or one with `:`), or no session
     /// date is told yet: there is no day to lock.
     pub fn lock_now(&mut self, at: RouteAsset<'_>) -> Result<(), PaperError> {
+        let now_ms = self.now_ms;
+        let day = self.day_to_shut(at)?;
+        let new = day.kept.lock(&at.key(), DayLock::Manual, false, now_ms);
+        self.changed |= new;
+        Ok(())
+    }
+
+    /// The trader's pause: no entries on `at` for `minutes` from now, in warn mode
+    /// too, kept with the day as [`Self::lock_now`]'s lock is; closes and
+    /// reductions still go. It never ends a longer one, and it ends with the day.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::lock_now`].
+    pub fn pause_now(&mut self, at: RouteAsset<'_>, minutes: u16) -> Result<(), PaperError> {
+        let until_ms = self.now_ms + i64::from(minutes) * day::MINUTE_MS;
+        let new = (self.day_to_shut(at)?.kept).pause_asked(&at.key(), until_ms);
+        self.changed |= new;
+        Ok(())
+    }
+
+    /// The day a lock of the trader's own on `at` is kept on.
+    fn day_to_shut(&mut self, at: RouteAsset<'_>) -> Result<&mut Today, PaperError> {
         if at.asset.trim().is_empty() || at.asset.contains(':') {
             return Err(PaperError::invalid(format!(
                 "asset '{}' names no market to lock",
@@ -862,12 +895,9 @@ impl TradingLock {
             )));
         }
         let dated = self.dated;
-        let day = (self.day.as_mut())
+        (self.day.as_mut())
             .filter(|_| dated)
-            .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))?;
-        let ledger = day.ledger_mut(at);
-        self.changed |= !std::mem::replace(&mut ledger.manual, true);
-        Ok(())
+            .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))
     }
 
     /// The kill switch tripped: every entry on every route and asset is
@@ -879,24 +909,49 @@ impl TradingLock {
     pub fn trip_day(&mut self) -> Result<(), PaperError> {
         let day = (self.day.as_mut()).filter(|_| self.dated);
         let day = day.ok_or_else(|| PaperError::refused("no session date is told yet"))?;
-        self.changed |= !std::mem::replace(&mut day.killed, true);
+        self.changed |= day.kept.kill(self.now_ms);
         Ok(())
+    }
+
+    /// Whether the kill switch tripped this session date, which refuses every
+    /// entry until the next one also once it is off ([`Self::trip_day`]).
+    #[must_use]
+    pub fn tripped_today(&self) -> bool {
+        self.day.as_ref().is_some_and(|day| day.kept.killed())
     }
 
     /// The day as a caller reads it.
     #[must_use]
     pub fn report(&self) -> LockReport {
-        LockReport {
+        let no_answer = self.no_answer();
+        // As an order hears it: a tripped kill switch first.
+        let refusal = no_answer.map(|why| match self.kill_refusal() {
+            Some(Answer::Refuse(killed)) => killed.sentence,
+            _ => why.of_entry().sentence,
+        });
+        let mut report = LockReport {
+            replay: self.replay,
             rules_file: self.rules_file.clone(),
+            not_saved: self.not_saved.clone(),
+            day_unread: self.day_unread(),
+            day_disagreement: self.files.disagreement(),
+            no_answer,
+            unconfirmed_closes: self.unconfirmed_closes().collect(),
+            moved_sections: self.moved_sections().collect(),
+            edit_takes_effect: EditTakesEffect::of(self.quiet_now()),
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
-                self.quiet_now(),
+                &self.moves,
                 self.now_ms,
                 &self.told,
+                refusal.as_deref(),
                 &|at| self.open_points(at),
             )
-        }
+        };
+        // It keeps no broker's day: a calm row would say one is free.
+        (report.routes).retain(|row| !self.replay || row.route == Route::Sim.id());
+        report
     }
 
     /// The lock as a set answers it: [`Self::report`], whose
@@ -924,7 +979,7 @@ impl TradingLock {
         let rules = self.day.as_ref().map_or(&self.wanted, |day| &day.rules);
         let empty = RouteDay::default();
         let ledger = (self.day.as_ref())
-            .and_then(|day| day.ledger(at))
+            .and_then(|day| day.kept.ledger(at))
             .unwrap_or(&empty);
         mark::of(
             at.route.id(),
@@ -938,8 +993,24 @@ impl TradingLock {
     /// The day to save, once after each change.
     pub fn take_changed(&mut self) -> Option<LockDay> {
         std::mem::take(&mut self.changed)
-            .then(|| self.day.clone())
+            .then(|| self.day.as_ref().map(Today::saved))
             .flatten()
+    }
+
+    /// Whether the record alone is to be saved, once: the day file holds
+    /// nothing of when a close stood, and one written with nothing new could
+    /// go over what another window saved there.
+    pub(super) fn take_stood_later(&mut self, at_exit: bool) -> bool {
+        let due = self.stood_later && (self.set_back || at_exit);
+        self.set_back = false;
+        self.stood_later &= !due;
+        due
+    }
+
+    /// The day kept now, all of it: what its record holds.
+    #[must_use]
+    pub fn kept_day(&self) -> Option<&KeptDay> {
+        self.day.as_ref().map(|day| &day.kept)
     }
 
     /// The trader's edit: `rules` become the rules wanted, today's too while
@@ -951,6 +1022,14 @@ impl TradingLock {
     /// A number the rules cannot hold, named; nothing changed.
     pub fn set_rules(&mut self, rules: LockRules) -> Result<(), PaperError> {
         self.set_rules_by(rules, Actor::Trader)
+    }
+
+    /// Why today's earlier losses and locks may be missing.
+    fn day_unread(&self) -> Option<String> {
+        let lost = self.day_is_lost() || self.day.as_ref().is_some_and(|day| day.kept.lost());
+        (self.files.unread(self.day_is_pending()))
+            .or_else(|| lost.then(|| LOST_DAY.to_owned()))
+            .or_else(|| self.day_lacks_a_file().then(|| self.files.faults())?)
     }
 
     /// [`Self::set_rules`] by `actor`: an agent's set that loosens today's
@@ -966,7 +1045,8 @@ impl TradingLock {
     /// A number the rules cannot hold, named, or an agent's loosening
     /// before the host told a date in this run, which would start the first
     /// day under it - or, over a day the store had from an earlier date,
-    /// the new one; nothing changed.
+    /// the new one; or an agent's set while nobody can tell which rules it
+    /// would replace; nothing changed.
     pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), PaperError> {
         rules.validate()?;
         let agent = actor == Actor::Agent;
@@ -979,7 +1059,16 @@ impl TradingLock {
                 "no session date is told yet - an agent's loosening waits for one",
             ));
         }
-        let Some(day) = saved else {
+        if agent && self.rules_unknown() {
+            return Err(PaperError::refused(
+                "the rules that stood cannot be read - only the trader replaces them",
+            ));
+        }
+        if !agent {
+            self.replace_other_lock();
+            self.end_wait_on_record();
+        }
+        let Some(day) = &self.day else {
             return self.want(rules);
         };
         let wait = agent && rules.loosens(&day.rules);
@@ -990,12 +1079,14 @@ impl TradingLock {
         self.want(rules)
     }
 
-    /// `rules` become the rules wanted, today's too while an edit is.
+    /// `rules` become the rules wanted, today's too while an edit is. The
+    /// same rules again are saved again while a file is behind.
     fn want(&mut self, rules: LockRules) -> Result<(), PaperError> {
-        if self.replaces_unreadable() || self.wanted != rules {
+        if self.replaces_unreadable() || self.wanted != rules || self.not_saved.any() {
             self.wanted = rules;
             self.rules_changed = true;
         }
+        self.rule_the_day_by_hand();
         self.adopt_while_quiet();
         Ok(())
     }
@@ -1006,11 +1097,33 @@ impl TradingLock {
     }
 }
 
+impl OrderGate for TradingLock {
+    fn contract(&self) -> u32 {
+        1
+    }
+
+    fn judge(&self, question: &Question<'_>) -> Result<Answer, Failure> {
+        let at = RouteAsset {
+            route: question.route,
+            asset: question.asset,
+        };
+        Ok(match &question.ask {
+            Ask::Standing => self.judge(at, None),
+            Ask::Entry(entry) => self.judge(at, Some(entry)),
+            Ask::LooserStop {
+                entry,
+                farthest,
+                own,
+            } => self.judge_stop(at, entry, *farthest, *own),
+        })
+    }
+}
+
 /// A breach as the mode says it.
-fn said(mode: LockMode, refusal: LockRefusal) -> Verdict {
+fn said(mode: LockMode, refusal: LockRefusal) -> Answer {
     match mode {
-        LockMode::Refuse => Verdict::Refuse(refusal),
-        LockMode::Warn => Verdict::Warn(refusal),
+        LockMode::Refuse => Answer::Refuse(refusal.into()),
+        LockMode::Warn => Answer::Warn(refusal.into()),
     }
 }
 
@@ -1065,19 +1178,38 @@ impl LockHandle {
 
     /// Count points no round trip carries (an unattributed broker close): never the losing run.
     pub fn record_unattributed<'a>(&self, at: impl Into<RouteAsset<'a>>, points: Decimal) {
-        (self.0.borrow_mut()).count_on(at.into(), |day, rules| day.count_points(rules, points));
+        (self.0.borrow_mut()).count_on(at.into(), Counted::Points(points));
     }
 
-    /// [`TradingLock::judge`].
-    #[must_use]
-    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Verdict {
-        self.0.borrow().judge(at, entry)
+    /// The lock's word on `ask`; while one that should be on has none, a refusal
+    /// that says why (`required.rs`).
+    fn ask(&self, at: RouteAsset<'_>, ask: Ask) -> Answer {
+        let RouteAsset { route, asset } = at;
+        let question = Question { route, asset, ask };
+        self.0.borrow().answer(&question)
     }
 
-    /// [`TradingLock::judge_stop`].
+    /// [`TradingLock::judge`], through the [`OrderGate`].
     #[must_use]
-    pub fn judge_stop<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: &Entry) -> Verdict {
-        self.0.borrow().judge_stop(at, entry)
+    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Answer {
+        self.ask(at.into(), entry.copied().map_or(Ask::Standing, Ask::Entry))
+    }
+
+    /// [`TradingLock::judge_stop`], through the [`OrderGate`].
+    #[must_use]
+    pub fn judge_stop<'a>(
+        &self,
+        at: impl Into<RouteAsset<'a>>,
+        entry: &Entry,
+        farthest: Option<Decimal>,
+        own: Decimal,
+    ) -> Answer {
+        let ask = Ask::LooserStop {
+            entry: *entry,
+            farthest,
+            own,
+        };
+        self.ask(at.into(), ask)
     }
 
     /// [`TradingLock::report`].
@@ -1112,6 +1244,27 @@ impl LockHandle {
         self.0.borrow_mut().lock_now(at)
     }
 
+    /// [`TradingLock::pause_now`].
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet.
+    pub fn pause_now(&self, at: RouteAsset<'_>, minutes: u16) -> Result<(), PaperError> {
+        self.0.borrow_mut().pause_now(at, minutes)
+    }
+
+    /// Do what a trader's yes to a lock's question does, on `at`.
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet.
+    pub fn tighten(&self, at: RouteAsset<'_>, what: Tighten) -> Result<(), PaperError> {
+        match what {
+            Tighten::Pause { minutes } => self.pause_now(at, minutes),
+            Tighten::LockDay => self.lock_now(at),
+        }
+    }
+
     /// [`TradingLock::trip_day`].
     ///
     /// # Errors
@@ -1119,6 +1272,12 @@ impl LockHandle {
     /// No session date is told yet.
     pub fn trip_day(&self) -> Result<(), PaperError> {
         self.0.borrow_mut().trip_day()
+    }
+
+    /// [`TradingLock::tripped_today`].
+    #[must_use]
+    pub fn tripped_today(&self) -> bool {
+        self.0.borrow().tripped_today()
     }
 
     /// [`TradingLock::take_changed`].
@@ -1156,6 +1315,20 @@ impl LockHandle {
     #[must_use]
     pub fn rules_file(&self) -> LockRulesState {
         self.0.borrow().rules_file().clone()
+    }
+
+    /// Whether a file of the lock did not read or could not be written, or no
+    /// entry goes for want of its answer, or a section judges nothing of its family,
+    /// or a close from before a restart was not confirmed.
+    #[must_use]
+    pub fn files_fault(&self) -> bool {
+        let lock = self.0.borrow();
+        lock.rules_file != LockRulesState::Read
+            || lock.not_saved.any()
+            || lock.files.fault()
+            || lock.no_answer().is_some()
+            || lock.unconfirmed_closes().next().is_some()
+            || lock.moved_sections().next().is_some()
     }
 
     /// [`TradingLock::restorable`].
@@ -1256,6 +1429,7 @@ impl LockHandle {
             handle: self.clone(),
             id,
             asset: String::new(),
+            flattened_for: Cell::new(None),
         }
     }
 }
@@ -1268,6 +1442,10 @@ pub struct LockSeat {
     id: u64,
     /// The asset the account trades ([`RouteAsset`]); empty until told.
     asset: String,
+    /// The auto-flatten the account already sent its flatten for, by when it
+    /// fired (`account/auto_flatten.rs`): another lock's may fire at that very
+    /// time, as a recording played again does.
+    pub(crate) flattened_for: Cell<Option<i64>>,
 }
 
 impl LockSeat {

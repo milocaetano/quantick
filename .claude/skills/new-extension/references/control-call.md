@@ -8,6 +8,6 @@ Calls sharing an input are zero-sized markers naming it as `Call::Input`.
 - `register` docks each with `dock_call`, adding both types' schemas.
 - `READBACKS` sit beside them. `BEHAVIOURS` (UI rows) only for a hotkey, menu row, tool or button, an act of several calls, or an exclusion; the manifest row's `ui: BEHAVIOURS` joins them into the matrix.
 
-Adding a call: the impl plus its `dock_call` line; nothing generated is committed.
+Adding a call on an existing owner: the wire block, the impl, its `dock_call` line and its readback; nothing generated is committed.
 The fold names a call's schemas; `documents()` lists only a shared schema, legacy name or snapshot scope (`strategy_desk`: shared ones).
 An `Optional` readback also needs its payload row in the retry proof its `proven_by` names.

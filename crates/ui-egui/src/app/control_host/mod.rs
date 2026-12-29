@@ -13,44 +13,44 @@ mod seat;
 mod views;
 
 pub(crate) use super::workspace_runtime::WorkspaceRuntime;
-pub(crate) use app_adapter::close_widget;
 pub(crate) use chrome_reads::{ChromeDrawn, ChromeReads};
 pub(crate) use quantick_shell_runtime::health::HealthReads;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use seat::ControlLaunch;
 pub(super) use seat::ControlState;
-#[cfg(any(feature = "control-harness", test))]
-pub(crate) use seat::HOOKS;
 #[cfg(test)]
 pub(super) use seat::LaunchScenarios;
 #[cfg(test)]
 pub(crate) use seat::control_quick_range;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(super) use seat::{CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, NotificationStep};
 pub(crate) use views::{TabReads, TabsMut};
 
-use super::workspace_calls::WorkspaceCalls;
+use super::arrangement_adapter::{ArrangementAdapter, WorkspaceBundleAdapter, WorkspaceOwners};
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_shell_runtime::hand_calls::{Hand, HandResult};
 
 /// The window as the gateway holds it: every family at once, `'static`
 /// because the projection registry is keyed on the type it reads.
-pub(crate) type ControlWindow = dyn ControlPort;
+pub(crate) type ControlWindow = dyn GatewayPort;
 
 /// The gateway's access seat over this window.
 pub(crate) type ControlAccess =
     quantick_shell_runtime::control_hosting::gateway::ControlAccess<ControlWindow>;
 
-/// Every family together — what the gateway itself needs to dispatch any
-/// capability. Handlers never take this; they name their families.
-pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {}
-
-impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
-
 impl Hand for ControlWindow {
     fn invoke(&mut self, call: Invoke) -> HandResult {
         self.control_action(call.id, call.version, Human, call.input)
+    }
+}
+
+/// The window's write lend, over the workspace it shows: the one `Lend`
+/// blanket (lend.rs) lends each family its part.
+impl quantick_control_handlers::lend::WorkspaceLender for ControlWindow {
+    type Calls<'a> = WorkspaceOwners<'a>;
+    fn calls(&mut self) -> WorkspaceOwners<'_> {
+        self.owners()
     }
 }
 
@@ -60,7 +60,7 @@ pub(crate) trait TabsPort {
 }
 
 /// The window's tab directory, which every tab-scoped family resolves by.
-impl quantick_control_handlers::TabDirectory for dyn ControlPort {
+impl quantick_control_handlers::TabDirectory for ControlWindow {
     fn active_tab_index(&self) -> usize {
         self.tab_reads().tabs().active_index()
     }
@@ -79,15 +79,11 @@ pub(crate) trait ChromePort:
     fn chrome_reads(&self) -> ChromeReads<'_>;
 }
 
-/// Health and history: what the window measures, how far it reaches back,
-/// and the session flags an operator reads back after setting them.
-pub(crate) trait HealthPort {
-    fn health_reads(&self) -> HealthReads<'_>;
-}
-
 /// The gateway's own seat on the window, and the doors every in-window
 /// caller (the hotkey, the launch hooks, the tests) invokes an action by.
-pub(crate) trait GatewayPort {
+/// It brings every family, since the gateway dispatches any capability; name
+/// the narrower ports where they are enough.
+pub(crate) trait GatewayPort: TabsPort + ChromePort {
     /// Where the gateway lives between calls: taken out for the length of
     /// one action, so the action can borrow the window.
     fn gateway_slot(&mut self) -> &mut Option<ControlAccess>;
@@ -95,45 +91,39 @@ pub(crate) trait GatewayPort {
     fn as_window(&mut self) -> &mut ControlWindow;
     /// The workspace this window shows, to read: its layouts and its book.
     fn workspace(&self) -> &WorkspaceRuntime;
-    /// The desk, book, layout, paper and route owners, lent for one act.
-    fn workspace_calls(&mut self) -> WorkspaceCalls<'_>;
-    /// Export and import by path, past the dialog no scripted run can drive:
-    /// no registered call takes a path, by design.
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn workspace_file(&mut self) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_>;
-    /// Tabs and panes, changed: the tab or pane an action targets, built by
-    /// the owners [`Self::workspace_calls`] lends.
+    /// Health and history: what the window measures, how far it reaches back,
+    /// and the session flags an operator reads back after setting them.
+    fn health_reads(&self) -> HealthReads<'_>;
+    /// The owners that paint nothing, over the bound workspace, lent for one act.
+    fn owners(&mut self) -> WorkspaceOwners<'_>;
+    /// Tabs and panes, changed: the tab or pane an action targets.
     fn tabs_mut(&mut self) -> TabsMut<'_> {
-        self.workspace_calls().tabs_mut()
+        let owners = self.owners();
+        let runtime = owners.runtime;
+        let reach = &mut runtime.history.history_reach;
+        TabsMut::new(&mut runtime.tabs, owners.config, reach)
     }
-    /// The chart-layer owner the calls lend.
+    /// The chart-layer owner.
     fn layers(
         &mut self,
     ) -> quantick_shell_runtime::layer_wiring::LayerWiring<'_, crate::shell::EguiShell> {
-        self.workspace_calls().layers()
+        let owners = self.owners();
+        quantick_shell_runtime::layer_wiring::LayerWiring::of(owners.runtime, owners.chart_settings)
     }
-    fn workspace_bundle_adapter(
-        &mut self,
-    ) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_> {
-        self.workspace_calls().into_bundle_adapter()
+    fn workspace_bundle_adapter(&mut self) -> WorkspaceBundleAdapter<'_> {
+        self.owners().into_bundle()
     }
-    fn arrangement_adapter(&mut self) -> super::arrangement_adapter::ArrangementAdapter<'_> {
-        self.workspace_calls().into_bundle_adapter().arrangement
+    fn arrangement_adapter(&mut self) -> ArrangementAdapter<'_> {
+        self.workspace_bundle_adapter().arrangement
     }
     fn layout_adapter(&mut self) -> super::layout_wiring::LayoutAdapter<'_> {
-        self.workspace_calls().into_layout()
-    }
-    fn indicator_wiring(&mut self) -> super::indicator_wiring::IndicatorWiring<'_> {
-        self.workspace_calls().bound().into_wiring()
-    }
-    /// The indicator owners the control calls land on, over the bound workspace.
-    #[cfg(test)]
-    fn indicator_owners(&mut self) -> super::workspace_calls::WorkspaceOwners<'_> {
-        self.workspace_calls().owners()
+        let owners = self.owners();
+        let chrome = owners.chrome.layout;
+        quantick_shell_runtime::workspace_owners::layout_adapter(owners.runtime, chrome)
     }
     /// Run one desk write over the live window; `true` once it reached the disk.
     fn commit_desk(&mut self, write: quantick_workspace::workspace_commit::DeskWrite) -> bool {
-        self.workspace_calls().commit_desk(write)
+        self.owners().commit_desk(write)
     }
 
     /// Invoke one registered control action from inside the application,
@@ -155,7 +145,7 @@ pub(crate) trait GatewayPort {
 
     /// A hook's action as an agent, `origin` saying which kind of hook, its
     /// failure reported where a scripted run sees it: nothing else would.
-    #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn run_hook_action(
         &mut self,
         call: Invoke,
@@ -185,28 +175,6 @@ pub(crate) trait GatewayPort {
             );
         }
         outcome
-    }
-
-    /// The mark hotkey's body: `attention.mark.create` on what is under the
-    /// pointer, as the trader's hand.
-    fn take_mark(&mut self, note: Option<String>) {
-        match self
-            .as_window()
-            .invoke(quantick_control_handlers::attention::by_hand(note))
-        {
-            Ok(result) => tracing::info!(
-                target: "quantick::control",
-                event_code = "CONTROL_MARK_TAKEN",
-                sequence = %result["sequence"],
-                "mark taken"
-            ),
-            Err(error) => tracing::warn!(
-                target: "quantick::control",
-                event_code = "CONTROL_MARK_REFUSED",
-                code = %error.code,
-                "mark refused"
-            ),
-        }
     }
 }
 

@@ -31,6 +31,14 @@ fn reencode(message: &Value) -> Value {
     serde_json::to_value(typed).expect("a plugin message encodes")
 }
 
+fn account() -> AccountName {
+    AccountName {
+        login: 7,
+        server: "S".to_string(),
+        trade_mode: TradeMode::Demo,
+    }
+}
+
 fn declared(stops: StopStyle, linked_exits: bool) -> PluginExecution {
     PluginExecution {
         version: PLUGIN_EXECUTION_VERSION_V1,
@@ -97,7 +105,7 @@ fn documented_orders_pass_validation() {
 fn execution_decimals_are_exact_strings() {
     let place = |quantity: Value, price: Value| {
         HostToPluginMsg::deserialize(json!({
-            "type": "order_place", "id": "a", "symbol": "X", "side": "buy", "kind": "limit",
+            "type": "order_place", "account": account(), "id": "a", "symbol": "X", "side": "buy", "kind": "limit",
             "role": "entry", "quantity": quantity, "price": price,
         }))
     };
@@ -173,6 +181,7 @@ fn order_place_carries_exactly_the_prices_of_its_kind() {
         (limit, Market, Entry, -1, "", false),
     ] {
         let order = OrderPlace {
+            account: account(),
             id: "a".to_string(),
             symbol: "X".to_string(),
             side: OrderSide::Buy,
@@ -211,6 +220,7 @@ fn protect_place_pairs_each_id_with_its_prices() {
         (limit, true, None, None, "", false),
     ] {
         let set = ProtectPlace {
+            account: account(),
             stop_id: stop_id.map(str::to_string),
             target_id: target_id.map(str::to_string),
             symbol: "X".to_string(),
@@ -233,7 +243,7 @@ fn the_smaller_rules_are_checked_by_type() {
             .validate(&declared(StopStyle::Limit, true))
             .is_ok()
     };
-    let amend = json!({"type": "order_amend", "request": 1, "id": "a"});
+    let amend = json!({"type": "order_amend", "account": account(), "request": 1, "id": "a"});
     assert!(!core(amend.clone()), "an amend without a price");
     for field in ["price", "stop_price", "stop_limit"] {
         let mut one = amend.clone();
@@ -316,18 +326,18 @@ fn an_execution_the_core_cannot_read_refuses_the_whole_hello() {
 /// Each row changes one field of a message that passes.
 #[test]
 fn a_price_that_is_not_above_zero_and_a_blank_symbol_or_id_are_refused() {
-    let stop = json!({"type": "order_place", "id": "a", "symbol": "X", "side": "buy",
+    let stop = json!({"type": "order_place", "account": account(), "id": "a", "symbol": "X", "side": "buy",
         "kind": "stop", "role": "entry", "quantity": "1", "stop_price": "2", "stop_limit": "3"});
-    let limit = json!({"type": "order_place", "id": "a", "symbol": "X", "side": "buy",
+    let limit = json!({"type": "order_place", "account": account(), "id": "a", "symbol": "X", "side": "buy",
         "kind": "limit", "role": "entry", "quantity": "1", "price": "2"});
-    let set = json!({"type": "protect_place", "stop_id": "s", "target_id": "t", "symbol": "X",
+    let set = json!({"type": "protect_place", "account": account(), "stop_id": "s", "target_id": "t", "symbol": "X",
         "side": "sell", "quantity": "1", "stop_price": "2", "stop_limit": "1",
         "target_price": "3"});
-    let amend = json!({"type": "order_amend", "request": 1, "id": "a", "price": "1",
+    let amend = json!({"type": "order_amend", "account": account(), "request": 1, "id": "a", "price": "1",
         "stop_price": "2", "stop_limit": "3"});
-    let cancel = json!({"type": "order_cancel", "request": 1, "id": "a"});
+    let cancel = json!({"type": "order_cancel", "account": account(), "request": 1, "id": "a"});
     let watch = json!({"type": "exec_watch", "symbol": "X"});
-    let flatten = json!({"type": "flatten", "request": 1, "symbol": "X"});
+    let flatten = json!({"type": "flatten", "account": account(), "request": 1, "symbol": "X"});
     let snapshot = json!({"type": "exec_snapshot_request", "request": 1, "symbol": "X"});
 
     let verdict = |message: &Value| {
@@ -381,7 +391,7 @@ fn a_bad_price_in_a_set_is_reported_under_its_own_id() {
         ("stop_limit", "s"),
         ("target_price", "t"),
     ] {
-        let mut set = json!({"stop_id": "s", "target_id": "t", "symbol": "X", "side": "sell",
+        let mut set = json!({"account": account(), "stop_id": "s", "target_id": "t", "symbol": "X", "side": "sell",
             "quantity": "1", "stop_price": "2", "stop_limit": "1", "target_price": "3"});
         set[field] = json!("0");
         let error = ProtectPlace::deserialize(set)
@@ -430,7 +440,7 @@ fn a_new_order_never_takes_the_id_of_a_flatten() {
         ("k-flatten-4", true),
     ] {
         let order = HostToPluginMsg::deserialize(json!({
-            "type": "order_place", "id": id, "symbol": "X", "side": "buy", "kind": "market",
+            "type": "order_place", "account": account(), "id": id, "symbol": "X", "side": "buy", "kind": "market",
             "role": "entry", "quantity": "1",
         }))
         .expect("an order");
@@ -467,5 +477,165 @@ fn a_flatten_result_always_says_what_was_sent_and_what_is_left() {
             PluginToHostMsg::deserialize(broken).is_err(),
             "without {field}"
         );
+    }
+}
+
+/// Each form alone and nested in a snapshot, which must judge it alike.
+#[test]
+fn a_position_without_net_is_unknown_and_only_when_inferred() {
+    let known = Some(Decimal::from(-2));
+    for (fields, expected) in [
+        (
+            json!({"net": "-2", "avg_price": "5", "inferred": false}),
+            Some(known),
+        ),
+        (json!({"net": "-2", "inferred": true}), Some(known)),
+        (
+            json!({"net": "0", "inferred": true}),
+            Some(Some(Decimal::ZERO)),
+        ),
+        (json!({"inferred": true}), Some(None)),
+        (
+            json!({"net": null, "avg_price": null, "inferred": true}),
+            Some(None),
+        ),
+        (json!({"inferred": false}), None),
+        (json!({"net": null, "inferred": false}), None),
+        (json!({"avg_price": "5", "inferred": true}), None),
+        (
+            json!({"net": null, "avg_price": "5", "inferred": true}),
+            None,
+        ),
+        (json!({"net": -2, "inferred": false}), None),
+        (json!({"net": "", "inferred": true}), None),
+        (json!({"net": "-2"}), None),
+        (json!({"net": "-2", "inferred": null}), None),
+        (json!({"net": "-2", "inferred": "true"}), None),
+        (json!({"net": true, "inferred": true}), None),
+        (json!({"net": ["-2"], "inferred": true}), None),
+        // A misspelt key is not read, so the position is unknown and never zero.
+        (json!({"Net": "-2", "inferred": true}), Some(None)),
+        (json!({"Net": "-2", "inferred": false}), None),
+    ] {
+        let mut alone = fields.clone();
+        alone["symbol"] = json!("X");
+        let nested = json!({"type": "exec_snapshot", "request": 1, "symbol": "X", "orders": [],
+            "position": alone, "complete": true});
+        alone["type"] = json!("position_report");
+        let read = |line: &Value| serde_json::from_str::<PluginToHostMsg>(&line.to_string());
+        let position = match read(&alone) {
+            Ok(PluginToHostMsg::PositionReport(position)) => Some(position),
+            _ => None,
+        };
+        let in_snapshot = match read(&nested) {
+            Ok(PluginToHostMsg::ExecSnapshot { position, .. }) => Some(position),
+            _ => None,
+        };
+        assert_eq!(position, in_snapshot, "{fields}");
+        assert_eq!(
+            position.as_ref().map(|position| position.net),
+            expected,
+            "{fields}"
+        );
+        if let Some(position) = position {
+            let written = serde_json::to_value(&position).expect("a position encodes");
+            assert_eq!(
+                written.get("net").is_some(),
+                position.net.is_some(),
+                "{written}"
+            );
+            let again = PositionReport::deserialize(written).expect("what is written is read");
+            assert_eq!(again, position, "{fields}");
+        }
+    }
+}
+
+/// Every message that can send something says for which account.
+#[test]
+fn a_message_that_sends_is_not_read_without_its_account() {
+    let mut sending = BTreeSet::new();
+    for example in documented_examples() {
+        let Ok(message) = HostToPluginMsg::deserialize(&example) else {
+            continue;
+        };
+        let named = message.account().map(|account| json!(account));
+        assert_eq!(named.as_ref(), example.get("account"), "{example}");
+        if named.is_none() {
+            continue;
+        }
+        sending.insert(kind_of(&example).to_string());
+        for account in [
+            Value::Null,
+            json!(7),
+            json!({"login": 7, "server": "S"}),
+            json!({"login": 7, "trade_mode": "demo"}),
+            json!({"server": "S", "trade_mode": "demo"}),
+            json!({"login": 7, "server": null, "trade_mode": "demo"}),
+            json!({"login": 7, "server": "S", "trade_mode": "live"}),
+            json!({"login": "7", "server": "S", "trade_mode": "demo"}),
+            json!({"login": -7, "server": "S", "trade_mode": "demo"}),
+        ] {
+            let mut broken = example.clone();
+            broken["account"] = account;
+            assert!(HostToPluginMsg::deserialize(&broken).is_err(), "{broken}");
+        }
+        let mut without = example.clone();
+        without
+            .as_object_mut()
+            .expect("an object")
+            .remove("account");
+        assert!(HostToPluginMsg::deserialize(&without).is_err(), "{without}");
+        for server in ["", " ", "S "] {
+            let mut blank = example.clone();
+            blank["account"]["server"] = json!(server);
+            let error = HostToPluginMsg::deserialize(&blank)
+                .expect("a core message")
+                .validate(&declared(StopStyle::Limit, true))
+                .expect_err("a server without a name");
+            assert!(error.to_string().contains("a server"), "{blank}: {error}");
+        }
+    }
+    let expected = [
+        "flatten",
+        "order_amend",
+        "order_cancel",
+        "order_place",
+        "protect_place",
+    ];
+    assert!(sending.iter().eq(expected), "{sending:?}");
+}
+
+#[test]
+fn a_refusal_with_a_reason_from_later_is_still_read() {
+    let order = json!({"type": "order_report", "id": "a", "own": true, "symbol": "X",
+        "side": "buy", "kind": "market", "status": "rejected", "quantity": "1", "filled": "0"});
+    let request = json!({"type": "request_result", "request": 1, "ok": false});
+    let flatten = json!({"type": "flatten_result", "request": 1, "sent": false, "orders": []});
+    for answer in [order, request, flatten] {
+        for (reason, expected) in [
+            (None, None),
+            (
+                Some("account_mismatch"),
+                Some(RefusalReason::AccountMismatch),
+            ),
+            (Some("not_known_yet"), Some(RefusalReason::Other)),
+        ] {
+            let mut line = answer.clone();
+            if let Some(reason) = reason {
+                line["reason"] = json!(reason);
+            }
+            let answer: PluginToHostMsg =
+                serde_json::from_str(&line.to_string()).expect("an answer");
+            if expected != Some(RefusalReason::Other) {
+                assert_eq!(serde_json::to_value(&answer).expect("encodes"), line);
+            }
+            let read = match answer {
+                PluginToHostMsg::OrderReport(order) => order.reason,
+                PluginToHostMsg::RequestResult { reason, .. }
+                | PluginToHostMsg::FlattenResult { reason, .. } => reason,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(read, expected, "{line}");
+        }
     }
 }

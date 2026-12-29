@@ -88,7 +88,7 @@ pub(super) fn draw_stage(
     let ctx = &ui.ctx().clone();
     tab.update_tape_clock_at((ctx.input(|input| input.time).max(0.0) * 1_000.0) as u64);
     for pane in tab.panes_mut() {
-        pane.frame.clear_hidden();
+        pane.clear_hidden();
     }
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE.fill(background))

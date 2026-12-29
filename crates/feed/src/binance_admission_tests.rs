@@ -41,6 +41,10 @@ async fn backfill_seeded_spot_and_perpetual_reconnects_keep_unique_quantity_and_
                 .collect();
             let body = format!("[{}]", rows.join(","));
             socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+            // Every page by id is refused at once.
+            while let Ok((refused, _)) = rest.accept().await {
+                drop(refused);
+            }
         });
         let websocket = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", websocket.local_addr().unwrap());
@@ -90,11 +94,15 @@ async fn backfill_seeded_spot_and_perpetual_reconnects_keep_unique_quantity_and_
         let (prints, integrity) = tokio::time::timeout(Duration::from_secs(5), async {
             let mut prints = Vec::new();
             let mut integrity = FeedIntegrity::default();
-            for _ in 0..7 {
+            let mut heard = 0;
+            while heard < 6 {
+                heard += 1;
                 match rx.recv().await.unwrap() {
                     FeedEvent::Backfilled(batch) => prints.extend(batch),
                     FeedEvent::Live(trade) => prints.push(trade),
                     FeedEvent::Continuity(event) => integrity.observe(event),
+                    // The venue's own reads land whenever they answer.
+                    FeedEvent::PriceDecimals(_) | FeedEvent::DayReference(_) => heard -= 1,
                     _ => panic!("unexpected host event"),
                 }
             }
@@ -124,7 +132,10 @@ async fn backfill_seeded_spot_and_perpetual_reconnects_keep_unique_quantity_and_
             prints[1001].agg_id, 2000,
             "unseen reorder is factual, not a duplicate"
         );
-        assert_eq!(integrity.non_monotonic, 3);
+        assert_eq!(
+            integrity.non_monotonic, 2,
+            "a print the opening already held is none"
+        );
         assert_eq!(
             integrity.missing_messages, 1,
             "later recovery does not erase a diagnostic"
@@ -136,6 +147,6 @@ async fn backfill_seeded_spot_and_perpetual_reconnects_keep_unique_quantity_and_
             .unwrap()
             .unwrap();
         socket_server.await.unwrap();
-        rest_server.await.unwrap();
+        rest_server.abort();
     }
 }

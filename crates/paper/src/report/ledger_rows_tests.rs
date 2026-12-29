@@ -36,7 +36,10 @@ fn a_ledger_row_names_its_market_its_clock_its_age_and_its_ending() {
     // The detail line spends every character it has on the reason:
     // the instrument rides the head line and the date the right-hand
     // stamp, precisely so "take profit" is never cut to "take prof…".
-    assert_eq!(trade_detail(&trade, utc), "13:01:08 · 04:06 · take profit");
+    assert_eq!(
+        trade_detail_parts(&trade, utc),
+        ["13:01:08", "04:06", "take profit"]
+    );
     assert_eq!(
         CivilDate::from_ms(trade.closed_ms, utc).short(),
         "16 Mar",
@@ -49,8 +52,8 @@ fn a_ledger_row_names_its_market_its_clock_its_age_and_its_ending() {
     );
     // The display timezone moves the clock and the stamp together.
     assert_eq!(
-        trade_detail(&trade, TzOffset::new(-180)),
-        "10:01:08 · 04:06 · take profit"
+        trade_detail_parts(&trade, TzOffset::new(-180)),
+        ["10:01:08", "04:06", "take profit"]
     );
     assert_eq!(
         CivilDate::from_ms(trade.closed_ms, TzOffset::new(-180)).short(),
@@ -417,6 +420,48 @@ fn a_trade_row_writes_its_figures_apart_and_leaves_the_date_to_its_card() {
         "-138.5 pts × 2 · — set pt value",
         "the one-line readout is cut from the same split"
     );
+}
+
+/// A row and its exit line write a trade's prices in the trade's own decimals,
+/// whatever the chart's; index and two-decimal markets read as before.
+#[test]
+fn a_trade_writes_its_prices_in_its_own_decimals() {
+    let third = "0.0018002666666666666666666667";
+    for (symbol, entry, exit, route) in [
+        (
+            "ABCUSDT",
+            "0.00180026",
+            "0.0018002",
+            ["0.00180026", "0.00180020"],
+        ),
+        ("ABCUSDT", "1.23456", "1.23478", ["1.23456", "1.23478"]),
+        ("ABCUSDT", third, "0.00180031", ["0.00180027", "0.00180031"]),
+        ("BTCUSDT", "75099.03", "75070.10", ["75099.03", "75070.1"]),
+        ("WINZ26", "173605", "173662", ["173605", "173662"]),
+        ("WINZ26", "211980.625", "211855", ["211980.62", "211855"]),
+        ("WINFUT", "211980.625", "211855", ["211980.62", "211855"]),
+        ("WDOFUT", "5400.625", "5401.5", ["5400.62", "5401.5"]),
+        ("BTCUSDT", "75099.035", "75070.1", ["75099.04", "75070.1"]),
+    ] {
+        let trade = ClosedTrade {
+            entry_price: entry.parse().unwrap(),
+            exit_price: exit.parse().unwrap(),
+            ..trade_at(1_773_666_068_000, 1)
+        };
+        let meta = TradeMeta {
+            session: None,
+            trade_ref: Default::default(),
+            source: None,
+            tags: &[],
+            pnl: PnlReader::plain().of(symbol),
+        };
+        let row = item(symbol, &trade, meta);
+        let tz = TzOffset::new(0);
+        let words = TradeWords::closed(&row, "BTCUSDT", tz, false);
+        assert_eq!(words.route, route.join(" → "), "{symbol}");
+        let line = row.exits[0].words(tz).text;
+        assert!(line.contains(&format!("→ {} ·", route[1])), "{line}");
+    }
 }
 
 /// The account mode left the row for its hover; it must stay reachable.

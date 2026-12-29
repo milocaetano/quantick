@@ -318,11 +318,11 @@ fn a_press_that_lost_the_focus_or_the_screen_sends_nothing() {
         let at = on_the_tape(h.state());
         step_with(&mut h, [held(keys, press_at(at, true))]);
         if home {
-            show_home(h.state_mut().as_window()).unwrap();
+            show_home(h.state_mut().as_window());
         }
         h.input_mut().focused = home;
         step_with(&mut h, [held(keys, vec![]), held(keys, vec![])]);
-        leave_home(h.state_mut().as_window()).unwrap();
+        leave_home(h.state_mut().as_window());
         h.input_mut().focused = true;
         step_with(&mut h, [held(keys, press_at(at, false))]);
         let got = resting(h.state());
@@ -340,7 +340,7 @@ fn the_view_button_keeps_its_press_with_shift_down_and_under_an_armed_ticket() {
     use quantick_chart::pane_header::HeaderControl;
     use quantick_orderflow::LaneView;
     let view_button = |app: &QuantickApp| {
-        let controls = &app.active_tab().flow_pane.frame.header_controls;
+        let controls = &app.active_tab().flow_pane.header_controls;
         let side = HeaderControl::Side(quantick_orderflow::LaneSide::Tape);
         let painted = controls.iter().find(|(control, _)| *control == side);
         painted.expect("the header painted it").1.center()

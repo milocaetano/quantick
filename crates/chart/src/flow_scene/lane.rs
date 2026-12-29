@@ -17,7 +17,7 @@ use quantick_orderflow::tape_view::{
 };
 
 use super::context::RenderContext;
-use super::heatmap::{FlowFrame, GAP_DASH_PX, palette_of};
+use super::heatmap::{FlowFrame, palette_of};
 use super::{dashed_vertical, layer};
 use crate::flow_geometry::{FlowRect, lane_divider_x};
 use crate::indicator_scene::SceneLayer;
@@ -29,11 +29,10 @@ const PAST_TAPE_LABEL_INSET: [f32; 2] = [6.0, 4.0];
 /// What a feed gap on the tape says: the venue sent nothing there, so the
 /// empty stretch is missing data, not a quiet market.
 pub const FEED_GAP_LABEL: &str = "Feed gap · no trades received";
-/// The narrowest feed gap that carries its words; a narrower one keeps its lines.
-const FEED_GAP_CAPTION_MIN_PX: f32 = 72.0;
-/// How far below the lane's top a feed gap's caption sits, clear of the
-/// depth caption and the held-tape label.
-const FEED_GAP_CAPTION_TOP_PX: f32 = 22.0;
+/// The narrowest feed gap that carries its words; a narrower one keeps its bar.
+const FEED_GAP_CAPTION_MIN_PX: f32 = 180.0;
+/// How far above the lane's foot a feed gap's bar stands.
+const FEED_GAP_BAR_BOTTOM_PX: f32 = 6.0;
 
 /// The reserved tape edge, drawn even before any depth, trade or projection
 /// arrives; nothing while the lane's marks are off or it has no divider.
@@ -138,9 +137,9 @@ pub fn feed_gap_spans(context: &RenderContext<'_>) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// Each feed gap the tape's window crosses: dashed where the silence began
-/// and ended, captioned where it is wide enough, so an empty stretch reads
-/// as data the venue never sent. `None` while the tape draws no prints.
+/// Each feed gap the tape's window crosses: one thin bar at the lane's foot,
+/// as long as the silence, captioned where it is wide enough, so an empty
+/// stretch reads as data the venue never sent. `None` while the tape draws no prints.
 #[must_use]
 pub fn feed_gap_marks(context: &RenderContext<'_>) -> Option<SceneLayer> {
     let spans = feed_gap_spans(context);
@@ -153,16 +152,15 @@ pub fn feed_gap_marks(context: &RenderContext<'_>) -> Option<SceneLayer> {
         ink: Ink::Token(Token::GapLine, 1.0),
     };
     let mut prims = vec![];
+    let y = lane.bottom - FEED_GAP_BAR_BOTTOM_PX;
     for (left, right) in spans {
-        for x in [left, right] {
-            dashed_vertical(&mut prims, x, [lane.top, lane.bottom], GAP_DASH_PX, line);
-        }
+        prims.push(ScenePrim::Segment([[left, y], [right, y]], line));
         if right - left >= FEED_GAP_CAPTION_MIN_PX {
             prims.push(ScenePrim::Text(TextRun {
-                at: [(left + right) / 2.0, lane.top + FEED_GAP_CAPTION_TOP_PX],
+                at: [(left + right) / 2.0, y - line.width],
                 text: FEED_GAP_LABEL.to_owned(),
                 ink: Ink::Token(Token::GapLabel, 1.0),
-                align: Align::TopCentre,
+                align: Align::BottomCentre,
                 font: FontRole::ChartLabel,
                 size: PAST_TAPE_LABEL_FONT_PX,
             }));

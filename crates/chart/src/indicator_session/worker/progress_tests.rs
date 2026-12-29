@@ -62,11 +62,7 @@ fn held_real_indicator_has_exact_backlog_progress_and_ordered_suffixes() {
         Bar::opened_by(&print(1, 10)).into(),
     ]));
     for _ in 0..2 {
-        worker.send(IndicatorCommand::SetInputs {
-            slot: SlotId(0),
-            values: vec![],
-            declared: vec![],
-        });
+        worker.send(IndicatorCommand::set_inputs(SlotId(0), vec![]));
     }
     let mut partial = Bar::opened_by(&print(2, 2));
     worker.send(IndicatorCommand::PartialUpdated {

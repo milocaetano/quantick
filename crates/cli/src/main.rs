@@ -19,7 +19,8 @@ use std::process::ExitCode;
 mod control;
 mod replay;
 
-use quantick_engine::{BarKind, BarSpec, fixture, golden};
+use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_engine::{fixture, golden};
 
 /// Why the CLI refused to run; printed after `quantick-cli: ` with exit code 2.
 #[derive(Debug, thiserror::Error)]
@@ -33,7 +34,9 @@ fn refuse(message: impl Into<String>) -> CliError {
 fn run(path: &str, rule: &str) -> Result<String, CliError> {
     let text = std::fs::read_to_string(path).map_err(|e| refuse(format!("read {path}: {e}")))?;
     let trades = fixture::parse_trades(&text).map_err(|e| refuse(e.to_string()))?;
-    let spec = BarSpec::parse(rule).map_err(|e| refuse(format!("bar rule `{rule}`: {e}")))?;
+    let spec = BUILTIN_BARS
+        .parse(rule)
+        .map_err(|e| refuse(format!("bar rule `{rule}`: {e}")))?;
     let mut builder = spec.build();
     Ok(fixture::write_bars(&golden::replay(
         builder.as_mut(),
@@ -45,7 +48,11 @@ const USAGE: &str = "usage: quantick-cli <trades.csv> <rule>\n       quantick-cl
 
 /// The usage with what the parsers and the registry accept, not a second list.
 fn help() -> Result<String, CliError> {
-    let kinds: Vec<&str> = BarKind::ALL.iter().map(|kind| kind.label()).collect();
+    let kinds: Vec<&str> = BUILTIN_BARS
+        .definitions()
+        .iter()
+        .map(|kind| kind.id)
+        .collect();
     Ok(format!(
         "{USAGE}\n<rule> is kind:parameter, kind one of: {}\ncapabilities: {}\n",
         kinds.join(", "),

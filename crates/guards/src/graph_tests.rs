@@ -328,16 +328,6 @@ fn a_crate_that_does_not_inherit_the_lints_is_a_finding() {
     );
 }
 
-#[test]
-fn the_hook_reads_manifests_and_the_architecture_list_and_nothing_else() {
-    assert!(in_scope("crates/engine/Cargo.toml"));
-    assert!(in_scope("CLAUDE.md"));
-    assert!(in_scope("Cargo.toml"));
-    assert!(in_scope(EXEMPTIONS_FILE));
-    assert!(!in_scope("crates/engine/src/lib.rs"));
-    assert!(!in_scope("AGENTS.md"));
-}
-
 /// A sideways edge is refused as firmly as an upward one: two crates of
 /// one rank could otherwise reach each other.
 #[test]
@@ -393,7 +383,7 @@ fn an_upward_dev_dependency_is_a_finding() {
 /// `ui-egui`'s cap counts shipped, non-optional sibling entries once each:
 /// a dev entry, an optional one and a crate named twice add nothing.
 #[test]
-fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
+fn the_app_ceiling_fails_above_and_passes_below() {
     let app = format!(
         "{}{}quantick-sim = {{ path = \"../sim\", optional = true }}\n\
              [dev-dependencies]\n{}{}",
@@ -412,34 +402,28 @@ fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
             ("ui-egui", &app),
         ],
     );
-    assert_eq!(check_fixture(root.path(), 2), Vec::new());
+    for ceiling in [2, 3] {
+        assert_eq!(check_fixture(root.path(), ceiling), Vec::new());
+    }
     let over = check_fixture(root.path(), 1);
     assert!(
         over.len() == 1
             && over[0]
                 .line
-                .contains("ships with 2 sibling crates, over the ceiling of 1"),
+                .contains("ships with 2 sibling crates, over the ceiling of 1")
+            && over[0].line.ends_with(RULE_APP_CEILING),
         "one over the cap: {over:#?}"
-    );
-    let under = check_fixture(root.path(), 3);
-    assert!(
-        under.len() == 1
-            && under[0]
-                .line
-                .contains("under the ceiling of 3: lower `APP_DEPENDENCY_CEILING` to 2")
-            && under[0].line.ends_with(RULE_APP_CEILING),
-        "one under the cap asks for the lower number: {under:#?}"
     );
 }
 
-/// Shrink-only, pinned: a higher ceiling has to edit this test, which a
+/// Pinned: a higher ceiling has to edit this test, which a
 /// review sees. 23 after `ui-egui` dropped `quantick-indicators` and
 /// `quantick-trading`; 24 when `shell-runtime` linked `quantick-script-js`,
 /// signed as an architecture move: the JavaScript engine is C, so the shell
 /// layer is the only place it may be linked (ADR 0005).
 #[test]
-fn the_ceiling_only_shrinks() {
-    const { assert!(APP_DEPENDENCY_CEILING <= 24, "the app ceiling only falls") };
+fn the_ceiling_is_not_raised() {
+    const { assert!(APP_DEPENDENCY_CEILING <= 24, "never raise the app ceiling") };
 }
 
 /// Moving wiring from `ui-egui` into a shell-layer crate costs no link: the
@@ -467,8 +451,8 @@ fn the_ceiling_counts_the_shell_layer_once() {
         ["engine", "shell-runtime"],
         "a layer of `ui-egui` alone would count the runtime"
     );
-    assert_eq!(SHELL_LAYER, ["ui-egui", "shell-runtime"]);
-    let both: Vec<String> = links_outside_the_layer(&manifests, SHELL_LAYER)
+    assert_eq!(shell_layer(), ["ui-egui", "shell-runtime"]);
+    let both: Vec<String> = links_outside_the_layer(&manifests, &shell_layer())
         .into_iter()
         .collect();
     assert_eq!(both, ["engine", "feed"], "the layer counts as one crate");
@@ -546,7 +530,7 @@ fn a_feature_list_is_read_however_it_is_spaced() {
 
 #[test]
 fn no_crate_is_ranked_twice() {
-    let mut names: Vec<&str> = RANK.iter().map(|(name, _)| *name).collect();
+    let mut names: Vec<&str> = names(|_| true);
     names.sort_unstable();
     let ranked = names.len();
     names.dedup();
@@ -642,19 +626,15 @@ fn a_path_dependency_outside_the_workspace_crates_is_a_finding() {
 
 // --- Single-consumer crates, signed for ---------------------------------------
 
-/// [`workspace`] with the exemption file beside it.
-fn signed_workspace(crates: &[(&str, String)], exemptions: &str) -> ScratchDir {
+/// [`workspace`] over owned manifests.
+fn owned_workspace(crates: &[(&str, String)]) -> ScratchDir {
     let crates: Vec<(&str, &str)> = crates.iter().map(|(n, body)| (*n, body.as_str())).collect();
-    let root = workspace("single-consumer", &crates);
-    fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
-    crate::guard_manifest::write_section(
-        root.path(),
-        EXEMPTIONS_FILE,
-        EXEMPTIONS_SECTION,
-        exemptions,
-    )
-    .expect("exemptions are writable");
-    root
+    workspace("single-consumer", &crates)
+}
+
+/// A row signing for `name`.
+const fn signed(name: &'static str) -> Crate {
+    Crate::new(name, 0, Unscanned, Native).one_consumer("the venue host")
 }
 
 fn uses(names: &[&str]) -> String {
@@ -675,8 +655,8 @@ fn consumer_graph() -> Vec<(&'static str, String)> {
 #[test]
 fn a_crate_with_one_consumer_and_no_exemption_fails() {
     let crates = consumer_graph();
-    let root = signed_workspace(&crates, "");
-    let found = lines(&unsigned_consumers(root.path()));
+    let root = owned_workspace(&crates);
+    let found = lines(&unsigned_consumers(root.path(), &[]));
     assert_eq!(
         found, "  crates/feed: its only consumer is `ui-egui`, and it is not exempt",
         "leaves and multi-consumer crates are not findings"
@@ -688,7 +668,7 @@ fn a_crate_with_one_consumer_and_no_exemption_fails() {
 }
 
 /// How exemptions and dependency tables decide, one row per case: what the
-/// `backtest` manifest adds, the exemption file, and every line that must be
+/// `backtest` manifest adds, the signed rows, and every line that must be
 /// reported — none for a clean row. A dev-dependency cannot buy the second
 /// consumer; a target-specific one is shipped and can.
 #[test]
@@ -697,59 +677,35 @@ fn exemptions_and_consumer_tables_decide_as_signed() {
     let dev = format!("\n[dev-dependencies]\n{feed}");
     let target = format!("\n[target.'cfg(windows)'.dependencies]\n{feed}");
     let only = "crates/feed: its only consumer is `ui-egui`";
-    let rows: [(&str, &str, &str, &[&str]); 7] = [
-        ("signed exemption", "", "# note\nfeed the venue host\n", &[]),
-        (
-            "no reason",
-            "",
-            "feed\n",
-            &[":2: exempts feed with no reason", only],
-        ),
-        (
-            "duplicate",
-            "",
-            "feed a\nfeed b\n",
-            &["already exempt on line 2"],
-        ),
+    let rows: [(&str, &str, &[Crate], &[&str]); 5] = [
+        ("signed exemption", "", &[signed("feed")], &[]),
         (
             "gained a consumer",
             &feed,
-            "feed the venue host\n",
-            &["feed has 2 consumers — delete the line"],
+            &[signed("feed")],
+            &["feed has 2 consumers — delete its `one_consumer`"],
         ),
         (
             "missing crate",
             "",
-            "feed a\ngone b\n",
+            &[signed("feed"), signed("gone")],
             &["gone is not a crate under crates/"],
         ),
-        ("dev-dependency", &dev, "", &[only]),
-        ("target-specific dependency", &target, "", &[]),
+        ("dev-dependency", &dev, &[], &[only]),
+        ("target-specific dependency", &target, &[], &[]),
     ];
     for (name, extra, exemptions, expected) in rows {
         let mut crates = consumer_graph();
         crates[1].1.push_str(extra);
         let found = lines(&unsigned_consumers(
-            signed_workspace(&crates, exemptions).path(),
+            owned_workspace(&crates).path(),
+            exemptions,
         ));
         assert_eq!(found.is_empty(), expected.is_empty(), "{name}: {found}");
         for line in expected {
             assert!(found.contains(line), "{name}: {found}");
         }
     }
-}
-
-#[test]
-fn manifests_and_the_exemptions_are_in_scope_at_edit_time() {
-    let crates = consumer_graph();
-    let root = signed_workspace(&crates, "");
-    assert!(!check_file(root.path(), "crates/ui-egui/Cargo.toml").is_empty());
-    let found = lines(&check_file(root.path(), EXEMPTIONS_FILE));
-    assert!(
-        found.contains("crates/feed: its only consumer is `ui-egui`"),
-        "the registered graph guard reports it: {found}"
-    );
-    assert!(check_file(root.path(), "crates/ui-egui/src/lib.rs").is_empty());
 }
 
 // --- Every manifest shape, through the one parser ------------------------------
@@ -993,13 +949,13 @@ fn a_consumer_counts_in_every_manifest_shape() {
     for (shape, root_manifest, extra) in shapes {
         let mut crates = consumer_graph();
         crates[1].1.push_str(&extra);
-        let root = signed_workspace(&crates, "");
+        let root = owned_workspace(&crates);
         if !root_manifest.is_empty() {
             fs::write(root.join("Cargo.toml"), root_manifest)
                 .expect("the root manifest is writable");
         }
         assert_eq!(
-            lines(&unsigned_consumers(root.path())),
+            lines(&unsigned_consumers(root.path(), &[])),
             "",
             "{shape}: feed has two consumers"
         );

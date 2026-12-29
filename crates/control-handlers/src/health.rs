@@ -256,6 +256,18 @@ pub fn feed_integrity_snapshot(
     }
 }
 
+pub(crate) fn drain_time_snapshot(
+    span: quantick_sources::drain_time::DrainTimeSummary,
+) -> DrainTimeSnapshot {
+    DrainTimeSnapshot {
+        p50_ms: span.p50_ms,
+        p99_ms: span.p99_ms,
+        max_ms: span.max_ms,
+        samples: WireU64::new(span.samples),
+        clamped: WireU64::new(span.clamped),
+    }
+}
+
 #[cfg(test)]
 #[path = "health_tests.rs"]
 mod tests;

@@ -1,10 +1,14 @@
 [package]
 name = "quantick-operability"
-description = "Headless operability contract: every supported UI behaviour, the capability that reaches it or the recorded exclusion, and the drift comparison against what an interface registers; plus the bounded live-trade drain-time window the health diagnostics read"
+description = "Headless operability contract: every supported UI behaviour, the capability that reaches it or the recorded exclusion, and the drift comparison against what an interface registers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[features]
+# Keeps each launch hook's description in the binary; a default build drops them.
+harness = []
 
 [lints]
 workspace = true

@@ -34,6 +34,7 @@
 pub mod broker;
 mod command;
 mod costs;
+pub mod doubt;
 mod drawdown;
 mod events;
 mod fill;
@@ -49,6 +50,8 @@ mod venue;
 mod wire;
 
 #[cfg(any(test, feature = "fake"))]
+pub mod conduct;
+#[cfg(any(test, feature = "fake"))]
 pub mod fake;
 
 pub use broker::{AccountFacts, BrokerConnector, BrokerVenue, LinkState, MarginMode, TradeMode};
@@ -56,7 +59,8 @@ pub use command::Command;
 pub use costs::{Commission, CostsError, FillCosts};
 pub use drawdown::deepest_drawdown;
 pub use events::{
-    CancelReason, RejectReason, VENUE_TEXT_BYTES, VenueEvent, VenueNotice, VenueRequest, VenueText,
+    CancelReason, FLATTEN_AGAIN, RejectReason, VENUE_TEXT_BYTES, VenueEvent, VenueNotice,
+    VenueRequest, VenueText,
 };
 pub use fill::{ExitReason, Fill, FillRole};
 pub use intent::{BracketTarget, CloseAmount, OrderIntent};

@@ -79,7 +79,7 @@ impl<H: Lend<Paper> + ?Sized, const ON: bool> Call<H> for Kill<ON> {
             Spec {
                 id: CLEAR_CAPABILITY_ID,
                 title: "Clear the kill switch",
-                description: "Clears the kill switch: the simulators at once, the broker account once its bridge says it is clear. The day's locks stay. Only the trader's own hand clears it (route.agent_cannot_clear_kill). Answers trade.account.read's kill.",
+                description: "Clears the kill switch once the broker's bridge says it is clear, or at once with no broker configured. Until then every venue stays latched, and kill.clear says whether the bridge refused, and why, or has not answered. The day's locks stay. Only the trader's own hand clears it (route.agent_cannot_clear_kill). Answers trade.account.read's kill.",
                 stale_input_safety: Some("Clearing a clear switch changes nothing."),
                 posture: RETRYABLE,
                 ..TRIP_SPEC
@@ -122,7 +122,7 @@ pub const READBACKS: &[Readback] = &[
         Optional,
         CLEARED_EVENT_KIND,
         "payload.tripped",
-        "an event after the pre-call cursor carries `tripped` false",
+        "an event after the pre-call cursor carries `tripped` false, or true while the broker is asked: then trade.account.read's kill says what became of it",
         &[TRADE_UNREACHABLE_TEST],
     ),
     journal(

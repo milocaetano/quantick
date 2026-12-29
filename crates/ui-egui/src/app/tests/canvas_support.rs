@@ -158,7 +158,7 @@ pub(super) fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
         .map(|control| control.rect)
 }
 
-/// The layout label or the open strip of `side`'s pane, as the scene lists it.
+/// The layout button or the open strip of `side`'s pane, as the scene lists it.
 pub(super) fn layout_foot(h: &AppHarness, side: PaneSide) -> crate::toolbar::DrawnControl {
     let tab = h.state().active_tab();
     let id = format!("layout_strip.{}", tab.pane(side).id);
@@ -269,6 +269,11 @@ pub(super) fn step_with(
         harness.input_mut().events.extend(events);
         harness.step();
     }
+}
+
+pub(super) fn secondary_click(h: &mut AppHarness, at: egui::Pos2) {
+    let [down, up] = [true, false].map(|pressed| vec![secondary_button(at, pressed)]);
+    step_with(h, [vec![egui::Event::PointerMoved(at)], down, up, vec![]]);
 }
 
 /// The bare drawing canvas under kittest: 200 trades of history, the tape
@@ -508,7 +513,7 @@ pub(super) fn journal_kinds(app: &QuantickApp) -> Vec<String> {
 pub(super) fn press_settings(app: &mut QuantickApp, action: SettingsAction) {
     match action.invoke() {
         Some(call) => _ = settings_call(app.as_window(), call),
-        None => settle(&mut app.workspace_calls(), &Default::default(), action),
+        None => settle(app, &Default::default(), action),
     }
 }
 

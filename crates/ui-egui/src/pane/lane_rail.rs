@@ -55,16 +55,22 @@ fn stand(pane: &ChartPane, chart: egui::Rect, side: LaneSide) -> RailStand {
 /// while following live.
 pub(super) fn live_chip(pane: &ChartPane, history_strip: egui::Rect) -> Option<egui::Rect> {
     let away = !pane.model.viewport.follows_live();
-    away.then(|| live_chip_rect(flow_rect(history_strip)).egui())
+    away.then(|| live_chip_rect(pane.frame.time_text(flow_rect(history_strip))).egui())
 }
 
 /// The tape's own jump-to-live chip at the live end of its time strip, the
 /// candles' chip shape: `None` while the tape follows live, without a native
 /// tape, or without a lane strip. Its click is the tape's double click.
 pub(super) fn tape_live_chip(pane: &ChartPane) -> Option<egui::Rect> {
-    let strip = pane.frame.lane_time_strip?;
+    let strip = held_tape_strip(pane)?;
+    Some(live_chip_rect(pane.frame.time_text(flow_rect(strip))).egui())
+}
+
+/// The tape's time strip, while its jump-to-live chip stands in it.
+pub(super) fn held_tape_strip(pane: &ChartPane) -> Option<egui::Rect> {
+    let strip = pane.frame.lane_time_strip?.egui();
     let held = pane.tape_modes().1 && !pane.orderflow.as_ref()?.tape_end().is_live();
-    held.then(|| live_chip_rect(flow_rect(strip.egui())).egui())
+    held.then_some(strip)
 }
 
 /// Where the divider takes the pointer; `None` without a divider to move.
@@ -180,9 +186,10 @@ pub(crate) fn rail_hot(painter: &egui::Painter, hits: &[egui::Rect]) -> bool {
 /// A folded side's handle, over the panes, and its line on the canvas's edge:
 /// where the handle lies.
 pub(crate) fn paint_rail(painter: &egui::Painter, stand: &RailStand, lit: bool) -> egui::Rect {
-    use quantick_ui_model::canvas_chrome_scene::{divider, fold_handle};
+    use quantick_appearance::Token;
+    use quantick_ui_model::canvas_chrome_scene::{fold_handle, surface_fill};
     let handle = stand.rail.handle(stand.area, lit);
-    let line = (stand.line).and_then(|at| divider(boxed(screen_rect(at)), true));
+    let line = (stand.line).map(|at| surface_fill(boxed(screen_rect(at)), Token::Border.into()));
     let prims = line.into_iter().chain(fold_handle(handle, stand.on_flow));
     let (prims, palette): (Vec<_>, _) = (prims.collect(), theme::get(painter.ctx()));
     scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);

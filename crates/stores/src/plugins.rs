@@ -13,6 +13,7 @@ use crate::versioned_store::{self, Format};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,15 @@ pub struct InstalledPlugin {
 pub struct PluginDiagnostic {
     pub path: PathBuf,
     pub error: String,
+}
+
+/// What this launch found wrong with the plugins, for the launch toast.
+static LAUNCH_NOTICE: OnceLock<String> = OnceLock::new();
+
+/// One line for each plugin problem this launch met; `None` without one.
+#[must_use]
+pub fn launch_notice() -> Option<String> {
+    LAUNCH_NOTICE.get().cloned()
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -74,6 +84,7 @@ impl PluginRegistry {
             };
         }
 
+        diagnostics.extend(swap::restore(plugins_root));
         let mut subdirs = match list_subdirectories(plugins_root) {
             Ok(dirs) => dirs,
             Err(error) => {
@@ -93,6 +104,10 @@ impl PluginRegistry {
         let mut seen_ids = BTreeSet::new();
 
         for dir in subdirs {
+            // A half-made or set-aside install is no plugin.
+            if swap::is_working_folder(&dir) {
+                continue;
+            }
             let manifest_path = dir.join(PLUGIN_MANIFEST_FILE);
             if !manifest_path.exists() {
                 continue;
@@ -105,6 +120,18 @@ impl PluginRegistry {
                             error: format!("duplicate plugin id '{}'", manifest.id),
                         });
                         continue;
+                    }
+                    for family in &manifest.asset_families {
+                        let prefix = family.strip_suffix('*');
+                        if prefix.is_none_or(str::is_empty) {
+                            diagnostics.push(PluginDiagnostic {
+                                path: manifest_path.clone(),
+                                error: format!(
+                                    "asset family '{family}' joins no contracts; write a prefix \
+                                     and '*', as in 'WIN*'"
+                                ),
+                            });
+                        }
                     }
                     let enabled = state.enabled.get(&manifest.id).copied().unwrap_or(true);
                     installed.push(InstalledPlugin {
@@ -129,14 +156,17 @@ impl PluginRegistry {
         }
     }
 
-    /// Validate `<source_dir>/plugin.toml`, copy the plugin directory into
-    /// `<plugins_root>/<manifest.id>/`, mark it enabled in `plugins-state.toml`
-    /// via durable write, and return the installed record.
+    /// Validate `<source_dir>/plugin.toml` and install the plugin directory as
+    /// `<plugins_root>/<manifest.id>/`, returning the installed record. It is
+    /// copied beside the installed one, checked, and only then swapped in. A
+    /// new plugin is marked enabled; a reinstalled one keeps its on/off state.
     ///
     /// # Errors
     ///
     /// Returns a human-readable error if the manifest is missing or invalid,
-    /// copying fails, or persisting the state file fails.
+    /// copying fails, persisting the state file fails or the folders cannot be
+    /// swapped. A version already installed is then left as it was, and the
+    /// error says so.
     pub fn install_from_dir(
         plugins_root: &Path,
         source_dir: &Path,
@@ -152,31 +182,24 @@ impl PluginRegistry {
         })?;
 
         let dest_dir = plugins_root.join(&manifest.id);
-        let same_dir = same_directory(source_dir, &dest_dir);
-        if !same_dir {
-            if dest_dir.exists() {
-                fs::remove_dir_all(&dest_dir).map_err(|e| {
-                    StoreError::io(
-                        format!(
-                            "could not replace existing plugin directory '{}'",
-                            dest_dir.display()
-                        ),
-                        e,
-                    )
-                })?;
+        // First, so that a version set aside counts as installed.
+        swap::restore(plugins_root);
+        let replacing = dest_dir.exists();
+        let enabled = swap::install(plugins_root, source_dir, &manifest.id).map_err(|error| {
+            if replacing {
+                StoreError::invalid(format!(
+                    "{error}; the installed '{}' was kept as it was",
+                    manifest.id
+                ))
+            } else {
+                error
             }
-            copy_dir_durably(source_dir, &dest_dir)?;
-        }
-
-        let mut ignored = Vec::new();
-        let mut state = load_state_file(plugins_root, &mut ignored);
-        state.enabled.insert(manifest.id.clone(), true);
-        save_state_file(plugins_root, &state)?;
+        })?;
 
         Ok(InstalledPlugin {
             manifest,
             install_dir: dest_dir,
-            enabled: true,
+            enabled,
         })
     }
 
@@ -214,12 +237,15 @@ impl PluginRegistry {
     /// or removal / state persistence fails.
     pub fn uninstall(plugins_root: &Path, plugin_id: &str) -> Result<(), StoreError> {
         validate_plugin_id(plugin_id)?;
+        swap::restore(plugins_root);
         let plugin_dir = plugins_root.join(plugin_id);
         if !plugin_dir.exists() {
             return Err(StoreError::invalid(format!(
                 "plugin '{plugin_id}' is not installed"
             )));
         }
+        // Before the folder: a version left aside would be put back later.
+        swap::discard(plugins_root, plugin_id)?;
         fs::remove_dir_all(&plugin_dir).map_err(|e| {
             StoreError::io(
                 format!(
@@ -246,6 +272,35 @@ impl PluginRegistry {
     #[must_use]
     pub fn diagnostics(&self) -> &[PluginDiagnostic] {
         &self.diagnostics
+    }
+
+    /// Log every problem of [`Self::diagnostics`] and keep it for
+    /// [`launch_notice`]. The state file's own is the store's to tell.
+    pub(crate) fn report(&self) {
+        let problems = self.diagnostics.iter();
+        let lines: Vec<String> = problems
+            .filter(|problem| !problem.path.ends_with(PLUGINS_STATE_FILE))
+            .map(|PluginDiagnostic { path, error }| {
+                let manifest = path.ends_with(PLUGIN_MANIFEST_FILE);
+                let folder = path.parent().filter(|_| manifest).unwrap_or(path);
+                let loaded = (self.installed.iter()).any(|plugin| plugin.install_dir == folder);
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "PLUGIN_PROBLEM",
+                    path = %path.display(),
+                    %error,
+                    action = if loaded { "plugin_loaded" } else { "plugin_skipped" },
+                    "a plugin on disk has a problem"
+                );
+                let name = folder.file_name().unwrap_or_default().to_string_lossy();
+                let outcome = if loaded { "" } else { " was not loaded" };
+                format!("Plugin folder {name}{outcome}: {error}")
+            })
+            .collect();
+        if !lines.is_empty() {
+            let _ = LAUNCH_NOTICE.set(lines.join("\n"));
+        }
     }
 
     /// Look up an installed plugin by its exact kebab-case `id`.
@@ -275,6 +330,8 @@ impl PluginRegistry {
     }
 }
 
+mod swap;
+
 fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, StoreError> {
     let raw = fs::read_to_string(manifest_path).map_err(|e| {
         StoreError::io(
@@ -283,9 +340,15 @@ fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, St
         )
     })?;
     let manifest: PluginManifest = toml::from_str(&raw).map_err(|e| {
+        // One line, for the launch toast. A missing key spans the whole file.
+        let before = e.span().and_then(|span| raw.get(..span.start));
+        let line = (before.filter(|before| !before.is_empty()))
+            .map(|before| format!(" at line {}", before.matches('\n').count() + 1));
         StoreError::Parse(format!(
-            "invalid TOML in manifest '{}': {e}",
-            manifest_path.display()
+            "invalid TOML in manifest '{}'{}: {}",
+            manifest_path.display(),
+            line.unwrap_or_default(),
+            e.message().replace('\n', ", ")
         ))
     })?;
     manifest.validate()?;

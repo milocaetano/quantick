@@ -9,7 +9,8 @@
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
-use quantick_chart::{geometry::PixelRect, pane_header::CapsuleSide, pane_header::PaneIdentity};
+use quantick_chart::geometry::PixelRect;
+use quantick_chart::pane_header::{CapsuleSide, HeaderIntent, PaneIdentity};
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::pane_focus::{
     AimFacts, DrawnPanes, Pass, PressFacts, aim, pin_after, press_focus,
@@ -36,7 +37,9 @@ use crate::theme;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
+use quantick_ui_model::pane_header::{Intent, scene::key_states};
 use quantick_ui_model::{canvas_chrome_scene, layout_dialogs::handle_row};
+use quantick_workspace::orderflow_panel::PanelControl;
 
 pub(crate) mod tree;
 
@@ -86,6 +89,8 @@ pub struct CanvasChrome<'a> {
     ),
     /// Which order-flow panel sections are open, per asset.
     pub panel_folds: &'a mut quantick_workspace::orderflow_panel::AssetFolds,
+    /// The kill switch's words, for a chart in its own OS window.
+    pub kill: Option<String>,
 }
 
 /// How one frame of the canvas is carved up: which columns show, where the
@@ -322,7 +327,7 @@ fn draw_layer_capsules(
     let mut focus = None;
     let now_ms = tab.core.now.wall_ms;
     let seam_words = tab.core.connection.seam_line(&tab.core.symbol, now_ms);
-    let link = tab.core.connection.spoken_link(now_ms);
+    let link = tab.core.connection.seam_link(now_ms);
     for (pane, side) in tab.panes_with_sides_mut() {
         if !drawn(side) {
             continue;
@@ -372,16 +377,14 @@ fn draw_flow_header(
         flow: pane.flow_header_state(),
         chip,
         slot,
-        settings_open: pane
-            .orderflow
-            .as_ref()
-            .is_some_and(|tape| tape.settings_panel.is_open()),
-        lights_on: pane.surface() == quantick_appearance::ChartSurface::LitFlow,
+        keys: (pane.orderflow.as_ref())
+            .map(|tape| key_states(&tape.settings_panel))
+            .unwrap_or_default(),
     };
-    chrome.surfaces.pane_header.update_scoped(
-        pane.id,
-        quantick_ui_model::pane_header::Intent::Refresh(snapshot),
-    );
+    chrome
+        .surfaces
+        .pane_header
+        .update_scoped(pane.id, Intent::Refresh(snapshot));
     chrome.surfaces.pane_header.scoped(pane.id).1.salt = pane.id;
     let ctx = ui.ctx().clone();
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
@@ -393,23 +396,26 @@ fn draw_flow_header(
             ui: Some(&mut child),
         },
     );
-    pane.frame.header_controls = chrome
+    pane.header_controls = chrome
         .surfaces
         .pane_header
         .scoped(pane.id)
         .1
         .painted
         .clone();
+    let close = Intent::Request(HeaderIntent::SetKey(PanelControl::Help, false));
+    let closed = crate::flow_help::show(ui, pane).then_some(close);
+    let closed = crate::pane_header::resolve(chrome.surfaces, pane.id, closed);
     menu_button(
         tab,
         ui,
         strip,
         None,
-        theme::get(ui.ctx()).flow_gear_ink(),
-        None,
+        PaneButton::Menu(theme::get(ui.ctx()).flow_gear_ink()),
         (tab_id, chrome.surfaces),
     );
     apply_flow_intent(tab, intent, chrome);
+    apply_flow_intent(tab, closed, chrome);
 }
 
 /// The flow pane's side headers: its own bars and indicators button, its layer
@@ -431,10 +437,10 @@ fn draw_flow_sides(
             link: tab.core.connection.spoken_link(tab.core.now.wall_ms),
         };
         let pane = &mut tab.flow_pane;
-        chrome.surfaces.pane_header.update_scoped(
-            pane.id,
-            quantick_ui_model::pane_header::Intent::RefreshFlow(pane.flow_header_state()),
-        );
+        chrome
+            .surfaces
+            .pane_header
+            .update_scoped(pane.id, Intent::RefreshFlow(pane.flow_header_state()));
         let (intent, indicators) = pane.draw_flow_sides(
             ui,
             row,
@@ -494,16 +500,15 @@ fn draw_time_header(
         });
     let pane = &mut tab.time_panes[slot];
     let snapshot = quantick_ui_model::pane_header::Snapshot::time(pane.core.spec.spec());
-    surfaces.pane_header.update_scoped(
-        pane.core.id,
-        quantick_ui_model::pane_header::Intent::Refresh(snapshot),
-    );
+    surfaces
+        .pane_header
+        .update_scoped(pane.core.id, Intent::Refresh(snapshot));
     let (model, _) = surfaces.pane_header.scoped(pane.core.id);
     let Some(header) = model.header.as_ref() else {
         return;
     };
     let spec = &mut pane.core.spec;
-    pane.frame.header_controls.clear();
+    pane.header_controls.clear();
     let indicators = crate::time_header::draw(ui, strip, pane.core.id, reserve_px, |ui| {
         crate::pane_header::bars_control(ui, header, pane.core.id, spec, bar_inputs, rebuilding)
     });
@@ -518,8 +523,7 @@ fn draw_time_header(
         ui,
         strip,
         Some(slot),
-        theme::get(ui.ctx()).text_muted(),
-        None,
+        PaneButton::Menu(theme::get(ui.ctx()).text_muted()),
         (tab_id, surfaces),
     );
     if indicators {
@@ -534,16 +538,20 @@ fn header_drag(tab: &mut Tab, ui: &egui::Ui, strip: egui::Rect, seat: Option<usi
     }
 }
 
-/// The ⋯ at `strip`'s right end for the chart `seat` shows (`None`: the
-/// flow), while the canvas holds it; with `corner`, its pane's id and time row,
-/// the corner button of the chart whose whole area `strip` is.
+/// A chart's ⋯ in an ink, or its pane's corner button: that pane's id and time row.
+enum PaneButton {
+    Menu(egui::Color32),
+    Corner(u64, PixelRect),
+}
+
+/// `button` for the chart `seat` shows (`None`: the flow), while the canvas holds
+/// it: the ⋯ at `strip`'s right end, or the corner button of the area `strip`.
 fn menu_button(
     tab: &mut Tab,
     ui: &egui::Ui,
     strip: egui::Rect,
     seat: Option<usize>,
-    ink: egui::Color32,
-    corner: Option<(u64, PixelRect)>,
+    button: PaneButton,
     (tab_id, surfaces): (u64, &mut crate::surfaces::Surfaces),
 ) {
     let canvas = &mut tab.canvas;
@@ -554,11 +562,14 @@ fn menu_button(
             |_, session| {
                 let chart = (slot, &canvas.model.state);
                 let menus = &mut tab.ui.menus;
-                if let Some((pane, time)) = corner {
-                    let at = (strip, pane, time);
-                    crate::pane_menu::corner_button(ui, at, chart, menus, ink, session);
-                } else {
-                    crate::pane_menu::button(ui, strip, chart, menus, ink, session);
+                match button {
+                    PaneButton::Corner(pane, time) => {
+                        let at = (strip, pane, time);
+                        crate::pane_menu::corner_button(ui, at, chart, menus, session);
+                    }
+                    PaneButton::Menu(ink) => {
+                        crate::pane_menu::button(ui, strip, chart, menus, ink, session);
+                    }
                 }
             },
         );
@@ -609,7 +620,7 @@ fn draw_panes(
             Some(slot) => rects.context_charts.get(slot).is_some_and(Option::is_some),
         };
         if !drawn {
-            pane.frame.clear_hidden();
+            pane.clear_hidden();
         }
     }
     // Context panes carry addresses `1..`, the flow pane `0` — the order
@@ -722,9 +733,9 @@ fn draw_panes(
         let (frame, seat) = (&pane.frame, side.checked_sub(1));
         let time = frame.lane_time_strip.or(frame.time_strip);
         if let Some((area, time)) = frame.area.zip(time) {
-            let (corner, ink) = (Some((pane.id, time)), theme::get(ui.ctx()).text_muted());
+            let button = PaneButton::Corner(pane.id, time);
             let at = (tab_id, &mut *window.surfaces);
-            menu_button(tab, ui, area.egui(), seat, ink, corner, at);
+            menu_button(tab, ui, area.egui(), seat, button, at);
         }
     }
     edits
@@ -985,7 +996,8 @@ pub(crate) fn rail_stand(
     canvas: egui::Rect,
 ) -> RailStand {
     let mut beside = Beside {
-        focus: focus_band(tab).map(|band| (model_rect(band), FOCUS_FRAME_PX)),
+        focus: focus_band(tab).map(model_rect),
+        closed: closed_axes(tab).into_vec(),
         ..Beside::default()
     };
     for (side, band) in &tab.ui.drawn_bands {
@@ -1048,13 +1060,13 @@ fn draw_canvas_divider(
 
 /// The line between two panes at `at`, where one is `shown`.
 fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
-    if let Some(prim) = canvas_chrome_scene::divider(boxed(at), shown) {
+    if let Some(prims) = canvas_chrome_scene::divider(boxed(at), shown) {
         let palette = theme::get(ui.ctx());
-        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
 }
 
-/// The strips of the docked panes' closed price axes, which a seam's margin leaves to the hand.
+/// The strips of the docked panes' closed price axes, which a seam or a fold leaves to the hand.
 fn closed_axes(tab: &Tab) -> SmallVec<[CanvasRect; MAX_CANVAS_PANES]> {
     let closed = |at: &egui::Rect| quantick_chart::price_tag::is_closed(flow_rect(*at));
     let docked = tab.panes().filter(|(pane, _)| pane.frame.docked);

@@ -137,7 +137,7 @@ fn work_elsewhere_leaves_the_price_followed() {
     run_price(&mut h, 101, Decimal::ONE, |h| assert_shown(h, "elsewhere"));
 }
 
-/// The pointer resting on the layout label, or on the strip it opens, is no
+/// The pointer resting on the layout button, or on the strip it opens, is no
 /// hand on the chart either: the price never leaves the pane under it.
 #[test]
 fn a_pointer_resting_on_the_layout_label_or_strip_leaves_the_price_followed() {
@@ -159,7 +159,7 @@ fn a_pointer_resting_on_the_layout_label_or_strip_leaves_the_price_followed() {
 }
 
 /// Nor is one on the corner button or dragging from it: no scale moves and an armed ticket
-/// rests no order, nor once a price tag hangs into the corner and takes the button away.
+/// rests no order, with the last price on the plot's last row too.
 #[test]
 fn the_corner_button_holds_no_price_and_orders_nothing() {
     for (pressed, lo, step) in [(false, 95.0, 1), (true, 95.0, 1), (true, 99.99, 0)] {
@@ -170,7 +170,7 @@ fn the_corner_button_holds_no_price_and_orders_nothing() {
         step_with(&mut h, [vec![egui::Event::PointerMoved(candles)], vec![]]);
         let frame = &h.state().active_tab().flow_pane.frame;
         let corner = frame.area.expect("drawn").egui().max - egui::vec2(9.0, 9.0);
-        assert_eq!(drawn(h.state(), &id).is_some(), lo < 99.0, "{lo}");
+        assert!(drawn(h.state(), &id).is_some(), "{lo}");
         let paper = &mut h.state_mut().active_tab_mut().paper;
         paper.arm_for_tests(
             quantick_engine::Side::Buy,

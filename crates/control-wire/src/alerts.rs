@@ -1,8 +1,8 @@
 //! Alert control contracts. Definitions use the domain's serialized vocabulary.
 use crate::command::{CommandId, Invoke};
-use crate::held::Invariant as _;
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
 use quantick_control_host::authority::{self, DURABLE, EmptyInput, Posture, Spec};
+use quantick_engine::invariant::Invariant as _;
 use serde_json::{Value, json};
 pub const OPEN_CAPABILITY_ID: &str = "alerts.open";
 pub const OPEN: &str = OPEN_CAPABILITY_ID;
@@ -27,6 +27,8 @@ pub const REARM_CAPABILITY_ID: &str = "alerts.rearm";
 pub const REARM: &str = REARM_CAPABILITY_ID;
 pub const DELETE_CAPABILITY_ID: &str = "alerts.delete";
 pub const DELETE: &str = DELETE_CAPABILITY_ID;
+pub const DELETE_MANY_CAPABILITY_ID: &str = "alerts.delete_many";
+pub const DELETE_MANY: &str = DELETE_MANY_CAPABILITY_ID;
 pub const HISTORY_CAPABILITY_ID: &str = "alerts.history";
 pub const HISTORY: &str = HISTORY_CAPABILITY_ID;
 pub const CLEAR_HISTORY_CAPABILITY_ID: &str = "alerts.clear_history";
@@ -44,6 +46,7 @@ pub const OPERATIONS: &[&str] = &[
     RESUME,
     REARM,
     DELETE,
+    DELETE_MANY,
     HISTORY,
     CLEAR_HISTORY,
     TARGET_RESOLVE,
@@ -77,6 +80,11 @@ pub struct RevisionInput {
     pub id: u64,
     pub expected_revision: u64,
 }
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveManyInput {
+    pub alerts: Vec<RevisionInput>,
+}
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadInput {
@@ -108,6 +116,13 @@ pub fn input_schema(id: &str) -> Value {
         PAUSE | RESUME | REARM | DELETE => object(
             json!({"id":integer,"expected_revision":integer}),
             &["id", "expected_revision"],
+        ),
+        DELETE_MANY => object(
+            json!({"alerts":{"type":"array","minItems":1,"maxItems":256,"items":object(
+                json!({"id":integer,"expected_revision":integer}),
+                &["id", "expected_revision"],
+            )}}),
+            &["alerts"],
         ),
         READ => object(json!({"id":integer}), &["id"]),
         LIST | HISTORY => object(
@@ -151,7 +166,7 @@ pub fn spec_schema() -> Value {
         ],
     );
     schema["description"] = json!(
-        "Version 1. All conditions evaluate together against actual price; no OR, indicators or orders. Decimal prices are canonical strings that round-trip through finite f64 precision; values needing rounding are refused. Expiration is an absolute UTC millisecond cutoff and display offset, so reconnect never extends it. Bar aggregation is the canonical chart token, e.g. tick:50 or time:60000."
+        "Version 1. All conditions evaluate together against actual price; no OR, indicators or orders. Decimal prices are canonical strings that round-trip through finite f64 precision; values needing rounding are refused. Expiration is an absolute UTC millisecond cutoff and display offset, so reconnect never extends it. Bar aggregation is the canonical chart token, e.g. tick:50 or time:60000. On alerts.create, an omitted notification.sound plays short-beep cut at 2 seconds; null is silent."
     );
     schema["x-operator-targets"] = json!({"Crossing":["Value","Line"],"CrossingUp":["Value","Line"],"CrossingDown":["Value","Line"],"GreaterThan":["Value","Line","Rectangle"],"LessThan":["Value","Line","Rectangle"],"Entering":["Channel","Rectangle"],"Exiting":["Channel","Rectangle"],"Inside":["Channel","Rectangle"],"Outside":["Channel","Rectangle"]});
     schema["x-frequency-semantics"] = json!({"Once":"Complete after the first qualifying event; rearm explicitly.","PerBar":"At most once per actual bar identity.","PerBarClose":"Only each distinct committed close.","PerMinute":"At most once per monotonic session minute."});
@@ -204,9 +219,10 @@ pub const fn read_spec(id: &'static str) -> Spec {
 }
 
 pub const DELETE_DESCRIPTION: &str = "Permanently remove one alert definition. Recorded history remains. Requires cockpit.alert.delete; no command restores the definition.";
+pub const DELETE_MANY_DESCRIPTION: &str = "Permanently remove the named alert definitions, all or none: an unknown id or a stale revision removes nothing. Recorded history remains. Requires cockpit.alert.delete; no command restores the definitions.";
 pub const CLEAR_HISTORY_DESCRIPTION: &str = "Permanently clear all recorded alert history at execution time. Definitions remain. Requires cockpit.alert.delete; no command restores events.";
 
-/// A removal behind its own grant: `alerts.delete` and `.clear_history`.
+/// A removal behind its own grant: `alerts.delete`, `.delete_many` and `.clear_history`.
 #[must_use]
 pub const fn removal_spec(id: &'static str, description: &'static str) -> Spec {
     Spec {
@@ -248,6 +264,7 @@ pub fn descriptor(id: &'static str) -> CapabilityDescriptor {
         OPEN => OPEN_SPEC,
         LIST | READ | VALIDATE | HISTORY => read_spec(id),
         DELETE => removal_spec(id, DELETE_DESCRIPTION),
+        DELETE_MANY => removal_spec(id, DELETE_MANY_DESCRIPTION),
         CLEAR_HISTORY => removal_spec(id, CLEAR_HISTORY_DESCRIPTION),
         _ => change_spec(id),
     };
@@ -270,6 +287,7 @@ pub const PAUSE_COMMAND: CommandId<RevisionInput> = CommandId::new(PAUSE);
 pub const RESUME_COMMAND: CommandId<RevisionInput> = CommandId::new(RESUME);
 pub const REARM_COMMAND: CommandId<RevisionInput> = CommandId::new(REARM);
 pub const DELETE_COMMAND: CommandId<RevisionInput> = CommandId::new(DELETE);
+pub const DELETE_MANY_COMMAND: CommandId<RemoveManyInput> = CommandId::new(DELETE_MANY);
 pub const CLEAR_HISTORY_COMMAND: CommandId<EmptyInput> = CommandId::new(CLEAR_HISTORY);
 
 /// Open the manager, as the menu row and the dock's bell ask.
@@ -417,6 +435,7 @@ pub const READBACKS: &[crate::readback::Readback] = &[
     readback(RESUME),
     readback(REARM),
     readback(DELETE),
+    readback(DELETE_MANY),
     readback(CLEAR_HISTORY),
     readback(TARGET_RESOLVE),
 ];

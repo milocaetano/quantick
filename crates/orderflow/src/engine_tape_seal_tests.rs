@@ -17,7 +17,7 @@ use crate::config::VolumeDotStyle;
 use crate::config::theme::OrderflowRenderStyle;
 use crate::projection::{
     AggressionPrimitive, DotSizing, PendingTape, TapeDotFrame, TapeDotGeometry, TapeDotMemory,
-    TapeFacts, draws_bubble, project_tape_frame, project_tape_frame_with_overlay,
+    TapeFacts, draws_bubble, project_tape_frame_with_overlay,
 };
 use quantick_engine::{BarBuilder as _, Side, TickBarBuilder};
 
@@ -399,7 +399,7 @@ fn paint_complete(
         seal: None,
         ..facts.clone()
     });
-    project_tape_frame(
+    project_tape_frame_with_overlay(
         drawn(&style, whole),
         Some(complete),
         &style,
@@ -407,6 +407,7 @@ fn paint_complete(
         Some(time),
         prices,
         unsealed.as_ref(),
+        None,
     )
     .expect("the complete painter draws the tape")
 }

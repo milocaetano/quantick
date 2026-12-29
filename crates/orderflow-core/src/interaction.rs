@@ -307,8 +307,8 @@ pub fn cluster_aggressions<'a>(
 ///
 /// Both folds (dust merge and closed-bar summary) sum the same things the same way;
 /// only the grouping key and admission rule differ, so those stay with the callers.
-#[derive(Debug)]
-struct ClusterFold {
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClusterFold {
     cluster: AggressionCluster,
     price_quantity: Decimal,
     /// Per original price bucket: summed quantity and price-weighted quantity.
@@ -321,7 +321,8 @@ struct ClusterFold {
 }
 
 impl ClusterFold {
-    fn new(cluster: AggressionCluster) -> ClusterFold {
+    #[must_use]
+    pub fn new(cluster: AggressionCluster) -> ClusterFold {
         let price_quantity = cluster.price * cluster.quantity;
         let mut buckets = std::collections::BTreeMap::new();
         buckets.insert(cluster.price_bucket, (cluster.quantity, price_quantity));
@@ -338,7 +339,7 @@ impl ClusterFold {
         &self.cluster
     }
 
-    fn push(&mut self, other: AggressionCluster) {
+    pub fn push(&mut self, other: AggressionCluster) {
         if self.cluster.generation != other.generation {
             self.cluster.generation = None;
         }
@@ -368,7 +369,8 @@ impl ClusterFold {
         self.count += 1;
     }
 
-    fn finish(mut self) -> AggressionCluster {
+    #[must_use]
+    pub fn finish(mut self) -> AggressionCluster {
         // A lone cluster is returned exactly as it arrived: merging must be
         // invisible where there was nothing to merge.
         if self.count == 1 {
@@ -739,7 +741,34 @@ pub fn correlate_carried(
         cluster.matched_quantity = Decimal::ZERO;
         cluster.liquidity_event_ids.clear();
     }
+    allocate(events, clusters, correlation_ms, |event, cluster, share| {
+        if cut_ms.is_some_and(|cut| cluster.first_timestamp_ms < cut) {
+            before_cut[event] += share;
+        }
+    });
+    before_cut
+}
 
+/// [`correlate_liquidity`] of `events`, none matched yet, with what earlier
+/// ones left of `clusters`. Reductions given in time order over any number of
+/// calls are matched as in one, when each call holds every cluster within
+/// `correlation_ms` of its own.
+pub fn correlate_further(
+    events: &mut [LiquidityEvent],
+    clusters: &mut [AggressionCluster],
+    correlation_ms: i64,
+) {
+    allocate(events, clusters, correlation_ms.max(0), |_, _, _| {});
+}
+
+/// Give each event, in time order, what the clusters within reach still
+/// hold, nearest first; `taken` hears of each share.
+fn allocate(
+    events: &mut [LiquidityEvent],
+    clusters: &mut [AggressionCluster],
+    correlation_ms: i64,
+    mut taken: impl FnMut(usize, &AggressionCluster, Decimal),
+) {
     let compatible = compatible(clusters);
 
     let mut event_order: Vec<usize> = (0..events.len()).collect();
@@ -799,9 +828,7 @@ pub fn correlate_carried(
             events[event_index].matched_quantity += allocation;
             clusters[cluster_index].matched_quantity += allocation;
             event_remaining -= allocation;
-            if cut_ms.is_some_and(|cut| clusters[cluster_index].first_timestamp_ms < cut) {
-                before_cut[event_index] += allocation;
-            }
+            taken(event_index, &clusters[cluster_index], allocation);
             if !clusters[cluster_index]
                 .liquidity_event_ids
                 .contains(&events[event_index].event_id)
@@ -819,7 +846,6 @@ pub fn correlate_carried(
             event.evidence = LiquidityEvidence::AggressionAligned;
         }
     }
-    before_cut
 }
 
 /// `clusters` by what a reduction must share with one to be matched with it.

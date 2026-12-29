@@ -303,8 +303,7 @@ pub fn write_library_script<S: TabShell + 'static>(
 ) -> Result<(), IndicatorRefusal> {
     let store = runtime.workspace.files.layouts_mut();
     let indicators = &mut runtime.indicators;
-    let mut layout = script_layout(&mut runtime.tabs, indicators, store);
-    script_reload::note_order(&mut layout, id, crate::scripts::script_runtime());
+    note_script_order(&mut runtime.tabs, indicators, store, id);
     let document = (indicators.script_library)
         .write(id, source, replace)
         .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
@@ -312,6 +311,18 @@ pub fn write_library_script<S: TabShell + 'static>(
     editor_host::observe_saved(library, &mut indicators.registry, &document);
     publish_script(&mut runtime.tabs, indicators, store, &document);
     Ok(())
+}
+
+/// Before a save replaces the file of script `id`, note what order its saved
+/// input values are in.
+pub(crate) fn note_script_order<S: TabShell + 'static>(
+    tabs: &mut Arrangement<Tab<S>>,
+    indicators: &mut IndicatorManager,
+    store: &mut LayoutStore,
+    id: &str,
+) {
+    let mut layout = script_layout(tabs, indicators, store);
+    script_reload::note_order(&mut layout, id, crate::scripts::script_runtime());
 }
 
 /// Reload every slot running `document`: what a saved file and a validated

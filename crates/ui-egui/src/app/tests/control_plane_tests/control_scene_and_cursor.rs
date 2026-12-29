@@ -176,7 +176,8 @@ fn the_saved_workspace_describes_the_window_that_saved_it() {
     app.runtime.tz = TzOffset::new(-180);
     app.surfaces.dock.open_tab(DockTab::Trading);
     app.surfaces.toolrail.set_dock(ToolboxDock::Bottom);
-    app.health.show_perf = false;
+    let perf = quantick_control_wire::settings_sections::SettingSwitch::PerfReadings;
+    app.runtime.switches.set(perf, false);
 
     let workspace = app.workspace_state().capture_workspace();
 

@@ -52,10 +52,10 @@ quantick-sources = { path = "../sources" }
 quantick-stores = { path = "../stores" }
 # The canvas model a canvas act runs against and a canvas view reads.
 quantick-trading = { path = "../trading" }
+# The built-in plugins: `built_in.rs` lists them.
+quantick-trade-notes = { path = "../../plugins/trade-notes" }
+quantick-trading-lock = { path = "../../plugins/trading-lock" }
 quantick-workspace = { path = "../workspace" }
-# PNG encoding for the evidence screenshot: a raster no viewer accepts would
-# make an evidence image useless to the human reading the bundle.
-png = { workspace = true }
 rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }

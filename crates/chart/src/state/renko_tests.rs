@@ -7,6 +7,7 @@
 use super::tape_identity_tests::{Shown, oracle};
 use super::*;
 use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{RenkoBarBuilder, Side, fixture, golden};
 
 const WIN_TAPE: &str = include_str!("../../../engine/tests/fixtures/renko_win_50r_trades.csv");
@@ -117,7 +118,7 @@ fn bricks_cut_from_held_prints_land_behind_the_backfill_boundary() {
     );
     assert_eq!(Shown::of(&chart), oracle(renko, &tape, 10, false));
 
-    chart.set_spec(BarSpec::Tick(7));
+    chart.set_spec(TICK.of(7));
     chart.set_spec(renko);
     assert_eq!(
         chart.backfill_boundary(),
@@ -249,7 +250,7 @@ fn every_way_in_shows_what_a_contiguous_renko_tape_showed() {
         }
         assert_eq!(Shown::of(&seeded), Shown::of(&paged), "seeded: {what}");
 
-        let mut switched = ChartState::new(BarSpec::Tick(7));
+        let mut switched = ChartState::new(TICK.of(7));
         switched.ingest_backfill(older);
         for trade in rest {
             switched.ingest_live(trade);

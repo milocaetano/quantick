@@ -206,19 +206,19 @@ fn the_touch_lines_sit_at_the_best_bid_and_ask() {
     );
 }
 
-/// With no book and no forming-bar aggression the strip says "no book" rather
+/// With no book and no forming-bar aggression the strip says "no book yet" rather
 /// than show an empty column that reads as "no liquidity". A book, or rows,
 /// silences it.
 #[test]
 fn an_empty_strip_says_no_book() {
     let empty = scene(&scale(), &[], None);
-    assert_eq!(texts(&empty), vec!["no book".to_owned()]);
+    assert_eq!(texts(&empty), vec!["no book yet".to_owned()]);
     let ScenePrim::Text(run) = empty[0].prims.last().expect("the caption") else {
         panic!("the caption is the frame's last prim");
     };
     assert_eq!((run.at, run.align), ([42.0, 10.0], Align::Centre));
     assert_eq!((run.font, run.size), (FontRole::ChartLabel, 10.0));
-    assert_eq!(run.ink, Ink::Token(Token::TextMuted, 1.0));
+    assert_eq!(run.ink, Ink::Token(Token::TextMuted, 0.6));
 
     let quiet_book = scene(&scale(), &[], Some(Touch::default()));
     assert!(

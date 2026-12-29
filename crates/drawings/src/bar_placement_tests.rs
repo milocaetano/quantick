@@ -17,6 +17,7 @@ fn plain_bar() -> Px {
             position: false,
             draw_again: false,
             preset: false,
+            alarm: false,
         },
     ))
 }

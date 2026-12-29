@@ -10,6 +10,7 @@ use quantick_indicators::{InputSpec, InputValue, Rgba8, SourceId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fmt::Display;
 
 pub const EDIT_CAPABILITY_ID: &str = "indicator.native.edit";
 pub const LIST_CAPABILITY_ID: &str = "indicator.native.list";
@@ -23,8 +24,9 @@ pub const MAX_PAGE: usize = 64;
 pub enum WireError {
     #[error("unknown source")]
     UnknownSource,
-    #[error("invalid type or value for input {name}")]
-    InvalidInput { name: String },
+    /// `takes` is [`accepted`].
+    #[error("invalid type or value for input {name}; it takes {takes}")]
+    InvalidInput { name: String, takes: String },
     #[error("plot width must be in 0.5..=8")]
     PlotWidth,
     #[error("unknown native indicator")]
@@ -58,7 +60,7 @@ pub struct Target {
     pub tab_id: WireU64,
     pub pane_id: WireU64,
 }
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(
     tag = "type",
     content = "value",
@@ -89,54 +91,68 @@ impl Value {
         }
     }
     pub fn validate(&self, spec: &InputSpec) -> Result<InputValue, WireError> {
-        let value = match (self, spec) {
-            (
-                Self::Int(v),
-                InputSpec::Int {
-                    min, max, options, ..
-                },
-            ) if min.is_none_or(|m| *v >= m)
-                && max.is_none_or(|m| *v <= m)
-                && (options.is_empty() || options.contains(v)) =>
-            {
-                InputValue::Int(*v)
-            }
-            (
-                Self::Float(v),
-                InputSpec::Float {
-                    min, max, options, ..
-                },
-            ) if v.is_finite()
-                && min.is_none_or(|m| *v >= m)
-                && max.is_none_or(|m| *v <= m)
-                && (options.is_empty() || options.contains(v)) =>
-            {
-                InputValue::Float(*v)
-            }
-            (Self::Bool(v), InputSpec::Bool { .. }) => InputValue::Bool(*v),
-            (Self::Color(v), InputSpec::Color { .. }) => {
-                InputValue::Color(Rgba8::new(v[0], v[1], v[2], v[3]))
-            }
-            (Self::Str(v), InputSpec::Str { options, .. })
-                if v.len() <= 256 && (options.is_empty() || options.contains(v)) =>
-            {
-                InputValue::Str(v.clone())
-            }
-            (Self::Source(v), InputSpec::Source { .. }) => InputValue::Source(
+        let refused = || WireError::InvalidInput {
+            name: spec.name().to_owned(),
+            takes: accepted(spec),
+        };
+        let value = match self {
+            Self::Int(v) => InputValue::Int(*v),
+            Self::Float(v) => InputValue::Float(*v),
+            Self::Bool(v) => InputValue::Bool(*v),
+            Self::Color(v) => InputValue::Color(Rgba8::new(v[0], v[1], v[2], v[3])),
+            Self::Str(v) if v.len() <= 256 => InputValue::Str(v.clone()),
+            Self::Str(_) => return Err(refused()),
+            Self::Source(v) if matches!(spec, InputSpec::Source { .. }) => InputValue::Source(
                 SourceId::ALL
                     .into_iter()
                     .find(|s| s.as_str() == v)
                     .ok_or(WireError::UnknownSource)?,
             ),
-            _ => {
-                return Err(WireError::InvalidInput {
-                    name: spec.name().to_owned(),
-                });
-            }
+            Self::Source(_) => return Err(refused()),
         };
-        Ok(value)
+        (spec.allows(&value).then_some(value)).ok_or_else(refused)
     }
 }
+
+/// The values `spec` takes and its default, as a call writes it:
+/// `a whole number from 1 to 10; {"type":"int","value":3} by default`.
+#[must_use]
+pub fn accepted(spec: &InputSpec) -> String {
+    fn number<T: Display>(what: &str, min: Option<T>, max: Option<T>, one_of: &[T]) -> String {
+        match (one_of, min, max) {
+            ([], None, None) => what.to_owned(),
+            ([], Some(min), None) => format!("{what} of {min} or more"),
+            ([], None, Some(max)) => format!("{what} of {max} or less"),
+            ([], Some(min), Some(max)) => format!("{what} from {min} to {max}"),
+            _ => listed(one_of),
+        }
+    }
+    fn listed<T: Display>(one_of: &[T]) -> String {
+        let words: Vec<_> = one_of.iter().map(T::to_string).collect();
+        format!("one of {}", words.join(", "))
+    }
+    let what = match spec {
+        InputSpec::Int {
+            min, max, options, ..
+        } => number("a whole number", *min, *max, options),
+        InputSpec::Float {
+            min, max, options, ..
+        } => number("a number", *min, *max, options),
+        InputSpec::Bool { .. } => "true or false".to_owned(),
+        InputSpec::Color { .. } => "red, green, blue and opacity, each 0 to 255".to_owned(),
+        InputSpec::Str { options, .. } if options.is_empty() => {
+            "a text of at most 256 bytes".to_owned()
+        }
+        InputSpec::Str { options, .. } => listed(options),
+        InputSpec::Time { .. } => "a time of day from 00:00 to 23:59, such as 09:30".to_owned(),
+        InputSpec::Source { .. } => listed(&SourceId::ALL.map(|source| source.as_str())),
+    };
+    let default = serde_json::to_string(&Value::from_input(&spec.default_value()));
+    default.map_or(what.clone(), |default| {
+        format!("{what}; {default} by default")
+    })
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlotStyle {

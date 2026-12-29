@@ -304,12 +304,20 @@ impl TradingVenue for FakeVenue {
         &self.book
     }
 
+    fn position_unknown(&self) -> bool {
+        false
+    }
+
     fn working_orders(&self) -> &[Order] {
         &self.resting
     }
 
     fn in_flight(&self) -> usize {
         self.queued.len()
+    }
+
+    fn closing(&self) -> Decimal {
+        Decimal::ZERO
     }
 
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {

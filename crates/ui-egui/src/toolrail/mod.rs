@@ -663,9 +663,6 @@ pub(crate) fn effects(
     }
 }
 impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "drawing_toolrail"
-    }
     fn paint_updated(
         &mut self,
         session: &mut UpdateSession<'_, Model>,

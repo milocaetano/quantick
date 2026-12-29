@@ -127,7 +127,7 @@ impl Mt5Feed {
         );
         // The refill's notice is its own to clear only while nothing that
         // needs the trader has been said since it went up.
-        if !self.latch.terminal_down() {
+        if self.latch.held().is_none() {
             self.refill_notice = Some(self.latch.attentions());
             let _ = self
                 .notice_tx
@@ -303,7 +303,7 @@ impl Mt5Feed {
         // Cleared only while it is still the refill's own notice: a closed
         // terminal, a missing book or anything else said meanwhile stays.
         let owned = self.refill_notice.take() == Some(self.latch.attentions());
-        if owned && !self.latch.terminal_down() {
+        if owned && self.latch.held().is_none() {
             let _ = self.notice_tx.send(FeedNotice::Clear).await;
         }
         for event in held {

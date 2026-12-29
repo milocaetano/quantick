@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TIME;
 
 /// Each layout's headers speak for their own chart. A wait is named in
 /// exactly one header in every layout, and the connection overlay covers the
@@ -9,6 +10,9 @@ use super::*;
 fn each_layouts_headers_speak_once_and_the_time_header_recuts_only_its_pane() {
     use CanvasLayout::{Time, TimeAndFlow, TimeTimeAndFlow};
     let ctx = egui::Context::default();
+    // The opening load outranks the note once it has run a second, so the
+    // clock must not run with how slowly the host draws these frames.
+    pin_frame_clock(&ctx);
     let (mut app, _feed, _commands, _notices) = test_app();
     let sentence = "history reached its end";
     app.active_tab_mut().raise_history_note(sentence);
@@ -71,7 +75,7 @@ fn each_layouts_headers_speak_once_and_the_time_header_recuts_only_its_pane() {
     };
     assert_eq!(
         time_spec(&h),
-        BarSpec::Time(quantick_engine::DEFAULT_TIME_INTERVAL_MS),
+        TIME.of(quantick_engine::DEFAULT_TIME_INTERVAL_MS),
         "the time pane opens on M1, not on the flow selector's interval"
     );
     let (label, expected_ms) = quantick_engine::bar_registry::TIME_PRESETS[2];
@@ -92,7 +96,7 @@ fn each_layouts_headers_speak_once_and_the_time_header_recuts_only_its_pane() {
     h.step();
     assert_eq!(
         time_spec(&h),
-        BarSpec::Time(expected_ms),
+        TIME.of(expected_ms),
         "clicking {label} must re-cut the time pane"
     );
     assert_eq!(

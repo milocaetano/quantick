@@ -1,21 +1,22 @@
 use super::*;
 use crate::drawing_chrome::DrawingChromeAsk;
 
-fn ready() -> State {
-    let mut quick = State::default();
-    let owner = Owner {
-        tab: 0,
-        side: PaneSide::Time(2),
-        pane: 0,
-        revision: 0,
-        layout: None,
-    };
-    update(
-        &mut quick,
+const OWNER: Owner = Owner {
+    tab: 0,
+    side: PaneSide::Time(2),
+    pane: 0,
+    revision: 0,
+    layout: None,
+};
+
+/// A press at `price`, a drag to 100 and the release.
+fn gesture(price: f64) -> [Intent; 3] {
+    let owner = OWNER;
+    [
         Intent::Press {
             owner,
             position: [1.0, 1.0],
-            value: ChartPoint::at_time(0.5, 100.0, Some(1)),
+            value: ChartPoint::at_time(0.5, price, Some(1)),
             eligibility: core::GestureEligibility {
                 pointer_tool: true,
                 unoccluded: true,
@@ -26,9 +27,6 @@ fn ready() -> State {
             },
             band: DrawingBand::Price,
         },
-    );
-    update(
-        &mut quick,
         Intent::Drag {
             owner,
             position: [40.0, 40.0],
@@ -36,9 +34,40 @@ fn ready() -> State {
             threshold_px: 4.0,
             level: false,
         },
-    );
-    update(&mut quick, Intent::Release(owner));
+        Intent::Release(owner),
+    ]
+}
+
+fn ready() -> State {
+    let mut quick = State::default();
+    for intent in gesture(100.0) {
+        update(&mut quick, intent);
+    }
     quick
+}
+
+/// Only a hand's hold ends with the button; a staged one stays for its capture.
+#[test]
+fn a_button_up_ends_a_hold_by_hand_and_never_a_staged_one() {
+    let mut quick = State::default();
+    let request = core::DemoRequest::parse("active");
+    update(&mut quick, Intent::QueueLaunch(request));
+    update(&mut quick, Intent::ApplyLaunch);
+    let tool = drawings::DrawingTool::by_id("measure").unwrap();
+    let staging = Staging::Ready {
+        owner: OWNER,
+        anchors: [0.5, 4.5].map(|bar| ChartPoint::at_time(bar, 100.0, Some(1))),
+        look: NewDrawing::explicit(tool.default_style(), tool.default_payload()),
+    };
+    update(&mut quick, Intent::StageDemo(staging));
+    update(&mut quick, Intent::ButtonUp(OWNER.tab));
+    assert!(quick.held(), "staged");
+    for step in gesture(100.0).into_iter().take(2) {
+        update(&mut quick, step);
+        assert!(quick.held(), "by hand");
+    }
+    update(&mut quick, Intent::ButtonUp(OWNER.tab));
+    assert!(!quick.present(), "by hand, over the staged one");
 }
 
 fn convert(state: &mut State, action: Action) -> Option<Box<PendingRangePlacement>> {
@@ -115,6 +144,20 @@ fn dismiss_before_finishing_cannot_restore_a_range() {
         ConversionReadback::default()
     );
 }
+
+/// The desk grants every call, so a range still ready was never sent as one.
+#[test]
+fn coordinates_that_cannot_be_encoded_keep_the_range_and_raise_no_toast() {
+    let mut desk = crate::testkit::Desk::new(std::time::Instant::now());
+    let steps = gesture(f64::MAX).into_iter();
+    for intent in steps.chain([Intent::Convert(Action::Profile)]) {
+        desk.chrome(crate::drawing_chrome::Intent::QuickRange(intent));
+    }
+    assert!(desk.range().view().is_some_and(|view| view.actionable()));
+    assert!(desk.marks().items().is_empty());
+    assert!(desk.toasts().is_empty());
+}
+
 #[test]
 fn simultaneous_readbacks_merge_independently_and_consumption_preserves_the_other() {
     use crate::drawing_chrome::scenario::Effect;

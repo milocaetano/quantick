@@ -12,16 +12,7 @@ use quantick_ui_model::home::{Effects, Intent, Model, State};
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "home"
-    }
-
-    fn paint(
-        &mut self,
-        _: &State,
-        target: &mut super::ViewContext<'_>,
-        _: Option<&super::SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, _: &State, target: &mut super::ViewContext<'_>) -> Option<Intent> {
         let ui = target.ui.as_deref_mut()?;
         let palette = theme::get(ui.ctx());
         let mut open = false;

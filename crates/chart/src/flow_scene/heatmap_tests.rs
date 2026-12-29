@@ -1,6 +1,7 @@
 //! The depth layers' scenes: which marks a coverage gap draws, where the
 //! book's current row previews, and what each pane's switch lets through.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use quantick_appearance::scene::{ScenePrim, texts};
@@ -213,7 +214,6 @@ fn the_strip_previews_the_last_known_book_through_a_lull() {
         let mut style = OrderflowRenderStyle {
             depth_layer: true,
             lane_depth_layer: true,
-            edge_glow: 0.0,
             ..OrderflowRenderStyle::default()
         };
         style.live_lane.depth_time_averaging = averaging;
@@ -238,7 +238,6 @@ fn a_kept_book_says_how_old_it_is_on_the_strip_and_on_the_tape() {
     let mut style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
-        edge_glow: 0.0,
         ..OrderflowRenderStyle::default()
     };
     style.live_lane.forward_book_preview = true;
@@ -301,7 +300,6 @@ fn a_gliding_strip_rests_on_the_colour_a_plain_strip_paints() {
     let mut style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
-        edge_glow: 0.0,
         ..OrderflowRenderStyle::default()
     };
     style.live_lane.forward_book_preview = true;
@@ -376,7 +374,6 @@ fn a_lane_without_the_forward_preview_keeps_the_strip_empty() {
         let mut style = OrderflowRenderStyle {
             depth_layer: true,
             lane_depth_layer: true,
-            edge_glow: 0.0,
             ..OrderflowRenderStyle::default()
         };
         style.live_lane.depth_time_averaging = averaging;
@@ -429,15 +426,20 @@ fn a_held_book_clamped_to_the_lane_opening_is_drawn_from_the_divider() {
             .filter(|prim| matches!(prim, ScenePrim::Rect(_, _, ink) if *ink == fill.into()))
             .count();
         assert_eq!(
-            fills, 2,
-            "the stretch before capture and the pending one are filled"
+            fills, 1,
+            "only the pending stretch is filled: before the book the canvas shows"
         );
-        // Filled like any gap, so its reason comes out anywhere over it, and
-        // nowhere else.
+        let starts = rest.prims.iter().filter(|prim| {
+            matches!(prim, ScenePrim::Segment([[x0, top], [x1, bottom]], _)
+                if x0 == x1 && (x0 - layout.x(0.95)).abs() < 0.01
+                    && (*top, *bottom) == (chart.top, chart.bottom))
+        });
+        assert_eq!(starts.count(), 1, "one solid line where the book starts");
+        // Its reason comes out anywhere over it, and nowhere else.
         let reasons = (0..=chart.width() as i32)
             .filter(|x| {
                 let scene = draw(layout, Some([*x as f32, 200.0]));
-                texts(&scene.prims).any(|text| text == "L2 unavailable before capture")
+                texts(&scene.prims).any(|text| text == "No book recorded yet")
             })
             .count();
         let stretch = layout.x(0.95) - divider;
@@ -463,6 +465,7 @@ fn event(event_id: u64, x: f64, evidence: LiquidityEvidence) -> LiquidityEventPr
         matched_quantity: Decimal::ZERO,
         matched_fraction: 0.0,
         evidence,
+        on_candles: Some(evidence),
         x,
         y0: 0.4,
         y1: 0.6,
@@ -736,6 +739,30 @@ fn an_aligned_bite_on_the_trail_keeps_its_hole_at_every_zoom() {
     }
 }
 
+/// A bite the closed bars beside the tape do not keep cuts its hole on the
+/// tape alone, wherever the clock slid it.
+#[test]
+fn a_bite_only_the_tape_keeps_cuts_no_hole_on_the_candles() {
+    let style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1_200.0, 400.0), &viewport, 1, 0, 2, 600.0);
+    for (x, holes) in [(0.1, 0), (0.7, 1)] {
+        let mut projection = projection();
+        projection.liquidity_events = vec![LiquidityEventPrimitive {
+            on_candles: None,
+            ..event(1, x, LiquidityEvidence::AggressionAligned)
+        }]
+        .into();
+        let marks = marks_on_a_tape(1, 600.0);
+        let scene = liquidity_events(frame(&projection, layout, &style), &[], marks);
+        assert_eq!(quad_rects(&scene).len(), holes, "at {x}");
+    }
+}
+
 /// On the tape a hole covers at most 1.5 s of the market: whole on a one
 /// minute tape, narrower on a longer one, none where it would be a sliver.
 #[test]
@@ -805,8 +832,8 @@ fn a_walking_price_paints_no_band_of_ground_over_the_tape() {
 }
 
 /// Each row is a historical cell's price span on a 100 px tall chart: a row
-/// of 4 px or more paints 1 px short with no glow, leaving a seam per price
-/// level; a 2 px row keeps its full height and its glow.
+/// of 4 px or more paints 1 px short, leaving a seam per price level; a
+/// 2 px row keeps its full height.
 #[test]
 fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
     let viewport = Viewport::new();
@@ -814,7 +841,6 @@ fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
     let style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
-        edge_glow: 0.5,
         ..OrderflowRenderStyle::default()
     };
     for (name, y1, seamed) in [
@@ -834,21 +860,8 @@ fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
         let scene = heatmap_background(frame(&projection, layout, &style), None)
             .expect("a pane draws a layer");
         let quads = quad_rects(&scene);
-        if seamed {
-            assert_eq!(
-                quads,
-                [[left, top, right, bottom - 1.0]],
-                "{name}: 1 px short, no glow"
-            );
-        } else {
-            assert_eq!(quads.len(), 2, "{name}: the glow, then the fill");
-            assert_eq!(
-                quads[1],
-                [left, top, right, bottom],
-                "{name}: the fill keeps its height"
-            );
-            assert!(quads[0][1] < top, "{name}: the glow spreads past the row");
-        }
+        let painted = if seamed { bottom - 1.0 } else { bottom };
+        assert_eq!(quads, [[left, top, right, painted]], "{name}");
     }
 }
 
@@ -865,6 +878,7 @@ fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
     tiled.tiles = Arc::new(vec![quantick_orderflow::projection::HeatTile {
         slot: (0.25, 0.5),
         stretch: 1.25,
+        summary: false,
         cells: Arc::new(vec![
             cell([0.2, 0.6], [0.2, 0.3], false),
             cell([0.6, 0.9], [0.4, 0.5], false),
@@ -887,6 +901,87 @@ fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
     for (tiled, placed) in tiled.iter().zip(&placed) {
         for (a, b) in tiled.iter().zip(placed) {
             assert!((a - b).abs() < 1e-3, "{tiled:?} != {placed:?}");
+        }
+    }
+}
+
+/// Skipping the bars and rows outside the pane skips nothing it shows:
+/// tiled bands, joined or not, cover each row of the pane as the same bands do
+/// placed on the window, which are never skipped.
+#[test]
+fn skipped_bands_never_show() {
+    const BARS: u32 = 40;
+    const ROWS: u32 = 100;
+    let chart = rect(50.0, 20.0, 350.0, 220.0);
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-37.0, 60);
+    for (name, inverted, axis, least) in [
+        ("at rest", false, (100.0, 200.0), 0.5),
+        ("zoomed in", false, (120.3, 151.7), 0.5),
+        (
+            "rows taller than the pane's half",
+            false,
+            (120.3, 121.9),
+            12.0,
+        ),
+        ("panned, the tallest least row", false, (163.1, 230.0), 12.0),
+        ("inverted", true, (120.3, 151.7), 12.0),
+    ] {
+        let style = OrderflowRenderStyle {
+            depth_layer: true,
+            min_cell_height: least,
+            ..OrderflowRenderStyle::default()
+        };
+        let slot = |bar: u32| {
+            let at = |edge: u32| f64::from(edge) / f64::from(BARS);
+            (at(bar), at(bar + 1))
+        };
+        let row = |x, row: u32| {
+            let y = |edge: u32| f64::from(edge) / f64::from(ROWS);
+            cell(x, [y(row), y(row + 1)], false)
+        };
+        let mut tiled = projection();
+        tiled.price_window = PriceWindow::new(Decimal::from(100), Decimal::from(200));
+        let mut placed = tiled.clone();
+        let bars = |summary| {
+            (0..BARS).map(move |bar| quantick_orderflow::projection::HeatTile {
+                slot: slot(bar),
+                stretch: 1.0,
+                summary,
+                // Up the prices, as a summary lists them.
+                cells: Arc::new((0..ROWS).rev().map(|at| row([0.0, 1.0], at)).collect()),
+            })
+        };
+        tiled.tiles = Arc::new(bars(false).collect());
+        let mut joined = tiled.clone();
+        joined.tiles = Arc::new(bars(true).collect());
+        let bars = (0..BARS).map(slot);
+        let cells = bars.flat_map(|(x0, x1)| (0..ROWS).map(move |at| row([x0, x1], at)));
+        placed.cells = Arc::new(cells.collect());
+        let shown = |projection: &HeatmapProjection| {
+            let layout = ProjectedLayout::new(chart, &viewport, 60, 20, BARS as usize, 0.0)
+                .with_inverted(inverted);
+            let moved = MarketTransform::IDENTITY.onto_axis(projection, axis);
+            let layout = layout.with_transform(moved);
+            let scene = heatmap_background(frame(projection, layout, &style), None);
+            let mut covered = BTreeMap::new();
+            for [left, top, right, bottom] in quad_rects(&scene.expect("a pane draws a layer")) {
+                let width = right.min(chart.right) - left.max(chart.left);
+                if width > 0.0 && top < chart.bottom && bottom > chart.top {
+                    let row = [top, bottom].map(|edge| (edge * 100.0).round() as i32);
+                    *covered.entry(row).or_insert(0.0) += width;
+                }
+            }
+            covered
+        };
+        let placed = shown(&placed);
+        assert!(!placed.is_empty(), "{name}: the bands paint");
+        for (form, tiled) in [("apart", shown(&tiled)), ("joined", shown(&joined))] {
+            assert!(tiled.keys().eq(placed.keys()), "{name}, {form}: the rows");
+            for (row, width) in &tiled {
+                let gap: f32 = width - placed[row];
+                assert!(gap.abs() < 0.05, "{name}, {form}: {gap} px of row {row:?}");
+            }
         }
     }
 }
@@ -971,4 +1066,130 @@ fn a_frame_paints_in_the_colours_it_was_ranked_for() {
     assert_ne!(before, paint(&drawn, HeatColours::Classic));
     drawn.heat_profile = Some(HeatColours::Bluish.profile());
     assert_eq!(before, paint(&drawn, HeatColours::Classic));
+}
+
+/// Rehearsal 2026-12-25: a venue that sends its book as whole images opened
+/// a generation with each, 16,600 gaps in 33 minutes; a trail on one-minute
+/// bars drew 4.6 million primitives a frame and fell to one frame a second.
+#[test]
+fn gaps_too_narrow_to_read_cost_the_pane_its_width_not_their_count() {
+    let chart = rect(0.0, 0.0, 1300.0, 1250.0);
+    let style = OrderflowRenderStyle::default();
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 0, 5, 300.0);
+    let fill = super::heatmap::palette_of(&style).gap_fill;
+    let count = 16_600;
+    let step = 0.75 / f64::from(count);
+    // Every stretch a gap, then every other one.
+    for (covered, name) in [(0.0, "end to end"), (0.5, "apart")] {
+        let mut projection = projection();
+        projection.gaps = Arc::new(
+            (0..count)
+                .map(|at| f64::from(at) * step)
+                .map(|x0| gap(x0, x0 + step * (1.0 - covered), "snapshot_replaced"))
+                .collect(),
+        );
+        let scene = heatmap_background(frame(&projection, layout, &style), None).expect("a layer");
+        let fills: Vec<[f32; 4]> = (scene.prims.iter())
+            .filter_map(|prim| match prim {
+                ScenePrim::Rect(corners, _, ink) if *ink == fill.into() => Some(*corners),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            scene.prims.len() as f32 <= 2.0 * chart.width(),
+            "{name}: {} primitives",
+            scene.prims.len()
+        );
+        let (first, last) = (
+            fills.first().expect("a fill"),
+            fills.last().expect("a fill"),
+        );
+        let end = layout.x(0.75 - step * covered);
+        assert!(
+            (first[0] - layout.x(0.0)).abs() < 0.01 && (last[2] - end).abs() < 0.01,
+            "{name}: the fills run from the first gap to the last: {first:?} {last:?}"
+        );
+    }
+}
+
+/// A gap wide enough to read keeps a dashed boundary each side, also beside
+/// narrow ones.
+#[test]
+fn a_gap_wide_enough_to_read_keeps_its_boundaries_beside_narrow_ones() {
+    let chart = rect(0.0, 0.0, 1300.0, 1250.0);
+    let style = OrderflowRenderStyle::default();
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 0, 5, 300.0);
+    let segments = |gaps: Vec<GapPrimitive>| {
+        let mut projection = projection();
+        projection.gaps = Arc::new(gaps);
+        let scene = heatmap_background(frame(&projection, layout, &style), None).expect("a layer");
+        (scene.prims.iter())
+            .filter(|prim| matches!(prim, ScenePrim::Segment(..)))
+            .count()
+    };
+    let wide = || gap(0.25, 0.55, "sequence_gap");
+    let narrow = || {
+        (0..40)
+            .map(|at| 0.05 + f64::from(at) * 0.0002)
+            .map(|x0| gap(x0, x0 + 0.0001, "snapshot_replaced"))
+    };
+    assert!(
+        layout.x(0.55) - layout.x(0.25) >= 3.0,
+        "the wide gap is wide"
+    );
+    assert!(
+        layout.x(0.0501) - layout.x(0.05) < 3.0,
+        "the narrow gaps are narrow"
+    );
+    let alone = segments(vec![wide()]);
+    assert!(alone > 200, "two dashed boundaries down the pane: {alone}");
+    assert_eq!(segments(narrow().chain([wide()]).collect()), 2 * alone);
+    assert_eq!(segments(narrow().collect()), alone, "one boundary each end");
+    let lone = vec![gap(0.05, 0.0501, "snapshot_replaced")];
+    assert_eq!(segments(lone), alone, "a narrow gap alone keeps both");
+}
+
+/// Each gap keeps its own fill: one a point away is not joined over covered
+/// book, and one given after a gap to its right is not swallowed by it.
+#[test]
+fn a_narrow_gap_keeps_its_fill_apart_from_or_left_of_another() {
+    let chart = rect(0.0, 0.0, 1300.0, 1250.0);
+    let style = OrderflowRenderStyle::default();
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 0, 5, 300.0);
+    let fill = super::heatmap::palette_of(&style).gap_fill;
+    let marks = |gaps: Vec<GapPrimitive>| {
+        let mut projection = projection();
+        projection.gaps = Arc::new(gaps);
+        let scene = heatmap_background(frame(&projection, layout, &style), None).expect("a layer");
+        let count =
+            |wanted: fn(&ScenePrim) -> bool| scene.prims.iter().filter(|prim| wanted(prim)).count();
+        let fills: Vec<[f32; 4]> = (scene.prims.iter())
+            .filter_map(|prim| match prim {
+                ScenePrim::Rect(corners, _, ink) if *ink == fill.into() => Some(*corners),
+                _ => None,
+            })
+            .collect();
+        (fills, count(|prim| matches!(prim, ScenePrim::Segment(..))))
+    };
+    let (left, right) = (
+        gap(0.0500, 0.0501, "snapshot_replaced"),
+        gap(0.0876, 0.0877, "snapshot_replaced"),
+    );
+    let apart = layout.x(0.0876) - layout.x(0.0501);
+    assert!(
+        (0.5..3.0).contains(&apart),
+        "a cluster, not one fill: {apart}"
+    );
+    let (alone, boundaries) = marks(vec![left.clone()]);
+    let (ordered, shared) = marks(vec![left.clone(), right.clone()]);
+    assert_eq!(ordered.len(), 2, "covered book between them stays unfilled");
+    assert_eq!(ordered[0], alone[0]);
+    assert_eq!(shared, boundaries, "one boundary each end of the cluster");
+    let (reversed, own) = marks(vec![right, left]);
+    assert_eq!(reversed.len(), 2, "the gap on the left keeps its fill");
+    assert_eq!(reversed[1], alone[0]);
+    assert_eq!(own, 2 * boundaries, "and its boundaries");
 }

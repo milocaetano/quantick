@@ -20,6 +20,7 @@ use quantick_sources::history_reach::{
     Campaign, CampaignEnd, CampaignStart, CampaignStep, HistoryReach, ReachBounds, TapeFacts,
 };
 use quantick_sources::reconnect::Backoff;
+use quantick_sources::seams::ResumeSeam;
 use quantick_sources::trade_admission::RECONNECT_ID_WINDOW;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -52,9 +53,16 @@ fn response(status: &str, body: &str) -> String {
 
 /// The newest page: aggregate ids 1000..2000, one print each.
 fn opening_page() -> String {
-    let rows: Vec<_> = (1000..2000)
+    page_of(1_000..2_000)
+}
+
+fn page_of(ids: std::ops::Range<u64>) -> String {
+    let rows: Vec<_> = ids
         .map(|id| {
-            format!(r#"{{"a":{id},"p":"81200.10","q":"0.001","f":1,"l":1,"T":{id}000,"m":false}}"#)
+            format!(
+                r#"{{"a":{id},"p":"81200.10","q":"0.001","f":1,"l":1,"T":{},"m":false}}"#,
+                id * 1_000
+            )
         })
         .collect();
     response("200 OK", &format!("[{}]", rows.join(",")))
@@ -73,23 +81,37 @@ async fn read_request(socket: &mut TcpStream) -> String {
     String::from_utf8_lossy(&request).into_owned()
 }
 
-/// A REST venue answering every aggTrades request by whether it pages back:
-/// the opening page without a `fromId`, `older` with one.
-async fn rest_venue(older: String) -> (String, JoinHandle<()>) {
+/// A REST venue answering each aggTrades request from its `fromId`.
+async fn venue(serve: impl Fn(Option<u64>) -> String + Send + 'static) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
             let request = read_request(&mut socket).await;
-            let answer = if request.contains("fromId=") {
-                older.clone()
-            } else {
-                opening_page()
-            };
-            let _ = socket.write_all(answer.as_bytes()).await;
+            let from = request.split("fromId=").nth(1).map(|rest| {
+                let digits = rest.split(|c: char| !c.is_ascii_digit()).next();
+                digits.unwrap().parse().unwrap()
+            });
+            let _ = socket.write_all(serve(from).as_bytes()).await;
         }
     });
     (url, server)
+}
+
+/// The opening page without a `fromId`, `older` with one.
+async fn rest_venue(older: String) -> (String, JoinHandle<()>) {
+    venue(move |from| from.map_or_else(opening_page, |_| older.clone())).await
+}
+
+/// A venue holding ids up to `last`, whose newest page ends at 1999: what
+/// traded after it is served by id only. `None` refuses every page by id.
+async fn paged_venue(last: Option<u64>) -> (String, JoinHandle<()>) {
+    venue(move |from| match (from, last) {
+        (None, _) => opening_page(),
+        (Some(from), Some(last)) => page_of(from..(from + 1_000).min(last + 1)),
+        (Some(_), None) => response("500 Internal Server Error", ""),
+    })
+    .await
 }
 
 /// A trade socket that never prints: its first connection closes when
@@ -135,6 +157,10 @@ async fn printing_socket(go: oneshot::Receiver<()>, ids: Vec<u64>) -> (String, J
         std::future::pending::<()>().await;
     });
     (url, server)
+}
+
+fn ids(trades: &[Trade]) -> Vec<u64> {
+    trades.iter().map(|trade| trade.agg_id).collect()
 }
 
 /// The production host, its channels as the tab holds them.
@@ -221,20 +247,29 @@ impl Host {
                     return page;
                 }
                 Some(FeedEvent::Continuity(_)) => {}
+                // The venue's own reads land whenever they answer.
+                Some(FeedEvent::PriceDecimals(_) | FeedEvent::DayReference(_)) => {}
                 _ => panic!("a load older is answered by a page"),
             }
         }
     }
 
-    /// Read the live tape until print `last` lands: the ids put on it, in
-    /// order, and the anomalies reported beside them.
-    async fn live_until(&mut self, last: u64) -> (Vec<u64>, FeedIntegrity) {
-        let mut tape = Vec::new();
+    /// Read the live tape until print `last` lands: the ids recovered as
+    /// history before it, the ids put on it, in order, and the anomalies
+    /// reported beside them.
+    async fn live_until(&mut self, last: u64) -> (Vec<u64>, Vec<u64>, FeedIntegrity) {
+        let (mut history, mut tape) = (Vec::new(), Vec::new());
         let mut integrity = FeedIntegrity::default();
         while tape.last() != Some(&last) {
             match timeout(WAIT, self.events.recv()).await.unwrap() {
+                Some(FeedEvent::Refilled(trades)) => {
+                    assert!(tape.is_empty(), "history comes before the live tape");
+                    history.extend(ids(&trades));
+                }
                 Some(FeedEvent::Live(trade)) => tape.push(trade.agg_id),
                 Some(FeedEvent::Continuity(event)) => integrity.observe(event),
+                // The venue's own reads land whenever they answer.
+                Some(FeedEvent::PriceDecimals(_) | FeedEvent::DayReference(_)) => {}
                 _ => panic!("the live tape carries prints and their anomalies"),
             }
         }
@@ -243,7 +278,7 @@ impl Host {
         while let Ok(notice) = self.notices.try_recv() {
             self.heard.push(notice);
         }
-        (tape, integrity)
+        (history, tape, integrity)
     }
 
     fn can_page(&self) -> bool {
@@ -303,7 +338,13 @@ fn history_run(held: &[Trade]) -> Campaign {
 
 #[tokio::test]
 async fn the_retention_boundary_withdraws_paging_and_ends_history_exhausted() {
-    let (rest_url, rest) = rest_venue(response("400 Bad Request", HISTORY_EXPIRED)).await;
+    // The opening's nine pages reach 12000; nothing older is retained.
+    let (rest_url, rest) = venue(|from| match from {
+        None => page_of(20_000..21_000),
+        Some(from) if from >= 12_000 => page_of(from..from + 1_000),
+        Some(_) => response("400 Bad Request", HISTORY_EXPIRED),
+    })
+    .await;
     let (drop_first, first_dropped) = oneshot::channel();
     let (url, socket) = quiet_socket(first_dropped).await;
     let mut host = Host::start(BinanceMarket::UsdM, rest_url, url);
@@ -408,7 +449,36 @@ async fn a_failed_history_fetch_is_logged_and_answered_with_an_empty_page() {
         log.contains("load older failed"),
         "the failure is logged: {log}"
     );
-    assert!(log.contains("429"), "with the venue's status: {log}");
+    assert!(
+        log.contains("rate limited"),
+        "with the venue's answer: {log}"
+    );
+    host.stop().await;
+    socket.abort();
+    rest.abort();
+}
+
+/// A short silence the venue asks for delays the older page and does not empty
+/// it: a history run gives up after a few empty ones.
+#[tokio::test]
+async fn load_older_waits_out_a_short_silence() {
+    // The opening's own older page is refused, which starts the silence.
+    let refusals = std::sync::atomic::AtomicU32::new(1);
+    let (rest_url, rest) = venue(move |from| match from {
+        None => opening_page(),
+        Some(_) if refusals.swap(0, std::sync::atomic::Ordering::Relaxed) == 1 => {
+            response("429 Too Many Requests", RATE_LIMITED)
+        }
+        Some(from) => page_of(from..from + 1_000),
+    })
+    .await;
+    let (_drop_first, first_dropped) = oneshot::channel();
+    let (url, socket) = quiet_socket(first_dropped).await;
+    let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
+    assert_eq!(host.backfill().await.len(), 1_000);
+
+    let page = host.load_older().await;
+    assert_eq!(ids(&page), (0..1_000).collect::<Vec<_>>());
     host.stop().await;
     socket.abort();
     rest.abort();
@@ -432,7 +502,7 @@ async fn a_too_old_execution_is_logged_and_left_off_the_tape_without_an_offline_
     host.connected(1).await;
 
     go.send(()).unwrap();
-    let (tape, integrity) = host.live_until(newest + 1).await;
+    let (_, tape, integrity) = host.live_until(newest + 1).await;
     assert_eq!(
         tape,
         [newest, newest + 1],
@@ -456,4 +526,115 @@ async fn a_too_old_execution_is_logged_and_left_off_the_tape_without_an_offline_
     host.stop().await;
     socket.abort();
     rest.abort();
+}
+
+/// What traded between the opening page and the first live print is read by id
+/// and handed over as history, so the chart opens with no gap. A venue that
+/// does not return it leaves the gap marked, never silent. A print the socket
+/// heard from before the page's end stays off the tape, held or not: *load
+/// older* reads it in its place.
+#[tokio::test]
+async fn the_hole_before_the_first_live_print_is_filled_or_marked() {
+    for (case, last, opening, filled, missing) in [
+        ("recovered", Some(2_006), 0..2_000, 2_000..2_005, 0),
+        ("part recovered", Some(2_002), 0..2_000, 2_000..2_003, 2),
+        ("refused", None, 1_000..2_000, 0..0, 5),
+    ] {
+        let (rest_url, rest) = paged_venue(last).await;
+        let (go, gone) = oneshot::channel();
+        let (url, socket) = printing_socket(gone, vec![998, 1_999, 2_005, 2_006]).await;
+        let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
+        let held = host.backfill().await;
+        assert_eq!(ids(&held), opening.collect::<Vec<_>>(), "{case}");
+        go.send(()).unwrap();
+        let (history, tape, integrity) = host.live_until(2_006).await;
+        assert_eq!(history, filled.collect::<Vec<_>>(), "{case}");
+        assert_eq!(tape, [2_005, 2_006], "{case}");
+        assert_eq!(integrity.missing_messages, missing, "{case}");
+        assert_eq!(integrity.non_monotonic, 0, "{case}: 998 is no anomaly");
+        host.stop().await;
+        socket.abort();
+        rest.abort();
+    }
+}
+
+/// A chart kept across a reconnect whose opening is refused goes on from its
+/// own newest print: what traded meanwhile is read by id or marked as a gap,
+/// and a market that did not trade shows none.
+#[tokio::test]
+async fn a_kept_chart_without_an_opening_fills_or_marks_what_it_missed() {
+    for (case, serves_ids, prints, filled, live, missing) in [
+        ("recovered", true, [1_999, 2_005], 2_000..2_005, 2_005, 0),
+        ("refused", false, [1_999, 2_005], 0..0, 2_005, 5),
+        ("nothing traded", false, [1_999, 2_000], 0..0, 2_000, 0),
+    ] {
+        let (rest_url, rest) = venue(move |from| match from {
+            Some(from) if serves_ids => page_of(from..from + 1_000),
+            _ => response("500 Internal Server Error", ""),
+        })
+        .await;
+        let (go, gone) = oneshot::channel();
+        let (url, socket) = printing_socket(gone, prints.to_vec()).await;
+        let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
+        let seam = kept_chart(1_000, 1_999);
+        host.commands
+            .send(FeedCommand::ResumeAfter(seam))
+            .await
+            .unwrap();
+        assert!(host.backfill().await.is_empty(), "{case}");
+        go.send(()).unwrap();
+        let (history, tape, integrity) = host.live_until(live).await;
+        assert_eq!(history, filled.collect::<Vec<_>>(), "{case}");
+        assert_eq!(tape, [live], "{case}: 1999 is on the chart already");
+        assert_eq!(integrity.missing_messages, missing, "{case}");
+        host.stop().await;
+        socket.abort();
+        rest.abort();
+    }
+}
+
+/// The seam of a chart holding ids `oldest` to `newest`.
+fn kept_chart(oldest: u64, newest: u64) -> ResumeSeam {
+    ResumeSeam {
+        last_ms: newest as i64 * 1_000,
+        held_at_last: 1,
+        last_id: Some(newest),
+        oldest_ms: oldest as i64 * 1_000,
+        oldest_id: Some(oldest),
+    }
+}
+
+/// A reconnect reads an opening that reaches further back than the chart it
+/// serves, and the chart drops that part. The next page ends where the chart
+/// starts, not where the opening did, even when the opening met the retention
+/// boundary: starting below the chart would skip trades with no mark.
+#[tokio::test]
+async fn a_kept_chart_pages_older_from_its_own_oldest_print() {
+    for (case, retained_from) in [("all retained", 0), ("boundary in the opening", 15_000)] {
+        let (rest_url, rest) = venue(move |from| match from {
+            None => page_of(20_000..21_000),
+            Some(from) if from >= retained_from => page_of(from..from + 1_000),
+            Some(_) => response("400 Bad Request", HISTORY_EXPIRED),
+        })
+        .await;
+        let (_drop_first, first_dropped) = oneshot::channel();
+        let (url, socket) = quiet_socket(first_dropped).await;
+        let mut host = Host::start(BinanceMarket::UsdM, rest_url, url);
+        let opening = host.backfill().await;
+        let chart_starts: u64 = 20_000;
+        assert!(opening[0].agg_id < chart_starts, "{case}");
+        let seam = kept_chart(chart_starts, 20_500);
+        host.commands
+            .send(FeedCommand::ResumeAfter(seam))
+            .await
+            .unwrap();
+
+        let page = host.load_older().await;
+        assert_eq!(page.first().map(|t| t.agg_id), Some(19_000), "{case}");
+        assert_eq!(page.last().map(|t| t.agg_id), Some(19_999), "{case}");
+        assert!(host.can_page(), "{case}: older trades are retained");
+        host.stop().await;
+        socket.abort();
+        rest.abort();
+    }
 }

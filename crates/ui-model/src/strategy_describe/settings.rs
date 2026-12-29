@@ -60,6 +60,11 @@ pub fn plan(
     if !endpoint_is_plain_http(&endpoint) {
         return Err("Use an HTTP(S) endpoint without embedded credentials or a fragment");
     }
+    if is_plain_http_off_this_computer(&endpoint) {
+        return Err(
+            "Use HTTPS for the strategy_describe endpoint; plain HTTP is only for localhost, 127.0.0.1 or [::1]",
+        );
+    }
     let credential = Arc::new(Credential::new(key.trim()));
     credential.validate(&settings.model)?;
     Ok(Some(ProviderPlan {
@@ -82,6 +87,26 @@ fn endpoint_is_plain_http(endpoint: &str) -> bool {
     (has_prefix("http://") || has_prefix("https://"))
         && !endpoint.contains('#')
         && !before_query.contains('@')
+}
+
+/// Plain HTTP sends the key unencrypted, so it may only stay on this computer.
+/// The host is compared as written: a spelling a URL parser would normalise
+/// matches no loopback name and is refused.
+fn is_plain_http_off_this_computer(endpoint: &str) -> bool {
+    let Some((scheme, rest)) = endpoint.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") {
+        return false;
+    }
+    let authority = rest.split(['/', '\\', '?']).next().unwrap_or_default();
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
+        _ => authority,
+    };
+    !["localhost", "127.0.0.1", "[::1]"]
+        .iter()
+        .any(|loopback| host.eq_ignore_ascii_case(loopback))
 }
 
 #[cfg(test)]

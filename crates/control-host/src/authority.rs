@@ -95,6 +95,9 @@ pub const COCKPIT_JOURNAL_DELETE_PERMISSION_ID: &str = "cockpit.journal.delete";
 /// `cockpit.layout` and sensitive: rearranging charts on screen must not silently
 /// also let a connection overwrite what the trader comes back to.
 pub const COCKPIT_DESK_PERMISSION_ID: &str = "cockpit.desk";
+/// Permission for the calls that write, change or delete the words the trader
+/// keeps through a built-in plugin: neither `cockpit` nor `cockpit.desk` says so.
+pub const COCKPIT_PLUGIN_TEXTS_PERMISSION_ID: &str = "cockpit.plugin_texts";
 /// The effect for deleting a journal session.
 pub const JOURNAL_DELETE_EFFECT_ID: &str = "cockpit.journal.delete";
 /// What a capability under [`JOURNAL_DELETE_EFFECT_ID`] declares it may
@@ -198,6 +201,8 @@ pub const TAB_MODULE_ID: &str = "tab";
 pub const MARKET_MODULE_ID: &str = "market";
 /// The venues' lists of markets.
 pub const CATALOG_MODULE_ID: &str = "catalog";
+/// The built-in plugins, and what a lock says and asks on a chart.
+pub const PLUGIN_MODULE_ID: &str = "plugin";
 /// The widget panes' floating windows: Depth, Big Trades and the rest.
 pub const WIDGET_MODULE_ID: &str = "widget";
 
@@ -492,6 +497,14 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
             profile_ceilings: BTreeSet::from([cockpit.clone()]),
         },
         PermissionDescriptor {
+            id: permission(COCKPIT_PLUGIN_TEXTS_PERMISSION_ID),
+            label: "Change a plugin's texts".to_owned(),
+            description: "Write, change or delete the texts a built-in plugin keeps for you. A text changed or deleted is only in the answer of the call that did it.".to_owned(),
+            sensitive: true,
+            default_grant: DefaultGrant::Prompt,
+            profile_ceilings: BTreeSet::from([cockpit.clone()]),
+        },
+        PermissionDescriptor {
             id: permission(ANNOTATE_ATTENTION_PERMISSION_ID),
             label: "Create marks".to_owned(),
             description: "Append marks carrying the resolved cursor target to the event journal.".to_owned(),
@@ -536,7 +549,7 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         PermissionDescriptor {
             id: permission(SCRIPT_PERMISSION_ID),
             label: "Attach an indicator script".to_owned(),
-            description: "Load a JavaScript indicator and attach it to a pane, with a detach that restores the pane exactly.".to_owned(),
+            description: "Load a JavaScript indicator and attach it to a pane, with a detach that restores the pane exactly. A lock script it has count holds back orders on the simulator, never on a broker account.".to_owned(),
             sensitive: true,
             default_grant: DefaultGrant::Prompt,
             profile_ceilings: BTreeSet::from([annotator.clone()]),
@@ -707,6 +720,13 @@ pub fn modules() -> Vec<ModuleDescriptor> {
             id: module(CANVAS_MODULE_ID),
             title: "Canvas".to_owned(),
             description: "The workspace canvas: layouts, minimized, maximized, floating and popped-out charts."
+                .to_owned(),
+        },
+        ModuleDescriptor {
+            id: module(PLUGIN_MODULE_ID),
+            title: "Plugin".to_owned(),
+            description: "The plugins built into this build, and what a lock script says and \
+                          asks on the strip at the top of a chart."
                 .to_owned(),
         },
         ModuleDescriptor {

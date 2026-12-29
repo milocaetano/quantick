@@ -1,42 +1,34 @@
-//! Stringly errors and inline test modules in production code, banned, in
-//! one lexical pass.
+//! Stringly errors and inline test modules in production code, banned, in one lexical pass.
 //!
-//! A `Result<_, String>` hands its caller prose to branch on; the target shape
-//! is a typed error the caller can match. Clippy has no lint for it, so this
-//! guard refuses every one; the files drained to zero, so no exception list
-//! remains. Panics are no
-//! longer counted here: `unwrap_used`, `expect_used`, `panic` and `unreachable`
-//! deny in `[workspace.lints.clippy]`, with `clippy.toml` letting tests use
-//! them. A true invariant keeps one under `#[expect(.., reason = "..")]`.
+//! A `Result<_, String>` hands its caller prose to branch on; the target shape is a typed error the
+//! caller can match. Clippy has no lint for it, so this guard refuses every one, with no exception
+//! list. Panics are clippy's: `unwrap_used`, `expect_used`, `panic` and `unreachable` deny in
+//! `[workspace.lints.clippy]`, with `clippy.toml` letting tests use them. A true invariant keeps
+//! one under `#[expect(.., reason = "..")]`.
 //!
-//! In every `crates/<crate>/src` production file, except the dev-only
-//! [`EXEMPT_CRATES`] and a `test_support` module its parent gates behind
-//! [`DEV_ONLY_GATE`] (see [`dev_only`]), it counts one unit for each
-//! `Result<T, String>`: a `Result` whose second type argument is `String`.
+//! In every `crates/<crate>/src` production file, except the dev-only [`EXEMPT_CRATES`] and a
+//! `test_support` module its parent gates behind [`DEV_ONLY_GATE`] (see `dev_only`), it counts one
+//! unit for each `Result<T, String>`: a `Result` whose second type argument is `String`.
 //!
-//! Production code is [`lex::production`]: comments and literal
-//! contents blanked, test files skipped, items under a bare `#[cfg(test)]`
-//! blanked. The scan is lexical, so the count is a floor: an alias
-//! (`type Fallible<T> = Result<T, String>`) counts once where it is written,
-//! not where it is used.
+//! Production code is `lex::production`: comments and literal contents blanked, test files skipped,
+//! items under a bare `#[cfg(test)]` blanked. The scan is lexical, so the count is a floor: an
+//! alias (`type Fallible<T> = Result<T, String>`) counts once where it is written, not where it is
+//! used.
 //!
-//! The same pass bans inline test modules in every `crates/<crate>/src` file
-//! that is not a test file, the exempt crates and dev-only modules included.
-//! Tests live in a sibling `<module>_tests.rs` declared `#[cfg(test)] mod
-//! <module>_tests;`, so the production file stays the size of its behaviour
-//! and a test edit never touches it. A `#[cfg(test)] mod x { .. }` body is the
-//! nearest precedent an agent copies; none is left, so none may come back.
-//! `mod x;` and `#[cfg(test)]` on a function, `use` or `impl` do not count; a
-//! file with two bodies counts one. That scan is over [`lex::mask`], since
-//! [`lex::production`] blanks the very modules it looks for.
+//! The same pass bans inline test modules in every `crates/<crate>/src` file that is not a test
+//! file, the exempt crates and dev-only modules included. Tests live in a sibling
+//! `<module>_tests.rs` declared `#[cfg(test)] mod <module>_tests;`, so the production file stays
+//! the size of its behaviour and a test edit never touches it. `mod x;` and `#[cfg(test)]` on a
+//! function, `use` or `impl` do not count; a file with two bodies counts one. That scan is over
+//! `lex::mask`, since `lex::production` blanks the very modules it looks for.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::Unmeasured;
 use crate::lex;
 use crate::lex::{closing_bracket, is_ident, skip_space, words};
-use crate::ratchet::Unmeasured;
 use crate::size;
 use crate::walk::{self, Links, Missed};
 
@@ -49,7 +41,7 @@ pub const EXEMPT_CRATES: [&str; 1] = ["test-support"];
 /// The module that holds a crate's test helpers for other crates' tests.
 const DEV_ONLY_MODULE: &str = "test_support";
 
-/// The gate, whitespace removed, that keeps a [`DEV_ONLY_MODULE`] out of every
+/// The gate, whitespace removed, that keeps a `test_support` module out of every
 /// production build: the crate's own tests and the `test-support` feature that
 /// only `[dev-dependencies]` turn on. A panic there fails a test, like `assert!`.
 pub const DEV_ONLY_GATE: &str = "#[cfg(any(test,feature=\"test-support\"))]";
@@ -71,7 +63,7 @@ pub const UNMEASURED_REMEDY: &str = "String errors and inline test modules could
     a path under crates/ could not be listed, read or decoded. Fix the path the finding names. \
     Until then the guard is not reporting a clean tree; it is reporting that it could not look.";
 
-/// Both verdicts on one file, shared by the scan and the edit-time hook.
+/// Both verdicts on one file.
 fn findings_of(root: &Path, path: &str, source: &str) -> Vec<Finding> {
     let errors = if counted(root, path) {
         sites_of(source)
@@ -273,22 +265,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
     } else {
         let unmeasured = Unmeasured { missed };
         vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)]
-    }
-}
-
-/// The edit-time question: one scanned file against both bans.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !scanned(relative) {
-        return Vec::new();
-    }
-    match fs::read(root.join(relative)).map(String::from_utf8) {
-        Ok(Ok(source)) => findings_of(root, relative, &source),
-        // A deleted file holds nothing.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        _ => vec![Finding::new(
-            format!("  {relative}: could not be read as UTF-8"),
-            UNMEASURED_REMEDY,
-        )],
     }
 }
 

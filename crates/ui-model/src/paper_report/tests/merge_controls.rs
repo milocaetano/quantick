@@ -189,3 +189,30 @@ fn a_currency_pick_is_persisted_and_the_one_assets_own_reads_per_asset() {
     assert_eq!(back.pnl_pick, Some(PnlPick::MergeCurrency(code("BRL"))));
     assert_eq!(one.report_merge(), None, "its own currency is per asset");
 }
+
+#[test]
+fn a_scoped_report_merges_with_the_rates_beside_its_journal() {
+    let scratch = crate::scratch::ScratchDir::new("report-scoped-rates");
+    let tz = TzOffset::new(0);
+    let day = CivilDate::from_ymd(2026, 11, 20);
+    let journal = history::write_header("BTCUSDT", history::SessionSource::Live)
+        + &history::write_trade(&trade_at(day.start_ms(tz) + 2_000, 10));
+    scratch.write("paper/BTCUSDT/a.csv", &journal);
+    scratch.write("rates.csv", "2026-11-20,USDT,BRL,5.5\n");
+    let world = World::new(None);
+    let mut state = report(&world, &["WINZ26", "BTCUSDT"]);
+    Model::update(&mut state, Intent::Merge(Some(code("BRL"))));
+    let request = ReportRequest::Session {
+        session: SessionKey::parse("BTCUSDT/a.csv").unwrap(),
+        day: None,
+    };
+    let dir = scratch.path().join("paper");
+    let prepared = quantick_paper::report::scope::prepare(&dir, request, tz)
+        .unwrap_or_else(|error| panic!("{error}"));
+    Model::update(&mut state, Intent::Scoped(Box::new(prepared)));
+    state.ensure_report_view(tz, world.pnl());
+    let view = state.report_view().as_ref().expect("cut");
+    let readout = view.merge.readout.as_ref().expect("merged");
+    assert!(readout.unconverted.is_empty(), "no reload needed");
+    assert_eq!(readout.net, Decimal::from(55));
+}

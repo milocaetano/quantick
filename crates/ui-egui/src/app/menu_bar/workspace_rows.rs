@@ -120,7 +120,8 @@ pub(super) fn chip_menu(
 }
 
 /// The filter field over the menu laid at `shown`, above its marks: typed
-/// into before the menu's keys and size are read.
+/// into before the menu's keys and size are read. It leaves the keyboard to
+/// the palette's Custom field while that one is typed in.
 fn filter(ctx: &egui::Context, id: egui::Id, shown: Rect, menu: &mut WorkspaceMenuState) {
     let border = model::CHIP_MENU_BORDER_PT;
     let words = marks::filter_text(shown.width() - 2.0 * border);
@@ -132,7 +133,9 @@ fn filter(ctx: &egui::Context, id: egui::Id, shown: Rect, menu: &mut WorkspaceMe
     let area = egui::Area::new(id.with("filter")).order(egui::Order::Tooltip);
     let area = area.fixed_pos(place(at, words).min);
     let edit = area.show(ctx, |ui| ui.add(edit)).inner;
-    edit.request_focus();
+    if !menu.colour.as_ref().is_some_and(ColourPopover::typing) {
+        edit.request_focus();
+    }
     if edit.changed() {
         menu.filter_changed();
     }

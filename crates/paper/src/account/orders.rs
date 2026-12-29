@@ -10,9 +10,10 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
+use super::unclear_close::asks_again;
 use super::{AccountEnv, Leg, PaperAccount};
 use crate::order_strategies::OrderStrategy;
-use crate::trading_lock::LockRefusal;
+use crate::trading_lock::Reason;
 
 impl PaperAccount {
     /// Rest an entry at `price`, protected by `ticket`; answers whether anything rests.
@@ -29,7 +30,7 @@ impl PaperAccount {
         let Some((quantity, bracket)) = self.entry_size(side, price, ticket, env) else {
             return false;
         };
-        let admit = match self.lock_entry(side, quantity, price, &bracket) {
+        let admit = match self.lock_entry(side, quantity, price, &bracket, false) {
             Ok(admit) => admit,
             Err(refusal) => {
                 self.say_lock_refusal(&refusal);
@@ -40,7 +41,7 @@ impl PaperAccount {
             self.handle_events(vec![VenueEvent::Rejected(reason)]);
             return false;
         }
-        let quantity = admit.quantity;
+        let (quantity, bracket) = (admit.quantity, admit.protection(side, &bracket));
         let command = match kind {
             EntryKind::Limit => Command::PlaceLimit {
                 side,
@@ -63,8 +64,8 @@ impl PaperAccount {
         let placed = events
             .iter()
             .any(|event| matches!(event, VenueEvent::Placed(_)));
-        self.handle_events(events);
-        self.say_lock_note(&admit);
+        self.handle_events(events.clone());
+        self.say_lock_note(&admit, &events);
         placed
     }
 
@@ -84,8 +85,7 @@ impl PaperAccount {
     /// open is the close it still is.
     pub fn reverse_position(&mut self, bracket: Bracket) {
         if let Err(refusal) = self.try_reverse_position(bracket) {
-            let word = self.route_kind().word();
-            self.set_toast(format!("{word}: {}", refusal.sentence()));
+            self.toast_refusal(&refusal);
         }
     }
 
@@ -97,6 +97,14 @@ impl PaperAccount {
         &mut self,
         bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
+        let answer = self.send_reversal(bracket);
+        if answer.is_err() {
+            self.asked.forget_reverse();
+        }
+        answer
+    }
+
+    fn send_reversal(&mut self, bracket: Bracket) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
         if let Some(refused) = self.nothing_goes_out() {
             return Ok(refused);
         }
@@ -105,27 +113,32 @@ impl PaperAccount {
         else {
             return Ok(Vec::new());
         };
-        if self.venue.in_flight() > 0 {
+        if self.reverse_waits() {
             return Err(super::EntryRefusal::ReverseWaits);
         }
         let whole = position.quantity.saturating_add(position.quantity);
         let mark = self.venue.mark_price().unwrap_or_default();
-        let admit =
-            (self.lock_entry(side, whole, mark, &bracket)).map_err(super::EntryRefusal::Lock)?;
+        let admit = (self.lock_entry(side, whole, mark, &bracket, false))
+            .inspect_err(|refusal| self.strip_refusal(refusal))
+            .map_err(super::EntryRefusal::Lock)?;
         let opens = admit.quantity - position.quantity;
         if opens <= Decimal::ZERO {
-            let events = self.close_position();
-            self.say_lock_note(&admit);
+            let events = self.close_reversing();
+            if asks_again(&events).is_none() {
+                self.say_lock_note(&admit.without_question(), &events);
+            }
             return Ok(events);
         }
+        let bracket = admit.protection(side, &bracket);
         let opening = OrderIntent::market(side, opens).with_bracket(bracket);
         if let Some(refusal) = self.risk_refusal(&opening) {
             return Err(super::EntryRefusal::Risk(refusal));
         }
         let events =
-            (self.venue).submit(OrderIntent::market(side, admit.quantity).with_bracket(bracket));
-        self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+            self.send_reverse(OrderIntent::market(side, admit.quantity).with_bracket(bracket));
+        if asks_again(&events).is_none() {
+            self.say_lock_note(&admit, &events);
+        }
         Ok(events)
     }
 
@@ -137,8 +150,7 @@ impl PaperAccount {
             Err(refusal) => {
                 // Nothing is fabricated onto the venue's event stream: the lock is
                 // this application's policy, not a fact the venue reported.
-                let word = self.route_kind().word();
-                self.set_toast(format!("{word}: {}", refusal.sentence()));
+                self.toast_refusal(&refusal);
                 Vec::new()
             }
         }
@@ -160,18 +172,29 @@ impl PaperAccount {
         let reference = (intent.price)
             .or_else(|| self.venue.mark_price())
             .unwrap_or_default();
-        let admit = (self.lock_entry(intent.side, intent.quantity, reference, &intent.bracket))
+        let admit = self
+            .lock_entry(
+                intent.side,
+                intent.quantity,
+                reference,
+                &intent.bracket,
+                intent.flat_only,
+            )
+            .inspect_err(|refusal| self.strip_refusal(refusal))
             .map_err(super::EntryRefusal::Lock)?;
         intent.quantity = admit.quantity;
+        intent.bracket = admit.protection(intent.side, &intent.bracket);
         let events = self.venue.submit(intent);
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_lock_note(&admit, &events);
         Ok(events)
     }
 
     /// Replace a working order's protective prices. A working entry's stop
-    /// removed or moved farther from its price is judged by the trading
-    /// lock's stop rules first, with nothing sent when refused.
+    /// removed or moved farther from its price, or a first one farther than the
+    /// stop its fill would replace, is judged by the trading lock's stop rules
+    /// first, with nothing sent when refused. Refused for parts beyond the order's
+    /// size alone, it goes without them, and that is said.
     ///
     /// # Errors
     ///
@@ -179,13 +202,14 @@ impl PaperAccount {
     pub fn set_order_bracket(
         &mut self,
         id: OrderId,
-        bracket: Bracket,
-    ) -> Result<Vec<VenueEvent>, LockRefusal> {
-        let admit = self.lock_rebracket(id, &bracket)?;
+        mut bracket: Bracket,
+    ) -> Result<Vec<VenueEvent>, Reason> {
+        let admit = (self.lock_order_bracket(id, &mut bracket))
+            .inspect_err(|refusal| self.strip_refusal(refusal))?;
         let events =
             (self.venue).act(|venue| venue.amend_bracket(BracketTarget::Order(id), bracket));
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_edit_note(&admit, &events);
         Ok(events)
     }
 
@@ -201,30 +225,31 @@ impl PaperAccount {
         &mut self,
         stop_loss: Option<Decimal>,
         take_profit: Option<Decimal>,
-    ) -> Result<Vec<VenueEvent>, LockRefusal> {
-        let admit = self.lock_position_stop(stop_loss)?;
+    ) -> Result<Vec<VenueEvent>, Reason> {
+        let admit = (self.lock_position_stop(&Bracket::whole(stop_loss, take_profit)))
+            .inspect_err(|refusal| self.strip_refusal(refusal))?;
         let events = self.dispatch(Command::SetBracket {
             stop_loss,
             take_profit,
         });
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_edit_note(&admit, &events);
         Ok(events)
     }
 
     /// A chart gesture's bracket for `owner`, asking the lock as
     /// [`Self::set_order_bracket`] or [`Self::set_position_bracket`] does;
-    /// a refusal is toasted and nothing is sent.
-    fn send_bracket(&mut self, owner: BracketTarget, bracket: Bracket) {
+    /// a refusal is said and nothing is sent.
+    fn send_bracket(&mut self, owner: BracketTarget, mut bracket: Bracket) {
         let judged = match owner {
-            BracketTarget::Order(id) => self.lock_rebracket(id, &bracket),
-            BracketTarget::Position => self.lock_position_stop(bracket.stop_loss()),
+            BracketTarget::Order(id) => self.lock_order_bracket(id, &mut bracket),
+            BracketTarget::Position => self.lock_position_stop(&bracket),
         };
         match judged {
             Ok(admit) => {
                 let events = (self.venue).act(|venue| venue.amend_bracket(owner, bracket));
-                self.handle_events(events);
-                self.say_lock_note(&admit);
+                self.handle_events(events.clone());
+                self.say_edit_note(&admit, &events);
             }
             Err(refusal) => self.say_lock_refusal(&refusal),
         }
@@ -249,8 +274,9 @@ impl PaperAccount {
             }
         };
         let events = self.venue.act(|venue| venue.amend_price(id, price));
+        self.note_repriced(id, &events);
         self.handle_events(events.clone());
-        self.say_lock_note(&admit);
+        self.say_edit_note(&admit, &events);
         events
     }
 
@@ -286,11 +312,22 @@ impl PaperAccount {
         }
     }
 
-    /// Set or clear one protective leg, keeping the other.
+    /// Set or clear one protective leg, keeping the other. A ladder has no one
+    /// stop to keep, so its target is refused aloud while there is any, a stop
+    /// for the whole position beside the ladder included.
     pub fn amend_leg(&mut self, owner: BracketTarget, leg: Leg, level: Option<Decimal>) {
         let Some((.., bracket, _)) = self.bracket_owner(owner) else {
             return;
         };
+        let beside = (owner == BracketTarget::Position)
+            .then(|| self.venue.position()?.stop_loss)
+            .flatten();
+        let stopped = beside.is_some() || bracket.parts().any(|part| part.stop_loss.is_some());
+        if leg == Leg::TakeProfit && bracket.is_laddered() && stopped {
+            let word = self.route_kind().word();
+            self.set_toast(format!("{word}: {TARGET_KEEPS_STOPS}"));
+            return;
+        }
         self.send_bracket(owner, leg.applied(bracket, level));
     }
 
@@ -428,60 +465,92 @@ impl PaperAccount {
         let admit = match self.lock_strategy(&mut command) {
             Ok(admit) => admit,
             Err(_) => {
+                let why = match command {
+                    Command::SetBracket { .. } | Command::SetOrderBracket { .. } => {
+                        super::STRATEGY_STOP_LOCKED
+                    }
+                    _ => super::STRATEGY_ENTRY_LOCKED,
+                };
                 return vec![VenueEvent::Rejected(
-                    quantick_trading::RejectReason::Blocked(super::STRATEGY_ENTRY_LOCKED),
+                    quantick_trading::RejectReason::Blocked(why),
                 )];
             }
         };
+        let repriced = match command {
+            Command::ModifyOrder { id, .. } => Some(id),
+            _ => None,
+        };
         let events = self.dispatch(command);
+        if let Some(id) = repriced {
+            self.note_repriced(id, &events);
+        }
         self.handle_events(events.clone());
-        if let Some(admit) = admit {
-            self.say_lock_note(&admit);
+        if let Some(mut admit) = admit {
+            // Nobody pressed anything: a strategy's order asks the trader nothing.
+            if let Some(note) = &mut admit.note {
+                note.question = None;
+            }
+            self.say_edit_note(&admit, &events);
         }
         events
     }
 
     /// The lock's word on a strategy's command: its entries and its
     /// reprices as any entry, an entry trimmed in place to the size
-    /// allowed, and a working order's bracket as any bracket edit;
-    /// anything else never waits (`None`). No toast on a
+    /// allowed, and a working order's or the position's bracket as any
+    /// bracket edit; anything else never waits (`None`). No toast on a
     /// refusal — a strategy acts on every print, and the venue's answer is
     /// its refusal.
-    fn lock_strategy(
-        &self,
-        command: &mut Command,
-    ) -> Result<Option<super::lock::Admit>, LockRefusal> {
+    fn lock_strategy(&self, command: &mut Command) -> Result<Option<super::lock::Admit>, Reason> {
         let mark = self.venue.mark_price().unwrap_or_default();
+        let flat_only = matches!(
+            command,
+            Command::PlaceLimit {
+                flat_only: true,
+                ..
+            }
+        );
         let (side, quantity, reference, bracket) = match command {
             Command::PlaceMarket {
                 side,
                 quantity,
                 bracket,
-            } => (*side, quantity, mark, *bracket),
+            } => (*side, quantity, mark, bracket),
             Command::PlaceLimit {
                 side,
                 quantity,
                 price,
                 bracket,
                 ..
-            } => (*side, quantity, *price, *bracket),
+            } => (*side, quantity, *price, bracket),
             Command::PlaceStop {
                 side,
                 quantity,
                 trigger,
                 bracket,
-            } => (*side, quantity, *trigger, *bracket),
+            } => (*side, quantity, *trigger, bracket),
             Command::ModifyOrder { id, price } => return self.lock_reprice(*id, *price).map(Some),
+            Command::SetBracket {
+                stop_loss,
+                take_profit,
+            } => {
+                let bracket = Bracket::whole(*stop_loss, *take_profit);
+                return self.lock_position_stop(&bracket).map(Some);
+            }
             Command::SetOrderBracket { id, bracket } => {
-                return self.lock_rebracket(*id, bracket).map(Some);
+                return self.lock_order_bracket(*id, bracket).map(Some);
             }
             _ => return Ok(None),
         };
-        let admit = self.lock_entry(side, *quantity, reference, &bracket)?;
+        let admit = self.lock_entry(side, *quantity, reference, bracket, flat_only)?;
         *quantity = admit.quantity;
+        *bracket = admit.protection(side, bracket);
         Ok(Some(admit))
     }
 }
+
+/// Why a target alone is not set on a ladder: it would replace all of it.
+const TARGET_KEEPS_STOPS: &str = "these exits are a ladder, and one target would remove its stops - move the ladder's own lines, or set one stop first";
 
 /// Why a strategy instance's order is refused on a broker route.
 pub const STRATEGIES_SIM_ONLY: &str = "automated strategies trade the simulator only";

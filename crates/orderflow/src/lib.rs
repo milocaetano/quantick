@@ -37,7 +37,6 @@ pub mod tape_view;
 
 // This facade is intentionally wider than the first UI integration. Keeping
 // the public DTOs here gives later renderers one stable import surface.
-#[allow(unused_imports)]
 pub use config::{
     BubbleDisplayScale, BubbleRenderMode, BubbleScaleTarget, BubbleSizeReference, BubbleStyle,
     DEFAULT_BUBBLE_DISPLAY_SCALE, DEFAULT_VOLUME_DOT_FULL_QUANTITY, DOT_TAPE_WINDOW_MS,
@@ -54,24 +53,20 @@ pub use config::{
     same_lane_window, sane_bubble_display_scale, sane_volume_dot_full_quantity, side_offset_y,
 };
 pub use config_door::ConfigDoor;
-#[allow(unused_imports)]
 pub use grouping::{
     EffectiveGrouping, GroupedLiquidity, GroupingWindow, LiquidityTransition, VisualLiquidityRun,
     bucket_for_price, sweep_grouped_runs,
 };
-#[allow(unused_imports)]
 pub use history::{
     Aggression, AggressorSide, BookEviction, CoverageGap, CoverageSegment, GroupingReset,
     HistoryCounters, HistoryError, HistoryStatus, LiquidityRun, RestingSide, TapeAge,
 };
 /// The history the view keeps: the core history read from the view's config.
 pub type LiquidityHistory = history::LiquidityHistory<HeatmapConfig>;
-#[allow(unused_imports)]
 pub use interaction::{
     AggressionCluster, LiquidityEvent, cluster_aggressions, correlate_liquidity, generation_at,
     liquidity_events, sort_clusters, summarize_clusters,
 };
-#[allow(unused_imports)]
 pub use projection::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_PENDING, DOT_LEVEL_LADDER_TICKS, DOT_WINDOW_CELL_PX,
     DOT_WINDOW_LADDER_MS, DotRungMemory, DotScale, DotSizing, DotZoom, FlowCellHit, GapPrimitive,
@@ -79,9 +74,7 @@ pub use projection::{
     PaneGeometry, PriceWindow, SettledProjection, VolumeDots, dot_level_ticks, dot_window_ms,
     lane_bars, project_live, project_settled,
 };
-#[allow(unused_imports)]
 pub use scale::SessionScale;
-#[allow(unused_imports)]
 pub use timeline::{BarTimeline, LiveEdge, TimelinePosition, reserved_span_ms};
 
 // One owner for the arithmetic, below both the depth engine here and the

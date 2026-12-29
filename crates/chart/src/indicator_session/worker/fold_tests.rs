@@ -52,11 +52,8 @@ fn a_forming_update_replaces_the_one_before_it() {
 
 #[test]
 fn inputs_fold_per_slot_and_replays_fold_into_the_newest_replay() {
-    let set = |slot, value| IndicatorCommand::SetInputs {
-        slot: SlotId(slot),
-        values: vec![InputValue::Int(value)],
-        declared: vec![],
-    };
+    let set =
+        |slot, value| IndicatorCommand::set_inputs(SlotId(slot), vec![InputValue::Int(value)]);
     let mut older = set(1, 10);
     assert!(fold_parked(&mut older, set(1, 20)).is_none());
     assert!(

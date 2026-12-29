@@ -33,5 +33,5 @@ No number: list open issues in the milestone (`gh issue list --milestone "v0.1 -
 1. `gh issue view <N>`; missing or closed → stop and report.
    Summarize scope and acceptance criteria back — they are the work checklist.
 2. Branch `<prefix>/<short-kebab-slug-from-title>`, prefix from labels: `bug` or `type:fix` → `fix/`, `type:docs` → `docs/`, else `feat/`.
-3. Cut or reuse the worktree per `CLAUDE.md` (never a second one for the same issue), arm the guards, then prepare the work with `/implement`.
+3. Cut or reuse the worktree per `CLAUDE.md` (never a second one for the same issue), then prepare the work with `/implement`.
 4. Move the card to In Progress; report branch, worktree, card and the criteria as a checklist.

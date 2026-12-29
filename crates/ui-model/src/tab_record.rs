@@ -18,6 +18,7 @@ use quantick_chart::price_view::PriceView;
 use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_control_wire::settings_sections::{SettingSwitch, SwitchValues};
 use quantick_engine::civil::TzOffset;
 use quantick_layers::{ChartLayer, apply_states, recipe_layers, recipe_states};
 use quantick_session::HistorySettings;
@@ -250,7 +251,7 @@ pub struct ArrangementRead<'a, T> {
     pub toolrail: &'a crate::tool_rail::State,
     pub tz: &'a TzOffset,
     pub dock: &'a crate::dock::State,
-    pub show_perf: bool,
+    pub switches: &'a SwitchValues,
     pub record_deals: Option<bool>,
     pub history: &'a HistorySettings,
     pub inspector: &'a crate::drawing_chrome::inspector::State,
@@ -275,24 +276,30 @@ impl<T: TabRecordRead> ArrangementRead<'_, T> {
         let tabs = self.tabs.iter_presented_ids().filter_map(saved).collect();
         let seeded_span = self.config.history.reach_span_minutes;
         let (history_reach_span_minutes, history_reach) = self.history.saved_reach(seeded_span);
-        let chrome = SavedChrome {
+        let mut chrome = SavedChrome {
             timezone_minutes: self.tz.minutes(),
             dock_visible: self.dock.visible(),
             dock_tab: self.dock.tab().map(Into::into),
             rail_visible: self.toolrail.visible,
             rail_dock: crate::tool_rail::saved_rail_dock(self.toolrail.dock),
-            perf_readings: self.show_perf,
+            // The switches are put below, by the table.
+            perf_readings: false,
+            progressive_history: false,
+            venue_lead_in: false,
+            switches: BTreeMap::new(),
             // Never written any more: the stars are a standing choice and live
             // at the top of the file. An arrangement that carried a copy would
             // be an arrangement that could overwrite them on open.
             record_deals: self.record_deals,
-            progressive_history: self.history.progressive_history,
             history_reach_span_minutes,
             history_reach,
-            venue_lead_in: self.history.venue_lead_in,
             inspector_position: self.inspector.remembered_position(),
             orderflow_folds: self.tabs.panel_folds().clone(),
         };
+        let shown = crate::settings_window::shown_switches(self.switches, self.history);
+        for switch in SettingSwitch::ALL {
+            chrome.set_switch(switch.id(), shown.on(switch), switch.row().default);
+        }
         (tabs, chrome)
     }
 }

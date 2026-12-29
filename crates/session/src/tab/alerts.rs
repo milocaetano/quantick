@@ -17,8 +17,7 @@ pub fn observe_alert_lifecycle<S: TabShell>(tab: &super::Tab<S>, observer: &mut 
         feed: &tab.core.active.0,
         symbol: &tab.core.active.1,
         generation: tab.link.feed_generation(),
-        connected: tab.link.feed_connection
-            == quantick_sources::feed_event::FeedConnectionState::Connected,
+        connected: tab.link.connected(),
         hydrating: tab
             .loading
             .is_active(quantick_chart::loading::LoadingTask::History),

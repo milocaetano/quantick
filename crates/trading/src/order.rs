@@ -286,6 +286,75 @@ impl Bracket {
         parts
     }
 
+    /// This bracket once its `side` entry of `total` goes at `total - cut`
+    /// instead: contracts without a stop go first, from the first part on, then
+    /// those with the farthest stop, from the last part back. So whatever
+    /// position it fills on, no larger share of it is left without a stop.
+    ///
+    /// A part left with nothing to cover goes too, or it would take what an add
+    /// finds already open. The last part, and one that covers the whole fill,
+    /// take what the parts before them leave.
+    #[must_use]
+    pub fn cut(&self, side: Side, total: Decimal, cut: Decimal) -> Self {
+        let mut parts = self.parts;
+        let mut loosest: Vec<(usize, ExitPart)> =
+            self.fitted_parts(total).into_iter().enumerate().collect();
+        loosest.sort_by_key(|(index, part)| match (part.stop_loss, side) {
+            (None, _) => (Decimal::MIN, *index),
+            (Some(stop), Side::Buy) => (stop, usize::MAX - index),
+            (Some(stop), Side::Sell) => (-stop, usize::MAX - index),
+        });
+        let mut left = cut;
+        for (index, part) in loosest {
+            if left <= Decimal::ZERO {
+                break;
+            }
+            let covered = part.quantity.unwrap_or_default();
+            if covered <= left {
+                parts[index] = None;
+            } else if let Some(quantity) = parts[index]
+                .as_mut()
+                .and_then(|part| part.quantity.as_mut())
+            {
+                // The last part may cover more than it says.
+                *quantity = covered.max(*quantity) - left;
+            }
+            left -= covered;
+        }
+        let mut parts: Vec<ExitPart> = parts.into_iter().flatten().collect();
+        // Without a size, a part left alone would read as a plain bracket.
+        if let [only] = &mut parts[..]
+            && self.is_laddered()
+        {
+            only.quantity.get_or_insert(total - cut);
+        }
+        Self::ladder(&parts).unwrap_or(*self)
+    }
+
+    /// Whether a part covers nothing of an entry of `total`.
+    #[must_use]
+    pub fn outsizes(&self, total: Decimal) -> bool {
+        self.within(total) != *self
+    }
+
+    /// This bracket without the parts that cover nothing of an entry of `total`:
+    /// beside contracts already open they would cover those.
+    #[must_use]
+    pub fn within(&self, total: Decimal) -> Self {
+        let fitted = self.fitted_parts(total);
+        if total <= Decimal::ZERO || fitted.iter().all(|part| part.quantity.is_some()) {
+            return *self;
+        }
+        let mut parts: Vec<ExitPart> = (self.parts().zip(&fitted))
+            .filter_map(|(part, fitted)| fitted.quantity.map(|_| *part))
+            .collect();
+        // Without a size, a part left alone would read as a plain bracket.
+        if let [only] = &mut parts[..] {
+            only.quantity.get_or_insert(total);
+        }
+        Self::ladder(&parts).unwrap_or(*self)
+    }
+
     fn sole_whole_part(&self) -> Option<&ExitPart> {
         let mut parts = self.parts();
         let first = parts.next()?;

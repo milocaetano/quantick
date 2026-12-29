@@ -325,6 +325,7 @@ impl MergeDisc for Group {
 }
 
 /// Fixture entry point. Runtime callers retain a FlowTapeSource on their worker.
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn project_flow_tape<'a>(
     executions: impl IntoIterator<Item = FlowExecution<'a>>,

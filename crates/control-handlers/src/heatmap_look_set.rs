@@ -4,7 +4,7 @@
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::flow_door::{self, FlowConfigPane};
+use crate::flow_door;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, registry::RegistryError};
@@ -13,9 +13,13 @@ use quantick_control_wire::heatmap_look_set::{
     HEATMAP_LOOK_SET, HeatModelChoice, HeatmapLookSetInput, HeatmapLookSetResult, NO_COLOURS_CHOICE,
 };
 use quantick_control_wire::tape_view::SETTING_DECIMAL_PLACES;
-use quantick_orderflow::{HeatColours, HeatModel, HeatmapConfig};
+use quantick_orderflow::{ConfigDoor, HeatColours, HeatModel, HeatmapConfig};
+use quantick_session::pane_stack::StackPane;
 
-pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A: JournalAccess>(
+pub fn register<
+    H: AddressedPanePort<Pane: StackPane<Flow: ConfigDoor>> + ?Sized,
+    A: JournalAccess,
+>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call::<HeatmapLookSet, H, A>(registry)
@@ -24,7 +28,7 @@ pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A: JournalA
 /// `orderflow.heatmap.look.set`: the call, run on the addressed pane.
 pub struct HeatmapLookSet;
 
-impl<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized> Call<H> for HeatmapLookSet {
+impl<H: AddressedPanePort<Pane: StackPane<Flow: ConfigDoor>> + ?Sized> Call<H> for HeatmapLookSet {
     type Input = HeatmapLookSetInput;
     type Answer = HeatmapLookSetResult;
     const SPEC: CallSpec = CallSpec::traced(HEATMAP_LOOK_SET);
@@ -34,19 +38,20 @@ impl<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized> Call<H> for HeatmapLoo
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<HeatmapLookSetResult, ControlError> {
-        answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        answer(flow_door::of(pane), input)
     }
 }
 
-fn answer<P: FlowConfigPane + ?Sized>(
-    pane: &mut P,
+fn answer(
+    door: Option<&mut dyn ConfigDoor>,
     input: HeatmapLookSetInput,
 ) -> Result<HeatmapLookSetResult, ControlError> {
     let opacity = input.opacity.as_ref().map(number).transpose()?;
     let gamma = input.gamma.as_ref().map(number).transpose()?;
     let colours = input.colours.as_deref().map(chosen).transpose()?;
     let mut kept = HeatmapConfig::default();
-    let changed = flow_door::edit(pane, |config| {
+    let changed = flow_door::edit(door, |config| {
         if let Some(opacity) = opacity {
             config.opacity = opacity;
         }

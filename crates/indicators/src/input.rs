@@ -5,6 +5,8 @@
 //! Changing a value means a full recompute of that indicator, so every run is
 //! a pure function of (bars, inputs).
 
+use quantick_engine::civil::{fmt_time_of_day, parse_time_of_day};
+
 use crate::bar::IndicatorBar;
 use crate::output::Rgba8;
 
@@ -166,6 +168,13 @@ pub enum InputSpec {
         /// When non-empty, the value must be one of these.
         options: Vec<String>,
     },
+    /// A time of day (`input.time`). Its value is an [`InputValue::Str`],
+    /// always `HH:MM`, so two compare as text in the order of the day.
+    Time {
+        name: String,
+        title: String,
+        default: String,
+    },
     /// Series selector (`input.source`), including the flow series Pine
     /// doesn't have (`delta`, `cvd`, …).
     Source {
@@ -184,6 +193,7 @@ impl InputSpec {
             | InputSpec::Bool { name, .. }
             | InputSpec::Color { name, .. }
             | InputSpec::Str { name, .. }
+            | InputSpec::Time { name, .. }
             | InputSpec::Source { name, .. } => name,
         }
     }
@@ -196,6 +206,7 @@ impl InputSpec {
             | InputSpec::Bool { title, .. }
             | InputSpec::Color { title, .. }
             | InputSpec::Str { title, .. }
+            | InputSpec::Time { title, .. }
             | InputSpec::Source { title, .. } => title,
         }
     }
@@ -208,13 +219,80 @@ impl InputSpec {
             InputSpec::Float { default, .. } => InputValue::Float(*default),
             InputSpec::Bool { default, .. } => InputValue::Bool(*default),
             InputSpec::Color { default, .. } => InputValue::Color(*default),
-            InputSpec::Str { default, .. } => InputValue::Str(default.clone()),
+            InputSpec::Str { default, .. } | InputSpec::Time { default, .. } => {
+                InputValue::Str(default.clone())
+            }
             InputSpec::Source { default, .. } => InputValue::Source(*default),
+        }
+    }
+
+    /// Whether `value` is of this input's type; a time of day also reads as one.
+    #[must_use]
+    pub fn takes_type_of(&self, value: &InputValue) -> bool {
+        match (self, value) {
+            (InputSpec::Time { .. }, InputValue::Str(text)) => is_time_of_day(text),
+            _ => std::mem::discriminant(&self.default_value()) == std::mem::discriminant(value),
+        }
+    }
+
+    /// Whether this input takes `value`: its type, limits and options.
+    #[must_use]
+    pub fn allows(&self, value: &InputValue) -> bool {
+        fn within<T: PartialOrd>(value: &T, min: Option<&T>, max: Option<&T>, of: &[T]) -> bool {
+            min.is_none_or(|min| value >= min)
+                && max.is_none_or(|max| value <= max)
+                && (of.is_empty() || of.contains(value))
+        }
+        match (self, value) {
+            (
+                InputSpec::Int {
+                    min, max, options, ..
+                },
+                InputValue::Int(value),
+            ) => within(value, min.as_ref(), max.as_ref(), options),
+            (
+                InputSpec::Float {
+                    min, max, options, ..
+                },
+                InputValue::Float(value),
+            ) => value.is_finite() && within(value, min.as_ref(), max.as_ref(), options),
+            (InputSpec::Str { options, .. }, InputValue::Str(value)) => {
+                options.is_empty() || options.contains(value)
+            }
+            _ => self.takes_type_of(value),
         }
     }
 }
 
-/// A concrete value for one declared input, same variant as its spec.
+/// Which way a value of an input lets more orders through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Looser {
+    /// A larger number, a later time, or `true`.
+    Up,
+    Down,
+}
+
+/// What a lock says of one of its inputs besides its [`InputSpec`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InputDetails {
+    /// Written after the value, such as `pts`.
+    pub unit: Option<String>,
+    /// A sentence about it.
+    pub hint: Option<String>,
+    /// `None`: any change may let more through.
+    pub looser: Option<Looser>,
+    /// It may have a value of its own for each asset.
+    pub per_asset: bool,
+}
+
+/// Whether `text` is a time of day in the one spelling that compares in order:
+/// `09:30`, never `9:30`.
+fn is_time_of_day(text: &str) -> bool {
+    parse_time_of_day(text).is_some_and(|minutes| fmt_time_of_day(minutes) == text)
+}
+
+/// A concrete value for one declared input, same variant as its spec; a time
+/// of day is text.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputValue {
     Int(i64),
@@ -252,18 +330,15 @@ pub fn bind_by_position(specs: &[InputSpec], saved: &[Option<InputValue>]) -> Bo
     let values = specs
         .iter()
         .enumerate()
-        .map(|(index, spec)| {
-            let default = spec.default_value();
-            match saved.get(index).and_then(Option::as_ref) {
-                Some(value)
-                    if std::mem::discriminant(value) == std::mem::discriminant(&default) =>
-                {
+        .map(
+            |(index, spec)| match saved.get(index).and_then(Option::as_ref) {
+                Some(value) if spec.takes_type_of(value) => {
                     kept += 1;
                     value.clone()
                 }
-                _ => default,
-            }
-        })
+                _ => spec.default_value(),
+            },
+        )
         .collect();
     BoundInputs { values, kept }
 }
@@ -296,11 +371,10 @@ pub fn carry_by_name(
     current: &[Option<InputValue>],
 ) -> Vec<InputValue> {
     let carried = to.iter().enumerate().map(|(at, spec)| {
-        let default = std::mem::discriminant(&spec.default_value());
         let index = from.iter().position(|old| old.name() == spec.name());
         index
             .and_then(|index| values.get(index))
-            .filter(|value| std::mem::discriminant(*value) == default)
+            .filter(|value| spec.takes_type_of(value))
             .or_else(|| current.get(at)?.as_ref())
             .cloned()
     });

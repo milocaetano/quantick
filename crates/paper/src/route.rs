@@ -8,7 +8,9 @@
 use quantick_trading::broker::FEED_CANNOT_ROUTE;
 use quantick_trading::{AccountFacts, TradeMode, VenueNotice};
 
+mod clear_hold;
 mod desk;
+mod kill_notice;
 mod scene;
 mod session;
 mod sheet;
@@ -16,7 +18,9 @@ mod sheet;
 #[cfg(test)]
 mod tests;
 
+pub use crate::plugin_api::Route;
 pub use desk::{AccountsPort, BrokerDesk, EXIT_READ_MS, RoutePress, SourceFacts};
+pub use kill_notice::{KillNotice, KillState};
 pub use scene::Scene;
 pub use session::{BrokerSession, KillReport, RouteCall, RouteHost, RouteRead, Staged};
 pub use sheet::{
@@ -50,53 +54,14 @@ pub const READING_BLOCK: &str =
 pub const UNREAD_BLOCK: &str =
     "nothing sent: the broker has not said yet what is open here - wait a moment and press again";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Route {
-    /// The deterministic paper simulator, filling from the tape.
-    #[default]
-    Sim,
-    /// The broker account the terminal reports as demo.
-    Demo,
-    /// The broker account the terminal reports as real money.
-    Real,
-}
-
-impl Route {
-    /// The word every label leads with: `SIM`, `DEMO`, `REAL`.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::Sim => "SIM",
-            Self::Demo => "DEMO",
-            Self::Real => "REAL",
-        }
-    }
-
-    /// Whether orders on this route reach a broker.
-    #[must_use]
-    pub const fn is_broker(self) -> bool {
-        !matches!(self, Self::Sim)
-    }
-
-    /// The broker route a terminal's trade mode allows: anything that may be
-    /// real money is REAL.
-    #[must_use]
-    pub fn of_mode(mode: TradeMode) -> Self {
-        if mode.is_real_money() {
-            Self::Real
-        } else {
-            Self::Demo
-        }
-    }
-
-    /// The stable wire name (`sim`, `demo`, `real`).
-    #[must_use]
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::Sim => "sim",
-            Self::Demo => "demo",
-            Self::Real => "real",
-        }
+/// The broker route a terminal's trade mode allows: anything that may be
+/// real money is REAL.
+#[must_use]
+pub fn of_mode(mode: TradeMode) -> Route {
+    if mode.is_real_money() {
+        Route::Real
+    } else {
+        Route::Demo
     }
 }
 
@@ -167,6 +132,7 @@ pub enum Refusal {
     NotThisAccount,
     AgentCannotArm,
     AgentCannotClearKill,
+    HaltFileKept,
     AgentCannotAckReconcile,
     Reconcile(&'static str),
     RealNeedsHold,
@@ -187,6 +153,7 @@ impl Refusal {
             Self::NotThisAccount => "route.not_this_account",
             Self::AgentCannotArm => "route.agent_cannot_arm",
             Self::AgentCannotClearKill => "route.agent_cannot_clear_kill",
+            Self::HaltFileKept => "route.halt_file_kept",
             Self::AgentCannotAckReconcile => "route.agent_cannot_ack_reconcile",
             Self::Reconcile(_) => "route.reconcile_refused",
             Self::RealNeedsHold => "route.real_needs_hold",
@@ -209,6 +176,9 @@ impl Refusal {
             Self::NotThisAccount => "the broker is not logged into that kind of account",
             Self::AgentCannotArm => "only the trader's own hand arms a broker account",
             Self::AgentCannotClearKill => "only the trader's own hand clears the kill switch",
+            Self::HaltFileKept => {
+                "the kill switch stays on - its halt file could not be removed, so another program may hold it"
+            }
             Self::AgentCannotAckReconcile => "only the trader acknowledges a broker mismatch",
             Self::Reconcile(sentence) | Self::VenueCannotRoute(sentence) => sentence,
             Self::RealNeedsHold => {
@@ -224,7 +194,7 @@ impl Refusal {
                 "orders left at the broker answer only the trader's own hand - close them in the window, or arm the account again"
             }
             Self::Reconnecting => {
-                "the link with the broker is down - reconnecting; nothing was sent"
+                "the link with the broker is down - reconnecting; nothing was sent, and what is open can be closed at the terminal"
             }
         }
     }

@@ -12,6 +12,7 @@
 use serde_json::{Map, Value};
 
 pub(crate) mod book;
+mod events;
 mod footprint;
 mod prints;
 
@@ -19,6 +20,8 @@ pub use book::{
     Book, BookDrop, BookGap, BookLevel, BookSnapshot, BookState, DropEvidence, GapReason,
     MAX_KEPT_BOOK_BYTES, ScriptBook,
 };
+pub(crate) use events::budget;
+pub use events::{BookEvent, BookEventKind, BookEvents, EventsMissing};
 pub use footprint::{Footprint, FootprintMissing, FootprintRows, MAX_FOOTPRINT_ROWS};
 pub use prints::{BarPrints, MAX_PRINTS, Prints, PrintsMissing, touches_gap};
 
@@ -56,8 +59,9 @@ pub(crate) struct Kind {
     pub forget: Option<fn(&mut BarFlow)>,
 }
 
-/// Every kind a script may name.
-pub(crate) const KINDS: [&Kind; 3] = [&footprint::KIND, &prints::KIND, &book::KIND];
+/// Every kind a script may name, in the order their globals are written:
+/// `events` fills a field of `book`.
+pub(crate) const KINDS: [&Kind; 4] = [&footprint::KIND, &prints::KIND, &book::KIND, &events::KIND];
 
 /// `flow` as the host keeps it: without the data of a kind no script
 /// `reads`. A script added later reads that kind as not given on those bars.

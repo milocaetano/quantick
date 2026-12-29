@@ -7,6 +7,7 @@
 //! floats, the menus — around one [`CanvasModel`]. Pane counts come in as
 //! `built`, the context charts the tab has standing.
 
+use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
 use quantick_workspace::canvas::{
@@ -17,7 +18,6 @@ use quantick_workspace::canvas_layout::{
     self, CanvasLayout, ContextStack, DEFAULT_PANE_FRACTION, MAX_CONTEXT_PANES, PaneKind,
 };
 use quantick_workspace::context_opening::ContextOpening;
-use smallvec::SmallVec;
 
 /// The geometry owner of one tab's canvas, less what a frame paints.
 #[derive(Debug)]
@@ -56,11 +56,11 @@ pub struct CanvasModel {
     /// time-showing `default_layout`); once the pane exists, its own header
     /// owns the interval and this is never read again.
     pub time_pane_opening_interval_ms: i64,
-    /// The interval each context pane opens on, by slot, when a restored
-    /// workspace recorded more than one. A slot past the end of this list
-    /// opens on `time_pane_opening_interval_ms`, which is what every tab did
-    /// while the stack held one chart.
-    pub context_opening_intervals_ms: SmallVec<[i64; MAX_CONTEXT_PANES]>,
+    /// The bar rule each context pane opens on, by slot, when a restored
+    /// workspace recorded them. A slot past the end of this list opens on
+    /// `time_pane_opening_interval_ms`, which is what every tab did while the
+    /// stack held one chart.
+    pub context_opening_bars: Vec<BarConfiguration>,
     /// The layout each context pane opens on, by slot, from a restored
     /// workspace. A slot past the end takes what a fresh pane takes: the
     /// focused pane's layout.
@@ -83,7 +83,7 @@ impl Default for CanvasModel {
             seats: Seats::default(),
             pending_context_panes: 0,
             time_pane_opening_interval_ms: quantick_engine::DEFAULT_TIME_INTERVAL_MS,
-            context_opening_intervals_ms: SmallVec::new(),
+            context_opening_bars: Vec::new(),
             context_opening: ContextOpening::default(),
             time_pane_opening_legend_collapsed: false,
         }
@@ -131,17 +131,18 @@ impl CanvasModel {
         })
     }
 
-    /// The intervals the context charts not built yet open on, top first.
+    /// The bar rules the context charts not built yet open on, top first.
     /// None leaves what they would open on: the timeframe is the tab's.
-    pub fn open_context_on(&mut self, context_intervals_ms: &[i64]) {
+    pub fn open_context_on(&mut self, context_bars: &[BarConfiguration]) {
         // The top chart's interval is also the one every slot past the list
         // opens on, which is what a one-chart file has always meant.
-        let Some(ms) = context_intervals_ms.first() else {
+        let Some(top) = context_bars.first() else {
             return;
         };
-        self.time_pane_opening_interval_ms = *ms;
-        let intervals = context_intervals_ms.iter().copied();
-        self.context_opening_intervals_ms = intervals.take(MAX_CONTEXT_PANES).collect();
+        self.time_pane_opening_interval_ms =
+            (top.time_interval_ms()).unwrap_or(quantick_engine::DEFAULT_TIME_INTERVAL_MS);
+        let bars = context_bars.iter().copied();
+        self.context_opening_bars = bars.take(MAX_CONTEXT_PANES).collect();
     }
 
     /// Put the context column, or the flow pane (`flow`), away to its rail or

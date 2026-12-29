@@ -4,8 +4,8 @@ use quantick_chart::connection_state::Dot;
 use quantick_chart::flow_band::{WindowOption, window_label, window_options};
 use quantick_chart::pane_header::{
     BubbleSample, FlowHeaderState, HeaderControl, HeaderIntent, LayerGlyph, LayerToggle,
-    PaneHeader, PaneIdentity, SegmentInk, SideRefusal, SideSegment, dragged_scale,
-    side_description,
+    PaneHeader, PaneIdentity, SAMPLE_RESET_SCALE, SegmentInk, SideRefusal, SideSegment,
+    dragged_scale, sample_dragged_scale, side_description,
 };
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 use quantick_engine::bar_registry::BarConfiguration;
@@ -19,9 +19,8 @@ pub struct Snapshot {
     pub flow: Option<FlowHeaderState>,
     pub chip: Option<[Dot; 3]>,
     pub slot: Option<(String, bool)>,
-    pub settings_open: bool,
-    /// The flow pane is on its white ground.
-    pub lights_on: bool,
+    /// Which of the band's bare keys are on, as their rows read them.
+    pub keys: scene::KeyStates,
 }
 
 impl Snapshot {
@@ -32,8 +31,7 @@ impl Snapshot {
             flow: None,
             chip: None,
             slot: None,
-            settings_open: false,
-            lights_on: false,
+            keys: scene::KeyStates::default(),
         }
     }
 }
@@ -62,6 +60,10 @@ pub enum Intent {
         started: bool,
         dragged: bool,
         up_px: f32,
+        /// The sample's double click: back to `1x`.
+        reset: bool,
+        /// A drag on the bubbles glyph catches on `1x`; the sample's does not.
+        catch: bool,
         ended: bool,
     },
     WindowPick(usize),
@@ -117,13 +119,17 @@ impl crate::Model for Model {
                 started,
                 dragged,
                 up_px,
+                reset,
+                catch,
                 ended,
             } => {
                 if started {
                     state.drag = Some((sample, scale));
                 }
-                let shown = if dragged {
-                    state.sample_scale(sample, scale, up_px, started)
+                let shown = if reset {
+                    SAMPLE_RESET_SCALE
+                } else if dragged {
+                    state.sample_scale(sample, scale, up_px, (started, catch))
                 } else {
                     scale
                 };
@@ -166,8 +172,13 @@ impl State {
         sample: BubbleSample,
         fallback: f32,
         up_px: f32,
-        started: bool,
+        (started, catch): (bool, bool),
     ) -> f32 {
+        let dragged_scale = if catch {
+            dragged_scale
+        } else {
+            sample_dragged_scale
+        };
         if started {
             return dragged_scale(fallback, up_px);
         }
@@ -191,7 +202,7 @@ pub fn scene_row(
     glyph: impl FnOnce(LayerToggle) -> LayerGlyph,
     settings: impl FnOnce(PanelControl) -> SceneRow,
 ) -> SceneRow {
-    use quantick_control_wire::{layers, tape_view, tape_view_set};
+    use quantick_control_wire::{bubble_scale, layers, tape_view, tape_view_set};
     match control {
         HeaderControl::Side(side) => {
             let segment = flow.map(|state| SideSegment::of(side, state));
@@ -224,6 +235,14 @@ pub fn scene_row(
             false,
             None,
             tape_view::TAPE_VIEW_CAPABILITY_ID,
+            None,
+        ),
+        HeaderControl::Sample(sample) => (
+            sample.name(),
+            SceneRoleDto::Action,
+            false,
+            None,
+            bubble_scale::BUBBLE_SCALE_CAPABILITY_ID,
             None,
         ),
         HeaderControl::Settings(control) => settings(control),

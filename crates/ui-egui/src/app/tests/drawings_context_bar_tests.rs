@@ -304,3 +304,42 @@ fn the_context_bar_shares_a_drawing_across_charts_in_one_click() {
         DrawingScope::ThisChart
     );
 }
+
+/// Confirm row widens the floating bar; its rect must own Keep and Delete anyway.
+#[test]
+fn locked_rectangle_confirm_row_keeps_and_deletes_without_dismissing() {
+    let mut h = canvas_harness();
+    let pts = [egui::pos2(500.0, 250.0), egui::pos2(700.0, 350.0)];
+    let idx = place_drawing(&mut h, "rectangle", &pts);
+    let flow = &mut h.state_mut().active_tab_mut().flow_pane.drawings;
+    flow.select(Some(idx));
+    flow.set_selected_locked(true);
+    h.run_steps(2);
+    let bar_rect = |h: &AppHarness| h.state().surfaces.drawing_chrome.context_bar().last_rect();
+    let ask_trash = |h: &mut AppHarness| {
+        let out = frame(h);
+        let rect = bar_rect(h).expect("bar shown");
+        let icon = egui_phosphor::regular::TRASH_SIMPLE;
+        let texts = painted_texts_at(&out);
+        let pos = texts
+            .into_iter()
+            .find_map(|(t, p)| (t.contains(icon) && rect.contains(p)).then_some(p));
+        click_at(h, pos.expect("trash icon inside bar"));
+        h.run_steps(2);
+        frame(h)
+    };
+    let out = ask_trash(&mut h);
+    let bar = bar_rect(&h).expect("confirm bar");
+    let keep = painted_text_center(&out, "Keep").expect("Keep");
+    let del = painted_text_center(&out, "Delete anyway").unwrap();
+    assert!(bar.contains(keep) && bar.contains(del), "{bar:?}");
+    click_at(&mut h, keep);
+    h.run_steps(2);
+    let chrome = &h.state().surfaces.drawing_chrome;
+    assert!(!chrome.delete_confirm() && bar_rect(&h).is_some());
+    assert_eq!(h.state().active_tab().flow_pane.drawings.items().len(), 1);
+    let out = ask_trash(&mut h);
+    click_at(&mut h, painted_text_center(&out, "Delete anyway").unwrap());
+    h.run_steps(2);
+    assert!(h.state().active_tab().flow_pane.drawings.items().is_empty());
+}

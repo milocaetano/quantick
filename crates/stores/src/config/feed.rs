@@ -76,7 +76,7 @@ pub struct FeedConfig {
     #[serde(default)]
     pub default_layout: Option<DeclaredLayout>,
     /// The bar spec a tab on this feed opens on, as `kind:parameter` (`time:1m`,
-    /// `tick:50`, `imbalance:volume:500`, ...; see `quantick_chart::state::BarSpec::parse`).
+    /// `tick:50`, `imbalance:volume:500`, ...; see `quantick_engine::bar_registry::BarRegistry::parse`).
     /// When [`default_layout`](Self::default_layout) shows a time pane and this names a
     /// time spec, that pane opens on its interval too. Absent, the factory spec.
     #[serde(default)]
@@ -96,8 +96,8 @@ pub struct FeedConfig {
     /// optional. Absent, those defaults.
     #[serde(default)]
     pub sync: quantick_sources::sync::SyncLimits,
-    /// Seconds a websocket venue's trade stream may deliver no frame at all
-    /// before it is dropped and reconnected, 1 to
+    /// Seconds a websocket venue's trade stream, or Binance's book stream,
+    /// may deliver no frame at all before it is dropped and reconnected, 1 to
     /// [`MAX_IDLE_TIMEOUT_SECS`](quantick_sources::reconnect::MAX_IDLE_TIMEOUT_SECS).
     /// Absent, [`DEFAULT_IDLE_TIMEOUT_SECS`](quantick_sources::reconnect::DEFAULT_IDLE_TIMEOUT_SECS).
     #[serde(default = "default_idle_timeout_secs")]

@@ -11,7 +11,7 @@ use quantick_chart::pane_header::{PaneHeader, PaneIdentity};
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_workspace::canvas::{
     CanvasRect, FloatHost, PaneKind, PaneSlot, SeamAddress, SeamDrag, SeenWindow, SplitAxis,
-    slot_seat, strip_label, tree_bands, tree_rails, tree_seams,
+    seams_to_press, slot_seat, strip_label, tree_bands, tree_rails,
 };
 use smallvec::SmallVec;
 
@@ -166,7 +166,7 @@ pub(super) fn draw_tree_seams(
     let id = |seam: &SeamAddress| egui::Id::unique(("tree_seam", tab_id, seam));
     let rails = tree_rails(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX);
     let strips = super::closed_axes(tab);
-    for seam in tree_seams(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX) {
+    for seam in seams_to_press(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX) {
         if !seam.is_line() {
             continue;
         }
@@ -269,10 +269,13 @@ pub(super) fn draw_floating(
         };
         let placed = tab.ui.floats.placed.entry(slot);
         let mut at = *placed.or_insert((window, SeenWindow::new(window)));
-        let events = floating_panes::os_window(&ctx, (tab_id, slot), (window, &mut at), |ui| {
+        let (kill, at_window) = (chrome.kill.clone(), (window, &mut at));
+        let mut draw = |ui: &mut egui::Ui| {
             let content = ui.max_rect();
             draw_solo(tab, tab_id, ui, chrome, (side, content, true));
-        });
+        };
+        let key = (tab_id, slot);
+        let events = floating_panes::os_window(&ctx, key, at_window, kill.as_deref(), &mut draw);
         tab.ui.floats.placed.insert(slot, at);
         tab.ui.floats.windows.push((slot, events));
     }
@@ -349,6 +352,10 @@ fn draw_solo(
     tab.stack_mut().apply_shared_interactions(&edits);
     draw_layer_capsules(tab, ui, chrome, |drawn| drawn == side);
     draw_flow_sides(tab, ui, rects.flow_side_row, chrome);
+    if tab.strip_side() == side {
+        let answered = crate::lock_strip::draw(ui, tab, chrome.tz);
+        tab.ui.floats.answered.set(answered);
+    }
     let frame = &mut tab.pane_mut(side).frame;
     frame.area = frame.area.filter(|_| !windowed);
 }

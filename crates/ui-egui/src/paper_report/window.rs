@@ -66,7 +66,7 @@ impl Paint<'_, '_> {
             .min_width(crate::popup::window_width(ctx, REPORT_MIN_WIDTH_PX))
             .min_height(REPORT_MIN_HEIGHT_PX.min(max_height))
             .show(ctx, |ui| {
-                #[cfg(any(feature = "scenario-harness", test))]
+                #[cfg(any(feature = "harness", test))]
                 self.native.scroll_probe.report(ui);
                 if self.draw_report_filters(ui, env) {
                     self.update(Intent::ReloadReport);
@@ -123,7 +123,7 @@ impl Paint<'_, '_> {
                                 draw_side_grid(ui, &view.report);
                                 draw_exit_reason_grid(ui, &view.report);
                             });
-                        #[cfg(any(feature = "scenario-harness", test))]
+                        #[cfg(any(feature = "harness", test))]
                         self.native.scroll_probe.rows(ui);
                     }
                     _ => self.draw_report_empty(ui, env),
@@ -169,7 +169,7 @@ impl Paint<'_, '_> {
         }
         let _footer =
             ui.label(egui::RichText::new(env.pnl.footnote()).color(palette.text_support()));
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         self.native.scroll_probe.footer(ui, _footer.rect);
     }
 

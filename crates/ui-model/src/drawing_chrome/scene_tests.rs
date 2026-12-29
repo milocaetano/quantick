@@ -1,9 +1,9 @@
 //! Golden paint lists for the drawing context bar, its swatches and width
-//! popover rows, the linked-alert bell marker, and the inspector title bar.
+//! popover rows, the linked-alert clock marker, and the inspector title bar.
 
 use super::*;
-use quantick_appearance::{PremultipliedRgba, ResolvedTheme};
 use quantick_appearance::scene::testkit::lines;
+use quantick_appearance::{PremultipliedRgba, ResolvedTheme};
 
 #[track_caller]
 fn golden(prims: &[ScenePrim], expected: &[&str]) {
@@ -98,8 +98,12 @@ fn width_popover_row_paints_backdrop_preview_and_label() {
 fn alert_marker_and_inspector_title_anchor_cleanly() {
     let ink = Ink::from(Token::Accent);
     golden(
-        &[alert_marker([100.0, 50.0, 220.0, 140.0], ink)],
-        &["FixedText(FixedRun { at: [220.0, 50.0], text: \"\\u{e0ce}\", ink: Token(Accent, 1.0), align: BottomRight, font: FixedFont { family: Proportional, size: 16.0, bold: false, italic: false }, wrap: None })"],
+        &alert_marker([220.0, 50.0], ink),
+        &[
+            "Rect([211.0, 41.0, 229.0, 59.0], 4.0, Token(Chrome, 1.0))",
+            "RectStroke([211.0, 41.0, 229.0, 59.0], 4.0, Stroke { width: 1.0, ink: Token(Border, 1.0) })",
+            "Text(TextRun { at: [220.0, 50.0], text: \"\\u{e006}\", ink: Token(Accent, 1.0), align: InkCentre, font: Body, size: 14.0 })",
+        ],
     );
     golden(
         &inspector_title([10.0, 20.0, 240.0, 48.0], "Trend line", true),
@@ -110,6 +114,8 @@ fn alert_marker_and_inspector_title_anchor_cleanly() {
     );
     golden(
         &inspector_title([10.0, 20.0, 240.0, 48.0], "Trend line · RSI", false),
-        &["Text(TextRun { at: [12.0, 34.0], text: \"Trend line · RSI\", ink: Token(TextPrimary, 1.0), align: Left, font: Body, size: 13.0 })"],
+        &[
+            "Text(TextRun { at: [12.0, 34.0], text: \"Trend line · RSI\", ink: Token(TextPrimary, 1.0), align: Left, font: Body, size: 13.0 })",
+        ],
     );
 }

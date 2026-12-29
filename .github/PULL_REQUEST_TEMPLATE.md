@@ -1,14 +1,14 @@
 ## Goal
 
-<!-- Outcome and changed contract. Done: the acceptance this PR meets. -->
+<!-- What changed and why, in plain words. No secrets, private prompts or local paths. Agents: at most 250 tokens for the whole body, no file lists. -->
 
 Closes #
 
 ## Decisions
 
-<!-- One line each: a choice, exclusion, material risk or deferred finding the diff cannot show; link an issue for an architecture follow-up. Omit when empty. -->
+<!-- Optional. One line each: a choice, exclusion, risk or deferred finding the diff cannot show; link an issue for an architecture follow-up. -->
 
 ## Evidence
 
-<!-- <SHA>: checks run at <tree> | reused from <tree>; final-head CI <green | link>; review <level>, <n> rounds; test agent <result | n/a>; Size vs plan, why if over.
-     Prose-only local checks follow [the delivery contract](../docs/workflow/delivery.md); fmt, clippy, build and test remain required in CI. -->
+<!-- How you checked it: the commands you ran, or what you saw in the app. -->
+<!-- Agents only: <SHA>: local checks run, or none; review <level>, <n> rounds; test agent <result | n/a>; Size vs plan, why if over. -->

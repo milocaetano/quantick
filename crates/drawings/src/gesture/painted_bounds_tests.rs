@@ -7,8 +7,9 @@ use crate::chart::PriceScale;
 use crate::text_scale::TextZoom;
 use crate::{DrawingBand, TextPayload, TextSpacing, pos2};
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::viewport::Viewport;
+use quantick_engine::bar_registry::definitions::TICK;
 
 const HISTORY_RIGHT: f32 = 400.0;
 const TOTAL: usize = 20;
@@ -25,8 +26,8 @@ fn price_band(top: f64) -> Band {
 }
 
 fn with_projection(test: impl FnOnce(&DrawingProjection<'_>)) {
-    let spec = SpecSelector::new(BarSpec::Tick(10));
-    let state = ChartState::new(BarSpec::Tick(10));
+    let spec = SpecSelector::new(TICK.of(10));
+    let state = ChartState::new(TICK.of(10));
     let (viewport, indicators) = (Viewport::new(), IndicatorViews::new());
     test(&DrawingProjection {
         series: PaneSeriesRead {

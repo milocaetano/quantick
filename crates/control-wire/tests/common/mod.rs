@@ -1,14 +1,17 @@
-//! Shared by the wire's integration tests: a deterministic sampler that
-//! builds a value out of a type's own published JSON Schema, and the two
-//! checks every public wire type gets.
+//! Shared by the wire's integration tests and, as `wire_checks`, by the tests
+//! `define_capability!` emits: a deterministic sampler that builds a value out
+//! of a type's own published JSON Schema, and the checks every public wire
+//! type gets.
 //!
 //! The sampler reads only the schema, so it needs no knowledge of a type's
 //! fields; a type that gains a field, a variant or a bound is sampled with it.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-pub mod catalog;
-
-use quantick_control::schema::{CompiledSchema, generated_schema};
+use proptest::prelude::*;
+use quantick_control::schema::{
+    Compatibility, CompiledSchema, SchemaDirection, compare_schemas, generated_schema,
+    validate_schema,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -258,9 +261,8 @@ pub fn schema_of<T: JsonSchema>() -> Value {
     generated_schema::<T>()
 }
 
-/// A value the schema accepts, parsed as `T`: the schema and the type agree
-/// about what a request or status may hold.
-pub fn accepts<T: DeserializeOwned + JsonSchema>(choices: Choices) -> T {
+/// A value sampled from `T`'s schema, which accepts it.
+fn valid_sample<T: JsonSchema>(choices: Choices) -> Value {
     let name = std::any::type_name::<T>();
     let schema = schema_of::<T>();
     let value = sample(&schema, choices);
@@ -268,9 +270,28 @@ pub fn accepts<T: DeserializeOwned + JsonSchema>(choices: Choices) -> T {
     compiled.validate(&value).unwrap_or_else(|error| {
         panic!("{name}: the sampler broke its own schema: {error:?}\n{value}")
     });
+    value
+}
+
+/// A value the schema accepts, parsed as `T`: the schema and the type agree
+/// about what a request or status may hold.
+fn accepts<T: DeserializeOwned + JsonSchema>(choices: Choices) -> T {
+    let name = std::any::type_name::<T>();
+    let value = valid_sample::<T>(choices);
     serde_json::from_value(value.clone()).unwrap_or_else(|error| {
         panic!("{name}: its schema accepts what it cannot read: {error}\n{value}")
     })
+}
+
+/// The check for a type serde only reads.
+pub fn read_only<T: DeserializeOwned + JsonSchema>(choices: Choices) {
+    let _ = accepts::<T>(choices);
+}
+
+/// The check for a type serde only writes: its schema compiles and is
+/// satisfiable.
+pub fn schema_only<T: JsonSchema>(choices: Choices) {
+    let _ = valid_sample::<T>(choices);
 }
 
 /// [`accepts`], then through serde and back: the value written is one the
@@ -288,4 +309,81 @@ pub fn round_trip<T: Serialize + DeserializeOwned + JsonSchema>(choices: Choices
         .unwrap_or_else(|error| panic!("{name}: it cannot read what it wrote: {error}\n{written}"));
     let rewritten = serde_json::to_value(&again).expect("a value serde writes");
     assert_eq!(written, rewritten, "{name}: a round trip changed the value");
+}
+
+/// Whichever variants, optional fields and sizes the bytes pick.
+pub fn choices() -> impl Strategy<Value = Vec<u8>> {
+    prop::collection::vec(any::<u8>(), 0..400)
+}
+
+/// Random samples each type is checked with, besides the smallest.
+pub const CASES: u32 = 64;
+
+/// Every check, on one type a `define_capability!` block declares.
+pub fn declared<T: Serialize + DeserializeOwned + JsonSchema>() {
+    round_trip::<T>(Choices::default());
+    let config = ProptestConfig {
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(CASES)
+    };
+    proptest!(config, |(bytes in choices())| round_trip::<T>(Choices::new(bytes)));
+    gained_variant(std::any::type_name::<T>(), &schema_of::<T>());
+}
+
+const NEW_VARIANT: &str = "variant_added_later";
+
+/// Add `NEW_VARIANT` to the first string `enum` a schema declares for a
+/// plain property or definition, outside any `oneOf`, `anyOf` or `allOf`.
+/// `false` when it declares none.
+fn grow(schema: &mut Value) -> bool {
+    let Value::Object(object) = schema else {
+        return false;
+    };
+    let string = object.get("type") == Some(&Value::String("string".into()));
+    if let (true, Some(Value::Array(variants))) = (string, object.get_mut("enum")) {
+        variants.push(Value::String(NEW_VARIANT.into()));
+        return true;
+    }
+    for key in ["$defs", "properties"] {
+        if let Some(Value::Object(children)) = object.get_mut(key) {
+            for child in children.values_mut() {
+                if grow(child) {
+                    return true;
+                }
+            }
+        }
+    }
+    for key in ["items", "additionalProperties"] {
+        if let Some(child) = object.get_mut(key)
+            && grow(child)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// `before` grown by one string variant stays a valid schema; a request that
+/// gained it is additive and a result that gained it is breaking. `false` when
+/// the schema declares no plain string enum to grow.
+pub fn gained_variant(name: &str, before: &Value) -> bool {
+    let mut after = before.clone();
+    if !grow(&mut after) {
+        return false;
+    }
+    validate_schema(&after).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+    assert_eq!(
+        compare_schemas(SchemaDirection::Input, before, &after),
+        Compatibility::Additive,
+        "{name}: a request that gained a variant must stay additive",
+    );
+    assert!(
+        compare_schemas(SchemaDirection::Output, before, &after).is_breaking(),
+        "{name}: a result that gained a variant must stay breaking",
+    );
+    assert!(
+        compare_schemas(SchemaDirection::Input, &after, before).is_breaking(),
+        "{name}: a request that lost a variant must stay breaking",
+    );
+    true
 }

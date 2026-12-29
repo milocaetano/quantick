@@ -1,3 +1,211 @@
 version = 1
 
-[presets]
+[presets." night ".ownership]
+fill_opacity = "explicit"
+bull_fill = "explicit"
+bear_fill = "explicit"
+bull_outline = "explicit"
+bear_outline = "explicit"
+wick = "explicit"
+background = "explicit"
+grid = "explicit"
+outline_width = "explicit"
+outline_opacity = "explicit"
+wick_opacity = "explicit"
+time_grid = "explicit"
+
+[presets." night ".candles]
+outline_only = true
+bull_fill = [
+    1,
+    2,
+    3,
+]
+bear_fill = [
+    4,
+    5,
+    6,
+]
+bull_outline = [
+    7,
+    8,
+    9,
+]
+bear_outline = [
+    10,
+    11,
+    12,
+]
+fill_opacity = 0.25
+outline_opacity = 1.0
+outline_width = 1.5
+show_wicks = true
+custom_wick_color = true
+wick = [
+    13,
+    14,
+    15,
+]
+wick_opacity = 0.75
+wick_width = 1.0
+body_width_frac = 0.5
+gap_px = 2.0
+corner_radius = 0.0
+min_body_height = 1.0
+forming_opacity = 0.5
+
+[presets." night ".canvas]
+background_enabled = true
+background = [
+    16,
+    17,
+    18,
+]
+grid_enabled = false
+time_grid_enabled = true
+grid = [
+    19,
+    20,
+    21,
+]
+grid_opacity = 0.5
+
+[presets.Glass.ownership]
+fill_opacity = "explicit"
+bull_fill = "explicit"
+bear_fill = "explicit"
+bull_outline = "explicit"
+bear_outline = "explicit"
+wick = "explicit"
+background = "explicit"
+grid = "explicit"
+outline_width = "explicit"
+outline_opacity = "explicit"
+wick_opacity = "explicit"
+time_grid = "explicit"
+
+[presets.Glass.candles]
+outline_only = true
+bull_fill = [
+    1,
+    2,
+    3,
+]
+bear_fill = [
+    4,
+    5,
+    6,
+]
+bull_outline = [
+    7,
+    8,
+    9,
+]
+bear_outline = [
+    10,
+    11,
+    12,
+]
+fill_opacity = 0.25
+outline_opacity = 1.0
+outline_width = 1.5
+show_wicks = true
+custom_wick_color = true
+wick = [
+    13,
+    14,
+    15,
+]
+wick_opacity = 0.75
+wick_width = 1.0
+body_width_frac = 0.5
+gap_px = 2.5
+corner_radius = 0.0
+min_body_height = 1.0
+forming_opacity = 0.5
+
+[presets.Glass.canvas]
+background_enabled = true
+background = [
+    16,
+    17,
+    18,
+]
+grid_enabled = false
+time_grid_enabled = true
+grid = [
+    19,
+    20,
+    21,
+]
+grid_opacity = 0.5
+
+[presets.night.ownership]
+fill_opacity = "explicit"
+bull_fill = "explicit"
+bear_fill = "explicit"
+bull_outline = "explicit"
+bear_outline = "explicit"
+wick = "explicit"
+background = "explicit"
+grid = "explicit"
+outline_width = "explicit"
+outline_opacity = "explicit"
+wick_opacity = "explicit"
+time_grid = "explicit"
+
+[presets.night.candles]
+outline_only = true
+bull_fill = [
+    1,
+    2,
+    3,
+]
+bear_fill = [
+    4,
+    5,
+    6,
+]
+bull_outline = [
+    7,
+    8,
+    9,
+]
+bear_outline = [
+    10,
+    11,
+    12,
+]
+fill_opacity = 0.25
+outline_opacity = 1.0
+outline_width = 1.5
+show_wicks = true
+custom_wick_color = true
+wick = [
+    13,
+    14,
+    15,
+]
+wick_opacity = 0.75
+wick_width = 1.0
+body_width_frac = 0.5
+gap_px = 3.5
+corner_radius = 0.0
+min_body_height = 1.0
+forming_opacity = 0.5
+
+[presets.night.canvas]
+background_enabled = true
+background = [
+    16,
+    17,
+    18,
+]
+grid_enabled = false
+time_grid_enabled = true
+grid = [
+    19,
+    20,
+    21,
+]
+grid_opacity = 0.5

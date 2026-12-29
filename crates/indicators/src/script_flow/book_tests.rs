@@ -2,6 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::bar::IndicatorBar;
+use crate::script_flow::{BookEvent, BookEventKind};
 use quantick_engine::test_support::flat_bar;
 
 fn observed(drops: usize) -> ScriptBook {
@@ -32,6 +33,7 @@ fn observed(drops: usize) -> ScriptBook {
         open: Some(levels.clone()),
         close: Some(levels),
         drops: Some(vec![drop; drops]),
+        events: Err(EventsMissing::Book(BookState::Pending)),
         gaps: vec![BookGap {
             from_ms: 1_900,
             to_ms: None,
@@ -64,7 +66,7 @@ fn a_bar_reads_its_facts_with_unknown_values_null() {
             "drops": [{ "time": 1500.0, "price": 100.0, "side": "bid", "before": 3.0, "after": 1.0,
                 "evidence": "with_trades" }],
             "gaps": [{ "from": 1900.0, "to": null, "reason": "prints_off" }],
-            "levelsTruncated": false, "dropsTruncated": false, "events": null,
+            "levelsTruncated": false, "dropsTruncated": false, "events": null, "eventsMissing": "not_named",
         })
     );
 }
@@ -122,3 +124,79 @@ fn kept_facts_stay_under_their_cap_oldest_dropped_first() {
 }
 
 const MAX_BAR_DROPS_FOR_TEST: usize = 512;
+
+/// The bars a host keeps when each closes with `book`.
+fn kept_of(book: &ScriptBook, bars: usize) -> Vec<Book> {
+    let (mut held, mut kept) = (Vec::new(), KeptBooks::default());
+    for at in 0..bars {
+        let mut bar = IndicatorBar::from(&flat_bar(at as i64, at as i64));
+        bar.flow.book = Book::Given(Arc::new(book.clone()));
+        held.push(bar);
+        kept.keep_newest(&mut held);
+        assert!(kept.bytes <= MAX_KEPT_BOOK_BYTES);
+    }
+    let live: Vec<Book> = held.iter().map(|bar| bar.flow.book.clone()).collect();
+    let counted = |book: &Book| match book {
+        Book::Given(book) => book.bytes(),
+        _ => 0,
+    };
+    assert_eq!(kept.bytes, live.iter().map(counted).sum::<usize>());
+    let mut rebuilt = held.clone();
+    for bar in &mut rebuilt {
+        bar.flow.book = Book::Given(Arc::new(book.clone()));
+    }
+    KeptBooks::default().keep_all(&mut rebuilt);
+    let rebuilt: Vec<Book> = rebuilt.into_iter().map(|bar| bar.flow.book).collect();
+    assert_eq!(rebuilt, live, "a rebuild keeps what live bars keep");
+    live
+}
+
+#[test]
+fn events_go_before_any_book_does_and_the_oldest_go_first() {
+    let plain = observed(MAX_BAR_DROPS_FOR_TEST);
+    let event = BookEvent {
+        time_ms: 1,
+        price: 1.0,
+        tied: false,
+        kind: BookEventKind::Depth {
+            bid: true,
+            size: None,
+        },
+    };
+    let with_events = ScriptBook {
+        events: Ok(Arc::new(BookEvents {
+            truncated: false,
+            bucket: 1.0,
+            precision: 0.1,
+            list: vec![event; 2_000],
+        })),
+        ..plain.clone()
+    };
+    let gone = Err(EventsMissing::Book(BookState::Evicted));
+    let books = MAX_KEPT_BOOK_BYTES / plain.bytes();
+    for bars in [books, books + 5] {
+        let alone = kept_of(&plain, bars);
+        let beside = kept_of(&with_events, bars);
+        let read = |book: &Book| {
+            let flow = BarFlow {
+                book: book.clone(),
+                ..BarFlow::default()
+            };
+            crate::script_flow::bar_json(&[&KIND], &flow)
+        };
+        let json = |books: &[Book]| books.iter().map(read).collect::<Vec<_>>();
+        assert_eq!(json(&beside), json(&alone), "{bars} bars");
+    }
+
+    let bars = MAX_KEPT_BOOK_BYTES / with_events.bytes() + 5;
+    let kept = kept_of(&with_events, bars);
+    let events: Vec<_> = (kept.iter())
+        .map(|book| match book {
+            Book::Given(book) => book.events.clone(),
+            other => panic!("a book went before the events: {other:?}"),
+        })
+        .collect();
+    let first = events.iter().take_while(|events| **events == gone).count();
+    assert!((1..bars).contains(&first), "{first} of {bars}");
+    assert!(events[first..].iter().all(|events| events.is_ok()));
+}

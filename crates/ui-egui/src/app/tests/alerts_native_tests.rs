@@ -8,6 +8,7 @@ use quantick_alerts::{
 };
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_engine::bar_registry::definitions::TICK;
 use std::{cell::RefCell, rc::Rc};
 
 /// A command through the alert owner's flush path, as a control call makes it.
@@ -15,8 +16,7 @@ pub(super) fn command(
     app: &mut QuantickApp,
     command: AlertCommand,
 ) -> Result<quantick_alerts::CommandResult, quantick_alerts::AlertError> {
-    app.workspace_calls()
-        .owners()
+    app.owners()
         .alert_runtime()
         .command(command, quantick_shell_runtime::metrics::wall_clock_ms())
 }
@@ -52,7 +52,7 @@ pub(super) fn spec(app: &QuantickApp) -> AlertSpec {
 pub(super) fn ready(app: &mut QuantickApp) {
     let tab = app.active_tab_mut();
     tab.link.feed_connection = quantick_sources::feed_event::FeedConnectionState::Connected;
-    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.flow_pane.spec.retain(TICK.of(1));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
 }
@@ -155,7 +155,7 @@ fn alert_target_binding_end_to_end() {
     app.surfaces.toolrail.arm(Tool::Pointer);
     app.drawing_pane_mut().drawings.select(Some(index));
     h.run_steps(2);
-    let button = painted_text_center(h.output(), "Create alert").expect("drawing alert action");
+    let button = painted_text_center(h.output(), ALARM).expect("drawing alert action");
     click_at(&mut h, button);
     h.step();
     let app = h.state_mut();
@@ -168,13 +168,7 @@ fn alert_target_binding_end_to_end() {
         pane_id: app.active_tab().drawing_pane().id,
         drawing_id: app.active_tab().drawing_pane().drawings.items()[index].id.0,
     };
-    assert_eq!(
-        app.workspace_calls()
-            .owners()
-            .alert_resolve_target(selector)
-            .unwrap(),
-        target
-    );
+    assert_eq!(app.owners().alert_resolve_target(selector).unwrap(), target);
     let mut rule = spec(app);
     rule.conditions[0] = Predicate {
         operator: Operator::Inside,
@@ -214,7 +208,7 @@ fn alert_target_binding_end_to_end() {
     let app = h.state_mut();
     let focused = app.runtime.tabs.active_id();
     quantick_control_handlers::workspace_book::set_tab_workspace(
-        &mut app.workspace_calls().owners(),
+        &mut app.owners(),
         focused,
         &workspace,
     )
@@ -248,6 +242,11 @@ fn alert_target_binding_end_to_end() {
         app.active_tab().drawing_pane().drawings.selected(),
         Some(mirror_index)
     );
+    // Deleting the mark takes its alert once no chart holds it.
+    assert_eq!(app.drawing_pane_mut().drawings.delete_all(), 1);
+    h.run_steps(2);
+    let views = h.state().runtime.alerts.core.book.views().unwrap();
+    assert!(views.is_empty(), "{views:?}");
 }
 
 /// Native C11 found the selected drawing's context bar painted over the open
@@ -269,9 +268,7 @@ fn the_context_bar_yields_to_the_open_alert_surface() {
         "the selection raised the bar"
     );
 
-    _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
-        &mut app.workspace_calls().owners(),
-    );
+    _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(&mut app.owners());
     h.run_steps(2);
     let app = h.state_mut();
     assert!(app.surfaces.alerts.is_open());
@@ -438,7 +435,7 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
             app.surfaces.toolrail.arm(Tool::Pointer);
             app.drawing_pane_mut().drawings.select(Some(drawing));
             _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
-                &mut app.workspace_calls().owners(),
+                &mut app.owners(),
             );
             if hide_strip {
                 app.surfaces.dock.toggle_visible();

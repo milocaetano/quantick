@@ -96,6 +96,11 @@ pub struct ScriptAlarm {
 pub trait Indicator {
     fn descriptor(&self) -> &IndicatorDescriptor;
 
+    /// Whether it is a script that declares itself a `strategy()`.
+    fn is_strategy(&self) -> bool {
+        false
+    }
+
     /// Whether it reads the order-flow data `kind` ([`script_flow`](crate::script_flow)).
     fn reads(&self, _kind: &str) -> bool {
         false

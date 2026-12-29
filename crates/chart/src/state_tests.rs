@@ -1,5 +1,6 @@
 use super::*;
 use quantick_engine::Side;
+use quantick_engine::bar_registry::definitions::{TICK, TRADES};
 use quantick_engine::test_support::dec;
 
 fn trade(agg_id: u64) -> Trade {
@@ -42,7 +43,7 @@ fn print_at(agg_id: u64, price: &str) -> Trade {
 #[test]
 fn the_last_price_is_the_forming_close_else_the_last_closed_one() {
     use crate::market_fold::last_price;
-    let mut chart = ChartState::new(BarSpec::Tick(2));
+    let mut chart = ChartState::new(TICK.of(2));
     assert_eq!(last_price(&chart), None, "an empty chart");
     chart.ingest_live(&print_at(0, "100"));
     assert_eq!(last_price(&chart), Some(100.0), "the forming bar");
@@ -56,7 +57,7 @@ fn a_chart_names_the_grid_its_own_tape_prints_on() {
     // B3's mini index moves in five-point steps. Nothing states that here:
     // the chart is told only the prints, exactly as a market replay tells
     // it, and the grid is what it works out.
-    let mut chart = ChartState::new(BarSpec::Tick(1000));
+    let mut chart = ChartState::new(TICK.of(1000));
     for (i, price) in [
         "174565", "174570", "174560", "174570", "174585", "174580", "174570", "174575", "174590",
         "174585",
@@ -75,7 +76,7 @@ fn a_chart_names_the_price_its_tape_trades_at_and_then_holds_still() {
     // instrument and still a useless row where the price dwarfs it, so the
     // rule needs the magnitude too — and it has to hold still, because
     // every change to it re-buckets and re-folds every retained ladder.
-    let mut chart = ChartState::new(BarSpec::Tick(1000));
+    let mut chart = ChartState::new(TICK.of(1000));
     assert_eq!(chart.tape_reference_price(), None, "nothing has printed");
 
     chart.ingest_live(&print_at(0, "80000"));
@@ -99,7 +100,7 @@ fn backfilled_history_names_the_price_as_well_as_the_grid() {
     // History arrives as one batch before the first live print, and it is
     // what a chart's very first screen is drawn from. A magnitude learned
     // only from live prints would size that screen from nothing.
-    let mut chart = ChartState::new(BarSpec::Tick(1000));
+    let mut chart = ChartState::new(TICK.of(1000));
     chart.ingest_backfill(&[print_at(0, "140000"), print_at(1, "140005")]);
     assert_eq!(chart.tape_reference_price(), Some(dec("140000")));
 }
@@ -109,7 +110,7 @@ fn a_chart_that_has_not_been_told_enough_names_nothing() {
     // Silence is not an answer of "fine" — a caller sizing rows from this
     // has to keep what it had, and that only works if it can tell the two
     // apart.
-    let mut chart = ChartState::new(BarSpec::Tick(1000));
+    let mut chart = ChartState::new(TICK.of(1000));
     assert_eq!(chart.tape_price_step(), None);
     for i in 0..20 {
         chart.ingest_live(&print_at(i, "174565"));
@@ -126,7 +127,7 @@ fn backfilled_history_names_the_grid_as_well_as_live_prints_do() {
     // History arrives as one batch before the first live print. A chart
     // that only learned the grid from live prints would draw its first
     // screen — the whole backfill — on the wrong rows.
-    let mut chart = ChartState::new(BarSpec::Tick(1000));
+    let mut chart = ChartState::new(TICK.of(1000));
     let history: Vec<Trade> = [
         "5216.0", "5216.5", "5217.0", "5216.5", "5215.5", "5217.5", "5218.0", "5217.0", "5216.0",
         "5215.5",
@@ -150,7 +151,7 @@ fn backfilled_history_names_the_grid_as_well_as_live_prints_do() {
 /// small dip as exactly that, live and rebuilt alike: no bar ends.
 #[test]
 fn a_lower_reading_at_the_same_millisecond_is_a_late_poll_live_and_rebuilt() {
-    let mut s = ChartState::new(BarSpec::Trades(2));
+    let mut s = ChartState::new(TRADES.of(2));
     let at = |time_ms: i64, session_deals: u64| DealSample {
         time_ms,
         session_deals,
@@ -174,7 +175,7 @@ fn a_lower_reading_at_the_same_millisecond_is_a_late_poll_live_and_rebuilt() {
 /// keep the same indices.
 #[test]
 fn a_rollover_on_an_uncounted_print_keeps_the_ladders_aligned() {
-    let mut s = ChartState::new(BarSpec::Trades(1_000));
+    let mut s = ChartState::new(TRADES.of(1_000));
     s.set_footprint_enabled(true);
     // Two readings around the first print give the rate (100 per
     // contract); the second print is credited it and forms a bar.
@@ -223,7 +224,7 @@ fn a_same_millisecond_dip_batched_in_cuts_as_the_live_edge_did() {
     };
     // Prints at 1100..1400; a reading between each pair, and at 1 299
     // the higher reading first, the dip after it.
-    let mut live = ChartState::new(BarSpec::Trades(1_000));
+    let mut live = ChartState::new(TRADES.of(1_000));
     live.observe_deals(at(999, 1_000));
     live.ingest_live(&trade(1));
     live.observe_deals(at(1_199, 1_500));
@@ -234,7 +235,7 @@ fn a_same_millisecond_dip_batched_in_cuts_as_the_live_edge_did() {
     live.ingest_live(&trade(4));
     assert_eq!(live.bars().len(), 3, "{:?}", live.bars());
 
-    let mut rebuilt = ChartState::new(BarSpec::Trades(1_000));
+    let mut rebuilt = ChartState::new(TRADES.of(1_000));
     rebuilt.observe_deals_batch(live.deal_samples());
     rebuilt.ingest_backfill(&[trade(1), trade(2), trade(3), trade(4)]);
     rebuilt.rebuild_bars();
@@ -247,7 +248,7 @@ fn a_same_millisecond_dip_batched_in_cuts_as_the_live_edge_did() {
 /// where the bars are.
 #[test]
 fn a_refold_with_a_held_reading_rebuilds_the_bars_too() {
-    let mut s = ChartState::new(BarSpec::Trades(2));
+    let mut s = ChartState::new(TRADES.of(2));
     s.set_footprint_enabled(true);
     let at = |time_ms: i64, session_deals: u64| DealSample {
         time_ms,
@@ -265,7 +266,7 @@ fn a_refold_with_a_held_reading_rebuilds_the_bars_too() {
 
 #[test]
 fn an_out_of_order_reading_is_held_for_the_next_rebuild() {
-    let mut s = ChartState::new(BarSpec::Trades(2));
+    let mut s = ChartState::new(TRADES.of(2));
     let at = |time_ms: i64, session_deals: u64| DealSample {
         time_ms,
         session_deals,
@@ -293,7 +294,7 @@ fn an_out_of_order_reading_is_held_for_the_next_rebuild() {
 
 #[test]
 fn older_readings_land_in_order_and_duplicates_are_held_once() {
-    let mut s = ChartState::new(BarSpec::Trades(2));
+    let mut s = ChartState::new(TRADES.of(2));
     let at = |time_ms: i64, session_deals: u64| DealSample {
         time_ms,
         session_deals,
@@ -345,7 +346,7 @@ fn older_readings_land_in_order_and_duplicates_are_held_once() {
 /// reading. Found by the trader's own workspace, footprint on.
 #[test]
 fn uncounted_prints_form_no_footprint_ladder() {
-    let mut s = ChartState::new(BarSpec::Trades(2_000));
+    let mut s = ChartState::new(TRADES.of(2_000));
     s.set_footprint_enabled(true);
     s.ingest_backfill(&[trade(1), trade(2)]);
     assert_eq!(s.uncounted_trades(), 2);
@@ -376,14 +377,14 @@ fn uncounted_prints_form_no_footprint_ladder() {
     // A refold and a rebuild keep the alignment too.
     s.set_footprint_group(dec("2"));
     assert_eq!(s.bar_footprints().len(), 1);
-    s.set_spec(BarSpec::Tick(2));
-    s.set_spec(BarSpec::Trades(2_000));
+    s.set_spec(TICK.of(2));
+    s.set_spec(TRADES.of(2_000));
     assert_eq!(s.bar_footprints().len(), s.bars().len());
 }
 
 #[test]
 fn a_series_reset_keeps_the_readings() {
-    let mut s = ChartState::new(BarSpec::Trades(2_000));
+    let mut s = ChartState::new(TRADES.of(2_000));
     s.observe_deals(DealSample {
         time_ms: 1_000,
         session_deals: 3_990,
@@ -400,7 +401,7 @@ fn a_series_reset_keeps_the_readings() {
         "the print at 1 200 is credited the window's 9 and crosses 4 000"
     );
 
-    s.reset_series(BarSpec::Trades(2_000));
+    s.reset_series(TRADES.of(2_000));
     assert!(s.bars().is_empty(), "the series is gone");
     assert_eq!(s.deal_samples().len(), 2, "the readings are not");
     s.ingest_backfill(&[trade(1), trade(2)]);
@@ -409,7 +410,7 @@ fn a_series_reset_keeps_the_readings() {
 
 #[test]
 fn deal_readings_survive_a_switch_of_the_bar_rule() {
-    let mut s = ChartState::new(BarSpec::Tick(2));
+    let mut s = ChartState::new(TICK.of(2));
     // Prints at 1100, 1200, ... (see `trade`); readings just ahead of
     // the prints at 1300 and 1500, as the feed sends them.
     s.ingest_backfill(&[trade(1), trade(2)]);
@@ -431,7 +432,7 @@ fn deal_readings_survive_a_switch_of_the_bar_rule() {
         "a tick rule counts nothing as uncounted"
     );
 
-    s.set_spec(BarSpec::Trades(2_000));
+    s.set_spec(TRADES.of(2_000));
     assert!(
         s.bars().is_empty(),
         "4 003 plus one print's estimate reaches no multiple"
@@ -448,9 +449,9 @@ fn deal_readings_survive_a_switch_of_the_bar_rule() {
     );
     assert_eq!(s.deal_samples().len(), 2);
 
-    s.set_spec(BarSpec::Tick(2));
+    s.set_spec(TICK.of(2));
     assert_eq!(s.bars().len(), 2);
-    s.set_spec(BarSpec::Trades(2_000));
+    s.set_spec(TRADES.of(2_000));
     assert_eq!(
         s.uncounted_trades(),
         4,
@@ -470,7 +471,7 @@ fn deal_readings_survive_a_switch_of_the_bar_rule() {
 
 #[test]
 fn backfill_and_live_go_through_the_same_builder() {
-    let mut s = ChartState::new(BarSpec::Tick(2));
+    let mut s = ChartState::new(TICK.of(2));
     s.ingest_backfill(&[trade(1), trade(2), trade(3)]);
     assert_eq!(s.bars().len(), 1);
     assert_eq!(s.backfill_boundary(), Some(1));
@@ -482,12 +483,12 @@ fn backfill_and_live_go_through_the_same_builder() {
 
 #[test]
 fn switching_bar_type_rebuilds_from_retained_trades() {
-    let mut s = ChartState::new(BarSpec::Tick(2));
+    let mut s = ChartState::new(TICK.of(2));
     let trades: Vec<Trade> = (1..=6).map(trade).collect();
     s.ingest_backfill(&trades); // tick(2): 6 trades -> 3 bars
     assert_eq!(s.bars().len(), 3);
 
-    s.set_spec(BarSpec::Tick(3)); // rebuild: 6 trades -> 2 bars
+    s.set_spec(TICK.of(3)); // rebuild: 6 trades -> 2 bars
     assert_eq!(s.bars().len(), 2);
     assert_eq!(
         s.backfill_boundary(),
@@ -498,7 +499,7 @@ fn switching_bar_type_rebuilds_from_retained_trades() {
 
 #[test]
 fn timeline_revision_tracks_ingest_prepend_and_rebuilds() {
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     assert_eq!(state.timeline_revision(), 0);
 
     state.ingest_backfill(&(5..=8).map(trade).collect::<Vec<_>>());
@@ -508,9 +509,9 @@ fn timeline_revision_tracks_ingest_prepend_and_rebuilds() {
     state.prepend_history(&(1..=4).map(trade).collect::<Vec<_>>());
     assert_eq!(state.timeline_revision(), 3);
 
-    state.set_spec(BarSpec::Tick(2));
+    state.set_spec(TICK.of(2));
     assert_eq!(state.timeline_revision(), 3, "an unchanged spec is a no-op");
-    state.set_spec(BarSpec::Tick(3));
+    state.set_spec(TICK.of(3));
     assert_eq!(state.timeline_revision(), 4);
 }
 
@@ -522,7 +523,7 @@ fn timeline_revision_tracks_ingest_prepend_and_rebuilds() {
 /// and never finishes.
 #[test]
 fn series_revision_ignores_prints_and_closes_and_tracks_rebuilds() {
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     assert_eq!(state.series_revision(), 0);
 
     // Two trades: the first opens the forming bar, the second closes it.
@@ -546,9 +547,9 @@ fn series_revision_ignores_prints_and_closes_and_tracks_rebuilds() {
     assert_eq!(state.series_revision(), 1, "the backfill rebuilt the bars");
     state.prepend_history(&(3..=4).map(trade).collect::<Vec<_>>());
     assert_eq!(state.series_revision(), 2, "so does a prepended page");
-    state.set_spec(BarSpec::Tick(3));
+    state.set_spec(TICK.of(3));
     assert_eq!(state.series_revision(), 3, "and a new bar rule");
-    state.set_spec(BarSpec::Tick(3));
+    state.set_spec(TICK.of(3));
     assert_eq!(state.series_revision(), 3, "an unchanged spec is a no-op");
     state.set_footprint_enabled(true);
     assert_eq!(
@@ -562,21 +563,21 @@ fn series_revision_ignores_prints_and_closes_and_tracks_rebuilds() {
 
 #[test]
 fn boundary_is_recomputed_across_a_switch() {
-    let mut s = ChartState::new(BarSpec::Tick(2));
+    let mut s = ChartState::new(TICK.of(2));
     s.ingest_backfill(&[trade(1), trade(2), trade(3)]); // 1 bar + partial
     s.ingest_live(&trade(4)); // closes bar 2 (backfill 3 + live 4)
     assert_eq!(s.bars().len(), 2);
     assert_eq!(s.backfill_boundary(), Some(1));
 
     // tick(4): 4 trades -> 1 bar. The first 3 (backfill) close 0 bars.
-    s.set_spec(BarSpec::Tick(4));
+    s.set_spec(TICK.of(4));
     assert_eq!(s.bars().len(), 1);
     assert_eq!(s.backfill_boundary(), Some(0));
 }
 
 #[test]
 fn prepend_history_adds_older_bars_and_keeps_boundary() {
-    let mut s = ChartState::new(BarSpec::Tick(2));
+    let mut s = ChartState::new(TICK.of(2));
     s.ingest_backfill(&[trade(5), trade(6), trade(7), trade(8)]); // 2 bars
     s.ingest_live(&trade(9)); // opens a partial, still 2 closed bars
     assert_eq!(s.bars().len(), 2);
@@ -596,7 +597,7 @@ fn prepend_history_adds_older_bars_and_keeps_boundary() {
 
 #[test]
 fn prepend_empty_history_is_a_noop() {
-    let mut s = ChartState::new(BarSpec::Tick(2));
+    let mut s = ChartState::new(TICK.of(2));
     s.ingest_backfill(&[trade(1), trade(2)]);
     let before = s.bars().len();
     let added = s.prepend_history(&[]);
@@ -608,7 +609,7 @@ fn prepend_empty_history_is_a_noop() {
 /// is the lookup that carries the user's position across a rebuild.
 #[test]
 fn a_slot_is_found_by_the_market_time_it_shows() {
-    let mut s = ChartState::new(BarSpec::Tick(2));
+    let mut s = ChartState::new(TICK.of(2));
     // trade(n) is stamped at 1000 + n*100, so tick(2) bars open at 1100,
     // 1300, 1500 and the partial (trade 7) at 1700.
     let trades: Vec<Trade> = (1..=7).map(trade).collect();
@@ -628,7 +629,7 @@ fn a_slot_is_found_by_the_market_time_it_shows() {
 
 #[test]
 fn an_empty_series_has_no_slot_to_point_at() {
-    let s = ChartState::new(BarSpec::Tick(2));
+    let s = ChartState::new(TICK.of(2));
     assert_eq!(s.slot_at_time(1_000), None);
     assert_eq!(s.slot_open_time(0), None);
 }
@@ -637,22 +638,22 @@ fn an_empty_series_has_no_slot_to_point_at() {
 /// lands on a different index once the bars are re-cut.
 #[test]
 fn the_slot_of_a_time_moves_when_the_spec_changes() {
-    let mut s = ChartState::new(BarSpec::Tick(1));
+    let mut s = ChartState::new(TICK.of(1));
     let trades: Vec<Trade> = (1..=8).map(trade).collect();
     s.ingest_backfill(&trades);
     let slot = s.slot_at_time(1500).expect("a slot for trade 5");
     assert_eq!(slot, 4, "tick(1): one bar per trade");
 
-    s.set_spec(BarSpec::Tick(4));
+    s.set_spec(TICK.of(4));
     assert_eq!(s.slot_at_time(1500), Some(1), "tick(4): the second bar");
 }
 
 #[test]
 fn setting_the_same_spec_is_a_noop() {
-    let mut s = ChartState::new(BarSpec::Tick(2));
+    let mut s = ChartState::new(TICK.of(2));
     s.ingest_backfill(&[trade(1), trade(2)]);
     let before = s.bars().len();
-    s.set_spec(BarSpec::Tick(2));
+    s.set_spec(TICK.of(2));
     assert_eq!(s.bars().len(), before);
 }
 
@@ -667,7 +668,7 @@ fn setting_the_same_spec_is_a_noop() {
 fn the_first_live_print_after_a_backfill_copies_nothing() {
     let history: Vec<Trade> = (5_001..=15_000).map(trade).collect();
     let older: Vec<Trade> = (1..=5_000).map(trade).collect();
-    let mut s = ChartState::new(BarSpec::Tick(50));
+    let mut s = ChartState::new(TICK.of(50));
     let first_live = |s: &mut ChartState, id: u64| {
         let before = crate::work_meter::tally();
         s.ingest_live(&trade(id));

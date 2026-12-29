@@ -4,12 +4,12 @@
 
 use eframe::egui;
 
-use super::{SurfaceEnv, SurfaceResponse, ViewContext};
-#[cfg(any(feature = "scenario-harness", test))]
-use quantick_control_wire::notify::AgentPopup;
+use super::{SurfaceResponse, ViewContext};
 use crate::theme;
 use quantick_ui_model::agent_popup::{Intent, Model, State};
 
+/// The area it opens in; the lock strip keeps clear of it.
+pub(crate) const ID: &str = "agent_popup";
 /// How far below the top edge the assistant's popup opens, clear of the menu
 /// row and the toolbar.
 const TOP_MARGIN_PX: f32 = 96.0;
@@ -23,18 +23,9 @@ const SPACING_PX: f32 = 6.0;
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "agent_popup"
-    }
-    fn paint(
-        &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        _env: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, state: &State, target: &mut ViewContext<'_>) -> Option<Intent> {
         let ctx = target.context();
         let palette = theme::get(ctx);
-        let id = self.id();
         let mut open = true;
         let mut dismissed = false;
         // Borrowed, never cloned, for the reason the toast gives beside its own
@@ -45,7 +36,7 @@ impl super::View<Model> for View {
         {
             let popup = state.pending()?;
             egui::Window::new(&popup.title)
-                .id(egui::Id::unique(id))
+                .id(egui::Id::unique(ID))
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
@@ -72,31 +63,11 @@ impl super::View<Model> for View {
             None
         }
     }
-
-    /// The real popup arrives over the control plane from a connected
-    /// assistant, so a scripted capture has no way to raise one — which is
-    /// exactly the case `ui-harness` says a hook must cover. It goes through
-    /// the same model intent used by `quantick_notify`.
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        if quantick_feed::hooks::captured::var("QUANTICK_AGENT_POPUP").is_some_and(|value| value == "1") {
-            Some(Intent::Show(AgentPopup {
-                title: "Assistant".to_string(),
-                message: "Volume at 108k is three times the session median.".to_string(),
-                author: "capture".to_string(),
-            }))
-        } else {
-            None
-        }
-    }
 }
 
 pub(crate) fn effects((): ()) -> SurfaceResponse {
     SurfaceResponse::default()
 }
-
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_AGENT_POPUP"];
 
 #[cfg(test)]
 #[path = "agent_popup/tests.rs"]

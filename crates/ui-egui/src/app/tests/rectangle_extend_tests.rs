@@ -34,7 +34,7 @@ fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
     let action = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique(("drawing_alert", pane_id))))
         .unwrap();
-    assert!(painted_text_center(&output, "Create alert").is_some());
+    assert!(painted_text_center(&output, ALARM).is_some());
     assert!(
         !action.intersects(inspector),
         "action {action:?}, inspector body {inspector:?}"

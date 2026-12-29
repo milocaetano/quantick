@@ -3,7 +3,6 @@
 //! is live. A pane with no script, or an address that names nothing, is
 //! refused in words a caller can branch on.
 use super::*;
-use crate::analysis::AnalysisPaneEntry;
 use crate::call::{answer, parse};
 use crate::test_support::TabsWindow;
 use quantick_chart::indicator_session::{IndicatorEvent, SlotId};
@@ -21,26 +20,16 @@ struct Pane {
     drawings: Drawings<DrawingTool>,
 }
 
-impl AnalysisPane for Pane {
-    fn pane_id(&self) -> u64 {
-        self.id
-    }
-    fn indicators(&self) -> &IndicatorViews {
-        &self.indicators
-    }
-    fn drawings(&self) -> &Drawings<DrawingTool> {
-        &self.drawings
-    }
-}
-
 struct Tab(Vec<Pane>);
 
 impl AnalysisTab for Tab {
-    fn analysis_panes(&self) -> Vec<AnalysisPaneEntry<'_>> {
+    fn analysis_panes(&self) -> Vec<AnalysisPane<'_>> {
         (self.0.iter())
-            .map(|pane| AnalysisPaneEntry {
+            .map(|pane| AnalysisPane {
                 side: PaneSideDto::Time,
-                pane,
+                pane_id: pane.id,
+                indicators: &pane.indicators,
+                drawings: &pane.drawings,
             })
             .collect()
     }

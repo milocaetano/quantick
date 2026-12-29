@@ -130,7 +130,7 @@ pub(super) fn draw_surfaces(
             alerts: Some(&alerts.core.book),
             alert_error: alerts.core.error.as_ref(),
             alert_context: alert_context.as_ref(),
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             picker_pane_id: focused_pane.id,
             now,
             indicator_preview_area: indicator_preview_area(

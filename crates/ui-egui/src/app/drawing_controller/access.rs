@@ -29,11 +29,11 @@ impl<'a> DrawingReadAccess<'a> {
         requested: Option<crate::surfaces::drawing_chrome::QuickRangeOwner>,
     ) -> Option<crate::surfaces::drawing_chrome::QuickRangeOwner> {
         let requested = requested?;
-        let tab = &self.tabs[self.tabs.active_index()];
+        let tab = self.tabs.shown(requested.tab)?;
         let side = tab.stack().side_of(requested.pane)?;
         let pane = tab.pane(side);
         Some(crate::surfaces::drawing_chrome::QuickRangeOwner {
-            tab: self.tabs.active_id(),
+            tab: requested.tab,
             side,
             pane: pane.id,
             revision: pane.pagination_revision(),
@@ -72,6 +72,23 @@ impl DrawingReadAccess<'_> {
         pane.drawing_projection()
             .painted_bounds(drawing, bands, history_right, pane.slots())
     }
+    /// Where `drawing` wears its alarm clock, and the band that cuts it.
+    pub(super) fn alarm_mark(
+        &self,
+        drawing: &drawings::Drawing,
+    ) -> Option<(quantick_drawings::Px, quantick_drawings::PxRect)> {
+        let pane = self.pane();
+        let history_right = pane
+            .frame
+            .candles_right
+            .or_else(|| self.chart_area().map(|chart| chart.right()))?;
+        pane.drawing_projection().alarm_mark(
+            drawing,
+            pane.frame.cached_bands(),
+            history_right,
+            pane.slots(),
+        )
+    }
     pub(super) fn band(&self, drawing: &drawings::Drawing) -> Option<&crate::bands::Band> {
         crate::bands::band_of(self.pane().frame.cached_bands(), drawing)
     }
@@ -88,13 +105,7 @@ impl DrawingReadAccess<'_> {
             chart_area: pane.frame.chart_area.map(EguiRect::egui),
             focused_chart_area: self.focused().frame.chart_area.map(EguiRect::egui),
             candles_right: pane.frame.candles_right,
-            legends: pane
-                .frame
-                .flow_legend
-                .into_iter()
-                .chain(pane.frame.indicator_legend)
-                .map(EguiRect::egui)
-                .reduce(|a, b| a.union(b)),
+            legends: pane.frame.indicator_legend.map(EguiRect::egui),
             auto_range: pane.frame.auto_range,
             press_pick: pane.gestures.press_pick,
             text_spacing: self.text_spacing(store.selected().and_then(|i| store.items().get(i))),
@@ -160,7 +171,7 @@ impl<'a> DrawingAccess<'a> {
     pub(super) fn retime_selected(&mut self) {
         self.pane_mut().retime_selected();
     }
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) fn text_note_point(
         &self,
         chrome: &mut crate::surfaces::drawing_chrome::DrawingChromeSurface,

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use crate::axis_pane::{AxisPane, NativeTape};
-use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, TickSpherePane};
+use crate::bubble_pane::{BubbleLook, BubblePane, TickSpherePane};
 use crate::orderflow::BubblesStateSnapshot;
 use crate::owner_fault::OwnerFault;
 use crate::pane_marks::PaneMarks;
@@ -11,8 +11,9 @@ use quantick_control_wire::chart::ViewportSnapshot;
 use quantick_control_wire::layers::LayerSnapshot;
 use quantick_control_wire::tape_view::TapeViewSnapshot;
 use quantick_drawings::{DrawingTool, Drawings};
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
-use quantick_engine::{Bar, BarSpec, Trade};
+use quantick_engine::{Bar, Trade};
 use quantick_layers::LayerBlock;
 use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{HeatmapConfig, LaneWindow, TickTuning};
@@ -79,14 +80,14 @@ pub struct FakeBubbles {
 impl FakePane {
     /// A tick-`ticks` pane fed `trades` live.
     pub fn with_trades(id: u64, ticks: u64, trades: impl IntoIterator<Item = Trade>) -> Self {
-        let mut state = ChartState::new(BarSpec::Tick(ticks));
+        let mut state = ChartState::new(TICK.of(ticks));
         for trade in trades {
             state.ingest_live(&trade);
         }
         Self {
             id,
             state,
-            spec: SpecSelector::new(BarSpec::Tick(ticks)),
+            spec: SpecSelector::new(TICK.of(ticks)),
             prefix: Vec::new(),
             pagination_revision: 0,
             visible_slots: None,
@@ -184,9 +185,6 @@ impl BubblePane for FakePane {
     fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<()>> {
         Some(self.bubbles.as_mut()?)
     }
-    fn asset_save(&mut self) -> Option<&mut dyn AssetSave> {
-        Some(self.bubbles.as_mut()?)
-    }
 }
 
 impl BubbleLook<()> for FakeBubbles {
@@ -211,9 +209,6 @@ impl BubbleLook<()> for FakeBubbles {
     fn look_config(&self) -> &HeatmapConfig {
         &self.config
     }
-}
-
-impl AssetSave for FakeBubbles {
     fn asset_key(&self) -> Option<&str> {
         self.asset.as_deref()
     }
@@ -237,17 +232,12 @@ pub(super) fn fake_viewport(pane: &FakePane) -> ViewportSnapshot {
         visible_start_slot: WireU64::new(start as u64),
         visible_end_slot_exclusive: WireU64::new(end as u64),
         pixels_per_bar: CanonicalDecimal::new("8").expect("canonical"),
-        right_edge_bar: CanonicalDecimal::new("0").expect("canonical"),
         follows_live: true,
         price_auto_fit: true,
-        price_axis_inverted: false,
         price_axis_flip_on_drag: Some(pane.flip_on_drag),
         price_axis_open: Some(pane.axis_open),
-        price_follows_live: None,
-        trades: None,
-        price_range: None,
-        chart_width_px: None,
         tape: pane.tape.as_ref().and_then(|tape| tape.frame.clone()),
+        ..ViewportSnapshot::unavailable()
     }
 }
 
@@ -269,28 +259,6 @@ impl quantick_orderflow::ConfigDoor for FakeDoor {
         let changed = self.config != before;
         self.commits += usize::from(changed);
         changed
-    }
-}
-
-/// A pane as the tape calls reach it: with an order-flow view, or without.
-#[derive(Default)]
-pub(crate) struct FlowPane(Option<FakeDoor>);
-
-impl FlowPane {
-    pub fn with(door: FakeDoor) -> Self {
-        Self(Some(door))
-    }
-    /// The view's door; the pane must have one.
-    pub fn door_mut(&mut self) -> &mut FakeDoor {
-        self.0.as_mut().expect("the pane has an order-flow view")
-    }
-}
-
-impl crate::flow_door::FlowConfigPane for FlowPane {
-    fn flow_door(&mut self) -> Option<&mut dyn quantick_orderflow::ConfigDoor> {
-        self.0
-            .as_mut()
-            .map(|door| door as &mut dyn quantick_orderflow::ConfigDoor)
     }
 }
 

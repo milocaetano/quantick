@@ -98,7 +98,7 @@ pub fn gap_marks_bounds(
 
 pub fn gap_label(reason: &str) -> &'static str {
     match reason {
-        BEFORE_CAPTURE => "L2 unavailable before capture",
+        BEFORE_CAPTURE => "No book recorded yet",
         BOOK_PENDING => "L2 loading for this stretch",
         HISTORY_EVICTED => "L2 history beyond retention",
         BOOK_BEYOND_LEAD => "L2 not read this far from the window",

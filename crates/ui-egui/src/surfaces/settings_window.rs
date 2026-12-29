@@ -20,9 +20,6 @@ const SWITCH_SIZE_PX: egui::Vec2 = egui::vec2(34.0, 18.0);
 #[derive(Default)]
 pub(crate) struct View;
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "settings_window"
-    }
     /// A frame can ask more than once (a switch flipped as the window closes),
     /// and every ask repaints, so the next frame shows what it changed.
     fn paint_updated(
@@ -72,7 +69,7 @@ fn paint_window(state: &State, ctx: &egui::Context) -> Vec<Intent> {
                     ui.add_space(ROW_GAP_PX);
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         for row in shown.rows() {
-                            draw_row(state, ui, *row, &mut asks);
+                            draw_row(state, ui, row, &mut asks);
                             ui.separator();
                         }
                     });
@@ -158,7 +155,12 @@ fn row_control(state: &State, ui: &mut egui::Ui, row: SettingRow, intent: &mut V
 }
 
 /// The bundled themes; a pick asks the appearance owner to apply it.
-fn theme_menu(ui: &mut egui::Ui, state: &State, current: Option<Builtin>, intent: &mut Vec<Intent>) {
+fn theme_menu(
+    ui: &mut egui::Ui,
+    state: &State,
+    current: Option<Builtin>,
+    intent: &mut Vec<Intent>,
+) {
     let menu = crate::menus::button(ui, egui::Button::new("Theme"), |ui| {
         if state.theme_landed() {
             ui.close();

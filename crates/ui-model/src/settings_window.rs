@@ -3,9 +3,11 @@
 use quantick_appearance::Builtin;
 use quantick_control_handlers::{appearance, desk};
 use quantick_control_wire::command::Invoke;
-use quantick_control_wire::settings_sections::{SettingRow, SettingsSection};
-use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings};
+use quantick_control_wire::settings_sections::{
+    SettingRow, SettingSwitch, SettingsAct, SettingsReadings, SettingsSection, SwitchValues,
+};
 use quantick_engine::civil::TzOffset;
+use quantick_session::HistorySettings;
 
 /// The values the rows show, read from their owners while Settings is up.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -14,6 +16,19 @@ pub struct Facts {
     /// The local agent gateway, as its panel reads it; the default is no gateway.
     pub agent: crate::access_panel::Facts,
     pub agent_note: Option<AgentNote>,
+}
+
+/// Every switch as it stands: the `window`'s own values, but the two history
+/// switches, whose value is the [`HistorySettings`] the tabs load by.
+#[must_use]
+pub fn shown_switches(window: &SwitchValues, history: &HistorySettings) -> SwitchValues {
+    let mut shown = *window;
+    shown.set(
+        SettingSwitch::ProgressiveHistory,
+        history.progressive_history,
+    );
+    shown.set(SettingSwitch::VenueLeadIn, history.venue_lead_in);
+    shown
 }
 
 /// The line under the agent switch.
@@ -80,9 +95,7 @@ impl State {
         match row {
             SettingRow::Appearance => Control::Appearance(facts.theme),
             SettingRow::Timezone => Control::Timezone(facts.timezone),
-            SettingRow::PerfReadings => switch(facts.show_perf),
-            SettingRow::ProgressiveHistory => switch(facts.progressive_history),
-            SettingRow::VenueLeadIn => switch(facts.venue_lead_in),
+            SettingRow::Switch(setting) => switch(facts.switches.on(setting)),
             SettingRow::RecordDeals => switch(facts.record_deals),
             SettingRow::AgentSwitch => {
                 let (on, enabled) = self.facts.agent.switch_state();
@@ -205,9 +218,7 @@ fn flip(state: &State, row: SettingRow, on: bool) -> Option<Action> {
         _ => return None,
     }
     let act = match row {
-        SettingRow::PerfReadings => SettingsAct::PerfReadings(on),
-        SettingRow::ProgressiveHistory => SettingsAct::ProgressiveHistory(on),
-        SettingRow::VenueLeadIn => SettingsAct::VenueLeadIn(on),
+        SettingRow::Switch(switch) => SettingsAct::Switch(switch, on),
         SettingRow::RecordDeals => SettingsAct::RecordDeals(on),
         SettingRow::AgentSwitch => return Some(Action::AgentSwitch(on)),
         _ => return None,

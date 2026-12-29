@@ -692,7 +692,7 @@ fn a_gutter_holds_the_tags_longer_than_its_own_prices() {
     assert_eq!(opening.width(), eight, "from the first frame");
 }
 
-/// Closed, a gutter is a 5 px strip under any theme and over panes, its tags as
+/// Closed, a gutter is a 10 px strip under any theme and over panes, its tags as
 /// wide inside the plot as it was; opened again it stands at its own width.
 #[test]
 fn a_closed_gutter_is_a_strip_and_opens_at_its_own_width() {
@@ -709,7 +709,7 @@ fn a_closed_gutter_is_a_strip_and_opens_at_its_own_width() {
         assert!(!gutter.view.set_axis_open(true), "nothing moved");
         assert!(gutter.view.set_axis_open(false));
         gutter.over_panes = true;
-        assert_eq!(gutter.settled("169800", range), 5.0);
+        assert_eq!(gutter.settled("169800", range), 10.0);
         gutter.view.measure_inside_tags(&metrics);
         let scale = gutter.view.scale(range, 0.0, 600.0);
         assert_eq!(scale.inside_tags(), Some(open));

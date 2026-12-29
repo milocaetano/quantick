@@ -136,9 +136,40 @@ pub enum EntryGate {
     Blocked,
 }
 
+/// Why a request was refused, where the core acts on the cause. The refusal is
+/// final: nothing was sent to the broker, or nothing more for a flatten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusalReason {
+    /// The plugin is on another account than the one named, or does not know its own.
+    AccountMismatch,
+    /// A reason this version does not know, so that the refusal is still read.
+    #[serde(other)]
+    Other,
+}
+
+/// The account a message is meant for, as the plugin named it in `exec_account`. Two
+/// brokers, or a simulator and the real one, may use the same login.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountName {
+    pub login: u64,
+    pub server: String,
+    pub trade_mode: TradeMode,
+}
+
+impl AccountName {
+    /// # Errors
+    ///
+    /// Returns an error when the server is blank or has white space around it.
+    pub fn validate(&self) -> Result<(), ProtocolError> {
+        validate_name("a server", &self.server)
+    }
+}
+
 /// Fields of `order_place`: create one order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrderPlace {
+    pub account: AccountName,
     pub id: String,
     pub symbol: String,
     pub side: OrderSide,
@@ -174,6 +205,7 @@ impl OrderPlace {
     ///
     /// Returns the first rule of `order_place` this message breaks.
     pub fn validate(&self, execution: &PluginExecution) -> Result<(), ProtocolError> {
+        self.account.validate()?;
         validate_symbol(&self.symbol)?;
         validate_order(&self.id, self.quantity)?;
         if !matches!(self.role, OrderRole::Entry | OrderRole::Close) {
@@ -203,6 +235,7 @@ impl OrderPlace {
 /// Fields of `protect_place`: the one protective set of a symbol.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProtectPlace {
+    pub account: AccountName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,6 +272,7 @@ impl ProtectPlace {
     ///
     /// Returns the first rule of `protect_place` this message breaks.
     pub fn validate(&self, execution: &PluginExecution) -> Result<(), ProtocolError> {
+        self.account.validate()?;
         validate_symbol(&self.symbol)?;
         for id in [&self.stop_id, &self.target_id].into_iter().flatten() {
             validate_order(id, self.quantity)?;
@@ -361,6 +395,8 @@ pub struct OrderReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triggered: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<RefusalReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }
 
@@ -386,21 +422,49 @@ impl OrderReport {
 }
 
 /// Net position on one symbol: the fields of `position_report`, also nested in
-/// `exec_snapshot`.
+/// `exec_snapshot`. Reading one refuses the forms the protocol does not allow.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "PositionFields")]
 pub struct PositionReport {
     pub symbol: String,
-    /// Negative when short.
-    #[serde(with = "exact")]
-    pub net: Decimal,
-    #[serde(
-        default,
-        with = "exact::option",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// Negative when short. `None` is unknown, which needs `inferred`: never turn it
+    /// into zero, because a position may be open.
+    #[serde(with = "exact::option", skip_serializing_if = "Option::is_none")]
+    pub net: Option<Decimal>,
+    #[serde(with = "exact::option", skip_serializing_if = "Option::is_none")]
     pub avg_price: Option<Decimal>,
     /// `true` when the plugin derived the position instead of reading it.
     pub inferred: bool,
+}
+
+/// [`PositionReport`] as it is read, before its rules are checked.
+#[derive(Deserialize)]
+struct PositionFields {
+    symbol: String,
+    #[serde(default, with = "exact::option")]
+    net: Option<Decimal>,
+    #[serde(default, with = "exact::option")]
+    avg_price: Option<Decimal>,
+    inferred: bool,
+}
+
+impl TryFrom<PositionFields> for PositionReport {
+    type Error = ProtocolError;
+
+    fn try_from(read: PositionFields) -> Result<Self, ProtocolError> {
+        if read.net.is_none() && (!read.inferred || read.avg_price.is_some()) {
+            return Err(ProtocolError::new(format!(
+                "the position on '{}' has no net, so it must be inferred and have no avg_price",
+                read.symbol
+            )));
+        }
+        Ok(Self {
+            symbol: read.symbol,
+            net: read.net,
+            avg_price: read.avg_price,
+            inferred: read.inferred,
+        })
+    }
 }
 
 /// The part of a `quote_reference` an execution session trades by, read exactly.

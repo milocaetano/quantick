@@ -74,41 +74,11 @@ fn every_spelling_of_the_call_is_caught() {
     }
 }
 
-/// The edit-time hook and the whole-repo scan answer the same for one
-/// file, including for a file the scan deliberately skips — a hook that
-/// reports what the suite does not is an advisory nobody can clear.
+/// A file the guard cannot read is a finding: silence there would let
+/// an unreadable source pass as clean, the one outcome this guard family
+/// exists to make impossible.
 #[test]
-fn check_file_agrees_with_the_scan_about_every_file() {
-    let root = crate::scratch_dir::ScratchDir::new("scratch-guard-agree");
-    fs::create_dir_all(root.join("crates/ui-egui/src")).expect("scratch dirs are creatable");
-    for name in ["scratch.rs", "leaky.rs"] {
-        fs::write(
-            root.join(format!("crates/ui-egui/src/{name}")),
-            format!("fn dir() {{ std::{NEEDLE}; }}\n"),
-        )
-        .expect("the source is writable");
-    }
-    for name in ["scratch.rs", "leaky.rs"] {
-        let relative = format!("crates/ui-egui/src/{name}");
-        let from_scan: Vec<_> = check(root.path())
-            .into_iter()
-            .filter(|finding| finding.line.starts_with(&relative))
-            .collect();
-        assert_eq!(
-            check_file(root.path(), &relative),
-            from_scan,
-            "the hook and the scan disagree about {relative}"
-        );
-    }
-}
-
-/// A file the guard cannot read is a finding, and the hook says so too.
-/// Silence there would let an unreadable source pass as clean — the one
-/// outcome this guard family exists to make impossible — and would break
-/// the hook/scan equivalence the test above only checks on readable
-/// files.
-#[test]
-fn a_source_that_cannot_be_read_is_reported_by_both_the_scan_and_the_hook() {
+fn a_source_that_cannot_be_read_is_reported() {
     let root = crate::scratch_dir::ScratchDir::new("scratch-guard-unreadable");
     fs::create_dir_all(root.join("crates/ui-egui/src")).expect("scratch dirs are creatable");
     let relative = "crates/ui-egui/src/undecodable.rs";
@@ -125,11 +95,6 @@ fn a_source_that_cannot_be_read_is_reported_by_both_the_scan_and_the_hook() {
             .starts_with(&format!("{relative}: could not be read")),
         "{}",
         from_scan[0].line
-    );
-    assert_eq!(
-        check_file(root.path(), relative),
-        from_scan,
-        "the hook and the scan agree on the error path too"
     );
 }
 

@@ -2,19 +2,19 @@
 
 The chart can capture Binance Spot, Hyperliquid perpetual and MetaTrader DOM
 depth and render a Bookmap-inspired liquidity map. Capture starts with any feed that can stream
-depth; the map itself is **hidden by default** and shown from the chart
-controls. The **⚙ L2** button docks a settings panel to
-the left of the chart — the chart keeps the remaining width instead of being
+depth; the map itself is **shown by default**, and the chart's header or
+right-click menu hides it. The header's gear docks a settings panel to
+the right of the chart — the chart keeps the remaining width instead of being
 covered. Its first page holds what changes most, the Tape's and the Trail's
 rows apart, with each bubble style as a picture drawn by the chart's own
 functions.
 
-The order flow splits into two independent layers, each with its own toolbar
-switch and its own docked panel:
+The order flow splits into two independent layers, each with its own switch in
+the chart's header and its own section of that panel:
 
-- **book heatmap** (**⚙ L2**) — resting liquidity and liquidity-response
+- **book heatmap** — resting liquidity and liquidity-response
   markers, built from the synchronized L2 depth pipeline.
-- **bubbles** (**⚙ bubbles**) — confirmed aggressive executions, built from the
+- **bubbles** — confirmed aggressive executions, built from the
   aggregate-trade stream the chart already consumes.
 
 Neither switch touches the other. Bubbles render with the map hidden (and for
@@ -46,22 +46,23 @@ The chart exposes these settings:
 
 | Setting | Default | Range / behavior |
 | --- | ---: | --- |
-| L2 heatmap | Hidden | Display-only; the recorder runs whenever the feed can stream depth, so reopening the map shows the whole retained window |
-| Retention | 30 minutes | 1–1,440 minutes |
+| L2 heatmap | Shown | Display-only; the recorder runs whenever the feed can stream depth, so reopening the map shows the whole retained window |
+| Retention | 10 hours | 1–1,440 minutes |
 | Display range | Auto / 128 rows | Native, `2×`, `5×`, `10×`, `25×`, `50×`, custom multiple or adaptive-to-zoom; changing it reprojects immediately without resetting history |
 | Base capture bucket | auto from price | Sized to ~`price / 65000` (1/2/5·10^k) on the first snapshot; any positive value can be set by hand. Changing the base resolution requires a fresh snapshot and resets retained L2 history |
 | Theme | Bookmap | Bookmap, High contrast or Color blind |
 | Brightness | `0.9` | `0.05`–`1.0` |
 | Quiet liquidity curve | `1.8` | `0.25`–`2.0`; above one sinks quiet liquidity into the dark canvas so only real walls glow |
 | Intensity scale | Automatic | Automatic (each level ranked in the book's own sizes as they stood when its band began, so drawn heat never changes colour) or a fixed full-intensity quantity |
-| Aggression bubbles | Off | Own toolbar switch and own panel; records and projects without L2 depth capture |
+| Aggression bubbles | On | Own header switch and panel section; records and projects without L2 depth capture |
 | Bubble clustering | 200 ms | Raw, 50, 100, 200 or 500 ms |
 | Bubble opacity | `0.78` | `0.05`–`1.0` |
 | Largest bubble | `15 px` | `4`–`48 px`; area stays quantity-proportional |
 | Liquidity response | On / 250 ms | Bite or withdrawal-tail markers with a configurable 25–1,000 ms evidence window |
-| Legend | On | Explains liquidity brightness, buy/sell aggression, aligned depletion, unattributed reduction and L2 gaps |
 
-The in-memory safety budgets are 500,000 liquidity runs (approximately 64 MiB), 100,000 aggression records, 12,000 projected visible cells/events and 700 projected bubbles. Old history is pruned and excess render primitives are dropped within those limits; the associated counters are emitted in diagnostic logs. All book state lives on a dedicated thread: the UI forwards depth events and latest-wins projection requests through a channel and only draws the newest published frame, so a dense-book projection can never block a frame. Projections rebuild at the ~220 ms depth cadence, are regrouped in a deterministic sweep and submitted in batched meshes. The paint order is `gap → heatmap → liquidity response → candle → aggression → legend`.
+The `?` left of the gear opens a popup naming each mark, with the ones switched off dimmed (`orderflow.settings.help.set`).
+
+The in-memory safety budgets are 500,000 liquidity runs, 1,000,000 aggression records, approximately 160 MiB of retained history, 12,000 projected visible cells/events and 700 projected bubbles. Old history is pruned and excess render primitives are dropped within those limits; the associated counters are emitted in diagnostic logs. All book state lives on a dedicated thread: the UI forwards depth events and latest-wins projection requests through a channel and only draws the newest published frame, so a dense-book projection can never block a frame. Projections rebuild at the ~220 ms depth cadence, are regrouped in a deterministic sweep and submitted in batched meshes. The paint order is `gap → heatmap → liquidity response → candle → aggression`.
 
 ## L2 and logging environment variables
 
@@ -69,7 +70,9 @@ The in-memory safety budgets are 500,000 liquidity runs (approximately 64 MiB), 
 | --- | --- | --- |
 | `QUANTICK_BOOK_DEPTH` | `1000` | Binance snapshot depth per side. Numeric values are clamped to `1`–`5000`; a missing or invalid value uses the default. Hyperliquid's public L2 coverage is fixed by the venue at up to 20 levels per side. |
 | `QUANTICK_BOOK_AUTOSTART` | unset | Set to `1` to show the L2 map on startup without clicking the chart toggle (development/ops convenience; same code path as the toggle; read only by a `--features harness` build). Capture itself needs no flag — it runs for every depth-capable feed. |
-| `QUANTICK_LOG_FORMAT` | `text` | Set to `json` for newline-delimited JSON diagnostic logs on stderr. |
+| `QUANTICK_LOG_FORMAT` | `text` | Set to `json` for newline-delimited JSON diagnostic logs on stderr and in the run's log file. A Windows release build has no console, so its stderr shows only when redirected. |
 | `RUST_LOG` | `quantick=info` | Standard tracing filter; for example, use `quantick=debug` for deeper diagnostics. |
+
+Each run also writes its log to `Documents/Quantick/logs/quantick-<start>-<pid>.log`, and a panic adds `crash-<start>-<pid>.txt` beside it. A log past 50 MiB goes on in `quantick-<start>-<pid>.2.log` and so on, of which the newest three stay. The logs of the newest ten runs are kept, as are the newest ten crash reports, and `QUANTICK_DATA_DIR` moves the folder.
 
 JSON logs include stable fields such as `schema_version`, `event_code`, symbol, connection generation, update IDs, recovery action and health counters so synchronization and coverage gaps can be investigated without inferring state from prose.

@@ -21,6 +21,8 @@ fn seam(last_ms: i64, held_at_last: usize) -> ResumeSeam {
         last_ms,
         held_at_last,
         oldest_ms: 0,
+        oldest_id: None,
+        last_id: None,
     }
 }
 

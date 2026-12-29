@@ -1,7 +1,7 @@
 //! The window's side of the arrangement adapter
 //! ([`quantick_shell_runtime::arrangement_adapter`]): the surfaces it lends as
 //! the adapter's [`ArrangementChrome`] and the owners' [`TradingChrome`],
-//! [`ThemeChrome`], [`DeskChrome`] and [`WindowChrome`], and the feed a new
+//! [`ThemeChrome`] and [`WindowChrome`], and the feed a new
 //! tab opens on — spawned here, where the feed host lives, and adopted there.
 use super::layout_wiring::LayoutLender;
 use crate::pane::PaneSide;
@@ -23,9 +23,7 @@ use quantick_feed::FeedHandle;
 use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_shell_runtime::arrangement_adapter::{ArrangementChrome, ChromeCapture};
 use quantick_shell_runtime::layout_adapter::LayoutChrome;
-use quantick_shell_runtime::workspace_owners::{
-    DeskChrome, ThemeChrome, TradingChrome, WindowChrome,
-};
+use quantick_shell_runtime::workspace_owners::{ThemeChrome, TradingChrome, WindowChrome};
 use quantick_stores::config::{AppConfig, ProviderKind};
 use quantick_ui_model::indicator_settings::Intent as IndicatorIntent;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
@@ -36,6 +34,11 @@ use quantick_workspace::canvas::CanvasRect;
 use quantick_workspace::dock::DockTab;
 use quantick_workspace::market_list::RecentMarkets;
 use std::time::Instant;
+
+/// The surface-free owners over the window's workspace, lending its
+/// arrangement chrome; their owner is `shell-runtime`.
+pub(crate) type WorkspaceOwners<'a> =
+    quantick_shell_runtime::workspace_owners::WorkspaceOwners<'a, EguiShell, ArrangementLender<'a>>;
 
 /// The arrangement adapter over the window's tabs, lending its surfaces.
 pub(crate) type ArrangementAdapter<'a> =
@@ -69,7 +72,7 @@ pub(crate) struct ArrangementLender<'a> {
     pub(super) audio: &'a mut super::replay_and_history::AlertState,
     pub(super) seat: &'a mut Option<super::control_host::ControlAccess>,
     pub(super) context: Option<&'a eframe::egui::Context>,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) harness: &'a crate::harness::Harness,
 }
 
@@ -127,11 +130,11 @@ impl ArrangementChrome<EguiShell> for ArrangementLender<'_> {
     fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {
         &mut self.window_menu.tab_workspace
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn harness_footprint(&self) -> bool {
         self.harness.footprint()
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn harness_candle_width(&self) -> Option<f32> {
         self.harness.candle_width()
     }
@@ -143,14 +146,11 @@ impl TradingChrome<EguiShell> for ArrangementLender<'_> {
     }
 }
 
-impl DeskChrome for ArrangementLender<'_> {
+impl WindowChrome<EguiShell> for ArrangementLender<'_> {
     fn open_settings(&mut self, section: SettingsSection) {
         let viewport = (self.window_menu.windows_viewport).unwrap_or(egui::ViewportId::ROOT);
         super::chrome::settings::open(self.window_menu, self.settings, viewport, section);
     }
-}
-
-impl WindowChrome<EguiShell> for ArrangementLender<'_> {
     fn toggle_dock(&mut self) {
         self.dock.toggle_visible();
     }

@@ -2,6 +2,7 @@
 //! the venue's refold does to the pane beside it.
 
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 
 fn finish_indicator_commands(pane: &mut pane::ChartPane) {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -45,7 +46,7 @@ fn a_spec_change_rebuilds_its_pane_when_only_the_neighbour_prefix_moves() {
     // The neighbour's next refold has something to change.
     app.active_tab_mut().time_panes[0].install_history_prefix(venue_history(10));
 
-    let spec = BarSpec::Tick(7);
+    let spec = TICK.of(7);
     app.active_tab_mut().flow_pane.spec.retain(spec);
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
@@ -86,7 +87,7 @@ fn indicator_rows_cut_under_another_rule_heal_once_the_worker_settles() {
     finish_indicator_commands(flow);
 
     // The startup-scoped setter sends no rebuild: the bars move, the rows do not.
-    flow.set_spec(BarSpec::Tick(7));
+    flow.set_spec(TICK.of(7));
     let bars = flow.series_read().closed_bars().len();
     assert_ne!(flow.indicators.all()[0].rows, bars, "out of step");
 
@@ -128,9 +129,7 @@ fn a_context_pane_spec_change_rebuilds_it_when_only_the_flow_prefix_moves() {
     finish_indicator_commands(time);
     time.spec
         .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Tick.label(),
-            ),
+            quantick_engine::bar_selection::SelectionCommand::Select(TICK.id),
             quantick_engine::bar_selection::BarInputAvailability::ALL,
         )
         .unwrap();

@@ -3,7 +3,7 @@
 ## The fixture
 
 Launch with local access and the scopes the read needs.
-The scope IDs are the `QUANTICK_CONTROL_ACCESS` / `QUANTICK_CONTROL_SCOPES` / `QUANTICK_CONTROL_EVIDENCE` rows of `docs/ui-harness/hook-prose.md`:
+`python tools/ci/hook_declarations.py QUANTICK_CONTROL` gives the scope IDs:
 
 ```powershell
 $env:QUANTICK_CONTROL_ACCESS = "1"

@@ -6,7 +6,6 @@
 //! through the same registered factory. This module owns only
 //! the harness boundary: missing deal-counter data is refused, never invented.
 
-pub use quantick_engine::BarSpec;
 use quantick_engine::bar_registry::{
     BUILTIN_BARS, BarConfiguration, BarConfigurationError, BarRegistry,
 };

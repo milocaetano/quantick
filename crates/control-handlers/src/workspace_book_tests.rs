@@ -30,13 +30,13 @@ struct FakeHost {
     /// The book as the workspaces file last took it.
     persisted: Option<WorkspaceBook>,
     /// The script the script panel holds edits of.
-    unsaved_script: Option<String>,
+    unsaved_script: Option<ScriptQuestion>,
 }
 
 crate::test_support::fake_tab_directory!(FakeHost, |host| host.tabs);
 
 impl WorkspaceOwner for FakeHost {
-    fn unsaved_script(&self) -> Option<String> {
+    fn unsaved_script(&self) -> Option<ScriptQuestion> {
         self.unsaved_script.clone()
     }
     fn workspace_book(&mut self) -> Option<&mut WorkspaceBook> {
@@ -1319,13 +1319,21 @@ fn an_exit_asks_per_pending_tab_and_keeps_every_tab() {
     assert!(host.closed.is_empty(), "an exit closes no tab");
 }
 
+fn edits_of(name: &str) -> ScriptQuestion {
+    ScriptQuestion {
+        name: name.to_owned(),
+        at_stake: vec!["Saving updates 2 charts.".to_owned()],
+        refusal: None,
+    }
+}
+
 /// The script panel's edits are asked about after the tabs, workspace autosave
 /// on or off; a refused save shows its reason and keeps the tabs unsettled.
 #[test]
 fn an_exit_asks_about_the_script_panel_s_edits() {
     for autosaves in [false, true] {
         let (mut host, mut access, actor) = if autosaves { autosaving() } else { parts() };
-        host.unsaved_script = Some("line.js".into());
+        host.unsaved_script = Some(edits_of("line"));
         let mut menu = WorkspaceMenuState::default();
         let tab = WorkspaceCommand::Close(CloseScope::Tabs, vec![2]);
         row(&mut host, &mut access, &actor, &mut menu, tab);
@@ -1337,8 +1345,8 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
             (prompt.title.as_str(), prompt.note),
             ("Close quantick", None)
         );
-        // True of an indicator, checked first, and of a strategy, which is not.
-        let body = "line.js has edits that are not saved. \
+        let body = "line has edits that are not saved.\n\
+                    Saving updates 2 charts.\n\
                     If saving them fails, quantick stays open and says why.";
         assert_eq!(prompt.body, body);
         assert!(menu.asking(), "the window's keys stand down for it");
@@ -1349,11 +1357,11 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
         let save = || WorkspaceCommand::AnswerClose(CloseAnswer::Save);
         row(&mut host, &mut access, &actor, &mut menu, save());
         assert!(menu.close.owes_script_save() && close_prompt(&menu.close).is_none());
-        let refused = WorkspaceCommand::ScriptSaved(Some("line 2 throws".into()));
+        let refused = WorkspaceCommand::ScriptSaved(Some("the disk is full".into()));
         row(&mut host, &mut access, &actor, &mut menu, refused);
         assert!(!menu.close.take_exit(), "the app stays open");
         let note = close_prompt(&menu.close).unwrap().note;
-        assert_eq!(note.as_deref(), Some("Not saved: line 2 throws"));
+        assert_eq!(note.as_deref(), Some("Not saved: the disk is full"));
 
         row(&mut host, &mut access, &actor, &mut menu, save());
         let saved = WorkspaceCommand::ScriptSaved(None);
@@ -1366,15 +1374,15 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
 /// ones saved by then are not.
 #[test]
 fn an_exit_looks_at_the_script_once_the_tabs_are_answered() {
-    for (at_first, by_then) in [(None, Some("line.js")), (Some("line.js"), None)] {
+    for (at_first, by_then) in [(None, Some("line")), (Some("line"), None)] {
         let (mut host, mut access, actor) = parts();
         edit(&mut host, 1);
-        host.unsaved_script = at_first.map(str::to_owned);
+        host.unsaved_script = at_first.map(edits_of);
         let mut menu = WorkspaceMenuState::default();
         let exit = WorkspaceCommand::Close(CloseScope::App, vec![1, 2]);
         row(&mut host, &mut access, &actor, &mut menu, exit);
         assert_eq!(close_prompt(&menu.close).unwrap().title, "Close SYM1");
-        host.unsaved_script = by_then.map(str::to_owned);
+        host.unsaved_script = by_then.map(edits_of);
         let discard = || WorkspaceCommand::AnswerClose(CloseAnswer::CloseWithoutSaving);
         row(&mut host, &mut access, &actor, &mut menu, discard());
         let asked = menu.close.script_question().map(|asked| &*asked.name);
@@ -1906,44 +1914,3 @@ fn colour_set_names_every_owner_when_two_hold_the_colour() {
 
 #[path = "workspace_book/switch_tests.rs"]
 mod switch_tests;
-
-/// A window that lends no workspaces.
-struct Bare;
-
-impl crate::lend::Lend<Workspaces> for Bare {
-    fn lend(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
-        None
-    }
-}
-
-/// Every registered call reaches the book through the window's lend, so a
-/// window that lends none answers unavailable to each of them.
-#[test]
-fn a_window_without_workspaces_answers_every_call_unavailable() {
-    let mut registry = quantick_control_host::actions::ActionRegistry::<Bare, FakeAccess>::new();
-    register(&mut registry).unwrap();
-    let (mut access, actor) = (FakeAccess::with_budget(0), FakeWindow::assistant());
-    let ids: Vec<String> = registry.descriptors().map(|d| d.id.to_string()).collect();
-    assert!(ids.len() > 10, "{ids:?}");
-    // The dock decodes a call's input before it reaches the lend.
-    let asked = |id: &str| match id {
-        "tab.workspace.set"
-        | "workspace.save_as"
-        | "workspace.delete"
-        | "workspace.delete.undo" => {
-            json!({"name": "A"})
-        }
-        "workspace.dialog.open" => json!({"mode": "manage"}),
-        "workspace.colour.popover" => json!({"act": "open"}),
-        "workspace.rename" => json!({"name": "A", "to": "B"}),
-        "workspace.colour.set" => json!({"name": "A", "colour": "sky"}),
-        "workspace.autosave.set" => json!({"on": true}),
-        _ => json!({}),
-    };
-    for id in ids {
-        let handler = registry.lookup(&id, 1).unwrap().handler;
-        let refused = handler(&mut Bare, &mut access, &actor, &asked(&id)).unwrap_err();
-        assert_eq!(refused.message, "the workspaces are unavailable", "{id}");
-    }
-    assert!(access.events.is_empty());
-}

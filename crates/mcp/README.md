@@ -61,7 +61,9 @@ is destructive.
 `feed.reload` and `feed.source.set` rebuild the timeline, close open paper
 positions and disarm strategies. They also require the separately sensitive
 `cockpit.recover` permission. A default cockpit connection requests only
-`cockpit` and `cockpit.layout`; recovery remains excluded. To request recovery,
+`cockpit`, `cockpit.layout` and `cockpit.plugin_texts`, the last for changing
+the texts a built-in plugin keeps (an older app that does not know it is asked
+without it); recovery remains excluded. To request recovery,
 launch `quantick-mcp --profile cockpit --allow-recovery` and separately grant
 `cockpit.recover` in the window's Local agent access panel. The flag is valid
 only with the cockpit profile and never grants access on its own. The normal
@@ -74,8 +76,8 @@ and whether a change rebuilt the timeline.
 Alert definition deletion and history clearing require a separate opt-in:
 `quantick-mcp --profile cockpit --allow-alert-delete` requests
 `cockpit.alert.delete`. The window must grant that sensitive permission too.
-Default cockpit scopes remain unchanged. `alerts.delete` and
-`alerts.clear_history` are refused without either the client request or the
+Default cockpit scopes remain unchanged. `alerts.delete`, `alerts.delete_many`
+and `alerts.clear_history` are refused without either the client request or the
 window grant; inspect effective scopes with `quantick_describe` before acting.
 Setup preserves this flag and explains its destructive scope.
 
@@ -130,14 +132,16 @@ command printed by setup. Setup itself changes no configuration. If a Quantick
 registration already exists, inspect it before replacing it. Restart the Codex
 connection after registration or an executable update.
 
-Start the tested Quantick executable with a real desktop/GPU. In **Tools >
-Local agent access**, choose analyst and enable only the required permissions:
+Start the tested Quantick executable with a real desktop/GPU. In **window menu >
+Settings > Manage clients…**, tick only the required permissions:
 `observe`, `observe.workspace`, `observe.attention`, `observe.market` (for
 `scene.controls`), `observe.events`, `observe.system` (for the bundle),
 `observe.evidence`, and `observe.screenshot`. The `observe` floor is automatic,
 not a selectable checkbox or a token accepted by the scope hook.
 Capture does not require paper, user-text, annotate,
-cockpit or trade grants. For an isolated harness launch (an app built with
+cockpit or trade grants. Tick the permissions first, then turn on
+**window menu > Settings > Local agent access**; they cannot change while access
+is on. For an isolated harness launch (an app built with
 `--features harness`; the default binary logs these names as `UNKNOWN_HOOK`
 and runs with saving off), the equivalent is:
 

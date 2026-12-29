@@ -20,20 +20,33 @@
 
 use std::borrow::{Borrow, BorrowMut};
 use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::time::Instant;
 
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
+use quantick_chart::state::ChartState;
 use quantick_engine::{Side, Trade};
-use quantick_paper::PaperAccount;
-use quantick_paper::account::{AccountEnv, TimelineReset};
+#[cfg(any(test, feature = "test-support"))]
+use quantick_paper::account::SCRIPT_LOCK;
+use quantick_paper::account::{AccountEnv, AccountNotice, TimelineReset, ToastKind};
 use quantick_paper::desk::geometry::{self, Bounds, Point};
-use quantick_paper::desk::{CmdTradingSettings, Desk, TradeBar};
+use quantick_paper::desk::{CmdTradingSettings, Desk, PriceAxis, TradeBar};
 use quantick_paper::format::PositionSummary;
+#[cfg(any(test, feature = "test-support"))]
+use quantick_paper::plugin_api::notices::{Level, Message};
+use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::risk_sizing::RiskState;
-#[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+use quantick_paper::route::Route;
+use quantick_paper::trading_lock::{LockHandle, RouteAsset};
+use quantick_paper::{PaperAccount, PaperError};
+#[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
 use quantick_trading::{Bracket, ClosedTrade, Command, EntryKind, Order, VenueEvent};
 use rust_decimal::Decimal;
+
+use crate::lock_notices::LockNotices;
+use crate::lock_watch::counting::{ChartLocks, CountingLocks, StandingAnswer};
 
 #[path = "paper_command.rs"]
 mod command;
@@ -60,12 +73,13 @@ pub use wire::{
 };
 
 /// The band the order tags, their ✕ and the bracket handles anchor in: the
-/// desk's own ([`geometry::tag_band`]), kept clear of the price tags that stand
-/// inside `plot` while the axis of `scale` is closed. Paint and press both ask
-/// this with the same `candles` and `plot`.
+/// desk's own ([`geometry::tag_band`]), ending where a tag's own right edge meets the
+/// band a closed axis of `scale` is scaled from. Paint and press both ask this with
+/// the same `candles` and `plot`.
 #[must_use]
 pub fn order_tag_band(candles: FlowRect, plot: FlowRect, scale: Option<&PriceScale>) -> FlowRect {
-    let plot = plot.with_right(scale.map_or(plot.right, |scale| scale.clear_right(plot)));
+    let clear = scale.map_or(plot.right, |scale| scale.clear_right(plot));
+    let plot = plot.with_right(plot.right.min(clear + geometry::TAG_GAP_PX));
     let desk = |rect: FlowRect| {
         let min = Point::new(rect.left, rect.top);
         Bounds::from_min_max(min, Point::new(rect.right, rect.bottom))
@@ -76,6 +90,24 @@ pub fn order_tag_band(candles: FlowRect, plot: FlowRect, scale: Option<&PriceSca
         top: band.top(),
         right: band.right(),
         bottom: band.bottom(),
+    }
+}
+
+/// The chart's scale, as the desk's price axis: the one price-to-pixel law,
+/// lent rather than copied.
+pub struct Axis<'a>(pub &'a PriceScale);
+
+impl PriceAxis for Axis<'_> {
+    fn y(&self, price: f64) -> f32 {
+        self.0.y(price)
+    }
+
+    fn price_at(&self, y: f32) -> f64 {
+        self.0.price_at(y)
+    }
+
+    fn is_inverted(&self) -> bool {
+        self.0.is_inverted()
     }
 }
 
@@ -115,17 +147,23 @@ pub struct TabPaper<A = PaperAccount> {
     /// The shared settings this tab's own surfaces changed, oldest first and
     /// each once, until the host fans them out (`Self::take_shared`).
     shared: Vec<SharedChange>,
+    /// The counting lock scripts its orders are asked about, once there are any.
+    locks: Option<Rc<ChartLocks>>,
+    /// What lock scripts said of its orders, for the strip on the chart.
+    notices: LockNotices,
+    /// The chart whose hand sent an order since the last [`Self::settle_lock_words`].
+    sent_from: Option<usize>,
     /// A capture run's resting orders, rested on the first print that has a
     /// mark (`Self::on_trade`); `None` once they rest.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     capture_orders: Option<CaptureOrders>,
 }
 
 /// The values a capture run's launch hooks carry, read by the host from its
 /// environment and told here, so the staging is decided without a window.
-/// Each field names the hook whose value it is; why each exists is the hook
-/// registry's (`docs/ui-harness/hook-prose.md`).
-#[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+/// Each field names the hook whose value it is; why each exists is
+/// its `declare_hooks!` row's.
+#[cfg(any(feature = "harness", feature = "test-support", test))]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CaptureHooks<'a> {
     /// `QUANTICK_CMD_PREVIEW`: `buy`/`sell`, optionally `@<0..1>`.
@@ -158,6 +196,22 @@ impl<A> TabPaper<A> {
     pub fn desk_and_account(&mut self) -> (&mut Desk, &mut A) {
         (&mut self.desk, &mut self.account)
     }
+
+    /// The hand sends an order from the chart at `pane`, whichever has the focus.
+    pub fn sends_from(&mut self, pane: usize) {
+        self.sent_from = Some(pane);
+    }
+
+    /// The chart that did, once.
+    pub fn take_sent_from(&mut self) -> Option<usize> {
+        self.sent_from.take()
+    }
+
+    /// What the strip on the chart shows.
+    #[must_use]
+    pub const fn lock_notices(&self) -> &LockNotices {
+        &self.notices
+    }
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
@@ -169,14 +223,72 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             account,
             gate: None,
             shared: Vec::new(),
-            #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+            locks: None,
+            notices: LockNotices::default(),
+            sent_from: None,
+            #[cfg(any(feature = "harness", feature = "test-support", test))]
             capture_orders: None,
         }
     }
 
+    /// Have this tab's orders asked about at `locks` from here on.
+    pub fn count_with(&mut self, locks: &Rc<CountingLocks>) {
+        if self.locks.is_none() {
+            let chart = Rc::new(locks.chart());
+            let account = self.account.borrow_mut();
+            account.set_order_locks(Some(Rc::clone(&chart) as _));
+            self.locks = Some(chart);
+        }
+    }
+
+    /// The flow chart holds `state` now: what the counting locks read bars from.
+    pub fn tell_locks(&self, state: &ChartState) {
+        if let Some(locks) = self.locks.as_ref().filter(|locks| !locks.idle()) {
+            let account = self.account.borrow();
+            let step = account.symbol_money().map(|money| money.size_step);
+            locks.tell(account.symbol(), step, account.lock_on(Route::Sim), state);
+        }
+    }
+
+    /// [`Self::tell_locks`] for one print of a tick: no lock is looked up unless
+    /// the list changed.
+    pub fn tell_locks_print(&self, state: &ChartState) {
+        let Some(locks) = &self.locks else {
+            return;
+        };
+        if locks.out_of_date() {
+            self.tell_locks(state);
+        } else if locks.told() {
+            let account = self.account.borrow();
+            let step = account.symbol_money().map(|money| money.size_step);
+            locks.hold(account.symbol(), step, account.lock_on(Route::Sim), state);
+        }
+    }
+
+    /// Ask the counting locks what stands against any entry here, once a look is
+    /// due: call it each tick for the chart in view, after [`Self::tell_locks`].
+    pub fn ask_standing(&self) {
+        let account = self.account.borrow();
+        if let (Some(locks), Some(day)) = (&self.locks, account.lock_on(Route::Sim)) {
+            locks.look(day, || account.standing_question());
+        }
+    }
+
+    /// Each lock asked [`Self::ask_standing`] by its file, and what it said;
+    /// `None`, nothing yet.
+    #[must_use]
+    pub fn scripts_standing(&self) -> Vec<(String, Option<StandingAnswer>)> {
+        let account = self.account.borrow();
+        let locks = self.locks.as_ref().filter(|_| account.asks_beside());
+        let said = (locks.zip(account.lock_on(Route::Sim))).map(|(locks, day)| locks.stood(day));
+        (said.into_iter().flatten())
+            .map(|(lock, said)| (lock.saved.script.clone(), said))
+            .collect()
+    }
+
     /// Stage a capture run's hooks over the fresh desk. A value a hook
     /// cannot read is refused and said in the log, never guessed.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn stage_capture(&mut self, hooks: CaptureHooks<'_>) {
         self.desk.gesture.cmd_preview_force = hooks.cmd_preview.and_then(|value| {
             let force = CmdPreviewForce::parse(value);
@@ -242,8 +354,115 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     }
 
     /// Take the acknowledgement waiting to be shown, once.
+    pub fn take_notice(&mut self) -> Option<AccountNotice> {
+        self.core_mut().take_notice()
+    }
+
+    /// Take what lock scripts said and asked about this chart's orders, now that it
+    /// is `now`, `wall_ms` in UTC. `shown`, the trader sees them on the chart with
+    /// that id: its strip says it. Else the strongest, the newest of them, becomes the toast of a chart
+    /// in the background. A question stands either way, and runs out of time.
+    pub fn settle_lock_words(&mut self, now: Instant, wall_ms: i64, shown: Option<u64>) {
+        let account: &mut PaperAccount = self.account.borrow_mut();
+        let words = account.take_lock_words();
+        let asks = account.take_lock_asks();
+        let day = account.lock_on(Route::Sim);
+        let ended = self.notices.tick(account.symbol(), day, now);
+        self.notices.from_chart(shown);
+        for asks in asks {
+            let (lock, id) = (asks.by.clone(), asks.id.clone());
+            if !self.notices.ask(asks, now) {
+                tracing::info!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "LOCK_QUESTION_NOT_SHOWN",
+                    lock,
+                    id,
+                    "another question stands, or this one was asked within a minute"
+                );
+            }
+        }
+        if shown.is_some() {
+            for message in words {
+                self.notices.hear(message, now, wall_ms);
+            }
+        } else if let Some(message) = words.into_iter().max_by_key(|word| word.level) {
+            account.set_toast(format!("{}: {}", Route::Sim.word(), message.text));
+        }
+        if let Some((asked, day)) = ended {
+            self.lock_question_ended(&asked, Reply::None, &day);
+        }
+    }
+
+    /// The trader answers `reply` to the question `id` on this chart: a yes does at
+    /// once what the question says, on the simulator, and no answer sends an order.
+    ///
+    /// # Errors
+    ///
+    /// No such question stands, or the day cannot be locked; nothing changed then.
+    pub fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
+        let symbol = self.core().symbol().to_owned();
+        let Some((asked, day)) = self.notices.take_question(id, &symbol) else {
+            return Err(PaperError::refused(format!(
+                "no lock asks '{id}' on this chart now"
+            )));
+        };
+        let at = RouteAsset {
+            route: Route::Sim,
+            ..self.core().lock_at()
+        };
+        let done = match reply {
+            Reply::Yes => day.tighten(at, asked.on_yes),
+            Reply::No | Reply::None => Ok(()),
+        };
+        let reply = if done.is_ok() { reply } else { Reply::None };
+        self.lock_question_ended(&asked, reply, &day);
+        done
+    }
+
+    fn lock_question_ended(&self, asked: &YesNo, reply: Reply, day: &LockHandle) {
+        tracing::info!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "LOCK_QUESTION_ANSWERED",
+            lock = asked.by,
+            id = asked.id,
+            answer = reply.id(),
+            on_yes = %asked.on_yes,
+            "a lock script's question ended"
+        );
+        if let Some(locks) = &self.locks {
+            locks.replied(asked, reply, day);
+        }
+    }
+
+    /// Have a lock ask `asks` now, for a test of what paints it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn ask_on_strip(&mut self, asks: YesNo, now: Instant) -> bool {
+        self.notices.ask(asks, now)
+    }
+
+    /// Have the strip say that a lock script refused, in the words `text`, for a
+    /// test of what paints it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn say_on_strip(&mut self, text: &str, now: Instant) {
+        let message = Message {
+            from: SCRIPT_LOCK.name,
+            text: text.to_owned(),
+            level: Level::Block,
+        };
+        self.notices.hear(message, now, 0);
+    }
+
+    /// The words of [`Self::take_notice`] alone, for a test.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take_toast(&mut self) -> Option<String> {
-        self.core_mut().take_toast()
+        self.take_notice().map(|notice| notice.words)
+    }
+
+    /// The window painted `words` as a toast of `kind`.
+    pub fn toast_painted(&mut self, kind: ToastKind, words: &str) {
+        self.core_mut().toast_painted(kind, words);
     }
 
     /// Rest a limit/stop entry at `raw_price` with the ticket's quantity
@@ -308,6 +527,25 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.gesture.active()
     }
 
+    /// Whether an open label under `pointer`, or the line in the hand, stands where
+    /// a closed axis of `scale` would write the pointer's price. That label reads
+    /// its own price and holds the cancel mark, so the pointer's tag stands aside.
+    /// `tags` is the band the labels anchor in ([`order_tag_band`]).
+    #[must_use]
+    pub fn label_takes_pointer_price(
+        &self,
+        pointer: [f32; 2],
+        tags: FlowRect,
+        scale: &PriceScale,
+    ) -> bool {
+        let gesture = &self.desk.gesture;
+        let [x, y] = pointer;
+        let min = Point::new(tags.left, tags.top);
+        let tags = Bounds::from_min_max(min, Point::new(tags.right, tags.bottom));
+        scale.inside_tags().is_some()
+            && gesture.label_reads_price(self.core(), Point::new(x, y), tags, &Axis(scale))
+    }
+
     /// Whether the ruler spent this frame's wheel travel: one wheel, one
     /// meaning at a time.
     #[must_use]
@@ -332,7 +570,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     pub fn on_trade(&mut self, trade: &Trade) {
         self.tape_arrived();
         self.core_mut().on_trade(trade);
-        #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+        #[cfg(any(feature = "harness", feature = "test-support", test))]
         if let Some(orders) = self.capture_orders
             && self.core_mut().rest_capture_orders(orders)
         {
@@ -425,14 +663,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let Self { desk, account, .. } = self;
         desk.ruler
             .set_steps(steps, Borrow::<PaperAccount>::borrow(account).symbol());
-    }
-
-    /// Name this instrument's step, in points; `None` puts it back on the
-    /// derived default.
-    pub fn set_ruler_step(&mut self, step: Option<Decimal>) {
-        let Self { desk, account, .. } = self;
-        desk.ruler
-            .set_step(Borrow::<PaperAccount>::borrow(account).symbol(), step);
     }
 
     /// Install cmd-trading settings — the host's fan-out on boot and on a

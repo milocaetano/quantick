@@ -35,7 +35,7 @@ use quantick_stores::footprint_config::FootprintConfig;
 use quantick_workspace::arrangement_document::DeclaredLayout;
 use quantick_workspace::canvas_layout::{CanvasLayout, LayoutPreset, ResizeContextPair};
 
-use crate::analysis::{AnalysisPane, AnalysisPaneEntry, AnalysisTab, drawing_selection};
+use crate::analysis::{AnalysisPane, AnalysisTab, drawing_selection};
 use crate::attention::MarkTab;
 use crate::chart::tab_pane::PaneRead;
 use crate::chart::{ChartTab, ChartTabPane};
@@ -213,7 +213,10 @@ impl<S: TabShell> HealthTab for Tab<S> {
         self.link.latency_split()
     }
     fn drain_time(&self) -> Option<DrainTimeSnapshot> {
-        self.link.drain_time.summary().map(Into::into)
+        self.link
+            .drain_time
+            .summary()
+            .map(crate::health::drain_time_snapshot)
     }
     fn trade_gate(&self) -> Option<&Desync> {
         self.paper.trade_gate()
@@ -342,16 +345,10 @@ where
     }
 }
 
-impl<S: TabShell> AnalysisTab for Tab<S>
-where
-    S::Pane: AnalysisPane,
-{
-    fn analysis_panes(&self) -> Vec<AnalysisPaneEntry<'_>> {
+impl<S: TabShell> AnalysisTab for Tab<S> {
+    fn analysis_panes(&self) -> Vec<AnalysisPane<'_>> {
         self.panes()
-            .map(|(pane, side)| AnalysisPaneEntry {
-                side: pane_side_dto(side),
-                pane,
-            })
+            .map(|(pane, side)| AnalysisPane::of(pane, side))
             .collect()
     }
 }
@@ -417,6 +414,9 @@ impl<S: TabShell> OrderflowPanePort for OrderflowPaneRead<'_, S> {
     }
     fn footprint_config(&self) -> &FootprintConfig {
         self.pane.presentation.footprint.config.resolve(self.window)
+    }
+    fn footprint_words(&self) -> Option<&quantick_chart::footprint_legend::FootprintWords> {
+        self.pane.presentation.footprint.lod.words.as_ref()
     }
     fn opening_scale(&self) -> OpeningScaleSnapshot {
         let view = self.pane.orderflow.as_ref();

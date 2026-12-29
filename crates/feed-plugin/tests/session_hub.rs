@@ -1184,6 +1184,84 @@ async fn a_second_tab_on_a_streaming_symbol_gets_its_backfill_gaps_and_link() {
     assert_eq!(notice, PluginNotice::Connected);
 }
 
+async fn next_event(events: &mut tokio::sync::mpsc::Receiver<FeedEvent>) -> FeedEvent {
+    timeout(Duration::from_secs(2), events.recv())
+        .await
+        .expect("an event")
+        .expect("open")
+}
+
+/// The last price a quote states reaches every tab on the symbol, a late one
+/// too, until a live print answers it.
+#[tokio::test]
+async fn the_venues_last_price_reaches_each_tab_until_a_live_print() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut first = hub.subscribe("WING27", Some(1000)).expect("first tab");
+    let _ = peer.recv().await;
+    let quote = |last: i64| PluginToHostMsg::QuoteReference {
+        symbol: "WING27".to_string(),
+        timestamp_ms: 9_000,
+        prev_close: None,
+        open: None,
+        high: None,
+        low: None,
+        last: Some(Decimal::new(last, 0)),
+        tick_size: None,
+        data_mode: Default::default(),
+    };
+    let print = |ts: i64| PluginTradeWire {
+        timestamp_ms: ts,
+        price: Decimal::new(168_120, 0),
+        quantity: Decimal::ONE,
+        side: PluginTradeSide::Buy,
+        trade_id: None,
+        deal_count: None,
+    };
+    let backfill = PluginToHostMsg::TapeBackfill {
+        symbol: "WING27".to_string(),
+        trades: vec![print(1_000)],
+        complete: true,
+    };
+    let stated = |event: &FeedEvent| match event {
+        FeedEvent::VenueLast { price, at_ms } => Some((*price, *at_ms)),
+        _ => None,
+    };
+    let last = Some((Decimal::new(169_820, 0), 9_000));
+
+    peer.send(&backfill).await;
+    peer.send(&quote(169_820)).await;
+    assert!(matches!(
+        next_event(&mut first.events).await,
+        FeedEvent::Backfilled(_)
+    ));
+    assert_eq!(stated(&next_event(&mut first.events).await), last);
+    let mut second = hub.subscribe("WING27", Some(1000)).expect("second tab");
+    assert!(matches!(
+        next_event(&mut second.events).await,
+        FeedEvent::Backfilled(_)
+    ));
+    assert_eq!(
+        stated(&next_event(&mut second.events).await),
+        last,
+        "a late tab"
+    );
+
+    let live = |ts| PluginToHostMsg::Trade {
+        symbol: "WING27".to_string(),
+        trade: print(ts),
+    };
+    for msg in [live(10_000), quote(169_825), live(11_000)] {
+        peer.send(&msg).await;
+    }
+    for ts in [10_000, 11_000] {
+        match next_event(&mut first.events).await {
+            FeedEvent::Live(trade) => assert_eq!(trade.timestamp_ms, ts),
+            _ => panic!("only prints once the tape is live"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_day_sent_as_many_backfill_frames_reaches_the_tab_whole_and_in_order() {
     const PRINTS: usize = 200_000;
@@ -1239,8 +1317,73 @@ async fn a_day_sent_as_many_backfill_frames_reaches_the_tab_whole_and_in_order()
     }
 }
 
+/// An older page only ever adds prints older than what the chart holds, once and
+/// in order, whatever the plugin answers.
 #[tokio::test]
-async fn a_backfill_frame_landing_after_the_last_tab_closed_is_not_cached() {
+async fn an_older_page_never_adds_a_print_twice_or_out_of_place() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut tab = hub.subscribe("WING27", Some(1000)).expect("tab");
+    let _ = peer.recv().await;
+    for (case, asked, page, kept) in [
+        ("older", 1, vec![10, 20, 20], vec![10, 20, 20]),
+        ("overlap", 1, vec![80, 99, 100, 100, 110], vec![80, 99]),
+        ("all held", 1, vec![100, 110], vec![]),
+        ("wrong order", 1, vec![90, 70, 80], vec![]),
+        ("asked twice", 2, vec![80, 90], vec![80, 90]),
+    ] {
+        for _ in 0..asked {
+            let ask = SubscriberCommand::LoadOlder {
+                before_ms: 100,
+                count: 10,
+            };
+            tab.commands.send(ask).await.expect("asked");
+        }
+        let mut requests = Vec::new();
+        while requests.len() < asked {
+            if let HostToPluginMsg::LoadOlder { request_id, .. } = peer.recv().await {
+                requests.push(request_id);
+            }
+        }
+        let trades: Vec<PluginTradeWire> = page
+            .iter()
+            .map(|&timestamp_ms| PluginTradeWire {
+                timestamp_ms,
+                price: Decimal::new(131_500, 0),
+                quantity: Decimal::ONE,
+                side: PluginTradeSide::Buy,
+                trade_id: None,
+                deal_count: None,
+            })
+            .collect();
+        for request_id in requests {
+            peer.send(&PluginToHostMsg::HistoryPrepended {
+                request_id,
+                symbol: "WING27".to_string(),
+                trades: trades.clone(),
+                exhausted: false,
+            })
+            .await;
+        }
+        let mut added = Vec::new();
+        for _ in 0..asked {
+            match next_event(&mut tab.events).await {
+                FeedEvent::HistoryPrepended(trades) => {
+                    added.extend(trades.iter().map(|trade| trade.timestamp_ms));
+                }
+                _ => panic!("{case}: expected only older pages"),
+            }
+        }
+        assert_eq!(added, kept, "{case}");
+    }
+}
+
+/// A new subscription starts from its own backfill, whatever the plugin sent
+/// for the earlier one and whenever it lands: before the new tab subscribes, or
+/// after it.
+#[tokio::test]
+async fn what_an_earlier_subscription_left_on_the_wire_never_joins_a_new_one() {
+    const SYMBOL: &str = "WING27";
     let (hub, mut peer) =
         start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
     let print = |ts: i64| PluginTradeWire {
@@ -1252,14 +1395,21 @@ async fn a_backfill_frame_landing_after_the_last_tab_closed_is_not_cached() {
         deal_count: None,
     };
     let frame = |trades: Vec<PluginTradeWire>| PluginToHostMsg::TapeBackfill {
-        symbol: "WING27".to_string(),
+        symbol: SYMBOL.to_string(),
         trades,
         complete: true,
+    };
+    let connected = |symbol: &str| PluginToHostMsg::Notice {
+        level: PluginNoticeLevel::Connected,
+        symbol: Some(symbol.to_string()),
+        headline: None,
+        next_step: None,
+        unlisted: None,
     };
     // Another symbol's tab keeps the session open.
     let mut keeper = hub.subscribe("WINZ26", Some(1000)).expect("other tab");
     let _ = peer.recv().await;
-    drop(hub.subscribe("WING27", Some(1000)).expect("closed tab"));
+    drop(hub.subscribe(SYMBOL, Some(1000)).expect("closed tab"));
     let _ = peer.recv().await;
     assert!(matches!(
         peer.recv().await,
@@ -1268,32 +1418,60 @@ async fn a_backfill_frame_landing_after_the_last_tab_closed_is_not_cached() {
     // The tail of the first day was still on the wire when the tab closed.
     peer.send(&frame(vec![print(9_000)])).await;
     // The hub reads in order: once the other tab hears this, the stale frame was handled.
-    peer.send(&PluginToHostMsg::Notice {
-        level: PluginNoticeLevel::Connected,
-        symbol: Some("WINZ26".to_string()),
-        headline: None,
-        next_step: None,
-        unlisted: None,
-    })
-    .await;
+    peer.send(&connected("WINZ26")).await;
     let _ = timeout(Duration::from_secs(2), keeper.notices.recv()).await;
 
-    let mut tab = hub.subscribe("WING27", Some(1000)).expect("tab");
-    let _ = peer.recv().await;
-    peer.send(&frame(vec![print(1_000), print(9_000)])).await;
-    let _ = timeout(Duration::from_secs(2), tab.events.recv()).await;
-
-    let mut late = hub.subscribe("WING27", Some(1000)).expect("late tab");
-    match timeout(Duration::from_secs(2), late.events.recv())
-        .await
-        .expect("late replay")
-        .expect("open")
-    {
-        FeedEvent::Backfilled(trades) => assert_eq!(
-            trades.iter().map(|t| t.timestamp_ms).collect::<Vec<_>>(),
-            [1_000, 9_000],
-            "the morning survives"
-        ),
-        _ => panic!("expected the cached backfill"),
+    let mut tab = hub.subscribe(SYMBOL, Some(1000)).expect("tab");
+    let mut pong = None;
+    loop {
+        match peer.recv().await {
+            HostToPluginMsg::Ping { seq } => pong = Some(PluginToHostMsg::Pong { seq }),
+            HostToPluginMsg::SubscribeTape { .. } => break,
+            other => panic!("unexpected {other:?}"),
+        }
     }
+    // The rest of the first day, sent before the plugin read the commands above.
+    for stale in [
+        frame(vec![print(9_500)]),
+        PluginToHostMsg::TapeGap {
+            symbol: SYMBOL.to_string(),
+            from_ms: 9_000,
+            to_ms: 9_500,
+        },
+        connected(SYMBOL),
+        PluginToHostMsg::Trade {
+            symbol: SYMBOL.to_string(),
+            trade: print(9_600),
+        },
+    ] {
+        peer.send(&stale).await;
+    }
+    if let Some(pong) = pong {
+        peer.send(&pong).await;
+    }
+    peer.send(&frame(vec![print(1_000), print(9_000)])).await;
+    peer.send(&PluginToHostMsg::Trade {
+        symbol: SYMBOL.to_string(),
+        trade: print(9_700),
+    })
+    .await;
+
+    let times = |event: FeedEvent| match event {
+        FeedEvent::Backfilled(trades) => trades.iter().map(|t| t.timestamp_ms).collect(),
+        FeedEvent::Live(trade) => vec![trade.timestamp_ms],
+        _ => panic!("only prints are expected"),
+    };
+    assert_eq!(times(next_event(&mut tab.events).await), [1_000, 9_000]);
+    assert_eq!(times(next_event(&mut tab.events).await), [9_700]);
+    assert!(
+        tab.notices.try_recv().is_err(),
+        "the new backfill has not said it is live"
+    );
+
+    let mut late = hub.subscribe(SYMBOL, Some(1000)).expect("late tab");
+    assert_eq!(
+        times(next_event(&mut late.events).await),
+        [1_000, 9_000, 9_700],
+        "the morning survives, once"
+    );
 }

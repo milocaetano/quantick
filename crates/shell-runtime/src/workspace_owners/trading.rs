@@ -5,8 +5,12 @@
 
 use std::path::PathBuf;
 
+use quantick_control_handlers::built_in::PLUGINS;
+use quantick_control_handlers::lock_script::LockDesk;
+use quantick_control_handlers::plugin_storage::PluginFiles;
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 use quantick_control_handlers::session_journal_export::ExportRefusal;
+use quantick_control_handlers::tab_doors::TabHooks;
 use quantick_control_handlers::trade::{ChartPick, PaperOwner, PickRefusal, TradeDesk};
 use quantick_engine::civil::TzOffset;
 use quantick_paper::report::session_edit::{
@@ -75,6 +79,26 @@ where
             self.chrome.centre_flow_on_trade(tab, from, to);
         }
         Ok(ledger.is_some())
+    }
+}
+
+/// The watched lock scripts, with the launch's strategy library.
+impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<'a> {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        LockDesk {
+            locks: &mut owners.runtime.watched_locks,
+            library: S::strategy_library(),
+        }
+    }
+}
+
+/// The files quantick keeps for its built-in plugins, beside the other stores.
+impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for PluginFiles<'a> {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        PluginFiles {
+            plugins: PLUGINS,
+            path: Box::new(owners.runtime.home.path),
+        }
     }
 }
 

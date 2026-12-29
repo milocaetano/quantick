@@ -12,14 +12,17 @@
 //! opens a fresh socket and starts a new generation, so consumers can render a
 //! visible data-quality gap rather than carrying stale liquidity forward.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::collections::VecDeque;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use quantick_orderbook::BookSnapshot;
+use quantick_sources::reconnect::DEFAULT_IDLE_TIMEOUT_SECS;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::Sender;
+use tokio::time::{Instant, Interval, MissedTickBehavior};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream,
     tungstenite::{Message, protocol::CloseFrame},
@@ -50,6 +53,9 @@ pub struct DepthSessionConfig {
     /// is disabled and later re-enabled, preventing stale events from an older
     /// task from sharing a generation with the new capture.
     pub initial_generation: u64,
+    /// How long the socket may deliver no frame at all, not even a pong,
+    /// before the session ends.
+    pub idle_timeout: Duration,
 }
 
 impl Default for DepthSessionConfig {
@@ -60,6 +66,7 @@ impl Default for DepthSessionConfig {
             buffer_capacity: DEFAULT_DEPTH_BUFFER_CAPACITY,
             max_snapshot_attempts: 5,
             initial_generation: 1,
+            idle_timeout: Duration::from_secs(DEFAULT_IDLE_TIMEOUT_SECS),
         }
     }
 }
@@ -72,6 +79,7 @@ impl DepthSessionConfig {
             buffer_capacity: self.buffer_capacity.max(1),
             max_snapshot_attempts: self.max_snapshot_attempts.max(1),
             initial_generation: self.initial_generation,
+            idle_timeout: self.idle_timeout,
         }
     }
 }
@@ -97,6 +105,9 @@ pub enum DepthSessionError {
         /// Optional close-code/reason summary.
         reason: Option<String>,
     },
+    /// No frame of any kind arrived for this long.
+    #[error("no depth websocket frame for {} ms", .0.as_millis())]
+    IdleTimeout(Duration),
     /// REST snapshot failure.
     #[error("{0}")]
     Snapshot(DepthSnapshotError),
@@ -132,6 +143,7 @@ impl DepthSessionError {
             Self::ConsumerClosed => "consumer_closed",
             Self::Transport(_) => "transport",
             Self::ServerClosed { .. } => "server_closed",
+            Self::IdleTimeout(_) => "idle_timeout",
             Self::Snapshot(_) => "snapshot",
             Self::Wire(_) => "wire_decode",
             Self::Apply(DepthApplyError::Gap { .. }) => "sequence_gap",
@@ -163,7 +175,93 @@ impl From<DepthApplyError> for DepthSessionError {
     }
 }
 
-type BinanceSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+/// The depth WebSocket and the silence that ends it.
+///
+/// Only a socket without any frame is silent. Binance documents no minimum
+/// rate for depth updates, so a quiet book is not an error: a client ping goes
+/// out every half window and the pong keeps a healthy socket alive. The
+/// venue's own pings are too rare for that (every 3 minutes on USD-M).
+struct DepthSocket<S = MaybeTlsStream<TcpStream>> {
+    ws: WebSocketStream<S>,
+    probe: Interval,
+    idle_timeout: Duration,
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> DepthSocket<S> {
+    fn new(ws: WebSocketStream<S>, idle_timeout: Duration) -> Self {
+        let every = (idle_timeout / 2).max(Duration::from_millis(1));
+        let mut probe = tokio::time::interval_at(Instant::now() + every, every);
+        probe.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        Self {
+            ws,
+            probe,
+            idle_timeout,
+        }
+    }
+
+    /// The next frame, or [`DepthSessionError::IdleTimeout`]. The window opens
+    /// with this call, so time spent waiting on the consumer is not silence.
+    async fn next_message(&mut self) -> Result<Message, DepthSessionError> {
+        let idle_timeout = self.idle_timeout;
+        tokio::time::timeout(idle_timeout, self.read_while_probing())
+            .await
+            .map_err(|_| DepthSessionError::IdleTimeout(idle_timeout))?
+    }
+
+    async fn read_while_probing(&mut self) -> Result<Message, DepthSessionError> {
+        loop {
+            tokio::select! {
+                biased;
+                frame = self.ws.next() => {
+                    return match frame {
+                        Some(frame) => {
+                            frame.map_err(|error| DepthSessionError::Transport(error.to_string()))
+                        }
+                        None => Err(DepthSessionError::ServerClosed { reason: None }),
+                    };
+                }
+                _ = self.probe.tick() => self.send(Message::Ping(Default::default())).await?,
+            }
+        }
+    }
+
+    async fn send(&mut self, message: Message) -> Result<(), DepthSessionError> {
+        self.ws
+            .send(message)
+            .await
+            .map_err(|error| DepthSessionError::Transport(error.to_string()))
+    }
+
+    async fn next_update(
+        &mut self,
+        events: &Sender<DepthEvent>,
+    ) -> Result<DepthUpdate, DepthSessionError> {
+        loop {
+            let message = tokio::select! {
+                () = events.closed() => return Err(DepthSessionError::ConsumerClosed),
+                message = self.next_message() => message?,
+            };
+            if let Some(update) = self.decode(message).await? {
+                return Ok(update);
+            }
+        }
+    }
+
+    /// The update in `message`, if it carries one; a ping is answered here.
+    async fn decode(&mut self, message: Message) -> Result<Option<DepthUpdate>, DepthSessionError> {
+        match message {
+            Message::Text(text) => Ok(Some(decode_depth_text(text.as_str())?)),
+            Message::Ping(payload) => {
+                self.send(Message::Pong(payload)).await?;
+                Ok(None)
+            }
+            Message::Close(frame) => Err(DepthSessionError::ServerClosed {
+                reason: frame.as_ref().map(close_reason),
+            }),
+            Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => Ok(None),
+        }
+    }
+}
 
 /// Build a raw Spot diff-depth URL at Binance's fastest documented cadence.
 #[must_use]
@@ -231,12 +329,12 @@ pub async fn run_depth_session<S: DepthSnapshotSource>(
         "connecting Binance diff-depth websocket"
     );
 
-    let connection = tokio::select! {
+    let ws = tokio::select! {
         () = events.closed() => return Err(DepthSessionError::ConsumerClosed),
-        result = tokio_tungstenite::connect_async(url) => result,
+        result = crate::connect::connect(url) => result,
     }
     .map_err(|error| DepthSessionError::Transport(error.to_string()))?;
-    let (mut ws, _response) = connection;
+    let mut ws = DepthSocket::new(ws, config.idle_timeout);
     info!(
         target: "quantick::depth",
         schema_version = 1_u8,
@@ -379,7 +477,7 @@ enum BridgeOutcome {
 
 #[allow(clippy::too_many_arguments)]
 async fn bridge_snapshot(
-    ws: &mut BinanceSocket,
+    ws: &mut DepthSocket,
     synchronizer: &mut DepthSynchronizer,
     buffered: &mut VecDeque<DepthUpdate>,
     events: &Sender<DepthEvent>,
@@ -394,7 +492,7 @@ async fn bridge_snapshot(
     loop {
         let update = match buffered.pop_front() {
             Some(update) => update,
-            None => next_update(ws, events).await?,
+            None => ws.next_update(events).await?,
         };
         match synchronizer.apply(&update) {
             Ok(SyncApplyOutcome::Stale { .. }) => {}
@@ -460,7 +558,7 @@ async fn bridge_snapshot(
             Ok(SyncApplyOutcome::Applied {
                 bridged_snapshot: false,
                 ..
-            }) => crate::invariant::broken(
+            }) => quantick_engine::invariant::broken(
                 "awaiting-bridge phase must mark its first apply as a bridge",
             ),
             Err(DepthApplyError::Gap { .. }) => {
@@ -475,14 +573,14 @@ async fn bridge_snapshot(
 }
 
 async fn run_synchronized(
-    ws: &mut BinanceSocket,
+    ws: &mut DepthSocket,
     synchronizer: &mut DepthSynchronizer,
     events: &Sender<DepthEvent>,
     symbol: &str,
     generation: u64,
 ) -> Result<(), DepthSessionError> {
     loop {
-        let update = next_update(ws, events).await?;
+        let update = ws.next_update(events).await?;
         apply_live_update(synchronizer, events, symbol, generation, &update).await?;
     }
 }
@@ -552,7 +650,7 @@ async fn publish_update(
 
 #[allow(clippy::too_many_arguments)]
 async fn fetch_snapshot_while_buffering<S: DepthSnapshotSource>(
-    ws: &mut BinanceSocket,
+    ws: &mut DepthSocket,
     source: &S,
     symbol: &str,
     limit: u16,
@@ -570,8 +668,8 @@ async fn fetch_snapshot_while_buffering<S: DepthSnapshotSource>(
                 let snapshot = result?;
                 return Ok((snapshot, wall_clock_ms()));
             }
-            frame = ws.next() => {
-                if let Some(update) = decode_socket_frame(ws, frame).await? {
+            message = ws.next_message() => {
+                if let Some(update) = ws.decode(message?).await? {
                     if buffered.len() >= buffer_capacity {
                         let first_update_id = buffered.front().map(|event| event.first_update_id);
                         let last_update_id = buffered.back().map(|event| event.final_update_id);
@@ -597,44 +695,6 @@ async fn fetch_snapshot_while_buffering<S: DepthSnapshotSource>(
                 }
             }
         }
-    }
-}
-
-async fn next_update(
-    ws: &mut BinanceSocket,
-    events: &Sender<DepthEvent>,
-) -> Result<DepthUpdate, DepthSessionError> {
-    loop {
-        let frame = tokio::select! {
-            () = events.closed() => return Err(DepthSessionError::ConsumerClosed),
-            frame = ws.next() => frame,
-        };
-        if let Some(update) = decode_socket_frame(ws, frame).await? {
-            return Ok(update);
-        }
-    }
-}
-
-async fn decode_socket_frame(
-    ws: &mut BinanceSocket,
-    frame: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
-) -> Result<Option<DepthUpdate>, DepthSessionError> {
-    let Some(frame) = frame else {
-        return Err(DepthSessionError::ServerClosed { reason: None });
-    };
-    let message = frame.map_err(|error| DepthSessionError::Transport(error.to_string()))?;
-    match message {
-        Message::Text(text) => Ok(Some(decode_depth_text(text.as_str())?)),
-        Message::Ping(payload) => {
-            ws.send(Message::Pong(payload))
-                .await
-                .map_err(|error| DepthSessionError::Transport(error.to_string()))?;
-            Ok(None)
-        }
-        Message::Close(frame) => Err(DepthSessionError::ServerClosed {
-            reason: frame.as_ref().map(close_reason),
-        }),
-        Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => Ok(None),
     }
 }
 

@@ -10,20 +10,26 @@
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod child_console;
 mod deal_tally;
 mod error;
 pub mod exec_session;
 pub mod hub;
+mod process_end;
+#[cfg(test)]
+mod session_end_tests;
 pub mod supervisor;
 mod tape_cache;
 mod tape_out;
 
+pub use child_console::hide_console;
 pub use error::PluginError;
 pub use exec_session::{ExecEvent, ExecSession, SendRefused, exec_session};
 pub use hub::{
     BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
     SubscriberCommand,
 };
+pub use process_end::may_still_run;
 pub use quantick_sources::plugin::{
     HostToPluginMsg, PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
     PluginCandleWire, PluginCapabilitiesWire, PluginCapabilityKind, PluginDataMode, PluginManifest,

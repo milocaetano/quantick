@@ -1,10 +1,7 @@
 use super::*;
 use egui_phosphor::regular as icons;
-use quantick_alerts::{
-    AlertSpec, Expiration, Frequency, MAX_CONDITIONS, MarketRef, SourceContext, TargetKind,
-    TargetRef, sound,
-};
-use quantick_ui_model::alerts::{CUSTOM_EXPIRATION, EXPIRATION_LABELS};
+use quantick_alerts::{Expiration, Frequency, MAX_CONDITIONS, MarketRef, TargetRef, sound};
+use quantick_ui_model::alerts::{CUSTOM_EXPIRATION, EXPIRATION_LABELS, market_words, summary};
 
 /// The draft's editor; `draft` is a copy the caller hands back if it changed.
 pub(super) fn draw_editor(
@@ -93,21 +90,8 @@ pub(super) fn draw_editor(
     });
 }
 pub(super) fn market_label(ui: &mut egui::Ui, market: &MarketRef) {
-    let (label, identity) = match &market.source {
-        SourceContext::Live { feed } => (feed.clone(), feed),
-        SourceContext::Replay { recording } => (
-            format!(
-                "Replay · {}",
-                recording.rsplit(['/', '\\']).next().unwrap_or(recording)
-            ),
-            recording,
-        ),
-    };
-    ui.label(format!(
-        "{label} · {} · {}",
-        market.symbol, market.aggregation
-    ))
-    .on_hover_text(identity);
+    let (label, identity) = market_words(market);
+    ui.label(label).on_hover_text(identity);
 }
 fn conditions(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook, actions: &mut Vec<Intent>) {
     ui.strong("All conditions");
@@ -118,15 +102,7 @@ fn conditions(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook, actions: &
             ui.group(|ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Price");
-                    let kind = match &predicate.target {
-                        TargetRef::Value(_) => Some(TargetKind::Value),
-                        TargetRef::Drawing(target) => draft
-                            .context
-                            .drawings
-                            .iter()
-                            .find(|choice| choice.target.as_ref() == Some(target))
-                            .map(|choice| choice.kind),
-                    };
+                    let kind = draft.context.target_kind(&predicate.target);
                     let label = quantick_alerts::operators::label(kind, predicate.operator);
                     egui::ComboBox::from_id_salt(("operator", kind.map(|kind| kind as u8)))
                         .selected_text(label)
@@ -144,18 +120,7 @@ fn conditions(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook, actions: &
                         remove = Some(index);
                     }
                 });
-                let target_name = match &predicate.target {
-                    TargetRef::Value(_) => "Value".to_owned(),
-                    TargetRef::Drawing(target) => draft
-                        .context
-                        .drawings
-                        .iter()
-                        .find(|choice| choice.target.as_ref() == Some(target))
-                        .map_or_else(
-                            || format!("Drawing {} (unavailable)", target.drawing),
-                            |choice| choice.name.clone(),
-                        ),
-                };
+                let target_name = draft.context.target_name(&predicate.target);
                 egui::ComboBox::from_id_salt("target")
                     .selected_text(target_name)
                     .show_ui(ui, |ui| {
@@ -319,7 +284,8 @@ fn notifications(
         if sound.can_be_cut() {
             let mut cut = draft.spec.notification.sound_seconds.is_some();
             if ui.checkbox(&mut cut, "Limit duration").changed() {
-                draft.spec.notification.sound_seconds = cut.then_some(5);
+                draft.spec.notification.sound_seconds =
+                    cut.then_some(sound::DEFAULT_ALARM_PLAY_SECS);
             }
             if let Some(seconds) = &mut draft.spec.notification.sound_seconds {
                 ui.add(
@@ -334,16 +300,6 @@ fn notifications(
         error(ui, failure);
     }
     ui.label("Alerts are monitored while this workspace is open.");
-}
-/// The book's summary, naming drawing targets as the target combo does.
-pub(super) fn summary(spec: &AlertSpec, context: Option<&Context>) -> String {
-    let drawings = context.map_or(&[][..], |context| &context.drawings);
-    quantick_alerts::summary_with(&spec.conditions, spec.frequency, |target| {
-        let choice = drawings
-            .iter()
-            .find(|c| c.target.as_ref() == Some(target))?;
-        Some((choice.name.clone(), choice.kind))
-    })
 }
 /// egui does not scroll to a control that gains keyboard focus by Tab.
 pub(super) fn follow_focus(ui: &egui::Ui) {

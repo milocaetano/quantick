@@ -48,8 +48,6 @@ pub struct OrderflowRenderStyle {
     pub heat_opacity: f32,
     /// Minimum on-screen band height after price projection.
     pub min_cell_height: f32,
-    /// Strength of the soft edge laid behind each heat cell.
-    pub edge_glow: f32,
     /// Every user-owned bubble choice, straight from the settings panel.
     pub bubbles: BubbleStyle,
     pub live_lane: LiveLaneStyle,
@@ -62,9 +60,7 @@ pub struct OrderflowRenderStyle {
     pub native_tape: bool,
     /// Exclude known first recorded native bursts only from the tape's auto scale.
     pub ignore_opening_burst_in_scale: bool,
-    pub show_legend: bool,
-    /// Whether the L2 depth layer is active over the candles. The legend only
-    /// advertises keys for layers that can actually draw something.
+    /// Whether the L2 depth layer is active over the candles.
     pub depth_layer: bool,
     /// Whether the aggression layer is active over the candles.
     pub aggression_layer: bool,
@@ -76,18 +72,13 @@ pub struct OrderflowRenderStyle {
     pub lane_aggression_layer: bool,
     /// Per-layer display switches, mirroring the config flags. The projection
     /// does not filter the aggression primitives, so the renderer decides the
-    /// two aggression switches; the rest keep the legend honest.
+    /// two aggression switches; the rest keep the pane's help honest.
     pub show_liquidity: bool,
     pub show_buy: bool,
     pub show_sell: bool,
     pub show_aligned: bool,
     pub show_unattributed: bool,
     pub show_gaps: bool,
-    pub legend_max_width: f32,
-    /// Vertical space already spoken for at the canvas's top-left corner (the
-    /// chart header plus whatever the pane stacked under it). The legend
-    /// starts below it.
-    pub legend_top_inset: f32,
     /// Follows the chart canvas so the deterministic preview sits on the same
     /// ground as the live chart.
     pub canvas_background: [u8; 4],
@@ -96,10 +87,6 @@ pub struct OrderflowRenderStyle {
     pub heat_profile: crate::heat_profile::HeatProfile,
 }
 
-/// The chart header's own row at the canvas's top-left corner: the floor
-/// every legend inset starts from, whatever the pane measured.
-pub const LEGEND_HEADER_CLEARANCE_PX: f32 = 22.0;
-
 impl Default for OrderflowRenderStyle {
     fn default() -> Self {
         Self {
@@ -107,15 +94,11 @@ impl Default for OrderflowRenderStyle {
             palette: None,
             heat_opacity: 1.0,
             min_cell_height: 1.5,
-            // Off by default: the per-cell glow doubles the heatmap's quad count,
-            // which is the single biggest render cost on a dense book.
-            edge_glow: 0.0,
             bubbles: BubbleStyle::default(),
             live_lane: LiveLaneStyle::default(),
             dot_sizing: None,
             native_tape: false,
             ignore_opening_burst_in_scale: false,
-            show_legend: true,
             depth_layer: true,
             aggression_layer: true,
             lane_depth_layer: true,
@@ -126,8 +109,6 @@ impl Default for OrderflowRenderStyle {
             show_aligned: true,
             show_unattributed: true,
             show_gaps: true,
-            legend_max_width: 690.0,
-            legend_top_inset: LEGEND_HEADER_CLEARANCE_PX,
             canvas_background: [19, 23, 34, 255],
             heat_profile: Default::default(),
         }
@@ -160,7 +141,6 @@ impl OrderflowRenderStyle {
             native_tape: config.native_tape(),
             ignore_opening_burst_in_scale: config.volume_dots.ignore_opening_burst_in_scale,
             live_lane: config.live_lane.clone(),
-            show_legend: config.show_legend,
             // A tape-only pane draws no candles. The native tape leaves no
             // candle-slot mark, though the book still reaches the candles.
             depth_layer: config.depth_visible() && !config.tape_only(),
@@ -194,18 +174,8 @@ impl OrderflowRenderStyle {
         let mut style = self.clone();
         style.heat_opacity = finite_clamp(style.heat_opacity, 0.0, 1.0, 1.0);
         style.min_cell_height = finite_clamp(style.min_cell_height, 0.5, 12.0, 1.5);
-        style.edge_glow = finite_clamp(style.edge_glow, 0.0, 1.0, 0.18);
         style.bubbles.sanitize();
         style.live_lane.sanitize();
-        style.legend_max_width = finite_clamp(style.legend_max_width, 160.0, 2_000.0, 690.0);
-        // A caller that measured nothing still clears the header. The ceiling
-        // is the canvas's, applied where the canvas is known (`draw_compact_legend`).
-        style.legend_top_inset = finite_clamp(
-            style.legend_top_inset,
-            LEGEND_HEADER_CLEARANCE_PX,
-            f32::MAX,
-            LEGEND_HEADER_CLEARANCE_PX,
-        );
         style
     }
 }

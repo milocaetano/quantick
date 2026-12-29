@@ -17,7 +17,8 @@
 //! - **Bounded work.** Each bar of a call gets [`BAR_FUEL`]; history commits
 //!   in batches of [`BATCH_BARS`], and a batch that faults is run again one
 //!   bar per call on a fresh load, so a heavy script still gets each bar's
-//!   whole budget and the shell's deadline.
+//!   whole budget and the shell's deadline. A bar's `book.events` earn it
+//!   more, by their number.
 //! - **Order-flow data on request.** A script that names kinds in `data`
 //!   reads them for the bar being run only ([`script_flow`](crate::script_flow));
 //!   a call carries at most [`MAX_CALL_BYTES`] of it, so a heavy ladder
@@ -30,7 +31,9 @@
 //!   reads `CODE line N: ...`. A runaway names none.
 //!
 //! [`JsScript`] is the run every consumer shares; [`JsIndicator`] draws it on
-//! the chart, and `strategy` arms it as an alarm or a strategy.
+//! the chart, and `strategy` arms it as an alarm or a strategy. A `lock()`
+//! runs over no bars: [`LockScript`] asks it about one order at a time, and
+//! [`JsScript::load`] refuses it.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -41,7 +44,7 @@ use serde_json::{Map, Value, json};
 
 use crate::bar::IndicatorBar;
 use crate::indicator::{Ctx, EvalError, Indicator, IndicatorDescriptor};
-use crate::input::{InputSpec, InputValue, SourceId};
+use crate::input::{InputDetails, InputSpec, InputValue, Looser, SourceId};
 use crate::native::{AVWAP_COLOR, CVD_COLOR, EMA_COLOR, PLOT_WIDTH_PT};
 use crate::objects::{AtLimit, ObjectSnapshot, ObjectStore};
 use crate::output::{
@@ -58,8 +61,18 @@ pub mod fake;
 mod detached;
 #[cfg(test)]
 mod flow_tests;
+mod lock;
+mod lock_question;
+mod lock_sample;
 mod warm_up;
 pub use detached::{Detached, Progress};
+pub use lock::{
+    AskKind, BarsRead, DAY_CLOSES, Fact, JS_LOCK, LockAnswer, LockAsk, LockBar, LockClose, LockDay,
+    LockDeclaration, LockOrder, LockPosition, LockScript, LockStop, Missing, QUESTION_LIMIT, Stood,
+    ask_together,
+};
+pub use lock_question::{LockReply, replies_json};
+pub use lock_sample::{SAMPLE_FIGURES, Sampled, Samples};
 pub use warm_up::{WarmingUp, Warmth};
 
 /// The work one bar may spend. QuickJS polls its fuel once every ten
@@ -114,7 +127,8 @@ pub struct Declaration {
     pub inputs: Vec<InputSpec>,
     /// Each `plot` and `plotshape`, in call order, with the look it asked for.
     pub plots: Vec<PlotSpec>,
-    /// The order-flow data it named in `data`, in the order named.
+    /// The order-flow data it named in `data`, in the order named, and what
+    /// that implies.
     pub data: Vec<&'static str>,
     /// What a new drawing does when its kind is full (`drawings`).
     pub at_limit: AtLimit,
@@ -160,17 +174,36 @@ impl fmt::Display for JsError {
     }
 }
 
+/// The code of a script that threw.
+const JS_THROWN: &str = "JS_THROWN";
+
 /// How to fix an error of stable `code`, as one sentence.
 #[must_use]
 pub fn fix(code: &str) -> &'static str {
     match code {
         "JS_SYNTAX" => "close every bracket, brace and quote on that line, as plain JavaScript",
-        "JS_THROWN" => "guard the value that line reads, for example with isNaN() before using it",
-        "JS_DECLARATION" => "call indicator(title) or strategy(title) once, before any other call",
+        JS_THROWN => {
+            "correct the name that line reads, or guard its value before using it: isNaN() for a number of a bar, .unknown for a fact of a lock's question"
+        }
+        "JS_DECLARATION" => {
+            "open with one of indicator(title), strategy(title) or lock(title, reads, answer), the one this place takes, once and before any other call"
+        }
+        JS_LOCK => {
+            "open it with indicator(title) or strategy(title), or save it with role lock and watch it with trade.lock.script.watch"
+        }
+        lock::JS_LOCK_READS => {
+            "name each timeframe as a chart does and how many bars, such as { bars: { \"1m\": 5 } }"
+        }
+        lock::JS_LOCK_ANSWER => {
+            "answer nothing, { warn }, { trim, reason } or { refuse }, each with a sentence; `question` goes beside `warn` or `refuse`"
+        }
         "JS_OUT_OF_FUEL" | "JS_OUT_OF_TIME" => {
-            "do less work per bar: loop over at most a few hundred bars and keep sums in state"
+            "do less work per bar, or per question of a lock: loop over at most a few hundred bars, and keep sums over bars in state"
         }
         "JS_OUT_OF_MEMORY" => "keep less in state: store numbers, not growing arrays",
+        "JS_HOST" | "JS_LATE" => {
+            "call again in a moment; the script itself needs no change unless this keeps coming back"
+        }
         "JS_BAD_VALUE" => "pass numbers, strings and plain objects only",
         _ => "read the message and the contract that script.api returns",
     }
@@ -187,6 +220,13 @@ pub const TEMPLATES: [(&str, &str); 3] = [
     ("strategy", include_str!("javascript/templates/strategy.js")),
 ];
 
+/// The template of a `lock()`, which no place that takes [`TEMPLATES`] loads.
+pub const LOCK_TEMPLATE: &str = include_str!("javascript/templates/lock.js");
+
+/// A lock to count as it stands: an entry's risk to the extreme of the last
+/// candles, in the total with what is held and resting.
+pub const ENTRY_RISK_LOCK: &str = include_str!("javascript/templates/entry_risk.js");
+
 /// One loaded script and its window.
 pub struct JsScript {
     runtime: &'static dyn ScriptRuntime,
@@ -199,7 +239,7 @@ pub struct JsScript {
     /// Whether the loaded engine's window differs from [`Self::window`].
     resend: bool,
     declaration: Declaration,
-    /// The inputs the body reads, by title.
+    /// The inputs the body reads, by name.
     inputs: Value,
     window: VecDeque<Value>,
     /// The state after the last committed bar, as the script's JSON text.
@@ -222,15 +262,15 @@ impl JsScript {
     ///
     /// # Errors
     ///
-    /// The engine's fault while loading or on the declaring run, or a script
-    /// that declares neither `indicator()` nor `strategy()`.
+    /// The engine's fault while loading or on the declaring run, a script
+    /// that declares neither `indicator()` nor `strategy()`, or a `lock()`
+    /// ([`JS_LOCK`]).
     pub fn load(runtime: &'static dyn ScriptRuntime, source: &str) -> Result<Self, JsError> {
-        let wrapped = format!("{BODY_OPEN}{source}\n}}\n{PRELUDE}");
-        let lines = source.lines().count().max(1);
+        let (wrapped, lines) = wrap(source);
         let (loaded, declared) = start(runtime, &wrapped).map_err(|fault| error(&fault, lines))?;
         let declaration = declaration(&declared)?;
-        let flow = (declaration.data.iter())
-            .filter_map(|name| script_flow::kind(name))
+        let flow = (script_flow::KINDS.into_iter())
+            .filter(|kind| declaration.data.contains(&kind.name))
             .collect();
         let drawings = ObjectStore::new(declaration.at_limit);
         let mut script = Self {
@@ -276,10 +316,7 @@ impl JsScript {
     /// The body reads `values`, one per declared input in order, as
     /// [`crate::bind_by_position`] binds them.
     pub fn set_inputs(&mut self, values: &[InputValue]) {
-        let inputs = (self.declaration.inputs.iter().zip(values))
-            .map(|(spec, value)| (spec.name().to_owned(), input_json(value)))
-            .collect::<Map<_, _>>();
-        self.inputs = Value::Object(inputs);
+        self.inputs = inputs_json(&self.declaration.inputs, values);
     }
 
     /// Commit `bars`, oldest first, handing `each` every bar's output in
@@ -420,11 +457,12 @@ impl JsScript {
             input["window"] = Value::Array(self.window.iter().cloned().collect());
             input["drawn"] = script_drawings::mirror(&self.drawings);
         }
+        let earned = flow.as_deref().map_or(0, script_flow::budget);
         if let Some(flow) = flow {
             input["flow"] = Value::Array(flow);
         }
         let bars = u64::try_from(rows.len()).unwrap_or(u64::MAX);
-        let fuel = BAR_FUEL.saturating_mul(bars + u64::from(self.resend));
+        let fuel = BAR_FUEL.saturating_mul(bars + u64::from(self.resend) + earned);
         let output = loaded
             .call(RUN, &input, fuel)
             .map_err(|fault| error(&fault, self.lines))?;
@@ -437,6 +475,12 @@ impl JsScript {
         self.resend = false;
         Ok(ran)
     }
+}
+
+/// `source` as every load runs it, and its line count.
+fn wrap(source: &str) -> (String, usize) {
+    let wrapped = format!("{BODY_OPEN}{source}\n}}\n{PRELUDE}");
+    (wrapped, source.lines().count().max(1))
 }
 
 /// A fresh load of the wrapped source and its declaring run.
@@ -531,6 +575,7 @@ fn declaration(declared: &Value) -> Result<Declaration, JsError> {
     let kind = match opened.get("kind").and_then(Value::as_str) {
         Some("indicator") => ScriptKind::Indicator,
         Some("strategy") => ScriptKind::Strategy,
+        Some("lock") => return Err(lock::not_here()),
         _ => return Err(unread()),
     };
     let list = |key: &str| {
@@ -623,7 +668,10 @@ pub(crate) fn hex_color(text: &str) -> Option<Rgba8> {
 /// script's form goes through. Numbers arrive as text, which parses exactly.
 fn input_spec(declared: &Value) -> Option<InputSpec> {
     let title = declared.get("title")?.as_str()?.to_owned();
-    let name = title.clone();
+    let name = match declared.get("key") {
+        None | Some(Value::Null) => title.clone(),
+        Some(key) => key.as_str()?.to_owned(),
+    };
     let default = declared.get("default")?;
     Some(match declared.get("type")?.as_str()? {
         "int" => InputSpec::Int {
@@ -655,6 +703,11 @@ fn input_spec(declared: &Value) -> Option<InputSpec> {
             default: default.as_str()?.to_owned(),
             options: Vec::new(),
         },
+        "time" => InputSpec::Time {
+            name,
+            title,
+            default: default.as_str()?.to_owned(),
+        },
         "source" => InputSpec::Source {
             name,
             title,
@@ -671,6 +724,25 @@ fn input_spec(declared: &Value) -> Option<InputSpec> {
     })
 }
 
+/// What an `input.*` of a lock says besides its value's kind.
+fn input_details(declared: &Value) -> Option<InputDetails> {
+    let text = |key: &str| match declared.get(key) {
+        None | Some(Value::Null) => Some(None),
+        Some(text) => Some(Some(text.as_str()?.to_owned())),
+    };
+    Some(InputDetails {
+        unit: text("unit")?,
+        hint: text("hint")?,
+        looser: match text("looser")?.as_deref() {
+            None => None,
+            Some("up") => Some(Looser::Up),
+            Some("down") => Some(Looser::Down),
+            Some(_) => return None,
+        },
+        per_asset: declared.get("perAsset").and_then(Value::as_bool) == Some(true),
+    })
+}
+
 /// An input's `min` or `max`: `Some(None)` when absent.
 fn bound<T: FromStr>(declared: &Value, key: &str) -> Option<Option<T>> {
     match declared.get(key) {
@@ -678,6 +750,14 @@ fn bound<T: FromStr>(declared: &Value, key: &str) -> Option<Option<T>> {
         Some(Value::String(text)) => text.parse().ok().map(Some),
         Some(_) => None,
     }
+}
+
+/// What the body reads for its inputs: `values`, one per spec, by name.
+fn inputs_json(specs: &[InputSpec], values: &[InputValue]) -> Value {
+    let inputs = (specs.iter().zip(values))
+        .map(|(spec, value)| (spec.name().to_owned(), input_json(value)))
+        .collect::<Map<_, _>>();
+    Value::Object(inputs)
 }
 
 fn input_json(value: &InputValue) -> Value {
@@ -759,6 +839,10 @@ impl JsIndicator {
 impl Indicator for JsIndicator {
     fn descriptor(&self) -> &IndicatorDescriptor {
         &self.descriptor
+    }
+
+    fn is_strategy(&self) -> bool {
+        self.script.declaration().kind == ScriptKind::Strategy
     }
 
     fn reads(&self, kind: &str) -> bool {

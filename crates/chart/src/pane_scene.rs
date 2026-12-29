@@ -10,6 +10,7 @@ use quantick_orderflow::LaneView;
 use crate::day_turn::{self, DayTurn};
 use crate::flow_band::{DIVIDER_WIDTH_PX, side_headers};
 use crate::flow_geometry::FlowRect;
+use crate::price_tag::TAG_ROUNDING;
 use crate::viewport::Viewport;
 
 /// Font size, in points, of the "nothing in view" line drawn where the candles
@@ -110,14 +111,20 @@ pub fn empty_view_prim(history: FlowRect) -> ScenePrim {
     })
 }
 
-/// The jump-to-live chip: solid accent plate with centred dark ink label.
+/// The jump-to-live chip: the plate the time row's other buttons wear, accent
+/// only while `hovered`.
 #[must_use]
-pub fn live_chip_prims(rect: FlowRect) -> [ScenePrim; 2] {
+pub fn live_chip_prims(rect: FlowRect, hovered: bool) -> [ScenePrim; 2] {
+    let (fill, ink) = if hovered {
+        (Token::Accent, Token::ChipInk)
+    } else {
+        (Token::TagBg, Token::CrosshairInk)
+    };
     [
         ScenePrim::Rect(
             [rect.left, rect.top, rect.right, rect.bottom],
-            3.0,
-            Ink::from(Token::Accent),
+            TAG_ROUNDING,
+            Ink::from(fill),
         ),
         ScenePrim::Text(TextRun {
             at: [
@@ -125,7 +132,7 @@ pub fn live_chip_prims(rect: FlowRect) -> [ScenePrim; 2] {
                 f32::midpoint(rect.top, rect.bottom),
             ],
             text: "» live".to_owned(),
-            ink: Ink::from(Token::ChipInk),
+            ink: Ink::from(ink),
             align: Align::Centre,
             font: FontRole::ChartLabel,
             size: 11.0,

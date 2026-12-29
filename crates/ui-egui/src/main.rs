@@ -7,6 +7,12 @@
 //! can be switched live from the chart. Frame time and feed lag are surfaced
 //! on screen and in structured logs.
 
+// A release build opens no console window; debug, test and harness builds do.
+#![cfg_attr(
+    all(windows, not(any(debug_assertions, feature = "harness", test))),
+    windows_subsystem = "windows"
+)]
+
 #[cfg(test)]
 #[path = "../../engine/tests/support/seventh_bar.rs"]
 mod bar_extension_fixture;
@@ -29,6 +35,7 @@ mod dock;
 mod drawings;
 mod feed_notice;
 mod floating_panes;
+mod flow_help;
 mod footprint_panel;
 mod harness;
 mod hooks;
@@ -42,6 +49,7 @@ mod indicators;
 mod launch;
 mod layout_strip;
 mod loading;
+mod lock_strip;
 mod operability;
 mod orderflow_panel;
 mod orderflow_view;
@@ -70,6 +78,7 @@ mod paper_state;
 mod paper_trading;
 mod plot_area;
 mod popup;
+mod question_keys;
 mod replay_get_data;
 mod replay_view;
 mod risk_sizing;
@@ -82,7 +91,7 @@ mod statusbar;
 mod store_home;
 mod strategy_anchors;
 mod strategy_desk;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 mod stress_input;
 mod surfaces;
 mod tabstrip;

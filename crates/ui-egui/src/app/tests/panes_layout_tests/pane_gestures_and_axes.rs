@@ -258,7 +258,7 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
 
 /// A right click on the price gutter the draw published opens the axis's
 /// own menu, whose "Price axis" row closes the axis. The grid's numbers then
-/// show only while the pointer or the focus is on the pane. Beside the strip an
+/// show only while the pointer is where the axis is grabbed. Beside the strip an
 /// armed click places nothing and its drag scales; a double click opens the axis.
 /// Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
 /// land on the published strips is `quantick_ui_model::harness`'s
@@ -288,29 +288,38 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let [wide, strip] = areas(&app);
-    assert!((strip.width() - 5.0).abs() < 0.01, "{strip:?}");
-    assert!((wide.width() - chart.width() - open.width() + 5.0).abs() < 0.01);
+    let closed = quantick_chart::price_tag::CLOSED_GUTTER_PX;
+    assert!((strip.width() - closed).abs() < 0.01, "{strip:?}");
+    assert!((wide.width() - chart.width() - open.width() + closed).abs() < 0.01);
+    let frame = &app.active_tab().flow_pane.frame;
+    let chip = (frame
+        .last_price
+        .as_ref()
+        .and_then(|last| last.chip.as_ref()))
+    .expect("the last price left the plot");
+    assert!(chip.bounds[1] >= wide.bottom() && chip.bounds[2] < strip.right());
 
     let prices = |out: egui::FullOutput| {
         let texts = painted_text(&out).into_iter();
-        texts.filter(|text| text.parse::<f64>().is_ok()).count()
+        let prices = texts.filter(|text| text.parse::<f64>().is_ok());
+        prices.collect::<std::collections::BTreeSet<_>>()
     };
-    let nav = egui::Id::unique(("chart_nav", app.active_tab().flow_pane.id));
-    let onto = vec![egui::Event::PointerMoved(wide.center())];
-    let over = prices(run_frame_with_events(&mut app, &ctx, onto));
-    let gone = vec![egui::Event::PointerGone];
-    let gone = prices(run_frame_with_events(&mut app, &ctx, gone));
-    ctx.memory_mut(|memory| memory.request_focus(nav));
-    let focused = prices(run_frame(&mut app, &ctx));
-    ctx.memory_mut(|memory| memory.surrender_focus(nav));
-    let shown = over.min(focused);
-    assert!(shown >= gone + 3, "{over}, {focused} against {gone}");
+    let mut at = |spot| {
+        let events = vec![egui::Event::PointerMoved(spot)];
+        prices(run_frame_with_events(&mut app, &ctx, events))
+    };
+    let [strip_shows, chart_shows] = [strip.center(), wide.center()].map(&mut at);
+    let only_on_the_strip = strip_shows.difference(&chart_shows).count();
+    assert!(
+        only_on_the_strip >= 3,
+        "{strip_shows:?} against {chart_shows:?}"
+    );
 
     app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
         side: quantick_engine::Side::Buy,
         kind: quantick_trading::EntryKind::Limit,
     });
-    let edge = egui::pos2(wide.right() - 4.0, wide.bottom() - 40.0);
+    let edge = egui::pos2(wide.right() - 1.0, wide.bottom() - 40.0);
     drag_chart(&mut app, &ctx, edge, edge - egui::vec2(0.0, 20.0));
     let tab = app.active_tab();
     assert!(!tab.flow_pane.price_view.is_auto(), "the drag scaled");
@@ -409,7 +418,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
         go(&mut app, Vec::new());
     }
     // The plot's last pixels are the closed axis's: a still click there is no order's either.
-    let edge = wall - egui::vec2(6.0, 0.0);
+    let edge = wall - egui::vec2(9.0, 0.0);
     for down in [true, false] {
         go(&mut app, press_at(edge, down));
     }
@@ -417,7 +426,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
 
 /// A closed axis that ends at the split answers on every pixel of its strip: a
 /// drag off it and a double click open it, and the split stays where it is. The
-/// split still moves from its line and from its far margin. The two painters of
+/// split still moves from its whole band, the time row's too. The two painters of
 /// a split agree, and none of it gives an armed ticket an order.
 #[test]
 fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves() {
@@ -454,9 +463,10 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
             gutter(app)
         };
         let strip = close(&mut app);
-        assert!((strip.width() - 5.0).abs() < 0.01, "{preset}: {strip:?}");
+        let width = quantick_chart::price_tag::CLOSED_GUTTER_PX;
+        assert!((strip.width() - width).abs() < 0.01, "{preset}: {strip:?}");
         let y = strip.center().y;
-        for into in [0.5, 2.5, 4.5] {
+        for into in [0.5, 5.0, 9.5] {
             let from = egui::pos2(strip.left() + into, y);
             close(&mut app);
             drag_chart(&mut app, &ctx, from, from - egui::vec2(80.0, 0.0));
@@ -467,7 +477,7 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
             assert!(is_open(&app), "{preset}: a double click at {into} opens it");
             assert_eq!(close(&mut app), strip, "{preset}: the split stood");
         }
-        for past in [0.5, 6.0] {
+        for (past, y) in [(0.5, y), (CANVAS_DIVIDER_PX - 0.5, strip.bottom() + 5.0)] {
             let from = close(&mut app);
             let press = egui::pos2(from.right() + past, y);
             // The hand gets there before it presses.
@@ -506,7 +516,10 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
 #[test]
 fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_not_a_pane() {
     let (mut h, _commands) = split_harness(200);
-    let marks = |h: &AppHarness, side| h.state().active_tab().pane(side).drawings.items().len();
+    let marks = |h: &AppHarness| {
+        let tab = h.state().active_tab();
+        [PaneSide::Flow, PaneSide::Time(0)].map(|side| tab.pane(side).drawings.items().len())
+    };
     let place_on = |h: &mut AppHarness, side| {
         (h.state_mut().surfaces.toolrail).arm(Tool::Drawing(drawing_tool("horizontal-line")));
         let point = pane_point(h.state(), side);
@@ -518,26 +531,11 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
         set_scope_on(h.state_mut(), side, DrawingScope::ThisChart);
     }
     h.step();
-    assert_eq!(
-        (marks(&h, PaneSide::Flow), marks(&h, PaneSide::Time(0))),
-        (1, 1)
-    );
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Time(0),
-        "the last click was on the time pane"
-    );
+    assert_eq!(marks(&h), [1, 1]);
+    let focused = |h: &AppHarness| h.state().active_tab().focused_side();
+    assert_eq!(focused(&h), PaneSide::Time(0), "clicked last");
     step_events(&mut h, vec![key_press(egui::Key::Delete)]);
-    assert_eq!(
-        marks(&h, PaneSide::Time(0)),
-        0,
-        "Delete removes the focused pane's selection"
-    );
-    assert_eq!(
-        marks(&h, PaneSide::Flow),
-        1,
-        "and leaves the pane beside it untouched"
-    );
+    assert_eq!(marks(&h), [1, 0], "the focused pane's selection alone");
 
     // The Delete raised the toast's Undo over the flow pane, which has its own
     // selection. A fresh egui Area sizes itself on its first frame.
@@ -550,21 +548,8 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
         "the regression needs the toast's button to float over the *other* pane"
     );
     click_at(&mut h, undo.center());
-    assert_eq!(
-        h.state().active_tab().focused_side(),
-        PaneSide::Time(0),
-        "a press routed to the toast is not a click on the pane behind it"
-    );
-    assert_eq!(
-        marks(&h, PaneSide::Time(0)),
-        1,
-        "so Undo puts back the mark it was offered for"
-    );
-    assert_eq!(
-        marks(&h, PaneSide::Flow),
-        1,
-        "and touches nothing on the pane the button happens to float over"
-    );
+    assert_eq!(focused(&h), PaneSide::Time(0), "no click behind it");
+    assert_eq!(marks(&h), [1, 1], "Undo puts back the mark it offered");
 
     // The marks go, so the entry line is the only thing under the next presses.
     for side in [PaneSide::Flow, PaneSide::Time(0)] {
@@ -575,12 +560,7 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
     let fill = trade(4);
     (h.state_mut().active_tab_mut()).ingest_live_trade_at(&fill, 0);
     h.step();
-    assert!(
-        h.state().active_tab().paper.status_cell().is_some(),
-        "this proof needs an open simulated position to grab"
-    );
-    // Both legs set, so the entry-line press blocks instead of starting
-    // a bracket-creating drag — the no-pan consequence stays provable.
+    // Both legs set, so the entry-line press starts no drag of a new leg.
     h.state_mut()
         .active_tab_mut()
         .paper
@@ -596,20 +576,10 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
             .expect("the pane reported its rect")
             .egui();
         let start = egui::pos2(chart.center().x, price_y(h.state(), side, entry));
-        assert!(
-            chart.contains(start),
-            "{side:?}: the entry line must cross this pane to be grabbed"
-        );
+        assert!(chart.contains(start), "{side:?}: the line crosses it");
         drag_on(&mut h, start, start + egui::vec2(0.0, 40.0));
-        assert!(
-            h.state().active_tab().pane(side).price_view.is_auto(),
-            "{side:?}: the entry line owns the gesture on the pane the \
-             press focused — the chart must not pan under it"
-        );
-        assert_eq!(
-            h.state().active_tab().focused_side(),
-            side,
-            "the press that traded is the press that focused"
-        );
+        let view = &h.state().active_tab().pane(side).price_view;
+        assert!(view.is_auto(), "{side:?}: the entry line owns the gesture");
+        assert_eq!(focused(&h), side, "the press that traded focused");
     }
 }

@@ -35,6 +35,7 @@
 pub use quantick_control_wire::analysis::*;
 
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::{
     annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
@@ -44,35 +45,45 @@ use quantick_control::{
 };
 use quantick_control_host::projection::ProjectionRegistryError;
 use quantick_drawings::{Drawing, DrawingBand, DrawingTool, Drawings};
+use quantick_session::pane_stack::StackPane;
 
 use crate::OpenTabs;
+use crate::tabs::pane_side_dto;
 use quantick_control_host::projection::ProjectionRegistry;
 
 #[cfg(test)]
 #[path = "analysis_tests.rs"]
 mod analysis_tests;
 
-/// One chart pane as the analysis scopes read it.
-pub trait AnalysisPane {
+/// One chart pane as the analysis scopes read it, borrowed from its owner.
+pub struct AnalysisPane<'a> {
+    pub side: PaneSideDto,
     /// The pane's stable id.
-    fn pane_id(&self) -> u64;
+    pub pane_id: u64,
     /// The indicators on the pane, in slot order.
-    fn indicators(&self) -> &IndicatorViews;
+    pub indicators: &'a IndicatorViews,
     /// The marks on the pane.
-    fn drawings(&self) -> &Drawings<DrawingTool>;
+    pub drawings: &'a Drawings<DrawingTool>,
 }
 
-/// One pane with the side it sits on.
-pub struct AnalysisPaneEntry<'a> {
-    pub side: PaneSideDto,
-    pub pane: &'a dyn AnalysisPane,
+impl<'a> AnalysisPane<'a> {
+    /// Read `pane`, which sits on `side` of its tab.
+    pub fn of<P: StackPane>(pane: &'a P, side: PaneSide) -> Self {
+        let core = pane.core();
+        Self {
+            side: pane_side_dto(side),
+            pane_id: core.id,
+            indicators: &core.indicators,
+            drawings: &core.drawings,
+        }
+    }
 }
 
 /// One open tab as the analysis scopes read it; the window lends its tabs
 /// and the rail's magnet through [`OpenTabs`].
 pub trait AnalysisTab {
     /// The tab's panes in the tab's order, each with its side.
-    fn analysis_panes(&self) -> Vec<AnalysisPaneEntry<'_>>;
+    fn analysis_panes(&self) -> Vec<AnalysisPane<'_>>;
 }
 
 /// Where a drawing shows, as the wire names it: `all_charts` only when every
@@ -139,7 +150,7 @@ where
 }
 
 /// Every tab's rows, in screen order.
-fn per_tab<P, T>(app: &P, mut row: impl FnMut(u64, &[AnalysisPaneEntry<'_>]) -> T) -> Vec<T>
+fn per_tab<P, T>(app: &P, mut row: impl FnMut(u64, &[AnalysisPane<'_>]) -> T) -> Vec<T>
 where
     P: OpenTabs<Tab: AnalysisTab> + ?Sized,
 {
@@ -163,10 +174,7 @@ fn revision<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(app: &P) -> (bool, Vec<Analy
     let magnet = app.rail_magnet();
     let tabs = per_tab(app, |tab_id, panes| AnalysisRevisionKey {
         tab_id,
-        panes: panes
-            .iter()
-            .map(|entry| pane_revision(entry.pane))
-            .collect(),
+        panes: panes.iter().map(pane_revision).collect(),
     });
     (magnet, tabs)
 }
@@ -174,12 +182,12 @@ fn revision<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(app: &P) -> (bool, Vec<Analy
 /// One pane's share of the revision key, read off the rows the drawings
 /// scope lists ([`Drawings::shown`]): a mark the pane holds for merges and
 /// does not show moves nothing, and one that comes or goes moves it.
-fn pane_revision(pane: &dyn AnalysisPane) -> PaneAnalysisRevisionKey {
-    let drawings = pane.drawings();
+fn pane_revision(pane: &AnalysisPane<'_>) -> PaneAnalysisRevisionKey {
+    let drawings = pane.drawings;
     PaneAnalysisRevisionKey {
-        pane_id: pane.pane_id(),
+        pane_id: pane.pane_id,
         indicators: pane
-            .indicators()
+            .indicators
             .all()
             .iter()
             .map(|view| IndicatorAnalysisRevisionKey {
@@ -290,19 +298,16 @@ fn indicators_snapshot<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(app: &P) -> Indic
     IndicatorsSnapshot {
         tabs: per_tab(app, |tab_id, panes| TabIndicatorsSnapshot {
             tab_id: WireU64::new(tab_id),
-            panes: panes
-                .iter()
-                .map(|entry| pane_indicators(entry.pane, entry.side))
-                .collect(),
+            panes: panes.iter().map(pane_indicators).collect(),
         }),
     }
 }
 
-fn pane_indicators(pane: &dyn AnalysisPane, side: PaneSideDto) -> PaneIndicatorsSnapshot {
-    let views = pane.indicators().all();
+fn pane_indicators(pane: &AnalysisPane<'_>) -> PaneIndicatorsSnapshot {
+    let views = pane.indicators.all();
     PaneIndicatorsSnapshot {
-        pane_id: WireU64::new(pane.pane_id()),
-        side,
+        pane_id: WireU64::new(pane.pane_id),
+        side: pane.side,
         indicators: views
             .iter()
             .take(CONTROL_SNAPSHOT_MAX_INDICATORS_PER_PANE)
@@ -374,17 +379,14 @@ fn drawings_snapshot<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(app: &P) -> Drawing
         magnet: app.rail_magnet(),
         tabs: per_tab(app, |tab_id, panes| TabDrawingsSnapshot {
             tab_id: WireU64::new(tab_id),
-            panes: panes
-                .iter()
-                .map(|entry| pane_drawings(entry.pane, entry.side))
-                .collect(),
+            panes: panes.iter().map(pane_drawings).collect(),
         }),
     }
 }
 
 /// The marks the pane's layout shows ([`Drawings::shown`]), in one walk.
-fn pane_drawings(pane: &dyn AnalysisPane, side: PaneSideDto) -> PaneDrawingsSnapshot {
-    let drawings = pane.drawings();
+fn pane_drawings(pane: &AnalysisPane<'_>) -> PaneDrawingsSnapshot {
+    let drawings = pane.drawings;
     let held = drawings.items().len();
     let mut rows = Vec::with_capacity(held.min(CONTROL_SNAPSHOT_MAX_DRAWINGS_PER_PANE));
     let mut shown = 0;
@@ -395,8 +397,8 @@ fn pane_drawings(pane: &dyn AnalysisPane, side: PaneSideDto) -> PaneDrawingsSnap
         shown += 1;
     }
     PaneDrawingsSnapshot {
-        pane_id: WireU64::new(pane.pane_id()),
-        side,
+        pane_id: WireU64::new(pane.pane_id),
+        side: pane.side,
         drawings: rows,
         drawing_count: wire_usize(shown),
         drawings_truncated: shown > CONTROL_SNAPSHOT_MAX_DRAWINGS_PER_PANE,

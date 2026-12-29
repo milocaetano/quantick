@@ -55,6 +55,12 @@ pub(crate) fn data_root() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Where a run leaves its log and crash report: `logs` in the shelf.
+#[must_use]
+pub fn logs_dir() -> Option<PathBuf> {
+    shelf_dir().map(|shelf| shelf.join("logs"))
+}
+
 /// The indicator scripts folder: `QUANTICK_INDICATORS_DIR`, else under the
 /// data root, else the launch folder's.
 #[must_use]

@@ -101,10 +101,10 @@ fn the_lights_name_their_tab_and_a_value_and_nothing_else() {
     let mut panel = OrderFlowPanel::default();
     panel.set_lights(true);
     let folds = AssetFolds::default();
-    let row = TabSettingsSnapshot::read(WireU64::new(1), "BTCUSDT", (&panel, true), &folds);
+    let row = read(WireU64::new(1), "BTCUSDT", (&panel, true), &folds);
     assert!(row.lights_on && row.lights_saved);
     // Saved on under a theme without a lit surface: kept, not painted.
-    let dark = TabSettingsSnapshot::read(WireU64::new(1), "BTCUSDT", (&panel, false), &folds);
+    let dark = read(WireU64::new(1), "BTCUSDT", (&panel, false), &folds);
     assert!(!dark.lights_on && dark.lights_saved);
     let scene = scene_row(PanelControl::Lights, &panel, &folds, "BTCUSDT");
     assert_eq!(scene.0, LIGHTS_NAME);
@@ -114,15 +114,15 @@ fn the_lights_name_their_tab_and_a_value_and_nothing_else() {
 }
 
 #[test]
-fn the_result_reads_the_panel_and_the_assets_folds() {
+fn a_tab_reads_the_panel_and_the_assets_folds() {
     let mut folds = AssetFolds::default();
     folds.set("BTCUSDT", PanelSection::L2, true);
     let mut panel = OrderFlowPanel::default();
     panel.open_on(None);
     let tab = WireU64::new(1);
-    let btc = read(tab, "BTCUSDT", (&panel, true), &folds, true);
-    assert!(btc.open && btc.l2_open && !btc.bubbles_open && btc.changed);
-    let other = read(tab, "ETHUSDT", (&panel, true), &folds, false);
+    let btc = read(tab, "BTCUSDT", (&panel, true), &folds);
+    assert!(btc.open && btc.l2_open && !btc.bubbles_open);
+    let other = read(tab, "ETHUSDT", (&panel, true), &folds);
     assert!(!other.l2_open, "a fold belongs to its asset");
 }
 
@@ -223,4 +223,38 @@ fn off_clears_lights_saved_under_another_theme() {
     tab.panel.set_lights(true);
     let opened = call::<SettingsOpenInput>(&mut tab, &json!({"tab_id": "1"})).expect("opened");
     assert_eq!(read(&opened)[..2], [false, true], "saved, but not painted");
+}
+
+/// The help opens only over a flow pane on screen, closes from anywhere,
+/// reads back in the result, the snapshot and the scene, and is never saved.
+#[test]
+fn the_help_opens_over_a_shown_flow_pane_and_reads_back() {
+    let on = json!({"tab_id": "1", "on": true});
+    let off = json!({"tab_id": "1", "on": false});
+    let mut tab = Tab::showing_flow(true);
+    for (input, open, changed) in [
+        (&on, true, true),
+        (&on, true, false),
+        (&off, false, true),
+        (&off, false, false),
+        (&on, true, true),
+    ] {
+        let result = call::<SettingsHelpInput>(&mut tab, input).expect("taken");
+        assert_eq!(result["help_open"], open);
+        assert_eq!(result["changed"], changed);
+        assert_eq!(result["open"], false, "the settings panel stays shut");
+    }
+    let row = read(WireU64::new(1), BTC, (&tab.panel, true), &tab.folds);
+    assert!(row.help_open);
+    let scene = scene_row(PanelControl::Help, &tab.panel, &tab.folds, BTC);
+    assert_eq!((scene.0, scene.2), (HELP_NAME, true));
+    assert_eq!(scene.4, HELP_CAPABILITY_ID);
+    let saved = serde_json::to_value(&tab.panel).unwrap();
+    assert!(saved.get("help").is_none(), "{saved}");
+
+    let mut hidden = Tab::showing_flow(false);
+    let refused = call::<SettingsHelpInput>(&mut hidden, &on).expect_err("refused");
+    assert!(refused.message.contains("not showing its flow pane"));
+    assert!(!hidden.panel.help_open());
+    assert!(call::<SettingsHelpInput>(&mut hidden, &off).is_ok());
 }

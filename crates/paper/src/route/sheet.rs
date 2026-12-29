@@ -181,8 +181,6 @@ pub const NOTICE_LEAD: &str = "orders →";
 const EXIT_LEAD: &str = "exit waits for";
 const EXIT_WAITS_FOR: &str = "an order still on its way";
 const SIMULATED: &str = "Simulated";
-/// The status line while a halt stands that is not this account's alone.
-const HALT_ELSEWHERE: &str = "kill switch on, see the Trading panel";
 
 /// The toast a disarm leaves: `REAL: no link with the broker - disarmed,
 /// orders now go to Simulated`.
@@ -305,7 +303,7 @@ impl BrokerDesk {
             ),
             (Route::Sim, Some(account)) if shown => {
                 if link_up {
-                    let kind = Route::of_mode(account.trade_mode);
+                    let kind = crate::route::of_mode(account.trade_mode);
                     (
                         tone_of(kind),
                         format!(
@@ -344,6 +342,10 @@ impl BrokerDesk {
             ),
         };
         let exit_waits = venue.is_some_and(BrokerVenue::exit_waits);
+        let report = venue.map(BrokerVenue::reconcile);
+        let exits: Vec<_> = (report.iter())
+            .flat_map(|report| report.unacked().filter(|m| m.is_unsent()).cloned())
+            .collect();
         let unknown = venue.is_some_and(|venue| venue.position_unknown());
         let halt = venue.and_then(|venue| venue.kill_bridge().note);
         let status = match reconnecting {
@@ -352,8 +354,7 @@ impl BrokerDesk {
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
                 .flatten()
-                .map(|(reason, at)| lost_status(reason, at, now_ms))
-                .or_else(|| halt.is_some().then(|| HALT_ELSEWHERE.to_owned())),
+                .map(|(reason, at)| lost_status(reason, at, now_ms)),
         };
         let label = self.connector.label();
         let (rows, refusal) = rows(route, &facts, source, (venue, label), &ticket, now_ms);
@@ -379,11 +380,12 @@ impl BrokerDesk {
             leave_prompt: route.leaving(),
             open: self.sheet_open || route.leaving(),
             status,
-            reconcile: venue.map(BrokerVenue::reconcile).and_then(|r| {
+            reconcile: report.and_then(|r| {
                 let open: Vec<_> = r.unacked().collect();
                 let ack = open.first().map(|_| r.revision);
-                let (doubts, rest): (Vec<&Mismatch>, _) =
-                    (open.iter().copied()).partition(|m| m.is_doubt());
+                let (doubts, rest): (Vec<&Mismatch>, Vec<_>) = (open.iter().copied())
+                    .filter(|m| !m.is_unsent())
+                    .partition(|m| m.is_doubt());
                 let n = rest.len();
                 let line = |m| format!("broker and book disagree ({n}): {m}");
                 // One press acknowledges them all, so every order is named.
@@ -397,7 +399,11 @@ impl BrokerDesk {
                 let first = open.or(unread);
                 let rest = first.or(exit).or(elsewhere);
                 let unknown = unknown.then(|| POSITION_UNKNOWN.to_owned());
-                let lines: Vec<_> = halt.into_iter().chain(unknown).chain(rest).collect();
+                let lines: Vec<_> = (halt.into_iter())
+                    .chain(unknown)
+                    .chain(exits.iter().map(ToString::to_string))
+                    .chain(rest)
+                    .collect();
                 (!lines.is_empty()).then(|| (lines.join("; "), ack))
             }),
         }
@@ -477,7 +483,7 @@ fn rows(
         });
         return (rows, AccountRoute::availability(facts, Route::Real).err());
     };
-    let kind = Route::of_mode(account.trade_mode);
+    let kind = crate::route::of_mode(account.trade_mode);
     let available = AccountRoute::availability(facts, kind);
     let progress = route.hold_progress(now_ms);
     let selected = route.route() == kind;

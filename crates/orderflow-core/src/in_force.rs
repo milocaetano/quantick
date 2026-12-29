@@ -35,17 +35,11 @@ impl<S> Default for InForce<S> {
 
 impl<S: Timed> InForce<S> {
     /// Append `step` when the log is empty or `moved` says it left the
-    /// newest step; returns whether it was appended.
-    pub(crate) fn observe(&mut self, step: S, moved: impl FnOnce(&S) -> bool) -> bool {
-        let append = self.steps.back().is_none_or(moved);
-        if append {
+    /// newest step.
+    pub(crate) fn observe(&mut self, step: S, moved: impl FnOnce(&S) -> bool) {
+        if self.steps.back().is_none_or(moved) {
             self.steps.push_back(step);
         }
-        append
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.steps.len()
     }
 
     pub(crate) fn last(&self) -> Option<&S> {

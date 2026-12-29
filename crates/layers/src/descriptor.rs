@@ -1,24 +1,8 @@
 //! The layer descriptor vocabulary, the registry that validates it and the
 //! block reasons policy reports.
-use crate::builtins;
+use crate::builtins::{self, OrderflowSwitch};
 
 pub use crate::constants::{MAX_LAYER_ID_BYTES, MAX_LAYER_LABEL_BYTES, MAX_LAYERS};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum OrderflowSwitch {
-    Tape,
-    TapeDepth,
-    TapeBubbles,
-    Depth,
-    Bubbles,
-    Marks,
-    Legend,
-    Gaps,
-    OverlapMerge,
-    TapeOnly,
-    NativeTape,
-    BboLines,
-}
 
 /// The authority that already owns a requested visibility value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -83,7 +67,16 @@ pub struct LayerDescriptor {
 pub struct ChartLayer(pub &'static LayerDescriptor);
 
 impl ChartLayer {
-    pub const ALL: [Self; 26] = builtins::ALL;
+    /// The built-in layers in menu order, as many as the one list names.
+    pub const ALL: [Self; builtins::ALL.len()] = {
+        let mut all = [builtins::ALL[0]; builtins::ALL.len()];
+        let mut index = 0;
+        while index < all.len() {
+            all[index] = builtins::ALL[index];
+            index += 1;
+        }
+        all
+    };
     pub const fn id(self) -> &'static str {
         self.0.id
     }
@@ -124,7 +117,7 @@ impl Default for LayerRegistry {
     fn default() -> Self {
         static BUILTINS: std::sync::OnceLock<LayerRegistry> = std::sync::OnceLock::new();
         BUILTINS
-            .get_or_init(|| Self::new(builtins::ALL).expect("valid built-in layer catalog"))
+            .get_or_init(|| Self::new(ChartLayer::ALL).expect("valid built-in layer catalog"))
             .clone()
     }
 }

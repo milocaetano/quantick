@@ -15,8 +15,19 @@ use smallvec::SmallVec;
 pub(crate) struct IndicatorWiring<'a> {
     pub(super) runtime: &'a mut WorkspaceRuntime,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) harness: &'a mut crate::harness::Harness,
+}
+
+impl super::QuantickApp {
+    pub(super) fn indicator_wiring(&mut self) -> IndicatorWiring<'_> {
+        IndicatorWiring {
+            runtime: self.runtime.bound_mut(&self.presentation.binding),
+            surfaces: &mut self.surfaces,
+            #[cfg(any(feature = "harness", test))]
+            harness: &mut self.chrome.harness,
+        }
+    }
 }
 
 impl IndicatorWiring<'_> {
@@ -60,12 +71,12 @@ impl IndicatorWiring<'_> {
     }
 
     /// Hook requests are resolved at their original frame phase; a pane's
-    /// are asks its canvas settles. Answers the hook's guide switch, as the
-    /// call the window invokes through its gateway.
+    /// are asks its canvas settles. Answers the legend's calls, which the
+    /// window invokes through its gateway.
     pub(super) fn service_indicator_requests(
         &mut self,
     ) -> Vec<quantick_control_wire::command::Invoke> {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         {
             let tab_id = self.runtime.tabs.active_id();
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
@@ -85,27 +96,11 @@ impl IndicatorWiring<'_> {
                 self.harness.settings_autostart_opened();
             }
         }
-        #[cfg(any(feature = "scenario-harness", test))]
-        if let Some(index) = self.harness.indicator_mouse_line() {
-            let flow = &self.runtime.active_tab().flow_pane;
-            let target = flow
-                .indicators
-                .all()
-                .get(index)
-                .map(|view| (flow.id, view.slot));
-            if let Some((pane_id, slot)) = target {
-                self.harness.indicator_mouse_line_opened();
-                let tab_id = self.runtime.tabs.active_id();
-                return vec![quantick_control_wire::indicator_guide::set(
-                    tab_id, pane_id, slot.0, true,
-                )];
-            }
-        }
         std::mem::take(&mut self.runtime.indicators.hand_calls)
     }
 
     pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         {
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
             if let Some(intent) = self.runtime.indicators.first_editable(
@@ -167,7 +162,7 @@ impl IndicatorWiring<'_> {
             let position_open = visible
                 && pane.frame.chart_area.is_some()
                 && pane.paper_hud_anchor().is_some()
-                && tab.paper.position_summary().is_some();
+                && tab.paper.account().position_chip().is_some();
             let tabs = &mut self.runtime.tabs;
             let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(side);
             for action in draw_legend(

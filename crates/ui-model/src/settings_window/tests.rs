@@ -1,6 +1,8 @@
 use super::*;
 use crate::Model as _;
 
+const PERF: SettingRow = SettingRow::Switch(SettingSwitch::PerfReadings);
+
 fn opened(facts: Facts) -> State {
     let mut state = State::default();
     Model::update(&mut state, Intent::Open(SettingsSection::Display));
@@ -32,26 +34,32 @@ fn settings_opens_on_the_asked_section_moves_between_sections_and_closes() {
 fn each_switch_asks_its_owner_only_when_its_value_changes() {
     let mut state = opened(Facts {
         readings: SettingsReadings {
-            show_perf: true,
+            switches: SwitchValues::of(|switch| switch == SettingSwitch::PerfReadings),
             ..SettingsReadings::default()
         },
         ..Facts::default()
     });
     assert_eq!(
-        action(&mut state, Intent::Flip(SettingRow::PerfReadings, true)),
+        action(&mut state, Intent::Flip(PERF, true)),
         None,
         "already on"
     );
     for (row, asked) in [
-        (SettingRow::PerfReadings, SettingsAct::PerfReadings(false)),
         (
-            SettingRow::ProgressiveHistory,
-            SettingsAct::ProgressiveHistory(true),
+            PERF,
+            SettingsAct::Switch(SettingSwitch::PerfReadings, false),
         ),
-        (SettingRow::VenueLeadIn, SettingsAct::VenueLeadIn(true)),
+        (
+            SettingRow::Switch(SettingSwitch::ProgressiveHistory),
+            SettingsAct::Switch(SettingSwitch::ProgressiveHistory, true),
+        ),
+        (
+            SettingRow::Switch(SettingSwitch::VenueLeadIn),
+            SettingsAct::Switch(SettingSwitch::VenueLeadIn, true),
+        ),
         (SettingRow::RecordDeals, SettingsAct::RecordDeals(true)),
     ] {
-        let on = !matches!(row, SettingRow::PerfReadings);
+        let on = row != PERF;
         assert_eq!(
             action(&mut state, Intent::Flip(row, on)),
             Some(Action::Row(asked))

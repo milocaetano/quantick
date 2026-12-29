@@ -2,7 +2,7 @@
 //!
 //! Contract: an edit replaces the rules *wanted*. While today is quiet (no
 //! close on any route, no fired auto-flatten, no losing run;
-//! [`super::LockDay::quiet`]) and no account holds a position, today's
+//! [`crate::kept_day::KeptDay::quiet`]) and no account holds a position, today's
 //! rules become them at once, at the edit, and after the app loads the day
 //! at the first time told with every account's seat told flat: with
 //! nothing done and nothing open there is no loss to escape. While a
@@ -50,6 +50,15 @@ const DAY_LIMIT_POINTS: i64 = 1000;
 const STRICT_DAY_LIMIT_POINTS: i64 = 600;
 /// The Strict pause, in minutes.
 const STRICT_PAUSE_MINUTES: u32 = 30;
+
+/// The rules with a switch of their own.
+const SWITCHED: [LockRule; 5] = [
+    LockRule::MaxSize,
+    LockRule::DailyLoss,
+    LockRule::Pause,
+    LockRule::Stop,
+    LockRule::Cutoff,
+];
 
 impl Preset {
     /// Every preset, in the order the window offers them.
@@ -123,6 +132,33 @@ impl Preset {
     }
 }
 
+/// The day in force as an edit of anything that judges its orders finds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EditDay {
+    /// `YYYY-MM-DD`; `None` until the host told a date in this run.
+    pub date: Option<String>,
+    /// Nothing traded or locked it yet and every account is known to be flat:
+    /// an edit is today's, and not only the next session date's.
+    pub takes_edits: bool,
+}
+
+impl super::LockHandle {
+    /// The day as an edit made now finds it.
+    #[must_use]
+    pub fn edit_day(&self) -> EditDay {
+        let lock = self.0.borrow();
+        let day = lock.day.as_ref().filter(|_| lock.dated);
+        let open = |day: &super::Today| {
+            // Before an account has a seat nobody told of a position held.
+            !lock.live.is_empty() && lock.quiet_now() && !day.kept.shut()
+        };
+        EditDay {
+            date: day.map(|day| day.kept.session_date().to_owned()),
+            takes_edits: day.is_some_and(open),
+        }
+    }
+}
+
 impl LockRules {
     /// Whether any of the rules is on, for any asset.
     #[must_use]
@@ -158,6 +194,62 @@ impl LockRules {
             || named().any(|asset| (self.for_asset(asset)).loosens_alone(today.for_asset(asset)))
     }
 
+    /// These rules, each made as strict as `other`'s: looser than neither.
+    #[must_use]
+    pub(super) fn strictest(&self, other: &Self) -> Self {
+        if !self.loosens(other) {
+            return self.clone();
+        }
+        if !other.loosens(self) {
+            return other.clone();
+        }
+        let of = |asset: &str| {
+            let mut rules = (self.for_asset(asset)).strictest_alone(other.for_asset(asset));
+            if self.mode_for(asset) != other.mode_for(asset) {
+                rules.mode = LockMode::Refuse;
+            } else {
+                rules.mode = self.mode_for(asset);
+            }
+            rules
+        };
+        let mut rules = of("");
+        rules.assets = (self.assets.keys().chain(other.assets.keys()))
+            .map(|asset| (asset.clone(), of(asset)))
+            .collect();
+        rules
+    }
+
+    fn strictest_alone(&self, other: &Self) -> Self {
+        let mut rules = self.clone();
+        rules.assets.clear();
+        rules.enabled |= other.enabled;
+        rules.take_tighter_numbers(other);
+        if other.daily_loss.enabled {
+            let counts = |basis| match basis {
+                LossBasis::Net => 0,
+                LossBasis::Peak => 1,
+                LossBasis::Gross => 2,
+            };
+            let (own, its) = (&self.daily_loss, other.daily_loss.basis);
+            if !own.enabled || counts(its) > counts(own.basis) {
+                rules.daily_loss.basis = its;
+            }
+            rules.auto_flatten.enabled =
+                other.auto_flatten.enabled || (own.enabled && self.auto_flatten.enabled);
+        }
+        if other.cutoff.enabled {
+            let own = self.cutoff.enabled;
+            let (cut, its) = (&mut rules.cutoff, &other.cutoff);
+            cut.when_day_negative = its.when_day_negative || (own && cut.when_day_negative);
+            cut.when_last_trade_lost =
+                its.when_last_trade_lost || (own && cut.when_last_trade_lost);
+        }
+        for rule in SWITCHED {
+            *rules.switch_mut(rule) |= other.is_on(rule);
+        }
+        rules
+    }
+
     fn loosens_alone(&self, today: &Self) -> bool {
         let flatten = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
         // Gross counts at least what peak does, and both what net does.
@@ -166,15 +258,9 @@ impl LockRules {
             (LossBasis::Net, _) | (LossBasis::Peak, LossBasis::Gross) => false,
             _ => true,
         };
-        let switched_off = [
-            LockRule::MaxSize,
-            LockRule::DailyLoss,
-            LockRule::Pause,
-            LockRule::Stop,
-            LockRule::Cutoff,
-        ]
-        .into_iter()
-        .any(|rule| today.is_on(rule) && !self.is_on(rule));
+        let switched_off = SWITCHED
+            .into_iter()
+            .any(|rule| today.is_on(rule) && !self.is_on(rule));
         let (cut, was) = (&self.cutoff, &today.cutoff);
         let cutoff_drops = was.enabled
             && ((was.when_day_negative && !cut.when_day_negative)

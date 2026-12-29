@@ -27,6 +27,8 @@ use quantick_control_wire::{
     interaction::{CursorSnapshot, SelectionSnapshot},
     scene::SceneSnapshot,
 };
+use quantick_orderflow::ConfigDoor;
+use quantick_session::pane_stack::StackPane;
 
 use crate::{
     JournalAccess, OpenTabs, TabDirectory,
@@ -39,7 +41,6 @@ use crate::{
     axis_pane::AxisPane,
     bubble_pane::{BubblePane, BubbleTheme},
     bubble_preset::PaneTheme,
-    bubble_scale::BubbleScalePort,
     canvas::Canvas,
     chart::{ChartPort, ChartTab},
     chart_context::ArmedTab,
@@ -48,12 +49,12 @@ use crate::{
     drawing_magnet::RailMagnet,
     drawing_position::DrawingDefaults,
     feed_source::FeedSnapshot,
-    flow_door::FlowConfigPane,
     health::{HealthScopePort, HealthTab},
     home_tab::Home,
     indicator_host::Indicators,
     layout::Layouts,
     lend::Lend,
+    lock_script::LockScripts,
     market_palette::MarketPalette,
     market_tab::MarketTabHost,
     market_windows::NativeWindowHost,
@@ -63,6 +64,7 @@ use crate::{
     orderflow::OrderflowPort,
     orderflow_settings::OrderflowSettings,
     pane_marks::PaneMarks,
+    plugin_storage::PluginStorage,
     replay::Replay,
     script_strategy::ScriptStrategyHost,
     session::SessionTab,
@@ -101,10 +103,9 @@ standard_host! {
     > + AddressedPanePort<
         Pane: AxisPane
                   + BubblePane
-                  + BubbleScalePort
-                  + FlowConfigPane
                   + OpeningScalePort
-                  + PaneMarks,
+                  + PaneMarks
+                  + StackPane<Flow: ConfigDoor>,
     > + Lend<Alerts>
     + Lend<Annotate>
     + Lend<Appearance>
@@ -117,11 +118,13 @@ standard_host! {
     + Lend<Home>
     + Lend<Indicators>
     + Lend<Layouts>
+    + Lend<LockScripts>
     + Lend<Paper>
     + Lend<MarketPalette>
     + MarketTabHost
     + NativeWindowHost
     + Lend<OrderflowSettings>
+    + Lend<PluginStorage>
     + Lend<RailMagnet>
     + Lend<Replay>
     + ScriptStrategyHost

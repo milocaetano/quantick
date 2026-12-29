@@ -149,6 +149,12 @@ impl AlertSound {
     }
 }
 
+/// What a new alarm sounds like: a shipped clip, because a platform sound
+/// cannot be cut. Saved alarms keep what they store.
+pub const DEFAULT_ALARM_SOUND: &str = "short-beep";
+/// The cut a new alarm starts with, and the one ticking a limit suggests.
+pub const DEFAULT_ALARM_PLAY_SECS: u32 = 2;
+
 /// How much of a sound plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PlayLength {

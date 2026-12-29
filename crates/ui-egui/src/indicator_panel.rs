@@ -12,6 +12,7 @@
 
 use eframe::egui;
 use quantick_chart::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
+use quantick_engine::civil::{fmt_time_of_day, parse_time_of_day};
 
 use crate::indicator_style::{MAX_PLOT_WIDTH_PX, MIN_PLOT_WIDTH_PX, ResolvedPlot, StyleOverride};
 use crate::theme;
@@ -44,6 +45,7 @@ use quantick_ui_model::indicator_settings::{
 pub(crate) use quantick_ui_model::indicator_settings::{
     DISPLAY_SECTION, SettingsTab, split_section,
 };
+use quantick_ui_model::number_field::{ShownNumber, field_hover};
 
 /// Paint native widgets against the registered owner's readonly projection.
 /// The caller settles the final outcome after all native precedence is known.
@@ -129,32 +131,24 @@ pub(crate) fn draw(
                 }
                 ui.separator();
             }
-            let order = row_order(specs);
-            egui::Grid::new("indicator-settings-grid")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    let mut current_section: Option<&str> = None;
-                    for &index in &order {
-                        let spec = &specs[index];
-                        let (section, label) = split_section(spec.title());
-                        if !section.is_empty() && current_section != Some(section) {
-                            current_section = Some(section);
-                            ui.label(egui::RichText::new(section).strong().color(muted));
-                            ui.label("");
-                            ui.end_row();
-                        }
-                        let Some((draft, committed)) = session.state().values_at(index) else {
-                            continue;
-                        };
-                        let mut value = draft.clone();
-                        changed |= input_row(ui, spec, &mut value, committed, label);
-                        if value != *draft {
-                            session.update(Intent::EditInput { index, value });
-                        }
-                        ui.end_row();
+            sections(
+                ui,
+                "indicator-settings-grid",
+                2,
+                specs,
+                |ui, index, label| {
+                    let Some((draft, committed)) = session.state().values_at(index) else {
+                        return;
+                    };
+                    let mut value = draft.clone();
+                    ui.label(label);
+                    let snaps = egui::SliderClamping::Always;
+                    changed |= input_row(ui, &specs[index], &mut value, committed, snaps);
+                    if value != *draft {
+                        session.update(Intent::EditInput { index, value });
                     }
-                });
+                },
+            );
             if specs.is_empty() {
                 ui.label(egui::RichText::new("this indicator declares no settings").color(muted));
             }
@@ -168,6 +162,35 @@ pub(crate) fn draw(
         // Read after fields have consumed Escape to cancel their own edits.
         escape: crate::popup::take_escape(ctx, id),
     }
+}
+
+/// A grid of `specs`, each under its section's heading; `row` paints one, by its
+/// index and its title without the section.
+pub(crate) fn sections(
+    ui: &mut egui::Ui,
+    id: &str,
+    columns: usize,
+    specs: &[InputSpec],
+    mut row: impl FnMut(&mut egui::Ui, usize, &str),
+) {
+    let muted = theme::get(ui.ctx()).text_muted();
+    egui::Grid::new(id)
+        .num_columns(columns)
+        .spacing([12.0, 8.0])
+        .show(ui, |ui| {
+            let mut current_section: Option<&str> = None;
+            for &index in &row_order(specs) {
+                let (section, label) = split_section(specs[index].title());
+                if !section.is_empty() && current_section != Some(section) {
+                    current_section = Some(section);
+                    ui.label(egui::RichText::new(section).strong().color(muted));
+                    ui.label("");
+                    ui.end_row();
+                }
+                row(ui, index, label);
+                ui.end_row();
+            }
+        });
 }
 
 /// The button row, shared by both tabs so the way out of the dialog is in the
@@ -301,28 +324,6 @@ fn draw_plot_preview(ui: &mut egui::Ui, resolved: ResolvedPlot, visible: bool) {
     crate::scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
 }
 
-/// A numeric input with no declared range, drawn as a *field* rather than a
-/// bare number.
-///
-/// egui's `DragValue` has always been typeable — click it and it becomes a text
-/// box — but nothing said so, so it read as a number you could only nudge, and
-/// nudging a period from 9 to 200 is not a thing anyone will do. A fixed width
-/// gives it the shape of a field and the hover says the rest, bounds included:
-/// a trader who types 500 into a field capped at 100 deserves to know that
-/// before the value silently clamps. (A spec with *both* bounds is a slider
-/// instead, and carries its own hover.)
-fn number_field(
-    ui: &mut egui::Ui,
-    drag: egui::DragValue<'_>,
-    bounds: Option<String>,
-) -> egui::Response {
-    let response = ui.add_sized([NUMBER_FIELD_WIDTH_PX, ui.spacing().interact_size.y], drag);
-    match bounds {
-        Some(bounds) => response.on_hover_text(format!("click to type, or drag  ({bounds})")),
-        None => response.on_hover_text("click to type, or drag"),
-    }
-}
-
 /// A numeric input the spec closed to a fixed set: a dropdown of exactly those
 /// values, which is the only control that cannot produce one outside it.
 fn number_options<T: NumericInput>(
@@ -352,11 +353,20 @@ fn numeric_row<T: NumericInput + egui::emath::Numeric>(
     salt: (&str, &str),
     current: &mut T,
     applied: Option<T>,
+    clamping: egui::SliderClamping,
 ) -> bool {
+    let shown = ShownNumber::default();
+    let format = ui.style().number_formatter.clone();
+    let show = |value: f64, decimals| shown.show(format.format(value, decimals));
+    let typed = |text: &str| shown.typed(text);
     match NumericControl::of(spec) {
         Some(NumericControl::Options(options)) => number_options(ui, salt, current, options),
         Some(NumericControl::Slider { lo, hi, step }) => {
-            let mut slider = egui::Slider::new(current, lo..=hi);
+            let before = *current;
+            let mut slider = egui::Slider::new(current, lo..=hi)
+                .clamping(clamping)
+                .custom_formatter(show)
+                .custom_parser(typed);
             if let Some(step) = step {
                 slider = slider.step_by(step);
             }
@@ -369,17 +379,22 @@ fn numeric_row<T: NumericInput + egui::emath::Numeric>(
                 *current = applied;
                 return true;
             }
-            response.changed()
+            *current = current.kept_on_step(before, lo, step);
+            *current != before
         }
         Some(NumericControl::Field { range, speed, hint }) => {
-            let mut drag = egui::DragValue::new(current);
+            let mut drag = egui::DragValue::new(current)
+                .custom_formatter(show)
+                .custom_parser(typed);
             if let Some(range) = range {
                 drag = drag.range(range);
             }
             if let Some(speed) = speed {
                 drag = drag.speed(speed);
             }
-            number_field(ui, drag, hint).changed()
+            let size = [NUMBER_FIELD_WIDTH_PX, ui.spacing().interact_size.y];
+            let field = ui.add_sized(size, drag);
+            field.on_hover_text(field_hover(hint)).changed()
         }
         None => false,
     }
@@ -451,47 +466,41 @@ fn preset_row(
     }
 }
 
-/// One label + widget row. The value enum always matches its spec variant
-/// (both come from the same declaration); a mismatch draws nothing rather
-/// than panicking a frame. Returns whether the value changed this frame —
+/// One input's widget, its label painted by the caller. The value enum always
+/// matches its spec variant (both come from the same declaration); a mismatch
+/// says so rather than panicking a frame. Returns whether the value changed this frame —
 /// the signal the caller turns into a live preview. Free text is the one
 /// widget that never reports a change: its intermediate states ("E", "EM")
 /// are not values anyone asked to run. `applied` is the last committed
 /// value: double-clicking a slider snaps back to it — the per-parameter
-/// undo a live preview owes the hand that slipped. `label` is the title
-/// with its section prefix stripped; widget ids keep using the full title,
-/// which is the stable name.
-fn input_row(
+/// undo a live preview owes the hand that slipped. Widget ids use the full
+/// title, which is the stable name. With `Always` for `clamping` a slider moves
+/// a value that is not on its step as soon as it paints; with `Edits` a hand does.
+pub(crate) fn input_row(
     ui: &mut egui::Ui,
     spec: &InputSpec,
     value: &mut InputValue,
     applied: &InputValue,
-    label: &str,
+    clamping: egui::SliderClamping,
 ) -> bool {
     let palette = theme::get(ui.ctx());
     match (spec, value) {
         (InputSpec::Int { title, .. }, InputValue::Int(current)) => {
-            ui.label(label);
             let applied = match applied {
                 InputValue::Int(applied) => Some(*applied),
                 _ => None,
             };
-            numeric_row(ui, spec, ("input-int", title), current, applied)
+            numeric_row(ui, spec, ("input-int", title), current, applied, clamping)
         }
         (InputSpec::Float { title, .. }, InputValue::Float(current)) => {
-            ui.label(label);
             let applied = match applied {
                 InputValue::Float(applied) => Some(*applied),
                 _ => None,
             };
-            numeric_row(ui, spec, ("input-float", title), current, applied)
+            numeric_row(ui, spec, ("input-float", title), current, applied, clamping)
         }
-        (InputSpec::Bool { .. }, InputValue::Bool(current)) => {
-            ui.label(label);
-            ui.checkbox(current, "").changed()
-        }
+        (InputSpec::Bool { .. }, InputValue::Bool(current)) => ui.checkbox(current, "").changed(),
         (InputSpec::Color { .. }, InputValue::Color(current)) => {
-            ui.label(label);
             let mut rgba = [current.r, current.g, current.b, current.a];
             if ui.color_edit_button_srgba_unmultiplied(&mut rgba).changed() {
                 *current = Rgba8::new(rgba[0], rgba[1], rgba[2], rgba[3]);
@@ -501,7 +510,6 @@ fn input_row(
             }
         }
         (InputSpec::Str { title, options, .. }, InputValue::Str(current)) => {
-            ui.label(label);
             if options.is_empty() {
                 ui.text_edit_singleline(current);
                 false
@@ -519,8 +527,20 @@ fn input_row(
                 changed
             }
         }
+        (InputSpec::Time { .. }, InputValue::Str(current)) => {
+            let mut minutes = parse_time_of_day(current).unwrap_or_default();
+            // The field takes only what reads as a time, so "9:30" becomes 09:30.
+            let field = egui::DragValue::new(&mut minutes)
+                .range(0..=24 * 60 - 1)
+                .custom_formatter(|minutes, _| fmt_time_of_day(minutes as u16))
+                .custom_parser(|typed| parse_time_of_day(typed).map(f64::from));
+            let changed = ui.add(field).changed();
+            if changed {
+                *current = fmt_time_of_day(minutes);
+            }
+            changed
+        }
         (InputSpec::Source { title, .. }, InputValue::Source(current)) => {
-            ui.label(label);
             let mut changed = false;
             egui::ComboBox::from_id_salt(("input-source", title))
                 .selected_text(current.as_str())
@@ -537,7 +557,6 @@ fn input_row(
         // plumbing; drawing nothing beats panicking the frame.
         _ => {
             ui.label(egui::RichText::new("(unrenderable input)").color(palette.text_muted()));
-            ui.label("");
             false
         }
     }

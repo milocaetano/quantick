@@ -45,7 +45,7 @@
 //! from trade order, not ids, so the chart is unaffected; anything keying on
 //! `agg_id` across sessions must not, and this is the place that documents it.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,7 +61,7 @@ use tracing::{error, info, warn};
 use quantick_feed_mt5::LatencyHop;
 use quantick_feed_mt5::{
     BookCaptureSwitch, HistoryPager, LatencySample, Mt5Error, Mt5Event, Mt5Status, ServerConfig,
-    SideMode, TapeKind, run_bridge_server,
+    SideMode, TapeKind, loopback_addrs, run_bridge_server,
 };
 
 use quantick_sources::config::{
@@ -96,10 +96,27 @@ use commands::{
 };
 pub use latency::forced_latency_split;
 use latency::neutral_latency;
-use report::{bind_failure_notice, log_status, session_capabilities};
+use report::{bind_failure_notice, log_status, not_local_notice, session_capabilities};
 
 #[cfg(any(test, feature = "harness"))]
-quantick_operability::declare_hooks!["QUANTICK_FAKE_LATENCY_SPLIT"];
+quantick_operability::declare_hooks![
+    /// `=<arrival>,<source>,<transport>,<hop>`: a **late tape that knows who is late**: the status
+    /// bar's tape cell replaces the word `arrival` with the guilty hop's name (`MT5 18112 ms`) and
+    /// the hover carries the numbers behind it. Milliseconds and one word, e.g.
+    /// `18112,17980,132,MT5`. The hop must be a name the feed can really report — `MT5` or
+    /// `quantick`, resolved through `LatencyHop::ALL` — so a capture can never claim a state the
+    /// system has no way to produce. The name only shows above `HIGH_LAG_MS` (5 s), so a value
+    /// under that photographs the healthy cell instead. It drives the readout through the feed's
+    /// own latency port and **forges no measurement**: `Tab::trade_arrival_ms`,
+    /// `APP_HIGH_TRADE_LAG` and the control feed scope are untouched, so a capture run's logs stay
+    /// distinguishable from a real outage. The state it draws exists only while a real venue is
+    /// running badly — no setting reaches it and no recording has it, since a replay has no chain
+    /// to attribute — so without this hook the cell, its hop name and its whole hover breakdown are
+    /// invisible to anything but a human waiting for a bad day. A malformed value is logged
+    /// (`FAKE_LATENCY_SPLIT_REJECTED`, which lists the names it would have accepted) and ignored,
+    /// never silently defaulted: a typo must not photograph the wrong state and call it a pass
+    "QUANTICK_FAKE_LATENCY_SPLIT"
+];
 
 /// Depth events are independent from the established trade channel. Sized like
 /// the Binance backend's: a B3 book republishes far faster than the UI drains,
@@ -235,7 +252,9 @@ async fn feed_task(
     // until it is sure nobody else is already feeding us.
     let bridge_connected = Arc::new(AtomicBool::new(false));
     let latch = Arc::new(NoticeLatch::default());
-    let autostart = settings.bridge_autostart.then(|| {
+    // No bridge is started toward an address the listener is going to refuse.
+    let local = loopback_addrs(&endpoint.listen_addr).await.is_ok();
+    let autostart = (settings.bridge_autostart && local).then(|| {
         tokio::spawn(supervise(
             settings.clone(),
             Supervision {
@@ -248,7 +267,7 @@ async fn feed_task(
             },
         ))
     });
-    if !settings.bridge_autostart {
+    if !settings.bridge_autostart && local {
         // Nothing is coming unless the user brings it: say so rather than
         // leaving an empty chart to be interpreted.
         let _ = notice_tx
@@ -273,6 +292,7 @@ async fn feed_task(
     let mut feed = Mt5Feed {
         symbol,
         endpoint,
+        listen_setting: settings.listen_addr.clone(),
         tx,
         book_tx,
         notice_tx,
@@ -296,8 +316,8 @@ async fn feed_task(
     let mut server = tokio::spawn(run_bridge_server(server_cfg.clone(), mt5_tx));
 
     loop {
-        tokio::select! {
-            maybe_event = mt5_rx.recv() => {
+        match next_input(&mut cmd_rx, &mut mt5_rx, feed.refill_deadline).await {
+            Input::Event(maybe_event) => {
                 let flow = match maybe_event {
                     Some(event) => feed.on_event(event).await,
                     // The server ended: a bind failure (retry it — ports free
@@ -321,15 +341,13 @@ async fn feed_task(
                     EventFlow::UiGone => break,
                 }
             }
-            maybe_cmd = cmd_rx.recv() => {
+            Input::Command(maybe_cmd) => {
                 if feed.on_command(maybe_cmd).await.is_break() {
                     break;
                 }
             }
             // The live tape is held behind a refill for a bounded time only.
-            () = tokio::time::sleep_until(
-                feed.refill_deadline.map_or_else(tokio::time::Instant::now, |deadline| deadline.at)
-            ), if feed.refill_deadline.is_some() => {
+            Input::RefillDeadline => {
                 if let EventFlow::UiGone = feed.on_refill_deadline().await {
                     break;
                 }
@@ -342,6 +360,37 @@ async fn feed_task(
     // feed that wanted it.
     if let Some(autostart) = autostart {
         autostart.abort();
+    }
+}
+
+/// What the feed loop acts on next.
+enum Input {
+    /// `None`: the UI dropped the command sender.
+    Command(Option<FeedCommand>),
+    /// `None`: the listener task ended.
+    Event(Option<Mt5Event>),
+    RefillDeadline,
+}
+
+/// Wait for the loop's next input. A waiting command goes first: a respawned
+/// feed is told the chart's seam right after it starts, and prints read before
+/// that seam are charted twice.
+async fn next_input(
+    cmd_rx: &mut mpsc::Receiver<FeedCommand>,
+    mt5_rx: &mut mpsc::Receiver<Mt5Event>,
+    deadline: Option<RefillDeadline>,
+) -> Input {
+    let bridge = async {
+        let due = deadline.map_or_else(tokio::time::Instant::now, |deadline| deadline.at);
+        tokio::select! {
+            event = mt5_rx.recv() => Input::Event(event),
+            () = tokio::time::sleep_until(due), if deadline.is_some() => Input::RefillDeadline,
+        }
+    };
+    tokio::select! {
+        biased;
+        command = cmd_rx.recv() => Input::Command(command),
+        input = bridge => input,
     }
 }
 
@@ -382,6 +431,8 @@ struct OhlcvBlock {
 struct Mt5Feed {
     symbol: String,
     endpoint: Mt5Endpoint,
+    /// `[metatrader] listen_addr` as written, for the refusal that names it.
+    listen_setting: String,
     tx: mpsc::Sender<FeedEvent>,
     book_tx: mpsc::Sender<DepthEvent>,
     notice_tx: mpsc::Sender<FeedNotice>,
@@ -608,9 +659,16 @@ impl Mt5Feed {
                 FeedNotice::reconnecting("the MetaTrader bridge disconnected — reconnecting")
             }
         };
-        // A terminal that is down stays the notice until a session connects.
+        // A held notice stays until a session connects.
         for notice in self.latch.admit(notice) {
             let _ = self.notice_tx.send(notice).await;
+        }
+        // The port is open: a missing script goes last, over the line above
+        // and over a bind failure that is now past.
+        if let Mt5Status::Waiting { .. } = status
+            && let Some(held) = self.latch.repeat_when_waiting()
+        {
+            let _ = self.notice_tx.send(held).await;
         }
         log_status(&self.symbol, &status);
         EventFlow::Handled
@@ -792,7 +850,7 @@ impl Mt5Feed {
         // produces one per attempt. Awaiting a full channel would stall the
         // feed itself, and losing a duplicate of a message already on screen
         // costs nothing.
-        self.latch.raise(false, None);
+        self.latch.raise(None, None);
         let _ = self
             .notice_tx
             .try_send(FeedNotice::attention(headline, advice));
@@ -919,6 +977,21 @@ impl Mt5Feed {
             }
         }
         let (exit, bind_error) = match server.await {
+            Ok(Err(e @ Mt5Error::NotThisMachine { .. })) => {
+                error!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "MT5_LISTEN_REFUSED",
+                    symbol = %self.symbol,
+                    listen_addr = %self.endpoint.listen_addr,
+                    %e,
+                    action = "feed_stays_closed",
+                    "change only the host of [metatrader] listen_addr to 127.0.0.1"
+                );
+                let notice = not_local_notice(&self.symbol, &self.listen_setting);
+                let _ = self.notice_tx.send(notice).await;
+                (ListenerExit::Refused, None)
+            }
             Ok(Err(e)) => {
                 error!(
                     target: "quantick::app",

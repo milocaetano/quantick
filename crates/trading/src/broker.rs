@@ -18,6 +18,11 @@ use serde::{Deserialize, Serialize};
 use crate::events::VenueEvent;
 use crate::order::OrderId;
 use crate::venue::TradingVenue;
+use crate::{CloseAmount, OrderIntent, TradeOrigin};
+
+mod readout;
+
+pub use readout::{Fact, SymbolReadout};
 
 /// Whether real money is at stake, as the terminal reports it. Read, never
 /// configured.
@@ -93,6 +98,10 @@ impl AccountFacts {
     }
 }
 
+/// Why a first flatten sends nothing: closes with no answer cover it all.
+/// Ends in [`crate::FLATTEN_AGAIN`].
+pub const UNCLEAR_CLOSE: &str = "nothing was sent: an earlier close got no answer and may still fill - flatten again to send another";
+
 /// Whether the link to the broker is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkState {
@@ -129,6 +138,19 @@ pub struct KillBridge {
     /// than the one logged in, or for none known, or leaves a position open.
     #[serde(default)]
     pub note: Option<String>,
+    /// The bridge's last state holds it on the account logged in, so its
+    /// sweep closes there.
+    #[serde(default)]
+    pub held_here: bool,
+    /// The last state listed own positions or orders on other symbols.
+    #[serde(default)]
+    pub open_elsewhere: bool,
+    /// What the sweep closes is still open long after it should be.
+    #[serde(default)]
+    pub late: bool,
+    /// Why the bridge did not clear it when last asked.
+    #[serde(default)]
+    pub kept: Option<String>,
 }
 
 /// A [`TradingVenue`] backed by a broker account: the order port plus the
@@ -143,7 +165,7 @@ pub struct KillBridge {
 ///
 /// ```no_run
 /// # use quantick_engine::Trade;
-/// # use quantick_trading::broker::{HaltedAccount, KillBridge};
+/// # use quantick_trading::broker::{HaltedAccount, KillBridge, SymbolReadout};
 /// # use quantick_trading::reconcile::ReconcileReport;
 /// # use quantick_trading::*;
 /// # use rust_decimal::Decimal;
@@ -164,8 +186,10 @@ pub struct KillBridge {
 /// #     fn mark_price(&self) -> Option<Decimal> { todo!() }
 /// #     fn mark_timestamp_ms(&self) -> Option<i64> { todo!() }
 /// #     fn book(&self) -> &Book { todo!() }
+/// #     fn position_unknown(&self) -> bool { todo!() }
 /// #     fn working_orders(&self) -> &[Order] { todo!() }
 /// #     fn in_flight(&self) -> usize { todo!() }
+/// #     fn closing(&self) -> Decimal { todo!() }
 /// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
 /// #     fn in_flight_entry(&self, _: OrderId) -> Option<&Order> { todo!() }
 /// # }
@@ -181,11 +205,14 @@ pub struct KillBridge {
 /// #   fn order_ref(&self, _: OrderId) -> Option<u64> { todo!() }
 /// #   fn closes_in_flight(&self) -> usize { todo!() }
 /// #   fn exit_waits(&self) -> bool { todo!() }
+/// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
+/// #   fn flatten_by_hand(&mut self, _: &TradeOrigin, _: &[String]) -> Vec<VenueEvent> { todo!() }
+/// #   fn close_by_hand(&mut self, _: &TradeOrigin, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn reverse_by_hand(&mut self, _: OrderIntent, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn others_in_flight(&self) -> usize { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
 /// #   fn is_read(&self) -> bool { todo!() }
-/// #   fn own_open_on(&self, _: &str) -> bool { todo!() }
-/// #   fn exit_unread_on(&self, _: &str) -> bool { todo!() }
-/// #   fn unread_fill_on(&self, _: &str) -> bool { todo!() }
+/// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
 /// #   fn position_ref(&self) -> Option<u64> { todo!() }
 /// #   fn is_acknowledged(&self, _: OrderId) -> bool { todo!() }
 /// #   fn kill_bridge(&self) -> KillBridge { todo!() }
@@ -201,7 +228,7 @@ pub struct KillBridge {
 ///
 /// ```compile_fail,E0046
 /// # use quantick_engine::Trade;
-/// # use quantick_trading::broker::{HaltedAccount, KillBridge};
+/// # use quantick_trading::broker::{HaltedAccount, KillBridge, SymbolReadout};
 /// # use quantick_trading::reconcile::ReconcileReport;
 /// # use quantick_trading::*;
 /// # use rust_decimal::Decimal;
@@ -222,8 +249,10 @@ pub struct KillBridge {
 /// #     fn mark_price(&self) -> Option<Decimal> { todo!() }
 /// #     fn mark_timestamp_ms(&self) -> Option<i64> { todo!() }
 /// #     fn book(&self) -> &Book { todo!() }
+/// #     fn position_unknown(&self) -> bool { todo!() }
 /// #     fn working_orders(&self) -> &[Order] { todo!() }
 /// #     fn in_flight(&self) -> usize { todo!() }
+/// #     fn closing(&self) -> Decimal { todo!() }
 /// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
 /// #     fn in_flight_entry(&self, _: OrderId) -> Option<&Order> { todo!() }
 /// # }
@@ -239,11 +268,14 @@ pub struct KillBridge {
 /// #   fn order_ref(&self, _: OrderId) -> Option<u64> { todo!() }
 /// #   fn closes_in_flight(&self) -> usize { todo!() }
 /// #   fn exit_waits(&self) -> bool { todo!() }
+/// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
+/// #   fn flatten_by_hand(&mut self, _: &TradeOrigin, _: &[String]) -> Vec<VenueEvent> { todo!() }
+/// #   fn close_by_hand(&mut self, _: &TradeOrigin, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn reverse_by_hand(&mut self, _: OrderIntent, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
+/// #   fn others_in_flight(&self) -> usize { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
 /// #   fn is_read(&self) -> bool { todo!() }
-/// #   fn own_open_on(&self, _: &str) -> bool { todo!() }
-/// #   fn exit_unread_on(&self, _: &str) -> bool { todo!() }
-/// #   fn unread_fill_on(&self, _: &str) -> bool { todo!() }
+/// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
 /// #   fn position_ref(&self) -> Option<u64> { todo!() }
 /// #   fn is_acknowledged(&self, _: OrderId) -> bool { todo!() }
 /// #   fn kill_bridge(&self) -> KillBridge { todo!() }
@@ -295,6 +327,49 @@ pub trait BrokerVenue: TradingVenue {
     /// the rest. It counts in [`Self::closes_in_flight`].
     fn exit_waits(&self) -> bool;
 
+    /// The closes sent on the symbol and account shown that may still fill
+    /// unseen, by request: no answer, deal or order state settled them.
+    fn unclear_closes(&self) -> Vec<String>;
+
+    /// [`TradingVenue::flatten`] as a hand presses it. Over any
+    /// [`Self::unclear_closes`] it closes only what no close on its way covers,
+    /// and says [`VenueNotice::ClosedBeside`]; with nothing such, or a position
+    /// that cannot be read, it is refused with [`UNCLEAR_CLOSE`]. The closes in
+    /// `beside` cover nothing: their warning was answered. What they covered is
+    /// never sent by itself later. An exit waits for the `hand` that pressed
+    /// it: an agent's press never drops the trader's or another agent's.
+    fn flatten_by_hand(&mut self, hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent>;
+
+    /// [`TradingVenue::close`] as a hand presses it. Over any
+    /// [`Self::unclear_closes`] not in `beside` it sends nothing, and an exit
+    /// `hand` left waiting is not sent later either ([`Self::flatten_by_hand`]
+    /// says whose). It is refused with
+    /// `warning` when a press beside all of them would send, else with why it
+    /// would not. With all of them in `beside` it closes at once what no other
+    /// close or order on its way may take, and leaves nothing to wait.
+    fn close_by_hand(
+        &mut self,
+        hand: &TradeOrigin,
+        amount: CloseAmount,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent>;
+
+    /// [`TradingVenue::submit`] of the order that turns the position, as a hand
+    /// presses it. Over any [`Self::unclear_closes`] not in `beside` it is
+    /// refused with `warning`, unless the venue refuses the order anyway. Sent
+    /// beside them, it says [`VenueNotice::ReversedBeside`].
+    fn reverse_by_hand(
+        &mut self,
+        intent: OrderIntent,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent>;
+
+    /// [`TradingVenue::in_flight`] without the [`Self::unclear_closes`]: a hand
+    /// is asked about those instead.
+    fn others_in_flight(&self) -> usize;
+
     /// How many states of the watched symbol the broker sent so far: another
     /// number means that the position was read again.
     fn state_reads(&self) -> u64;
@@ -303,17 +378,18 @@ pub trait BrokerVenue: TradingVenue {
     /// between a log-in, a new symbol or a new link and the first state read.
     fn is_read(&self) -> bool;
 
-    /// Whether the account has something of its own open on `symbol`, another
-    /// than the watched one, as last known.
-    fn own_open_on(&self, symbol: &str) -> bool;
+    /// Whether fills explain the position shown, none included: a broker may
+    /// list none while one is open, so a list alone never proves it closed.
+    /// Nothing that may protect a position is taken away without it. An adapter
+    /// that cannot tell says no.
+    fn position_proven(&self) -> bool {
+        false
+    }
 
-    /// Whether a close on `symbol`, watched or left, is on its way or has a
-    /// result not read yet.
-    fn exit_unread_on(&self, symbol: &str) -> bool;
-
-    /// Whether something filled on `symbol`, left earlier, whose deals wait to
-    /// be read, and the venue is free to go there. Asked once per fill.
-    fn unread_fill_on(&self, symbol: &str) -> bool;
+    /// What is known of `symbol`, watched or left. An adapter that lacks a read
+    /// says [`Fact::Unknown`]. Callers hold tabs and entries while
+    /// [`SymbolReadout::exit_unread`] may be: with no close sent it is `No`.
+    fn readout(&self, symbol: &str) -> SymbolReadout;
 
     /// The broker's ticket for the open position.
     fn position_ref(&self) -> Option<u64>;
@@ -393,4 +469,25 @@ pub trait BrokerConnector {
     /// if that has ended. The same venue then hears the new link's hello.
     /// The default has nothing to restart.
     fn revive(&mut self, _symbol: &str) {}
+
+    /// The trader asks for the link again, asked after [`Self::revive`] and also
+    /// while the link is up. An implementor that waits for the trader after some
+    /// ends starts again here. The default has nothing that waits.
+    fn revive_by_hand(&mut self, _symbol: &str) {}
+
+    /// Why the broker cannot be reached, in the trader's words, while the
+    /// implementor knows it.
+    fn trouble(&self) -> Option<String> {
+        None
+    }
+
+    /// End what this started, for good, without waiting for it. The caller asks
+    /// [`Self::has_ended`] until it says yes, and may go on showing its window.
+    fn begin_end(&mut self) {}
+
+    /// Whether everything this started is gone. It moves the end on, so it is
+    /// asked again and again: once a frame, or in a loop after the window has gone.
+    fn has_ended(&mut self) -> bool {
+        true
+    }
 }

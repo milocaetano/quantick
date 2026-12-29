@@ -6,20 +6,21 @@
 //! recorded. Most are named calls run as the trader's hand, so a click and an
 //! agent reach the same handler.
 
+use std::path::PathBuf;
+
 use eframe::egui;
-use quantick_control_handlers::{trade, trade_kill, trade_position};
+use quantick_control_handlers::{desk, trade, trade_kill, trade_position};
 use quantick_control_wire::command::Invoke;
-use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::workspace::apply_preset;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_shell_runtime::layout_adapter::open_strip_call;
 
 use crate::layout_strip::StripAction;
-use crate::surfaces::Surfaces;
-use crate::widgets::{hold_keys, release_keys};
 use quantick_layers::ChartLayer;
 
+use super::order_keys::{hear_order_keys, is_new_press, set_order_keys_aside, take_order_press};
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
     PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_KILL_SHORTCUT,
@@ -54,7 +55,12 @@ pub(in crate::app) enum MenuCommand {
     Strip(StripAction),
     /// `attention.mark.create`.
     TakeMark,
-    Desk(DeskAct),
+    /// Open this desk file over the live cockpit. No call: an agent is refused
+    /// an arbitrary file.
+    OpenRecentDesk(PathBuf),
+    /// Show where the desk is kept, in the system file manager. No call: an
+    /// agent is refused starting a process.
+    RevealDesk,
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
 }
@@ -64,8 +70,8 @@ impl MenuCommand {
         Self::Window(act)
     }
 
-    pub(in crate::app) const fn settings(section: SettingsSection) -> Self {
-        Self::Desk(DeskAct::OpenSettings(section))
+    pub(in crate::app) fn settings(section: SettingsSection) -> Self {
+        Self::Invoke(desk::open_settings(section))
     }
 
     /// Whether this changes or trades the chart on screen, so means nothing
@@ -89,44 +95,51 @@ impl MenuCommand {
 /// are consumed.
 ///
 /// `context_column` is whether the active layout carves a context column
-/// *beside* the flow pane — the same condition the View menu's entry is
-/// gated on. Ungated, `Ctrl+0` on the Flow or Timeframe layout set a flag
-/// nothing drew — and swallowed the key besides, so egui's own "reset zoom"
-/// never ran.
+/// *beside* the flow pane — the same condition
+/// `window menu > Workspace > Show/Hide context charts` is listed on. Ungated,
+/// `Ctrl+0` on the Flow or Timeframe layout set a flag nothing drew — and
+/// swallowed the key besides, so egui's own "reset zoom" never ran.
 ///
 /// `chart_on_screen` is false while Home covers the canvas: what would change a
 /// chart or trade from it stands down, because a trader cannot see what those
-/// keys did. Nothing else in the window depends on them. Under a close or switch
-/// `prompt` only the trading keys are read, unless a surface has the keys.
+/// keys did. Nothing else in the window depends on them. While the app is
+/// `asking` a question no key is read but the kill switch: the question gets
+/// the rest ([`crate::question_keys`]).
 pub(super) fn read_shortcuts(
     ctx: &egui::Context,
-    prompt: Option<&mut Surfaces>,
+    asking: bool,
     context_column: bool,
     chart_on_screen: bool,
     commands: &mut Vec<MenuCommand>,
 ) {
-    // First, so a surface that leaves the kill switch key in the frame, as
-    // the script source does, never reads as one that took no key.
+    hear_order_keys(ctx);
     let kill = ctx.input_mut(|input| input.consume_shortcut(&PAPER_KILL_SHORTCUT));
-    let trip = || MenuCommand::Invoke(trade_kill::trip());
-    let prompted = prompt.is_some();
-    if prompt.is_some_and(|surfaces| surface_has_keys(surfaces, ctx)) {
-        commands.extend(kill.then(trip));
+    let kill = kill.then(|| MenuCommand::Invoke(trade_kill::trip()));
+    crate::question_keys::hold(ctx, asking);
+    if asking {
+        set_order_keys_aside(ctx);
+        commands.extend(kill);
         return;
     }
     let pressed =
         |shortcut: &egui::KeyboardShortcut| ctx.input_mut(|input| input.consume_shortcut(shortcut));
-    let mut read = |shortcut, command| commands.extend(pressed(shortcut).then_some(command));
-    read(&WINDOW_MENU_SHORTCUT, MenuCommand::ToggleWindowMenu);
-    let display = MenuCommand::settings(SettingsSection::Display);
-    read(&SETTINGS_SHORTCUT, display);
+    // Shift and a letter held from an order: Ctrl added is no press of these.
+    let pressed_anew = |shortcut: &egui::KeyboardShortcut| {
+        let new = is_new_press(ctx, shortcut.logical_key);
+        pressed(shortcut) && new
+    };
+    let menu = pressed(&WINDOW_MENU_SHORTCUT);
+    commands.extend(menu.then_some(MenuCommand::ToggleWindowMenu));
+    let settings = pressed(&SETTINGS_SHORTCUT);
+    commands.extend(settings.then(|| MenuCommand::settings(SettingsSection::Display)));
     let replay = WindowAct::Open(quantick_control_wire::windows::REPLAY_BROWSER);
-    read(&REPLAY_SHORTCUT, MenuCommand::window(replay));
-    read(&DOCK_SHORTCUT, MenuCommand::window(WindowAct::ToggleDock));
+    commands.extend(pressed(&REPLAY_SHORTCUT).then(|| MenuCommand::window(replay)));
+    let dock = pressed_anew(&DOCK_SHORTCUT);
+    commands.extend(dock.then(|| MenuCommand::window(WindowAct::ToggleDock)));
     if chart_on_screen && !ctx.egui_wants_keyboard_input() {
         for layer in [ChartLayer::Bubbles, ChartLayer::Footprint] {
             let binding = crate::chart_layers::shortcuts::binding(layer);
-            let toggle = binding.is_some_and(|shortcut| pressed(&shortcut));
+            let toggle = binding.is_some_and(|shortcut| pressed_anew(&shortcut));
             commands.extend(toggle.then_some(MenuCommand::ToggleLayer(layer)));
         }
     }
@@ -158,18 +171,16 @@ pub(super) fn read_shortcuts(
     commands.extend(legend.then(|| MenuCommand::window(WindowAct::ToggleLegend)));
     let mark = pressed(&crate::surfaces::access_panel::MARK_SHORTCUT);
     commands.extend(mark.then_some(MenuCommand::TakeMark));
-    let save = pressed(&SAVE_WORKSPACE_SHORTCUT);
-    commands.extend(save.then_some(MenuCommand::Desk(DeskAct::Save("shortcut"))));
+    let save = pressed_anew(&SAVE_WORKSPACE_SHORTCUT);
+    commands.extend(save.then(|| MenuCommand::Invoke(desk::save())));
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
-    let save_to = chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT);
+    let save_to = chart_on_screen && pressed_anew(&SAVE_TO_WORKSPACE_SHORTCUT);
     commands.extend(save_to.then_some(MenuCommand::Workspace(WorkspaceCommand::SaveTo)));
-    if prompted {
-        commands.clear();
-    }
-    commands.extend(kill.then(trip));
+    commands.extend(kill);
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,
-    // exactly like the toolbar buttons they twin.
+    // exactly like the toolbar buttons they twin. A held key sends once,
+    // but cancelling, which only reduces risk, still repeats.
     if chart_on_screen && !ctx.egui_wants_keyboard_input() {
         let market = trade::market_by_ticket;
         for (shortcut, call) in [
@@ -177,23 +188,11 @@ pub(super) fn read_shortcuts(
             (PAPER_SELL_SHORTCUT, market(quantick_engine::Side::Sell)),
             (PAPER_REVERSE_SHORTCUT, trade::reverse()),
             (PAPER_FLATTEN_SHORTCUT, trade::flatten()),
-            (PAPER_CANCEL_SHORTCUT, trade_position::cancel_all()),
         ] {
-            if pressed(&shortcut) {
-                commands.push(MenuCommand::Trade(call));
-            }
+            let sends = take_order_press(ctx, &shortcut, false);
+            commands.extend(sends.then_some(MenuCommand::Trade(call)));
         }
+        let cancel = take_order_press(ctx, &PAPER_CANCEL_SHORTCUT, true);
+        commands.extend(cancel.then(|| MenuCommand::Trade(trade_position::cancel_all())));
     }
-}
-
-/// Whether a surface takes this pass's keys when no prompt is up; they stay in `ctx`.
-fn surface_has_keys(surfaces: &mut Surfaces, ctx: &egui::Context) -> bool {
-    let keys = hold_keys(ctx);
-    release_keys(ctx, keys.clone());
-    surfaces.capture_keyboard(ctx);
-    let taken = hold_keys(ctx).0.is_empty();
-    // Nothing is left to take now, so each surface lets its hold go.
-    surfaces.capture_keyboard(ctx);
-    release_keys(ctx, keys);
-    taken
 }

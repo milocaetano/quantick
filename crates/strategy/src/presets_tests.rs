@@ -168,6 +168,7 @@ fn a_library_clip_is_a_preset_sound_like_any_other() {
     let mut uncut = StoredPreset::starting_point(Side::Sell);
     uncut.alarm = true;
     uncut.alarm_sound = "short-beep".to_owned();
+    uncut.alarm_play_secs = None;
     let text = toml::to_string(&uncut).expect("serialises");
     assert!(
         !text.contains("alarm_play_secs"),
@@ -193,7 +194,7 @@ fn an_instance_that_neither_trades_nor_alarms_is_refused() {
     assert!(compiled.alarm.is_some());
 }
 
-/// The form opens silent, on the quiet reading of every alarm option. A
+/// The form opens silent, with every alarm option at its default. A
 /// dialog that starts armed to make noise is one the trader has to
 /// remember to disarm.
 #[test]
@@ -205,7 +206,7 @@ fn the_forms_starting_point_is_a_silent_strategy() {
     assert_eq!(compiled.alarm, None);
     assert_eq!(compiled.params.execution, Execution::Paper);
 
-    // And ticking the one checkbox gives the quiet defaults, not a
+    // And ticking the one checkbox gives the defaults, not a
     // half-configured alarm.
     let mut sounding = start;
     sounding.alarm = true;
@@ -216,7 +217,8 @@ fn the_forms_starting_point_is_a_silent_strategy() {
         .expect("the alarm is on");
     assert_eq!(alarm.params.when, AlarmWhen::OnClose);
     assert_eq!(alarm.params.repeat, RepeatPolicy::OncePerBar);
-    assert_eq!(alarm.cue, Cue::whole(AlertSound::default()));
+    let clip = AlertSound::from_token("short-beep").expect("shipped");
+    assert_eq!(alarm.cue, Cue::cut_after(clip, 2));
 }
 
 /// A bank saved when the floor measured the body still loads, keeps its

@@ -1,6 +1,6 @@
 //! Paints a pane's chrome: the bars control and indicators button every pane
 //! carries, the flow pane's band (the mark, a rule and the Trail and Tape keys on
-//! the left; the status and the gear on the right), its two side headers, and the
+//! the left; the status, the help and the gear on the right), its two side headers, and the
 //! capsule docked in a header. What they say and what a press asks for are
 //! `quantick_chart`'s call; this file holds the shapes and the pointer.
 
@@ -15,10 +15,9 @@ use quantick_chart::pane_header::layer_glyph::{self, GLYPH_BOX};
 use quantick_chart::pane_header::{
     CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide, FlowHeaderState, GEAR_END_PX,
     GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent, HeaderWidths,
-    INDICATORS_LABEL, LAMP_END_PX, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX,
-    SEGMENT_HEIGHT_PX, SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_controls_px, flow_fit,
-    mark_px, sample_fraction, sample_value_text, section_layer, segment_px, side_word,
-    side_words_px,
+    INDICATORS_LABEL, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX,
+    SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_controls_px, flow_fit, mark_px, more_keys_px,
+    sample_fraction, sample_value_text, section_layer, segment_px, side_word, side_words_px,
 };
 use quantick_engine::bar_selection::{BarInputAvailability, BarSelection};
 use quantick_orderflow::LaneSide;
@@ -48,7 +47,7 @@ const TIP_WIDTH_PX: f32 = 300.0;
 
 /// What the header painted this frame, in reading order: the scene reads it,
 /// so it lists a control only while a hand can reach it.
-pub type PaintedControls = SmallVec<[(HeaderControl, egui::Rect); LayerToggle::ALL.len() + 7]>;
+pub type PaintedControls = SmallVec<[(HeaderControl, egui::Rect); LayerToggle::ALL.len() + 8]>;
 
 /// The rule closing the strip against the chart below it.
 pub fn paint_rule(ui: &egui::Ui, strip: egui::Rect) {
@@ -115,9 +114,10 @@ pub fn draw_marked(
     let inner = strip.shrink2(CONTENT_PADDING);
     let inner = inner.with_max_x(inner.right() - quantick_workspace::canvas::PANE_MENU_BUTTON_PX);
     let inner = inner.with_min_x((inner.left() + FRAME_PX).min(inner.right()));
-    let lamp = palette.resolved.has_lit_flow().then_some(row.lights_on);
-    let lamp_px = lamp.map_or(0.0, |_| LAMP_END_PX);
-    let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(lamp.is_some()));
+    let keys = header_scene::band_keys(row.keys, &palette.resolved);
+    let key_count = keys.clone().count();
+    let more_px = more_keys_px(key_count);
+    let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(key_count));
     let word_widths = [LaneSide::Trail, LaneSide::Tape].map(|side| {
         let word = row
             .flow
@@ -161,7 +161,7 @@ pub fn draw_marked(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         left += mark_px(size[0]) + GROUP_GAP_PX;
     }
-    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + lamp_px);
+    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + more_px);
     if let Some(dots) = row.chip.as_ref().filter(|_| fit.chip) {
         let ink = palette.flow_ink();
         loading::draw_chip(ui, chip_right, strip, dots, fit.chip_words, ink);
@@ -179,11 +179,11 @@ pub fn draw_marked(
         let room = inner.with_min_x(left);
         side_control(&band, room, salt, segments, words, painted, &mut intent);
         let height = palette.layout(SEGMENT_HEIGHT_PX);
-        let mut key_left = inner.right() - lamp_px - GEAR_KEY_PX;
-        for key in header_scene::band_keys(row.settings_open, lamp) {
+        let mut key_left = inner.right() - more_px - GEAR_KEY_PX;
+        for key in keys {
             let rect = key_rect(key_left, GEAR_KEY_PX, inner, height);
             key_left = rect.right() + SEGMENT_GAP_PX;
-            bare_key(&band, rect, salt, &key, painted, &mut intent);
+            bare_key(&band, rect, salt, key, painted, &mut intent);
         }
     }
     intent
@@ -428,20 +428,20 @@ fn bare_key(
     ui: &egui::Ui,
     rect: egui::Rect,
     salt: u64,
-    key: &header_scene::BandKey,
+    (key, on): (&header_scene::BandKey, bool),
     painted: &mut PaintedControls,
     intent: &mut Option<Intent>,
 ) {
     let palette = theme::get(ui.ctx());
     let id = ui.scope_id().with(("pane_band_key", key.name, salt));
     let response = ui.interact(rect, id, egui::Sense::click());
-    let pressed = key.sunk || response.is_pointer_button_down_on();
+    let pressed = key.sunk(on) || response.is_pointer_button_down_on();
     let font_scale = palette.body_font(SEGMENT_GLYPH_PX).size / SEGMENT_GLYPH_PX;
-    let prims = key.prims(boxed(rect), pressed, response.hovered(), font_scale);
+    let prims = key.prims(on, boxed(rect), pressed, response.hovered(), font_scale);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     record(ui, HeaderControl::Settings(key.control), rect, painted);
     if response.clicked() {
-        *intent = Some(Intent::Request(key.press));
+        *intent = Some(Intent::Request(key.click(on)));
     }
     let gear = key.control == PanelControl::Gear;
     let shortcut = gear.then_some(shortcuts::ORDERFLOW_SETTINGS_SHORTCUT);
@@ -475,12 +475,18 @@ fn clipped_child(
     child
 }
 
-/// The tape's seam: a dashed line at the last print, and its plated lines after it.
-pub fn draw_tape_seam(ui: &egui::Ui, side: egui::Rect, x: f32, lines: [Option<&str>; 2]) {
+/// The tape's seam ([`quantick_chart::market_fold::seam_scene`]), clipped to its side.
+pub fn draw_tape_seam(
+    ui: &egui::Ui,
+    side: egui::Rect,
+    x: f32,
+    link: Option<quantick_chart::connection_state::Link>,
+    lines: [Option<&str>; 2],
+) {
     let palette = theme::get(ui.ctx());
     let bounds = [side.left(), side.top(), side.right(), side.bottom()];
     let measure = FontMeasure(ui.ctx(), &palette);
-    let prims = quantick_chart::market_fold::seam_scene(x, bounds, lines, &measure);
+    let prims = quantick_chart::market_fold::seam_scene(x, bounds, link, lines, &measure);
     let painter = ui.painter().with_clip_rect(side);
     scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }
@@ -495,13 +501,83 @@ fn capsule_slots(
     intent: &mut Option<Intent>,
     model: &State,
 ) {
+    use quantick_chart::pane_header::{SAMPLE_SLOT_PX, SampleDot};
     let (mut x, y) = origin;
     for item in capsule.items() {
         let size = egui::vec2(GLYPH_SLOT_PX, DOCKED_SLOT_HEIGHT_PX);
         let slot = egui::Rect::from_min_size(egui::pos2(x, y), size);
         layer_glyph(ui, slot, salt, item, painted, (intent, model));
         x = slot.right() + SLOT_GAP_PX;
+        let Some(dot) = item.dot else { continue };
+        let size = egui::vec2(SAMPLE_SLOT_PX, DOCKED_SLOT_HEIGHT_PX);
+        let slot = egui::Rect::from_min_size(egui::pos2(x, y), size);
+        match dot {
+            SampleDot::At(which, scale) => {
+                sample(ui, slot, salt, (which, scale), painted, (intent, model));
+            }
+            SampleDot::Off => {
+                let prim = header_scene::sample_off([slot.center().x, slot.center().y]);
+                let palette = theme::get(ui.ctx());
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+            }
+        }
+        x = slot.right() + SLOT_GAP_PX;
     }
+}
+
+/// One sample bubble at its current size: drag up to grow, double click for
+/// `1x`, the value on show only while dragging.
+fn sample(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    salt: u64,
+    (which, scale): (quantick_chart::pane_header::BubbleSample, f32),
+    painted: &mut PaintedControls,
+    (intent, model): (&mut Option<Intent>, &State),
+) {
+    use quantick_chart::pane_header::SAMPLE_RESET_SCALE;
+    let palette = theme::get(ui.ctx());
+    let id = ui
+        .scope_id()
+        .with(("pane_header_sample", salt, which as u8));
+    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+    }
+    let mut shown = scale;
+    let mut up_px = 0.0;
+    if response.dragged() {
+        up_px = ui.input(|input| {
+            let pointer = &input.pointer;
+            let ends = pointer.press_origin().zip(pointer.latest_pos());
+            ends.map_or(0.0, |(from, now)| from.y - now.y)
+        });
+        shown = model.sample_scale(which, scale, up_px, (response.drag_started(), false));
+        paint_value(ui, id, rect, shown);
+    }
+    if response.double_clicked() {
+        shown = SAMPLE_RESET_SCALE;
+    }
+    if response.drag_started()
+        || response.dragged()
+        || response.double_clicked()
+        || response.drag_stopped()
+    {
+        *intent = Some(Intent::SampleGesture {
+            sample: which,
+            scale,
+            started: response.drag_started(),
+            dragged: response.dragged(),
+            up_px,
+            reset: response.double_clicked(),
+            catch: false,
+            ended: response.drag_stopped(),
+        });
+    }
+    let prim = header_scene::sample_dot([rect.center().x, rect.center().y], shown);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+    record(ui, HeaderControl::Sample(which), rect, painted);
+    response.on_hover_text(which.name());
 }
 
 /// The size's value, floating just below its glyph so nothing shifts.
@@ -529,7 +605,7 @@ pub fn layer_glyph(
     ui: &egui::Ui,
     rect: egui::Rect,
     salt: u64,
-    CapsuleItem { glyph, sample }: CapsuleItem,
+    CapsuleItem { glyph, sample, .. }: CapsuleItem,
     painted: &mut PaintedControls,
     (intent, model): (&mut Option<Intent>, &State),
 ) {
@@ -558,7 +634,7 @@ pub fn layer_glyph(
         let started = response.drag_started();
         if dragged {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
-            let shown = model.sample_scale(which, scale, up_px, started);
+            let shown = model.sample_scale(which, scale, up_px, (started, true));
             paint_value(ui, id, rect, shown);
             size = Some(shown);
         }
@@ -568,6 +644,8 @@ pub fn layer_glyph(
             started,
             dragged,
             up_px,
+            reset: false,
+            catch: true,
             ended: response.drag_stopped(),
         });
     }
@@ -763,14 +841,10 @@ pub(crate) struct View {
     pub painted: PaintedControls,
 }
 impl crate::surfaces::View<quantick_ui_model::pane_header::Model> for View {
-    fn id(&self) -> &'static str {
-        "pane-header"
-    }
     fn paint(
         &mut self,
         state: &quantick_ui_model::pane_header::State,
         target: &mut crate::surfaces::ViewContext<'_>,
-        _: Option<&crate::surfaces::SurfaceEnv<'_>>,
     ) -> Option<quantick_ui_model::pane_header::Intent> {
         let ui = target.ui.as_deref_mut()?;
         draw_marked(ui, ui.max_rect(), state, self.salt, &mut self.painted)
@@ -794,7 +868,7 @@ pub(crate) fn draw(
     target: &mut crate::surfaces::ViewContext<'_>,
 ) -> quantick_ui_model::pane_header::Effects {
     let (state, view) = surfaces.pane_header.scoped(scope);
-    let intent = crate::surfaces::View::paint(view, state, target, None);
+    let intent = crate::surfaces::View::paint(view, state, target);
     resolve(surfaces, scope, intent)
 }
 

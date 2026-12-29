@@ -1,46 +1,27 @@
 //! The trader's files are written through one durable helper, or signed for.
 //!
-//! `crates/workspace/src/durable_file.rs` owns the only safe way to replace a
-//! user-state file: the session write gate, a temp sibling synced to the disk,
-//! then a rename over the file. `crates/stores/src/atomic_write.rs` puts the
-//! store's own refusal in front of it. A raw `std::fs::write` truncates before
-//! it writes, so a crash mid-write leaves half a file; a hand-rolled
-//! temp-then-rename that skips the sync can leave an empty one after a power
-//! loss; and both skip the gate that keeps a saves-off session from touching
-//! the trader's files. None of that fails a test: the suite never crashes
-//! mid-write.
+//! `crates/workspace/src/durable_file.rs` owns the only safe way to replace a user-state file: the
+//! session write gate, a temp sibling synced to the disk, then a rename over the file.
+//! `crates/stores/src/atomic_write.rs` puts the store's own refusal in front of it. A raw
+//! `std::fs::write` can leave half a file after a crash, a temp-then-rename that skips the sync can
+//! leave an empty one after a power loss, and both skip the gate that keeps a saves-off session
+//! from touching the trader's files.
 //!
-//! So production source in the crates that write the trader's state —
-//! [`SCANNED_CRATES`] — may not name a raw write call ([`RAW_WRITES`]) unless
-//! [`ALLOWLIST_FILE`] signs for that call in that file with a reason. The
-//! deliberate exceptions are writes that are not a document replaced in place:
-//! an append-only journal, a marker that signals by existing, an exclusive
-//! `create_new` staging file, an export the trader asked for, and the helper
-//! itself.
+//! So production source in a crate [`crate::graph::Crate::writes_files`] marks (the store owners,
+//! `strategy`, whose presets the trader keeps, and the shell layer) may not name a raw write call
+//! ([`RAW_WRITES`]) unless
+//! [`ALLOWLIST_FILE`] signs for that call in that file with a reason. The deliberate exceptions are
+//! writes that are not a document replaced in place: an append-only journal, a marker that signals
+//! by existing, an exclusive `create_new` staging file, an export the trader asked for, and the
+//! helper itself.
 //!
-//! The scan is [`crate::headless`]'s: production source only, comments
-//! stripped, needles matched as whole identifier sequences, and a stale or
-//! unsigned allowlist entry is itself a finding.
+//! The scan is [`crate::headless`]'s: production source only, comments stripped, needles matched as
+//! whole identifier sequences, and a stale or unsigned allowlist entry is itself a finding.
 
 use std::fs;
 use std::path::Path;
 
-use crate::{Finding, headless, lex};
-
-/// The crates whose production source writes the trader's state: the store
-/// owners, `strategy`, whose presets the trader keeps, and every
-/// crate of the shell layer ([`crate::graph::SHELL_LAYER`]),
-/// so a raw write that moves out of `ui-egui` into the shell's runtime does
-/// not leave the scan. A test holds the two lists together.
-pub const SCANNED_CRATES: &[&str] = &[
-    "stores",
-    "paper",
-    "strategy",
-    "workspace",
-    "drawings",
-    "ui-egui",
-    "shell-runtime",
-];
+use crate::{Finding, graph, headless, lex};
 
 /// One raw write call: how a finding names it, the identifier sequence that
 /// finds it, and what it gets wrong.
@@ -55,9 +36,9 @@ pub struct RawWrite {
 
 /// Every call the scan looks for.
 ///
-/// `OpenOptions` and `File::options` are matched whole rather than only with
-/// a `.write(true)` after them: the builder spans lines and statements, and
-/// every use in these crates opens a file to write it.
+/// `OpenOptions` and `File::options` are matched whole rather than only with a `.write(true)` after
+/// them, because the builder spans lines and statements, and every use in these crates opens a file
+/// to write it.
 pub const RAW_WRITES: &[RawWrite] = &[
     RawWrite {
         name: "fs::write",
@@ -177,9 +158,7 @@ fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
         && !lex::is_test_file(relative)
-        && SCANNED_CRATES
-            .iter()
-            .any(|name| relative.starts_with(&format!("crates/{name}/src/")))
+        && graph::row_of_source(relative).is_some_and(|row| row.writes_files)
 }
 
 /// Every raw write in one file's production source: line number and call.
@@ -212,7 +191,7 @@ fn finding(path: &str, line: usize, raw: &RawWrite) -> Finding {
 pub fn check(root: &Path) -> Vec<Finding> {
     let (allowed, mut findings) = allowlist(root);
     let mut used = vec![false; allowed.len()];
-    let listing = headless::rust_sources(root, SCANNED_CRATES, &in_scope);
+    let listing = headless::rust_sources(root, &graph::names(|row| row.writes_files), &in_scope);
     for missed in &listing.missed {
         findings.push(Finding::new(missed.to_string(), REMEDY));
     }
@@ -241,33 +220,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
                 ),
                 REMEDY_STALE,
             ));
-        }
-    }
-    findings
-}
-
-/// The same scan for one file, for the edit-time hook. Allowlist problems are
-/// the whole-repo run's to report, as in [`headless::check_file`]: editing one
-/// file says nothing about another file's exception.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    let (allowed, mut findings) = allowlist(root);
-    findings.retain(|f| f.remedy != REMEDY_STALE);
-    let Ok(source) = fs::read_to_string(root.join(relative)) else {
-        findings.push(Finding::new(
-            format!("{relative}: could not be read"),
-            REMEDY,
-        ));
-        return findings;
-    };
-    for (line, raw) in hits(&source) {
-        if !allowed
-            .iter()
-            .any(|a| a.path == relative && a.call == raw.name)
-        {
-            findings.push(finding(relative, line, raw));
         }
     }
     findings

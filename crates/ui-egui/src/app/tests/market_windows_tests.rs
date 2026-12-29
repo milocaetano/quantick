@@ -6,7 +6,7 @@ use quantick_workspace::arrangement::{
     windows::{TransferTarget, WindowId},
 };
 
-fn viewport_input(
+pub(super) fn viewport_input(
     id: WindowId,
     scale: f32,
     origin: egui::Pos2,
@@ -32,8 +32,17 @@ fn paint_window(
     scale: f32,
     origin: egui::Pos2,
 ) {
+    paint_window_with(app, ctx, id, viewport_input(id, scale, origin, vec![]));
+}
+
+fn paint_window_with(
+    app: &mut QuantickApp,
+    ctx: &egui::Context,
+    id: WindowId,
+    input: egui::RawInput,
+) {
     let now = frame_instant(ctx);
-    let _ = ctx.test_pass(viewport_input(id, scale, origin, vec![]), |ctx| {
+    let _ = ctx.test_pass(input, |ctx| {
         ctx.root_ui(|ui| super::super::native_windows::paint(app, ui, id, now))
     });
 }
@@ -642,4 +651,198 @@ fn market_window_control_placement_reports_acceptance_separately_from_native_obs
             .len(),
         1
     );
+}
+
+/// Two windows whose charts hold history: the root shows its first tab and
+/// keeps another behind it, the child shows its own.
+fn range_windows() -> (QuantickApp, egui::Context, WindowId, impl Sized) {
+    let ctx = egui::Context::default();
+    pin_frame_clock(&ctx);
+    let (mut app, commands) = super::bare_canvas::bare_app_with_history(200);
+    run_frame(&mut app, &ctx);
+    let ends = ["ETHUSDT", "SOLUSDT"].map(|symbol| {
+        let ends = open_second_tab(&mut app, &ctx, symbol);
+        let trades = (1..=200).map(trade).collect();
+        ends.events.try_send(FeedEvent::Backfilled(trades)).unwrap();
+        run_frame(&mut app, &ctx);
+        ends
+    });
+    let other = TabId(app.runtime.tabs.id_at(1));
+    let moved = app
+        .runtime
+        .tabs
+        .transfer_tab(other, TransferTarget::NewWindow, 0);
+    app.runtime.tabs.focus_window(WindowId::ROOT).unwrap();
+    app.runtime.tabs.present_window(WindowId::ROOT).unwrap();
+    app.runtime.tabs.select(0);
+    (app, ctx, moved.unwrap().destination, (commands, ends))
+}
+
+/// Each window paints its own tab every frame, and all of them share the one
+/// range: painting the others must not clear the one under the hand.
+#[test]
+fn market_windows_keep_a_range_until_its_own_tab_leaves_the_front() {
+    let (mut app, ctx, child, _ends) = range_windows();
+    // Both windows once, then the root's facts back in reach of the helpers.
+    let frame = |app: &mut QuantickApp, events| {
+        let at = egui::Pos2::ZERO;
+        let input = viewport_input(WindowId::ROOT, 1.0, at, events);
+        paint_window_with(app, &ctx, WindowId::ROOT, input);
+        paint_window(app, &ctx, child, 1.0, egui::pos2(-1920.0, 0.0));
+        assert!(
+            control_quick_range(app).is_none(),
+            "the other window lists no action bar"
+        );
+        super::super::native_windows::present(app, WindowId::ROOT);
+    };
+    frame(&mut app, vec![]);
+    let (_, start, end) = quick_range_ends(&app);
+    let moved = egui::Event::PointerMoved;
+    frame(&mut app, vec![moved(start), secondary_button(start, true)]);
+    let held = |app: &QuantickApp| app.surfaces.drawing_chrome.quick_range_read().held();
+    assert!(held(&app), "the press outlives the other window's paint");
+    frame(&mut app, vec![moved(end)]);
+    assert!(held(&app), "and so does the drag");
+    frame(&mut app, vec![moved(end), secondary_button(end, false)]);
+    let escape = vec![key_press(egui::Key::Escape)];
+    let elsewhere = viewport_input(child, 1.0, egui::Pos2::ZERO, escape);
+    paint_window_with(&mut app, &ctx, child, elsewhere);
+    frame(&mut app, vec![]);
+    assert!(
+        control_quick_range(&app).is_some(),
+        "Escape in the other window leaves the settled range and its bar"
+    );
+
+    app.runtime.tabs.select(2);
+    frame(&mut app, vec![]);
+    assert!(
+        !app.surfaces.drawing_chrome.quick_range_read().present(),
+        "another tab in front of its own window drops it"
+    );
+}
+
+/// A call moves a held range's tab to the other window, or covers it with Home,
+/// so its chart never sees the button go up: no left click may stay held back.
+/// The row with no range shows that the same click rests an order.
+#[test]
+fn market_windows_answer_left_clicks_after_a_held_range_loses_its_release() {
+    use quantick_control::wire::WireU64;
+    use quantick_control_handlers::market_windows::{AttachInput, NativeWindowHost, TabOperation};
+    let mut missed = vec![];
+    for (held, dragged, home) in [
+        (false, false, false),
+        (true, false, false),
+        (true, true, false),
+        (true, true, true),
+    ] {
+        let (mut app, ctx, child, _ends) = range_windows();
+        let frame = |app: &mut QuantickApp, at: WindowId, events: Vec<egui::Event>| {
+            for window in [WindowId::ROOT, child] {
+                let events = if window == at { events.clone() } else { vec![] };
+                let input = viewport_input(window, 1.0, egui::Pos2::ZERO, events);
+                paint_window_with(app, &ctx, window, input);
+            }
+            super::super::native_windows::present(app, WindowId::ROOT);
+        };
+        frame(&mut app, WindowId::ROOT, vec![]);
+        let (_, start, end) = quick_range_ends(&app);
+        let press = vec![
+            egui::Event::PointerMoved(start),
+            secondary_button(start, true),
+        ];
+        if held {
+            frame(&mut app, WindowId::ROOT, press);
+        }
+        if dragged {
+            let moved = vec![egui::Event::PointerMoved(end)];
+            frame(&mut app, WindowId::ROOT, moved);
+        }
+        let range = app.surfaces.drawing_chrome.quick_range_read().held();
+        assert_eq!(range, held);
+
+        let attach = AttachInput {
+            tab_id: WireU64::new(app.runtime.tabs.id_at(0)),
+            window_id: WireU64::new(child.0),
+            position: WireU64::new(0),
+        };
+        if home {
+            quantick_control_handlers::home_tab::show_home(app.as_window());
+        } else {
+            app.operate_market_tabs(TabOperation::Attach(attach))
+                .unwrap();
+        }
+        frame(&mut app, WindowId::ROOT, vec![]);
+        frame(&mut app, WindowId::ROOT, vec![secondary_button(end, false)]);
+
+        let charts = [child, WindowId::ROOT];
+        for window in charts.into_iter().take(if home { 1 } else { 2 }) {
+            super::super::native_windows::present(&mut app, window);
+            let tab = app.active_tab_mut();
+            let plot = tab.flow_pane.frame.chart_area.expect("a chart").egui();
+            let limit = quantick_trading::EntryKind::Limit;
+            // A last trade above the click, in cents: a buy there can rest.
+            let mut live = trade(201);
+            live.price = Decimal::new(10185, 2);
+            tab.ingest_live_trade_at(&live, live.timestamp_ms);
+            tab.paper.arm_for_tests(quantick_engine::Side::Buy, limit);
+            let at = egui::pos2(plot.center().x, plot.bottom() - 60.0);
+            for pressed in [true, false] {
+                frame(&mut app, window, press_at(at, pressed));
+            }
+            super::super::native_windows::present(&mut app, window);
+            if app.active_tab().paper.working_orders().len() != 1 {
+                missed.push(format!(
+                    "held {held}, dragged {dragged}, home {home}: {window:?}"
+                ));
+            }
+        }
+    }
+    assert!(missed.is_empty(), "clicks unanswered: {missed:#?}");
+}
+
+/// Unfocused detached paint must not disturb focused popups or render Alerts.
+#[test]
+fn market_windows_keep_bar_switch_confirm_and_popover_on_focused_window() {
+    use super::super::native_windows::viewport;
+    use quantick_ui_model::feed_notice::Intent::InitializeOpen;
+    let (mut app, ctx, child, _ends) = range_windows();
+    let paint_both = |app: &mut QuantickApp, events| {
+        let input = viewport_input(WindowId::ROOT, 1.0, egui::Pos2::ZERO, events);
+        paint_window_with(app, &ctx, WindowId::ROOT, input);
+        paint_window(app, &ctx, child, 1.0, egui::pos2(-1920.0, 0.0));
+        super::super::native_windows::present(app, WindowId::ROOT);
+    };
+    paint_both(&mut app, vec![]);
+    for ch in ["1", "5", "m"] {
+        paint_both(&mut app, vec![egui::Event::Text(ch.into())]);
+    }
+    let open = app.surfaces.bar_switch.model_state.open();
+    assert_eq!(open.map(|o| o.query.as_str()), Some("15m"));
+    paint_both(&mut app, vec![key_press(egui::Key::Escape)]);
+    let flow = &mut app.active_tab_mut().flow_pane.drawings;
+    flow.place(drawing_tool("horizontal-line"), ChartPoint::at(5.0, 100.5));
+    flow.set_selected_locked(true);
+    app.surfaces.drawing_chrome.edit().set_delete_confirm(true);
+    for _ in 0..3 {
+        paint_both(&mut app, vec![]);
+    }
+    let chrome = &app.surfaces.drawing_chrome;
+    assert!(chrome.delete_confirm() && chrome.context_bar().last_rect().is_some());
+    let color = chrome.context_bar().color_rect().expect("color").center();
+    paint_both(&mut app, press_at(color, true));
+    paint_both(&mut app, press_at(color, false));
+    paint_both(&mut app, vec![]);
+    assert!(app.surfaces.drawing_chrome.context_bar().popover_open());
+    let tab = app.runtime.tabs.active_id();
+    let chip = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(20.0, 20.0));
+    _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(&mut app.owners());
+    paint_window(&mut app, &ctx, WindowId::ROOT, 1.0, egui::Pos2::ZERO);
+    app.surfaces.feed_notice.update(InitializeOpen(tab));
+    app.chrome.feed_drawn.chip = Some(chip);
+    paint_window(&mut app, &ctx, child, 1.0, egui::pos2(-1920.0, 0.0));
+    assert_eq!(app.surfaces.feed_notice.model_state.open(), Some(tab));
+    assert_eq!(app.chrome.feed_drawn.chip, Some(chip));
+    let id = |w| egui::Id::unique((viewport(w), "alerts_manager_panel"));
+    assert!(crate::dock::panel_rect(&ctx, id(WindowId::ROOT)).is_some());
+    assert!(crate::dock::panel_rect(&ctx, id(child)).is_none());
 }

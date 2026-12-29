@@ -11,7 +11,8 @@
 //! - Unknown is never zero: a span the store cannot answer has a state and
 //!   no values, and a drop near prints that were not recorded has
 //!   [`DropEvidence::Unknown`].
-//! - Bounded: levels per side and drops per bar are capped, each cut flagged.
+//! - Bounded: levels per side, drops and events per bar are capped, each cut
+//!   flagged.
 
 use std::ops::{ControlFlow, Range, RangeInclusive};
 
@@ -20,6 +21,10 @@ use rust_decimal::Decimal;
 use crate::flow_read::{FlowRead, FlowReadEnd, FlowReadMeta, FlowWindow, MAX_FLOW_ITEMS, Visit};
 use crate::history::{BboStep, CoverageGap, DEPTH_PRECISION, LiquidityRun, PrintGap, RestingSide};
 use crate::interaction::{LiquidityEvent, LiquidityEvidence};
+
+mod events;
+
+pub use events::{BarEvent, BarEventKind, BarEvents, MAX_BAR_EVENTS};
 
 /// Most levels kept per side at the open and at the close.
 pub const MAX_BAR_LEVELS: usize = 32;
@@ -33,6 +38,8 @@ pub struct BarBookCaps {
     pub levels_per_side: usize,
     /// Drops kept, first by time.
     pub drops: usize,
+    /// Events kept, first by time; `None` reads none and costs nothing.
+    pub events: Option<usize>,
 }
 
 impl Default for BarBookCaps {
@@ -40,6 +47,7 @@ impl Default for BarBookCaps {
         Self {
             levels_per_side: MAX_BAR_LEVELS,
             drops: MAX_BAR_DROPS,
+            events: None,
         }
     }
 }
@@ -142,6 +150,10 @@ pub struct BarBook {
     pub close: Option<BookLevels>,
     /// The span's drops in time order; `None` unless observed or held.
     pub drops: Option<Vec<BookDrop>>,
+    /// The span's prints and depth changes one by one. `None` unless
+    /// [`BarBookCaps::events`] asked for them and both streams were recorded
+    /// for the whole bar: a print gap or a clock short of the close says why.
+    pub events: Option<BarEvents>,
     /// Book gaps touching the bar, and print gaps within the correlation
     /// window of it, ordered by start.
     pub gaps: Vec<BarGap>,
@@ -162,6 +174,7 @@ impl BarBook {
             open: None,
             close: None,
             drops: None,
+            events: None,
             gaps: Vec::new(),
             levels_truncated: false,
             drops_truncated: false,
@@ -193,50 +206,23 @@ pub fn bar_book(
     let meta = read.meta();
     let open = time.start;
     let close = time.end.max(open.saturating_add(1));
-    let state_only = |state, is_final| BarBook::state_only(state, is_final, meta.depth_precision);
-    match meta.book_recorded_from_ms {
-        // Book timestamps never go back: once the book began, nothing
-        // before it can be recorded.
-        Some(began) if open < began => return state_only(BookState::Unrecorded, true),
-        None => return state_only(BookState::Unrecorded, false),
-        Some(_) => {}
-    }
-    // A drop's label reads the prints within the correlation window of it,
-    // so a bar whose window reaches below a floor retention moved has lost
-    // what labels it. Below the floor where recording began, those prints
-    // were never recorded: the bar is answered, such drops read unknown.
-    let reach = meta.correlation_ms.max(0);
-    let began = meta.book_recorded_from_ms.unwrap_or(i64::MIN);
-    let floor = [meta.retained_from_ms, meta.reductions_from_ms]
-        .into_iter()
-        .flatten()
-        .max();
-    if floor.is_some_and(|floor| open < floor || (floor > began && open - reach < floor)) {
-        return state_only(BookState::Evicted, true);
-    }
-    let unrecorded_before = floor.unwrap_or(i64::MIN);
-
-    let is_final = meta
-        .complete_through_ms
-        .is_some_and(|through| through >= close.saturating_add(reach));
-    let span = Span::new(&meta, prices);
-    let book_gaps = book_gaps(read, open, close);
-    let print_gaps = print_gaps(
-        read,
-        open.saturating_sub(reach),
-        close.saturating_add(reach),
-    );
-    let gaps = {
-        let mut gaps: Vec<_> = book_gaps.iter().chain(&print_gaps).cloned().collect();
-        gaps.sort_by_key(|gap| (gap.from_ms, gap.stream, gap.to_ms));
-        gaps
+    let Covered {
+        is_final,
+        gaps,
+        print_gaps,
+        unrecorded_before,
+    } = match covered(read, &meta, open, close) {
+        Ok(covered) => covered,
+        Err(unknown) => return *unknown,
     };
-    if !book_gaps.is_empty() {
-        return BarBook {
-            gaps,
-            ..state_only(BookState::Gap, is_final)
-        };
-    }
+    let reach = meta.correlation_ms.max(0);
+    let events = (caps.events)
+        .filter(|_| {
+            let known = |through| through >= close - 1;
+            meta.complete_through_ms.is_some_and(known) && !lost_prints(&print_gaps, &(open..close))
+        })
+        .map(|cap| events::events(read, open, open..close, &prices, cap));
+    let span = Span::new(&meta, prices);
 
     // A run still open ends, for the read, at the book's latest instant, so a
     // window starting at or after it misses the book in force. The streams'
@@ -279,10 +265,116 @@ pub fn bar_book(
         open: Some(resting.open),
         close: Some(resting.close),
         drops: Some(drops),
+        events,
         gaps,
         levels_truncated: resting.levels_truncated,
         drops_truncated,
     }
+}
+
+/// The forming bar `time`, whose end is the newest print it holds: its events
+/// from `from_ms` on, at most `cap`, as far as both streams have arrived
+/// ([`BarEvents::through_ms`]). Never final. [`BookState::Pending`], or why
+/// the store cannot answer the bar at all.
+#[must_use]
+pub fn forming_book(
+    read: &dyn FlowRead,
+    time: Range<i64>,
+    from_ms: i64,
+    prices: &RangeInclusive<Decimal>,
+    cap: usize,
+) -> BarBook {
+    let meta = read.meta();
+    let covered = match covered(read, &meta, time.start, time.end) {
+        Ok(covered) => covered,
+        Err(unknown) => {
+            return BarBook {
+                is_final: false,
+                ..*unknown
+            };
+        }
+    };
+    let arrived = (meta.complete_through_ms).map_or(i64::MIN, |through| through.saturating_add(1));
+    let until = time.end.min(arrived);
+    let events = (from_ms < until && !lost_prints(&covered.print_gaps, &(time.start..until)))
+        .then(|| events::events(read, time.start, from_ms..until, prices, cap));
+    BarBook {
+        events,
+        gaps: covered.gaps,
+        ..BarBook::state_only(BookState::Pending, false, meta.depth_precision)
+    }
+}
+
+/// What the store says of a bar whose book it holds whole.
+struct Covered {
+    is_final: bool,
+    /// [`BarBook::gaps`].
+    gaps: Vec<BarGap>,
+    /// The print gaps within the correlation window of the bar.
+    print_gaps: Vec<BarGap>,
+    /// Prints before it were not recorded, or are gone.
+    unrecorded_before: i64,
+}
+
+/// Whether the book of `[open, close)` was recorded and is kept whole; `Err`
+/// is the answer of a bar it was not.
+fn covered(
+    read: &dyn FlowRead,
+    meta: &FlowReadMeta,
+    open: i64,
+    close: i64,
+) -> Result<Covered, Box<BarBook>> {
+    let state_only = |state, is_final| BarBook::state_only(state, is_final, meta.depth_precision);
+    match meta.book_recorded_from_ms {
+        // Book timestamps never go back: once the book began, nothing
+        // before it can be recorded.
+        Some(began) if open < began => return Err(state_only(BookState::Unrecorded, true).into()),
+        None => return Err(state_only(BookState::Unrecorded, false).into()),
+        Some(_) => {}
+    }
+    // A drop's label reads the prints within the correlation window of it,
+    // so a bar whose window reaches below a floor retention moved has lost
+    // what labels it. Below the floor where recording began, those prints
+    // were never recorded: the bar is answered, such drops read unknown.
+    let reach = meta.correlation_ms.max(0);
+    let began = meta.book_recorded_from_ms.unwrap_or(i64::MIN);
+    let floor = [meta.retained_from_ms, meta.reductions_from_ms]
+        .into_iter()
+        .flatten()
+        .max();
+    if floor.is_some_and(|floor| open < floor || (floor > began && open - reach < floor)) {
+        return Err(state_only(BookState::Evicted, true).into());
+    }
+    let is_final = meta
+        .complete_through_ms
+        .is_some_and(|through| through >= close.saturating_add(reach));
+    let book_gaps = book_gaps(read, open, close);
+    let print_gaps = print_gaps(
+        read,
+        open.saturating_sub(reach),
+        close.saturating_add(reach),
+    );
+    let mut gaps: Vec<_> = book_gaps.iter().chain(&print_gaps).cloned().collect();
+    gaps.sort_by_key(|gap| (gap.from_ms, gap.stream, gap.to_ms));
+    if !book_gaps.is_empty() {
+        return Err(Box::new(BarBook {
+            gaps,
+            ..state_only(BookState::Gap, is_final)
+        }));
+    }
+    Ok(Covered {
+        is_final,
+        gaps,
+        print_gaps,
+        unrecorded_before: floor.unwrap_or(i64::MIN),
+    })
+}
+
+/// Whether `gaps` say that some print of `time` was not recorded.
+#[must_use]
+pub fn lost_prints(gaps: &[BarGap], time: &Range<i64>) -> bool {
+    (gaps.iter().filter(|gap| gap.stream == GapStream::Prints))
+        .any(|gap| gap.from_ms < time.end && gap.to_ms.is_none_or(|to| to > time.start))
 }
 
 /// The base buckets a price range covers.

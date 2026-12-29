@@ -3,10 +3,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use quantick_backpressure::worker::test_threads::TestThreads;
-use quantick_chart::state::{BarConfiguration, BarSpec};
+use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::live_trade_plan::LiveTradePlan;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, RECTANGLE_TOOL_ID};
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_engine::{Side, Trade};
 use quantick_indicators::javascript::fake::{FAKE_RUNTIME, STEADY};
 use quantick_stores::alerts::Source;
@@ -108,7 +109,7 @@ impl Tab {
                 tab: TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new())),
                 log: log.clone(),
             },
-            flow: pane(ChartPane::flow(FLOW, BarSpec::Tick(3), SYMBOL.to_owned())),
+            flow: pane(ChartPane::flow(FLOW, TICK.of(3), SYMBOL.to_owned())),
             context: (0..context)
                 .map(|slot| pane(ChartPane::time(200 + slot, MINUTE_MS)))
                 .collect(),
@@ -215,18 +216,18 @@ fn each_ring_is_labelled_with_its_own_panes_chart() {
     for price in 100..112 {
         tab.print_at(price);
     }
-    let _ = (tab.labels.on(SourceRef::Live("other"), "ELSEWHERE")).tag(BarSpec::Tick(3).into());
+    let _ = (tab.labels.on(SourceRef::Live("other"), "ELSEWHERE")).tag(TICK.of(3));
     let rings: std::collections::BTreeSet<_> = (tab.market.drain_rings())
         .map(|ring| tab.labels.raise(ring).expect("a ring keeps its label"))
         .map(|raised| (raised.alarm.indicator, raised.symbol, raised.chart))
         .collect();
-    let label = |script: &str, chart: BarSpec| {
-        let chart = BarConfiguration::from(chart).caption();
+    let label = |script: &str, chart: BarConfiguration| {
+        let chart = chart.caption();
         (script.to_owned(), SYMBOL.to_owned(), chart)
     };
     let expected = [
-        label("flow.js", BarSpec::Tick(3)),
-        label("context.js", BarSpec::Time(SPAN_MS)),
+        label("flow.js", TICK.of(3)),
+        label("context.js", TIME.of(SPAN_MS)),
     ];
     assert_eq!(rings, expected.into());
 }

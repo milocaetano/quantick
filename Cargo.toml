@@ -25,6 +25,8 @@ members = [
     "crates/sim",
     "crates/session",
     "crates/platform",
+    "crates/plugin-conformance",
+    "crates/plugin-api",
     "crates/plugin-protocol",
     "crates/sources",
     "crates/stores",
@@ -42,11 +44,14 @@ members = [
     "crates/feed-mt5",
     "crates/feed-plugin",
     "crates/broker-mt5",
+    "crates/broker-plugin",
     "crates/backtest",
     "crates/guards",
     "crates/test-support",
     "crates/shell-runtime",
     "crates/ui-egui",
+    "plugins/trade-notes",
+    "plugins/trading-lock",
 ]
 exclude = ["fuzz"]
 
@@ -54,6 +59,7 @@ exclude = ["fuzz"]
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
+repository = "https://github.com/milocaetano/quantick"
 # None of these crates is published to crates.io — quantick is an
 # application, not a set of libraries — and saying so is what lets
 # `deny.toml` keep `wildcards = "deny"` with teeth. cargo-deny reads a
@@ -134,10 +140,7 @@ rustix = { version = "1.1", default-features = false, features = ["std", "param"
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
 ] }
-rfd = { version = "0.15", default-features = false, features = [
-    "xdg-portal",
-    "tokio",
-] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 rodio = { version = "0.22", default-features = false, features = [
     "playback",
     "mp4",
@@ -160,8 +163,8 @@ subtle = "2.6"
 thiserror = "2"
 # The union of what `app` and the three feeds ask for. `test-util` is
 # deliberately *not* here: it swaps tokio's clock for a pausable one, which is
-# right for a test and wrong for anything else, so the one crate that needs it
-# adds it on its own dev-dependency line.
+# right for a test and wrong for anything else, so a crate that needs it adds
+# it on its own dev-dependency line.
 tokio = { version = "1", features = [
     "io-util",
     "macros",

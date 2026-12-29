@@ -7,6 +7,7 @@ use quantick_chart::style::ChartStyle;
 use quantick_control_handlers::orderflow::{OrderflowPort, PanelVisit};
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::appearance::AppearanceStore;
+use quantick_stores::footprint_config::FootprintConfig;
 
 use super::WorkspaceRuntime;
 
@@ -31,6 +32,10 @@ impl<S: TabShell + 'static> quantick_control_handlers::chart::ChartPort for Work
 
     fn chart_style(&self) -> &ChartStyle {
         &self.style
+    }
+
+    fn footprint_setup(&self) -> Option<&FootprintConfig> {
+        Some(self.footprint_config())
     }
 }
 

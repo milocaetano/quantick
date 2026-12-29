@@ -34,6 +34,9 @@ fn mode(app: &QuantickApp, slot: u32) -> Option<PaneMode> {
 fn saved_tab(id: &str) -> (QuantickApp, egui::Context) {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
+    // On a real clock a slow host reaches the empty chart's overlay, which
+    // stands in place of every pane.
+    pin_frame_clock(&ctx);
     frames(&mut app, &ctx, 2);
     app.runtime
         .workspace
@@ -236,7 +239,7 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     let second = app.runtime.tabs.active_id();
     frames(&mut app, &ctx, 6);
     quantick_control_handlers::workspace_book::set_tab_workspace(
-        &mut app.workspace_calls().owners(),
+        &mut app.owners(),
         second,
         &workspace,
     )

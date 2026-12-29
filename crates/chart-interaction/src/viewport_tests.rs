@@ -543,6 +543,22 @@ fn the_live_overview_from_max_zoom_in_caps_the_spacing() {
     assert_eq!(wide.px_per_bar(), DEFAULT_PX_PER_BAR);
 }
 
+/// A new series keeps the pane's own opening spacing and drops the zoom and
+/// the place the trader left the old one at.
+#[test]
+fn a_new_series_opens_on_the_panes_own_spacing() {
+    let mut v = Viewport::new();
+    v.open_at_px_per_bar(FLOW_OPENING_PX_PER_BAR);
+    v.zoom(3.0);
+    v.pan_pixels(300.0, 400);
+    v.reopen();
+    assert_eq!(v.px_per_bar(), FLOW_OPENING_PX_PER_BAR);
+    assert!(v.follows_live());
+    v.zoom(3.0);
+    v.reset_zoom();
+    assert_eq!(v.px_per_bar(), FLOW_OPENING_PX_PER_BAR);
+}
+
 /// Never a zoom-in: a trader already zoomed out keeps the wider view.
 #[test]
 fn the_live_overview_from_zoom_out_keeps_the_spacing() {

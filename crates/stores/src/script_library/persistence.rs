@@ -10,12 +10,17 @@ use std::{
 use super::MAX_SOURCE_BYTES;
 
 pub(super) fn read_source(path: &Path) -> Result<String, StoreError> {
-    let file = std::fs::File::open(path)
-        .map_err(|e| StoreError::io(format!("cannot read {}", path.display()), e))?;
+    // The name alone: the refusal reaches agents, and a folder can hold the
+    // person's name.
+    let failed = |error| {
+        let name = path.file_name().unwrap_or_default().display();
+        StoreError::io(format!("cannot read {name}"), error)
+    };
+    let file = std::fs::File::open(path).map_err(failed)?;
     let mut bytes = Vec::new();
     file.take((MAX_SOURCE_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
-        .map_err(|e| StoreError::io(format!("cannot read {}", path.display()), e))?;
+        .map_err(failed)?;
     if bytes.len() > MAX_SOURCE_BYTES {
         return Err(StoreError::invalid("source exceeds 256 KiB"));
     }

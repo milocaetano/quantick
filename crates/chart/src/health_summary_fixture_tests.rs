@@ -6,7 +6,7 @@
 
 use quantick_backpressure::envelope::watch::EnvelopeReading;
 use quantick_chart_interaction::frame_stats::FrameStats;
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_orderflow::engine::BookEngine;
 use quantick_workspace::canvas_layout::CanvasLayout;
 
@@ -31,7 +31,7 @@ impl Owned {
         Self {
             frames,
             cpu_frames: FrameStats::new(120),
-            flow: ChartState::new(BarSpec::Tick(100)),
+            flow: ChartState::new(TICK.of(100)),
             style: ChartStyle::default(),
         }
     }

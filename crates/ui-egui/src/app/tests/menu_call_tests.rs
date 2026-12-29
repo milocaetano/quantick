@@ -10,7 +10,7 @@ use crate::layout_strip::StripAction::Create;
 use quantick_control_handlers::trade::market_by_ticket;
 use quantick_control_wire::alerts::open as open_alerts;
 use quantick_control_wire::local_invoke::ActionOrigin;
-use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_session::tab::layout::pick;
 use serde_json::{Value, json};
 
@@ -58,7 +58,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
         ),
         // The desk door; its pickers would raise a native dialog.
         (
-            MenuCommand::Desk(DeskAct::OpenSettings(SettingsSection::Display)),
+            MenuCommand::settings(SettingsSection::Display),
             "settings.open",
             json!({ "section": SettingsSection::Display }),
             |a| format!("{:?}", a.surfaces.settings_window.model_state.shown()),
@@ -144,14 +144,13 @@ fn refused(act: impl FnOnce(&mut QuantickApp)) -> Option<String> {
 /// These acts never told the trader of a refusal; a trade's is the desk's toast.
 #[test]
 fn acts_that_never_toast_a_refusal_stay_silent() {
-    use crate::app::{control_host::close_widget, drawing_magnet::flip_rail_magnet};
     use crate::replay_view::ReplayAction::{Close, Control};
-    use ToolbarAction::{CancelHistory, LoadHistory, OpenDiscipline, OpenIndicatorSettings};
+    use ToolbarAction::{CancelHistory, LoadHistory, OpenIndicatorSettings};
     use ToolbarAction::{SetLayout, SwitchMarket, ToggleDock};
     use quantick_sources::history_reach::HistoryReach::Hours;
     let preset = SetLayout(&LAYOUT_PRESETS[2]);
     let calls = [preset, LoadHistory(Hours(2)), CancelHistory, SwitchMarket];
-    let windows = [ToggleDock, OpenIndicatorSettings(7), OpenDiscipline];
+    let windows = [ToggleDock, OpenIndicatorSettings(7)];
     for action in calls.into_iter().chain(windows) {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast, None, "{action:?}");
@@ -160,12 +159,12 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
         assert_eq!(refused(|a| a.apply_toolbar_action(trade)), None);
     }
     for action in [Control(ReplayControl::Pause), Close] {
-        assert_eq!(refused(|a| a.settle_replay_browser(Some(action))), None);
+        assert_eq!(
+            refused(|a| frame_calls::settle_replay_browser(a, (Some(action), Default::default()))),
+            None
+        );
     }
     assert_eq!(refused(|a| a.apply_tab_action(TabAction::New)), None);
-    assert_eq!(refused(|a| flip_rail_magnet(a, true)), None);
-    assert_eq!(refused(|a| close_widget(a, "tape")), None);
-    assert_eq!(refused(|a| a.take_mark(None)), None);
 }
 
 /// The menu's acts, the dock's bell, the recording, older candles, an indicator
@@ -174,7 +173,7 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
 fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
     use MenuCommand::{SwitchLayoutIndex, ToggleContextCharts, ToggleLayer};
-    use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles, LockNow};
+    use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles};
     use quantick_control_wire::settings_sections::SettingsAct::RecordDeals;
     use quantick_replay::recorder::DealRecordingAction::Start;
     use quantick_ui_model::settings_window::Action::{OpenAgentAccess, Row};
@@ -190,7 +189,7 @@ fn acts_that_toast_a_refusal_say_its_words() {
         assert_eq!(toast.as_deref(), words, "menu ask {row}");
     }
     let presses = [DealRecording(Start), AddNative("native.ema")];
-    for action in presses.into_iter().chain([LockNow, LoadOlderCandles]) {
+    for action in presses.into_iter().chain([LoadOlderCandles]) {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast.as_deref(), words, "{action:?}");
     }
@@ -209,7 +208,7 @@ fn acts_that_toast_a_refusal_say_its_words() {
     };
     let mut asked = Some(SurfaceResponse::effect_if(true, PaperPanel(bell)));
     let toast = refused(|a| {
-        let dock = |ui: &mut egui::Ui| a.settle_dock(ui, asked.take().unwrap());
+        let dock = |ui: &mut egui::Ui| frame_calls::settle_dock(a, ui, asked.take().unwrap());
         let mut pass = ctx.run_ui(Default::default(), dock);
         pass.textures_delta.clear();
     });

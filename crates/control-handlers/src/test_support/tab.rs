@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{FakePane, loading};
-use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
+use crate::analysis::{AnalysisPane, AnalysisTab};
 use crate::attention::MarkTab;
 use crate::contract_roll::AutoRoll;
 use crate::deal_recorder::DealRecorder;
@@ -234,7 +234,7 @@ impl DealRecorder for FakeTab {
 
 /// A fake tab's panes carry no analysis.
 impl AnalysisTab for FakeTab {
-    fn analysis_panes(&self) -> Vec<AnalysisPaneEntry<'_>> {
+    fn analysis_panes(&self) -> Vec<AnalysisPane<'_>> {
         Vec::new()
     }
 }

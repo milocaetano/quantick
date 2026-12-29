@@ -1,6 +1,8 @@
 //! The asset a market is keyed by: an explicit declaration, never a guess at a
 //! symbol's name.
-use super::{AppConfig, FeedConfig, ProviderKind, key_matches};
+use std::collections::BTreeMap;
+
+use super::{AppConfig, FeedConfig, ProviderKind, declared, key_matches};
 use crate::StoreError;
 use crate::symbols_file::AddedSymbols;
 use quantick_sources::config::{MapRefusal, VenueGrant};
@@ -63,6 +65,48 @@ impl AppConfig {
             .max_by_key(|family| family.len())
             .cloned()
             .unwrap_or_else(|| self.plain_bubble_asset(venue, symbol).key)
+    }
+
+    /// Each asset name a family took over: the families, and whether a feed's
+    /// symbol still goes by that name. Only a feed that offers the symbol says
+    /// so: a name no feed lists may be another venue's, whatever family its
+    /// prefix matches.
+    #[must_use]
+    pub fn assets_moved(&self) -> BTreeMap<String, (Vec<String>, bool)> {
+        let plain = |feed: &FeedConfig, symbol: &str| {
+            declared(&feed.symbol_bubble_presets, symbol)
+                .map_or_else(|| symbol.to_owned(), |(key, _)| key.clone())
+        };
+        let mut moved: BTreeMap<String, (Vec<String>, bool)> = BTreeMap::new();
+        for feed in &self.feeds {
+            for symbol in &feed.symbols {
+                let Some(family) = feed.asset_family(symbol) else {
+                    continue;
+                };
+                let name = plain(feed, symbol);
+                if name != *family {
+                    let families = &mut moved.entry(name).or_default().0;
+                    if !families.contains(family) {
+                        families.push(family.clone());
+                    }
+                }
+            }
+        }
+        if moved.is_empty() {
+            return moved;
+        }
+        for feed in &self.feeds {
+            for symbol in &feed.symbols {
+                let asset = match feed.asset_family(symbol) {
+                    Some(family) => family.clone(),
+                    None => plain(feed, symbol),
+                };
+                if let Some((_, still_used)) = moved.get_mut(&asset) {
+                    *still_used = true;
+                }
+            }
+        }
+        moved
     }
 
     /// Why the enabled execution plugin takes no order for `chart_symbol` on

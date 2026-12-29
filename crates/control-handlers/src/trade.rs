@@ -51,13 +51,16 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_paper::plugin_api::notices::Reply;
 /// The ledger pick a [`PaperOwner`] takes, named where its hosts import it.
 pub use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
-use quantick_paper::{PaperAccount, format::PositionSummary, risk_sizing::RiskState};
+use quantick_paper::{PaperAccount, PaperError, format::PositionSummary, risk_sizing::RiskState};
+use quantick_session::lock_notices::LockNotices;
+use quantick_session::lock_watch::counting::StandingAnswer;
 use quantick_session::paper::{
     BRACKET_EVENT_KIND, BracketInput, CANCEL_EVENT_KIND, CancelInput, FLATTEN_EVENT_KIND,
     FlattenInput, PLACE_EVENT_KIND, PlaceInput, REVERSE_EVENT_KIND, ReverseInput, SharedChange,
@@ -259,7 +262,7 @@ pub struct SetInstrumentMoneyInput {
     /// What one point of price is worth per unit held, as a decimal string.
     /// Given with either of the other two missing, the declaration is
     /// cleared instead — which returns the instrument to "nothing here knows
-    /// what a point is worth", the same contract `set_ruler_step` uses.
+    /// what a point is worth".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point_value: Option<String>,
     /// The smallest tradable increment of quantity.
@@ -354,9 +357,17 @@ pub trait TradeDesk: DeskReport {
     fn risk_report(&self) -> (RiskState, bool);
     /// The open position, as the desk's own surfaces summarise it.
     fn position_summary(&self) -> Option<PositionSummary>;
+    /// What each counting lock script says stands against any entry:
+    /// `quantick_session::paper::TabPaper::scripts_standing`.
+    fn scripts_standing(&self) -> Vec<(String, Option<StandingAnswer>)>;
     /// Where the trading lock's price-axis marks stand:
     /// `quantick_session::paper::TabPaper::lock_marks`.
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks>;
+    /// What a lock script says and asks on the chart:
+    /// `quantick_session::paper::TabPaper::lock_notices`.
+    fn lock_notices(&self) -> &LockNotices;
+    /// Answer its question: `quantick_session::paper::TabPaper::answer_lock_question`.
+    fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError>;
 }
 
 impl<D, A> TradeDesk for D
@@ -388,8 +399,17 @@ where
     fn position_summary(&self) -> Option<PositionSummary> {
         (**self).position_summary()
     }
+    fn scripts_standing(&self) -> Vec<(String, Option<StandingAnswer>)> {
+        (**self).scripts_standing()
+    }
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
         (**self).lock_marks()
+    }
+    fn lock_notices(&self) -> &LockNotices {
+        (**self).lock_notices()
+    }
+    fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
+        (**self).answer_lock_question(id, reply)
     }
 }
 
@@ -691,7 +711,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for FlattenPosition {
             id: FLATTEN_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Go flat: close the position and cancel every working order",
-            description: "Exits the open position at the next print and removes every working order, in one call, so the account is never half-flat between two calls. Risk-reducing: it only ever takes exposure off. Flat with nothing working, it changes nothing.",
+            description: "Exits the open position at the next print and removes every working order, in one call, so the account is never half-flat between two calls. Risk-reducing: it only ever takes exposure off. Flat with nothing working, it changes nothing. On a broker, while an earlier close got no answer, the first call closes only what that close does not cover and says in `note` what still waits, or is not accepted, with the reason, when it covers everything; a second call within 10 seconds of that answer sends one more close for the rest, and if both fill the other side opens. A close sent by anyone in between is warned of once more.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "Names no order and no size: it flattens whatever the account holds when it lands, so a caller working from a stale read still ends flat.",
@@ -729,10 +749,10 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ReversePosition {
             id: REVERSE_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Reverse the simulated position",
-            description: "Flips the open position in one market order for twice its size, protected by the ticket's offsets for the new side. The opening leg is measured by the risk per trade like any entry and refused with its sentence. Refused while flat: there is nothing to reverse.",
+            description: "Flips the open position in one market order for twice its size, protected by the ticket's offsets for the new side. The opening leg is measured by the risk per trade like any entry and refused with its sentence. Refused while flat: there is nothing to reverse. On a broker, while an earlier close got no answer, the first call sends nothing and says why; a second call within 10 seconds of that answer sends the order, and if the earlier close fills too the position ends larger on the other side.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
-                "The size is the account's at the moment the call lands, never a size the caller read earlier. Not safe to retry: a second reversal flips the position back.",
+                "The size is the account's at the moment the call lands, never a size the caller read earlier. Not safe to retry once accepted: a second reversal flips the position back.",
             ),
             posture: TRADE,
             pagination: None,

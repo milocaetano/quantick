@@ -501,6 +501,12 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             Moves,
             |app, _| json!({ "tab_id": app.runtime.tabs.active_id().to_string() }),
         ),
+        ("orderflow.settings.help.set", 1, Moves, |app, _| {
+            json!({
+                "tab_id": app.runtime.tabs.active_id().to_string(),
+                "on": true,
+            })
+        }),
         // Live: the theme this row applies.
         ("orderflow.settings.lights.set", 1, Moves, |app, _| {
             // Only a theme that authors a lit flow pane offers the lights.
@@ -615,7 +621,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         // Live: a symbol added to the tab's catalog for the call to remove.
         ("catalog.remove", 1, Moves, |app, _| {
             let feed = app.active_tab().core.feed_id.clone();
-            let mut owners = app.workspace_calls().owners();
+            let mut owners = app.owners();
             owners.market_catalog().add(&feed, "RETRYUSDT").unwrap();
             json!({ "feed": feed, "symbol": "RETRYUSDT" })
         }),
@@ -626,12 +632,10 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             json!({})
         }),
         // Live: flips the perf readings from what they read now.
-        (
-            "settings.set",
-            1,
-            Moves,
-            |app, _| json!({ "perf_readings": !app.health.show_perf }),
-        ),
+        ("settings.set", 1, Moves, |app, _| {
+            let perf = quantick_control_wire::settings_sections::SettingSwitch::PerfReadings;
+            json!({ "perf_readings": !app.runtime.switches.on(perf) })
+        }),
         // Live: a dialog held up, see `desk_dialog_up`.
         ("desk.export", 1, Stays, desk_dialog_up),
         ("desk.import", 1, Stays, desk_dialog_up),
@@ -992,23 +996,10 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
     app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
     settle_indicators(&mut app);
     let directory = gateway_test_directory("retry-every-optional");
-    grant_annotate_for_test(
-        &mut app,
-        "all-reads,observe.user_text,cockpit,cockpit.layout,cockpit.recover,cockpit.journal.delete,cockpit.desk,cockpit.indicators",
-    );
+    let scopes = "observe.user_text,cockpit,cockpit.layout,cockpit.recover,cockpit.journal.delete,cockpit.desk,cockpit.indicators,cockpit.plugin_texts";
+    grant_annotate_for_test(&mut app, &format!("all-reads,{scopes}"));
     enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let cockpit = options(
-        "cockpit",
-        &[
-            "observe.user_text",
-            "cockpit",
-            "cockpit.layout",
-            "cockpit.recover",
-            "cockpit.journal.delete",
-            "cockpit.desk",
-            "cockpit.indicators",
-        ],
-    );
+    let cockpit = options("cockpit", &scopes.split(',').collect::<Vec<_>>());
     let reachable: Vec<_> = docs::retry_readbacks()
         .iter()
         .filter(|row| row.policy == quantick_control::registry::IdempotencyPolicy::Optional)

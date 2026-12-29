@@ -10,13 +10,14 @@ use crate::appearance::{Appearance, AppearancePort};
 use crate::deal_recorder::DealRecorder;
 use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow};
-use quantick_control_wire::settings_sections::SettingsReadings;
+use quantick_control_wire::settings_sections::{SettingSwitch, SettingsReadings};
 
 #[derive(Default)]
 struct FakeHost {
     section: Option<SettingsSection>,
     saves: usize,
-    forgets: usize,
+    /// Whether each forget was held to a saved desk.
+    forgets: Vec<bool>,
     exports: usize,
     imports: usize,
     reopen: bool,
@@ -30,19 +31,12 @@ struct FakeHost {
 struct Door<'a>(&'a mut FakeHost);
 
 impl Lend<Desk> for FakeHost {
-    fn lend(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
-        Some(Box::new(Door(self)))
+    fn lend(&mut self) -> Box<dyn DeskOwner + '_> {
+        Box::new(Door(self))
     }
 }
 
-/// A host without a desk.
-struct NoDesk;
-impl Lend<Desk> for NoDesk {
-    fn lend(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
-        None
-    }
-}
-impl Lend<Appearance> for NoDesk {
+impl Lend<Appearance> for FakeHost {
     fn lend(&mut self) -> Box<dyn AppearancePort + '_> {
         panic!("only the published spec is read")
     }
@@ -62,9 +56,7 @@ impl SettingsOwner for Door<'_> {
         let readings = &mut self.0.readings;
         match act {
             SettingsAct::Timezone(zone) => readings.timezone = zone,
-            SettingsAct::PerfReadings(on) => readings.show_perf = on,
-            SettingsAct::ProgressiveHistory(on) => readings.progressive_history = on,
-            SettingsAct::VenueLeadIn(on) => readings.venue_lead_in = on,
+            SettingsAct::Switch(switch, on) => readings.switches.set(switch, on),
             SettingsAct::RecordDeals(on) => readings.record_deals = on,
             SettingsAct::OpenAppearance => {}
         }
@@ -73,38 +65,31 @@ impl SettingsOwner for Door<'_> {
 }
 
 impl DeskOwner for Door<'_> {
-    fn act(&mut self, act: DeskAct) -> bool {
+    fn commit(&mut self, write: DeskWrite) -> bool {
         let host = &mut *self.0;
-        match act {
-            DeskAct::OpenSettings(section) => {
-                host.section = Some(section);
-                true
-            }
-            DeskAct::Save(_) => {
+        match write {
+            DeskWrite::Save(reason) => {
+                assert_eq!(reason, "control");
                 host.saves += 1;
-                !host.write_fails
             }
-            DeskAct::Forget => {
-                host.forgets += 1;
-                !host.write_fails
-            }
-            DeskAct::PickExport => {
-                host.exports += 1;
-                host.exports == 1
-            }
-            DeskAct::PickImport => {
-                host.imports += 1;
-                true
-            }
-            DeskAct::SetReopen(reopen) => {
-                host.reopen = if host.write_fails {
-                    host.reopen
-                } else {
-                    reopen
-                };
-                !host.write_fails
-            }
+            DeskWrite::Forget => host.forgets.push(false),
+            DeskWrite::ForgetSavedDesk => host.forgets.push(true),
+            DeskWrite::SetReopen(_) if host.write_fails => {}
+            DeskWrite::SetReopen(reopen) => host.reopen = reopen,
+            other => panic!("no desk call writes {other:?}"),
         }
+        !host.write_fails
+    }
+    fn open_settings(&mut self, section: SettingsSection) {
+        self.0.section = Some(section);
+    }
+    fn pick_export(&mut self) -> bool {
+        self.0.exports += 1;
+        self.0.exports == 1
+    }
+    fn pick_import(&mut self) -> bool {
+        self.0.imports += 1;
+        true
     }
     fn reopens_on_launch(&self) -> bool {
         self.0.reopen
@@ -169,13 +154,25 @@ fn forget_reaches_the_host_and_journals_what_it_wrote() {
     let (mut host, mut access, actor) = parts();
     let answer = run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], true);
-    assert_eq!(host.forgets, 1);
+    assert_eq!(host.forgets, [true]);
     assert_eq!(access.events[0].kind.as_str(), DESK_FORGOTTEN_EVENT_KIND);
 
     host.write_fails = true;
     let answer = run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], false, "nothing left to forget");
     assert_eq!(access.events.len(), 1, "nothing journaled");
+}
+
+/// The trader's own Reset also clears a file that holds no saved desk; no
+/// other hand reaches that.
+#[test]
+fn only_the_traders_own_hand_forgets_past_a_saved_desk() {
+    let (mut host, mut access, mut actor) = parts();
+    for kind in [ActorKind::Agent, ActorKind::Automation, ActorKind::HumanUi] {
+        actor.actor_kind = kind;
+        run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
+    }
+    assert_eq!(host.forgets, [true, true, false]);
 }
 
 #[test]
@@ -247,9 +244,9 @@ fn settings_set_settles_each_named_row_and_answers_what_the_rows_show() {
         host.settled,
         [
             SettingsAct::Timezone(TzOffset::new(60)),
-            SettingsAct::PerfReadings(true),
-            SettingsAct::ProgressiveHistory(false),
-            SettingsAct::VenueLeadIn(true),
+            SettingsAct::Switch(SettingSwitch::PerfReadings, true),
+            SettingsAct::Switch(SettingSwitch::ProgressiveHistory, false),
+            SettingsAct::Switch(SettingSwitch::VenueLeadIn, true),
         ]
     );
     let expected = json!({ "timezone_offset_minutes": 60, "timezone_label": "UTC+01:00",
@@ -282,9 +279,6 @@ fn an_offset_the_row_does_not_list_is_refused_before_anything_settles() {
         assert_eq!(refusal.code.as_str(), codes::INVALID_REQUEST, "{value}");
     }
     assert!(host.settled.is_empty(), "a refused call changes nothing");
-    let refusal =
-        run_call::<SettingsSetInput, _>(&mut NoDesk, &mut access, &actor, &json!({})).unwrap_err();
-    assert!(refusal.message.contains("the desk is unavailable"));
 }
 
 /// `settings.set` has no name for the Agent access switch, so an agent that
@@ -314,7 +308,7 @@ fn the_settings_calls_stay_off_a_replays_trace() {
         <SettingsOpenInput as Call<FakeHost>>::SPEC,
         <SettingsSetInput as Call<FakeHost>>::SPEC,
         <AppearanceOpen as Call<FakeHost>>::SPEC,
-        <ApplyInput as Call<NoDesk>>::SPEC,
+        <ApplyInput as Call<FakeHost>>::SPEC,
     ] {
         assert_eq!(spec.replay, Excluded, "{}", spec.spec.id);
     }
@@ -346,24 +340,6 @@ fn the_appearance_row_and_the_record_row_settle_through_their_calls() {
     let settled = [SettingsAct::OpenAppearance, SettingsAct::RecordDeals(true)];
     assert_eq!(host.settled, settled);
     assert!(access.events.is_empty(), "neither writes a row");
-}
-
-#[test]
-fn every_call_has_a_readback() {
-    let rows: Vec<_> = READBACKS.iter().map(|row| row.capability).collect();
-    assert_eq!(
-        rows,
-        [
-            "settings.open",
-            "settings.set",
-            "settings.appearance.open",
-            "desk.save",
-            "desk.export",
-            "desk.import",
-            "desk.forget",
-            "desk.reopen_on_launch.set",
-        ]
-    );
 }
 
 #[test]

@@ -1,32 +1,28 @@
 //! The control plane's trait doors on any pane that reaches session's
-//! [`PaneCore`]: the analysis, marks, bubble and tape calls read and write the
-//! core alone; the axis and annotate calls add what the tab's pane measured
+//! [`PaneCore`]: the marks, bubble look and opening scale calls read and write
+//! the core alone; the axis and annotate calls add what the tab's pane measured
 //! on its last frame, through [`TabPane`]'s hooks. The order-flow view's own
 //! doors are [`crate::flow_pane_doors`]'s.
 //!
 //! [`PaneCore`]: quantick_session::pane_core::PaneCore
 use std::ops::DerefMut;
 
-use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart_interaction::viewport::TRIPLE_CLICK_ZOOM;
 use quantick_control::error::ControlError;
-use quantick_control_wire::bubble_scale::BubbleScaleTarget;
 use quantick_control_wire::chart::ViewportSnapshot;
 use quantick_control_wire::opening_scale::OpeningScaleTarget;
 use quantick_drawings::{ChartPoint, DrawingBand, DrawingTool, Drawings};
 use quantick_engine::bar_registry::BarConfiguration;
+use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::tape_view::TapeEnd;
-use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::pane_layers::FlowLayers;
 use quantick_session::pane_stack::{StackPane, TabPane};
 
-use crate::analysis::AnalysisPane;
 use crate::annotate::AnnotatedPane;
 use crate::axis_pane::{AxisPane, NativeTape};
-use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, TickSpherePane};
-use crate::bubble_scale::{BubbleScalePane, BubbleScalePort};
-use crate::flow_door::{FlowConfigPane, no_view};
+use crate::bubble_pane::{BubbleLook, BubblePane, TickSpherePane};
+use crate::flow_door::no_view;
 use crate::opening_scale::OpeningScalePort;
 use crate::pane_marks::PaneMarks;
 
@@ -38,18 +34,6 @@ where
     P: StackPane<Flow: DerefMut<Target = OrderflowPane<P::Threads>>>,
 {
     pane.core_mut().orderflow.as_deref_mut().ok_or_else(no_view)
-}
-
-impl<P: StackPane> AnalysisPane for P {
-    fn pane_id(&self) -> u64 {
-        self.core().id
-    }
-    fn indicators(&self) -> &IndicatorViews {
-        &self.core().indicators
-    }
-    fn drawings(&self) -> &Drawings<DrawingTool> {
-        &self.core().drawings
-    }
 }
 
 impl<P: StackPane> PaneMarks for P {
@@ -81,42 +65,6 @@ where
     fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<Theme>> {
         Some(self.core_mut().orderflow.as_deref_mut()?)
     }
-    fn asset_save(&mut self) -> Option<&mut dyn AssetSave> {
-        Some(self.core_mut().orderflow.as_deref_mut()?)
-    }
-}
-
-impl<P> BubbleScalePort for P
-where
-    P: StackPane<Flow: DerefMut<Target = OrderflowPane<P::Threads>>>,
-{
-    /// What the bubble size rule reads about this pane, the facts its size
-    /// sliders and `orderflow.bubbles.size.set` both judge.
-    fn bubble_scale_pane(&self) -> Result<BubbleScalePane, ControlError> {
-        let core = self.core();
-        let config = core.orderflow.as_ref().ok_or_else(no_view)?.cached_config();
-        let tick_chart = core.series.state.tick_membership().is_some();
-        Ok(BubbleScalePane::of(config, tick_chart))
-    }
-    fn set_bubble_scale(
-        &mut self,
-        target: BubbleScaleTarget,
-        scale: f32,
-    ) -> Result<(bool, f32), ControlError> {
-        let (view, target) = (tape(self)?, target.into());
-        let set =
-            |config: &mut HeatmapConfig| _ = config.bubbles.display_scale.try_set(target, scale);
-        Ok((view.edit_config(set), view.bubble_display_scale(target)))
-    }
-}
-
-impl<P> FlowConfigPane for P
-where
-    P: StackPane<Flow: DerefMut<Target = OrderflowPane<P::Threads>>>,
-{
-    fn flow_door(&mut self) -> Option<&mut dyn ConfigDoor> {
-        Some(self.core_mut().orderflow.as_deref_mut()?)
-    }
 }
 
 impl<P> OpeningScalePort for P
@@ -124,10 +72,10 @@ where
     P: StackPane<Flow: DerefMut<Target = OrderflowPane<P::Threads>>>,
 {
     fn tick_flow_active(&self) -> Result<bool, ControlError> {
-        let tick_chart = self.bubble_scale_pane()?.tick_chart;
-        let flow =
-            (self.core().orderflow.as_ref()).is_some_and(|view| view.flow_execution_active());
-        Ok(tick_chart && flow)
+        let core = self.core();
+        let view = core.orderflow.as_ref().ok_or_else(no_view)?;
+        let tick_chart = core.series.state.tick_membership().is_some();
+        Ok(tick_chart && view.flow_execution_active())
     }
     fn set_opening_scale(
         &mut self,

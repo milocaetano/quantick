@@ -184,6 +184,11 @@ fn moving_presentations_keeps_the_same_live_runtime_objects() {
     tabs.select(tabs.position(7).unwrap());
     tabs.present_window(child).unwrap();
     assert_eq!(tabs.active_id(), 8, "each window retains its selection");
+    for window in [child, WindowId::ROOT] {
+        tabs.present_window(window).unwrap();
+        let shown = [7, 8, 9, 42].map(|id| tabs.shown(id).is_some());
+        assert_eq!(shown, [true, true, false, false], "presenting {window:?}");
+    }
     tabs.transfer_tab(TabId(8), TransferTarget::Window(WindowId::ROOT), 0)
         .unwrap();
     assert_eq!(tabs.by_id(8).unwrap() as *const Fake, address);

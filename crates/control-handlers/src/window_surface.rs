@@ -24,9 +24,10 @@ use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::window_surface::{
     DOCK_TAB_OPEN, DOCK_TOGGLE, DockTabInput, INDICATOR_SETTINGS, IndicatorSettingsInput,
-    LEGEND_COLLAPSE, PanelName, REPLAY_BROWSER_OPEN, REPLAY_CLOSE, REPLAY_FORMAT_HELP,
-    SurfaceInput, SurfaceResult, TOOLRAIL_DOCK_SET, TOOLRAIL_VISIBLE_TOGGLE, ToolboxDockInput,
-    ToolboxEdge, WINDOW_ACTED_EVENT_KIND, WINDOW_OPEN, WindowOpenInput,
+    LEGEND_COLLAPSE, LOCK_INPUTS_OPEN, LockInputsOpenInput, PanelName, REPLAY_BROWSER_OPEN,
+    REPLAY_CLOSE, REPLAY_FORMAT_HELP, SurfaceInput, SurfaceResult, TOOLRAIL_DOCK_SET,
+    TOOLRAIL_VISIBLE_TOGGLE, ToolboxDockInput, ToolboxEdge, WINDOW_ACTED_EVENT_KIND, WINDOW_OPEN,
+    WindowOpenInput,
 };
 use quantick_control_wire::windows::{self, WINDOWS};
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -46,14 +47,11 @@ pub fn open_act(id: &str, windows: &[windows::Window]) -> Result<WindowAct, Cont
         })
 }
 
-/// The call that runs `act` as the trader's hand, or the act back when no
-/// call carries it (the desk's files).
-///
-/// # Errors
-/// The act itself, for the caller to hand to the owner.
-pub fn by_hand(act: WindowAct) -> Result<Invoke, WindowAct> {
+/// The call that runs `act` as the trader's hand.
+#[must_use]
+pub fn by_hand(act: WindowAct) -> Invoke {
     let plain = |spec: Spec| Invoke::new(CommandId::<SurfaceInput>::new(spec.id), &SurfaceInput {});
-    Ok(match act {
+    match act {
         WindowAct::ToggleDock => plain(DOCK_TOGGLE),
         WindowAct::ToggleToolbox => plain(TOOLRAIL_VISIBLE_TOGGLE),
         WindowAct::CloseReplay => plain(REPLAY_CLOSE),
@@ -88,8 +86,11 @@ pub fn by_hand(act: WindowAct) -> Result<Invoke, WindowAct> {
             };
             Invoke::new(CommandId::new(INDICATOR_SETTINGS.id), &input)
         }
-        other => return Err(other),
-    })
+        WindowAct::OpenLockInputs(script) => {
+            let input = LockInputsOpenInput { script };
+            Invoke::new(CommandId::new(LOCK_INPUTS_OPEN.id), &input)
+        }
+    }
 }
 
 /// The dock tab `panel` names.
@@ -206,6 +207,21 @@ impl<H: Lend<Surfaces> + ?Sized> Call<H> for IndicatorSettingsInput {
     }
 }
 
+impl<H: Lend<Surfaces> + ?Sized> Call<H> for LockInputsOpenInput {
+    type Input = Self;
+    type Answer = SurfaceResult;
+    const SPEC: CallSpec = CallSpec::untraced(LOCK_INPUTS_OPEN);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<SurfaceResult, ControlError> {
+        let act = WindowAct::OpenLockInputs(input.script);
+        surface(host, cx, LOCK_INPUTS_OPEN.id, act)
+    }
+}
+
 impl<H: Lend<Surfaces> + ?Sized> Call<H> for ToolboxDockInput {
     type Input = Self;
     type Answer = SurfaceResult;
@@ -236,6 +252,7 @@ where
     dock_call::<DockTabInput, _, _>(registry)?;
     dock_call::<WindowOpenInput, _, _>(registry)?;
     dock_call::<IndicatorSettingsInput, _, _>(registry)?;
+    dock_call::<LockInputsOpenInput, _, _>(registry)?;
     dock_call::<ToolboxDockInput, _, _>(registry)
 }
 
@@ -251,6 +268,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Open an indicator's settings",
         keys: &[(Source::ToolbarAction, "OpenIndicatorSettings")],
         mapping: Mapping::Capabilities(&["indicator.settings.open"]),
+    },
+    UiBehaviour {
+        id: "trade.lock.script.inputs.open",
+        title: "Open a lock script's inputs",
+        keys: &[],
+        mapping: Mapping::Capabilities(&["trade.lock.script.inputs.open"]),
     },
     UiBehaviour {
         id: "window.menu.open",

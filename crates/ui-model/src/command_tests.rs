@@ -75,7 +75,8 @@ fn each_surface_row_maps_to_its_act_and_the_rest_to_none() {
         (RowId::ToolbarHidden, Some(WindowAct::ToggleToolbox)),
         (RowId::TogglePanels, Some(WindowAct::ToggleDock)),
         (RowId::CloseReplay, Some(WindowAct::CloseReplay)),
-        (RowId::ResetStartupDesk, Some(WindowAct::ResetStartupDesk)),
+        (RowId::ResetStartupDesk, None),
+        (RowId::RevealDesk, None),
         (RowId::Settings, None),
         (RowId::SaveDesk, None),
     ];

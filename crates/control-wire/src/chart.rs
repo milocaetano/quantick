@@ -1,6 +1,8 @@
 //! Chart summary and append-only paginated bar-window projections.
 
-use quantick_control_host::wire::{BarSpecDto, DecimalRange};
+use quantick_control_host::wire::DecimalRange;
+use quantick_engine::bar_registry::BarConfiguration;
+use quantick_stores::pane_setting::PaneSettingValues;
 
 use quantick_control::{
     annotation::PaneSideDto,
@@ -10,6 +12,8 @@ use quantick_control::{
     limits::CONTROL_CHART_WINDOW_MAX_PAGE_ITEMS,
     wire::{CanonicalDecimal, WireU64, canonical_decimal, wire_usize},
 };
+
+use rust_decimal::Decimal;
 
 use schemars::JsonSchema;
 
@@ -30,6 +34,26 @@ pub const PRICE_DECIMAL_PLACES: u32 = 10;
 pub const PIXEL_DECIMAL_PLACES: u32 = 3;
 
 pub const OMITTED_WINDOW_MODULE_IDS: [&str; 3] = ["drawings", "indicators", "orderflow"];
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BarSpecDto {
+    pub kind: String,
+    pub parameter: CanonicalDecimal,
+    pub parameter_unit: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imbalance_unit: Option<String>,
+}
+
+impl From<&BarConfiguration> for BarSpecDto {
+    fn from(spec: &BarConfiguration) -> Self {
+        Self {
+            kind: spec.id().to_owned(),
+            parameter: canonical_decimal(spec.parameter()),
+            parameter_unit: spec.definition().parameter.unit.to_owned(),
+            imbalance_unit: spec.choice().map(str::to_owned),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ChartSnapshot {
@@ -93,6 +117,15 @@ pub struct ChartPaneSnapshot {
     /// pane's market (`chart.price_tag.progress.set`). Optional on the wire.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_tag_progress: Option<bool>,
+    /// What each of the pane's registered settings is on, by the setting's
+    /// stable id (`price_axis`, `footprint_style`). An id, once published,
+    /// keeps its name, its kind of value and its meaning. New ids, and new
+    /// words of a choice, may appear: ignore one you do not know. A word is
+    /// the one a saved workspace holds, so `footprint_style` reads `bidask`
+    /// where `orderflow.footprint` reports `bid_ask`. Optional on the wire,
+    /// as `uncounted_prints` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<PaneSettingValues>,
     pub viewport: ViewportSnapshot,
     pub coverage: ChartCoverage,
 }
@@ -175,6 +208,31 @@ pub struct ViewportSnapshot {
     pub chart_width_px: Option<CanonicalDecimal>,
     /// The native tape's own time frame; absent without a native tape.
     pub tape: Option<crate::tape_view::TapeViewSnapshot>,
+}
+
+impl ViewportSnapshot {
+    /// The framing of a pane no window has laid out. A new field states its
+    /// absence here; a real pane's snapshot still names every field.
+    #[must_use]
+    pub fn unavailable() -> Self {
+        Self {
+            geometry_available: false,
+            visible_start_slot: WireU64::new(0),
+            visible_end_slot_exclusive: WireU64::new(0),
+            pixels_per_bar: canonical_decimal(Decimal::ZERO),
+            right_edge_bar: canonical_decimal(Decimal::ZERO),
+            follows_live: false,
+            price_auto_fit: false,
+            price_axis_inverted: false,
+            price_axis_flip_on_drag: None,
+            price_axis_open: None,
+            trades: None,
+            price_follows_live: None,
+            price_range: None,
+            chart_width_px: None,
+            tape: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -612,3 +670,7 @@ pub struct ChartWindowInput {
 #[cfg(test)]
 #[path = "chart_tests.rs"]
 mod venue_lead_label_tests;
+
+#[cfg(test)]
+#[path = "wire_bar_tests.rs"]
+mod bar_wire_tests;

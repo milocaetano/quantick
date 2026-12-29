@@ -1,8 +1,12 @@
 use super::*;
-use crate::state::{BarSpec, ChartState};
+use crate::state::ChartState;
+use quantick_engine::Side;
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{DOLLAR, IMBALANCE, TICK, TIME, VOLUME},
+};
 use quantick_engine::test_support::dec;
 use quantick_engine::test_support::trade;
-use quantick_engine::{ImbalanceUnit, Side};
 
 fn ladder_trades(fp: &BarFootprint) -> u64 {
     fp.levels().values().map(|l| l.trade_count).sum()
@@ -10,7 +14,7 @@ fn ladder_trades(fp: &BarFootprint) -> u64 {
 
 /// A chart with footprint accumulation switched on, the way the pane
 /// does it when the layer is shown.
-fn chart(spec: BarSpec) -> ChartState {
+fn chart(spec: BarConfiguration) -> ChartState {
     let mut chart = ChartState::new(spec);
     chart.set_footprint_enabled(true);
     chart
@@ -24,11 +28,11 @@ fn chart(spec: BarSpec) -> ChartState {
 #[test]
 fn every_bar_spec_keeps_ladders_aligned_with_bars() {
     let specs = [
-        BarSpec::Tick(3),
-        BarSpec::Volume(dec("4")),
-        BarSpec::Dollar(dec("500")),
-        BarSpec::Time(1000),
-        BarSpec::Imbalance(ImbalanceUnit::Trades, 3),
+        TICK.of(3),
+        VOLUME.of(dec("4")),
+        DOLLAR.of(dec("500")),
+        TIME.of(1000),
+        IMBALANCE.of(3),
     ];
     for spec in specs {
         let label = format!("{spec:?}");
@@ -69,7 +73,7 @@ fn every_bar_spec_keeps_ladders_aligned_with_bars() {
 /// the ladders.
 #[test]
 fn enabling_late_refolds_and_disabling_drops() {
-    let mut chart = ChartState::new(BarSpec::Tick(2));
+    let mut chart = ChartState::new(TICK.of(2));
     for i in 0..5u64 {
         chart.ingest_live(&trade(i, 1000 + i as i64, "100.5", "1", Side::Buy));
     }
@@ -89,7 +93,7 @@ fn enabling_late_refolds_and_disabling_drops() {
 /// buy/sell split.
 #[test]
 fn tick_bars_keep_ladders_aligned_and_volumes_exact() {
-    let mut chart = chart(BarSpec::Tick(2));
+    let mut chart = chart(TICK.of(2));
     let trades = [
         trade(0, 1000, "100.0", "1.0", Side::Buy),
         trade(1, 1100, "100.5", "2.0", Side::Sell),
@@ -119,7 +123,7 @@ fn tick_bars_keep_ladders_aligned_and_volumes_exact() {
 /// start from it.
 #[test]
 fn time_bars_exclude_the_boundary_trade_from_the_closed_ladder() {
-    let mut chart = chart(BarSpec::Time(1000));
+    let mut chart = chart(TIME.of(1000));
     chart.ingest_live(&trade(0, 0, "100.0", "1.0", Side::Buy));
     chart.ingest_live(&trade(1, 500, "100.5", "2.0", Side::Sell));
     chart.ingest_live(&trade(2, 1500, "101.0", "4.0", Side::Buy));
@@ -141,7 +145,7 @@ fn time_bars_exclude_the_boundary_trade_from_the_closed_ladder() {
 /// replay: alignment and totals survive.
 #[test]
 fn rebuild_keeps_ladders_aligned_with_bars() {
-    let mut chart = chart(BarSpec::Tick(2));
+    let mut chart = chart(TICK.of(2));
     for i in 0..7u64 {
         chart.ingest_live(&trade(
             i,
@@ -151,7 +155,7 @@ fn rebuild_keeps_ladders_aligned_with_bars() {
             if i % 3 == 0 { Side::Sell } else { Side::Buy },
         ));
     }
-    chart.set_spec(BarSpec::Tick(3));
+    chart.set_spec(TICK.of(3));
     assert_eq!(chart.bars().len(), 2);
     assert_eq!(chart.bar_footprints().len(), 2);
     for (bar, fp) in chart.bars().iter().zip(chart.bar_footprints()) {
@@ -164,7 +168,7 @@ fn rebuild_keeps_ladders_aligned_with_bars() {
 /// what the bars say.
 #[test]
 fn regrouping_refolds_ladders_from_the_retained_trades() {
-    let mut chart = chart(BarSpec::Tick(2));
+    let mut chart = chart(TICK.of(2));
     chart.ingest_live(&trade(0, 1000, "100.25", "1.0", Side::Buy));
     chart.ingest_live(&trade(1, 1100, "100.75", "1.0", Side::Sell));
 
@@ -188,7 +192,7 @@ fn regrouping_refolds_ladders_from_the_retained_trades() {
 /// Backfill and live ingestion land in the same aligned series.
 #[test]
 fn backfill_then_live_stays_aligned() {
-    let mut chart = chart(BarSpec::Tick(2));
+    let mut chart = chart(TICK.of(2));
     chart.ingest_backfill(&[
         trade(0, 1000, "100.0", "1.0", Side::Buy),
         trade(1, 1100, "100.1", "1.0", Side::Sell),

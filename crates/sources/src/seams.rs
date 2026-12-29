@@ -226,25 +226,47 @@ pub struct ResumeSeam {
     pub last_ms: i64,
     /// How many held prints share `last_ms`.
     pub held_at_last: usize,
+    /// The id of the newest print held, under the rule of
+    /// [`oldest_id`](Self::oldest_id).
+    pub last_id: Option<u64>,
     /// The oldest print held, UTC ms: where a *load older* pages from.
     pub oldest_ms: i64,
+    /// Its id, for a venue whose ids last across sessions (Binance) to page
+    /// from; `None` when the feed that built the seam numbers its own prints.
+    pub oldest_id: Option<u64>,
 }
 
 impl ResumeSeam {
     /// The seam of a held tape, or `None` for an empty one.
     #[must_use]
     pub fn of_tape(tape: &quantick_engine::trade_tape::TradeTape) -> Option<Self> {
-        let last_ms = tape.last()?.timestamp_ms;
+        let newest = tape.last()?;
+        let last_ms = newest.timestamp_ms;
         let held_at_last = tape
             .iter()
             .rev()
             .take_while(|trade| trade.timestamp_ms == last_ms)
             .count();
+        let oldest = tape.first()?;
         Some(Self {
             last_ms,
             held_at_last,
-            oldest_ms: tape.first()?.timestamp_ms,
+            last_id: Some(newest.agg_id),
+            oldest_ms: oldest.timestamp_ms,
+            oldest_id: Some(oldest.agg_id),
         })
+    }
+
+    /// The same seam with `oldest` as the oldest print held: older pages the
+    /// chart accepted and has not put on its tape yet are held too, and must
+    /// not be asked for again.
+    #[must_use]
+    pub fn reaching_back_to(self, oldest: &Trade) -> Self {
+        Self {
+            oldest_ms: oldest.timestamp_ms,
+            oldest_id: Some(oldest.agg_id),
+            ..self
+        }
     }
 }
 

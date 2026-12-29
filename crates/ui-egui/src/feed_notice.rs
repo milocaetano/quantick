@@ -80,11 +80,11 @@ const BUTTON_GAP_PX: f32 = 10.0;
 #[must_use]
 pub fn popup_open_from_env() -> bool {
     // A capture hook: compiled only with the scenario harness (or under test).
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     {
         popup_open_from(quantick_feed::hooks::captured::var("QUANTICK_FEED_POPUP").as_deref())
     }
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     {
         false
     }
@@ -98,7 +98,7 @@ pub fn popup_open_from_env() -> bool {
 /// builds a `QuantickApp` reads exactly this variable in its constructor. The
 /// failure would land on that neighbour, on a green branch, at random.
 #[must_use]
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 fn popup_open_from(value: Option<&str>) -> bool {
     value == Some("1")
 }
@@ -323,8 +323,18 @@ pub fn draw_popup(
     (action, popup)
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_FEED_POPUP"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: the **recovery popup** the status word opens: the headline, the next step, `Reconnect`
+    /// and `Reload` (the one that fixes this stall filled, the other beside it) and the caption
+    /// saying what Reload costs. Pair it with `QUANTICK_FEED_STALL` — the popup draws only while
+    /// there is an offline report to draw, and a popup about a healthy feed is a thing the
+    /// application must never show, so the hook shows nothing on its own. It stands in for the
+    /// click and for nothing else: what opens is the popup a click opens, from the same report,
+    /// closing the same ways. Read once at startup, so a run that goes on to click the chip is not
+    /// fighting an environment variable
+    "QUANTICK_FEED_POPUP"
+];
 
 #[cfg(test)]
 mod tests;

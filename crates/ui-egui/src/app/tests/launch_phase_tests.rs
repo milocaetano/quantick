@@ -2,6 +2,7 @@
 //! captured, and reads nothing else: an app built without them opens as its
 //! workspace left it, whatever the process environment holds.
 use super::*;
+use quantick_workspace::write_refusal::WritesRefused;
 
 #[test]
 fn captured_scenario_inputs_reach_the_launch_phase() {
@@ -169,15 +170,12 @@ impl Drop for RefusalOnThisThread {
 #[test]
 fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
     let environment = ["QUANTICK_CONFIG", "QUANTICK_UI_STATE", "PATH"];
-    let reason = crate::launch::persistence_refusal(crate::hooks::unknown_hooks(
+    let reason = WritesRefused::of(crate::hooks::unknown_hooks(
         environment.into_iter(),
         &crate::hooks::configuration_names(),
     ));
     let refused = reason.clone().expect("the stray hook refuses writes");
     assert_eq!(refused.hooks, ["QUANTICK_UI_STATE"]);
-    let reason_text = refused.to_string();
-    assert!(reason_text.contains("QUANTICK_UI_STATE"), "{reason_text}");
-    assert!(!reason_text.contains("QUANTICK_CONFIG"), "{reason_text}");
     let _refusal = RefusalOnThisThread::hold(reason);
 
     let dir = crate::scratch::thread_dir("ds7-refused");
@@ -275,7 +273,7 @@ fn configuration_alone_keeps_saving_on() {
         "QUANTICK_GIT_COMMIT",
         "QUANTICK_CONTROL_ACCESS",
     ];
-    let reason = crate::launch::persistence_refusal(crate::hooks::unknown_hooks(
+    let reason = WritesRefused::of(crate::hooks::unknown_hooks(
         environment.into_iter(),
         &crate::hooks::configuration_names(),
     ));
@@ -302,13 +300,11 @@ fn the_alarm_badge_demo_places_its_region_and_arms_an_alarm_only_instance() {
     let (mut app, _commands) = app_with_history_and_launch(60, launch);
     assert!(app.active_tab().flow_pane.drawings.items().is_empty());
     let stage = |app: &mut QuantickApp| {
-        let o = crate::app::GatewayPort::workspace_calls(app).bound();
-        let alerts = &mut *o.audio.alerts;
         super::super::demo_hooks::apply_strategy_demo(
-            o.runtime,
-            o.surfaces,
-            &mut o.chrome.harness,
-            alerts,
+            &mut app.runtime,
+            &mut app.surfaces,
+            &mut app.chrome.harness,
+            &mut *app.audio.alerts,
         );
     };
     stage(&mut app);

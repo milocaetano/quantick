@@ -5,7 +5,7 @@
 //! ends on the bundle as it is now: a test fails until a changed theme's hash
 //! is appended, so the one before it stays recognised.
 
-const LIGHT_HASHES: [u64; 26] = [
+const LIGHT_HASHES: [u64; 27] = [
     0xdde0_f212_3162_e309, // e4a9249b
     0x8392_443f_543b_1914, // e24a42a3
     0xa1bb_57fb_7807_ae1d, // 8bb894e1
@@ -22,6 +22,7 @@ const LIGHT_HASHES: [u64; 26] = [
     0xb93b_7924_2fe7_6481, // 4b4dbe17
     0xb0e4_e1b2_cb54_527b, // 1a94dcf5
     0x4720_bc55_cd82_4e24, // 087454de
+    0x44bf_396b_a053_4676, // 622236a9
     0xca2b_d039_4e98_d11f, // e4be9c08
     0xd89b_8b6c_933b_041e, // a1bee7e4
     0x3640_611e_70fb_dd9a, // 6a5551a0

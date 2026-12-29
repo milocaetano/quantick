@@ -14,16 +14,25 @@ use std::time::{Duration, Instant};
 use quantick_chart::health_summary::WindowGeometry;
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
-use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::TabDirectory as _;
+use quantick_control_handlers::desk::row_by_hand;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner as _;
+use quantick_control_handlers::settings::SettingsOwner as _;
 use quantick_control_handlers::workspace_book::WorkspaceOwner as _;
+use quantick_control_wire::settings_sections::{
+    SettingRow, SettingSwitch, SettingsAct, SettingsResult, SettingsSetInput,
+};
 use quantick_drawings::presets::PresetStore;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
-use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
+use quantick_paper::route::Route;
+use quantick_paper::trading_lock::Answer;
+use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RECORD_FILE, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
+use quantick_session::lock_watch::LockWatch;
+use quantick_session::lock_watch::saved::WatchedLocks;
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab, test_config};
@@ -41,6 +50,7 @@ use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
+use quantick_workspace::workspace_commit::DeskWrite;
 
 use super::WorkspaceRuntime;
 use crate::arrangement_adapter::arrangement_adapter_tests::Chrome as ArrangementChrome;
@@ -50,8 +60,26 @@ use crate::window_capture::WindowCapture;
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_owners::WorkspaceOwners;
 
+#[path = "workspace_runtime_tests/cutoff_script_tests.rs"]
+mod cutoff_script_tests;
+#[path = "workspace_runtime_tests/ended_feed_tests.rs"]
+mod ended_feed_tests;
+#[path = "workspace_runtime_tests/entry_risk_script_tests.rs"]
+mod entry_risk_script_tests;
+#[path = "workspace_runtime_tests/lock_calls_tests.rs"]
+mod lock_calls_tests;
+#[path = "workspace_runtime_tests/lock_count_tests.rs"]
+mod lock_count_tests;
+#[path = "workspace_runtime_tests/lock_inputs_tests.rs"]
+mod lock_inputs_tests;
+#[path = "workspace_runtime_tests/lock_watch_tests.rs"]
+mod lock_watch_tests;
 #[path = "workspace_runtime_tests/price_decimals_tests.rs"]
 mod price_decimals_tests;
+#[path = "workspace_runtime_tests/replay_lock_tests.rs"]
+mod replay_lock_tests;
+#[path = "workspace_runtime_tests/script_library_contract_tests.rs"]
+mod script_library_contract_tests;
 #[path = "workspace_runtime_tests/script_replace_tests.rs"]
 mod script_replace_tests;
 
@@ -101,15 +129,7 @@ fn tab_in(dir: &ScratchDir, name: &str, first: u64) -> TestTab {
         wall_ms: 0,
     };
     let (feed, symbol, port) = ("binance".into(), "TESTUSDT".into(), FakePort::default());
-    let mut tab = Tab::new(
-        first,
-        feed,
-        symbol,
-        BarSpec::Tick(50),
-        port,
-        dir.join(name),
-        now,
-    );
+    let mut tab = Tab::new(first, feed, symbol, TICK.of(50), port, dir.join(name), now);
     (tab.time_panes).extend([1, 2].map(|n| TestPane::time(first + n, 60_000)));
     tab.set_layout(CanvasLayout::TimeTimeAndFlow);
     tab
@@ -121,7 +141,6 @@ struct Lent {
     added_symbols: quantick_stores::symbols_file::AddedSymbols,
     presets: PresetStore,
     pane_ids: PaneIdAllocator,
-    show_perf: bool,
     record_deals: Option<bool>,
     strip: StripSurface,
     replay: ReplayState,
@@ -142,7 +161,6 @@ impl Lent {
             added_symbols: Default::default(),
             presets: PresetStore::load_from(desk.dir.join("presets.toml")),
             pane_ids,
-            show_perf: false,
             record_deals: None,
             strip: StripSurface::default(),
             replay: ReplayState::default(),
@@ -155,19 +173,32 @@ impl Lent {
     }
 }
 
+/// A workspace over what `dir` holds.
+fn runtime_in(dir: &ScratchDir) -> WorkspaceRuntime<TestShell> {
+    let book = LayoutBook::starter(Vec::new());
+    let layouts = LayoutStore::new(book, dir.join("layouts.toml"), false);
+    let lock = HostedLock::open(dir.join(RULES_FILE), dir.join(DAY_FILE));
+    let tab = tab_in(dir, "first", 10);
+    let opening = (dir.join("trades"), 60);
+    let home = (HOME, WorkspaceBookStore::open_beside as fn(&_) -> _);
+    let mut runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
+    // A minute ahead of the engine's clock, so a busy machine makes no
+    // watched lock late.
+    runtime.watched_locks = WatchedLocks::new(
+        LockWatch::new(crate::scripts::lock_script_runtime(), || {
+            Instant::now() + Duration::from_secs(60)
+        }),
+        crate::scripts::lock_hint_runtime(),
+    );
+    runtime
+}
+
 impl Desk {
     fn new() -> Self {
         let dir = ScratchDir::new("workspace-runtime");
-        let book = LayoutBook::starter(Vec::new());
-        let layouts = LayoutStore::new(book, dir.join("layouts.toml"), false);
-        let lock = HostedLock::open(dir.join(RULES_FILE), dir.join(DAY_FILE));
-        let tab = tab_in(&dir, "first", 10);
-        let opening = (dir.join("trades"), 60);
-        let home = (HOME, WorkspaceBookStore::open_beside as fn(&_) -> _);
-        let runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, &test_config());
         Self {
+            runtime: runtime_in(&dir),
             dir,
-            runtime,
             chrome: Chrome::default(),
         }
     }
@@ -200,7 +231,6 @@ impl Desk {
             layers: LayerRegistry::default,
             spawn: |_, _, _, _| FakePort::default(),
             pane_ids: &mut lent.pane_ids,
-            show_perf: &mut lent.show_perf,
             record_deals: &mut lent.record_deals,
             strip: &mut lent.strip,
             replay: &lent.replay,
@@ -425,6 +455,45 @@ fn the_book_owner_closes_a_tab_through_the_strip_and_writes_the_desk() {
     assert!(owners.workspace_menu().is_some());
 }
 
+/// Every row of the Settings switch table, and nothing else, gives its switch
+/// a page row, a name `settings.set` takes and answers, and a saved value.
+#[test]
+fn a_table_row_alone_puts_a_switch_on_its_page_its_call_and_the_saved_desk() {
+    for switch in SettingSwitch::ALL {
+        let (id, row) = (switch.id(), switch.row());
+        let on = !row.default;
+        let rows = row.section.rows();
+        assert!(rows.contains(&SettingRow::Switch(switch)), "{id}: page");
+
+        let mut desk = Desk::new();
+        let mut lent = Lent::new(&desk);
+        let mut owners = desk.owners(&mut lent);
+        assert_eq!(owners.readings().switches.on(switch), row.default, "{id}");
+        let call = row_by_hand(SettingsAct::Switch(switch, on));
+        assert_eq!(call.input, serde_json::json!({ id: on }), "{id}: call");
+        let input: SettingsSetInput = serde_json::from_value(call.input).unwrap();
+        for (switch, on) in input.switches() {
+            owners.settle(SettingsAct::Switch(switch, on));
+        }
+        let shown = owners.readings();
+        for other in SettingSwitch::ALL {
+            let moved = shown.switches.on(other) != other.row().default;
+            assert_eq!(moved, other == switch, "{id} moved {}", other.id());
+        }
+        let answer = serde_json::to_value(SettingsResult::from(shown)).unwrap();
+        assert_eq!(answer[id], on, "{id}: answer");
+
+        assert!(owners.commit_desk(DeskWrite::Save("test")), "{id}: save");
+        let file = path(quantick_stores::ui_state::UI_STATE_FILE);
+        let chrome = quantick_stores::ui_state::load(&file).chrome.unwrap();
+        let mut desk = Desk::new();
+        let mut lent = Lent::new(&desk);
+        let mut owners = desk.owners(&mut lent);
+        owners.arrangement().restore_chrome(&chrome);
+        assert_eq!(owners.readings().switches, shown.switches, "{id}: restore");
+    }
+}
+
 /// Prints stamped with the tick's start made a print that landed after it
 /// read a negative delay, and every drain-time sample also counted the
 /// frame and each earlier tab's drain.
@@ -475,6 +544,52 @@ fn a_drain_tells_the_broker_the_time_before_the_prints_that_waited() {
     desk.runtime.drain_tabs(&test_config());
     crate::metrics::pin_wall_clock(None);
     assert_eq!(script.borrow().prints_at, [Some(restored); 2]);
+}
+
+/// A saved day that could not be opened at the start is read again beside the
+/// frames and joins the day; the frames never write over it.
+#[test]
+fn a_lock_day_that_opens_late_is_read_beside_the_frames() {
+    let mut desk = Desk::new();
+    desk.runtime.drain_tabs(&test_config());
+    let handle = &desk.runtime.lock.handle;
+    handle.trip_day().expect("a day is told");
+    desk.runtime.lock.save();
+    // As an older build leaves it: the day file alone knows the lock.
+    std::fs::remove_file(desk.dir.join(RECORD_FILE)).unwrap();
+    let (day, hidden) = (desk.dir.join(DAY_FILE), desk.dir.join("hidden.toml"));
+    std::fs::rename(&day, &hidden).unwrap();
+    std::fs::create_dir(&day).unwrap();
+    desk.runtime.lock = HostedLock::open(desk.dir.join(RULES_FILE), day.clone());
+    let unread = |desk: &Desk| desk.runtime.lock.handle.report().day_unread.is_some();
+    assert!(unread(&desk));
+    std::fs::remove_dir(&day).unwrap();
+    std::fs::rename(&hidden, &day).unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(30);
+    while unread(&desk) {
+        assert!(Instant::now() < deadline, "never read again");
+        desk.runtime.drain_tabs(&test_config());
+        std::thread::yield_now();
+    }
+    let refused = desk.runtime.lock.handle.judge(Route::Sim, None);
+    assert!(matches!(refused, Answer::Refuse(_)), "the kill switch");
+}
+
+/// The feeds' families reach the lock with the frame that tells its day.
+#[test]
+fn a_family_a_feed_declares_reaches_the_lock_with_the_first_frame() {
+    let mut desk = Desk::new();
+    let mut config = test_config();
+    let feed = &mut config.feeds[0];
+    feed.symbols.push("WINFUT".to_owned());
+    feed.asset_families.push("WIN*".to_owned());
+    let text = "[assets.WINFUT]\nenabled = false\n";
+    std::fs::write(desk.dir.join(RULES_FILE), text).unwrap();
+    desk.runtime.lock = HostedLock::open(desk.dir.join(RULES_FILE), desk.dir.join(DAY_FILE));
+    desk.runtime.drain_tabs(&config);
+    let named = desk.runtime.lock.handle.report().moved_sections;
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0].use_instead, "WIN*");
 }
 
 /// Something open at the broker keeps the tab open and on its asset, and the

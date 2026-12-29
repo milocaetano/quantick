@@ -26,7 +26,9 @@ fn press(h: &mut AppHarness, id: &str) {
 /// A tab on `id`, its charts built, saved with auto save off.
 fn saved_tab(id: &str) -> AppHarness {
     let (app, _evt, _cmd, _book) = test_app();
-    let mut h = app_harness(app, TEST_WINDOW);
+    // On a real clock a slow host reaches the empty chart's overlay, which
+    // stands in place of every pane.
+    let mut h = pinned_harness(app, TEST_WINDOW);
     let app = h.state_mut();
     app.runtime
         .workspace
@@ -41,10 +43,9 @@ fn saved_tab(id: &str) -> AppHarness {
 }
 
 fn save(h: &mut AppHarness) {
-    step_with(
-        h,
-        [vec![key_press_with(egui::Key::S, egui::Modifiers::CTRL)]],
-    );
+    let (key, ctrl) = (egui::Key::S, egui::Modifiers::CTRL);
+    let tap = [key_press_with(key, ctrl), key_release_with(key, ctrl)];
+    step_with(h, [tap.to_vec()]);
     h.run_steps(2);
 }
 
@@ -55,7 +56,7 @@ fn reload(h: &mut AppHarness) {
     let book = app.runtime.workspace.files.book();
     let saved = book.book().recipe(&book.tab_row(id).0).cloned();
     let recipe = saved.expect("the tab's workspace is saved");
-    quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls().owners(), id, &recipe);
+    quantick_workspace::book_upkeep::show_recipe(&mut app.owners(), id, &recipe);
     h.run_steps(6);
 }
 

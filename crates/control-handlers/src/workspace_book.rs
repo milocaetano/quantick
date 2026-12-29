@@ -18,7 +18,7 @@ use quantick_control_wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceC
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::close_queue::{
-    CloseAnswer, CloseQuestion, CloseQueue, CloseScope, CloseStep,
+    CloseAnswer, CloseQuestion, CloseQueue, CloseScope, CloseStep, ScriptQuestion,
 };
 use quantick_session::prompt::Prompt;
 use quantick_session::workspace_menu::{NameDialogMode, WorkspaceCommand, WorkspaceMenuState};
@@ -45,7 +45,8 @@ pub use calls::{READBACKS, register};
 use quantick_control_wire::workspace_calls::*;
 pub use switch::{menu_prompt, prompt_answer};
 
-pub(crate) fn unavailable() -> ControlError {
+/// The refusal of an owner that holds no book or no menu.
+fn unavailable() -> ControlError {
     ControlError::invalid_request("the workspaces are unavailable")
 }
 
@@ -131,7 +132,7 @@ pub trait WorkspaceOwner: TabDirectory {
     }
     /// The script open in the script panel, when the panel holds edits its
     /// file does not.
-    fn unsaved_script(&self) -> Option<String> {
+    fn unsaved_script(&self) -> Option<ScriptQuestion> {
         None
     }
     /// Close a market tab; `false` when it is its window's last. With `close`
@@ -148,12 +149,18 @@ pub trait WorkspaceOwner: TabDirectory {
 }
 
 /// The workspace book family: every call borrows the window's
-/// [`WorkspaceOwner`]; `None` for a host without workspaces, which answers
-/// unavailable.
+/// [`WorkspaceOwner`].
 pub struct Workspaces;
 
 impl Family for Workspaces {
-    type Lent<'a> = Option<Box<dyn WorkspaceOwner + 'a>>;
+    type Lent<'a> = Box<dyn WorkspaceOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: WorkspaceOwner + 'a> From<T> for Box<dyn WorkspaceOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
 }
 
 /// Every workspace's colour in `book`, `Default` first, as the snapshot reads
@@ -791,8 +798,8 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
         return Some(Prompt {
             id: "exit_script_prompt".to_owned(),
             title: text::EXIT_TITLE.to_owned(),
-            body: text::exit_script_body(&asked.name),
-            note: (asked.refusal.as_deref()).map(text::exit_script_refused),
+            body: text::exit_script_body(&asked.name, &asked.at_stake),
+            note: (asked.refusal.as_deref()).map(text::script_save_refused),
             buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
             enter: Some(CloseAnswer::BUTTONS.len() - 1),
             escape: 0,

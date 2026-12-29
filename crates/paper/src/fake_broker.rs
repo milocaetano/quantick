@@ -10,11 +10,12 @@ use std::rc::Rc;
 use quantick_engine::Trade;
 use quantick_sim::Simulator;
 pub use quantick_trading::TradeMode;
-use quantick_trading::broker::HaltedAccount;
+use quantick_trading::broker::{Fact, HaltedAccount, SymbolReadout, UNCLEAR_CLOSE};
 use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
-    Order, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradingVenue, VenueEvent,
+    Order, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradeOrigin, TradingVenue,
+    VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -42,6 +43,8 @@ pub struct Script {
     pub flattens: u32,
     /// A flatten is counted and goes no further: the broker will refuse it.
     pub loses_flattens: bool,
+    /// A cancel is sent and goes no further.
+    pub loses_cancels: bool,
     /// Polls bring no state while set; otherwise each brings one.
     pub silent: bool,
     pub state_reads: u64,
@@ -54,16 +57,29 @@ pub struct Script {
     pub halt_note: Option<String>,
     /// The accounts it is for, and those handed over with a halt not pressed.
     pub halted_on: Vec<HaltedAccount>,
+    /// The rest of what its bridge said of the kill switch.
+    pub kill: quantick_trading::broker::KillBridge,
     pub halt_kept: Option<Vec<HaltedAccount>>,
     /// Every halt pressed, and whether a resume is refused.
     pub halts: u32,
     pub refuses_resume: bool,
+    /// A resume is sent and goes no further until a poll finds this set.
+    pub clears: Option<bool>,
+    /// Every halt and resume, by the name given here, in one shared list.
+    pub heard: (&'static str, Rc<RefCell<Vec<String>>>),
+    /// The closes with no answer, and whether each press by hand was a second one.
+    pub unclear: Vec<String>,
+    pub by_hand: Vec<bool>,
+    /// What a first flatten closes and leaves covered; with none it is refused.
+    pub free_part: Option<(Decimal, Decimal)>,
     /// An exit waits for an order on its way.
     pub exit_waits: bool,
     /// The account named has nothing open: another login than the fills'.
     pub flat: bool,
     /// The position is listed, but its line does not read.
     pub position_unknown: bool,
+    /// With `flat`: no fill shows why, as when a terminal's list is wrong.
+    pub unproven: bool,
     /// The account named was not read yet.
     pub unread: bool,
     /// The other symbols the account has something open on.
@@ -72,7 +88,21 @@ pub struct Script {
     /// that filled since.
     pub unread_on: Vec<String>,
     pub filled_on: Vec<String>,
+    /// What it answers about a symbol in place of the three lists above.
+    pub readouts: BTreeMap<String, SymbolReadout>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
+}
+
+impl Script {
+    /// The position, open all the same, is listed no more, or again.
+    pub fn hide_position(&mut self, hidden: bool) {
+        (self.flat, self.unproven) = (hidden, hidden);
+    }
+
+    fn hear(&self, what: &str) {
+        let (name, heard) = &self.heard;
+        heard.borrow_mut().push(format!("{what} {name}"));
+    }
 }
 
 struct FakeBroker {
@@ -84,6 +114,13 @@ struct FakeBroker {
 }
 
 impl FakeBroker {
+    /// Notes the press; whether a close not in `beside` is unclear.
+    fn warns(&self, beside: &[String]) -> bool {
+        let mut script = self.script.borrow_mut();
+        script.by_hand.push(!beside.is_empty());
+        (script.unclear.iter()).any(|close| !beside.contains(close))
+    }
+
     fn fill_print(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         let mut events = self.sim.on_trade(trade);
         for event in &mut events {
@@ -110,6 +147,9 @@ impl TradingVenue for FakeBroker {
         self.sim.amend_bracket(target, bracket)
     }
     fn cancel(&mut self, id: OrderId) -> Vec<VenueEvent> {
+        if self.script.borrow().loses_cancels {
+            return Vec::new();
+        }
         self.sim.cancel(id)
     }
     fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
@@ -131,11 +171,16 @@ impl TradingVenue for FakeBroker {
     }
     fn halt(&mut self) -> Vec<VenueEvent> {
         self.script.borrow_mut().halts += 1;
+        self.script.borrow().hear("halt");
         self.sim.halt()
     }
     fn resume(&mut self) -> Vec<VenueEvent> {
         if self.script.borrow().refuses_resume {
             return vec![VenueEvent::Rejected(RejectReason::Blocked("link down"))];
+        }
+        self.script.borrow().hear("resume");
+        if self.script.borrow().clears == Some(false) {
+            return Vec::new();
         }
         self.sim.resume()
     }
@@ -179,6 +224,9 @@ impl TradingVenue for FakeBroker {
     fn in_flight(&self) -> usize {
         self.sim.in_flight()
     }
+    fn closing(&self) -> Decimal {
+        self.sim.closing()
+    }
     fn in_flight_entries(&self, out: &mut Vec<OrderId>) {
         self.sim.in_flight_entries(out);
     }
@@ -192,6 +240,9 @@ impl BrokerVenue for FakeBroker {
         {
             let mut script = self.script.borrow_mut();
             script.state_reads += u64::from(!script.silent);
+            if script.clears.take_if(|clears| *clears).is_some() {
+                let _ = self.sim.resume();
+            }
         }
         let print = self.script.borrow_mut().poll_print.take();
         let mut events = print.map_or_else(Vec::new, |print| self.fill_print(&print));
@@ -248,7 +299,7 @@ impl BrokerVenue for FakeBroker {
             halted: self.halted(),
             note: self.script.borrow().halt_note.clone(),
             accounts: self.script.borrow().halted_on.clone(),
-            ..Default::default()
+            ..self.script.borrow().kill.clone()
         }
     }
     fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
@@ -263,20 +314,70 @@ impl BrokerVenue for FakeBroker {
     fn exit_waits(&self) -> bool {
         self.script.borrow().exit_waits
     }
+    fn unclear_closes(&self) -> Vec<String> {
+        self.script.borrow().unclear.clone()
+    }
+    fn flatten_by_hand(&mut self, _hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent> {
+        let first = self.warns(beside);
+        if first && let Some((closing, covered)) = self.script.borrow().free_part {
+            let notice = VenueNotice::ClosedBeside { closing, covered };
+            return vec![VenueEvent::Notice(notice)];
+        }
+        if first {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(UNCLEAR_CLOSE))];
+        }
+        self.flatten()
+    }
+    fn close_by_hand(
+        &mut self,
+        _hand: &TradeOrigin,
+        amount: CloseAmount,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent> {
+        if self.warns(beside) {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(warning))];
+        }
+        self.close(amount)
+    }
+    fn reverse_by_hand(
+        &mut self,
+        intent: OrderIntent,
+        beside: &[String],
+        warning: &'static str,
+    ) -> Vec<VenueEvent> {
+        if self.warns(beside) {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(warning))];
+        }
+        self.submit(intent)
+    }
+    fn others_in_flight(&self) -> usize {
+        self.in_flight()
+    }
     fn state_reads(&self) -> u64 {
         self.script.borrow().state_reads
     }
     fn is_read(&self) -> bool {
         self.account().is_some() && !self.script.borrow().unread
     }
-    fn own_open_on(&self, symbol: &str) -> bool {
-        self.script.borrow().open_on.iter().any(|own| own == symbol)
+    fn readout(&self, symbol: &str) -> SymbolReadout {
+        let script = self.script.borrow();
+        let listed = |on: &[String]| {
+            if on.iter().any(|listed| listed == symbol) {
+                Fact::Yes
+            } else {
+                Fact::No
+            }
+        };
+        let told = script.readouts.get(symbol).copied();
+        told.unwrap_or_else(|| SymbolReadout {
+            own_open: listed(&script.open_on),
+            exit_unread: listed(&script.unread_on),
+            fill_to_fetch: listed(&script.filled_on),
+        })
     }
-    fn exit_unread_on(&self, symbol: &str) -> bool {
-        (self.script.borrow().unread_on.iter()).any(|left| left == symbol)
-    }
-    fn unread_fill_on(&self, symbol: &str) -> bool {
-        (self.script.borrow().filled_on.iter()).any(|left| left == symbol)
+    fn position_proven(&self) -> bool {
+        !self.script.borrow().unproven
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)

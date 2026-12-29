@@ -2,6 +2,8 @@ use super::*;
 use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
+use quantick_engine::bar_registry::definitions::TICK;
+use quantick_paper::plugin_api::top_bar::{LOCK, LOCK_OPEN};
 
 fn test_capsule() -> quantick_ui_model::chrome_toolbar::Capsule {
     quantick_ui_model::chrome_toolbar::Capsule {
@@ -248,10 +250,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                             hover: "Replaying a recorded session".to_owned(),
                         }),
                         deal_recording: None,
-                        focused_bars: <&quantick_engine::bar_registry::BarDefinition>::from(
-                            quantick_engine::BarKind::Tick,
-                        )
-                        .default_config(),
+                        focused_bars: TICK.default_config(),
                         history: HistoryButton {
                             main: HistoryReach::default(),
                             status: RunStatus::Idle,
@@ -269,7 +268,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         },
                         dock_visible: true,
                         paper: flat_trade(true),
-                        discipline: None,
+                        lamps: Vec::new(),
                     },
                 };
                 let actions = ctx.root_ui(|ui| draw(ui, &mut model));
@@ -304,10 +303,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     market: ('B', "US500 \u{b7} MetaTrader 5".to_owned()),
                     replay: None,
                     deal_recording: None,
-                    focused_bars: <&quantick_engine::bar_registry::BarDefinition>::from(
-                        quantick_engine::BarKind::Tick,
-                    )
-                    .default_config(),
+                    focused_bars: TICK.default_config(),
                     history: HistoryButton {
                         main: HistoryReach::default(),
                         status: RunStatus::Idle,
@@ -323,7 +319,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     // Not yet ready: the TRADE pair must lay out in its
                     // disabled state without asking anything of the app.
                     paper: flat_trade(false),
-                    discipline: None,
+                    lamps: Vec::new(),
                 },
             };
             let actions = ctx.root_ui(|ui| draw(ui, &mut model));
@@ -408,10 +404,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     market: ('B', "BTCUSDT \u{b7} Binance".to_owned()),
                     replay: None,
                     deal_recording: None,
-                    focused_bars: <&quantick_engine::bar_registry::BarDefinition>::from(
-                        quantick_engine::BarKind::Tick,
-                    )
-                    .default_config(),
+                    focused_bars: TICK.default_config(),
                     history: HistoryButton {
                         main: HistoryReach::default(),
                         status: RunStatus::Idle,
@@ -429,7 +422,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     },
                     dock_visible: true,
                     paper: paper.clone(),
-                    discipline: None,
+                    lamps: Vec::new(),
                 },
             };
             let actions = ctx.root_ui(|ui| draw(ui, &mut model));
@@ -673,11 +666,9 @@ fn the_collapse_tests_widths_are_the_toolbar_s() {
     assert_eq!(W_TRADE, 450.0, "W_TRADE");
 }
 
-/// The lamp's padlocks, which its headless builder names by code point,
-/// are the icon font's.
+/// The contract names the padlocks by code point: they are the icon font's.
 #[test]
 fn the_lamp_padlocks_are_the_icon_fonts() {
-    use quantick_appearance::chrome_scene::{LOCK, LOCK_OPEN};
     assert_eq!(
         [LOCK, LOCK_OPEN],
         [

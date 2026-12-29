@@ -5,6 +5,7 @@ use eframe::egui;
 use quantick_ui_model::toast::{Intent, Model, State};
 use std::borrow::Cow;
 use std::time::Instant;
+const ID: &str = "toast";
 const BOTTOM_MARGIN_PX: f32 = 44.0;
 pub(crate) type ToastSurface = super::Adapter<Model, View>;
 #[derive(Default)]
@@ -38,7 +39,22 @@ pub(crate) fn note(
     now: Instant,
 ) {
     let now = surface.view.time(now);
-    surface.update(Intent::Note { message: message.into(), now });
+    surface.update(Intent::Note {
+        message: message.into(),
+        now,
+    });
+}
+/// Add to the toast showing, keeping its Undo.
+pub(crate) fn append(surface: &mut ToastSurface, message: String, now: Instant) {
+    let now = surface.view.time(now);
+    surface.update(Intent::Append { message, now });
+}
+pub(crate) fn warn(surface: &mut ToastSurface, message: String, now: Instant) {
+    let now = surface.view.time(now);
+    surface.update(Intent::Warn {
+        message: message.into(),
+        now,
+    });
 }
 pub(crate) fn note_with_undo(
     surface: &mut ToastSurface,
@@ -47,16 +63,20 @@ pub(crate) fn note_with_undo(
     panes: quantick_ui_model::toast::Panes,
 ) {
     let now = surface.view.time(now);
-    surface.update(Intent::NoteWithUndo { message: message.into(), now, panes });
+    surface.update(Intent::NoteWithUndo {
+        message: message.into(),
+        now,
+        panes,
+    });
 }
 pub(crate) fn effects(effect: quantick_ui_model::toast::Effects) -> SurfaceResponse {
-    SurfaceResponse::effect_if(!effect.undo_drawing.is_empty(), super::HostEffect::Toast(effect))
+    SurfaceResponse::effect_if(
+        !effect.undo_drawing.is_empty(),
+        super::HostEffect::Toast(effect),
+    )
 }
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "toast"
-    }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let now = self.time(env.now);
         match quantick_feed::hooks::captured::var("QUANTICK_TOAST").as_deref() {
@@ -81,16 +101,11 @@ impl super::View<Model> for View {
         if let Some(env) = env {
             session.update(Intent::Tick(self.time(env.now)));
         }
-        if let Some(intent) = self.paint(session.state(), target, env) {
+        if let Some(intent) = self.paint(session.state(), target) {
             session.update(intent);
         }
     }
-    fn paint(
-        &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        _: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, state: &State, target: &mut ViewContext<'_>) -> Option<Intent> {
         #[cfg(test)]
         {
             self.undo_rect = None;
@@ -98,11 +113,10 @@ impl super::View<Model> for View {
         let message = state.message()?;
         let offers_undo = state.offers_undo();
         let palette = theme::get(target.context());
-        let id = self.id();
         let mut undo_clicked = false;
         #[cfg(test)]
         let mut undo_rect = None;
-        egui::Area::new(egui::Id::unique(id))
+        egui::Area::new(egui::Id::unique(ID))
             .anchor(
                 egui::Align2::CENTER_BOTTOM,
                 egui::vec2(0.0, -BOTTOM_MARGIN_PX),
@@ -110,24 +124,26 @@ impl super::View<Model> for View {
             .order(egui::Order::Foreground)
             .interactable(state.takes_pointer())
             .show(target.context(), |ui| {
-                crate::panel_chrome::stroke_inside(egui::Frame::NONE
-                    .fill(palette.tag_bg())
-                    .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                    .corner_radius(6.0_f32)
-                    .inner_margin(egui::Margin::symmetric(12, 8)))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(message);
-                            if offers_undo {
-                                let undo = ui.button("Undo");
-                                #[cfg(test)]
-                                {
-                                    undo_rect = Some(undo.rect);
-                                }
-                                undo_clicked = undo.clicked();
+                crate::panel_chrome::stroke_inside(
+                    egui::Frame::NONE
+                        .fill(palette.tag_bg())
+                        .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+                        .corner_radius(6.0_f32)
+                        .inner_margin(egui::Margin::symmetric(12, 8)),
+                )
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(message);
+                        if offers_undo {
+                            let undo = ui.button("Undo");
+                            #[cfg(test)]
+                            {
+                                undo_rect = Some(undo.rect);
                             }
-                        });
+                            undo_clicked = undo.clicked();
+                        }
                     });
+                });
             });
         #[cfg(test)]
         {
@@ -136,8 +152,6 @@ impl super::View<Model> for View {
         undo_clicked.then_some(Intent::Undo)
     }
 }
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_TOAST"];
 #[cfg(test)]
 #[path = "toast/tests.rs"]
 mod tests;

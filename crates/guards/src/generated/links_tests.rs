@@ -36,10 +36,10 @@ fn deletion_and_rename_break_incoming_contract_links() {
         .find(|g| g.name == "generated")
         .unwrap();
     assert!(
-        (guard.check_file)(&root, "docs/workflow/delivery.md")
+        (guard.check)(&root)
             .iter()
             .any(|f| f.line.contains("CLAUDE.md:1: missing relative link target")),
-        "the registered generated guard reports it at edit time"
+        "the registered generated guard reports it"
     );
     fs::write(root.join("CLAUDE.md"), "[contract](docs/workflow/moved.md)").unwrap();
     assert!(check(&root).is_empty());

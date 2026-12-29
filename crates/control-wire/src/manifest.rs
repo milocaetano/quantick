@@ -65,6 +65,7 @@ macro_rules! control_families {
             launch_values { wire: [], handlers: [], actions: [] }
             layers { wire: [readbacks], handlers: [pub layers], actions: [register], ui: BEHAVIOURS }
             layout { wire: [handler_readbacks: layout], handlers: [pub layout], actions: [register], ui: BEHAVIOURS }
+            lock_script { wire: [readbacks], handlers: [pub lock_script], actions: [register] }
             market_palette { wire: [readbacks], handlers: [pub market_palette], actions: [register], ui: BEHAVIOURS }
             market_switch { wire: none, handlers: [pub market_switch], actions: [] }
             market_tab { wire: none, handlers: [pub market_tab], actions: [] }
@@ -78,6 +79,9 @@ macro_rules! control_families {
             orderflow_settings { wire: [readbacks], handlers: [pub orderflow_settings], actions: [register], ui: BEHAVIOURS }
             pane_marks { wire: none, handlers: [pub pane_marks], actions: [] }
             pane_menu { wire: [handler_catalog_readbacks: pane_menu], handlers: [pub pane_menu], actions: [register] }
+            plugin_list { wire: none, handlers: [pub plugin_list], actions: [register] }
+            plugin_notice { wire: [readbacks], handlers: [pub plugin_notice], actions: [register] }
+            plugin_storage { wire: [handler_readbacks: plugin_storage], handlers: [pub plugin_storage], actions: [register] }
             pnl_display { wire: [readbacks], handlers: [pub pnl_display], actions: [register] }
             price_axis { wire: [catalog, readbacks], handlers: [pub price_axis], actions: [register], ui: BEHAVIOURS }
             price_axis_flip { wire: [catalog, readbacks], handlers: [], actions: [] }

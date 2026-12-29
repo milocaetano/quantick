@@ -4,7 +4,8 @@
 use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
 use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
 use quantick_chart::indicator_session::IndicatorWorker;
-use quantick_chart::state::{BarConfiguration, BarSpec};
+use quantick_chart::state::BarConfiguration;
+use quantick_engine::bar_registry::definitions::TIME;
 
 use super::{Drawings, PaneCore};
 
@@ -19,7 +20,7 @@ impl ChartPane {
 
     /// The time pane: time bars of `interval_ms`.
     pub fn time(id: u64, interval_ms: i64) -> Self {
-        open(id, BarSpec::Time(interval_ms.max(1)).into(), None)
+        open(id, TIME.of(interval_ms.max(1)), None)
     }
 }
 

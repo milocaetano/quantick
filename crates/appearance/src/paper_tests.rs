@@ -726,7 +726,7 @@ fn a_light_copy_saved_before_the_paper_tokens_takes_bundled_light_s() {
 fn paper_chrome_scene_helpers_emit_expected_prims() {
     use crate::scene::ScenePrim;
 
-    let rail = hud_side_rail([10.0, 20.0, 120.0, 80.0], true);
+    let rail = hud_side_rail([10.0, 20.0, 120.0, 80.0], Token::Buy);
     assert_eq!(
         rail,
         vec![ScenePrim::Plate(

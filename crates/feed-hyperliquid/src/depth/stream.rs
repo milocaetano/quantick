@@ -73,12 +73,11 @@ pub async fn run_depth_session(
         action = "connect",
         "connecting Hyperliquid l2Book websocket"
     );
-    let connection = tokio::select! {
+    let mut socket = tokio::select! {
         () = events.closed() => return Err(DepthSessionError::ConsumerClosed),
-        result = tokio_tungstenite::connect_async(url) => result,
+        result = crate::connect::connect(url) => result,
     }
     .map_err(|error| DepthSessionError::Transport(error.to_string()))?;
-    let (mut socket, _response) = connection;
     let subscription = serde_json::json!({
         "method": "subscribe",
         "subscription": { "type": "l2Book", "coin": symbol }
@@ -137,7 +136,7 @@ pub async fn run_depth_session(
                                             DepthStatus::Synchronized { bid_levels, ask_levels, .. } => {
                                                 (bid_levels, ask_levels)
                                             }
-                                            _ => crate::invariant::broken("branch ruled out by an earlier match"),
+                                            _ => quantick_engine::invariant::broken("branch ruled out by an earlier match"),
                                         };
                                         send_status(
                                             events,

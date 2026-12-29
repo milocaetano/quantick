@@ -29,9 +29,9 @@ use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSl
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator as wire;
+use quantick_engine::invariant::Invariant as _;
 use quantick_indicators::script_runtime::is_javascript;
 use quantick_indicators::{InputSpec, InputValue, carry_by_name};
 use quantick_stores::indicator_state::{SavedInputExt as _, SavedPlotStyleExt as _};
@@ -220,7 +220,18 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                     action = "error_slot_shown",
                     "cannot read an indicator script"
                 );
-                Err(message)
+                // The worker draws the last version that worked, if any.
+                if index.is_some_and(|index| library.last_good(index).is_some()) {
+                    let name = name.clone();
+                    let source = IndicatorSource::Unread {
+                        legible: index.map_or_else(String::new, |at| library.legible(at)),
+                        name,
+                        message,
+                    };
+                    Ok(self.panes.host(at)?.add(source))
+                } else {
+                    Err(message)
+                }
             }
             LoadedScript::Missing { message } => {
                 tracing::warn!(
@@ -247,6 +258,22 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
             self.registry.watch_script(owner, index, mtime);
         }
         Some(slot)
+    }
+
+    /// Lend `slot` the last version of its script that worked, for its worker
+    /// to draw if the file does not. Sent after the slot's saved inputs, which
+    /// the file may work or fail with.
+    fn stand_by(&mut self, at: PaneAt, slot: SlotId, kind: &SavedKind) {
+        let SavedKind::Script { name } = kind else {
+            return;
+        };
+        let index = self.library.index_of(name);
+        if let Some(text) = index.and_then(|index| self.library.last_good(index)) {
+            let name = name.clone();
+            let good = IndicatorSource::Script { name, text };
+            let command = IndicatorCommand::StandBy { slot, good };
+            self.panes.send(at, command);
+        }
     }
 
     /// Take every layout slot off one pane, view and worker alike.
@@ -291,6 +318,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 ),
                 SavedInputs::Defaults => {}
             }
+            self.stand_by(at, slot, entry.kind);
             if entry.hidden {
                 self.registry.defer_hidden(owner);
             }
@@ -389,10 +417,13 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
     fn mirror_add(&mut self, origin: TabSlot, kind: &SavedKind) {
         let actions = self.mirror(origin, LayoutEdit::Add(kind.clone()));
         for action in actions.unwrap_or_default() {
-            if let MirrorAction::Add { pane, kind } = action {
-                self.add(pane, &kind);
+            if let MirrorAction::Add { pane, kind } = action
+                && let Some(slot) = self.add(pane, &kind)
+            {
+                self.stand_by(pane, slot, &kind);
             }
         }
+        self.stand_by((origin.tab, origin.side), origin.slot, kind);
     }
 
     /// Mirror a removal by layout index: the entry goes, and the slot at that
@@ -620,7 +651,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 IndicatorEdit::Hidden(owner)
             }
             wire::Prepared::Remove => IndicatorEdit::Remove(owner),
-            wire::Prepared::Add(_) => quantick_control_wire::held::broken("add dispatched above"),
+            wire::Prepared::Add(_) => quantick_engine::invariant::broken("add dispatched above"),
         };
         self.apply(edit);
         Ok(slot.0)

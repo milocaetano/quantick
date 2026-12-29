@@ -48,6 +48,8 @@ fn rail_pause_sends_the_desk_command() {
     }
     assert_eq!(states(&mut app), [DeskState::Watching, DeskState::Watching]);
 
+    let few = r#"lock("Few", {}, () => {}); input.float("R", 0.3, {min: 0, max: 1, step: 0.1});"#;
+    (app.runtime.watched_locks.watch("few.js", few, false)).expect("a lock");
     app.surfaces.dock.open_tab(crate::dock::DockTab::Strategies);
     let mut h = app_harness(app, TEST_WINDOW);
     // The asset header's pause first, then one per row.
@@ -62,6 +64,10 @@ fn rail_pause_sends_the_desk_command() {
         [DeskState::Paused, DeskState::Watching],
         "the first row's pause paused that instance alone, once"
     );
+    let gears = painted_at(h.output(), egui_phosphor::regular::GEAR);
+    click_at(&mut h, gears[0]); // The order-flow band paints its own after the dock.
+    h.run_steps(2);
+    assert!((h.state_mut().runtime.lock_inputs.as_ref()).is_some_and(|form| !form.dirty()));
 }
 
 /// The painted popup follows the real frame's speaker and TabRuntime routes.
@@ -96,7 +102,7 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     form.quantity = "invalid quantity".into();
     form.alarm = true;
     let expected_cue = quantick_strategy::sound::Cue::new(
-        quantick_strategy::sound::AlertSound::default(),
+        quantick_strategy::sound::AlertSound::from_token(&form.alarm_sound).unwrap(),
         form.alarm_play_secs,
     );
     app.surfaces.strategy_popup.update(Intent::Open {

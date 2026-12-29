@@ -19,11 +19,11 @@ fn a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx() {
     for width in (160..=460).step_by(3) {
         h.set_size(egui::vec2(width as f32, 700.0));
         h.run_steps(2);
-        let frame = &h.state().active_tab().flow_pane.frame;
-        let Some(chart) = frame.area.map(|area| area.egui()) else {
+        let pane = &h.state().active_tab().flow_pane;
+        let Some(chart) = pane.frame.area.map(|area| area.egui()) else {
             continue;
         };
-        for (control, rect) in &frame.header_controls {
+        for (control, rect) in &pane.header_controls {
             assert!(
                 rect.right() <= chart.right(),
                 "{control:?} {rect:?} at {width}"
@@ -33,13 +33,7 @@ fn a_narrow_flow_header_neither_overlaps_nor_clips_and_keeps_its_fx() {
     for width in [1_400.0, 420.0, 340.0, 260.0] {
         h.set_size(egui::vec2(width, 700.0));
         h.run_steps(2);
-        let controls = h
-            .state()
-            .active_tab()
-            .flow_pane
-            .frame
-            .header_controls
-            .clone();
+        let controls = h.state().active_tab().flow_pane.header_controls.clone();
         let fx = fx_of(&h, PaneSide::Flow);
         for (index, (control, rect)) in controls.iter().enumerate() {
             assert!(
@@ -77,11 +71,13 @@ fn a_narrow_tapes_header_spans_the_price_axis() {
     use quantick_chart::flow_band::{SECOND_SIDE_PAD_LEFT_PX, SIDE_PAD_RIGHT_PX};
     use quantick_chart::pane_header::SLOT_GAP_PX;
     let (mut h, _ends) = flow_harness();
-    let frame = &h.state().active_tab().flow_pane.frame;
+    let pane = &h.state().active_tab().flow_pane;
+    let frame = &pane.frame;
     let divider = frame.lane_divider_x.expect("a tape beside the candles");
-    let slots = (frame.header_controls.iter())
+    let slots = (pane.header_controls.iter())
         .filter(|(painted, rect)| {
-            matches!(painted, HeaderControl::Layer(_)) && rect.left() > divider
+            matches!(painted, HeaderControl::Layer(_) | HeaderControl::Sample(_))
+                && rect.left() > divider
         })
         .fold(egui::Rect::NOTHING, |all, (_, rect)| all.union(*rect))
         .width();
@@ -153,9 +149,12 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
     );
     for (control, tape) in [
         (layer(LayerToggle::Bubbles), false),
+        (HeaderControl::Sample(BubbleSample::Candle), false),
         (layer(LayerToggle::Heatmap), false),
+        (layer(LayerToggle::Footprint), false),
         (HeaderControl::TapeWindow, true),
         (layer(LayerToggle::TapeBubbles), true),
+        (HeaderControl::Sample(BubbleSample::Tape), true),
         (layer(LayerToggle::TapeHeatmap), true),
     ] {
         let rect = flow_control(app, control);
@@ -170,7 +169,7 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
         "nothing floats on the chart"
     );
 
-    let time = &app.active_tab().pane(PaneSide::Time(0)).frame;
+    let time = app.active_tab().pane(PaneSide::Time(0));
     let only: Vec<_> = time
         .header_controls
         .iter()
@@ -178,7 +177,7 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
         .collect();
     assert_eq!(only, [layer(LayerToggle::Footprint)]);
     let (_, footprint) = time.header_controls[0];
-    let chart = time.area.expect("time chart").egui();
+    let chart = time.frame.area.expect("time chart").egui();
     let header = chart.top() - crate::time_header::HEIGHT_PX;
     let docked = footprint.top() >= header && footprint.bottom() <= chart.top();
     assert!(
@@ -302,7 +301,11 @@ fn the_header_band_paints_bare_glyphs_in_both_themes() {
         });
         assert_eq!(mark_ink, Some(ink), "the mark's ink");
 
-        let trail_glyphs = [LayerToggle::Bubbles, LayerToggle::Heatmap];
+        let trail_glyphs = [
+            LayerToggle::Bubbles,
+            LayerToggle::Heatmap,
+            LayerToggle::Footprint,
+        ];
         let tape_glyphs = [LayerToggle::TapeBubbles, LayerToggle::TapeHeatmap];
         let capsules: [(PaneSide, &[LayerToggle]); 3] = [
             (PaneSide::Flow, &trail_glyphs),
@@ -470,7 +473,6 @@ fn the_plates_and_keys_say_their_words_in_the_tooltip() {
     set_view(&mut h, LaneView::TapeOnly);
     h.run_steps(40);
     let texts = painted_text(&frame(&mut h));
-    assert_eq!(h.state().active_tab().flow_pane.frame.flow_legend, None);
     let over = texts
         .iter()
         .any(|text| text.starts_with("prints to ") || text == "Buy");
@@ -620,13 +622,7 @@ fn the_header_hovers_without_id_diagnostics_at_each_density() {
         h.ctx.options_mut(|options| options.warn_on_id_clash = true);
         h.ctx.set_zoom_factor(density);
         h.run_steps(2);
-        let controls = h
-            .state()
-            .active_tab()
-            .flow_pane
-            .frame
-            .header_controls
-            .clone();
+        let controls = h.state().active_tab().flow_pane.header_controls.clone();
         assert!(!controls.is_empty(), "density {density}");
         for (control, rect) in controls {
             for _ in 0..2 {

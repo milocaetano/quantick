@@ -16,6 +16,31 @@ impl AlertBook {
                     revision: 0,
                 })
             }
+            AlertCommand::DeleteMany(named) => {
+                let mut doomed = std::collections::BTreeSet::new();
+                for (id, expected) in named {
+                    let entry = (self.entries.iter())
+                        .find(|entry| entry.saved.spec.id == id)
+                        .ok_or(AlertError::UnknownId)?;
+                    if entry.saved.revision != expected {
+                        return Err(AlertError::StaleRevision {
+                            actual: entry.saved.revision,
+                        });
+                    }
+                    if !doomed.insert(id) {
+                        return Err(editor::invalid("alerts", "an alert is named twice"));
+                    }
+                }
+                if doomed.is_empty() {
+                    return Err(editor::invalid("alerts", "name at least one alert"));
+                }
+                self.entries
+                    .retain(|entry| !doomed.contains(&entry.saved.spec.id));
+                Ok(CommandResult {
+                    id: None,
+                    revision: 0,
+                })
+            }
             AlertCommand::Create(mut spec) => {
                 self.validate(&spec)?;
                 if self.entries.len() == MAX_ALERTS {
@@ -71,7 +96,7 @@ impl AlertBook {
                         id,
                         expected_revision,
                     } => (*id, *expected_revision),
-                    _ => crate::invariant::broken("branch ruled out by an earlier match"),
+                    _ => quantick_engine::invariant::broken("branch ruled out by an earlier match"),
                 };
                 if let AlertCommand::Edit { spec, .. } = &command {
                     self.validate(spec)?;
@@ -108,7 +133,9 @@ impl AlertBook {
                                 entry.saved.last_fired_session_ms = None;
                                 entry.saved.last_fired_utc_ms = None;
                             }
-                            _ => crate::invariant::broken("branch ruled out by an earlier match"),
+                            _ => quantick_engine::invariant::broken(
+                                "branch ruled out by an earlier match",
+                            ),
                         }
                         entry.saved.revision = revision;
                         entry.clear();

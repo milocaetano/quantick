@@ -7,7 +7,7 @@
 
 use eframe::egui;
 use quantick_paper::PaperAccount as Core;
-use quantick_paper::desk::Ruler;
+use quantick_paper::desk::{Ruler, ruler::step_field_px};
 
 use super::{CmdEntryKind, CmdModifier, CmdTradingSettings};
 use crate::paper_chrome::{caption, display_decimal, pill_toggle};
@@ -91,10 +91,19 @@ pub(super) fn draw_cmd_trading_settings(
         // is worth here is the only place the ticket ever does.
         let derived = account.derived_ruler_step();
         let tick = account.tick();
+        let hint = display_decimal(derived);
+        let shown = if ruler.step_text.is_empty() {
+            &hint
+        } else {
+            &ruler.step_text
+        };
+        let font = egui::FontSelection::default().resolve(ui.style());
+        let text = (ui.painter()).layout_no_wrap(shown.clone(), font, palette.text_primary());
+        let width = step_field_px(text.size().x, ui.available_width());
         let response = ui.add(
             egui::TextEdit::singleline(&mut ruler.step_text)
-                .desired_width(52.0)
-                .hint_text(display_decimal(derived)),
+                .desired_width(width)
+                .hint_text(hint),
         );
         if response.changed() {
             ruler.set_step_text(account.symbol());
@@ -123,3 +132,7 @@ pub(super) fn draw_cmd_trading_settings(
     }
     changed
 }
+
+#[cfg(test)]
+#[path = "cmd_tests.rs"]
+mod cmd_tests;

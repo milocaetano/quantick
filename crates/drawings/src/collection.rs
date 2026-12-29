@@ -4,6 +4,7 @@
 use crate::{
     DeleteOutcome, Drawing, DrawingId, Drawings, PlacementBatch, UNDO_HISTORY_LIMIT, UndoEntry,
 };
+use quantick_workspace::drawing_identity::DurableDrawingRef;
 // Named only by the test-side authorship setter below.
 #[cfg(any(test, feature = "test-support"))]
 use crate::DrawingAuthor;
@@ -298,6 +299,24 @@ impl<T: Clone + PartialEq> Drawings<T> {
         true
     }
 
+    /// [`Self::record`] for a delete: the alert targets `before` held and the
+    /// store no longer does are kept for the host.
+    fn record_delete(&mut self, before: UndoEntry<T>) {
+        let gone = (before.items.iter())
+            .filter(|old| self.index_of(old.id).is_none())
+            .filter_map(|old| old.durable_identity.clone());
+        let gone: Vec<_> = gone.collect();
+        self.deleted_targets.extend(gone);
+        self.record(before);
+    }
+
+    /// The alert targets explicit deletes removed since the last call. Only
+    /// the delete commands add to it: emptying, restoring, syncing and undo
+    /// do not.
+    pub fn take_deleted_targets(&mut self) -> Vec<DurableDrawingRef> {
+        std::mem::take(&mut self.deleted_targets)
+    }
+
     /// Remove every drawing this chart owns ([`Self::owns`]), locked ones too,
     /// as one undo step; returns how many went.
     pub fn delete_all(&mut self) -> usize {
@@ -307,7 +326,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         let before = self.snapshot();
         let count = self.remove_owned();
         self.selection.set(None);
-        self.record(before);
+        self.record_delete(before);
         count
     }
 
@@ -323,7 +342,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         let before = self.snapshot();
         self.items.remove(index);
         self.selection.set(None);
-        self.record(before);
+        self.record_delete(before);
         DeleteOutcome::Deleted
     }
 
@@ -348,7 +367,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.items.remove(index);
         self.selection
             .set(self.selection.get().filter(|held| *held != id));
-        self.record(before);
+        self.record_delete(before);
         true
     }
 
@@ -387,7 +406,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         let before = self.snapshot();
         let previous = self.items.len();
         self.items.retain(|drawing| drawing.author.is_none());
-        self.record(before);
+        self.record_delete(before);
         previous - self.items.len()
     }
 

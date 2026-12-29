@@ -5,8 +5,8 @@
 
 use std::time::Instant;
 
-use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab};
@@ -76,7 +76,7 @@ impl Desk {
         let (feed, symbol) = ("binance".into(), "TESTUSDT".into());
         let port = FakePort::default();
         let tabs_dir = dir.join("tab");
-        let mut tab = Tab::new(10, feed, symbol, BarSpec::Tick(50), port, tabs_dir, now);
+        let mut tab = Tab::new(10, feed, symbol, TICK.of(50), port, tabs_dir, now);
         (tab.time_panes).extend((0..context).map(|slot| TestPane::time(11 + slot, 60_000)));
         let canvas = [CanvasLayout::Single, CanvasLayout::TimeAndFlow];
         tab.set_layout(

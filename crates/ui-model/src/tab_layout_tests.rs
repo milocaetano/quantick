@@ -6,8 +6,8 @@
 use std::time::Instant;
 
 use quantick_chart::indicator_registry::IndicatorRegistry;
-use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_indicators::javascript::fake::closes;
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab};
@@ -35,7 +35,7 @@ fn tab(flow: u64, context: Option<u64>) -> TestTab {
     };
     let dir = crate::scratch::thread_dir("tab-layout");
     let (feed, symbol, port) = ("binance".into(), "TESTUSDT".into(), FakePort::default());
-    let mut tab = Tab::new(flow, feed, symbol, BarSpec::Tick(50), port, dir, now);
+    let mut tab = Tab::new(flow, feed, symbol, TICK.of(50), port, dir, now);
     tab.time_panes
         .extend(context.map(|id| TestPane::time(id, 60_000)));
     tab

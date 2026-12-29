@@ -2,7 +2,7 @@
 use eframe::egui;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::pnl::PnlReader;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_paper::report::calendar::DaySet;
 use quantick_paper::report::layout::*;
 use quantick_paper::report::readout::LedgerTotals;
@@ -14,7 +14,7 @@ use quantick_ui_model::paper_report::{Effects, Intent, LedgerIntent, Model, Stat
 mod curve;
 mod ledger;
 mod rows;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 mod scroll_probe;
 mod sessions;
 mod tables;
@@ -45,7 +45,7 @@ fn draw_history_warning(ui: &mut egui::Ui, history: &LoadedHistory) {
 struct NativeView {
     report_table_layout: Option<(egui::FontId, f32, f32, Vec<f32>)>,
     report_layout_revision: u64,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     scroll_probe: scroll_probe::Probe,
 }
 
@@ -119,7 +119,7 @@ impl ReportWindow {
 
 /// The report state's harness and test controls: plain model updates a
 /// capture or a test arranges a report with.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) trait ReportHarness {
     fn autostart_report(&mut self, env: &ReportEnv<'_>);
     fn autostart_calendar(&mut self, days: DaySet, env: &ReportEnv<'_>);
@@ -128,7 +128,7 @@ pub(crate) trait ReportHarness {
     fn autostart_ledger_pages(&mut self, pages: usize);
     fn set_report_list_open(&mut self, open: bool);
 }
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl ReportHarness for ReportState {
     fn autostart_report(&mut self, env: &ReportEnv<'_>) {
         self.update(Intent::Symbols(Default::default()));

@@ -81,6 +81,9 @@ impl<S: TabShell + 'static> EditorHost for ScriptEditorHost<'_, S> {
             document,
         );
     }
+    fn note_order(&mut self, id: &str) {
+        ops::note_script_order(self.tabs, self.indicators, self.store, id);
+    }
     fn publish(&mut self, document: &ScriptDocument) {
         ops::publish_script(self.tabs, self.indicators, self.store, document);
     }

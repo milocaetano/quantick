@@ -1,6 +1,6 @@
 //! The window chrome's own marks as paint lists: the title bar's window
 //! buttons, the agent pill's outline and the menu button's press, a floating
-//! chart's frame, the status bar's lead and the toolbar's discipline lamp.
+//! chart's frame, the status bar's lead and the toolbar's lamps.
 //!
 //! Coordinates are the window's own and rectangles `[left, top, right,
 //! bottom]`; the painter blits at the origin. Chrome colours stay
@@ -28,7 +28,7 @@ const FLOAT_SHADOW: PremultipliedRgba = PremultipliedRgba::from_premultiplied([0
 /// The status bar's state dot, and the air between it and its word.
 pub const STATE_DOT_DIAMETER_PX: f32 = 8.0;
 pub const DOT_WORD_GAP_PX: f32 = 4.0;
-/// The discipline lamp's width, which the toolbar's collapse plan reserves;
+/// A lamp's width, which the toolbar's collapse plan reserves;
 /// longer words widen it rather than overlap.
 pub const LAMP_WIDTH_PX: f32 = 190.0;
 pub const LAMP_HEIGHT_PX: f32 = 26.0;
@@ -37,9 +37,6 @@ pub const LAMP_HEIGHT_PX: f32 = 26.0;
 const LAMP_BAR_PX: f32 = 56.0;
 const LAMP_AIR_PX: f32 = 8.0;
 const LAMP_TEXT_PX: f32 = 13.0;
-/// The padlocks, as the window's icon font numbers them.
-pub const LOCK: &str = "\u{e2fa}";
-pub const LOCK_OPEN: &str = "\u{e306}";
 
 /// A rectangle's centre, as the renderer takes it.
 pub(crate) fn centre([left, top, right, bottom]: [f32; 4]) -> [f32; 2] {
@@ -218,17 +215,19 @@ pub fn lead(rect: [f32; 4], lead: &Lead<'_>) -> Vec<ScenePrim> {
     prims
 }
 
-/// The toolbar's discipline lamp: a padlock, the word, a bar filling with
-/// the day's loss and the figures.
+/// A toolbar lamp: an icon, the word, a bar filling as a limit is used and
+/// the figures.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lamp<'a> {
     /// The tone's colour, or `None` for the window's quiet ink.
     pub tone: Option<[u8; 3]>,
-    /// A rule stands: the lamp is a solid fill under white ink, shut.
-    pub locked: bool,
+    /// A solid fill under white ink.
+    pub solid: bool,
+    /// A glyph of the window's icon font.
+    pub icon: &'a str,
     pub word: &'a str,
     pub figures: &'a str,
-    /// How much of the day's loss limit is used, `0..=1`.
+    /// How much of the limit is used, `0..=1`.
     pub fill: Option<f32>,
 }
 
@@ -239,8 +238,8 @@ fn lamp_words<'a>(
     measure: &dyn TextMeasure,
 ) -> [(&'a str, [f32; 2]); 3] {
     let size = body_size(LAMP_TEXT_PX, typography);
-    let glyph = if lamp.locked { LOCK } else { LOCK_OPEN };
-    [glyph, lamp.word, lamp.figures].map(|text| (text, measure.measure(text, FontRole::Body, size)))
+    [lamp.icon, lamp.word, lamp.figures]
+        .map(|text| (text, measure.measure(text, FontRole::Body, size)))
 }
 
 /// The lamp's width: [`LAMP_WIDTH_PX`] unless its words need more.
@@ -265,11 +264,11 @@ pub fn lamp(
         .tone
         .map(|[r, g, b]| Ink::Rgba(PremultipliedRgba::from_rgb(r, g, b)));
     let ink = match tone {
-        _ if lamp.locked => Ink::Rgba(PremultipliedRgba::from_rgb(255, 255, 255)),
+        _ if lamp.solid => Ink::Rgba(PremultipliedRgba::from_rgb(255, 255, 255)),
         Some(tone) => tone,
         None => Token::TextMuted.into(),
     };
-    let fill = if lamp.locked {
+    let fill = if lamp.solid {
         tone.unwrap_or(ink)
     } else {
         Token::Control.into()

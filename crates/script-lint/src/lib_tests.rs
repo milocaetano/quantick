@@ -26,7 +26,11 @@ fn a_sound_script_has_no_findings() {
 
 #[test]
 fn the_shipped_templates_have_no_findings() {
-    for (role, source) in quantick_indicators::javascript::TEMPLATES {
+    use quantick_indicators::javascript::{ENTRY_RISK_LOCK, LOCK_TEMPLATE, TEMPLATES};
+    for (role, source) in TEMPLATES
+        .into_iter()
+        .chain([("lock", LOCK_TEMPLATE), ("entry risk", ENTRY_RISK_LOCK)])
+    {
         assert_eq!(found(source), [], "{role}");
     }
 }

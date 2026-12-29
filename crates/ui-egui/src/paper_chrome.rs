@@ -162,6 +162,15 @@ pub(crate) fn trade_action_ink(palette: &theme::Palette, fill: egui::Color32) ->
     *palette.get(paper::trade_action_ink(&palette.resolved, fill))
 }
 
+/// A quiet action button: the position's cards' control grammar.
+pub(crate) fn quiet_button<'a>(palette: &theme::Palette, label: &'a str) -> egui::Button<'a> {
+    let label = egui::RichText::new(label).color(palette.text_primary());
+    egui::Button::new(label.small())
+        .fill(palette.control())
+        .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+        .corner_radius(egui::CornerRadius::same(3))
+}
+
 /// Keep a disabled action legible while its ordinary response still blocks input.
 pub(crate) fn disabled_action_label(
     ui: &egui::Ui,

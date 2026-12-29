@@ -2,13 +2,13 @@
 //! Days start 00:00 UTC, weeks Monday 00:00 UTC, months on the calendar. The live builder and the
 //! candle fold both read [`time_bucket_start`], so these goldens pin both.
 
+use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfigurationError, definitions::TIME};
 use quantick_engine::time_bucket::{
     CALENDAR_MONTH_MS, DAY_MS, MAX_CALENDAR_MONTHS, WEEK_MS, calendar_months, time_bucket_end,
     time_bucket_start,
 };
 use quantick_engine::{
-    BarBuilder, BarSpec, BarSpecError, MAX_TIME_INTERVAL_MS, Side, TimeBarBuilder, Trade,
-    fmt_time_interval, golden,
+    BarBuilder, MAX_TIME_INTERVAL_MS, Side, TimeBarBuilder, Trade, fmt_time_interval, golden,
 };
 use rust_decimal::Decimal;
 
@@ -83,7 +83,7 @@ fn the_parsed_spec_builds_the_same_calendar_bars() {
         ("time:1w", WEEK_TRADES, WEEK_EXPECTED),
         ("time:1d", DAY_TRADES, DAY_EXPECTED),
     ] {
-        let spec = BarSpec::parse(spec).unwrap();
+        let spec = BUILTIN_BARS.parse(spec).unwrap();
         let trades = quantick_engine::fixture::parse_trades(trades).unwrap();
         let expected = quantick_engine::fixture::parse_bars(expected).unwrap();
         let bars = golden::replay(&mut *spec.build(), &trades);
@@ -247,21 +247,18 @@ fn day_week_and_month_intervals_parse_and_round_trip() {
         ("3mo", 3 * CALENDAR_MONTH_MS),
         ("12mo", 12 * CALENDAR_MONTH_MS),
     ] {
-        assert_eq!(
-            BarSpec::parse(&format!("time:{text}")),
-            Ok(BarSpec::Time(ms))
-        );
+        assert_eq!(BUILTIN_BARS.parse(&format!("time:{text}")), Ok(TIME.of(ms)));
         assert_eq!(fmt_time_interval(ms), text);
-        assert_eq!(BarSpec::Time(ms).to_config_string(), format!("time:{text}"));
+        assert_eq!(TIME.of(ms).to_config_string(), format!("time:{text}"));
     }
     // Older spellings still read, and write back in the largest unit that holds them exactly.
-    assert_eq!(BarSpec::parse("time:24h"), Ok(BarSpec::Time(DAY_MS)));
-    assert_eq!(BarSpec::parse("time:7d"), Ok(BarSpec::Time(WEEK_MS)));
-    assert_eq!(BarSpec::parse("time:86400000"), Ok(BarSpec::Time(DAY_MS)));
+    assert_eq!(BUILTIN_BARS.parse("time:24h"), Ok(TIME.of(DAY_MS)));
+    assert_eq!(BUILTIN_BARS.parse("time:7d"), Ok(TIME.of(WEEK_MS)));
+    assert_eq!(BUILTIN_BARS.parse("time:86400000"), Ok(TIME.of(DAY_MS)));
     assert_eq!(fmt_time_interval(DAY_MS), "1d");
     assert_eq!(fmt_time_interval(36 * 3_600_000), "36h");
     // Minutes keep their letter; a month is spelled out.
-    assert_eq!(BarSpec::parse("time:1m"), Ok(BarSpec::Time(60_000)));
+    assert_eq!(BUILTIN_BARS.parse("time:1m"), Ok(TIME.of(60_000)));
 }
 
 #[test]
@@ -269,8 +266,9 @@ fn intervals_past_the_calendar_range_are_refused() {
     for bad in ["time:13mo", "time:0mo", "time:5w", "time:29d", "time:30d"] {
         assert!(
             matches!(
-                BarSpec::parse(bad),
-                Err(BarSpecError::IntervalOutOfRange { .. } | BarSpecError::NotAnInterval { .. })
+                BUILTIN_BARS.parse(bad),
+                Err(BarConfigurationError::IntervalOutOfRange { .. }
+                    | BarConfigurationError::InvalidInterval { .. })
             ),
             "{bad} parsed"
         );
@@ -281,10 +279,10 @@ fn intervals_past_the_calendar_range_are_refused() {
         "the longest fixed interval"
     );
     assert_eq!(
-        BarSpec::parse(&format!("time:{}", MAX_TIME_INTERVAL_MS + DAY_MS)),
-        Err(BarSpecError::IntervalOutOfRange {
+        BUILTIN_BARS.parse(&format!("time:{}", MAX_TIME_INTERVAL_MS + DAY_MS)),
+        Err(BarConfigurationError::IntervalOutOfRange {
             ms: MAX_TIME_INTERVAL_MS + DAY_MS,
-            param: (MAX_TIME_INTERVAL_MS + DAY_MS).to_string(),
+            parameter: (MAX_TIME_INTERVAL_MS + DAY_MS).to_string(),
         })
     );
 }

@@ -27,13 +27,14 @@ pub(super) struct CanvasInput<'r> {
 
 impl ChartPane {
     /// Tell the pane what the trader's hand does on it. A floating chart or widget,
-    /// its layout strip and its corner button are places of their own, no dialog.
+    /// its layout strip, and the two buttons in its corners, are places of their own, no dialog.
     pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect) {
         let ctx = ui.ctx();
         let mark = |layer: egui::Id| layer.with("chart");
         let here = ui.layer_id().id;
         ctx.data_mut(|data| data.insert_temp(mark(here), true));
-        let chrome = [("layout_foot", self.id), ("pane_corner", self.id)].map(egui::Id::unique);
+        let chrome = ["layout_foot", "layout_button", "pane_corner"]
+            .map(|name| egui::Id::unique((name, self.id)));
         let elsewhere = |id: egui::Id| {
             let chart = ctx.data(|data| data.get_temp::<bool>(mark(id)).is_some());
             id != here && (chart || chrome.contains(&id) || crate::widget_surfaces::is_window(id))
@@ -52,7 +53,11 @@ impl ChartPane {
         });
         // Cards the pane itself lays over its canvas; any other layer is a dialog.
         let legend = egui::Id::unique(("indicator_legend", self.id));
-        let own = |id| id == here || id == legend || id == egui::Id::unique("paper_position_hud");
+        let own = |id| {
+            id == here
+                || id == legend
+                || id == egui::Id::unique(quantick_ui_model::lock_strip::CARD_AREA)
+        };
         let dialog = on_pane(ctx.pointer_latest_pos()).is_some_and(|layer| !own(layer));
         let focus = ctx.memory(egui::Memory::focused);
         let field = focus.filter(|id| egui::TextEdit::load_state(ctx, *id).is_some());

@@ -413,12 +413,6 @@ impl LayoutBook {
         &self.layouts[self.active_index()]
     }
 
-    /// See [`Self::active`].
-    pub fn active_mut(&mut self) -> &mut ChartLayout {
-        let index = self.active_index();
-        &mut self.layouts[index]
-    }
-
     /// The layout with `id`.
     #[must_use]
     pub fn get(&self, id: LayoutId) -> Option<&ChartLayout> {

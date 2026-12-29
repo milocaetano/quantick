@@ -52,6 +52,9 @@ struct PagedBlock {
     trades: Vec<Trade>,
     /// What the tick rule was reading before the block opened.
     resume: PriceContext,
+    /// The live tape's newest tick time before the block opened: where a gap
+    /// after the block starts, however old the block's own ticks are.
+    resume_tick_ms: Option<i64>,
     /// Trades dropped because the block hit [`MAX_TRADES_PER_PAGE`]. Reported
     /// once at the end rather than per tick, so a runaway bridge cannot turn
     /// the log into the second denial of service.
@@ -153,6 +156,8 @@ async fn answer_page_request(
         before_utc_ms,
         "asking the terminal for ticks older than the chart's oldest"
     );
+    // Needs no deadline: the pager holds the next request until the bridge
+    // answers this one, and one short line always fits the send buffer.
     match outgoing.write_all(line.as_bytes()).await {
         Ok(()) => PageRequestOutcome::Sent,
         Err(e) => PageRequestOutcome::WriteFailed(e),
@@ -453,9 +458,6 @@ struct Connection<'a> {
     generation_offset: &'a mut u64,
     /// Whether the bridge declared that it reads its socket.
     can_page: bool,
-    /// The offset the hello declared. Candles are dated by it, not by the
-    /// offset heartbeats later refresh.
-    hello_utc_offset_s: i64,
     mapper: TickMapper,
     tracker: SeqTracker,
     highest_tick_ms: Option<i64>,
@@ -503,7 +505,6 @@ impl<'a> Connection<'a> {
             tx,
             generation_offset,
             can_page: can_page(hello),
-            hello_utc_offset_s: hello.server_utc_offset_s,
             mapper,
             tracker: SeqTracker::new(),
             highest_tick_ms: None,
@@ -915,7 +916,18 @@ impl<'a> Connection<'a> {
         // second start would park an already-emptied one and the tape
         // would never get its price back.
         if let Some(stale) = self.page.take() {
+            warn!(
+                target: "quantick::feed",
+                schema_version = 1_u8,
+                event_code = "MT5_PROTOCOL_VIOLATION",
+                trades = stale.trades.len(),
+                over_cap = stale.over_cap,
+                opening = stale.opening,
+                action = "discard_open_block",
+                "a second history_start arrived inside an open page; discarding the first"
+            );
             self.mapper.restore_price_context(stale.resume);
+            self.highest_tick_ms = stale.resume_tick_ms.or(self.highest_tick_ms);
         }
         // The page's ticks are hours older than the live tape; the tick
         // rule must read them against each other, not against the
@@ -923,6 +935,7 @@ impl<'a> Connection<'a> {
         self.page = Some(PagedBlock {
             trades: Vec::new(),
             resume: self.mapper.take_price_context(),
+            resume_tick_ms: self.highest_tick_ms,
             over_cap: 0,
             opening,
         });
@@ -939,15 +952,17 @@ impl<'a> Connection<'a> {
         let Some(PagedBlock {
             trades,
             resume,
+            resume_tick_ms,
             over_cap,
             opening,
         }) = self.page.take()
         else {
             return self.on_startless_history_end().await;
         };
-        // The live tape resumes from the price it left off at, never
-        // from wherever the page ended.
+        // The live tape resumes from the price and time it left off at,
+        // never from wherever the page ended.
         self.mapper.restore_price_context(resume);
+        self.highest_tick_ms = resume_tick_ms.or(self.highest_tick_ms);
         if over_cap > 0 {
             warn!(
                 target: "quantick::feed",
@@ -1054,7 +1069,9 @@ impl<'a> Connection<'a> {
                 "a second rates_start arrived inside an open block; discarding the first"
             );
         }
-        self.candles = Some(RatesBlock::new(interval_ms, self.hello_utc_offset_s));
+        // Dated by the clock the ticks around them are read with.
+        let offset_s = self.mapper.server_utc_offset_ms() / 1_000;
+        self.candles = Some(RatesBlock::new(interval_ms, offset_s));
     }
 
     /// A candle block closes and is delivered whole.

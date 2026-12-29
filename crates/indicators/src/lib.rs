@@ -45,7 +45,8 @@ pub use footprint_bar::{FootprintBar, HostBar};
 pub use host::{IndicatorHost, InstanceId};
 pub use indicator::{Ctx, EvalError, FiredAlert, Indicator, IndicatorDescriptor, ScriptAlarm};
 pub use input::{
-    BoundInputs, InputSpec, InputValue, SourceId, bind_by_name, bind_by_position, carry_by_name,
+    BoundInputs, InputDetails, InputSpec, InputValue, Looser, SourceId, bind_by_name,
+    bind_by_position, carry_by_name,
 };
 pub use objects::{
     Anchor, Area, AtLimit, DrawStatus, Drawing, MAX_DRAW_CALLS_PER_BAR, MAX_DRAWINGS_PER_KIND,

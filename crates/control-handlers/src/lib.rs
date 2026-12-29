@@ -34,6 +34,7 @@ quantick_control_wire::control_families!(handler_modules);
 
 #[cfg(test)]
 mod behaviour_names_tests;
+pub mod built_in;
 pub mod call;
 mod flow_pane_doors;
 pub mod lend;

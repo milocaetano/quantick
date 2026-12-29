@@ -4,14 +4,17 @@
 
 use quantick_trading::{LinkState, VenueNotice, VenueRequest};
 
-use super::auto_flatten::{LONGEST_STEP_MS, RESULT_WAIT_MS};
+use super::auto_flatten::RESULT_WAIT_MS;
 use super::{LockCloseNotice, PaperAccount};
 use crate::route::Route;
-use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
+use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset, flat_for};
 
 /// The title of the popup of an exit not sent: what the lock says while it is
 /// up is added to it.
 pub const EXIT_NOT_SENT: &str = "NOT sent to the broker";
+
+/// The title of the popup of a late close that opened the other side.
+pub const POSITION_TURNED: &str = "POSITION TURNED at the broker";
 
 /// What waits to be closed is known to this run alone.
 pub(super) const NOT_AFTER_A_RESTART: &str = " If Quantick is closed, this is not tried again.";
@@ -28,6 +31,10 @@ impl PaperAccount {
                 ..
             } => (*request == VenueRequest::Close, false),
             VenueNotice::CancelNotSent { .. } => (true, true),
+            VenueNotice::CloseTurned { .. } => {
+                (self.outbox.turned).push(format!("{}: {notice}.", self.symbol));
+                return false;
+            }
             _ => return false,
         };
         let tries_again = closes && self.lock_tries_again(notice, route);
@@ -55,7 +62,7 @@ impl PaperAccount {
     /// that account has read as holding nothing, open or working, for
     /// [`RESULT_WAIT_MS`], it is not, so that a later position is not taken for it.
     pub(super) fn drop_due(&mut self, route: Route, now_ms: i64) -> bool {
-        let Some(lock) = self.trading_lock().filter(|_| route.is_broker()).cloned() else {
+        let Some(lock) = self.lock_on(route).filter(|_| route.is_broker()).cloned() else {
             return false;
         };
         let asset = self.lock_at().asset.to_owned();
@@ -77,17 +84,16 @@ impl PaperAccount {
                     && broker.is_read()
                     && broker.account().is_some_and(|here| of.same_account(here))
                     && broker.is_idle()
+                    && broker.position_proven()
             });
-        // Time in which nothing was read here starts the count again.
-        let steady = |(_, told): &(i64, i64)| now_ms.saturating_sub(*told) <= LONGEST_STEP_MS;
-        let (waited, told) = due.flat.filter(steady).unwrap_or((0, now_ms));
-        let waited = waited + now_ms.saturating_sub(told).max(0);
+        let waited = flat_for(due.flat, now_ms);
         if !flat || waited < RESULT_WAIT_MS {
             due.flat = flat.then_some((waited, now_ms));
             lock.keep_due_account(at, due);
             return true;
         }
         lock.claim_flatten(at);
+        lock.close_is_done(at, &self.symbol);
         if due.told && lock.followed_close(route).is_none() {
             let symbol = self.symbol.clone();
             self.say_lock_close(
@@ -130,6 +136,11 @@ impl PaperAccount {
         // Only a state read from here on says what is open, and where.
         self.unread(true);
         let symbol = close.symbol;
+        if let Some(mut due) = lock.due_account(at) {
+            // Another contract was told of a close that was sent; now it waits.
+            due.said_on.retain(|(_, on)| *on == symbol);
+            lock.keep_due_account(at, due);
+        }
         // A cancel is said beside this.
         let why = match notice {
             VenueNotice::CancelNotSent { .. } => String::new(),
@@ -138,7 +149,7 @@ impl PaperAccount {
         self.say_lock_close(
             format!("{}: the lock's close of {symbol} was not sent", route.word()),
             format!(
-                "{why}The trading lock tries to close {symbol} again when that account is read. Until then the position may be open: check it in the terminal.{NOT_AFTER_A_RESTART}"
+                "{why}The trading lock tries to close {symbol} again when that account is read on a chart of {symbol}. Until then the position may be open: check it in the terminal.{NOT_AFTER_A_RESTART}"
             ),
             close.said,
         );
@@ -152,9 +163,24 @@ impl PaperAccount {
         true
     }
 
-    /// What the popup has to show, once: the exits not sent and the lock's close
-    /// that did not go through, in one, as a later popup covers the one shown.
+    /// What the popup has to show, once, in one, as a later popup covers the
+    /// one shown: the position turned, the exits not sent and the lock's close
+    /// that did not go through.
     pub fn take_lock_close(&mut self) -> Option<LockCloseNotice> {
+        let turned = std::mem::take(&mut self.outbox.turned);
+        let unsent = self.take_unsent();
+        if turned.is_empty() {
+            return unsent;
+        }
+        let said = turned.into_iter().chain(unsent.map(|more| more.message));
+        Some(LockCloseNotice {
+            title: POSITION_TURNED.to_owned(),
+            message: said.collect::<Vec<_>>().join("\n"),
+            update: false,
+        })
+    }
+
+    fn take_unsent(&mut self) -> Option<LockCloseNotice> {
         let close = self.outbox.lock_close.take();
         let mut said = std::mem::take(&mut self.outbox.unsent_exits);
         let cancels = std::mem::take(&mut self.outbox.unsent_cancels);

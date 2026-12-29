@@ -279,7 +279,8 @@ impl<'a> IconButton<'a> {
 }
 
 /// Paint `prompt` centred over a scrim, above every overlay (a drawing's bar
-/// too), buttons right, Enter's in the accent; Esc and Enter press theirs.
+/// too), buttons right, Enter's in the accent; Esc and Enter press theirs, Tab
+/// and Shift+Tab move Enter's, and nothing painted after it hears a key.
 pub fn ask(ctx: &egui::Context, prompt: &quantick_session::prompt::Prompt) -> Option<usize> {
     ask_noting(ctx, prompt, &mut |_, _| {})
 }
@@ -295,6 +296,8 @@ pub(crate) fn ask_noting(
         ctx.content_rect(),
         None,
     );
+    crate::question_keys::give_back(ctx);
+    let (marked, entered) = crate::question_keys::read(ctx, prompt);
     let palette = theme::get(ctx);
     let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Tooltip);
     scrim.fixed_pos(screen.min).show(ctx, |ui| {
@@ -327,12 +330,13 @@ pub(crate) fn ask_noting(
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.allocate_ui_with_layout(row, layout, |ui| {
                 for (at, label) in prompt.buttons.iter().enumerate().rev() {
-                    let button = if Some(at) == prompt.enter {
+                    let button = if Some(at) == marked.or(prompt.enter) {
                         accent_button(&palette, label)
                     } else {
                         egui::Button::new(label.as_str())
                     };
-                    let response = ui.add(button);
+                    // Tab moves the mark, so egui's focus, a second mark, stays off.
+                    let response = ui.add(button.sense(egui::Sense::CLICK));
                     drawn(at, response.rect);
                     chosen = chosen.or(response.clicked().then_some(at));
                 }
@@ -341,14 +345,18 @@ pub(crate) fn ask_noting(
     if let Some(shown) = shown {
         ctx.move_to_top(shown.response.layer_id);
     }
-    let pressed = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
-    if crate::popup::take_escape(ctx, id) || pressed(egui::Key::Escape) {
+    let escape =
+        |input: &mut egui::InputState| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+    let answer = if crate::popup::take_escape(ctx, id) || ctx.input_mut(escape) {
         Some(prompt.escape)
-    } else if pressed(egui::Key::Enter) {
-        prompt.enter
     } else {
-        chosen
+        entered.or(chosen)
+    };
+    if answer.is_some() {
+        crate::question_keys::unmark(ctx, prompt);
     }
+    drop(hold_keys(ctx));
+    answer
 }
 
 /// The one inline confirm row: the question, Keep in the accent as the modal

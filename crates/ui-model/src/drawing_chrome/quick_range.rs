@@ -71,6 +71,8 @@ pub struct State {
     model: core::QuickRangeModel,
     side: Option<PaneSide>,
     look: Option<NewDrawing>,
+    /// The launch hook holds this range: no real button does, so none ends it.
+    staged: bool,
 }
 
 fn anchor(point: ChartPoint) -> core::Anchor {
@@ -126,9 +128,16 @@ impl State {
         }
     }
 
-    fn note_selection(&mut self, pane: u64, selected: Option<u64>) {
+    fn button_up(&mut self, tab: u64) {
+        if !self.staged {
+            let context = self.model.context().unwrap_or_default();
+            self.model.observe(Event::ButtonUp(tab), context);
+        }
+    }
+
+    fn note_selection(&mut self, tab: u64, selected: Option<core::Selection>) {
         self.model.observe(
-            Event::Selection(selected.map(|drawing| core::Selection { pane, drawing })),
+            Event::Selection { tab, selected },
             self.model.context().unwrap_or_default(),
         );
     }
@@ -145,12 +154,11 @@ impl State {
         self.model.update(Command::Release, owner.context());
     }
 
-    fn reconcile_tab(&mut self, tab: u64) -> Option<bool> {
-        self.model.observe(
-            Event::ActiveTab(tab),
-            self.model.context().unwrap_or_default(),
-        );
-        self.model.view().map(|view| view.phase != Phase::Dragging)
+    /// Whether the range drawn on `tab` is out of the hand, its bar's turn to
+    /// show; `None` when `tab` has none, whatever another window holds.
+    pub fn settled_on(&self, tab: u64) -> Option<bool> {
+        let view = self.model.view()?;
+        (view.context.owner.tab == tab).then_some(view.phase != Phase::Dragging)
     }
 
     pub fn paint(&self, owner: Owner) -> Option<Paint<'_>> {
@@ -223,6 +231,7 @@ impl State {
         let reset = self.model.context() == Some(owner.context()) && self.model.view().is_none();
         if reset {
             self.side = Some(owner.side);
+            self.staged = false;
         }
         reset
     }
@@ -262,9 +271,11 @@ pub enum Intent {
     ApplyLaunch,
     StageDemo(Staging),
     Reconcile(Option<Owner>),
+    /// The secondary button is up in the window showing this tab.
+    ButtonUp(u64),
     Selection {
-        pane: u64,
-        selected: Option<u64>,
+        tab: u64,
+        selected: Option<core::Selection>,
     },
     Press {
         owner: Owner,
@@ -283,7 +294,6 @@ pub enum Intent {
     Opened(NewDrawing),
     Release(Owner),
     Dismiss,
-    ActiveTab(u64),
     Convert(Action),
     FinishConversion {
         conversion: PendingConversion,
@@ -302,7 +312,8 @@ pub fn update(state: &mut State, intent: Intent) -> super::DrawingChromeAsk {
         }
         Intent::StageDemo(staging) => state.stage_demo(staging),
         Intent::Reconcile(owner) => state.reconcile(owner),
-        Intent::Selection { pane, selected } => state.note_selection(pane, selected),
+        Intent::ButtonUp(tab) => state.button_up(tab),
+        Intent::Selection { tab, selected } => state.note_selection(tab, selected),
         Intent::Press {
             owner,
             position,
@@ -325,9 +336,6 @@ pub fn update(state: &mut State, intent: Intent) -> super::DrawingChromeAsk {
         Intent::Release(owner) => state.release(owner),
         Intent::Dismiss => {
             state.dismiss();
-        }
-        Intent::ActiveTab(tab) => {
-            state.reconcile_tab(tab);
         }
         Intent::Convert(action) => effects.place_quick_range = state.convert(action).map(Box::new),
         Intent::FinishConversion {

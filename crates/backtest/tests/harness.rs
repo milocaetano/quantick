@@ -9,12 +9,12 @@
 
 use std::path::Path;
 
-use quantick_backtest::bars::BarSpec;
 use quantick_backtest::fills::LimitFills;
 use quantick_backtest::report::{NOT_AVAILABLE, render_run, render_session};
 use quantick_backtest::run::{RunOutcome, run_session, run_session_with_costs};
 use quantick_backtest::strategies::{EmaCross, ForceRegion, Protection};
 use quantick_backtest::strategy::{Signals, SimPort, Strategy};
+use quantick_engine::bar_registry::definitions::{TICK, TRADES};
 use quantick_engine::{Bar, Side, Trade};
 use quantick_indicators::{
     Indicator, PlotId, SourceId,
@@ -48,7 +48,7 @@ fn registered_extension_runs_the_real_session_without_a_legacy_variant() {
     let mut registered = ScriptedOrders::new(Vec::new());
     let mut legacy = ScriptedOrders::new(Vec::new());
     let actual = run_session(&session, config, &mut registered);
-    let expected = run_session(&session, BarSpec::Tick(3), &mut legacy);
+    let expected = run_session(&session, TICK.of(3), &mut legacy);
     assert_eq!(actual.bars, expected.bars);
     assert_eq!(registered.seen, legacy.seen);
     assert_eq!(registered.sessions_ended, 1);
@@ -208,7 +208,7 @@ fn the_force_region_kernel_walks_a_full_operation_under_the_harness() {
             min_range: Decimal::ZERO,
         },
     );
-    let run = run_session(&session, BarSpec::Tick(2), &mut strategy);
+    let run = run_session(&session, TICK.of(2), &mut strategy);
 
     assert_eq!(run.trades.len(), 1, "one operation round-tripped");
     let trade = &run.trades[0];
@@ -272,7 +272,7 @@ fn a_body_cut_rests_a_limit_under_the_harness_and_the_retest_fills() {
             min_range: Decimal::ZERO,
         },
     );
-    let run = run_session(&session, BarSpec::Tick(3), &mut strategy);
+    let run = run_session(&session, TICK.of(3), &mut strategy);
 
     assert_eq!(run.trades.len(), 1, "the retest round-tripped: {:?}", run);
     let trade = &run.trades[0];
@@ -326,7 +326,7 @@ fn a_body_that_never_cut_the_region_rests_nothing_under_the_harness() {
             min_range: Decimal::ZERO,
         },
     );
-    let run = run_session(&session, BarSpec::Tick(3), &mut strategy);
+    let run = run_session(&session, TICK.of(3), &mut strategy);
 
     assert_eq!(
         run.resting_at_end, 0,
@@ -360,7 +360,7 @@ fn a_foreign_strategy_docks_reads_indicators_and_reaches_the_tape() {
         (4, Command::ClosePosition),
     ]);
 
-    let run = run_session(&session, BarSpec::Tick(10), &mut strategy);
+    let run = run_session(&session, TICK.of(10), &mut strategy);
 
     assert_eq!(run.prints, 60);
     assert_eq!(run.bars, 6);
@@ -409,7 +409,7 @@ fn a_position_left_open_is_reported_rather_than_flattened() {
         },
     )]);
 
-    let run = run_session(&session, BarSpec::Tick(10), &mut strategy);
+    let run = run_session(&session, TICK.of(10), &mut strategy);
     assert_eq!(run.report.trades, 0, "an unfilled entry is not a trade");
     assert!(
         run.open_at_end.is_none(),
@@ -426,7 +426,7 @@ fn a_position_left_open_is_reported_rather_than_flattened() {
             bracket: quantick_trading::Bracket::none(),
         },
     )]);
-    let run = run_session(&session, BarSpec::Tick(10), &mut strategy);
+    let run = run_session(&session, TICK.of(10), &mut strategy);
     assert!(run.open_at_end.is_some(), "the fill happened on print 61");
     assert_eq!(run.report.trades, 0, "an open position is not a round trip");
     let text = render_session(&run);
@@ -458,7 +458,7 @@ fn refusals_are_counted_not_swallowed() {
         ),
     ]);
 
-    let run = run_session(&session, BarSpec::Tick(10), &mut strategy);
+    let run = run_session(&session, TICK.of(10), &mut strategy);
     assert_eq!(run.anomalies.rejections(), 2, "{:?}", run.anomalies);
     assert_eq!(run.anomalies.rejected.get("no_position"), Some(&1));
     assert_eq!(run.anomalies.rejected.get("limit_on_wrong_side"), Some(&1));
@@ -486,7 +486,7 @@ fn a_dropped_bracket_is_counted() {
         },
     )]);
 
-    let run = run_session(&session, BarSpec::Tick(10), &mut strategy);
+    let run = run_session(&session, TICK.of(10), &mut strategy);
     assert_eq!(run.anomalies.dropped_brackets(), 1, "{:?}", run.anomalies);
     assert_eq!(
         run.anomalies
@@ -509,7 +509,7 @@ fn the_same_session_run_twice_produces_identical_reports() {
     // equality. Anything that leaked a clock, a hash order or an address
     // into the numbers shows up here.
     let session = synthetic(&rising_tape(1_000, 400));
-    let spec = BarSpec::Tick(7);
+    let spec = TICK.of(7);
     let render = || {
         let mut strategy = EmaCross::new(
             3,
@@ -550,7 +550,7 @@ fn the_recorded_opening_auction_is_a_smoke_test_and_says_so() {
     .expect("the replay crate's fixture parses");
     assert_eq!(session.trades.len(), 34, "the fixture is 34 prints");
 
-    let spec = BarSpec::Tick(5);
+    let spec = TICK.of(5);
     let mut strategy = EmaCross::new(9, 21, Decimal::ONE, Protection::default(), false);
     let run = run_session(&session, spec, &mut strategy);
 
@@ -614,16 +614,12 @@ fn the_aggregate_keeps_the_spread_the_average_hides() {
     let mut up = buy_then_close();
     let mut down = buy_then_close();
     let runs = vec![
-        run_session(&rising, BarSpec::Tick(10), &mut up),
-        run_session(&falling, BarSpec::Tick(10), &mut down),
+        run_session(&rising, TICK.of(10), &mut up),
+        run_session(&falling, TICK.of(10), &mut down),
     ];
 
-    let outcome = RunOutcome::from_sessions(
-        "scripted-orders",
-        BarSpec::Tick(10),
-        LimitFills::Touch,
-        runs,
-    );
+    let outcome =
+        RunOutcome::from_sessions("scripted-orders", TICK.of(10), LimitFills::Touch, runs);
     assert_eq!(outcome.aggregate.trades, 2);
     assert_eq!(outcome.distribution.sessions, 2);
     assert_eq!(outcome.distribution.up, 1);
@@ -679,7 +675,7 @@ fn an_ema_cross_turns_a_crossing_into_an_order() {
     }
     let session = synthetic(&text);
     let mut strategy = EmaCross::new(3, 9, Decimal::ONE, Protection::default(), false);
-    let run = run_session(&session, BarSpec::Tick(10), &mut strategy);
+    let run = run_session(&session, TICK.of(10), &mut strategy);
 
     assert!(
         run.report.trades >= 1,
@@ -707,7 +703,7 @@ fn a_strategy_that_declares_no_indicator_reads_na_instead_of_panicking() {
     let mut strategy = ScriptedOrders::new(Vec::new());
     strategy.with_indicators = false;
 
-    let run = run_session(&session, BarSpec::Tick(10), &mut strategy);
+    let run = run_session(&session, TICK.of(10), &mut strategy);
     assert_eq!(run.bars, 3);
     assert!(
         strategy.readings.iter().all(|value| value.is_nan()),
@@ -720,7 +716,7 @@ fn a_strategy_that_declares_no_indicator_reads_na_instead_of_panicking() {
 /// trader would type and the engine's hand-computed golden tape, the bars a
 /// strategy is shown are exactly the engine's committed bars. The chart asserts
 /// its half against the same files (`crates/chart/src/state/bar_spec_parity_tests.rs`),
-/// and the engine pins `BarSpec::build` to them (`crates/engine/tests/bar_spec.rs`).
+/// and the engine pins `BarConfiguration::build` to them (`crates/engine/tests/bar_spec.rs`).
 #[test]
 fn the_backtest_cuts_every_golden_the_chart_cuts() {
     use quantick_engine::{fixture, golden};
@@ -899,7 +895,7 @@ fn a_renko_session_that_never_shows_its_step_reports_every_print_uncut() {
 fn a_deal_count_spec_is_refused_by_the_run_itself() {
     let session = synthetic(&tape_of(&["100", "101", "102"]));
     let mut strategy = EmaCross::new(3, 9, Decimal::ONE, Protection::default(), false);
-    let _ = run_session(&session, BarSpec::Trades(10), &mut strategy);
+    let _ = run_session(&session, TRADES.of(10), &mut strategy);
 }
 
 /// Costs on: the entry slips two ticks, the conservative target waits for a
@@ -929,7 +925,7 @@ fn a_run_with_costs_books_slipped_fills_and_reports_gross_fees_and_net() {
     )
     .expect("valid costs");
 
-    let run = run_session_with_costs(&session, BarSpec::Tick(10), &mut order(), costs);
+    let run = run_session_with_costs(&session, TICK.of(10), &mut order(), costs);
     let trade = &run.trades[0];
     // Bar 0 closes on print 10; the order fills on print 11 at 110, two
     // ticks worse. The target at 130 is touched by print 31 and filled by
@@ -946,13 +942,8 @@ fn a_run_with_costs_books_slipped_fills_and_reports_gross_fees_and_net() {
     assert!(text.contains("fees              2"), "{text}");
     assert!(text.contains("net points        +34"), "{text}");
 
-    let free = run_session_with_costs(
-        &session,
-        BarSpec::Tick(10),
-        &mut order(),
-        FillCosts::default(),
-    );
-    let plain = run_session(&session, BarSpec::Tick(10), &mut order());
+    let free = run_session_with_costs(&session, TICK.of(10), &mut order(), FillCosts::default());
+    let plain = run_session(&session, TICK.of(10), &mut order());
     assert_eq!(
         format!("{free:?}"),
         format!("{plain:?}"),

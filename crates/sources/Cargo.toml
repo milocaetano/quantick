@@ -8,8 +8,6 @@ publish.workspace = true
 
 [dependencies]
 quantick-engine = { path = "../engine" }
-# The desync log carries the tab's drain time.
-quantick-operability = { path = "../operability" }
 # The provider plugin wire types, re-exported by `plugin`.
 quantick-plugin-protocol = { path = "../plugin-protocol" }
 # The provider vocabulary and the MetaTrader listener settings are

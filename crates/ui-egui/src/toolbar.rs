@@ -31,8 +31,7 @@ use quantick_stores::config::FeedCapabilities;
 pub(crate) use quantick_ui_model::chrome_toolbar::available_bar_inputs;
 pub(crate) mod bar_parameters;
 pub mod capsule;
-mod discipline_card;
-pub(crate) mod discipline_signal;
+pub(crate) mod lamps;
 pub mod layout_popover;
 use crate::scene_painter::{self, boxed};
 use crate::theme;
@@ -67,9 +66,6 @@ const ROW_MARGIN: egui::epaint::MarginF32 = egui::epaint::MarginF32 {
 /// What `≡` and its separator take from the row, beside what the collapse
 /// plan counts.
 const WINDOW_MENU_RUN_PX: f32 = TOOLBAR_ICON.hit + SEPARATOR_AIR_PX * 2.0 + SEPARATOR_WIDTH_PX;
-
-/// What the trading lock's day signal and its air take from the row.
-const SIGNAL_RUN_PX: f32 = discipline_signal::WIDTH_PX + SEPARATOR_AIR_PX;
 
 /// Gap between History's main button and its caret, in pixels.
 const HISTORY_SPLIT_GAP_PX: f32 = 6.0;
@@ -148,7 +144,8 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
             } else {
                 0.0
             };
-            let signal = model.discipline.as_ref().map_or(0.0, |_| SIGNAL_RUN_PX);
+            let lamps = &model.snapshot.lamps;
+            let signal = quantick_ui_model::lamps::reserved(lamps);
             let fixed = ui.available_width() - rec_width - WINDOW_MENU_RUN_PX + W_PICKER - signal;
             let mut plan = collapse_plan(fixed - capsule::width(ui, &model.capsule), W_TRADE);
             if !plan.trade_inline {
@@ -206,10 +203,7 @@ pub fn draw(ui: &mut egui::Ui, model: &mut ToolbarModel) -> Vec<ToolbarAction> {
                     }
                     row_separator(ui, SEPARATOR_AIR_PX - DOCK_INSET_PX, SEPARATOR_AIR_PX);
                     *model.capsule_rects = capsule::draw(ui, &model.capsule, &mut actions);
-                    if let Some(day) = &model.discipline {
-                        ui.add_space(SEPARATOR_AIR_PX);
-                        discipline_signal::draw(ui, day, &mut actions);
-                    }
+                    lamps::draw(ui, lamps, &mut actions);
                 });
             });
         });

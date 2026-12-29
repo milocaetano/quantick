@@ -455,7 +455,7 @@ impl DotHorizon {
     }
 
     /// Whether a window starting at `start_ms` can have lost no print.
-    fn keeps(self, start_ms: i64) -> bool {
+    pub(super) fn keeps(self, start_ms: i64) -> bool {
         self.recorded_from_ms.is_none_or(|from| start_ms >= from)
             && self
                 .evicted_through_ms
@@ -553,6 +553,11 @@ impl VolumeDots {
         }
     }
 
+    /// How high one level of a pane is, on the `native` price grid.
+    pub(super) fn level_width(&self, live: bool, native: EffectiveGrouping) -> Decimal {
+        native.bucket_width * Decimal::from(self.level_ticks(live).max(1))
+    }
+
     /// The rungs and scale, for the painter and the health report.
     #[must_use]
     pub fn scale(&self, config: &HeatmapConfig, price_range: (f64, f64)) -> DotScale {
@@ -597,9 +602,7 @@ pub(super) fn fold_dots(
     native: EffectiveGrouping,
     horizon: DotHorizon,
 ) -> Vec<AggressionCluster> {
-    let tick = native.bucket_width;
-    let width = tick * Decimal::from(dots.level_ticks(live).max(1));
-    let level_of = |price: Decimal| (price / width).floor() * width;
+    let width = dots.level_width(live, native);
     let keyed: Vec<AggressionCluster> = clusters
         .into_iter()
         .filter(|cluster| {
@@ -624,27 +627,42 @@ pub(super) fn fold_dots(
             cluster.generation
         };
         dots.window(cluster.timestamp_ms, live)
-            .map(|window| (window.key, generation, level_of(cluster.price)))
+            .map(|window| (window.key, generation, level_at(cluster.price, width)))
     };
     let mut folded: Vec<AggressionCluster> = fold_by_key(keyed, key_of)
         .into_iter()
-        .filter_map(|mut dot| {
-            let window = dots.window(dot.first_timestamp_ms, live)?;
-            let level = level_of(dot.price);
-            let top_tick = (level + width - tick).max(level);
-            if !live || !dots.native_tape {
-                dot.price = ((dot.price / tick).round() * tick).clamp(level, top_tick);
-            }
-            dot.price_bucket = level;
-            dot.price_span = width;
-            dot.timestamp_ms = if live && dots.native_tape && dot.quantity > Decimal::ZERO {
-                (dot.timestamp_quantity / dot.quantity).round().to_i64()?
-            } else {
-                window.stamp_ms
-            };
-            Some(dot)
-        })
+        .filter_map(|dot| place_dot(dot, live, dots, native))
         .collect();
     sort_clusters(&mut folded);
     folded
+}
+
+/// The bottom of the `width`-high level `price` is on.
+pub(super) fn level_at(price: Decimal, width: Decimal) -> Decimal {
+    (price / width).floor() * width
+}
+
+/// `dot`, the prints of one window and level added up, on its cell.
+pub(super) fn place_dot(
+    mut dot: AggressionCluster,
+    live: bool,
+    dots: &VolumeDots,
+    native: EffectiveGrouping,
+) -> Option<AggressionCluster> {
+    let tick = native.bucket_width;
+    let width = dots.level_width(live, native);
+    let window = dots.window(dot.first_timestamp_ms, live)?;
+    let level = level_at(dot.price, width);
+    let top_tick = (level + width - tick).max(level);
+    if !live || !dots.native_tape {
+        dot.price = ((dot.price / tick).round() * tick).clamp(level, top_tick);
+    }
+    dot.price_bucket = level;
+    dot.price_span = width;
+    dot.timestamp_ms = if live && dots.native_tape && dot.quantity > Decimal::ZERO {
+        (dot.timestamp_quantity / dot.quantity).round().to_i64()?
+    } else {
+        window.stamp_ms
+    };
+    Some(dot)
 }

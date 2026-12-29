@@ -6,15 +6,13 @@ use eframe::egui;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::chart_settings::{Effects, Intent, Model};
 use std::time::Instant;
+const ID: &str = "chart-settings";
 #[derive(Default)]
 pub(crate) struct View {
     epoch: Option<Instant>,
 }
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "chart-settings"
-    }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let on = |name: &str| quantick_feed::hooks::captured::var(name).is_some_and(|value| value == "1");
         let tab = if on("QUANTICK_FOOTPRINT_PANEL") {
@@ -48,7 +46,7 @@ impl super::View<Model> for View {
             let mut open = true;
             crate::popup::centred(
                 egui::Window::new("chart settings"),
-                egui::Id::unique(self.id()),
+                egui::Id::unique(ID),
                 target.context(),
             )
             .open(&mut open)
@@ -76,7 +74,7 @@ impl super::View<Model> for View {
                 });
                 ui.separator();
                 egui::ScrollArea::vertical()
-                    .id_salt(egui::Id::unique(self.id()).with("body"))
+                    .id_salt(egui::Id::unique(ID).with("body"))
                     .max_height(650.0)
                     .show(ui, |ui| match session.state().tab {
                         ChartSettingsTab::Candles => candles::draw(ui, session, env, now),
@@ -96,5 +94,12 @@ pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
         quantick_ui_model::HostEffect::ChartSettings(effects),
     )
 }
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_STYLE_PANEL", "QUANTICK_FOOTPRINT_PANEL"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: chart settings open on Candles (presets, Reset, body, colours, **the gap between
+    /// candles**, outline, wicks, canvas); also a double click on the candles
+    "QUANTICK_STYLE_PANEL",
+    /// `=1`: chart settings open on Footprint (style, band fineness, **the detail-zoom slider**,
+    /// imbalance thresholds, POC/badges, cluster knobs)
+    "QUANTICK_FOOTPRINT_PANEL"
+];

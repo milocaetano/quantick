@@ -79,6 +79,19 @@ impl LaneAxisLayout {
         }
     }
 
+    /// The same strip while its left end is taken up to `free_from`: the clock
+    /// keeps off it, a window caption it would cover yields, and the warning starts
+    /// past it, its end cut where it does not fit.
+    #[must_use]
+    pub fn past(mut self, free_from: f32) -> Self {
+        if free_from > self.left {
+            self.window_x = self.window_x.filter(|x| *x >= free_from);
+            self.warning_x = self.warning_x.map(|x| x.max(free_from));
+            self.labelled.push((self.left, free_from - self.gap));
+        }
+        self
+    }
+
     /// The tape's own clock under a tape-only pane: round instants of the
     /// window ending at `end_ms`, as `(centre x, text)` oldest first, at their
     /// place on the strip with the newest at the live edge, none crossing the
@@ -111,7 +124,8 @@ impl LaneAxisLayout {
             .into_iter()
             .filter_map(|instant| {
                 let x = x_of(instant);
-                let lands = |&(left, right): &(f32, f32)| x - half <= right && left <= x + half;
+                let clear = half + self.gap;
+                let lands = |&(left, right): &(f32, f32)| x - clear <= right && left <= x + clear;
                 (label_fits(x, label_w, self.left, self.right) && !self.labelled.iter().any(lands))
                     .then(|| (x, ticks.label_at(instant)))
             })

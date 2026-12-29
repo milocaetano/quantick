@@ -67,8 +67,8 @@ fn a_two_line_price_tag_claims_its_second_row() {
     let (label, second) = (14.0_f32, 12.0_f32);
     // The chip spans 392..420: the price's 14 px row, the 12 px line
     // under it, a pixel of padding each end.
-    let one_line = || price_tag_claims(400.0, None);
-    let two_lines = || price_tag_claims(400.0, Some(second));
+    let one_line = || price_tag_claims(400.0, label, None, 600.0);
+    let two_lines = || price_tag_claims(400.0, label, Some(second), 600.0);
     assert!(
         !claimed(424.0, label, label, one_line()),
         "the price's own row alone misses the second line"
@@ -121,10 +121,10 @@ fn a_price_never_takes_more_decimals_than_a_price_can_hold() {
     assert_eq!(price_text(1.5, u32::MAX), widest);
 }
 
-/// Whatever the plot's width, what is anchored at its clear edge never reaches
-/// the band a closed axis is scaled from; an open axis takes nothing.
+/// Whatever the plot's width, what is anchored at its clear edge ends where the
+/// band a closed axis is scaled from starts; an open axis takes nothing.
 #[test]
-fn a_closed_gutter_keeps_the_order_tags_clear_of_its_tags_and_its_grab_band() {
+fn a_closed_gutter_keeps_the_order_tags_clear_of_its_grab_band() {
     let across = |left: f32, right: f32| FlowRect {
         left,
         top: 0.0,
@@ -137,13 +137,32 @@ fn a_closed_gutter_keeps_the_order_tags_clear_of_its_tags_and_its_grab_band() {
         let (plot, strip) = (across(0.0, width), across(width, width + CLOSED_GUTTER_PX));
         assert_eq!(open.clear_right(plot), width, "{width}: open");
         let clear = closed.clear_right(plot);
-        assert!(clear <= grab_left(strip), "{width}: {clear}");
+        assert!((clear - grab_left(strip)).abs() < 1e-3, "{width}: {clear}");
         assert!(in_closed_grab(strip, grab_left(strip)) && !in_closed_grab(strip, clear - 0.1));
     }
-    assert_eq!(closed.clear_right(across(0.0, 900.0)), 840.0);
     let gutter = across(900.0, 960.0);
     assert_eq!((is_closed(gutter), grab_left(gutter)), (false, 900.0));
     assert!(!in_closed_grab(gutter, 959.0), "an open gutter is no plot");
     assert_eq!(open.tag_column(900.0, 960.0), (900.0, 960.0));
     assert_eq!(closed.tag_column(955.0, 960.0), (895.0, 955.0));
+}
+
+/// The newest candle ends with the plot at every zoom, so an arrow that starts
+/// past the plot never covers it. The arrow ends with the strip.
+#[test]
+fn a_closed_gutter_arrow_never_reaches_the_newest_candle() {
+    let plot = FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right: 900.0,
+        bottom: 300.0,
+    };
+    let ink = Ink::Rgba(PremultipliedRgba::from_rgb(1, 2, 3));
+    let ScenePrim::Polygon(points, _) = strip_arrow(plot.right, 150.0, plot, ink) else {
+        panic!("the arrow is one polygon");
+    };
+    let tip = points.iter().map(|at| at[0]).fold(f32::INFINITY, f32::min);
+    let end = points.iter().map(|at| at[0]).fold(0.0, f32::max);
+    assert_eq!(end, plot.right + CLOSED_GUTTER_PX);
+    assert!(tip > plot.right, "the tip at {tip} is over the plot");
 }

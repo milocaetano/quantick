@@ -1,13 +1,14 @@
-//! The footprint layer's one-line legend, as text: what the layer is drawing,
-//! how much further to zoom (wider for numbers, taller for single rows), what
-//! a row stands for and every filter in force. The window paints the string;
-//! every word of it is decided here, so it reads the same wherever it is
-//! asked for and is testable without a frame.
+//! What the footprint layer says of itself, as text: what it is drawing, how
+//! much further to zoom (wider for numbers, taller for single rows), what a row
+//! stands for and every filter in force. The chart paints none of it: the
+//! `orderflow.footprint` read answers the whole line, and a pane shows a warning
+//! mark only while [`warning_text`] has something to say.
 
 use rust_decimal::Decimal;
 
 use crate::footprint_lod::DetailLevel;
 use crate::footprint_projection::fmt_qty;
+use crate::footprint_style::FootprintStyle;
 
 /// Everything the legend says, measured by the caller for this frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,7 +34,6 @@ pub struct LegendFacts<'a> {
     pub heat_cells: bool,
     /// A cap-coarsened ladder was hidden.
     pub aggregated_any: bool,
-    pub side_inferred: bool,
     /// The depth map is shown and the drawn style paints an opaque plate.
     pub plate_over_map: bool,
     /// The cell budget ran out before every row was painted.
@@ -44,6 +44,45 @@ pub struct LegendFacts<'a> {
     pub debug: Option<&'a str>,
 }
 
+/// The words of the last frame the layer drew.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FootprintWords {
+    /// The whole line, [`legend_text`].
+    pub legend: String,
+    /// What is missing or was swapped, [`warning_text`].
+    pub warning: Option<String>,
+}
+
+/// What the pane's warning mark says, a line per note, and only while the drawing
+/// leaves data out or is not the style asked for. The map hidden behind the bars is
+/// not here: with both layers on it always is, and a mark always lit says nothing.
+#[must_use]
+pub fn warning_text(facts: &LegendFacts<'_>) -> Option<String> {
+    let mut lines = Vec::new();
+    if facts.capped {
+        lines.push("Footprint cut short: too many rows for one screen".to_owned());
+    }
+    if facts.aggregated_any {
+        lines.push("Footprint hidden on bars with coarser rows".to_owned());
+    }
+    if let Some(cap) = facts.zone_cap {
+        lines.push(format!("Only the strongest {cap} zones are marked"));
+    }
+    // `auto` asked for whatever fits, so what it got is no swap; under the
+    // profile neither style draws its bars yet.
+    let asked = facts.requested_style;
+    if asked != facts.drawn_style
+        && asked != FootprintStyle::Auto.id()
+        && facts.level >= DetailLevel::Profile
+    {
+        let drawn = facts.drawn_style;
+        lines.push(format!(
+            "Footprint drawn as {drawn}: no room for {asked} at this zoom"
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 /// The legend line for `facts`.
 #[must_use]
 pub fn legend_text(facts: &LegendFacts<'_>) -> String {
@@ -51,9 +90,10 @@ pub fn legend_text(facts: &LegendFacts<'_>) -> String {
     let mut text = String::from("footprint");
     // A style that handed over says so, naming both: a chart that quietly became
     // a different chart is the same defect as a layer that is on and invisible.
+    // The label font has no arrow glyph.
     if facts.drawn_style != facts.requested_style {
         text.push_str(&format!(
-            " · {} → {}",
+            " · {} > {}",
             facts.requested_style, facts.drawn_style
         ));
     }
@@ -96,9 +136,6 @@ pub fn legend_text(facts: &LegendFacts<'_>) -> String {
     }
     if facts.aggregated_any {
         text.push_str(" · coarsened bars hidden");
-    }
-    if facts.side_inferred {
-        text.push_str(" · side inferred");
     }
     // The plate is opaque, so the map does not show through it: said out loud,
     // and only where a plate is painted.

@@ -634,6 +634,35 @@ fn closed() -> (FeedState, FakePort) {
     (state, port)
 }
 
+/// An ended live feed no longer says it is connected, and a new session
+/// starts clean. A recording has no connection to end. What pauses new
+/// entries is judged as before the end.
+#[test]
+fn an_ended_feed_is_not_connected() {
+    for (name, mut link, word) in [
+        ("live", link().0, "ended"),
+        ("recording", replaying(), "connected"),
+    ] {
+        let mut port = FakePort::default();
+        link.feed_capabilities.transport = true;
+        link.set_connection(FeedConnectionState::Connected, 1);
+        assert!(link.next_event(&mut port, "WINZ26").is_none());
+        assert_eq!(link.connection_word(), "connected", "{name}: quiet");
+        let limits = SyncLimits::default();
+        let paused = |link: &mut FeedState| {
+            [2, 600_000].map(|now| link.sync_at("WINZ26", false, limits, now).is_some())
+        };
+        let before = paused(&mut link);
+        port.events_closed = true;
+        assert!(link.next_event(&mut port, "WINZ26").is_none());
+        assert_eq!(link.connection_word(), word, "{name}");
+        assert_eq!(link.connected(), word == "connected", "{name}");
+        assert_eq!(paused(&mut link), before, "{name}: the entry pause");
+        attach(&mut link, 2);
+        assert_eq!(link.connection_word(), "connecting", "{name}: attached");
+    }
+}
+
 /// A quiet feed is no ended one, however many ticks find it quiet.
 #[test]
 fn a_quiet_feed_reports_nothing() {

@@ -53,13 +53,13 @@ pub fn read<H: OpenTabs<Tab: AnalysisTab> + ?Sized>(
     let panes = tab.analysis_panes();
     let pane = panes
         .iter()
-        .find(|entry| entry.pane.pane_id() == input.pane_id.get())
+        .find(|pane| pane.pane_id == input.pane_id.get())
         .ok_or_else(|| wire::unknown_pane(input))?;
-    document(pane.pane, input)
+    document(pane, input)
 }
 
-fn document(pane: &dyn AnalysisPane, input: &Input) -> Result<Document, ControlError> {
-    let views = pane.indicators();
+fn document(pane: &AnalysisPane<'_>, input: &Input) -> Result<Document, ControlError> {
+    let views = pane.indicators;
     let named = |view: &&IndicatorView| input.slot_id.is_none_or(|slot| slot.get() == view.slot.0);
     let scripts: Vec<&IndicatorView> = (views.all().iter())
         .filter(|view| is_script(view))

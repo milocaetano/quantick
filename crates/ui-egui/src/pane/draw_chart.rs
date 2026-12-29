@@ -35,10 +35,10 @@ use crate::plot_area::{PlotAreas, split_time_strip};
 use crate::scene_painter::{EguiRect, FontMeasure, flow_rect, pixel_rect};
 use crate::theme;
 use crate::toolrail::Tool;
-use quantick_chart::axis_scene::{PriceAxis, last_price_row, strip_numbers};
+use quantick_chart::axis_scene::{LastPrice, PriceAxis, past_lag_warning, strip_numbers};
 use quantick_chart::pane_split::{self, PaneSplit};
 use quantick_chart::pointer_compass;
-use quantick_chart::price_tag::TimeChip;
+use quantick_chart::price_tag::{RowChip, TimeChip, grab_left};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
@@ -185,6 +185,8 @@ impl ChartPane {
             painter.ctx(),
         );
 
+        self.frame.last_price = self.last_price(&frame, &frame.scale, chrome);
+        let book = flow.book_start(self.core.orderflow.as_ref());
         let AxisChips {
             compass,
             price: price_claims,
@@ -300,9 +302,6 @@ impl ChartPane {
         let guide_x = layout.indicator_guide_x;
         history.indicator_panes(&mut self.core.indicators, guide_x, grid, tape);
         flow.aggressions(self.core.orderflow.as_ref());
-        self.frame.flow_legend = flow
-            .legend(self.core.orderflow.as_ref(), self.legend_inset(chrome))
-            .map(pixel_rect);
         flow.strip(
             self.core.orderflow.as_mut(),
             &frame,
@@ -323,8 +322,15 @@ impl ChartPane {
         let (hud_anchor, chips) = self.paint_paper(&frame, scales, chrome);
         self.paper_hud_anchor = hud_anchor.map(|(rect, scale)| (pixel_rect(rect), scale));
         let heights = claims.heights().chain(chips.iter().copied());
-        self.paint_strip_numbers(&frame, axis_x, area, heights, numbers);
-        self.paint_axis_marks(&frame, scales, &levels, time_chip, chrome, &time_marks);
+        self.paint_strip_numbers(&frame, layout.areas.price_gutter, heights, numbers);
+        self.paint_axis_marks(
+            &frame,
+            scales,
+            &levels,
+            (time_chip, book),
+            chrome,
+            &time_marks,
+        );
         let clock = layout
             .native_tape
             .then(|| layout.live_lane.map(|lane| (lane.end_ms, chrome.tz)))
@@ -354,7 +360,8 @@ impl ChartPane {
         chrome: &PaneChrome<'_>,
     ) -> FrameStart {
         self.paper_hud_anchor = None;
-        self.frame.flow_legend = None;
+        self.frame.last_price = None;
+        self.core.presentation.footprint.lod.words = None;
         // Published before anything can return early, so an empty pane still
         // says where it is.
         self.frame.area = Some(pixel_rect(area));
@@ -634,23 +641,6 @@ impl ChartPane {
         }
     }
 
-    /// Where the flow legend starts: below everything already stacked at
-    /// the canvas's top-left corner — the chart header, the position HUD
-    /// while a position is open, and one row per indicator chip — so nothing
-    /// there prints over anything else.
-    ///
-    /// The HUD's row counts only where the HUD paints: on the focused pane —
-    /// exactly the condition this pane caches its anchor under, later in the
-    /// same draw. The anchor is not readable yet this frame (it is written
-    /// after the paper layer), so the condition is restated here rather than
-    /// read back.
-    fn legend_inset(&self, chrome: &PaneChrome<'_>) -> f32 {
-        let hud_here = chrome.paper_hud_here && chrome.paper.position_summary().is_some();
-        quantick_orderflow::config::theme::LEGEND_HEADER_CLEARANCE_PX
-            + crate::indicator_legend::hud_offset_px(hud_here)
-            + crate::indicator_legend::stack_height_px(self.indicators.all(), self.legend_collapsed)
-    }
-
     /// Which band the next anchor lands in, said the way the split view
     /// already says which pane has focus: one accent hairline on the top
     /// edge. Painted after the drawings so a dense band cannot bury it.
@@ -687,25 +677,73 @@ impl ChartPane {
         })
     }
 
+    /// The newest close on `scale`, while its layer is on.
+    fn last_price(
+        &self,
+        frame: &DrawFrame<'_>,
+        scale: &PriceScale,
+        chrome: &PaneChrome<'_>,
+    ) -> Option<LastPrice> {
+        let bar = (frame.partial.or_else(|| frame.closed.last()))
+            .filter(|_| self.layer_visible(ChartLayer::LastPrice, chrome.style))?;
+        let (ctx, gutter) = (frame.painter.ctx(), frame.areas.price_gutter);
+        let (axes, surface) = (theme::axes(ctx), theme::get(ctx));
+        let axis = PriceAxis {
+            chart: flow_rect(frame.chart_rect),
+            axis_x: gutter.left(),
+            scale,
+        };
+        let past = |strip| self.frame.past_button(flow_rect(strip));
+        let row = past(frame.areas.time_strip.with_max_x(gutter.right()));
+        // A jump-to-live chip keeps its room: the tape's, or the candles' own.
+        let away = !self.tape_modes().0 && !self.model.viewport.follows_live();
+        let held = super::lane_rail::held_tape_strip(self);
+        let held = held.or(away.then_some(frame.areas.time_strip)).map(past);
+        let row = quantick_chart::pane_bands::past_live_chip(row, held);
+        // So does the warning of a stale tape.
+        let lag = (self.orderflow.as_ref()).map_or((0, None), |flow| {
+            (flow.live_lane_window_ms(frame.closed), flow.tape_age())
+        });
+        let measure = FontMeasure(ctx, &axes);
+        let row = past_lag_warning(row, self.tape_strip(frame).map(past), lag, &measure);
+        let progress = (chrome.price_tag).reading(|at| self.series.state.bar_progress_at(at));
+        Some(LastPrice::of(
+            &axis,
+            row,
+            (bar, progress),
+            &chrome.style.candles,
+            &surface.resolved,
+            ctx.pixels_per_point(),
+            &measure,
+        ))
+    }
+
+    /// The tape's part of the time row; a closed tape leaves it to the rail: no labels.
+    fn tape_strip(&self, frame: &DrawFrame<'_>) -> Option<egui::Rect> {
+        let view = (self.orderflow.as_ref()?.cached_config().live_lane).shown_view();
+        split_time_strip(frame.areas.time_strip, self.frame.lane_divider_x)
+            .1
+            .filter(|_| view != LaneView::CandlesOnly)
+    }
+
     /// A closed axis's prices, in `slot` under every tag and clear of the `heights` they take,
-    /// while the pointer or the focus is on this pane.
+    /// while the pointer is where that axis is grabbed.
     fn paint_strip_numbers(
         &self,
         frame: &DrawFrame<'_>,
-        axis_x: f32,
-        area: egui::Rect,
+        gutter: egui::Rect,
         heights: impl Iterator<Item = f32> + Clone,
         slot: egui::layers::ShapeIdx,
     ) {
         let (ctx, layer) = (frame.painter.ctx(), frame.painter.layer_id());
-        let over = |at| area.contains(at) && ctx.layer_id_at(at) == Some(layer);
-        let nav = self.interaction_id("chart_nav");
-        if !ctx.pointer_hover_pos().is_some_and(over) && !ctx.memory(|m| m.has_focus(nav)) {
+        let band = gutter.with_min_x(grab_left(flow_rect(gutter)));
+        let over = |at| band.contains(at) && ctx.layer_id_at(at) == Some(layer);
+        if !ctx.pointer_hover_pos().is_some_and(over) {
             return;
         }
         let axis = PriceAxis {
             chart: flow_rect(frame.chart_rect),
-            axis_x,
+            axis_x: gutter.left(),
             scale: &frame.scale,
         };
         let palette = theme::axes(ctx);
@@ -742,8 +780,8 @@ impl ChartPane {
         // The last-price chip's row, which the paper chips dodge: at the instant
         // a market order fills the entry *is* the last price, and two chips on
         // one pixel mangle the only persistent position statement.
-        let last = (frame.partial.or_else(|| frame.closed.last()))
-            .filter(|_| self.layer_visible(ChartLayer::LastPrice, chrome.style));
+        let reserved_chip_y =
+            (self.frame.last_price.as_ref()).and_then(|last| last.claims.first().copied());
         // Tags anchor in the band the input pass tests their ✕ against.
         let candles = crate::bands::drawing_area(chart_rect, self.frame.candles_right);
         // Hover affordances paint only on the pane whose pointer feeds the paper input, and
@@ -756,7 +794,6 @@ impl ChartPane {
         let under = (self.hover_pos).and_then(|at| self.side_at(pos(at)));
         let hand = aim.map_or(self.hand_side(under) as usize, |aim| aim.tape.into());
         for (painter, scale, tag_scale) in self.mark_painters(frame, scales) {
-            let last = last.and_then(|bar| last_price_row(flow_rect(chart_rect), &scale, bar));
             self.layer_renderers.paper(&mut PaperPass {
                 paper: chrome.paper,
                 painter: &painter,
@@ -766,7 +803,7 @@ impl ChartPane {
                 scale,
                 hand_scale: scales[hand],
                 tag_scale,
-                reserved_chip_y: last.map(|(_, y)| y),
+                reserved_chip_y,
                 pointer: self.hover_pos.map(pos).filter(|_| !drawing),
                 takes_input: chrome.paper_takes_input,
                 chip_rows: &mut chip_rows,
@@ -786,10 +823,15 @@ impl ChartPane {
         clock: Option<(i64, quantick_engine::civil::TzOffset)>,
     ) -> Option<i64> {
         let orderflow = self.orderflow.as_ref()?;
-        // A closed tape leaves its strip to the rail: no labels.
-        let closed = orderflow.cached_config().live_lane.shown_view() == LaneView::CandlesOnly;
-        let lane_strip = split_time_strip(frame.areas.time_strip, self.frame.lane_divider_x).1;
-        let lane_strip = lane_strip.filter(|_| !closed);
+        let lane_strip = self.tape_strip(frame);
+        // Its left end stays the tape's own, which the clock is laid out from.
+        let free_from = lane_strip.map_or(0.0, |at| self.frame.past_button(flow_rect(at)).left);
+        let lane_strip = lane_strip.map(|at| {
+            self.frame
+                .time_text(flow_rect(at))
+                .egui()
+                .with_min_x(at.left())
+        });
         let clock = clock.map(|(end_ms, tz)| {
             let geometry = quantick_orderflow::projection::TapeHorizontalGeometry::resolve(
                 // The tape's own width: beside a narrow axis its strip ends sooner,
@@ -806,6 +848,7 @@ impl ChartPane {
             window_ms: orderflow.live_lane_window_ms(frame.closed),
             tape_age: orderflow.tape_age(),
             clock,
+            free_from,
         }
         .paint();
         Some(reserved_span_ms(frame.closed))
@@ -831,8 +874,6 @@ impl ChartPane {
             right,
             total,
             scale,
-            closed,
-            partial,
             ..
         } = frame;
         // What the compass will say, decided once, before either axis labels
@@ -857,27 +898,31 @@ impl ChartPane {
                 pointer_scale,
                 bar,
                 [price_on, time_on],
-                chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair || chrome.paper.aiming(),
+                chrome.toolrail.tool() == Tool::Crosshair
+                    || chrome.paper.aiming()
+                    || self.label_takes_price(chart_rect, pointer_scale, chrome),
             )
         };
         // The candles' own segment of the time axis: past the lane divider the
         // strip is the tape's rolling window, which labels itself.
         let (history_strip, _) = split_time_strip(areas.time_strip, self.frame.lane_divider_x);
+        let history_strip = self.frame.time_text(flow_rect(history_strip));
         // Every claim below repeats its painter's own gate: a claim for a chip
         // that is not drawn is a round number silently missing from the axis.
-        let on_axis = |y: f32| (chart_rect.y_range().contains(y)).then_some(y);
         let axes = theme::axes(painter.ctx());
         let measure = FontMeasure(painter.ctx(), &axes);
+        let chart = flow_rect(chart_rect);
+        let tag = |y, two_lines| pointer_compass::tag_claims(chart, y, two_lines, &measure);
         let mut price_claims = super::price_axis::AxisClaims::new();
         let mut time_chip = None;
         if let Some(compass) = compass.as_ref() {
             if compass.price {
-                price_claims.extend(on_axis(compass.readout.position[1]));
+                price_claims.extend(tag(compass.readout.position[1], false));
             }
             if compass.time {
-                let strip = flow_rect(history_strip);
-                time_chip = pointer_compass::time_tag(strip, &compass.readout, chrome.tz, &measure)
-                    .map(|(chip, _)| chip);
+                time_chip =
+                    pointer_compass::time_tag(history_strip, &compass.readout, chrome.tz, &measure)
+                        .map(|(chip, _)| chip);
             }
         }
         // The armed crosshair writes its own price tag on this axis, with no
@@ -886,21 +931,10 @@ impl ChartPane {
             && self.layer_visible(ChartLayer::Crosshair, chrome.style)
             && let Some(pointer) = self.hover_pos.filter(|at| chart_rect.contains(pos(*at)))
         {
-            price_claims.extend(on_axis(pointer.y));
+            price_claims.extend(tag(pointer.y, false));
         }
-        // The market's own chip, on the row it is drawn at and on none while it
-        // is panned out of view. A chip carrying the forming bar's progress
-        // grows down a row, and claims it.
-        if self.layer_visible(ChartLayer::LastPrice, chrome.style)
-            && let Some(bar) = partial.or_else(|| closed.last())
-            && let Some((_, y)) = last_price_row(flow_rect(chart_rect), &scale, bar)
-        {
-            let progress = chrome
-                .price_tag
-                .reading(|at| self.series.state.bar_progress_at(at));
-            let second = progress.map(|_| pointer_compass::second_line_height(&measure));
-            price_claims.extend(quantick_chart::price_tag::price_tag_claims(y, second));
-        }
+        let last = self.frame.last_price.iter();
+        price_claims.extend(last.flat_map(|last| last.claims.iter().copied()));
         let paper = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
         price_claims.extend((chrome.paper.lock_mark_rows(scale)).filter(|_| paper));
         AxisChips {
@@ -937,6 +971,7 @@ impl ChartPane {
             pointer: self.hover_pos.map(|at| [at.x, at.y]),
             tz: chrome.tz,
             pnl: account.symbol_pnl(),
+            prices: account.prices(),
             theme: &palette.resolved,
         };
         // Only where this pane's own bars reach the fill's instant, never the
@@ -969,7 +1004,7 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         chrome: &PaneChrome<'_>,
     ) -> crate::pane::render_registry::StripMarks {
-        self.time_strip(frame, chrome, None).marks()
+        self.time_strip(frame, chrome, None, None).marks()
     }
 
     /// The time strip this frame, standing aside for the pointer's `chip`.
@@ -978,6 +1013,7 @@ impl ChartPane {
         frame: &'s DrawFrame<'_>,
         chrome: &'s PaneChrome<'_>,
         chip: Option<TimeChip>,
+        book: Option<quantick_chart::flow_scene::uncovered::BookStart>,
     ) -> crate::pane::render_registry::TimeStripPass<'s> {
         crate::pane::render_registry::TimeStripPass {
             painter: frame.painter,
@@ -985,12 +1021,21 @@ impl ChartPane {
             start: frame.start,
             end: frame.end,
             total: frame.total,
-            chip,
+            chips: [
+                chip,
+                (self.frame.last_price.as_ref())
+                    .and_then(|last| last.chip.as_ref())
+                    .map(RowChip::claim),
+            ],
             style: chrome.style,
             tz: chrome.tz,
             candles_right: (self.frame.candles_right).unwrap_or(frame.chart_rect.right()),
             viewport: &frame.view,
             series: self.series_read(),
+            book,
+            free_from: (self.frame)
+                .past_button(flow_rect(frame.areas.time_strip))
+                .left,
         }
     }
 
@@ -1002,7 +1047,10 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         scales: [PriceScale; 2],
         levels: &[PriceAxisLevel],
-        time_chip: Option<TimeChip>,
+        (time_chip, book): (
+            Option<TimeChip>,
+            Option<quantick_chart::flow_scene::uncovered::BookStart>,
+        ),
         chrome: &PaneChrome<'_>,
         time_marks: &crate::pane::render_registry::StripMarks,
     ) {
@@ -1011,8 +1059,6 @@ impl ChartPane {
             chart_rect,
             history_rect,
             total,
-            closed,
-            partial,
             cw,
             ..
         } = frame;
@@ -1021,16 +1067,21 @@ impl ChartPane {
         // them: when price arrives at a level, the live number must not be the
         // one that gets covered.
         for (painter, scale, _) in self.mark_painters(frame, scales) {
+            let side = (scale != frame.scale)
+                .then(|| self.last_price(frame, &scale, chrome))
+                .flatten();
+            let last = if scale == frame.scale {
+                self.frame.last_price.as_ref()
+            } else {
+                side.as_ref()
+            };
             crate::pane::render_registry::AxisMarksPass {
                 painter: &painter,
                 chart_rect,
                 axis_x: frame.areas.price_gutter.left(),
                 scale: &scale,
                 levels,
-                newest: partial.or_else(|| closed.last()),
-                last_price_visible: self.layer_visible(ChartLayer::LastPrice, chrome.style),
-                progress: (chrome.price_tag).reading(|at| self.series.state.bar_progress_at(at)),
-                style: chrome.style,
+                last,
             }
             .paint(self.layer_renderers);
         }
@@ -1060,9 +1111,23 @@ impl ChartPane {
             self.layer_renderers
                 .feed_gaps(&mut divider(chrome.feed_gaps));
         }
-        self.time_strip(frame, chrome, time_chip).paint(time_marks);
+        self.time_strip(frame, chrome, time_chip, book)
+            .paint(time_marks);
     }
 
+    /// `TabPaper::label_takes_pointer_price`, where the pointer feeds the paper input.
+    fn label_takes_price(
+        &self,
+        chart: egui::Rect,
+        scale: &PriceScale,
+        chrome: &PaneChrome<'_>,
+    ) -> bool {
+        let candles = crate::bands::drawing_area(chart, self.frame.candles_right);
+        let tags = order_tag_band(flow_rect(candles), flow_rect(chart), Some(scale));
+        let feeds = chrome.paper_takes_input && chrome.toolrail.tool().drawing_tool().is_none();
+        let hand = self.hover_pos.filter(|_| feeds);
+        hand.is_some_and(|at| (chrome.paper).label_takes_pointer_price([at.x, at.y], tags, scale))
+    }
     /// The last marks on the canvas: the jump-to-live chip, the empty-view
     /// notice, the crosshair, the pointer compass and the status badge, in that
     /// order so each sits on top of the ones before it.
@@ -1103,7 +1168,8 @@ impl ChartPane {
                     axis_x,
                     scale: pointer_scale,
                     pointer: self.hover_pos.map(pos),
-                    armed: chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair,
+                    armed: chrome.toolrail.tool() == Tool::Crosshair,
+                    priced: !self.label_takes_price(chart_rect, pointer_scale, chrome),
                 });
         }
         // Last of the canvas marks: what the pointer asks for is on top.
@@ -1114,8 +1180,9 @@ impl ChartPane {
                     painter,
                     compass,
                     axis_x,
-                    time_strip: areas.time_strip,
-                    divider_x: self.frame.lane_divider_x,
+                    time_strip: self.frame.time_text(flow_rect(
+                        split_time_strip(areas.time_strip, self.frame.lane_divider_x).0,
+                    )),
                     tz: chrome.tz,
                 });
         }

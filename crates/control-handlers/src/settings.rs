@@ -6,10 +6,12 @@
 //! Rate class: a human or an agent changing a setting. Never per trade.
 
 use quantick_control::error::ControlError;
-use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings, SettingsSection};
+use quantick_control_wire::settings_sections::{
+    SWITCH_BEHAVIOURS, SettingsAct, SettingsReadings, SettingsSection,
+};
 use quantick_engine::civil::TzOffset;
+use quantick_operability::registry::{flatten, total};
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use quantick_stores::appearance::Builtin;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -33,56 +35,11 @@ pub struct SettingsOpenResult {
     pub section: SettingsSection,
 }
 
-/// Change Settings rows; each field left out stays as it is, and `{}` reads.
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsSetInput {
-    /// Minutes east of UTC, one of the offsets the Timezone row lists.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timezone_offset_minutes: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub perf_readings: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub progressive_history: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub venue_lead_in: Option<bool>,
-    /// Record deals by default, wherever a feed carries a deal counter.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub record_deals: Option<bool>,
-}
-
-/// What the Settings rows show after the call.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-pub struct SettingsResult {
-    pub timezone_offset_minutes: i32,
-    pub timezone_label: String,
-    /// The bundled theme's key, or `custom`.
-    pub theme: String,
-    pub perf_readings: bool,
-    pub progressive_history: bool,
-    pub venue_lead_in: bool,
-    pub record_deals: bool,
-}
-
 /// The owner of every value a Settings row shows.
 pub trait SettingsOwner {
     fn readings(&self) -> SettingsReadings;
     /// Carry out one act, as the row's click does.
     fn settle(&mut self, act: SettingsAct);
-}
-
-impl From<SettingsReadings> for SettingsResult {
-    fn from(readings: SettingsReadings) -> Self {
-        Self {
-            timezone_offset_minutes: readings.timezone.minutes(),
-            timezone_label: readings.timezone.label(),
-            theme: readings.theme.map_or("custom", Builtin::key).to_owned(),
-            perf_readings: readings.show_perf,
-            progressive_history: readings.progressive_history,
-            venue_lead_in: readings.venue_lead_in,
-            record_deals: readings.record_deals,
-        }
-    }
 }
 
 /// The offset `minutes` names, when the Timezone row offers it.
@@ -101,19 +58,11 @@ pub fn offered_zone(minutes: i32) -> Result<TzOffset, ControlError> {
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "history.progressive.toggle",
-        title: "Build venue history backwards a week at a time, or in one request",
-        keys: &[(Source::MenuEntry, "Progressive venue history")],
-        mapping: Mapping::Capabilities(&["settings.set"]),
-    },
-    UiBehaviour {
-        id: "history.venue_lead_in.toggle",
-        title: "Put venue minute candles in front of bars cut by trades",
-        keys: &[(Source::MenuEntry, "Venue candles on charts cut by trades")],
-        mapping: Mapping::Capabilities(&["settings.set"]),
-    },
+pub const BEHAVIOURS: &[UiBehaviour] = &flatten::<{ total(PARTS) }>(PARTS);
+const PARTS: &[&[UiBehaviour]] = &[SWITCH_BEHAVIOURS, WINDOW];
+
+/// The doors into Settings and the rows that are not switches.
+const WINDOW: &[UiBehaviour] = &[
     UiBehaviour {
         id: "settings.open",
         title: "Open the Settings window on a section",
@@ -136,12 +85,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
              capability that opened it would let a connection widen its own authority, which \
              `docs/control-plane/observer-threat-model.md` exists to prevent",
         },
-    },
-    UiBehaviour {
-        id: "view.perf_readings.toggle",
-        title: "Show fps, frame time and trade count on the status bar",
-        keys: &[(Source::MenuEntry, "Perf readings")],
-        mapping: Mapping::Capabilities(&["settings.set"]),
     },
     UiBehaviour {
         id: "view.timezone.set",

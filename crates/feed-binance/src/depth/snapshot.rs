@@ -5,6 +5,9 @@
 
 use tracing::{debug, warn};
 
+use crate::backfill::FeedError;
+use crate::quiet;
+
 use super::wire::{DepthSnapshot, DepthWireError, parse_snapshot};
 
 /// Binance's public REST base URL for current Spot depth.
@@ -115,6 +118,8 @@ impl DepthSnapshotSource for BinanceDepthHttp {
         &self,
         symbol: &str,
     ) -> Result<Option<rust_decimal::Decimal>, DepthSnapshotError> {
+        quiet::may_ask(&self.base_url)
+            .map_err(|held| DepthSnapshotError::Transport(FeedError::from(held).to_string()))?;
         let wire_symbol = self.market.wire_symbol(symbol);
         let url = format!(
             "{}{}/exchangeInfo",
@@ -129,6 +134,8 @@ impl DepthSnapshotSource for BinanceDepthHttp {
             .send()
             .await
             .map_err(|error| DepthSnapshotError::Transport(error.to_string()))?;
+        // The status below reports a refusal; this keeps the silence it asks for.
+        quiet::heed(&self.base_url, &response).ok();
         let status = response.status();
         let body = response
             .text()
@@ -150,6 +157,8 @@ impl DepthSnapshotSource for BinanceDepthHttp {
         symbol: &str,
         limit: u16,
     ) -> Result<DepthSnapshot, DepthSnapshotError> {
+        quiet::may_ask(&self.base_url)
+            .map_err(|held| DepthSnapshotError::Transport(FeedError::from(held).to_string()))?;
         let limit = limit.clamp(1, self.market.max_depth());
         let url = format!("{}{}/depth", self.base_url, self.market.rest_prefix());
         let wire_symbol = self.market.wire_symbol(symbol);
@@ -172,6 +181,8 @@ impl DepthSnapshotSource for BinanceDepthHttp {
             .send()
             .await
             .map_err(|error| DepthSnapshotError::Transport(error.to_string()))?;
+        // The status below reports a refusal; this keeps the silence it asks for.
+        quiet::heed(&self.base_url, &response).ok();
         let status = response.status();
         let body = response
             .text()

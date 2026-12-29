@@ -35,6 +35,36 @@ fn an_undeclared_symbol_is_its_own_asset_and_a_mode_does_not_rename_it() {
     assert_eq!(config.market_asset("binance", "NOTLISTED"), "NOTLISTED");
 }
 
+/// A family takes over what its own feed offers, never what merely starts the
+/// same.
+#[test]
+fn an_old_asset_name_says_which_family_took_it_and_whether_a_feed_still_uses_it() {
+    let mut config = shipped();
+    let symbols = |config: &mut AppConfig, id: &str, symbols: &[&str]| {
+        let feed = config.feeds.iter_mut().find(|feed| feed.id == id).unwrap();
+        feed.symbols = symbols.iter().map(ToString::to_string).collect();
+    };
+    symbols(&mut config, "metatrader-b3", &["WDO$N", "WDOFUT"]);
+    symbols(&mut config, "binance", &["BTCUSDT", "WDOGE"]);
+    let wdo = |still_used| Some((vec!["WDO*".to_owned()], still_used));
+    let cases = [
+        ("WDOFUT", wdo(false), "offered by the family's feed"),
+        ("WDOZ26", None, "no feed lists it"),
+        ("WDO*", None, "the family itself"),
+        ("WDOGE", None, "another venue's own"),
+        ("BTCUSDT", None, "no family"),
+    ];
+    for (asset, wanted, row) in cases {
+        assert_eq!(config.assets_moved().get(asset).cloned(), wanted, "{row}");
+    }
+    symbols(&mut config, "binance", &["BTCUSDT", "WDOFUT"]);
+    assert_eq!(
+        config.assets_moved().get("WDOFUT").cloned(),
+        wdo(true),
+        "on both"
+    );
+}
+
 /// A pattern on one feed never captures another venue's symbol.
 #[test]
 fn a_real_venue_answers_only_for_itself() {

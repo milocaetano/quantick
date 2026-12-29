@@ -90,6 +90,14 @@ pub trait TradingVenue {
         let _ = origin;
     }
 
+    /// From now on `orders`, and no others, may only reduce the position: one
+    /// reached fills for no more than is open, and its rest goes on working at
+    /// what is left of its size.
+    /// A venue whose orders fill elsewhere cannot promise it and ignores it.
+    fn only_reduce(&mut self, orders: Vec<OrderId>) {
+        let _ = orders;
+    }
+
     // --- the market ---------------------------------------------------
 
     /// Show the venue a trade. See the module doc for why this is not
@@ -127,10 +135,8 @@ pub trait TradingVenue {
     /// Whether the venue lists an own position it could not read: then
     /// [`Self::position`] is `None` and does not mean flat. Until a state
     /// reads, entries are refused, no close is sized, and a flatten still
-    /// goes out. A decorator must forward it.
-    fn position_unknown(&self) -> bool {
-        false
-    }
+    /// goes out. No default: a venue that cannot list one says so itself.
+    fn position_unknown(&self) -> bool;
 
     /// Orders resting at a price, in placement order.
     fn working_orders(&self) -> &[Order];
@@ -142,6 +148,15 @@ pub trait TradingVenue {
     /// nothing paints them, and most callers only ask whether the account
     /// is truly idle.
     fn in_flight(&self) -> usize;
+
+    /// How much of the open position closes on their way may still take off:
+    /// those sent and not yet seen in [`Self::position`], and all of it while
+    /// an exit waits. Never more than it holds, and zero while flat. An unclear
+    /// close ([`crate::BrokerVenue::unclear_closes`]) whose answer is not waited
+    /// for any more is not in it. No default: a
+    /// venue that says nothing lets the entry pause and the trading lock take
+    /// an order that opens the other side for one that only reduces.
+    fn closing(&self) -> Decimal;
 
     /// The *entries* among those, appended to `out`, oldest first. A
     /// caller-owned buffer rather than a returned `Vec` because the one
