@@ -34,10 +34,11 @@ use quantick_stores::footprint_presentation::{CandleStyles, LadderSlots};
 use super::PaneChrome;
 use super::PaneFootprint;
 use super::draw_frame::DrawFrame;
-use super::frame_layout::{CandleDress, FrameStart};
+use super::frame_layout::FrameStart;
 use super::render_registry::{
     CandlePass, FlowPass, FootprintPass, IndicatorPanePass, OverlayPass, RenderRegistry, StripPass,
 };
+use quantick_stores::footprint_presentation::CandleDress;
 
 /// Whether `QUANTICK_FOOTPRINT_DEBUG=1` asks the read of the footprint for its own
 /// inputs (scenario harness only; a shipping build never does).

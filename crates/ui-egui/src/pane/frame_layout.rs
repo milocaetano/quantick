@@ -2,24 +2,18 @@
 //! resolves before any layer goes down, each computed once by a named stage:
 //! [`FrameStart`] (what the opening writes decided), [`FrameLayout`] (the
 //! rects, the live lane and the visible slot range), the [`DrawFrame`] that
-//! [`FrameLayout::resolve`] builds from the series and the price scale, and
-//! [`CandleDress`] (how the candles are laid out for the footprint style
-//! that will actually paint).
+//! [`FrameLayout::resolve`] builds from the series and the price scale.
 //!
 //! Every one is a plain value or a borrow the frame already holds: nothing
 //! here allocates, and nothing reads the pane past the fields it is handed.
 
 use eframe::egui;
-use quantick_engine::{Bar, BarFootprint};
-use quantick_ui_model::pane::LIVE_LADDER_REFRESH_S;
+use quantick_engine::Bar;
 
 use crate::orderflow_view::LiveLane;
 use crate::plot_area::PlotAreas;
-use crate::style::CandleStyle;
 use quantick_orderflow::LaneSide;
 
-use super::PaneChrome;
-use super::PaneFootprint;
 use super::draw_frame::DrawFrame;
 
 /// What the frame's opening writes decided, for the stages after them.
@@ -32,43 +26,6 @@ pub(super) struct FrameStart {
     pub(super) footprint_paints: bool,
     /// The per-candle summary paints, whichever switch asked for it.
     pub(super) candle_aggression: bool,
-}
-
-/// Snapshot the forming bar's ladder at ~10 Hz rather than per print;
-/// between snapshots the drawn numbers hold still. Taken with the
-/// accumulation switch, because it has two consumers — the footprint layer
-/// and the range-profile drawings — and each reading the live ladder on its
-/// own cadence would show two different bars.
-pub(super) fn snapshot_live_ladder(
-    footprint: &mut PaneFootprint,
-    partial_ladder: Option<&BarFootprint>,
-    closed_total: usize,
-    now: f64,
-) {
-    match partial_ladder {
-        Some(partial_ladder) => {
-            let stale = footprint
-                .live
-                .as_ref()
-                .is_none_or(|(taken, snapshot_slot, _)| {
-                    *snapshot_slot != closed_total || now - *taken >= LIVE_LADDER_REFRESH_S
-                });
-            if stale {
-                footprint.live = Some((now, closed_total, partial_ladder.clone()));
-                footprint.live_version = footprint.live_version.wrapping_add(1);
-            }
-        }
-        None => {
-            if footprint.live.take().is_some() {
-                footprint.live_version = footprint.live_version.wrapping_add(1);
-            }
-        }
-    }
-}
-
-/// The forming bar's snapshotted ladder, as both of its consumers read it.
-pub(super) fn live_ladder(footprint: &PaneFootprint) -> Option<&BarFootprint> {
-    footprint.live.as_ref().map(|(_, _, ladder)| ladder)
 }
 
 /// Whether the window holds no bar at all — a scale still exists (see
@@ -203,63 +160,6 @@ impl FrameLayout {
             canvas_background,
             view: self.view,
             cw: self.cw,
-        }
-    }
-}
-
-/// How the candles sit under the footprint this frame: the body's
-/// half-width, the lane a sidebar candle keeps, the half-width the ladder's
-/// content spans, and the faded style the layer leaves the candle in.
-pub(super) struct CandleDress {
-    pub(super) half: f32,
-    pub(super) candle_lane: f32,
-    pub(super) content_half: f32,
-    pub(super) faded: Option<CandleStyle>,
-}
-
-impl CandleDress {
-    /// How the candle behaves under the footprint is the *style's* answer,
-    /// not the frame's: a style that draws inside the candle needs its
-    /// interior, and one that draws in a box beside it needs the candle out
-    /// of the way entirely. With the layer off, candles are untouched at any
-    /// zoom.
-    pub(super) fn resolve(
-        footprint: &PaneFootprint,
-        chrome: &PaneChrome<'_>,
-        paints: bool,
-        cw: f32,
-        text_width_scale: f32,
-    ) -> Self {
-        let half = chrome.style.candles.body_half_width(cw);
-        // The style that will actually draw, not the one that was asked for:
-        // a style below its own zoom floor hands over, and the candle must be
-        // laid out for whichever one paints. Asking the requested style put a
-        // sidebar lane under a style that draws full width.
-        let config = footprint.config.resolve(chrome.footprint);
-        let footprint_style = footprint.lod.effective_style(config.style);
-        let treatment = footprint_style.candle_treatment();
-        // The lane a sidebar candle keeps at the left of its slot, and the
-        // style the layer leaves the candle in. Both from one function, whose
-        // whole point is that they answer to `paints` and never to the
-        // accumulation switch — see `candle_dressing`.
-        let (candle_lane, faded) = quantick_stores::footprint_presentation::candle_dressing(
-            paints,
-            treatment,
-            cw,
-            config.body_fade_end_px() * text_width_scale,
-            chrome.style.candles,
-        );
-        // The half-width the footprint's content actually spans. The lane is
-        // cut out of *this*, so the candle placed beside it has to be measured
-        // from the same edge — measuring from the candle's own body width put
-        // it inside the box the lane was reserved next to, where the opaque
-        // plate then painted straight over it.
-        let content_half = treatment.content_half_width(cw, half);
-        Self {
-            half,
-            candle_lane,
-            content_half,
-            faded,
         }
     }
 }

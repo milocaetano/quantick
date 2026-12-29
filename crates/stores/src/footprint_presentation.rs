@@ -1,6 +1,6 @@
 //! Configured footprint presentation: layout policy and per-pane cache state.
 mod pane;
-pub use pane::PaneFootprint;
+pub use pane::{CandleDress, PaneFootprint};
 
 use crate::footprint_config::CandleTreatment;
 #[cfg(test)]

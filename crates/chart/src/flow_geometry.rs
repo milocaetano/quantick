@@ -15,7 +15,6 @@ use quantick_orderflow::projection::finite_unit_f64;
 use quantick_orderflow::projection::{HeldHeat, MarketTransform};
 use quantick_orderflow::{HeatmapCell, PaneGeometry, lane_bars};
 
-use crate::pane_split::PaneSides;
 use crate::viewport::Viewport;
 
 /// A horizontal pixel span, where there is one.
@@ -283,7 +282,7 @@ pub struct ProjectedLayout<'a> {
     pub lane_width_px: f32,
     /// The live strip left of the divider: the candles' pane ends before it.
     pub trail_strip_px: f32,
-    /// The trail's price gutter left of the divider ([`Self::with_sides`]).
+    /// The trail's price gutter left of the divider ([`crate::pane_split::PaneSides::lay`]).
     pub inner_gutter_px: f32,
     /// Where the tape's chart ends; the chart's own foot without a split.
     pub tape_bottom: f32,
@@ -331,17 +330,6 @@ impl<'a> ProjectedLayout<'a> {
             tape_geometry: None,
             transform: MarketTransform::IDENTITY,
         }
-    }
-
-    /// The same layout with each side's own rectangle, as `sides` says.
-    #[must_use]
-    pub fn with_sides(mut self, sides: PaneSides) -> Self {
-        let chart = self.chart_rect;
-        self.inner_gutter_px = sides.inner_gutter(chart).map_or(0.0, FlowRect::width);
-        if sides.seam(chart).is_some() {
-            self.tape_bottom = sides.plot(chart).bottom;
-        }
-        self
     }
 
     /// Whether the two sides stand on rectangles of their own.

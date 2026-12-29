@@ -46,12 +46,10 @@ use quantick_orderflow::{LaneSide, LaneView, reserved_span_ms};
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::{paper::order_tag_band, trade_scene};
 use quantick_stores::config::FeedCapabilities;
+use quantick_stores::footprint_presentation::CandleDress;
 
 use super::draw_frame::{AxisChips, DrawFrame};
-use super::frame_layout::{
-    CandleDress, FrameLayout, FrameStart, Series, live_ladder, nothing_in_view,
-    snapshot_live_ladder,
-};
+use super::frame_layout::{FrameLayout, FrameStart, Series, nothing_in_view};
 use super::frame_stages::{FlowFrame, HistoryStage, refresh_drawing_folds};
 use super::render_registry::*;
 use super::{
@@ -176,7 +174,7 @@ impl ChartPane {
                 state: &self.core.series.state,
                 budget: super::frame_stages::fold_budget(),
                 prefix: frame.prefix,
-                partial_ladder: live_ladder(&self.core.presentation.footprint),
+                partial_ladder: self.core.presentation.footprint.live_ladder(),
                 partial_version: self.core.presentation.footprint.live_version,
                 blocked: start.footprint_blocked,
                 side_inferred: chrome.side_inferred,
@@ -250,12 +248,13 @@ impl ChartPane {
             viewport: &frame.view,
             dress: CandleDress::resolve(
                 &self.presentation.footprint,
-                chrome,
-                start.footprint_paints,
-                frame.cw,
-                crate::theme::get(frame.painter.ctx())
-                    .footprint_text
-                    .width_scale(),
+                chrome.footprint,
+                chrome.style.candles,
+                (
+                    start.footprint_paints,
+                    frame.cw,
+                    theme::get(painter.ctx()).footprint_text.width_scale(),
+                ),
             ),
         };
         let mut carved = std::mem::take(&mut self.frame.bands);
@@ -422,11 +421,10 @@ impl ChartPane {
             let now = painter.ctx().input(|i| i.time);
             let closed_total =
                 self.core.series.history_prefix.len() + self.core.series.state.bars().len();
-            snapshot_live_ladder(
-                &mut self.core.presentation.footprint,
+            self.core.presentation.footprint.snapshot_live(
                 self.core.series.state.partial_footprint(),
                 closed_total,
-                now,
+                (now, quantick_ui_model::pane::LIVE_LADDER_REFRESH_S),
             );
         }
         FrameStart {

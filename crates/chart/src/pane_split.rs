@@ -10,7 +10,7 @@
 use quantick_orderflow::{LaneSide, LaneView, LiveLaneStyle};
 
 use crate::flow_band::trail_strip;
-use crate::flow_geometry::{FlowRect, lane_divider_x};
+use crate::flow_geometry::{FlowRect, ProjectedLayout, lane_divider_x};
 use crate::geometry::PriceScale;
 use crate::price_axis_fit::tape_only_candles_px;
 
@@ -74,7 +74,7 @@ impl PaneSides {
             return chart;
         };
         match side {
-            LaneSide::Trail => chart.with_right(seam - self.gutter_px),
+            LaneSide::Trail => chart.with_right(self.inner_gutter(chart).map_or(seam, |g| g.left)),
             LaneSide::Tape => FlowRect {
                 left: seam,
                 ..self.plot(chart)
@@ -100,6 +100,17 @@ impl PaneSides {
             right: chart.right,
             ..self.rect(chart, side)
         }
+    }
+
+    /// `layout` with each side's own rectangle.
+    #[must_use]
+    pub fn lay<'a>(self, mut layout: ProjectedLayout<'a>) -> ProjectedLayout<'a> {
+        let chart = layout.chart_rect;
+        layout.inner_gutter_px = self.inner_gutter(chart).map_or(0.0, FlowRect::width);
+        if self.seam(chart).is_some() {
+            layout.tape_bottom = self.plot(chart).bottom;
+        }
+        layout
     }
 
     /// The side `at` stands on: the one rule for whose price axis a pointer
