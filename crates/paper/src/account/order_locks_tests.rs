@@ -443,6 +443,18 @@ fn a_resting_order_with_a_part_beyond_its_size_is_not_moved_or_loosened() {
     assert!(locks.asked.borrow().is_empty());
     let words = account.take_lock_words();
     assert_eq!(words.len(), 2, "{words:?}");
+    // Nor is the part beyond its size moved farther behind a stop that stays;
+    // closer it goes.
+    account
+        .set_order_bracket(id, rungs(&[Some(80), Some(85)]))
+        .expect("a stop where none was");
+    let refused = account
+        .set_order_bracket(id, rungs(&[Some(80), Some(82)]))
+        .expect_err("refused");
+    assert!(refused.sentence.contains("beyond its size"), "{refused:?}");
+    account
+        .set_order_bracket(id, rungs(&[Some(80), Some(86)]))
+        .expect("closer");
     // Nor is it given one, no farther than its stop is.
     let fits = rungs(&[Some(80)]);
     let long = rungs(&[Some(80), Some(80)]);

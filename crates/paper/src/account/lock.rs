@@ -512,11 +512,11 @@ impl PaperAccount {
         let reference = (order.price)
             .or_else(|| self.mark_price())
             .unwrap_or_default();
-        let adds = |order: &Order| {
-            bracket.outsizes(order.quantity) && !order.bracket.outsizes(order.quantity)
-        };
+        let untells = bracket.outsizes(order.quantity)
+            && (!order.bracket.outsizes(order.quantity)
+                || slackens(&order.bracket, bracket, order.side));
         if self.locks_beside().is_some()
-            && adds(order)
+            && untells
             && (self.growing_entry(order.side, order.quantity, Some(id), None, order.flat_only))
                 .is_some()
         {
@@ -998,6 +998,16 @@ fn loosens(from: &Bracket, to: &Bracket, away: Away, quantity: Decimal) -> bool 
         }
         (None, _) => false,
     }
+}
+
+/// Whether `to`, part by part, has one more than `from` or a stop of a `side`
+/// order farther out than the one in its place, or none there.
+fn slackens(from: &Bracket, to: &Bracket, side: Side) -> bool {
+    let farther = (from.parts().zip(to.parts())).any(|(was, now)| {
+        let stop = |part: &ExitPart| part.stop_loss.map(|stop| depth(side, stop));
+        stop(was).is_some_and(|was| stop(now).is_none_or(|now| now > was))
+    });
+    farther || to.parts().count() > from.parts().count()
 }
 
 /// The stops of the `covered` contracts of `quantity` that `bracket` guards
