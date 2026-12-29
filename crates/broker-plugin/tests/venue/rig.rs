@@ -392,8 +392,17 @@ impl Rig {
 
     /// The numbers of the snapshot requests sent so far.
     pub fn asked(&self) -> Vec<u64> {
+        let mut all = self.asked_for(SYMBOL);
+        all.extend(self.asked_for(OTHER));
+        all.sort_unstable();
+        all
+    }
+
+    pub fn asked_for(&self, contract: &str) -> Vec<u64> {
         let number = |(_, message): &(u64, HostToPluginMsg)| match message {
-            HostToPluginMsg::ExecSnapshotRequest { request, .. } => Some(*request),
+            HostToPluginMsg::ExecSnapshotRequest { request, symbol } if symbol == contract => {
+                Some(*request)
+            }
             _ => None,
         };
         self.log.iter().filter_map(number).collect()
@@ -410,7 +419,7 @@ impl Rig {
         position: PositionReport,
         complete: bool,
     ) -> Vec<VenueEvent> {
-        let asked = self.asked();
+        let asked = self.asked_for(SYMBOL);
         let request = *asked.last().expect("a snapshot was asked for");
         self.answer_to(request, SYMBOL, rows, position, complete)
     }

@@ -3,19 +3,19 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    CLOSE_COVERED, CLOSE_FLAT, CLOSE_IN_DOUBT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING,
-    CLOSE_TURNED, CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS,
-    HALT_SHOWN_ONLY, NO_ACCOUNT_TO_CLOSE, NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT, UNMAPPED_EXIT,
-    WAIT_MS,
+    CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
+    CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
+    NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT, UNMAPPED_EXIT, WAIT_MS,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
-    EntryGate, MarginMode, OrderKind, OrderPlace, OrderReport, OrderRole, OrderSide, OrderStatus,
-    PluginToHostMsg, PositionReport, RefusalReason, TradeMode,
+    EntryGate, HostToPluginMsg, MarginMode, OrderKind, OrderPlace, OrderReport, OrderRole,
+    OrderSide, OrderStatus, PluginToHostMsg, PositionReport, RefusalReason, TradeMode,
 };
+use quantick_trading::broker::UNCLEAR_CLOSE;
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
 use quantick_trading::{
-    CloseAmount, LinkState, OrderIntent, RejectReason, VenueEvent, VenueNotice,
+    CloseAmount, LinkState, OrderIntent, RejectReason, TradeOrigin, VenueEvent, VenueNotice,
 };
 
 use crate::rig::{
@@ -1258,30 +1258,124 @@ fn an_acknowledgement_of_an_older_list_ends_no_line() {
 
 // --- by hand --------------------------------------------------------------
 
-#[test]
-fn an_exit_by_hand_beside_a_close_in_doubt_is_refused_in_words() {
-    let mut rig = long(3);
-    close(&mut rig, part(1));
-    let sent = rig.placed().pop().unwrap();
-    rig.press(|core| core.flatten_by_hand());
-    assert!(rig.core.exit_waits(), "as any other while none is in doubt");
-    rig.press(|core| core.set_symbol(OTHER_CHART));
-    rig.press(|core| core.set_symbol(crate::rig::CHART));
-    rig.next_snapshot(3);
+fn agent(name: &str) -> TradeOrigin {
+    TradeOrigin::Agent(name.to_owned())
+}
+
+fn flatten_by_hand(rig: &mut Rig, beside: &[String]) -> Vec<VenueEvent> {
+    rig.press(|core| core.flatten_by_hand(&TradeOrigin::Trader, beside))
+}
+
+fn close_by_hand(rig: &mut Rig, amount: CloseAmount, beside: &[String]) -> Vec<VenueEvent> {
+    rig.press(|core| core.close_by_hand(&TradeOrigin::Trader, amount, beside, "asked"))
+}
+
+/// `covered` of `net` were closed 6 s ago, and nobody answered.
+fn unclear(net: i64, covered: i64) -> (Rig, Vec<String>) {
+    let mut rig = long(net);
+    close(&mut rig, part(covered));
     rig.wait_out();
-    rig.next_snapshot(3);
-    assert_eq!(rig.core.unclear_closes(), [sent.id]);
-    let by_hand = [
-        rig.press(|core| core.flatten_by_hand()),
-        rig.press(|core| core.close_by_hand(CloseAmount::All)),
-    ];
-    for events in by_hand {
-        assert_eq!(blocked(&events), Some(CLOSE_IN_DOUBT));
-    }
+    let unclear = rig.core.unclear_closes();
+    assert_eq!(unclear.len(), 1);
+    (rig, unclear)
+}
+
+#[test]
+fn a_flatten_by_hand_beside_a_close_in_doubt_closes_only_the_rest() {
+    let (mut rig, _) = unclear(3, 1);
+    let events = flatten_by_hand(&mut rig, &[]);
+    let beside = VenueNotice::ClosedBeside {
+        closing: dec(2),
+        covered: dec(1),
+    };
+    assert!(events.contains(&VenueEvent::Notice(beside)), "{events:?}");
+    assert_eq!((closes(&rig), rig.flattens().len()), (vec![-1, -2], 0));
+}
+
+#[test]
+fn a_flatten_by_hand_cancels_what_rests_with_the_rest_it_closes() {
+    let mut rig = long(3);
+    let (_, resting) = rig.submit(OrderIntent::limit(Side::Buy, dec(1), dec(100)));
+    rig.order(report(&resting, OrderStatus::Working, 0));
+    close(&mut rig, part(1));
+    rig.wait_out();
+    flatten_by_hand(&mut rig, &[]);
+    let cancelled = rig.log.iter().any(
+        |(_, message)| matches!(message, HostToPluginMsg::OrderCancel { id, .. } if *id == resting.id),
+    );
+    assert!(cancelled);
+    assert_eq!(closes(&rig), [-1, -2]);
+}
+
+#[test]
+fn a_flatten_by_hand_that_a_close_in_doubt_covers_is_asked_for_twice() {
+    let (mut rig, beside) = unclear(2, 2);
+    assert_eq!(
+        blocked(&flatten_by_hand(&mut rig, &[])),
+        Some(UNCLEAR_CLOSE)
+    );
     assert_eq!((closes(&rig).len(), rig.flattens().len()), (1, 0));
-    rig.acknowledge();
-    rig.press(|core| core.flatten_by_hand());
-    assert_eq!(rig.flattens().len(), 1);
+    flatten_by_hand(&mut rig, &beside);
+    assert_eq!((closes(&rig).len(), rig.flattens().len()), (1, 1));
+}
+
+#[test]
+fn a_close_by_hand_beside_a_close_in_doubt_is_asked_for_twice() {
+    let (mut rig, beside) = unclear(2, 2);
+    let events = close_by_hand(&mut rig, CloseAmount::All, &[]);
+    assert_eq!(blocked(&events), Some("asked"));
+    assert_eq!(closes(&rig), [-2]);
+    close_by_hand(&mut rig, part(1), &beside);
+    assert_eq!(closes(&rig), [-2, -1]);
+}
+
+#[test]
+fn a_close_by_hand_that_would_not_go_anyway_says_why_and_asks_nothing() {
+    let (mut rig, _) = unclear(2, 2);
+    rig.say(PluginToHostMsg::PositionReport(no_net()));
+    let events = close_by_hand(&mut rig, CloseAmount::All, &[]);
+    assert_eq!(blocked(&events), Some(CLOSE_UNKNOWN));
+}
+
+/// Pressed beside one close only, another one that got no answer was not shown to him.
+#[test]
+fn a_press_beside_one_close_does_not_answer_for_another() {
+    let (mut rig, beside) = unclear(3, 1);
+    close(&mut rig, part(1));
+    rig.wait_out();
+    assert_eq!(rig.core.unclear_closes().len(), 2);
+    let events = close_by_hand(&mut rig, CloseAmount::All, &beside);
+    assert_eq!(blocked(&events), Some("asked"));
+    assert_eq!(closes(&rig), [-1, -1]);
+}
+
+/// A close in doubt, one after it that is not over, and an exit of the trader's hand
+/// that waits.
+fn one_waits(hand: &TradeOrigin) -> Rig {
+    let mut rig = long(4);
+    close(&mut rig, part(1));
+    rig.wait_out();
+    let sent = rig.placed().pop().unwrap();
+    rig.order(report(&sent, OrderStatus::Working, 0));
+    close(&mut rig, part(1));
+    rig.press(|core| core.close_by_hand(hand, part(1), &[], "asked"));
+    assert!(rig.core.exit_waits());
+    rig.order(report(&sent, OrderStatus::Unknown, 0));
+    assert_eq!(rig.core.unclear_closes(), [sent.id]);
+    rig
+}
+
+#[test]
+fn a_press_by_hand_takes_its_own_waiting_exit_back_and_nobody_elses() {
+    let mut rig = one_waits(&TradeOrigin::Trader);
+    let events = close_by_hand(&mut rig, part(1), &[]);
+    assert_eq!(dropped(&events), 1);
+    assert!(!rig.core.exit_waits());
+
+    let mut rig = one_waits(&agent("one"));
+    let events = close_by_hand(&mut rig, part(1), &[]);
+    assert_eq!(dropped(&events), 0);
+    assert!(rig.core.exit_waits());
 }
 
 /// The trading lock and the kill switch have nobody to ask.
@@ -1295,30 +1389,28 @@ fn a_flatten_nobody_pressed_by_hand_goes_beside_a_close_in_doubt() {
     assert_eq!(rig.flattens().len(), 2);
 }
 
-// --- the kill switch, and the contracts it leaves -------------------------
-
+/// A flatten in doubt covers all that is open, until a hand answered for it.
 #[test]
-fn the_kill_switch_closes_the_contract_shown_and_says_that_it_left_the_others() {
+fn a_close_by_hand_beside_a_flatten_in_doubt_goes_when_pressed_again() {
     let mut rig = long(2);
-    rig.press(|core| core.halt());
-    let sent = rig.flattens();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].2, SYMBOL);
-    let note = rig.core.kill_bridge().note;
-    assert_eq!(note.as_deref(), Some(HALT_SHOWN_ONLY));
-    assert!(HALT_SHOWN_ONLY.contains("NOT CLOSED"));
-    rig.press(|core| core.set_symbol(OTHER_CHART));
+    flatten(&mut rig);
     rig.wait_out();
-    assert_eq!(rig.flattens().len(), 1);
+    let beside = rig.core.unclear_closes();
+    assert_eq!(beside.len(), 1);
+    let events = close_by_hand(&mut rig, CloseAmount::All, &[]);
+    assert_eq!(blocked(&events), Some("asked"));
+    close_by_hand(&mut rig, CloseAmount::All, &beside);
+    assert_eq!(closes(&rig), [-2]);
 }
 
 #[test]
-fn a_halt_that_only_stands_sends_nothing() {
-    let mut rig = long(2);
-    rig.press(|core| {
-        core.hold_halt(&[]);
-        Vec::new()
-    });
-    rig.wait_out();
-    assert!(rig.core.halted() && rig.flattens().is_empty());
+fn an_exit_that_took_the_place_of_another_hands_is_taken_back_by_neither() {
+    let mut rig = one_waits(&TradeOrigin::Trader);
+    let first = rig.placed()[0].clone();
+    rig.order(report(&first, OrderStatus::Working, 0));
+    rig.press(|core| core.flatten_by_hand(&agent("one"), &[]));
+    rig.order(report(&first, OrderStatus::Unknown, 0));
+    let events = rig.press(|core| core.close_by_hand(&agent("one"), part(1), &[], "asked"));
+    assert_eq!(dropped(&events), 0);
+    assert!(rig.core.exit_waits());
 }

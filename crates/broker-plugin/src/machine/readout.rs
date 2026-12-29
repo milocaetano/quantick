@@ -6,6 +6,7 @@
 
 use quantick_plugin_protocol::{OrderReport, PositionReport};
 use quantick_trading::broker::{Fact, SymbolReadout};
+use rust_decimal::Decimal;
 
 use super::PluginCore;
 use super::orders::tag_of;
@@ -40,7 +41,7 @@ impl PluginCore {
     fn own_open(&self, contract: &str) -> Fact {
         if self.symbol() == Some(contract) && self.is_position_stated() {
             if self.is_flat() { Fact::No } else { Fact::Yes }
-        } else if self.open_on.contains(contract) {
+        } else if self.may_be_open(contract) {
             Fact::Yes
         } else {
             Fact::Unknown
@@ -58,24 +59,46 @@ impl PluginCore {
         self.book.position().is_none() && self.shown().next().is_none()
     }
 
+    /// Whether anything known may be open on `contract`: a position, or an order.
+    pub(super) fn may_be_open(&self, contract: &str) -> bool {
+        self.open_on.contains_key(contract) || self.shown_at(contract).next().is_some()
+    }
+
     pub(super) fn note_net(&mut self, said: &PositionReport) {
-        if said.net.is_some_and(|net| !net.is_zero()) {
-            self.open_on.insert(said.symbol.clone());
+        let Some(net) = said.net else {
+            return;
+        };
+        if !net.is_zero() {
+            self.open_on.insert(said.symbol.clone(), net);
+        } else if let Some(last) = self.open_on.get_mut(&said.symbol) {
+            *last = net;
         }
     }
 
     pub(super) fn note_order(&mut self, row: &OrderReport) {
-        if tag_of(row).is_some() && !row.status.is_final() {
-            self.open_on.insert(row.symbol.clone());
+        let Some(tag) = tag_of(row) else {
+            return;
+        };
+        // Every snapshot of the day lists it again, and it is news once.
+        let unseen = !self.knows(tag) && row.status.is_final() && !row.filled.is_zero();
+        let unseen = unseen && self.ended_unseen.insert(tag.to_owned());
+        if unseen && Some(row.symbol.as_str()) != self.symbol() {
+            // Who acknowledges what is open there did not read of it yet.
+            self.revision = self.revision.saturating_add(1);
+        }
+        if unseen || self.is_news(tag, row) {
+            let on = self.open_on.entry(row.symbol.clone());
+            on.or_insert(Decimal::ZERO);
         }
     }
 
     /// After a complete snapshot, and before the contract shown is left.
     pub(super) fn note_flat(&mut self) {
-        if self.is_flat() && self.is_position_stated() {
-            let shown = self.symbol().map(str::to_owned);
-            self.open_on
-                .retain(|contract| Some(contract) != shown.as_ref());
+        if self.is_flat()
+            && self.is_position_stated()
+            && let Some(shown) = self.symbol().map(str::to_owned)
+        {
+            self.open_on.remove(&shown);
         }
     }
 }

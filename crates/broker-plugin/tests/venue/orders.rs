@@ -5,7 +5,7 @@ use std::slice::from_ref;
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    HALT_SHOWN_ONLY, LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID,
+    HALT_MAPPED_ONLY, LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID,
     OTHER_ACCOUNT, WAIT_MS,
 };
 use quantick_engine::Side;
@@ -847,11 +847,8 @@ fn the_kill_switch_names_its_accounts_until_it_is_cleared() {
     rig.core.halt();
     let kill = rig.core.kill_bridge();
     assert_eq!(kill.accounts, [away, here]);
-    assert_eq!(kill.note.as_deref(), Some(HALT_SHOWN_ONLY));
-    assert!(
-        kill.halted && !kill.held_here,
-        "no other contract is closed"
-    );
+    assert_eq!(kill.note.as_deref(), Some(HALT_MAPPED_ONLY));
+    assert!(kill.halted && kill.held_here);
     assert!(!kill.open_elsewhere && kill.own_elsewhere_unknown);
     rig.core.resume();
     let kill = rig.core.kill_bridge();

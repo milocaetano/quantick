@@ -6,6 +6,7 @@ mod exits;
 mod exits_at_random;
 mod fills;
 mod gates;
+mod halt;
 mod orders;
 mod position;
 mod readout;

@@ -14,7 +14,8 @@
 //! under a new number.
 //!
 //! A close is sized when it leaves, and never takes what an earlier one may still
-//! take. A flatten has no size: the plugin leaves out what an earlier close covers, for 12 s.
+//! take, unless a hand read the warning about that one and pressed again. A flatten
+//! has no size: the plugin leaves out what an earlier close covers, for 12 s.
 //!
 //! A flatten is also a row among the orders, under its request number. So it is
 //! in doubt by the rule of any order, 6 s after it was sent or when its session
@@ -32,7 +33,8 @@ use quantick_plugin_protocol::{
 };
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
 use quantick_trading::{
-    CloseAmount, EntryKind, LinkState, OrderId, OrderIntent, VenueEvent, VenueNotice, VenueRequest,
+    CloseAmount, EntryKind, LinkState, OrderId, OrderIntent, TradeOrigin, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 use rust_decimal::Decimal;
 
@@ -51,7 +53,6 @@ pub const CLOSE_TURNED: &str =
 pub const CLOSE_COVERED: &str = "NOTHING WAS CLOSED: an earlier close may still take all of it - if the position stays open, close it again";
 pub const CLOSE_NOT_SENT: &str =
     "NOTHING WAS CLOSED: this close does not fit the plugin's rules, so it was not sent";
-pub const CLOSE_IN_DOUBT: &str = "nothing was sent: an earlier close got no answer and may still fill - look at the broker's own terminal, then acknowledge it and press again";
 pub const EXIT_ALREADY: &str = "an exit is already on its way";
 pub const REVERSE_CUT: &str = "only the closing half of the reverse goes out - the opening half was NOT sent, press it again once the position is closed";
 pub const FLATTEN_BLIND: &str = "THE POSITION MAY STAY OPEN WITHOUT ITS STOP: the broker has not stated it, so this flatten cancels the orders and may close nothing - check the broker's own terminal";
@@ -68,21 +69,33 @@ pub(super) enum Exit {
 }
 
 /// The whole position, unless it says less.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Close {
     most: Option<Decimal>,
     /// Of a reverse: a position on this side only.
     of: Option<Side>,
+    /// The closes in doubt that this one leaves nothing to.
+    pub(super) beside: Vec<String>,
 }
 
 impl Close {
-    fn of(amount: CloseAmount) -> Self {
+    pub(super) fn of(amount: CloseAmount) -> Self {
         let most = match amount {
             CloseAmount::All => None,
             CloseAmount::Partial(most) => Some(most),
         };
-        Self { most, of: None }
+        Self {
+            most,
+            ..Self::default()
+        }
     }
+}
+
+/// The one exit that waits, and the hand that pressed it, if one did.
+#[derive(Debug)]
+pub(super) struct Waiting {
+    exit: Exit,
+    pub(super) hand: Option<TradeOrigin>,
 }
 
 /// One exit that was sent. See the module doc.
@@ -128,46 +141,37 @@ impl PluginCore {
     // --- pressed ----------------------------------------------------------
 
     pub fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
-        self.press(Exit::Close(Close::of(amount)))
+        self.press(Exit::Close(Close::of(amount)), None)
     }
 
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
-        self.press(Exit::Flatten)
-    }
-
-    /// A close as a hand presses it: refused while another is in doubt and may fill.
-    pub fn close_by_hand(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
-        self.press_by_hand(Exit::Close(Close::of(amount)))
-    }
-
-    /// The same of a flatten. The kill switch and the trading lock have nobody to
-    /// read that, and press [`Self::flatten`].
-    pub fn flatten_by_hand(&mut self) -> Vec<VenueEvent> {
-        self.press_by_hand(Exit::Flatten)
-    }
-
-    fn press_by_hand(&mut self, exit: Exit) -> Vec<VenueEvent> {
-        if self.unclear_closes().is_empty() {
-            self.press(exit)
-        } else {
-            Self::blocked(CLOSE_IN_DOUBT)
-        }
+        self.press(Exit::Flatten, None)
     }
 
     /// Send `exit`, or let it wait for the one before it.
-    fn press(&mut self, exit: Exit) -> Vec<VenueEvent> {
-        let waits = self.waiting.as_ref();
+    pub(super) fn press(&mut self, exit: Exit, hand: Option<&TradeOrigin>) -> Vec<VenueEvent> {
+        let waits = self.waiting.as_ref().map(|waiting| &waiting.exit);
         if waits.is_some_and(|waits| *waits == Exit::Flatten || exit != Exit::Flatten) {
             return Self::blocked(EXIT_ALREADY);
         }
         if waits.is_none() && (!self.must_wait() || self.exit_place().is_err()) {
-            let mut events = Vec::new();
-            self.send_exit(&exit, &mut events);
-            self.refresh_views();
-            return events;
+            return self.press_now(&exit);
         }
-        self.waiting = Some(exit);
+        // One in the place of another hand's belongs to neither.
+        let its = |hand: &&TradeOrigin| {
+            let waiting = self.waiting.as_ref();
+            waiting.is_none_or(|waiting| waiting.hand.as_ref() == Some(*hand))
+        };
+        let hand = hand.filter(its).cloned();
+        self.waiting = Some(Waiting { exit, hand });
         vec![VenueEvent::Notice(VenueNotice::ExitWaits)]
+    }
+
+    pub(super) fn press_now(&mut self, exit: &Exit) -> Vec<VenueEvent> {
+        let mut events = Vec::new();
+        self.send_exit(exit, &mut events);
+        self.refresh_views();
+        events
     }
 
     /// What `intent` takes off the open position, if it is a market order against it.
@@ -182,10 +186,10 @@ impl PluginCore {
         let close = Close {
             most: Some(half),
             of: Some(intent.side.opposite()),
+            beside: Vec::new(),
         };
-        let mut events = self.press(Exit::Close(close));
-        let refused = matches!(events.last(), Some(VenueEvent::Rejected(_)));
-        if intent.quantity > half && !refused {
+        let mut events = self.press(Exit::Close(close), None);
+        if intent.quantity > half && events.iter().all(goes) {
             events.extend(Self::blocked(REVERSE_CUT));
         }
         events
@@ -193,24 +197,29 @@ impl PluginCore {
 
     // --- sent -------------------------------------------------------------
 
-    /// What an exit leaves with: the account, the contract and the time. A broker out
-    /// of the plugin's reach is no gate: it refuses in 6 s what it cannot carry out.
-    fn exit_place(&self) -> Result<(AccountName, String, i64), &'static str> {
+    /// The account and the time an exit would leave with. A broker out of the
+    /// plugin's reach is no gate: it refuses in 6 s what it cannot carry out.
+    pub(super) fn exit_account(&self) -> Result<(AccountName, i64), &'static str> {
         let session = self.session.as_ref().filter(|_| self.answers());
         let (Some(session), Some(now_ms)) = (session, self.clock) else {
             return Err(NOTHING_SENT);
         };
         let account = self.named.clone().filter(|_| !session.account_refused);
-        let account = account.ok_or(NO_ACCOUNT_TO_CLOSE)?;
+        Ok((account.ok_or(NO_ACCOUNT_TO_CLOSE)?, now_ms))
+    }
+
+    /// The same with the contract shown.
+    fn exit_place(&self) -> Result<(String, i64), &'static str> {
+        let (_, now_ms) = self.exit_account()?;
         let symbol = self.symbol().ok_or(UNMAPPED_EXIT)?;
-        Ok((account, symbol.to_owned(), now_ms))
+        Ok((symbol.to_owned(), now_ms))
     }
 
     /// Send one exit now, once, and say what the trader has to know of it.
     pub(super) fn send_exit(&mut self, exit: &Exit, events: &mut Vec<VenueEvent>) {
         let beside = self.exits_here().next().is_some();
         let sent = match exit {
-            Exit::Flatten => self.send_flatten(),
+            Exit::Flatten => self.flatten_here(),
             Exit::Close(close) => self.send_close(close),
         };
         let mut say = |notice| events.push(VenueEvent::Notice(notice));
@@ -232,10 +241,24 @@ impl PluginCore {
         }
     }
 
-    /// The only place a flatten is built: its number is drawn here and never again.
-    fn send_flatten(&mut self) -> Result<(), &'static str> {
-        let (account, symbol, sent_ms) = self.exit_place()?;
+    fn flatten_here(&mut self) -> Result<(), &'static str> {
+        let (symbol, _) = self.exit_place()?;
         let net = self.booked();
+        self.send_flatten(symbol, net)?;
+        if !self.is_position_read() || (self.inferred && net.is_zero()) {
+            self.keep(self.place_shown(), FLATTEN_BLIND.to_owned(), true, false);
+        }
+        Ok(())
+    }
+
+    /// The only place a flatten is built: its number is drawn here and never again.
+    /// `net` is what is open there, as far as known.
+    pub(super) fn send_flatten(
+        &mut self,
+        symbol: String,
+        net: Decimal,
+    ) -> Result<(), &'static str> {
+        let (account, sent_ms) = self.exit_account()?;
         let side = if net < Decimal::ZERO {
             Side::Buy
         } else {
@@ -257,14 +280,11 @@ impl PluginCore {
             request,
             symbol,
         });
-        if !self.is_position_read() || (self.inferred && net.is_zero()) {
-            self.keep(self.place_shown(), FLATTEN_BLIND.to_owned(), true, false);
-        }
         Ok(())
     }
 
     fn send_close(&mut self, close: &Close) -> Result<(), &'static str> {
-        let (_, _, sent_ms) = self.exit_place()?;
+        let (_, sent_ms) = self.exit_place()?;
         let (side, quantity) = self.close_size(close)?;
         let intent = OrderIntent::market(side, quantity);
         let order = self.place(intent, wire::OrderRole::Close);
@@ -275,7 +295,7 @@ impl PluginCore {
 
     /// The side and the size `close` would leave with now, or why it would not: never
     /// more than is open, nor what another close may still take.
-    fn close_size(&self, close: &Close) -> Result<(Side, Decimal), &'static str> {
+    pub(super) fn close_size(&self, close: &Close) -> Result<(Side, Decimal), &'static str> {
         if !self.is_position_read() {
             return Err(CLOSE_UNKNOWN);
         }
@@ -292,10 +312,10 @@ impl PluginCore {
         if open.is_zero() {
             return Err(CLOSE_SETTLING);
         }
-        if self.a_flatten_covers() {
+        if self.a_flatten_covers(&close.beside) {
             return Err(CLOSE_COVERED);
         }
-        let free = open.saturating_sub(self.covered(side));
+        let free = open.saturating_sub(self.covered(side, &close.beside));
         if free <= Decimal::ZERO {
             return Err(CLOSE_COVERED);
         }
@@ -332,7 +352,7 @@ impl PluginCore {
     // --- followed ---------------------------------------------------------
 
     /// Those sent to `symbol` on the account named, and not finished.
-    fn exits_at(&self, symbol: &str) -> impl Iterator<Item = &SentExit> {
+    pub(super) fn exits_at(&self, symbol: &str) -> impl Iterator<Item = &SentExit> {
         self.exits.iter().filter(move |exit| {
             let row = self.orders.get(&exit.id);
             !exit.finished && row.is_some_and(|row| self.is_at(row, symbol))
@@ -353,13 +373,12 @@ impl PluginCore {
         self.exits_here().any(|exit| exit.over_at.is_some())
     }
 
-    /// Whether a flatten here may still close all that is open, however little was when
-    /// it was pressed.
-    pub(super) fn a_flatten_covers(&self) -> bool {
+    /// Whether a flatten here that `beside` does not name may still close all that is
+    /// open, however little was when it was pressed.
+    fn a_flatten_covers(&self, beside: &[String]) -> bool {
         let live = |exit: &SentExit| {
-            self.orders
-                .get(&exit.id)
-                .is_some_and(|row| row.stage().is_shown())
+            let row = self.orders.get(&exit.id);
+            row.is_some_and(|row| row.stage().is_shown() && !beside.contains(row.tag()))
         };
         (self.exits_here())
             .any(|exit| exit.request.is_some() && exit.over_at.is_none() && live(exit))
@@ -427,6 +446,7 @@ impl PluginCore {
         let (at, replaced) = (row.place(), self.is_replaced(request, row));
         if self.named == at.0 {
             for row in rows {
+                self.note_order(row);
                 if let Some(tag) = tag_of(row) {
                     self.on_order(tag, row, events);
                 }
@@ -494,14 +514,14 @@ impl PluginCore {
     /// After everything heard and every tick: whether the exit that waits goes now.
     pub(super) fn run_exits(&mut self, events: &mut Vec<VenueEvent>) {
         self.note_over();
-        let waits_for_a_size = |exit: &Exit| *exit != Exit::Flatten && self.unknown;
+        let waits_for_a_size = |waiting: &Waiting| waiting.exit != Exit::Flatten && self.unknown;
         if self.waiting.as_ref().is_some_and(waits_for_a_size) {
             self.drop_waiting(events);
         }
         if !self.must_wait()
             && let Some(waiting) = self.waiting.take()
         {
-            self.send_exit(&waiting, events);
+            self.send_exit(&waiting.exit, events);
         }
         if !self.unsent.is_empty() && self.position_proven() && self.is_flat() {
             let here = self.place_shown();
@@ -509,11 +529,16 @@ impl PluginCore {
         }
     }
 
-    /// The broker stated the position here in the snapshot `request`.
-    pub(super) fn finish_exits(&mut self, request: u64, events: &mut Vec<VenueEvent>) {
-        let net = self.booked();
+    /// The broker stated `net` at `symbol` in the snapshot `request`.
+    pub(super) fn finish_exits(
+        &mut self,
+        symbol: &str,
+        request: u64,
+        net: Decimal,
+        events: &mut Vec<VenueEvent>,
+    ) {
         let over = |exit: &&SentExit| exit.over_at.is_some_and(|over| request > over);
-        let done = self.exits_here().filter(over).map(|exit| exit.id);
+        let done = self.exits_at(symbol).filter(over).map(|exit| exit.id);
         for id in done.collect::<Vec<_>>() {
             let mut all = self.exits.iter_mut();
             let (Some(exit), Some(row)) = (all.find(|exit| exit.id == id), self.orders.get(&id))
@@ -613,6 +638,10 @@ impl PluginCore {
             },
         })
     }
+}
+
+pub(super) fn goes(event: &VenueEvent) -> bool {
+    !matches!(event, VenueEvent::Rejected(_))
 }
 
 /// Whether the id `tag` is one of those the closing orders of `request` have.

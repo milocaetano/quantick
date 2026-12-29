@@ -6,21 +6,23 @@
 //! [`PluginCore::take_outbox`]. The same calls give the same answers.
 //!
 //! `orders` holds the rule for one order, `position` what is known of the net
-//! position, `exit` the rule for closing it, `halt` the kill switch, `readout` what
-//! is known of any symbol. This file holds the session, the gates of an entry and the
-//! reads.
+//! position, `exit` the rule for closing it, `hand` its presses by hand, `halt` the
+//! kill switch, `readout` what is known of any symbol. This file holds the session,
+//! the gates of an entry and the reads.
 
 mod exit;
 mod halt;
+mod hand;
 mod orders;
 mod position;
 mod readout;
 
 pub use exit::{
-    CLOSE_COVERED, CLOSE_FLAT, CLOSE_IN_DOUBT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING,
-    CLOSE_TURNED, CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS,
-    NO_ACCOUNT_TO_CLOSE, NOTHING_SENT, REVERSE_CUT, UNMAPPED_EXIT,
+    CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
+    CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
+    NOTHING_SENT, REVERSE_CUT, UNMAPPED_EXIT,
 };
+pub use halt::{HALT_MAPPED_ONLY, HALT_UNREAD};
 pub use position::RESULT_UNREAD;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +32,6 @@ use quantick_plugin_protocol::{
     self as wire, AccountName, EntryGate, HostToPluginMsg, OrderReport, PluginExecution,
     PluginToHostMsg, PositionReport, RefusalReason,
 };
-use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
 use quantick_trading::{
     AccountFacts, Book, LinkState, MarginMode, Order, OrderId, Position, RejectReason, TradeMode,
@@ -39,7 +40,8 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use crate::link::ExecEvent;
-use exit::{Exit, SentExit, Unsent};
+use exit::{SentExit, Unsent, Waiting};
+use halt::Halt;
 use orders::{Tracked, engine_side, tag_of, was_not_sent};
 use position::Unbooked;
 
@@ -66,7 +68,6 @@ pub const NO_CONDITION: &str =
     "the broker cannot hold a cancel-at price or a fill-only-when-flat order - place it without";
 pub const NO_AMEND: &str = "this venue does not move an order yet - cancel it and place a new one";
 pub const OTHER_ACCOUNT: &str = "the plugin is on another account now - nothing was sent";
-pub const HALT_SHOWN_ONLY: &str = "the kill switch closes only the contract that was shown when it was pressed - every other one was NOT CLOSED, do that at the broker's own terminal";
 pub const NOT_VALID: &str = "this order does not fit the plugin's rules - nothing was sent";
 
 /// How long an order or a cancel may go unanswered, and a session silent.
@@ -107,10 +108,15 @@ pub struct PluginVenueConfig {
     pub max_price_gap_percent: Option<Decimal>,
 }
 
-/// Whether [`WAIT_MS`] has passed since `since`. A clock set back counts as yes:
-/// it would hide how long it was.
+/// Whether [`WAIT_MS`] has passed since `since`.
 fn waited(since: i64, now_ms: i64) -> bool {
-    !(0..WAIT_MS).contains(&now_ms.saturating_sub(since))
+    is_past(since, WAIT_MS, now_ms)
+}
+
+/// Whether `wait` has passed since `since`. A clock set back counts as yes: it would
+/// hide how long it was.
+fn is_past(since: i64, wait: i64, now_ms: i64) -> bool {
+    !(0..wait).contains(&now_ms.saturating_sub(since))
 }
 
 /// What one session said. A new one starts with none of it.
@@ -162,13 +168,11 @@ pub struct PluginCore {
     entries: Vec<Order>,
     /// Cancels without an answer, by request number.
     cancels: BTreeMap<u64, (OrderId, i64)>,
-    halted: bool,
-    /// The accounts the kill switch is for.
-    halted_on: Vec<HaltedAccount>,
+    halt: Halt,
     /// Every exit sent, on any symbol and account.
     exits: Vec<SentExit>,
     /// The one pressed since, for the symbol and account shown.
-    waiting: Option<Exit>,
+    waiting: Option<Waiting>,
     unsent: Vec<Unsent>,
     /// The contracts where a close filled while another was shown.
     filled_away: BTreeSet<String>,
@@ -204,7 +208,9 @@ pub struct PluginCore {
     /// The link was lost or the position unknown, and no snapshot was taken since.
     lost: bool,
     /// The contracts where the account named has something open, as last known.
-    open_on: BTreeSet<String>,
+    open_on: BTreeMap<String, Decimal>,
+    /// The orders of ours that were first heard of when they had filled and ended.
+    ended_unseen: BTreeSet<String>,
 
     /// The chart's last print.
     mark: Option<Trade>,
@@ -234,8 +240,7 @@ impl PluginCore {
             working: Vec::new(),
             entries: Vec::new(),
             cancels: BTreeMap::new(),
-            halted: false,
-            halted_on: Vec::new(),
+            halt: Halt::default(),
             exits: Vec::new(),
             waiting: None,
             unsent: Vec::new(),
@@ -256,7 +261,8 @@ impl PluginCore {
             inferred: false,
             proven: false,
             lost: false,
-            open_on: BTreeSet::new(),
+            open_on: BTreeMap::new(),
+            ended_unseen: BTreeSet::new(),
             mark: None,
             mark_heard_ms: None,
             quote: None,
@@ -391,6 +397,7 @@ impl PluginCore {
         }
         self.lose_proof();
         self.stale_request = self.last_request;
+        self.halt.unread(self.last_request);
     }
 
     // --- messages out -----------------------------------------------------
@@ -442,6 +449,7 @@ impl PluginCore {
         if self.reached() && unsettled && !just_asked {
             self.ask();
         }
+        self.ask_elsewhere();
     }
 
     // --- time -------------------------------------------------------------
@@ -506,7 +514,9 @@ impl PluginCore {
                 if !self.hear() {
                     // From a session that ended.
                 } else if breaks_a_rule(&message) {
-                    self.refuse_position();
+                    if !self.answers_elsewhere(&message) {
+                        self.refuse_position();
+                    }
                 } else {
                     self.on_message(*message, &mut events);
                 }
@@ -696,8 +706,11 @@ impl PluginCore {
                 position,
                 complete,
             } => {
-                let asked = request > self.stale_request && request <= self.last_request;
-                if asked && Some(symbol.as_str()) == self.symbol() {
+                if request > self.last_request {
+                    // Nobody asked for it.
+                } else if Some(symbol.as_str()) != self.symbol() {
+                    self.on_snapshot_elsewhere(request, &orders, &position, complete, events);
+                } else if request > self.stale_request {
                     self.on_snapshot(request, &orders, &position, complete, events);
                 }
             }
@@ -732,6 +745,8 @@ impl PluginCore {
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
             self.leave_place(events);
             self.open_on.clear();
+            self.ended_unseen.clear();
+            self.halt.checked.clear();
             self.filled_away.clear();
         }
         if !nets && (changed || first) {
@@ -749,18 +764,12 @@ impl PluginCore {
         complete: bool,
         events: &mut Vec<VenueEvent>,
     ) {
-        for row in rows {
-            self.note_order(row);
-            if let Some(tag) = tag_of(row) {
-                self.move_adopted(tag, row);
-                self.on_order(tag, row, events);
-            }
-        }
+        self.on_rows(rows, position, events);
         if !complete {
             self.on_position(position);
+            self.sweep(&position.symbol, position.net, false, events);
             return;
         }
-        self.note_net(position);
         // An answer may not say it twice, nor may an older one follow.
         self.stale_request = request;
         self.recount = false;
@@ -770,13 +779,35 @@ impl PluginCore {
         self.refresh_views();
         let settled = self.take_net(position, events);
         self.note_over();
-        if settled && position.net.is_some() && !position.inferred {
-            self.finish_exits(request, events);
+        let stated = settled && !position.inferred;
+        if stated && let Some(net) = position.net {
+            self.finish_exits(&position.symbol, request, net, events);
         }
+        let stated = stated && position.net.is_some();
+        if stated {
+            self.halt.checked.remove(&position.symbol);
+        }
+        self.sweep(&position.symbol, position.net, stated, events);
         if let Some(session) = &mut self.session {
             session.read = settled;
         }
         self.note_flat();
+    }
+
+    fn on_rows(
+        &mut self,
+        rows: &[OrderReport],
+        position: &PositionReport,
+        events: &mut Vec<VenueEvent>,
+    ) {
+        self.note_net(position);
+        for row in rows {
+            self.note_order(row);
+            if let Some(tag) = tag_of(row) {
+                self.move_adopted(tag, row);
+                self.on_order(tag, row, events);
+            }
+        }
     }
 
     // --- the market -------------------------------------------------------

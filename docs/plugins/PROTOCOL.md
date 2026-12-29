@@ -383,6 +383,12 @@ its `hello`, and again when the link changes.
   way". The kill switch never waits, and drops the exit that does. A reverse
   pressed while an earlier exit is not finished always loses its entry half, and the
   trader is told.
+- The kill switch flattens the contract shown at once, and asks for a snapshot of
+  every other contract of the symbol map. One with a position or an own order gets one
+  flatten, at once if the core knew of such an order. One whose position is not said
+  for 6 s is named, and the trader may acknowledge it after a look at the broker's own
+  terminal. Until then, or until the switch is cleared, its flatten stays owed, also
+  over a lost link: a position opened there meanwhile is closed too.
 - Every exit and every protective set is sized when it is sent, never larger than the
   position corrected by the reported fills it does not include. A close also leaves
   out what an earlier close there may still take, and is not sent if that is all. If that position is

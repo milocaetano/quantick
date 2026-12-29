@@ -121,6 +121,8 @@ pub(super) struct Tracked {
     stage: Stage,
     /// Cumulative: it never falls.
     filled: Decimal,
+    /// The most the plugin said, booked here or not.
+    said_filled: Decimal,
     /// `filled` times its average price, while the plugin gave one.
     paid: Option<Decimal>,
     venue_ref: Option<u64>,
@@ -191,6 +193,14 @@ impl Tracked {
         self.tag.starts_with(FLATTEN_ROW)
     }
 
+    pub(super) fn said_filled(&self) -> Decimal {
+        self.said_filled
+    }
+
+    pub(super) fn tag(&self) -> &String {
+        &self.tag
+    }
+
     pub(super) fn stage(&self) -> Stage {
         self.stage
     }
@@ -211,7 +221,7 @@ impl PluginCore {
     /// Send an entry. A market order against the open position closes too: while an
     /// exit here is not finished, only that half goes, and it waits its turn.
     pub fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
-        if self.halted {
+        if self.halted() {
             return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
         }
         if let Some(sentence) = self.entry_block().or_else(|| not_carried(&intent)) {
@@ -288,7 +298,7 @@ impl PluginCore {
         stage: Stage,
     ) -> Option<Order> {
         let account = self.named.clone()?;
-        self.open_on.insert(symbol.clone());
+        self.open_on.entry(symbol.clone()).or_insert(Decimal::ZERO);
         let id = OrderId(self.next_order);
         self.next_order = self.next_order.saturating_add(1);
         let order = Order {
@@ -317,6 +327,7 @@ impl PluginCore {
             own,
             stage,
             filled: Decimal::ZERO,
+            said_filled: Decimal::ZERO,
             paid: Some(Decimal::ZERO),
             venue_ref: None,
             cancelled: false,
@@ -420,6 +431,13 @@ impl PluginCore {
         let Some(one) = self.orders.get_mut(&id) else {
             return;
         };
+        if report.filled > one.said_filled {
+            one.said_filled = report.filled;
+            if !here {
+                // Who acknowledges what is open there did not read of this fill yet.
+                self.revision = self.revision.saturating_add(1);
+            }
+        }
         let said = (report.filled.saturating_sub(one.filled)).max(Decimal::ZERO);
         let fresh = if here { said } else { Decimal::ZERO };
         let closes = one.exits || one.role == wire::OrderRole::Close;
@@ -510,6 +528,25 @@ impl PluginCore {
     /// Whether the order `tag` is followed here.
     pub(super) fn knows(&self, tag: &str) -> bool {
         self.orders.values().any(|one| one.tag == tag)
+    }
+
+    /// Whether `row` says that the order `tag` may trade, or that it traded since it was
+    /// heard of last. One still unknown after the trader checked it says neither.
+    pub(super) fn is_news(&self, tag: &str, row: &OrderReport) -> bool {
+        let known = self.orders.values().find(|one| one.tag == tag);
+        let next = known
+            .map_or(Stage::Queued, Tracked::stage)
+            .after(row.status);
+        let traded = |one: &Tracked| {
+            one.is_on(self.named.as_ref()) && one.is_as_said(row) && row.filled > one.said_filled
+        };
+        next.is_shown() || known.is_some_and(traded)
+    }
+
+    /// The contracts of the orders that may still trade on the account named.
+    pub(super) fn live_on(&self) -> impl Iterator<Item = &str> {
+        let live = move |one: &&Tracked| one.stage.is_shown() && one.is_on(self.named.as_ref());
+        (self.orders.values().filter(live)).map(|one| one.symbol.as_str())
     }
 
     /// Keep an order heard of before it was known: of an earlier run, whose fills so
@@ -646,6 +683,7 @@ impl PluginCore {
         ReconcileReport {
             mismatches: (self.doubts_here().map(Tracked::doubt))
                 .chain(self.unsent_exits())
+                .chain(self.unread_by_the_switch())
                 .collect(),
             acked: Vec::new(),
             account_unread: self.unknown,
@@ -678,7 +716,8 @@ impl PluginCore {
         Ok(())
     }
 
-    /// The trader read of the exits not carried out that `revision` showed. The orders
+    /// The trader read of the exits not carried out that `revision` showed, and looked
+    /// for himself at the contracts the kill switch could not read. The orders
     /// in doubt are [`Self::ack_doubts`]'s.
     ///
     /// # Errors
@@ -689,12 +728,13 @@ impl PluginCore {
             return Err(sentence);
         }
         self.end_unsent(|_| true);
+        self.check_named();
         Ok(())
     }
 
     // --- views ------------------------------------------------------------
 
-    fn ids(&self, wanted: impl Fn(&Tracked) -> bool) -> Vec<OrderId> {
+    pub(super) fn ids(&self, wanted: impl Fn(&Tracked) -> bool) -> Vec<OrderId> {
         let found = self.orders.iter().filter(|(_, one)| wanted(one));
         found.map(|(id, _)| *id).collect()
     }
@@ -711,7 +751,11 @@ impl PluginCore {
 
     /// Those here that may still trade.
     pub(super) fn shown(&self) -> impl Iterator<Item = &Tracked> {
-        (self.orders.values()).filter(|one| one.stage.is_shown() && self.is_here(one))
+        (self.symbol().into_iter()).flat_map(move |symbol| self.shown_at(symbol))
+    }
+
+    pub(super) fn shown_at(&self, symbol: &str) -> impl Iterator<Item = &Tracked> {
+        (self.orders.values()).filter(move |one| one.stage.is_shown() && self.is_at(one, symbol))
     }
 
     /// Rebuild what the port lends out: resting orders and market entries, with
@@ -753,11 +797,16 @@ impl PluginCore {
         unclear.map(|one| one.tag.clone()).collect()
     }
 
-    /// What the closes and the market orders here on `side` may still take, those in
-    /// doubt too. A flatten is asked about apart: [`Self::a_flatten_covers`].
-    pub(super) fn covered(&self, side: Side) -> Decimal {
-        let closes = (self.shown())
-            .filter(|one| one.is_at_market() && one.order.side == side && !one.is_a_flatten());
+    /// What the closes and the market orders here on `side` that `beside` does not name
+    /// may still take, those in doubt too. A flatten is asked about apart:
+    /// [`Self::a_flatten_covers`].
+    pub(super) fn covered(&self, side: Side, beside: &[String]) -> Decimal {
+        let closes = self.shown().filter(|one| {
+            one.is_at_market()
+                && one.order.side == side
+                && !one.is_a_flatten()
+                && !beside.contains(&one.tag)
+        });
         closes
             .map(|one| one.left().quantity)
             .fold(Decimal::ZERO, Decimal::saturating_add)

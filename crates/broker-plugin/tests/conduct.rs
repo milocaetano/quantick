@@ -465,10 +465,10 @@ fn a_position_the_plugin_infers_leaves_the_venue_busy() {
     }
 }
 
-/// While another close of the venue covers all that is open, a press by hand is
-/// refused, and the port says which close that is.
+/// A flatten by hand that a close in doubt covers is refused, and goes when the trader
+/// presses again beside that close.
 #[test]
-fn an_exit_by_hand_beside_a_close_in_doubt_is_refused_through_the_port_too() {
+fn a_flatten_by_hand_is_asked_for_twice_through_the_port_too() {
     let mut desk = Terminal::new();
     desk.venue
         .submit(OrderIntent::market(Side::Buy, Decimal::TWO));
@@ -479,15 +479,14 @@ fn an_exit_by_hand_beside_a_close_in_doubt_is_refused_through_the_port_too() {
     let unclear = desk.venue.unclear_closes();
     assert_eq!(unclear.len(), 1);
     let hand = TradeOrigin::Trader;
-    let presses = [
-        desk.venue.flatten_by_hand(&hand, &unclear),
-        (desk.venue).close_by_hand(&hand, CloseAmount::All, &unclear, "asked"),
-    ];
-    for events in presses {
-        assert!(
-            matches!(events.as_slice(), [VenueEvent::Rejected(_)]),
-            "{events:?}"
-        );
-    }
-    assert!(desk.sent().is_empty());
+    let events = desk.venue.flatten_by_hand(&hand, &[]);
+    assert!(
+        matches!(events.as_slice(), [VenueEvent::Rejected(_)]),
+        "{events:?}"
+    );
+    desk.note();
+    assert!(desk.flattens.is_empty());
+    desk.venue.flatten_by_hand(&hand, &unclear);
+    desk.note();
+    assert_eq!(desk.flattens.len(), 1);
 }
