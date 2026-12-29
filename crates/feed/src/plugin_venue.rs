@@ -1,21 +1,26 @@
 //! The connector that starts an installed execution plugin and trades over it.
 //!
 //! **Contract:** a process starts only with the plugin's own grant
-//! (`[broker.plugins.<id>]`), and never two of one plugin at once. The session runs
-//! on a thread owned here; everything else happens on the thread that polls the
-//! venue, which never waits. The venue is told the time and decides about orders;
+//! (`[broker.plugins.<id>]`), and never beside another that this app, or a copy over
+//! the same data folder, knows to run. One whose app died may still be on its way out:
+//! it has lost its connection, after which a plugin sends nothing more. The session
+//! runs on a thread owned here; everything else happens on the thread that polls the
+//! venue, which waits for nothing but a small file, written about twice a minute. The venue is told the time and decides about orders;
 //! only this layer reads the clock. Nobody sends an order again: a new session gets
 //! new messages only.
 //!
 //! - A plugin that ended by itself is started by the next
-//!   [`BrokerConnector::revive`], once its process is gone, at most every 2 s.
+//!   [`BrokerConnector::revive`], once its process is gone, at most every 2 s. After five
+//!   short sessions in a row it waits for the trader.
 //! - A start that failed, a process that may still run and a silence of 30 s wait
 //!   for [`BrokerConnector::revive_by_hand`].
 //! - After a line that nothing asks the plugin to say again, there is one new
 //!   session. If that one loses such a line too, it stays: it takes no entries, but
 //!   exits still go out, until the trader asks.
 //! - Before a session ends, an unanswered flatten has 6 s. An end by the owner is
-//!   [`BrokerConnector::begin_end`]; a dropped connector ends its plugin behind it.
+//!   [`BrokerConnector::begin_end`], and the app exits only once
+//!   [`BrokerConnector::has_ended`] says so, or it cuts that flatten off. A dropped
+//!   connector ends its plugin behind it.
 //!
 //! The venue judges a silence by its own 6 s and by the clock alone, so after a window
 //! that stood still it reads the plugin as lost, and as back once it is read again.
@@ -161,6 +166,9 @@ impl PluginVenueConnector {
             return;
         };
         lock(&runner).begin_end();
+        if lock(&runner).has_ended() {
+            return;
+        }
         let end = move || {
             while !lock(&runner).has_ended() {
                 std::thread::sleep(LOOK_EVERY);

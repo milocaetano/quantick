@@ -4,10 +4,12 @@
 //! of milliseconds at a time, before a request above it goes out. When that fails
 //! the request goes out all the same, because it may be a flatten, but
 //! [`Numbers::has_failed`] holds entries back and no session starts until storing
-//! works again. A repeat then needs a crash in that time and a clock set back after it.
+//! works again. A number repeats only after the clock was set back, and only if storing
+//! had failed until the app ended, or the file was deleted, restored or is another one
+//! in a second data folder.
 //!
-//! The lock beside the file is held by every session of the plugin, so there is one
-//! at a time, whichever copy of the app over the same data folder asks.
+//! The lock beside the file is held for as long as a process of the plugin is known to
+//! run, so there is one session at a time, whichever copy of the app over the same data folder asks.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
@@ -96,10 +98,14 @@ impl Numbers {
         }
     }
 
-    /// Try again what failed, now and then.
-    pub(super) fn retry(&mut self, now_ms: i64) {
+    /// Raise the stored number well before a request needs it, and try again now and
+    /// then what failed.
+    pub(super) fn keep_ahead(&mut self, now_ms: i64) {
+        let next = self.needs.max(u64::try_from(now_ms).unwrap_or(0));
+        let near = next.saturating_add(AHEAD / 2) > self.stored;
         let waited = !(0..RETRY_MS).contains(&now_ms.saturating_sub(self.tried_ms));
-        if self.failed && waited {
+        if (self.failed || near) && waited {
+            self.needs = next;
             let _ = self.store(now_ms);
         }
     }

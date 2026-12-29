@@ -2,13 +2,14 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::time::Duration;
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_feed_plugin::{
     ExecEvent as Said, ExecSession, HostToPluginMsg, LaunchOptions, PluginManifest,
-    PluginToHostMsg, exec_session,
+    PluginToHostMsg, exec_session, may_still_run,
 };
+use quantick_sources::plugin::AccountName;
 use tokio::runtime::Builder;
 use tracing::info;
 
@@ -25,6 +26,13 @@ const SILENT_MS: i64 = 30_000;
 const LONGEST_GAP_MS: i64 = 1_000;
 /// Between two starts that nobody asked for.
 const START_EVERY_MS: i64 = 2_000;
+/// A session this long was no failed start.
+const HEALTHY_MS: i64 = 30_000;
+/// Shorter ones in a row before the trader has to ask: each may be a log-in at the
+/// broker, and a broker may lock an account that logs in again and again.
+const SHORT_SESSIONS: u32 = 5;
+/// How often a process that outlived its session is looked at.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// How long an unanswered flatten keeps its session.
 const FLATTEN_MS: i64 = 6_000;
 /// What nothing asks a plugin to say again, so only a new session does.
@@ -32,7 +40,7 @@ const SAID_ONCE: [&str; 3] = ["exec_account", "exec_link", "exec_status"];
 
 pub(super) const NUMBER_NOT_STORED: &str = "the last request number cannot be stored, so no new order goes out - an exit still does; check the disk of the app's data folder";
 pub(super) const SESSION_ENDS: &str = "the session with the execution plugin is ending";
-const WAS_SILENT: &str = "the execution plugin said nothing for 30 s, so its session was ended - open the route list to start it again";
+const WAS_SILENT: &str = "the execution plugin said nothing for 30 s, so its session was ended - it starts again only when you ask";
 
 /// Why a session is ended from here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,15 +65,26 @@ enum Next {
 
 pub(super) struct Live {
     session: ExecSession,
-    thread: JoinHandle<()>,
     pub(super) connected: bool,
     pub(super) quiet_ms: i64,
-    polled_ms: i64,
+    /// How long it lived, by the same measure as its silence.
+    lived_ms: i64,
+    seen_ms: i64,
     pub(super) ending: Option<Ending>,
     /// It lost a line of [`SAID_ONCE`].
     lost_a_line: bool,
-    /// The flattens without a result, and when each was sent.
+    /// The flattens without a result, and [`Self::lived_ms`] when each was sent.
     flattens: Vec<(u64, i64)>,
+}
+
+impl Live {
+    fn pass_to(&mut self, now_ms: i64) {
+        let gap = now_ms.saturating_sub(self.seen_ms);
+        let gap = gap.clamp(0, LONGEST_GAP_MS);
+        self.quiet_ms += gap;
+        self.lived_ms += gap;
+        self.seen_ms = now_ms;
+    }
 }
 
 pub(super) struct Runner {
@@ -79,6 +98,8 @@ pub(super) struct Runner {
     pub(super) started_ms: i64,
     /// A lost line had its new session, and the trader asked for none since.
     renewed: bool,
+    /// Sessions in a row that ended by themselves before [`HEALTHY_MS`].
+    short: u32,
     /// Why no session runs.
     pub(super) trouble: Option<String>,
     /// Heard while nobody polled the link.
@@ -102,6 +123,7 @@ impl Runner {
             next: Next::Trader,
             started_ms: 0,
             renewed: false,
+            short: 0,
             trouble: None,
             parked: Vec::new(),
         }
@@ -119,19 +141,24 @@ impl Runner {
             self.options.clone(),
         );
         let lock = self.numbers.lock();
-        let thread = std::thread::Builder::new()
+        let id = self.manifest.id.clone();
+        std::thread::Builder::new()
             .name("quantick-plugin-exec".to_owned())
             .spawn(move || {
                 runtime.block_on(work);
+                // Another copy of the app knows of this process by the lock alone.
+                while may_still_run(&id) {
+                    std::thread::sleep(LOOK_EVERY);
+                }
                 drop(lock);
             })?;
         self.trouble = None;
         self.live = Some(Live {
             session,
-            thread,
             connected: false,
             quiet_ms: 0,
-            polled_ms: now_ms,
+            lived_ms: 0,
+            seen_ms: now_ms,
             ending: None,
             lost_a_line: false,
             flattens: Vec::new(),
@@ -143,6 +170,7 @@ impl Runner {
     pub(super) fn ask(&mut self, by_hand: bool) {
         if by_hand {
             self.renewed = false;
+            self.short = 0;
             if let Some(live) = self.live.as_mut().filter(|live| live.lost_a_line) {
                 live.ending.get_or_insert(Ending::Renewal);
             }
@@ -178,7 +206,6 @@ impl Runner {
     /// Hear the session, and end or renew it when that is due.
     pub(super) fn advance(&mut self, out: &mut Vec<ExecEvent>) {
         let now_ms = (self.clock)();
-        self.numbers.retry(now_ms);
         out.append(&mut self.parked);
         let Some(live) = &mut self.live else {
             if self.next == Next::AtOnce && self.is_time() {
@@ -186,9 +213,9 @@ impl Runner {
             }
             return;
         };
-        let gap = now_ms.saturating_sub(live.polled_ms);
-        live.quiet_ms += gap.clamp(0, LONGEST_GAP_MS);
-        live.polled_ms = now_ms;
+        // Here, so that no exit has to wait for the disk.
+        self.numbers.keep_ahead(now_ms);
+        live.pass_to(now_ms);
         while let Some(said) = live.session.poll() {
             live.quiet_ms = 0;
             let event = match said {
@@ -200,6 +227,7 @@ impl Runner {
                     if let PluginToHostMsg::FlattenResult { request, .. } = &message {
                         live.flattens.retain(|(waits, _)| waits != request);
                     }
+                    live.lost_a_line |= names_no_account(&message);
                     ExecEvent::Message(Box::new(message))
                 }
                 Said::Refused { kind, .. } => {
@@ -225,8 +253,8 @@ impl Runner {
         if live.lost_a_line && !self.renewed {
             live.ending.get_or_insert(Ending::Renewal);
         }
-        let waits =
-            |(_, sent_ms): &(u64, i64)| (0..FLATTEN_MS).contains(&now_ms.saturating_sub(*sent_ms));
+        let lived_ms = live.lived_ms;
+        let waits = |(_, sent_ms): &(u64, i64)| lived_ms - sent_ms < FLATTEN_MS;
         if live.ending.is_some() && !live.flattens.iter().any(waits) {
             live.session.end();
         }
@@ -237,13 +265,14 @@ impl Runner {
         let Some(live) = self.live.take() else {
             return;
         };
-        // It said its last word, so there is nothing left to wait for.
-        let _ = live.thread.join();
+        let failed = live.ending.is_none() && live.lived_ms < HEALTHY_MS;
+        self.short = if failed { self.short + 1 } else { 0 };
         self.next = match live.ending {
             Some(Ending::Owner) => Next::Nobody,
             Some(Ending::Silent) => Next::Trader,
             _ if !process_gone || !live.connected => Next::Trader,
             Some(Ending::Renewal) => Next::AtOnce,
+            None if self.short >= SHORT_SESSIONS => Next::Trader,
             None => Next::Route,
         };
         self.renewed |= live.ending == Some(Ending::Renewal);
@@ -274,7 +303,8 @@ impl Runner {
         if live.session.send(session, message).is_ok()
             && let Some(request) = flatten
         {
-            live.flattens.push((request, now_ms));
+            live.pass_to(now_ms);
+            live.flattens.push((request, live.lived_ms));
         }
     }
 
@@ -302,4 +332,23 @@ impl Runner {
         self.parked = heard;
         self.live.is_none()
     }
+}
+
+/// Whether it is an account the venue cannot take: as good as a lost line.
+fn names_no_account(message: &PluginToHostMsg) -> bool {
+    let PluginToHostMsg::ExecAccount {
+        login,
+        server,
+        trade_mode,
+        ..
+    } = message
+    else {
+        return false;
+    };
+    let name = AccountName {
+        login: *login,
+        server: server.clone(),
+        trade_mode: *trade_mode,
+    };
+    name.validate().is_err()
 }

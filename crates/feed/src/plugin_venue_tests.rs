@@ -27,6 +27,8 @@ const CHART: &str = "WINFUT";
 const NOW: i64 = 1_800_000_000_000;
 /// In the plugin's folder: one line for each start.
 const STARTS: &str = "starts.txt";
+/// In the plugin's folder: the last snapshot request a scripted plugin got.
+const ASKED: &str = "asked.txt";
 /// In the plugin's folder: the process ends at once while it is there.
 const DIE: &str = "die";
 
@@ -75,13 +77,23 @@ fn plugin_process() {
             "flatten_cancels": "own"
         }
     }));
-    if mode == "loses_a_line" {
-        say(json!({"type": "exec_account", "login": "no number"}));
+    match mode.as_str() {
+        "loses_a_line" => say(json!({"type": "exec_account", "login": "no number"})),
+        "names_no_account" => say(json!({
+            "type": "exec_account", "login": 1, "server": " ", "company": "Test",
+            "trade_mode": "demo", "margin_mode": "netting", "currency": "BRL"
+        })),
+        "linked" => say(json!({"type": "exec_link", "up": true})),
+        "dies" => die(),
+        _ => {}
     }
     for line in lines.map_while(Result::ok) {
         let message: Value = serde_json::from_str(&line).unwrap();
         match message["type"].as_str().unwrap() {
             "shutdown" => return,
+            "exec_snapshot_request" => {
+                std::fs::write(ASKED, message["request"].to_string()).unwrap();
+            }
             "flatten" if mode == "answers" => say(json!({
                 "type": "flatten_result", "request": message["request"], "sent": true,
                 "orders": []
@@ -354,17 +366,19 @@ fn a_plugin_that_may_not_start_does_not() {
 /// Requests go on above what an earlier run stored, though the clock is behind it.
 #[test]
 fn a_clock_set_back_repeats_no_request() {
-    let mut bench = Bench::new("reference", json!({}));
+    let mut bench = Bench::new("linked", json!({}));
     let earlier = u64::try_from(NOW).unwrap() * 2;
     let document = json!({"version": 1, "last_request": earlier});
     bench
         .dir
         .write("numbers/requests.json", &document.to_string());
     assert!(bench.connect());
-    // Only an answer to a request of this run opens the gate.
-    bench.until("an open gate", |bench| {
-        bench.venue().entry_block().is_none()
-    });
+    let asked = |bench: &Bench| -> Option<u64> {
+        let text = std::fs::read_to_string(bench.dir.join(ASKED)).ok()?;
+        text.parse().ok()
+    };
+    bench.until("a request", |bench| asked(bench).is_some());
+    assert!(asked(&bench).unwrap() > earlier);
     assert!(bench.runner().numbers.stored > earlier);
 }
 
@@ -396,10 +410,32 @@ fn half_a_minute_of_silence_ends_the_session_and_only_the_trader_starts_another(
     assert_eq!(bench.starts(), 2);
 }
 
+/// Each start may be a log-in at the broker.
+#[test]
+fn a_plugin_that_dies_at_once_again_and_again_waits_for_the_trader() {
+    let mut bench = Bench::new("dies", json!({}));
+    assert!(bench.connect());
+    for start in 1..=5 {
+        bench.until("its end", |bench| !bench.runs());
+        assert_eq!(bench.starts(), start);
+        bench.pass(2_000);
+        bench.connector.revive(CHART);
+        assert_eq!(bench.runs(), start < 5, "after start {start}");
+    }
+    bench.connector.revive_by_hand(CHART);
+    assert!(bench.runs());
+}
+
 /// Nothing asks for the account again, so a new session does, once.
 #[test]
 fn a_lost_account_line_gets_one_new_session() {
-    let mut bench = Bench::new("loses_a_line", json!({}));
+    for mode in ["loses_a_line", "names_no_account"] {
+        one_new_session(mode);
+    }
+}
+
+fn one_new_session(mode: &str) {
+    let mut bench = Bench::new(mode, json!({}));
     assert!(bench.connect());
     let settled = |bench: &mut Bench, starts: usize| {
         bench.until("the new session", |bench| bench.starts() == starts);
@@ -453,14 +489,19 @@ fn an_unanswered_flatten_holds_the_end_for_six_seconds() {
         bench.connector.begin_end();
         assert!(link.entry_block().is_some(), "{mode}");
         if !answered {
-            bench.pass(5_999);
-            for _ in 0..20 {
-                assert!(!bench.connector.has_ended(), "{mode}");
-                std::thread::sleep(Duration::from_millis(5));
+            // Neither a clock set back nor one that jumps shortens the wait.
+            for step in [-5_000, 3_600_000, 1_000, 1_000, 1_000, 999] {
+                bench.pass(step);
+                for _ in 0..5 {
+                    assert!(!bench.connector.has_ended(), "{mode}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
             }
-            bench.pass(1);
         }
         while !bench.connector.has_ended() {
+            if !answered {
+                bench.pass(1_000);
+            }
             assert!(Instant::now() < deadline, "{mode}");
             std::thread::sleep(Duration::from_millis(5));
         }
