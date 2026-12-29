@@ -149,6 +149,7 @@ pub const RANK: &[Crate] = &[
     Crate::new("chart", 3, Headless, Wasm),
     Crate::new("feed", 3, Unscanned, Native).consumed_only_by(Shell),
     Crate::new("paper", 3, Headless, Wasm).writes_files(),
+    Crate::new("plugin-conformance", 3, DevOnly, Native),
     // QuickJS is C and does not build for wasm32, so no `Wasm` crate may link it; the core reaches
     // JavaScript through the `ScriptRuntime` port in `indicators`.
     Crate::new("script-js", 3, Headless, Native)
@@ -159,6 +160,8 @@ pub const RANK: &[Crate] = &[
     Crate::new("broker-mt5", 2, Unscanned, Native)
         .consumed_only_by(Named(&["ui-egui", "feed"]))
         .one_consumer("an execution venue behind the trading port, run by the feed host"),
+    Crate::new("broker-plugin", 2, Headless, Native)
+        .consumed_only_by(Named(&["feed", "plugin-conformance"])),
     Crate::new("chart-interaction", 2, Headless, Wasm),
     Crate::new("feed-binance", 2, Unscanned, Native).one_consumer(VENUE),
     Crate::new("feed-hyperliquid", 2, Unscanned, Native).one_consumer(VENUE),
@@ -172,7 +175,6 @@ pub const RANK: &[Crate] = &[
     Crate::new("feed-mt5", 1, Unscanned, Native).one_consumer(VENUE),
     Crate::new("indicators", 1, Headless, Wasm),
     Crate::new("orderflow-core", 1, Headless, Native),
-    Crate::new("plugin-conformance", 1, DevOnly, Native),
     Crate::new("replay", 1, Headless, Wasm),
     Crate::new("sources", 1, Headless, Wasm),
     Crate::new("trading", 1, Headless, Wasm),

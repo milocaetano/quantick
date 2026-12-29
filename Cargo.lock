@@ -3267,6 +3267,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-broker-plugin"
+version = "0.1.0"
+dependencies = [
+ "quantick-engine",
+ "quantick-plugin-protocol",
+ "quantick-trading",
+ "rust_decimal",
+]
+
+[[package]]
 name = "quantick-chart"
 version = "0.1.0"
 dependencies = [
@@ -3693,8 +3703,11 @@ dependencies = [
 name = "quantick-plugin-conformance"
 version = "0.1.0"
 dependencies = [
+ "quantick-broker-plugin",
+ "quantick-engine",
  "quantick-plugin-protocol",
  "quantick-test-support",
+ "quantick-trading",
  "serde_json",
 ]
 
