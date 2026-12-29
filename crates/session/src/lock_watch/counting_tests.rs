@@ -134,6 +134,7 @@ struct Desk {
     locks: WatchedLocks,
     host: LockHandle,
     now_ms: i64,
+    zone: TzOffset,
 }
 
 fn list(dir: &ScratchDir) -> WatchedLocks {
@@ -154,6 +155,7 @@ impl Desk {
             dir,
             host: LockHandle::new(TradingLock::new(rules, None)),
             now_ms: NOON,
+            zone: TzOffset::default(),
         };
         desk.tick(0);
         desk
@@ -162,11 +164,13 @@ impl Desk {
     /// `later` milliseconds on, one tick.
     fn tick(&mut self, later: i64) {
         self.now_ms += later;
-        let zone = TzOffset::default();
+        let zone = self.zone;
         let date = CivilDate::from_ms(self.now_ms, zone);
         let time = ClockTime::from_ms(self.now_ms, zone);
         self.host.tell(self.now_ms, date, time);
-        self.locks.counting().follow_live(&self.host, self.now_ms);
+        self.locks
+            .counting()
+            .follow_live(&self.host, self.now_ms, zone);
         self.locks.tick(self.now_ms);
     }
 
@@ -636,6 +640,180 @@ fn what_an_agent_loosened_waits_until_the_trader_sets_it() {
     assert!(!set(&mut desk, 2, false), "his own, on a quiet day");
     let mut live = desk.chart(SessionSource::Live);
     assert_eq!(asked_most(&mut live, "his"), 2);
+}
+
+type Around = fn(&mut WatchedLocks);
+
+/// #2819: the ways an agent had its 9 count on a quiet day with 4 in force.
+const AROUND: [(&str, Around); 6] = [
+    ("stopped and watched again", |locks| {
+        assert!(locks.stop("A", true).expect("saves"));
+        (locks.watch("A", &looser_up("most"), true)).expect("a lock");
+        (locks.set_inputs("A", &most(9, None), true)).expect("listed");
+        locks.count("A", true, true).expect("listed");
+    }),
+    ("off and on", |locks| {
+        (locks.set_inputs("A", &most(9, None), true)).expect("listed");
+        locks.count("A", false, true).expect("listed");
+        locks.count("A", true, true).expect("listed");
+    }),
+    ("set while off", |locks| {
+        locks.count("A", false, true).expect("listed");
+        (locks.set_inputs("A", &most(9, None), true)).expect("listed");
+        locks.count("A", true, true).expect("listed");
+    }),
+    ("the other way round", |locks| {
+        let turned = looser_up("most").replace("\"up\"", "\"down\"");
+        locks.watch("A", &turned, true).expect("a lock");
+        (locks.set_inputs("A", &most(9, None), true)).expect("listed");
+    }),
+    ("only stopped", |locks| {
+        assert!(locks.stop("A", true).expect("saves"));
+    }),
+    ("another text", |locks| {
+        let nothing = text("A", json!(["nothing"]));
+        locks.watch("A", &nothing, true).expect("a lock");
+    }),
+];
+
+/// A desk on a quiet day with 4 in force at A, and its live chart.
+fn four_in_force() -> (Desk, TabPaper) {
+    let mut desk = Desk::new();
+    let live = desk.chart(SessionSource::Live);
+    desk.count_text(&looser_up("most"));
+    (desk.locks.set_inputs("A", &most(4, None), false)).expect("listed");
+    desk.tick(1);
+    (desk, live)
+}
+
+#[test]
+fn an_agent_gets_round_no_wait_on_a_quiet_day() {
+    for (name, around) in AROUND {
+        for restarted in [false, true] {
+            let (mut desk, mut live) = four_in_force();
+            around(&mut desk.locks);
+            desk.tick(1);
+            if restarted {
+                desk.restart();
+                live = desk.chart(SessionSource::Live);
+            }
+            assert!(desk.locks.counting().waits("A"), "{name}, {restarted}");
+            let mut played = desk.chart(SessionSource::Replay);
+            assert_eq!(asked_most(&mut played, name), 4, "{name}, on a recording");
+            assert_eq!(asked_most(&mut live, name), 4, "{name}, {restarted}");
+            desk.tick(DAY);
+            assert!(!desk.locks.counting().waits("A"), "{name}: the next date");
+        }
+    }
+}
+
+/// Whatever the agent did before, his hand counts at once; what is left of the
+/// agent's still waits.
+#[test]
+fn the_traders_hand_ends_what_an_agent_left_waiting() {
+    for (name, around) in AROUND {
+        let (mut desk, _live) = four_in_force();
+        around(&mut desk.locks);
+        desk.tick(1);
+        assert!(desk.locks.stop("A", false).expect("saves"), "{name}");
+        assert!(desk.in_force().is_empty(), "{name}: stopped by hand");
+        assert!(!desk.locks.counting().waits("A"), "{name}");
+    }
+    let (mut desk, _live) = four_in_force();
+    let turned = looser_up("most").replace("\"title\":\"A\"", "\"title\":\"A2\"");
+    desk.locks.watch("A", &turned, true).expect("a lock");
+    (desk.locks.set_inputs("A", &most(7, None), false)).expect("listed");
+    desk.tick(1);
+    assert_eq!(desk.in_force(), ["A"], "the agent's text waits");
+    let (_, inputs) = &desk.locks.counting().in_force()[0]
+        .loaded
+        .clone()
+        .expect("loads");
+    assert_eq!(inputs.common, [InputValue::Int(7)], "his looser value");
+    desk.restart();
+    let mut live = desk.chart(SessionSource::Live);
+    assert_eq!(asked_most(&mut live, "his"), 7);
+}
+
+/// A recording of a quiet day goes by the live chart's value after a round trip
+/// on a day with a trade, also once the trader changed another lock.
+#[test]
+fn a_recording_goes_by_what_an_agent_left_waiting_on_a_traded_day() {
+    for (name, around) in AROUND {
+        let (mut desk, mut live) = four_in_force();
+        assert_eq!(asked_most(&mut live, name), 4);
+        around(&mut desk.locks);
+        desk.count("B", json!(["nothing"]));
+        desk.tick(1);
+        let mut played = desk.chart(SessionSource::Replay);
+        assert_eq!(asked_most(&mut played, name), 4, "{name}");
+        assert_eq!(asked_most(&mut live, name), 4, "{name}");
+    }
+}
+
+/// The date an agent's change waits for comes no earlier by another time zone,
+/// chosen before the change or after it.
+#[test]
+fn a_time_zone_brings_an_agents_value_no_nearer() {
+    let ahead = TzOffset::new(14 * 60);
+    let nearer = TzOffset::new(9 * 60);
+    let hour = 3_600_000;
+    for (name, before, after) in [
+        ("after", None, Some(ahead)),
+        ("before", Some(nearer), None),
+        ("over midnight before", Some(ahead), None),
+        ("back and ahead", Some(TzOffset::new(-12 * 60)), Some(ahead)),
+    ] {
+        for restarted in [false, true] {
+            let (mut desk, _live) = four_in_force();
+            if let Some(zone) = before {
+                desk.zone = zone;
+                desk.tick(1);
+                if restarted {
+                    desk.restart();
+                }
+            }
+            (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+            if let Some(zone) = after {
+                desk.zone = zone;
+            }
+            desk.tick(1);
+            if restarted {
+                desk.restart();
+            }
+            // From noon to a little before midnight, where the day began.
+            for passed in [0, 4, 7] {
+                desk.tick(passed * hour);
+                let case = format!("{name}, {restarted}, {passed}");
+                assert!(desk.locks.counting().waits("A"), "{case}");
+                let in_force = desk.locks.counting().in_force();
+                let (_, inputs) = in_force[0].loaded.as_ref().expect("loads");
+                assert_eq!(inputs.common, [InputValue::Int(4)], "{case}");
+            }
+            desk.tick(2 * DAY);
+            assert!(!desk.locks.counting().waits("A"), "{name}: later");
+        }
+    }
+}
+
+/// The later of the two days is kept: the one the agent's last change ends on,
+/// and the one a time zone told since then does.
+#[test]
+fn a_restart_keeps_the_latest_end_of_the_day() {
+    let hour = 3_600_000;
+    let (mut desk, _live) = four_in_force();
+    (desk.locks.set_inputs("A", &most(3, None), true)).expect("listed");
+    for zone in [-3, 9] {
+        desk.zone = TzOffset::new(zone * 60);
+        desk.tick(1);
+    }
+    desk.restart();
+    (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+    // An hour past the midnight of the first zone, two before the second's.
+    desk.tick(13 * hour);
+    assert!(desk.locks.counting().waits("A"));
+    desk.tick(2 * DAY);
+    assert!(!desk.locks.counting().waits("A"));
 }
 
 /// A traded day keeps the text that counts. A value set in the edited one counts

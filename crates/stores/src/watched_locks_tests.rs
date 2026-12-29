@@ -44,7 +44,17 @@ fn the_text_and_the_inputs_read_back_as_they_were() {
         date: "2026-12-28".to_owned(),
         by_agent: true,
         agent: Vec::new(),
+        agent_locks: Vec::new(),
+        agent_until: None,
         locks: vec![counting("a.js")],
+    };
+    let of_a_whole_lock = CountsToday {
+        agent_locks: vec!["a.js".to_owned()],
+        agent_until: Some(DayEnd {
+            date: "2026-12-28".to_owned(),
+            ms: 1_798_502_400_000,
+        }),
+        ..today.clone()
     };
     let of_an_agent = CountsToday {
         agent: [None, Some("WIN".to_owned())]
@@ -69,6 +79,7 @@ fn the_text_and_the_inputs_read_back_as_they_were() {
         (vec![counting("a.js"), by_asset("b.js")], None, 3),
         (vec![lock("a.js")], Some(of_one_asset), 3),
         (vec![counting("a.js")], Some(of_an_agent), 3),
+        (vec![lock("a.js")], Some(of_a_whole_lock), 4),
         (vec![], None, 1),
     ];
     for (locks, today, version) in cases {
@@ -113,7 +124,7 @@ fn a_list_lost_while_a_lock_counted_says_so() {
 fn a_newer_file_is_neither_read_nor_written() {
     let dir = ScratchDir::new("watched-locks-newer");
     let path = dir.join(FILE);
-    let text = "version = 4\nsomething = \"else\"\n";
+    let text = "version = 5\nsomething = \"else\"\n";
     std::fs::write(&path, text).expect("writes");
     let (file, locks) = WatchedLocksFile::open(&path);
     assert!(locks.locks.is_empty() && !locks.lost);
