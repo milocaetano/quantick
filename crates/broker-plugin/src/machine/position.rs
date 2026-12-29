@@ -32,6 +32,14 @@ impl Unbooked {
     fn is_empty(&self) -> bool {
         self.bought.is_zero() && self.sold.is_zero()
     }
+
+    pub(super) fn add(&mut self, side: Side, quantity: Decimal) {
+        let of_side = match side {
+            Side::Buy => &mut self.bought,
+            Side::Sell => &mut self.sold,
+        };
+        *of_side = of_side.saturating_add(quantity);
+    }
 }
 
 impl PluginCore {
@@ -123,7 +131,8 @@ impl PluginCore {
             self.refuse_position();
             return true;
         };
-        self.state_reads = self.state_reads.saturating_add(1);
+        // One the plugin infers is no read of the broker's position.
+        self.state_reads = (self.state_reads).saturating_add(u64::from(!said.inferred));
         let current = self.is_read() && !self.unknown;
         let stated = is_stated(said);
         if std::mem::take(&mut self.unknown) {
@@ -165,10 +174,28 @@ impl PluginCore {
         true
     }
 
+    /// The side a close has now, and the most it may take: never what a fill the book
+    /// lacks may close, nor more than the plugin said last.
+    pub(super) fn closable(&self) -> Option<(Side, Decimal)> {
+        let open = self.book.position()?;
+        let (gone, said) = match open.side {
+            Side::Buy => (self.unbooked.sold, self.said_net),
+            Side::Sell => (self.unbooked.bought, self.said_net.map(|net| -net)),
+        };
+        let gone_elsewhere = match open.side {
+            Side::Buy => self.elsewhere.sold,
+            Side::Sell => self.elsewhere.bought,
+        };
+        let left = (open.quantity.saturating_sub(gone)).saturating_sub(gone_elsewhere);
+        let most = said.map_or(left, |said| said.min(left)).max(Decimal::ZERO);
+        Some((open.side.opposite(), most))
+    }
+
     /// The position settles what was filled and not booked, but for what may have
     /// opened and closed meanwhile, or closed `held` with nothing to show it. The
     /// result of that is said to be unknown: the day's loss counts nothing for it.
     fn settle_unbooked(&mut self, held: Decimal, events: &mut Vec<VenueEvent>) {
+        self.elsewhere = Unbooked::default();
         let Unbooked { bought, sold } = std::mem::take(&mut self.unbooked);
         let bought = bought.saturating_add(held.max(Decimal::ZERO));
         let sold = sold.saturating_sub(held.min(Decimal::ZERO));
@@ -203,7 +230,7 @@ impl PluginCore {
     }
 
     /// The net position the book holds, bought positive.
-    fn booked(&self) -> Decimal {
+    pub(super) fn booked(&self) -> Decimal {
         self.book.position().map_or(Decimal::ZERO, net_of)
     }
 
@@ -305,11 +332,7 @@ impl PluginCore {
         };
         events.push(VenueEvent::Filled(fill));
         if self.unknown || !self.baselined || one.maybe_counted || !self.unbooked.is_empty() {
-            let of_side = match side {
-                Side::Buy => &mut self.unbooked.bought,
-                Side::Sell => &mut self.unbooked.sold,
-            };
-            *of_side = of_side.saturating_add(quantity);
+            self.unbooked.add(side, quantity);
             if !self.unknown {
                 self.disagree();
             }

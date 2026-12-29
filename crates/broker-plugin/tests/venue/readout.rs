@@ -3,8 +3,8 @@
 use quantick_broker_plugin::ExecEvent;
 use quantick_engine::Side;
 use quantick_plugin_protocol::{OrderStatus, PluginToHostMsg, PositionReport};
-use quantick_trading::OrderIntent;
 use quantick_trading::broker::{Fact, SymbolReadout};
+use quantick_trading::{CloseAmount, OrderIntent};
 
 use crate::rig::{
     CHART, LOGIN, OTHER, OTHER_CHART, PRICE, Rig, account, broker_link, config, dec, foreign,
@@ -43,6 +43,59 @@ fn no_exit_waits_to_be_read_and_a_fill_elsewhere_is_not_known() {
         } = Rig::open(config(), 2).core.readout(chart);
         assert_eq!((exit_unread, fill_to_fetch), (Fact::No, fill), "{chart}");
     }
+}
+
+fn exits(rig: &Rig, chart: &str) -> (Fact, Fact) {
+    let said = rig.core.readout(chart);
+    (said.exit_unread, said.fill_to_fetch)
+}
+
+#[test]
+fn an_exit_here_is_unread_until_the_position_was_read_after_it() {
+    let mut rig = Rig::open(config(), 2);
+    rig.press(|core| core.close(CloseAmount::All));
+    let sent = rig.placed().pop().unwrap();
+    assert_eq!(exits(&rig, CHART), (Fact::Yes, Fact::No));
+    rig.order(report(&sent, OrderStatus::Filled, 2));
+    assert_eq!(exits(&rig, CHART), (Fact::Yes, Fact::No), "filled only");
+    rig.press(|core| core.flatten());
+    assert!(rig.core.exit_waits());
+    assert_eq!(exits(&rig, CHART).0, Fact::Yes, "one waits");
+    rig.next_snapshot(0);
+    rig.flattened(rig.flattens()[0].0);
+    rig.next_snapshot(0);
+    assert_eq!(exits(&rig, CHART), (Fact::No, Fact::No));
+}
+
+/// The desk goes to a chart only for a result it surely finds there.
+#[test]
+fn a_close_that_fills_on_a_chart_that_was_left_is_there_to_be_fetched() {
+    let mut rig = Rig::open(config(), 2);
+    rig.press(|core| core.close(CloseAmount::All));
+    let sent = rig.placed().pop().unwrap();
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    assert_eq!(exits(&rig, CHART), (Fact::Yes, Fact::Unknown), "no report");
+    rig.order(report(&sent, OrderStatus::Filled, 2));
+    assert_eq!(exits(&rig, CHART), (Fact::Yes, Fact::Yes));
+    assert_eq!(exits(&rig, OTHER_CHART), (Fact::No, Fact::No));
+    // An exit here comes first.
+    rig.press(|core| core.flatten());
+    assert_eq!(exits(&rig, CHART), (Fact::Yes, Fact::Unknown));
+    rig.press(|core| core.set_symbol(CHART));
+    assert_eq!(exits(&rig, CHART), (Fact::Yes, Fact::No), "shown, not read");
+    let filled = report(&sent, OrderStatus::Filled, 2);
+    rig.next_snapshot_of(&[filled], 0);
+    rig.next_snapshot(0);
+    assert_eq!(exits(&rig, CHART), (Fact::No, Fact::No));
+}
+
+#[test]
+fn an_entry_that_fills_on_a_chart_that_was_left_is_no_exit_to_fetch() {
+    let mut rig = Rig::ready();
+    let (_, sent) = rig.submit(OrderIntent::limit(Side::Buy, dec(1), dec(PRICE)));
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig.order(report(&sent, OrderStatus::Filled, 1));
+    assert_eq!(exits(&rig, CHART), (Fact::No, Fact::Unknown));
 }
 
 #[test]
@@ -186,6 +239,14 @@ fn another_account_takes_no_readout_over() {
     rig.core.set_symbol(OTHER_CHART);
     rig.say(account(LOGIN + 1));
     assert_eq!(open(&rig, CHART), Fact::Unknown);
+
+    let mut rig = Rig::open(config(), 2);
+    rig.press(|core| core.close(CloseAmount::All));
+    let sent = rig.placed().pop().unwrap();
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig.order(report(&sent, OrderStatus::Filled, 2));
+    rig.say(account(LOGIN + 1));
+    assert_eq!(exits(&rig, CHART), (Fact::No, Fact::Unknown));
 }
 
 /// A broker may say that nothing is open while something is.

@@ -1,20 +1,26 @@
-//! The kill switch. It closes nothing yet, and says so for as long as it is on.
+//! The kill switch. It closes the contract shown and no other yet, and says so for as
+//! long as it is on.
 
 use quantick_trading::VenueEvent;
 use quantick_trading::broker::{HaltedAccount, KillBridge};
 
-use super::{HALT_CLOSED_NOTHING, PluginCore};
+use super::exit::Exit;
+use super::{HALT_SHOWN_ONLY, PluginCore};
 
 impl PluginCore {
     /// Latch it for the account named: no entry goes out until [`Self::resume`].
-    /// What is open stays open, and that is said.
+    /// Its flatten waits for nothing, and the exit that waited is not needed any more.
     pub fn halt(&mut self) -> Vec<VenueEvent> {
         let here = self.account.as_ref().map(|facts| HaltedAccount {
             login: facts.login,
             server: facts.server.clone(),
         });
         self.hold_halt(here.as_slice());
-        Self::blocked(HALT_CLOSED_NOTHING)
+        self.waiting = None;
+        let mut events = Vec::new();
+        self.send_exit(&Exit::Flatten, &mut events);
+        self.refresh_views();
+        events
     }
 
     /// Latch it for `accounts`: a halt that stands, not a press.
@@ -48,7 +54,7 @@ impl PluginCore {
             open_elsewhere: (self.open_on.iter())
                 .any(|contract| Some(contract.as_str()) != self.symbol()),
             accounts: self.halted_on.clone(),
-            note: self.halted.then(|| HALT_CLOSED_NOTHING.to_owned()),
+            note: self.halted.then(|| HALT_SHOWN_ONLY.to_owned()),
             ..KillBridge::default()
         }
     }

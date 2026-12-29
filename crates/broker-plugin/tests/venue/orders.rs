@@ -5,7 +5,7 @@ use std::slice::from_ref;
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    HALT_CLOSED_NOTHING, LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID,
+    HALT_SHOWN_ONLY, LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID,
     OTHER_ACCOUNT, WAIT_MS,
 };
 use quantick_engine::Side;
@@ -21,19 +21,12 @@ use quantick_trading::{
 };
 
 use crate::rig::{
-    LOGIN, OTHER, OTHER_CHART, PRICE, Rig, SYMBOL, account, account_name, account_of, broker_link,
-    config, dec, foreign, gate, position, position_on, refused, report, said,
+    LOGIN, OTHER, OTHER_CHART, PRICE, Rig, SYMBOL, account, account_name, account_of, blocked,
+    broker_link, config, dec, foreign, gate, position, position_on, refused, report, said,
 };
 
 fn limit() -> OrderIntent {
     OrderIntent::limit(Side::Buy, dec(2), dec(PRICE - 50))
-}
-
-fn blocked(events: &[VenueEvent]) -> Option<&'static str> {
-    match events {
-        [VenueEvent::Rejected(RejectReason::Blocked(sentence))] => Some(sentence),
-        _ => None,
-    }
 }
 
 fn lost(notice: &VenueNotice) -> bool {
@@ -821,10 +814,9 @@ fn a_closed_gate_lets_no_order_out() {
 }
 
 #[test]
-fn the_kill_switch_holds_entries_and_says_that_nothing_was_closed() {
+fn the_kill_switch_holds_entries_until_it_is_cleared() {
     let mut rig = Rig::open(config(), 2);
-    assert_eq!(blocked(&rig.core.halt()), Some(HALT_CLOSED_NOTHING));
-    assert!(HALT_CLOSED_NOTHING.contains("NOTHING WAS CLOSED"));
+    rig.press(|core| core.halt());
     assert_eq!(
         rig.core.submit(limit()),
         [VenueEvent::Rejected(RejectReason::KillHalted)]
@@ -832,6 +824,9 @@ fn the_kill_switch_holds_entries_and_says_that_nothing_was_closed() {
     rig.after(0);
     assert!(rig.placed().is_empty());
     assert_eq!(rig.net(), dec(2));
+    rig.flattened(rig.flattens()[0].0);
+    rig.next_snapshot(0);
+    rig.next_snapshot(0);
     rig.core.resume();
     rig.submit(limit());
 }
@@ -852,8 +847,11 @@ fn the_kill_switch_names_its_accounts_until_it_is_cleared() {
     rig.core.halt();
     let kill = rig.core.kill_bridge();
     assert_eq!(kill.accounts, [away, here]);
-    assert_eq!(kill.note.as_deref(), Some(HALT_CLOSED_NOTHING));
-    assert!(kill.halted && !kill.held_here, "nothing sweeps here");
+    assert_eq!(kill.note.as_deref(), Some(HALT_SHOWN_ONLY));
+    assert!(
+        kill.halted && !kill.held_here,
+        "no other contract is closed"
+    );
     assert!(!kill.open_elsewhere && kill.own_elsewhere_unknown);
     rig.core.resume();
     let kill = rig.core.kill_bridge();

@@ -11,16 +11,25 @@ use super::PluginCore;
 use super::orders::tag_of;
 
 impl PluginCore {
-    /// What is known of `chart`. No close is sent from here yet, so none is on its
-    /// way. An order left on another contract may have filled there unread.
+    /// What is known of `chart`. An order left on another contract may have filled
+    /// there with nobody saying so.
     #[must_use]
     pub fn readout(&self, chart: &str) -> SymbolReadout {
         let contract = (self.config.symbols.get(chart)).map(|mapped| mapped.symbol.as_str());
+        let filled = contract.is_some_and(|contract| self.filled_away.contains(contract));
+        let unread = contract.is_some_and(|contract| self.is_exit_unread(contract));
+        let waits = self.exit_waits() && contract == self.symbol();
         SymbolReadout {
             own_open: contract.map_or(Fact::Unknown, |contract| self.own_open(contract)),
-            exit_unread: Fact::No,
+            exit_unread: if filled || unread || waits {
+                Fact::Yes
+            } else {
+                Fact::No
+            },
             fill_to_fetch: if contract.is_none() || contract == self.symbol() {
                 Fact::No
+            } else if filled && self.closes_in_flight() == 0 {
+                Fact::Yes
             } else {
                 Fact::Unknown
             },
@@ -45,7 +54,7 @@ impl PluginCore {
     }
 
     /// No position and no order that may still trade.
-    fn is_flat(&self) -> bool {
+    pub(super) fn is_flat(&self) -> bool {
         self.book.position().is_none() && self.shown().next().is_none()
     }
 

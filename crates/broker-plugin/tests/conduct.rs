@@ -1,9 +1,5 @@
 //! The rules every broker venue keeps (`quantick_trading::conduct`), run on the
 //! plugin venue over a scripted plugin.
-//!
-//! Two of them are not run yet, since this venue cannot close a position:
-//! `a_close_and_a_flatten_are_not_held_by_a_doubt` and
-//! `closes_sent_together_never_exceed_the_position`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
@@ -11,13 +7,16 @@ use std::sync::{Arc, Mutex};
 use quantick_broker_plugin::{
     ExecEvent, ExecLink, ExecSymbols, MappedSymbol, PluginVenue, PluginVenueConfig,
 };
+use quantick_engine::Side;
 use quantick_plugin_protocol::{
     AccountName, EntryGate, FlattenCancels, HostToPluginMsg, MarginMode, OrderKind, OrderPlace,
     OrderReport, OrderRole, OrderSide, OrderStatus, PluginExecution, PluginToHostMsg,
     PositionReport, StopStyle, TradeMode,
 };
-use quantick_trading::BrokerVenue;
 use quantick_trading::conduct::{self, Desk, Place, Sent};
+use quantick_trading::{
+    BrokerVenue, CloseAmount, OrderIntent, TradeOrigin, TradingVenue, VenueEvent,
+};
 use rust_decimal::Decimal;
 
 const LOGIN: u64 = 100_200;
@@ -56,6 +55,7 @@ struct Terminal {
     /// Orders and cancels the plugin has not answered.
     orders: Vec<OrderPlace>,
     cancels: Vec<(u64, String)>,
+    flattens: Vec<u64>,
     /// What rests at home, and what is open there.
     resting: Vec<OrderReport>,
     net: Decimal,
@@ -89,6 +89,7 @@ impl Terminal {
             place: Place::Home,
             orders: Vec::new(),
             cancels: Vec::new(),
+            flattens: Vec::new(),
             resting: Vec::new(),
             net: Decimal::ZERO,
             asked: 0,
@@ -137,10 +138,12 @@ impl Terminal {
         for message in messages {
             match message {
                 HostToPluginMsg::OrderPlace(order) => {
-                    assert_eq!(order.role, OrderRole::Entry);
-                    self.sent.push(Sent::Entry {
-                        tag: order.id.clone(),
-                        quantity: order.quantity,
+                    self.sent.push(match order.role {
+                        OrderRole::Close => Sent::Close(order.quantity),
+                        _ => Sent::Entry {
+                            tag: order.id.clone(),
+                            quantity: order.quantity,
+                        },
                     });
                     self.orders.push(order);
                 }
@@ -149,6 +152,7 @@ impl Terminal {
                     self.cancels.push((request, id));
                 }
                 HostToPluginMsg::ExecSnapshotRequest { request, .. } => self.asked = request,
+                HostToPluginMsg::Flatten { request, .. } => self.flattens.push(request),
                 HostToPluginMsg::ExecWatch { .. } => {}
                 other => panic!("{other:?} is no part of the conduct yet"),
             }
@@ -160,6 +164,7 @@ impl Terminal {
         self.note();
         self.orders.clear();
         self.cancels.clear();
+        self.flattens.clear();
     }
 
     fn hear(&mut self, event: ExecEvent) {
@@ -168,6 +173,44 @@ impl Terminal {
 
     fn say(&mut self, message: PluginToHostMsg) {
         self.hear(ExecEvent::Message(Box::new(message)));
+    }
+
+    /// Cancel what rests and close what is open, in one order.
+    fn carry_out(&mut self, request: u64) {
+        for mut row in std::mem::take(&mut self.resting) {
+            row.status = OrderStatus::Cancelled;
+            self.say(PluginToHostMsg::OrderReport(row));
+        }
+        let open = std::mem::take(&mut self.net);
+        if !open.is_zero() {
+            let close = OrderPlace {
+                account: self.account_name(),
+                id: format!("flatten-{request}"),
+                symbol: self.symbol().to_owned(),
+                side: if open > Decimal::ZERO {
+                    OrderSide::Sell
+                } else {
+                    OrderSide::Buy
+                },
+                kind: OrderKind::Market,
+                role: OrderRole::Close,
+                quantity: open.abs(),
+                price: None,
+                stop_price: None,
+                stop_limit: None,
+            };
+            self.sent.push(Sent::Close(open.abs()));
+            let mut row = report(&close, OrderStatus::Filled, open.abs());
+            row.own = false;
+            self.say(PluginToHostMsg::OrderReport(row));
+        }
+        self.say(PluginToHostMsg::FlattenResult {
+            request,
+            sent: true,
+            orders: Vec::new(),
+            reason: None,
+            text: None,
+        });
     }
 
     /// `ms` later the venue reads what the plugin said.
@@ -236,6 +279,9 @@ impl Desk for Terminal {
                 .remove(at.expect("only a resting order is cancelled"));
             row.status = OrderStatus::Cancelled;
             self.say(PluginToHostMsg::OrderReport(row));
+        }
+        for request in std::mem::take(&mut self.flattens) {
+            self.carry_out(request);
         }
         self.read(100);
         self.state();
@@ -361,6 +407,25 @@ fn a_cancel_is_not_held_by_a_doubt() {
 }
 
 #[test]
+fn a_close_and_a_flatten_are_not_held_by_a_doubt() {
+    conduct::a_close_and_a_flatten_are_not_held_by_a_doubt(&mut Terminal::new());
+}
+
+#[test]
+fn closes_sent_together_never_exceed_the_position() {
+    conduct::closes_sent_together_never_exceed_the_position(&mut Terminal::new());
+}
+
+/// The latch is in this process only, and says so.
+#[test]
+fn the_kill_switch_is_forgotten_by_a_restart_and_says_so() {
+    let mut desk = Terminal::new();
+    desk.venue.halt();
+    let bridge = desk.venue.kill_bridge();
+    assert_eq!((bridge.halted, bridge.durable), (true, Some(false)));
+}
+
+#[test]
 fn a_state_settles_a_doubt_only_by_showing_it() {
     conduct::a_state_settles_a_doubt_only_by_showing_it(&mut Terminal::new());
 }
@@ -373,4 +438,56 @@ fn an_acknowledgement_frees_only_the_list_it_was_shown() {
 #[test]
 fn a_doubt_holds_only_its_own_symbol_and_account() {
     conduct::a_doubt_holds_only_its_own_symbol_and_account(&mut Terminal::new());
+}
+
+/// An account with nothing open may be left; one that is only inferred to be so not.
+#[test]
+fn a_position_the_plugin_infers_leaves_the_venue_busy() {
+    for inferred in [false, true] {
+        let mut desk = Terminal::new();
+        desk.drain();
+        desk.venue.refresh();
+        desk.note();
+        desk.say(PluginToHostMsg::ExecSnapshot {
+            request: desk.asked,
+            symbol: "WINZ26".to_owned(),
+            orders: Vec::new(),
+            position: PositionReport {
+                symbol: "WINZ26".to_owned(),
+                net: Some(Decimal::ZERO),
+                avg_price: None,
+                inferred,
+            },
+            complete: true,
+        });
+        desk.read(100);
+        assert_eq!(desk.venue.is_idle(), !inferred);
+    }
+}
+
+/// While another close of the venue covers all that is open, a press by hand is
+/// refused, and the port says which close that is.
+#[test]
+fn an_exit_by_hand_beside_a_close_in_doubt_is_refused_through_the_port_too() {
+    let mut desk = Terminal::new();
+    desk.venue
+        .submit(OrderIntent::market(Side::Buy, Decimal::TWO));
+    desk.answer();
+    desk.venue.close(CloseAmount::All);
+    desk.lose_answers();
+    desk.sent();
+    let unclear = desk.venue.unclear_closes();
+    assert_eq!(unclear.len(), 1);
+    let hand = TradeOrigin::Trader;
+    let presses = [
+        desk.venue.flatten_by_hand(&hand, &unclear),
+        (desk.venue).close_by_hand(&hand, CloseAmount::All, &unclear, "asked"),
+    ];
+    for events in presses {
+        assert!(
+            matches!(events.as_slice(), [VenueEvent::Rejected(_)]),
+            "{events:?}"
+        );
+    }
+    assert!(desk.sent().is_empty());
 }

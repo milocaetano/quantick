@@ -354,7 +354,8 @@ its `hello`, and again when the link changes.
   snapshot shows it with another status, or the trader acknowledges it. Absence
   never settles it, at any venue. An `id` counts as unanswered 6 s after it was
   sent, and at once when its session ends. Before that it is on its way and blocks
-  no other entry.
+  no other entry. A flatten does: entries on its account and symbol wait from its send
+  until a position not `inferred` was read after it.
 - After a line it cannot read, but for a `quote_reference`, it sends no entry until it
   has read a new snapshot. If that line may have been an `exec_account`, `exec_link` or
   `exec_status`, the plugin has to say it again first.
@@ -379,10 +380,12 @@ its `hello`, and again when the link changes.
   may still execute", never a question.
 - One exit waits at a time. A flatten takes the place of one that is not a flatten;
   any other press changes nothing, and the trader reads "an exit is already on its
-  way". The kill switch never waits, and drops the exit that does. A reverse that
-  had to wait always loses its entry half, and the trader is told.
+  way". The kill switch never waits, and drops the exit that does. A reverse
+  pressed while an earlier exit is not finished always loses its entry half, and the
+  trader is told.
 - Every exit and every protective set is sized when it is sent, never larger than the
-  position corrected by the reported fills it does not include. If that position is
+  position corrected by the reported fills it does not include. A close also leaves
+  out what an earlier close there may still take, and is not sent if that is all. If that position is
   `inferred`, the trader reads that it may already be closed; without `net`, that it
   may be open. When `net` becomes unknown, a waiting exit that is not a flatten is
   dropped, and the trader is told. An exit that would not reduce the open position is
@@ -395,8 +398,8 @@ its `hello`, and again when the link changes.
   At an `inferred` 0 the stop is kept, and the notice stays while it is live.
 - It sends no protective set while an exit waits, or while a sent one is unanswered
   or has an order that is not final, unless the trader acknowledged it. An
-  acknowledgement given while a flatten runs, for 6 s at most, frees no set, shortens
-  no wait and removes no notice.
+  acknowledgement given while a flatten is not answered, for 6 s at most, is not taken:
+  it frees no set, shortens no wait and removes no notice, and has to be given again.
 - An open position without a working stop is shown as unprotected; one whose working
   stops cover less than its size, or whose triggered stop rests unfilled, as not
   fully protected. If a cancel or a new set is refused or unanswered, or cannot be
@@ -415,6 +418,8 @@ its `hello`, and again when the link changes.
   may execute beside the next one and reverse the position. A flatten leaves out what
   that one covers for 12 s (rule 11), except one sent before a plugin restart that the
   plugin does not know of.
+- A close is sized without the orders that rest: one that fills beside it on the same
+  side may, together with it, exceed the position and reverse it.
 - A protective order may fill beside a close until its cancel is confirmed, which may
   never happen.
 - A flatten or the kill switch at a position without `net` cancels the orders rule 6

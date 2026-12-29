@@ -6,14 +6,21 @@
 //! [`PluginCore::take_outbox`]. The same calls give the same answers.
 //!
 //! `orders` holds the rule for one order, `position` what is known of the net
-//! position, `readout` what is known of any symbol, `halt` the kill switch. This
-//! file holds the session, the gates of an entry and the reads.
+//! position, `exit` the rule for closing it, `halt` the kill switch, `readout` what
+//! is known of any symbol. This file holds the session, the gates of an entry and the
+//! reads.
 
+mod exit;
 mod halt;
 mod orders;
 mod position;
 mod readout;
 
+pub use exit::{
+    CLOSE_COVERED, CLOSE_FLAT, CLOSE_IN_DOUBT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING,
+    CLOSE_TURNED, CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS,
+    NO_ACCOUNT_TO_CLOSE, NOTHING_SENT, REVERSE_CUT, UNMAPPED_EXIT,
+};
 pub use position::RESULT_UNREAD;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,7 +39,8 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use crate::link::ExecEvent;
-use orders::{Tracked, tag_of, was_not_sent};
+use exit::{Exit, SentExit, Unsent};
+use orders::{Tracked, engine_side, tag_of, was_not_sent};
 use position::Unbooked;
 
 pub const LINK_DOWN: &str = "the execution plugin cannot reach the broker - nothing was sent";
@@ -57,9 +65,8 @@ pub const NO_STOP_ENTRY: &str = "this venue does not carry a stop entry yet - us
 pub const NO_CONDITION: &str =
     "the broker cannot hold a cancel-at price or a fill-only-when-flat order - place it without";
 pub const NO_AMEND: &str = "this venue does not move an order yet - cancel it and place a new one";
-pub const NO_EXIT: &str = "this venue cannot close a position yet - nothing was sent, close it at the broker's own terminal";
-pub const HALT_CLOSED_NOTHING: &str = "no new order leaves from here now, but NOTHING WAS CLOSED and no order was cancelled - do both at the broker's own terminal";
 pub const OTHER_ACCOUNT: &str = "the plugin is on another account now - nothing was sent";
+pub const HALT_SHOWN_ONLY: &str = "the kill switch closes only the contract that was shown when it was pressed - every other one was NOT CLOSED, do that at the broker's own terminal";
 pub const NOT_VALID: &str = "this order does not fit the plugin's rules - nothing was sent";
 
 /// How long an order or a cancel may go unanswered, and a session silent.
@@ -158,6 +165,13 @@ pub struct PluginCore {
     halted: bool,
     /// The accounts the kill switch is for.
     halted_on: Vec<HaltedAccount>,
+    /// Every exit sent, on any symbol and account.
+    exits: Vec<SentExit>,
+    /// The one pressed since, for the symbol and account shown.
+    waiting: Option<Exit>,
+    unsent: Vec<Unsent>,
+    /// The contracts where a close filled while another was shown.
+    filled_away: BTreeSet<String>,
 
     last_request: u64,
     /// Snapshots asked for up to this number say nothing any more.
@@ -176,6 +190,8 @@ pub struct PluginCore {
     last_known: Option<Position>,
     /// Filled since the last complete snapshot, and left for the next to settle.
     unbooked: Unbooked,
+    /// Filled by somebody else since then, as far as reports said, and at most this much.
+    elsewhere: Unbooked,
     /// The net the plugin said last, while it is not the one shown.
     said_net: Option<Decimal>,
     /// The entry price is an estimate, so no result is worked out from it.
@@ -220,6 +236,10 @@ impl PluginCore {
             cancels: BTreeMap::new(),
             halted: false,
             halted_on: Vec::new(),
+            exits: Vec::new(),
+            waiting: None,
+            unsent: Vec::new(),
+            filled_away: BTreeSet::new(),
             last_request: 0,
             stale_request: 0,
             asked_ms: None,
@@ -230,6 +250,7 @@ impl PluginCore {
             unknown: false,
             last_known: None,
             unbooked: Unbooked::default(),
+            elsewhere: Unbooked::default(),
             said_net: None,
             estimated: false,
             inferred: false,
@@ -246,13 +267,18 @@ impl PluginCore {
 
     // --- gates of an entry ------------------------------------------------
 
-    /// Whether the plugin answers and reaches its broker. A silence counts before
-    /// the tick that notes it, since an order may be asked for between the two.
-    fn reached(&self) -> bool {
+    /// Whether a session runs and was heard lately. A silence counts before the tick
+    /// that notes it, since an order may be asked for between the two.
+    fn answers(&self) -> bool {
         self.session.as_ref().is_some_and(|said| {
             let overdue = (said.heard_ms.zip(self.clock)).is_some_and(|(at, now)| waited(at, now));
-            said.broker_up && !said.silent && !overdue
+            !said.silent && !overdue
         })
+    }
+
+    /// Whether the plugin answers and reaches its broker.
+    fn reached(&self) -> bool {
+        self.answers() && self.session.as_ref().is_some_and(|said| said.broker_up)
     }
 
     /// Why a new entry would be refused now, if it would. No exit asks this.
@@ -287,6 +313,9 @@ impl PluginCore {
         }
         if self.held_by_an_order(now_ms) {
             return Some(ORDER_IN_DOUBT);
+        }
+        if self.flatten_runs() {
+            return Some(FLATTEN_RUNS);
         }
         self.price_block(now_ms)
     }
@@ -330,10 +359,14 @@ impl PluginCore {
             return Vec::new();
         }
         let mut events = self.reset();
+        self.drop_waiting(&mut events);
         self.note_flat();
         self.chart = chart.to_owned();
         self.mapped = self.config.symbols.get(chart).cloned();
         self.leave_place(&mut events);
+        if let Some(mapped) = &self.mapped {
+            self.filled_away.remove(&mapped.symbol);
+        }
         self.watch();
         self.refresh_views();
         events
@@ -405,7 +438,7 @@ impl PluginCore {
         let just_asked = (self.asked_ms.zip(self.clock))
             .is_some_and(|(at, now)| (0..SNAPSHOT_EVERY_MS).contains(&now.saturating_sub(at)));
         let doubt = self.doubts_here().next().is_some();
-        let unsettled = unread || doubt || self.unknown || self.recount;
+        let unsettled = unread || doubt || self.unknown || self.recount || self.wants_position();
         if self.reached() && unsettled && !just_asked {
             self.ask();
         }
@@ -420,7 +453,8 @@ impl PluginCore {
 
     /// The time, once a frame, after waiting messages were read: a session silent
     /// for too long is lost, what waited too long is in doubt, an unsettled state
-    /// asked for again. Nothing that creates an order leaves.
+    /// asked for again. Nothing leaves that creates an order, but the exit that
+    /// waited for its turn.
     pub fn on_clock(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         self.clock = Some(now_ms);
         let mut events = Vec::new();
@@ -433,6 +467,7 @@ impl PluginCore {
         }
         self.doubt_unanswered(Some(now_ms), &mut events);
         self.drop_cancels(Some(now_ms), &mut events);
+        self.run_exits(&mut events);
         self.ask_if_unsettled();
         self.note_link(&mut events);
         self.refresh_views();
@@ -482,6 +517,7 @@ impl PluginCore {
                 }
             }
         }
+        self.run_exits(&mut events);
         self.ask_if_unsettled();
         self.note_link(&mut events);
         self.refresh_views();
@@ -527,6 +563,7 @@ impl PluginCore {
     /// The session ended or fell silent: what it did not answer may never be.
     fn lose_session(&mut self, events: &mut Vec<VenueEvent>) {
         self.drop_reads();
+        self.drop_waiting(events);
         self.doubt_unanswered(None, events);
         self.drop_cancels(None, events);
     }
@@ -615,6 +652,14 @@ impl PluginCore {
                 let refused = (!ok).then(|| refusal(reason, text.as_deref(), VenueRequest::Cancel));
                 self.on_result(request, refused, events);
             }
+            // The numbers of this run, so the answer is to a flatten it sent.
+            PluginToHostMsg::FlattenResult {
+                request,
+                sent,
+                orders,
+                reason,
+                text,
+            } => self.on_flatten_result(request, sent, &orders, (reason, text.as_deref()), events),
             // Until the account is named, nobody knows whose the rest is. The
             // snapshot read after that has it all.
             _ if !session.account_said && !refused_for_account => {}
@@ -637,6 +682,7 @@ impl PluginCore {
                             // tells, and no fill of ours explains what that shows.
                             self.disagree();
                             self.proven = false;
+                            self.elsewhere.add(engine_side(row.side), row.filled);
                         }
                     }
                     None => {}
@@ -676,6 +722,7 @@ impl PluginCore {
             // Nobody answers for the other account's orders any more, but to say
             // that one was not sent.
             self.doubt_unanswered(None, events);
+            self.drop_waiting(events);
         }
         self.account = Some(facts);
         self.named = Some(name);
@@ -685,6 +732,7 @@ impl PluginCore {
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
             self.leave_place(events);
             self.open_on.clear();
+            self.filled_away.clear();
         }
         if !nets && (changed || first) {
             events.push(VenueEvent::Notice(VenueNotice::AccountRefused(NOT_NETTING)));
@@ -721,6 +769,10 @@ impl PluginCore {
         self.doubt_absent(request, rows, events);
         self.refresh_views();
         let settled = self.take_net(position, events);
+        self.note_over();
+        if settled && position.net.is_some() && !position.inferred {
+            self.finish_exits(request, events);
+        }
         if let Some(session) = &mut self.session {
             session.read = settled;
         }
@@ -835,6 +887,9 @@ fn is_recent(heard_ms: i64, now_ms: i64) -> bool {
 fn breaks_a_rule(message: &PluginToHostMsg) -> bool {
     match message {
         PluginToHostMsg::OrderReport(row) => row.validate().is_err(),
+        PluginToHostMsg::FlattenResult { orders, .. } => {
+            orders.iter().any(|row| row.validate().is_err())
+        }
         PluginToHostMsg::PositionReport(said) => {
             said.symbol.is_empty() || said.symbol.trim() != said.symbol
         }
@@ -862,11 +917,15 @@ fn margin(said: wire::MarginMode) -> MarginMode {
 
 /// A refusal in the plugin's own words.
 fn refusal(reason: Option<RefusalReason>, text: Option<&str>, request: VenueRequest) -> VenueEvent {
-    let said = text.map(str::trim).filter(|said| !said.is_empty());
-    let named = (reason == Some(RefusalReason::AccountMismatch)).then_some(OTHER_ACCOUNT);
     VenueEvent::Rejected(RejectReason::Venue {
         code: None,
-        message: VenueText::new(said.or(named).unwrap_or("no reason given")),
+        message: VenueText::new(said_why(reason, text)),
         request: Some(request),
     })
+}
+
+fn said_why(reason: Option<RefusalReason>, text: Option<&str>) -> &str {
+    let said = text.map(str::trim).filter(|said| !said.is_empty());
+    let named = (reason == Some(RefusalReason::AccountMismatch)).then_some(OTHER_ACCOUNT);
+    said.or(named).unwrap_or("no reason given")
 }

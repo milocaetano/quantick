@@ -1,8 +1,7 @@
 //! The application's plugin venue as the core of the scenarios: against a real
 //! process, it is what decides what `fake-exec-plugin` is sent.
 //!
-//! Of the scenarios any core can take, those that need no flatten are run. The
-//! others wait until the venue can flatten.
+//! It runs every scenario that any core can take.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, VecDeque};
@@ -10,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use quantick_broker_plugin::machine::{LINK_DOWN, NO_STATE, WAIT_MS};
+use quantick_broker_plugin::machine::{LINK_DOWN, NO_STATE, NOT_DEMO, WAIT_MS};
 use quantick_broker_plugin::{
     ExecEvent, ExecLink, ExecSymbols, MappedSymbol, PluginVenue, PluginVenueConfig,
 };
@@ -133,6 +132,14 @@ impl VenueDriver {
         self.pump(now_ms())
     }
 
+    /// The number of the flatten just pressed.
+    fn flattened(&mut self) -> Result<u64, Failure> {
+        found(&self.flush()?, |message| match message {
+            HostToPluginMsg::Flatten { request, .. } => Some(*request),
+            _ => None,
+        })
+    }
+
     /// Carry what the venue sent to the plugin, and return it.
     fn flush(&mut self) -> Result<Vec<HostToPluginMsg>, Failure> {
         let queued = std::mem::take(&mut self.wire.lock().unwrap().sent);
@@ -179,6 +186,9 @@ impl Driver for VenueDriver {
         // reading the position after it.
         let deadline = self.session.deadline();
         while let Some(sentence) = self.venue.entry_block() {
+            if sentence == NOT_DEMO {
+                return Err(Failure::Broken(sentence.to_owned()));
+            }
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout(format!("an entry: {sentence}")));
             }
@@ -212,11 +222,23 @@ impl Driver for VenueDriver {
     }
 
     fn flatten(&mut self) -> Result<u64, Failure> {
-        Err(Failure::Broken("the venue cannot flatten yet".to_owned()))
+        // The scenario saw the answer to the flatten before; the venue may still be
+        // reading the position after it, and would let this one wait for that.
+        let deadline = self.session.deadline();
+        while self.venue.closes_in_flight() > 0 {
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout("the exit before this one".to_owned()));
+            }
+            self.session.pump(Duration::from_millis(5))?;
+            self.pump(now_ms())?;
+        }
+        self.venue.flatten();
+        self.flattened()
     }
 
     fn halt(&mut self) -> Result<u64, Failure> {
-        self.flatten()
+        self.venue.halt();
+        self.flattened()
     }
 
     fn pump(&mut self, now_ms: u64) -> Result<(), Failure> {
@@ -268,6 +290,14 @@ fn launch(dir: &ScratchDir, broker: &FakeBroker) -> VenueDriver {
 
 /// Run the scenario `name` with the venue as its core.
 fn run(name: &str) -> VenueDriver {
+    let (driver, outcome) = outcome_of(name);
+    if let Err(failure) = outcome {
+        panic!("{name}: {failure}");
+    }
+    driver
+}
+
+fn outcome_of(name: &str) -> (VenueDriver, Result<(), Failure>) {
     let scenario = ALL.iter().find(|scenario| scenario.name == name);
     let Run::Core(run) = scenario.expect("a scenario of this name").run else {
         panic!("{name} is not for every core");
@@ -275,15 +305,65 @@ fn run(name: &str) -> VenueDriver {
     let dir = ScratchDir::new(name);
     let mut broker = FakeBroker::start().unwrap();
     let mut driver = launch(&dir, &broker);
-    if let Err(failure) = run(&mut driver, &mut broker) {
-        panic!("{name}: {failure}");
-    }
-    driver
+    let outcome = run(&mut driver, &mut broker);
+    (driver, outcome)
+}
+
+macro_rules! pass {
+    ($($name:ident)*) => {
+        $(#[test]
+        fn $name() {
+            run(stringify!($name));
+        })*
+
+        /// Those that pass from end to end.
+        const PASS: &[&str] = &[$(stringify!($name)),*];
+    };
+}
+
+pass! {
+    cancel_passes_waiting_entries
+    flatten_passes_waiting_entries
+    foreign_order_is_left_alone
+    flatten_is_per_symbol
+    flatten_leaves_the_orders_of_another_symbol
+    flatten_buys_back_a_short
+    flatten_closes_what_is_open_after_its_cancels
+    flatten_waits_two_seconds_for_its_cancels
+    flatten_cancels_a_resting_close
+    flatten_order_keeps_its_id
+    unanswered_close_is_unknown
+    lagging_position_is_said
+    flatten_leaves_the_part_an_earlier_close_covers
+    flatten_closes_what_an_old_close_left
+    unknown_position_is_said
+    lost_link_ends_a_position
+    account_change_stops_a_flatten
 }
 
 #[test]
-fn cancel_passes_waiting_entries() {
-    run("cancel_passes_waiting_entries");
+fn every_scenario_for_any_core_is_run_here() {
+    let apart = [
+        "end_of_file_sends_nothing",
+        "shutdown_sends_nothing",
+        "account_change_refuses_requests",
+    ];
+    let core = ALL.iter().filter(|one| matches!(one.run, Run::Core(_)));
+    let missing: Vec<&str> = (core.map(|one| one.name))
+        .filter(|name| !PASS.contains(name) && !apart.contains(name))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+/// The last thing it does is an entry on an account that is no demo any more. This
+/// venue refuses that, and nothing before it may fail.
+#[test]
+fn account_change_refuses_requests() {
+    let (_, outcome) = outcome_of("account_change_refuses_requests");
+    assert!(
+        matches!(&outcome, Err(Failure::Broken(why)) if why == NOT_DEMO),
+        "{outcome:?}"
+    );
 }
 
 /// After the core left, the entries nobody answered are in doubt, all three.
