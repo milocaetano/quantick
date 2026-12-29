@@ -123,18 +123,14 @@ impl AccountFacts {
 pub struct ModesRead(BTreeMap<(u64, String), TradeMode>);
 
 impl ModesRead {
-    /// Give `facts` that mode where its own cannot be read. Whether this is
-    /// the first mode read under its login and server: what was made there
-    /// before has no mode of its own.
-    pub fn keep(&mut self, facts: &mut AccountFacts) -> bool {
+    /// Give `facts` that mode where its own cannot be read.
+    pub fn keep(&mut self, facts: &mut AccountFacts) {
         let pair = (facts.login, facts.server.clone());
         if facts.trade_mode != TradeMode::Unknown {
-            return self.0.insert(pair, facts.trade_mode).is_none();
-        }
-        if let Some(mode) = self.0.get(&pair) {
+            self.0.insert(pair, facts.trade_mode);
+        } else if let Some(mode) = self.0.get(&pair) {
             facts.trade_mode = *mode;
         }
-        false
     }
 }
 

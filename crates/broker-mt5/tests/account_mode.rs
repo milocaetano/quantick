@@ -8,7 +8,9 @@ use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_broker_mt5::{Mt5Venue, TradeMode};
 use quantick_engine::Side;
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
-use quantick_trading::{OrderIntent, TradingVenue, VenueEvent, VenueNotice};
+use quantick_trading::{
+    BrokerVenue, OrderIntent, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
+};
 use serde_json::Value;
 use support::{
     LOGIN, MAGIC, Snapshot, account, connected, dec, log_in, notices, only, order, position, reply,
@@ -153,33 +155,26 @@ fn an_unreadable_mode_after_another_login_is_still_the_last_one_read() {
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT));
 }
 
-/// What is made before any mode is read is the account's once one is.
+/// A close with no answer, sent before any mode was read, is warned of before a
+/// second one on the account then read.
 #[test]
-fn what_was_made_before_the_mode_was_read_follows_the_account() {
+fn an_unclear_close_sent_before_the_mode_was_read_holds_the_account_read() {
     let (mut venue, bridge) = support::venue();
     bridge.connect("bridge-1");
     venue.poll();
-    push(&mut venue, &bridge, &long("unknown"));
+    let held = |mode| on(mode).position(position(77, "buy", 2, 125_000, MAGIC));
+    push(&mut venue, &bridge, &held("unknown"));
     venue.tick(0);
     bridge.take_sent();
-    venue.submit(OrderIntent::limit(Side::Buy, dec(1), dec(124_000)));
-    let sent = only(&bridge.take_sent(), "submit");
+    venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
+    let sent = only(&bridge.take_sent(), "close");
     let id = sent["id"].as_str().expect("an id");
     bridge.push(&reply(id, 10012, "timeout", 0));
     venue.poll();
-    venue.flatten();
-    assert!(venue.core().exit_waits());
 
-    let demo = on("demo").position(position(78, "buy", 2, 125_000, MAGIC));
-    log_in(&mut venue, &bridge, &demo);
-    assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "the doubt");
-    assert_eq!(unsent(&venue), 1, "the exit dropped");
-    venue.flatten();
-    assert_eq!(unsent(&venue), 0, "carried out on the same account");
-    log_in(&mut venue, &bridge, &on("real"));
-    assert_eq!(
-        venue.entry_block(),
-        Some(ORDER_IN_DOUBT),
-        "nor free on real"
-    );
+    log_in(&mut venue, &bridge, &held("demo"));
+    bridge.take_sent();
+    venue.flatten_by_hand(&TradeOrigin::Trader, &[]);
+    let sent = kinds(&bridge);
+    assert!(!sent.iter().any(|kind| kind == "close"), "{sent:?}");
 }
