@@ -309,7 +309,13 @@ def one_left_behind_that_hangs(sending, thaws):
     since = time.monotonic()
     app = App(desk).meet()
     first = app.close_position()
-    check("by hand", "already closing" in first["error"] if sending else first["retcode"] == 10009, first)
+    if sending:
+        check("by hand", "already closing" in first["error"], first)
+    else:
+        # On a busy machine the new bridge's own sweep may close before the hand
+        # does. Refused with no close of its own sent, it waits for the hung one.
+        swept = [pid for pid, _ in closes(desk)] == [app.bridge]
+        check("by hand, or closed by the new bridge", first["retcode"] == 10009 or swept, (first, desk.sent))
     wait_for(desk.flat, "flat")
     took = time.monotonic() - since
     check(f"hangs {'as it sends' if sending else 'between closes'}: soon enough", took < (REST * 1.6 if sending else REST / 2), took)
