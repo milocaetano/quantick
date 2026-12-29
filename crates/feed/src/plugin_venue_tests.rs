@@ -12,7 +12,7 @@ use quantick_engine::Side;
 use quantick_plugin_conformance::{Broker as _, BrokerRequest, FakeBroker, Hold, reference};
 use quantick_sources::plugin::{AccountName, TradeMode};
 use quantick_trading::broker::LinkState;
-use quantick_trading::{OrderIntent, VenueEvent};
+use quantick_trading::{CloseAmount, OrderIntent, VenueEvent};
 use quantick_workspace::write_refusal::refuse_test_writes;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -572,6 +572,71 @@ fn a_number_that_cannot_be_stored_holds_entries_and_starts_but_no_exit() {
         bench.venue().entry_block().is_none()
     });
     assert_eq!(bench.starts(), 2);
+}
+
+/// The broker fills the order it received last, at the market.
+fn fill_last(bench: &mut Bench, quantity: Decimal) {
+    let requests = bench.broker.requests_received();
+    let placed = requests.iter().rev().find_map(|request| match request {
+        BrokerRequest::Place(id) => id.clone(),
+        _ => None,
+    });
+    (bench.broker).fill(&placed.unwrap(), quantity, Decimal::from(168_000));
+}
+
+fn open(bench: &mut Bench) -> Decimal {
+    let position = bench.venue().book().position();
+    position.map_or(Decimal::ZERO, |position| position.quantity)
+}
+
+#[test]
+fn a_close_and_a_flatten_leave_while_no_number_can_be_stored() {
+    let mut bench = Bench::trading(json!({}));
+    let two = Decimal::from(2);
+    bench.venue().submit(OrderIntent::market(Side::Buy, two));
+    bench.until("the entry", |bench| bench.placed() == 1);
+    fill_last(&mut bench, two);
+    bench.until("the position", |bench| {
+        open(bench) == two && bench.venue().is_read() && bench.venue().in_flight() == 0
+    });
+
+    let _refusal = refuse_test_writes();
+    bench.runner().numbers.stored = 0;
+    bench.frame(2_000);
+    assert_eq!(bench.venue().entry_block(), Some(NUMBER_NOT_STORED));
+    bench.venue().close(CloseAmount::Partial(Decimal::ONE));
+    bench.until("the close", |bench| bench.placed() == 2);
+    fill_last(&mut bench, Decimal::ONE);
+    bench.until("the rest", |bench| {
+        open(bench) == Decimal::ONE && bench.venue().closes_in_flight() == 0
+    });
+    bench.venue().flatten();
+    bench.until("a flat book", |bench| open(bench).is_zero());
+    assert_eq!(bench.placed(), 3);
+    assert_eq!(bench.starts(), 1);
+}
+
+/// The end waits for the answer that a real flatten gets.
+#[test]
+fn a_flatten_pressed_before_the_end_closes_the_position() {
+    let mut bench = Bench::trading(json!({}));
+    bench.venue().submit(buy());
+    bench.until("the entry", |bench| bench.placed() == 1);
+    fill_last(&mut bench, Decimal::ONE);
+    bench.until("the position", |bench| {
+        open(bench) == Decimal::ONE && bench.venue().is_read() && bench.venue().in_flight() == 0
+    });
+    bench.venue().flatten();
+    bench.connector.begin_end();
+    let deadline = Instant::now() + PATIENCE;
+    while !bench.connector.has_ended() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(bench.placed(), 2);
+    // Its last words waited for the venue.
+    bench.frame(0);
+    assert_eq!(bench.venue().link_state(), LinkState::Lost);
 }
 
 #[test]
