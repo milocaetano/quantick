@@ -331,6 +331,24 @@ impl Bracket {
         Self::ladder(&parts).unwrap_or(*self)
     }
 
+    /// This bracket without the parts that cover nothing of an entry of `total`:
+    /// beside contracts already open they would cover those.
+    #[must_use]
+    pub fn within(&self, total: Decimal) -> Self {
+        let fitted = self.fitted_parts(total);
+        if total <= Decimal::ZERO || fitted.iter().all(|part| part.quantity.is_some()) {
+            return *self;
+        }
+        let mut parts: Vec<ExitPart> = (self.parts().zip(&fitted))
+            .filter_map(|(part, fitted)| fitted.quantity.map(|_| *part))
+            .collect();
+        // Without a size, a part left alone would read as a plain bracket.
+        if let [only] = &mut parts[..] {
+            only.quantity.get_or_insert(total);
+        }
+        Self::ladder(&parts).unwrap_or(*self)
+    }
+
     fn sole_whole_part(&self) -> Option<&ExitPart> {
         let mut parts = self.parts();
         let first = parts.next()?;

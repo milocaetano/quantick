@@ -116,9 +116,12 @@ impl Admit {
     }
 
     /// `bracket` as the `side` order it was sent with goes: its parts are cut
-    /// with the order's size.
+    /// with the order's size, and one beyond it stays out where the locks beside
+    /// were asked.
     pub(super) fn protection(&self, side: Side, bracket: &Bracket) -> Bracket {
-        bracket.cut(side, self.quantity + self.cut, self.cut)
+        let whole = self.quantity + self.cut;
+        let told = self.order.map(|_| bracket.within(whole));
+        told.as_ref().unwrap_or(bracket).cut(side, whole, self.cut)
     }
 
     /// This word on a reversal that is only the close it still is: a close

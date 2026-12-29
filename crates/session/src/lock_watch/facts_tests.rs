@@ -162,6 +162,26 @@ fn a_fact_the_account_does_not_know_stays_unknown() {
     assert_eq!(told, expected.map(|(name, why)| (name.to_owned(), why)));
 }
 
+/// What it may cover cannot be told, so nothing of the orders is.
+#[test]
+fn a_resting_ladder_with_a_part_beyond_its_order_is_not_told_as_less() {
+    let mut account = account();
+    let part = |stop_loss: Option<i64>| ExitPart {
+        quantity: Some(Decimal::ONE),
+        stop_loss: stop_loss.map(points),
+        take_profit: Some(points(150)),
+    };
+    let ladder = Bracket::ladder(&[part(Some(90)), part(None)]).expect("a ladder");
+    let resting = OrderIntent::limit(Side::Buy, Decimal::ONE, points(95));
+    place(&mut account, resting, ladder);
+    let _ = only(&mut account);
+    let one = OrderIntent::market(Side::Buy, Decimal::ONE);
+    place(&mut account, one, Bracket::none());
+    let ask = ask(only(&mut account), None);
+    let why = ask.orders.expect_err("not known").to_string();
+    assert!(why.contains("beyond its size"), "{why}");
+}
+
 /// Each close is told with the day after it; one too many and none is.
 #[test]
 fn a_days_closes_are_told_whole_or_not_at_all() {
