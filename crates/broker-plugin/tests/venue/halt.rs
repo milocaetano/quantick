@@ -181,6 +181,19 @@ fn a_kill_that_waited_flattens_the_contract_shown_without_its_net() {
     rig.after(1_000);
     rig.answer(&[], no_net(), true);
     assert_eq!(flattened(&rig), [SYMBOL]);
+
+    // Shown only since a press that did not wait, a contract waits for its net.
+    let mut rig = Rig::open(config(), 2);
+    halt(&mut rig);
+    rig.press(|core| core.set_symbol(OTHER_CHART));
+    rig.after(1_000);
+    let request = *rig.asked_for(OTHER).last().expect("asked");
+    let said = PositionReport {
+        symbol: OTHER.to_owned(),
+        ..no_net()
+    };
+    rig.answer_to(request, OTHER, &[], said, true);
+    assert_eq!(flattened(&rig), [SYMBOL]);
 }
 
 #[test]

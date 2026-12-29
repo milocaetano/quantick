@@ -47,6 +47,9 @@ pub(super) struct Halt {
     pressed: Option<(AccountName, i64)>,
     /// The contracts this press has not closed, nor seen with nothing open.
     pub(super) left: BTreeSet<String>,
+    /// The contract shown at a press made while the session ended: it had no read to
+    /// wait for.
+    blind: Option<String>,
     /// The contracts stated since the halt and the last lost link, and when.
     stated: BTreeMap<String, i64>,
     /// The newest answer about each since then, whatever it said.
@@ -87,6 +90,7 @@ impl PluginCore {
         if let Ok(pressed) = &reaches {
             self.halt.pressed = Some(pressed.clone());
             let shown = self.symbol().filter(|_| self.link_ends);
+            self.halt.blind = shown.map(str::to_owned);
             self.halt.left = self
                 .mapped_elsewhere()
                 .chain(shown)
@@ -344,8 +348,8 @@ impl PluginCore {
 
     /// Send what the last press still owes `symbol`, if `net` or an order of ours is
     /// open there; it owes nothing once the broker `stated` that nothing is. The contract
-    /// shown gets it blind where no net is known, as a press does. Answers whether
-    /// something is open.
+    /// shown at a press that had to wait, and shown still, gets it blind where no net is
+    /// known, as a press does. Answers whether something is open.
     pub(super) fn sweep(
         &mut self,
         symbol: &str,
@@ -358,7 +362,8 @@ impl PluginCore {
         if self.link_ends || self.pressed_here().is_none() || !self.halt.left.contains(symbol) {
             return open;
         }
-        if net.is_none() && self.symbol() == Some(symbol) {
+        let blind = self.halt.blind.as_deref() == Some(symbol) && self.symbol() == Some(symbol);
+        if net.is_none() && blind {
             self.send_exit(&Exit::Flatten, events);
             return true;
         }
