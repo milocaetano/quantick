@@ -59,6 +59,15 @@ fn state(at: Terminal) -> Snapshot {
     snapshot
 }
 
+/// The type of a sent line. A request asked again after a dropped link, for
+/// its remembered answer only, executes nothing and is named apart.
+fn kind_of(line: &Value) -> String {
+    if line["replay_only"] == json!(true) {
+        return "replay".to_owned();
+    }
+    line["type"].as_str().unwrap_or_default().to_owned()
+}
+
 /// The state, the answers to what the venue asks for, and the state again.
 /// Gathers the types of every line sent.
 fn settle(
@@ -74,9 +83,8 @@ fn settle(
         let lines = bridge.take_sent();
         let mut watched = false;
         for line in &lines {
-            let kind = line["type"].as_str().unwrap_or_default();
-            sent.push(kind.to_owned());
-            if kind == "watch" {
+            sent.push(kind_of(line));
+            if line["type"] == "watch" {
                 watched = true;
                 bridge.push(&json!({"type": "reply", "id": line["id"], "retcode": null}));
             }
@@ -168,11 +176,11 @@ fn run(seed: u64) -> Result<(), String> {
                     pressed = Some((known.0, known.1, named(known.2)));
                 }
                 for line in bridge.take_sent() {
-                    let kind = line["type"].as_str().unwrap_or_default();
+                    let kind = kind_of(&line);
                     if kind == "close" {
                         pressed = Some((known.0, known.1, named(known.2)));
                     }
-                    sent.push(kind.to_owned());
+                    sent.push(kind);
                 }
             }
             8 => at.stop_rests = !at.stop_rests,
@@ -202,7 +210,7 @@ fn run(seed: u64) -> Result<(), String> {
         now += 100;
         events.extend(venue.tick(now));
         for line in bridge.take_sent() {
-            sent.push(line["type"].as_str().unwrap_or_default().to_owned());
+            sent.push(kind_of(&line));
         }
 
         let name: Name = (known.0, known.1, named(known.2));
