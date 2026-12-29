@@ -219,20 +219,18 @@ impl BrokerVenue for PluginVenue {
         self.core.unclear_closes()
     }
 
-    /// `beside` changes nothing yet: over a close in doubt every press by hand is
-    /// refused, until the trader acknowledged that one.
-    fn flatten_by_hand(&mut self, _hand: &TradeOrigin, _beside: &[String]) -> Vec<VenueEvent> {
-        self.write(PluginCore::flatten_by_hand)
+    fn flatten_by_hand(&mut self, hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent> {
+        self.write(|core| core.flatten_by_hand(hand, beside))
     }
 
     fn close_by_hand(
         &mut self,
-        _hand: &TradeOrigin,
+        hand: &TradeOrigin,
         amount: CloseAmount,
-        _beside: &[String],
-        _warning: &'static str,
+        beside: &[String],
+        warning: &'static str,
     ) -> Vec<VenueEvent> {
-        self.write(|core| core.close_by_hand(amount))
+        self.write(|core| core.close_by_hand(hand, amount, beside, warning))
     }
 
     /// An order in doubt holds every entry, a close included, so there is never one
@@ -280,7 +278,7 @@ impl BrokerVenue for PluginVenue {
     }
 
     fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
-        self.core.hold_halt(accounts);
+        self.write(|core| core.hold_halt(accounts));
         Vec::new()
     }
 
