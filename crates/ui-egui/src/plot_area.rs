@@ -106,7 +106,7 @@ impl PlotAreas {
     pub fn inner_gutter(&self) -> Option<egui::Rect> {
         self.sides
             .inner_gutter(flow_rect(self.chart))
-            .map(EguiRect::egui)
+            .map(|g| g.egui())
     }
     pub fn plot(&self) -> egui::Rect {
         self.sides.plot(flow_rect(self.chart)).egui()

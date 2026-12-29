@@ -17,8 +17,6 @@ use crate::viewport::Viewport;
 /// would be. Matches the "connecting…" line: same voice, same weight.
 pub const EMPTY_VIEW_FONT_SIZE: f32 = 16.0;
 
-/// How strongly the flow divider's trace shows through the indicator panes.
-
 /// Full-height vertical rules across the candles where each display day turns.
 #[must_use]
 pub fn day_rule_prims(
