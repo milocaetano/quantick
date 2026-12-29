@@ -285,6 +285,16 @@ impl Session {
                 .validate()
                 .map_err(|error| Failure::Broken(error.to_string()))?;
         }
+        if let PluginToHostMsg::ExecSnapshot {
+            symbol, position, ..
+        } = &message
+            && position.symbol != *symbol
+        {
+            let other = &position.symbol;
+            return Err(Failure::Broken(format!(
+                "the snapshot of '{symbol}' has the position of '{other}'"
+            )));
+        }
         self.log.push(message);
         Ok(true)
     }

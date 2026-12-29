@@ -6,6 +6,7 @@
 //!
 //! A [`Run::Core`] scenario sends only through its [`Driver`], but for a `ping`.
 
+mod accounts;
 mod flatten;
 mod orders;
 mod sessions;
@@ -13,6 +14,7 @@ mod stage;
 
 use quantick_plugin_protocol::Decimal;
 
+use self::accounts::*;
 use self::flatten::*;
 use self::orders::*;
 use self::sessions::*;
@@ -39,6 +41,17 @@ pub trait Broker {
     fn place_foreign(&mut self);
     /// Cut the plugin's link and keep it down, or let it connect again.
     fn link(&mut self, up: bool);
+    /// Change the account the plugin trades on, to one with no order and nothing open.
+    /// The plugin hears of it as it would from its own broker.
+    fn change_account(&mut self, what: AccountChange);
+}
+
+/// What differs in the new account; the rest stays as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountChange {
+    Login,
+    Server,
+    TradeMode,
 }
 
 /// What a broker can be told to hold back. Everything else goes on as usual.
@@ -49,10 +62,14 @@ pub enum Hold {
     Orders,
     /// Cancels are received and not answered.
     Cancels,
+    /// The first cancel is answered, and what follows is [`Hold::Cancels`].
+    CancelsAfterFirst,
     /// A closing order of a flatten received now rests until [`Broker::fill`].
     Closes,
     /// The position keeps the value it had, while fills are reported.
     Position,
+    /// The broker does not say what the position is, nor to a plugin that connects.
+    NoPosition,
 }
 
 /// A request the broker received, naming the order's id, that of a flatten's
@@ -139,6 +156,11 @@ scenarios! {
     flatten_order_keeps_its_id Core "rules 2 and 12: the closing order is own: false, role close, flatten-<request>, after a restart too",
     unanswered_close_is_unknown Core "rule 12: an unanswered closing order is reported unknown, and the flatten answered, within 6 s",
     lagging_position_is_said Core "a position includes every fill reported, or is inferred; flat by inference is not sent: true",
+    flatten_leaves_the_part_an_earlier_close_covers Core "rule 11: a flatten beside a close whose end is not known closes only the rest, says so, and the next one closes what that close left",
+    unknown_position_is_said Core "a position the plugin cannot know has no net, whatever fills follow, and a flatten closes nothing and says so",
+    lost_link_ends_a_position Core "after a lost link the last stated position no longer counts: net is right again or left out",
+    account_change_refuses_requests Core "rules 13 and 15: once a plugin hears of another server or trade_mode under the same login, open orders are unknown, and what names the old account, a queued order included, is refused for that and never sent",
+    account_change_stops_a_flatten Core "rules 14 and 15: after another login or trade_mode a flatten sends nothing more, and names what it cancelled and what is open, unless its venue does it all",
     amend_keeps_omitted_prices Raw "an amend changes the prices it carries, and carries at least one",
     linked_exits_match_the_declaration Raw "a pair is linked, or refused without linked_exits",
     lost_link_is_said Raw "rules 1 and 7: without a link, unknown is said and nothing is guessed, and a link that returns sends nothing again",

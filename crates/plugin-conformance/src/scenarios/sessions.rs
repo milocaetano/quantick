@@ -3,7 +3,7 @@
 
 use std::thread;
 
-use quantick_plugin_protocol::{Decimal, OrderSide, OrderStatus};
+use quantick_plugin_protocol::{AccountName, Decimal, OrderSide, OrderStatus};
 
 use super::stage::{Outcome, Stage, ensure};
 use super::{Broker, BrokerRequest, Hold};
@@ -115,6 +115,7 @@ pub(super) fn lost_link_is_said(core: &mut FakeCore, broker: &mut dyn Broker) ->
         position.inferred,
         "the position without a link is not inferred",
     )?;
+    ensure(position.net.is_none(), "a net without a link")?;
     // An incomplete snapshot may leave the order out; listed, it is unknown.
     let listed = orders.iter().find(|order| order.id.as_deref() == Some("a"));
     let status = listed.map(|order| order.status);
@@ -136,17 +137,19 @@ pub(super) fn refused_line_is_answered(core: &mut FakeCore, broker: &mut dyn Bro
     let before = stage.broker.requests_received();
     let (amend, flatten) = (stage.core.request(), stage.core.request());
     let symbol = stage.market.symbol.clone();
+    let AccountName { login, server, .. } = stage.core.account().clone();
+    let account = format!(r#"{{"login":{login},"server":"{server}","trade_mode":"demo"}}"#);
     // A price and a quantity as JSON numbers, and a line that names nothing.
     stage.send_line(&format!(
-        r#"{{"type":"order_amend","request":{amend},"id":"a","price":5}}"#
+        r#"{{"type":"order_amend","account":{account},"request":{amend},"id":"a","price":5}}"#
     ))?;
     stage.result(amend, false)?;
     stage.send_line(&format!(
-        r#"{{"type":"flatten","request":{flatten},"symbol":5}}"#
+        r#"{{"type":"flatten","account":{account},"request":{flatten},"symbol":5}}"#
     ))?;
     stage.flattened(flatten, false)?;
     stage.send_line(&format!(
-        r#"{{"type":"order_place","id":"b","symbol":"{symbol}","side":"buy","kind":"market","role":"entry","quantity":2}}"#
+        r#"{{"type":"order_place","account":{account},"id":"b","symbol":"{symbol}","side":"buy","kind":"market","role":"entry","quantity":2}}"#
     ))?;
     stage.refused("b")?;
     stage.send_line("{}")?;

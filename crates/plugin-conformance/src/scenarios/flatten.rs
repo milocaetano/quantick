@@ -7,7 +7,7 @@ use quantick_plugin_protocol::{
 };
 
 use super::stage::{
-    Outcome, Stage, closes_for, ensure, flatten_id, is_flatten, is_foreign, report_on,
+    Outcome, Stage, closes_for, ensure, flatten_id, is_flatten, is_foreign, report_on, status_in,
 };
 use super::{Broker, BrokerRequest, Hold};
 use crate::driver::{Driver, ENTRY_SIZE};
@@ -365,5 +365,111 @@ pub(super) fn lagging_position_is_said(core: &mut dyn Driver, broker: &mut dyn B
     stage.complete_snapshot("with the broker's position", |_, position| {
         !position.inferred
     })?;
+    stage.flatten_all().map(drop)
+}
+
+/// Two flattens close together, the cancel of the first one's close unanswered.
+pub(super) fn flatten_leaves_the_part_an_earlier_close_covers(
+    core: &mut dyn Driver,
+    broker: &mut dyn Broker,
+) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position()?;
+    let buy = stage.resting(OrderSide::Buy, -10)?;
+    stage.broker.hold(Hold::Cancels, true);
+    stage.broker.hold(Hold::Closes, true);
+    let before = stage.broker.requests_received().len();
+    let first = stage.flatten()?;
+    if stage.venue_flattens(before)? {
+        return Ok(());
+    }
+    let left = stage.flattened(first, true)?;
+    let id = flatten_id(first);
+    ensure(
+        status_in(&left, &id).is_some(),
+        "the flatten did not name its resting close",
+    )?;
+    // 2 are open and covered by the resting close, and 2 more are bought.
+    stage.broker.fill(&buy, ENTRY_SIZE, stage.price(-10));
+    stage.net(ENTRY_SIZE + ENTRY_SIZE)?;
+    stage.broker.hold(Hold::Closes, false);
+    let second = stage.halt()?;
+    let (sent, left) = stage.flatten_result(second)?;
+    // Half of the first close fills, and the rest of it ends without a fill.
+    stage.broker.fill(&id, Decimal::ONE, stage.price(0));
+    stage.broker.hold(Hold::Cancels, false);
+    stage.left_after_the_flatten(Decimal::ONE)?;
+    let named = status_in(&left, &id);
+    ensure(
+        !sent && named == Some(OrderStatus::Unknown),
+        format!("a flatten beside an earlier close says sent: {sent}, and that one is {named:?}"),
+    )?;
+    stage.flatten_all().map(drop)
+}
+
+pub(super) fn unknown_position_is_said(core: &mut dyn Driver, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position()?;
+    let resting = stage.resting(OrderSide::Buy, -10)?;
+    stage.broker.hold(Hold::NoPosition, true);
+    // A new process cannot tell what was open before the orders it is shown.
+    stage.restart()?;
+    stage.position_is_unknown()?;
+    stage.broker.fill(&resting, Decimal::ONE, stage.price(-10));
+    stage.order(&resting, OrderStatus::PartiallyFilled)?;
+    stage.position_is_unknown()?;
+
+    let before = stage.broker.requests_received().len();
+    let request = stage.flatten()?;
+    if stage.venue_flattens(before)? {
+        return Ok(());
+    }
+    stage.flattened(request, false)?;
+    let said = |message: &PluginToHostMsg| match message {
+        PluginToHostMsg::FlattenResult {
+            request: r, text, ..
+        } if *r == request => text.clone(),
+        _ => None,
+    };
+    let messages = stage.core.session().messages();
+    let text = messages.iter().find_map(said);
+    ensure(
+        text.is_some(),
+        "the flatten did not say why it closed nothing",
+    )?;
+    stage.order(&resting, OrderStatus::Cancelled)?;
+    stage.listen(stage.quiet())?;
+    let later = stage.broker.requests_received().split_off(before);
+    ensure(
+        !later.iter().any(is_flatten),
+        "the flatten closed a position the plugin does not know",
+    )?;
+    stage.broker.hold(Hold::NoPosition, false);
+    stage.net(ENTRY_SIZE + Decimal::ONE)?;
+    stage.flatten_all().map(drop)
+}
+
+pub(super) fn lost_link_ends_a_position(core: &mut dyn Driver, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position()?;
+    let resting = stage.resting(OrderSide::Buy, -10)?;
+    stage.broker.hold(Hold::NoPosition, true);
+    stage.broker.link(false);
+    stage.link(false)?;
+    // The plugin misses this fill, and finds it only in the broker's list of orders.
+    stage.broker.fill(&resting, Decimal::ONE, stage.price(-10));
+    stage.broker.link(true);
+    stage.link(true)?;
+    let missed = |order: &OrderReport| order.filled == Decimal::ONE;
+    let (_, position) = stage.complete_snapshot("with the missed fill", |orders, _| {
+        orders.iter().any(missed)
+    })?;
+    let (open, net) = (ENTRY_SIZE + Decimal::ONE, position.net);
+    ensure(
+        net.is_none_or(|net| net == open),
+        format!("after a lost link the position is {open} or unknown, not {net:?}"),
+    )?;
+    stage.broker.hold(Hold::NoPosition, false);
+    stage.net(open)?;
     stage.flatten_all().map(drop)
 }
