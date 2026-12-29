@@ -546,7 +546,7 @@ fn a_close_due_on_one_contract_is_not_sent_on_another_and_waits_for_its_own() {
         let [popup] = said.as_slice() else {
             panic!("{name}: said once: {said:?}");
         };
-        assert_eq!(popup.title, "REAL: LOCKX still has to be closed");
+        assert_eq!(popup.title, "REAL: LOCKX may still have to be closed");
         assert!(
             popup.message.contains("in OTHER is left to you"),
             "{popup:?}"
@@ -566,6 +566,29 @@ fn a_close_due_on_one_contract_is_not_sent_on_another_and_waits_for_its_own() {
         }
         assert_eq!(script.borrow().flattens, 1, "{name}: never a second");
     }
+}
+
+/// The close went out at once: that the other contract is the trader's is said
+/// there once, and only while something is open in it.
+#[test]
+fn after_the_close_was_sent_the_other_contract_is_said_to_be_the_traders() {
+    let dir = ScratchDir::new("account-lock-due-left-open");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    let _ = second(&mut account, 1);
+    assert_eq!(script.borrow().flattens, 1);
+    let quiet: Vec<_> = (2..20).flat_map(|at| second(&mut account, at)).collect();
+    assert_eq!(quiet, []);
+    let _ = account.set_symbol("OTHER");
+    let quiet: Vec<_> = (20..30).flat_map(|at| second(&mut account, at)).collect();
+    assert_eq!(quiet, [], "nothing is open there");
+    at_the_venue(&mut account, OrderIntent::market(Side::Buy, Decimal::ONE));
+    let said: Vec<_> = (30..50).flat_map(|at| second(&mut account, at)).collect();
+    let [popup] = said.as_slice() else {
+        panic!("said once: {said:?}");
+    };
+    assert_eq!(popup.title, "REAL: the lock closes nothing in OTHER");
+    assert!(popup.message.contains("fired on LOCKX"), "{popup:?}");
+    assert_eq!(script.borrow().flattens, 1, "never a second");
 }
 
 /// Nothing was open or working when the lock fired: what is open later, on that

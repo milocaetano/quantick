@@ -122,9 +122,11 @@ impl PaperAccount {
             let ours = |due: &DueAccount| due.symbol.as_ref() == Some(&symbol);
             let due = lock.due_account(at).filter(ours);
             let still = if due.as_ref().is_some_and(|due| due.of.is_some()) {
-                " It still goes out once if the first account is back today."
+                format!(
+                    " It still goes out once if the first account is back today on a chart of {symbol}."
+                )
             } else {
-                ""
+                String::new()
             };
             if let Some(mut due) = due {
                 due.told = true;
@@ -448,6 +450,7 @@ impl PaperAccount {
     /// screen: those it fired on. Elsewhere, that nothing is sent is said once.
     fn due_here(&mut self, lock: &LockHandle, at: RouteAsset<'_>) -> bool {
         let Some(mut due) = lock.due_account(at) else {
+            self.say_left_open(lock, at);
             return true;
         };
         let here = self.broker().and_then(BrokerVenue::account);
@@ -460,7 +463,10 @@ impl PaperAccount {
                 if fired_on == symbol {
                     return true;
                 }
-                title = format!("{}: {fired_on} still has to be closed", at.route.word());
+                title = format!(
+                    "{}: {fired_on} may still have to be closed",
+                    at.route.word()
+                );
                 format!(
                     "The trading lock fired on {fired_on} and its close was not sent. This chart shows {symbol}, so nothing is sent or cancelled here. The close goes out once if {fired_on} is back on the chart of this account today, and that may not work. {fired_on} may still be open: check it in the terminal and close it by hand. What is open or working in {symbol} is left to you.{NOT_AFTER_A_RESTART}"
                 )
@@ -487,6 +493,24 @@ impl PaperAccount {
             self.say_lock_close(title, message, false);
         }
         false
+    }
+
+    /// The lock's one close was for another contract of the asset: that it closes
+    /// nothing in this one is said once, if something is open or working here.
+    fn say_left_open(&mut self, lock: &LockHandle, at: RouteAsset<'_>) {
+        if !self.may_be_open() && self.venue().working_orders().is_empty() {
+            return;
+        }
+        let symbol = &self.symbol;
+        let here = self.broker().and_then(BrokerVenue::account);
+        let Some(fired_on) = here.and_then(|here| lock.left_open(at, here, symbol)) else {
+            return;
+        };
+        let title = format!("{}: the lock closes nothing in {symbol}", at.route.word());
+        let message = format!(
+            "The trading lock fired on {fired_on} and closes no other contract today. What is open or working in {symbol} is left to you: close it by hand or press Flatten."
+        );
+        self.say_lock_close(title, message, false);
     }
 
     /// Whether what the broker shows is from before its link was last down;
