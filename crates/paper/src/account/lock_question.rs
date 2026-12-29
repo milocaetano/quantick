@@ -118,7 +118,7 @@ pub struct LockQuestion {
 impl LockQuestion {
     /// This question as its order fills: one that is `flat_only` never meets a
     /// position of the other side, and opens once that is gone.
-    pub(super) fn as_filled(mut self, flat_only: bool) -> Self {
+    pub(super) fn when_filled(mut self, flat_only: bool) -> Self {
         let side = self.side;
         let meets = |held: &HeldPosition| !flat_only || held.position.side == side;
         self.position = self.position.map(|held| held.filter(meets));
@@ -176,7 +176,7 @@ impl PaperAccount {
         }
         let id = self.lock_questions.next_id;
         let question = self.whole_question(id, kind, side, (asked, admitted), reference, bracket);
-        Some(Box::new(question.as_filled(flat_only)))
+        Some(Box::new(question.when_filled(flat_only)))
     }
 
     /// Everything known of an order about to go, as question `id`: `asked`

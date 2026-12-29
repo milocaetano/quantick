@@ -308,7 +308,7 @@ impl PaperAccount {
         let id = self.order_locks.judged.get() + 1;
         self.order_locks.judged.set(id);
         self.whole_question(id, kind, side, sizes, reference, bracket)
-            .as_filled(flat_only)
+            .when_filled(flat_only)
     }
 }
 
