@@ -484,10 +484,11 @@ pub struct DueAccount {
     /// The account the lock fired on: no other gets the close. `None` if none
     /// was known, and then none gets it.
     pub of: Option<AccountFacts>,
-    /// Where something was open or working when it fired.
+    /// Where something was, or may have been, open or working when it fired: no
+    /// other contract gets the close. `None` if nothing was: then none gets it.
     pub symbol: Option<String>,
-    /// The accounts on which the trader was told that nothing is sent.
-    pub said_on: BTreeSet<Option<AccountKey>>,
+    /// The accounts and contracts where it was told that nothing is sent.
+    pub said_on: BTreeSet<(Option<AccountKey>, String)>,
     /// The trader was told that it is not sent: its sending is said too.
     pub told: bool,
     /// How long, in told time, that account has read as holding nothing there

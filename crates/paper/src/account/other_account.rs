@@ -144,7 +144,7 @@ impl PaperAccount {
         self.say_lock_close(
             format!("{}: the lock's close of {symbol} was not sent", route.word()),
             format!(
-                "{why}The trading lock tries to close {symbol} again when that account is read. Until then the position may be open: check it in the terminal.{NOT_AFTER_A_RESTART}"
+                "{why}The trading lock tries to close {symbol} again when that account is read on a chart of {symbol}. Until then the position may be open: check it in the terminal.{NOT_AFTER_A_RESTART}"
             ),
             close.said,
         );

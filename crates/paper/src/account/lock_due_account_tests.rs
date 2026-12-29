@@ -1,9 +1,10 @@
 // A flatten the lock could not send belongs to the account it fired on: it
 // waits for that one however long the outage, and goes to no other.
 
-use quantick_trading::{LinkState, VenueNotice};
+use quantick_trading::{LinkState, OrderIntent, VenueNotice};
 
 use super::*;
+use crate::fake_broker::Script;
 
 /// One second of frames and prints at the same price: every popup shown.
 fn second(account: &mut PaperAccount, at: i64) -> Vec<LockCloseNotice> {
@@ -412,11 +413,12 @@ fn a_close_done_in_one_contract_leaves_the_others_due() {
 }
 
 /// The link drops as the lock fires, and the broker moves to a chart of
-/// another symbol, of the same asset or not, whose close the lock follows
-/// instead. Each is done once its own chart shows nothing open.
+/// another symbol. Of another asset, its own close is followed instead; of the
+/// same one, nothing is sent there. Each close is done once its own chart shows
+/// nothing open.
 #[test]
 fn a_close_no_longer_followed_is_done_once_its_symbol_shows_nothing_open() {
-    for other_asset in ["WIN", "WDO"] {
+    for (other_asset, closes) in [("WIN", 0), ("WDO", 1)] {
         let dir = ScratchDir::new("account-lock-due-two-symbols");
         let (mut first, lock, script) = long_on(&dir, TradeMode::Real);
         first.set_lock_asset("WIN");
@@ -438,7 +440,9 @@ fn a_close_no_longer_followed_is_done_once_its_symbol_shows_nothing_open() {
         for at in 1..20 {
             let _ = second(&mut other, at);
         }
-        assert_eq!(lock.closes_kept(), 2, "{other_asset}: both open");
+        assert_eq!(script.borrow().flattens, closes, "{other_asset}");
+        let kept = 1 + usize::try_from(closes).expect("small");
+        assert_eq!(lock.closes_kept(), kept, "{other_asset}: still open");
         script.borrow_mut().flat = true;
         for at in 20..40 {
             let _ = second(&mut other, at);
@@ -497,4 +501,128 @@ fn a_firing_while_the_position_is_gone_without_a_fill_is_kept() {
         let _ = second(&mut account, at);
     }
     assert_eq!(lock.closes_kept(), 0, "read as closed");
+}
+
+/// The broker is back on a chart of `OTHER`, another contract of the asset, with
+/// one lot open there.
+fn on_the_other_contract(account: &mut PaperAccount, script: &std::cell::RefCell<Script>) {
+    let _ = account.set_symbol("OTHER");
+    let mut script = script.borrow_mut();
+    (script.link, script.silent, script.flat) = (None, false, false);
+}
+
+/// One lot bought past the lock, as one made elsewhere would show.
+fn at_the_venue(account: &mut PaperAccount, intent: OrderIntent) {
+    let events = account.venue_mut().submit(intent);
+    account.handle_events(events);
+}
+
+/// #2860: the close waits for the contract the lock fired on. The other one is
+/// left alone, orders included, and the popup names both, once.
+#[test]
+fn a_close_due_on_one_contract_is_not_sent_on_another_and_waits_for_its_own() {
+    for (name, open, working) in [
+        ("a position", true, false),
+        ("an order alone", false, true),
+        ("both", true, true),
+        ("nothing", false, false),
+    ] {
+        let dir = ScratchDir::new("account-lock-due-other-contract");
+        let (mut account, lock, script) = fired_in_an_outage(&dir);
+        on_the_other_contract(&mut account, &script);
+        script.borrow_mut().flat = !open;
+        if working {
+            let price = Decimal::from(8_000);
+            at_the_venue(
+                &mut account,
+                OrderIntent::limit(Side::Buy, Decimal::ONE, price),
+            );
+        }
+        let orders = account.venue().working_orders().len();
+        assert_eq!(orders, usize::from(working), "{name}");
+        let said: Vec<_> = (1..20).flat_map(|at| second(&mut account, at)).collect();
+        assert_eq!(script.borrow().flattens, 0, "{name}: not this contract's");
+        assert_eq!(account.venue().working_orders().len(), orders, "{name}");
+        let [popup] = said.as_slice() else {
+            panic!("{name}: said once: {said:?}");
+        };
+        assert_eq!(popup.title, "REAL: LOCKX still has to be closed");
+        assert!(
+            popup.message.contains("in OTHER is left to you"),
+            "{popup:?}"
+        );
+        assert_eq!(lock.closes_kept(), 1, "{name}: LOCKX alone");
+
+        script.borrow_mut().flat = false;
+        let _ = account.set_symbol("LOCKX");
+        let said = second(&mut account, 20);
+        assert_eq!(script.borrow().flattens, 1, "{name}: back on its own");
+        assert_eq!(said[0].title, "REAL: the lock tried to close LOCKX");
+        for symbol in ["LOCKX", "OTHER", "LOCKX"] {
+            let _ = account.set_symbol(symbol);
+            for at in 21..30 {
+                let _ = second(&mut account, at);
+            }
+        }
+        assert_eq!(script.borrow().flattens, 1, "{name}: never a second");
+    }
+}
+
+/// Nothing was open or working when the lock fired: what is open later, on that
+/// contract or another, is said and left to the trader.
+#[test]
+fn a_firing_with_nothing_open_sends_nothing_later_and_says_so() {
+    for symbol in ["LOCKX", "OTHER"] {
+        let dir = ScratchDir::new("account-lock-due-no-contract");
+        let (mut account, lock, script) = long_on(&dir, TradeMode::Real);
+        let _ = account.close_position();
+        account.on_trade(&print(3, 8_900));
+        assert!(lock.flatten_due(account.lock_at()).is_some(), "it fired");
+        assert!(account.is_flat());
+        let quiet: Vec<_> = (1..20).flat_map(|at| second(&mut account, at)).collect();
+        assert_eq!(quiet, [], "nothing to say while nothing is open");
+
+        let _ = account.set_symbol(symbol);
+        at_the_venue(&mut account, OrderIntent::market(Side::Buy, Decimal::ONE));
+        let said: Vec<_> = (20..40).flat_map(|at| second(&mut account, at)).collect();
+        assert_eq!(script.borrow().flattens, 0, "{symbol}");
+        let [popup] = said.as_slice() else {
+            panic!("{symbol}: said once: {said:?}");
+        };
+        assert_eq!(
+            popup.title,
+            format!("REAL: the lock sent no close for {symbol}")
+        );
+        assert!(popup.message.contains("close it by hand"), "{popup:?}");
+    }
+}
+
+/// The login changes as the close waits, and the chart too: the popup names the
+/// contract the lock fired on, and the close still waits for both.
+#[test]
+fn a_close_due_waits_for_its_contract_and_its_account_together() {
+    let dir = ScratchDir::new("account-lock-due-contract-and-account");
+    let (mut account, _lock, script) = fired_in_an_outage(&dir);
+    on_the_other_contract(&mut account, &script);
+    script.borrow_mut().login = Some(7);
+    let changed = VenueEvent::Notice(VenueNotice::AccountChanged);
+    script.borrow_mut().said.push(changed);
+    let said: Vec<_> = (1..20).flat_map(|at| second(&mut account, at)).collect();
+    let messages: Vec<_> = said.iter().map(|said| said.message.as_str()).collect();
+    let words = messages.join("\n");
+    assert!(
+        words.contains("fired on LOCKX on account 51234567"),
+        "{words}"
+    );
+    assert!(!words.contains("fired on OTHER"), "{words}");
+    let _ = account.set_symbol("LOCKX");
+    let _ = second(&mut account, 20);
+    assert_eq!(script.borrow().flattens, 0, "its contract, another account");
+    script.borrow_mut().login = Some(51_234_567);
+    let _ = account.set_symbol("OTHER");
+    let _ = second(&mut account, 21);
+    assert_eq!(script.borrow().flattens, 0, "its account, another contract");
+    let _ = account.set_symbol("LOCKX");
+    let _ = second(&mut account, 22);
+    assert_eq!(script.borrow().flattens, 1);
 }
