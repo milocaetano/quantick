@@ -207,6 +207,16 @@ where
         let (state, view) = self.scopes.entry(scope).or_default();
         (state, view)
     }
+    pub fn with_scoped_pass<R>(
+        &mut self,
+        scope: u64,
+        slot: Slot,
+        sink: impl FnMut(E),
+        paint: impl FnOnce(&mut V, &mut UpdateSession<'_, M>) -> R,
+    ) -> Option<R> {
+        self.supports_pass(slot)
+            .then(|| self.with_scoped_updates(scope, sink, paint))
+    }
     pub fn with_scoped_updates<R>(
         &mut self,
         scope: u64,

@@ -26,10 +26,8 @@ pub(super) fn observe_market(tabs: &ArrangementHost, surface: &mut StripSurface)
 /// what brings it back on screen.
 pub(super) fn stand_in_for_toolbar(app: &mut super::QuantickApp) {
     let scope = app.runtime.tabs.windows().presented().0;
-    app.surfaces.canvas_popovers.update_scoped(
-        scope,
-        quantick_ui_model::canvas_popovers::Intent::ToolbarHidden,
-    );
+    let hidden = quantick_ui_model::canvas_popovers::Intent::ToolbarHidden;
+    app.surfaces.canvas_popovers.update_scoped(scope, hidden);
     // Nothing of the toolbar is drawn on Home, so the scene lists none of it.
     app.chrome.toolbar_controls.clear();
     app.chrome.window_menu.cell_rows.clear();

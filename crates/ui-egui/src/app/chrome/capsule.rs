@@ -94,19 +94,14 @@ pub(in crate::app) fn settle(
     let shown = (state.workspace.as_str(), state.colour, state.marks);
     let hang = (rects.miniature, rects.miniature.union(rects.name));
     let tab = app.runtime.tabs.active_id();
-    let drawn = if app
-        .surfaces
-        .canvas_popovers
-        .supports_pass(quantick_ui_model::Slot::Toolbar)
-    {
-        app.surfaces.canvas_popovers.with_scoped_updates(
+    let drawn = (app.surfaces.canvas_popovers)
+        .with_scoped_pass(
             scope,
+            quantick_ui_model::Slot::Toolbar,
             |response| rest.extend(picked(response.model_effects)),
             |view, session| view.layout(session, (ctx, hang, tab), shown),
         )
-    } else {
-        layout_popover::Drawn::default()
-    };
+        .unwrap_or_default();
     crate::app::menu_bar::workspace_cell(app, ctx, Some(rects.name), workspace_clicked);
     app.chrome.add_menu.door = rects.add;
     crate::app::canvas_wiring::add_from_menu(app, ctx);
