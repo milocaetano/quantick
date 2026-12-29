@@ -14,7 +14,7 @@ fn the_axis_tag_and_the_control_cursor_name_one_bar() {
     let areas = test_areas(&pane, TEST_PLOT);
     pane.frame.bands = crate::bands::BandGeometry {
         auto_range: pane.frame.auto_range,
-        price_view: &pane.price_view,
+        price_view: pane.pv(),
         candles_right: pane.frame.candles_right,
         indicators: &pane.indicators,
         price_label: &pane.price_band_label,
@@ -51,7 +51,7 @@ fn lay_out_bands(pane: &mut ChartPane) -> PlotAreas {
     let areas = test_areas(pane, TEST_PLOT);
     pane.frame.bands = crate::bands::BandGeometry {
         auto_range: pane.frame.auto_range,
-        price_view: &pane.price_view,
+        price_view: pane.pv(),
         candles_right: pane.frame.candles_right,
         indicators: &pane.indicators,
         price_label: &pane.price_band_label,

@@ -100,6 +100,48 @@ pub struct MarkSpan {
     /// The scale under the price tags: the gutter's, or beside a closed axis
     /// the one of the side they stand in.
     pub tags: PriceScale,
+    /// Whether this stretch holds the price tags (the gutter while open, the
+    /// tape while closed beside a seam, or the sole stretch without a seam).
+    pub tags_here: bool,
+}
+
+/// The scale under the price tags: the gutter's, or beside a closed axis with
+/// a tape on screen, the tape's own where the tags stand.
+#[must_use]
+pub fn tag_scale(
+    axis_x: f32,
+    tape_only: bool,
+    divider: Option<f32>,
+    scales: [PriceScale; 2],
+) -> PriceScale {
+    let [trail, tape] = scales;
+    let gutter = if tape_only { tape } else { trail };
+    let seam = divider.filter(|divider| !tape_only && *divider < axis_x);
+    if seam.is_some() && gutter.inside_tags().is_some() {
+        tape
+    } else {
+        gutter
+    }
+}
+
+/// The scale [`mark_spans`] gives the stretch covering `rect`: the tape's when
+/// `rect` stands on the tape's side of a live seam, otherwise the gutter's.
+#[must_use]
+pub fn span_scale(
+    rect: FlowRect,
+    axis_x: f32,
+    tape_only: bool,
+    divider: Option<f32>,
+    scales: [PriceScale; 2],
+) -> PriceScale {
+    let [trail, tape] = scales;
+    let gutter = if tape_only { tape } else { trail };
+    let seam = divider.filter(|divider| !tape_only && *divider < axis_x);
+    if seam.is_some_and(|seam| rect.left >= seam && rect.right <= axis_x) {
+        tape
+    } else {
+        gutter
+    }
 }
 
 /// The stretches the price marks are painted in over `canvas`, left to right
@@ -117,19 +159,20 @@ pub fn mark_spans(
     let [trail, tape] = scales;
     let gutter = if tape_only { tape } else { trail };
     let seam = divider.filter(|divider| !tape_only && *divider < axis_x);
-    let inside = seam.is_some() && gutter.inside_tags().is_some();
+    let split = seam.is_some();
+    let inside = split && gutter.inside_tags().is_some();
     let tags = if inside { tape } else { gutter };
     let [seam, axis] = seam
         .map_or([canvas.right; 2], |seam| [seam, axis_x])
         .map(|x| x.max(canvas.left).min(canvas.right));
     [
-        (canvas.left, seam, gutter),
-        (seam, axis, tape),
-        (axis, canvas.right, gutter),
+        (canvas.left, seam, gutter, !split),
+        (seam, axis, tape, inside),
+        (axis, canvas.right, gutter, split && !inside),
     ]
     .into_iter()
-    .filter(|(left, right, _)| left < right)
-    .map(move |(left, right, scale)| MarkSpan {
+    .filter(|(left, right, _, _)| left < right)
+    .map(move |(left, right, scale, tags_here)| MarkSpan {
         clip: FlowRect {
             left,
             right,
@@ -137,6 +180,7 @@ pub fn mark_spans(
         },
         scale,
         tags,
+        tags_here,
     })
 }
 

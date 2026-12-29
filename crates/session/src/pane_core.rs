@@ -159,7 +159,7 @@ pub struct PaneCore<T: WorkerThreads, F> {
     /// The candle footprint layer and candle style as this pane has them.
     pub presentation: PanePresentation,
     /// Manual price-axis pan/zoom (auto-fit until the user drags vertically).
-    pub price_view: PriceView,
+    price_view: PriceView,
     pub(crate) hand: PaneHand,
     /// It has an order in it ([`Self::keep_hand`]).
     pub(crate) hand_keeps: bool,
@@ -198,6 +198,65 @@ impl<T: WorkerThreads, F> PaneCore<T, F> {
         match side {
             LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
         }
+    }
+
+    /// Measure the inside price tags on every price view this pane owns, so
+    /// neither side drifts from the other's tag clearance when they diverge.
+    pub fn measure_inside_tags(&mut self, metrics: &quantick_appearance::AxisMetrics) {
+        for side in [LaneSide::Trail, LaneSide::Tape] {
+            self.price_view_mut(side).measure_inside_tags(metrics);
+        }
+    }
+
+    /// Advance `side`'s price view to follow the newest bar on `auto_range`.
+    pub fn follow_price(
+        &mut self,
+        side: LaneSide,
+        auto_range: (f64, f64),
+        edge: quantick_chart::price_view::LiveFrame,
+    ) -> bool {
+        let newest = self
+            .series
+            .state
+            .partial()
+            .or_else(|| self.series.state.bars().last());
+        let view = match side {
+            LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
+        };
+        view.follow(newest, auto_range, edge)
+    }
+
+    /// The split borrows a pane's context menu writes for `side`.
+    pub fn menu_parts_mut(
+        &mut self,
+        side: LaneSide,
+    ) -> (
+        PaneLayerWrite<'_, F>,
+        &mut Model,
+        &mut PaneGestures,
+        &mut PriceView,
+        PaneSeriesRead<'_>,
+        Option<&quantick_stores::market_settings::DrawingKey>,
+    ) {
+        let layer = PaneLayerWrite {
+            pane: self.id,
+            layers: &mut self.layers,
+            orderflow: self.orderflow.as_mut(),
+            state: &self.series.state,
+            presentation: &mut self.presentation,
+            drawings: &mut self.drawings,
+        };
+        let price_view = match side {
+            LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
+        };
+        (
+            layer,
+            &mut self.model,
+            &mut self.gestures,
+            price_view,
+            self.series.read(&self.spec),
+            self.layout.drawings_key.as_ref(),
+        )
     }
 }
 

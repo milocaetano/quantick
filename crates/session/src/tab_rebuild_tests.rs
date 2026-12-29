@@ -93,15 +93,28 @@ fn a_deal_count_change_recuts_the_bars() {
 #[test]
 fn only_a_new_bar_spec_fits_the_price_again() {
     let mut tab = tab_with_history(200);
-    assert!(tab.flow_pane.price_view.set_manual_range(10.0, 20.0));
+    assert!(
+        tab.flow_pane
+            .price_view_mut(quantick_orderflow::LaneSide::Trail)
+            .set_manual_range(10.0, 20.0)
+    );
     let reason = quantick_strategy::DisarmReason::TimelineReset;
     tab.recut_pane_with(0, reason, |pane| pane.rebuild_bars());
-    assert_eq!(tab.flow_pane.price_view.manual_range(), Some((10.0, 20.0)));
+    assert_eq!(
+        tab.flow_pane
+            .price_view_of(quantick_orderflow::LaneSide::Trail)
+            .manual_range(),
+        Some((10.0, 20.0))
+    );
 
     tab.flow_pane.model.candles_px = 1_000.0;
     assert!(!tab.flow_pane.live_frame(false, 600.0).room);
     assert!(tab.set_pane_bar_spec(0, TICK.of(50)).unwrap());
-    assert!(tab.flow_pane.price_view.is_auto());
+    assert!(
+        tab.flow_pane
+            .price_view_of(quantick_orderflow::LaneSide::Trail)
+            .is_auto()
+    );
     assert!(
         tab.flow_pane.live_frame(false, 600.0).room,
         "four bars leave room for history"
@@ -128,13 +141,15 @@ fn a_new_bar_spec_fits_the_history_that_comes_later() {
     };
     pane.take_hand(menu(false));
     let frame = pane.live_frame(false, 600.0);
-    pane.price_view.follow(newest.as_ref(), few, frame);
+    pane.price_view_mut(quantick_orderflow::LaneSide::Trail)
+        .follow(newest.as_ref(), few, frame);
     assert!(pane.install_history_prefix(older));
     for (held, fitted) in [(true, few), (false, wide)] {
         pane.take_hand(menu(held));
         let frame = pane.live_frame(false, 600.0);
-        pane.price_view.follow(newest.as_ref(), wide, frame);
-        assert_eq!(pane.price_view.resolve(few), fitted, "held: {held}");
+        let view = pane.price_view_mut(quantick_orderflow::LaneSide::Trail);
+        view.follow(newest.as_ref(), wide, frame);
+        assert_eq!(view.resolve(few), fitted, "held: {held}");
     }
 }
 

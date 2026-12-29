@@ -76,7 +76,7 @@ where
     fn settings(&self, window: Option<&FootprintConfig>) -> Option<PaneSettingValues> {
         let footprint = &self.pane.presentation.footprint.config;
         let read = pane_setting::PaneRead {
-            view: &self.pane.price_view,
+            view: self.pane.price_view_of(self.pane.axis_side()),
             footprint: window.map(|window| footprint.resolve(window)),
         };
         Some(pane_setting::values(read, PANE_SETTINGS))
@@ -117,9 +117,10 @@ where
     let core = pane.core();
     let total = core.slots();
     let (start, end) = pane.visible_slots().unwrap_or((0, 0));
+    let view = core.price_view_of(core.axis_side());
     // A manual range stands before the first fit exists.
-    let price_range = (core.price_view.manual_range())
-        .or_else(|| pane.auto_range().map(|auto| core.price_view.resolve(auto)));
+    let price_range =
+        (view.manual_range()).or_else(|| pane.auto_range().map(|auto| view.resolve(auto)));
     let drawn = pane.drawn_chart();
     let chart_width_px = drawn.map(|chart| {
         let right = chart.candles_right.unwrap_or(chart.area.right);
@@ -133,14 +134,12 @@ where
         pixels_per_bar: finite_f32(core.model.viewport.px_per_bar()),
         right_edge_bar: finite_f32(shown.right_edge_bar(total)),
         follows_live: shown.follows_live(),
-        price_auto_fit: core.price_view.is_auto(),
-        price_axis_inverted: core.price_view.is_inverted(),
-        price_axis_flip_on_drag: Some(core.price_view.flips_on_drag()),
-        price_axis_open: Some(core.price_view.is_axis_open()),
-        trades: Some(crate::pane_menu::trade_display_snapshot(
-            core.price_view.trades(),
-        )),
-        price_follows_live: Some(core.shows_live() && core.price_view.follows_last_price()),
+        price_auto_fit: view.is_auto(),
+        price_axis_inverted: view.is_inverted(),
+        price_axis_flip_on_drag: Some(view.flips_on_drag()),
+        price_axis_open: Some(view.is_axis_open()),
+        trades: Some(crate::pane_menu::trade_display_snapshot(view.trades())),
+        price_follows_live: Some(core.shows_live() && view.follows_last_price()),
         price_range: price_range.and_then(|(low, high)| {
             Some(DecimalRange {
                 low: canonical_f64(low, PRICE_DECIMAL_PLACES)?,

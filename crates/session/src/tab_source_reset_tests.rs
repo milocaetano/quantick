@@ -525,7 +525,9 @@ fn gutter_after(tab: &mut TestTab, price: i64) -> f32 {
         ..venue_candle(0, 0)
     };
     let near = (price as f64 - 1.0, price as f64 + 1.0);
-    let view = &mut tab.flow_pane.price_view;
+    let view = tab
+        .flow_pane
+        .price_view_mut(quantick_orderflow::LaneSide::Trail);
     view.reset();
     view.follow(Some(&bar), near, Default::default());
     view.axis_metrics(Default::default(), false).gutter
