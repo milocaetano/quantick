@@ -36,9 +36,8 @@ fn tell(lock: &LockHandle, hour: u16) {
 
 /// `WIN*` took `WINFUT` over; `still_used` as another feed says it.
 fn moved(lock: &LockHandle, still_used: bool) {
-    lock.tell_moves(|asset| {
-        (asset == "WINFUT").then(|| AssetMove::from((vec!["WIN*".to_owned()], still_used)))
-    });
+    let to = AssetMove::from((vec!["WIN*".to_owned()], still_used));
+    lock.tell_moves(["WINFUT", "WINZ26"].map(|old| (old.to_owned(), to.clone())));
 }
 
 fn lose(lock: &LockHandle, at: RouteAsset<'_>, points: i64) {
@@ -242,7 +241,7 @@ fn a_section_of_the_old_name_is_named_with_the_one_to_use() {
     let old = "[assets.WINFUT.max_size]\nenabled = true\n";
     let both = &format!("{old}[assets.\"WIN*\".max_size]\nenabled = true\n");
     let cases = [
-        (old, false, Some("as the one section [assets.\"WIN*\"]")),
+        (old, false, Some("with [assets.WINFUT, write \"WIN*\"")),
         (old, true, Some("Add [assets.\"WIN*\"]")),
         (both.as_str(), false, Some("then remove [assets.WINFUT]")),
         (both.as_str(), true, None),
@@ -266,6 +265,80 @@ fn a_section_of_the_old_name_is_named_with_the_one_to_use() {
         assert!(section.why.starts_with("[assets.WINFUT]"), "{section:?}");
         assert!(section.why.contains(wanted), "{section:?}");
     }
+}
+
+/// With two, the text never leads to the same heading twice: that file reads
+/// no more.
+#[test]
+fn of_two_old_sections_only_one_is_to_become_the_familys() {
+    let lock = lock_under("[assets.WINFUT]\nenabled = false\n[assets.WINZ26]\nenabled = false\n");
+    moved(&lock, false);
+    let named = lock.report().moved_sections;
+    assert_eq!(named.len(), 2);
+    for (section, other) in named.iter().zip(["[assets.WINZ26]", "[assets.WINFUT]"]) {
+        let only = format!("Do this for one section only: {other} is for WIN* too");
+        assert!(section.why.contains(&only), "{}", section.why);
+    }
+}
+
+/// The family's own spent limit outlasts a pause of the old name, and a pause
+/// that only warns gives the one by hand no longer time.
+#[test]
+fn a_shorter_pause_of_the_old_name_is_not_said_for_a_longer_refusal() {
+    let said = |lock: &LockHandle| {
+        let Answer::Refuse(why) = lock.judge(NOW, None) else {
+            panic!("refused");
+        };
+        let rows = lock.report().routes;
+        let row = (rows.into_iter()).find(|row| row.asset.as_deref() == Some("WIN*"));
+        let row = row.expect("the family's row");
+        assert_eq!(row.why.as_deref(), Some(why.sentence.as_str()));
+        (why, row.pause_left_ms)
+    };
+    let lock = lock_under(LIMIT);
+    lose(&lock, NOW, 1_150);
+    lock.pause_now(OLD, 5).unwrap();
+    moved(&lock, false);
+    let (why, _) = said(&lock);
+    assert!(why.sentence.starts_with("50 pts left"), "{}", why.sentence);
+
+    let lock =
+        lock_under("mode = \"warn\"\n[pause]\nenabled = true\nafter_losses = 1\nminutes = 90\n");
+    lose(&lock, OLD, 10);
+    lock.pause_now(OLD, 5).unwrap();
+    moved(&lock, false);
+    let seat = lock.seat();
+    seat.tell_open(NOW, None);
+    let (why, left) = said(&lock);
+    assert!(why.sentence.starts_with("WINFUT"), "{}", why.sentence);
+    assert_eq!(left, Some(5 * 60_000));
+    lock.pause_now(NOW, 30).unwrap();
+    let (why, _) = said(&lock);
+    assert!(why.sentence.starts_with("you paused"), "{}", why.sentence);
+}
+
+/// A lock by the old name holds the family at once, and taking the symbol off
+/// the feed's list lifts it no sooner than its date ends.
+#[test]
+fn an_old_names_lock_holds_from_the_call_and_after_its_symbol_leaves_the_list() {
+    let lock = lock_under("");
+    moved(&lock, false);
+    lock.lock_now(OLD).unwrap();
+    assert!(
+        matches!(lock.judge(NOW, None), Answer::Refuse(_)),
+        "at once"
+    );
+    lock.tell_moves([]);
+    assert!(
+        matches!(lock.judge(NOW, None), Answer::Refuse(_)),
+        "taken off"
+    );
+    let next = CivilDate::from_ymd(2026, 12, 29);
+    lock.tell(90_000_000, next, ClockTime::hm(9, 0));
+    lock.tell_moves([]);
+    assert_eq!(lock.judge(NOW, None), Answer::Pass);
+    lock.lock_now(OLD).unwrap();
+    assert_eq!(lock.judge(NOW, None), Answer::Pass, "forgotten by then");
 }
 
 /// Renamed by a set, it is named no more.

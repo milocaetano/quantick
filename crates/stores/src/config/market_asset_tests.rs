@@ -55,10 +55,14 @@ fn an_old_asset_name_says_which_family_took_it_and_whether_a_feed_still_uses_it(
         ("BTCUSDT", None, "no family"),
     ];
     for (asset, wanted, row) in cases {
-        assert_eq!(config.asset_moved(asset), wanted, "{row}");
+        assert_eq!(config.assets_moved().get(asset).cloned(), wanted, "{row}");
     }
     symbols(&mut config, "binance", &["BTCUSDT", "WDOFUT"]);
-    assert_eq!(config.asset_moved("WDOFUT"), wdo(true), "on both");
+    assert_eq!(
+        config.assets_moved().get("WDOFUT").cloned(),
+        wdo(true),
+        "on both"
+    );
 }
 
 /// A pattern on one feed never captures another venue's symbol.

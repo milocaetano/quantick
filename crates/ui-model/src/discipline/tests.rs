@@ -308,16 +308,15 @@ fn the_banner_names_a_section_whose_symbol_a_family_holds_and_where_to_change_it
     rules.assets.insert("WINFUT".into(), LockRules::default());
     let lock = lock(&rules, "");
     assert_eq!(UnreadableBanner::read(&lock), None);
-    lock.tell_moves(|asset| {
-        (asset == "WINFUT").then(|| AssetMove::from((vec!["WIN*".to_owned()], false)))
-    });
+    let to = AssetMove::from((vec!["WIN*".to_owned()], false));
+    lock.tell_moves([("WINFUT".to_owned(), to)]);
     let banner = UnreadableBanner::read(&lock).expect("a banner");
     assert_eq!(
         banner.text,
         format!(
             "{}\n[assets.WINFUT] no longer applies: WINFUT is part of WIN* now, under the rules \
-             shared by all. Write its rules, those under its own headings included, as the one \
-             section [assets.\"WIN*\"], then remove [assets.WINFUT].\n{}",
+             shared by all. In every heading that starts with [assets.WINFUT, write \"WIN*\", with \
+             the quotes, in place of WINFUT.\n{}",
             unreadable::SECTION_MOVED,
             unreadable::SECTION_EDIT
         )

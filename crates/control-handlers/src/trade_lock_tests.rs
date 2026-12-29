@@ -549,12 +549,8 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
     ));
     std::fs::write(&rules_path, "[max_size]\nenabled = \"yes\"\n").expect("broken by hand");
     let hosted = store::HostedLock::open(rules_path, day_path);
-    hosted.handle.tell_moves(|_| {
-        Some(quantick_paper::trading_lock::AssetMove::from((
-            vec!["WIN*".to_owned()],
-            false,
-        )))
-    });
+    let to = quantick_paper::trading_lock::AssetMove::from((vec!["WIN*".to_owned()], false));
+    hosted.handle.tell_moves([("WINFUT".to_owned(), to)]);
     hosted.handle.tell(
         0,
         CivilDate::from_ymd(2026, 12, 3),

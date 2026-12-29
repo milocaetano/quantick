@@ -1,9 +1,9 @@
 //! Assets a declared family took over: `WINFUT` once `WIN*` is declared.
 //!
 //! Contract: the host says which ([`LockHandle::tell_moves`]); no name is guessed
-//! here. What stands against entries on the old name's day stands on the
-//! family too, unless it only warned there, whichever is stricter; its losses are not counted there, so
-//! nothing here closes a position. A section written for the old name judges
+//! here. What refuses entries on the old name's day refuses them on the
+//! family too, and of all that stands the refusal that lasts longest is said. The
+//! old name's losses are not counted there, so nothing here closes a position. A section written for the old name judges
 //! nothing of the family: it is named, with the section to use
 //! ([`MovedSection`]), and never applied by guess.
 
@@ -15,9 +15,7 @@ use serde::Serialize;
 
 use super::budget;
 use super::day::Today;
-use super::{
-    LockHandle, LockMode, LockRefusal, LockRule, LockRules, RouteAsset, RouteDay, TradingLock,
-};
+use super::{LockHandle, LockMode, LockRefusal, LockRules, RouteAsset, RouteDay, TradingLock};
 
 /// Where an asset went.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +37,7 @@ impl From<(Vec<String>, bool)> for AssetMove {
     }
 }
 
-/// Each old name with a section or a day here, and where it went.
+/// Each old name, and where it went.
 pub(super) type Moves = BTreeMap<String, AssetMove>;
 
 /// A rules section that judges nothing of the family its symbol is part of now.
@@ -54,17 +52,19 @@ pub struct MovedSection {
 }
 
 impl LockHandle {
-    /// Ask the host's `move_of` each asset with a section or a day here. It is
-    /// told as often as the time, since the feeds' symbols are edited while
-    /// the app runs.
-    pub fn tell_moves(&self, move_of: impl Fn(&str) -> Option<AssetMove>) {
+    /// Every asset the host's feeds moved, told as often as the time, since the
+    /// feeds' symbols are edited while the app runs. One whose symbol was
+    /// taken off since keeps its place while it has a day here: that lifts no lock.
+    pub fn tell_moves(&self, moved: impl IntoIterator<Item = (String, AssetMove)>) {
         let mut lock = self.0.borrow_mut();
-        let days = (lock.day.iter())
-            .flat_map(|day| day.kept.routes().map(|(key, _)| RouteAsset::asset_of(key)));
-        let moves = (lock.wanted.assets.keys().map(String::as_str))
-            .chain(days)
-            .filter_map(|asset| Some((asset.to_owned(), move_of(asset)?)))
-            .collect();
+        let mut moves: Moves = moved.into_iter().collect();
+        for (name, to) in std::mem::take(&mut lock.moves) {
+            let kept =
+                |day: &Today| (day.kept.routes()).any(|(key, _)| RouteAsset::asset_of(key) == name);
+            if lock.day.as_ref().is_some_and(kept) {
+                moves.entry(name).or_insert(to);
+            }
+        }
         lock.moves = moves;
     }
 }
@@ -76,7 +76,19 @@ impl TradingLock {
         let moved = (sections.keys()).filter_map(|name| Some((name, self.moves.get(name)?)));
         moved.flat_map(move |(name, to)| {
             (to.families.iter()).filter_map(move |family| {
-                let why = why(name, family, to.still_used, sections.contains_key(family))?;
+                let mut why = why(name, family, to.still_used, sections.contains_key(family))?;
+                let others = (sections.keys()).filter(|other| {
+                    let moved = self.moves.get(*other);
+                    *other != name && moved.is_some_and(|to| to.families.contains(family))
+                });
+                let others: Vec<_> = others.map(|other| section(other)).collect();
+                if !sections.contains_key(family) && !others.is_empty() {
+                    why = format!(
+                        "{why}. Do this for one section only: {} is for {family} too, and the file takes a single {}, so choose which rules it gets",
+                        others.join(", "),
+                        section(family)
+                    );
+                }
                 Some(MovedSection {
                     section: name.clone(),
                     use_instead: family.clone(),
@@ -106,7 +118,8 @@ fn why(name: &str, family: &str, still_used: bool, has_own: bool) -> Option<Stri
             "{old} does not judge every chart of {name}: on some feeds it is part of {family} now, under the rules shared by all. Add {new} with the same rules"
         ),
         (false, false) => format!(
-            "{old} no longer applies: {name} is part of {family} now, under the rules shared by all. Write its rules, those under its own headings included, as the one section {new}, then remove {old}"
+            "{old} no longer applies: {name} is part of {family} now, under the rules shared by all. In every heading that starts with {}, write \"{family}\", with the quotes, in place of {name}",
+            old.trim_end_matches(']')
         ),
         (false, true) => format!(
             "{old} no longer applies: {name} is part of {family} now, under {new}. Check the numbers there, then remove {old}"
@@ -119,49 +132,69 @@ pub(super) struct Breach {
     pub refusal: LockRefusal,
     /// It refuses in warn mode too.
     pub always: bool,
-    /// An old name's day holds it; with what is left of that day's pause.
-    pub old: Option<Option<i64>>,
+    /// What is left of it, if it is a pause; anything else ends with the date.
+    pub lasts_ms: Option<i64>,
+    /// An old name's day holds it.
+    pub old: bool,
 }
 
 impl Breach {
-    /// Longest first: a pause ends within the date, any other lock with it.
-    fn lasts(&self, own_pause: Option<i64>) -> i64 {
-        match self.refusal.rule {
-            LockRule::Pause => self.old.unwrap_or(own_pause).unwrap_or(0),
-            _ => i64::MAX,
-        }
+    /// Whether it refuses under `rules`, instead of only warning.
+    pub fn refuses(&self, rules: &LockRules) -> bool {
+        self.always || rules.mode == LockMode::Refuse
+    }
+
+    fn lasts(&self) -> i64 {
+        self.lasts_ms.unwrap_or(i64::MAX)
     }
 }
 
+/// A refusal before a warning, then the one that lasts longest; the first of equals.
+fn longest(rules: &LockRules, all: impl Iterator<Item = Breach>) -> Option<Breach> {
+    let rank = |one: &Breach| (one.refuses(rules), one.lasts());
+    all.reduce(|best, next| {
+        if rank(&best) < rank(&next) {
+            next
+        } else {
+            best
+        }
+    })
+}
+
+/// Too little is left of the daily limit for any entry.
+fn no_budget(rules: &LockRules, ledger: &RouteDay, open: Decimal) -> Option<Breach> {
+    Some(Breach {
+        refusal: budget::standing(rules, ledger, open)?,
+        always: false,
+        lasts_ms: None,
+        old: false,
+    })
+}
+
 impl Today {
-    /// What stands against any entry on `at` ([`Self::breach_here`]), or refuses
-    /// on the day of a name its family took over: a refusal before a warning,
-    /// then the one that lasts longest.
+    /// What stands against any entry on `at` with `open` points open
+    /// ([`Self::breach_here`], then its budget); of that and what refuses on the
+    /// day of a name its family took over, the [`longest`].
     pub(super) fn breach(
         &self,
         at: RouteAsset<'_>,
         rules: &LockRules,
         now_ms: i64,
+        open: Decimal,
         moves: &Moves,
     ) -> Option<Breach> {
-        let own_pause = (self.kept.ledger(at)).and_then(|day| day.pause_left_ms(now_ms));
-        let own = self.breach_here(at, rules, now_ms);
-        let mut found = own.map(|(refusal, always)| Breach {
-            refusal,
-            always,
-            old: None,
-        });
+        let empty = RouteDay::default();
+        let ledger = self.kept.ledger(at).unwrap_or(&empty);
+        let own = || {
+            let here = self.breach_here(at, rules, now_ms).into_iter();
+            here.chain(no_budget(rules, ledger, open))
+        };
         let old = (moves.iter()).filter(|(_, to)| to.families.iter().any(|to| to == at.asset));
-        for stood in old.filter_map(|(name, _)| self.stood_on(at, name, now_ms)) {
-            let stays = found.as_ref().is_some_and(|found| {
-                (found.always || rules.mode == LockMode::Refuse)
-                    && found.lasts(own_pause) >= stood.lasts(None)
-            });
-            if !stays {
-                found = Some(stood);
-            }
+        let old = old.filter_map(|(name, _)| self.stood_on(at, name, now_ms));
+        match longest(rules, old) {
+            None => own().next(),
+            old => longest(rules, own().chain(old)),
         }
-        found
     }
 
     /// What refuses entries on the day of `name`, by its own rules, as said to
@@ -171,23 +204,20 @@ impl Today {
             route: at.route,
             asset: name,
         };
-        let ledger: &RouteDay = self.kept.ledger(old)?;
+        let ledger = self.kept.ledger(old)?;
         let rules = self.rules.for_asset(name);
-        let (mut refusal, always) = self.breach_here(old, rules, now_ms).or_else(|| {
-            budget::standing(rules, ledger, Decimal::ZERO).map(|refusal| (refusal, false))
-        })?;
-        if !always && rules.mode == LockMode::Warn {
-            return None;
-        }
-        refusal.sentence = format!(
+        let stood = (self.breach_here(old, rules, now_ms).into_iter()).chain(no_budget(
+            rules,
+            ledger,
+            Decimal::ZERO,
+        ));
+        let mut stood = longest(rules, stood).filter(|stood| stood.refuses(rules))?;
+        stood.refusal.sentence = format!(
             "{name} is part of {} now, and its day stands: {}",
-            at.asset, refusal.sentence
+            at.asset, stood.refusal.sentence
         );
-        Some(Breach {
-            refusal,
-            always: true,
-            old: Some(ledger.pause_left_ms(now_ms)),
-        })
+        (stood.always, stood.old) = (true, true);
+        Some(stood)
     }
 }
 

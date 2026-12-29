@@ -297,14 +297,13 @@ pub(super) fn of(
                 let at = RouteAsset { route, asset };
                 let rules = rules.for_asset(asset);
                 let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
-                let breach = day.and_then(|day| day.breach(at, rules, now_ms, moves));
-                let old = breach.as_ref().and_then(|breach| breach.old);
+                let breach = day.and_then(|day| day.breach(at, rules, now_ms, open(at), moves));
+                let old = breach.as_ref().is_some_and(|breach| breach.old);
+                let pause = breach.as_ref().and_then(|breach| breach.lasts_ms);
                 let breach = breach.map(|breach| breach.refusal);
                 let mut row = route_view(at, rules, ledger, breach, now_ms, open(at));
-                if let Some(pause) = old {
-                    row.held_by_old_name = true;
-                    row.pause_left_ms = row.pause_left_ms.max(pause);
-                }
+                row.held_by_old_name = old;
+                row.pause_left_ms = pause.filter(|_| old).or(row.pause_left_ms);
                 row
             })
             .collect();

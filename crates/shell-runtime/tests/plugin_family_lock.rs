@@ -61,7 +61,8 @@ fn launch(home: &Path, date: &str) -> HostedLock {
     let date = parse_iso_date(date).unwrap();
     lock.handle.tell(1_000, date, ClockTime::default());
     let config = config(MANIFEST);
-    (lock.handle).tell_moves(|asset| config.asset_moved(asset).map(AssetMove::from));
+    let moved = config.assets_moved().into_iter();
+    (lock.handle).tell_moves(moved.map(|(name, to)| (name, AssetMove::from(to))));
     lock
 }
 

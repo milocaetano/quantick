@@ -718,15 +718,12 @@ impl TradingLock {
         if let Some(killed) = self.kill_refusal() {
             return killed;
         }
-        if let Some(breach) = day.breach(at, rules, self.now_ms, &self.moves) {
+        if let Some(breach) = day.breach(at, rules, self.now_ms, open, &self.moves) {
             return if breach.always {
                 Answer::Refuse(breach.refusal.into())
             } else {
                 said(rules.mode, breach.refusal)
             };
-        }
-        if let Some(refusal) = budget::standing(rules, ledger, open) {
-            return said(rules.mode, refusal);
         }
         entry.map_or(Answer::Pass, |entry| {
             budget::judge_entry(rules, ledger, open, entry)
