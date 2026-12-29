@@ -210,6 +210,91 @@ fn an_exit_back_in_time_is_not_dropped_before_its_last_state() {
     assert_eq!(later(&mut venue, &bridge, &long(2)), ["2"]);
 }
 
+/// Logged in at `now_ms` with `state`, the bridge's answer still to come: the
+/// requests it has to answer.
+fn log_in_unanswered(
+    venue: &mut Mt5Venue,
+    bridge: &FakeBridgeHandle,
+    state: &Snapshot,
+    now_ms: i64,
+) -> Vec<String> {
+    BrokerVenue::clock(venue, now_ms);
+    bridge.take_sent();
+    bridge.push(&state.line());
+    venue.poll();
+    ids(&bridge.take_sent())
+}
+
+/// The bridge answers two seconds after the log-in, and the positions are read
+/// after one. The exit has six seconds from its press to that read.
+#[test]
+fn a_slow_answer_drops_no_exit_whose_account_was_read_in_time() {
+    for (back, ticks, dropped) in [
+        (3_000, [4_000, 4_900], false),
+        (4_900, [5_900, 6_000], false),
+        (4_900, [5_999, 6_800], false),
+        (5_000, [5_999, 6_000], true),
+        (5_900, [6_000, 6_900], true),
+    ] {
+        let case = format!("in at {back}, ticks at {ticks:?}");
+        let (mut venue, bridge) = pressed(3);
+        let out = Snapshot::new().account(Value::Null);
+        wait(&mut venue, &bridge, Some(&out), back / 1_000);
+        let asked = log_in_unanswered(&mut venue, &bridge, &long(2), back);
+        let events: Vec<_> = ticks.into_iter().flat_map(|now| venue.tick(now)).collect();
+        assert_eq!(notices(&events).contains(&DROPPED), dropped, "{case}");
+        assert!(closes(&bridge).is_empty(), "{case}");
+        BrokerVenue::clock(&mut venue, back + 2_000);
+        for id in asked {
+            bridge.push(&json!({"type": "reply", "id": id, "retcode": null}));
+        }
+        let sent = later(&mut venue, &bridge, &long(2));
+        assert_eq!(sent.is_empty(), dropped, "{case}: {sent:?}");
+        assert!(dropped || sent == ["2"], "{case}: {sent:?}");
+    }
+}
+
+/// Said again with the first state after the log-in, unless a press since then
+/// closes or waits. One that was refused or found nothing does neither.
+#[test]
+fn a_dropped_exit_is_not_said_again_after_a_new_press() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Press {
+        No,
+        Refused,
+        FoundNothing,
+        Sent,
+        Waits,
+    }
+    use Press::{FoundNothing, No, Refused, Sent, Waits};
+    for press in [No, Refused, FoundNothing, Sent, Waits] {
+        let (mut venue, bridge) = pressed(3);
+        let out = Snapshot::new().account(Value::Null);
+        let gone = wait(&mut venue, &bridge, Some(&out), 10);
+        assert_eq!(notices(&gone), [DROPPED]);
+        let ended = long(3).closed(700, "canceled");
+        let listed = match press {
+            FoundNothing => Snapshot::new().closed(700, "canceled"),
+            Waits => long(3).order(order(700, "sell", "market", 3, 125_000, MAGIC)),
+            _ => ended.clone(),
+        };
+        log_in_unanswered(&mut venue, &bridge, &listed, 10_000);
+        if press == Refused {
+            let said = venue.flatten();
+            assert!(matches!(said[..], [VenueEvent::Rejected(_)]), "{said:?}");
+        }
+        venue.tick(11_000);
+        if !matches!(press, No | Refused) {
+            venue.flatten();
+        }
+        assert_eq!(venue.exit_waits(), press == Waits, "{press:?}");
+        assert_eq!(closes(&bridge).len(), usize::from(press == Sent));
+        bridge.push(&ended.line());
+        let said = notices(&venue.poll()).contains(&DROPPED);
+        assert_eq!(said, !matches!(press, Sent | Waits), "{press:?}");
+    }
+}
+
 /// Pressed again as the app wakes, the exit is a new one.
 #[test]
 fn a_press_after_the_app_stood_still_is_not_dropped() {

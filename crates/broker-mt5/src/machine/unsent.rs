@@ -68,6 +68,7 @@ impl BrokerCore {
     /// A close goes out, or nothing is open any more: what was not carried out
     /// here before is over.
     pub(super) fn exit_carried(&mut self) {
+        self.loose.dropped = None;
         let here = self.exit_key(self.view_key());
         self.recon.revision += u64::from(self.unsent.remove(&here).is_some());
     }
@@ -79,6 +80,9 @@ impl BrokerCore {
         act: impl FnOnce(&mut Self) -> Vec<VenueEvent>,
     ) -> Vec<VenueEvent> {
         let events = act(self);
+        if self.exit_waits() {
+            self.loose.dropped = None;
+        }
         if self.note_flat() {
             self.exit_carried();
         }
