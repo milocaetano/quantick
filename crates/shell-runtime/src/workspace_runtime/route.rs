@@ -106,7 +106,9 @@ impl PluginRoute {
     /// Whether the exit stops, before anything ends, for a pair left `apart`. True once.
     pub(super) fn stops_for_a_pair(&mut self, apart: bool) -> bool {
         let stops = apart && !self.pair_told && self.exit_since_ms.is_none();
-        self.pair_told |= stops;
+        if stops {
+            (self.pair_told, self.queued_close) = (true, true);
+        }
         stops
     }
 

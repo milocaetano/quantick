@@ -641,7 +641,8 @@ fn the_exit_stops_once_for_a_stop_and_target_only_this_app_links() {
     let mut route = PluginRoute::default();
     assert!(!route.stops_for_a_pair(false));
     assert!(route.stops_for_a_pair(true));
-    assert!(!route.keeps_open(), "the next close is the trader's");
+    assert!(route.keeps_open(), "the close already asked for");
+    assert!(!route.keeps_open(), "the next one is the trader's");
     assert!(!route.stops_for_a_pair(true), "told already");
 }
 
