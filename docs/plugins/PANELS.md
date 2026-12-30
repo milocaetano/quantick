@@ -89,11 +89,13 @@ A mark with `press: "<id>"` takes a plain click on the plates of its `on`
 group, or, where that group has none, on the price axis at its height; the
 pointer is a hand there. The screen that drew it gets `press(id, value, view)`,
 `view` being the one `marks` was last told and `value` null, one call a click.
-A click a mark takes does not centre or open the axis. A pinned mark takes
-none, nor does any mark while a drawing tool is armed or on a pane that takes no
-paper input. Orders come first: with an entry armed, a modifier held, or an
-order's, stop's, target's or position's line, label or control under the
-pointer, the click is theirs. A drag that begins on a mark is the chart's.
+A click a mark takes does not centre or open the axis, nor does a double click
+it began. With the tape and the trail side by side, some marks may take none. A
+pinned mark takes none, nor does any mark while a drawing tool is armed or on a
+pane that takes no paper input. Orders come first: with an entry armed, a
+modifier held, or an order's, stop's, target's or position's line, label or
+control under the pointer, the click is theirs. A drag that begins on a mark is
+the chart's.
 
 `marks` runs with the drawer closed too, at most once a second, and at once when
 the tab, the market, the position or the number of resting orders changes.

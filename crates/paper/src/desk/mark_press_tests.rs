@@ -51,18 +51,43 @@ fn a_free_mark_takes_the_click_and_sends_nothing() {
     assert!(outcomes.iter().all(|o| o.command.is_none()), "{outcomes:?}");
     assert!(!outcomes[0].owned, "a press there still pans");
     assert!(outcomes[1].owned, "the click is not the chart's too");
+    // Another window of the tab hears the same desk between press and release.
+    let mut two = marked_desk();
+    pass(&mut two, &account, frame(AT, false, true));
+    let away = ChartFrame {
+        pointer: None,
+        primary_down: false,
+        ..frame(AT, false, false)
+    };
+    pass(&mut two, &account, away);
+    pass(&mut two, &account, held(AT, false, true));
+    assert_eq!(std::mem::take(&mut two.gesture.marks.clicked).len(), 1);
     // Each click is one step, however fast.
     let (_, next) = click(&mut desk, &account, |f| f);
     assert!(next.len() == 1 && desk.gesture.marks.took, "{next:?}");
-    let covered = |f: ChartFrame| ChartFrame {
+    let barred = |f: ChartFrame| ChartFrame {
         click: ClickPass {
-            covered: true,
+            barred: true,
             ..f.click
         },
         ..f
     };
-    let (_, under_chrome) = click(&mut desk, &account, covered);
-    assert!(under_chrome.is_empty() && !desk.gesture.marks.took);
+    let (_, barred_click) = click(&mut desk, &account, barred);
+    assert!(barred_click.is_empty(), "{barred_click:?}");
+    // The next click may miss the mark and still be a double click to egui.
+    desk.gesture
+        .marks
+        .show(frame(AT, false, false).aim_area, Vec::new());
+    click(&mut desk, &account, |f| f);
+    assert!(!desk.gesture.marks.took, "no mark's click came before it");
+    let mut desk = marked_desk();
+    click(&mut desk, &account, |f| f);
+    desk.gesture
+        .marks
+        .show(frame(AT, false, false).aim_area, Vec::new());
+    let (outcomes, missed) = click(&mut desk, &account, |f| f);
+    assert!(missed.is_empty() && desk.gesture.marks.took);
+    assert!(!outcomes[1].owned, "it is the chart's click all the same");
 }
 
 #[test]

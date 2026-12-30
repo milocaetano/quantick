@@ -115,8 +115,8 @@ pub struct ClickPass {
     /// The window has no focus, a quick range holds the hand, or within the
     /// frame it did what no click does.
     pub lost: bool,
-    /// Floating chrome covers the pointer. Only the marks ask.
-    pub covered: bool,
+    /// For the marks only: chrome floats here, or the press became a drag.
+    pub barred: bool,
 }
 
 /// Everything the input pass needs from the frame, gathered by the host.

@@ -718,6 +718,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.gesture.cmd_preview = None;
     }
 
+    /// Whether the price axis leaves this release be: see the desk's marks.
+    pub fn marked(&self) -> bool {
+        self.desk.gesture.marks.took
+    }
+
     /// Something else took the hand: the aim goes, and a press on an entry
     /// with it, so its release sends nothing.
     pub fn stand_down(&mut self) {

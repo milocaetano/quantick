@@ -635,6 +635,7 @@ impl Desk {
         // paper takes the press: an invisible line is not a control.
         if !frame.layer_visible {
             self.gesture.drop_drag();
+            self.gesture.marks.drop_hand();
             return InputOutcome {
                 owned: false,
                 command: None,
@@ -656,7 +657,6 @@ impl Desk {
 
     /// Whether this pointer is the orders': an entry armed or aimed, or a line
     /// (its whole row, the axis too), label or control of theirs under it.
-    #[must_use]
     fn holds_press(
         &self,
         account: &PaperAccount,
@@ -669,8 +669,6 @@ impl Desk {
         let chart = frame.tag_band();
         self.armed.is_some()
             || frame.keys != HeldKeys::default()
-            || self.gesture.entry_press.is_some()
-            || self.gesture.drag != PaperDrag::None
             || self.gesture.control_at(account, at, chart, axis).is_some()
             || line_at(account, at, axis).is_some()
             || self.gesture.label_reads_price(account, at, chart, axis)

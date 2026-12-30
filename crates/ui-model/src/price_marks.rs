@@ -5,8 +5,7 @@
 //! each group `{shapes}` in points from the mark's point on the axis, and an
 //! optional `closed` with the groups that replace them beside a closed axis.
 //! `above` and `below` are shown pinned to the edge a mark lies beyond. With
-//! `press: id`, a mark not pinned takes a click on the plates of `on`, or
-//! without plates on the axis at its height.
+//! `press: id` a mark not pinned takes a click: on `on`'s plates, else the axis.
 //! Owner: `quantick-ui-model`.
 
 use std::borrow::BorrowMut;
@@ -119,8 +118,12 @@ pub fn on_pane<A: BorrowMut<PaperAccount>>(
     let (drawing, targets) = lay(marks, across, [scale, axis], hand, last, label, fonts);
     let plot = bounds([chart.min.x, chart.min.y, chart.max.x, chart.max.y]);
     let prims = drawing.placed(fonts);
-    paper.desk.gesture.marks.show(plot, targets);
-    (prims, paper.desk.gesture.marks.hand == Some(plot))
+    let marks = &mut paper.desk.gesture.marks;
+    // Detached windows paint the same plots: the one under the pointer tells.
+    if pointer.is_some() {
+        marks.show(plot, targets);
+    }
+    (prims, pointer.is_some() && marks.hand == Some(plot))
 }
 
 /// `marks` placed on one pane: `across` is the plot's left and right edge and

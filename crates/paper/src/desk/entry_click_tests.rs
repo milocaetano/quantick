@@ -177,7 +177,7 @@ fn the_press_counts_from_its_own_point_and_through_every_pass() {
             pass,
             pressed_at,
             lost: false,
-            covered: false,
+            barred: false,
         },
         ..frame
     };

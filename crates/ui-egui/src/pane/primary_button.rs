@@ -117,7 +117,7 @@ impl PaperArbitration<'_> {
             pass: ui.ctx().cumulative_pass_nr(),
             pressed_at: hand.pressed_at.map(|at| point(at.into())),
             lost: hand.broken || range_held || !ui.input(|input| input.focused),
-            covered: press.over_floating,
+            barred: press.over_floating || ui.input(|i| i.pointer.is_decidedly_dragging()),
         };
         // The wheel over the plot: with an aim up it belongs to the ruler, and the
         // chart's zoom leaves it alone. Floating controls own their wheel too.

@@ -30,11 +30,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{LockRules, LossBasis, RouteDay};
 
-/// How the trader wants the marks drawn: each a dashed line, else a tag (name
-/// and price at the axis), else a small tick there. New ones are tags; a saved
-/// choice without the tick fields is drawn as before. It lives in the paper
-/// sidecar, so an unknown field is ignored rather than refused: a newer
-/// build's choice must not make an older one drop the whole file.
+/// How the marks are drawn: each a dashed line, else a tag (name and price) or a
+/// tick. New ones are tags; an older saved choice draws as before. It lives in
+/// the paper sidecar: an unknown field is ignored, not the whole file dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct MarkDisplay {

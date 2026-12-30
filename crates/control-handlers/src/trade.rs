@@ -366,7 +366,6 @@ pub trait TradeDesk: DeskReport {
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks>;
     /// The marks plugins put on the desk's price axis.
     fn plugin_marks(&mut self) -> &mut PluginMarks;
-    /// Those marks' clicks since the last call.
     fn take_mark_clicks(&mut self) -> Vec<MarkTarget>;
     /// What a lock script says and asks on the chart:
     /// `quantick_session::paper::TabPaper::lock_notices`.

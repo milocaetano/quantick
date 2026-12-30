@@ -328,9 +328,7 @@ pub(super) fn handle_axis_gestures(
     // Both columns are one hand: a press off the outer gutter is never its arrow's.
     let band = (trail.iter()).fold(price_gutter, |band, (column, _)| band.union(column.clone()));
     let step = price_axis_drag(view, ui, &band, at, paper_held);
-    // A click a mark took neither centres nor opens the axis, double or not.
-    let marked = chrome.paper.desk.gesture.marks.took;
-    if step.scales && !marked {
+    if step.scales && !chrome.paper.marked() {
         let intents = trail.map(|(_, intent)| intent).into_iter().chain([intent]);
         intents.for_each(|intent| pane.core.navigate(intent));
     }
@@ -340,7 +338,7 @@ pub(super) fn handle_axis_gestures(
         pane.pan_canvas(by.into(), pane.slots(), [tape && pane.tape_modes().1, tape]);
     }
     // The menu row's own command, so the drag and the double click write as it does.
-    if let Some(on) = step.set_open.filter(|_| !marked) {
+    if let Some(on) = step.set_open.filter(|_| !chrome.paper.marked()) {
         let id = quantick_stores::pane_setting::PRICE_AXIS.id.to_owned();
         pane.apply_menu_intent(MenuIntent::SetPaneSwitch { id, on }, chrome);
     }
