@@ -41,6 +41,7 @@ fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
             buy: words.clone(),
             sell: words,
             close: None,
+            reducing: None,
             reverse_hover: String::new(),
             notice: None,
         },

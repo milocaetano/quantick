@@ -22,6 +22,7 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
+use quantick_engine::Side;
 
 use quantick_chart::toolbar_collapse::{
     CollapsePlan, SEPARATOR_AIR_PX, SEPARATOR_WIDTH_PX, W_PICKER, collapse_plan,
@@ -428,9 +429,11 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
     let palette = theme::get(ui.ctx());
     let enabled = paper.blocked.is_none();
     let locked = paper.blocked.as_deref().unwrap_or_default();
-    // The trading lock's refusal wears its padlock on both faces.
-    let face = |face: &str| {
-        let padlock = if paper.rule_locked { icons::LOCK } else { "" };
+    let [buy_on, sell_on] = [Side::Buy, Side::Sell].map(|side| paper.entry_block(side).is_none());
+    // The trading lock's refusal wears its padlock on the faces it holds.
+    let face = |face: &str, on: bool| {
+        let held = paper.rule_locked && !on;
+        let padlock = if held { icons::LOCK } else { "" };
         format!("{padlock} {face}").trim_start().to_owned()
     };
     // Left-aligned after History: the exits open right of the entries,
@@ -440,7 +443,7 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
     let row = egui::Layout::left_to_right(egui::Align::Center);
     ui.allocate_ui_with_layout(egui::vec2(width, 24.0), row, |ui| {
         ui.spacing_mut().item_spacing.x = TRADE_GAP_PX;
-        let buy = trade_entry(ui, &face(&paper.buy.face), palette.buy(), enabled)
+        let buy = trade_entry(ui, &face(&paper.buy.face, buy_on), palette.buy(), buy_on)
             .on_hover_text(&paper.buy.hover)
             .on_disabled_hover_text(locked);
         #[cfg(test)]
@@ -448,9 +451,14 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
         if buy.clicked() {
             actions.push(ToolbarAction::PaperBuy);
         }
-        let sell = trade_entry(ui, &face(&paper.sell.face), palette.sell(), enabled)
-            .on_hover_text(&paper.sell.hover)
-            .on_disabled_hover_text(locked);
+        let sell = trade_entry(
+            ui,
+            &face(&paper.sell.face, sell_on),
+            palette.sell(),
+            sell_on,
+        )
+        .on_hover_text(&paper.sell.hover)
+        .on_disabled_hover_text(locked);
         if sell.clicked() {
             actions.push(ToolbarAction::PaperSell);
         }
@@ -610,7 +618,7 @@ fn draw_overflow(
             let locked = paper.blocked.as_deref().unwrap_or_default();
             let buy = ui
                 .add_enabled(
-                    enabled,
+                    paper.entry_block(Side::Buy).is_none(),
                     egui::Button::new(format!("{} at market (SIM)", paper.buy.label)),
                 )
                 .on_hover_text(&paper.buy.hover)
@@ -621,7 +629,7 @@ fn draw_overflow(
             }
             let sell = ui
                 .add_enabled(
-                    enabled,
+                    paper.entry_block(Side::Sell).is_none(),
                     egui::Button::new(format!("{} at market (SIM)", paper.sell.label)),
                 )
                 .on_hover_text(&paper.sell.hover)
