@@ -29,7 +29,7 @@
 
 - The same trades give the same bars: [`crates/engine/tests/golden_*.rs`](crates/engine/tests), which CI also runs on wasm32 (`gate` in [`ci.yml`](.github/workflows/ci.yml)).
 - Crates depend one way only: [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs) fails CI otherwise, in a crate with no dependencies of its own.
-- A click and an agent's call run the same handler; [`docking-shape.md`](docs/architecture/docking-shape.md) shows the path and lists the acts that do not take it.
+- A click and an agent's call run the same handler; [`docking-rationale.md`](docs/architecture/docking-rationale.md) shows the path and lists the acts that do not take it.
 
 ## What it is
 

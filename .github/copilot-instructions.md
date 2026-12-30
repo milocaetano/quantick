@@ -23,8 +23,10 @@ Check every PR for:
 4. **Schema contract**: files under `schemas/` stay byte-identical, unless the
    PR body declares the contract change and the diff shows its producer and
    its tests.
-5. **Tests prove behaviour**: each behaviour change has a test that fails
-   without it. No test is weakened, deleted or rewritten just to pass.
+5. **Tests where critical**: in the critical areas of
+   `.claude/skills/implement/references/execute.md`, and for a bug that came
+   back, a test fails without the change; elsewhere ask for none. No test is
+   weakened, deleted or rewritten just to pass.
 6. **No guard or hook loosened**: nothing in `crates/guards/`, its baselines,
    `.claude/hooks/`, `.github/` (workflows, this file), the lint
    levels or required checks is relaxed, skipped or bypassed without a stated

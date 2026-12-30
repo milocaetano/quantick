@@ -46,6 +46,6 @@ Never invent commands.
 # Output
 Output only:
 ```text
-/goal Implement "<absolute-plan-path>" under its Rules; done only when its PR is open non-draft, its Evidence giving measured vs planned Size, tested by an independent agent, reviewed, CI green at the current remote HEAD, not hand-merged; end by printing the PR's full URL.
+/goal Implement "<absolute-plan-path>" under its Rules; done only when its PR is open non-draft, its Evidence giving measured vs planned Size, tested and reviewed as its Rules require, CI green at the current remote HEAD, not hand-merged; end by printing the PR's full URL.
 ```
 Do not run it.

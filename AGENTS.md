@@ -6,7 +6,7 @@ Load only relevant `.agents/skills/` adapters.
 
 **App access:** connect over MCP as [crates/mcp/README.md](crates/mcp/README.md#running) says; call `quantick_describe` first.
 
-## One row does it
+## Start at a table row
 
 - Settings on/off switch: `setting_switches!` in `crates/control-wire/src/settings_sections.rs`.
 - Price-view or footprint setting: `PANE_SETTINGS` in `crates/stores/src/pane_setting.rs`.
