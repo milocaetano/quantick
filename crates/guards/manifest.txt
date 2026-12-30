@@ -14,7 +14,7 @@ crates/ui-egui tests 78500
 # A count over its entry fails; one that fell asks for nothing. An architecture move that needs one more edits its
 # number here, in its own PR, and says why. The rule is in crates/guards/src/docking.rs.
 # Those counted are kept on purpose, not waiting to be converted: see "What stays, and why" in
-# docs/architecture/docking-shape.md. One of each is the target shape itself: `HostEffect::Hand` and `StandardHost`.
+# docs/architecture/docking-rationale.md. One of each is the target shape itself: `HostEffect::Hand` and `StandardHost`.
 host_effect_arm 10
 host_trait 5
 # The fields of `QuantickApp`. A feature adds none: its state goes to the owner behind a port.

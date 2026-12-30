@@ -10,5 +10,5 @@ Closes #
 
 ## Evidence
 
-<!-- How you checked it: the commands you ran, or what you saw in the app. -->
-<!-- Agents only: <SHA>: local checks run, or none; review <level>, <n> rounds; test agent <result | n/a>; Size vs plan, why if over. -->
+<!-- How you checked it: the commands you ran, and what you or a test agent did and saw in the app. -->
+<!-- Agents only: <SHA>: local checks run, or none; review <level>, <n> rounds | n/a, ordinary docs; test agent <did and saw | n/a>; tests deleted, if any; Size vs plan, why if over. -->
