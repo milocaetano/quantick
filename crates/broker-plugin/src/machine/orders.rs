@@ -264,7 +264,9 @@ impl Tracked {
 impl PluginCore {
     /// Send an entry. A market order against the open position closes too: while an
     /// exit here is not finished, only that half goes, and it waits its turn.
-    pub fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+    pub fn submit(&mut self, mut intent: OrderIntent) -> Vec<VenueEvent> {
+        intent.price = intent.price.map(|price| self.nearest_step(price));
+        intent.bracket = self.on_step(intent.side, intent.bracket);
         if self.halted() {
             return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
         }

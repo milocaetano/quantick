@@ -2,9 +2,7 @@
 //! one, and never a second try.
 
 use quantick_broker_plugin::ExecEvent;
-use quantick_broker_plugin::machine::{
-    CHANGE_PENDING, FLATTEN_RUNS, LINK_DOWN, NOT_CONFIRMED, PRICE_OFF_TICK,
-};
+use quantick_broker_plugin::machine::{CHANGE_PENDING, FLATTEN_RUNS, LINK_DOWN, NOT_CONFIRMED};
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
     OrderPlace, OrderReport, OrderRole, OrderStatus, PluginToHostMsg, ProtectPlace,
@@ -134,6 +132,39 @@ fn a_stop_moves_with_its_limit_and_a_target_alone() {
     );
 }
 
+/// The lock judged the price of the hand, so a stop only ever moves nearer.
+#[test]
+fn a_price_between_two_steps_goes_to_one_and_settles_there() {
+    let (mut rig, id, sent) = resting();
+    assert!(amend(&mut rig, id, AT + 2).is_empty());
+    assert!(rig.amends().is_empty(), "it is there already");
+    amend(&mut rig, id, TO - 2);
+    assert_eq!(rig.amends()[0].2, [Some(dec(TO)), None, None]);
+    rig.order(at(&sent, TO));
+    amend(&mut rig, id, AT);
+    assert_eq!(rig.amends().len(), 2, "the report settled the first");
+    let (_, sent) = rig.submit(OrderIntent::limit(Side::Buy, dec(1), dec(AT + 1)));
+    assert_eq!(sent.price, Some(dec(AT)));
+
+    for (side, sign) in [(Side::Buy, 1), (Side::Sell, -1)] {
+        let mut rig = holding(2 * sign);
+        let level = |points: i64| dec(PRICE + sign * points);
+        let raw = Bracket::whole(Some(level(-98)), Some(level(196)));
+        set_levels(&mut rig, raw);
+        let set = rig.sets().pop().unwrap();
+        let sent = (set.stop_price, set.target_price);
+        assert_eq!(sent, (Some(level(-95)), Some(level(200))), "{side:?}");
+        for role in [OrderRole::Stop, OrderRole::Target] {
+            rig.order(leg(&set, role, OrderStatus::Working, 0));
+        }
+        let raw = Bracket::whole(Some(level(-121)), Some(level(200)));
+        assert!(set_levels(&mut rig, raw).is_empty());
+        let moved = rig.amends().pop().unwrap().2[1];
+        assert_eq!(moved, Some(level(-120)), "{side:?}");
+        assert_eq!(rig.amends().len(), 1, "the target stays");
+    }
+}
+
 #[test]
 fn a_refused_change_says_why_and_leaves_the_old_price() {
     let (mut rig, id, _) = resting();
@@ -190,7 +221,6 @@ fn a_change_that_may_not_go_sends_nothing() {
         amend(&mut rig, other, TO),
         [VenueEvent::Rejected(RejectReason::UnknownOrder(other))]
     );
-    assert_eq!(blocked(&amend(&mut rig, id, TO + 1)), Some(PRICE_OFF_TICK));
     rig.say(broker_link(false));
     assert_eq!(blocked(&amend(&mut rig, id, TO)), Some(LINK_DOWN));
 
