@@ -438,7 +438,11 @@ fn the_preview_stands_where_the_release_leaves_the_axis() {
     ] {
         view.set_axis_open(open);
         for y in [2.0, 200.0] {
-            let prims = view.axis_drag_preview(gutter(left), y, &FixedMeasure);
+            let step = AxisDragStep {
+                armed_at: Some(y),
+                ..AxisDragStep::default()
+            };
+            let prims = view.axis_drag_preview(step, gutter(left), &FixedMeasure);
             let [
                 ScenePrim::Rect(ground, ..),
                 ScenePrim::Rect(line, ..),

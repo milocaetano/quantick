@@ -1,8 +1,7 @@
 //! The arrows of a price axis and the pan beside a closed one. An open axis's
-//! border pulled toward the pane's wall closes the gutter; a closed one's wall
-//! edge, clicked or pulled off the wall, opens it. A press takes one meaning and
-//! keeps it: up or down it scales the price. Nothing here writes the axis: a
-//! release answers what to set, through the axis's own setting.
+//! border pulled to the wall closes it; a closed one's edge, clicked or pulled off
+//! the wall, opens it. A press keeps one meaning; up or down it scales. Nothing
+//! here writes the axis: a release answers what to set, through its own setting.
 
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Token};
@@ -16,13 +15,9 @@ use crate::price_tag::{ARROW_ZONE_PX, CLOSED_GUTTER_PX, TAG_PAD_X_PX};
 /// narrower than twice this, so the wall is never short of it.
 const ARM_PX: f32 = 24.0;
 
-/// How far a press goes to scale, and how far sideways to pan or to take an arrow's
-/// way, which also takes over twice the travel up or down.
+/// A press's travel to scale; sideways, over twice that up or down, to pan or pull.
 const SCALE_PX: f32 = 3.0;
 const SIDEWAYS_PX: f32 = 6.0;
-
-/// An arrow cursor's length, half height, head length and half shaft.
-const CURSOR_PX: [f32; 4] = [14.0, 5.25, 5.25, 1.5];
 
 /// How far above the pointer the hint stands, clear of the cursor.
 const HINT_RISE_PX: f32 = 20.0;
@@ -66,12 +61,11 @@ pub struct AxisDragStep {
     /// The hand's travel is the price scale's.
     pub scales: bool,
     /// The pointer is an arrow, here and pointing this way (-1 left, 1 right):
-    /// paint [`arrow_cursor`] for it.
+    /// [`PriceView::axis_drag_preview`] paints it.
     pub arrow: Option<([f32; 2], f32)>,
     /// Where the press went down, and what it now pans the chart by.
     pub pan: Option<([f32; 2], [f32; 2])>,
-    /// A release now moves the axis: paint
-    /// [`PriceView::axis_drag_preview`] at this height.
+    /// A release now moves the axis, with the pointer at this height.
     pub armed_at: Option<f32>,
     /// Open or close the axis.
     pub set_open: Option<bool>,
@@ -180,16 +174,20 @@ impl PriceView {
         }
     }
 
-    /// What a release would leave, over the axis as it stands: the strip where
-    /// the open `gutter` is, or the open gutter at its own width off the
-    /// strip, and the words for it beside the pointer's height `y`.
+    /// What `step` paints: the arrow cursor and, once armed, what a release would
+    /// leave where `gutter` stands (the strip, or the open gutter at its own
+    /// width) with the words beside the pointer.
     #[must_use]
     pub fn axis_drag_preview(
         &self,
+        step: AxisDragStep,
         gutter: FlowRect,
-        y: f32,
         measure: &dyn TextMeasure,
     ) -> Vec<ScenePrim> {
+        let arrow = step.arrow.map(|(at, toward)| arrow_cursor(at, toward));
+        let Some(y) = step.armed_at else {
+            return arrow.into_iter().collect();
+        };
         let (edge, words) = if self.is_axis_open() {
             (gutter.right - CLOSED_GUTTER_PX, "Release to close")
         } else {
@@ -208,7 +206,7 @@ impl PriceView {
             width: 1.0,
             ink: accent,
         };
-        vec![
+        let mut prims = vec![
             ScenePrim::Rect([left, gutter.top, gutter.right, gutter.bottom], 0.0, ground),
             ScenePrim::Rect([edge, gutter.top, edge + 1.0, gutter.bottom], 0.0, accent),
             ScenePrim::Plate(plate, [3.0; 4], ground, Some(border)),
@@ -220,15 +218,15 @@ impl PriceView {
                 font: FontRole::ChartLabel,
                 size: AXIS_LABEL_FONT_PX,
             }),
-        ]
+        ];
+        prims.extend(arrow);
+        prims
     }
 }
 
-/// The one-headed arrow the pointer is on a price axis, which no system cursor
-/// is: its tail at `at`, the rest of it `toward` the side it points to.
-#[must_use]
-pub fn arrow_cursor([x, y]: [f32; 2], toward: f32) -> ScenePrim {
-    let [length, half, head, shaft] = CURSOR_PX;
+/// The one-headed cursor no system has: its tail at `at`, pointing `toward`.
+fn arrow_cursor([x, y]: [f32; 2], toward: f32) -> ScenePrim {
+    let [length, half, head, shaft] = [14.0, 5.25, 5.25, 1.5];
     let (tip, neck) = (x + toward * length, x + toward * (length - head));
     // From the tip, which sees every other point: a fan fills it.
     let points = vec![

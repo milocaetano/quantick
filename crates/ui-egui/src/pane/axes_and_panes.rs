@@ -10,7 +10,7 @@ use eframe::egui;
 use crate::indicators::{pane_disclosure_rect, pane_divider_rect, pane_header_rect};
 use crate::plot_area::PlotAreas;
 use crate::scene_painter::{FontMeasure, flow_rect};
-use quantick_chart::price_view::{AxisDragStep, AxisHand, PriceView, arrow_cursor};
+use quantick_chart::price_view::{AxisDragStep, AxisHand, PriceView};
 use quantick_chart::{flow_geometry::FlowRect, indicator_views::MIN_PANE_HEIGHT_PX};
 use quantick_chart_interaction::pane_menu::Entry;
 use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
@@ -158,11 +158,10 @@ fn price_axis_drag(
     // Held, the drag has Esc before any armed order or selection hears it.
     let escape = view.is_axis_held() && crate::popup::take_escape(ui.ctx(), band.id);
     let (down, double_clicked) = (band.is_pointer_button_down_on(), band.double_clicked());
+    let clicked = band.interact_pointer_pos().filter(|_| band.clicked());
     let hand = ui.input(|input| {
         let pointer = &input.pointer;
-        // A click both pressed and let go in this frame is a press too.
-        let press = (pointer.press_origin().filter(|_| down))
-            .or_else(|| band.interact_pointer_pos().filter(|_| band.clicked()))
+        let press = (pointer.press_origin().filter(|_| down).or(clicked))
             .filter(|_| pointer.primary_pressed());
         AxisHand {
             press: press.map(Into::into),
@@ -176,15 +175,11 @@ fn price_axis_drag(
         }
     });
     let step = view.drag_axis(hand, gutter, wall);
+    if step.arrow.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+    }
     let (ctx, palette) = (ui.ctx(), crate::theme::axes(ui.ctx()));
-    let mut prims = Vec::new();
-    if let Some(y) = step.armed_at {
-        prims = view.axis_drag_preview(gutter, y, &FontMeasure(ctx, &palette));
-    }
-    if let Some((at, toward)) = step.arrow {
-        ctx.set_cursor_icon(egui::CursorIcon::None);
-        prims.push(arrow_cursor(at, toward));
-    }
+    let prims = view.axis_drag_preview(step, gutter, &FontMeasure(ctx, &palette));
     // Over the chart, which paints after its gestures.
     let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, band.id));
     crate::scene_painter::paint(&layer, egui::Pos2::ZERO, &prims, &palette);
