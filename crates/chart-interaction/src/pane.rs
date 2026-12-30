@@ -128,7 +128,7 @@ pub enum MenuIntent {
     StrategyRemove(DrawingId),
     #[serde(skip)]
     ObjectsAsk(ObjectAction),
-    /// How the trading lock's marks draw.
+    /// The price axis's day-lock section: how the trading lock's marks draw.
     LockMark(LockMarkPick),
     /// How far back the pane paints closed trades; the sources are pane
     /// switches (`trades_live`, `trades_replay`, `trades_broker`).
@@ -154,7 +154,7 @@ mod lane_window_wire {
     }
 }
 
-/// One choice of how the trading lock's marks draw; the paper account
+/// One choice the price axis's day-lock section makes; the paper account
 /// owns the display it changes.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
