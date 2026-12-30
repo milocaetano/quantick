@@ -8,6 +8,9 @@
 //! a hand makes it so; the set that leaves, or a flatten, ends it. A refusal, a silence
 //! or a set the broker ended owes nothing: that is said, and waits for a hand.
 //!
+//! While the session is told to end nothing leaves: a hand is refused, and a set that
+//! is owed goes in the next session.
+//!
 //! To change the size, the old set is cancelled first, its target before its stop. It
 //! stays while an entry still fills and until a close is finished. One that is on the
 //! wrong side, or left with nothing open, goes at once, but the venue has
@@ -39,6 +42,7 @@ pub const NO_MOVE: &str = "this venue does not move or remove a stop or target t
 pub const NO_LEVELS: &str = "no stop or target is known for this position, so there is none to set again - set one by its price";
 pub const SET_WAITS: &str =
     "an exit is not finished yet - set the stop once the position was read after it";
+pub const SET_ENDING: &str = "the session with the execution plugin is ending - nothing was sent, set the stop or target again once the link is back";
 pub const STOP_COMING: &str = "the stop is on its way, not confirmed yet";
 pub const NO_STOP: &str =
     "THIS POSITION HAS NO CONFIRMED STOP - set one, close it, or check the broker's own terminal";
@@ -261,6 +265,9 @@ impl PluginCore {
 
     /// Why a hand cannot set a stop or a target now.
     fn set_block(&self) -> Option<&'static str> {
+        if self.session_ends() {
+            return Some(SET_ENDING);
+        }
         if !self.reached() || self.exit_account().is_err() {
             return Some(LINK_DOWN);
         }

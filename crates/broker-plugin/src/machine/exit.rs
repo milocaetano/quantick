@@ -42,6 +42,7 @@ use super::orders::{FLATTEN_ROW, Place, Stage, Tracked, tag_of};
 use super::{PluginCore, refusal, said_why, waited};
 
 pub const NOTHING_SENT: &str = "NOTHING WAS CLOSED and no order was cancelled: the execution plugin does not answer - do both at the broker's own terminal";
+pub const SESSION_ENDING: &str = "NOTHING WAS CLOSED and no order was cancelled, as nothing was sent: the session with the execution plugin is ending - press again once the link is back, or do both at the broker's own terminal";
 pub const NO_ACCOUNT_TO_CLOSE: &str = "NOTHING WAS CLOSED and no order was cancelled: the plugin has not named its account in a way that can be read - do both at the broker's own terminal";
 pub const UNMAPPED_EXIT: &str = "NOTHING WAS CLOSED and no order was cancelled: this chart's symbol is not in the plugin's symbol map - do both at the broker's own terminal";
 pub const CLOSE_UNKNOWN: &str = "NOTHING WAS CLOSED: the position is not known now - flatten instead, or close it at the broker's own terminal";
@@ -202,9 +203,28 @@ impl PluginCore {
 
     // --- sent -------------------------------------------------------------
 
-    /// The account and the time an exit would leave with. A broker out of the
-    /// plugin's reach is no gate: it refuses in 6 s what it cannot carry out.
+    /// Whether the session was told to end, asked before every act. An exit is
+    /// refused then, so that it is in no doubt and can be pressed in the next one.
+    pub fn hold_exits(&mut self, hold: bool) {
+        self.link_ends = hold;
+    }
+
+    /// Whether it was, while it still answers: nothing that needs it leaves then.
+    pub(super) fn session_ends(&self) -> bool {
+        self.link_ends && self.answers()
+    }
+
+    /// The account and the time an exit would leave with.
     pub(super) fn exit_account(&self) -> Result<(AccountName, i64), &'static str> {
+        if self.session_ends() {
+            return Err(SESSION_ENDING);
+        }
+        self.account_to_close()
+    }
+
+    /// The same, whether or not the session ends. A broker out of the plugin's
+    /// reach is no gate: it refuses in 6 s what it cannot carry out.
+    pub(super) fn account_to_close(&self) -> Result<(AccountName, i64), &'static str> {
         let session = self.session.as_ref().filter(|_| self.answers());
         let (Some(session), Some(now_ms)) = (session, self.clock) else {
             return Err(NOTHING_SENT);
@@ -270,6 +290,7 @@ impl PluginCore {
             Side::Sell
         };
         self.owe_no_set(&symbol);
+        self.halt.left.remove(&symbol);
         let request = self.take_request(sent_ms);
         let row = self.track(
             format!("{FLATTEN_ROW}{request}"),
@@ -585,6 +606,17 @@ impl PluginCore {
     #[must_use]
     pub fn exit_waits(&self) -> bool {
         self.waiting.is_some()
+    }
+
+    /// Whether an exit has yet to leave, or a close or the closing half of a reverse to
+    /// be answered. A flatten's answer the link hears itself.
+    #[must_use]
+    pub fn needs_session(&self) -> bool {
+        let unanswered = |exit: &SentExit| {
+            let stage = self.orders.get(&exit.id).map(Tracked::stage);
+            exit.request.is_none() && matches!(stage, Some(Stage::OnItsWay { .. } | Stage::Queued))
+        };
+        self.exit_waits() || self.owes_a_flatten() || self.exits.iter().any(unanswered)
     }
 
     // --- not carried out --------------------------------------------------

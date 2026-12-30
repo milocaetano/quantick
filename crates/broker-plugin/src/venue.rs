@@ -87,10 +87,12 @@ impl PluginVenue {
     /// Act, then send what that queued: once, to the session it was queued for.
     fn write<T>(&mut self, act: impl FnOnce(&mut PluginCore) -> T) -> T {
         self.core.hold_entries(self.link.entry_block());
+        self.core.hold_exits(!self.link.takes_exits());
         let done = act(&mut self.core);
         for (session, message) in self.core.take_outbox() {
             self.link.send(session, message);
         }
+        self.link.hold_end(self.core.needs_session());
         done
     }
 }
