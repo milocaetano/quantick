@@ -4,6 +4,10 @@
 //! the orders sent for them. At most one set exists: a new one leaves only when each
 //! order of the earlier one is final or acknowledged, under new ids.
 //!
+//! A stop or a target that a hand adds beside the other one leaves alone, and the other
+//! stays as it is. Nothing links the two at the broker then ([`Want::apart`]), so the
+//! core cancels one as soon as the other closed the position.
+//!
 //! `due` says that a set is owed. An entry's first fill, a size that no longer fits, or
 //! a hand makes it so; the set that leaves, or a flatten, ends it. A refusal, a silence
 //! or a set the broker ended owes nothing: that is said, and waits for a hand.
@@ -26,7 +30,8 @@ use rust_decimal::{Decimal, RoundingStrategy};
 
 use super::orders::{Stage, Tracked, wire_side};
 use super::{
-    LINK_DOWN, NO_BRACKET, NO_STATE, NOT_NETTING, NOT_VALID, POSITION_UNKNOWN, PluginCore, is_past,
+    LINK_DOWN, NO_BRACKET, NO_STATE, NOT_NETTING, NOT_VALID, POSITION_UNKNOWN, PluginCore, WAIT_MS,
+    is_past,
 };
 
 pub const NO_LADDER: &str =
@@ -34,7 +39,8 @@ pub const NO_LADDER: &str =
 pub const NO_PAIR: &str =
     "the plugin's broker cannot link a stop to a target, and both could fill - use one of the two";
 pub const NO_TICK: &str = "the broker's stop needs a limit price, and the contract's price step or the configured offset is missing - no stop can be sent";
-pub const NO_MOVE: &str = "this venue moves a stop or target that is set, but does not add or remove one beside it yet - close the position, or change it at the broker's own terminal";
+pub const NO_MOVE: &str = "the stop and target at the broker are not one of each for this position - nothing was sent, press Flatten, or change them at the broker's own terminal";
+pub const PAIR_ENDS: &str = "the stop or target that is left has no position to close, and the broker does not link it to the other one - its cancel was sent";
 pub const NO_LEVELS: &str = "no stop or target is known for this position, so there is none to set again - set one by its price";
 pub const SET_WAITS: &str =
     "an exit is not finished yet - set the stop once the position was read after it";
@@ -67,8 +73,23 @@ pub(super) struct Want {
     target: Option<Decimal>,
     /// A set is owed. See the module doc.
     due: bool,
+    /// One left later than the other, so the broker links neither to the other.
+    apart: bool,
+    /// When a hand took one of the two away. A venue that ends the other one with it
+    /// gets that one again.
+    removed_ms: Option<i64>,
     /// When an order of the set was reported last.
     heard_ms: Option<i64>,
+}
+
+impl Want {
+    fn level(&mut self, stops: bool) -> &mut Option<Decimal> {
+        if stops {
+            &mut self.stop
+        } else {
+            &mut self.target
+        }
+    }
 }
 
 /// What is wrong with the stop here, since when, and whether that was said.
@@ -150,6 +171,10 @@ impl PluginCore {
         )
     }
 
+    pub(super) fn links_exits(&self) -> bool {
+        (self.session.as_ref()).is_some_and(|said| said.execution.linked_exits)
+    }
+
     pub(super) fn levels_block(
         &self,
         side: Side,
@@ -157,10 +182,9 @@ impl PluginCore {
         stop: Option<Decimal>,
         target: Option<Decimal>,
     ) -> Option<RejectReason> {
-        let linked = (self.session.as_ref()).is_some_and(|said| said.execution.linked_exits);
         let sentence = if laddered {
             NO_LADDER
-        } else if stop.is_some() && target.is_some() && !linked {
+        } else if stop.is_some() && target.is_some() && !self.links_exits() {
             NO_PAIR
         } else if stop.is_some_and(|stop| self.limit_of(side, stop).is_err()) {
             NO_TICK
@@ -223,6 +247,8 @@ impl PluginCore {
             stop: bracket.stop_loss().or(old.and_then(|old| old.stop)),
             target: bracket.take_profit().or(old.and_then(|old| old.target)),
             due: true,
+            apart: old.is_some_and(|old| old.apart),
+            removed_ms: None,
             heard_ms: old.and_then(|old| old.heard_ms),
         };
         self.protection.wants.insert(symbol, want);
@@ -246,26 +272,35 @@ impl PluginCore {
             return;
         };
         if let Some(want) = self.protection.wants.get_mut(&one.place().1) {
-            let its = if one.is_stop() {
-                &mut want.stop
-            } else {
-                &mut want.target
-            };
-            *its = Some(level);
+            // One that a hand took away stays away.
+            let its = want.level(one.is_stop());
+            *its = its.map(|_| level);
+        }
+    }
+
+    /// A hand takes the stop here away, or the target.
+    pub(super) fn want_no_more(&mut self, stops: bool) {
+        let now_ms = self.clock;
+        let Some(symbol) = self.symbol().map(str::to_owned) else {
+            return;
+        };
+        if let Some(want) = self.protection.wants.get_mut(&symbol) {
+            *want.level(stops) = None;
+            want.removed_ms = now_ms;
         }
     }
 
     /// A flatten takes the set away, and nothing here brings it back.
     pub(super) fn owe_no_set(&mut self, symbol: &str) {
         if let Some(want) = self.protection.wants.get_mut(symbol) {
-            want.due = false;
+            (want.due, want.removed_ms) = (false, None);
         }
     }
 
     // --- pressed ----------------------------------------------------------
 
-    /// Set the stop and the target of the open position, or move those that are set. An
-    /// empty bracket says that none is wanted, where none is.
+    /// Set the stop and the target of the open position, or move, add or take away one
+    /// of those that are set.
     pub fn amend_bracket(&mut self, target: BracketTarget, bracket: Bracket) -> Vec<VenueEvent> {
         if target != BracketTarget::Position {
             return Self::blocked(NO_BRACKET);
@@ -281,9 +316,9 @@ impl PluginCore {
         if let Some(sentence) = self.set_block() {
             return Self::blocked(sentence);
         }
-        if self.keeps_its_set() {
-            let moved = self.move_set(side, &bracket);
-            return moved.unwrap_or_else(|| Self::blocked(NO_MOVE));
+        if self.holds_a_set() {
+            let changed = self.change_set(side, &bracket);
+            return changed.unwrap_or_else(|| Self::blocked(NO_MOVE));
         }
         if bracket.is_empty() {
             self.protection.wants.remove(&symbol);
@@ -298,6 +333,8 @@ impl PluginCore {
             stop,
             target,
             due: true,
+            apart: false,
+            removed_ms: None,
             heard_ms: None,
         };
         self.protection.wants.insert(symbol, want);
@@ -309,13 +346,11 @@ impl PluginCore {
 
     /// Set the levels that were wanted here again, in one press.
     pub fn protect_again(&mut self) -> Vec<VenueEvent> {
-        let Some(want) = self.want() else {
+        let some = |want: &&Want| want.stop.is_some() || want.target.is_some();
+        let Some(want) = self.want().filter(some) else {
             return Self::blocked(NO_LEVELS);
         };
         let bracket = Bracket::whole(want.stop, want.target);
-        if self.keeps_its_set() {
-            return Self::blocked(self.set_block().unwrap_or(NO_MOVE));
-        }
         let (may, sent) = (self.set_block().is_none(), self.outbox.len());
         let mut events = self.amend_bracket(BracketTarget::Position, bracket);
         let stuck = self.set_here().any(|one| one.cancel_failed);
@@ -360,12 +395,21 @@ impl PluginCore {
         None
     }
 
-    /// Whether a set is here that no other replaces. A target alone makes room when the
-    /// stop beside it was wanted and is gone.
-    fn keeps_its_set(&self) -> bool {
-        let lacks_its_stop = self.want().is_some_and(|want| want.stop.is_some())
-            && !self.set_here().any(Tracked::is_stop);
-        self.holds_a_set() && !lacks_its_stop
+    /// Send a stop alone beside the target here, or a target beside the stop.
+    pub(super) fn add_to_set(&mut self, stops: bool, level: Decimal) -> Vec<VenueEvent> {
+        let Some(symbol) = self.symbol().map(str::to_owned) else {
+            return Self::blocked(NOT_VALID);
+        };
+        let alone = |its: bool| (its == stops).then_some(level);
+        if let Err(sentence) = self.send_set(&symbol, alone(true), alone(false)) {
+            return Self::blocked(sentence);
+        }
+        if let Some(want) = self.protection.wants.get_mut(&symbol) {
+            *want.level(stops) = Some(level);
+            want.apart = true;
+        }
+        self.refresh_views();
+        Vec::new()
     }
 
     /// Only what an entry may go to, though a set only ever reduces.
@@ -428,6 +472,10 @@ impl PluginCore {
                 want.due = true;
             }
         } else if self.position_proven() && !self.venue_corrects() {
+            let apart = self.want().is_some_and(|want| want.apart);
+            if apart && self.set_here().any(|one| !one.cancelled) {
+                events.extend(Self::blocked(PAIR_ENDS));
+            }
             self.cancel_set(true, Decimal::ZERO, events);
         }
     }
@@ -441,6 +489,7 @@ impl PluginCore {
             events.extend(Self::blocked(STOP_TURNED));
         }
         self.take_over(symbol, side);
+        self.follow_the_pair(symbol);
         if self.holds_a_set() {
             if !self.is_read() {
                 return;
@@ -472,11 +521,35 @@ impl PluginCore {
         let exits_are_over = !self.exit_waits() && self.exits_here().all(|exit| exit.is_over());
         let some = self.closable().is_some_and(|(_, size)| !size.is_zero());
         if self.want().is_some_and(|want| want.due) && exits_are_over && some {
-            let sent = self.send_set(symbol);
+            let levels = self.want().map(|want| (want.stop, want.target));
+            let (stop, target) = levels.unwrap_or_default();
+            let sent = self.send_set(symbol, stop, target);
             self.owe_no_set(symbol);
+            if let Some(want) = self.protection.wants.get_mut(symbol) {
+                want.apart = false;
+            }
             if let Err(sentence) = sent {
                 events.extend(Self::blocked(sentence));
             }
+        }
+    }
+
+    /// A target that was added and is gone is wanted no more, unless a new set is owed.
+    /// What a hand left there, and the venue ended with the other one, is owed.
+    fn follow_the_pair(&mut self, symbol: &str) {
+        let any = self.holds_a_set();
+        let target = self.set_here().any(|one| !one.is_stop());
+        let now_ms = self.clock;
+        let Some(want) = self.protection.wants.get_mut(symbol) else {
+            return;
+        };
+        if want.apart && !want.due && !target {
+            (want.target, want.apart) = (None, false);
+        }
+        let removed = want.removed_ms.zip(now_ms);
+        let just_now = removed.is_some_and(|(at, now)| !is_past(at, WAIT_MS, now));
+        if just_now && !any && (want.stop.is_some() || want.target.is_some()) {
+            (want.due, want.removed_ms) = (true, None);
         }
     }
 
@@ -498,6 +571,8 @@ impl PluginCore {
                 stop,
                 target,
                 due: false,
+                apart: false,
+                removed_ms: None,
                 heard_ms: None,
             };
             self.protection.wants.insert(symbol.to_owned(), want);
@@ -510,6 +585,7 @@ impl PluginCore {
             let heard = want.heard_ms.zip(self.clock);
             want.stop.is_some()
                 && want.target.is_some()
+                && !want.apart
                 && heard.is_some_and(|(at, now)| !is_past(at, CORRECTS_MS, now))
         })
     }
@@ -547,7 +623,12 @@ impl PluginCore {
     }
 
     /// The only place a protective set is built: its ids are drawn here and never again.
-    fn send_set(&mut self, symbol: &str) -> Result<(), &'static str> {
+    fn send_set(
+        &mut self,
+        symbol: &str,
+        stop: Option<Decimal>,
+        target: Option<Decimal>,
+    ) -> Result<(), &'static str> {
         if let Some(sentence) = self.account_block() {
             return Err(sentence);
         }
@@ -559,7 +640,6 @@ impl PluginCore {
         ) else {
             return Err(NOT_VALID);
         };
-        let (stop, target) = (want.stop, want.target);
         let stop_limit = match stop {
             Some(stop) => self.limit_of(want.side, stop)?,
             None => None,
