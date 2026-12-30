@@ -20,7 +20,7 @@ use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::toolrail::Tool;
 
 use super::{PaneChrome, SharedPointer};
-use quantick_chart::price_tag::in_closed_grab;
+use quantick_chart::price_tag::in_axis_grab;
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
 use quantick_session::{paper::order_tag_band, trade_scene};
@@ -174,14 +174,14 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsules.any(|rect| rect.contains(pos))
 }
 
-/// Whether `pos` is on the part of the chart a closed price axis is scaled from.
+/// Whether `pos` is on the part of the chart that is the price axis's to take.
 pub(super) fn on_scaled_plot(areas: &PlotAreas, pos: egui::Pos2) -> bool {
-    areas.chart.contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x)
+    areas.chart.contains(pos) && in_axis_grab(flow_rect(areas.price_gutter), pos.x)
 }
 
 /// Pixels inside a band that belong to the pane's own chrome rather than
 /// to its canvas: the collapse chevron, the divider grab band, the layer
-/// capsules and the part of the plot a closed price axis is scaled from.
+/// capsules and the part of the plot the price axis takes.
 ///
 /// A drawing gesture never takes them. egui hands an overlapping rect to
 /// whoever registers last, and both of those register after the canvas —

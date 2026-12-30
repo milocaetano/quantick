@@ -424,7 +424,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
     let is_open = |app: &QuantickApp| app.active_tab().flow_pane.pv().is_axis_open();
     let [plot, gutter] = areas(&app);
     let y = gutter.bottom() - 40.0;
-    let grip = egui::pos2(gutter.left() + 3.0, y);
+    let grip = egui::pos2(gutter.left() + 1.0, y);
     let (wall, inside) = (
         egui::pos2(gutter.right() - 2.0, y),
         egui::pos2(plot.right() - 90.0, y),
@@ -489,7 +489,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
 }
 
 /// A closed axis that ends at the split answers on every pixel of its strip: a
-/// drag off it and a double click open it, and the split stays where it is. The
+/// double click opens it, a drag off its arrow alone does, and the split stays. The
 /// split still moves from its line and just past it, the time row's too. The two painters of
 /// a split agree, and none of it gives an armed ticket an order.
 #[test]
@@ -530,11 +530,11 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
         let width = quantick_chart::price_tag::CLOSED_GUTTER_PX;
         assert!((strip.width() - width).abs() < 0.01, "{preset}: {strip:?}");
         let y = strip.center().y;
-        for into in [0.5, 5.0, 9.5] {
+        for into in [0.5, 5.5, 9.5] {
             let from = egui::pos2(strip.left() + into, y);
             close(&mut app);
             drag_chart(&mut app, &ctx, from, from - egui::vec2(80.0, 0.0));
-            assert!(is_open(&app), "{preset}: a drag from {into} opens it");
+            assert_eq!(is_open(&app), into > 5.0, "{preset}: a drag from {into}");
             close(&mut app);
             click_chart(&mut app, &ctx, from);
             click_chart(&mut app, &ctx, from);
