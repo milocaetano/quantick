@@ -89,7 +89,7 @@ pub struct PluginPanel {
     reads: Vec<String>,
     looked: Option<Instant>,
     /// The strategy library's folder; `None`: the default.
-    pub(crate) library: Option<&'static str>,
+    library: Option<&'static str>,
     /// What the folders held when last read.
     pub(crate) shelf: Shelf,
     open: bool,
@@ -261,6 +261,14 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
 }
 
 impl PluginPanel {
+    /// A panel whose script library is in `library` (`None`: the default).
+    pub(crate) fn over(library: Option<&'static str>) -> Self {
+        Self {
+            library,
+            ..Self::default()
+        }
+    }
+
     /// The script files as last read.
     pub(crate) fn files(&self) -> Option<&Files> {
         self.shelf.found.as_ref().map(|found| &found.files)

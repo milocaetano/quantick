@@ -185,8 +185,8 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
         let LockDesk {
             locks,
             library,
+            read,
             chart,
-            ..
         } = host.lend();
         let lock = (locks.watch.locks().iter())
             .find(|lock| lock.id == input.row)
@@ -205,7 +205,9 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
         let lock = (locks.set_inputs(&input.row, &changes, by_agent(cx)))
             .map_err(refused)?
             .clone();
-        let file = files(library)(&lock.script, &lock.source);
+        let (script, source) = (&lock.script, &lock.source);
+        let now = || files(library)(script, source);
+        let file = read.map_or_else(now, |read| read(script, source));
         let in_force = in_force(locks, chart.as_ref());
         Ok(watched(locks, &in_force, &lock, file))
     }
