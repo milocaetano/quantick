@@ -2,6 +2,7 @@
 //! process, no socket.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod amend;
 mod exits;
 mod exits_at_random;
 mod fills;

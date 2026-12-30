@@ -3478,6 +3478,7 @@ dependencies = [
  "quantick-operability",
  "quantick-orderbook",
  "quantick-orderflow-core",
+ "quantick-paper",
  "quantick-plugin-conformance",
  "quantick-replay",
  "quantick-sources",

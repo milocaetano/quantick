@@ -322,6 +322,33 @@ impl Rig {
         self.log.iter().filter_map(cancel).collect()
     }
 
+    /// Every change that ever left: its request, its order, and the price, the stop and
+    /// the stop's limit it carries.
+    pub fn amends(&self) -> Vec<(u64, String, [Option<Decimal>; 3])> {
+        let amend = |(_, message): &(u64, HostToPluginMsg)| match message {
+            HostToPluginMsg::OrderAmend {
+                request,
+                id,
+                price,
+                stop_price,
+                stop_limit,
+                ..
+            } => Some((*request, id.clone(), [*price, *stop_price, *stop_limit])),
+            _ => None,
+        };
+        self.log.iter().filter_map(amend).collect()
+    }
+
+    /// The answer to a change or a cancel.
+    pub fn result(&mut self, request: u64, refused: Option<&str>) -> Vec<VenueEvent> {
+        self.say(PluginToHostMsg::RequestResult {
+            request,
+            ok: refused.is_none(),
+            reason: None,
+            text: refused.map(str::to_owned),
+        })
+    }
+
     /// Every flatten that ever left: its number, account and symbol.
     pub fn flattens(&self) -> Vec<(u64, AccountName, String)> {
         let flatten = |(_, message): &(u64, HostToPluginMsg)| match message {
