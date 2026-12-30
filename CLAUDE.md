@@ -26,7 +26,8 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 ## Keeping the trunk small
 
-- **A capability docks at a port, in the files `docs/architecture/docking-shape.md` lists for its kind** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port to dock against? Build one: `.claude/skills/new-extension/SKILL.md`.
+- **A new feature starts outside the trunk** — indicator, alarm or strategy: a JavaScript script. Another user feature: a plugin under `plugins/` over `plugin-api`, registered in `control-handlers/src/built_in.rs`, where its doors can carry it. They are few today: a top bar card, settings (a form drawn only for the Discipline window), calls and storage. A missing door is widened generically, not worked around with a screen. The trunk takes fixes, chart painting, core work and those doors; any other trunk feature says why in its PR.
+- **A capability docks at a port, in the files `docs/architecture/docking-shape.md` lists for its kind** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port fits? `.claude/skills/new-extension/SKILL.md` says when to build one.
 - **Copy the target shape, not the code beside it** — an act by hand goes through `Hand::invoke` (`shell-runtime/src/hand_calls.rs`) to its `control-handlers` call, the same one MCP reaches through the loopback gateway; `ui-egui` imports `control-handlers` only to implement its host ports or call pure reads, and keeps painting, widgets and input. Owner tests decide; `ui-egui` tests wiring only.
 - **Caps have room** — `guards` bans a file over 1,500 production lines and caps `ui-egui`. At a cap, move code below the shell; never raise it. A `SKILL.md` states each rule once; detail goes to `references/`.
 

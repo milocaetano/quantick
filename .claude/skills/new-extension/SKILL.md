@@ -5,12 +5,14 @@ description: Recipe for adding a capability (feed, bar type, indicator, layer, p
 
 # New extension — ship a package, not a patch
 
-Dock at a port, as `CLAUDE.md` asks; [what each addition costs](../../../docs/architecture/docking-shape.md#what-each-addition-costs) lists the files.
+Take the first that carries the feature ([why](../../../CLAUDE.md#keeping-the-trunk-small)): a script, [one table row](../../../AGENTS.md#one-row-does-it), a plugin, then a trunk port.
+In the trunk, dock at a port; [what each addition costs](../../../docs/architecture/docking-shape.md#what-each-addition-costs) lists the files.
 
 ## 1. Pick the docking port
 
 | Adding a… | Port | Registration |
 | --- | --- | --- |
+| User feature off the chart | `Plugin` doors (`crates/plugin-api/src/plugin.rs`) | a folder under `plugins/`, a workspace member that `control-handlers` links, one line in `control-handlers/src/built_in.rs` |
 | Market data source | `FeedEvent` channel + `FeedCapabilities` | new `feed-*` crate; entry in `crates/ui-egui/config/feeds.toml` |
 | Bar/aggregation type | `BarBuilder` + `BarDefinition` (`crates/engine/src/bar_registry.rs`) | a file under `bar_registry/definitions/` plus one `register!` line in its `mod.rs` |
 | Indicator | `Indicator` trait (commit/preview + rollback) | a `.js` script (data only; `script.api`, `script.check`, `script.save`), else a native file under `crates/indicators/src/native/` plus one `pub use` and one `NATIVES` entry (stable id like `native.sma`, the menu label printed verbatim, a `fn() -> Box<dyn Indicator>`) — nothing in `ui-egui` |
@@ -28,8 +30,7 @@ An id no build ships becomes an error slot naming it, never a substitute.
 State owners implement ports; a split-borrow adapter (`LayoutAdapter`) only when state spans `ui-egui` types.
 
 **No port fits?**
-Carve it first (trait, registry or capability flag) as its own slice, then dock; never inline now and abstract later.
-Name the second concrete implementation; if you cannot, keep the feature local and small.
+Keep it local and small until a second real implementation exists; then carve the port (trait, registry or capability flag) as its own slice.
 `DockTab` is a closed enum: extend it only where it already applies, and justify a second variant of anything new in the PR.
 
 ## 2. Obey the frame
@@ -41,7 +42,6 @@ Gate on capabilities (`FeedCapabilities`), never identities — a consumer `matc
 - New options default to today's behaviour; existing files get registration lines, not rewrites.
 - Config *presence* never activates anything — the user or an explicit hook does.
 - Tunables: named config or unit-suffixed constants (`_MS`, `_PX`, `_TICKS`).
-- Mostly edits to existing files → a port was missed or needs carving; say which in the PR.
 
 ## 4. Performance is part of the port
 

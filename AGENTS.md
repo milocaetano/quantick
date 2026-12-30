@@ -6,6 +6,15 @@ Load only relevant `.agents/skills/` adapters.
 
 **App access:** connect over MCP as [crates/mcp/README.md](crates/mcp/README.md#running) says; call `quantick_describe` first.
 
+## One row does it
+
+- Settings on/off switch: `setting_switches!` in `crates/control-wire/src/settings_sections.rs`.
+- Price-view or footprint setting: `PANE_SETTINGS` in `crates/stores/src/pane_setting.rs`.
+- Order-flow band key: `BAND_KEYS` in `crates/ui-model/src/pane_header/scene.rs`.
+- Drawing tool an agent places: the table in `crates/control-handlers/src/annotate/tools.rs`.
+
+[Docking a capability](docs/architecture/docking-shape.md#dock-one) has the edits left beside each row.
+
 ## The map
 
 `crates/` workspace. Ranks and every other per-crate fact: `RANK` in `guards/src/graph.rs`.
@@ -43,8 +52,6 @@ Load only relevant `.agents/skills/` adapters.
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `plugin-protocol` | The provider plugin wire: manifest, messages, execution types; links no sibling. |
 | `plugin-api` | What a plugin built into quantick links: its doors, the order gate, the top bar's lamp, a form's rows, the texts quantick keeps for it, and a lock's message and question, plain data; links no sibling. |
-| `plugins/trade-notes` | Built-in plugin: a short written note for a trade; links `plugin-api` alone. |
-| `plugins/trading-lock` | Built-in plugin: the trading lock's lamp, day card and the words of its rules; links `plugin-api` alone, registered in `control-handlers/src/built_in.rs`. |
 | `plugin-conformance` | The execution contract as tests: a fake core, a fake broker and plugin, scenarios for its rules; dev-only. |
 | `sources` | Feed config vocabulary and history reach. |
 | `orderflow` | Heatmaps over `orderflow-core`; told the time. |
@@ -59,3 +66,12 @@ Load only relevant `.agents/skills/` adapters.
 | `operability` | Behaviour matrix and drift. |
 | `platform` | Shell-layer OS windows, dialogs, sound. |
 | `test-support` | Self-removing test scratch. |
+
+`plugins/`: two are built in (workspace members), two are programs apart that speak [the provider protocol](docs/plugins/PROTOCOL.md).
+
+| Folder | What it is |
+| --- | --- |
+| `trade-notes` | Built in: a short written note for a trade; links `plugin-api` alone. |
+| `trading-lock` | Built in: the trading lock's lamp, day card and rule words; links `plugin-api` alone. |
+| `cedro` | Rust program: B3 market data from Cedro Crystal. |
+| `metatrader` | Python program: market data from a MetaTrader 5 terminal. |
