@@ -13,6 +13,7 @@ use crate::flow_band::trail_strip;
 use crate::flow_geometry::{FlowRect, ProjectedLayout, lane_divider_x};
 use crate::geometry::PriceScale;
 use crate::price_axis_fit::tape_only_candles_px;
+use crate::price_tag::is_closed;
 
 /// Split the bottom time strip at the lane's divider: the candles' own time
 /// axis on the left, the lane's on the right.
@@ -79,6 +80,19 @@ impl PaneSides {
             left: (seam - self.gutter_px).max(chart.left),
             right: seam,
             ..chart
+        })
+    }
+
+    /// The trail's price column as the hand takes it: while the `outer` one is
+    /// closed, as far into its chart as that one reaches from `grab_left`, and
+    /// never past the pane.
+    #[must_use]
+    pub fn trail_band(self, chart: FlowRect, outer: FlowRect, grab_left: f32) -> Option<FlowRect> {
+        let inner = self.inner_gutter(chart)?;
+        let reach = f32::from(is_closed(outer)) * (outer.left - grab_left);
+        Some(FlowRect {
+            left: (inner.left - reach).max(chart.left),
+            ..inner
         })
     }
 

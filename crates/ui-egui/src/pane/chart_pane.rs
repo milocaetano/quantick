@@ -350,8 +350,7 @@ impl ChartPane {
             panes,
             axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
-        let grab_left = axis.grab_left(flow_rect(areas.price_gutter));
-        areas.grab_left = grab_left.max(area.left());
+        areas.grab_left = axis.grab_left(flow_rect(areas.price_gutter), area.left());
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
         areas.split_sides(self.tape_modes().0, super::lane_rail::lane(self));
         // A sub-pane ends with the candles: nothing under the tape takes the pointer.

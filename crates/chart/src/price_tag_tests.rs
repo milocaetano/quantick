@@ -135,7 +135,7 @@ fn a_closed_gutter_keeps_the_order_tags_clear_of_its_grab_band() {
     };
     let mut view = PriceView::new();
     let open = view.scale((100.0, 110.0), 0.0, 300.0);
-    assert_eq!(view.grab_left(across(900.0, 960.0)), 896.0);
+    assert_eq!(view.grab_left(across(900.0, 960.0), 0.0), 896.0);
     assert!(view.set_axis_open(false));
     let closed = view.scale((100.0, 110.0), 0.0, 300.0);
     let tags = closed.inside_tags().expect("a closed axis");
@@ -143,7 +143,7 @@ fn a_closed_gutter_keeps_the_order_tags_clear_of_its_grab_band() {
         let (plot, strip) = (across(0.0, width), across(width, width + CLOSED_GUTTER_PX));
         assert_eq!(open.clear_right(plot), width, "{width}: open");
         assert_eq!(closed.clear_right(plot), width - tags, "{width}");
-        assert_eq!(view.grab_left(strip), width - tags, "{width}");
+        assert_eq!(view.grab_left(strip, 0.0), width - tags, "{width}");
     }
     assert_eq!(open.tag_column(900.0, 960.0), (900.0, 960.0));
     assert_eq!(

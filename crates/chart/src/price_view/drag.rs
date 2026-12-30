@@ -82,13 +82,13 @@ impl PriceView {
     /// Where this axis takes the hand from: half its border arrow before an open
     /// gutter; closed, the width its tags and prices stand in inside the plot.
     #[must_use]
-    pub fn grab_left(&self, gutter: FlowRect) -> f32 {
+    pub fn grab_left(&self, gutter: FlowRect, pane_left: f32) -> f32 {
         let reach = if self.is_axis_open() {
             BORDER_ARROW_ZONE_PX / 2.0
         } else {
             -self.gutter.tag_room() // Minus the tags' width while closed.
         };
-        gutter.left - reach
+        (gutter.left - reach).max(pane_left)
     }
 
     /// Whether a press that may still move the axis is in the hand.

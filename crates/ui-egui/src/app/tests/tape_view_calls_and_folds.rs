@@ -648,7 +648,8 @@ fn every_price_column_pans_sideways_and_stays_inside_its_pane() {
         // The trail's column and the outer one, clear of the arrows and the split.
         let trail = divider - if open { gutter.width() / 2.0 } else { 40.0 };
         let outer = gutter.right() - if open { gutter.width() / 2.0 } else { 40.0 };
-        for x in [trail, outer] {
+        // The trail's column pans the candles, the tape's its own time.
+        for (x, tape) in [(trail, false), (outer, true)] {
             let at = egui::pos2(x, y);
             assert_eq!(
                 cursor(&mut h, at),
@@ -658,7 +659,13 @@ fn every_price_column_pans_sideways_and_stays_inside_its_pane() {
             let before = candles_view(h.state());
             primary_drag(&mut h, at, at + egui::vec2(80.0, 0.0));
             let after = candles_view(h.state());
-            assert!(after.1 < before.1, "{open} {x}: {before:?} {after:?}");
+            let end = h.state().active_tab().tape().tape_end();
+            let panned = if tape {
+                !end.is_live()
+            } else {
+                after.1 < before.1
+            };
+            assert!(panned, "{open} {x}: {before:?} {after:?} {end:?}");
             assert!(
                 h.state().active_tab().flow_pane.pv().is_auto(),
                 "{open} {x}"

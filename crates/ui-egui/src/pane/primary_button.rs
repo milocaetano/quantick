@@ -177,9 +177,8 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsules.any(|rect| rect.contains(pos))
 }
 
-/// Whether `pos` is on the part of the chart that is the price axis's to take.
+/// Whether `pos` is on the chart where a price axis takes it, the columns themselves aside.
 pub(super) fn on_scaled_plot(areas: &PlotAreas, pos: egui::Pos2) -> bool {
-    // Of the trail's zone, only what is past its own column: the menu there is the axis's.
     let trail = areas.trail_band().zip(areas.inner_gutter());
     areas.plot().contains(pos)
         && (pos.x >= areas.grab_left
@@ -188,8 +187,9 @@ pub(super) fn on_scaled_plot(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 
 /// Where a closed price axis scales from over the plot: its plain clicks are the drawings'.
 pub(super) fn beside_closed_axis(areas: &PlotAreas, pos: egui::Pos2) -> bool {
-    let closed = is_closed(flow_rect(areas.price_gutter));
-    closed && on_scaled_plot(areas, pos) && !capsule_hit(areas, pos)
+    is_closed(flow_rect(areas.price_gutter))
+        && on_scaled_plot(areas, pos)
+        && !capsule_hit(areas, pos)
 }
 
 /// Pixels inside a band that belong to the pane's own chrome rather than
