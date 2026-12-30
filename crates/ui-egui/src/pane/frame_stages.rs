@@ -462,7 +462,7 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             footprints: state.bar_footprints(),
             first_state_slot: frame.prefix.len(),
             visible: (frame.start, frame.end),
-            // Field access, not `live_ladder`: the draw below needs the
+            // Field access, not `live_ladder()`: the draw below needs the
             // level of detail mutably while this borrow is alive.
             partial: footprint
                 .live

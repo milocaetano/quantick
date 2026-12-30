@@ -19,6 +19,7 @@ pub mod candle_preview_scene;
 pub mod candle_scene;
 pub mod connection_state;
 mod constants;
+pub mod covered_prices;
 pub mod day_turn;
 pub mod divider_scene;
 pub mod flow_band;

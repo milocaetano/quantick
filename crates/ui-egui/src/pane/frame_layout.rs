@@ -10,8 +10,7 @@
 //! here allocates, and nothing reads the pane past the fields it is handed.
 
 use eframe::egui;
-use quantick_engine::{Bar, BarFootprint};
-use quantick_ui_model::pane::LIVE_LADDER_REFRESH_S;
+use quantick_engine::Bar;
 
 use crate::orderflow_view::LiveLane;
 use crate::plot_area::PlotAreas;
@@ -31,43 +30,6 @@ pub(super) struct FrameStart {
     pub(super) footprint_paints: bool,
     /// The per-candle summary paints, whichever switch asked for it.
     pub(super) candle_aggression: bool,
-}
-
-/// Snapshot the forming bar's ladder at ~10 Hz rather than per print;
-/// between snapshots the drawn numbers hold still. Taken with the
-/// accumulation switch, because it has two consumers — the footprint layer
-/// and the range-profile drawings — and each reading the live ladder on its
-/// own cadence would show two different bars.
-pub(super) fn snapshot_live_ladder(
-    footprint: &mut PaneFootprint,
-    partial_ladder: Option<&BarFootprint>,
-    closed_total: usize,
-    now: f64,
-) {
-    match partial_ladder {
-        Some(partial_ladder) => {
-            let stale = footprint
-                .live
-                .as_ref()
-                .is_none_or(|(taken, snapshot_slot, _)| {
-                    *snapshot_slot != closed_total || now - *taken >= LIVE_LADDER_REFRESH_S
-                });
-            if stale {
-                footprint.live = Some((now, closed_total, partial_ladder.clone()));
-                footprint.live_version = footprint.live_version.wrapping_add(1);
-            }
-        }
-        None => {
-            if footprint.live.take().is_some() {
-                footprint.live_version = footprint.live_version.wrapping_add(1);
-            }
-        }
-    }
-}
-
-/// The forming bar's snapshotted ladder, as both of its consumers read it.
-pub(super) fn live_ladder(footprint: &PaneFootprint) -> Option<&BarFootprint> {
-    footprint.live.as_ref().map(|(_, _, ladder)| ladder)
 }
 
 /// Whether the window holds no bar at all — a scale still exists (see

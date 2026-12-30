@@ -13,6 +13,7 @@
 //! The `last_` prefix each of them used to carry is this struct's name now.
 
 use quantick_chart::axis_scene::LastPrice;
+use quantick_chart::covered_prices::CoveredPrices;
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::price_tag::RowChip;
@@ -27,6 +28,8 @@ use crate::layout_button::Foot;
 /// hold no cheaper copy than the draw that produced them.
 pub struct PaneFrame {
     pub axis_metrics: quantick_appearance::AxisMetrics,
+    /// The candles last painted and the prices they hide beside a closed axis.
+    pub covered: CoveredPrices,
     /// The lane's divider last frame, and the handle that resizes it: `None` means
     /// no lane. The input pass runs before the draw computes it.
     pub lane_divider_x: Option<f32>,
@@ -150,6 +153,7 @@ impl Default for PaneFrame {
     fn default() -> Self {
         Self {
             axis_metrics: Default::default(),
+            covered: Default::default(),
             lane_divider_x: None,
             candles_right: None,
             indicator_legend: None,

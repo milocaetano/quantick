@@ -202,6 +202,7 @@ fn the_live_price_is_painted_over_a_level_and_not_under_it() {
             scale: &scale,
             levels: &levels,
             last: Some(&last),
+            covered: &mut Default::default(),
         }
         .paint(pane.layer_renderers);
     });
