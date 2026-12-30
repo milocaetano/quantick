@@ -120,7 +120,7 @@ fn an_impossible_plugin_grant_is_refused_with_the_key() {
 }
 
 #[test]
-fn one_enabled_venue_is_granted_and_two_are_refused() {
+fn metatrader_and_one_plugin_may_be_granted_and_two_plugins_are_refused() {
     let on = |id: &str| {
         format!("[plugins.{id}]\nenabled = true\nsymbols.A = {{ symbol = \"B\", tick = \"1\" }}\n")
     };
@@ -136,21 +136,21 @@ fn one_enabled_venue_is_granted_and_two_are_refused() {
             None,
         ),
         (
-            "MetaTrader and a plugin",
+            "MetaTrader and a plugin, MetaTrader chosen at launch",
             metatrader.to_owned() + &on("one"),
+            Some(VenueGrant::MetaTrader),
             None,
-            Some(["broker.metatrader.enabled", "broker.plugins.one.enabled"]),
         ),
         (
             "two plugins",
             on("one") + &on("two"),
-            None,
+            plugin("one"),
             Some(["broker.plugins.one.enabled", "broker.plugins.two.enabled"]),
         ),
     ];
     for (row, text, granted, refused) in cases {
         let settings = read(&text);
-        assert_eq!(settings.enabled_venue(), granted, "{row}");
+        assert_eq!(settings.launch_venue(), granted, "{row}");
         let verdict = settings.validate(&MetaTraderSettings::default());
         match refused {
             None => assert_eq!(verdict, Ok(()), "{row}"),

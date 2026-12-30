@@ -22,6 +22,8 @@ use super::sheet::{RowState, Sheet};
 use super::{AccountKey, AccountRoute, Actor, Refusal, Route, RouteRequest};
 use crate::PaperAccount;
 
+mod switch;
+
 /// The host as the session reaches it: its tabs' accounts, and what only a
 /// window reads.
 pub trait RouteHost: AccountsPort {
@@ -105,6 +107,8 @@ pub struct BrokerSession {
     ///
     /// [`TradingLock::trip_day`]: crate::trading_lock::TradingLock::trip_day
     day_pending: bool,
+    /// Leaving this venue for another granted one.
+    switch: switch::Switch,
 }
 
 /// How often a reconnecting route asks the connector to revive its link, in
@@ -252,6 +256,9 @@ impl BrokerSession {
             self.staged = Some(scene);
         }
         let source = self.source(host);
+        if self.take_connect() {
+            self.ensure_venue(host);
+        }
         if source.broker_enabled {
             let now_ms = host.now_ms();
             self.stage(host, source, now_ms);
@@ -269,6 +276,9 @@ impl BrokerSession {
     /// link needs, at most every [`REVIVE_EVERY_MS`]. The kill switch also
     /// starts it, less often: its bridge goes on closing, and says what is open.
     fn revive(&mut self, host: &dyn RouteHost, now_ms: i64) {
+        if self.switch.asked {
+            return;
+        }
         let account = host.account(host.active_tab());
         let killed = self.killed && account.is_some_and(|account| !account.symbol().is_empty());
         let every = match self.desk.route().reconnecting_since() {
@@ -310,6 +320,12 @@ impl BrokerSession {
     pub fn press(&mut self, host: &mut dyn RouteHost, press: RoutePress) {
         if let RoutePress::HoldToClear { fresh } = press {
             return self.hold_to_clear(host, fresh);
+        }
+        if press == RoutePress::SwitchBroker {
+            if let Err(why) = self.switch(host) {
+                host.toast(switch::cannot_change(why));
+            }
+            return self.refresh(host);
         }
         // Only a press that opens the list asks for the link again.
         match press {
@@ -476,9 +492,12 @@ impl BrokerSession {
     #[must_use]
     pub fn read(&self, host: &dyn RouteHost) -> RouteRead {
         let source = self.source(host);
-        let sheet = self
+        let mut sheet = self
             .desk
             .sheet(host, source, host.ticket_quantity(), host.now_ms());
+        if source.broker_enabled {
+            sheet.rows.extend(self.switch_row(host));
+        }
         let reconcile = self.desk.venue(host).map(BrokerVenue::reconcile);
         RouteRead {
             sheet,
@@ -537,7 +556,7 @@ impl BrokerSession {
     /// routes are offered; asked again while the link is down, the connector
     /// restarts what that link needs.
     fn ensure_venue(&mut self, host: &dyn RouteHost) {
-        if !host.source().broker_enabled {
+        if !host.source().broker_enabled || self.switch.asked {
             return;
         }
         let Some(account) = host.account(host.active_tab()) else {
@@ -569,7 +588,7 @@ impl BrokerSession {
     fn ask_venue(&mut self, host: &dyn RouteHost) {
         let built = self.desk.has_venue();
         self.ensure_venue(host);
-        if !built || !host.source().broker_enabled {
+        if !built || !host.source().broker_enabled || self.switch.asked {
             return;
         }
         let Some(account) = host.account(host.active_tab()) else {
@@ -599,6 +618,7 @@ impl BrokerSession {
 
     fn refresh(&mut self, host: &dyn RouteHost) {
         self.clear_words = self.clear_words(host);
+        self.note_open(host);
         let read = self.read(host);
         if let Some(broker) = &read.kill.broker {
             self.halted_on.clone_from(&broker.accounts);

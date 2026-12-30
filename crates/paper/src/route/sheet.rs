@@ -88,6 +88,8 @@ pub enum RowGesture {
     Click(Route),
     /// Press and hold [`super::HOLD_TO_ARM_MS`] to arm REAL.
     Hold,
+    /// Change to the other granted broker venue.
+    Switch,
     None,
 }
 
@@ -113,6 +115,9 @@ impl AccountRow {
     pub fn press(&self, clicked: bool, held: bool) -> Option<RoutePress> {
         match self.gesture {
             RowGesture::Click(route) if clicked => Some(RoutePress::Click(route)),
+            RowGesture::Switch if clicked && self.state != RowState::Off => {
+                Some(RoutePress::SwitchBroker)
+            }
             RowGesture::Hold if held && self.progress.is_none() => Some(RoutePress::HoldStart),
             RowGesture::Hold if held => Some(RoutePress::HoldStill),
             RowGesture::Hold if !held && self.progress.is_some() => Some(RoutePress::HoldRelease),

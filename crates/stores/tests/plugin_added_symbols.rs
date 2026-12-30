@@ -12,9 +12,9 @@ use quantick_workspace::workspace_document::Workspace;
 mod plugin_launch;
 use plugin_launch::{home, launch};
 
-/// The block on the venue the config grants.
+/// The block on the execution plugin the config grants.
 fn block_of(config: &AppConfig, feed: &str, symbol: &str) -> Option<String> {
-    let venue = config.broker.enabled_venue();
+    let venue = config.broker.granted_venues().pop();
     config.execution_block(venue.as_ref(), feed, symbol)
 }
 

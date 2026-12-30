@@ -9,6 +9,8 @@ use super::*;
 
 #[path = "clear_hold_tests.rs"]
 mod clear_hold_tests;
+#[path = "switch_tests.rs"]
+mod switch_tests;
 
 /// The tabs as a window hands them to the session: the config and chart
 /// facts, a clock the test sets, and the toasts it was told.

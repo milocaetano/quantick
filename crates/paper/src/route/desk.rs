@@ -82,6 +82,8 @@ pub enum RoutePress {
     /// Set the wanted stop and target again: the window sends its named call,
     /// never this press to the session.
     ProtectAgain,
+    /// The other granted venue's row. The session's own, never the desk's.
+    SwitchBroker,
 }
 
 /// What the host knows about the active chart and the config.
@@ -179,6 +181,11 @@ impl BrokerDesk {
         if !self.has_venue() {
             self.loose = Some(venue);
         }
+    }
+
+    /// Drop the venue no chart holds, as the broker is changed.
+    pub(super) fn discard_venue(&mut self) {
+        self.loose = None;
     }
 
     /// The venue while it is attached to no account.
@@ -423,7 +430,9 @@ impl BrokerDesk {
                 Ok(())
             }
             RoutePress::AckReconcile(rev) => self.ack(port, Actor::Trader, rev, now_ms),
-            RoutePress::HoldToClear { .. } | RoutePress::ProtectAgain => Ok(()),
+            RoutePress::HoldToClear { .. }
+            | RoutePress::ProtectAgain
+            | RoutePress::SwitchBroker => Ok(()),
             RoutePress::Leave(Some(leave)) => self
                 .request(
                     port,
