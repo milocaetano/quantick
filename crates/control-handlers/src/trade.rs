@@ -408,7 +408,7 @@ where
         (**self).lock_marks()
     }
     fn plugin_marks(&mut self) -> &mut PluginMarks {
-        &mut (**self).plugin_marks
+        &mut self.plugin_marks
     }
     fn lock_notices(&self) -> &LockNotices {
         (**self).lock_notices()

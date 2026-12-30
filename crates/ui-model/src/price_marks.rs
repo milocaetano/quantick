@@ -7,7 +7,7 @@
 //! `above` and `below` are shown pinned to the edge a mark lies beyond.
 //! Owner: `quantick-ui-model`.
 
-use std::borrow::{Borrow, BorrowMut};
+use std::borrow::BorrowMut;
 
 use quantick_appearance::scene::ScenePrim;
 use quantick_chart::geometry::PriceScale;
@@ -65,7 +65,7 @@ fn stand(price: f64, scale: &PriceScale) -> (f32, Option<&'static str>) {
 
 /// The marks of `paper`'s market; none that another market's plugin drew.
 fn marks<A: BorrowMut<PaperAccount>>(paper: &TabPaper<A>) -> (&[Value], Option<f64>) {
-    let account: &PaperAccount = paper.account().borrow();
+    let account: &PaperAccount = std::borrow::Borrow::borrow(paper.account());
     let (symbol, marks) = &paper.plugin_marks;
     let marks = Some(marks.as_slice()).filter(|_| symbol == account.symbol());
     let last = account.mark_price().and_then(|price| price.to_f64());
@@ -94,7 +94,8 @@ pub fn on_pane<A: BorrowMut<PaperAccount>>(
     pointer: Option<Px>,
     fonts: &dyn TextMetrics,
 ) -> Vec<ScenePrim> {
-    let account: &PaperAccount = paper.account().borrow();
+    let (marks, last) = marks(paper);
+    let account: &PaperAccount = std::borrow::Borrow::borrow(paper.account());
     let prices = account.prices();
     let label = |price: f64| {
         let price = Decimal::from_f64(price).unwrap_or_default();
