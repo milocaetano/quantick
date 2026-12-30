@@ -346,6 +346,47 @@ fn moving_a_resting_order_is_a_modify_and_a_refusal_puts_it_back() {
 }
 
 #[test]
+fn a_bracket_changed_on_a_resting_order_is_carried_by_it() {
+    let (mut venue, bridge) = connected();
+    venue.seed(&print_at(1, dec(125_000), 1_000));
+    let id = match venue
+        .submit(OrderIntent::limit(Side::Sell, dec(1), dec(125_300)))
+        .as_slice()
+    {
+        [VenueEvent::Placed(order)] => order.id,
+        other => panic!("{other:?}"),
+    };
+    let submit = only(&bridge.take_sent(), "submit");
+    bridge.push(&reply(
+        submit["id"].as_str().unwrap(),
+        10008,
+        "Request placed",
+        602,
+    ));
+    venue.poll();
+
+    let legs = Bracket::whole(Some(dec(125_500)), Some(dec(125_000)));
+    venue.amend_bracket(BracketTarget::Order(id), legs);
+    let modify = only(&bridge.take_sent(), "modify");
+    assert_eq!(
+        (modify["sl"].as_str(), modify["tp"].as_str()),
+        (Some("125500"), Some("125000"))
+    );
+    bridge.push(&reply(
+        modify["id"].as_str().unwrap(),
+        10009,
+        "Request executed",
+        602,
+    ));
+    let resting = order(602, "sell", "limit", 1, 125_300, MAGIC);
+    let carried = with_stops(resting, Some(125_500), Some(125_000));
+    bridge.push(&Snapshot::new().order(carried).line());
+    venue.poll();
+    assert_eq!(venue.working_orders()[0].bracket, legs);
+    assert!(venue.is_acknowledged(id));
+}
+
+#[test]
 fn a_partial_close_sends_the_part_and_journals_the_round_trip_from_the_deal() {
     let (mut venue, bridge) = long(3);
     assert!(venue.close(CloseAmount::Partial(dec(1))).is_empty());

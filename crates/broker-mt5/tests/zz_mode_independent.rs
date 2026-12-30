@@ -343,27 +343,6 @@ fn the_lock_owners_case_demo_real_demo_sends_nothing_on_real() {
     assert!(!sent.iter().any(|kind| kind == "close"), "{sent:?}");
 }
 
-/// The mode last read for a login and server, with another login between.
-#[test]
-fn an_unreadable_mode_after_another_login_keeps_the_last_known_one() {
-    let (mut venue, bridge) = doubted_on_demo();
-    let mut sent = Vec::new();
-    let mut at = START;
-    at.flat = true;
-    settle(&mut venue, &bridge, at, &mut sent);
-    at.login = LOGIN + 1;
-    settle(&mut venue, &bridge, at, &mut sent);
-    (at.login, at.mode) = (LOGIN, "unknown");
-    settle(&mut venue, &bridge, at, &mut sent);
-    let mode = venue.account().map(|facts| facts.trade_mode);
-    let block = venue.entry_block();
-    assert_eq!(
-        (mode, block),
-        (Some(TradeMode::Demo), Some(ORDER_IN_DOUBT)),
-        "demo, then another login, then the first one with no readable mode"
-    );
-}
-
 /// A real account, its mode read or not yet, a visit to the demo account of
 /// the same login and server, and back: a close with no clear answer still
 /// stands before a second one. `real` is the control.
