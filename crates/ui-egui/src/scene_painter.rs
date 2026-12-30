@@ -60,6 +60,19 @@ pub(crate) fn shapes(
                 };
                 shape
             }
+            ScenePrim::Tag(tag) => {
+                let ink = color(palette, tag.run.ink);
+                let font = crate::drawings::text::fixed_font_id(tag.run.font);
+                let laid = painter.layout_no_wrap(tag.run.text.clone(), font, ink);
+                let [left, top, right, bottom] = tag.plate([laid.size().x, laid.size().y]);
+                let bounds = [left, top, right, bottom];
+                let edge = tag.edge;
+                let fill = ScenePrim::Plate(bounds, [tag.rounding; 4], tag.fill, edge);
+                shapes.extend(shape(origin, &fill, palette));
+                let corner = at([left + tag.pad[0], (top + bottom - laid.size().y) / 2.0]);
+                shapes.extend(galley(corner, laid, ink));
+                continue;
+            }
             ScenePrim::SpanRun(run) => {
                 let font = palette.font_at(run.font, run.size);
                 let mut job = egui::text::LayoutJob::default();
@@ -284,6 +297,7 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         | ScenePrim::FittedText(..)
         | ScenePrim::Spans(_)
         | ScenePrim::Dashed(..)
+        | ScenePrim::Tag(_)
         | ScenePrim::Quads(_) => return None,
     })
 }

@@ -3,6 +3,7 @@ use super::{Contribution, Package};
 use crate::{chart::PriceScale, paper_trading::PaperTrading, scene_painter};
 use eframe::egui;
 use quantick_session::trade_scene::{ShownTrade, TradeAxes, TradeFrame, trade_scene};
+use quantick_ui_model::price_marks;
 pub(super) const PACKAGE: Package = Package {
     layers: &[],
     contributions: &[Contribution::Trades(trades), Contribution::Paper(paper)],
@@ -49,16 +50,14 @@ fn paper(p: &mut PaperPass<'_>) {
         chip_rows.extend(rows);
     }
     let palette = crate::theme::get(p.painter.ctx());
-    let frame = quantick_session::paper::MarkFrame {
-        chart: crate::drawings::px_rect(p.rect),
-        gutter: crate::drawings::px_rect(p.gutter),
+    let (chart, gutter) = (p.rect, p.gutter);
+    let pane = price_marks::Pane {
+        across: [chart.left(), chart.right(), gutter.left(), gutter.right()],
         scale: &p.scale,
         axis: &p.tag_scale,
-        pointer: p.painter.ctx().pointer_hover_pos().map(crate::drawings::px),
-        dark: palette.resolved.dark,
+        pointer: p.painter.ctx().pointer_hover_pos().map(Into::into),
     };
-    let fonts = super::TextFonts(p.painter.ctx());
-    let marks = (p.paper.lock_mark_scene(&frame, &fonts)).prims(&palette.resolved, &fonts);
+    let marks = price_marks::on_pane(p.paper, &pane);
     scene_painter::paint_inside(p.painter, &marks, &palette);
 }
 fn trades(p: &mut TradesPass<'_>) {

@@ -767,20 +767,13 @@ fn every_check_and_select_choice_round_trips_the_menu_wire() {
         reference_ms: None,
         window_setting: LaneWindow::Fixed { ms: 60_000 },
     });
-    let lock = LockMarkFact {
-        lock_heading: "DAY LOCK".into(),
-        lock_dashed: false,
-        break_even: true,
-        break_even_heading: Some("BREAK-EVEN".into()),
-        break_even_dashed: true,
-    };
     let mut entries = describe(&model, &facts);
     entries.extend([
         bar_progress_entry(true),
         inverted_entry(false),
         pane_switch_entry("flip_on_drag", "Flip on drag", "", true),
     ]);
-    entries.extend(lock_mark_entries(&lock));
+    entries.extend(discipline_entries());
     let mut choices = Vec::new();
     walk(&entries, &mut choices);
     let own = |choice: &MenuIntent| {
@@ -796,7 +789,7 @@ fn every_check_and_select_choice_round_trips_the_menu_wire() {
             kinds.push(kind);
         }
     }
-    assert_eq!(kinds.len(), 7, "every kind of row is offered: {choices:?}");
+    assert_eq!(kinds.len(), 6, "every kind of row is offered: {choices:?}");
     for choice in choices {
         let wire = serde_json::to_value(&choice).expect("a menu choice is on the wire");
         let back: MenuIntent = serde_json::from_value(wire.clone()).expect("and comes back");

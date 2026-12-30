@@ -978,7 +978,8 @@ impl ChartPane {
         let last = self.frame.last_price.iter();
         price_claims.extend(last.flat_map(|last| last.claims.iter().copied()));
         let paper = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
-        price_claims.extend((chrome.paper.lock_mark_rows(scale)).filter(|_| paper));
+        let marks = quantick_ui_model::price_marks::rows(&*chrome.paper, scale);
+        price_claims.extend(marks.filter(|_| paper));
         AxisChips {
             compass,
             price: price_claims,

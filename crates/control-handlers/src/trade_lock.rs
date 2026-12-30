@@ -476,7 +476,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for SetLockMarkInput {
             id: MARK_SET_CAPABILITY_ID,
             module: quantick_control_wire::session::MODULE_ID,
             title: "Set how the trading lock's marks draw",
-            description: "Sets how the day-lock and break-even marks draw on the price axis of every chart: each as a small tick at the axis edge or as a dashed line across the pane with its tag, and whether the break-even mark is shown. A choice left out stays as it is; an empty call only reads. The choice is remembered across restarts, the same as the price axis menu's day-lock section. A display preference: it changes no rule, order, position or stored trade. Answers what `trade.lock.mark.read` does.",
+            description: "Sets how the day-lock and break-even marks draw on the price axis of every chart: each as a small tick at the axis edge or as a dashed line across the pane with its tag, and whether the break-even mark is shown. A choice left out stays as it is; an empty call only reads. The choice is remembered across restarts. A display preference: it changes no rule, order, position or stored trade. Answers what `trade.lock.mark.read` does.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some(
                 "The call names the state it wants rather than toggling it; repeating it leaves the same display and answers it.",

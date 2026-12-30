@@ -29,6 +29,7 @@ pub(crate) use views::{TabReads, TabsMut};
 use super::arrangement_adapter::{ArrangementAdapter, WorkspaceBundleAdapter, WorkspaceOwners};
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
+use quantick_session::paper::TabPaper;
 use quantick_shell_runtime::hand_calls::{Hand, HandResult};
 
 /// The window as the gateway holds it: every family at once, `'static`
@@ -46,6 +47,12 @@ impl Hand for ControlWindow {
 }
 
 impl quantick_shell_runtime::plugin_panel::PanelHand for ControlWindow {
+    type Account = quantick_shell_runtime::paper_account::PaperAccount;
+    fn active_paper(&mut self) -> (u64, &mut TabPaper<Self::Account>) {
+        let runtime = &mut self.owners().runtime;
+        let tab = runtime.tabs.active_id();
+        (tab.0, &mut runtime.active_tab_mut().paper)
+    }
     fn plugin_panel(&mut self) -> &mut quantick_shell_runtime::plugin_panel::PluginPanel {
         &mut self.owners().runtime.plugin_panel
     }
