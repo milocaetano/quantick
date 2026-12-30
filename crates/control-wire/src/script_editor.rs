@@ -275,9 +275,9 @@ pub fn capture(
             .map(|entry| LibraryEntry {
                 id: entry.name.clone(),
                 title: quantick_stores::script_library::script_title(&entry.name),
-                read_only: matches!(
+                read_only: !matches!(
                     entry.origin,
-                    quantick_stores::script_library::ScriptOrigin::Embedded(_)
+                    quantick_stores::script_library::ScriptOrigin::File(_)
                 ),
             })
             .collect(),

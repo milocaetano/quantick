@@ -143,7 +143,7 @@ impl ScriptLibrary {
             })?;
         let ScriptOrigin::File(path) = &entry.origin else {
             return Err(StoreError::invalid(
-                "built-in scripts are read-only; create an editable copy",
+                "built-in and plugin scripts are read-only; create an editable copy",
             ));
         };
         if document.read_only

@@ -350,3 +350,27 @@ fn unknown_fields_are_ignored_and_unknown_types_are_refused() {
     assert!(from_host(r#"{"type":"order_replace","id":"a"}"#).is_err());
     assert!(from_plugin(r#"{"type":"order_unheard_of"}"#).is_err());
 }
+
+#[test]
+fn a_folder_of_scripts_has_no_command_and_no_other_capability() {
+    use PluginCapabilityKind::{Execution, MarketData, Scripts};
+    let program = ["run".to_string()];
+    let cases: [(&str, &[PluginCapabilityKind], &[String], bool); 4] = [
+        ("scripts alone", &[Scripts], &[], true),
+        ("scripts with a command", &[Scripts], &program, false),
+        ("scripts and a feed", &[Scripts, MarketData], &[], false),
+        ("a program without one", &[Execution], &[], false),
+    ];
+    for (row, capabilities, command, valid) in cases {
+        let mut manifest = sample_manifest();
+        manifest.capabilities = capabilities.to_vec();
+        manifest.command = command.to_vec();
+        assert_eq!(manifest.validate().is_ok(), valid, "{row}");
+    }
+    let raw = toml::to_string(&sample_manifest()).expect("serializes");
+    let silent: String = (raw.lines().filter(|line| !line.starts_with("command")))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let parsed: PluginManifest = toml::from_str(&silent).expect("command may be left out");
+    assert!(parsed.command.is_empty());
+}

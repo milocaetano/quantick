@@ -802,7 +802,7 @@ fn a_batch_settles_success_and_refusal_before_the_next_request() {
     let now = Instant::now();
     let refusals = host.frame(actions, now, now);
     let refusals: Vec<_> = refusals.iter().map(ToString::to_string).collect();
-    let read_only = "built-in scripts are read-only; create an editable copy";
+    let read_only = "built-in and plugin scripts are read-only; create an editable copy";
     assert_eq!(refusals, [read_only]);
     let open = host.state.editor().document.clone().unwrap();
     assert_eq!(
