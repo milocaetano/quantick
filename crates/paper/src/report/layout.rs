@@ -27,6 +27,9 @@ pub const CALENDAR_CELL_H_PX: f32 = 28.0;
 /// The tallest the report's trade list grows before it scrolls inside
 /// itself, so the metric grids under it stay reachable by scrolling the page.
 pub const REPORT_LIST_MAX_H_PX: f32 = 220.0;
+/// One trade-list row's height: tall enough for the P&L cell's primary figure
+/// above its quieter secondary figure.
+pub const REPORT_LIST_ROW_H_PX: f32 = 32.0;
 /// Gap between headline tiles.
 pub const TILE_GUTTER_PX: f32 = 8.0;
 /// The report's hero numbers — the one type size above 16 in the app.

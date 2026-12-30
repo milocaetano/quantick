@@ -15,7 +15,9 @@ use quantick_paper::report::row_scene::{
     ListCells, ListRow, Tile, list_row_scene, list_widths, tiles,
 };
 
-use super::{HEADLINE_FONT_PX, REPORT_LIST_MAX_H_PX, ReportView, TILE_GUTTER_PX};
+use super::{
+    HEADLINE_FONT_PX, REPORT_LIST_MAX_H_PX, REPORT_LIST_ROW_H_PX, ReportView, TILE_GUTTER_PX,
+};
 use crate::paper_chrome::{caption, financial_text, fmt_signed_points};
 use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
@@ -77,10 +79,6 @@ fn draw_tile(ui: &mut egui::Ui, width: f32, tile: &Tile) {
         });
     });
 }
-
-/// One trade-list row's height: tall enough for the P&L cell's primary figure
-/// above its quieter secondary figure.
-const REPORT_LIST_ROW_H_PX: f32 = 32.0;
 
 /// The trades behind the curve: every trade the filters kept, in closing
 /// order, each naming its date, instrument, side, round trip, result and
