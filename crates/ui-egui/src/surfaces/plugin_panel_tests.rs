@@ -40,3 +40,72 @@ fn nothing_a_plugin_draws_ends_the_program() {
         let _ = ctx.tessellate(output.shapes, output.pixels_per_point);
     }
 }
+
+#[test]
+fn a_field_sends_what_was_typed_when_it_is_left() {
+    use egui::Key::{Enter, Escape, Tab};
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let away = egui::pos2(50.0, 500.0);
+    let typed = Some(Some("512".to_owned()));
+    // The window need not be the one in front for its field to be typed in.
+    let cases = [
+        ("Enter, the window behind", false, vec![key(Enter)], &typed),
+        ("Enter", true, vec![key(Enter)], &typed),
+        ("Tab", true, vec![key(Tab)], &typed),
+        ("Escape", true, vec![key(Escape)], &None),
+        (
+            "a click elsewhere",
+            true,
+            vec![button(away, true), button(away, false)],
+            &typed,
+        ),
+    ];
+    for (leaving, focused, events, sent) in cases {
+        let answer =
+            json!({ "shapes": [["input", 100, 0, 120, 20, "stop", "5", "Stop"]], "height": 24 });
+        let mut shown = Shown::default();
+        shown.drawing = read(&answer, (300.0, 16.0), "Locks", &[]);
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 600.0));
+        let pass = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                focused,
+                events,
+                ..Default::default()
+            };
+            // Another window may take Escape before this panel is painted.
+            let _ = ctx.panel_pass(input, |ui| {
+                ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Escape));
+                super::show(ui, &shown);
+            });
+        };
+        pass(Vec::new());
+        let id = egui::Id::unique(("plugin-panel", "stop"));
+        let field = ctx.read_response(id).expect("the field").rect;
+        let at = field.right_center() - egui::vec2(4.0, 0.0);
+        pass(vec![egui::Event::PointerMoved(at), button(at, true)]);
+        pass(vec![button(at, false)]);
+        for text in ["1", "2"] {
+            pass(vec![egui::Event::Text(text.into())]);
+            pass(Vec::new());
+        }
+        pass(events);
+        pass(Vec::new());
+        pass(Vec::new());
+        let acted: Vec<_> = shown.acted().into_iter().map(|(_, value)| value).collect();
+        assert_eq!(acted, sent.iter().cloned().collect::<Vec<_>>(), "{leaving}");
+    }
+}

@@ -38,12 +38,12 @@ pub(super) fn panel(
     runtime: &mut super::workspace_runtime::WorkspaceRuntime,
     ui: &mut eframe::egui::Ui,
 ) -> Vec<quantick_control_wire::command::Invoke> {
-    let entries = runtime.indicators.script_library.entries();
+    let library = &runtime.indicators.script_library;
     let editor = &mut surfaces.script_editor;
     let open = editor.model_state.editor().document.as_ref();
     let charts = open.map(|file| focused_editor_pane(runtime).charts(&file.id));
     let charts = charts.unwrap_or_default();
-    let response = crate::surfaces::script_editor::draw_panel(editor, ui, entries, charts);
+    let response = crate::surfaces::script_editor::draw_panel(editor, ui, library, charts);
     let mut late = quantick_ui_model::late_effects::LateEffects::fold(response.model_effects);
     let actions = std::mem::take(&mut late.script_editor_actions);
     if !actions.is_empty() {

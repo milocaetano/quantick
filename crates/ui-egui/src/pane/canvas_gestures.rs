@@ -89,7 +89,7 @@ impl ChartPane {
             scroll_taken,
         } = input;
         let (_, native_tape) = self.tape_modes();
-        let handle = super::lane_rail::lane_handle(self, area);
+        let handle = super::lane_rail::lane_handle(self, area, ui.ctx());
         let on_divider = |at: egui::Pos2| handle.is_some_and(|rect| rect.x_range().contains(at.x));
         // The wheel and the double click act on any lane; a drag only on the
         // native tape, the one with a time of its own to pan.

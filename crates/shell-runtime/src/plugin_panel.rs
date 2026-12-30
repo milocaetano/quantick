@@ -114,6 +114,12 @@ impl Shown {
         self.painted.borrow_mut().acted.push(acted);
     }
 
+    /// What the panel was acted on since the last [`shown`].
+    #[must_use]
+    pub fn acted(&self) -> Vec<(String, Option<String>)> {
+        self.painted.borrow().acted.clone()
+    }
+
     /// The panel is `width` points wide, its text lines `line` high; `true`
     /// when that changed.
     #[must_use]

@@ -164,7 +164,7 @@ impl ScriptLibrary {
     }
 
     /// For an id of the strategy library: that library, read afresh, and the name there.
-    fn strategy<'a>(&self, id: &'a str) -> Option<(Self, &'a str)> {
+    pub(crate) fn strategy<'a>(&self, id: &'a str) -> Option<(Self, &'a str)> {
         let name = id.strip_prefix(STRATEGY)?;
         Some((Self::scan_reporting(&self.strategies, true).0, name))
     }

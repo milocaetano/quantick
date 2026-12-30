@@ -150,7 +150,8 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
         "orderflow.tape.fold.set"
     );
 
-    click_at(&mut h, egui::pos2(chart.right() - 4.0, y));
+    // Left of the price column's border arrow.
+    click_at(&mut h, egui::pos2(chart.right() - 6.0, y));
     h.step();
     assert_eq!(view_of(h.state()), LaneView::Beside);
     assert_eq!(lane_of(h.state()).width_share, DEFAULT_LIVE_LANE_SHARE);
@@ -207,7 +208,7 @@ fn a_button_closed_side_reopens_by_dragging_its_rail() {
         assert!(wide.width() > chart.width() + 20.0, "{closed:?}");
         let chart = wide;
         let (grab, drop) = if from_right {
-            (chart.right() - 4.0, chart.right() - 300.0)
+            (chart.right() - 6.0, chart.right() - 300.0)
         } else {
             (chart.left() + 2.0, chart.left() + 300.0)
         };
@@ -569,4 +570,54 @@ fn the_divider_drags_from_its_header_part_and_a_header_never_pans() {
     );
     let l2 = header_rect(h.state(), HeaderControl::Layer(LayerToggle::Heatmap));
     assert!(l2.right() > divider, "one header runs the full width");
+}
+
+/// Wherever the left-right cursor shows from the split to past a shut side's
+/// handle, a drag to the left moves the split.
+#[test]
+fn every_left_right_cursor_beside_a_shut_side_drags_the_split_left() {
+    use quantick_orderflow::LaneView;
+    let (mut h, _, _) = tape_split();
+    (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
+    h.run_steps(2);
+    let home = h.state().active_tab().canvas.split_fraction;
+    let (mut stuck, mut seen) = (Vec::new(), 0);
+    for closed in [LaneView::TapeOnly, LaneView::CandlesOnly] {
+        for low in [0.0, 150.0] {
+            for past in -8..=30_i8 {
+                let tab = h.state_mut().active_tab_mut();
+                tab.canvas.split_fraction = home;
+                tab.tape_mut().set_lane_view(closed);
+                h.run_steps(4);
+                let flow = |h: &AppHarness| {
+                    (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui()
+                };
+                let chart = flow(&h);
+                let at = egui::pos2(chart.left() + f32::from(past), chart.center().y + low);
+                let to = |left: f32| egui::Event::PointerMoved(at - egui::vec2(left, 0.0));
+                step_events(&mut h, vec![to(0.0)]);
+                step_events(&mut h, vec![to(0.0)]);
+                let shown = h.output().platform_output.cursor_icon;
+                step_events(&mut h, vec![pointer_button(at, true)]);
+                for left in [10.0, 30.0, 60.0] {
+                    step_events(&mut h, vec![to(left)]);
+                }
+                step_events(
+                    &mut h,
+                    vec![pointer_button(at - egui::vec2(60.0, 0.0), false)],
+                );
+                h.run_steps(2);
+                let went = chart.left() - flow(&h).left();
+                seen += u32::from(shown == egui::CursorIcon::ResizeHorizontal);
+                if shown == egui::CursorIcon::ResizeHorizontal && went < 20.0 {
+                    stuck.push((closed, low, past, went));
+                }
+            }
+        }
+    }
+    assert!(seen >= 40, "the sweep crossed the split: {seen}");
+    assert!(
+        stuck.is_empty(),
+        "left-right cursor, split stuck: {stuck:?}"
+    );
 }

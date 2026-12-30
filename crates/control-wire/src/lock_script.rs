@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::registry::IdempotencyPolicy;
-use quantick_control::wire::WireU64;
+use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_control_host::authority::{READ, TRADE_MODULE_ID};
 use quantick_indicators::javascript::{self as js, AskKind, JsError, LockAnswer, LockAsk};
 use quantick_trading::ActionSide;
@@ -199,7 +199,7 @@ pub struct WatchedLock {
     pub summary: Option<String>,
     /// `[now, of]` it last answered without an order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub meter: Option<[f64; 2]>,
+    pub meter: Option<[CanonicalDecimal; 2]>,
     /// Absent when it no longer loads, as what it declares is not known then;
     /// the values stay kept.
     pub inputs: Option<Vec<LockInput>>,
@@ -217,6 +217,15 @@ pub struct WatchedLock {
     /// What it last said of any entry, without an order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<String>,
+}
+
+/// A lock's `[now, of]` as the answers carry it: no call takes or sends a
+/// floating-point number.
+#[must_use]
+pub fn meter([now, of]: [f64; 2]) -> Option<[CanonicalDecimal; 2]> {
+    // Adding zero writes -0 as 0.
+    let text = |n: f64| CanonicalDecimal::new((n + 0.0).to_string()).ok();
+    Some([text(now)?, text(of)?])
 }
 
 // One input a lock declares.
@@ -596,3 +605,7 @@ pub const READBACKS: &[Readback] = &[
     )
     .replays(1, Expect::Stays, r#"{"row": "keyed.js", "values": {}}"#),
 ];
+
+#[cfg(test)]
+#[path = "lock_script_tests.rs"]
+mod tests;

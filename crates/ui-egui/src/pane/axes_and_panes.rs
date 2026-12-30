@@ -159,6 +159,8 @@ fn price_axis_drag(
     let escape = view.is_axis_held() && crate::popup::take_escape(ui.ctx(), band.id);
     let (down, double_clicked) = (band.is_pointer_button_down_on(), band.double_clicked());
     let clicked = band.interact_pointer_pos().filter(|_| band.clicked());
+    let edge = egui::pos2(gutter.right - 0.5, f32::midpoint(gutter.top, gutter.bottom));
+    let split = super::canvas_split::split_reach(ui.ctx(), edge);
     let hand = ui.input(|input| {
         let pointer = &input.pointer;
         let press = (pointer.press_origin().filter(|_| down).or(clicked))
@@ -172,6 +174,7 @@ fn price_axis_drag(
             released: pointer.primary_released(),
             double_clicked,
             escape,
+            split,
         }
     });
     let step = view.drag_axis(hand, gutter, wall);
@@ -317,7 +320,7 @@ pub(super) fn handle_axis_gestures(
     live_chip(pane, ui, super::lane_rail::tape_live_chip(pane), true);
 
     let rail = super::lane_rail::painted_rail(pane);
-    let mut left = quantick_chart::price_tag::grab_left(flow_rect(areas.price_gutter));
+    let mut left = areas.grab_left;
     if rail.is_some_and(|(_, handle)| ui.rect_contains_pointer(handle)) {
         left = areas.price_gutter.left(); // A folded tape's handle keeps its press.
     }
