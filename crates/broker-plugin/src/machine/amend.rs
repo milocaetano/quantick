@@ -110,7 +110,7 @@ impl PluginCore {
         if bracket.is_laddered() {
             return None;
         }
-        let (mut set, mut added, mut removed) = (Vec::new(), None, None);
+        let (mut set, mut added, mut removed) = (Vec::new(), None, Vec::new());
         for (stops, level) in [(true, bracket.stop_loss()), (false, bracket.take_profit())] {
             let its = self.set_here().filter(|one| one.is_stop() == stops);
             match (its.collect::<Vec<_>>().as_slice(), level) {
@@ -118,18 +118,18 @@ impl PluginCore {
                 // Nobody took away an order the chart does not show.
                 (_, None) if shown(stops).is_none() => {}
                 ([one], Some(level)) if one.side() != side => set.push((*one, level)),
-                ([one], None) if one.side() != side => removed = Some(*one),
+                ([one], None) if one.side() != side => removed.push(*one),
                 ([], Some(level)) => added = Some((stops, level)),
                 _ => return None,
             }
         }
-        if set.is_empty() && removed.is_none() {
+        if set.is_empty() && removed.is_empty() {
             return None;
         }
         let moved: Vec<_> = (set.iter())
             .filter(|(one, level)| one.price() != Some(*level))
             .collect();
-        if moved.is_empty() && added.is_none() && removed.is_none() {
+        if moved.is_empty() && added.is_none() && removed.is_empty() {
             let waits = set.iter().any(|(one, _)| one.change.is_some());
             return Some(if waits {
                 Self::blocked(CHANGE_PENDING)
@@ -140,9 +140,12 @@ impl PluginCore {
         if let Some(sentence) = moved.iter().find_map(|(one, _)| self.order_block(one)) {
             return Some(Self::blocked(sentence));
         }
-        let mut here = set.iter().map(|(one, _)| *one).chain(removed);
+        let mut here = set
+            .iter()
+            .map(|(one, _)| *one)
+            .chain(removed.iter().copied());
         let ends = |one: &Tracked| one.cancelled && !one.cancel_failed;
-        if (added.is_some() || removed.is_some()) && here.clone().any(ends) {
+        if (added.is_some() || !removed.is_empty()) && here.clone().any(ends) {
             return Some(Self::blocked(CHANGE_PENDING));
         }
         let stop = here.find(|one| one.is_stop());
@@ -169,13 +172,17 @@ impl PluginCore {
         let moves: Vec<_> = (moved.iter())
             .map(|(one, level)| (one.id(), *level))
             .collect();
-        let removed = removed.map(|one| (one.id(), one.is_stop()));
+        let removed: Vec<_> = (removed.iter())
+            .map(|one| (one.id(), one.is_stop()))
+            .collect();
         let mut events = self.send_changes(&moves);
         if let Some((stops, level)) = added.filter(|_| events.is_empty()) {
             events = self.add_to_set(stops, level);
         }
-        if let Some((id, stops)) = removed.filter(|_| events.is_empty()) {
-            events = self.cancel(id);
+        for (id, stops) in removed {
+            if events.is_empty() {
+                events = self.cancel(id);
+            }
             if events.is_empty() {
                 self.want_no_more(stops);
             }
