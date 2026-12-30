@@ -11,7 +11,6 @@ pub struct MarkTarget {
     pub press: String,
 }
 
-/// The marks as painted, and the hand on them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Marks {
     shown: Vec<(Bounds, Vec<MarkTarget>)>,

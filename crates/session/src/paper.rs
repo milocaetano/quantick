@@ -718,13 +718,15 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.gesture.cmd_preview = None;
     }
 
-    /// Whether the axis leaves this release be. A drag that scales it presses no mark.
-    pub fn marked(&mut self, scales: bool) -> bool {
-        let marks = &mut self.desk.gesture.marks;
-        if scales && !marks.took {
-            marks.drop_hand();
+    pub fn marked(&self) -> bool {
+        self.desk.gesture.marks.took
+    }
+
+    pub fn axis_scales(&mut self, scales: bool, dragged: bool) -> bool {
+        if scales && dragged {
+            self.desk.gesture.marks.drop_hand();
         }
-        marks.took
+        scales && !self.marked()
     }
 
     /// Something else took the hand: the aim goes, and a press on an entry

@@ -36,7 +36,6 @@ const HOVER_BAND: f32 = 6.0;
 pub fn read(answer: &Value, screen: &str) -> Vec<Value> {
     let marks = answer.as_array().into_iter().flatten();
     let marks = marks.filter(|mark| mark.is_object());
-    // Whose click it is is quantick's to say, never the script's.
     let by = |mut mark: Value| {
         mark["screen"] = screen.into();
         mark
