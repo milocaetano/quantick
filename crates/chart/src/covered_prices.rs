@@ -27,8 +27,7 @@ impl CoveredPrices {
         self.candles.push([left, top, right, bottom]);
     }
 
-    /// `prims` without the tags (a plate and its text) that cover a candle. A
-    /// price hides at 1pt of overlap and returns 3pt clear, so ticks do not blink it.
+    /// `prims` without the tags covering a candle: hidden at 1pt over, back 3pt clear.
     #[must_use]
     pub fn uncovered(&mut self, prims: &[ScenePrim]) -> Vec<ScenePrim> {
         let tags = prims.chunk_by(|_, next| matches!(next, ScenePrim::Text(_)));
