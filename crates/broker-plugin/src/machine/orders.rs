@@ -676,7 +676,7 @@ impl PluginCore {
         let Some(one) = one else {
             return vec![VenueEvent::Rejected(RejectReason::UnknownOrder(id))];
         };
-        one.cancelled = true;
+        (one.cancelled, one.cancel_failed) = (true, false);
         let (account, tag) = (one.account.clone(), one.tag.clone());
         let request = self.take_request(sent_ms);
         self.cancels.insert(request, (id, sent_ms));

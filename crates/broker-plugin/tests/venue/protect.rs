@@ -3,9 +3,9 @@
 
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
-    CANCEL_STUCK, MODE_REFUSED, NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP,
-    NO_TICK, SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER,
-    STOP_SIZE, STOP_TRIGGERED, STOP_WRONG,
+    MODE_REFUSED, NO_BRACKET, NO_LADDER, NO_LEVELS, NO_PAIR, NO_STOP, NO_TICK, PAIR_APART,
+    PAIR_ENDS, SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER,
+    STOP_SIZE, STOP_TRIGGERED, STOP_TURNED, STOP_WRONG,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -498,17 +498,15 @@ fn a_stop_the_broker_takes_away_is_said_and_not_sent_again() {
 }
 
 #[test]
-fn a_stop_refused_beside_a_working_target_is_set_again_with_it_by_one_press() {
+fn a_stop_refused_beside_a_working_target_is_set_again_alone_by_one_press() {
     let (mut rig, set) = entered(2, both());
     rig.order(leg(&set, OrderRole::Target, OrderStatus::Working, 0));
     rig.order(leg(&set, OrderRole::Stop, OrderStatus::Rejected, 0));
     assert_eq!(rig.core.entry_block(), Some(NO_STOP));
     rig.press(PluginCore::protect_again);
-    assert_eq!(cancelled(&rig), [set.target_id.clone().unwrap()]);
-    assert_eq!(rig.sets().len(), 1);
-    rig.order(leg(&set, OrderRole::Target, OrderStatus::Cancelled, 0));
-    assert_eq!(rig.sets().len(), 2);
-    assert_eq!(last_set(&rig).stop_price, Some(dec(STOP)));
+    let again = last_set(&rig);
+    assert_eq!((rig.sets().len(), cancelled(&rig).len()), (2, 0));
+    assert_eq!((again.stop_price, again.target_id), (Some(dec(STOP)), None));
 }
 
 #[test]
@@ -913,12 +911,153 @@ fn an_open_position_without_a_set_takes_a_stop_by_hand() {
     assert_eq!(rig.core.entry_block(), Some(STOP_COMING));
 }
 
+fn target_only() -> Bracket {
+    Bracket::whole(None, Some(dec(TARGET)))
+}
+
 #[test]
-fn a_set_that_is_there_loses_no_order_by_hand() {
-    let (mut rig, _) = protected(2, both());
-    for bracket in [stop_only(), Bracket::none()] {
-        assert_eq!(blocked(&set_levels(&mut rig, bracket)), Some(NO_MOVE));
+fn the_missing_order_leaves_alone_and_the_one_left_ends_with_the_position() {
+    for (first, new, old) in [
+        (target_only(), OrderRole::Stop, OrderRole::Target),
+        (stop_only(), OrderRole::Target, OrderRole::Stop),
+    ] {
+        let (mut rig, set) = protected(2, first);
+        assert!(set_levels(&mut rig, both()).is_empty());
+        let added = last_set(&rig);
+        let sent = Bracket::whole(added.stop_price, added.target_price);
+        let alone = [stop_only(), target_only()][usize::from(new == OrderRole::Target)];
+        assert_eq!((rig.sets().len(), sent), (2, alone));
+        let events = rig.order(leg(&added, new, OrderStatus::Working, 0));
+        assert!(says(&events, PAIR_APART) && rig.core.pair_is_apart());
+        assert_eq!(held(&rig), (Some(STOP), Some(TARGET)));
+        assert_eq!(rig.core.stop_trouble(), None);
+        assert!(cancelled(&rig).is_empty());
+
+        // The broker does not link them: the one that is left goes at once.
+        let events = rig.order(leg(&added, new, OrderStatus::Filled, 2));
+        assert_eq!(
+            cancelled(&rig),
+            [leg(&set, old, OrderStatus::Working, 0).id.unwrap()]
+        );
+        assert!(says(&events, PAIR_ENDS), "{events:?}");
+
+        // It filled before its cancel came: what that opened is bare, and stays said.
+        let events = rig.order(leg(&set, old, OrderStatus::Filled, 2));
+        assert!(says(&events, STOP_TURNED), "{events:?}");
+        assert_eq!(rig.core.stop_trouble(), Some(STOP_TURNED));
     }
+}
+
+#[test]
+fn a_refused_target_leaves_the_stop_beside_it_as_it_was() {
+    let (mut rig, _) = protected(2, stop_only());
+    for sets in [2, 3] {
+        set_levels(&mut rig, both());
+        assert_eq!((rig.sets().len(), cancelled(&rig).len()), (sets, 0));
+        let refused = leg(&last_set(&rig), OrderRole::Target, OrderStatus::Rejected, 0);
+        rig.order(refused);
+        assert!(rig.core.stops_rest_at_broker());
+    }
+}
+
+#[test]
+fn one_order_of_a_set_is_taken_away_by_hand_and_the_other_stays() {
+    for (left, gone, stays) in [
+        (stop_only(), OrderRole::Target, OrderRole::Stop),
+        (target_only(), OrderRole::Stop, OrderRole::Target),
+    ] {
+        for venue_ends_both in [false, true] {
+            let (mut rig, set) = protected(2, both());
+            assert!(set_levels(&mut rig, left).is_empty());
+            let row = leg(&set, gone, OrderStatus::Cancelled, 0);
+            assert_eq!(cancelled(&rig), [row.id.clone().unwrap()]);
+            rig.order(row);
+            assert_eq!(rig.core.stop_trouble(), None);
+            if venue_ends_both {
+                rig.order(leg(&set, stays, OrderStatus::Cancelled, 0));
+                let again = last_set(&rig);
+                let sent = Bracket::whole(again.stop_price, again.target_price);
+                assert_eq!(sent, left);
+            }
+            rig.wait_out();
+            assert_eq!(rig.sets().len(), 1 + usize::from(venue_ends_both));
+            assert_eq!(cancelled(&rig).len(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_stop_whose_removal_is_refused_is_wanted_as_before() {
+    let (mut rig, _) = protected(2, both());
+    set_levels(&mut rig, target_only());
+    let (request, _) = rig.cancels()[0].clone();
+    rig.say(PluginToHostMsg::RequestResult {
+        request,
+        ok: false,
+        reason: None,
+        text: None,
+    });
+    assert!(rig.core.stops_rest_at_broker());
+    state(&mut rig, position(2));
+    assert_eq!(held(&rig), (Some(STOP), Some(TARGET)));
+
+    rig.core.hold_halt(&[]);
+    let halted = [VenueEvent::Rejected(RejectReason::KillHalted)];
+    assert_eq!(set_levels(&mut rig, target_only()), halted);
+}
+
+/// The target would not go for a smaller set, and ends later: the new stop fits.
+#[test]
+fn a_stop_that_fits_is_not_cancelled_to_bring_the_target_back() {
+    let (mut rig, set) = protected(2, both());
+    let sent = close(&mut rig, CloseAmount::Partial(dec(1)));
+    rig.order(report(&sent, OrderStatus::Filled, 1));
+    rig.next_snapshot_of(&rows(&set, OrderStatus::Working), 1);
+    rig.after(GRACE_MS);
+    let (request, _) = rig.cancels()[0].clone();
+    rig.say(PluginToHostMsg::RequestResult {
+        request,
+        ok: false,
+        reason: None,
+        text: None,
+    });
+    rig.order(leg(&set, OrderRole::Stop, OrderStatus::Cancelled, 0));
+    rig.press(PluginCore::protect_again);
+    let stop = last_set(&rig);
+    rig.order(leg(&stop, OrderRole::Stop, OrderStatus::Working, 0));
+    rig.order(leg(&set, OrderRole::Target, OrderStatus::Cancelled, 0));
+    assert!(!cancelled(&rig).contains(&stop.stop_id.unwrap()));
+    let target = last_set(&rig);
+    let sent = (target.stop_price, target.target_price, target.quantity);
+    assert_eq!(sent, (None, Some(dec(TARGET)), dec(1)));
+}
+
+#[test]
+fn an_order_of_the_old_position_gives_no_level_to_the_turned_one() {
+    let (mut rig, set) = protected(2, both());
+    let stop = Bracket::whole(Some(dec(PRICE + 100)), None);
+    let turn = OrderIntent::market(Side::Sell, dec(4)).with_bracket(stop);
+    let (_, sent) = rig.submit(turn);
+    rig.order(report(&sent, OrderStatus::Filled, 4));
+    state(&mut rig, position(-2));
+    rig.after(GRACE_MS);
+    for (request, _) in rig.cancels() {
+        rig.say(PluginToHostMsg::RequestResult {
+            request,
+            ok: false,
+            reason: None,
+            text: None,
+        });
+    }
+    answer_set(&mut rig, &set, OrderStatus::Cancelled);
+    let new = last_set(&rig);
+    assert_eq!((rig.sets().len(), new.target_id), (2, None));
+    assert_eq!(new.stop_price, Some(dec(PRICE + 100)));
+}
+
+#[test]
+fn an_order_not_filled_yet_takes_no_levels_by_hand() {
+    let (mut rig, _) = protected(2, both());
     let order = BracketTarget::Order(OrderId(1));
     let events = rig.press(|core| core.amend_bracket(order, both()));
     assert_eq!(blocked(&events), Some(NO_BRACKET));
@@ -1030,7 +1169,7 @@ fn a_set_waits_for_the_next_session_while_this_one_ends() {
 }
 
 #[test]
-fn a_press_after_a_target_that_would_not_cancel_says_that_nothing_was_sent() {
+fn a_press_after_a_target_that_would_not_cancel_sends_the_stop_alone() {
     for refused in [true, false] {
         let (mut rig, set) = protected(2, both());
         assert!(rig.core.stops_rest_at_broker(), "refused: {refused}");
@@ -1053,10 +1192,9 @@ fn a_press_after_a_target_that_would_not_cancel_says_that_nothing_was_sent() {
         assert!(!rig.core.stops_rest_at_broker(), "refused: {refused}");
         let before = (rig.cancels().len(), rig.sets().len());
         let events = rig.press(PluginCore::protect_again);
-        assert!(
-            says(&events, CANCEL_STUCK),
-            "refused: {refused}: {events:?}"
-        );
-        assert_eq!((rig.cancels().len(), rig.sets().len()), before);
+        assert!(events.is_empty(), "refused: {refused}: {events:?}");
+        assert_eq!((rig.cancels().len(), rig.sets().len() - 1), before);
+        let sent = last_set(&rig);
+        assert_eq!((sent.quantity, sent.target_id), (dec(1), None));
     }
 }
