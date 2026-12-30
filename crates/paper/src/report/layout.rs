@@ -52,8 +52,9 @@ pub const REPORT_MIN_HEIGHT_PX: f32 = 360.0;
 pub const REPORT_FOOTER_RESERVE_PX: f32 = 64.0;
 /// Width of the typed-period field beside the pills — room for "999h".
 pub const CUSTOM_PERIOD_FIELD_PX: f32 = 44.0;
-/// The grids' readable floor inside a squeezed window.
-pub const REPORT_GRID_MIN_H_PX: f32 = 80.0;
+/// The grids' readable floor inside a squeezed or freshly opened window:
+/// tall enough for the trade-list header and stacked two-line P&L rows.
+pub const REPORT_GRID_MIN_H_PX: f32 = 160.0;
 /// Width of the equity curve's y-tick gutter.
 pub const CURVE_GUTTER_PX: f32 = 52.0;
 
