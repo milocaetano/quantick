@@ -164,10 +164,8 @@ fn a_map_that_changes_asset_blocks_its_charts_and_the_config_still_loads() {
             tape,
             r#"symbols = ["WINFUT"]
     asset_families = ["WI*"]"#,
-            &[
-                ("tape", &["'WINFUT'", "'WING27'", "'WI*'", "'WIN*'", "'mt'"]),
-                ("mt", &["'WIN$N'", "'WING27'", "'WI*'", "'WIN*'", "'tape'"]),
-            ],
+            // The first feed is the reference, so it stays free.
+            &[("mt", &["'WIN$N'", "'WING27'", "'WI*'", "'WIN*'", "'tape'"])],
         ),
         (
             "a second feed offers the chart symbol without the family",
@@ -192,7 +190,6 @@ fn a_map_that_changes_asset_blocks_its_charts_and_the_config_still_loads() {
     plugin_id = "other-tape"
     symbols = ["WING27"]"#,
             &[
-                ("tape", &["'WINFUT'", "'WING27'", "'WIN*'", "'other'"]),
                 ("mt", &["not in"]),
                 ("other", &["'WING27'", "'WIN*'", "'tape'"]),
             ],
@@ -208,6 +205,13 @@ fn a_map_that_changes_asset_blocks_its_charts_and_the_config_still_loads() {
         assert!(PLUGIN_VENUE.contains(from), "{row}: nothing to change");
         let text = PLUGIN_VENUE.replace(from, to);
         let config = plugin_venue(&text).expect(row);
+        // One ledger per contract: the permitted charts share one asset.
+        let permitted: std::collections::BTreeSet<String> = blocks(&config)
+            .into_iter()
+            .filter(|(.., block)| block.is_none())
+            .map(|(feed, symbol, _)| config.market_asset(feed, symbol))
+            .collect();
+        assert!(permitted.len() <= 1, "{row}: {permitted:?}");
         for (feed, symbol, block) in blocks(&config) {
             let named = blocked.iter().find(|(id, _)| *id == feed);
             assert_eq!(

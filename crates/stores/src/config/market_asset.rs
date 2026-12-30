@@ -117,8 +117,10 @@ impl AppConfig {
     /// execution plugin is on. An entry's `until` day is
     /// [`SymbolMap::resolve`](quantick_sources::config::SymbolMap::resolve)'s.
     ///
-    /// Only charts of one contract are compared: two contracts of a market
-    /// whose feeds spell its family differently keep a limit each.
+    /// No two permitted charts of one contract have different assets: each is
+    /// held to a granted MetaTrader feed's, else to the first feed's in config
+    /// order. Two contracts of a market whose feeds spell its family
+    /// differently still keep a limit each.
     ///
     /// Read from [`Self::feeds`] as they stand on every call, so no edit of
     /// the list can leave an old answer behind.
@@ -150,22 +152,36 @@ impl AppConfig {
                  matching both to its asset_families, in [[feeds]] or the plugin's plugin.toml"
             ));
         }
-        for (chart, _) in entries().filter(|(_, other)| other.symbol == execution) {
-            for feed in self.feeds.iter().filter(|feed| offers(feed, chart)) {
-                let other = self.market_asset(&feed.id, chart);
-                // A chart that reads its own pair as two assets is blocked
-                // itself, so it can open no second ledger.
-                if other != asset && other == self.market_asset(&feed.id, execution) {
-                    return Some(format!(
-                        "{table} trades '{execution}' for '{chart_symbol}' as asset '{asset}' on \
-                         feed '{feed_id}', but as '{other}' on feed '{}'; declare the same \
-                         asset_families entry on both, or each keeps its own daily loss limit",
-                        feed.id
-                    ));
+        // Every chart of the contract must be keyed as one reference feed
+        // keys it: a granted MetaTrader terminal's, whose charts the map does
+        // not govern, else the first feed in config order.
+        let terminal = |feed: &&FeedConfig| {
+            self.broker.metatrader.enabled && feed.provider == ProviderKind::MetaTrader
+        };
+        let keyed = |feed: &FeedConfig| {
+            let by_terminal = terminal(&feed);
+            feed.symbols.iter().find_map(|symbol| {
+                let mapped =
+                    entries().any(|(chart, other)| chart == symbol && other.symbol == execution);
+                if !mapped && !(by_terminal && symbol == execution) {
+                    return None;
                 }
-            }
-        }
-        None
+                let key = self.market_asset(&feed.id, symbol);
+                // A chart that reads its own pair as two assets is blocked
+                // itself, so it is no reference.
+                (by_terminal || key == self.market_asset(&feed.id, execution))
+                    .then(|| (feed.id.clone(), key))
+            })
+        };
+        let terminals = self.feeds.iter().filter(terminal);
+        let (reference, other) = terminals.chain(&self.feeds).find_map(keyed)?;
+        (other != asset).then(|| {
+            format!(
+                "{table} trades '{execution}' for '{chart_symbol}' as asset '{asset}' on \
+                 feed '{feed_id}', but as '{other}' on feed '{reference}'; declare the same \
+                 asset_families entry on both, or each keeps its own daily loss limit"
+            )
+        })
     }
 
     /// The letter a venue's markets wear (B, H, 5, or a plugin's manifest chip / P).
