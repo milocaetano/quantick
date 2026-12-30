@@ -6,7 +6,9 @@
 //!
 //! A stop or a target that a hand adds beside the other one leaves alone, and the other
 //! stays as it is. Nothing links the two at the broker then ([`Want::apart`]), so the
-//! core cancels one as soon as the other closed the position.
+//! core cancels one as soon as the other closed the position. A restart keeps only the
+//! ids, so they say it: the target sent with a stop is numbered right after it, and one
+//! added beside a stop never is. A set taken over from other ids counts as not linked.
 //!
 //! `due` says that a set is owed. An entry's first fill, a size that no longer fits, or
 //! a hand makes it so; the set that leaves, or a flatten, ends it. A refusal, a silence
@@ -109,6 +111,15 @@ impl Want {
             &mut self.target
         }
     }
+}
+
+/// Whether one message sent the stop and the target of these ids: see the module doc.
+fn sent_as_one(stop: &str, target: &str) -> bool {
+    let next = |(run, number): (&str, &str)| {
+        let number = number.parse::<u64>().ok()?.checked_add(1)?;
+        Some(format!("{run}-{number}"))
+    };
+    stop.rsplit_once('-').and_then(next).as_deref() == Some(target)
 }
 
 /// What is wrong with the stop here, since when, and whether that was said.
@@ -414,6 +425,14 @@ impl PluginCore {
             return Self::blocked(NOT_VALID);
         };
         let alone = |its: bool| (its == stops).then_some(level);
+        let next = format!("{}-{}", self.config.run, self.next_order);
+        if !stops
+            && self
+                .set_here()
+                .any(|one| one.is_stop() && sent_as_one(one.tag(), &next))
+        {
+            self.next_order = self.next_order.saturating_add(1);
+        }
         if let Err(sentence) = self.send_set(&symbol, alone(true), alone(false)) {
             return Self::blocked(sentence);
         }
@@ -626,14 +645,19 @@ impl PluginCore {
         if self.want().is_some() {
             return;
         }
-        let level = |stops: bool| {
-            let mut its = (self.set_here())
-                .filter(|one| one.is_stop() == stops && one.side() == side.opposite());
-            its.next().and_then(Tracked::price)
+        let order = |stops: bool| {
+            (self.set_here()).find(|one| one.is_stop() == stops && one.side() == side.opposite())
         };
-        let (stop, target) = (level(true), level(false));
+        let (stop, target) = (order(true), order(false));
+        let apart =
+            (stop.zip(target)).is_some_and(|(stop, target)| !sent_as_one(stop.tag(), target.tag()));
+        let level = |one: Option<&Tracked>| one.and_then(Tracked::price);
+        let (stop, target) = (level(stop), level(target));
         if stop.is_some() || target.is_some() {
-            let want = Want::new(side, stop, target, false);
+            let want = Want {
+                apart,
+                ..Want::new(side, stop, target, false)
+            };
             self.protection.wants.insert(symbol.to_owned(), want);
         }
     }
