@@ -86,7 +86,11 @@ fn a_field_sends_what_was_typed_when_it_is_left() {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.panel_pass(input, |ui| super::show(ui, &shown));
+            // Another window may take Escape before this panel is painted.
+            let _ = ctx.panel_pass(input, |ui| {
+                ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Escape));
+                super::show(ui, &shown);
+            });
         };
         pass(Vec::new());
         let id = egui::Id::unique(("plugin-panel", "stop"));

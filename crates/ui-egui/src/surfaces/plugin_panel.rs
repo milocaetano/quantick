@@ -29,6 +29,17 @@ pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown) {
     });
 }
 
+fn escape(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key {
+            key: egui::Key::Escape,
+            pressed: true,
+            ..
+        }
+    )
+}
+
 /// The widget of one area; its label is what a keyboard or a reader is told.
 fn act(ui: &mut egui::Ui, shown: &Shown, area: &Area, rect: Rect) {
     let id = egui::Id::unique(("plugin-panel", &area.id));
@@ -61,7 +72,8 @@ fn act(ui: &mut egui::Ui, shown: &Shown, area: &Area, rect: Rect) {
                 ui.data_mut(|data| data.insert_temp(id, text));
             } else {
                 ui.data_mut(|data| data.remove::<String>(id));
-                let escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
+                // Raw: a window painted before may have consumed the key.
+                let escaped = ui.input(|input| input.raw.events.iter().any(escape));
                 if field.lost_focus() && !escaped && text != *value {
                     send(ui.ctx(), Some(text));
                 }
