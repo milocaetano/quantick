@@ -50,14 +50,10 @@ fn paper(p: &mut PaperPass<'_>) {
         chip_rows.extend(rows);
     }
     let palette = crate::theme::get(p.painter.ctx());
-    let (chart, gutter) = (p.rect, p.gutter);
-    let pane = price_marks::Pane {
-        across: [chart.left(), chart.right(), gutter.left(), gutter.right()],
-        scale: &p.scale,
-        axis: &p.tag_scale,
-        pointer: p.painter.ctx().pointer_hover_pos().map(Into::into),
-    };
-    let marks = price_marks::on_pane(p.paper, &pane);
+    let hover = p.painter.ctx().pointer_hover_pos().map(crate::drawings::px);
+    let across = [p.rect, p.gutter].map(crate::drawings::px_rect);
+    let fonts = super::TextFonts(p.painter.ctx());
+    let marks = price_marks::on_pane(p.paper, [&p.scale, &p.tag_scale], across, hover, &fonts);
     scene_painter::paint_inside(p.painter, &marks, &palette);
 }
 fn trades(p: &mut TradesPass<'_>) {

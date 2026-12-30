@@ -11,6 +11,7 @@ use std::borrow::{Borrow, BorrowMut};
 
 use quantick_appearance::scene::ScenePrim;
 use quantick_chart::geometry::PriceScale;
+use quantick_drawings::{Px, PxRect, TextMetrics};
 use quantick_paper::PaperAccount;
 use quantick_session::paper::TabPaper;
 use rust_decimal::Decimal;
@@ -62,85 +63,94 @@ fn stand(price: f64, scale: &PriceScale) -> (f32, Option<&'static str>) {
     }
 }
 
-/// One pane, as its marks see it.
-#[derive(Debug, Clone, Copy)]
-pub struct Pane<'a> {
-    /// The plot's left and right edge, and the price gutter's.
-    pub across: [f32; 4],
-    pub scale: &'a PriceScale,
-    /// The scale under the price tags, which a hover there reads.
-    pub axis: &'a PriceScale,
-    /// Where the pointer is, anywhere in the window.
-    pub pointer: Option<[f32; 2]>,
-}
-
 /// The marks of `paper`'s market; none that another market's plugin drew.
 fn marks<A: BorrowMut<PaperAccount>>(paper: &TabPaper<A>) -> (&[Value], Option<f64>) {
     let account: &PaperAccount = paper.account().borrow();
     let (symbol, marks) = &paper.plugin_marks;
-    let marks = if symbol == account.symbol() {
-        marks.as_slice()
-    } else {
-        &[]
-    };
-    (marks, account.mark_price().and_then(|price| price.to_f64()))
+    let marks = Some(marks.as_slice()).filter(|_| symbol == account.symbol());
+    let last = account.mark_price().and_then(|price| price.to_f64());
+    (marks.unwrap_or_default(), last)
 }
 
 /// The heights the marks take on the price axis of `scale`: a round number
-/// there gives way, as it does under a price tag.
+/// there gives way, as it does under a price tag. None while they are hidden.
 pub fn rows<A: BorrowMut<PaperAccount>>(
     paper: &TabPaper<A>,
     scale: PriceScale,
+    visible: bool,
 ) -> impl Iterator<Item = f32> + use<'_, A> {
     let (marks, last) = marks(paper);
-    let prices = marks.iter().filter_map(move |mark| price_of(mark, last));
+    let marks = marks.iter().filter(move |_| visible);
+    let prices = marks.filter_map(move |mark| price_of(mark, last));
     prices.map(move |price| stand(price, &scale).0)
 }
 
 /// The marks of `paper` on one pane, in painting order.
 #[must_use]
-pub fn on_pane<A: BorrowMut<PaperAccount>>(paper: &TabPaper<A>, pane: &Pane) -> Vec<ScenePrim> {
-    let (marks, last) = marks(paper);
+pub fn on_pane<A: BorrowMut<PaperAccount>>(
+    paper: &TabPaper<A>,
+    [scale, axis]: [&PriceScale; 2],
+    [chart, gutter]: [PxRect; 2],
+    pointer: Option<Px>,
+    fonts: &dyn TextMetrics,
+) -> Vec<ScenePrim> {
     let account: &PaperAccount = paper.account().borrow();
     let prices = account.prices();
     let label = |price: f64| {
         let price = Decimal::from_f64(price).unwrap_or_default();
         prices.axis(price)
     };
-    let forced = paper.desk.gesture.order_hover_force;
-    lay(marks, pane, forced, last, label)
+    let across = [chart.min.x, chart.max.x, gutter.min.x, gutter.max.x];
+    // The capture hook that opens every tag stands for a pointer on each.
+    let pointer = if paper.desk.gesture.order_hover_force {
+        Hover::All
+    } else {
+        Hover::At(pointer.map(|at| [at.x, at.y]))
+    };
+    lay(marks, across, [scale, axis], pointer, last, label).placed(fonts)
 }
 
-/// `marks` placed on `pane`; `forced` shows every `hover`.
+/// Where the pointer is for the `hover` groups.
+#[derive(Clone, Copy)]
+enum Hover {
+    /// Anywhere in the window.
+    At(Option<[f32; 2]>),
+    All,
+}
+
+/// `marks` placed on one pane: `across` is the plot's left and right edge and
+/// the price gutter's; `axis` the scale under the price tags, read by a hover.
 fn lay(
     marks: &[Value],
-    pane: &Pane,
-    forced: bool,
+    across: [f32; 4],
+    [scale, axis_scale]: [&PriceScale; 2],
+    pointer: Hover,
     last: Option<f64>,
     label: impl Fn(f64) -> String,
-) -> Vec<ScenePrim> {
-    let [plot, edge, left, right] = pane.across;
+) -> Drawing {
+    let [plot, edge, left, right] = across;
     // Beside a closed axis the marks stand inside the plot, where its tags do.
-    let (axis, end) = pane.scale.tag_column(left, right);
-    let closed = pane.scale.inside_tags().is_some();
+    let (axis, end) = scale.tag_column(left, right);
+    let closed = scale.inside_tags().is_some();
     let mut drawing = Drawing::default();
     for mark in marks {
         let Some(price) = price_of(mark, last) else {
             continue;
         };
-        let (y, pinned) = stand(price, pane.scale);
-        let tag_y = pane.axis.y(price);
+        let (y, pinned) = stand(price, scale);
+        let tag_y = axis_scale.y(price);
         let hovered = pinned.is_none()
-            && (forced
-                || pane.pointer.is_some_and(|[x, at]| {
-                    x >= axis && x <= end && (at - tag_y).abs() <= HOVER_BAND
-                }));
+            && match pointer {
+                Hover::All => true,
+                Hover::At(at) => at
+                    .is_some_and(|[x, y]| x >= axis && x <= end && (y - tag_y).abs() <= HOVER_BAND),
+            };
         let text = label(price);
         let place = Place {
             x: [plot, edge, axis, end],
             dy: y,
             line: 0.0,
-            floor: pane.scale.rows().1,
+            floor: scale.rows().1,
             price: Some(&text),
         };
         let groups = [Some(pinned.unwrap_or("on")), hovered.then_some("hover")];
@@ -154,7 +164,7 @@ fn lay(
             }
         }
     }
-    drawing.prims
+    drawing
 }
 
 #[cfg(test)]

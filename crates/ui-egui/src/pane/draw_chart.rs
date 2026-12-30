@@ -22,6 +22,7 @@
 
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
+use quantick_ui_model::price_marks;
 
 #[cfg(test)]
 #[path = "draw_chart/tests/lane_boundary.rs"]
@@ -978,8 +979,7 @@ impl ChartPane {
         let last = self.frame.last_price.iter();
         price_claims.extend(last.flat_map(|last| last.claims.iter().copied()));
         let paper = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
-        let marks = quantick_ui_model::price_marks::rows(&*chrome.paper, scale);
-        price_claims.extend(marks.filter(|_| paper));
+        price_claims.extend(price_marks::rows(&*chrome.paper, scale, paper));
         AxisChips {
             compass,
             price: price_claims,

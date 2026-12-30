@@ -31,6 +31,8 @@ screen({
 });
 ```
 
+`marks(view)` is optional; see "Marks at the price axis".
+
 `data` holds each answer under its call's name, or `{error}`. A read is a call
 that changes nothing and names no account or server; it gets no input. quantick
 reads at most once a second and after a press, and calls `drawer` when what it
@@ -39,18 +41,50 @@ would be told has changed. `unit` is the height of a line of text.
 ## Shapes
 
 ```
-["box", x, y, w, h, colour]
-["line", x1, y1, x2, y2, colour, dashed]
+["box", x, y, w, h, colour, radius]     radius 3 when left out
+["line", x1, y1, x2, y2, colour, dashed, width, dash, gap]   1, 4, 3
+["circle", x, y, r, fill, edge, width]  the edge is optional
+["polygon", [[x, y], ...], colour]      convex, 3 to 16 points
+["plate", x, y, text, ink, fill, {right, above, mono, edge}]
 ["text", x, y, w, text, colour]        cut with "..." past w
 ["press", x, y, w, h, id, label]
 ["input", x, y, w, h, id, value, label]
 ["choice", x, y, w, h, id, value, options, label]
 ```
 
-Colours are `text`, `dim`, `panel`, `accent`, `bad` or `#rrggbb`. A press's
+A `plate` is sized to its text, 11 points high. x is its left edge (`right`:
+its right one) and y its middle (`above`: its bottom); `edge` outlines it. An x
+is a number, or `[edge, offset]` with `plot` or `edge`, the plot's left or right
+side, or `end`, the right side of where numbers count from: in the drawer the
+panel's width, beside a chart the price axis.
+
+Colours are `text`, `dim`, `panel`, `accent`, `bad`, `#rrggbb` or `#rrggbbaa`.
+`view.dark` says whether the theme is dark. A press's
 label is what a keyboard or a reader hears; a field's and a list's is their
 hover text. Give each area its own id. Another shape is left out and named above
 the panel. Only the first 2000 shapes and the first 8 reads are taken.
+
+## Marks at the price axis
+
+```js
+marks(view) {                          // {dark, memo, data}
+  return [{ id: "floor", price: 100, on: { shapes: [["box", ["end", -16], -1, 14, 2, "bad", 0]] } }];
+}
+```
+
+A mark is `{id, price | from_last, on, above, below, hover, closed}`. quantick
+places it on every chart of the tab whose market was read, each frame, without
+calling the script. `from_last` is added to the last price. In a shape, x 0 is
+the price axis's left edge, y 0 the mark's height, and `{price}` in a text is
+the price as that market writes it. `above` and `below` are shown pinned to the
+edge a mark lies beyond, `hover` under the pointer on the axis. `closed` holds
+groups that replace those beside a closed axis. A plate never reaches below the
+plot.
+
+`marks` runs with the drawer closed too, at most once a second, and at once when
+the tab, the market, the position or the number of resting orders changes.
+Anything else may be up to a second late. The first 32 marks of a plugin and 64
+shapes of a group are read, and the first 8 plugin folders.
 
 ## What a press may ask
 
@@ -58,6 +92,7 @@ the panel. Only the first 2000 shapes and the first 8 reads are taken.
 taken:
 
 - `trade.lock.script.watch`, `.count`, `.inputs.set`, `.stop`;
+- `session.lock_mark.set`, how the lock's marks draw;
 - `indicator.library.edit` with `open` or `copy`. It works on the indicator
   folder, so it cannot edit a lock, which lives in the strategy folder.
 

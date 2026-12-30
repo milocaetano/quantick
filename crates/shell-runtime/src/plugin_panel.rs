@@ -15,9 +15,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use quantick_control::registry::CapabilityDescriptor;
+use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::trade::{Paper, PaperOwner as _};
 use quantick_control_wire::lock_script::ANSWERS;
-use quantick_paper::PaperAccount;
-use quantick_session::paper::TabPaper;
 use quantick_stores::plugins::{PluginRegistry, root};
 use quantick_strategy::script_runtime::{Script, ScriptFault};
 use quantick_ui_model::error::ModelError;
@@ -65,13 +65,7 @@ pub fn may_read(call: &CapabilityDescriptor) -> bool {
 
 /// The host a panel reads and acts on.
 pub trait PanelHand: Hand {
-    /// The account a tab's paper trades on.
-    type Account: std::borrow::BorrowMut<PaperAccount>;
-
     fn plugin_panel(&mut self) -> &mut PluginPanel;
-
-    /// The active tab's id and paper, whose price axis the marks stand on.
-    fn active_paper(&mut self) -> (u64, &mut TabPaper<Self::Account>);
 
     /// Run `call`, without input, if [`may_read`] admits it: no journal row
     /// and no replay trace.
@@ -157,7 +151,11 @@ impl Shown {
 /// The panel for this frame, its tab `open` or not, on a `dark` chart or not;
 /// `None` while no plugin has a screen. What the last painting handed back is
 /// sent first, and the active tab is given the marks.
-pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool, dark: bool) -> Option<Shown> {
+pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
+    host: &mut H,
+    open: bool,
+    dark: bool,
+) -> Option<Shown> {
     let now = crate::metrics::instant_now();
     let painted = Rc::clone(&host.plugin_panel().painted);
     let (acted, size) = {
@@ -167,17 +165,20 @@ pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool, dark: bool) -> Opt
     for (id, value) in acted {
         press(host, &id, value.as_deref());
     }
-    let (tab, paper) = host.active_paper();
-    let account: &PaperAccount = std::borrow::Borrow::borrow(paper.account());
-    let symbol = account.symbol().to_owned();
-    let venue = account.venue();
-    let held = (venue.position(), venue.working_orders().len());
-    let stamp = format!("{tab} {symbol} {held:?} {dark}");
+    let seen = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
+        let held = desk.account().venue().position();
+        let orders = desk.working_orders().len();
+        let symbol = desk.account().symbol().to_owned();
+        let stamp = format!("{symbol} {held:?} {orders} {dark}");
+        (stamp, symbol, desk.plugin_marks().clone())
+    });
+    let (stamp, symbol, (kept_symbol, kept)) = seen.unwrap_or_default();
     let state = host.plugin_panel();
     if state.size != size {
         (state.size, state.looked) = (size, None);
     }
-    if state.stamp != stamp {
+    // Another tab's desk holds other marks than the panel's last.
+    if state.stamp != stamp || kept_symbol != symbol || !Rc::ptr_eq(&kept, &state.marks) {
         (state.stamp, state.looked, state.dark) = (stamp, None, dark);
     }
     let opened = open && !std::mem::replace(&mut state.open, open);
@@ -187,7 +188,9 @@ pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool, dark: bool) -> Opt
         look(host, open);
     }
     let marks = Rc::clone(&host.plugin_panel().marks);
-    host.active_paper().1.plugin_marks = (symbol, marks);
+    if let Some(desk) = Lend::<Paper>::lend(host).active_desk_mut() {
+        *desk.plugin_marks() = (symbol, marks);
+    }
     let state = host.plugin_panel();
     let chosen = state.chosen.as_deref()?;
     let name = &state.screens.iter().find(|s| s.id == chosen)?.name;
@@ -287,27 +290,6 @@ impl Screen {
 }
 
 impl PluginPanel {
-    /// Run `files` as the screen of `id`, and choose it.
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn load(&mut self, id: &str, files: Vec<(String, String)>) {
-        if !self.screens.iter().any(|s| s.id == id) {
-            let (id, name) = (id.to_owned(), id.to_owned());
-            self.screens.push(Screen {
-                id,
-                name,
-                ..Screen::default()
-            });
-        }
-        if self.chosen.as_deref() != Some(id) {
-            (self.chosen, self.drawing) = (Some(id.to_owned()), Drawing::default());
-        }
-        self.refused = None;
-        if let Some(screen) = self.screens.iter_mut().find(|s| s.id == id) {
-            screen.load(files);
-            screen.view = Value::Null;
-        }
-    }
-
     /// The chosen screen, else the first.
     fn choose(&mut self) {
         let kept = (self.screens.iter()).find(|s| Some(&s.id) == self.chosen.as_ref());
@@ -492,3 +474,7 @@ fn rows<H: PanelHand + ?Sized>(host: &mut H) -> Result<Vec<(String, String)>, Mo
         .map(|row| (text(row, "row"), text(row, "script")))
         .collect())
 }
+
+#[cfg(test)]
+#[path = "plugin_panel_load_tests.rs"]
+mod load_tests;

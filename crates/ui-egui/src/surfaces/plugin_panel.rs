@@ -20,7 +20,8 @@ pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown) {
         }
         let drawing = &shown.drawing;
         let (place, _) = ui.allocate_exact_size(vec2(width, drawing.height), Sense::hover());
-        crate::scene_painter::paint(ui.painter(), place.min, &drawing.prims, &palette);
+        let prims = drawing.placed(&crate::drawings::text::TextFonts(ui.ctx()));
+        crate::scene_painter::paint(ui.painter(), place.min, &prims, &palette);
         for area in &drawing.areas {
             let [x, y, width, height] = area.rect;
             let rect = Rect::from_min_size(place.min + vec2(x, y), vec2(width, height));

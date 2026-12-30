@@ -252,41 +252,6 @@ pub enum ScenePrim {
     /// Unwrapped text in a fixed face, rotated clockwise by `angle` radians
     /// around its anchored corner.
     RotatedText(FixedRun, f32),
-    /// Text on a plate the painter sizes to it.
-    Tag(Box<TagRun>),
-}
-
-/// The plate of a [`ScenePrim::Tag`]. `run.at` is the plate's left or right
-/// edge, as `run.align` says, and its middle, or its bottom for a bottom
-/// alignment.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TagRun {
-    pub run: FixedRun,
-    /// Room between the text and the plate's edge, across and down.
-    pub pad: [f32; 2],
-    pub rounding: f32,
-    pub fill: Ink,
-    pub edge: Option<Stroke>,
-    /// The lowest the plate reaches: it moves up to stay above.
-    pub floor: f32,
-}
-
-impl TagRun {
-    /// The plate `[left, top, right, bottom]` around text of `size`.
-    #[must_use]
-    pub fn plate(&self, [width, height]: [f32; 2]) -> [f32; 4] {
-        let (width, half) = (width + 2.0 * self.pad[0], height / 2.0 + self.pad[1]);
-        let [x, y] = self.run.at;
-        let (left, y) = match self.run.align {
-            Align::Right => (x - width, y),
-            Align::BottomRight => (x - width, y - half),
-            Align::BottomLeft => (x, y - half),
-            _ => (x, y),
-        };
-        let edge = self.edge.map_or(0.0, |edge| edge.width / 2.0);
-        let y = y.min(self.floor - half - edge);
-        [left, y - half, left + width, y + half]
-    }
 }
 
 impl Ink {

@@ -6,12 +6,13 @@
 //! [`press_call`] admits, over the plugin's own scripts and the user's own.
 
 use quantick_appearance::scene::TextRun;
-use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TagRun};
+use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke};
 use quantick_appearance::{FontFamily, FontRole, PremultipliedRgba, Token};
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::lock_script::{COUNT, INPUTS, STOP, WATCH};
 use quantick_control_wire::script_editor::SCRIPT_EDITOR_CAPABILITY_ID;
 use quantick_control_wire::trade_lock::MARK_SET_CAPABILITY_ID;
+use quantick_drawings::{FontSpec, TextMetrics};
 use serde_json::{Value, json};
 
 use crate::error::ModelError;
@@ -27,6 +28,8 @@ const MAX_DASHED: f32 = 100_000.0;
 const MAX_POINTS: usize = 16;
 /// The size of a plate's text, in points: the price axis's chips'.
 const TAG_SIZE: f32 = 11.0;
+/// Room between a plate's text and its edge, across and down.
+const TAG_PAD: [f32; 2] = [3.0, 1.0];
 /// The id of the list of plugins, above the drawing when there are several.
 pub const SWITCH: &str = "\u{0}plugin";
 
@@ -38,8 +41,52 @@ pub struct Drawing {
     pub height: f32,
     /// The shapes left out, by name, each once.
     pub unknown: Vec<String>,
+    /// Plates still to be sized to their text, each before the prim at its
+    /// index.
+    tags: Vec<(usize, Tag)>,
     /// The dashed length so far.
     dashed: f32,
+}
+
+/// Text on a plate sized to it. `run.at` is the plate's left or right edge, as
+/// `run.align` says, and its middle, or its bottom for a bottom alignment.
+#[derive(Debug, Clone, PartialEq)]
+struct Tag {
+    run: FixedRun,
+    fill: Ink,
+    edge: Option<Stroke>,
+    /// The lowest the plate reaches: it moves up to stay above.
+    floor: f32,
+}
+
+impl Tag {
+    /// The plate and the text on it.
+    fn prims(&self, fonts: &dyn TextMetrics) -> [ScenePrim; 2] {
+        let font = self.run.font;
+        let spec = match font.family {
+            FontFamily::Monospace => FontSpec::monospace(font.size),
+            FontFamily::Proportional => FontSpec::proportional(font.size),
+        };
+        let size = fonts.size(&self.run.text, spec);
+        let (width, half) = (size.x + 2.0 * TAG_PAD[0], size.y / 2.0 + TAG_PAD[1]);
+        let [x, y] = self.run.at;
+        let (left, y) = match self.run.align {
+            Align::Right => (x - width, y),
+            Align::BottomRight => (x - width, y - half),
+            Align::BottomLeft => (x, y - half),
+            _ => (x, y),
+        };
+        let border = self.edge.map_or(0.0, |edge| edge.width / 2.0);
+        let y = y.min(self.floor - half - border);
+        let bounds = [left, y - half, left + width, y + half];
+        let text = FixedRun {
+            at: [left + TAG_PAD[0], y],
+            align: Align::Left,
+            ..self.run.clone()
+        };
+        let plate = ScenePrim::Plate(bounds, [2.0; 4], self.fill, self.edge);
+        [plate, ScenePrim::FixedText(text)]
+    }
 }
 
 /// A rectangle `[left, top, width, height]` the user acts on.
@@ -148,6 +195,20 @@ impl Place<'_> {
 }
 
 impl Drawing {
+    /// Every prim in painting order, each plate sized by `fonts`.
+    #[must_use]
+    pub fn placed(&self, fonts: &dyn TextMetrics) -> Vec<ScenePrim> {
+        let mut placed = Vec::with_capacity(self.prims.len() + 2 * self.tags.len());
+        let mut from = 0;
+        for (at, tag) in &self.tags {
+            placed.extend_from_slice(&self.prims[from..*at]);
+            placed.extend(tag.prims(fonts));
+            from = *at;
+        }
+        placed.extend_from_slice(&self.prims[from..]);
+        placed
+    }
+
     /// One shape; `None` for one that cannot be read.
     pub(crate) fn add(&mut self, name: &str, parts: &[Value], place: &Place) -> Option<()> {
         let part = |index: usize| parts.get(index);
@@ -255,14 +316,13 @@ impl Drawing {
                     wrap: None,
                 };
                 let edge = how("edge").and_then(ink);
-                self.prims.push(ScenePrim::Tag(Box::new(TagRun {
+                let tag = Tag {
                     run,
-                    pad: [3.0, 1.0],
-                    rounding: 2.0,
                     fill: paint(5)?,
                     edge: edge.map(|ink| Stroke { width: 1.0, ink }),
                     floor: place.floor,
-                })));
+                };
+                self.tags.push((self.prims.len(), tag));
             }
             "press" => self.areas.push(area(AreaKind::Press, 6)?),
             "input" => self.areas.push(area(AreaKind::Input(text(6)?), 7)?),

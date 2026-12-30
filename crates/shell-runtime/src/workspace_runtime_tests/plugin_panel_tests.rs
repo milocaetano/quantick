@@ -5,7 +5,6 @@ use quantick_control::error::ControlError;
 use quantick_control_handlers::lock_script::register;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::command::Invoke;
-use quantick_session::paper::TabPaper;
 use serde_json::json;
 
 use super::lock_calls_tests::{Access, Host};
@@ -21,13 +20,6 @@ impl Hand for Host {
 }
 
 impl PanelHand for Host {
-    type Account = quantick_paper::PaperAccount;
-
-    fn active_paper(&mut self) -> (u64, &mut TabPaper<Self::Account>) {
-        let tab = self.desk.runtime.tabs.active_id();
-        (tab.0, &mut self.desk.runtime.active_tab_mut().paper)
-    }
-
     fn plugin_panel(&mut self) -> &mut PluginPanel {
         &mut self.desk.runtime.plugin_panel
     }
