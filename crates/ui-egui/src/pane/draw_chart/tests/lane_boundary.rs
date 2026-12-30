@@ -99,10 +99,12 @@ fn the_divider_grab_stops_at_the_carved_side_row() {
         pane.frame.area = Some(crate::scene_painter::pixel_rect(chart));
         pane.frame.side_row = None;
         pane.split_panes(chart, chart.bottom(), (0.0, 0.0));
-        let handle = crate::pane::lane_rail::lane_handle(&pane, chart).unwrap();
+        let handle =
+            crate::pane::lane_rail::lane_handle(&pane, chart, &egui::Context::default()).unwrap();
         assert_eq!(handle.top(), chart.top(), "{height}: no row, no reach");
         pane.frame.side_row = Some(crate::scene_painter::pixel_rect(side_row));
-        let handle = crate::pane::lane_rail::lane_handle(&pane, chart).unwrap();
+        let handle =
+            crate::pane::lane_rail::lane_handle(&pane, chart, &egui::Context::default()).unwrap();
         assert_eq!(handle.top(), side_row.top(), "{height}");
         assert!(handle.top() >= band.bottom(), "{height}: into the band");
     }
