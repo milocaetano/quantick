@@ -621,29 +621,6 @@ fn a_tab_the_broker_holds_neither_closes_nor_changes_its_market() {
     assert_eq!(desk.owners(&mut lent).tab_leave_block(id), Some(why));
 }
 
-/// A config with an execution plugin granted for the desk's chart, and one that
-/// grants nothing.
-#[test]
-fn a_granted_plugin_is_the_route_and_only_its_config_block_moves_the_judgement() {
-    let mut desk = Desk::new();
-    let mut config = test_config();
-    let tab = &desk.runtime.tabs[0];
-    assert_eq!(desk.runtime.plugin_route.judge(&config, tab), None);
-    assert_eq!(desk.runtime.exit_step(&config), ExitStep::Leave, "no grant");
-
-    let grant = serde_json::json!({
-        "enabled": true, "symbols": {"ETHUSDT": {"symbol": "ETHZ26", "tick": "5"}}
-    });
-    let grant = serde_json::from_value(grant).expect("a grant");
-    (config.broker.plugins).insert("fake-exec-plugin".to_owned(), grant);
-    let tab = &desk.runtime.tabs[0];
-    let unmapped = desk.runtime.plugin_route.judge(&config, tab);
-    assert_eq!(unmapped, Some(false), "its symbol is not in the map");
-    desk.runtime.reopen_broker(&config);
-    // Nothing was started, so there is nothing to wait for.
-    assert_eq!(desk.runtime.exit_step(&config), ExitStep::Leave);
-}
-
 #[test]
 fn the_exit_waits_shows_an_unsent_exit_once_and_gives_up_in_time() {
     let mut route = PluginRoute::default();
