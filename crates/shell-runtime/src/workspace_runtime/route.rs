@@ -3,7 +3,7 @@
 //! writes `paper-state.toml`.
 //!
 //! Every routing decision is `quantick_paper::route`'s [`BrokerSession`]; the
-//! venue is built by `quantick_feed`'s connector, of the one the config grants.
+//! venue is built by `quantick_feed`'s connector, of the runtime's chosen one.
 //! For an execution plugin it also judges the active chart against the config
 //! and holds the app's exit until the plugin's session has ended.
 
@@ -54,21 +54,29 @@ pub struct PluginRoute {
     queued_close: bool,
 }
 
-/// The execution plugin the config grants, with its grant.
-fn plugin_grant(config: &AppConfig) -> Option<(String, &PluginVenueSettings)> {
-    let VenueGrant::Plugin(id) = config.broker.enabled_venue()? else {
+/// The execution plugin chosen, with its grant.
+fn plugin_grant<'a>(
+    config: &'a AppConfig,
+    chosen: Option<&VenueGrant>,
+) -> Option<(String, &'a PluginVenueSettings)> {
+    let Some(VenueGrant::Plugin(id)) = chosen else {
         return None;
     };
-    let grant = config.broker.plugins.get(&id)?;
-    Some((id, grant))
+    let grant = config.broker.plugins.get(id)?;
+    Some((id.clone(), grant))
 }
 
 impl PluginRoute {
-    /// Whether the config lets `tab`'s chart trade through the granted
-    /// plugin, or `None` when no plugin is granted.
-    pub(super) fn judge<S: TabShell>(&mut self, config: &AppConfig, tab: &Tab<S>) -> Option<bool> {
-        plugin_grant(config)?;
-        let block = config.execution_block(&tab.core.feed_id, &tab.core.symbol);
+    /// Whether the config lets `tab`'s chart trade through the chosen
+    /// plugin, or `None` when the chosen venue is no plugin.
+    pub(super) fn judge<S: TabShell>(
+        &mut self,
+        config: &AppConfig,
+        chosen: Option<&VenueGrant>,
+        tab: &Tab<S>,
+    ) -> Option<bool> {
+        plugin_grant(config, chosen)?;
+        let block = config.execution_block(chosen, &tab.core.feed_id, &tab.core.symbol);
         if block != self.block {
             if let Some(why) = &block {
                 tracing::warn!(
@@ -117,13 +125,17 @@ impl PluginRoute {
     }
 }
 
-/// The session the window holds: the granted execution plugin's connector, or
+/// The session the window holds: the chosen execution plugin's connector, or
 /// the configured MetaTrader one, its kill-switch file beside the trading
 /// lock's (`path`) unless configured. The plugin's last request number is kept
 /// there too.
 #[must_use]
-pub fn broker_session(config: &AppConfig, path: fn(&str) -> PathBuf) -> BrokerSession {
-    if let Some((id, grant)) = plugin_grant(config) {
+pub fn broker_session(
+    config: &AppConfig,
+    chosen: Option<&VenueGrant>,
+    path: fn(&str) -> PathBuf,
+) -> BrokerSession {
+    if let Some((id, grant)) = plugin_grant(config, chosen) {
         let numbers = path(&format!("plugin-{id}-requests.json"));
         let connector =
             quantick_feed::plugin_venue::PluginVenueConnector::new(id, grant.clone(), numbers);
@@ -142,13 +154,14 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
     /// run keeps them.
     pub fn reopen_broker(&mut self, config: &AppConfig) {
         self.plugin_route = PluginRoute::default();
-        self.broker = broker_session(config, self.home.path);
+        self.chosen = config.broker.enabled_venue();
+        self.broker = broker_session(config, self.chosen.as_ref(), self.home.path);
     }
 
     /// One turn of the app's exit, asked every frame while the window is
     /// closing. Without an execution plugin it leaves at once.
     pub fn exit_step(&mut self, config: &AppConfig) -> ExitStep {
-        if plugin_grant(config).is_none() {
+        if plugin_grant(config, self.chosen.as_ref()).is_none() {
             return ExitStep::Leave;
         }
         let ended = self.route(config).wind_down();
@@ -179,8 +192,10 @@ pub struct RouteTabs<'a, S: TabShell> {
     pub tabs: &'a mut Arrangement<Tab<S>>,
     pub config: &'a AppConfig,
     pub stage: RouteStage,
-    /// The config's word on the active chart while a plugin is granted.
+    /// The config's word on the active chart while a plugin is chosen.
     pub plugin_allows: Option<bool>,
+    /// Whether a venue is chosen.
+    pub broker_enabled: bool,
 }
 
 impl<S: TabShell> AccountsPort for RouteTabs<'_, S> {
@@ -202,7 +217,7 @@ impl<S: TabShell> RouteHost for RouteTabs<'_, S> {
     fn source(&self) -> SourceFacts {
         let tab = &self.tabs[self.tabs.active_index()];
         SourceFacts {
-            broker_enabled: self.config.broker.enabled_venue().is_some(),
+            broker_enabled: self.broker_enabled,
             source_routes: (self.plugin_allows)
                 .unwrap_or_else(|| tab.capabilities(self.config).order_routing),
             replay: tab.link.replay.is_some(),

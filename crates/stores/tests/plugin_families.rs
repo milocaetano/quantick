@@ -22,6 +22,12 @@ const MANIFEST: &str = include_str!("../../../plugins/cedro/plugin.toml");
 const PLUGIN: &str = "cedro-crystal";
 const BUILT_IN: &str = "metatrader-b3";
 
+/// The block on the venue the config grants.
+fn block_of(config: &AppConfig, feed: &str, symbol: &str) -> Option<String> {
+    let venue = config.broker.enabled_venue();
+    config.execution_block(venue.as_ref(), feed, symbol)
+}
+
 /// The manifest with `families` as its declaration; `None` leaves it out.
 fn declaring(families: Option<&str>) -> String {
     let lines = MANIFEST.lines();
@@ -260,14 +266,14 @@ fn a_chart_trades_only_where_the_installed_families_make_its_map_one_market() {
     for (row, families, switches, win) in rows {
         let config = launch(&text, Some(&declaring(Some(families))), switches);
         assert!(config.feed(BUILT_IN).is_some(), "{row}: the launch goes on");
-        let block = config.execution_block(PLUGIN, "WINFUT");
+        let block = block_of(&config, PLUGIN, "WINFUT");
         assert_eq!(block.is_some(), win.is_some(), "{row}: {block:?}");
         let block = block.unwrap_or_default();
         for name in win.into_iter().flatten() {
             assert!(block.contains(name), "{row}: {block}");
         }
         for (chart, named) in [("WDOFUT", "'WING27'"), ("PETR4", "not in")] {
-            let block = config.execution_block(PLUGIN, chart).expect(row);
+            let block = block_of(&config, PLUGIN, chart).expect(row);
             assert!(block.contains(named), "{row}: {chart}: {block}");
         }
     }
@@ -275,6 +281,6 @@ fn a_chart_trades_only_where_the_installed_families_make_its_map_one_market() {
     assert_ne!(disabled, text);
     let config = launch(&disabled, Some(MANIFEST), None);
     for chart in ["WINFUT", "WDOFUT", "PETR4"] {
-        assert_eq!(config.execution_block(PLUGIN, chart), None, "{chart}");
+        assert_eq!(block_of(&config, PLUGIN, chart), None, "{chart}");
     }
 }
