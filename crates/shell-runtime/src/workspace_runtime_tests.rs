@@ -637,7 +637,8 @@ fn the_exit_waits_shows_an_unsent_exit_once_and_gives_up_in_time() {
 }
 
 /// Changing the broker changes whose `allow_agent_orders` holds. Nothing is
-/// connected: neither venue is asked for.
+/// connected: MetaTrader's port is taken, so no venue is built and no bridge
+/// is started.
 #[test]
 fn an_agent_s_permission_follows_the_chosen_broker() {
     use quantick_paper::route::{Actor, Leave, Refusal, Route, RoutePress, RouteRequest};
@@ -646,6 +647,8 @@ fn an_agent_s_permission_follows_the_chosen_broker() {
     let mut desk = Desk::new();
     let mut config = test_config();
     config.broker.metatrader.enabled = true;
+    let taken_port = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+    config.broker.metatrader.exec_port = taken_port.local_addr().expect("bound").port();
     let plugin = PluginVenueSettings {
         enabled: true,
         allow_agent_orders: true,
