@@ -52,9 +52,11 @@ enum Consumers {
     /// Every crate of the [`shell_layer`].
     Shell,
     Named(&'static [&'static str]),
+    /// One crate ships with it; the [`shell_layer`] may also link it in dev tables.
+    ShippedBy(&'static str),
 }
 
-use Consumers::{Named, Shell};
+use Consumers::{Named, Shell, ShippedBy};
 use Kind::{DevOnly, Headless, ShellRuntime, Unscanned, Window};
 use Target::{Native, Wasm};
 
@@ -121,7 +123,7 @@ pub const RANK: &[Crate] = &[
     Crate::new("shell-runtime", 8, ShellRuntime, Native).test_features(&["test-support"]),
     // The second shell over the core: it links session and control-handlers, so it sits above them.
     Crate::new("cli", 7, Headless, Native).consumed_only_by(Named(&[])),
-    Crate::new("gateway", 7, Unscanned, Native).consumed_only_by(Named(&["shell-runtime"])),
+    Crate::new("gateway", 7, Unscanned, Native).consumed_only_by(ShippedBy("shell-runtime")),
     Crate::new("ui-model", 7, Headless, Wasm),
     Crate::new("control-handlers", 6, Headless, Wasm),
     Crate::new("control-wire", 5, Headless, Wasm),
@@ -227,15 +229,17 @@ pub fn shell_layer() -> Vec<&'static str> {
     names(|row| matches!(row.kind, Window | ShellRuntime))
 }
 
-/// The only crates that may link `krate`, if it is restricted. A `feed-*` crate is by its name
+/// The only crates that may link `krate`, in a table that ships or in a dev one, if it is restricted. A `feed-*` crate is by its name
 /// alone, so a venue with no row yet is covered too.
-fn allowed_consumers(krate: &str) -> Option<Vec<&'static str>> {
+fn allowed_consumers(krate: &str, ships: bool) -> Option<Vec<&'static str>> {
     if krate.starts_with("feed-") {
         return Some(FEED_HOSTS.to_vec());
     }
     Some(match row(krate)?.consumed_only_by? {
         Shell => shell_layer(),
         Named(names) => names.to_vec(),
+        ShippedBy(name) if ships => vec![name],
+        ShippedBy(_) => shell_layer(),
     })
 }
 
@@ -481,7 +485,9 @@ fn restricted_crates_keep_their_consumers(manifests: &[Manifest]) -> Vec<Finding
     let mut findings = Vec::new();
     for manifest in manifests {
         for dependency in path_dependencies(manifest) {
-            let Some(consumers) = allowed_consumers(&dependency) else {
+            let ships = siblings(manifest.dependencies.iter().filter(|d| d.is_non_dev()))
+                .contains(&dependency);
+            let Some(consumers) = allowed_consumers(&dependency, ships) else {
                 continue;
             };
             if consumers.contains(&manifest.name.as_str()) {

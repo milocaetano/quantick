@@ -466,7 +466,7 @@ fn the_shell_runtime_is_ranked_below_the_window_and_may_link_the_exceptions() {
     assert!(rank_of("shell-runtime") > rank_of("gateway"));
     for exception in ["feed", "gateway", "platform"] {
         assert!(
-            allowed_consumers(exception).is_some_and(|by| by.contains(&"shell-runtime")),
+            allowed_consumers(exception, true).is_some_and(|by| by.contains(&"shell-runtime")),
             "`{exception}`"
         );
     }
@@ -601,6 +601,19 @@ fn a_restricted_crate_linked_by_another_is_a_finding() {
             && lines.iter().all(|line| line.ends_with(RULE_CONSUMERS)),
         "each names the edge and the rule: {lines:#?}"
     );
+}
+
+/// The window's gateway tests link the listener; what it ships with may not.
+#[test]
+fn only_the_shell_runtime_ships_the_gateway() {
+    let link = edge("gateway");
+    let dev = format!("\n[dev-dependencies]\n{link}");
+    for (name, table, expected) in [("shipped", &link, 1), ("dev", &dev, 0)] {
+        let root = workspace("graph-gateway", &[("gateway", ""), ("ui-egui", table)]);
+        let manifests = read_manifests(root.path()).0;
+        let findings = restricted_crates_keep_their_consumers(&manifests);
+        assert_eq!(findings.len(), expected, "{name}");
+    }
 }
 
 /// A path that leads out of `crates/` has no rank to compare and is
