@@ -672,7 +672,8 @@ fn every_price_column_pans_sideways_and_stays_inside_its_pane() {
             );
             h.run_steps(30);
         }
-        let past = egui::pos2(area.right() + 5.0, y);
+        // Past the 5 px egui still reaches for a widget beside the pointer.
+        let past = egui::pos2(area.right() + 12.0, y);
         let shown = cursor(&mut h, past);
         assert_ne!(
             shown,
