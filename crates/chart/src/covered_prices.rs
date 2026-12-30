@@ -15,7 +15,6 @@ pub struct CoveredPrices {
 }
 
 impl CoveredPrices {
-    /// Forget last frame's candles.
     pub fn clear(&mut self) {
         self.candles.clear();
     }

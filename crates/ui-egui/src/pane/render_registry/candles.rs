@@ -52,7 +52,7 @@ impl CandlePass<'_, '_> {
         }
     }
     /// The run this frame's whole-pixel candles are laid out in, if any.
-    fn pixel_run(&self) -> Option<CandleRun> {
+    pub(in crate::pane) fn pixel_run(&self) -> Option<CandleRun> {
         let bodies = self.pixel.filter(|_| self.candle_lane <= 0.0)?;
         let ppp = self.painter.ctx().pixels_per_point();
         let (pitch, body, style) = (self.frame.cw, 2.0 * self.half, self.styles.frame());

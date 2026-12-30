@@ -271,8 +271,13 @@ impl ChartPane {
             // Candle fills, outlines and wicks share one pass beneath bubbles.
             renderers.candles(&mut candle_pass);
             if frame.scale.inside_tags().is_some() {
+                // Whole-pixel candles are painted wider than the slot.
+                let body = candle_pass.pixel_run().map_or(0, |run| run.widths().body);
+                let painted = body as f32 / frame.painter.ctx().pixels_per_point() / 2.0;
                 candle_pass.bars(|at, bar, _| {
-                    covered.candle(candle_pass.slot(at), bar, &frame.scale);
+                    let mut slot = candle_pass.slot(at);
+                    slot.half_width = slot.half_width.max(painted);
+                    covered.candle(slot, bar, &frame.scale);
                 });
             }
             if flow_execution {
