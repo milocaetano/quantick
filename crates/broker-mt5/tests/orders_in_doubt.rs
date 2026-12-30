@@ -14,7 +14,7 @@ use quantick_trading::{
 };
 use serde_json::{Value, json};
 use support::{
-    MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, notices, only, order, position, reply,
+    MAGIC, SYMBOL, Snapshot, connected, deal, dec, notices, only, order, position, reply,
 };
 
 fn limit() -> OrderIntent {
