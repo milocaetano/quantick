@@ -85,11 +85,30 @@ pub struct CountingLock {
 
 impl CountingLock {
     /// The name its sentences open with.
-    fn name(&self) -> &str {
-        match &self.loaded {
+    fn name(&self) -> String {
+        let title = match &self.loaded {
             Ok((declaration, _)) => &declaration.title,
             Err(_) => &self.saved.script,
-        }
+        };
+        let asset = self.saved.asset.as_ref();
+        asset.map_or_else(|| title.clone(), |asset| format!("{title} ({asset})"))
+    }
+
+    /// Whether both are one row on the same asset with the same script.
+    fn same_row(&self, other: &Self) -> bool {
+        let of = |lock: &Self| {
+            (
+                lock.saved.id.clone(),
+                lock.saved.script.clone(),
+                lock.saved.asset.clone(),
+            )
+        };
+        of(self) == of(other)
+    }
+
+    /// Whether it is asked about an order on `asset`, which may not be known.
+    fn fits(&self, asset: Option<&str>) -> bool {
+        fits(self.saved.asset.as_deref(), asset)
     }
 
     /// Whether it reads bars of `timeframe`.
@@ -106,8 +125,11 @@ impl CountingLock {
 
     /// What its inputs are for an order on `asset`, or why it cannot be asked.
     fn inputs_on(&self, asset: Option<&str>) -> Result<Vec<InputValue>, JsError> {
-        let (declaration, inputs) = self.loaded.as_ref().map_err(Clone::clone)?;
-        inputs.on(declaration, asset).ok_or_else(no_asset)
+        let (_, inputs) = self.loaded.as_ref().map_err(Clone::clone)?;
+        match (&self.saved.asset, asset) {
+            (Some(_), None) => Err(no_asset()),
+            _ => Ok(inputs.values.clone()),
+        }
     }
 
     fn reads_bars(&self) -> bool {
@@ -181,9 +203,9 @@ pub struct CountingLocks {
 pub(super) struct Edit<'a> {
     /// An agent's, not the trader's.
     pub by_agent: bool,
-    /// The lock it stops, has count or no more, or gives a text.
+    /// The row it stops, has count or no more, or gives a text.
     pub lock: Option<&'a str>,
-    /// The inputs it sets, and of which lock.
+    /// The inputs it sets, and of which row.
     pub inputs: Option<(&'a str, &'a [InputChange])>,
 }
 
@@ -278,7 +300,7 @@ impl CountingLocks {
                 lists.by_agent = today.by_agent;
                 for input in today.agent {
                     let of = lists.agent.inputs.entry(input.script).or_default();
-                    of.insert((input.asset, input.name));
+                    of.insert(input.name);
                 }
                 lists.agent.locks = today.agent_locks.into_iter().collect();
                 // A list from before it was kept waits for a later date alone.
@@ -332,9 +354,8 @@ impl CountingLocks {
             agent_locks: agent.locks.into_iter().collect(),
             agent: (agent.inputs.into_iter())
                 .flat_map(|(script, inputs)| {
-                    inputs.into_iter().map(move |(asset, name)| AgentInput {
+                    inputs.into_iter().map(move |name| AgentInput {
                         script: script.clone(),
-                        asset,
                         name,
                     })
                 })
@@ -380,6 +401,12 @@ impl CountingLocks {
         self.standing.borrow().newest()
     }
 
+    /// The meter the row `id` answered in that look.
+    #[must_use]
+    pub fn meter(&self, id: &str) -> Option<[f64; 2]> {
+        self.standing.borrow().meter(id)
+    }
+
     /// Whether a look at what stands is under way.
     #[cfg(any(test, feature = "test-support"))]
     #[must_use]
@@ -387,24 +414,17 @@ impl CountingLocks {
         self.standing.borrow().looking()
     }
 
-    /// Whether what was last asked of `script` starts with the next session date:
-    /// today it counts, or does not, as it did.
+    /// Whether what was last asked of the row `id` starts with the next session
+    /// date: today it counts, or does not, as it did.
     #[must_use]
-    pub fn waits(&self, script: &str) -> bool {
-        fn of<'a>(
-            mut locks: impl Iterator<Item = &'a Rc<CountingLock>>,
-            script: &str,
-        ) -> Option<&'a SavedLock> {
-            let lock = locks.find(|lock| lock.saved.script == script)?;
-            Some(&lock.saved)
-        }
+    pub fn waits(&self, id: &str) -> bool {
         let lists = self.lists.borrow();
-        match (
-            of(lists.live.locks(), script),
-            of(lists.wanted.iter(), script),
-        ) {
-            (Some(live), Some(wanted)) => !live.same(wanted),
-            (live, wanted) => live.is_some() || wanted.is_some(),
+        let live = lists.live.locks().filter(|lock| lock.saved.id == id);
+        let mut live = live.map(|lock| &lock.saved);
+        let wanted = (lists.wanted.iter()).find(|lock| lock.saved.id == id);
+        match (live.next(), wanted) {
+            (Some(one), Some(wanted)) => !one.same(&wanted.saved) || live.next().is_some(),
+            (one, wanted) => one.is_some() || wanted.is_some(),
         }
     }
 
@@ -498,7 +518,7 @@ impl Lists {
     /// is forgotten. Each input goes by the name `wanted`'s text gives it.
     fn held_after(&self, wanted: &[Rc<CountingLock>], edit: &Edit<'_>) -> Held {
         let mut agent = self.agent.clone();
-        let counts = |script: &str| self.live.locks().any(|lock| lock.saved.script == script);
+        let counts = |script: &str| self.live.locks().any(|lock| lock.saved.id == script);
         if let Some(script) = edit.lock {
             if edit.by_agent {
                 agent.locks.insert(script.to_owned());
@@ -509,26 +529,25 @@ impl Lists {
         agent.locks.retain(|script| counts(script));
         let held = &mut agent.inputs;
         for lock in wanted {
-            if let Some(inputs) = held.get_mut(&lock.saved.script)
+            if let Some(inputs) = held.get_mut(&lock.saved.id)
                 && let Ok((declaration, _)) = &lock.loaded
             {
                 let named = std::mem::take(inputs).into_iter();
-                inputs.extend(named.map(|(asset, name)| (asset, renamed(declaration, &name))));
+                inputs.extend(named.map(|name| renamed(declaration, &name)));
             }
         }
         if let Some((script, changes)) = edit.inputs {
             let of = held.entry(script.to_owned()).or_default();
             for change in changes {
-                let input = (change.asset.clone(), change.name.clone());
                 if edit.by_agent {
-                    of.insert(input);
+                    of.insert(change.name.clone());
                 } else {
-                    of.remove(&input);
+                    of.remove(&change.name);
                 }
             }
         }
         held.retain(|script, inputs| {
-            let wanted = || wanted.iter().any(|lock| lock.saved.script == *script);
+            let wanted = || wanted.iter().any(|lock| lock.saved.id == *script);
             !inputs.is_empty() && (counts(script) || wanted())
         });
         if agent.is_empty() {
@@ -556,6 +575,12 @@ impl Lists {
 
 fn later(one: Option<DayEnd>, other: Option<DayEnd>) -> Option<DayEnd> {
     one.into_iter().chain(other).max_by_key(|end| end.ms)
+}
+
+/// Whether a row on `own` is asked about an order on `asset`: one for every
+/// asset always, and one of an asset also while the order's is not known.
+pub(super) fn fits(own: Option<&str>, asset: Option<&str>) -> bool {
+    own.is_none_or(|own| asset.is_none_or(|asset| own == asset))
 }
 
 /// Whether two lists count the same locks, in whatever order.

@@ -63,7 +63,7 @@ pub(super) fn timed_by(desk: &mut Desk, clock: fn() -> Instant, file: &Path) {
 fn count(desk: &mut Desk, script: &str, source: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
     let locks = &mut desk.runtime.watched_locks;
-    while let Err(error) = locks.watch(script, source, false) {
+    while let Err(error) = locks.watch(script, source, None, None, false) {
         assert!(Instant::now() < deadline, "{source}: {error}");
         std::thread::sleep(Duration::from_millis(5));
     }

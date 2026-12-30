@@ -139,7 +139,8 @@ impl Standing {
                 });
             }
         }
-        let asked = self.kept.iter().filter(|kept| kept.asked(now_ms));
+        let asset = ask.asset.as_deref().ok();
+        let asked = (self.kept.iter()).filter(|kept| kept.asked(now_ms) && kept.lock.fits(asset));
         let (asked, scripts): (Vec<_>, Vec<_>) = asked
             .filter_map(|kept| {
                 let (declaration, _) = kept.lock.loaded.as_ref().ok()?;
@@ -233,6 +234,13 @@ impl Standing {
             (Rc::clone(&kept.lock), tired().or(answer).or_else(spent))
         };
         self.kept.iter().map(said).collect()
+    }
+
+    /// The meter the row `id` last answered.
+    pub fn meter(&self, id: &str) -> Option<[f64; 2]> {
+        let mut kept = self.kept.iter();
+        let kept = kept.find(|kept| kept.lock.saved.id == id)?;
+        kept.stood.as_ref()?.meter
     }
 
     #[cfg(any(test, feature = "test-support"))]

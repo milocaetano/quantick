@@ -45,8 +45,10 @@ pub enum WatchRefusal {
     TooMany,
     #[error("{MAX_WATCHED} locks count today already; one more can from tomorrow")]
     TooManyToday,
-    #[error("no lock that loads is watched as {0}; trade.lock.script.answers lists them")]
+    #[error("no row {0} that loads is watched; trade.lock.script.answers lists them")]
     NotWatched(String),
+    #[error("row {0} is another script's, or on another asset; name a new `row`")]
+    RowTaken(String),
     #[error(transparent)]
     Input(#[from] InputRefusal),
     #[error("no chart traded \"{asset}\" since the start; {known}. Open one first")]
@@ -165,13 +167,14 @@ impl WatchedLocks {
         self.decisions = Some(LockDecisions::new(&decisions));
         if kept.lost {
             kept.locks.push(SavedLock {
+                id: LOST_LIST.to_owned(),
                 script: LOST_LIST.to_owned(),
                 source: LOST_TEXT.to_owned(),
                 names: Vec::new(),
                 inputs: Vec::new(),
                 unset: Vec::new(),
                 counts: true,
-                assets: Default::default(),
+                asset: None,
             });
         }
         let wanted: Vec<_> = (kept.locks.iter())
@@ -192,6 +195,8 @@ impl WatchedLocks {
             };
             match loaded {
                 Ok(mut lock) => {
+                    lock.id.clone_from(&saved.id);
+                    lock.asset.clone_from(&saved.asset);
                     lock.counts = saved.counts;
                     take_inputs(&mut lock, &saved);
                     self.watch.put(lock);
@@ -247,8 +252,7 @@ impl WatchedLocks {
         if let Some(known) = known.next() {
             return known;
         }
-        let same =
-            |lock: &&WatchedLock| lock.script == saved.script && *lock.source == *saved.source;
+        let same = |lock: &&WatchedLock| lock.id == saved.id && *lock.source == *saved.source;
         let watched = (fresh.into_iter().chain(self.watch.locks())).find(same);
         let mut faults = self.broken.iter();
         // An engine that ran nothing a moment ago could hold the launch again.
@@ -271,19 +275,21 @@ impl WatchedLocks {
         })
     }
 
-    /// What the lock `script` declares and its values as an order goes by them, of
-    /// the locks `in_force`, while the text or the values wanted are others; `None`
-    /// also when that lock does not load.
+    /// What the row `id` declares and its values as an order goes by them, of
+    /// the locks `in_force`, while the text, asset or values wanted are others;
+    /// `None` also when that lock does not load.
     #[must_use]
     pub fn still<'a>(
         &self,
-        script: &str,
+        id: &str,
         in_force: &'a [Rc<CountingLock>],
     ) -> Option<&'a (LockDeclaration, LockInputs)> {
-        let own = in_force.iter().find(|own| own.saved.script == script)?;
+        let own = in_force.iter().find(|own| own.saved.id == id)?;
         let loaded = own.loaded.as_ref().ok()?;
-        let wanted = self.watch.locks().iter().find(|lock| lock.script == script);
-        let same = wanted.is_some_and(|lock| lock.source == own.source && lock.inputs == loaded.1);
+        let wanted = self.watch.locks().iter().find(|lock| lock.id == id);
+        let same = wanted.is_some_and(|lock| {
+            (&lock.source, &lock.asset, &lock.inputs) == (&own.source, &own.saved.asset, &loaded.1)
+        });
         (!same).then_some(loaded)
     }
 
@@ -298,28 +304,49 @@ impl WatchedLocks {
         self.file.as_ref()?.problem()
     }
 
-    /// Watch `source`, known as `script`, from the next tick on and after
-    /// every restart, with every input at its default; one watched under that
-    /// name already is replaced, and keeps the values of its inputs as far as the
-    /// text still takes them ([`LockInputs::bind`]): the others come with it.
-    /// One that counts goes on counting, with the new text once the day lets it.
+    /// Watch `source`, the file `script`, from the next tick on and after every
+    /// restart, as the row `row`; without one, as that script's row on `asset`,
+    /// or a new one. A new row takes every input at its default. A row there
+    /// takes this text, and `asset` when one is named, and keeps the values of
+    /// its inputs as far as the text still takes them ([`LockInputs::bind`]):
+    /// the others come with it. One that counts goes on counting, with the new
+    /// text once the day lets it.
     ///
     /// # Errors
     ///
-    /// It is no lock, too many are watched, or it could not be saved.
+    /// It is no lock, the row is another script's, no chart traded the asset,
+    /// too many are watched, or it could not be saved.
     pub fn watch(
         &mut self,
         script: &str,
         source: &str,
+        row: Option<&str>,
+        asset: Option<&str>,
         by_agent: bool,
     ) -> Result<(&WatchedLock, Vec<Dropped>), WatchRefusal> {
         let mut lock = self.watch.load(script, source)?;
         let mut dropped = Vec::new();
         let mut kept = self.kept();
-        match kept.iter_mut().find(|kept| kept.script == script) {
+        let used = |asset: &str| kept.iter().any(|kept| kept.asset.as_deref() == Some(asset));
+        if let Some(asset) = asset.filter(|asset| !self.assets.contains(*asset) && !used(asset)) {
+            return Err(self.unknown(asset));
+        }
+        let mine = |kept: &&SavedLock| kept.script == script && kept.asset.as_deref() == asset;
+        let own = row.is_none().then(|| kept.iter().find(mine)).flatten();
+        let new = || asset.map_or_else(|| script.to_owned(), |asset| format!("{script}@{asset}"));
+        let id = row
+            .map(str::to_owned)
+            .or_else(|| own.map(|own| own.id.clone()));
+        lock.id = id.unwrap_or_else(new);
+        lock.asset = asset.map(str::to_owned);
+        match kept.iter_mut().find(|kept| kept.id == lock.id) {
+            Some(kept) if kept.script != script || (row.is_none() && kept.asset != lock.asset) => {
+                return Err(WatchRefusal::RowTaken(lock.id));
+            }
             Some(kept) => {
                 lock.counts = kept.counts;
-                let old = self.watch.at(script).map(|at| &self.watch.locks[at]);
+                lock.asset = lock.asset.or_else(|| kept.asset.clone());
+                let old = self.watch.at(&lock.id).map(|at| &self.watch.locks[at]);
                 let was = if kept.source == source {
                     Some(&lock.declaration)
                 } else {
@@ -328,13 +355,11 @@ impl WatchedLocks {
                 (lock.inputs, dropped) = LockInputs::bind(kept, was, &lock.declaration);
                 *kept = saved(&lock);
             }
+            None if kept.len() >= MAX_WATCHED => return Err(WatchRefusal::TooMany),
             None => kept.push(saved(&lock)),
         }
-        if kept.len() > MAX_WATCHED {
-            return Err(WatchRefusal::TooMany);
-        }
-        self.save(&kept, Some(&lock), &Edit::of(script, by_agent))?;
-        self.broken.retain(|(broken, _)| broken.script != script);
+        self.save(&kept, Some(&lock), &Edit::of(&lock.id, by_agent))?;
+        self.broken.retain(|(broken, _)| broken.id != lock.id);
         for dropped in &dropped {
             tracing::info!(
                 target: "quantick::app",
@@ -348,71 +373,65 @@ impl WatchedLocks {
         Ok((self.watch.put(lock), dropped))
     }
 
-    /// Have `script`, which is in the list, count from now on, or no longer: then
+    /// Have the row `id`, which is in the list, count from now on, or no longer: then
     /// it is only watched, once the day lets it ([`CountingLocks::waits`]).
     ///
     /// # Errors
     ///
     /// It is not in the list, it does not load and should count, or the list
     /// could not be saved.
-    pub fn count(
-        &mut self,
-        script: &str,
-        counts: bool,
-        by_agent: bool,
-    ) -> Result<(), WatchRefusal> {
+    pub fn count(&mut self, id: &str, counts: bool, by_agent: bool) -> Result<(), WatchRefusal> {
         let mut kept = self.kept();
-        let row = (kept.iter_mut().find(|kept| kept.script == script))
-            .ok_or_else(|| self.unlisted(script))?;
+        let row = (kept.iter_mut().find(|kept| kept.id == id)).ok_or_else(|| self.unlisted(id))?;
         row.counts = counts;
         let mut fresh = None;
-        if counts && self.watch.at(script).is_none() {
-            let mut lock = self.watch.load(script, &row.source)?;
+        if counts && self.watch.at(id).is_none() {
+            let mut lock = self.watch.load(&row.script, &row.source)?;
             lock.counts = true;
             take_inputs(&mut lock, row);
             fresh = Some(lock);
         }
-        self.save(&kept, fresh.as_ref(), &Edit::of(script, by_agent))?;
+        self.save(&kept, fresh.as_ref(), &Edit::of(id, by_agent))?;
         if let Some(lock) = fresh {
-            self.broken.retain(|(broken, _)| broken.script != script);
+            self.broken.retain(|(broken, _)| broken.id != id);
             self.watch.put(lock);
         }
-        if let Some(at) = self.watch.at(script) {
+        if let Some(at) = self.watch.at(id) {
             self.watch.locks[at].counts = counts;
         }
         for (broken, _) in &mut self.broken {
-            broken.counts &= counts || broken.script != script;
+            broken.counts &= counts || broken.id != id;
         }
         Ok(())
     }
 
-    /// Stop watching `script`, which no longer counts once the day lets it;
+    /// Stop watching the row `id`, which no longer counts once the day lets it;
     /// whether it was in the list. The trader also ends one an agent stopped, which
     /// still counts.
     ///
     /// # Errors
     ///
     /// The list cannot be changed, or the shorter one could not be saved;
-    /// `script` is still watched then.
-    pub fn stop(&mut self, script: &str, by_agent: bool) -> Result<bool, WatchRefusal> {
+    /// `id` is still watched then.
+    pub fn stop(&mut self, id: &str, by_agent: bool) -> Result<bool, WatchRefusal> {
         let mut kept = self.kept();
         let before = kept.len();
-        kept.retain(|kept| kept.script != script);
-        let counts = |lock: &Rc<CountingLock>| lock.saved.script == script;
+        kept.retain(|kept| kept.id != id);
+        let counts = |lock: &Rc<CountingLock>| lock.saved.id == id;
         let ends = !by_agent && self.counting.in_force().iter().any(counts);
         if kept.len() == before && !ends {
-            return match self.unlisted(script) {
+            return match self.unlisted(id) {
                 WatchRefusal::NotWatched(_) => Ok(false),
                 refusal => Err(refusal),
             };
         }
-        self.save(&kept, None, &Edit::of(script, by_agent))?;
-        self.broken.retain(|(broken, _)| broken.script != script);
-        self.watch.stop(script);
+        self.save(&kept, None, &Edit::of(id, by_agent))?;
+        self.broken.retain(|(broken, _)| broken.id != id);
+        self.watch.stop(id);
         Ok(true)
     }
 
-    /// Set `changes` of the inputs of `script`, all or none, from the next orders
+    /// Set `changes` of the inputs of the row `id`, all or none, from the next orders
     /// asked about on; for one that counts, what loosens it once the day lets it.
     ///
     /// # Errors
@@ -421,20 +440,13 @@ impl WatchedLocks {
     /// could not be saved.
     pub fn set_inputs(
         &mut self,
-        script: &str,
+        id: &str,
         changes: &[InputChange],
         by_agent: bool,
     ) -> Result<&WatchedLock, WatchRefusal> {
-        let at = self.watch.at(script).ok_or_else(|| self.unlisted(script))?;
+        let at = self.watch.at(id).ok_or_else(|| self.unlisted(id))?;
         let mut lock = self.watch.locks[at].clone();
         for change in changes {
-            let asset = change.asset.as_ref().filter(|_| change.value.is_some());
-            let known = |asset: &String| {
-                self.assets.contains(asset) || lock.inputs.assets.contains_key(asset)
-            };
-            if let Some(asset) = asset.filter(|asset| !known(asset)) {
-                return Err(self.unknown(asset));
-            }
             lock.inputs.change(&lock.declaration, change)?;
         }
         let mut kept = self.kept();
@@ -442,7 +454,7 @@ impl WatchedLocks {
         let edit = Edit {
             by_agent,
             lock: None,
-            inputs: Some((script, changes)),
+            inputs: Some((id, changes)),
         };
         self.save(&kept, None, &edit)?;
         self.watch.locks[at].inputs = lock.inputs;
@@ -494,10 +506,10 @@ impl WatchedLocks {
             return Err(WatchRefusal::TooManyToday);
         }
         // Else the first date told would end the wait before a session passed.
-        if let (true, Some(script), Some(today)) = (edit.by_agent, edit.script(), &today)
+        if let (true, Some(id), Some(today)) = (edit.by_agent, edit.script(), &today)
             && !self.counting.dated()
         {
-            let of = |lock: &&SavedLock| lock.script == script;
+            let of = |lock: &&SavedLock| lock.id == id;
             let counts = today.locks.iter().find(of);
             let asked = wanted.iter().map(|lock| &lock.saved).find(of);
             let waits = match (counts, asked) {
@@ -521,13 +533,14 @@ fn take_inputs(lock: &mut WatchedLock, saved: &SavedLock) {
 
 fn saved(lock: &WatchedLock) -> SavedLock {
     let mut saved = SavedLock {
+        id: lock.id.clone(),
         script: lock.script.clone(),
         source: lock.source.to_string(),
         names: Vec::new(),
         inputs: Vec::new(),
         unset: Vec::new(),
         counts: lock.counts,
-        assets: Default::default(),
+        asset: lock.asset.clone(),
     };
     lock.inputs.save(&lock.declaration, &mut saved);
     saved

@@ -10,13 +10,10 @@
 //! While a lock counts, an empty file stands beside the list ([`COUNTING_FILE`]).
 //! A list that is gone or cannot be used beside it held one: [`Kept::lost`].
 //!
-//! It is written as version 1, which older builds read, until a lock counts:
-//! then as version 2, which they leave alone, as they would drop what counts.
-//! With a value of one asset, or an input an agent loosened that waits, it is
-//! version 3 for the same reason; with a lock an agent changed as a whole, or the
-//! end of the day what an agent changed waits for, version 4.
+//! It is written as version 5, which older builds leave alone. An older list is
+//! read into rows ([`by_row`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -28,17 +25,10 @@ use crate::versioned_store::{self, Format};
 /// In the durable home, beside the other stores.
 pub const FILE: &str = "watched-locks.toml";
 const STORE: &str = "Watched locks";
-/// The version of a list in which nothing counts.
-const WATCHED_ONLY: u32 = 1;
-/// The version of one in which a lock counts and no asset has its own values.
-const COUNTED: u32 = 2;
-/// The version of one in which nothing of an agent's waits for the end of a day.
-const BY_ASSET: u32 = 3;
 const FORMAT: Format = Format {
-    current: 4,
-    oldest: WATCHED_ONLY,
-    // What an older one cannot hold is not there, and nothing else differs.
-    migrate: |_, _| Ok(()),
+    current: 5,
+    oldest: 1,
+    migrate: by_row,
 };
 /// Beside [`FILE`] while a lock counts.
 pub const COUNTING_FILE: &str = "watched-locks.counting";
@@ -46,7 +36,9 @@ pub const COUNTING_FILE: &str = "watched-locks.counting";
 /// One watched lock as it is kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedLock {
-    /// The file name it is known by.
+    /// The row's own name. One script may have several.
+    pub id: String,
+    /// The file name of its script.
     pub script: String,
     /// The text it was enabled with.
     pub source: String,
@@ -64,9 +56,9 @@ pub struct SavedLock {
     /// It is asked before each order it judges, not after it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub counts: bool,
-    /// The values an asset has of its own, by asset and input name.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub assets: BTreeMap<String, BTreeMap<String, SavedInput>>,
+    /// The one asset it is on; `None`, every asset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
 }
 
 impl SavedLock {
@@ -75,21 +67,23 @@ impl SavedLock {
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
         let Self {
+            id,
             script,
             source,
             names: _,
             inputs,
             unset: _,
             counts,
-            assets,
+            asset,
         } = self;
-        (script, source, inputs, counts, assets)
+        (id, script, source, inputs, counts, asset)
             == (
+                &other.id,
                 &other.script,
                 &other.source,
                 &other.inputs,
                 &other.counts,
-                &other.assets,
+                &other.asset,
             )
     }
 }
@@ -127,18 +121,11 @@ pub struct DayEnd {
     pub ms: i64,
 }
 
-impl CountsToday {
-    fn ends(&self) -> bool {
-        self.agent_until.is_some() || !self.agent_locks.is_empty()
-    }
-}
-
-/// One input of a lock in the list, for one asset or in common.
+/// One input of a row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentInput {
+    /// The row's id.
     pub script: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asset: Option<String>,
     pub name: String,
 }
 
@@ -173,11 +160,7 @@ impl WatchedLocksFile {
     #[must_use]
     pub fn open(path: &Path) -> (Self, Kept) {
         let opened = versioned_store::open(path, STORE, |text| {
-            // Tried first as each is still written: no migration.
-            (versioned_store::parse_versioned(text, &Format::only(WATCHED_ONLY)))
-                .or_else(|_| versioned_store::parse_versioned(text, &Format::only(COUNTED)))
-                .or_else(|_| versioned_store::parse_versioned(text, &Format::only(BY_ASSET)))
-                .or_else(|_| versioned_store::parse_versioned::<Document>(text, &FORMAT))
+            versioned_store::parse_versioned::<Document>(text, &FORMAT)
         });
         let kept = match opened.loaded() {
             Some(Document { locks, today, .. }) => Kept {
@@ -221,17 +204,8 @@ impl WatchedLocksFile {
             return Err(refusal);
         }
         let counts = today.is_some() || locks.iter().any(|lock| lock.counts);
-        let waiting = today.iter().flat_map(|today| &today.locks);
-        let mut all = locks.iter().chain(waiting);
-        let version = match counts {
-            _ if today.is_some_and(CountsToday::ends) => FORMAT.current,
-            _ if today.is_some_and(|today| !today.agent.is_empty()) => BY_ASSET,
-            _ if all.any(|lock| !lock.assets.is_empty()) => BY_ASSET,
-            true => COUNTED,
-            false => WATCHED_ONLY,
-        };
         let document = Document {
-            version,
+            version: FORMAT.current,
             locks: locks.to_vec(),
             today: today.cloned(),
         };
@@ -249,6 +223,106 @@ impl WatchedLocksFile {
         }
         Ok(())
     }
+}
+
+/// Version 5: a lock is a row of one script on one asset or on every one. Each
+/// asset's own values become a row, with the common values under them, and the
+/// common values stay a row for every asset: so no order is asked less.
+fn by_row(from: u32, raw: &mut toml::Table) -> Result<(), StoreError> {
+    if from != 4 {
+        return Ok(());
+    }
+    // The scripts that had values by asset, and their rows.
+    let mut split = BTreeMap::<String, BTreeSet<String>>::new();
+    if let Some(locks) = raw.get_mut("locks") {
+        rows(locks, &mut split)?;
+    }
+    let Some(today) = raw.get_mut("today").and_then(toml::Value::as_table_mut) else {
+        return Ok(());
+    };
+    if let Some(locks) = today.get_mut("locks") {
+        rows(locks, &mut split)?;
+    }
+    // What an agent changed of one of those holds every row of it for the day:
+    // which of them it loosened is not told by the old names.
+    let field = |of: &toml::Value| {
+        of.get("script")
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+    };
+    let inputs = today.get("agent").and_then(toml::Value::as_array);
+    let locks = today.get("agent_locks").and_then(toml::Value::as_array);
+    let mut agents: BTreeSet<_> = (inputs.into_iter().flatten()).filter_map(field).collect();
+    let named = locks.into_iter().flatten().filter_map(toml::Value::as_str);
+    agents.extend(named.map(str::to_owned));
+    let held: Vec<toml::Value> = (split.into_iter())
+        .filter(|(script, _)| agents.contains(script))
+        .flat_map(|(_, rows)| rows.into_iter().map(Into::into))
+        .collect();
+    if !held.is_empty() {
+        let none = || toml::Value::Array(Vec::new());
+        if let Some(locks) = today
+            .entry("agent_locks")
+            .or_insert_with(none)
+            .as_array_mut()
+        {
+            locks.extend(held);
+        }
+    }
+    Ok(())
+}
+
+/// The locks of one old list as rows, those of one asset first.
+fn rows(
+    locks: &mut toml::Value,
+    split: &mut BTreeMap<String, BTreeSet<String>>,
+) -> Result<(), StoreError> {
+    let unread = || StoreError::Migration("a lock is not in the shape it was kept".to_owned());
+    let mut out = Vec::new();
+    for mut lock in std::mem::take(locks.as_array_mut().ok_or_else(unread)?) {
+        let table = lock.as_table_mut().ok_or_else(unread)?;
+        let script = (table.get("script").and_then(toml::Value::as_str))
+            .ok_or_else(unread)?
+            .to_owned();
+        table.insert("id".to_owned(), script.clone().into());
+        if let Some(assets) = table.remove("assets") {
+            for (asset, own) in assets.as_table().ok_or_else(unread)? {
+                let mut row = table.clone();
+                let id = format!("{script}@{asset}");
+                for (name, value) in own.as_table().ok_or_else(unread)? {
+                    set(&mut row, name, value).ok_or_else(unread)?;
+                }
+                let of = split.entry(script.clone()).or_default();
+                of.extend([script.clone(), id.clone()]);
+                row.insert("id".to_owned(), id.into());
+                row.insert("asset".to_owned(), asset.clone().into());
+                out.push(row.into());
+            }
+        }
+        out.push(lock);
+    }
+    *locks = out.into();
+    Ok(())
+}
+
+/// Give the input `name` of `row` this `value`, set and not by default.
+fn set(row: &mut toml::Table, name: &str, value: &toml::Value) -> Option<()> {
+    let empty = || toml::Value::Array(Vec::new());
+    let names = row.entry("names").or_insert_with(empty).as_array_mut()?;
+    let at = names.iter().position(|of| of.as_str() == Some(name));
+    let at = at.unwrap_or_else(|| {
+        names.push(name.into());
+        names.len() - 1
+    });
+    let inputs = row.entry("inputs").or_insert_with(empty).as_array_mut()?;
+    match inputs.get_mut(at) {
+        Some(input) => input.clone_from(value),
+        None => inputs.push(value.clone()),
+    }
+    if let Some(unset) = row.get_mut("unset").and_then(toml::Value::as_array_mut) {
+        unset.retain(|of| of.as_str() != Some(name));
+    }
+    Some(())
 }
 
 #[cfg(test)]

@@ -739,7 +739,6 @@ fn input_details(declared: &Value) -> Option<InputDetails> {
             Some("down") => Some(Looser::Down),
             Some(_) => return None,
         },
-        per_asset: declared.get("perAsset").and_then(Value::as_bool) == Some(true),
     })
 }
 

@@ -282,7 +282,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         Some((Rc::clone(self.locks.as_ref()?), day))
     }
 
-    /// Each lock asked [`Self::ask_standing`] by its file, and what it said;
+    /// Each lock asked [`Self::ask_standing`] by its row, and what it said;
     /// `None`, nothing yet.
     #[must_use]
     pub fn scripts_standing(&self) -> Vec<(String, Option<StandingAnswer>)> {
@@ -290,7 +290,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let locks = self.locks.as_ref().filter(|_| account.asks_beside());
         let said = (locks.zip(account.lock_on(Route::Sim))).map(|(locks, day)| locks.stood(day));
         (said.into_iter().flatten())
-            .map(|(lock, said)| (lock.saved.script.clone(), said))
+            .map(|(lock, said)| (lock.saved.id.clone(), said))
             .collect()
     }
 

@@ -842,7 +842,9 @@ fn the_read_lists_what_a_lock_script_says_stands_and_not_its_words() {
     let scratch = crate::scratch::ScratchDir::new("trade-lock-scripts");
     let mut locks = WatchedLocks::new(LockWatch::new(&Shut, std::time::Instant::now), &Shut);
     locks.open(&scratch.path().join("watched-locks.json"));
-    locks.watch("mine.js", "a lock", false).expect("a lock");
+    locks
+        .watch("mine.js", "a lock", None, None, false)
+        .expect("a lock");
     locks.count("mine.js", true, false).expect("listed");
     let paper = &mut window.desk.paper;
     let host = paper.account().host_lock().expect("a lock").clone();
