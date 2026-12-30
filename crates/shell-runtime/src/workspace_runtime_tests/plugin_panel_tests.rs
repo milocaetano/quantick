@@ -47,6 +47,7 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
         r#"lock("Few", {}, () => {}); const few = input.int("Few", 1, { key: "few", min: 0, looser: "up" });"#,
     );
     let mut host = Host::open(&home);
+    host.prints(1, 6);
     let few = json!({ "script": "few.js" });
     host.invoke("trade.lock.script.watch", &few)
         .expect("a lock");
@@ -55,6 +56,10 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
         &json!({ "row": "few.js", "counts": true }),
     )
     .expect("it counts");
+    // The day has a trade, so what loosens waits.
+    host.prints(7, 1);
+    host.buy();
+    host.prints(8, 1);
 
     let endless = "screen({ drawer() {}, press() { for (;;) {} } });";
     let said = pressed(&mut host, endless).expect("stopped");

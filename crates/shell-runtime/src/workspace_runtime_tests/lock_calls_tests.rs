@@ -154,7 +154,7 @@ impl Host {
     }
 
     /// One print a second at its own number, from `first` on.
-    fn prints(&mut self, first: u64, count: u64) {
+    pub(super) fn prints(&mut self, first: u64, count: u64) {
         let print = |id: u64| quantick_engine::Trade {
             timestamp_ms: 1_798_460_000_000 + i64::try_from(id).expect("small") * 500,
             price: Decimal::from(100 + id),
@@ -170,7 +170,7 @@ impl Host {
         self.desk.runtime.drain_tabs(&test_config());
     }
 
-    fn buy(&mut self) {
+    pub(super) fn buy(&mut self) {
         let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
         self.account().try_place_intent(one).expect("it goes");
     }
