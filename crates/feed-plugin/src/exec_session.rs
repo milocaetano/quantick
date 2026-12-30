@@ -55,7 +55,7 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
 /// What a session reports, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExecEvent {
+pub enum SessionEvent {
     /// The plugin passed every check. The first event, unless the start failed.
     Connected {
         /// What [`ExecSession::send`] asks for.
@@ -107,7 +107,7 @@ pub enum SendRefused {
 pub struct ExecSession {
     session: u64,
     outgoing: Option<mpsc::Sender<HostToPluginMsg>>,
-    events: mpsc::Receiver<ExecEvent>,
+    events: mpsc::Receiver<SessionEvent>,
     /// Ends the session at once, with the reason.
     stop: Option<oneshot::Sender<&'static str>>,
     /// The reason of the end. `None` once reported.
@@ -116,8 +116,8 @@ pub struct ExecSession {
 
 impl ExecSession {
     /// Queue `msg` for the plugin of `session`, the number
-    /// [`ExecEvent::Connected`] gave. After `Ok` the message is on its way until
-    /// its order is reported final or [`ExecEvent::Disconnected`] arrives, which makes
+    /// [`SessionEvent::Connected`] gave. After `Ok` the message is on its way until
+    /// its order is reported final or [`SessionEvent::Disconnected`] arrives, which makes
     /// it unknown.
     ///
     /// # Errors
@@ -147,14 +147,14 @@ impl ExecSession {
     }
 
     /// End the session as dropping it does, and still hear it: its last words, then
-    /// [`ExecEvent::Disconnected`].
+    /// [`SessionEvent::Disconnected`].
     pub fn end(&mut self) {
         self.outgoing = None;
         self.stop = None;
     }
 
     /// The next event, if one is waiting. Never blocks.
-    pub fn poll(&mut self) -> Option<ExecEvent> {
+    pub fn poll(&mut self) -> Option<SessionEvent> {
         match self.events.try_recv() {
             Ok(event) => Some(event),
             Err(TryRecvError::Empty) => None,
@@ -162,7 +162,7 @@ impl ExecSession {
                 let ended = self.ended.take()?.try_recv();
                 let (reason, process_gone) =
                     ended.unwrap_or_else(|_| ("the session was stopped".to_owned(), false));
-                Some(ExecEvent::Disconnected {
+                Some(SessionEvent::Disconnected {
                     session: self.session,
                     reason,
                     process_gone,
@@ -180,7 +180,7 @@ impl ExecSession {
 /// kills the process without a `shutdown`, and so does dropping the
 /// [`ExecSession`] before the plugin connected: neither waits for the process to
 /// be gone. A caller that starts the plugin again waits for
-/// [`ExecEvent::Disconnected`] of a future that ran to its end.
+/// [`SessionEvent::Disconnected`] of a future that ran to its end.
 pub fn exec_session(
     manifest: PluginManifest,
     install_dir: PathBuf,
@@ -228,7 +228,7 @@ async fn run(
     plugin_id: &str,
     open: impl Future<Output = Result<Opened, PluginError>>,
     mut to_send: mpsc::Receiver<HostToPluginMsg>,
-    events: &mpsc::Sender<ExecEvent>,
+    events: &mpsc::Sender<SessionEvent>,
     mut stop: oneshot::Receiver<&'static str>,
 ) -> String {
     let opened = tokio::select! {
@@ -243,7 +243,7 @@ async fn run(
     };
     let (mut reader, mut writer) = transport.into_split();
     // The first event of an empty channel fits.
-    let _ = events.try_send(ExecEvent::Connected { session, execution });
+    let _ = events.try_send(SessionEvent::Connected { session, execution });
 
     let mut heard_all = false;
     let ended = tokio::select! {
@@ -364,7 +364,7 @@ async fn read(
     plugin_id: &str,
     session: u64,
     reader: &mut SessionReader,
-    events: &mpsc::Sender<ExecEvent>,
+    events: &mpsc::Sender<SessionEvent>,
 ) -> String {
     loop {
         let line = match reader.recv_line().await {
@@ -376,7 +376,7 @@ async fn read(
             continue;
         }
         let event = event_of(&line);
-        if let ExecEvent::Refused { kind, why } = &event {
+        if let SessionEvent::Refused { kind, why } = &event {
             warn!(plugin_id, session, ?kind, %why, "refused a line of the execution plugin");
         }
         // Closed, the caller dropped the session: `write` ends it.
@@ -388,20 +388,20 @@ async fn read(
 
 /// The event of one line. A price the session trades by is read exactly, which
 /// `quote_reference` alone does not do.
-fn event_of(line: &[u8]) -> ExecEvent {
+fn event_of(line: &[u8]) -> SessionEvent {
     let why = match serde_json::from_slice(line) {
         Ok(PluginToHostMsg::Hello { .. }) => "a second hello".to_owned(),
         Ok(quote @ PluginToHostMsg::QuoteReference { .. }) => {
             match serde_json::from_slice::<ExecutionQuote>(line) {
-                Ok(exact) if exact.validate().is_ok() => return ExecEvent::Message(quote),
+                Ok(exact) if exact.validate().is_ok() => return SessionEvent::Message(quote),
                 Ok(_) => "a quote_reference with a bad symbol or a price not above zero".to_owned(),
                 Err(error) => unreadable(&error),
             }
         }
-        Ok(msg) => return ExecEvent::Message(msg),
+        Ok(msg) => return SessionEvent::Message(msg),
         Err(error) => unreadable(&error),
     };
-    ExecEvent::Refused {
+    SessionEvent::Refused {
         kind: kind_of(line),
         why,
     }
