@@ -45,6 +45,18 @@ impl Hand for ControlWindow {
     }
 }
 
+impl quantick_shell_runtime::plugin_panel::PanelHand for ControlWindow {
+    fn plugin_panel(&mut self) -> &mut quantick_shell_runtime::plugin_panel::PluginPanel {
+        &mut self.owners().runtime.plugin_panel
+    }
+    fn read(&mut self, call: &str) -> HandResult {
+        let read = lend_gateway(self, |gate, desk| {
+            gate.read_local_action(desk.as_window(), call)
+        });
+        read.unwrap_or_else(not_installed)
+    }
+}
+
 /// The window's write lend, over the workspace it shows: the one `Lend`
 /// blanket (lend.rs) lends each family its part.
 impl quantick_control_handlers::lend::WorkspaceLender for ControlWindow {

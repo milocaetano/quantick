@@ -10,12 +10,14 @@ use quantick_appearance::{FontRole, PremultipliedRgba, Token, scene::Align};
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::lock_script::{COUNT, INPUTS, STOP, WATCH};
 use quantick_control_wire::script_editor::SCRIPT_EDITOR_CAPABILITY_ID;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The most shapes of one drawing that are read.
 const MAX_SHAPES: usize = 2_000;
 /// The tallest drawing, in points.
 const MAX_HEIGHT: f32 = 20_000.0;
+/// The id of the list of plugins, above the drawing when there are several.
+pub const SWITCH: &str = "\u{0}plugin";
 
 /// One drawing, ready to paint.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -45,19 +47,36 @@ pub enum AreaKind {
     Choice(String, Vec<String>),
 }
 
-/// `answer`, a drawing `{shapes, height}`, with `line` the height of one line
-/// of text.
+/// `answer`, a drawing `{shapes, height}`, under the name of its plugin, a list
+/// of `names` when there are several. `width` and `line`, the height of one line
+/// of text, are the panel's.
 #[must_use]
-pub fn read(answer: &Value, line: f32) -> Drawing {
+pub fn read(answer: &Value, (width, line): (f32, f32), name: &str, names: &[&str]) -> Drawing {
+    let top = line + 8.0;
     let mut drawing = Drawing {
-        height: number(&answer["height"]).map_or(0.0, |height| height.clamp(0.0, MAX_HEIGHT)),
+        height: top + number(&answer["height"]).map_or(0.0, |h| h.clamp(0.0, MAX_HEIGHT)),
         ..Drawing::default()
     };
+    if names.len() > 1 {
+        let options = names.iter().map(|name| (*name).to_owned()).collect();
+        drawing.areas.push(Area {
+            rect: [0.0, 0.0, width, line + 4.0],
+            id: SWITCH.to_owned(),
+            label: "Plugin".to_owned(),
+            kind: AreaKind::Choice(name.to_owned(), options),
+        });
+    } else {
+        let head = json!(["text", 0, 0, width, name, "dim"]);
+        let parts = head.as_array().map(Vec::as_slice).unwrap_or_default();
+        let _ = drawing.add("text", parts, (line, 0.0));
+    }
     let shapes = answer["shapes"].as_array().into_iter().flatten();
     for shape in shapes.take(MAX_SHAPES) {
         let parts = shape.as_array().map(Vec::as_slice).unwrap_or_default();
         let name = parts.first().and_then(Value::as_str).unwrap_or("?");
-        if drawing.add(name, parts, line).is_none() && !drawing.unknown.iter().any(|n| n == name) {
+        if drawing.add(name, parts, (line, top)).is_none()
+            && !drawing.unknown.iter().any(|n| n == name)
+        {
             drawing.unknown.push(name.to_owned());
         }
     }
@@ -66,12 +85,13 @@ pub fn read(answer: &Value, line: f32) -> Drawing {
 
 impl Drawing {
     /// One shape; `None` for one that cannot be read.
-    fn add(&mut self, name: &str, parts: &[Value], line: f32) -> Option<()> {
+    fn add(&mut self, name: &str, parts: &[Value], (line, top): (f32, f32)) -> Option<()> {
         let at = |index: usize| parts.get(index).and_then(number);
+        let down = |index: usize| at(index).map(|y| y + top);
         let text = |index: usize| parts.get(index).map(words);
         let area = |kind: AreaKind, label: usize| {
             Some(Area {
-                rect: [at(1)?, at(2)?, at(3)?, at(4)?],
+                rect: [at(1)?, down(2)?, at(3)?, at(4)?],
                 id: text(5)?,
                 label: text(label)?,
                 kind,
@@ -79,12 +99,12 @@ impl Drawing {
         };
         match name {
             "box" => {
-                let [x, y, w, h] = [at(1)?, at(2)?, at(3)?, at(4)?];
+                let [x, y, w, h] = [at(1)?, down(2)?, at(3)?, at(4)?];
                 let fill = ink(parts.get(5)?)?;
                 (self.prims).push(ScenePrim::Rect([x, y, x + w, y + h], 3.0, fill));
             }
             "line" => {
-                let ends = vec![[at(1)?, at(2)?], [at(3)?, at(4)?]];
+                let ends = vec![[at(1)?, down(2)?], [at(3)?, down(4)?]];
                 let stroke = Stroke {
                     width: 1.0,
                     ink: ink(parts.get(5)?)?,
@@ -98,7 +118,7 @@ impl Drawing {
             }
             "text" => {
                 let run = TextRun {
-                    at: [at(1)?, at(2)? + line / 2.0],
+                    at: [at(1)?, down(2)? + line / 2.0],
                     text: text(4)?,
                     ink: ink(parts.get(5)?)?,
                     align: Align::Left,

@@ -408,7 +408,7 @@ impl QuantickApp {
     fn draw_dock_stage(&mut self, ui: &mut egui::Ui) {
         let rail = strategy_desk::settle(self.surfaces.dock.tab(), self.as_window(), ui.ctx());
         let open = self.surfaces.dock.tab() == Some(DockTab::Plugins);
-        let plugins = crate::surfaces::plugin_panel::settle(open, self.as_window(), ui.ctx());
+        let plugins = quantick_shell_runtime::plugin_panel::shown(self.as_window(), open);
         let tabs = (rail.as_ref(), plugins.as_ref());
         let dock = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, tabs);
         frame_calls::settle_dock(self, ui, dock)

@@ -33,8 +33,8 @@ pub(crate) struct IndicatorPanelEnv<'a> {
     pub presets: &'a mut quantick_stores::indicator_presets::PresetStore,
     pub presets_path: &'a std::path::Path,
 }
-mod access_panel_body;
 /// The access host is optional during initialization and teardown.
+mod access_panel_body;
 pub(crate) mod plugin_panel;
 pub(crate) struct AccessPanelEnv<'a> {
     pub access: Option<&'a mut dyn access_panel::AccessPanel>,

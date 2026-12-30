@@ -35,6 +35,7 @@ use quantick_workspace::arrangement_document::{
     DeclaredLayout, LAYOUT_UNRECORDED, SavedChrome, SavedFocus, SavedPaneStyle, SavedTab,
 };
 use quantick_workspace::canvas::CanvasState;
+use quantick_workspace::dock::DockTab;
 use quantick_workspace::indicator_document::SavedIndicator;
 use quantick_workspace::layout_document::{LayoutBook, LayoutId};
 use quantick_workspace::market_list::{MarketSnapshot, OpenMarket, RecentMarkets};

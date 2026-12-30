@@ -85,7 +85,7 @@ impl Lend<Indicators> for Host {
 }
 
 #[derive(Default)]
-struct Access(Vec<(String, Value)>);
+pub(super) struct Access(Vec<(String, Value)>);
 
 impl JournalAccess for Access {
     fn record_event(&mut self, event: NewEvent) -> WireU64 {

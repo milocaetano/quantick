@@ -47,7 +47,9 @@ fn an_old_l2_or_bubbles_tab_opens_no_dock_tab() {
     assert_eq!(DockTab::from_saved(SavedDockTab::L2), None);
     assert_eq!(DockTab::from_saved(SavedDockTab::Bubbles), None);
     for tab in DockTab::ALL {
-        assert_eq!(DockTab::from_saved(tab.into()), Some(tab));
+        if let Some(saved) = tab.saved() {
+            assert_eq!(DockTab::from_saved(saved), Some(tab));
+        }
     }
 }
 

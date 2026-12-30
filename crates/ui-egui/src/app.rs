@@ -40,7 +40,6 @@ pub(crate) use control_host::{ChromePort, ControlWindow, GatewayPort, TabsPort};
 pub(crate) mod deal_recording_wiring;
 mod demo_hooks;
 pub(crate) mod drawing_controller;
-mod drawing_magnet;
 pub(crate) mod screenshot;
 
 mod frame;

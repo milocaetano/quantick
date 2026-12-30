@@ -24,10 +24,9 @@ use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::window_surface::{
     DOCK_TAB_OPEN, DOCK_TOGGLE, DockTabInput, INDICATOR_SETTINGS, IndicatorSettingsInput,
-    LEGEND_COLLAPSE, PanelName, REPLAY_BROWSER_OPEN,
-    REPLAY_CLOSE, REPLAY_FORMAT_HELP, SurfaceInput, SurfaceResult, TOOLRAIL_DOCK_SET,
-    TOOLRAIL_VISIBLE_TOGGLE, ToolboxDockInput, ToolboxEdge, WINDOW_ACTED_EVENT_KIND, WINDOW_OPEN,
-    WindowOpenInput,
+    LEGEND_COLLAPSE, PanelName, REPLAY_BROWSER_OPEN, REPLAY_CLOSE, REPLAY_FORMAT_HELP,
+    SurfaceInput, SurfaceResult, TOOLRAIL_DOCK_SET, TOOLRAIL_VISIBLE_TOGGLE, ToolboxDockInput,
+    ToolboxEdge, WINDOW_ACTED_EVENT_KIND, WINDOW_OPEN, WindowOpenInput,
 };
 use quantick_control_wire::windows::{self, WINDOWS};
 use quantick_operability::{Mapping, Source, UiBehaviour};

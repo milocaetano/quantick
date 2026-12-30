@@ -137,9 +137,6 @@ fn draw(
                 let mut export = false;
                 let title = env.facts.route.filter(|_| tab == DockTab::Trading);
                 draw_tab_header(ui, (tab, title), &mut collapse, |ui| {
-                    if let Some(shown) = env.facts.plugins.filter(|_| tab == DockTab::Plugins) {
-                        super::plugin_panel::title(ui, shown);
-                    }
                     if tab == DockTab::Trades
                         && ui
                             .small_button(icons::DOWNLOAD_SIMPLE)
@@ -187,10 +184,8 @@ fn draw(
                         Some(rail) => rail.show(ui),
                         None => ui.ctx().request_repaint(),
                     },
-                    DockTab::Plugins => match env.facts.plugins {
-                        Some(shown) => super::plugin_panel::show(ui, shown),
-                        None => _ = ui.label("No plugin draws a panel."),
-                    },
+                    DockTab::Plugins => (env.facts.plugins.iter())
+                        .for_each(|shown| super::plugin_panel::show(ui, shown)),
                 }
             });
         crate::dock::note_panel(ctx, id, panel.response.rect);

@@ -41,8 +41,8 @@ pub mod pane_menu_apply;
 pub mod pane_menu_scene;
 pub mod pane_strategies;
 pub mod paper_report;
-#[cfg(any(test, feature = "test-support"))]
 pub mod plugin_panel;
+#[cfg(any(test, feature = "test-support"))]
 pub mod probe;
 #[cfg(test)]
 #[path = "scratch_tests.rs"]

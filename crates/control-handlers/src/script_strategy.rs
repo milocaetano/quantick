@@ -515,7 +515,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
 /// How the folder read is labelled rather than lost: `Ok(false)` for the
 /// default folder that does not exist (no folder, not a fault), `Err` for one
 /// that cannot be read — the bundled scripts stand in for both.
-pub fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnreadable>) {
+pub(crate) fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnreadable>) {
     let path = Path::new(folder.unwrap_or(DEFAULT_LIBRARY));
     let (library, read) = ScriptLibrary::scan_reporting(path, folder.is_none());
     let read = read.map_err(|error| FolderUnreadable {
@@ -527,7 +527,7 @@ pub fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUn
 /// The strategy library folder exists but could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the strategy library folder cannot be read: {cause}")]
-pub struct FolderUnreadable {
+pub(crate) struct FolderUnreadable {
     cause: String,
 }
 

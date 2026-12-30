@@ -23,6 +23,5 @@ pub(crate) fn settle<H: StrategyHand + ?Sized>(
     if let Some(sent) = window::show(host, ctx) {
         hand_calls::strategy_desk(host, sent);
     }
-    (dock_tab == Some(crate::dock::DockTab::Strategies))
-        .then(|| Rail(desk::rail(host)))
+    (dock_tab == Some(crate::dock::DockTab::Strategies)).then(|| Rail(desk::rail(host)))
 }

@@ -2,14 +2,15 @@
 //! press loosens waits as any other change does.
 
 use quantick_control::error::ControlError;
-use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::lock_script::register;
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::command::Invoke;
 use serde_json::json;
 
-use super::lock_calls_tests::Host;
+use super::lock_calls_tests::{Access, Host};
 use super::*;
 use crate::hand_calls::{Hand, HandResult};
-use crate::plugin_panel::{PanelDesk, Panels, press, shown};
+use crate::plugin_panel::{PanelHand, PluginPanel, may_read, press};
 
 impl Hand for Host {
     fn invoke(&mut self, call: Invoke) -> HandResult {
@@ -18,14 +19,14 @@ impl Hand for Host {
     }
 }
 
-impl Lend<Panels> for Host {
-    fn lend(&mut self) -> PanelDesk<'_> {
-        PanelDesk {
-            panel: &mut self.desk.runtime.plugin_panel,
-            asset: "SIM".to_owned(),
-            assets: Vec::new(),
-            library: None,
-        }
+impl PanelHand for Host {
+    fn plugin_panel(&mut self) -> &mut PluginPanel {
+        &mut self.desk.runtime.plugin_panel
+    }
+
+    fn read(&mut self, call: &str) -> HandResult {
+        let answer = Self::invoke(self, call, &json!({}));
+        answer.map_err(|(refused, _)| ControlError::invalid_request(refused))
     }
 }
 
@@ -69,5 +70,14 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
         .expect("reads");
     assert_eq!(read["locks"][0]["waits_until_next_session"], true);
     assert_eq!(read["locks"][0]["inputs_in_force"][0]["value"]["value"], 1);
-    let _ = shown(&mut host, false);
+}
+
+#[test]
+fn a_panel_looks_only_through_calls_that_change_nothing() {
+    let mut registry: ActionRegistry<Host, Access> = ActionRegistry::new();
+    register(&mut registry).expect("docks");
+    let read: Vec<_> = (registry.descriptors().filter(|call| may_read(call)))
+        .map(|call| call.id.as_str().to_owned())
+        .collect();
+    assert_eq!(read, ["trade.lock.script.answers"]);
 }
