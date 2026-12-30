@@ -179,7 +179,11 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 
 /// Whether `pos` is on the part of the chart that is the price axis's to take.
 pub(super) fn on_scaled_plot(areas: &PlotAreas, pos: egui::Pos2) -> bool {
-    areas.plot().contains(pos) && pos.x >= areas.grab_left
+    // Of the trail's zone, only what is past its own column: the menu there is the axis's.
+    let trail = areas.trail_band().zip(areas.inner_gutter());
+    areas.plot().contains(pos)
+        && (pos.x >= areas.grab_left
+            || trail.is_some_and(|(band, column)| band.contains(pos) && pos.x < column.left()))
 }
 
 /// Where a closed price axis scales from over the plot: its plain clicks are the drawings'.

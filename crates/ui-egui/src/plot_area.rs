@@ -3,6 +3,7 @@
 
 use eframe::egui;
 use quantick_chart::pane_split::{self, PaneSides};
+use quantick_chart::price_tag::is_closed;
 use quantick_orderflow::{LaneSide, LiveLaneStyle};
 use quantick_ui_model::pane_menu_scene::CORNER_PX;
 
@@ -102,6 +103,14 @@ impl PlotAreas {
     }
     pub fn plot(&self) -> egui::Rect {
         self.sides.plot(flow_rect(self.chart)).egui()
+    }
+    /// The trail's price column as the hand takes it: closed, as far into its
+    /// chart as the outer one reaches, and never past the pane.
+    pub fn trail_band(&self) -> Option<egui::Rect> {
+        let inner = self.inner_gutter()?;
+        let closed = is_closed(flow_rect(self.price_gutter));
+        let reach = f32::from(closed) * (self.price_gutter.left() - self.grab_left);
+        Some(inner.with_min_x((inner.left() - reach).max(self.chart.left())))
     }
 }
 

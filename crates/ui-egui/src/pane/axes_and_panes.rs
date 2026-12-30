@@ -281,12 +281,8 @@ pub(super) fn handle_axis_gestures(
     paper_held: bool,
 ) {
     let side = pane.axis_side();
-    if let Some(inner) = areas.inner_gutter() {
-        let (res, intent) = price_zoom(pane, ui, "trail_price_nav", inner, side);
-        pane.core.navigate(intent);
-        price_menu(pane, &res, side, chrome);
-    }
-    super::lane_rail::lane_divider(pane, ui, areas.plot(), false);
+    let trail =
+        (areas.trail_band()).map(|band| price_zoom(pane, ui, "trail_price_nav", band, side));
 
     // Bottom time strip: drag or scroll to zoom. The segment under the
     // lane zooms the lane's window, the rest zooms the candle spacing —
@@ -318,6 +314,8 @@ pub(super) fn handle_axis_gestures(
     }
     // The tape's way back after its strip, as the candles' above: its double click's path.
     live_chip(pane, ui, super::lane_rail::tape_live_chip(pane), true);
+    // After the time strips: the split's grab runs down over them.
+    super::lane_rail::lane_divider(pane, ui, areas.plot(), false);
 
     let rail = super::lane_rail::painted_rail(pane);
     let mut left = areas.grab_left;
@@ -329,8 +327,16 @@ pub(super) fn handle_axis_gestures(
     let wall = pane.frame.plot_area.map_or(f32::NAN, |area| area.right);
     let at = (flow_rect(areas.price_gutter), wall);
     let view = pane.core.price_view_mut(side);
-    let step = price_axis_drag(view, ui, &price_gutter, at, paper_held);
+    // Both columns are one hand: a press off the outer gutter is never its arrow's.
+    let band = match &trail {
+        Some((column, _)) => price_gutter.union(column.clone()),
+        None => price_gutter.clone(),
+    };
+    let step = price_axis_drag(view, ui, &band, at, paper_held);
     if step.scales {
+        if let Some((_, intent)) = trail {
+            pane.core.navigate(intent);
+        }
         pane.core.navigate(intent);
     }
     if let Some((press, by)) = step.pan {
@@ -343,10 +349,10 @@ pub(super) fn handle_axis_gestures(
         let id = quantick_stores::pane_setting::PRICE_AXIS.id.to_owned();
         pane.apply_menu_intent(MenuIntent::SetPaneSwitch { id, on }, chrome);
     }
-    if (price_gutter.interact_pointer_pos()).is_some_and(|at| on_scaled_plot(areas, at)) {
+    if (band.interact_pointer_pos()).is_some_and(|at| on_scaled_plot(areas, at)) {
         return; // The chart's menu opens there.
     }
-    price_menu(pane, &price_gutter, side, chrome);
+    price_menu(pane, &band, side, chrome);
 }
 
 /// The price axis's own menu: about the scale and what is written on it, the compass's price

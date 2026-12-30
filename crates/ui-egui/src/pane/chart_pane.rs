@@ -350,7 +350,8 @@ impl ChartPane {
             panes,
             axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
-        areas.grab_left = axis.grab_left(flow_rect(areas.price_gutter));
+        let grab_left = axis.grab_left(flow_rect(areas.price_gutter));
+        areas.grab_left = grab_left.max(area.left());
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
         areas.split_sides(self.tape_modes().0, super::lane_rail::lane(self));
         // A sub-pane ends with the candles: nothing under the tape takes the pointer.
@@ -428,8 +429,9 @@ impl ChartPane {
         // Under a closed axis's band the pointer's marks and the menu stay the chart's.
         let hand = ui.input(|i| i.pointer.press_origin().or(i.pointer.latest_pos()));
         let scaled = hand.is_some_and(|at| primary_button::on_scaled_plot(&areas, at));
-        let band = (ui.ctx().read_response(self.interaction_id("price_nav"))).filter(|_| scaled);
-        let shown = band.map_or_else(|| chart.clone(), |band| chart.union(band));
+        let axes = ["price_nav", "trail_price_nav"].into_iter();
+        let axes = axes.filter_map(|id| ui.ctx().read_response(self.interaction_id(id)));
+        let shown = (axes.filter(|_| scaled)).fold(chart.clone(), |shown, axis| shown.union(axis));
         // No order starts there, so one armed or aimed reads no price.
         let idle = chrome.paper.desk.armed.is_none() && !chrome.paper.desk.gesture.aim_held;
         // Under an armed tool neither the placement surface nor the chart reads as hovered, so

@@ -99,7 +99,14 @@ pub(super) fn lane_handle(
                 None => rect.union(handle),
             }
         }
-        None => rect.with_min_y(row_top),
+        // Down over the time strip, whose two halves meet under the line.
+        None => {
+            let foot = pane
+                .frame
+                .plot_area
+                .map_or(rect.bottom(), |area| area.bottom);
+            rect.with_min_y(row_top).with_max_y(foot)
+        }
     })
 }
 
