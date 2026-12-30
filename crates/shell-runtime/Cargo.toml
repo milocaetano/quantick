@@ -40,6 +40,8 @@ quantick-engine = { path = "../engine" }
 quantick-feed = { path = "../feed" }
 # The secure identifiers an evidence bundle is named by.
 quantick-gateway = { path = "../gateway" }
+# A lock script's limits and declaration, for the plugin panel.
+quantick-indicators = { path = "../indicators" }
 # The layer states a new tab inherits from the tab beside it.
 quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }

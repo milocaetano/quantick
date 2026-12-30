@@ -279,7 +279,7 @@ impl<T: TabRecordRead> ArrangementRead<'_, T> {
         let mut chrome = SavedChrome {
             timezone_minutes: self.tz.minutes(),
             dock_visible: self.dock.visible(),
-            dock_tab: self.dock.tab().map(Into::into),
+            dock_tab: self.dock.tab().and_then(DockTab::saved),
             rail_visible: self.toolrail.visible,
             rail_dock: crate::tool_rail::saved_rail_dock(self.toolrail.dock),
             // The switches are put below, by the table.

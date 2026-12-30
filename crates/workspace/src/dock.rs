@@ -19,11 +19,19 @@ pub enum DockTab {
     Trades,
     /// Every armed strategy instance, grouped by asset.
     Strategies,
+    /// The panel a plugin draws; on the strip while one has a screen.
+    Plugins,
 }
 
 impl DockTab {
     /// Every tab, in strip order.
-    pub const ALL: [Self; 4] = [Self::Session, Self::Trading, Self::Trades, Self::Strategies];
+    pub const ALL: [Self; 5] = [
+        Self::Session,
+        Self::Trading,
+        Self::Trades,
+        Self::Strategies,
+        Self::Plugins,
+    ];
 
     /// The tab a saved name opens: an old file's L2 or Bubbles is no tab any more.
     #[must_use]
@@ -37,6 +45,19 @@ impl DockTab {
         }
     }
 
+    /// What a saved file calls this tab. The plugin panel is not saved, so an
+    /// older quantick still reads the file.
+    #[must_use]
+    pub const fn saved(self) -> Option<SavedDockTab> {
+        match self {
+            Self::Session => Some(SavedDockTab::Session),
+            Self::Trading => Some(SavedDockTab::Trading),
+            Self::Trades => Some(SavedDockTab::Trades),
+            Self::Strategies => Some(SavedDockTab::Strategies),
+            Self::Plugins => None,
+        }
+    }
+
     /// The stable wire name, for the places that name a tab rather than draw
     /// it. Never the title: that is prose a reader sees, and rewording it must
     /// not move an operator's ground.
@@ -47,6 +68,7 @@ impl DockTab {
             Self::Trading => "trading",
             Self::Trades => "trades",
             Self::Strategies => "strategies",
+            Self::Plugins => "plugins",
         }
     }
 
@@ -58,6 +80,7 @@ impl DockTab {
             Self::Trading => "PAPER TRADING · SIM",
             Self::Trades => "TRADES",
             Self::Strategies => "STRATEGIES",
+            Self::Plugins => "PLUGINS",
         }
     }
 
@@ -69,6 +92,7 @@ impl DockTab {
             Self::Trading => "Paper trading — simulated orders, position and history",
             Self::Trades => "Closed broker and simulator trades, current and saved",
             Self::Strategies => "Armed strategies by asset: pause, remove or open one",
+            Self::Plugins => "Plugin panel",
         }
     }
 
@@ -76,17 +100,6 @@ impl DockTab {
     #[must_use]
     pub const fn index(self) -> usize {
         self as usize
-    }
-}
-
-impl From<DockTab> for SavedDockTab {
-    fn from(tab: DockTab) -> Self {
-        match tab {
-            DockTab::Session => Self::Session,
-            DockTab::Trading => Self::Trading,
-            DockTab::Trades => Self::Trades,
-            DockTab::Strategies => Self::Strategies,
-        }
     }
 }
 
@@ -114,7 +127,7 @@ impl Dock {
             active: None,
             // Opening widths per tab, ordered as [`DockTab::ALL`]: the Session
             // tab carries the fewest controls.
-            widths: [300.0, 320.0, 320.0, 320.0],
+            widths: [300.0, 320.0, 320.0, 320.0, 320.0],
         }
     }
 

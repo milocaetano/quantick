@@ -29,10 +29,7 @@ use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_ui_model::error::ModelError;
-use quantick_ui_model::lock_inputs_form::LockInputsForm;
 use quantick_workspace::market_list::PaletteIntent;
-
-use crate::lock_inputs::LockForms;
 
 /// What a call answers.
 pub type HandResult = Result<serde_json::Value, ControlError>;
@@ -121,23 +118,6 @@ pub fn window_act<H: Hand + ?Sized>(host: &mut H, act: WindowAct) -> Result<(), 
     host.invoke(window_surface::by_hand(act)).map(drop)
 }
 
-/// Send what `form` holds when `apply` was pressed, and keep it for the next
-/// frame while it is `open`.
-pub fn settle_lock_inputs<H: Hand + Lend<LockForms> + ?Sized>(
-    host: &mut H,
-    mut form: LockInputsForm,
-    open: bool,
-    apply: bool,
-) {
-    if apply {
-        let refused = host.invoke(form.call()).err();
-        form.answered(refused.map(|refused| refused.message));
-    }
-    if open {
-        *host.lend().open = Some(form);
-    }
-}
-
 /// The mark hotkey's body: `attention.mark.create` on what is under the pointer.
 pub fn take_mark<H: Hand + ?Sized>(host: &mut H, note: Option<String>) {
     match host.invoke(attention::by_hand(note)) {
@@ -205,8 +185,8 @@ pub fn settings_call<H: Hand + Lend<Notify> + ?Sized>(
 
 /// A host the Strategies tab and window run against: they read it, and send
 /// the trader's commands as calls.
-pub trait StrategyHand: Hand + Lend<Notify> + Lend<LockForms> + StrategyDeskHost {}
-impl<H: Hand + Lend<Notify> + Lend<LockForms> + StrategyDeskHost + ?Sized> StrategyHand for H {}
+pub trait StrategyHand: Hand + Lend<Notify> + StrategyDeskHost {}
+impl<H: Hand + Lend<Notify> + StrategyDeskHost + ?Sized> StrategyHand for H {}
 
 /// One command from the Strategies tab or window, sent as the trader's hand:
 /// its call when one is made, else the desk's own send. What the trader must

@@ -134,7 +134,9 @@ impl ScriptLibrary {
     pub fn add_plugins(&mut self, root: &Path) {
         let registry = crate::plugins::PluginRegistry::discover(root);
         for plugin in registry.script_folders() {
-            for (file, path) in script_files(&plugin.install_dir) {
+            let screen = &plugin.manifest.screen;
+            let templates = script_files(&plugin.install_dir).into_iter();
+            for (file, path) in templates.filter(|(file, _)| !screen.contains(file)) {
                 let name = format!("{}/{file}", plugin.manifest.id);
                 if self.entries.iter().all(|entry| entry.name != name) {
                     let origin = ScriptOrigin::Plugin(path);

@@ -30,7 +30,6 @@ pub mod layout_ops;
 pub mod layout_picker;
 pub mod layout_strip;
 pub mod live_desk;
-pub mod lock_inputs_form;
 pub mod lock_list;
 pub mod lock_strip;
 pub mod manage_workspaces;
@@ -43,6 +42,7 @@ pub mod pane_menu_scene;
 pub mod pane_strategies;
 pub mod paper_report;
 #[cfg(any(test, feature = "test-support"))]
+pub mod plugin_panel;
 pub mod probe;
 #[cfg(test)]
 #[path = "scratch_tests.rs"]

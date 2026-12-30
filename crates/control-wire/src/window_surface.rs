@@ -2,23 +2,18 @@
 //! and spec, the journal kind its readback reads, and the documents they
 //! publish. The acts they run are `quantick-control-handlers`' `window_surface`.
 
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{
     DOCK_MODULE_ID, LAYOUT_PERMISSIONS, Posture, REPLAY_MODULE_ID, SCRIPT_MODULE_ID,
-    TOOLRAIL_MODULE_ID, TRADE_MODULE_ID, TRANSIENT, WINDOW_MODULE_ID,
+    TOOLRAIL_MODULE_ID, TRANSIENT, WINDOW_MODULE_ID,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use crate::windows::WINDOWS;
 
 /// A surface act that changed its surface.
 pub const WINDOW_ACTED_EVENT_KIND: &str = "window.surface.acted";
-
-/// Which surface a call moved; the one field of the journal payload.
-const EVENT_FIELD: &str = "payload.capability";
 
 const RESULT_MAX_BYTES: usize = 256;
 
@@ -39,6 +34,7 @@ pub enum PanelName {
     Trading,
     Trades,
     Strategies,
+    Plugins,
 }
 
 /// The edge the toolbox sits on; the right edge belongs to the price axis.
@@ -156,7 +152,7 @@ crate::define_capability! {
     spec: DOCK_TAB_OPEN = {
         module: DOCK_MODULE_ID,
         title: "Open a panel",
-        description: "Opens the session, trading, trades or strategies panel and reveals the dock if it was hidden, as the dock's own strip does.",
+        description: "Opens the session, trading, trades, strategies or plugins panel and reveals the dock if it was hidden, as the dock's own strip does.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(SETS),
         posture: BOUNDED,
@@ -203,26 +199,6 @@ crate::define_capability! {
 
 crate::define_capability! {
     call;
-    pub const LOCK_INPUTS_OPEN_CAPABILITY_ID: &str = "trade.lock.script.inputs.open";
-    input:
-    /// Which watched lock script's inputs to open.
-    struct LockInputsOpenInput {
-        /// The row's id.
-        #[schemars(length(min = 1, max = 200))]
-        pub row: String,
-    },
-    spec: LOCK_INPUTS_OPEN = {
-        module: TRADE_MODULE_ID,
-        title: "Open a lock script's inputs",
-        description: "Opens the form of a watched lock script's inputs, as the gear of its row in the Strategies tab does. It sets nothing: trade.lock.script.inputs.set does. A row not watched, a lock without inputs, or a form already open on it changes nothing.",
-        permissions: LAYOUT_PERMISSIONS,
-        stale_input_safety: Some(SETS),
-        posture: BOUNDED,
-    },
-}
-
-crate::define_capability! {
-    call;
     pub const TOOLRAIL_DOCK_SET_CAPABILITY_ID: &str = "toolrail.dock.set";
     input:
     /// Which edge to seat the toolbox on.
@@ -240,21 +216,6 @@ crate::define_capability! {
     },
 }
 
-const fn readback(capability: &'static str) -> Readback {
-    journal(
-        capability,
-        IdempotencyPolicy::Optional,
-        WINDOW_ACTED_EVENT_KIND,
-        EVENT_FIELD,
-        "an event after the pre-call cursor names the capability",
-        &[EVERY_OPTIONAL_TEST],
-    )
-}
-
-/// How a client reconciles an interrupted call.
-pub const READBACKS: &[Readback] =
-    &[readback(LOCK_INPUTS_OPEN_CAPABILITY_ID).replays(1, Expect::Stays, r#"{"row": "x.js"}"#)];
-
 /// Published schemas of the surface calls.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     use quantick_control::schema::generated_schema as schema;
@@ -270,10 +231,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         (
             "window-indicator-settings-input-v1.schema.json",
             schema::<IndicatorSettingsInput>(),
-        ),
-        (
-            "window-lock-inputs-input-v1.schema.json",
-            schema::<LockInputsOpenInput>(),
         ),
         (
             "window-toolbox-dock-input-v1.schema.json",

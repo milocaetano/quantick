@@ -34,6 +34,7 @@ pub fn tab_icon(tab: DockTab) -> &'static str {
         DockTab::Trading => icons::TREND_UP,
         DockTab::Trades => icons::RECEIPT,
         DockTab::Strategies => icons::STRATEGY,
+        DockTab::Plugins => icons::PUZZLE_PIECE,
     }
 }
 
@@ -70,6 +71,9 @@ fn draw(
                 .clicked();
             let position = env.paper.position_summary();
             for tab in DockTab::ALL {
+                if tab == DockTab::Plugins && env.facts.plugins.is_none() {
+                    continue;
+                }
                 // Only the Trading-with-position hover is dynamic; the
                 // static texts stay borrowed rather than re-allocated
                 // sixty times a second.
@@ -133,6 +137,9 @@ fn draw(
                 let mut export = false;
                 let title = env.facts.route.filter(|_| tab == DockTab::Trading);
                 draw_tab_header(ui, (tab, title), &mut collapse, |ui| {
+                    if let Some(shown) = env.facts.plugins.filter(|_| tab == DockTab::Plugins) {
+                        super::plugin_panel::title(ui, shown);
+                    }
                     if tab == DockTab::Trades
                         && ui
                             .small_button(icons::DOWNLOAD_SIMPLE)
@@ -179,6 +186,10 @@ fn draw(
                     DockTab::Strategies => match env.facts.strategies {
                         Some(rail) => rail.show(ui),
                         None => ui.ctx().request_repaint(),
+                    },
+                    DockTab::Plugins => match env.facts.plugins {
+                        Some(shown) => super::plugin_panel::show(ui, shown),
+                        None => _ = ui.label("No plugin draws a panel."),
                     },
                 }
             });

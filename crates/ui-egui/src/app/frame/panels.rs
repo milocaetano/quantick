@@ -98,7 +98,10 @@ pub(super) fn draw_dock(
     ui: &mut egui::Ui,
     surfaces: &mut Surfaces,
     runtime: &mut crate::app::workspace_runtime::WorkspaceRuntime,
-    strategies: Option<&crate::strategy_desk::Rail>,
+    (strategies, plugins): (
+        Option<&crate::strategy_desk::Rail>,
+        Option<&quantick_shell_runtime::plugin_panel::Shown>,
+    ),
 ) -> SurfaceResponse {
     let ctx = &ui.ctx().clone();
     let kill = runtime.kill_notice();
@@ -121,6 +124,7 @@ pub(super) fn draw_dock(
             route,
             kill: kill.as_ref(),
             strategies,
+            plugins,
         },
     });
     surfaces.draw_slot_unscoped_with_env(

@@ -335,6 +335,12 @@ fn still(
     Some(values(declaration, inputs))
 }
 
+/// What `declaration` asks for, each input at its default.
+#[must_use]
+pub fn declared(declaration: &LockDeclaration) -> Vec<LockInput> {
+    values(declaration, &LockInputs::defaults(declaration))
+}
+
 /// `inputs`, of the lock that declares `declaration`.
 fn values(declaration: &LockDeclaration, inputs: &LockInputs) -> Vec<LockInput> {
     let declared = declaration.inputs.iter().zip(&declaration.details);

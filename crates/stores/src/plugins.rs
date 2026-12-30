@@ -34,6 +34,25 @@ pub struct InstalledPlugin {
     pub enabled: bool,
 }
 
+impl InstalledPlugin {
+    /// The screen files of this folder, each by name and text, in order.
+    ///
+    /// # Errors
+    ///
+    /// The first that cannot be read or is too large, with why.
+    pub fn screen_files(&self) -> Result<Vec<(String, String)>, String> {
+        let read = |file: &String| {
+            let path = self.install_dir.join(file);
+            let text = fs::read_to_string(path).map_err(|error| format!("{file}: {error}"))?;
+            if text.len() > crate::script_library::MAX_SOURCE_BYTES {
+                return Err(format!("{file}: it is too large"));
+            }
+            Ok((file.clone(), text))
+        };
+        self.manifest.screen.iter().map(read).collect()
+    }
+}
+
 /// A non-fatal problem encountered while scanning a plugin directory or state
 /// file.
 #[derive(Debug, Clone, PartialEq, Eq)]
