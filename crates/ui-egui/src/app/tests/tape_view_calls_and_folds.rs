@@ -125,7 +125,7 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
     let open = pane.frame.lane_divider_x.expect("the divider");
     let y = chart.center().y;
     let pane_id = pane.id;
-    let divider = |app: &QuantickApp| app.active_tab().flow_pane.frame.candles_right;
+    let divider = |app: &QuantickApp| app.active_tab().flow_pane.frame.lane_divider_x;
     let rail = format!("pane.{pane_id}.lane_rail");
 
     primary_drag(
@@ -546,7 +546,7 @@ fn the_divider_drags_from_its_header_part_and_a_header_never_pans() {
     use quantick_chart::pane_header::{HeaderControl, LayerToggle};
     let (mut h, _, _) = tape_split();
     let area = h.state().active_tab().flow_pane.frame.area.unwrap().egui();
-    let divider = (h.state().active_tab().flow_pane.frame.candles_right).unwrap();
+    let divider = (h.state().active_tab().flow_pane.frame.lane_divider_x).unwrap();
     let y = area.top() - SIDE_HEADER_HEIGHT_PX / 2.0;
     assert!(area.top() - SIDE_HEADER_HEIGHT_PX < y);
 
@@ -555,7 +555,7 @@ fn the_divider_drags_from_its_header_part_and_a_header_never_pans() {
     primary_drag(&mut h, empty, egui::pos2(divider - 200.0, y));
     assert_eq!(candles_view(h.state()), view, "a header starts no pan");
     assert_eq!(
-        h.state().active_tab().flow_pane.frame.candles_right,
+        h.state().active_tab().flow_pane.frame.lane_divider_x,
         Some(divider)
     );
 

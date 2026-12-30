@@ -129,3 +129,124 @@ fn tape_only_fits_the_beside_candles_and_flips_against_them() {
     price.drag_zoom_against(1.01, range, flip_span);
     assert!(price.is_inverted(), "and the next pull flips it");
 }
+
+/// Candles beside the native tape share a price axis fitted to both sources;
+/// manual Y and inversion still belong to the trader, and off-screen bars
+/// cannot stretch Auto Y.
+#[test]
+fn native_split_fits_visible_candles_and_tape_and_honours_manual_y() {
+    use crate::price_view::PriceView;
+    let bars = [bar(400, 1_600, 1_000), bar(990, 1_010, 1_005)];
+    let fitted = |native_tape, price_view: &PriceView, tape_range| {
+        let fit = PriceAxisFit {
+            native_tape,
+            tape_range,
+            previous_auto: None,
+            bounds: (0.0, 580.0),
+            tape_padding_px: 0.0,
+        };
+        let (auto, _) = fit.resolve(bars.iter(), None, bars.last()).expect("scale");
+        price_view.scale(auto, 0.0, 580.0)
+    };
+    let tape_range = Some((995.0, 1_015.0));
+    let (lo, hi) = fitted(true, &PriceView::new(), tape_range).range();
+    assert_eq!((lo, hi), (340.0, 1_660.0));
+    assert_eq!(
+        fitted(true, &PriceView::new(), Some((300.0, 1_800.0))).range(),
+        (225.0, 1_875.0),
+        "tape prices outside the candles remain on the shared axis"
+    );
+    let mut inverted = PriceView::new();
+    inverted.set_inverted(true);
+    let inv = fitted(true, &inverted, tape_range);
+    assert_eq!(inv.range(), (lo, hi));
+    assert!(inv.y(400.0) < inv.y(1_600.0));
+    let (lo, hi) = fitted(false, &PriceView::new(), tape_range).range();
+    assert!(lo < 400.0 && hi > 1_600.0);
+
+    let mut manual = PriceView::new();
+    manual.pan(10_000.0, (994.0, 1_016.0));
+    manual.set_inverted(true);
+    assert_eq!(
+        fitted(true, &manual, tape_range).range(),
+        (10_994.0, 11_016.0)
+    );
+    assert_eq!(
+        fitted(true, &manual, Some((900.0, 1_200.0))).range(),
+        (10_994.0, 11_016.0)
+    );
+    assert!(fitted(true, &manual, tape_range).is_inverted());
+
+    let prefix = [bar(-10_000, 20_000, 1_000), bar(700, 900, 800)];
+    let closed = [bar(990, 1_010, 1_005)];
+    let partial = bar(850, 1_150, 1_005);
+    for (start, end, expected) in [
+        (1, 3, (684.25, 1_030.75)),
+        (1, 4, (677.5, 1_172.5)),
+        (2, 3, (988.75, 1_016.25)),
+    ] {
+        let (p, c, f) = window_slices((&prefix, &closed, Some(&partial)), (start, end));
+        let fit = PriceAxisFit {
+            native_tape: true,
+            tape_range,
+            previous_auto: Some((-10_000.0, 20_000.0)),
+            bounds: (0.0, 580.0),
+            tape_padding_px: 0.0,
+        };
+        let (auto, _) = fit.resolve(p.iter().chain(c), f, Some(&partial)).unwrap();
+        assert_eq!(
+            PriceView::new().scale(auto, 0.0, 580.0).range(),
+            expected,
+            "{start}..{end}"
+        );
+    }
+}
+
+/// Tape only fits the tape and the candles the beside view would show, never
+/// the rest; manual Y is honoured until reset.
+#[test]
+fn tape_only_fits_the_tape_and_beside_candles_and_honours_manual_y() {
+    use crate::price_view::PriceView;
+    let bars = [bar(400, 1_600, 1_000), bar(990, 1_010, 1_005)];
+    let fitted = |tape_only, price_view: &PriceView, tape_range| {
+        let slots = if tape_only { (1, 2) } else { (0, bars.len()) };
+        let (p, c, f) = window_slices((&[], &bars, None), slots);
+        let fit = PriceAxisFit {
+            native_tape: tape_only,
+            tape_range,
+            previous_auto: None,
+            bounds: (0.0, 580.0),
+            tape_padding_px: 0.0,
+        };
+        let (auto, _) = fit.resolve(p.iter().chain(c), f, bars.last()).unwrap();
+        price_view.scale(auto, 0.0, 580.0)
+    };
+    let tape_range = Some((995.0, 1_015.0));
+    let (lo, hi) = fitted(true, &PriceView::new(), tape_range).range();
+    assert!((lo - 988.75).abs() < 1e-9 && (hi - 1_016.25).abs() < 1e-9);
+    let (lo, hi) = fitted(false, &PriceView::new(), tape_range).range();
+    assert!(lo < 400.0 && hi > 1_600.0);
+    assert_eq!(
+        fitted(false, &PriceView::new(), Some((-10_000.0, 20_000.0))).range(),
+        (lo, hi)
+    );
+    let mut manual = PriceView::new();
+    manual.pan(10_000.0, (400.0, 1_600.0));
+    manual.set_inverted(true);
+    let scale = fitted(true, &manual, tape_range);
+    assert_eq!(scale.range(), (10_400.0, 11_600.0));
+    assert!(scale.y(995.0) < scale.y(1_015.0));
+    assert_eq!(
+        fitted(false, &manual, tape_range).range(),
+        (10_400.0, 11_600.0)
+    );
+    assert_eq!(
+        fitted(true, &manual, Some((900.0, 1_200.0))).range(),
+        scale.range()
+    );
+    manual.reset();
+    assert_eq!(
+        fitted(true, &manual, tape_range).range(),
+        (988.75, 1_016.25)
+    );
+}

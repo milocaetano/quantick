@@ -139,21 +139,17 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
     use quantick_engine::Side::{Buy, Sell};
     let (shut, tall, short) = (PaneSizing::Collapsed, TEST_WINDOW.y, 360.0);
     let whole = [10175, 10137, 10086, 10034, 9992];
+    let low = [10194, 10149, 10087, 10025, 9975];
     let rows: [(f32, bool, &[PaneSizing], [i64; 5]); 9] = [
         (tall, false, &[], whole),
-        (tall, false, &[OPEN], [10175, 10137, 10086, 10034, 9993]),
+        (tall, false, &[OPEN], whole),
         (tall, false, &[shut], whole),
-        (
-            tall,
-            false,
-            &[OPEN, shut, OPEN],
-            [10176, 10138, 10086, 10034, 9992],
-        ),
-        (short, false, &[OPEN], [10199, 10152, 10087, 10022, 9970]),
+        (tall, false, &[OPEN, shut, OPEN], whole),
+        (short, false, &[OPEN], low),
         (tall, true, &[], whole),
         (tall, true, &[OPEN], whole),
         (tall, true, &[OPEN, shut, OPEN], whole),
-        (short, true, &[OPEN], [10194, 10149, 10087, 10025, 9975]),
+        (short, true, &[OPEN], low),
     ];
     let clicked = rows.map(|(height, alone, cvds, _)| {
         let mut h = tape_pane(height, alone, cvds, true);
@@ -167,7 +163,8 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
             (1.0, buy),
         ];
         clicks.map(|(down, (keys, side))| {
-            let y = chart.top() + (chart.height() - 6.0) * down;
+            let foot = h.state().active_tab().flow_pane.frame.sides.tape_bottom;
+            let y = chart.top() + (foot.max(chart.bottom()) - chart.top() - 6.0) * down;
             click_with(&mut h, egui::pos2(chart.right() - 80.0, y), keys);
             let order = *orders_of(&h).last().expect("the click rested");
             assert_eq!((order.0, order.2), (side, Decimal::ONE), "{cvds:?} {down}");
@@ -183,7 +180,7 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
 #[test]
 fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
     use quantick_engine::Side::Buy;
-    for (alone, cents, shown) in [(false, 10114, "101.14"), (true, 10072, "100.72")] {
+    for (alone, cents, shown) in [(false, 10114, "101.14"), (true, 10095, "100.95")] {
         for one_frame in [true, false] {
             let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
             let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
@@ -241,12 +238,12 @@ fn shapes_in(h: &AppHarness, area: egui::Rect) -> Vec<(egui::Rect, String)> {
     shapes.filter(inside).collect()
 }
 
-/// Indicators belong to the candles: at equal size the tape paints the same
-/// shapes with and without them, and one line closes it over an empty strip.
+/// Indicators belong to the candles: the tape paints the same shapes with and
+/// without them, down to the time strip.
 #[test]
 fn the_tape_paints_the_same_with_and_without_indicators() {
-    let tape_side = |height, cvds| {
-        let mut h = tape_pane(height, false, &[OPEN; 2][..cvds], false);
+    let [with, without] = [2, 0].map(|cvds| {
+        let mut h = tape_pane(TEST_WINDOW.y, false, &[OPEN; 2][..cvds], false);
         // A CVD's numbers widen an open axis; closed, it is as wide without one.
         let pane = &mut h.state_mut().active_tab_mut().flow_pane;
         pane.pv_mut().set_axis_open(false);
@@ -257,34 +254,15 @@ fn the_tape_paints_the_same_with_and_without_indicators() {
         h.run_steps(2);
         let (frame, chart) = (&h.state().active_tab().flow_pane.frame, chart_of(&h));
         let left = frame.lane_divider_x.unwrap() + 2.0;
-        let side = egui::Rect::from_x_y_ranges(left..=chart.right() - 2.0, chart.top()..=height);
+        let foot = frame.time_strip.unwrap().egui().top();
+        let side = egui::Rect::from_x_y_ranges(left..=chart.right() - 2.0, chart.top()..=foot);
         let mut shapes = shapes_in(&h, side);
         // The canvas behind the pane, down to the time strip's bottom.
         shapes.retain(|(seen, _)| *seen != frame.plot_area.unwrap().egui());
-        (chart, shapes)
-    };
-    let (chart, with) = tape_side(TEST_WINDOW.y, 2);
-    let strip = tape_side(TEST_WINDOW.y, 0).0.bottom() - chart.bottom();
-    assert!(strip > 10.0, "the CVD panes take room under the tape");
-    let (same, without) = tape_side(TEST_WINDOW.y - strip, 0);
-    assert_eq!(same, chart);
-    let starting = |shapes: &[(egui::Rect, String)], from: f32, to: f32| -> Vec<_> {
-        let inside = shapes
-            .iter()
-            .filter(|(seen, _)| from <= seen.top() && seen.top() < to);
-        inside.cloned().collect()
-    };
-    let (top, edge) = (chart.top() - 1.0, chart.bottom() - 1.0);
-    let tape = starting(&with, top, edge);
-    assert!(!tape.is_empty(), "the tape painted");
-    assert_eq!(tape, starting(&without, top, edge));
-    for (seen, shape) in &tape {
-        assert!(seen.bottom() < edge + 1.1, "past the bottom edge: {shape}");
-    }
-    let under = starting(&with, edge, edge + strip - 1.0);
-    assert_eq!(under.len(), 1, "one line closes the tape: {under:?}");
-    assert_eq!(under[0].0.center().y, chart.bottom());
-    assert!(under[0].0.height() < 2.0);
+        shapes
+    });
+    assert!(!with.is_empty(), "the tape painted");
+    assert_eq!(with, without);
 }
 
 /// The tape alone gives a CVD pane no room: the same picture as without it,
@@ -353,7 +331,8 @@ fn a_sub_pane_takes_the_pointer_under_the_candles_only() {
     let rested = orders_of(&h);
     assert_eq!(rested.len(), 1);
     let bottom = chart_of(&h).bottom();
-    for at in spots.into_iter().rev() {
+    // Under the live strip nothing answers; the tape goes on beside the panes.
+    for at in spots[..2].iter().copied().rev() {
         assert_eq!(answers(&mut h, at), [false; 2], "{at}: an aim or a menu");
         click_with(&mut h, at, egui::Modifiers::SHIFT);
         assert_eq!(chart_of(&h).bottom(), bottom, "{at}: resized");
@@ -376,7 +355,7 @@ fn a_press_that_crosses_the_dead_bands_border_rests_nothing() {
     for (from, to) in [(4.0, 5.0), (5.0, 4.0), (5.0, 6.0)] {
         for split in 0..3 {
             let mut h = tape_pane(TEST_WINDOW.y, false, &[OPEN], true);
-            let edge = chart_of(&h).right_bottom() - egui::vec2(80.0, 0.0);
+            let edge = chart_of(&h).left_bottom() + egui::vec2(200.0, 0.0);
             let [from, to] = [from, to].map(|up| edge - egui::vec2(0.0, up));
             move_with(&mut h, from, egui::Modifiers::SHIFT);
             // All in one frame, the release in a second, or the move there too.
@@ -608,4 +587,49 @@ fn an_expanding_gutter_drag_flips_only_after_mains_travel_with_the_tape_on_or_of
         on >= main,
         "beside the tape the flip waits for main's travel: {on}px, main {main}px"
     );
+}
+
+#[test]
+fn control_pointer_hit_uses_tapes_full_height_scale_when_cvd_is_open() {
+    let mut h = tape_pane(640.0, false, &[OPEN], false);
+    let chart = chart_of(&h);
+    let flow_chart = crate::scene_painter::flow_rect(chart);
+    let pane = &h.state().active_tab().flow_pane;
+    let tape = pane
+        .frame
+        .sides
+        .rect(flow_chart, quantick_orderflow::LaneSide::Tape)
+        .egui();
+    assert!(
+        tape.bottom() > chart.bottom() + 40.0,
+        "tape reaches below the trail when CVD is open"
+    );
+    let auto = pane.frame.auto_range.expect("auto range");
+    let tape_scale = pane.pv().scale(auto, tape.top(), tape.bottom());
+    let trail_scale = pane.pv().scale(auto, chart.top(), chart.bottom());
+    let x = tape.center().x;
+
+    for (label, y) in [
+        ("upper_tape", chart.center().y),
+        ("lower_tape", (chart.bottom() + tape.bottom()) * 0.5),
+    ] {
+        step_with(&mut h, [vec![egui::Event::PointerMoved(egui::pos2(x, y))]]);
+        let tab = h.state().active_tab();
+        let hit = tab
+            .flow_pane
+            .hit_test()
+            .control_pointer_hit()
+            .unwrap_or_else(|| panic!("{label}: cursor hit on tape"));
+        let price = hit.axis_value.expect("axis_value on tape");
+        let expected = tape_scale.price_at(y);
+        let trail_wrong = trail_scale.price_at(y);
+        assert!(
+            (price - expected).abs() < 1e-6,
+            "{label}: expected tape price {expected}, got {price} (trail would be {trail_wrong})"
+        );
+        assert!(
+            (price - trail_wrong).abs() > 1e-4,
+            "{label}: tape and trail scales must differ at y={y}"
+        );
+    }
 }

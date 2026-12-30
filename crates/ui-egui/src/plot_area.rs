@@ -2,19 +2,14 @@
 //! the modules that have to agree on them, so none imports the composition root.
 
 use eframe::egui;
+use quantick_chart::pane_split::{self, PaneSides};
+use quantick_orderflow::{LaneSide, LiveLaneStyle};
 use quantick_ui_model::pane_menu_scene::CORNER_PX;
 
-/// Split the plot area into the candle chart, the indicator panes, the
-/// optional live strip, the right price gutter and the bottom time strip, so
-/// the input handler and the renderer agree on the boundaries.
-/// `live_strip_width` of zero means the strip is off and the chart runs
-/// straight into the gutter, exactly as it did before the strip existed.
-///
-/// `pane_sizing` carries one entry per *visible* pane indicator, top to
-/// bottom: the band they claim is carved here, once, rather than by each
-/// caller — a chart rect that two call sites disagree about is two price
-/// scales for the same pixels. Sizing rather than a count, because how tall a
-/// pane is and whether it has room to be drawn at all is the same decision.
+use crate::scene_painter::{EguiRect, flow_rect};
+
+/// Split the plot area into the candle chart, indicator panes, optional live strip,
+/// right price gutter, and bottom time strip so input and rendering share one layout.
 #[cfg(test)]
 pub fn plot_split(
     area: egui::Rect,
@@ -51,6 +46,7 @@ pub fn plot_split_with_metrics(
         .map(|pane| band(pane.rect.top(), pane.rect.bottom()))
         .collect();
     PlotAreas {
+        sides: Default::default(),
         chart,
         indicator_panes,
         capsules: [None; 2],
@@ -69,30 +65,58 @@ pub fn plot_split_with_metrics(
     }
 }
 
-/// Split the bottom time strip at the lane's divider: the candles' own time
-/// axis on the left, the lane's on the right.
-///
-/// Each pane zooms from the strip under it, which is the only place a zoom
-/// gesture can say *which* time axis it means. Without a divider the whole
-/// strip belongs to the candles, exactly as it did before the lane had a zoom.
+impl PlotAreas {
+    /// Give each side its own rectangle under `lane`: the tape full height and
+    /// outer gutter; the trail's sub-panes its inner gutter left of the divider.
+    pub fn split_sides(&mut self, tape_only: bool, lane: Option<&LiveLaneStyle>) {
+        let chart = flow_rect(self.chart);
+        self.sides = PaneSides {
+            tape_only,
+            divider: pane_split::divider(chart, lane),
+            gutter_px: self.price_gutter.width(),
+            tape_bottom: self.time_strip.top(),
+        };
+        if let Some(inner) = self.sides.inner_gutter(chart) {
+            self.price_gutter.max.y = self.sides.tape_bottom;
+            for gutter in &mut self.pane_gutters {
+                (gutter.min.x, gutter.max.x) = (inner.left, inner.right);
+            }
+            for slot in &mut self.indicator_panes {
+                slot.rect = slot.rect.with_max_x(slot.rect.right().min(inner.left));
+            }
+        }
+    }
+
+    pub fn side_rect(&self, side: LaneSide) -> egui::Rect {
+        self.sides.rect(flow_rect(self.chart), side).egui()
+    }
+    pub fn side_gutter(&self, side: LaneSide) -> egui::Rect {
+        let (chart, outer) = (flow_rect(self.chart), flow_rect(self.price_gutter));
+        self.sides.gutter(chart, outer, side).egui()
+    }
+    pub fn inner_gutter(&self) -> Option<egui::Rect> {
+        self.sides
+            .inner_gutter(flow_rect(self.chart))
+            .map(EguiRect::egui)
+    }
+    pub fn plot(&self) -> egui::Rect {
+        self.sides.plot(flow_rect(self.chart)).egui()
+    }
+}
+
+/// Split the bottom time strip at the lane's divider.
 pub fn split_time_strip(
     strip: egui::Rect,
     divider_x: Option<f32>,
 ) -> (egui::Rect, Option<egui::Rect>) {
-    let Some(divider) = divider_x.filter(|x| strip.x_range().contains(*x)) else {
-        return (strip, None);
-    };
-    (
-        egui::Rect::from_min_max(strip.min, egui::pos2(divider, strip.bottom())),
-        Some(egui::Rect::from_min_max(
-            egui::pos2(divider, strip.top()),
-            strip.max,
-        )),
-    )
+    let (h, l) = pane_split::split_time_strip(flow_rect(strip), divider_x);
+    (h.egui(), l.map(|r| r.egui()))
 }
 
 /// The interactive regions of the plot, plus the optional live strip.
 pub struct PlotAreas {
+    /// Each side's own rectangle inside [`Self::chart`] and below it.
+    pub sides: PaneSides,
     /// The candle body, with the indicator pane band already taken out of it.
     /// Every consumer — renderer and input handler alike — reads the chart
     /// rect from here, which is what keeps the price scale a drawing is

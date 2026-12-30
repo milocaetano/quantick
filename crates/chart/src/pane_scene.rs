@@ -17,9 +17,6 @@ use crate::viewport::Viewport;
 /// would be. Matches the "connecting…" line: same voice, same weight.
 pub const EMPTY_VIEW_FONT_SIZE: f32 = 16.0;
 
-/// How strongly the flow divider's trace shows through the indicator panes.
-const FAINT_TRACE: f32 = 0.5;
-
 /// Full-height vertical rules across the candles where each display day turns.
 #[must_use]
 pub fn day_rule_prims(
@@ -151,38 +148,26 @@ pub fn side_row_fill_prim(row: FlowRect) -> ScenePrim {
 }
 
 /// The line between two open sides of a flow pane, from their headers to the
-/// chart's bottom, in the flow divider's ink and as wide as the tape's edge
-/// under it, and its faint trace through any indicator panes below
-/// (`trace_bottom`).
+/// tape's foot (`bottom`), in the flow divider's ink and as wide as the tape's
+/// edge under it.
 #[must_use]
 pub fn flow_divider_prims(
     shown: Option<LaneView>,
     area_x: (f32, f32),
     lane_divider_x: Option<f32>,
     top: f32,
-    chart_bottom: f32,
-    trace_bottom: Option<f32>,
+    bottom: f32,
 ) -> Vec<ScenePrim> {
     let headers = side_headers(shown, area_x.0, area_x.1, lane_divider_x);
     let [_, Some((_, x, _))] = headers else {
         return Vec::new();
     };
     let half = DIVIDER_WIDTH_PX / 2.0;
-    let mut prims = vec![ScenePrim::Rect(
-        [x - half, top, x + half, chart_bottom],
+    vec![ScenePrim::Rect(
+        [x - half, top, x + half, bottom],
         0.0,
         Ink::from(Token::FlowDivider),
-    )];
-    if let Some(bottom) = trace_bottom {
-        prims.push(ScenePrim::Segment(
-            [[x, chart_bottom], [x, bottom]],
-            Stroke {
-                width: 1.0,
-                ink: Ink::Token(Token::FlowDivider, FAINT_TRACE),
-            },
-        ));
-    }
-    prims
+    )]
 }
 
 #[cfg(test)]

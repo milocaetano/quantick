@@ -47,9 +47,10 @@ use quantick_orderflow::{LaneSide, LaneView, reserved_span_ms};
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::{paper::order_tag_band, trade_scene};
 use quantick_stores::config::FeedCapabilities;
+use quantick_stores::footprint_presentation::CandleDress;
 
 use super::draw_frame::{AxisChips, DrawFrame};
-use super::frame_layout::{CandleDress, FrameLayout, FrameStart, Series, nothing_in_view};
+use super::frame_layout::{FrameLayout, FrameStart, nothing_in_view};
 use super::frame_stages::{FlowFrame, HistoryStage, refresh_drawing_folds};
 use super::primary_button::on_scaled_plot;
 use super::render_registry::*;
@@ -113,7 +114,7 @@ impl ChartPane {
         );
         self.core.measure_inside_tags(&self.frame.axis_metrics);
         let Some((auto_range, flip_span)) = layout.fit_price(
-            Series::of(&self.core.series),
+            self.core.series.bar_slices(),
             tape_range,
             self.frame.auto_range,
         ) else {
@@ -121,17 +122,23 @@ impl ChartPane {
         };
         self.core.follow_price(axis_side, auto_range, edge);
         let scales = [LaneSide::Trail, LaneSide::Tape].map(|side| {
-            (self.price_view_of(side)).scale(auto_range, chart_rect.top(), chart_rect.bottom())
+            let own = layout.areas.side_rect(side);
+            (self.price_view_of(side)).scale(auto_range, own.top(), own.bottom())
         });
         let frame = layout.draw_frame(
             painter,
-            Series::of(&self.core.series),
+            self.core.series.bar_slices(),
             scales[axis_side as usize],
             start.canvas_background,
         );
         let (axis_x, div) = (layout.areas.price_gutter.left(), self.frame.lane_divider_x);
-        let tag_scale = pane_split::tag_scale(axis_x, layout.tape_only, div, scales);
-        let pointer_scale = scales[self.pointed_side() as usize];
+        let areas = &layout.areas;
+        let sides = areas.sides;
+        let [levels_scale, strip_scale] = sides.tag_scales(flow_rect(chart_rect), axis_x, scales);
+        let pointed = self.pointed_side();
+        let pointer_scale = scales[pointed as usize];
+        // Where the pointer's own side draws its crosshair and writes its price.
+        let pointed_at = (areas.side_rect(pointed), areas.side_gutter(pointed).left());
         if let Some(wait) = self.price_view_of(axis_side).moves_in() {
             let wait = std::time::Duration::from_secs_f64(wait);
             painter.ctx().request_repaint_after(wait);
@@ -180,16 +187,17 @@ impl ChartPane {
             painter.ctx(),
         );
 
-        self.frame.last_price = self.last_price(&frame, &frame.scale, chrome);
+        let trail_at = (chart_rect, areas.side_gutter(axis_side));
+        self.frame.last_price = self.last_price(&frame, &frame.scale, trail_at, chrome);
         let book = flow.book_start(self.core.orderflow.as_ref());
         let AxisChips {
             compass,
             price: price_claims,
             time: time_chip,
-        } = self.axis_claims(&frame, &pointer_scale, chrome);
+        } = self.axis_claims(&frame, (&pointer_scale, pointed_at.0), chrome);
         // Share the levels between grid claims and gutter marks; retain the allocation.
         let mut levels = std::mem::take(&mut self.price_axis_levels);
-        self.fill_price_axis_levels(&frame, &tag_scale, chrome, &mut levels);
+        self.fill_price_axis_levels(&frame, &levels_scale, chrome, &mut levels);
 
         // Grid + price labels first, behind the candles. Labels anchor on the
         // gutter's edge, past the live strip when one is shown.
@@ -203,16 +211,25 @@ impl ChartPane {
             Some(_) if !layout.tape_only => time_marks.iter().map(|mark| mark.x).collect(),
             _ => Vec::new(),
         };
-        renderers.grid(&mut GridPass {
-            painter,
-            chart_rect,
-            axis_x,
-            scale: &frame.scale,
-            claims: &claims,
-            style: chrome.style,
-            flow: self.core.orderflow.is_some(),
-            time_grid_xs: &time_grid_xs,
-        });
+        let grid = |chart_rect, axis_x, scale, time_grid_xs| {
+            renderers.grid(&mut GridPass {
+                painter,
+                chart_rect,
+                axis_x,
+                scale,
+                claims: &claims,
+                style: chrome.style,
+                flow: self.core.orderflow.is_some(),
+                time_grid_xs,
+            });
+        };
+        if let Some(inner) = areas.inner_gutter() {
+            let trail = areas.side_rect(LaneSide::Trail);
+            grid(trail, inner.left(), &scales[0], &time_grid_xs);
+            grid(areas.side_rect(LaneSide::Tape), axis_x, &scales[1], &[]);
+        } else {
+            grid(chart_rect, axis_x, &frame.scale, &time_grid_xs);
+        }
         // The day rule over the grid, under the candles; none in tape-only.
         let day_turns = self.day_turns(frame.start..frame.end, chrome.style, chrome.tz);
         if let Some(turns) = day_turns.as_deref().filter(|_| !layout.tape_only) {
@@ -233,12 +250,13 @@ impl ChartPane {
             viewport: &frame.view,
             dress: CandleDress::resolve(
                 &self.presentation.footprint,
-                chrome,
-                start.footprint_paints,
-                frame.cw,
-                crate::theme::get(frame.painter.ctx())
-                    .footprint_text
-                    .width_scale(),
+                chrome.footprint,
+                chrome.style.candles,
+                (
+                    start.footprint_paints,
+                    frame.cw,
+                    theme::get(painter.ctx()).footprint_text.width_scale(),
+                ),
             ),
         };
         let mut carved = std::mem::take(&mut self.frame.bands);
@@ -304,12 +322,11 @@ impl ChartPane {
             history.overlay(&self.core.indicators);
         }
         let grid = grid_color(chrome.style);
-        let tape = (self.frame.lane_divider_x).map(|left| [left, chart_rect.right()]);
         let guide_x = layout.indicator_guide_x;
-        history.indicator_panes(&mut self.core.indicators, guide_x, grid, tape);
+        history.indicator_panes(&mut self.core.indicators, guide_x, grid);
         flow.aggressions(self.core.orderflow.as_ref());
         let strip = frame.areas.live_strip.map_or(frame.scale, |s| {
-            pane_split::span_scale(flow_rect(s), axis_x, layout.tape_only, div, scales)
+            pane_split::span_scale(flow_rect(s), axis_x, sides.tape_only, div, scales)
         });
         flow.strip(
             self.core.orderflow.as_mut(),
@@ -332,7 +349,7 @@ impl ChartPane {
         let (hud_anchor, chips) = self.paint_paper(&frame, scales, chrome);
         self.paper_hud_anchor = hud_anchor.map(|(rect, scale)| (pixel_rect(rect), scale));
         let heights = claims.heights().chain(chips.iter().copied());
-        self.paint_strip_numbers(&frame, &tag_scale, heights, (numbers, &mut covered));
+        self.paint_strip_numbers(&frame, &strip_scale, heights, (numbers, &mut covered));
         self.paint_axis_marks(
             &frame,
             scales,
@@ -351,7 +368,7 @@ impl ChartPane {
         }
         let nothing_in_view = nothing_in_view(&frame);
         let pointer = (&pointer_scale, compass.as_ref());
-        self.paint_canvas_chrome(&frame, axis_x, nothing_in_view, pointer, chrome);
+        self.paint_canvas_chrome(&frame, pointed_at, nothing_in_view, pointer, chrome);
 
         self.price_axis_levels = levels;
 
@@ -449,6 +466,8 @@ impl ChartPane {
         // rect the candles scale to is the same one the input handler uses.
         let chart_rect = areas.chart;
         self.frame.price_gutter = Some(pixel_rect(areas.price_gutter));
+        // What orders are priced by: the split the trader is looking at.
+        self.frame.sides = areas.sides;
         let indicator_guide_x = self
             .hover_pos
             .filter(|position| chart_rect.contains(pos(*position)))
@@ -460,7 +479,8 @@ impl ChartPane {
         let live_lane = self.lay_out_lane(chart_rect);
         // Beside the tape the strip is the trail's: every candle edge stops at it.
         let strip_px = self.live_strip_width(capabilities);
-        let split = self.split_panes(chart_rect, areas.time_strip.top(), strip_px);
+        let gutter_px = areas.price_gutter.width();
+        let split = self.split_panes(chart_rect, areas.time_strip.top(), (strip_px, gutter_px));
         areas.live_strip = split.live_strip.map(EguiRect::egui).or(areas.live_strip);
         self.split_time_strips(&areas);
         if total == 0 {
@@ -483,8 +503,15 @@ impl ChartPane {
         }
         let view = self.shown_viewport();
         let (start, end) = view.visible_range(width, total);
-        let strip = self.beside_strip_width(capabilities);
+        // The candles beside the tape also give their own gutter its width.
+        let strip = self.beside_strip_width(capabilities) + gutter_px;
         let fit_width = pane_split::fit_width(tape_only, chart_rect.width(), strip, width);
+        // The lane setting's band, on screen yet or not.
+        let tape_padding_px = self.orderflow.as_ref().map_or(0.0, |view| {
+            let tape = areas.side_rect(LaneSide::Tape);
+            let (width, height) = (chart_rect.width(), tape.height());
+            TapeHorizontalGeometry::native_price_inset_px(view.cached_config(), width, height)
+        });
         Some(FrameLayout {
             fit_slots: view.visible_range(fit_width, total),
             areas,
@@ -501,10 +528,7 @@ impl ChartPane {
             tape_only,
             native_tape,
             // The lane setting's band, on screen yet or not.
-            tape_padding_px: self.orderflow.as_ref().map_or(0.0, |view| {
-                let (width, height) = (chart_rect.width(), chart_rect.height());
-                TapeHorizontalGeometry::native_price_inset_px(view.cached_config(), width, height)
-            }),
+            tape_padding_px,
         })
     }
 
@@ -531,9 +555,9 @@ impl ChartPane {
     /// The frame's [`PaneSplit`] of `chart`, its divider and the candles' edge
     /// published. Everything left of the divider is the candles' pane: they pan
     /// and zoom inside it exactly as they did when it was the whole chart.
-    fn split_panes(&mut self, chart: egui::Rect, strip_top: f32, strip_px: f32) -> PaneSplit {
+    fn split_panes(&mut self, chart: egui::Rect, strip_top: f32, widths: (f32, f32)) -> PaneSplit {
         let lane = super::lane_rail::lane(self);
-        let split = pane_split::resolve(flow_rect(chart), strip_top, lane, strip_px);
+        let split = pane_split::resolve(flow_rect(chart), strip_top, lane, widths);
         self.frame.lane_divider_x = split.lane_divider_x;
         self.frame.candles_right = split.candles_right;
         split
@@ -675,8 +699,8 @@ impl ChartPane {
         pane_split::mark_spans(
             flow_rect(painter.clip_rect()),
             frame.areas.price_gutter.left(),
-            self.tape_modes().0,
-            self.frame.lane_divider_x,
+            frame.areas.sides,
+            flow_rect(frame.chart_rect),
             scales,
         )
         .map(move |span| (painter.with_clip_rect(span.clip.egui()), span))
@@ -687,19 +711,25 @@ impl ChartPane {
         &self,
         frame: &DrawFrame<'_>,
         scale: &PriceScale,
+        (chart, gutter): (egui::Rect, egui::Rect),
         chrome: &PaneChrome<'_>,
     ) -> Option<LastPrice> {
         let bar = (frame.partial.or_else(|| frame.closed.last()))
             .filter(|_| self.layer_visible(ChartLayer::LastPrice, chrome.style))?;
-        let (ctx, gutter) = (frame.painter.ctx(), frame.areas.price_gutter);
+        let ctx = frame.painter.ctx();
         let (axes, surface) = (theme::axes(ctx), theme::get(ctx));
         let axis = PriceAxis {
-            chart: flow_rect(frame.chart_rect),
+            chart: flow_rect(chart),
             axis_x: gutter.left(),
             scale,
         };
         let past = |strip| self.frame.past_button(flow_rect(strip));
-        let row = past(frame.areas.time_strip.with_max_x(gutter.right()));
+        let row = past(
+            frame
+                .areas
+                .time_strip
+                .with_max_x(frame.areas.price_gutter.right()),
+        );
         // A jump-to-live chip keeps its room: the tape's, or the candles' own.
         let away = !self.tape_modes().0 && !self.model.viewport.follows_live();
         let held = super::lane_rail::held_tape_strip(self);
@@ -747,7 +777,7 @@ impl ChartPane {
             return;
         }
         let axis = PriceAxis {
-            chart: flow_rect(frame.chart_rect),
+            chart: flow_rect(frame.areas.plot()),
             axis_x: gutter.left(),
             scale,
         };
@@ -794,6 +824,7 @@ impl ChartPane {
         // not under an armed drawing tool (its press draws); others keep display-only tags.
         let drawing = chrome.toolrail.tool().drawing_tool().is_some();
         let axis_scale = scales[self.axis_side() as usize];
+        let areas = frame.areas;
         let band = order_tag_band(flow_rect(candles), flow_rect(chart_rect), Some(&axis_scale));
         // The hand reads the side it aims or drags on, as the input pass did.
         let aim = (chrome.paper.desk.gesture.cmd_preview).filter(|_| chrome.paper_takes_input);
@@ -803,9 +834,9 @@ impl ChartPane {
             self.layer_renderers.paper(&mut PaperPass {
                 paper: chrome.paper,
                 painter: &painter,
-                rect: chart_rect,
+                rect: areas.sides.reach(flow_rect(chart_rect), span.side).egui(),
                 tag_right: band.right,
-                gutter: frame.areas.price_gutter,
+                gutter: areas.side_gutter(span.side),
                 scale: span.scale,
                 hand_scale: scales[hand],
                 tag_scale: span.tags,
@@ -813,7 +844,8 @@ impl ChartPane {
                 pointer: (self.hover_pos.map(pos))
                     .filter(|at| !drawing && !on_scaled_plot(frame.areas, *at)),
                 takes_input: chrome.paper_takes_input,
-                chip_rows: span.tags_here.then_some(&mut chip_rows),
+                // The rows the strip numbers, past the outer gutter's edge, stand aside for.
+                chip_rows: (span.clip.right >= areas.price_gutter.left()).then_some(&mut chip_rows),
             });
         }
         let hud_anchor = (chrome.paper_hud_here).then_some((chart_rect, axis_scale));
@@ -844,7 +876,7 @@ impl ChartPane {
                 // The tape's own width: beside a narrow axis its strip ends sooner,
                 // at the pane's free corner.
                 lane_strip.map_or(0.0, |strip| frame.chart_rect.right() - strip.left()),
-                frame.chart_rect.height(),
+                frame.areas.side_rect(LaneSide::Tape).height(),
                 &orderflow.cached_config().bubbles,
             );
             (end_ms, tz, geometry)
@@ -871,7 +903,7 @@ impl ChartPane {
     pub(super) fn axis_claims(
         &self,
         frame: &DrawFrame<'_>,
-        pointer_scale: &PriceScale,
+        (pointer_scale, pointed): (&PriceScale, egui::Rect),
         chrome: &PaneChrome<'_>,
     ) -> AxisChips {
         let &DrawFrame {
@@ -901,7 +933,7 @@ impl ChartPane {
             };
             super::PointerCompass::resolve(
                 self.hover_pos.map(|at| [at.x, at.y]),
-                flow_rect(chart_rect),
+                flow_rect(pointed),
                 pointer_scale,
                 bar,
                 [price_on, time_on],
@@ -936,7 +968,7 @@ impl ChartPane {
         // compass involved: a chip like any other, and the axis stands aside.
         if chrome.toolrail.tool() == Tool::Crosshair
             && self.layer_visible(ChartLayer::Crosshair, chrome.style)
-            && let Some(pointer) = self.hover_pos.filter(|at| chart_rect.contains(pos(*at)))
+            && let Some(pointer) = self.hover_pos.filter(|at| pointed.contains(pos(*at)))
         {
             price_claims.extend(tag(pointer.y, false));
         }
@@ -1066,7 +1098,6 @@ impl ChartPane {
     ) {
         let &DrawFrame {
             painter,
-            chart_rect,
             history_rect,
             total,
             cw,
@@ -1077,19 +1108,25 @@ impl ChartPane {
         // them: when price arrives at a level, the live number must not be the
         // one that gets covered.
         for (painter, span) in self.mark_painters(frame, scales) {
-            let side = (span.scale != frame.scale)
-                .then(|| self.last_price(frame, &span.scale, chrome))
+            let (chart_rect, gutter) = (
+                frame.areas.side_rect(span.side),
+                frame.areas.side_gutter(span.side),
+            );
+            // A line measured on the trail ends at its gutter: the tape needs its own.
+            let own = gutter != frame.areas.side_gutter(self.axis_side());
+            let other = (own || span.scale != frame.scale)
+                .then(|| self.last_price(frame, &span.scale, (chart_rect, gutter), chrome))
                 .flatten();
             let same = self
                 .frame
                 .last_price
                 .as_ref()
                 .filter(|_| span.scale == frame.scale);
-            let last = side.as_ref().or(same);
+            let last = other.as_ref().or(same);
             crate::pane::render_registry::AxisMarksPass {
                 painter: &painter,
                 chart_rect,
-                axis_x: frame.areas.price_gutter.left(),
+                axis_x: gutter.left(),
                 scale: &span.scale,
                 levels: if span.tags_here { levels } else { &[] },
                 last,
@@ -1146,7 +1183,7 @@ impl ChartPane {
     pub(super) fn paint_canvas_chrome(
         &self,
         frame: &DrawFrame<'_>,
-        axis_x: f32,
+        (pointed, axis_x): (egui::Rect, f32),
         nothing_in_view: bool,
         (pointer_scale, compass): (&PriceScale, Option<&PointerCompass>),
         chrome: &PaneChrome<'_>,
@@ -1155,7 +1192,6 @@ impl ChartPane {
         let &DrawFrame {
             painter,
             areas,
-            chart_rect,
             history_rect,
             ..
         } = frame;
@@ -1176,12 +1212,12 @@ impl ChartPane {
             self.layer_renderers
                 .crosshair(&mut crate::pane::render_registry::CrosshairPass {
                     painter,
-                    chart_rect,
+                    chart_rect: pointed,
                     axis_x,
                     scale: pointer_scale,
                     pointer: self.hover_pos.map(pos),
                     armed: chrome.toolrail.tool() == Tool::Crosshair,
-                    priced: !self.label_takes_price(chart_rect, pointer_scale, chrome),
+                    priced: !self.label_takes_price(pointed, pointer_scale, chrome),
                 });
         }
         // Last of the canvas marks: what the pointer asks for is on top.

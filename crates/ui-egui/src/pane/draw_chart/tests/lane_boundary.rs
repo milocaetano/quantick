@@ -41,8 +41,12 @@ fn the_requested_tape_boundary_survives_missing_book_and_clock() {
     let strip_top = pane.frame.time_strip.expect("the time strip").egui().top();
     let lane = &pane.orderflow.as_ref().unwrap().cached_config().live_lane;
     let strip_px = pane.live_strip_width(capabilities);
-    let split =
-        quantick_chart::pane_split::resolve(flow_rect(chart), strip_top, Some(lane), strip_px);
+    let split = quantick_chart::pane_split::resolve(
+        flow_rect(chart),
+        strip_top,
+        Some(lane),
+        (strip_px, pane.frame.price_gutter.unwrap().egui().width()),
+    );
     assert!(
         split.lane_divider_x.is_some(),
         "the tape asked for has a divider"
@@ -94,7 +98,7 @@ fn the_divider_grab_stops_at_the_carved_side_row() {
             (areas.chart.egui(), areas.side_row.egui(), areas.band.egui());
         pane.frame.area = Some(crate::scene_painter::pixel_rect(chart));
         pane.frame.side_row = None;
-        pane.split_panes(chart, chart.bottom(), 0.0);
+        pane.split_panes(chart, chart.bottom(), (0.0, 0.0));
         let handle = crate::pane::lane_rail::lane_handle(&pane, chart).unwrap();
         assert_eq!(handle.top(), chart.top(), "{height}: no row, no reach");
         pane.frame.side_row = Some(crate::scene_painter::pixel_rect(side_row));

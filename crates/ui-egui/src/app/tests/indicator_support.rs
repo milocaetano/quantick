@@ -102,7 +102,13 @@ fn plot_of(app: &QuantickApp) -> crate::plot_area::PlotAreas {
 
 /// The gutter band beside pane `index`.
 pub(super) fn pane_gutter(app: &QuantickApp, index: usize) -> egui::Rect {
-    plot_of(app).pane_gutters[index]
+    // Beside the tape the panes' numbers stand in the trail's own gutter.
+    let gutter = plot_of(app).pane_gutters[index];
+    let frame = &app.active_tab().flow_pane.frame;
+    let chart = crate::scene_painter::flow_rect(frame.chart_rect.expect("drawn").egui());
+    frame.sides.inner_gutter(chart).map_or(gutter, |inner| {
+        egui::Rect::from_x_y_ranges(inner.left..=inner.right, gutter.y_range())
+    })
 }
 
 /// The plot band of pane `index` — where its curve is drawn, as opposed to

@@ -98,6 +98,16 @@ impl PaneSeries {
         self.state.spec().to_config_string()
     }
 
+    /// Both bar series the frame reads: venue prefix, engine closed bars, and forming bar.
+    #[must_use]
+    pub fn bar_slices(&self) -> (&[Bar], &[Bar], Option<&Bar>) {
+        (
+            self.history_prefix.as_slice(),
+            self.state.bars(),
+            self.state.partial(),
+        )
+    }
+
     /// The composed slot reads over both series; see [`PaneSeriesRead`].
     #[must_use]
     pub fn read<'a>(&'a self, spec: &'a SpecSelector) -> PaneSeriesRead<'a> {

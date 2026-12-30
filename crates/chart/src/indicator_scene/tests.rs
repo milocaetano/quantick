@@ -76,8 +76,6 @@ fn a_histogram_is_one_mesh() {
 
 /// Where the gutter starts in these fixtures: past the tape beside the pane.
 const GUTTER_LEFT: f32 = 500.0;
-/// Where the tape above the pane starts, past the candles' edge.
-const TAPE_LEFT: f32 = 340.0;
 
 /// The layers of one pane whose candles end at `right`, the tape filling the
 /// rest up to the gutter.
@@ -98,7 +96,6 @@ fn pane_layers(right: f32, collapsed: bool, range: Option<(f64, f64)>) -> Vec<Sc
     let frame = PaneFrame {
         rect,
         collapsed,
-        tape: Some([TAPE_LEFT, GUTTER_LEFT]),
         gutter: FlowRect {
             left: GUTTER_LEFT,
             right: GUTTER_LEFT + 60.0,
@@ -148,7 +145,6 @@ fn a_pane_beside_a_closed_axis_ticks_instead_of_labelling() {
     let drawn = |width: f32| {
         let frame = PaneFrame {
             rect,
-            tape: None,
             collapsed: false,
             gutter: FlowRect {
                 left: 300.0,
@@ -185,9 +181,8 @@ fn a_collapsed_pane_writes_its_name_and_value_but_no_curve() {
 }
 
 /// A pane ends with the candles: open, collapsed or warming up, everything it
-/// draws is clipped at their right edge or stands in the gutter, and the strip
-/// under the tape between the two stays empty below the one line that closes
-/// the tape's bottom edge.
+/// draws is clipped at their right edge or stands in the gutter, and nothing
+/// reaches the tape between the two.
 #[test]
 fn a_pane_paints_nothing_under_the_tape() {
     let right = 300.0;
@@ -198,11 +193,7 @@ fn a_pane_paints_nothing_under_the_tape() {
                 assert!(clip.right <= right, "a clip reaches the tape's side");
                 continue;
             }
-            let closing = [[TAPE_LEFT, 0.0], [GUTTER_LEFT, 0.0]];
-            let (edge, prims): (Vec<_>, Vec<_>) = (layer.prims.iter())
-                .partition(|prim| matches!(prim, ScenePrim::Segment(ends, _) if *ends == closing));
-            assert_eq!(edge.len(), usize::from(!layer.axes), "one closing line");
-            for prim in prims {
+            for prim in &layer.prims {
                 let xs = match prim {
                     ScenePrim::Rect([left, _, right, _], ..) => vec![*left, *right],
                     ScenePrim::Segment(ends, _) => ends.iter().map(|end| end[0]).collect(),

@@ -69,9 +69,19 @@ impl DepthOnlyZoom {
     /// edge; the tape spans its window, and shows none without an edge.
     #[must_use]
     pub fn shows(&self, px_per_bar: f32, lane_px: f32, edge: Option<LiveEdge>) -> (bool, bool) {
-        let bar_s = edge.map_or(1.0, |edge| seconds(edge.reference_ms));
+        self.shows_apart((px_per_bar, edge), (lane_px, edge))
+    }
+
+    /// [`Self::shows`] with each side on the clock of its own frame.
+    #[must_use]
+    pub fn shows_apart(
+        &self,
+        (px_per_bar, trail): (f32, Option<LiveEdge>),
+        (lane_px, tape): (f32, Option<LiveEdge>),
+    ) -> (bool, bool) {
+        let bar_s = trail.map_or(1.0, |edge| seconds(edge.reference_ms));
         let candles = gate(&self.candles, px_per_bar / bar_s);
-        let tape = gate(&self.tape, tape_pt_per_s(lane_px, edge).unwrap_or(0.0));
+        let tape = gate(&self.tape, tape_pt_per_s(lane_px, tape).unwrap_or(0.0));
         (candles, tape)
     }
 }
