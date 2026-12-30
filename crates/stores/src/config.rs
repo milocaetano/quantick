@@ -569,7 +569,9 @@ impl AppConfig {
         let Some(home) = home else {
             return Vec::new();
         };
-        let registry = crate::plugins::PluginRegistry::discover(&home.join("plugins"));
+        let root = home.join("plugins");
+        crate::plugins::set_root(&root);
+        let registry = crate::plugins::PluginRegistry::discover(&root);
         registry.report();
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
