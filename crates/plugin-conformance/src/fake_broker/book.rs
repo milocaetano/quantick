@@ -49,6 +49,11 @@ impl Book {
     }
 
     #[must_use]
+    pub fn orders(&self) -> &[OrderReport] {
+        &self.orders
+    }
+
+    #[must_use]
     pub fn requests(&self) -> &[BrokerRequest] {
         &self.requests
     }

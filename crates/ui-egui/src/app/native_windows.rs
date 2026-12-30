@@ -291,7 +291,9 @@ fn answer_close(
     let info = info.unwrap_or_default();
     let asked = info.close_requested();
     let tell = |command| ctx.send_viewport_cmd_to(target, command);
-    if app.runtime.tabs.windows().window(window).is_none() {
+    if asked && window == WindowId::ROOT && app.runtime.plugin_route.keeps_open() {
+        tell(egui::ViewportCommand::CancelClose);
+    } else if app.runtime.tabs.windows().window(window).is_none() {
         tell(egui::ViewportCommand::Visible(false));
         if app.presentation.native.final_exit {
             tell(egui::ViewportCommand::Close);

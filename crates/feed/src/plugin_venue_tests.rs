@@ -13,7 +13,7 @@ use quantick_plugin_conformance::{Broker as _, BrokerRequest, FakeBroker, Hold, 
 use quantick_sources::config::MapRefusal;
 use quantick_sources::plugin::{AccountName, TradeMode};
 use quantick_trading::broker::LinkState;
-use quantick_trading::{CloseAmount, OrderIntent, RejectReason, VenueEvent, VenueNotice};
+use quantick_trading::{Bracket, CloseAmount, OrderIntent, RejectReason, VenueEvent, VenueNotice};
 use quantick_workspace::write_refusal::refuse_test_writes;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -291,6 +291,31 @@ fn a_market_order_reaches_the_broker_once() {
     }
     assert_eq!(bench.placed(), 1);
     assert_eq!(bench.starts(), 1);
+}
+
+#[test]
+fn the_grants_offset_sets_the_limit_of_the_stop_the_broker_gets() {
+    let mut bench = Bench::trading(json!({"stop_limit_offset_ticks": 7}));
+    let bracket = Bracket::whole(Some(Decimal::from(1_000)), None);
+    bench.venue().submit(buy().with_bracket(bracket));
+    bench.until("the order", |bench| bench.placed() > 0);
+    let requests = bench.broker.requests_received();
+    let [BrokerRequest::Place(Some(entry)), ..] = &requests[..] else {
+        panic!("{requests:?}");
+    };
+    bench.broker.fill(entry, Decimal::ONE, Decimal::from(1_100));
+    bench.until("the stop", |bench| {
+        let orders = bench.broker.orders();
+        orders.iter().any(|order| order.stop_price.is_some())
+    });
+    let orders = bench.broker.orders();
+    let stop = orders
+        .iter()
+        .find(|order| order.stop_price.is_some())
+        .unwrap();
+    assert_eq!(stop.stop_price, Some(Decimal::from(1_000)));
+    // Seven ticks of 5 under the stop of a long.
+    assert_eq!(stop.price, Some(Decimal::from(965)));
 }
 
 #[test]

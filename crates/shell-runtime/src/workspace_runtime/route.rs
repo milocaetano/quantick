@@ -28,7 +28,7 @@ use crate::workspace_store::WorkspaceStore;
 /// The most the app's exit waits for an execution plugin: longer than any end
 /// its session allows.
 const EXIT_PATIENCE_MS: i64 = 30_000;
-const EXIT_NOT_CARRIED: &str = "an exit was not carried out before the app closed - check the position and the orders at the broker's own terminal; close the window again to leave";
+const EXIT_NOT_CARRIED: &str = "an exit was not carried out - check the position and the orders at the broker's own terminal; the execution plugin is disconnected, close the window again to leave";
 
 /// What the app's exit does now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +50,8 @@ pub struct PluginRoute {
     exit_since_ms: Option<i64>,
     /// The trader was shown an exit that was not carried out.
     told: bool,
+    /// The close asked for before the window was brought back is still to come.
+    queued_close: bool,
 }
 
 /// The execution plugin the config grants, with its grant.
@@ -81,6 +83,37 @@ impl PluginRoute {
             self.block.clone_from(&block);
         }
         Some(block.is_none())
+    }
+
+    /// Whether the close arriving now is one asked for before the window was
+    /// brought back, which must not close it. True once.
+    pub fn keeps_open(&mut self) -> bool {
+        std::mem::take(&mut self.queued_close)
+    }
+
+    /// What the exit does at `now_ms`, with the connector `ended` or not and,
+    /// once ended, an exit `unsent` or not.
+    pub(super) fn step(&mut self, now_ms: i64, ended: bool, unsent: bool) -> ExitStep {
+        let since_ms = *self.exit_since_ms.get_or_insert(now_ms);
+        if !ended {
+            if now_ms.saturating_sub(since_ms) < EXIT_PATIENCE_MS {
+                return ExitStep::Wait;
+            }
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "PLUGIN_EXIT_GAVE_UP",
+                action = "close_and_check_the_broker",
+                "the execution plugin did not end in time"
+            );
+            return ExitStep::Leave;
+        }
+        self.exit_since_ms = None;
+        if unsent && !self.told {
+            (self.told, self.queued_close) = (true, true);
+            return ExitStep::Show;
+        }
+        ExitStep::Leave
     }
 }
 
@@ -118,30 +151,16 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
         if plugin_grant(config).is_none() {
             return ExitStep::Leave;
         }
+        let ended = self.route(config).wind_down();
+        let unsent = ended && self.route(config).exit_unsent();
         let now_ms = crate::metrics::wall_clock_ms();
-        let since_ms = *self.plugin_route.exit_since_ms.get_or_insert(now_ms);
-        if !self.route(config).wind_down() {
-            if now_ms.saturating_sub(since_ms) < EXIT_PATIENCE_MS {
-                return ExitStep::Wait;
-            }
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "PLUGIN_EXIT_GAVE_UP",
-                action = "close_and_check_the_broker",
-                "the execution plugin did not end in time"
-            );
-            return ExitStep::Leave;
-        }
-        self.plugin_route.exit_since_ms = None;
-        if !self.plugin_route.told && self.route(config).exit_unsent() {
-            self.plugin_route.told = true;
+        let step = self.plugin_route.step(now_ms, ended, unsent);
+        if step == ExitStep::Show {
             let active = self.tabs.active_index();
             let desk = &mut self.tabs.runtime_mut(active).paper;
             desk.show_toast(EXIT_NOT_CARRIED.to_owned());
-            return ExitStep::Show;
         }
-        ExitStep::Leave
+        step
     }
 
     /// What the window showing the active chart says while the kill switch is on.

@@ -1233,7 +1233,6 @@ fn the_exit_ends_the_connector_and_keeps_the_venue_heard_until_it_has_ended() {
     let mut host = Host::new(LIVE);
     session.press(&mut host, RoutePress::OpenList);
     let script = wiring.borrow().script.clone().expect("built");
-    wiring.borrow_mut().running = true;
     for (turn, ended) in [(1, false), (2, true)] {
         wiring.borrow_mut().running = !ended;
         host.now_ms = turn * 1_000;
