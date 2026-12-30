@@ -588,3 +588,48 @@ fn an_expanding_gutter_drag_flips_only_after_mains_travel_with_the_tape_on_or_of
         "beside the tape the flip waits for main's travel: {on}px, main {main}px"
     );
 }
+
+#[test]
+fn control_pointer_hit_uses_tapes_full_height_scale_when_cvd_is_open() {
+    let mut h = tape_pane(640.0, false, &[OPEN], false);
+    let chart = chart_of(&h);
+    let flow_chart = crate::scene_painter::flow_rect(chart);
+    let pane = &h.state().active_tab().flow_pane;
+    let tape = pane
+        .frame
+        .sides
+        .rect(flow_chart, quantick_orderflow::LaneSide::Tape)
+        .egui();
+    assert!(
+        tape.bottom() > chart.bottom() + 40.0,
+        "tape reaches below the trail when CVD is open"
+    );
+    let auto = pane.frame.auto_range.expect("auto range");
+    let tape_scale = pane.pv().scale(auto, tape.top(), tape.bottom());
+    let trail_scale = pane.pv().scale(auto, chart.top(), chart.bottom());
+    let x = tape.center().x;
+
+    for (label, y) in [
+        ("upper_tape", chart.center().y),
+        ("lower_tape", (chart.bottom() + tape.bottom()) * 0.5),
+    ] {
+        step_with(&mut h, [vec![egui::Event::PointerMoved(egui::pos2(x, y))]]);
+        let tab = h.state().active_tab();
+        let hit = tab
+            .flow_pane
+            .hit_test()
+            .control_pointer_hit()
+            .unwrap_or_else(|| panic!("{label}: cursor hit on tape"));
+        let price = hit.axis_value.expect("axis_value on tape");
+        let expected = tape_scale.price_at(y);
+        let trail_wrong = trail_scale.price_at(y);
+        assert!(
+            (price - expected).abs() < 1e-6,
+            "{label}: expected tape price {expected}, got {price} (trail would be {trail_wrong})"
+        );
+        assert!(
+            (price - trail_wrong).abs() > 1e-4,
+            "{label}: tape and trail scales must differ at y={y}"
+        );
+    }
+}

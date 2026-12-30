@@ -21,6 +21,7 @@ use crate::price_view::PriceView;
 use crate::scene_painter::EguiRect;
 use quantick_chart::indicator_session::SlotId;
 use quantick_drawings::DrawingBand;
+use quantick_orderflow::LaneSide;
 
 use super::PaneFrame;
 use super::SharedSource;
@@ -154,7 +155,7 @@ impl PaneHitTest<'_> {
             .frame
             .sides
             .side_at(flow_chart, [position.x, position.y])
-            == Some(quantick_orderflow::LaneSide::Tape);
+            == Some(LaneSide::Tape);
         let band = bands::band_at(&self.frame.bands, at)
             .or_else(|| on_tape.then(|| self.frame.bands.first()).flatten())?;
         let history_right = self.frame.candles_right.unwrap_or_else(|| chart.right());
@@ -170,7 +171,16 @@ impl PaneHitTest<'_> {
                     .slot_at_x(position.x, history_right, total)
             })
             .flatten();
-        let axis_value = band.scale.as_ref().map(|scale| scale.price_at(position.y));
+        let axis_value = if on_tape {
+            let tape = self.frame.sides.rect(flow_chart, LaneSide::Tape);
+            self.frame.auto_range.map(|auto| {
+                self.pointed_view
+                    .scale(auto, tape.top, tape.bottom)
+                    .price_at(position.y)
+            })
+        } else {
+            band.scale.as_ref().map(|scale| scale.price_at(position.y))
+        };
         // What the pointer's y means on this band. A time-only band has no
         // value axis of its own, so y is read on the pane's price axis, which
         // is what `axis_value` below is computed from.
