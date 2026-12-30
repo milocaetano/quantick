@@ -503,6 +503,7 @@ impl ChartPane {
                     ..pointer
                 },
                 on_pane_chrome: on(&|at| primary_button::pane_chrome_hit(&areas, at)),
+                click_only: on(&|at| primary_button::beside_closed_axis(&areas, at)),
                 alt: modifiers.alt,
                 shift: modifiers.shift,
                 double_clicked: chart.double_clicked(),

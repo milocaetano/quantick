@@ -184,6 +184,7 @@ fn owner_frame_by(
             cached_bands: bands,
             pointer,
             on_pane_chrome: false,
+            click_only: false,
             alt: hand.alt,
             shift: false,
             double_clicked: hand.double_clicked,
@@ -555,6 +556,7 @@ fn a_shared_mark_under_the_panes_chrome_is_not_taken() {
                 cached_bands: bands,
                 pointer: &pointer,
                 on_pane_chrome,
+                click_only: false,
                 alt: false,
                 shift: false,
                 double_clicked: false,
@@ -1486,5 +1488,67 @@ fn a_click_that_misses_a_finished_ruler_leaves_it_in_the_store() {
         missed_click(&mut store, projection, &bands[0], away);
         assert_eq!(store.items().len(), 1, "the toolbox ruler is persistent");
         assert_eq!(store.items()[0].tool.id(), "measure");
+    });
+}
+
+/// Beside a closed price axis a click selects, on the release alone, and a
+/// drag, which is the axis's, takes neither this pane's mark nor a mirrored one.
+#[test]
+fn where_the_drag_is_the_axiss_only_a_click_selects() {
+    with_projection(|projection, bands| {
+        let mirrored = SharedPick {
+            owner: 7,
+            index: 3,
+            anchor: None,
+            locked: false,
+            magnet: false,
+            snap: crate::AnchorSnap::Pointer,
+        };
+        let on_line = crate::pos2(100.0, 100.0);
+        let off_line = crate::pos2(100.0, 40.0);
+        for (case, at, travel, own, shared) in [
+            ("click on an own mark", on_line, 0.0, Some(0), false),
+            ("click beside it", off_line, 0.0, None, true),
+            ("drag from an own mark", on_line, 30.0, None, false),
+            ("drag from beside it", off_line, 30.0, None, false),
+        ] {
+            let mut store = local_line();
+            let original = store.items()[0].points.clone();
+            let mut gestures = PaneGestures::default();
+            let mut pointer = pointer_at(at, bands);
+            let mut frame = |gestures: &mut PaneGestures, pointer: &SharedPointer| {
+                let frame = PointerFrame {
+                    bands,
+                    cached_bands: bands,
+                    pointer,
+                    on_pane_chrome: false,
+                    click_only: true,
+                    alt: false,
+                    shift: false,
+                    double_clicked: false,
+                    paper_gesture: false,
+                    pointer_tool: true,
+                    shared_pick: Some(mirrored),
+                    shared: SharedInteraction::default(),
+                    held: &|_| false,
+                };
+                gestures.handle_pointer_tool(&mut store, projection, frame)
+            };
+            pointer.pressed = true;
+            let press = frame(&mut gestures, &pointer);
+            pointer.pressed = false;
+            pointer.position = Some(at + crate::vec2(0.0, travel));
+            let held = frame(&mut gestures, &pointer);
+            (pointer.down, pointer.released) = (false, true);
+            let release = frame(&mut gestures, &pointer);
+            for outcome in [press, held] {
+                assert_eq!(outcome.shared, SharedInteraction::default(), "{case}");
+                assert!(!outcome.consumed, "{case}");
+            }
+            let edit = shared.then_some(SharedEdit::Select(mirrored.index));
+            assert_eq!(release.shared.edit, edit, "{case}");
+            assert_eq!(store.selected(), own, "{case}");
+            assert_eq!(store.items()[0].points, original, "{case}");
+        }
     });
 }
