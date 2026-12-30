@@ -6,7 +6,7 @@ use quantick_chart::pane_scene::flow_divider_prims;
 use quantick_chart_interaction::{pane::Intent, pane_axis::AxisGesture};
 use quantick_orderflow::{FoldRail, LaneFold, LaneSide, LiveLaneStyle};
 
-use super::{ChartPane, LANE_HANDLE_HALF_WIDTH_PX};
+use super::{ChartPane, LANE_HANDLE_HALF_WIDTH_PX, canvas_split::find_split};
 use crate::canvas_layout as canvas;
 use crate::floating_panes::{model_rect, screen_rect};
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect};
@@ -92,11 +92,22 @@ pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::R
 /// Drag the divider to move it or close a side; click a rail to reopen at the
 /// default width, drag it to reopen under the hand. Registered after the chart
 /// body so it takes the drag that would pan.
-pub(super) fn handle_lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: egui::Rect) {
-    let Some(rect) = lane_handle(pane, chart) else {
+pub(crate) fn lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: egui::Rect, top: bool) {
+    let Some(mut rect) = lane_handle(pane, chart) else {
         return;
     };
     let shut = rail(pane, chart);
+    // A handle on a split is grabbed alone, by the `top` call, if the drag began on it.
+    let from = ui.input(|input| input.pointer.press_origin());
+    let split = shut.and_then(|shut| {
+        let stand = stand(pane, chart, shut.side);
+        let handle = screen_rect(stand.rail.handle(stand.area, true).rect);
+        let ours = from.is_none_or(|from| handle.contains(from));
+        find_split(ui.ctx(), |r| ours && r.rect.intersects(handle)).inspect(|_| rect = handle)
+    });
+    if split.is_some() != top {
+        return;
+    }
     let closed = shut.map(|rail| rail.side);
     let edge_x = shut.map(|rail| chart.left() + rail.edge_px);
     let sense = closed.map_or(egui::Sense::drag(), |_| egui::Sense::click_and_drag());
@@ -117,6 +128,13 @@ pub(super) fn handle_lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: eg
         tape.set_lane_fold(LaneFold::Open);
     }
     if handle.dragged() {
+        // Off a handle on a split, a drag away from where the side opens is the split's.
+        if let (Some(split), Some(from), Some(now)) = (split, from, handle.interact_pointer_pos())
+            && (now.x > from.x) != (closed == Some(LaneSide::Trail))
+        {
+            ui.ctx().set_dragged_id(split);
+            return;
+        }
         // Drag left → a wider tape, at the expense of the candles. A closed
         // side opens under the pointer, wherever on its handle it was pressed.
         let (width, now) = (chart.width(), handle.interact_pointer_pos());

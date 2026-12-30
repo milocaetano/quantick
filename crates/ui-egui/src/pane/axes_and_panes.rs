@@ -255,7 +255,7 @@ pub(super) fn handle_axis_gestures(
     paper_held: bool,
 ) {
     let auto = pane.frame.auto_range;
-    super::lane_rail::handle_lane_divider(pane, ui, areas.chart);
+    super::lane_rail::lane_divider(pane, ui, areas.chart, false);
 
     // Bottom time strip: drag or scroll to zoom. The segment under the
     // lane zooms the lane's window, the rest zooms the candle spacing —
