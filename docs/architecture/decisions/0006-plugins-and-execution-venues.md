@@ -6,7 +6,7 @@ Status: accepted, 2026-12-23, the trader.
 
 **A folder of scripts is a plugin too** (added 2026-12-29). A plugin is a feed or broker program, or a folder of scripts: `plugin.toml` with `capabilities = ["scripts"]` and no command, and `.js` files run by quantick's script engine. It has no port and starts nothing; its scripts join the script library, read-only. A lock made from one runs from quantick's saved copy of the text.
 
-**A provider can live outside this repository.** It is its own process, behind the documented protocol; Fast Trade is one. The core carries a generic [execution extension](../../plugins/PROTOCOL.md#execution-extension) and one `PluginVenue` that serves `BrokerVenue` over it. MetaTrader stays built in, behind `BrokerVenue`.
+**A provider can live outside this repository.** It is its own process, behind the documented protocol; Fast Trade is one. The core carries a generic [execution extension](../../plugins/EXECUTION.md#execution-extension) and one `PluginVenue` that serves `BrokerVenue` over it. MetaTrader stays built in, behind `BrokerVenue`.
 
 **Config grants, the switch only takes away.** `[broker.plugins.<id>] enabled` in the config file grants an execution plugin; the default is off. MetaTrader keeps `[broker.metatrader]`. `plugins-state.toml` holds an off switch per plugin id, built-in ids included. Effective = granted and not switched off, applied at config load.
 

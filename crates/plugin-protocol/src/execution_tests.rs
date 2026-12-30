@@ -7,7 +7,7 @@ use crate::{HostToPluginMsg, PluginToHostMsg};
 
 /// The JSON lines under "Execution extension" in the specification.
 fn documented_examples() -> Vec<Value> {
-    let doc = include_str!("../../../docs/plugins/PROTOCOL.md");
+    let doc = include_str!("../../../docs/plugins/EXECUTION.md");
     let (_, section) = doc
         .split_once("\n## Execution extension\n")
         .expect("the specification has the section");
