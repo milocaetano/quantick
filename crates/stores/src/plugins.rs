@@ -1,8 +1,8 @@
-//! Headless provider plugin registry.
+//! Headless plugin registry.
 //!
 //! Owns discovery, installation, enable/disable state, and uninstallation of
-//! out-of-process provider plugins under a caller-supplied plugins root
-//! directory.
+//! plugins under a caller-supplied plugins root directory: out-of-process
+//! providers and folders of scripts.
 //!
 //! Strictly headless: no async, no network, no wall clock, deterministic
 //! ordering (`BTreeMap` / sorted `Vec`), and every state file write goes
@@ -44,6 +44,19 @@ pub struct PluginDiagnostic {
 
 /// What this launch found wrong with the plugins, for the launch toast.
 static LAUNCH_NOTICE: OnceLock<String> = OnceLock::new();
+
+/// The plugins root this launch loaded from.
+static ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Where this run's plugins are; `None` before the launch loaded them.
+#[must_use]
+pub fn root() -> Option<&'static Path> {
+    ROOT.get().map(PathBuf::as_path)
+}
+
+pub(crate) fn set_root(root: &Path) {
+    let _ = ROOT.set(root.to_path_buf());
+}
 
 /// One line for each plugin problem this launch met; `None` without one.
 #[must_use]
@@ -277,30 +290,48 @@ impl PluginRegistry {
     /// Log every problem of [`Self::diagnostics`] and keep it for
     /// [`launch_notice`]. The state file's own is the store's to tell.
     pub(crate) fn report(&self) {
-        let problems = self.diagnostics.iter();
-        let lines: Vec<String> = problems
-            .filter(|problem| !problem.path.ends_with(PLUGINS_STATE_FILE))
-            .map(|PluginDiagnostic { path, error }| {
-                let manifest = path.ends_with(PLUGIN_MANIFEST_FILE);
-                let folder = path.parent().filter(|_| manifest).unwrap_or(path);
-                let loaded = (self.installed.iter()).any(|plugin| plugin.install_dir == folder);
+        for PluginDiagnostic { path, error } in &self.diagnostics {
+            if !path.ends_with(PLUGINS_STATE_FILE) {
                 tracing::warn!(
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "PLUGIN_PROBLEM",
                     path = %path.display(),
                     %error,
-                    action = if loaded { "plugin_loaded" } else { "plugin_skipped" },
+                    action = if self.loaded(path) { "plugin_loaded" } else { "plugin_skipped" },
                     "a plugin on disk has a problem"
                 );
-                let name = folder.file_name().unwrap_or_default().to_string_lossy();
-                let outcome = if loaded { "" } else { " was not loaded" };
-                format!("Plugin folder {name}{outcome}: {error}")
-            })
-            .collect();
+            }
+        }
+        let lines = self.problems();
         if !lines.is_empty() {
             let _ = LAUNCH_NOTICE.set(lines.join("\n"));
         }
+    }
+
+    /// One line for each folder with a problem, naming the folder and no
+    /// path to it: it also reaches agents.
+    #[must_use]
+    pub fn problems(&self) -> Vec<String> {
+        let problems = self.diagnostics.iter();
+        problems
+            .filter(|problem| !problem.path.ends_with(PLUGINS_STATE_FILE))
+            .map(|PluginDiagnostic { path, error }| {
+                let name = folder_of(path).file_name().unwrap_or_default();
+                let outcome = if self.loaded(path) {
+                    ""
+                } else {
+                    " was not loaded"
+                };
+                let error = error.replace(&path.display().to_string(), PLUGIN_MANIFEST_FILE);
+                format!("Plugin folder {}{outcome}: {error}", name.to_string_lossy())
+            })
+            .collect()
+    }
+
+    fn loaded(&self, problem: &Path) -> bool {
+        let folder = folder_of(problem);
+        (self.installed.iter()).any(|plugin| plugin.install_dir == folder)
     }
 
     /// Look up an installed plugin by its exact kebab-case `id`.
@@ -320,17 +351,31 @@ impl PluginRegistry {
             .collect()
     }
 
-    /// `(manifest, install_dir)` pairs for all enabled plugins, in sorted `id` order.
+    /// The enabled folders of scripts, in sorted `id` order.
+    pub fn script_folders(&self) -> impl Iterator<Item = &InstalledPlugin> {
+        let enabled = self.installed.iter().filter(|plugin| plugin.enabled);
+        enabled.filter(|plugin| plugin.manifest.is_scripts())
+    }
+
+    /// `(manifest, install_dir)` pairs for all enabled plugins that run a
+    /// program, in sorted `id` order.
     #[must_use]
     pub fn enabled_manifests(&self) -> Vec<(PluginManifest, PathBuf)> {
         self.enabled_plugins()
             .into_iter()
+            .filter(|p| !p.manifest.is_scripts())
             .map(|p| (p.manifest.clone(), p.install_dir.clone()))
             .collect()
     }
 }
 
 mod swap;
+
+/// The plugin folder a problem at `path` is about.
+fn folder_of(path: &Path) -> &Path {
+    let manifest = path.ends_with(PLUGIN_MANIFEST_FILE);
+    path.parent().filter(|_| manifest).unwrap_or(path)
+}
 
 fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, StoreError> {
     let raw = fs::read_to_string(manifest_path).map_err(|e| {

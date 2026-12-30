@@ -27,11 +27,16 @@ pub(crate) fn split_handle(ui: &egui::Ui, at: egui::Rect, id: egui::Id) -> egui:
 /// Whether a split takes a press where the pointer is now: egui's own hit test,
 /// which the resize cursor follows too.
 pub(super) fn split_takes_press(ctx: &egui::Context) -> bool {
+    find_split(ctx, |r| r.hovered() || r.dragged()).is_some()
+}
+
+/// The first split `found` picks among this frame's.
+pub(super) fn find_split(
+    ctx: &egui::Context,
+    found: impl Fn(egui::Response) -> bool,
+) -> Option<egui::Id> {
     let key = egui::Id::unique(SPLIT_HANDLES);
     let ids = ctx.data(|data| data.get_temp::<egui::IdSet>(key));
-    let takes = |id| {
-        ctx.read_response(id)
-            .is_some_and(|r| r.hovered() || r.dragged())
-    };
-    ids.is_some_and(|ids| ids.into_iter().any(takes))
+    ids?.into_iter()
+        .find(|id| ctx.read_response(*id).is_some_and(&found))
 }

@@ -37,7 +37,6 @@ pub mod notice_report;
 pub mod ohlcv;
 pub mod perpetual;
 pub mod plugin;
-pub mod plugin_catalog;
 pub mod reconnect;
 pub mod recovery;
 pub mod seams;
