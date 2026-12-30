@@ -165,7 +165,6 @@ pub(super) fn draw_tree_seams(
     };
     let id = |seam: &SeamAddress| egui::Id::unique(("tree_seam", tab_id, seam));
     let rails = tree_rails(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX);
-    let strips = super::closed_axes(tab);
     for seam in seams_to_press(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX) {
         if !seam.is_line() {
             continue;
@@ -175,7 +174,7 @@ pub(super) fn draw_tree_seams(
             continue;
         }
         let row = seam.axis == SplitAxis::Row;
-        let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX, &strips));
+        let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX));
         let handle = crate::pane::split_handle(ui, grab, id(&seam.address));
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(CURSORS[usize::from(row)]);

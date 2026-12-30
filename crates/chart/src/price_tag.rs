@@ -65,8 +65,9 @@ pub const SECOND_LINE_MIN_PX: f32 = 5.0;
 /// arrow and a pixel before its tip, so none reaches the newest candle.
 pub const CLOSED_GUTTER_PX: f32 = ARROW_BODY_PX + ARROW_TIP_PX + 1.0;
 
-/// How wide the price axis's arrow is: at a closed one's edge, on an open one's border.
+/// How wide the price axis's arrow is at a closed one's edge, and on an open one's border.
 pub const ARROW_ZONE_PX: f32 = 5.0;
+pub const BORDER_ARROW_ZONE_PX: f32 = 8.0;
 
 /// A closed gutter's hand from the pane's edge: its arrow, then 40 px that scale.
 pub const CLOSED_GRAB_PX: f32 = ARROW_ZONE_PX + 40.0;
@@ -104,14 +105,14 @@ pub fn is_closed(gutter: FlowRect) -> bool {
     gutter.right - gutter.left < CLOSED_GUTTER_PX + 0.5
 }
 
-/// Where the price axis takes the hand from: half an arrow before an open gutter,
+/// Where the price axis takes the hand from: half its border arrow before an open gutter,
 /// or while it is closed [`CLOSED_GRAB_PX`] in from the pane's edge.
 #[must_use]
 pub fn grab_left(gutter: FlowRect) -> f32 {
     if is_closed(gutter) {
         gutter.right - CLOSED_GRAB_PX
     } else {
-        gutter.left - ARROW_ZONE_PX / 2.0
+        gutter.left - BORDER_ARROW_ZONE_PX / 2.0
     }
 }
 

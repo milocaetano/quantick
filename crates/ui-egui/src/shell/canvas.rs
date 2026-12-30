@@ -21,7 +21,6 @@ use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::layout::TabCanvas;
 use quantick_workspace::canvas::{
     Beside, CanvasRect, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, RailStand, seat_slot, slot_seat,
-    upright_grab,
 };
 use smallvec::SmallVec;
 
@@ -1067,10 +1066,9 @@ fn draw_canvas_divider(
     // (see [`crate::pane`]): egui keeps drag state per id, so one shared
     // id would let a drag started on this tab's divider carry on into the
     // next tab's the moment Ctrl+Tab switches under a held button.
-    let strips = closed_axes(tab);
-    let grab = upright_grab(model_rect(divider), CANVAS_DIVIDER_HANDLE_PX, &strips);
+    let grab = divider.expand2(egui::vec2(CANVAS_DIVIDER_HANDLE_PX, 0.0));
     let id = egui::Id::unique(("canvas_divider", tab_id));
-    let handle = split_handle(ui, screen_rect(grab), id);
+    let handle = split_handle(ui, grab, id);
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
@@ -1086,7 +1084,7 @@ fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
     }
 }
 
-/// The strips of the docked panes' closed price axes, which a seam or a fold leaves to the hand.
+/// The strips of the docked panes' closed price axes, which a fold leaves to the hand.
 fn closed_axes(tab: &Tab) -> SmallVec<[CanvasRect; MAX_CANVAS_PANES]> {
     let closed = |at: &egui::Rect| quantick_chart::price_tag::is_closed(flow_rect(*at));
     let docked = tab.panes().filter(|(pane, _)| pane.frame.docked);
