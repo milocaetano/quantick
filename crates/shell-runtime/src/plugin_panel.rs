@@ -254,7 +254,7 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
         // Forgotten, so the next good read loads afresh.
         Err(why) => {
             (state.loaded, state.script) = (Default::default(), None);
-            state.fault = Some(why);
+            state.fault = Some(why.to_string());
             state.drawing = Drawing::default();
         }
     }

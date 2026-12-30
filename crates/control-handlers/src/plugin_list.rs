@@ -3,6 +3,7 @@
 //! off.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use quantick_control::error::ControlError;
@@ -64,12 +65,14 @@ pub struct PluginView {
     pub calls: Vec<String>,
 }
 
-/// The plugin folders and the script library as one read of the disk found
-/// them: what the window's thread goes by instead of reading them.
+/// A screen's files by name and text, or why they did not read.
+pub type ScreenFiles = Result<Vec<(String, String)>, Arc<std::io::Error>>;
+
+/// One read of the plugin folders and script library, for the window's thread.
 pub struct Folders {
     pub plugins: PluginRegistry,
     /// Each folder's screen files, by plugin id.
-    pub screens: BTreeMap<String, Result<Vec<(String, String)>, String>>,
+    pub screens: BTreeMap<String, ScreenFiles>,
     /// What became of the lock scripts' files.
     pub files: Files,
 }
@@ -81,10 +84,7 @@ impl Folders {
         let plugins = root().map(PluginRegistry::discover).unwrap_or_default();
         let shown = plugins.installed().iter();
         let shown = shown.filter(|p| !p.manifest.screen.is_empty());
-        let screens = shown.map(|p| {
-            let files = p.screen_files().map_err(|why| why.to_string());
-            (p.manifest.id.clone(), files)
-        });
+        let screens = shown.map(|p| (p.manifest.id.clone(), p.screen_files().map_err(Arc::new)));
         Self {
             screens: screens.collect(),
             files: files(library),
