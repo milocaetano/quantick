@@ -15,7 +15,7 @@ pub fn surface_fill(rect: [f32; 4], ink: Ink) -> ScenePrim {
 /// A column, context or tree divider line, present only while visible.
 #[must_use]
 pub fn divider(rect: [f32; 4], visible: bool) -> Option<ScenePrim> {
-    visible.then(|| surface_fill(rect, Token::Border.into()))
+    visible.then(|| surface_fill(rect, Token::TextFaint.into()))
 }
 
 /// The focus outline inset by half its stroke width inside `band`.

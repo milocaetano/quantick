@@ -122,7 +122,7 @@ fn tree_seams_paint_as_dividers_and_headers_stay_chart_chrome() {
     assert_eq!(bands.len(), 2, "two docked charts");
     let rects = painted_rects(h.output());
     let seam_fills: Vec<egui::Rect> = (rects.iter())
-        .filter(|shape| shape.fill == palette.border())
+        .filter(|shape| shape.fill == palette.text_faint())
         .map(|shape| shape.rect)
         .collect();
     for band in &bands {
