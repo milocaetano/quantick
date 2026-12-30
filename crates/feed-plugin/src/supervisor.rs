@@ -26,9 +26,9 @@ use subtle::ConstantTimeEq as _;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::process::Command;
+use tokio::process::{ChildStderr, Command};
 use tokio::time::timeout;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::PluginError;
 use crate::process_end::{Process, remember, within};
@@ -50,6 +50,37 @@ pub(crate) const KILL_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long a plugin that stopped reading may hold back its `shutdown`.
 pub(crate) const SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// How much of one line a plugin writes to its stderr is logged, and how many lines a
+/// second. The rest is read and dropped: a full pipe would stall the plugin.
+const STDERR_LINE_BYTES: u64 = 1_024;
+const STDERR_LINES_PER_SECOND: u32 = 20;
+
+/// Log what the plugin says on its stderr until that closes.
+async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
+    let mut reader = BufReader::new(stderr);
+    let mut part = Vec::new();
+    let mut second = tokio::time::Instant::now();
+    let (mut lines, mut starts) = (0, true);
+    loop {
+        part.clear();
+        let read = (&mut reader).take(STDERR_LINE_BYTES);
+        if !matches!(read.read_until(b'\n', &mut part).await, Ok(1..)) {
+            return;
+        }
+        // The rest of a line too long is a part that starts none.
+        let is_start = std::mem::replace(&mut starts, part.ends_with(b"\n"));
+        let text = String::from_utf8_lossy(&part);
+        let text = text.trim();
+        if second.elapsed() >= Duration::from_secs(1) {
+            (second, lines) = (tokio::time::Instant::now(), 0);
+        }
+        if is_start && !text.is_empty() && lines < STDERR_LINES_PER_SECOND {
+            lines += 1;
+            info!(plugin_id = %plugin_id, said = ?text, "plugin stderr");
+        }
+    }
+}
 
 /// Monotonic counter so concurrent sessions in one process never collide on a
 /// secret filename.
@@ -475,16 +506,19 @@ impl SupervisedProcess {
         cmd.current_dir(install_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         crate::hide_console(cmd.as_std_mut());
 
-        let child = cmd.spawn().map_err(|source| PluginError::Launch {
+        let mut child = cmd.spawn().map_err(|source| PluginError::Launch {
             plugin_id: manifest.id.clone(),
             program: program.clone(),
             source,
         })?;
 
+        if let Some(stderr) = child.stderr.take() {
+            tokio::spawn(relay_stderr(manifest.id.clone(), stderr));
+        }
         let child = Box::new(child);
         let mut process = Self::of(&manifest.id, child, SHUTDOWN_GRACE_TIMEOUT, KILL_TIMEOUT);
 
