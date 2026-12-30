@@ -39,6 +39,8 @@ pub const HALT_OWED: &str = "NOTHING WAS CLOSED yet: the kill switch will still 
 
 const OWED_ELSEWHERE: &str = "NOTHING WAS CLOSED by the kill switch: it was pressed on another account than the plugin names now - press it again, or close at the broker's own terminal";
 
+pub const OWED_UNTAKEN: &str = "NOTHING WAS CLOSED by the kill switch: no account was known when it was pressed, and no entry goes to the one named now - press it again to close there, or close at the broker's own terminal";
+
 /// How long what a press closes may stay open before the trader is sent to the
 /// terminal: until then a flatten leaves out what an earlier close may still take.
 const LATE_MS: i64 = 12_000;
@@ -137,10 +139,15 @@ impl PluginCore {
             return;
         }
         self.end_unsent(|line| line.says(HALT_OWED));
-        if self.halt.owed_to.is_some() && self.halt.owed_to != self.named {
+        // A press that knew no account goes only where an entry may.
+        let refused = match &self.halt.owed_to {
+            Some(known) => (Some(known) != self.named.as_ref()).then_some(OWED_ELSEWHERE),
+            None => self.account_block().map(|_| OWED_UNTAKEN),
+        };
+        if let Some(said) = refused {
             self.halt.owed = false;
-            self.keep(self.place_shown(), OWED_ELSEWHERE.to_owned(), false, false);
-            events.extend(Self::blocked(OWED_ELSEWHERE));
+            self.keep(self.place_shown(), said.to_owned(), false, true);
+            events.extend(Self::blocked(said));
             return;
         }
         events.extend(self.halt());
