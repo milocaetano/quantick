@@ -143,8 +143,7 @@ pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
     }
 }
 
-/// Cancel the close while the execution plugin still has something to do, and
-/// ask for it again next frame. The window is hidden meanwhile.
+/// Hold the close, hidden, while the execution plugin has something left to do.
 fn hold_exit(app: &mut QuantickApp, ctx: &egui::Context) {
     let step = app.runtime.exit_step(&app.config);
     if step == ExitStep::Leave {
