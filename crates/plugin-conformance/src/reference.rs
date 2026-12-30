@@ -847,9 +847,6 @@ impl Plugin {
             });
         }
         self.running = earlier;
-        if self.fault("flatten_is_late") {
-            thread::sleep(self.config.limits.cancel * 2);
-        }
         for id in self.cancellable(&flatten.symbol) {
             self.own_request += 1;
             flatten.cancels.insert(self.own_request);
@@ -1117,7 +1114,7 @@ impl Plugin {
             sent,
             orders: orders.filter(left).cloned().collect(),
             reason,
-            text: text.filter(|_| !self.fault("unknown_is_not_explained")),
+            text,
         };
         self.tell(&answer);
         self.answered.insert(flatten.request, Some(answer));
@@ -1126,9 +1123,6 @@ impl Plugin {
     /// Answer a line that is no message, when it says what it was about.
     fn on_refused_line(&mut self, line: &str) {
         eprintln!("fake-exec-plugin: refused {line}");
-        if self.fault("refused_line_is_silent") {
-            return;
-        }
         let line: Value = serde_json::from_str(line).unwrap_or_default();
         let text = Some("The line could not be read.".to_string());
         if let Some(request) = line["request"].as_u64() {

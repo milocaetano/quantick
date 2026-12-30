@@ -254,9 +254,10 @@ pub(in crate::pane) struct AxisMarksPass<'a> {
     pub scale: &'a PriceScale,
     pub levels: &'a [super::super::PriceAxisLevel],
     pub last: Option<&'a scene::LastPrice>,
+    pub covered: &'a mut quantick_chart::covered_prices::CoveredPrices,
 }
 impl AxisMarksPass<'_> {
-    pub fn paint(&self, registry: &super::RenderRegistry) {
+    pub fn paint(&mut self, registry: &super::RenderRegistry) {
         self.draw_drawing_axis_tags();
         if let Some(last) = self.last {
             let painter = self.painter;
@@ -264,7 +265,7 @@ impl AxisMarksPass<'_> {
         }
     }
     /// The trader's levels on the axis, each in its drawing's own colour.
-    fn draw_drawing_axis_tags(&self) {
+    fn draw_drawing_axis_tags(&mut self) {
         if self.levels.is_empty() {
             return;
         }
@@ -278,6 +279,7 @@ impl AxisMarksPass<'_> {
         let axis = price_axis(self.chart_rect, self.axis_x, self.scale);
         let measure = FontMeasure(ctx, &palette);
         let prims = scene::level_tags(&axis, levels, &surface.resolved, &measure);
+        let prims = self.covered.uncovered(&prims);
         scene_painter::paint_inside(self.painter, &prims, &palette);
     }
 }

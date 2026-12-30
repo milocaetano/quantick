@@ -36,6 +36,7 @@ use crate::scene_painter::{EguiRect, FontMeasure, flow_rect, pixel_rect};
 use crate::theme;
 use crate::toolrail::Tool;
 use quantick_chart::axis_scene::{LastPrice, PriceAxis, past_lag_warning, strip_numbers};
+use quantick_chart::covered_prices::CoveredPrices;
 use quantick_chart::pane_split::{self, PaneSplit};
 use quantick_chart::pointer_compass;
 use quantick_chart::price_tag::{RowChip, TimeChip, grab_left};
@@ -261,6 +262,8 @@ impl ChartPane {
             ),
         };
         let mut carved = std::mem::take(&mut self.frame.bands);
+        let mut covered = std::mem::take(&mut self.frame.covered);
+        covered.clear();
         let clear_depth = flow.projected() && depth_visible;
         if !layout.tape_only {
             // The footprint dresses only the bars it has a ladder for.
@@ -284,6 +287,16 @@ impl ChartPane {
             self.paint_drawing_bands(&frame, price_band, DrawPass::UnderCandles, anchors);
             // Candle fills, outlines and wicks share one pass beneath bubbles.
             renderers.candles(&mut candle_pass);
+            if frame.scale.inside_tags().is_some() {
+                // Whole-pixel candles are painted wider than the slot.
+                let body = candle_pass.pixel_run().map_or(0, |run| run.widths().body);
+                let painted = body as f32 / frame.painter.ctx().pixels_per_point() / 2.0;
+                candle_pass.bars(|at, bar, _| {
+                    let mut slot = candle_pass.slot(at);
+                    slot.half_width = slot.half_width.max(painted);
+                    covered.candle(slot, bar, &frame.scale);
+                });
+            }
             if flow_execution {
                 flow.regional_context(
                     self.core.orderflow.as_ref(),
@@ -338,15 +351,16 @@ impl ChartPane {
         let (hud_anchor, chips) = self.paint_paper(&frame, scales, chrome);
         self.paper_hud_anchor = hud_anchor.map(|(rect, scale)| (pixel_rect(rect), scale));
         let heights = claims.heights().chain(chips.iter().copied());
-        self.paint_strip_numbers(&frame, &strip_scale, heights, numbers);
+        self.paint_strip_numbers(&frame, &strip_scale, heights, (numbers, &mut covered));
         self.paint_axis_marks(
             &frame,
             scales,
             &levels,
             (time_chip, book),
             chrome,
-            &time_marks,
+            (&time_marks, &mut covered),
         );
+        self.frame.covered = covered;
         let clock = layout
             .native_tape
             .then(|| layout.live_lane.map(|lane| (lane.end_ms, chrome.tz)))
@@ -424,10 +438,10 @@ impl ChartPane {
             let now = painter.ctx().input(|i| i.time);
             let closed_total =
                 self.core.series.history_prefix.len() + self.core.series.state.bars().len();
-            self.core.presentation.footprint.snapshot_live(
+            self.core.presentation.footprint.snapshot_live_ladder(
                 self.core.series.state.partial_footprint(),
                 closed_total,
-                (now, quantick_ui_model::pane::LIVE_LADDER_REFRESH_S),
+                now,
             );
         }
         FrameStart {
@@ -756,7 +770,7 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         scale: &PriceScale,
         heights: impl Iterator<Item = f32> + Clone,
-        slot: egui::layers::ShapeIdx,
+        (slot, covered): (egui::layers::ShapeIdx, &mut CoveredPrices),
     ) {
         let (ctx, gutter) = (frame.painter.ctx(), frame.areas.price_gutter);
         let band = gutter.with_min_x(grab_left(flow_rect(gutter)));
@@ -773,6 +787,7 @@ impl ChartPane {
         let measure = FontMeasure(ctx, &palette);
         let ground = crate::scene_painter::premultiplied(frame.canvas_background);
         let prims = strip_numbers(&axis, ground, &palette.resolved, heights, &measure);
+        let prims = covered.uncovered(&prims);
         let shapes =
             crate::scene_painter::shapes(frame.painter, egui::Pos2::ZERO, &prims, &palette);
         frame.painter.set(slot, egui::Shape::Vec(shapes));
@@ -1078,7 +1093,10 @@ impl ChartPane {
             Option<quantick_chart::flow_scene::uncovered::BookStart>,
         ),
         chrome: &PaneChrome<'_>,
-        time_marks: &crate::pane::render_registry::StripMarks,
+        (time_marks, covered): (
+            &crate::pane::render_registry::StripMarks,
+            &mut CoveredPrices,
+        ),
     ) {
         let &DrawFrame {
             painter,
@@ -1114,6 +1132,7 @@ impl ChartPane {
                 scale: &span.scale,
                 levels: if span.tags_here { levels } else { &[] },
                 last,
+                covered,
             }
             .paint(self.layer_renderers);
         }

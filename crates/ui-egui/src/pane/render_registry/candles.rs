@@ -33,7 +33,7 @@ pub(in crate::pane) struct CandlePass<'a, 'b> {
     pub pixel: Option<PixelBodies>,
 }
 impl CandlePass<'_, '_> {
-    fn slot(&self, index: usize) -> BarSlot {
+    pub(in crate::pane) fn slot(&self, index: usize) -> BarSlot {
         let xc = self
             .viewport
             .x_center(index, self.frame.right, self.frame.total);
@@ -52,13 +52,13 @@ impl CandlePass<'_, '_> {
         }
     }
     /// The run this frame's whole-pixel candles are laid out in, if any.
-    fn pixel_run(&self) -> Option<CandleRun> {
+    pub(in crate::pane) fn pixel_run(&self) -> Option<CandleRun> {
         let bodies = self.pixel.filter(|_| self.candle_lane <= 0.0)?;
         let ppp = self.painter.ctx().pixels_per_point();
         let (pitch, body, style) = (self.frame.cw, 2.0 * self.half, self.styles.frame());
         Some(CandleRun::for_frame(bodies, pitch, body, style, ppp))
     }
-    fn bars(&self, mut visit: impl FnMut(usize, &quantick_engine::Bar, bool)) {
+    pub(in crate::pane) fn bars(&self, mut visit: impl FnMut(usize, &quantick_engine::Bar, bool)) {
         for (offset, bar) in self
             .frame
             .visible_prefix

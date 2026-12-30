@@ -6,11 +6,6 @@
 /// cursor announces it, the same bargain the live lane's divider and the canvas split strike.
 pub const PANE_DIVIDER_HANDLE_PX: f32 = 4.0;
 
-/// How often the forming bar's footprint ladder is re-snapshotted for
-/// drawing, in seconds. ~10 Hz: the eye reads the pattern, not the ticking
-/// digits, and a layout that repaints per print reflows under the pointer.
-pub const LIVE_LADDER_REFRESH_S: f64 = 0.1;
-
 /// Opacity of the candle-aggression weighted-price dots over the candles (0-1).
 pub const CANDLE_AGGRESSION_DOT_OPACITY: f32 = 0.35;
 /// Share of the candle lane a sidebar candle's half-width takes when the lane is narrowed.

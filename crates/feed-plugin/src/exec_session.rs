@@ -8,7 +8,7 @@
 //! meant for one never reaches the next. A message either goes to the plugin or
 //! the session ends and says so; a full channel ends it. No text or log line
 //! made here repeats what the plugin wrote, which may name an account. Orders
-//! are judged by the caller, `docs/plugins/PROTOCOL.md` being the contract.
+//! are judged by the caller, `docs/plugins/EXECUTION.md` being the contract.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
