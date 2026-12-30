@@ -10,8 +10,9 @@ use serde_json::json;
 use super::lock_calls_tests::{Access, Host};
 use super::*;
 use crate::hand_calls::{Hand, HandResult};
-use crate::plugin_panel::{Disk, PanelHand, PluginPanel, draw, may_read, press, shown};
-use quantick_ui_model::plugin_panel::Button;
+use crate::plugin_panel::{PanelHand, PluginPanel, draw, may_read, press, shown};
+use quantick_control_handlers::plugin_list::Folders;
+use quantick_stores::plugins::PluginRegistry;
 
 impl Hand for Host {
     fn invoke(&mut self, call: Invoke) -> HandResult {
@@ -89,28 +90,30 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
 }
 
 #[test]
-fn a_look_that_does_not_answer_keeps_the_last_strip() {
+fn a_read_of_the_folders_that_does_not_answer_keeps_the_last_strip() {
     let home = ScratchDir::new("plugin-panel-busy-disk");
+    home.write(
+        "plugins/range/plugin.toml",
+        "schema = 1\nid = \"range\"\nname = \"Range\"\nshort_name = \"Range\"\nchip = \"R\"\n\
+         version = \"0.1.0\"\ndescription = \"Range.\"\ncapabilities = [\"scripts\"]\n\
+         screen = [\"screen.js\"]\n",
+    );
     let mut host = Host::open(&home);
-    let button = Button {
-        id: "range".to_owned(),
-        name: "Range".to_owned(),
-        glyph: quantick_ui_model::plugin_panel::glyph("", 'R'),
-        more: Vec::new(),
+    let (answered, asked) = std::sync::mpsc::channel();
+    let found = Folders {
+        plugins: PluginRegistry::discover(&home.path().join("plugins")),
+        screens: Default::default(),
+        files: quantick_control_handlers::lock_script::files(None),
     };
-    let (answered, found) = std::sync::mpsc::channel();
-    let disk = Disk {
-        screens: vec![(button, Ok(Vec::new()))],
-        ..Disk::default()
-    };
-    assert!(answered.send(disk).is_ok());
-    host.desk.runtime.plugin_panel.asked = Some(found);
+    assert!(answered.send(found).is_ok());
+    host.desk.runtime.plugin_panel.shelf.asked = Some(asked);
     let strip = shown(&mut host, false).expect("a panel").buttons;
+    assert_eq!(strip[0].id, "range");
 
     // Held and never sent: a disk that does not answer.
-    let (_busy, found) = std::sync::mpsc::channel();
-    host.desk.runtime.plugin_panel.asked = Some(found);
-    let kept = shown(&mut host, true).expect("the panel stays").buttons;
+    let (_busy, asked) = std::sync::mpsc::channel();
+    host.desk.runtime.plugin_panel.shelf.asked = Some(asked);
+    let kept = shown(&mut host, false).expect("the panel stays").buttons;
     assert!(kept == strip);
 }
 

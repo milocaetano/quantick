@@ -372,6 +372,12 @@ impl PluginRegistry {
             .collect()
     }
 
+    /// Take `id` as switched to `on`, as [`Self::set_enabled`] wrote it.
+    pub fn switched(&mut self, id: &str, on: bool) {
+        let found = self.installed.iter_mut().find(|p| p.manifest.id == id);
+        found.into_iter().for_each(|plugin| plugin.enabled = on);
+    }
+
     /// The enabled folders of scripts, in sorted `id` order.
     pub fn script_folders(&self) -> impl Iterator<Item = &InstalledPlugin> {
         let enabled = self.installed.iter().filter(|plugin| plugin.enabled);

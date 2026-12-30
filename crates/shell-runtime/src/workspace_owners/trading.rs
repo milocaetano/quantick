@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use quantick_control_handlers::built_in::PLUGINS;
 use quantick_control_handlers::lock_list::LockList;
 use quantick_control_handlers::lock_script::{LockDesk, files};
+use quantick_control_handlers::plugin_list::Shelf;
 use quantick_control_handlers::plugin_storage::PluginFiles;
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 use quantick_control_handlers::session_journal_export::ExportRefusal;
@@ -81,6 +82,13 @@ where
             self.chrome.centre_flow_on_trade(tab, from, to);
         }
         Ok(ledger.is_some())
+    }
+}
+
+/// The plugin folders as last read.
+impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for &'a mut Shelf {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        &mut owners.runtime.plugin_panel.shelf
     }
 }
 

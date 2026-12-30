@@ -8,19 +8,18 @@
 //! sends another call, once `quantick_ui_model::plugin_panel` admits it. A
 //! fault stops this panel alone, until its files change.
 //! No folder or file is read on the window's thread: a thread of its own reads
-//! them ([`Disk`]) and the panel goes by the last answer it finished.
+//! them ([`Folders`]) and the panel goes by the last read it finished.
 //! Owner: `quantick-shell-runtime`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use quantick_control::registry::CapabilityDescriptor;
-use quantick_control_handlers::lock_script::{Files, files_read};
-use quantick_control_handlers::plugin_list::{LIST_CAPABILITY_ID, listed};
+use quantick_control_handlers::lock_script::Files;
+use quantick_control_handlers::plugin_list::{Folders, Shelf};
 use quantick_control_wire::lock_script::ANSWERS;
-use quantick_stores::plugins::{PluginRegistry, root};
 use quantick_strategy::script_runtime::{Script, ScriptFault};
 use quantick_ui_model::dock::Intent;
 use quantick_ui_model::error::ModelError;
@@ -77,39 +76,6 @@ pub trait PanelHand: Hand {
     fn read(&mut self, call: &str) -> HandResult;
 }
 
-/// What one look at the plugin folders and the script library found.
-#[derive(Default)]
-pub(crate) struct Disk {
-    /// Each plugin with a screen: its button, and its screen's files.
-    pub(crate) screens: Vec<(model::Button, Result<Vec<(String, String)>, String>)>,
-    /// What `plugin.list` answers.
-    pub(crate) list: Value,
-    pub(crate) files: Option<Files>,
-}
-
-impl Disk {
-    /// Waits for the disk: never on the window's thread.
-    fn read(library: Option<&str>) -> Self {
-        let registry = root().map(PluginRegistry::discover).unwrap_or_default();
-        let screens = registry.script_folders();
-        let screens = screens.filter(|p| !p.manifest.screen.is_empty());
-        let screens = screens.map(|p| {
-            let button = model::Button {
-                id: p.manifest.id.clone(),
-                name: p.manifest.name.clone(),
-                glyph: model::glyph(&p.manifest.icon, p.manifest.chip),
-                more: Vec::new(),
-            };
-            (button, p.screen_files().map_err(|why| why.to_string()))
-        });
-        Self {
-            screens: screens.collect(),
-            list: serde_json::to_value(listed(&registry)).unwrap_or_default(),
-            files: Some(files_read(library)),
-        }
-    }
-}
-
 /// The panel between frames.
 #[derive(Default)]
 pub struct PluginPanel {
@@ -124,11 +90,8 @@ pub struct PluginPanel {
     looked: Option<Instant>,
     /// The strategy library's folder; `None`: the default.
     pub(crate) library: Option<&'static str>,
-    disk: Option<Disk>,
-    /// The look under way.
-    pub(crate) asked: Option<Receiver<Disk>>,
-    /// Set while the panel makes a read of its own.
-    reading: bool,
+    /// What the folders held when last read.
+    pub(crate) shelf: Shelf,
     open: bool,
     /// The panel's width and line height, in points.
     size: (f32, f32),
@@ -249,21 +212,28 @@ pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool) -> Option<Shown> {
     })
 }
 
-/// Go by the last look at the folders, and with the tab open draw.
+/// Go by the last read of the folders, and with the tab open draw.
 fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
     let state = host.plugin_panel();
-    let Some(disk) = &state.disk else {
+    let Some(found) = &state.shelf.found else {
         return;
     };
-    state.folders = (disk.screens.iter())
-        .map(|(button, _)| button.clone())
+    let screens = found.plugins.script_folders();
+    let screens: Vec<_> = screens.filter(|p| !p.manifest.screen.is_empty()).collect();
+    state.folders = (screens.iter())
+        .map(|p| model::Button {
+            id: p.manifest.id.clone(),
+            name: p.manifest.name.clone(),
+            glyph: model::glyph(&p.manifest.icon, p.manifest.chip),
+            more: Vec::new(),
+        })
         .collect();
     let manager = state.chosen.as_deref() == Some(model::MANAGER);
-    let plugin = (disk.screens.iter())
-        .find(|(button, _)| Some(&button.id) == state.chosen.as_ref())
-        .or_else(|| disk.screens.first())
+    let plugin = (screens.iter())
+        .find(|p| Some(&p.manifest.id) == state.chosen.as_ref())
+        .or_else(|| screens.first())
         .filter(|_| !manager);
-    let id = plugin.map_or(model::MANAGER, |(button, _)| &button.id);
+    let id = plugin.map_or(model::MANAGER, |p| p.manifest.id.as_str());
     let id = id.to_owned();
     state.chosen = Some(id.clone());
     if !open {
@@ -271,7 +241,10 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
     }
     let files = plugin.map_or_else(
         || Ok(vec![("plugins.js".to_owned(), MANAGER_JS.to_owned())]),
-        |(_, files)| files.clone(),
+        |plugin| {
+            let files = found.screens.get(&plugin.manifest.id).cloned();
+            files.unwrap_or_else(|| Ok(Vec::new()))
+        },
     );
     match files {
         Ok(files) => {
@@ -287,55 +260,36 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
     }
 }
 
-/// [`PanelHand::read`] off the last look: no folder or file is opened for it.
-fn read<H: PanelHand + ?Sized>(host: &mut H, call: &str) -> HandResult {
-    let panel = host.plugin_panel();
-    if let Some(disk) = &panel.disk
-        && call == LIST_CAPABILITY_ID
-    {
-        return Ok(disk.list.clone());
-    }
-    panel.reading = true;
-    let answer = host.read(call);
-    host.plugin_panel().reading = false;
-    answer
-}
-
 impl PluginPanel {
-    /// The script files as last read, while the panel makes a read of its own.
+    /// The script files as last read.
     pub(crate) fn files(&self) -> Option<&Files> {
-        let disk = self.disk.as_ref().filter(|_| self.reading)?;
-        disk.files.as_ref()
+        self.shelf.found.as_ref().map(|found| &found.files)
     }
 
-    /// Look at the disk on a thread of its own, one look at a time. Nothing
+    /// Read the folders on a thread of its own, one read at a time. Nothing
     /// joins it, so it holds up no close.
     fn ask(&mut self) {
-        if self.asked.is_some() {
+        if self.shelf.asked.is_some() {
             return;
         }
         let (send, found) = channel();
         let library = self.library;
-        let work = move || drop(send.send(Disk::read(library)));
-        // Refused, the last look stays and the next one is asked in a second.
+        let work = move || drop(send.send(Folders::read(library)));
+        // Refused, the last read stays and the next is asked in a second.
         if crate::threads::spawn_detached("quantick-plugin-folders", work).is_ok() {
-            self.asked = Some(found);
+            self.shelf.asked = Some(found);
         }
     }
 
-    /// Keep what the look under way found, if it is there; never waits.
+    /// Keep what the read under way found, if it is there; never waits.
     fn take_look(&mut self) -> bool {
-        match self.asked.as_ref().map(Receiver::try_recv) {
-            Some(Ok(disk)) => {
-                (self.disk, self.asked) = (Some(disk), None);
-                true
-            }
-            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
-                self.asked = None;
-                false
-            }
-            _ => false,
-        }
+        let answer = match self.shelf.asked.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => return false,
+            Some(answer) => answer,
+        };
+        self.shelf.asked = None;
+        let found = answer.map(|found| self.shelf.found = Some(found));
+        found.is_ok()
     }
 
     /// Run `files` as the screen of `id`, unless they already did.
@@ -411,7 +365,7 @@ pub(crate) fn draw<H: PanelHand + ?Sized>(host: &mut H) {
     let data: Map<String, Value> = reads
         .into_iter()
         .map(|call| {
-            let answer = read(host, &call);
+            let answer = host.read(&call);
             let answer = answer.unwrap_or_else(|refused| json!({ "error": refused.message }));
             (call, answer)
         })
@@ -458,18 +412,14 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
     });
     let state = host.plugin_panel();
     state.refused = sent.err().map(|refused| refused.to_string());
-    // A switch changes the strip, so the folders are read again at once, and a
-    // look begun before it is dropped.
+    // A switch changes the strip, so the folders are read again at once.
     state.looked = (plugin != model::MANAGER).then(crate::metrics::instant_now);
-    if plugin == model::MANAGER {
-        state.asked = None;
-    }
     draw(host);
 }
 
 /// Every watched row and its script.
 fn rows<H: PanelHand + ?Sized>(host: &mut H) -> Result<Vec<(String, String)>, ModelError> {
-    let answer = read(host, ANSWERS.id);
+    let answer = host.read(ANSWERS.id);
     let answer = answer.map_err(|refused| ModelError::host(refused.message))?;
     let rows = (answer["locks"].as_array())
         .ok_or_else(|| ModelError::host("the rows could not be read"))?;

@@ -25,7 +25,7 @@ use quantick_session::lock_watch::inputs::{InputChange, LockInputs, place};
 use quantick_session::lock_watch::saved::{WatchRefusal, WatchedLocks};
 use quantick_session::lock_watch::{ANSWERS_KEPT, Answered, MAX_TIMEOUTS, NOT_RUN, WatchedLock};
 use quantick_stores::StoreError;
-use quantick_stores::script_library::{LoadedScript, ScriptLibrary};
+use quantick_stores::script_library::LoadedScript;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call, write_failed};
@@ -205,7 +205,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
         let lock = (locks.set_inputs(&input.row, &changes, by_agent(cx)))
             .map_err(refused)?
             .clone();
-        let file = file_state(&library_of(library), &lock.script, &lock.source);
+        let file = files(library)(&lock.script, &lock.source);
         let in_force = in_force(locks, chart.as_ref());
         Ok(watched(locks, &in_force, &lock, file))
     }
@@ -232,7 +232,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             chart,
         } = host.lend();
         let now;
-        let file: &dyn Fn(&str, &str) -> LockFile = match read {
+        let file = match read {
             Some(read) => read,
             None => {
                 now = files(library);
@@ -314,47 +314,27 @@ pub fn not_asked(lock: &WatchedLock) -> Option<String> {
     })
 }
 
-/// What became of the files of the scripts in `library`, the strategy library's
-/// folder (`None`: the default), by a script's name and the text in use.
-pub fn files(library: Option<&str>) -> impl Fn(&str, &str) -> LockFile {
-    let library = library_of(library);
-    move |script, source| file_state(&library, script, source)
-}
-
 /// What became of a script's file, by its name and the text in use.
 pub type Files = Box<dyn Fn(&str, &str) -> LockFile + Send>;
 
-/// [`files`] with every script read now: asking it opens no file.
+/// [`Files`] of the strategy library's folder (`None`: the default), every
+/// script read now: asking it opens no file.
 #[must_use]
-pub fn files_read(library: Option<&str>) -> Files {
+pub fn files(library: Option<&str>) -> Files {
     let (library, read) = library_of(library);
     let entries = 0..library.entries().len();
     let loaded: Vec<_> = entries.filter_map(|at| library.load_at(at)).collect();
+    // A file a folder that did not read does not show is not gone.
     let unlisted = read.is_err();
-    Box::new(move |script, source| {
-        let found = library.index_of(script).and_then(|at| loaded.get(at));
-        against(found, unlisted, source)
-    })
-}
-
-/// `read` says whether the library's folder could be read at all: a file it
-/// does not show is not gone then.
-fn file_state<E>(
-    (library, read): &(ScriptLibrary, Result<bool, E>),
-    script: &str,
-    source: &str,
-) -> LockFile {
-    against(Some(&library.load(script)), read.is_err(), source)
-}
-
-fn against(found: Option<&LoadedScript>, unlisted: bool, source: &str) -> LockFile {
-    match found {
-        Some(LoadedScript::Read { text, .. }) if text == source => LockFile::Same,
-        Some(LoadedScript::Read { .. }) => LockFile::Edited,
-        Some(LoadedScript::Unreadable { .. }) => LockFile::Unreadable,
-        _ if unlisted => LockFile::Unreadable,
-        _ => LockFile::Missing,
-    }
+    Box::new(
+        move |script, source| match library.index_of(script).and_then(|at| loaded.get(at)) {
+            Some(LoadedScript::Read { text, .. }) if text == source => LockFile::Same,
+            Some(LoadedScript::Read { .. }) => LockFile::Edited,
+            Some(LoadedScript::Unreadable { .. }) => LockFile::Unreadable,
+            _ if unlisted => LockFile::Unreadable,
+            _ => LockFile::Missing,
+        },
+    )
 }
 
 /// What [`WatchedLocks::still`] says of `script`.
