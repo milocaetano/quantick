@@ -14,8 +14,12 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use crate::protect::{STOP, TARGET, TICK, both, held, holding, leg, protected, set_levels};
-use crate::rig::{LOGIN, OFFSET, PRICE, Rig, blocked, broker_link, dec, position, report, said};
+use crate::protect::{
+    STOP, TARGET, TICK, both, entered, held, holding, leg, protected, set_levels,
+};
+use crate::rig::{
+    LOGIN, OFFSET, PRICE, Rig, account, blocked, broker_link, dec, position, report, said,
+};
 
 const AT: i64 = PRICE - 50;
 const TO: i64 = PRICE - 75;
@@ -234,4 +238,38 @@ fn a_change_the_session_took_with_it_is_settled_by_the_next_one() {
         0
     );
     assert_eq!((shown(&rig), rig.amends().len()), (Some(dec(TO)), 1));
+}
+
+#[test]
+fn a_stop_moves_while_its_target_is_not_shown_yet() {
+    let (mut rig, set) = entered(2, both());
+    rig.order(leg(&set, OrderRole::Stop, OrderStatus::Working, 0));
+    rig.order(leg(&set, OrderRole::Target, OrderStatus::Queued, 0));
+    assert_eq!(held(&rig), (Some(STOP), None));
+    let alone = Bracket::whole(Some(dec(STOP + 25)), None);
+    assert!(set_levels(&mut rig, alone).is_empty());
+    assert_eq!(rig.amends()[0].1, set.stop_id.unwrap());
+    assert_eq!(rig.amends().len(), 1);
+}
+
+#[test]
+fn an_answer_about_an_earlier_account_moves_no_stop_of_this_one() {
+    let (mut rig, set) = protected(2, Bracket::whole(Some(dec(STOP)), None));
+    set_levels(&mut rig, Bracket::whole(Some(dec(STOP + 25)), None));
+    let request = rig.amends()[0].0;
+    rig.say(account(LOGIN + 1));
+    let theirs = OrderReport {
+        id: Some("a1b2-1".to_owned()),
+        ..stop_at(&set, STOP - 50)
+    };
+    rig.next_snapshot_of(std::slice::from_ref(&theirs), 2);
+    rig.result(request, None);
+    rig.next_snapshot_of(std::slice::from_ref(&theirs), 3);
+    rig.order(OrderReport {
+        status: OrderStatus::Cancelled,
+        ..theirs
+    });
+    let next = rig.sets().pop().unwrap();
+    let sent = (next.quantity, next.stop_price);
+    assert_eq!(sent, (dec(3), Some(dec(STOP - 50))));
 }

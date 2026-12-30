@@ -100,11 +100,21 @@ impl PluginCore {
     /// Move the orders of the set here to the levels of `bracket`, each that has
     /// another one. `None` where that asks for another set: an order more, or less.
     pub(super) fn move_set(&mut self, side: Side, bracket: &Bracket) -> Option<Vec<VenueEvent>> {
+        let open = self.book.position()?;
+        let shown = |stops: bool| {
+            if stops {
+                open.stop_loss
+            } else {
+                open.take_profit
+            }
+        };
         let mut set = Vec::new();
         for (stops, level) in [(true, bracket.stop_loss()), (false, bracket.take_profit())] {
             let its = self.set_here().filter(|one| one.is_stop() == stops);
             match (its.collect::<Vec<_>>().as_slice(), level) {
                 ([], None) => {}
+                // Nobody took away an order the chart does not show.
+                (_, None) if shown(stops).is_none() => {}
                 ([one], Some(level)) if one.side() != side => set.push((*one, level)),
                 _ => return None,
             }
@@ -261,18 +271,19 @@ impl PluginCore {
         let Some(one) = self.orders.get_mut(&id) else {
             return;
         };
-        if one.stage() == Stage::Ended {
-            one.change = None;
-            return;
-        }
-        let shown = one.price();
-        let settled = one.change.take_if(|change| change.is_settled_by(shown));
+        let (shown, ended) = (one.price(), one.stage() == Stage::Ended);
+        let settles = |change: &mut Change| ended || change.is_settled_by(shown);
+        let settled = one.change.take_if(settles);
         let (Some(change), Some(price)) = (settled, shown) else {
             return;
         };
+        let moved = shown != change.from;
         if one.is_protective() {
-            self.want_level(id, price);
-        } else if shown != change.from {
+            // An old price in its last report undoes no change that was accepted.
+            if moved || !ended {
+                self.want_level(id, price);
+            }
+        } else if moved && !ended {
             events.push(VenueEvent::Updated(one.left()));
         }
     }

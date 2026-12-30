@@ -64,7 +64,7 @@ async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
     let (mut lines, mut starts) = (0, true);
     loop {
         part.clear();
-        let read = (&mut reader).take(STDERR_LINE_BYTES);
+        let mut read = (&mut reader).take(STDERR_LINE_BYTES);
         if !matches!(read.read_until(b'\n', &mut part).await, Ok(1..)) {
             return;
         }

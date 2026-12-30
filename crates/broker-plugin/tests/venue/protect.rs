@@ -100,7 +100,7 @@ fn state(rig: &mut Rig, said: PositionReport) {
 }
 
 /// Bought `quantity` with `bracket`, all filled and stated; the set just left.
-fn entered(quantity: i64, bracket: Bracket) -> (Rig, ProtectPlace) {
+pub fn entered(quantity: i64, bracket: Bracket) -> (Rig, ProtectPlace) {
     let mut rig = holding(0);
     let (_, sent) = rig.submit(buy(quantity, bracket));
     rig.order(report(&sent, OrderStatus::Filled, quantity));

@@ -218,7 +218,9 @@ impl PluginCore {
 
     /// The order `id` of a set is at `level` now: a set of another size keeps that.
     pub(super) fn want_level(&mut self, id: OrderId, level: Decimal) {
-        let Some(one) = self.orders.get(&id).filter(|one| one.is_protective()) else {
+        // The levels wanted are those of the account named, and no other's.
+        let here = |one: &&Tracked| one.is_protective() && one.is_on(self.named.as_ref());
+        let Some(one) = self.orders.get(&id).filter(here) else {
             return;
         };
         if let Some(want) = self.protection.wants.get_mut(&one.place().1) {
