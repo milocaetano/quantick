@@ -172,7 +172,10 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 LockWatch::new(crate::scripts::lock_script_runtime(), instant_now),
                 crate::scripts::lock_hint_runtime(),
             ),
-            plugin_panel: Default::default(),
+            plugin_panel: crate::plugin_panel::PluginPanel {
+                library: strategies.as_deref(),
+                ..Default::default()
+            },
             lock_window: LockWindow::default(),
             stage: |_, _| Some((None, None)),
             home,

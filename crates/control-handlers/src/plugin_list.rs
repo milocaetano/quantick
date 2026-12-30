@@ -83,35 +83,41 @@ impl<H: ?Sized> Call<H> for PluginListInput {
         _: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<PluginList, ControlError> {
-        let texts = |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect();
-        let built_in = PLUGINS.iter().map(|plugin| PluginView {
-            id: plugin.id.to_owned(),
-            name: plugin.name.to_owned(),
-            version: plugin.version.to_owned(),
-            description: String::new(),
-            on: None,
-            doors: texts(&plugin.doors()),
-            calls: texts(plugin.calls),
-        });
         let installed = quantick_stores::plugins::root()
             .map(PluginRegistry::discover)
             .unwrap_or_default();
-        let others = installed.installed().iter().map(|plugin| {
-            let scripts = plugin.manifest.is_scripts();
-            PluginView {
-                id: plugin.manifest.id.clone(),
-                name: plugin.manifest.name.clone(),
-                version: plugin.manifest.version.clone(),
-                description: plugin.manifest.description.clone(),
-                on: scripts.then_some(plugin.enabled),
-                doors: texts(&[if scripts { "scripts" } else { "program" }]),
-                calls: Vec::new(),
-            }
-        });
-        Ok(PluginList {
-            plugins: built_in.chain(others).collect(),
-            problems: installed.problems(),
-        })
+        Ok(listed(&installed))
+    }
+}
+
+/// What `plugin.list` answers for `installed`.
+#[must_use]
+pub fn listed(installed: &PluginRegistry) -> PluginList {
+    let texts = |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect();
+    let built_in = PLUGINS.iter().map(|plugin| PluginView {
+        id: plugin.id.to_owned(),
+        name: plugin.name.to_owned(),
+        version: plugin.version.to_owned(),
+        description: String::new(),
+        on: None,
+        doors: texts(&plugin.doors()),
+        calls: texts(plugin.calls),
+    });
+    let others = installed.installed().iter().map(|plugin| {
+        let scripts = plugin.manifest.is_scripts();
+        PluginView {
+            id: plugin.manifest.id.clone(),
+            name: plugin.manifest.name.clone(),
+            version: plugin.manifest.version.clone(),
+            description: plugin.manifest.description.clone(),
+            on: scripts.then_some(plugin.enabled),
+            doors: texts(&[if scripts { "scripts" } else { "program" }]),
+            calls: Vec::new(),
+        }
+    });
+    PluginList {
+        plugins: built_in.chain(others).collect(),
+        problems: installed.problems(),
     }
 }
 

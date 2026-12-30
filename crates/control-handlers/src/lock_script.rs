@@ -47,6 +47,8 @@ impl Family for LockScripts {
 pub struct LockDesk<'a> {
     pub locks: &'a mut WatchedLocks,
     pub library: Option<&'a str>,
+    /// The library as a caller read it beforehand; without one it is read now.
+    pub read: Option<&'a Files>,
     pub chart: Option<(Rc<ChartLocks>, LockHandle)>,
 }
 
@@ -121,6 +123,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for WatchInput {
             locks,
             library,
             chart,
+            ..
         } = host.lend();
         let source = load_source(library, &input.script)?;
         let (row, asset) = (input.row.as_deref(), input.asset.as_deref());
@@ -183,6 +186,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
             locks,
             library,
             chart,
+            ..
         } = host.lend();
         let lock = (locks.watch.locks().iter())
             .find(|lock| lock.id == input.row)
@@ -224,9 +228,17 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
         let LockDesk {
             locks,
             library,
+            read,
             chart,
         } = host.lend();
-        let file = files(library);
+        let now;
+        let file: &dyn Fn(&str, &str) -> LockFile = match read {
+            Some(read) => read,
+            None => {
+                now = files(library);
+                &now
+            }
+        };
         let in_force = in_force(locks, chart.as_ref());
         let mut listed: Vec<_> = (locks.watch.locks().iter())
             .map(|lock| watched(locks, &in_force, lock, file(&lock.script, &lock.source)))
@@ -309,6 +321,22 @@ pub fn files(library: Option<&str>) -> impl Fn(&str, &str) -> LockFile {
     move |script, source| file_state(&library, script, source)
 }
 
+/// What became of a script's file, by its name and the text in use.
+pub type Files = Box<dyn Fn(&str, &str) -> LockFile + Send>;
+
+/// [`files`] with every script read now: asking it opens no file.
+#[must_use]
+pub fn files_read(library: Option<&str>) -> Files {
+    let (library, read) = library_of(library);
+    let entries = 0..library.entries().len();
+    let loaded: Vec<_> = entries.filter_map(|at| library.load_at(at)).collect();
+    let unlisted = read.is_err();
+    Box::new(move |script, source| {
+        let found = library.index_of(script).and_then(|at| loaded.get(at));
+        against(found, unlisted, source)
+    })
+}
+
 /// `read` says whether the library's folder could be read at all: a file it
 /// does not show is not gone then.
 fn file_state<E>(
@@ -316,12 +344,16 @@ fn file_state<E>(
     script: &str,
     source: &str,
 ) -> LockFile {
-    match library.load(script) {
-        LoadedScript::Read { text, .. } if text == source => LockFile::Same,
-        LoadedScript::Read { .. } => LockFile::Edited,
-        LoadedScript::Unreadable { .. } => LockFile::Unreadable,
-        LoadedScript::Missing { .. } if read.is_err() => LockFile::Unreadable,
-        LoadedScript::Missing { .. } => LockFile::Missing,
+    against(Some(&library.load(script)), read.is_err(), source)
+}
+
+fn against(found: Option<&LoadedScript>, unlisted: bool, source: &str) -> LockFile {
+    match found {
+        Some(LoadedScript::Read { text, .. }) if text == source => LockFile::Same,
+        Some(LoadedScript::Read { .. }) => LockFile::Edited,
+        Some(LoadedScript::Unreadable { .. }) => LockFile::Unreadable,
+        _ if unlisted => LockFile::Unreadable,
+        _ => LockFile::Missing,
     }
 }
 

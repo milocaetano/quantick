@@ -93,6 +93,7 @@ impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<
             chart: tab.and_then(|tab| tab.paper.counted_at()),
             locks: &mut owners.runtime.watched_locks,
             library: S::strategy_library(),
+            read: owners.runtime.plugin_panel.files(),
         }
     }
 }
@@ -105,7 +106,10 @@ impl<S: TabHooks + 'static, C> From<WorkspaceOwners<'_, S, C>> for LockList {
             return LockList::default();
         };
         let locks = &owners.runtime.watched_locks;
-        lock_list::read(&tab.paper, locks, files(S::strategy_library()))
+        match owners.runtime.plugin_panel.files() {
+            Some(read) => lock_list::read(&tab.paper, locks, read),
+            None => lock_list::read(&tab.paper, locks, files(S::strategy_library())),
+        }
     }
 }
 
