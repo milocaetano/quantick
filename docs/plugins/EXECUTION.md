@@ -1,6 +1,7 @@
 # Quantick Execution Plugins
 
-The [protocol](PROTOCOL.md) owns transport, arguments, manifest and market data.
+The [protocol](PROTOCOL.md) owns transport, arguments, manifest and market data;
+[what a plugin sees of the core](CORE.md) is the other side.
 
 ## Execution extension
 

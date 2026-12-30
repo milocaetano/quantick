@@ -49,6 +49,8 @@ Exits:
   may be open. When `net` becomes unknown, a waiting exit that is not a flatten is
   dropped, and the trader is told. An exit that would not reduce the open position is
   not sent, except a flatten, which still cancels.
+- When `exec_account` names another account, a waiting exit is dropped, and the trader
+  is told.
 - When the session ends, a waiting exit is dropped, and the trader is told. After
   `shutdown` a press is refused, and a set still owed goes in the next session.
 - The core shows a `sent: false`, names the orders a `flatten_result` left, and says
