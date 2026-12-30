@@ -34,8 +34,6 @@ pub const SAVES_OFF_LABEL: &str = "SAVES OFF";
 #[cfg(test)]
 use quantick_feed::timing::ReplayFigures;
 pub use quantick_feed::timing::tape_text;
-#[cfg(test)]
-use quantick_shell_runtime::status_model::DealCell;
 pub use quantick_shell_runtime::status_model::StatusModel;
 
 pub fn tape_tooltip(arrival_ms: Option<i64>, latency: Option<FeedLatency>) -> String {
