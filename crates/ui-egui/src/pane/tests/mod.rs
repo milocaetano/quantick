@@ -89,7 +89,7 @@ fn pane_of_prints(count: u64, per_bar: u64) -> ChartPane {
 }
 
 fn pane_with_indicator(kind: &str, columns: Vec<Vec<f64>>) -> ChartPane {
-    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
+    let mut pane = pane_of_prints(100, 50);
     add_indicator_view(&mut pane, kind, columns);
     pane
 }

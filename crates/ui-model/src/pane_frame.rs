@@ -207,6 +207,14 @@ impl PaneFrame {
         self.plot_area = None;
     }
 
+    /// Discard indicator geometry while a pane has no bars to draw, keeping
+    /// `area` for `observe_connection` / `empty_panes_rect` and `chart_area`
+    /// for scene readbacks.
+    pub fn clear_empty(&mut self) {
+        self.indicator_legend = None;
+        self.bands.clear();
+    }
+
     /// Immutable geometry from the last completed paint, never a fresh carve.
     #[must_use]
     pub fn cached_bands(&self) -> &[Band] {

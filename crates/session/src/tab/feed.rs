@@ -503,6 +503,15 @@ impl<S: TabShell> Tab<S> {
         if crosses_a_chart { largest } else { union }
     }
 
+    /// Whether `side`'s indicators may paint and take clicks: only while the
+    /// pane is drawn with bars of its own and not under the loading overlay.
+    #[must_use]
+    pub fn shows_pane_indicators(&self, side: PaneSide) -> bool {
+        !self.core.connection.overlay_owns_canvas()
+            && self.drawn_panes().shows(side)
+            && self.pane(side).slots() > 0
+    }
+
     /// This tab's own judgement about a feed that has stopped delivering, or
     /// `None` while it is merely slow. The judgement is the link's; the tab
     /// supplies the provider, its name and the tape's age.

@@ -102,7 +102,10 @@ impl ChartPane {
             axes.resolved.dark,
         );
         crate::scene_painter::paint(painter, egui::Pos2::ZERO, &background_prims, &axes);
-        let Some(layout) = layout else { return };
+        let Some(layout) = layout else {
+            self.frame.clear_empty();
+            return;
+        };
         let tape_range = self
             .orderflow
             .as_ref()

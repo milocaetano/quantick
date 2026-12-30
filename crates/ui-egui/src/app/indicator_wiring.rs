@@ -153,12 +153,11 @@ impl IndicatorWiring<'_> {
         }
         let tab_id = self.runtime.tabs.active_id();
         let tab = self.runtime.active_tab();
-        let (split, shown) = (tab.shows_context_charts(), tab.context_panes_shown());
         let sides: SmallVec<[PaneSide; MAX_CANVAS_PANES]> = tab.sides().collect();
         let mut pending = Vec::new();
         for side in sides {
-            let visible = !matches!(side, PaneSide::Time(slot) if !split || slot >= shown);
             let tab = self.runtime.active_tab();
+            let visible = tab.shows_pane_indicators(side);
             let pane = tab.pane(side);
             let position_open = visible
                 && pane.frame.chart_area.is_some()

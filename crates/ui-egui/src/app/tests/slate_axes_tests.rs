@@ -271,6 +271,9 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                     .unwrap();
                 let mut h = app_harness(app, TEST_WINDOW);
                 let app = h.state_mut();
+                app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
+                app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
+                settle_indicators(app);
                 if reconnect {
                     app.active_tab_mut().link.notice =
                         FeedNotice::attention("Connection unavailable", "Reconnect.");
@@ -331,6 +334,12 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                         }))
                 });
                 assert_eq!(plates.count(), 0, "no loading backing");
+                assert!(
+                    tab.panes().all(
+                        |(p, _)| p.frame.indicator_legend.is_none() && p.frame.bands.is_empty()
+                    ),
+                    "no indicator legend or sub-pane bands while loading"
+                );
                 let palette = tab.lead_pane().palette(&h.ctx);
                 for (_, text) in text {
                     for section in &text.galley.job.sections {

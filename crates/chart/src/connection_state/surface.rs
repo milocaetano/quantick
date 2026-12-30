@@ -37,13 +37,20 @@ impl ConnectionTracker {
             }
     }
 
+    /// Whether the overlay stands over any empty pane as of the last
+    /// [`Self::observe`].
+    #[must_use]
+    pub fn overlay_shown(&self) -> bool {
+        self.observed_ms.is_some_and(|now| self.overlay_up(now))
+    }
+
     /// Whether the overlay takes the whole canvas as of the last
     /// [`Self::observe`]: it is up and not one pane holds a bar, so no pane's
     /// frame, header or band is drawn across the logo. Read at the observed
     /// instant, so the canvas and the overlay on the same frame never disagree.
     #[must_use]
     pub fn overlay_owns_canvas(&self) -> bool {
-        !self.any_bars && self.observed_ms.is_some_and(|now| self.overlay_up(now))
+        !self.any_bars && self.overlay_shown()
     }
 
     /// Whether what the transport is doing may be spoken yet.
