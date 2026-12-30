@@ -425,7 +425,7 @@ impl PaperTrading {
         let (line, shown) = (shown, shown.level);
         let promised = paint.pending || line.changing;
         let color = role_color(ctx, paint.leg.role());
-        let outlined = outlined_tag(ctx.theme, state_of(dragging));
+        let outlined = outlined_tag(ctx.theme, LevelState::of(dragging));
         let scene = &mut ctx.scene;
         // Dashed while it is being created (it is not placed yet) and while
         // it rides an unfilled order (it is a promise that arms on the
@@ -440,7 +440,7 @@ impl PaperTrading {
             dragging,
         );
         // A leg under the hand wears the paper plate on a light chart.
-        scene.level_chip(y, color, &ctx.prices.axis(shown), state_of(dragging));
+        scene.level_chip(y, color, &ctx.prices.axis(shown), LevelState::of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account().symbol_pnl();
         let prices = (ctx.prices, ctx.scale.inside_tags().is_none());
@@ -524,13 +524,4 @@ fn side_color(ctx: &PaintCtx<'_>, side: Side) -> PremultipliedRgba {
         Side::Buy => Token::Buy,
         Side::Sell => Token::Sell,
     })
-}
-
-/// A leg under the hand wears the paper plate on a light chart.
-fn state_of(dragging: bool) -> LevelState {
-    if dragging {
-        LevelState::Moving
-    } else {
-        LevelState::Resting
-    }
 }

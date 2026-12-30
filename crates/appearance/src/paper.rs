@@ -60,6 +60,18 @@ pub enum LevelState {
     Aimed,
 }
 
+impl LevelState {
+    /// A leg under the hand wears the paper plate on a light chart.
+    #[must_use]
+    pub fn of(dragging: bool) -> Self {
+        if dragging {
+            Self::Moving
+        } else {
+            Self::Resting
+        }
+    }
+}
+
 /// Whether a level's tag is outlined rather than filled. A pending leg is
 /// outlined in both themes; a light chart also writes a level under the
 /// hand on its paper plate (white, edged in the side's tag colour, only the
