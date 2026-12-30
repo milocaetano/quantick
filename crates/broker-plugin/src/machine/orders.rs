@@ -400,9 +400,8 @@ impl PluginCore {
                 id: Some(id),
             }));
             let at = one.place();
-            let lost = self.exits.iter().find_map(|exit| exit.lost(id));
-            if let Some(said) = lost {
-                self.keep(at, said.to_owned(), said == FLATTEN_LOST, false);
+            if (self.exits.iter()).any(|exit| exit.is_flatten(id)) {
+                self.keep(at, FLATTEN_LOST.to_owned(), true, false);
             }
         }
         if was == Stage::InDoubt || next == Stage::InDoubt {

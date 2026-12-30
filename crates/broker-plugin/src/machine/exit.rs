@@ -123,10 +123,8 @@ impl SentExit {
         self.over_at.is_some()
     }
 
-    /// What the trader is told when `row` is this exit and no answer came to it.
-    pub(super) fn lost(&self, row: OrderId) -> Option<&'static str> {
-        let said = self.request.map_or(CLOSE_LOST, |_| FLATTEN_LOST);
-        (self.id == row).then_some(said)
+    pub(super) fn is_flatten(&self, row: OrderId) -> bool {
+        self.id == row && self.request.is_some()
     }
 }
 
@@ -681,8 +679,29 @@ impl PluginCore {
         }
     }
 
+    /// The closes with no answer once no session is left to give one: a flatten
+    /// has its line from the start, a close only its doubt.
+    fn closes_left_unclear(&self) -> impl Iterator<Item = Mismatch> {
+        let gone = self.session.is_none();
+        let closes = (self.exits.iter()).filter(move |exit| gone && exit.request.is_none());
+        let rows = closes.filter_map(|exit| self.orders.get(&exit.id));
+        let unclear = rows.filter(|row| row.stage() == Stage::InDoubt);
+        unclear.map(|row| {
+            let (account, symbol) = row.place();
+            Mismatch {
+                symbol,
+                ticket: None,
+                kind: MismatchKind::ExitUnsent {
+                    account: account.map(|account| account.login),
+                    said: CLOSE_LOST.to_owned(),
+                    cancels: false,
+                },
+            }
+        })
+    }
+
     pub(super) fn unsent_exits(&self) -> impl Iterator<Item = Mismatch> {
-        self.unsent.iter().map(|line| Mismatch {
+        let kept = self.unsent.iter().map(|line| Mismatch {
             symbol: line.at.1.clone(),
             ticket: None,
             kind: MismatchKind::ExitUnsent {
@@ -690,7 +709,8 @@ impl PluginCore {
                 said: line.said.clone(),
                 cancels: line.cancels,
             },
-        })
+        });
+        kept.chain(self.closes_left_unclear())
     }
 }
 
