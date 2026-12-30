@@ -375,7 +375,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let words = account.take_lock_words();
         let asks = account.take_lock_asks();
         let day = account.lock_on(Route::Sim);
-        let ended = self.notices.tick(account.symbol(), day, now);
+        let ended = self.notices.tick(&about(account), day, now);
         self.notices.from_chart(shown);
         for asks in asks {
             let (lock, id) = (asks.by.clone(), asks.id.clone());
@@ -410,8 +410,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     ///
     /// No such question stands, or the day cannot be locked; nothing changed then.
     pub fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
-        let symbol = self.core().symbol().to_owned();
-        let Some((asked, day)) = self.notices.take_question(id, &symbol) else {
+        let about = about(&self.core());
+        let Some((asked, day)) = self.notices.take_question(id, &about) else {
             return Err(PaperError::refused(format!(
                 "no lock asks '{id}' on this chart now"
             )));
@@ -781,4 +781,9 @@ impl<A: BorrowMut<PaperAccount>> quantick_strategy::runner::StrategyPort for Tab
         }
         self.desk.ticket.quantity_preview()
     }
+}
+
+/// What the strip's words and question are about: the market, and the account.
+fn about(account: &PaperAccount) -> String {
+    format!("{} {}", account.route_kind().word(), account.symbol())
 }

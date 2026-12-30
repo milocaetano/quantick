@@ -85,7 +85,7 @@ pub struct CountingLock {
 
 impl CountingLock {
     /// The name its sentences open with.
-    pub(super) fn name(&self) -> String {
+    fn name(&self) -> String {
         let title = match &self.loaded {
             Ok((declaration, _)) => &declaration.title,
             Err(_) => &self.saved.script,

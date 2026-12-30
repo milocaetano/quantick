@@ -17,8 +17,9 @@
 //!   there; another shows in its place for [`MESSAGE_FOR`].
 //! - **On the chart that sent the order**, whichever has the focus by then
 //!   ([`LockNotices::chart`]). A message beside a question goes where that stands.
-//! - **About one market on one lock's day**: on another, everything is forgotten,
-//!   and a question that stood was not answered.
+//! - **About one market and account on one lock's day**: on another, everything is
+//!   forgotten, and a question that stood was not answered. So a yes never carries
+//!   from the account it was asked on to another.
 //!
 //! Told the time: the machine's, also while a recording plays, as these are the
 //! trader's seconds. It comes as the monotonic instant and UTC milliseconds.
@@ -48,7 +49,7 @@ pub struct Said {
 /// The words of one chart. See the module docs.
 #[derive(Debug, Default)]
 pub struct LockNotices {
-    /// The market and the day they are about.
+    /// The market with its account, and the day they are about.
     about: Option<(String, Option<LockHandle>)>,
     shown: Option<(Said, Instant)>,
     waiting: Vec<Said>,
@@ -106,11 +107,12 @@ impl LockNotices {
         }
     }
 
-    /// The chart trades `symbol` on the day `day` keeps, and it is `now`. Answers
+    /// The chart trades `market`, its symbol and account, on the day `day` keeps,
+    /// and it is `now`. Answers
     /// the question that ended without an answer, and the day it was asked on.
     pub fn tick(
         &mut self,
-        symbol: &str,
+        market: &str,
         day: Option<&LockHandle>,
         now: Instant,
     ) -> Option<(YesNo, LockHandle)> {
@@ -121,10 +123,10 @@ impl LockNotices {
             (known, day) => known.is_none() && day.is_none(),
         };
         let about = self.about.as_ref();
-        if !about.is_some_and(|(known, on)| known == symbol && same_day(on.as_ref())) {
+        if !about.is_some_and(|(known, on)| known == market && same_day(on.as_ref())) {
             ended = self.question.take();
             *self = Self {
-                about: Some((symbol.to_owned(), day.cloned())),
+                about: Some((market.to_owned(), day.cloned())),
                 now: self.now,
                 from: self.from,
                 ..Self::default()
@@ -174,11 +176,11 @@ impl LockNotices {
         true
     }
 
-    /// Take the question `id`, which the trader of `symbol` answered, and the day it
+    /// Take the question `id`, which the trader of `market` answered, and the day it
     /// was asked on; `None` when it does not stand, or no longer.
-    pub fn take_question(&mut self, id: &str, symbol: &str) -> Option<(YesNo, LockHandle)> {
+    pub fn take_question(&mut self, id: &str, market: &str) -> Option<(YesNo, LockHandle)> {
         let (about, _) = self.about.as_ref()?;
-        let stands = self.question.as_ref()?.asks.id == id && about == symbol;
+        let stands = self.question.as_ref()?.asks.id == id && about == market;
         let asked = stands.then(|| self.end_question())??;
         Some((asked.asks, asked.day))
     }

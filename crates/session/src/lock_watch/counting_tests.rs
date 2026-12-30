@@ -1524,6 +1524,32 @@ fn a_yes_pauses_the_day_of_the_lock_and_sends_nothing() {
 }
 
 #[test]
+fn a_yes_holds_the_account_it_was_asked_on_and_no_other() {
+    for asked_at_broker in [false, true] {
+        let mut desk = Desk::new();
+        desk.count("A", asking("refuse", "pause"));
+        let mut paper = desk.chart(SessionSource::Live);
+        let (venue, _script) = broker(TradeMode::Demo);
+        let mut venue = Some(venue);
+        if asked_at_broker {
+            paper
+                .account_mut()
+                .attach_broker(venue.take().expect("one"));
+        }
+        assert!(!buy_one(&mut paper));
+        assert!(settled(&mut paper, Instant::now(), 0).is_some());
+        // Asked on the simulator, the chart goes to the broker before the yes.
+        venue.map(|venue| paper.account_mut().attach_broker(venue));
+        let answered = paper.answer_lock_question("pause", Reply::Yes);
+        assert_eq!(answered.is_ok(), asked_at_broker);
+        let paused = matches!(paper.account().lock_standing(), Answer::Refuse(_));
+        assert_eq!(paused, asked_at_broker);
+        let sim = desk.chart(SessionSource::Live);
+        assert_eq!(sim.account().lock_standing(), Answer::Pass);
+    }
+}
+
+#[test]
 fn a_no_and_no_answer_change_nothing_and_the_lock_reads_every_answer() {
     let mut desk = Desk::new();
     desk.count("A", asking("warn", "pause"));
