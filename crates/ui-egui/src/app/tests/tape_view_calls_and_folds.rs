@@ -256,7 +256,7 @@ fn a_shut_side_leaves_the_split_to_the_charts() {
             if outward < 0.0 {
                 chart.left() - 3.5
             } else {
-                area.right() + 0.5
+                area.right() + 3.5
             }
         };
         // `inward` of the line, at the handle's height or above the handle.
