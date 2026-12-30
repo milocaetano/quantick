@@ -172,11 +172,11 @@ impl BrokerCore {
             Pending::Cancel { id, .. } => Some(id),
             // What the broker last said is shown again: the next state has the rest.
             Pending::Modify { id, previous } => {
-                self.undo_change(id, *previous, events);
+                self.undo_change(id, &previous, events);
                 Some(id)
             }
-            Pending::PositionStops { previous } => {
-                self.undo_stops(previous, events);
+            Pending::PositionStops { of, previous } => {
+                self.undo_stops(of, previous, events);
                 None
             }
             Pending::Close { .. } => None,
@@ -187,23 +187,26 @@ impl BrokerCore {
         events.extend(uncancelled.then_some(CANCEL_NOT_SENT));
     }
 
-    /// The order `id` as it was before a change nobody confirmed.
-    fn undo_change(&mut self, id: OrderId, previous: Order, events: &mut Vec<VenueEvent>) {
+    /// The price and bracket of order `id` as they were before a change nobody confirmed.
+    fn undo_change(&mut self, id: OrderId, previous: &Order, events: &mut Vec<VenueEvent>) {
         let changing = self.changing.remove(&id);
         let mut shown = self.working.iter_mut().filter(|_| changing);
         if let Some(order) = shown.find(|order| order.id == id) {
-            *order = previous.clone();
-            events.push(VenueEvent::Updated(previous));
+            // What filled meanwhile stays filled.
+            (order.price, order.bracket) = (previous.price, previous.bracket);
+            events.push(VenueEvent::Updated(order.clone()));
         }
     }
 
-    /// The same for the stop and the target of the position.
+    /// The same for the stop and the target of the position `of`, and of no later one.
     fn undo_stops(
         &mut self,
+        of: u64,
         previous: (Option<Decimal>, Option<Decimal>),
         events: &mut Vec<VenueEvent>,
     ) {
-        let pending = std::mem::take(&mut self.stops_pending);
+        let mine = self.stops_pending.take_if(|pending| *pending == of);
+        let pending = mine.is_some() && self.position_ticket == mine;
         if let Some(position) = self.book.position_mut().filter(|_| pending) {
             (position.stop_loss, position.take_profit) = previous;
             events.push(VenueEvent::BracketSet {
@@ -329,12 +332,16 @@ impl BrokerCore {
             }
             Pending::Modify { id, previous } => {
                 events.push(VenueEvent::Rejected(refusal));
-                self.undo_change(id, *previous, events);
+                self.undo_change(id, &previous, &mut events);
             }
-            Pending::PositionStops { .. } if ok => self.stops_pending = false,
-            Pending::PositionStops { previous } => {
+            Pending::PositionStops { of, .. } if ok => {
+                if self.stops_pending == Some(of) {
+                    self.stops_pending = None;
+                }
+            }
+            Pending::PositionStops { of, previous } => {
                 events.push(VenueEvent::Rejected(refusal));
-                self.undo_stops(previous, events);
+                self.undo_stops(of, previous, &mut events);
             }
             Pending::Close { side, volume, of } if ok && reply.order != 0 => {
                 // After a new link its deals may come before this answer.
@@ -693,7 +700,7 @@ impl BrokerCore {
         let Some((line, side, quantity, avg_price)) = own.filter(|_| unread.is_none()) else {
             self.book.set_position(None);
             self.position_ticket = unread;
-            self.stops_pending = false;
+            self.stops_pending = None;
             if unread.is_none() {
                 self.recon.proof.listed(Decimal::ZERO, self.recon.booked);
             }
@@ -719,7 +726,7 @@ impl BrokerCore {
             origin: None,
         };
         position.observe(avg_price);
-        if self.stops_pending
+        if self.stops_pending == Some(line.ticket)
             && let Some(open) = previous
         {
             // A change is on its way: show it, not the snapshot taken
