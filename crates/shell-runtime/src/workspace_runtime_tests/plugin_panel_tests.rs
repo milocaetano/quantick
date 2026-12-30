@@ -39,16 +39,16 @@ impl PaperOwner for NoChart {
         None
     }
     fn persist(&mut self, _: SharedChange) {
-        unreachable!("a panel persists nothing")
+        panic!("a panel persists nothing")
     }
     fn journal_scope(&self) -> JournalScope {
-        unreachable!("a panel reads no journal")
+        panic!("a panel reads no journal")
     }
     fn journal_timezone(&self) -> TzOffset {
-        unreachable!("a panel reads no journal")
+        panic!("a panel reads no journal")
     }
     fn edit_journal(&mut self, _: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
-        unreachable!("a panel edits no journal")
+        panic!("a panel edits no journal")
     }
 }
 
