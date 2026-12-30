@@ -99,7 +99,7 @@ struct Painted {
 }
 
 /// What one frame paints.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Shown {
     pub drawing: Drawing,
     /// A fault of the screen, a refused press or shapes left out.

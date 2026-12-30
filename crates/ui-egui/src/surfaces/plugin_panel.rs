@@ -80,3 +80,7 @@ fn act(ui: &mut egui::Ui, shown: &Shown, area: &Area, rect: Rect) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_panel_tests.rs"]
+mod tests;
