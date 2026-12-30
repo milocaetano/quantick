@@ -2,20 +2,59 @@
 //! press loosens waits as any other change does.
 
 use quantick_control::error::ControlError;
+use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::lock_script::register;
+use quantick_control_handlers::trade::{Paper, PaperOwner, TradeDesk};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::command::Invoke;
+use quantick_engine::civil::TzOffset;
+use quantick_paper::report::session_edit::{
+    JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
+};
+use quantick_session::paper::SharedChange;
 use serde_json::json;
 
 use super::lock_calls_tests::{Access, Host};
 use super::*;
 use crate::hand_calls::{Hand, HandResult};
-use crate::plugin_panel::{PanelHand, PluginPanel, draw, may_read, press};
+use crate::plugin_panel::{PanelHand, PluginPanel, draw, may_read, press, shown};
+use quantick_control_handlers::plugin_list::Folders;
+use quantick_stores::plugins::PluginRegistry;
 
 impl Hand for Host {
     fn invoke(&mut self, call: Invoke) -> HandResult {
         let answer = Self::invoke(self, call.id, &call.input);
         answer.map_err(|(refused, _)| ControlError::invalid_request(refused))
+    }
+}
+
+/// No chart: the panel reads only the active desk.
+struct NoChart;
+
+impl PaperOwner for NoChart {
+    fn active_desk(&self) -> Option<&dyn TradeDesk> {
+        None
+    }
+    fn active_desk_mut(&mut self) -> Option<&mut dyn TradeDesk> {
+        None
+    }
+    fn persist(&mut self, _: SharedChange) {
+        unreachable!("a panel persists nothing")
+    }
+    fn journal_scope(&self) -> JournalScope {
+        unreachable!("a panel reads no journal")
+    }
+    fn journal_timezone(&self) -> TzOffset {
+        unreachable!("a panel reads no journal")
+    }
+    fn edit_journal(&mut self, _: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
+        unreachable!("a panel edits no journal")
+    }
+}
+
+impl Lend<Paper> for Host {
+    fn lend(&mut self) -> Box<dyn PaperOwner + '_> {
+        Box::new(NoChart)
     }
 }
 
@@ -85,6 +124,35 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
         .expect("reads");
     assert_eq!(read["locks"][0]["waits_until_next_session"], true);
     assert_eq!(read["locks"][0]["inputs_in_force"][0]["value"]["value"], 1);
+}
+
+#[test]
+fn a_read_of_the_folders_that_does_not_answer_keeps_the_last_strip() {
+    let home = ScratchDir::new("plugin-panel-busy-disk");
+    home.write(
+        "plugins/range/plugin.toml",
+        "schema = 1\nid = \"range\"\nname = \"Range\"\nshort_name = \"Range\"\nchip = \"R\"\n\
+         version = \"0.1.0\"\ndescription = \"Range.\"\ncapabilities = [\"scripts\"]\n\
+         screen = [\"screen.js\"]\n",
+    );
+    let mut host = Host::open(&home);
+    let (answered, asked) = std::sync::mpsc::channel();
+    let found = Folders {
+        plugins: PluginRegistry::discover(&home.path().join("plugins")),
+        ..Folders::read(None)
+    };
+    assert!(answered.send(found).is_ok());
+    host.desk.runtime.plugin_panel.shelf.asked = Some(asked);
+    let strip = shown(&mut host, false, false).expect("a panel").buttons;
+    assert_eq!(strip[0].id, "range");
+
+    // Held and never sent: a disk that does not answer.
+    let (_busy, asked) = std::sync::mpsc::channel();
+    host.desk.runtime.plugin_panel.shelf.asked = Some(asked);
+    let kept = shown(&mut host, false, false)
+        .expect("the panel stays")
+        .buttons;
+    assert!(kept == strip);
 }
 
 #[test]

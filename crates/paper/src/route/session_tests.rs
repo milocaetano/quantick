@@ -9,6 +9,8 @@ use super::*;
 
 #[path = "clear_hold_tests.rs"]
 mod clear_hold_tests;
+#[path = "switch_tests.rs"]
+mod switch_tests;
 
 /// The tabs as a window hands them to the session: the config and chart
 /// facts, a clock the test sets, and the toasts it was told.
@@ -71,6 +73,8 @@ struct Wiring {
     ending: usize,
     running: bool,
     trouble: Option<String>,
+    /// The next venue built never hears its broker.
+    silent: bool,
     script: Option<Rc<RefCell<Script>>>,
 }
 
@@ -85,8 +89,9 @@ struct Connector {
 impl quantick_trading::BrokerConnector for Connector {
     fn connect(&mut self, _symbol: &str) -> Option<Box<dyn BrokerVenue>> {
         let (venue, script) = broker(self.mode?);
-        script.borrow_mut().link = self.link;
         let mut wiring = self.wiring.borrow_mut();
+        let silent = wiring.silent.then_some(LinkState::NeverConnected);
+        script.borrow_mut().link = silent.or(self.link);
         wiring.built += 1;
         wiring.script = Some(script);
         Some(venue)

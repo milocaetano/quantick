@@ -27,7 +27,7 @@ pub struct BrokerSettings {
     pub plugins: BTreeMap<String, PluginVenueSettings>,
 }
 
-/// The one venue the configuration lets orders reach.
+/// A venue the configuration lets orders reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VenueGrant {
     MetaTrader,
@@ -194,12 +194,17 @@ impl BrokerSettings {
             .chain(plugins.map(|(id, _)| VenueGrant::Plugin(id.clone())))
     }
 
-    /// The venue orders may be routed to. `None` when every one is off, and
-    /// when several are on, which [`Self::validate`] refuses.
+    /// The venues orders may be routed to, MetaTrader first: at most it and
+    /// one execution plugin, as [`Self::validate`] holds.
     #[must_use]
-    pub fn enabled_venue(&self) -> Option<VenueGrant> {
-        let mut enabled = self.enabled_venues();
-        enabled.next().filter(|_| enabled.next().is_none())
+    pub fn granted_venues(&self) -> Vec<VenueGrant> {
+        self.enabled_venues().collect()
+    }
+
+    /// The venue a launch chooses: MetaTrader when granted, else the plugin.
+    #[must_use]
+    pub fn launch_venue(&self) -> Option<VenueGrant> {
+        self.enabled_venues().next()
     }
 
     /// Check the broker settings, against the feed listener's ports too: the
@@ -247,15 +252,14 @@ impl BrokerSettings {
             plugin.validate(&format!("broker.plugins.{id}"))?;
         }
         let keys: Vec<String> = self
-            .enabled_venues()
-            .map(|venue| match venue {
-                VenueGrant::MetaTrader => "broker.metatrader.enabled".to_owned(),
-                VenueGrant::Plugin(id) => format!("broker.plugins.{id}.enabled"),
-            })
+            .plugins
+            .iter()
+            .filter(|(_, plugin)| plugin.enabled)
+            .map(|(id, _)| format!("broker.plugins.{id}.enabled"))
             .collect();
         if keys.len() > 1 {
             return Err(SourceError::invalid(format!(
-                "{} are all true; one run routes orders to one venue, so leave one on",
+                "{} are all true; one run takes one execution plugin, so leave one on",
                 keys.join(" and ")
             )));
         }

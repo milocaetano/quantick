@@ -237,6 +237,48 @@ pub struct ShownLevel {
     /// print once it is a pull, else its own level. What the trader sees
     /// moving is what the release will submit.
     pub level: Decimal,
+    /// Dropped there, and not confirmed by the broker yet.
+    pub changing: bool,
+}
+
+impl ShownLevel {
+    /// The words of its tag, which say so while the broker has not confirmed it.
+    #[must_use]
+    pub fn told(&self, words: String) -> String {
+        if self.changing {
+            format!("{words} · changing…")
+        } else {
+            words
+        }
+    }
+}
+
+/// Where `line` was dropped, until the broker answers.
+fn wanted_level(account: &PaperAccount, line: PaperDrag) -> Option<Decimal> {
+    match line {
+        PaperDrag::Order(id) => account.wanted_price(id),
+        PaperDrag::Leg {
+            owner: BracketTarget::Position,
+            leg,
+        } => leg.level(account.wanted_levels()),
+        _ => None,
+    }
+}
+
+/// Where the line of `order` rests on the chart.
+fn order_level(account: &PaperAccount, order: &quantick_trading::Order) -> Option<Decimal> {
+    wanted_level(account, PaperDrag::Order(order.id)).or(order.price)
+}
+
+/// Where the line of a leg of `bracket` rests on the chart, if there is one.
+#[must_use]
+pub fn leg_level(
+    account: &PaperAccount,
+    owner: BracketTarget,
+    leg: Leg,
+    bracket: Bracket,
+) -> Option<Decimal> {
+    wanted_level(account, PaperDrag::Leg { owner, leg }).or(leg.level(bracket))
 }
 
 /// The held key's aim: the raw price it stands at and the pointer that put
@@ -475,9 +517,13 @@ impl Gesture {
         let carried = self
             .drag_price
             .filter(|_| held && (self.press_y.is_none() || level.is_none()));
-        let level = carried.map(|price| account.snap(price)).or(level)?;
+        let wanted = wanted_level(account, line).filter(|_| carried.is_none());
+        let level = (carried.map(|price| account.snap(price)))
+            .or(wanted)
+            .or(level)?;
         Some(ShownLevel {
             held,
+            changing: wanted.is_some(),
             price: level.to_f64().unwrap_or_default(),
             level,
         })
@@ -539,7 +585,7 @@ impl Gesture {
         for order in account.venue().working_orders().iter().rev() {
             // A tag that paints no ✕ offers none: the press reads the value the
             // paint read.
-            if let Some(level) = order.price
+            if let Some(level) = order_level(account, order)
                 && let Some(center_y) = visible_center(level)
                 && self
                     .open_tag(TagKey::Order(order.id))
@@ -568,7 +614,7 @@ impl Gesture {
             }
             let reference_center = visible_center(reference);
             for leg in [Leg::TakeProfit, Leg::StopLoss] {
-                match leg.level(bracket) {
+                match leg_level(account, owner, leg, bracket) {
                     // A leg that exists offers its cross while its tag is open.
                     Some(level) => {
                         if let Some(center_y) = visible_center(level)
@@ -675,7 +721,9 @@ impl Gesture {
             return;
         };
         for order in account.venue().working_orders() {
-            let Some(level) = order.price else { continue };
+            let Some(level) = order_level(account, order) else {
+                continue;
+            };
             let dragged = self.drag == PaperDrag::Order(order.id);
             let price = if dragged {
                 self.drag_price
@@ -718,7 +766,7 @@ impl Gesture {
                 continue;
             }
             for leg in [Leg::StopLoss, Leg::TakeProfit] {
-                let Some(level) = leg.level(bracket) else {
+                let Some(level) = leg_level(account, owner, leg, bracket) else {
                     continue;
                 };
                 if self.drag == (PaperDrag::Leg { owner, leg }) {
@@ -848,9 +896,11 @@ pub(super) fn resting_level(account: &PaperAccount, line: PaperDrag) -> Option<D
         PaperDrag::None | PaperDrag::CreateLeg { .. } => None,
         PaperDrag::Order(id) => {
             let orders = account.venue().working_orders();
-            orders.iter().find(|order| order.id == id)?.price
+            order_level(account, orders.iter().find(|order| order.id == id)?)
         }
-        PaperDrag::Leg { owner, leg } => leg.level(account.bracket_owner(owner)?.2),
+        PaperDrag::Leg { owner, leg } => {
+            leg_level(account, owner, leg, account.bracket_owner(owner)?.2)
+        }
         PaperDrag::Rung { order, index, leg } => {
             let (.., bracket, _) = account.bracket_owner(BracketTarget::Order(order))?;
             let rung = bracket.parts().nth(index)?;
@@ -900,7 +950,7 @@ pub fn line_at(account: &PaperAccount, pointer: Point, axis: &dyn PriceAxis) -> 
         (pointer.y - y).abs() <= LINE_GRAB_RADIUS_PX
     };
     for order in account.venue().working_orders().iter().rev() {
-        if let Some(level) = order.price
+        if let Some(level) = order_level(account, order)
             && near(level)
         {
             return Some(PaperDrag::Order(order.id));
@@ -935,7 +985,7 @@ pub fn line_at(account: &PaperAccount, pointer: Point, axis: &dyn PriceAxis) -> 
             continue;
         };
         for leg in [Leg::TakeProfit, Leg::StopLoss] {
-            if let Some(level) = leg.level(bracket)
+            if let Some(level) = leg_level(account, owner, leg, bracket)
                 && near(level)
             {
                 return Some(PaperDrag::Leg { owner, leg });

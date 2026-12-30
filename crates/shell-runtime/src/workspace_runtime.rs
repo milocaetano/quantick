@@ -127,7 +127,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         };
         let library = crate::paper_home::indicators_dir();
         let strategies = &crate::operator_home::operator_paths().strategies_dir;
-        let chosen = config.broker.enabled_venue();
+        let chosen = config.broker.launch_venue();
         Self {
             alerts: crate::alerts_host::Runtime::new(path(alerts::ALERTS_FILE), wall_clock_ms()),
             chart_theme: Default::default(),
@@ -172,7 +172,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 LockWatch::new(crate::scripts::lock_script_runtime(), instant_now),
                 crate::scripts::lock_hint_runtime(),
             ),
-            plugin_panel: Default::default(),
+            plugin_panel: crate::plugin_panel::PluginPanel::over(strategies.as_deref()),
             lock_window: LockWindow::default(),
             stage: |_, _| Some((None, None)),
             home,
@@ -239,6 +239,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         self.alerts.end_frame();
         self.paper_settings().share_pending();
         self.route(config).frame();
+        self.follow_switch(config);
         self.lock.save();
         trades
     }

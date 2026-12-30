@@ -25,19 +25,18 @@ pub(super) enum EntryPress {
 
 /// The entry pair, taller than the toolbar's buttons. An armed side
 /// inverts — a mode you are in must be visible on the control that put you
-/// there. `ready` is false before the first print and while the risk lock
-/// blocks entry.
+/// there. `blocks` is why BUY and SELL are off, when they are.
 pub(super) fn entry_pair(
     ui: &mut egui::Ui,
     ticket: &PaperTrading,
-    ready: bool,
+    blocks: [Option<&str>; 2],
 ) -> Option<EntryPress> {
     let half = (ui.available_width() - 6.0) / 2.0;
     let mut press = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        for side in [Side::Buy, Side::Sell] {
-            if let Some(pressed) = entry_button(ui, ticket, side, ready, half) {
+        for (side, block) in [Side::Buy, Side::Sell].into_iter().zip(blocks) {
+            if let Some(pressed) = entry_button(ui, ticket, side, block, half) {
                 press = Some(pressed);
             }
         }
@@ -49,7 +48,7 @@ fn entry_button(
     ui: &mut egui::Ui,
     ticket: &PaperTrading,
     side: Side,
-    ready: bool,
+    block: Option<&str>,
     width: f32,
 ) -> Option<EntryPress> {
     let palette = theme::get(ui.ctx());
@@ -57,7 +56,7 @@ fn entry_button(
     let armed = ticket.desk.armed;
     let armed_here = armed.is_some_and(|armed| armed.side == side);
     let armed_other = armed.is_some_and(|armed| armed.side != side);
-    let enabled = ready && !armed_other;
+    let enabled = block.is_none() && !armed_other;
     let label = match (ticket.desk.ticket.order_type, armed_here) {
         (_, true) => "Click a price…".to_owned(),
         (EntryKind::Market, _) => ticket.entry_label(side),
@@ -118,7 +117,7 @@ fn entry_button(
         .on_disabled_hover_text(if armed_other {
             "cancel the armed order first (Esc)"
         } else {
-            "waiting for the first print - there is no market yet"
+            block.unwrap_or_default()
         });
     if !enabled && !palette.resolved.dark {
         crate::paper_chrome::disabled_action_label(ui, &response, &label, egui::TextWrapMode::Wrap);

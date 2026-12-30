@@ -30,6 +30,8 @@ use crate::workspace_store::WorkspaceStore;
 const EXIT_PATIENCE_MS: i64 = 30_000;
 const EXIT_NOT_CARRIED: &str = "an exit was not carried out - check the position and the orders at the broker's own terminal; the execution plugin is disconnected, close the window again to leave";
 
+const EXIT_LEAVES_A_PAIR: &str = "the stop and target at the broker are not linked. With quantick closed, the one left can open a position. Cancel one, or close the window again to leave";
+
 /// What the app's exit does now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitStep {
@@ -50,6 +52,8 @@ pub struct PluginRoute {
     exit_since_ms: Option<i64>,
     /// The trader was shown an exit that was not carried out.
     told: bool,
+    /// The trader was shown that a pair stays which only this app watches.
+    pair_told: bool,
     /// The close asked for before the window was brought back is still to come.
     queued_close: bool,
 }
@@ -99,6 +103,15 @@ impl PluginRoute {
         std::mem::take(&mut self.queued_close)
     }
 
+    /// Whether the exit stops, before anything ends, for a pair left `apart`. True once.
+    pub(super) fn stops_for_a_pair(&mut self, apart: bool) -> bool {
+        let stops = apart && !self.pair_told && self.exit_since_ms.is_none();
+        if stops {
+            (self.pair_told, self.queued_close) = (true, true);
+        }
+        stops
+    }
+
     /// What the exit does at `now_ms`, with the connector `ended` or not and,
     /// once ended, an exit `unsent` or not.
     pub(super) fn step(&mut self, now_ms: i64, ended: bool, unsent: bool) -> ExitStep {
@@ -125,6 +138,12 @@ impl PluginRoute {
     }
 }
 
+/// The granted venue that is not `chosen`.
+fn other_venue(config: &AppConfig, chosen: Option<&VenueGrant>) -> Option<VenueGrant> {
+    let mut granted = config.broker.granted_venues().into_iter();
+    granted.find(|venue| Some(venue) != chosen)
+}
+
 /// The session the window holds: the chosen execution plugin's connector, or
 /// the configured MetaTrader one, its kill-switch file beside the trading
 /// lock's (`path`) unless configured. The plugin's last request number is kept
@@ -135,18 +154,29 @@ pub fn broker_session(
     chosen: Option<&VenueGrant>,
     path: fn(&str) -> PathBuf,
 ) -> BrokerSession {
+    let name = |venue: VenueGrant| match venue {
+        VenueGrant::MetaTrader => "MetaTrader 5".to_owned(),
+        VenueGrant::Plugin(id) => id,
+    };
+    let here = chosen.cloned().map(name).unwrap_or_default();
+    let other = other_venue(config, chosen).map(name);
     if let Some((id, grant)) = plugin_grant(config, chosen) {
         let numbers = path(&format!("plugin-{id}-requests.json"));
         let connector =
             quantick_feed::plugin_venue::PluginVenueConnector::new(id, grant.clone(), numbers);
-        return BrokerSession::new(Box::new(connector), grant.allow_agent_orders);
+        let session = BrokerSession::new(Box::new(connector), grant.allow_agent_orders);
+        return session.beside(here, other);
     }
     let mut mt5 = config.broker.metatrader.clone();
     (mt5.halt_file).get_or_insert_with(|| path(quantick_paper::trading_lock::store::HALT_FILE));
     let allow_agent_orders = mt5.allow_agent_orders;
     let halt_file = mt5.halt_file.clone();
     let connector = quantick_feed::mt5_bridge::exec::Mt5Connector::new(mt5);
-    BrokerSession::new(Box::new(connector), allow_agent_orders).halt_file(halt_file)
+    let session = BrokerSession::new(Box::new(connector), allow_agent_orders);
+    session
+        .halt_file(halt_file)
+        .beside(here, other)
+        .account_wide()
 }
 
 impl<S: TabShell> super::WorkspaceRuntime<S> {
@@ -154,8 +184,24 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
     /// run keeps them.
     pub fn reopen_broker(&mut self, config: &AppConfig) {
         self.plugin_route = PluginRoute::default();
-        self.chosen = config.broker.enabled_venue();
+        self.chosen = config.broker.launch_venue();
         self.broker = broker_session(config, self.chosen.as_ref(), self.home.path);
+    }
+
+    /// Change to the other granted venue once the session left has ended
+    /// everything it started, so that two execution processes never run.
+    pub fn follow_switch(&mut self, config: &AppConfig) {
+        if !self.broker.switched() {
+            return;
+        }
+        let Some(next) = other_venue(config, self.chosen.as_ref()) else {
+            return;
+        };
+        self.plugin_route = PluginRoute::default();
+        self.chosen = Some(next);
+        let session = broker_session(config, self.chosen.as_ref(), self.home.path);
+        let left = std::mem::replace(&mut self.broker, session);
+        self.broker.carry(left);
     }
 
     /// One turn of the app's exit, asked every frame while the window is
@@ -164,16 +210,25 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
         if plugin_grant(config, self.chosen.as_ref()).is_none() {
             return ExitStep::Leave;
         }
+        let apart = self.route(config).pair_is_apart();
+        if self.plugin_route.stops_for_a_pair(apart) {
+            self.tell_active(EXIT_LEAVES_A_PAIR);
+            return ExitStep::Show;
+        }
         let ended = self.route(config).wind_down();
         let unsent = ended && self.route(config).exit_unsent();
         let now_ms = crate::metrics::wall_clock_ms();
         let step = self.plugin_route.step(now_ms, ended, unsent);
         if step == ExitStep::Show {
-            let active = self.tabs.active_index();
-            let desk = &mut self.tabs.runtime_mut(active).paper;
-            desk.show_toast(EXIT_NOT_CARRIED.to_owned());
+            self.tell_active(EXIT_NOT_CARRIED);
         }
         step
+    }
+
+    fn tell_active(&mut self, sentence: &str) {
+        let active = self.tabs.active_index();
+        let desk = &mut self.tabs.runtime_mut(active).paper;
+        desk.show_toast(sentence.to_owned());
     }
 
     /// What the window showing the active chart says while the kill switch is on.

@@ -54,9 +54,9 @@ its `hello`, and again when the link changes.
 | --- | --- | --- |
 | `exec_watch` | `symbol: String` | Execution symbol to report on. |
 | `order_place` | `account: AccountName`, `id: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role: OrderRole`, `quantity: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Create one order. `role` is `"entry"` or `"close"` only. `kind` decides the prices, and no other is sent: `"market"` none; `"limit"` `price`; `"stop"` `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`. |
-| `protect_place` | `account: AccountName`, `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | The protective set of `symbol`; at most one exists at a time. `stop_id` comes with `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`; `target_id` comes with `target_price`. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A part that fills cancels nothing: the other order stays, or is reported with a smaller `quantity`. A plugin with `linked_exits: false` refuses the two-id form. |
-| `order_amend` | `account: AccountName`, `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | **Not sent by the core today.** Change the prices of a working order, never its quantity. An omitted price stays as it is, and at least one is present: a plugin answers an amend without a price with `ok: false`. `stop_limit` is refused at a plugin that declared `stops: "market"`. A new size is a cancel, its confirmation, then a new order. |
-| `order_cancel` | `account: AccountName`, `request: u64`, `id: String` | Cancel an order. |
+| `protect_place` | `account: AccountName`, `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | The protective set of `symbol`; at most one exists at a time, but for rule 9. `stop_id` comes with `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`; `target_id` comes with `target_price`. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A part that fills cancels nothing: the other order stays, or is reported with a smaller `quantity`. A plugin with `linked_exits: false` refuses the two-id form. |
+| `order_amend` | `account: AccountName`, `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change the prices of a working order, never its quantity. An omitted price stays as it is, and at least one is present: a plugin answers an amend without a price with `ok: false`. `stop_limit` is refused at a plugin that declared `stops: "market"`. A new size is a cancel, its confirmation, then a new order. |
+| `order_cancel` | `account: AccountName`, `request: u64`, `id: String` | Cancel an order. The other one of a linked pair should stay. |
 | `flatten` | `account: AccountName`, `request: u64`, `symbol: String` | Close the account's whole net position on `symbol`, by rules 11, 12 and 14. |
 | `exec_snapshot_request` | `request: u64`, `symbol: String` | Ask for an `exec_snapshot`. |
 
@@ -117,7 +117,10 @@ its `hello`, and again when the link changes.
    of `status: "rejected"` and a `text`, one for each `id` it carried. They carry
    no `request`, so no `request_result` follows.
 9. A `protect_place` with new ids is refused while an order of the symbol's earlier
-   set is known to be live. `"unknown"` does not refuse it: the core decides that.
+   set is known to be live. `"unknown"` does not refuse it: the core decides that. A
+   stop alone beside a live target, or a target alone beside a live stop, should be
+   taken: the live one stays, and the core cancels one when the other closed the
+   position. A plugin that cannot do this refuses it and touches nothing.
 10. An `order_cancel` of an order the plugin has queued and not sent drops it and is
     answered `ok: true`. A dropped order is reported `"cancelled"`, `filled: "0"`. A
     `role: "close"` order and a `flatten` are never queued: what does not reach the

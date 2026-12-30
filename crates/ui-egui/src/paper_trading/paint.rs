@@ -18,6 +18,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 use quantick_paper::desk::geometry::TAG_HOVER_SLACK_PX;
+use quantick_paper::desk::gesture::leg_level;
 use quantick_paper::desk::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text};
 use quantick_paper::desk::{AimPaint, CmdPreview, PaperDrag, TagKey};
 use quantick_paper::format::{aim_label, order_tag_text, rung_tag_text};
@@ -126,10 +127,11 @@ impl PaperTrading {
             scene.gutter_chip(y, color, &ctx.prices.axis(shown.level));
             let plate = account.plate_id(order.id);
             let text = order_tag_text(order, plate, shown.level, expanded, ctx.prices);
+            let text = shown.told(text);
             // The ✕ is painted exactly when the press-side offers it —
             // one value, read twice, never two formulas.
             // A ghost until the broker confirms it as it stands.
-            let sent = account.awaiting_ack(order.id);
+            let sent = account.awaiting_ack(order.id) || shown.changing;
             scene.chip_tag(y, color, &text, open.is_some_and(|tag| tag.cancel), sent);
 
             // The order's own protective legs, and the handles for the ones
@@ -378,7 +380,7 @@ impl PaperTrading {
         let flip = ctx.scale.is_inverted();
         let missing = [Leg::StopLoss, Leg::TakeProfit]
             .into_iter()
-            .filter(|leg| leg.level(bracket).is_none());
+            .filter(|leg| leg_level(self.paper.account(), owner, *leg, bracket).is_none());
         let over_handle = ctx.pointer.is_some_and(|pointer| {
             missing.clone().any(|leg| {
                 bracket_handle_rect(ctx.tag_right, center, leg.sits_above_entry(side) != flip)
@@ -420,29 +422,38 @@ impl PaperTrading {
         let dragging = shown.held;
         let creating = dragging && paint.level.is_none();
         let hovered = ctx.hovers_line(shown.price);
-        let shown = shown.level;
+        let (line, shown) = (shown, shown.level);
+        let promised = paint.pending || line.changing;
         let color = role_color(ctx, paint.leg.role());
-        let outlined = outlined_tag(ctx.theme, state_of(dragging));
+        let outlined = outlined_tag(ctx.theme, LevelState::of(dragging));
         let scene = &mut ctx.scene;
         // Dashed while it is being created (it is not placed yet) and while
         // it rides an unfilled order (it is a promise that arms on the
-        // fill). Solid only once it is a live exit on an open position.
+        // fill) or the broker has not confirmed it there. Solid only once it
+        // is a live exit on an open position.
         scene.level_line(
             y,
             color,
-            creating || paint.pending,
+            creating || promised,
             LINE_WIDTH_PX,
             hovered,
             dragging,
         );
         // A leg under the hand wears the paper plate on a light chart.
-        scene.level_chip(y, color, &ctx.prices.axis(shown), state_of(dragging));
+        scene.level_chip(y, color, &ctx.prices.axis(shown), LevelState::of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account().symbol_pnl();
         let prices = (ctx.prices, ctx.scale.inside_tags().is_none());
-        let text = leg_tag_text(paint, shown, open.is_some(), dragging, pnl, prices);
+        let text = line.told(leg_tag_text(
+            paint,
+            shown,
+            open.is_some(),
+            dragging,
+            pnl,
+            prices,
+        ));
         let close = open.is_some_and(|tag| tag.cancel);
-        scene.chip_tag(y, color, &text, close, paint.pending || outlined);
+        scene.chip_tag(y, color, &text, close, promised || outlined);
     }
 
     /// The cmd-trading preview: a dashed line at the aimed price out to the
@@ -513,13 +524,4 @@ fn side_color(ctx: &PaintCtx<'_>, side: Side) -> PremultipliedRgba {
         Side::Buy => Token::Buy,
         Side::Sell => Token::Sell,
     })
-}
-
-/// A leg under the hand wears the paper plate on a light chart.
-fn state_of(dragging: bool) -> LevelState {
-    if dragging {
-        LevelState::Moving
-    } else {
-        LevelState::Resting
-    }
 }

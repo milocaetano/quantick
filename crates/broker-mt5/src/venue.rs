@@ -318,6 +318,14 @@ impl BrokerVenue for Mt5Venue {
         self.core.is_acknowledged(id)
     }
 
+    fn wanted_price(&self, id: OrderId) -> Option<Decimal> {
+        self.core.wanted_price(id)
+    }
+
+    fn wanted_levels(&self) -> Bracket {
+        self.core.wanted_levels()
+    }
+
     fn hold_halt(
         &mut self,
         accounts: &[quantick_trading::broker::HaltedAccount],

@@ -4,21 +4,25 @@
 //!
 //! Contract: a screen is `screen({ reads, drawer, marks, press })`. A read is a
 //! call whose descriptor says it changes nothing ([`may_read`]), made at most
-//! once a second, after a press and when the active market or its position
-//! changes. A press is the only thing that sends another call, once
-//! `quantick_ui_model::plugin_panel` admits it. A fault stops that screen
-//! alone, its marks with it, until its files change.
+//! once a second, after a press, when the folders are read again and when the
+//! active market or its position changes. A press is the only thing that sends
+//! another call, once `quantick_ui_model::plugin_panel` admits it. A fault
+//! stops that screen alone, its marks with it, until its files change.
+//! No folder or file is read on the window's thread: a thread of its own reads
+//! them ([`Folders`]) and the panel goes by the last read it finished.
 //! Owner: `quantick-shell-runtime`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use quantick_control::registry::CapabilityDescriptor;
 use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::lock_script::Files;
+use quantick_control_handlers::plugin_list::{Folders, Shelf};
 use quantick_control_handlers::trade::Paper;
 use quantick_control_wire::lock_script::ANSWERS;
-use quantick_stores::plugins::{PluginRegistry, root};
 use quantick_strategy::script_runtime::{Script, ScriptFault};
 use quantick_ui_model::dock::Intent;
 use quantick_ui_model::error::ModelError;
@@ -88,9 +92,16 @@ pub struct PluginPanel {
     /// One per plugin of `folders`, then the manager's.
     screens: Vec<Screen>,
     chosen: Option<String>,
+    /// When the folders were last asked for.
+    asked: Option<Instant>,
+    /// `None` drops every kept read.
     looked: Option<Instant>,
     /// Each read younger than `LOOK`: its drawing and what the screen was told.
     looks: Vec<(Instant, Drawing, Value)>,
+    /// The strategy library's folder; `None`: the default.
+    library: Option<&'static str>,
+    /// What the folders held when last read.
+    pub(crate) shelf: Shelf,
     open: bool,
     dark: bool,
     /// The panel's width and line height, in points.
@@ -184,8 +195,8 @@ impl Shown {
 }
 
 /// The panel for this frame, its tab `open` or not, on a `dark` chart or not;
-/// `None` before the first look. What the last painting handed back is
-/// sent first, and the active tab is given the marks.
+/// `None` before the first read of the folders. What the last painting handed
+/// back is sent first, and the active tab is given the marks.
 pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     host: &mut H,
     open: bool,
@@ -200,6 +211,17 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     };
     for (id, value) in acted {
         press(host, &id, value.as_deref());
+    }
+    let state = host.plugin_panel();
+    let opened = !std::mem::replace(&mut state.open, open) && open;
+    // A new read of the folders refreshes every screen.
+    if state.take_look() {
+        state.looked = None;
+    }
+    // One clock for the app, whichever tab or window draws.
+    if opened || (state.asked).is_none_or(|at| now.saturating_duration_since(at) >= LOOK) {
+        state.asked = Some(now);
+        state.ask();
     }
     let seen = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
         let held = desk.account().venue().position();
@@ -217,7 +239,6 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
         state.select(Some(id));
         state.looked = None;
     }
-    let opened = !std::mem::replace(&mut state.open, open) && open;
     // Each tab's desk is read on its own clock: two windows take turns.
     let read = seen.as_ref().map_or(state.looked, |(.., read)| *read);
     // Each tab's kept read is drawn back unread; a press or another choice drops all.
@@ -261,13 +282,15 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     })
 }
 
-/// Read the plugin folders again, ask each screen for its marks, and with the
-/// tab open draw the chosen one.
+/// Take up the screens of the last read of the folders, ask each for its marks,
+/// and with the tab open draw the chosen one. Nothing before the first read.
 fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
-    let registry = root().map(PluginRegistry::discover).unwrap_or_default();
-    let folders = registry.script_folders();
-    let folders: Vec<_> = folders.filter(|p| !p.manifest.screen.is_empty()).collect();
     let state = host.plugin_panel();
+    let Some(found) = &state.shelf.found else {
+        return;
+    };
+    let folders = found.plugins.script_folders();
+    let folders: Vec<_> = folders.filter(|p| !p.manifest.screen.is_empty()).collect();
     state.folders = (folders.iter())
         .map(|p| model::Button {
             id: p.manifest.id.clone(),
@@ -288,8 +311,11 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
         })
         .collect();
     let manager = || Ok(vec![("plugins.js".to_owned(), MANAGER_JS.to_owned())]);
-    let files =
-        (folders.iter().map(|plugin| plugin.screen_files())).chain(std::iter::once_with(manager));
+    let files = folders.iter().map(|plugin| {
+        let files = found.screens.get(&plugin.manifest.id).cloned();
+        files.unwrap_or_else(|| Ok(Vec::new()))
+    });
+    let files = files.chain(std::iter::once_with(manager));
     for (screen, files) in state.screens.iter_mut().zip(files) {
         match files {
             Ok(files) => screen.load(files),
@@ -353,6 +379,45 @@ impl Screen {
 }
 
 impl PluginPanel {
+    /// A panel whose script library is in `library` (`None`: the default).
+    pub(crate) fn over(library: Option<&'static str>) -> Self {
+        Self {
+            library,
+            ..Self::default()
+        }
+    }
+
+    /// The script files as last read.
+    pub(crate) fn files(&self) -> Option<&Files> {
+        self.shelf.found.as_ref().map(|found| &found.files)
+    }
+
+    /// Read the folders on a thread of its own, one read at a time. Nothing
+    /// joins it, so it holds up no close.
+    fn ask(&mut self) {
+        if self.shelf.asked.is_some() {
+            return;
+        }
+        let (send, found) = channel();
+        let library = self.library;
+        let work = move || drop(send.send(Folders::read(library)));
+        // Refused, the last read stays and the next is asked in a second.
+        if crate::threads::spawn_detached("quantick-plugin-folders", work).is_ok() {
+            self.shelf.asked = Some(found);
+        }
+    }
+
+    /// Keep what the read under way found, if it is there; never waits.
+    fn take_look(&mut self) -> bool {
+        let answer = match self.shelf.asked.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => return false,
+            Some(answer) => answer,
+        };
+        self.shelf.asked = None;
+        let found = answer.map(|found| self.shelf.found = Some(found));
+        found.is_ok()
+    }
+
     /// Draw `wanted` from here on, else the first screen.
     fn select(&mut self, wanted: Option<String>) {
         let known = self.screens.iter().any(|s| Some(&s.id) == wanted.as_ref());
@@ -498,8 +563,12 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
     });
     let state = host.plugin_panel();
     state.refused = sent.err().map(|refused| refused.to_string());
-    // The marks and, after a switch, the strip follow on this frame.
+    // The marks and, after a switch, the strip follow on this frame, and the
+    // manager has the folders read again at once.
     state.looked = None;
+    if plugin == model::MANAGER {
+        state.asked = None;
+    }
     draw(host);
 }
 

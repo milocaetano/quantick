@@ -22,9 +22,9 @@ const MANIFEST: &str = include_str!("../../../plugins/cedro/plugin.toml");
 const PLUGIN: &str = "cedro-crystal";
 const BUILT_IN: &str = "metatrader-b3";
 
-/// The block on the venue the config grants.
+/// The block on the execution plugin the config grants.
 fn block_of(config: &AppConfig, feed: &str, symbol: &str) -> Option<String> {
-    let venue = config.broker.enabled_venue();
+    let venue = config.broker.granted_venues().pop();
     config.execution_block(venue.as_ref(), feed, symbol)
 }
 

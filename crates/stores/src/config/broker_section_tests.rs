@@ -21,7 +21,7 @@ fn the_broker_section_is_read_and_off_unless_it_says_otherwise() {
         "a real broker stays off until enabled"
     );
     assert!(!shipped.broker.metatrader.allow_agent_orders);
-    assert_eq!(shipped.broker.enabled_venue(), None);
+    assert_eq!(shipped.broker.launch_venue(), None);
 
     let text = r#"
         default_feed = "mt"
@@ -52,7 +52,7 @@ fn the_broker_section_is_read_and_off_unless_it_says_otherwise() {
             ..MetaTraderBrokerSettings::default()
         }
     );
-    assert_eq!(config.broker.enabled_venue(), Some(VenueGrant::MetaTrader));
+    assert_eq!(config.broker.launch_venue(), Some(VenueGrant::MetaTrader));
 
     let clash = text.replace("exec_port = 9300", "exec_port = 9100");
     let refused = parse(&clash, ConfigSource::Embedded, &AddedSymbols::default());
@@ -116,9 +116,9 @@ fn a_grant_for_an_invalid_plugin_id_is_refused_even_when_off() {
     assert!(error.contains("Bad_Id"), "{error}");
 }
 
-/// The block on the venue the config grants.
+/// The block on the execution plugin the config grants.
 fn block_of(config: &AppConfig, feed: &str, symbol: &str) -> Option<String> {
-    let venue = config.broker.enabled_venue();
+    let venue = config.broker.granted_venues().pop();
     config.execution_block(venue.as_ref(), feed, symbol)
 }
 
@@ -230,6 +230,31 @@ fn a_map_that_changes_asset_blocks_its_charts_and_the_config_still_loads() {
         let off = plugin_venue(&off).expect(row);
         let none = blocks(&off).iter().all(|(.., block)| block.is_none());
         assert!(none, "{row}: a plugin that is off");
+    }
+}
+
+/// With MetaTrader granted too, its feed charting the contract is compared,
+/// mapped or not: that venue would keep a second limit under another asset.
+#[test]
+fn a_granted_terminal_feed_keying_the_contract_apart_blocks_the_plugin_charts() {
+    let text = PLUGIN_VENUE.replace(
+        "[broker.plugins.example-broker]\n",
+        "[[feeds]]\n    id = \"other\"\n    name = \"Terminal\"\n    \
+         provider = \"metatrader\"\n    symbols = [\"WING27\"]\n    \
+         [broker.plugins.example-broker]\n",
+    );
+    assert_ne!(text, PLUGIN_VENUE);
+    let off = plugin_venue(&text).expect("loads");
+    assert_eq!(
+        block_of(&off, "tape", "WINFUT"),
+        None,
+        "no terminal granted"
+    );
+    let both = format!("{text}    [broker.metatrader]\n    enabled = true\n");
+    let both = plugin_venue(&both).expect("both venues may be granted");
+    let block = block_of(&both, "tape", "WINFUT").expect("two assets");
+    for name in ["'WIN*'", "'WING27'", "feed 'other'"] {
+        assert!(block.contains(name), "{block}");
     }
 }
 

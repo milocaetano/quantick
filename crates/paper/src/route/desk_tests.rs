@@ -190,10 +190,6 @@ fn a_lost_link_with_a_position_parks_it_in_view_and_refuses_entries() {
         account.entry_block(),
         Some(crate::account::PARKED_ENTRY_BLOCK)
     );
-    assert!(
-        !account.entry_ready(),
-        "the toolbar and the ticket both refuse"
-    );
     let refused = account
         .venue_mut()
         .submit(OrderIntent::market(Side::Buy, Decimal::ONE));
@@ -249,10 +245,6 @@ fn a_reconnecting_route_says_so_and_refuses_every_order() {
     assert_eq!(
         account.entry_block(),
         Some(crate::account::RECONNECTING_BLOCK)
-    );
-    assert!(
-        !account.entry_ready(),
-        "the toolbar and the ticket both refuse"
     );
     let blocked = [VenueEvent::Rejected(RejectReason::Blocked(
         crate::account::RECONNECTING_BLOCK,

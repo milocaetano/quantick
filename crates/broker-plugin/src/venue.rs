@@ -10,7 +10,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use crate::link::{ExecEvent, ExecLink};
-use crate::machine::{NO_AMEND, PluginCore, PluginVenueConfig};
+use crate::machine::{PluginCore, PluginVenueConfig};
 
 /// A venue that executes through a plugin. Every write returns at once with what
 /// was sent; the plugin's answers arrive from [`BrokerVenue::poll`] or
@@ -102,8 +102,8 @@ impl TradingVenue for PluginVenue {
         self.write(|core| core.submit(intent))
     }
 
-    fn amend_price(&mut self, _id: OrderId, _price: Decimal) -> Vec<VenueEvent> {
-        PluginCore::blocked(NO_AMEND)
+    fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
+        self.write(|core| core.amend_price(id, price))
     }
 
     fn amend_bracket(&mut self, target: BracketTarget, bracket: Bracket) -> Vec<VenueEvent> {
@@ -306,6 +306,18 @@ impl BrokerVenue for PluginVenue {
 
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.core.is_acknowledged(id)
+    }
+
+    fn wanted_price(&self, id: OrderId) -> Option<Decimal> {
+        self.core.wanted_price(id)
+    }
+
+    fn wanted_levels(&self) -> Bracket {
+        self.core.wanted_levels()
+    }
+
+    fn pair_is_apart(&self) -> bool {
+        self.core.pair_is_apart()
     }
 
     fn kill_bridge(&self) -> KillBridge {

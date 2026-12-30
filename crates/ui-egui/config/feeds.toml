@@ -408,8 +408,9 @@ allow_agent_orders = false
 exec_bridge_command = ["python", "bridge/mt5/quantick_bridge_exec.py"]
 
 # ---------------------------------------------------------------------------
-# Execution through an installed plugin — [broker.plugins.<id>], instead of the
-# table above: one run routes orders to one venue. OFF unless `enabled` says so.
+# Execution through an installed plugin — [broker.plugins.<id>], at most one,
+# beside the table above or instead of it. With both on, MetaTrader is chosen at
+# each launch and the Account list changes it. OFF unless `enabled` says so.
 # The chart needs no order routing of its own, only an entry in `symbols`.
 #
 # Only demo accounts take entries and protective sets, unless you set

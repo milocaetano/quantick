@@ -94,8 +94,11 @@ impl Broker {
 
     fn judge(&mut self, set: &ProtectPlace) {
         self.sets += 1;
+        let sent = legs_of(set);
         let over = |leg: &OrderReport| {
-            leg.status.is_final() || self.checked.contains(leg.id.as_ref().unwrap())
+            // One alone may leave beside the other one, never beside its like.
+            let beside = sent.len() == 1 && sent[0].role != leg.role;
+            beside || leg.status.is_final() || self.checked.contains(leg.id.as_ref().unwrap())
         };
         assert!(self.legs.iter().all(over), "a second set: {:?}", self.legs);
         assert!(

@@ -8,8 +8,10 @@ use std::path::PathBuf;
 use quantick_control_handlers::built_in::PLUGINS;
 use quantick_control_handlers::lock_list::LockList;
 use quantick_control_handlers::lock_script::{LockDesk, files};
+use quantick_control_handlers::plugin_list::Shelf;
 use quantick_control_handlers::plugin_storage::PluginFiles;
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
+use quantick_control_handlers::script_strategy::LastListing;
 use quantick_control_handlers::session_journal_export::ExportRefusal;
 use quantick_control_handlers::tab_doors::TabHooks;
 use quantick_control_handlers::trade::{ChartPick, PaperOwner, PickRefusal, TradeDesk};
@@ -84,6 +86,21 @@ where
     }
 }
 
+/// The plugin folders as last read.
+impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for &'a mut Shelf {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        &mut owners.runtime.plugin_panel.shelf
+    }
+}
+
+/// The script library as last listed.
+impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LastListing<'a> {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        let found = owners.runtime.plugin_panel.shelf.found.as_ref();
+        LastListing(found.map(|found| &found.listing))
+    }
+}
+
 /// The watched lock scripts, with the launch's strategy library.
 impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<'a> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
@@ -93,6 +110,7 @@ impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<
             chart: tab.and_then(|tab| tab.paper.counted_at()),
             locks: &mut owners.runtime.watched_locks,
             library: S::strategy_library(),
+            read: owners.runtime.plugin_panel.files(),
         }
     }
 }
@@ -105,7 +123,10 @@ impl<S: TabHooks + 'static, C> From<WorkspaceOwners<'_, S, C>> for LockList {
             return LockList::default();
         };
         let locks = &owners.runtime.watched_locks;
-        lock_list::read(&tab.paper, locks, files(S::strategy_library()))
+        match owners.runtime.plugin_panel.files() {
+            Some(read) => lock_list::read(&tab.paper, locks, read),
+            None => lock_list::read(&tab.paper, locks, files(S::strategy_library())),
+        }
     }
 }
 

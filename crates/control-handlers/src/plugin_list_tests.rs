@@ -3,11 +3,17 @@ use serde_json::json;
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow, run_call};
 
+impl Lend<PluginFolders> for Shelf {
+    fn lend(&mut self) -> &mut Shelf {
+        self
+    }
+}
+
 #[test]
 fn each_built_in_plugin_is_listed_with_its_doors_and_calls() {
-    let (mut host, mut access) = ((), FakeAccess::default());
+    let (mut host, mut access) = (Shelf::default(), FakeAccess::default());
     let actor = FakeWindow::assistant();
-    let run = run_call::<PluginListInput, ()>;
+    let run = run_call::<PluginListInput, Shelf>;
     let listed = run(&mut host, &mut access, &actor, &json!({})).expect("it reads");
     let plugins = listed["plugins"].as_array().expect("a list");
     assert_eq!(listed, json!({ "plugins": plugins }), "nothing beside it");

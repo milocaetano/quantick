@@ -40,6 +40,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
+use super::amend::Change;
 use super::exit::{FLATTEN_LOST, FLATTEN_RUNS, closes_for};
 use super::{
     CANCEL_NOT_SENT, LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID,
@@ -137,6 +138,8 @@ pub(super) struct Tracked {
     pub(super) armed: bool,
     /// A protective stop that became an order at the venue.
     pub(super) triggered: bool,
+    /// Its new price, sent and not settled.
+    pub(super) change: Option<Change>,
     /// A snapshot asked for above this number was asked for after it was sent.
     asked_before: u64,
 }
@@ -195,6 +198,11 @@ impl Tracked {
     /// Whether it is an entry at the market, or a resting one that began to fill.
     pub(super) fn is_filling_entry(&self) -> bool {
         self.role == wire::OrderRole::Entry && (self.is_at_market() || !self.filled.is_zero())
+    }
+
+    /// Whether it is an entry of ours that rests at its limit.
+    pub(super) fn is_resting_limit(&self) -> bool {
+        self.own && self.role == wire::OrderRole::Entry && self.order.kind == EntryKind::Limit
     }
 
     pub(super) fn id(&self) -> OrderId {
@@ -256,7 +264,9 @@ impl Tracked {
 impl PluginCore {
     /// Send an entry. A market order against the open position closes too: while an
     /// exit here is not finished, only that half goes, and it waits its turn.
-    pub fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+    pub fn submit(&mut self, mut intent: OrderIntent) -> Vec<VenueEvent> {
+        intent.price = intent.price.map(|price| self.nearest_step(price));
+        intent.bracket = self.on_step(intent.side, intent.bracket);
         if self.halted() {
             return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
         }
@@ -378,6 +388,7 @@ impl PluginCore {
             maybe_counted: false,
             armed: false,
             triggered: false,
+            change: None,
             asked_before: self.last_request,
         };
         self.orders.insert(id, one);
@@ -516,6 +527,10 @@ impl PluginCore {
         }
         let (was, next) = (one.stage, one.stage.after(report.status));
         self.move_to(id, next, events);
+        let priced = said_price.is_some() && report.status != OrderStatus::Unknown;
+        if priced || next == Stage::Ended {
+            self.settle_change(id, events);
+        }
         let Some(one) = self.orders.get(&id).cloned() else {
             return;
         };
@@ -661,7 +676,7 @@ impl PluginCore {
         let Some(one) = one else {
             return vec![VenueEvent::Rejected(RejectReason::UnknownOrder(id))];
         };
-        one.cancelled = true;
+        (one.cancelled, one.cancel_failed) = (true, false);
         let (account, tag) = (one.account.clone(), one.tag.clone());
         let request = self.take_request(sent_ms);
         self.cancels.insert(request, (id, sent_ms));
