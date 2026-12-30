@@ -435,7 +435,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
         id: LIST_CAPABILITY_ID,
         module: STRATEGY_MODULE_ID,
         title: "List script strategies",
-        description: "Reads the strategy library (the bundled scripts, then the folder's .js files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
+        description: "Reads the strategy library (the bundled scripts, the folder's .js files, sorted, then each plugin folder's as `<plugin id>/<file>`: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,

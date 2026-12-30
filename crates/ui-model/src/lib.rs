@@ -42,7 +42,6 @@ pub mod pane_menu_apply;
 pub mod pane_menu_scene;
 pub mod pane_strategies;
 pub mod paper_report;
-pub mod plugins;
 #[cfg(any(test, feature = "test-support"))]
 pub mod probe;
 #[cfg(test)]
