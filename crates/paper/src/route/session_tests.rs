@@ -68,6 +68,8 @@ struct Wiring {
     revived_for: Option<String>,
     severed: bool,
     by_hand: usize,
+    ending: usize,
+    running: bool,
     trouble: Option<String>,
     script: Option<Rc<RefCell<Script>>>,
 }
@@ -91,6 +93,12 @@ impl quantick_trading::BrokerConnector for Connector {
     }
     fn sever(&mut self) {
         self.wiring.borrow_mut().severed = true;
+    }
+    fn begin_end(&mut self) {
+        self.wiring.borrow_mut().ending += 1;
+    }
+    fn has_ended(&mut self) -> bool {
+        !self.wiring.borrow().running
     }
     fn revive(&mut self, symbol: &str) {
         let mut wiring = self.wiring.borrow_mut();
@@ -1217,4 +1225,20 @@ fn the_press_for_the_stop_reaches_the_venue_and_an_agent_is_held_to_the_route() 
         Err(Refusal::AgentOrdersOff)
     );
     assert_eq!(script.borrow().protects, 1);
+}
+
+#[test]
+fn the_exit_ends_the_connector_and_keeps_the_venue_heard_until_it_has_ended() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session.press(&mut host, RoutePress::OpenList);
+    let script = wiring.borrow().script.clone().expect("built");
+    wiring.borrow_mut().running = true;
+    for (turn, ended) in [(1, false), (2, true)] {
+        wiring.borrow_mut().running = !ended;
+        host.now_ms = turn * 1_000;
+        assert_eq!(session.wind_down(&mut host), ended, "turn {turn}");
+        assert_eq!(wiring.borrow().ending, turn as usize);
+        assert_eq!(script.borrow().ticked.last(), Some(&host.now_ms));
+    }
 }

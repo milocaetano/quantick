@@ -72,6 +72,7 @@ pub const NO_BRACKET: &str = "a resting order cannot carry a stop or target here
 pub const NO_STOP_ENTRY: &str = "this venue does not carry a stop entry yet - use a limit order";
 pub const NO_CONDITION: &str =
     "the broker cannot hold a cancel-at price or a fill-only-when-flat order - place it without";
+pub const CANCEL_NOT_SENT: &str = "the order was NOT cancelled, as nothing was sent: the session with the execution plugin is ending - cancel it again once the link is back, or at the broker's own terminal";
 pub const NO_AMEND: &str = "this venue does not move an order yet - cancel it and place a new one";
 pub const OTHER_ACCOUNT: &str = "the plugin is on another account now - nothing was sent";
 pub const NOT_VALID: &str = "this order does not fit the plugin's rules - nothing was sent";
@@ -300,6 +301,15 @@ impl PluginCore {
     /// Whether the plugin answers and reaches its broker.
     fn reached(&self) -> bool {
         self.answers() && self.session.as_ref().is_some_and(|said| said.broker_up)
+    }
+
+    /// `events` of a flatten that was pressed, led by the warning where the
+    /// plugin's flatten cancels orders placed by hand too.
+    fn warned(&self, events: Vec<VenueEvent>) -> Vec<VenueEvent> {
+        let all = |said: &Session| said.execution.flatten_cancels == FlattenCancels::All;
+        let warning = (self.session.as_ref().is_some_and(all))
+            .then_some(VenueEvent::Notice(VenueNotice::FlattenCancelsByHand));
+        warning.into_iter().chain(events).collect()
     }
 
     /// Why a new entry would be refused now, if it would. No exit asks this.

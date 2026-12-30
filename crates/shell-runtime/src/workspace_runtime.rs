@@ -43,7 +43,7 @@ mod calls;
 mod reads;
 mod route;
 
-pub use route::{PaperSettingsAdapter, RouteTabs, broker_session};
+pub use route::{ExitStep, PaperSettingsAdapter, PluginRoute, RouteTabs, broker_session};
 
 /// The one workspace the window holds.
 pub const WORKSPACE_ID: WorkspaceId = WorkspaceId(0);
@@ -74,6 +74,7 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub workspace: WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
     pub broker: BrokerSession,
+    pub plugin_route: PluginRoute,
     /// The trading lock every tab's account answers to, and its files; a tab
     /// playing a recording keeps that one's day apart from it.
     pub lock: HostedLock,
@@ -157,6 +158,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 open_book,
             ),
             broker: broker_session(config, path),
+            plugin_route: PluginRoute::default(),
             lock,
             lock_day: LatestRead::default(),
             watched_locks: WatchedLocks::new(
@@ -242,7 +244,10 @@ impl<S: TabShell> WorkspaceRuntime<S> {
 
     /// The route session, joined with the tabs it routes for.
     pub fn route<'a>(&'a mut self, config: &'a AppConfig) -> RouteCall<'a> {
+        let active = &self.tabs[self.tabs.active_index()];
+        let plugin_allows = self.plugin_route.judge(config, active);
         let tabs = RouteTabs {
+            plugin_allows,
             tabs: &mut self.tabs,
             config,
             stage: self.stage,

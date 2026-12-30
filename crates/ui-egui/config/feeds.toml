@@ -408,6 +408,29 @@ allow_agent_orders = false
 exec_bridge_command = ["python", "bridge/mt5/quantick_bridge_exec.py"]
 
 # ---------------------------------------------------------------------------
+# Execution through an installed plugin — [broker.plugins.<id>], instead of the
+# table above: one run routes orders to one venue. OFF unless `enabled` says so.
+# The chart needs no order routing of its own, only an entry in `symbols`.
+#
+# Only demo accounts take entries. `treat_as_real` is true unless you set it
+# false, and while true no account takes one: a simulator or demo account needs
+# `treat_as_real = false`. Exits go out on any account.
+#
+# The kill switch of a plugin closes the whole net position of every contract in
+# `symbols`, positions taken by hand included. A plugin whose flatten also
+# cancels orders placed by hand says so on screen and takes no entries. A halt
+# does not survive a restart yet.
+#
+# [broker.plugins.example-plugin]
+# enabled = false
+# treat_as_real = false
+# allow_agent_orders = false
+# stop_limit_offset_ticks = 40
+# binary_sha256 = "<64 hex digits of the plugin's executable>"
+# config = "<the plugin's own settings file>"
+# symbols = { "CHART-SYMBOL" = { symbol = "CONTRACT", tick = "5", until = "2027-01-01" } }
+
+# ---------------------------------------------------------------------------
 # Paper trading.
 #
 # Closed simulated trades are journaled the moment they close, one CSV per

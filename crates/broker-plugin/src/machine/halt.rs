@@ -112,7 +112,7 @@ impl PluginCore {
         }
         self.ask_elsewhere();
         self.refresh_views();
-        events
+        self.warned(events)
     }
 
     /// Latch it for `accounts`: a halt that stands, not a press.

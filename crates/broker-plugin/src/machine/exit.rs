@@ -151,6 +151,11 @@ impl PluginCore {
     }
 
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
+        let events = self.pressed_flatten();
+        self.warned(events)
+    }
+
+    fn pressed_flatten(&mut self) -> Vec<VenueEvent> {
         self.press(Exit::Flatten, None)
     }
 

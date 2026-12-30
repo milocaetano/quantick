@@ -10,6 +10,7 @@ use std::time::Instant;
 use quantick_broker_plugin::machine::{HALT_CUT_OFF, NOT_DEMO, SESSION_ENDING};
 use quantick_engine::Side;
 use quantick_plugin_conformance::{Broker as _, BrokerRequest, FakeBroker, Hold, reference};
+use quantick_sources::config::MapRefusal;
 use quantick_sources::plugin::{AccountName, TradeMode};
 use quantick_trading::broker::LinkState;
 use quantick_trading::{CloseAmount, OrderIntent, RejectReason, VenueEvent, VenueNotice};
@@ -874,4 +875,36 @@ fn a_mapping_ends_at_midnight_utc_after_its_day() {
 fn no_two_runs_share_a_name() {
     let (one, other) = (new_run(NOW).unwrap(), new_run(NOW).unwrap());
     assert_ne!(one, other);
+}
+
+#[test]
+fn a_chart_is_taken_only_live_mapped_unexpired_and_allowed_by_the_config() {
+    let symbols = json!({
+        CHART: {"symbol": "WINZ26", "tick": "5"},
+        "OLD": {"symbol": "OLDZ26", "tick": "5", "until": "2020-01-01"},
+    });
+    let bench = Bench::new("reference", json!({"symbols": symbols}));
+    let chart = |symbol, feed_routes, replay| ChartRoute {
+        symbol,
+        feed_routes,
+        replay,
+    };
+    for (case, route, block) in [
+        ("mapped", chart(CHART, true, false), None),
+        ("replay", chart(CHART, true, true), Some(REPLAY_BLOCK)),
+        ("misfit", chart(CHART, false, false), Some(MISFIT_BLOCK)),
+        (
+            "unmapped",
+            chart("WDOFUT", true, false),
+            Some(MapRefusal::Unmapped.sentence()),
+        ),
+        (
+            "expired",
+            chart("OLD", true, false),
+            Some(MapRefusal::Expired.sentence()),
+        ),
+    ] {
+        assert_eq!(bench.connector.route_block(route), block, "{case}");
+    }
+    assert!(!bench.dir.path().join(STARTS).exists(), "nothing started");
 }

@@ -653,6 +653,10 @@ impl PluginCore {
         if session.account_refused {
             return Self::blocked(NO_ACCOUNT);
         }
+        // A session told to end takes nothing more, so a cancel would be lost.
+        if self.link_ends {
+            return Self::blocked(CANCEL_NOT_SENT);
+        }
         let one = (self.orders.get_mut(&id)).filter(|one| one.own && one.stage != Stage::Ended);
         let Some(one) = one else {
             return vec![VenueEvent::Rejected(RejectReason::UnknownOrder(id))];

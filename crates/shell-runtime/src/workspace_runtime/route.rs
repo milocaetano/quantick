@@ -3,7 +3,9 @@
 //! writes `paper-state.toml`.
 //!
 //! Every routing decision is `quantick_paper::route`'s [`BrokerSession`]; the
-//! venue is built by `quantick_feed`'s connector.
+//! venue is built by `quantick_feed`'s connector, of the one the config grants.
+//! For an execution plugin it also judges the active chart against the config
+//! and holds the app's exit until the plugin's session has ended.
 
 use std::borrow::{Borrow as _, BorrowMut as _};
 use std::path::PathBuf;
@@ -16,16 +18,84 @@ use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 use quantick_session::pane_live_trade::PrintPaper;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
+use quantick_sources::config::{PluginVenueSettings, VenueGrant};
 use quantick_stores::config::AppConfig;
 use quantick_workspace::arrangement::Arrangement;
 
 use super::RouteStage;
 use crate::workspace_store::WorkspaceStore;
 
-/// The session the window holds: the configured MetaTrader connector, its
-/// kill-switch file beside the trading lock's (`path`) unless configured.
+/// The most the app's exit waits for an execution plugin: longer than any end
+/// its session allows.
+const EXIT_PATIENCE_MS: i64 = 30_000;
+const EXIT_NOT_CARRIED: &str = "an exit was not carried out before the app closed - check the position and the orders at the broker's own terminal; close the window again to leave";
+
+/// What the app's exit does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitStep {
+    /// Keep the window hidden and ask again.
+    Wait,
+    /// Bring the window back and stay: the trader has something to read.
+    Show,
+    /// Close.
+    Leave,
+}
+
+/// What this host remembers about an execution plugin between frames.
+#[derive(Debug, Default)]
+pub struct PluginRoute {
+    /// Why the config last refused the active chart, logged once per change.
+    block: Option<String>,
+    /// When the exit began to wait.
+    exit_since_ms: Option<i64>,
+    /// The trader was shown an exit that was not carried out.
+    told: bool,
+}
+
+/// The execution plugin the config grants, with its grant.
+fn plugin_grant(config: &AppConfig) -> Option<(String, &PluginVenueSettings)> {
+    let VenueGrant::Plugin(id) = config.broker.enabled_venue()? else {
+        return None;
+    };
+    let grant = config.broker.plugins.get(&id)?;
+    Some((id, grant))
+}
+
+impl PluginRoute {
+    /// Whether the config lets `tab`'s chart trade through the granted
+    /// plugin, or `None` when no plugin is granted.
+    pub(super) fn judge<S: TabShell>(&mut self, config: &AppConfig, tab: &Tab<S>) -> Option<bool> {
+        plugin_grant(config)?;
+        let block = config.execution_block(&tab.core.feed_id, &tab.core.symbol);
+        if block != self.block {
+            if let Some(why) = &block {
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "PLUGIN_ROUTE_BLOCKED",
+                    %why,
+                    action = "chart_stays_on_the_simulator",
+                    "the config refuses this chart on the execution plugin"
+                );
+            }
+            self.block.clone_from(&block);
+        }
+        Some(block.is_none())
+    }
+}
+
+/// The session the window holds: the granted execution plugin's connector, or
+/// the configured MetaTrader one, its kill-switch file beside the trading
+/// lock's (`path`) unless configured. The plugin's last request number is kept
+/// there too.
 #[must_use]
 pub fn broker_session(config: &AppConfig, path: fn(&str) -> PathBuf) -> BrokerSession {
+    if let Some((id, grant)) = plugin_grant(config) {
+        let numbers = path(&format!("plugin-{id}-requests.json"));
+        let connector =
+            quantick_feed::plugin_venue::PluginVenueConnector::new(id, grant.clone(), numbers);
+        return BrokerSession::new(Box::new(connector), grant.allow_agent_orders);
+    }
     let mut mt5 = config.broker.metatrader.clone();
     (mt5.halt_file).get_or_insert_with(|| path(quantick_paper::trading_lock::store::HALT_FILE));
     let allow_agent_orders = mt5.allow_agent_orders;
@@ -38,7 +108,40 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
     /// Build the route session again from `config`, its stores where this
     /// run keeps them.
     pub fn reopen_broker(&mut self, config: &AppConfig) {
+        self.plugin_route = PluginRoute::default();
         self.broker = broker_session(config, self.home.path);
+    }
+
+    /// One turn of the app's exit, asked every frame while the window is
+    /// closing. Without an execution plugin it leaves at once.
+    pub fn exit_step(&mut self, config: &AppConfig) -> ExitStep {
+        if plugin_grant(config).is_none() {
+            return ExitStep::Leave;
+        }
+        let now_ms = crate::metrics::wall_clock_ms();
+        let since_ms = *self.plugin_route.exit_since_ms.get_or_insert(now_ms);
+        if !self.route(config).wind_down() {
+            if now_ms.saturating_sub(since_ms) < EXIT_PATIENCE_MS {
+                return ExitStep::Wait;
+            }
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "PLUGIN_EXIT_GAVE_UP",
+                action = "close_and_check_the_broker",
+                "the execution plugin did not end in time"
+            );
+            return ExitStep::Leave;
+        }
+        self.plugin_route.exit_since_ms = None;
+        if !self.plugin_route.told && self.route(config).exit_unsent() {
+            self.plugin_route.told = true;
+            let active = self.tabs.active_index();
+            let desk = &mut self.tabs.runtime_mut(active).paper;
+            desk.show_toast(EXIT_NOT_CARRIED.to_owned());
+            return ExitStep::Show;
+        }
+        ExitStep::Leave
     }
 
     /// What the window showing the active chart says while the kill switch is on.
@@ -57,6 +160,8 @@ pub struct RouteTabs<'a, S: TabShell> {
     pub tabs: &'a mut Arrangement<Tab<S>>,
     pub config: &'a AppConfig,
     pub stage: RouteStage,
+    /// The config's word on the active chart while a plugin is granted.
+    pub plugin_allows: Option<bool>,
 }
 
 impl<S: TabShell> AccountsPort for RouteTabs<'_, S> {
@@ -78,8 +183,9 @@ impl<S: TabShell> RouteHost for RouteTabs<'_, S> {
     fn source(&self) -> SourceFacts {
         let tab = &self.tabs[self.tabs.active_index()];
         SourceFacts {
-            broker_enabled: self.config.broker.metatrader.enabled,
-            source_routes: tab.capabilities(self.config).order_routing,
+            broker_enabled: self.config.broker.enabled_venue().is_some(),
+            source_routes: (self.plugin_allows)
+                .unwrap_or_else(|| tab.capabilities(self.config).order_routing),
             replay: tab.link.replay.is_some(),
         }
     }
