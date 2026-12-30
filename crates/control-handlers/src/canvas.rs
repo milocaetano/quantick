@@ -678,4 +678,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         keys: &[(Source::ToolbarAction, "ToggleAddMenu")],
         mapping: Mapping::Capabilities(&["canvas.widget.add"]),
     },
+    UiBehaviour {
+        id: "canvas.pane.maximize",
+        title: "Maximize or restore a pane with F11",
+        keys: &[(Source::Hotkey, "MAXIMIZE_PANE_SHORTCUT")],
+        mapping: Mapping::Capabilities(&["canvas.pane.maximize", "canvas.pane.restore"]),
+    },
 ];

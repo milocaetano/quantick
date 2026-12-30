@@ -56,7 +56,7 @@ pub(crate) mod launch_hooks;
 mod layout_wiring;
 mod live_desk;
 mod menu_bar;
-pub(crate) use menu_bar::PAPER_KILL_SHORTCUT;
+pub(crate) use menu_bar::{MAXIMIZE_PANE_SHORTCUT, PAPER_KILL_SHORTCUT, shortcut_text};
 pub(crate) mod native_windows;
 pub(crate) mod paper_panel_effects;
 mod replay_and_history;

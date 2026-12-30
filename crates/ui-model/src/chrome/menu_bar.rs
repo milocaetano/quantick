@@ -41,6 +41,23 @@ pub enum Shortcut {
     Context,
     Legend,
 }
+
+/// Every menu shortcut slot in display order, for `layout_keys` numbered presets/tabs.
+#[must_use]
+pub fn all_shortcuts(layout_keys: usize) -> Vec<Shortcut> {
+    [
+        RowId::SaveToWorkspace,
+        RowId::SaveDesk,
+        RowId::TogglePanels,
+        RowId::Settings,
+    ]
+    .into_iter()
+    .map(Shortcut::Row)
+    .chain([Shortcut::Window(windows::REPLAY_BROWSER)])
+    .chain((0..layout_keys).flat_map(|index| [Shortcut::Layout(index), Shortcut::Preset(index)]))
+    .chain([Shortcut::Context, Shortcut::Legend])
+    .collect()
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub label: String,

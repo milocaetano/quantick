@@ -12,7 +12,8 @@ use quantick_shell_runtime::hand_calls as hand;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::{flow_settings_call, of_pane_ask};
 use quantick_workspace::canvas::{
-    CanvasCommand, WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act,
+    CanvasCommand, WidgetSpec, add_menu, drop_act, lifted, slot_seat, toggle_maximize_seat,
+    window_act,
 };
 use quantick_workspace::canvas_layout::recipe_canvas;
 
@@ -39,14 +40,19 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let surface = &mut app.surfaces.remove_chart;
     surface.retain_scopes(|id| runtime.tabs.position(id).is_some());
     let pending = surface.scoped(scope).0.pending();
-    // Esc restores a maximized chart only when nothing else wants the key.
-    let canvas = &app.active_tab().canvas;
-    let escape = canvas.state.maximized().is_some()
-        && pending.is_none()
+    // Esc and F11 act on the canvas only when no text field or dialog owns the keyboard.
+    let keyboard_free = pending.is_none()
+        && !super::native_windows::question_up(app)
         && !ctx.egui_wants_keyboard_input()
         && !crate::widgets::confirm_pending(ctx)
-        && !crate::popup::escape_held(ctx)
+        && !crate::popup::escape_held(ctx);
+    let canvas = &app.active_tab().canvas;
+    let escape = canvas.state.maximized().is_some()
+        && keyboard_free
         && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let key = super::menu_bar::MAXIMIZE_PANE_SHORTCUT;
+    let f11 =
+        keyboard_free && ctx.input_mut(|input| input.consume_key(key.modifiers, key.logical_key));
     let at = ctx.input(|input| input.viewport().inner_rect);
     let origin = at.map_or((0.0, 0.0), |at| (at.min.x, at.min.y));
     let area = app.active_tab().canvas.area();
@@ -94,6 +100,24 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     acts.extend(dropped.map(|(slot, outcome)| drop_act(slot, outcome, origin, monitor)));
     let opens = std::mem::take(&mut app.active_tab_mut().ui.menus.opens).into_iter();
     acts.extend(opens.map(|slot| CanvasCommand::Restore { slot }));
+    if f11 {
+        let hover = ctx.pointer_hover_pos();
+        let tab = app.active_tab_mut();
+        let seat = |s| match s {
+            crate::pane::PaneSide::Time(i) => Some(i),
+            _ => None,
+        };
+        let bands = &tab.ui.drawn_bands;
+        let over = hover.and_then(|p| {
+            bands
+                .iter()
+                .find(|(_, r)| r.contains(p))
+                .map(|(s, _)| seat(*s))
+        });
+        let focused = seat(tab.focused_side());
+        let m = &mut tab.canvas.model;
+        acts.extend(toggle_maximize_seat(&m.state, &mut m.seats, over, focused));
+    }
     let calls = acts.into_iter().chain(hooked).map(by_hand);
     hand::run_all(app.as_window(), calls);
     #[cfg(any(feature = "harness", test))]

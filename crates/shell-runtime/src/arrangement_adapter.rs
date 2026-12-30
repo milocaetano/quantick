@@ -32,8 +32,27 @@ use quantick_ui_model::tab_record::ArrangementRead;
 use quantick_workspace::workspace_commit::DeskWrite;
 
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
-use crate::metrics::{instant_now, now};
+use crate::metrics::{instant_now, now, wall_clock_ms};
 use crate::workspace_store::WorkspaceStore;
+
+/// Record a closed live market tab for the Recent list, stamped in `tz`.
+#[must_use]
+pub fn closed_market<S: TabShell>(
+    tab: &Tab<S>,
+    tz: TzOffset,
+) -> Option<quantick_workspace::market_list::ClosedMarket> {
+    tab.link.replay.is_none().then(|| {
+        let stamp = quantick_engine::civil::fmt_offset_minute(wall_clock_ms(), tz);
+        quantick_workspace::market_list::ClosedMarket {
+            feed_id: tab.core.feed_id.clone(),
+            symbol: tab.core.symbol.clone(),
+            at: stamp.get(11..).unwrap_or_default().to_owned(),
+            price: quantick_ui_model::tab_record::last_price(&tab.flow_pane),
+            bar: tab.flow_pane.series.bar_config(),
+            context_bars: quantick_ui_model::tab_record::saved_tab_of(tab).context_bars,
+        }
+    })
+}
 
 /// The window's surfaces a tab or chrome gesture reaches beyond the layout
 /// ones, lent by the shell that paints them. Called on gestures, never per

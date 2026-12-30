@@ -258,3 +258,49 @@ fn a_dragged_menu_button_lifts_its_chart() {
         "the last docked chart stays"
     );
 }
+
+#[test]
+fn toggle_maximize_chooses_hovered_then_focused_restores_and_ignores_single_pane() {
+    let area = CanvasRect::new(0.0, 0.0, 1600.0, 900.0);
+    let split = CanvasState::from_preset(preset("time+flow").unwrap());
+    let lone = CanvasState::from_preset(preset("flow").unwrap());
+    let mut maxed = split.clone();
+    maxed.maximize(0).unwrap();
+    let mut floated = split.clone();
+    floated.float(0, area).unwrap();
+
+    for (name, state, hovered, focused, expected) in [
+        (
+            "hovered pane wins over focused",
+            &split,
+            Some(0),
+            Some(1),
+            Some(CanvasCommand::Maximize { slot: 0 }),
+        ),
+        (
+            "focused pane used when pointer over none",
+            &split,
+            None,
+            Some(1),
+            Some(CanvasCommand::Maximize { slot: 1 }),
+        ),
+        ("neither hovered nor focused", &split, None, None, None),
+        (
+            "maximized pane restores regardless of pointer",
+            &maxed,
+            Some(1),
+            Some(1),
+            Some(CanvasCommand::Restore { slot: 0 }),
+        ),
+        ("single pane is a no-op", &lone, Some(0), Some(0), None),
+        (
+            "floating hovered pane cannot maximize",
+            &floated,
+            Some(0),
+            Some(1),
+            None,
+        ),
+    ] {
+        assert_eq!(toggle_maximize(state, hovered, focused), expected, "{name}");
+    }
+}

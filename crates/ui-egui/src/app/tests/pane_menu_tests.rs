@@ -333,3 +333,87 @@ fn pane_menu_row_settles_once_after_canvas() {
     assert_eq!(mode(&app, slot), Some(PaneMode::Docked));
     assert!(!app.surfaces.remove_chart.scoped(tab).0.has_pick());
 }
+
+/// F11 wiring: hovered pane maximizes, pointer-away falls back to active pane,
+/// F11 restores exact layout, dialog blocks F11, and corner hover shows `(F11)`.
+#[test]
+fn f11_maximizes_hovered_or_active_restores_and_stands_down_for_dialogs() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let ctx = egui::Context::default();
+    pin_frame_clock(&ctx);
+    frames(&mut app, &ctx, 2);
+    app.runtime
+        .workspace
+        .files
+        .book_mut()
+        .book_mut()
+        .set_autosave(false);
+    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset("time+flow").unwrap());
+    frames(&mut app, &ctx, 6);
+    let time = slot_of(&app, PaneKind::Time);
+    let time_rect = app
+        .active_tab()
+        .ui
+        .drawn_bands
+        .iter()
+        .find(|(side, _)| *side == PaneSide::Time(0))
+        .unwrap()
+        .1;
+    let f11 = || vec![key_press(egui::Key::F11)];
+    // Pointer over time while flow is focused -> maximizes time.
+    run_sized_frame(
+        &mut app,
+        &ctx,
+        TEST_WINDOW,
+        vec![egui::Event::PointerMoved(time_rect.center())],
+    );
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, f11());
+    frames(&mut app, &ctx, 2);
+    assert_eq!(mode(&app, time), Some(PaneMode::Maximized));
+    // Hovering the corner button paints its `(F11)` tooltip once tooltip_delay elapses.
+    let corner = drawn(&app, &format!("pane_corner.{time}")).expect("corner button");
+    run_frame_with_events(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(corner.center())],
+    );
+    let delay = ctx.global_style().interaction.tooltip_delay;
+    let wait = (delay / ctx.input(|input| input.predicted_dt)).ceil() as usize + 6;
+    let output = frames(&mut app, &ctx, wait);
+    assert!(
+        painted_text(&output)
+            .iter()
+            .any(|text| text.contains("(F11)")),
+        "restore corner tooltip names (F11)"
+    );
+    // F11 again restores.
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, f11());
+    frames(&mut app, &ctx, 2);
+    assert_eq!(mode(&app, time), Some(PaneMode::Docked));
+    // Pointer gone -> falls back to active pane.
+    let active = slot_of(
+        &app,
+        if app.active_tab().focused_side() == PaneSide::Flow {
+            PaneKind::Flow
+        } else {
+            PaneKind::Time
+        },
+    );
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![egui::Event::PointerGone]);
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, f11());
+    frames(&mut app, &ctx, 2);
+    assert_eq!(mode(&app, active), Some(PaneMode::Maximized));
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, f11());
+    frames(&mut app, &ctx, 2);
+    assert_eq!(mode(&app, active), Some(PaneMode::Docked));
+    // Save so remove asks, then verify remove dialog blocks F11.
+    let save = vec![key_press_with(egui::Key::S, egui::Modifiers::CTRL)];
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, save);
+    frames(&mut app, &ctx, 2);
+    press(&mut app, &ctx, &format!("pane_menu.{time}"));
+    press(&mut app, &ctx, &format!("pane_menu.{time}.remove"));
+    assert_eq!(pending(&mut app), Some(time));
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, f11());
+    frames(&mut app, &ctx, 2);
+    assert_eq!(app.active_tab().canvas.state.maximized(), None);
+}

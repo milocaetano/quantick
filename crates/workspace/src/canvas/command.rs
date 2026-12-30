@@ -208,6 +208,39 @@ impl CanvasState {
     }
 }
 
+/// The command a pane-maximize key (`F11`) takes, resolving `hovered` and
+/// `focused` built-chart seats (`None` for the flow pane) through `seats`.
+#[must_use]
+pub fn toggle_maximize_seat(
+    state: &CanvasState,
+    seats: &mut super::bands::Seats,
+    hovered: Option<Option<usize>>,
+    focused: Option<usize>,
+) -> Option<CanvasCommand> {
+    let hovered = hovered.and_then(|seat| super::bands::seat_slot(state, seats, seat));
+    let focused = super::bands::seat_slot(state, seats, focused);
+    toggle_maximize(state, hovered, focused)
+}
+
+/// The command a pane-maximize key (`F11`) takes: restores the maximized
+/// chart, or maximizes the docked chart under the pointer (falling back to
+/// the focused one) when the canvas holds more than one pane.
+#[must_use]
+pub fn toggle_maximize(
+    state: &CanvasState,
+    hovered: Option<PaneSlot>,
+    focused: Option<PaneSlot>,
+) -> Option<CanvasCommand> {
+    if let Some(slot) = state.maximized() {
+        return Some(CanvasCommand::Restore { slot });
+    }
+    if state.panes().len() <= 1 {
+        return None;
+    }
+    let slot = hovered.or(focused)?;
+    (state.clone().maximize(slot) == Ok(true)).then_some(CanvasCommand::Maximize { slot })
+}
+
 /// What the window does after its canvas drew: the command `picked`, a ⋯
 /// row or a strip's restore, takes, or, to remove a chart the `saved`
 /// workspace holds, the dialog raised into `removing`; with nothing picked

@@ -18,12 +18,11 @@ use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::windows::REPLAY_BROWSER;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
-use quantick_shell_runtime::arrangement_adapter::StripAsk;
+use quantick_shell_runtime::arrangement_adapter::{StripAsk, closed_market};
 use quantick_shell_runtime::hand_calls::{
     Hand as _, take_mark, toast_refusal, toggle_context_charts, window_act, workspace_row,
 };
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
-use quantick_ui_model::tab_record;
 
 use super::{ControlWindow, QuantickApp};
 pub(super) use commands::MenuCommand;
@@ -168,6 +167,9 @@ pub(crate) const PAPER_KILL_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardSho
 /// trading and the layout switch on `Alt+1…9`.
 pub(super) const WINDOW_MENU_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::F10);
+/// Maximizes the pane under the pointer (or the active pane), or restores a maximized pane.
+pub(crate) const MAXIMIZE_PANE_SHORTCUT: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::F11);
 /// Opens the Settings window.
 const SETTINGS_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::CTRL, egui::Key::Comma);
@@ -178,18 +180,8 @@ pub(super) fn settle_strip(
     tz: TzOffset,
     closed: Option<crate::shell::Tab>,
 ) {
-    if let Some(tab) = closed.filter(|tab| tab.link.replay.is_none()) {
-        let now = quantick_shell_runtime::metrics::wall_clock_ms();
-        let stamp = quantick_engine::civil::fmt_offset_minute(now, tz);
-        let closed = quantick_workspace::market_list::ClosedMarket {
-            feed_id: tab.core.feed_id.clone(),
-            symbol: tab.core.symbol.clone(),
-            at: stamp.get(11..).unwrap_or_default().to_owned(),
-            price: tab_record::last_price(&tab.flow_pane),
-            bar: tab.flow_pane.series.bar_config(),
-            context_bars: tab_record::saved_tab_of(&tab).context_bars,
-        };
-        palette.update(PaletteIntent::Remember(closed));
+    if let Some(entry) = closed.as_ref().and_then(|tab| closed_market(tab, tz)) {
+        palette.update(PaletteIntent::Remember(entry));
     }
 }
 
@@ -200,7 +192,7 @@ fn settle_hand_strip(app: &mut QuantickApp, (open, closed): StripAsk<crate::shel
 }
 
 /// A shortcut as the chrome prints it, with the one key egui spells out.
-pub(super) fn shortcut_text(ctx: &egui::Context, shortcut: &egui::KeyboardShortcut) -> String {
+pub(crate) fn shortcut_text(ctx: &egui::Context, shortcut: &egui::KeyboardShortcut) -> String {
     ctx.format_shortcut(shortcut).replace("Comma", ",")
 }
 
@@ -313,24 +305,10 @@ impl QuantickApp {
 pub(in crate::app) fn menu_shortcuts(
     ctx: &egui::Context,
 ) -> Vec<(quantick_ui_model::chrome_menu_bar::Shortcut, String)> {
-    use quantick_control_wire::window_menu::RowId;
-    use quantick_ui_model::chrome_menu_bar::Shortcut;
-    [
-        RowId::SaveToWorkspace,
-        RowId::SaveDesk,
-        RowId::TogglePanels,
-        RowId::Settings,
-    ]
-    .into_iter()
-    .map(Shortcut::Row)
-    .chain([Shortcut::Window(REPLAY_BROWSER)])
-    .chain(
-        (0..LAYOUT_PRESET_KEYS.len())
-            .flat_map(|index| [Shortcut::Layout(index), Shortcut::Preset(index)]),
-    )
-    .chain([Shortcut::Context, Shortcut::Legend])
-    .filter_map(|key| menu_shortcut(ctx, key).map(|text| (key, text)))
-    .collect()
+    quantick_ui_model::chrome_menu_bar::all_shortcuts(LAYOUT_PRESET_KEYS.len())
+        .into_iter()
+        .filter_map(|key| menu_shortcut(ctx, key).map(|text| (key, text)))
+        .collect()
 }
 pub(crate) fn menu_shortcut(
     ctx: &egui::Context,

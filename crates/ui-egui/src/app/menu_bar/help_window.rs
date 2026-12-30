@@ -7,9 +7,9 @@ use quantick_shell_runtime::hand_calls::settings_call;
 
 use super::super::{GatewayPort as _, QuantickApp, chrome};
 use super::{
-    CLOSE_TAB_SHORTCUT, DOCK_SHORTCUT, HOME_SHORTCUT, LEGEND_SHORTCUT, NEW_TAB_SHORTCUT,
-    NEXT_TAB_SHORTCUT, PREVIOUS_TAB_SHORTCUT, REPLAY_SHORTCUT, SAVE_WORKSPACE_SHORTCUT,
-    SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, WindowMenuState,
+    CLOSE_TAB_SHORTCUT, DOCK_SHORTCUT, HOME_SHORTCUT, LEGEND_SHORTCUT, MAXIMIZE_PANE_SHORTCUT,
+    NEW_TAB_SHORTCUT, NEXT_TAB_SHORTCUT, PREVIOUS_TAB_SHORTCUT, REPLAY_SHORTCUT,
+    SAVE_WORKSPACE_SHORTCUT, SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, WindowMenuState,
 };
 
 const WINDOW_WIDTH_PX: f32 = 420.0;
@@ -84,6 +84,7 @@ fn shortcuts_body(ui: &mut egui::Ui) {
         ("Home", HOME_SHORTCUT),
         ("Market Replay", REPLAY_SHORTCUT),
         ("Hide panels", DOCK_SHORTCUT),
+        ("Maximize / restore pane", MAXIMIZE_PANE_SHORTCUT),
         ("Indicator legend", LEGEND_SHORTCUT),
         ("Save desk", SAVE_WORKSPACE_SHORTCUT),
     ];
