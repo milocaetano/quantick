@@ -31,8 +31,9 @@ pub const REPORT_LIST_MAX_H_PX: f32 = 220.0;
 pub const TILE_GUTTER_PX: f32 = 8.0;
 /// The report's hero numbers — the one type size above 16 in the app.
 pub const HEADLINE_FONT_PX: f32 = 22.0;
-/// The equity curve's readable floor.
-pub const CURVE_MIN_H_PX: f32 = 160.0;
+/// The equity curve's readable floor, sized so the stacked trade-list row
+/// and footer stay inside the default viewport together.
+pub const CURVE_MIN_H_PX: f32 = 140.0;
 /// Stops the curve from eating a resized window.
 pub const CURVE_MAX_H_PX: f32 = 240.0;
 /// Alpha of the equity area fill — ground under the line, not a mark.
