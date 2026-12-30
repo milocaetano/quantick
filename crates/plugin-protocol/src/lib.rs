@@ -1,8 +1,8 @@
 //! The contract between Quantick and an out-of-process provider plugin (Protocol v1).
 //!
 //! Owns the `plugin.toml` manifest schema, the capability flags and both NDJSON
-//! message enums documented in `docs/plugins/PROTOCOL.md`; [`execution`] holds the
-//! order types. The core and a plugin depend on this crate alone for the wire, so
+//! message enums documented in `docs/plugins/PROTOCOL.md` and `EXECUTION.md`;
+//! [`execution`] holds the order types. The core and a plugin depend on this crate alone for the wire, so
 //! it links no quantick crate. Headless: no async, no network, no clock.
 
 use std::fmt;

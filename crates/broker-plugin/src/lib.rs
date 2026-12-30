@@ -1,5 +1,5 @@
 //! A [`TradingVenue`](quantick_trading::TradingVenue) whose orders an execution
-//! plugin carries to its broker (`docs/plugins/PROTOCOL.md`, "Execution
+//! plugin carries to its broker (`docs/plugins/EXECUTION.md`, "Execution
 //! extension").
 //!
 //! **Contract:** [`machine`] decides everything and touches nothing: no clock,
