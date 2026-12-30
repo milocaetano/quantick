@@ -140,9 +140,12 @@ pub struct Sheet {
     /// The status line's words while a broker account is shown without a
     /// link: `no link with the broker for 14 s · disarmed`.
     pub status: Option<String>,
-    /// Unacked mismatches, with the revision an ack names, the account unread,
-    /// or the exit that waits.
+    /// Why the broker cannot be reached, what is wrong with the stop, unacked
+    /// mismatches with the revision an ack names, the account unread, or the
+    /// exit that waits.
     pub reconcile: Option<(String, Option<u64>)>,
+    /// Something is wrong with the stop: a press asks to set it again.
+    pub protect_again: bool,
 }
 
 /// What the REAL row says about the next order: the instrument, what one
@@ -348,16 +351,25 @@ impl BrokerDesk {
             .collect();
         let unknown = venue.is_some_and(|venue| venue.position_unknown());
         let halt = venue.and_then(|venue| venue.kill_bridge().note);
+        let stops = venue.is_none_or(BrokerVenue::stops_rest_at_broker);
+        let trouble = self.connector.trouble().filter(|_| source.broker_enabled);
+        let stop_trouble = venue.and_then(BrokerVenue::stop_trouble_in_full);
+        let protect_again = stop_trouble.is_some();
+        let standing: Vec<String> = trouble.into_iter().chain(stop_trouble).collect();
         let status = match reconnecting {
-            Some(since) => Some(reconnecting_status(since, now_ms)),
+            Some(since) => Some(reconnecting_status(since, now_ms, stops)),
             None if exit_waits => Some(format!("{EXIT_LEAD} {EXIT_WAITS_FOR}")),
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
                 .flatten()
-                .map(|(reason, at)| lost_status(reason, at, now_ms)),
+                .map(|(reason, at)| lost_status(reason, at, now_ms, stops)),
         };
         let label = self.connector.label();
-        let (rows, refusal) = rows(route, &facts, source, (venue, label), &ticket, now_ms);
+        let (mut rows, refusal) = rows(route, &facts, source, (venue, label), &ticket, now_ms);
+        // The broker's row, the one after the simulator's.
+        if let Some(row) = rows.get_mut(1) {
+            row.subs.extend(standing.iter().cloned());
+        }
         let footer = refusal.map(|refusal| footer(self.in_venue_words(port, source, refusal)));
         Sheet {
             title,
@@ -380,7 +392,8 @@ impl BrokerDesk {
             leave_prompt: route.leaving(),
             open: self.sheet_open || route.leaving(),
             status,
-            reconcile: report.and_then(|r| {
+            reconcile: {
+                let r = report.unwrap_or_default();
                 let open: Vec<_> = r.unacked().collect();
                 let ack = open.first().map(|_| r.revision);
                 let (doubts, rest): (Vec<&Mismatch>, Vec<_>) = (open.iter().copied())
@@ -399,13 +412,15 @@ impl BrokerDesk {
                 let first = open.or(unread);
                 let rest = first.or(exit).or(elsewhere);
                 let unknown = unknown.then(|| POSITION_UNKNOWN.to_owned());
-                let lines: Vec<_> = (halt.into_iter())
+                let lines: Vec<_> = (standing.into_iter())
+                    .chain(halt)
                     .chain(unknown)
                     .chain(exits.iter().map(ToString::to_string))
                     .chain(rest)
                     .collect();
                 (!lines.is_empty()).then(|| (lines.join("; "), ack))
-            }),
+            },
+            protect_again,
         }
     }
 }
@@ -418,19 +433,22 @@ fn tone_of(route: Route) -> RouteTone {
     }
 }
 
-fn reconnecting_status(since_ms: i64, now_ms: i64) -> String {
+/// What a lost link's status adds while the stop and target rest at the broker.
+const STOPS_STAY: &str = " · stop and target stay at the broker";
+
+fn reconnecting_status(since_ms: i64, now_ms: i64, stops: bool) -> String {
     let seconds = now_ms.saturating_sub(since_ms).max(0) / 1_000;
-    format!(
-        "no link with the broker for {seconds} s · {RECONNECTING} · orders refused · stop and target stay at the broker"
-    )
+    let stay = if stops { STOPS_STAY } else { "" };
+    format!("no link with the broker for {seconds} s · {RECONNECTING} · orders refused{stay}")
 }
 
-fn lost_status(reason: Disarm, at_ms: i64, now_ms: i64) -> String {
+fn lost_status(reason: Disarm, at_ms: i64, now_ms: i64, stops: bool) -> String {
     let seconds = now_ms.saturating_sub(at_ms).max(0) / 1_000;
+    let stay = if stops { STOPS_STAY } else { "" };
     match reason {
-        Disarm::LinkLost => format!(
-            "no link with the broker for {seconds} s · disarmed · stop and target stay at the broker"
-        ),
+        Disarm::LinkLost => {
+            format!("no link with the broker for {seconds} s · disarmed{stay}")
+        }
         other => other.sentence().to_owned(),
     }
 }
@@ -568,11 +586,13 @@ fn real_facts(venue: Option<&dyn BrokerVenue>, ticket: &TicketFacts) -> Vec<Stri
             plural(orders, "order")
         ),
     };
-    vec![
-        instrument,
-        format!("you: {own} · other robots: {others}"),
-        "Stop and target rest on the server.".to_owned(),
-    ]
+    vec![instrument, format!("you: {own} · other robots: {others}")]
+        .into_iter()
+        .chain(
+            (venue.is_none_or(BrokerVenue::stops_rest_at_broker))
+                .then(|| "Stop and target rest on the server.".to_owned()),
+        )
+        .collect()
 }
 
 /// Money as a broker statement writes it: two places, `12340.00`.

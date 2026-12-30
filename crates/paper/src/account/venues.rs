@@ -1095,6 +1095,18 @@ impl PaperAccount {
         self.append_broker(trade.closed_ms, &rows)
     }
 
+    /// The trader asks the broker venue to set the stop and target again. What
+    /// it answers is said here, and a refusal is returned too.
+    pub(crate) fn protect_again(&mut self) -> Option<String> {
+        let events = self.venue_broker_mut()?.protect_again();
+        let refused = events.iter().find_map(|event| match event {
+            VenueEvent::Rejected(reason) => Some(reason.to_string()),
+            _ => None,
+        });
+        self.handle_events(events);
+        refused
+    }
+
     /// The trader's ack of what `revision` showed, at the told `now_ms`. An
     /// order in doubt is cleared whatever the market, the link or the disk do;
     /// the answer is what is then still to be said. A mismatch is acknowledged

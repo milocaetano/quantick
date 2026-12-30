@@ -3,9 +3,9 @@
 
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
-    NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, NOT_DEMO, OFF_TICK,
-    SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE,
-    STOP_TRIGGERED, STOP_WRONG,
+    CANCEL_STUCK, NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, NOT_DEMO,
+    OFF_TICK, SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER,
+    STOP_SIZE, STOP_TRIGGERED, STOP_WRONG,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -1017,5 +1017,37 @@ fn a_set_waits_for_the_next_session_while_this_one_ends() {
         rig.after(0);
         assert_eq!(rig.sets().len(), usize::from(!by_hand), "by hand {by_hand}");
         assert!(rig.in_doubt().is_empty(), "by hand {by_hand}");
+    }
+}
+
+#[test]
+fn a_press_after_a_target_that_would_not_cancel_says_that_nothing_was_sent() {
+    for refused in [true, false] {
+        let (mut rig, set) = protected(2, both());
+        assert!(rig.core.stops_rest_at_broker(), "refused: {refused}");
+        let sent = close(&mut rig, CloseAmount::Partial(dec(1)));
+        rig.order(report(&sent, OrderStatus::Filled, 1));
+        rig.next_snapshot_of(&rows(&set, OrderStatus::Working), 1);
+        rig.after(GRACE_MS);
+        if refused {
+            let (request, _) = rig.cancels()[0].clone();
+            rig.say(PluginToHostMsg::RequestResult {
+                request,
+                ok: false,
+                reason: None,
+                text: None,
+            });
+        } else {
+            rig.wait_out();
+        }
+        rig.order(leg(&set, OrderRole::Stop, OrderStatus::Cancelled, 0));
+        assert!(!rig.core.stops_rest_at_broker(), "refused: {refused}");
+        let before = (rig.cancels().len(), rig.sets().len());
+        let events = rig.press(PluginCore::protect_again);
+        assert!(
+            says(&events, CANCEL_STUCK),
+            "refused: {refused}: {events:?}"
+        );
+        assert_eq!((rig.cancels().len(), rig.sets().len()), before);
     }
 }

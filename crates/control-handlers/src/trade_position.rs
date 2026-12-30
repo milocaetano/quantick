@@ -20,18 +20,22 @@ use quantick_control::registry::RegistryError;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_paper::route::Refusal;
 use quantick_session::paper::{
     CANCEL_ALL_EVENT_KIND, CLOSE_EVENT_KIND, CancelAllInput, ClosePositionInput,
     PROTECT_EVENT_KIND, ProtectInput, TradeCommand, TradeRefusal, TradeResult,
 };
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::Lend;
 use crate::trade::{Paper, PaperOwner, RISK_REDUCING, TRADE, no_chart_open};
+use crate::trade_account::{actor_of, refusal_error};
 use quantick_control_wire::command::{CommandId, Invoke};
-use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, snapshot};
+use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
 use quantick_control_wire::session::PAPER_SCOPE_ID;
 
 pub const CLOSE_CAPABILITY_ID: &str = "trade.position.close";
@@ -40,8 +44,20 @@ pub const PROTECT_CAPABILITY_ID: &str = "trade.position.protect";
 
 pub const CANCEL_ALL_CAPABILITY_ID: &str = "trade.order.cancel_all";
 
+pub const PROTECT_AGAIN_CAPABILITY_ID: &str = "trade.position.protect_again";
+pub const PROTECT_AGAIN_EVENT_KIND: &str = "trade.position.protect_asked";
+
 pub const CLOSE_COMMAND: CommandId<ClosePositionInput> = CommandId::new(CLOSE_CAPABILITY_ID);
 pub const CANCEL_ALL_COMMAND: CommandId<CancelAllInput> = CommandId::new(CANCEL_ALL_CAPABILITY_ID);
+
+pub const PROTECT_AGAIN_COMMAND: CommandId<ProtectAgainInput> =
+    CommandId::new(PROTECT_AGAIN_CAPABILITY_ID);
+
+/// The Trading panel's Set stop again.
+#[must_use]
+pub fn protect_again() -> Invoke {
+    Invoke::new(PROTECT_AGAIN_COMMAND, &ProtectAgainInput {})
+}
 
 /// Shift+X.
 #[must_use]
@@ -209,6 +225,59 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for CancelAllOrders {
     }
 }
 
+/// The call takes nothing: the levels are the ones the venue kept.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProtectAgainInput {}
+
+/// What the press did at the broker.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProtectAgainResult {
+    /// Why the venue refused, when it did.
+    pub refused: Option<String>,
+    /// What is still wrong with the stop, a set on its way included.
+    pub stop_trouble: Option<String>,
+}
+
+impl<H: Lend<Paper> + ?Sized> Call<H> for ProtectAgainInput {
+    type Input = Self;
+    type Answer = ProtectAgainResult;
+
+    const SPEC: CallSpec = CallSpec::journaled(
+        Spec {
+            id: PROTECT_AGAIN_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Set the broker's stop and target again",
+            description: "Asks the broker venue to set the stop and target that were wanted for the open position again, at the same levels - the Trading panel's Set stop again, offered while something is wrong with the stop. A venue that keeps no such levels sends and says nothing. Answers why the venue refused, when it did, and what is still wrong with the stop.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "Names no level: a set already on its way or resting is not sent twice.",
+            ),
+            posture: TRADE,
+            pagination: None,
+        },
+        PROTECT_AGAIN_EVENT_KIND,
+    )
+    .untraced_by_hand();
+
+    fn run<A: JournalAccess>(
+        _input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<ProtectAgainResult, ControlError> {
+        let mut paper = host.lend();
+        let route = paper.route_call().ok_or(Refusal::BrokerOff);
+        let mut route = route.map_err(refusal_error)?;
+        let refused = route
+            .protect_again(actor_of(cx.actor))
+            .map_err(refusal_error)?;
+        Ok(ProtectAgainResult {
+            refused,
+            stop_trouble: route.stop_trouble(),
+        })
+    }
+}
+
 /// Dock the family: one row in the manifest, nothing else opens.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
@@ -217,6 +286,7 @@ where
 {
     dock_call::<ClosePosition, _, _>(registry)?;
     dock_call::<ProtectPosition, _, _>(registry)?;
+    dock_call::<ProtectAgainInput, _, _>(registry)?;
     dock_call::<CancelAllOrders, _, _>(registry)
 }
 
@@ -245,6 +315,14 @@ pub const READBACKS: &[Readback] = &[
         PAPER_SCOPE_ID,
         "tabs[].position.stop_loss, tabs[].position.take_profit, tabs[].position.laddered",
         "the position carries the stop and target asked for, and a ladder it had is gone",
+        &[TRADE_UNREACHABLE_TEST],
+    ),
+    journal(
+        PROTECT_AGAIN_CAPABILITY_ID,
+        Forbidden,
+        PROTECT_AGAIN_EVENT_KIND,
+        "payload.stop_trouble",
+        "an event after the pre-call cursor carries what the venue answered",
         &[TRADE_UNREACHABLE_TEST],
     ),
 ];

@@ -107,6 +107,9 @@ pub(crate) fn draw_route_block(ui: &mut egui::Ui, sheet: &Sheet) -> Option<Route
             }
         });
     }
+    if sheet.protect_again && ui.small_button("Set stop again").clicked() {
+        press = Some(RoutePress::ProtectAgain);
+    }
     if !sheet.open {
         return press;
     }
