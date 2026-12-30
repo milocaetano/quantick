@@ -6,9 +6,8 @@
 //! directions, so nothing on this side ever holds a float.
 
 use quantick_engine::Side;
-use quantick_trading::broker::HaltedAccount;
 use rust_decimal::Decimal;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 
 /// The protocol version this crate speaks. A bridge announcing another is
@@ -16,6 +15,43 @@ use serde_json::{Map, Value, json};
 /// that predates it would ignore. 3: the bridge's own kill switch (`halt`,
 /// `resume`, the state's `halted`) and its own exposure on other symbols.
 pub const EXEC_SCHEMA_VERSION: u32 = 3;
+
+/// An account as requests, answers and the kill switch name it: a demo and a
+/// real account may share login and server.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct AccountName {
+    pub login: u64,
+    pub server: String,
+    /// `demo`, `contest` or `real`; empty while not read, and from a bridge
+    /// that predates it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub trade_mode: String,
+}
+
+impl AccountName {
+    /// Whether both may be one account: a mode either side lacks parts none.
+    #[must_use]
+    pub fn matches(&self, other: &Self) -> bool {
+        self.login == other.login
+            && self.server == other.server
+            && (self.trade_mode == other.trade_mode
+                || self.trade_mode.is_empty()
+                || other.trade_mode.is_empty())
+    }
+
+    /// The words for it, with its mode where `beside` differs by that alone.
+    #[must_use]
+    pub fn text(&self, beside: Option<&Self>) -> String {
+        let namesake =
+            beside.is_some_and(|b| (b.login, &b.server) == (self.login, &self.server) && b != self);
+        let mode = match self.trade_mode.as_str() {
+            "" => String::new(),
+            mode if namesake => format!(" ({mode})"),
+            _ => String::new(),
+        };
+        format!("{} at {}{mode}", self.login, self.server)
+    }
+}
 
 /// One line from the bridge.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -69,7 +105,7 @@ pub struct Reply {
     pub code: Option<String>,
     /// On an [`ACCOUNT_REFUSED`] code: the account logged in, if it was read.
     #[serde(default)]
-    pub logged_in: Option<HaltedAccount>,
+    pub logged_in: Option<AccountName>,
     /// On a `halt`: whether the latch reached its file and outlives the
     /// bridge process.
     #[serde(default)]
@@ -101,7 +137,7 @@ pub struct State {
     pub halted: bool,
     /// The accounts it is latched for. None: not known, or an older bridge.
     #[serde(default)]
-    pub halted_on: Vec<HaltedAccount>,
+    pub halted_on: Vec<AccountName>,
     /// Own-magic exposure on every symbol but the watched one.
     #[serde(default)]
     pub own_elsewhere: Vec<OwnElsewhereLine>,
@@ -270,7 +306,7 @@ pub struct Stamp<'a> {
     pub expires_ms: Option<i64>,
     /// The account the request was made for. A bridge sends it to no other,
     /// and to none if this is `None`.
-    pub account: Option<&'a HaltedAccount>,
+    pub account: Option<&'a AccountName>,
     /// It takes risk off: worth a second look at an account that is not read.
     pub exit: bool,
 }
@@ -312,7 +348,7 @@ pub enum Request {
     /// Latch the bridge's kill switch: it flattens own exposure on every
     /// symbol of these accounts and refuses entries until resumed.
     Halt {
-        accounts: Vec<HaltedAccount>,
+        accounts: Vec<AccountName>,
     },
     /// Clear the kill switch.
     Resume,

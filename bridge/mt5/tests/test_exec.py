@@ -661,7 +661,7 @@ OTHER_SERVER = {"login": 1234567, "server": "Broker-REAL"}
 
 def logged_in(account):
     """What the terminal says while `account` is in, `None` for no answer."""
-    return account and ns(**account)
+    return account and ns(**{"trade_mode": 0, **account})
 
 
 def on_account(account=HOME, **extra) -> list[dict]:
@@ -698,7 +698,7 @@ def ask(request: dict, seen: list) -> tuple[FakeBroker, dict, int]:
 
 def refused(what: str, broker: FakeBroker, reply: dict, code: str, here) -> None:
     check(f"{what}: nothing was sent", broker.sent == [], broker.sent)
-    check(f"{what}: refused as such", (reply["retcode"], reply["code"], reply["logged_in"]) == (None, code, here), reply)
+    check(f"{what}: refused as such", (reply["retcode"], reply["code"], reply["logged_in"]) == (None, code, here and {"trade_mode": "demo", **here}), reply)
     check(f"{what}: says so", reply["error"].startswith("not executed: "), reply)
 
 
@@ -861,6 +861,19 @@ def test_reads_another_log_in_came_between_name_no_account():
         state = session(broker).build_state()
         check(f"{name}: account named", (state["account"] is not None) == read, state)
         check(f"{name}: deals", len(state["deals"]) == int(read), state)
+
+
+def test_the_trade_mode_parts_a_demo_account_from_its_real_namesake():
+    demo = {**HOME, "trade_mode": "demo"}
+    closing = next(request for request in on_account(demo, exit=True) if request["type"] == "close")
+    broker, reply, _ = ask(closing, [{**HOME, "trade_mode": 2}])
+    check("a demo close never lands on the real namesake", broker.sent == [] and reply["code"] == "account.other", reply)
+    broker, reply, _ = ask(submit("market", account=demo), [{**HOME, "trade_mode": 9}])
+    check("no entry while the mode is unread", broker.sent == [] and reply["code"] == "account.unread", reply)
+    broker, reply, _ = ask(closing, [{**HOME, "trade_mode": 9}])
+    check("an exit is sent while the mode is unread", len(broker.sent) == 1, reply)
+    broker, reply, _ = ask({**closing, "account": HOME}, [{**HOME, "trade_mode": 2}])
+    check("an app that names no mode still closes", len(broker.sent) == 1, reply)
 
 
 def test_a_position_names_what_its_deals_name():

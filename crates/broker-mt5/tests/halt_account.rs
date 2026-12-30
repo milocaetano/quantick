@@ -18,7 +18,7 @@ use support::{LOGIN, MAGIC, Snapshot, account, deal, dec, only, order, position,
 const OTHER: u64 = 7;
 
 fn named(logins: &[u64]) -> Value {
-    let name = |login: &u64| json!({"login": login, "server": "Broker-DEMO"});
+    let name = |login: &u64| json!({"login": login, "server": "Broker-DEMO", "trade_mode": "demo"});
     logins.iter().map(name).collect()
 }
 
@@ -535,4 +535,25 @@ fn one_state_says_whether_the_halt_is_held_here_and_what_is_open_elsewhere() {
         venue.poll();
         assert!(!venue.kill_bridge().open_elsewhere);
     }
+}
+
+/// An older bridge names no mode: its halt is for either of the two, and the
+/// app's own, pressed on demo, is not for the real namesake.
+#[test]
+fn a_halt_pressed_on_demo_is_not_for_the_real_namesake() {
+    let (mut venue, bridge) = read_on(LOGIN, true);
+    venue.halt();
+    assert_eq!(
+        only(&bridge.take_sent(), "halt")["accounts"][0]["trade_mode"],
+        "demo"
+    );
+    let mut real = state(LOGIN, None);
+    real["account"]["trade_mode"] = json!("real");
+    bridge.push(&real);
+    venue.poll();
+    assert!(
+        halts(&bridge).is_empty(),
+        "not asked for on the real account"
+    );
+    assert!(note(&venue).contains("(demo)"), "{}", note(&venue));
 }

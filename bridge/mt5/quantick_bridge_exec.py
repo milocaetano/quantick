@@ -71,7 +71,16 @@ from quantick_bridge_core import (
     log,
     mt5,
 )
-from quantick_bridge_kill import DEFAULT_DEVIATION, DEFAULT_MAGIC, HALTED, KillSwitch, account_of, accounts_in
+from quantick_bridge_kill import (
+    DEFAULT_DEVIATION,
+    DEFAULT_MAGIC,
+    HALTED,
+    TRADE_MODES,
+    KillSwitch,
+    account_of,
+    accounts_in,
+    same_account,
+)
 from quantick_bridge_leftover import Place, outlive_app
 from quantick_bridge_transport import TransportMixin
 
@@ -149,7 +158,6 @@ ORDER_TYPE_KINDS = {
     7: ("sell", "stop_limit"),
     8: ("none", "close_by"),
 }
-TRADE_MODES = {0: "demo", 1: "contest", 2: "real"}
 MARGIN_MODES = {0: "netting", 1: "exchange", 2: "hedging"}
 DEAL_ENTRIES = {0: "in", 1: "out", 2: "inout", 3: "out_by"}
 DEAL_REASONS = {
@@ -395,12 +403,25 @@ class ExecSession(TransportMixin):
                 break
             time.sleep(ACCOUNT_LOOK_S)
             here = account_of(self.terminal)
-        if meant == [here]:
-            return waited
-        name = "{login} at {server}".format_map
+        def name(account: dict, beside: dict | None) -> str:
+            """With its mode where `beside` differs by that alone."""
+            told = f"{account['login']} at {account['server']}"
+            namesake = beside and (beside["login"], beside["server"]) == (account["login"], account["server"]) and beside != account
+            return f"{told} ({account['trade_mode']})" if namesake and "trade_mode" in account else told
+
+        if meant and same_account(meant[0], here):
+            # What takes risk off is never held back by a mode not read.
+            entry = request.get("type") == "submit" or (request.get("type") == "modify" and request.get("exit") is not True)
+            if "trade_mode" in here or not entry:
+                return waited
+            raise RequestError(
+                f"not executed: the terminal does not say whether {name(here, None)} is demo or real",
+                code="account.unread",
+                logged_in=None,
+            )
         raise RequestError(
-            f"not executed: it is for {name(meant[0]) if meant else 'no known account'}, "
-            + (f"and {name(here)} is logged in" if here else "and the account logged in cannot be read"),
+            f"not executed: it is for {name(meant[0], here) if meant else 'no known account'}, "
+            + (f"and {name(here, meant[0] if meant else None)} is logged in" if here else "and the account logged in cannot be read"),
             code="account.other" if here else "account.unread",
             logged_in=here,
         )

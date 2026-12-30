@@ -41,7 +41,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use crate::account::AccountFacts;
-use crate::wire::{Request, Stamp};
+use crate::wire::{AccountName, Request, Stamp};
 
 use reread::Reread;
 pub use reread::{EXIT_WAITS_MS, READING_AGAIN};
@@ -56,6 +56,8 @@ pub const NO_ACCOUNT: &str =
     "the terminal is not logged into an account - log in at the terminal first";
 /// The terminal is logged in, but its positions or orders could not be read.
 pub const LISTS_UNREAD: &str = "the terminal could not read the account's positions and orders - nothing is sent until it can; if this stays, check the terminal";
+/// The terminal does not say whether the account is demo or real.
+pub const MODE_UNREAD: &str = "the terminal does not say whether this account is demo or real - no new orders until it does; closing and cancelling still work";
 /// The account does not net positions.
 pub const NOT_NETTING: &str = "this account hedges positions (or reports a mode Quantick does not know) - Quantick trades netting accounts only; log into a netting account";
 /// The bridge speaks another protocol version.
@@ -225,7 +227,7 @@ struct Unanswered {
     /// Asked about again on a new connection: a state may answer it first.
     asked_again: bool,
     /// The account it was made for, and whether it takes risk off.
-    made_for: Option<HaltedAccount>,
+    made_for: Option<AccountName>,
     exit: bool,
 }
 
@@ -242,6 +244,8 @@ pub struct BrokerCore {
     /// The last account ever seen, kept through a log-out so a log-in to a
     /// different one is still noticed.
     known_account: Option<AccountFacts>,
+    /// The terminal's last state did not say the account's trade mode.
+    mode_unread: bool,
     /// The mode last read under each login and server.
     modes: quantick_trading::ModesRead,
     /// A state for this symbol arrived since the link last came up.
@@ -342,7 +346,7 @@ struct Reconciling {
 #[derive(Debug, Default)]
 struct KillSwitch {
     /// The accounts it is for, as pressed here or named by the bridge.
-    accounts: Vec<quantick_trading::broker::HaltedAccount>,
+    accounts: Vec<AccountName>,
     /// Pressed before any account was seen: it is for the first to log in.
     first_login: bool,
     /// The bridge keeps a halt to its accounts.
@@ -362,7 +366,7 @@ struct KillSwitch {
     /// The bridge's answer to the last halt: whether it wrote its halt file.
     durable: Option<bool>,
     /// The account the bridge sweeps with something still open, and since when.
-    open_since: Option<(quantick_trading::broker::HaltedAccount, i64)>,
+    open_since: Option<(AccountName, i64)>,
 }
 
 /// How long the bridge has said nothing, counted only from times handed in.
@@ -451,6 +455,7 @@ impl BrokerCore {
             instance: None,
             account: None,
             known_account: None,
+            mode_unread: false,
             modes: quantick_trading::ModesRead::default(),
             has_state: false,
             state_reads: 0,
@@ -526,6 +531,7 @@ impl BrokerCore {
             .or_else(|| self.exit_waits().then_some(EXIT_WAITS))
             .or_else(|| self.in_doubt().next().map(|_| ORDER_IN_DOUBT))
             .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
+            .or_else(|| self.mode_unread.then_some(MODE_UNREAD))
     }
 
     /// Whether the last state could not say what is open elsewhere: the
@@ -1216,7 +1222,7 @@ impl BrokerCore {
             confirmed: self.kill.bridge,
             durable: self.kill.durable,
             own_elsewhere_unknown: self.recon.elsewhere_unknown,
-            accounts: self.kill.accounts.clone(),
+            accounts: self.halted_accounts(),
             note: self.halt_note(),
             held_here: self.account.is_some() && self.kill.held_here,
             open_elsewhere: self.open_elsewhere(),

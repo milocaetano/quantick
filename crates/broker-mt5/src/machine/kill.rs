@@ -6,35 +6,62 @@
 //! only once a state shows an account the halt is for.
 
 use quantick_trading::broker::HaltedAccount;
-use quantick_trading::{AccountFacts, VenueEvent};
+use quantick_trading::{AccountFacts, TradeMode, VenueEvent};
 
 use super::{BrokerCore, LinkState, Pending};
 use crate::account::facts_from_line;
-use crate::wire::{Request, State};
+use crate::wire::{AccountName, Request, State};
 
 /// How long the bridge's sweep may take before the trader is sent to the
 /// terminal: its longest wait between two closes (`UNSEEN_REST_S` in
 /// `bridge/mt5/quantick_bridge_kill.py`).
 const SWEEP_LATE_MS: i64 = 12_000;
 
-pub(super) fn name_of(facts: &AccountFacts) -> HaltedAccount {
-    HaltedAccount {
+pub(super) fn name_of(facts: &AccountFacts) -> AccountName {
+    let trade_mode = match facts.trade_mode {
+        TradeMode::Demo => "demo",
+        TradeMode::Contest => "contest",
+        TradeMode::Real => "real",
+        TradeMode::Unknown => "",
+    };
+    AccountName {
         login: facts.login,
         server: facts.server.clone(),
+        trade_mode: trade_mode.to_owned(),
     }
 }
 
+/// Whether `accounts` names `here`.
+fn names(accounts: &[AccountName], here: &AccountName) -> bool {
+    accounts.iter().any(|account| account.matches(here))
+}
+
 impl BrokerCore {
-    pub(super) fn halt_covers(&mut self, account: HaltedAccount) {
+    pub(super) fn halt_covers(&mut self, account: AccountName) {
         if !self.kill.accounts.contains(&account) {
             self.kill.accounts.push(account);
         }
     }
 
+    /// The accounts the halt is for, by login and server, as the port names them.
+    pub(super) fn halted_accounts(&self) -> Vec<HaltedAccount> {
+        let mut accounts = Vec::new();
+        for name in &self.kill.accounts {
+            let account = HaltedAccount {
+                login: name.login,
+                server: name.server.clone(),
+            };
+            if !accounts.contains(&account) {
+                accounts.push(account);
+            }
+        }
+        accounts
+    }
+
     /// Whether the halt is for the account logged in.
     fn halted_here(&self) -> bool {
         let here = self.account.as_ref().map(name_of);
-        here.is_some_and(|here| self.kill.accounts.contains(&here))
+        here.is_some_and(|here| names(&self.kill.accounts, &here))
     }
 
     /// Whether the bridge's sweep closes on the account logged in.
@@ -48,7 +75,12 @@ impl BrokerCore {
     pub fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
         self.kill.latched = true;
         for account in accounts {
-            self.halt_covers(account.clone());
+            // Kept without its mode, so it is for both of one login and server.
+            self.halt_covers(AccountName {
+                login: account.login,
+                server: account.server.clone(),
+                trade_mode: String::new(),
+            });
         }
         if self.link == LinkState::Up {
             self.ask_halt_again();
@@ -89,14 +121,16 @@ impl BrokerCore {
             self.kill.accounts.clear();
         }
         let Some(line) = &state.account else { return };
-        let here = name_of(&facts_from_line(line));
+        let mut facts = facts_from_line(line);
+        self.modes.keep(&mut facts);
+        let here = name_of(&facts);
         if std::mem::take(&mut self.kill.first_login) {
             self.halt_covers(here.clone());
         }
-        let held = state.halted && (!self.kill.by_account || state.halted_on.contains(&here));
+        let held = state.halted && (!self.kill.by_account || names(&state.halted_on, &here));
         self.kill.held_here = held;
         let asked = (self.requests.values()).any(|r| matches!(r.pending, Pending::Halt));
-        if !held && !asked && self.kill.accounts.contains(&here) {
+        if !held && !asked && names(&self.kill.accounts, &here) {
             self.ask_halt();
         }
     }
@@ -133,8 +167,8 @@ impl BrokerCore {
     pub(super) fn halt_note(&self) -> Option<String> {
         let here = self.account.as_ref().map(name_of);
         let others: Vec<String> = (self.kill.accounts.iter())
-            .filter(|account| Some(*account) != here.as_ref())
-            .map(|account| format!("{} at {}", account.login, account.server))
+            .filter(|account| !here.as_ref().is_some_and(|here| account.matches(here)))
+            .map(|account| account.text(here.as_ref()))
             .collect();
         if !self.kill.latched {
             return None;

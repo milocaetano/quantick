@@ -28,6 +28,8 @@ OTHER = "WDOZ26"
 FOREIGN = 4242
 HERE = {"login": 1234567, "server": "Broker-DEMO"}
 THERE = {"login": 7654321, "server": "Broker-REAL"}
+#: As the stand-in terminal, a demo account, is named.
+HERE_DEMO = {**HERE, "trade_mode": "demo"}
 
 
 def order(ticket, symbol=SYMBOL, magic=MAGIC, kind=2, price=125000.0, sl=0.0):
@@ -487,7 +489,7 @@ def test_an_older_app_that_halts_while_nobody_is_logged_in_means_the_first_to_lo
         again(s)
         check("and on no other once the app is gone", closed(broker) == [77], broker.sent)
         restarted.pump()
-        check("the file names it since", restarted.lines[-1]["halted_on"] == [HERE], restarted.lines[-1])
+        check("the file names it since", restarted.lines[-1]["halted_on"] == [HERE_DEMO], restarted.lines[-1])
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -621,7 +623,7 @@ def test_an_older_app_that_halts_logged_out_beside_a_named_account_halts_the_nex
             check(f"closed, app stays: {app_stays}", closed(broker) == [77], broker.sent)
             restarted = latched_session(broker, folder)
             restarted.pump()
-            check("and written", restarted.lines[-1]["halted_on"] == [HERE, THERE], restarted.lines[-1])
+            check("and written", restarted.lines[-1]["halted_on"] == [HERE, {**THERE, "trade_mode": "demo"}], restarted.lines[-1])
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -1569,7 +1571,20 @@ def test_a_terminal_that_answers_login_zero_is_logged_out():
     check("nothing sent, no account named", broker.sent == [] and s.lines[-1]["account"] is None, s.lines[-1])
     broker.account = first
     again(s)
-    check("the first to log in is meant", s.kill.accounts == [HERE] and closed(broker) == [77], broker.sent)
+    check("the first to log in is meant", s.kill.accounts == [HERE_DEMO] and closed(broker) == [77], broker.sent)
+
+
+def test_a_halt_on_demo_closes_nothing_on_the_real_namesake():
+    broker = FakeBroker()
+    broker.positions = [held(77)]
+    broker.account.trade_mode = 2
+    s = latched_session(broker, None)
+    s.answer({"type": "halt", "id": "h-1", "accounts": [HERE_DEMO]})
+    s.pump()
+    check("the real account is left alone", broker.sent == [], broker.sent)
+    broker.account.trade_mode = 0
+    again(s)
+    check("the demo account is closed", closed(broker) == [77], broker.sent)
 
 
 def test_a_resume_forgets_every_account():
