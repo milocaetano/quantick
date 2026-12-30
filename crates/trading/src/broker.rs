@@ -195,133 +195,10 @@ pub struct KillBridge {
 /// Object-safe for the reason the port is: an account holds one behind a
 /// `Box` and must not learn which broker answers.
 ///
-/// No method here has a default: an adapter answers every read and command,
-/// so one added later cannot read as known where the adapter never said.
-/// An adapter that answers all of them compiles:
-///
-/// ```no_run
-/// # use quantick_engine::Trade;
-/// # use quantick_trading::broker::{HaltedAccount, KillBridge, SymbolReadout};
-/// # use quantick_trading::reconcile::ReconcileReport;
-/// # use quantick_trading::*;
-/// # use rust_decimal::Decimal;
-/// # struct Adapter;
-/// # impl TradingVenue for Adapter {
-/// #     fn submit(&mut self, _: OrderIntent) -> Vec<VenueEvent> { todo!() }
-/// #     fn amend_price(&mut self, _: OrderId, _: Decimal) -> Vec<VenueEvent> { todo!() }
-/// #     fn amend_bracket(&mut self, _: BracketTarget, _: Bracket) -> Vec<VenueEvent> { todo!() }
-/// #     fn cancel(&mut self, _: OrderId) -> Vec<VenueEvent> { todo!() }
-/// #     fn close(&mut self, _: CloseAmount) -> Vec<VenueEvent> { todo!() }
-/// #     fn flatten(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #     fn halt(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #     fn resume(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #     fn halted(&self) -> bool { todo!() }
-/// #     fn on_trade(&mut self, _: &Trade) -> Vec<VenueEvent> { todo!() }
-/// #     fn seed(&mut self, _: &Trade) { todo!() }
-/// #     fn reset(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #     fn mark_price(&self) -> Option<Decimal> { todo!() }
-/// #     fn mark_timestamp_ms(&self) -> Option<i64> { todo!() }
-/// #     fn book(&self) -> &Book { todo!() }
-/// #     fn position_unknown(&self) -> bool { todo!() }
-/// #     fn working_orders(&self) -> &[Order] { todo!() }
-/// #     fn in_flight(&self) -> usize { todo!() }
-/// #     fn closing(&self) -> Decimal { todo!() }
-/// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
-/// #     fn in_flight_entry(&self, _: OrderId) -> Option<&Order> { todo!() }
-/// # }
-/// impl BrokerVenue for Adapter {
-/// #   fn poll(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #   fn clock(&mut self, _: i64) { todo!() }
-/// #   fn tick(&mut self, _: i64) -> Vec<VenueEvent> { todo!() }
-/// #   fn set_symbol(&mut self, _: &str) -> Vec<VenueEvent> { todo!() }
-/// #   fn account(&self) -> Option<&AccountFacts> { todo!() }
-/// #   fn link_state(&self) -> LinkState { todo!() }
-/// #   fn entry_block(&self) -> Option<&'static str> { todo!() }
-/// #   fn foreign_counts(&self) -> (usize, usize) { todo!() }
-/// #   fn order_ref(&self, _: OrderId) -> Option<u64> { todo!() }
-/// #   fn closes_in_flight(&self) -> usize { todo!() }
-/// #   fn exit_waits(&self) -> bool { todo!() }
-/// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
-/// #   fn flatten_by_hand(&mut self, _: &TradeOrigin, _: &[String]) -> Vec<VenueEvent> { todo!() }
-/// #   fn close_by_hand(&mut self, _: &TradeOrigin, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
-/// #   fn reverse_by_hand(&mut self, _: OrderIntent, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
-/// #   fn others_in_flight(&self) -> usize { todo!() }
-/// #   fn state_reads(&self) -> u64 { todo!() }
-/// #   fn is_read(&self) -> bool { todo!() }
-/// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
-/// #   fn position_ref(&self) -> Option<u64> { todo!() }
-/// #   fn is_acknowledged(&self, _: OrderId) -> bool { todo!() }
-/// #   fn kill_bridge(&self) -> KillBridge { todo!() }
-/// #   fn hold_halt(&mut self, _: &[HaltedAccount]) -> Vec<VenueEvent> { todo!() }
-/// #   fn reconcile(&self) -> ReconcileReport { todo!() }
-/// #   fn ack_reconcile(&mut self, _: u64) -> Result<(), &'static str> { todo!() }
-/// #   fn ack_doubts(&mut self, _: u64) -> Result<(), &'static str> { todo!() }
-///     fn doubt_on(&self) -> Option<String> { None }
-/// }
-/// ```
-///
-/// The same adapter missing one does not:
-///
-/// ```compile_fail,E0046
-/// # use quantick_engine::Trade;
-/// # use quantick_trading::broker::{HaltedAccount, KillBridge, SymbolReadout};
-/// # use quantick_trading::reconcile::ReconcileReport;
-/// # use quantick_trading::*;
-/// # use rust_decimal::Decimal;
-/// # struct Adapter;
-/// # impl TradingVenue for Adapter {
-/// #     fn submit(&mut self, _: OrderIntent) -> Vec<VenueEvent> { todo!() }
-/// #     fn amend_price(&mut self, _: OrderId, _: Decimal) -> Vec<VenueEvent> { todo!() }
-/// #     fn amend_bracket(&mut self, _: BracketTarget, _: Bracket) -> Vec<VenueEvent> { todo!() }
-/// #     fn cancel(&mut self, _: OrderId) -> Vec<VenueEvent> { todo!() }
-/// #     fn close(&mut self, _: CloseAmount) -> Vec<VenueEvent> { todo!() }
-/// #     fn flatten(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #     fn halt(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #     fn resume(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #     fn halted(&self) -> bool { todo!() }
-/// #     fn on_trade(&mut self, _: &Trade) -> Vec<VenueEvent> { todo!() }
-/// #     fn seed(&mut self, _: &Trade) { todo!() }
-/// #     fn reset(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #     fn mark_price(&self) -> Option<Decimal> { todo!() }
-/// #     fn mark_timestamp_ms(&self) -> Option<i64> { todo!() }
-/// #     fn book(&self) -> &Book { todo!() }
-/// #     fn position_unknown(&self) -> bool { todo!() }
-/// #     fn working_orders(&self) -> &[Order] { todo!() }
-/// #     fn in_flight(&self) -> usize { todo!() }
-/// #     fn closing(&self) -> Decimal { todo!() }
-/// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
-/// #     fn in_flight_entry(&self, _: OrderId) -> Option<&Order> { todo!() }
-/// # }
-/// impl BrokerVenue for Adapter {
-/// #   fn poll(&mut self) -> Vec<VenueEvent> { todo!() }
-/// #   fn clock(&mut self, _: i64) { todo!() }
-/// #   fn tick(&mut self, _: i64) -> Vec<VenueEvent> { todo!() }
-/// #   fn set_symbol(&mut self, _: &str) -> Vec<VenueEvent> { todo!() }
-/// #   fn account(&self) -> Option<&AccountFacts> { todo!() }
-/// #   fn link_state(&self) -> LinkState { todo!() }
-/// #   fn entry_block(&self) -> Option<&'static str> { todo!() }
-/// #   fn foreign_counts(&self) -> (usize, usize) { todo!() }
-/// #   fn order_ref(&self, _: OrderId) -> Option<u64> { todo!() }
-/// #   fn closes_in_flight(&self) -> usize { todo!() }
-/// #   fn exit_waits(&self) -> bool { todo!() }
-/// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
-/// #   fn flatten_by_hand(&mut self, _: &TradeOrigin, _: &[String]) -> Vec<VenueEvent> { todo!() }
-/// #   fn close_by_hand(&mut self, _: &TradeOrigin, _: CloseAmount, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
-/// #   fn reverse_by_hand(&mut self, _: OrderIntent, _: &[String], _: &'static str) -> Vec<VenueEvent> { todo!() }
-/// #   fn others_in_flight(&self) -> usize { todo!() }
-/// #   fn state_reads(&self) -> u64 { todo!() }
-/// #   fn is_read(&self) -> bool { todo!() }
-/// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
-/// #   fn position_ref(&self) -> Option<u64> { todo!() }
-/// #   fn is_acknowledged(&self, _: OrderId) -> bool { todo!() }
-/// #   fn kill_bridge(&self) -> KillBridge { todo!() }
-/// #   fn hold_halt(&mut self, _: &[HaltedAccount]) -> Vec<VenueEvent> { todo!() }
-/// #   fn reconcile(&self) -> ReconcileReport { todo!() }
-/// #   fn ack_reconcile(&mut self, _: u64) -> Result<(), &'static str> { todo!() }
-/// #   fn ack_doubts(&mut self, _: u64) -> Result<(), &'static str> { todo!() }
-///     // `doubt_on` is left out.
-/// }
-/// ```
+/// Each read and command is required, so that one added later cannot read as
+/// known where the adapter never said; the exceptions, which have defaults,
+/// are [`Self::stops_rest_at_broker`], [`Self::stop_trouble_in_full`] and
+/// [`Self::protect_again`].
 pub trait BrokerVenue: TradingVenue {
     /// Everything the broker said since the last drain, folded in. A caller
     /// with no print to hand calls this once per frame.
@@ -418,9 +295,7 @@ pub trait BrokerVenue: TradingVenue {
     /// list none while one is open, so a list alone never proves it closed.
     /// Nothing that may protect a position is taken away without it. An adapter
     /// that cannot tell says no.
-    fn position_proven(&self) -> bool {
-        false
-    }
+    fn position_proven(&self) -> bool;
 
     /// What is known of `symbol`, watched or left. An adapter that lacks a read
     /// says [`Fact::Unknown`]. Callers hold tabs and entries while

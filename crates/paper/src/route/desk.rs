@@ -87,9 +87,10 @@ pub enum RoutePress {
 /// What the host knows about the active chart and the config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SourceFacts {
-    /// `[broker.metatrader] enabled`.
+    /// A venue under `[broker]` is enabled.
     pub broker_enabled: bool,
-    /// The active chart's `FeedCapabilities::order_routing`.
+    /// The active chart's `FeedCapabilities::order_routing`, or the host's word
+    /// for a plugin venue's symbol map.
     pub source_routes: bool,
     /// The active chart plays a recording.
     pub replay: bool,
