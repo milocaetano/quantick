@@ -116,6 +116,12 @@ fn a_grant_for_an_invalid_plugin_id_is_refused_even_when_off() {
     assert!(error.contains("Bad_Id"), "{error}");
 }
 
+/// The block on the venue the config grants.
+fn block_of(config: &AppConfig, feed: &str, symbol: &str) -> Option<String> {
+    let venue = config.broker.enabled_venue();
+    config.execution_block(venue.as_ref(), feed, symbol)
+}
+
 /// The blocks of the charts the map names, each beside its feed and symbol.
 fn blocks(config: &AppConfig) -> Vec<(&str, &str, Option<String>)> {
     let charts = config.feeds.iter().flat_map(|feed| {
@@ -123,7 +129,7 @@ fn blocks(config: &AppConfig) -> Vec<(&str, &str, Option<String>)> {
         symbols.map(move |symbol| (feed.id.as_str(), symbol.as_str()))
     });
     charts
-        .map(|(feed, symbol)| (feed, symbol, config.execution_block(feed, symbol)))
+        .map(|(feed, symbol)| (feed, symbol, block_of(config, feed, symbol)))
         .collect()
 }
 
@@ -233,7 +239,7 @@ fn a_map_that_changes_asset_blocks_its_charts_and_the_config_still_loads() {
 fn a_chart_its_feed_does_not_offer_is_blocked() {
     let config = plugin_venue(PLUGIN_VENUE).expect("a good map");
     for (feed, symbol) in [("mt", "WINFUT"), ("replay", "WINFUT")] {
-        let block = config.execution_block(feed, symbol).expect(feed);
+        let block = block_of(&config, feed, symbol).expect(feed);
         for name in [feed, "'WINFUT'", "'WING27'", "does not offer"] {
             assert!(block.contains(name), "{feed}: {block}");
         }
@@ -253,21 +259,21 @@ fn removing_a_mapped_symbol_blocks_that_chart_only_and_the_app_still_opens() {
     };
     let others_free = |config: &AppConfig| {
         for (feed, symbol) in [("tape", "WINFUT"), ("mt", "WIN$N")] {
-            assert_eq!(config.execution_block(feed, symbol), None, "{feed}");
+            assert_eq!(block_of(config, feed, symbol), None, "{feed}");
         }
     };
 
     catalog.add("tape", "WINH27").expect("an addition");
-    assert_eq!(catalog.config.execution_block("tape", "WINH27"), None);
+    assert_eq!(block_of(catalog.config, "tape", "WINH27"), None);
     others_free(catalog.config);
 
     catalog.remove("tape", "WINH27").expect("a removal");
-    assert!(catalog.config.execution_block("tape", "WINH27").is_some());
+    assert!(block_of(catalog.config, "tape", "WINH27").is_some());
     others_free(catalog.config);
 
     let reopened = parse_config_source(&text, &ConfigSource::Embedded, &file)
         .expect("a removed symbol never stops the launch");
-    assert!(reopened.execution_block("tape", "WINH27").is_some());
+    assert!(block_of(&reopened, "tape", "WINH27").is_some());
     others_free(&reopened);
 }
 
@@ -299,7 +305,7 @@ fn shipped_with_a_map() -> String {
 #[test]
 fn an_installed_plugin_shares_the_lock_asset_of_the_built_in_feed() {
     let config = launched_with(&shipped_with_a_map(), CEDRO_MANIFEST);
-    assert_eq!(config.execution_block("cedro-crystal", "WINFUT"), None);
+    assert_eq!(block_of(&config, "cedro-crystal", "WINFUT"), None);
     for (plugin, built_in) in [("WINFUT", "WIN$N"), ("WDOFUT", "WDO$N")] {
         assert_eq!(
             config.market_asset("cedro-crystal", plugin),
@@ -318,7 +324,7 @@ fn an_installed_plugin_without_families_is_blocked_and_the_config_still_loads() 
         .collect();
     assert_ne!(old.lines().count(), CEDRO_MANIFEST.lines().count());
     let config = launched_with(&shipped_with_a_map(), &old);
-    let block = config.execution_block("cedro-crystal", "WINFUT");
+    let block = block_of(&config, "cedro-crystal", "WINFUT");
     let block = block.expect("two assets");
     for name in ["'WINFUT'", "'WING27'", "'cedro-crystal'", "asset_families"] {
         assert!(block.contains(name), "{block}");
