@@ -304,6 +304,24 @@ fn a_shut_side_leaves_the_split_to_the_charts() {
             assert!(grown > 20.0, "a drag left at {x}: {grown}");
             assert_eq!(view_of(h.state()), closed, "at {x}");
         }
+        // A drag that closes Trail stays the divider's, past the split too.
+        let mut h = shut();
+        let tab = h.state_mut().active_tab_mut();
+        tab.tape_mut().set_lane_view(LaneView::Beside);
+        h.run_steps(3);
+        let width = flow(&h).0.width();
+        let divider = h.state().active_tab().flow_pane.frame.lane_divider_x;
+        let from = egui::pos2(divider.expect("the divider"), y);
+        let moved = |x| vec![egui::Event::PointerMoved(egui::pos2(x, y))];
+        step_with(&mut h, [press_at(from, true)]);
+        step_with(
+            &mut h,
+            [moved(left + 30.0), moved(left - 40.0), moved(left - 80.0)],
+        );
+        assert!((flow(&h).0.width() - width).abs() < 0.5, "the split moved");
+        let back = egui::pos2(from.x, y);
+        step_with(&mut h, [moved(back.x), press_at(back, false), vec![]]);
+        assert_eq!(view_of(h.state()), LaneView::Beside, "dragged back");
     }
 }
 

@@ -103,11 +103,14 @@ pub(crate) fn handle_lane_divider(
     };
     let shut = rail(pane, chart);
     // Where a split reaches a shut side's handle, the handle alone is grabbed, in
-    // the call made after the splits, so it wins its own pixels.
+    // the call made after the splits, so it wins its own pixels. A drag that began
+    // elsewhere, as one closing the side does, stays where it began.
+    let from = ui.input(|input| input.pointer.press_origin());
     let split = shut.and_then(|shut| {
         let stand = stand(pane, chart, shut.side);
         let handle = screen_rect(stand.rail.handle(stand.area, true).rect);
-        let split = super::canvas_split::split_reaching(ui.ctx(), handle)?;
+        let ours = from.is_none_or(|from| handle.contains(from));
+        let split = super::canvas_split::split_reaching(ui.ctx(), handle).filter(|_| ours)?;
         rect = handle;
         Some(split)
     });
@@ -135,7 +138,6 @@ pub(crate) fn handle_lane_divider(
     }
     if handle.dragged() {
         // Off a handle on a split, a drag away from where the side opens is the split's.
-        let from = ui.input(|input| input.pointer.press_origin());
         if let (Some(split), Some(from), Some(now)) = (split, from, handle.interact_pointer_pos())
             && (now.x > from.x) != (closed == Some(LaneSide::Trail))
         {
