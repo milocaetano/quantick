@@ -31,10 +31,9 @@ pub(super) fn open(
     runtime.watched_locks.open(&watched);
     // Only a capture build stages the account route.
     #[cfg(any(feature = "harness", test))]
-    let runtime = WorkspaceRuntime {
-        stage: crate::paper_trading::account_route::staged,
-        ..runtime
-    };
+    {
+        runtime.stage = crate::paper_trading::account_route::staged;
+    }
     runtime
 }
 
