@@ -84,7 +84,7 @@ plot.
 `marks` runs with the drawer closed too, at most once a second, and at once when
 the tab, the market, the position or the number of resting orders changes.
 Anything else may be up to a second late. The first 32 marks of a plugin and 64
-shapes of a group are read, and the first 8 plugin folders.
+shapes of a group are read, 200 bytes of a text, and the first 8 plugin folders.
 
 ## What a press may ask
 

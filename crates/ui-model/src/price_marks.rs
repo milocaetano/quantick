@@ -66,7 +66,7 @@ fn stand(price: f64, scale: &PriceScale) -> (f32, Option<&'static str>) {
 /// The marks of `paper`'s market; none that another market's plugin drew.
 fn marks<A: BorrowMut<PaperAccount>>(paper: &TabPaper<A>) -> (&[Value], Option<f64>) {
     let account: &PaperAccount = std::borrow::Borrow::borrow(paper.account());
-    let (symbol, marks) = &paper.plugin_marks;
+    let (symbol, _, _, marks) = &paper.plugin_marks;
     let marks = (symbol == account.symbol()).then_some(marks.as_slice());
     let last = account.mark_price().and_then(|price| price.to_f64());
     (marks.unwrap_or_default(), last)
@@ -102,21 +102,10 @@ pub fn on_pane<A: BorrowMut<PaperAccount>>(
         prices.axis(price)
     };
     let across = [chart.min.x, chart.max.x, gutter.min.x, gutter.max.x];
+    let pointer = pointer.map(|at| [at.x, at.y]);
     // The capture hook that opens every tag stands for a pointer on each.
-    let pointer = if paper.desk.gesture.order_hover_force {
-        Hover::All
-    } else {
-        Hover::At(pointer.map(|at| [at.x, at.y]))
-    };
-    lay(marks, across, [scale, axis], pointer, last, label).placed(fonts)
-}
-
-/// Where the pointer is for the `hover` groups.
-#[derive(Clone, Copy)]
-enum Hover {
-    /// Anywhere in the window.
-    At(Option<[f32; 2]>),
-    All,
+    let forced = paper.desk.gesture.order_hover_force;
+    lay(marks, across, [scale, axis], (pointer, forced), last, label).placed(fonts)
 }
 
 /// `marks` placed on one pane: `across` is the plot's left and right edge and
@@ -125,7 +114,7 @@ fn lay(
     marks: &[Value],
     across: [f32; 4],
     [scale, axis_scale]: [&PriceScale; 2],
-    pointer: Hover,
+    (pointer, forced): (Option<[f32; 2]>, bool),
     last: Option<f64>,
     label: impl Fn(f64) -> String,
 ) -> Drawing {
@@ -140,12 +129,8 @@ fn lay(
         };
         let (y, pinned) = stand(price, scale);
         let tag_y = axis_scale.y(price);
-        let hovered = pinned.is_none()
-            && match pointer {
-                Hover::All => true,
-                Hover::At(at) => at
-                    .is_some_and(|[x, y]| x >= axis && x <= end && (y - tag_y).abs() <= HOVER_BAND),
-            };
+        let on_it = |[x, y]: [f32; 2]| x >= axis && x <= end && (y - tag_y).abs() <= HOVER_BAND;
+        let hovered = pinned.is_none() && (forced || pointer.is_some_and(on_it));
         let text = label(price);
         let place = Place {
             x: [plot, edge, axis, end],
@@ -161,7 +146,10 @@ fn lay(
             for shape in shapes.into_iter().flatten().take(MAX_GROUP) {
                 let parts = shape.as_array().map(Vec::as_slice).unwrap_or_default();
                 let name = parts.first().and_then(Value::as_str).unwrap_or_default();
-                let _ = drawing.add(name, parts, &place);
+                // A mark takes no press, and its lists are never copied.
+                if !matches!(name, "press" | "input" | "choice") {
+                    let _ = drawing.add(name, parts, &place);
+                }
             }
         }
     }

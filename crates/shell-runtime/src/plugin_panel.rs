@@ -82,8 +82,6 @@ pub struct PluginPanel {
     screens: Vec<Screen>,
     chosen: Option<String>,
     looked: Option<Instant>,
-    /// The market, position and theme last looked at.
-    stamp: String,
     open: bool,
     dark: bool,
     /// The panel's width and line height, in points.
@@ -167,29 +165,28 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     }
     let seen = Lend::<Paper>::lend(host).active_desk_mut().map(|desk| {
         let held = desk.account().venue().position();
+        let held = held.map(|p| (p.side, p.quantity, p.avg_price));
         let orders = desk.working_orders().len();
         let symbol = desk.account().symbol().to_owned();
-        let stamp = format!("{symbol} {held:?} {orders} {dark}");
-        (stamp, symbol, desk.plugin_marks().clone())
+        let stamp = format!("{symbol} {held:?} {orders} {size:?} {dark}");
+        let (_, kept, read, _) = desk.plugin_marks();
+        let read = read.filter(|_| *kept == stamp);
+        (symbol, stamp, read)
     });
-    let (stamp, symbol, (kept_symbol, kept)) = seen.unwrap_or_default();
     let state = host.plugin_panel();
-    if state.size != size {
-        (state.size, state.looked) = (size, None);
-    }
-    // Another tab's desk holds other marks than the panel's last.
-    if state.stamp != stamp || kept_symbol != symbol || !Rc::ptr_eq(&kept, &state.marks) {
-        (state.stamp, state.looked, state.dark) = (stamp, None, dark);
-    }
+    (state.size, state.dark) = (size, dark);
     let opened = open && !std::mem::replace(&mut state.open, open);
-    let due = (state.looked).is_none_or(|at| now.saturating_duration_since(at) >= LOOK);
-    if due || opened {
+    // Each tab's desk is read on its own clock: two windows take turns.
+    let read = seen.as_ref().map_or(state.looked, |(.., read)| *read);
+    let old = read.is_none_or(|at| now.saturating_duration_since(at) >= LOOK);
+    if old || opened || state.looked.is_none() {
         state.looked = Some(now);
         look(host, open);
-    }
-    let marks = Rc::clone(&host.plugin_panel().marks);
-    if let Some(desk) = Lend::<Paper>::lend(host).active_desk_mut() {
-        *desk.plugin_marks() = (symbol, marks);
+        let marks = Rc::clone(&host.plugin_panel().marks);
+        let mut owner = Lend::<Paper>::lend(host);
+        if let (Some((symbol, stamp, _)), Some(desk)) = (seen, owner.active_desk_mut()) {
+            *desk.plugin_marks() = (symbol, stamp, Some(now), marks);
+        }
     }
     let state = host.plugin_panel();
     let chosen = state.chosen.as_deref()?;
@@ -442,7 +439,8 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
         screen.memo = answer["memo"].take();
     }
     let plugin = screen.id.clone();
-    let steps = match answer["do"].take() {
+    // Read by key only: a press may answer anything.
+    let steps = match answer.get_mut("do").map(Value::take).unwrap_or_default() {
         Value::Array(steps) => steps,
         Value::Null => Vec::new(),
         step => vec![step],

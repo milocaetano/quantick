@@ -11,14 +11,7 @@ fn a_mark_off_screen_pins_to_the_edge_it_lies_beyond() {
         .map(|price| json!({ "price": price, "on": dot(0), "above": dot(1), "below": dot(2) }))
         .into();
     let label = |_| String::new();
-    let drawing = lay(
-        &marks,
-        across,
-        [&scale, &scale],
-        Hover::At(None),
-        None,
-        label,
-    );
+    let drawing = lay(&marks, across, [&scale, &scale], (None, false), None, label);
     let centres: Vec<_> = (drawing.prims.iter())
         .filter_map(|prim| match prim {
             ScenePrim::Circle(centre, ..) => Some(*centre),

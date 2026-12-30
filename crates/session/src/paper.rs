@@ -130,8 +130,9 @@ pub(crate) fn reset_toast(reset: TimelineReset) -> Option<&'static str> {
     }
 }
 
-/// The symbol marks were read on, and the marks.
-pub type PluginMarks = (String, Rc<Vec<serde_json::Value>>);
+/// The marks plugins drew for one tab: the symbol they were read on, what they
+/// were read for, when, and the marks.
+pub type PluginMarks = (String, String, Option<Instant>, Rc<Vec<serde_json::Value>>);
 
 /// One tab's paper trading: the desk and the account it trades on.
 /// See the module docs.
@@ -154,8 +155,8 @@ pub struct TabPaper<A = PaperAccount> {
     notices: LockNotices,
     /// The chart whose hand sent an order since the last [`Self::settle_lock_words`].
     sent_from: Option<usize>,
-    /// The marks plugins put on this tab's price axis, and the symbol they
-    /// were read on: another market's panes show none of them.
+    /// The marks plugins put on this tab's price axis: another market's panes
+    /// show none of them.
     pub plugin_marks: PluginMarks,
     /// A capture run's resting orders, rested on the first print that has a
     /// mark (`Self::on_trade`); `None` once they rest.

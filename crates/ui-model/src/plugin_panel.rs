@@ -26,6 +26,8 @@ const MAX_HEIGHT: f32 = 20_000.0;
 const MAX_DASHED: f32 = 100_000.0;
 /// The most points of one polygon.
 const MAX_POINTS: usize = 16;
+/// The most of a plate's text, or of any text of a mark, that is laid out.
+const MAX_TAG_CHARS: usize = 200;
 /// The size of a plate's text, in points: the price axis's chips'.
 const TAG_SIZE: f32 = 11.0;
 /// Room between a plate's text and its edge, across and down.
@@ -186,10 +188,13 @@ impl Place<'_> {
     }
 
     fn words(&self, value: &Value) -> String {
-        let words = words(value);
         match self.price {
-            Some(price) => words.replace("{price}", price),
-            None => words,
+            // Cut first: a mark's text is copied and laid out every frame.
+            Some(price) => {
+                let words = value.as_str().unwrap_or_default();
+                words[..words.floor_char_boundary(MAX_TAG_CHARS)].replace("{price}", price)
+            }
+            None => words(value),
         }
     }
 }
@@ -304,7 +309,7 @@ impl Drawing {
                 };
                 let run = FixedRun {
                     at: [across(1)?, down(2)?],
-                    text: text(3)?,
+                    text: text(3)?.chars().take(MAX_TAG_CHARS).collect(),
                     ink: paint(4)?,
                     align,
                     font: FixedFont {
@@ -380,7 +385,7 @@ fn ink(value: &Value) -> Option<Ink> {
         "accent" => Token::Accent,
         "bad" => Token::Sell,
         hex => {
-            let digits = hex.strip_prefix('#')?;
+            let digits = hex.strip_prefix('#').filter(|d| d.len() <= 8)?;
             let digits = digits
                 .bytes()
                 .all(|d| d.is_ascii_hexdigit())
