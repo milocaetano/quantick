@@ -22,7 +22,7 @@ use quantick_trading::reconcile::ORDER_IN_DOUBT;
 use quantick_trading::{
     Bracket, BracketTarget, OrderId, OrderIntent, RejectReason, VenueEvent, VenueRequest, VenueText,
 };
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 
 use super::orders::{Stage, Tracked, wire_side};
 use super::{
@@ -34,8 +34,6 @@ pub const NO_LADDER: &str =
 pub const NO_PAIR: &str =
     "the plugin's broker cannot link a stop to a target, and both could fill - use one of the two";
 pub const NO_TICK: &str = "the broker's stop needs a limit price, and the contract's price step or the configured offset is missing - no stop can be sent";
-pub const OFF_TICK: &str =
-    "the stop or target is not on the contract's price step - move it to one the broker takes";
 pub const NO_MOVE: &str = "this venue moves a stop or target that is set, but does not add or remove one beside it yet - close the position, or change it at the broker's own terminal";
 pub const NO_LEVELS: &str = "no stop or target is known for this position, so there is none to set again - set one by its price";
 pub const SET_WAITS: &str =
@@ -116,10 +114,40 @@ impl PluginCore {
         self.levels_block(side, bracket.is_laddered(), stop, target)
     }
 
-    /// Whether `price` is between two steps of the contract, once those are known.
-    pub(super) fn is_off_tick(&self, price: Decimal) -> bool {
+    /// `price` on the contract's price step, as it is while the step is not known.
+    fn stepped(&self, price: Decimal, to: RoundingStrategy) -> Decimal {
         let tick = self.symbol().and_then(|at| self.protection.ticks.get(at));
-        tick.is_some_and(|tick| price.checked_rem(*tick) != Some(Decimal::ZERO))
+        let steps = tick.and_then(|tick| Some((tick, price.checked_div(*tick)?)));
+        match steps.filter(|_| price > Decimal::ZERO) {
+            Some((tick, steps)) => {
+                let whole = steps.round_dp_with_strategy(0, to).max(Decimal::ONE);
+                whole.saturating_mul(*tick)
+            }
+            None => price,
+        }
+    }
+
+    pub(super) fn nearest_step(&self, price: Decimal) -> Decimal {
+        self.stepped(price, RoundingStrategy::MidpointAwayFromZero)
+    }
+
+    /// The levels of a position on `side` on the price step. The trading lock judged
+    /// them as they came, so a stop goes to the step nearer to the market and never
+    /// risks more than was allowed. A target goes to the step farther from it.
+    pub(super) fn on_step(&self, side: Side, bracket: Bracket) -> Bracket {
+        if bracket.is_empty() || bracket.is_laddered() {
+            return bracket;
+        }
+        // Both are up for a long, and down for a short.
+        let to = match side {
+            Side::Buy => RoundingStrategy::ToPositiveInfinity,
+            Side::Sell => RoundingStrategy::ToNegativeInfinity,
+        };
+        let level = |price: Decimal| self.stepped(price, to);
+        Bracket::whole(
+            bracket.stop_loss().map(level),
+            bracket.take_profit().map(level),
+        )
     }
 
     pub(super) fn levels_block(
@@ -136,12 +164,6 @@ impl PluginCore {
             NO_PAIR
         } else if stop.is_some_and(|stop| self.limit_of(side, stop).is_err()) {
             NO_TICK
-        } else if stop
-            .iter()
-            .chain(&target)
-            .any(|price| self.is_off_tick(*price))
-        {
-            OFF_TICK
         } else {
             let mark = self.mark_price()?;
             let past = |level: Option<Decimal>, below: bool| {
@@ -255,6 +277,7 @@ impl PluginCore {
         let (Some(side), Some(symbol)) = (side, self.symbol().map(str::to_owned)) else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
+        let bracket = self.on_step(side, bracket);
         if let Some(sentence) = self.set_block() {
             return Self::blocked(sentence);
         }

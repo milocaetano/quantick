@@ -4,8 +4,8 @@
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
     CANCEL_STUCK, MODE_REFUSED, NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP,
-    NO_TICK, OFF_TICK, SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT,
-    STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_WRONG,
+    NO_TICK, SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER,
+    STOP_SIZE, STOP_TRIGGERED, STOP_WRONG,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -227,13 +227,8 @@ fn what_cannot_be_carried_is_refused_before_anything_leaves() {
     };
     let ladder = Bracket::ladder(&[half(STOP), half(STOP - 50)]).unwrap();
     let resting = OrderIntent::limit(Side::Buy, dec(1), dec(PRICE - 50)).with_bracket(stop_only());
-    let between = Bracket::whole(Some(dec(STOP + 1)), None);
     let mut rig = holding(0);
-    for (intent, sentence) in [
-        (buy(2, ladder), NO_LADDER),
-        (resting, NO_BRACKET),
-        (buy(1, between), OFF_TICK),
-    ] {
+    for (intent, sentence) in [(buy(2, ladder), NO_LADDER), (resting, NO_BRACKET)] {
         assert_eq!(blocked(&rig.core.submit(intent)), Some(sentence));
     }
     let above = Bracket::whole(Some(dec(PRICE + 100)), None);

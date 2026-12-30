@@ -28,7 +28,6 @@ pub const CHANGE_PENDING: &str =
     "the broker has not answered the last change to this order yet - wait for it";
 pub const NOT_CONFIRMED: &str =
     "the broker has not confirmed this order yet - wait for it, then change it";
-pub const PRICE_OFF_TICK: &str = "this price is not on the contract's price step - nothing was sent, move the order to one the broker takes";
 
 /// What the plugin said of a change so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,11 +71,13 @@ fn kind_of(one: &Tracked) -> VenueRequest {
 impl PluginCore {
     // --- pressed ----------------------------------------------------------
 
-    /// Move the resting limit order `id` to `price`, its quantity as it is.
+    /// Move the resting limit order `id` to the price step nearest to `price`, its
+    /// quantity as it is.
     pub fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
         if price <= Decimal::ZERO {
             return vec![VenueEvent::Rejected(RejectReason::PriceNotPositive)];
         }
+        let price = self.nearest_step(price);
         let wanted = |one: &&Tracked| one.id() == id && one.is_resting_limit();
         let Some(one) = self.shown().find(wanted) else {
             return vec![VenueEvent::Rejected(RejectReason::UnknownOrder(id))];
@@ -90,9 +91,6 @@ impl PluginCore {
         }
         if self.halted() {
             return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
-        }
-        if self.is_off_tick(price) {
-            return Self::blocked(PRICE_OFF_TICK);
         }
         self.send_changes(&[(id, price)])
     }
