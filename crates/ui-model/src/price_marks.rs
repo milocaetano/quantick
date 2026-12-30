@@ -67,7 +67,7 @@ fn stand(price: f64, scale: &PriceScale) -> (f32, Option<&'static str>) {
 fn marks<A: BorrowMut<PaperAccount>>(paper: &TabPaper<A>) -> (&[Value], Option<f64>) {
     let account: &PaperAccount = std::borrow::Borrow::borrow(paper.account());
     let (symbol, marks) = &paper.plugin_marks;
-    let marks = Some(marks.as_slice()).filter(|_| symbol == account.symbol());
+    let marks = (symbol == account.symbol()).then_some(marks.as_slice());
     let last = account.mark_price().and_then(|price| price.to_f64());
     (marks.unwrap_or_default(), last)
 }

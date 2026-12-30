@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use quantick_control::registry::CapabilityDescriptor;
 use quantick_control_handlers::lend::Lend;
-use quantick_control_handlers::trade::{Paper, PaperOwner as _};
+use quantick_control_handlers::trade::Paper;
 use quantick_control_wire::lock_script::ANSWERS;
 use quantick_stores::plugins::{PluginRegistry, root};
 use quantick_strategy::script_runtime::{Script, ScriptFault};
