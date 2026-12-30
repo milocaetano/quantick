@@ -809,6 +809,7 @@ impl PluginCore {
             return Err(sentence);
         }
         self.end_unsent(|_| true);
+        self.check_unclear_closes();
         self.check_named();
         Ok(())
     }

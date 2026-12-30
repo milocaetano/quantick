@@ -35,6 +35,8 @@ pub const HALT_UNREAD: &str = "the kill switch could not read whether anything i
 /// Short, so that the names after it fit in what a venue may say.
 pub const HALT_CUT_OFF: &str = "NOT CLOSED OR READ by the kill switch before the session ended";
 
+pub const HALT_OWED: &str = "NOTHING WAS CLOSED yet: the kill switch will still flatten once the plugin names this account - clear the switch to stop it before you close anything at the broker's own terminal";
+
 const OWED_ELSEWHERE: &str = "NOTHING WAS CLOSED by the kill switch: it was pressed on another account than the plugin names now - press it again, or close at the broker's own terminal";
 
 /// How long what a press closes may stay open before the trader is sent to the
@@ -108,7 +110,10 @@ impl PluginCore {
         let mut events = Vec::new();
         if self.link_ends && reaches.is_ok() {
             self.say_owed(&mut events);
-        } else if reaches.is_err() || self.symbol().is_some() {
+        } else if reaches.is_err() {
+            self.keep(self.place_shown(), HALT_OWED.to_owned(), false, true);
+            events.extend(Self::blocked(HALT_OWED));
+        } else if self.symbol().is_some() {
             self.send_exit(&Exit::Flatten, &mut events);
         }
         // An order known to be live elsewhere needs no answer first. A position waits for
@@ -131,6 +136,7 @@ impl PluginCore {
         if !self.halt.owed || !can || self.account_to_close().is_err() {
             return;
         }
+        self.end_unsent(|line| line.says(HALT_OWED));
         if self.halt.owed_to.is_some() && self.halt.owed_to != self.named {
             self.halt.owed = false;
             self.keep(self.place_shown(), OWED_ELSEWHERE.to_owned(), false, false);
@@ -156,6 +162,7 @@ impl PluginCore {
         let gone = std::mem::take(&mut self.halt);
         let moved = u64::from(!gone.named.is_empty());
         self.revision = self.revision.saturating_add(moved);
+        self.end_unsent(|line| line.says(HALT_OWED));
     }
 
     #[must_use]

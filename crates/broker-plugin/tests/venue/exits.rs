@@ -5,8 +5,8 @@ use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
     CANCEL_NOT_SENT, CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT,
     CLOSE_SETTLING, CLOSE_TURNED, CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED,
-    FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE, NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT, SESSION_ENDING,
-    UNMAPPED_EXIT, WAIT_MS,
+    FLATTEN_RUNS, HALT_OWED, NO_ACCOUNT_TO_CLOSE, NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT,
+    SESSION_ENDING, UNMAPPED_EXIT, WAIT_MS,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -457,13 +457,10 @@ fn the_end_of_the_session_drops_what_waits_and_doubts_what_was_sent() {
     for part in [VenueNotice::ExitDropped.to_string().as_str(), MAY_BE_OPEN] {
         assert!(line.contains(part), "{part}: {line}");
     }
-    for refused in [
-        flatten(&mut rig),
-        close(&mut rig, CloseAmount::All),
-        rig.press(|core| core.halt()),
-    ] {
+    for refused in [flatten(&mut rig), close(&mut rig, CloseAmount::All)] {
         assert_eq!(blocked(&refused), Some(NOTHING_SENT));
     }
+    assert_eq!(blocked(&rig.press(|core| core.halt())), Some(HALT_OWED));
     rig.after(WAIT_MS);
     rig.connect(LOGIN);
     rig.snapshot(2);

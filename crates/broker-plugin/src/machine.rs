@@ -23,7 +23,7 @@ pub use exit::{
     CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
     NOTHING_SENT, REVERSE_CUT, SESSION_ENDING, UNMAPPED_EXIT,
 };
-pub use halt::{HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_UNREAD};
+pub use halt::{HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_OWED, HALT_UNREAD};
 pub use position::RESULT_UNREAD;
 pub use protect::{
     CANCEL_STUCK, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, OFF_TICK, SET_ENDING,
@@ -561,6 +561,7 @@ impl PluginCore {
                 self.say_owed(&mut events);
                 self.lose_session(&mut events);
                 self.session = None;
+                self.note_unclear_closes();
             }
             ExecEvent::Message(message) => {
                 if !self.hear() {

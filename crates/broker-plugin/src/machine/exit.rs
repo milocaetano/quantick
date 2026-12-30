@@ -140,6 +140,11 @@ pub(super) struct Unsent {
 }
 
 impl Unsent {
+    /// Whether it says `sentence` and nothing else.
+    pub(super) fn says(&self, sentence: &str) -> bool {
+        self.said == sentence
+    }
+
     /// Whether it is of `place`, or of the time before its account was named.
     fn is_of(&self, place: &Place) -> bool {
         self.at.1 == place.1 && (self.at.0 == place.0 || self.at.0.is_none())
@@ -681,12 +686,29 @@ impl PluginCore {
 
     /// The closes with no answer once no session is left to give one: a flatten
     /// has its line from the start, a close only its doubt.
-    fn closes_left_unclear(&self) -> impl Iterator<Item = Mismatch> {
+    fn unclear_closes(&self) -> impl Iterator<Item = (OrderId, &Tracked)> {
         let gone = self.session.is_none();
         let closes = (self.exits.iter()).filter(move |exit| gone && exit.request.is_none());
-        let rows = closes.filter_map(|exit| self.orders.get(&exit.id));
-        let unclear = rows.filter(|row| row.stage() == Stage::InDoubt);
-        unclear.map(|row| {
+        let rows = closes.filter_map(|exit| Some((exit.id, self.orders.get(&exit.id)?)));
+        rows.filter(|(_, row)| row.stage() == Stage::InDoubt)
+    }
+
+    /// The session is gone: the list moved if it left a close unclear.
+    pub(super) fn note_unclear_closes(&mut self) {
+        let moved = u64::from(self.unclear_closes().next().is_some());
+        self.revision = self.revision.saturating_add(moved);
+    }
+
+    /// The trader read of them.
+    pub(super) fn check_unclear_closes(&mut self) {
+        let read: Vec<OrderId> = self.unclear_closes().map(|(id, _)| id).collect();
+        for id in read {
+            self.move_to(id, Stage::Acknowledged, &mut Vec::new());
+        }
+    }
+
+    fn closes_left_unclear(&self) -> impl Iterator<Item = Mismatch> {
+        self.unclear_closes().map(|(_, row)| {
             let (account, symbol) = row.place();
             Mismatch {
                 symbol,
