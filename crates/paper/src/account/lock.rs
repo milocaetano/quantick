@@ -69,6 +69,8 @@ pub enum EntryRefusal {
     Risk(RiskRefusal),
     Lock(Reason),
     ReverseWaits,
+    /// The selected exit plan cannot be used; the sentence says why.
+    Plan(String),
 }
 
 impl EntryRefusal {
@@ -79,6 +81,7 @@ impl EntryRefusal {
             Self::Risk(refusal) => refusal.sentence(),
             Self::Lock(refusal) => refusal.sentence.clone(),
             Self::ReverseWaits => REVERSE_WAITS.to_owned(),
+            Self::Plan(sentence) => sentence.clone(),
         }
     }
 }
@@ -369,7 +372,13 @@ impl PaperAccount {
         env: &AccountEnv,
     ) -> Option<(Decimal, Bracket)> {
         let (state, resting) = self.risk_sized(side, price, ticket, env);
-        if state.blocks_entry(self.lock_mode()) {
+        let size = (state.derived_quantity()).or_else(|| env.form.quantity.as_ref().ok().copied());
+        let broken = env.ruler_levels.is_none()
+            && size.is_some_and(|size| self.plan_error(side, price, size).is_some());
+        if broken && self.exit_refusal(side, price, size, false, env).is_some() {
+            return None;
+        }
+        if !broken && state.blocks_entry(self.lock_mode()) {
             return None;
         }
         let (quantity, bracket) = match state.derived_quantity() {

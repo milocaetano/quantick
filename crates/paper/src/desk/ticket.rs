@@ -13,6 +13,7 @@ use rust_decimal::Decimal;
 
 use crate::account::{TicketForm, side_word};
 use crate::format::{Prices, kind_word, side_word_upper};
+use crate::order_strategies::{points_text, ticks_of};
 
 /// The order-entry form, as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +123,16 @@ impl Ticket {
         (read(&self.stop_offset_text), read(&self.profit_offset_text))
     }
 
+    /// Show both offsets on the instrument's tick grid; a box that is empty
+    /// or does not parse is left as typed.
+    pub fn snap_offsets(&mut self, tick: Decimal) {
+        for text in [&mut self.stop_offset_text, &mut self.profit_offset_text] {
+            if let Ok(Some(points)) = parse_offset(text) {
+                *text = points_text(ticks_of(points, tick), tick);
+            }
+        }
+    }
+
     /// The risk per trade decided the size: write it into the quantity box the
     /// whole form already reads, rather than a second number beside it, so the
     /// one quantity on screen is the one that will be sent.
@@ -150,7 +161,7 @@ impl Ticket {
     /// The entry buttons' hover text: the quantity and protective offsets
     /// the press will use, which the toolbar itself has no widgets for.
     #[must_use]
-    pub fn entry_hover(&self, side: Side) -> String {
+    pub fn entry_hover(&self, side: Side, exits: Option<&str>) -> String {
         let quantity = match self.quantity_preview() {
             Some(qty) => format!("quantity {}", display_decimal(qty)),
             None => "the quantity is not a positive number".to_owned(),
@@ -172,6 +183,7 @@ impl Ticket {
             }
             _ => "an offset field needs fixing".to_owned(),
         };
+        let bracket = exits.map_or(bracket, str::to_owned);
         let hotkey = match side {
             Side::Buy => "Shift+B",
             Side::Sell => "Shift+S",

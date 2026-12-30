@@ -403,7 +403,7 @@ fn a_ladder_is_projected_and_placed_as_one_bracket() {
     assert_eq!(account.working_orders()[0].bracket, projected);
 }
 
-/// Selecting a ladder puts it on the aim and `<None>` takes it away; the
+/// Selecting a plan puts it on the aim and Manual with empty boxes takes it away; the
 /// wheel takes over the aim while it is wound and hands it back at zero.
 #[test]
 fn the_ruler_and_the_ladder_take_turns_on_the_aim() {
@@ -415,7 +415,7 @@ fn the_ruler_and_the_ladder_take_turns_on_the_aim() {
 
     account.set_order_strategies(vec![halves()], None);
     drive(&mut desk, &mut account, &frame(aim, true, false));
-    assert!(aimed_bracket(&desk).is_empty(), "no strategy, a bare aim");
+    assert!(aimed_bracket(&desk).is_empty(), "no plan, a bare aim");
     account.set_order_strategies(vec![halves()], Some("halves"));
     drive(&mut desk, &mut account, &frame(aim, true, false));
     assert_eq!(aimed_bracket(&desk).parts().count(), 2);
@@ -438,10 +438,7 @@ fn the_ruler_and_the_ladder_take_turns_on_the_aim() {
 
     account.set_order_strategies(vec![halves()], None);
     drive(&mut desk, &mut account, &frame(aim, true, false));
-    assert!(
-        aimed_bracket(&desk).is_empty(),
-        "and `<None>` takes it away"
-    );
+    assert!(aimed_bracket(&desk).is_empty(), "and Manual takes it away");
 }
 
 /// A ladder that cannot resolve projects nothing, so the ticket must name

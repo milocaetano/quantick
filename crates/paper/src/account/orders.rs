@@ -11,7 +11,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::unclear_close::asks_again;
-use super::{AccountEnv, Leg, PaperAccount};
+use super::{AccountEnv, ExitChoice, Leg, PaperAccount};
 use crate::order_strategies::OrderStrategy;
 use crate::trading_lock::Reason;
 
@@ -128,6 +128,9 @@ impl PaperAccount {
                 self.say_lock_note(&admit.without_question(), &events);
             }
             return Ok(events);
+        }
+        if let Some(error) = self.plan_error(side, mark, opens) {
+            return Err(super::EntryRefusal::Plan(self.plan_sentence(error)));
         }
         let bracket = admit.protection(side, &bracket);
         let opening = OrderIntent::market(side, opens).with_bracket(bracket);
@@ -417,38 +420,21 @@ impl PaperAccount {
             .selected_order_strategy()
             .map(|strategy| strategy.name.clone());
         let removed = self.strategies.remove(index);
-        self.selected_strategy = selected
-            .filter(|name| *name != removed.name)
-            .and_then(|name| {
-                self.strategies
-                    .iter()
-                    .position(|strategy| strategy.name == name)
-            });
+        if self.exit != ExitChoice::None {
+            self.exit = selected
+                .filter(|name| *name != removed.name)
+                .and_then(|name| self.strategies.iter().position(|item| item.name == name))
+                .map_or(ExitChoice::Manual, ExitChoice::Plan);
+        }
         Some(removed)
     }
 
-    /// Which kept strategy the ticket is set to, by index; `None` is the
-    /// bare order the trader brackets by hand.
-    #[must_use]
-    pub fn selected_strategy(&self) -> Option<usize> {
-        self.selected_strategy
-    }
-
-    /// Set the ticket to one kept strategy by index, or to none.
-    pub fn select_strategy(&mut self, index: Option<usize>) {
-        self.selected_strategy = index;
-    }
-
-    /// The strategy the ticket is set to, if any.
-    pub fn selected_order_strategy(&self) -> Option<&OrderStrategy> {
-        self.strategies.get(self.selected_strategy?)
-    }
-
     /// Replace the kept strategies and the selection, by name; an unknown name
-    /// selects nothing rather than arming another.
+    /// is [`ExitChoice::Manual`] rather than arming another.
     pub fn set_order_strategies(&mut self, strategies: Vec<OrderStrategy>, selected: Option<&str>) {
-        self.selected_strategy =
-            selected.and_then(|name| strategies.iter().position(|item| item.name == name));
+        self.exit = selected
+            .and_then(|name| strategies.iter().position(|item| item.name == name))
+            .map_or(ExitChoice::Manual, ExitChoice::Plan);
         self.strategies = strategies;
     }
 

@@ -75,6 +75,10 @@ pub struct PaperState {
     /// before its tables. Keep new scalar fields above this line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_order_strategy: Option<String>,
+    /// Whether the exit selector says None. Absent: a named plan, else the
+    /// typed offsets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_plan_none: Option<bool>,
     /// How far one wheel notch walks the aim's ruler, in points, per
     /// instrument.
     ///

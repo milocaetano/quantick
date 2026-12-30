@@ -132,7 +132,7 @@ wears a card (`INSET` fill, hairline border, a side-colour rail).
 | A pending order's stop | dashed 1 px, `SELL` | chip: `SL 90.0 −5.0 pts`, hover `×` clears |
 | A pending order's target | dashed 1 px, `BUY` | chip: `TP 110.0 +15.0 pts`, hover `×` clears |
 | A ladder's working leg | dashed 1 px, `SELL`/`BUY` by role | pill: `SL 1` / `TP 1`; open on hover: `#7 SL 1 @ 97.0`, `×` cancels that leg |
-| The aim's projected bracket | dashed 1 px, `SELL`/`BUY` by role | chip: `SL 97.0 · 3 pts · 3 ticks · 1:1`, or `SL 97.0 · 1` per rung under a strategy |
+| The aim's projected bracket | dashed 1 px, `SELL`/`BUY` by role | chip: `SL 97.0 · 3 pts · 3 ticks · 1:1`, or `SL 97.0 · 1` per rung under an exit plan |
 
 **A working order carries its own bracket.** The legs are *dashed* where
 the position's are solid, and the difference is the whole meaning: a
@@ -308,11 +308,11 @@ It arms the position's own pair exactly as it always did, which is what the
 port reports and what every venue models — so nothing about the single-pair
 trader's chart changed.
 
-**A rung is the order's, not the strategy's.** The named ladder is a
+**A rung is the order's, not the plan's.** The plan is a
 template: once an order rests on the chart it carries a *copy*, and each rung
 is a line the trader can haul and a `×` they can clear, one at a time,
 leaving every other rung where it is. Nothing is written back to the saved
-strategy, so the next order still rests with what they configured. What a
+plan, so the next order still rests with what they configured. What a
 ladder does refuse is the *whole-bracket* handle, where one drag would
 replace every rung with a single level — the rungs are reachable
 individually instead. After the fill the question does not arise: the rungs
@@ -343,7 +343,8 @@ to read.
 **The stop is already there.** This sizes an *entry*, so it needs the
 protection the entry will carry, and the ticket already resolves that from
 three sources through one funnel (`aim_bracket`): the wheel's ruler, the
-selected exit ladder, then the typed offsets. All three therefore size, and
+Exit plan selector (a plan,
+the typed offsets or nothing). All three therefore size, and
 none of them needed a second code path.
 
 **The two facts nothing reports.** A point value (what one point of price is
@@ -386,27 +387,26 @@ an operator and a trader read one sentence. Launch hook:
 `QUANTICK_PAPER_RISK=<amount>[:<point value>:<size step>:<currency>]`,
 or `<percent>%@<capital>` in place of the amount.
 
-### Named exit strategies
+### Exit plans
 
-A ticket row picks a **named exit ladder** — rows of (share of quantity,
-gain in ticks, loss in ticks) — and the aim then projects that ladder, every
-rung of it, before the click. `<None>` rests a bare order the trader
-brackets by hand, which is exactly what the ticket did before this existed.
+The ticket's **Exit plan** selector says what the next entry rests with:
+`None` (no stop, no target), `Manual` (the typed Stop and Target) or a saved
+plan, listed exit by exit in a card below. The aim projects the same
+resolution before the click.
 
-Ticks only, deliberately, and still: a rung is geometry on the price grid,
-and one stated in money would have to be restated every time the trader
-edited the instrument's point value. Money enters one step earlier instead —
-the risk per trade sizes the entry (§3b), and the ladder divides whatever
-size that produced. The shares must add up to 100%; the editor says so
-beside the fields rather than normalising behind the trader's back, and the
-last rung takes any rounding so no sliver of a position is left naked.
+A plan is rows of (close %, stop, target); an empty side is no leg. Distances
+show and take points of the open instrument, snapped to its tick, and are
+stored in ticks. The risk per trade sizes the entry and the plan divides it;
+the last row takes the rounding.
 
-The editor is a window (`Edit…` beside the selector, or
-`QUANTICK_PAPER_STRATEGY_EDITOR=1` on launch) — building a ladder is a job a
-trader finishes and closes rather than part of reading the chart. Strategies
-and the selection are app-wide and survive a restart in the paper-state
-sidecar; a selection naming a strategy the file no longer carries selects
-nothing rather than quietly arming its neighbour.
+A plan that cannot be used (shares not 100%, say) refuses whatever would open
+or add to a position. It never falls back to the typed offsets. An order that
+only reduces, the ruler's levels and an order naming its own levels go.
+
+The editor is a window (`Edit plans…` in the selector, or
+`QUANTICK_PAPER_STRATEGY_EDITOR=1`). Plans and the selection are app-wide and
+kept in the paper-state sidecar; a name the file no longer has selects
+`Manual`.
 
 ### The ruler: how far, decided before the click
 
@@ -423,8 +423,8 @@ the ruler was showing.
 
 One wheel, one meaning at a time: while the ruler spends a frame's travel
 the chart's zoom is told to leave it alone, so the same roll never both
-widens a bracket and rescales the plot. With a strategy selected the wheel
-goes back to the chart — the strategy owns the distances, and two rulers on
+widens a bracket and rescales the plot. With an exit plan selected the wheel
+goes back to the chart — the plan owns the distances, and two rulers on
 one aim would be two answers to one question.
 
 ### Closed-trade marks
@@ -658,11 +658,11 @@ would guard it is already carved out (§9b).
   that thin band is where a trader's pointer naturally sits — firing a
   market entry from it would turn a hover into a fill. Market stays on the
   buttons and the hotkeys, which are unambiguous.
-- **Currency and percentage rows in a strategy.** Other platforms offer
+- **Currency and percentage rows in an exit plan.** Other platforms offer
   them; this one does not, because the workspace has no per-instrument tick
   value and a converted number would be a guess wearing a currency sign.
   Ticks are what the chart can prove.
-- **A per-rung stop offset, and a nested trailing-stop strategy.** Recorded,
+- **A per-rung stop offset, and a nested trailing-stop plan.** Recorded,
   not built: neither is expressible in a ladder that arms a fixed level per
   part.
 - Shaded risk bands between entry and SL/TP: considered and rejected —

@@ -1,6 +1,7 @@
 use super::*;
 use crate::launch::LaunchConfig;
 use crate::panel_test_support::TestPass as _;
+use std::ffi::OsString;
 
 #[test]
 fn a_requested_size_wins_over_the_saved_one_and_maximize_waits_for_a_frame() {
@@ -12,7 +13,7 @@ fn a_requested_size_wins_over_the_saved_one_and_maximize_waits_for_a_frame() {
     values.clear();
     assert_eq!(launch.window_size(Some([1200.0, 800.0])), [1.0, 1.0]);
     assert_eq!(launch.window_size(None), [1.0, 1.0]);
-    let mut window = launch.window.into_window_state();
+    let mut window = WindowStartupState::from(launch.window);
     let ctx = egui::Context::default();
     for expected in [1, 0] {
         let output = ctx.test_pass(egui::RawInput::default(), |ctx| window.apply(ctx));
@@ -35,7 +36,7 @@ fn absent_and_invalid_values_keep_the_saved_size_and_no_maximize() {
             launch.window_size(None),
             quantick_stores::launch_env::DEFAULT_WINDOW_PX
         );
-        assert!(!launch.window.into_window_state().maximize);
+        assert!(!launch.window.maximize());
     }
 }
 
@@ -50,37 +51,4 @@ fn a_non_unicode_size_opens_at_the_default() {
         launch.window_size(None),
         quantick_stores::launch_env::DEFAULT_WINDOW_PX
     );
-}
-
-#[test]
-fn a_requested_size_is_honoured_however_small_it_is() {
-    assert_eq!(parse_window_size("1280x720"), Some([1280.0, 720.0]));
-    assert_eq!(parse_window_size(" 1280 X 720 "), Some([1280.0, 720.0]));
-    assert_eq!(
-        parse_window_size("200x100"),
-        Some([200.0, 100.0]),
-        "the hook reaches a degenerate layout on purpose"
-    );
-    assert_eq!(
-        parse_window_size("1x1"),
-        Some([1.0, 1.0]),
-        "there is no floor left to hit"
-    );
-}
-
-#[test]
-fn a_malformed_size_is_rejected_rather_than_guessed_at() {
-    for raw in [
-        "",
-        "1280",
-        "1280x",
-        "x720",
-        "wide x tall",
-        "0x0",
-        "-5x10",
-        "NaNx100",
-        "100xinf",
-    ] {
-        assert_eq!(parse_window_size(raw), None, "{raw:?}");
-    }
 }

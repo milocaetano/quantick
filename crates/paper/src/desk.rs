@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::PaperAccount;
-use crate::account::AccountEnv;
+use crate::account::{AccountEnv, ExitChoice};
 use crate::risk_sizing::RiskState;
 use crate::route::AccountKey;
 use geometry::{CLICK_TRAVEL_PX, CREATE_DECIDE_THRESHOLD_PX};
@@ -213,6 +213,38 @@ impl Desk {
         self.ticket.form().bracket(side, reference)
     }
 
+    /// The typed offsets around `price` while the exit selector says Manual;
+    /// hidden boxes say nothing, so they cannot refuse an order either.
+    ///
+    /// # Errors
+    ///
+    /// The ticket's complaint about an offset that does not parse.
+    pub fn typed_bracket(
+        &self,
+        account: &PaperAccount,
+        side: Side,
+        price: Decimal,
+    ) -> Result<Bracket, PaperError> {
+        if account.exit_choice() == ExitChoice::Manual {
+            self.ticket.parse_bracket(side, price)
+        } else {
+            Ok(Bracket::none())
+        }
+    }
+
+    /// The entry buttons' hover: the size and the exits a press will use.
+    #[must_use]
+    pub fn entry_hover(&self, account: &PaperAccount, side: Side) -> String {
+        let exits = match account.exit_choice() {
+            ExitChoice::Manual => None,
+            ExitChoice::None => Some("no protective bracket set".to_owned()),
+            ExitChoice::Plan(_) => {
+                (account.selected_order_strategy()).map(|plan| format!("exit plan {}", plan.name))
+            }
+        };
+        self.ticket.entry_hover(side, exits.as_deref())
+    }
+
     /// The risk read, and whether it blocks an entry: the one read the
     /// entry button, the ticket's own line and the control plane share,
     /// taken at the mark (zero while there is none) as a buy.
@@ -286,8 +318,7 @@ impl Desk {
     ) -> Result<bool, PaperError> {
         let price = account.snap(raw_price);
         let ticket = self
-            .ticket
-            .parse_bracket(side, price)
+            .typed_bracket(account, side, price)
             .map_err(|complaint| {
                 PaperError::invalid(format!("{}: {complaint}", account.route_kind().word()))
             })?;

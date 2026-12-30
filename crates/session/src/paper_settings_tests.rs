@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use quantick_paper::PaperAccount;
+use quantick_paper::account::ExitChoice;
 use quantick_paper::desk::{CmdEntryKind, CmdModifier};
 use quantick_paper::order_strategies::{OrderStrategy, StrategyRow};
 use quantick_paper::risk_sizing::RiskBasis;
@@ -274,4 +275,21 @@ fn a_journal_write_has_every_tab_but_a_sole_writer_re_read() {
     for (row, writers, tab, rereads) in rows {
         assert_eq!(rereads_journal(writers, &tab), rereads, "{row}");
     }
+}
+
+#[test]
+fn the_none_exit_choice_survives_the_sidecar_and_a_new_tab() {
+    let mut paper = tab();
+    let state = PaperState {
+        exit_plan_none: Some(true),
+        ..PaperState::default()
+    };
+    paper.restore_settings(&state);
+    let mut beside = tab();
+    beside.inherit_shared(&paper);
+    let mut written = PaperState::default();
+    SharedSettings::of(&beside, SharedChange::OrderStrategies).record(&mut written);
+    assert_eq!(written.exit_plan_none, Some(true));
+    beside.restore_settings(&PaperState::default());
+    assert_eq!(beside.account().exit_choice(), ExitChoice::Manual);
 }

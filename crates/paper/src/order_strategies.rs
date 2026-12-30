@@ -8,7 +8,7 @@
 use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, ExitPart, LadderError, MAX_EXIT_PARTS};
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 
 /// The most rows one strategy may carry: the simulator's own ladder bound, so the
@@ -52,8 +52,8 @@ pub enum StrategyError {
     Empty,
     /// More rows than [`MAX_ROWS`].
     TooManyRows,
-    /// The shares do not add up to a whole position.
-    SharesDoNotSumToWhole,
+    /// The shares do not add up to a whole position; what they add up to.
+    SharesDoNotSumToWhole(Decimal),
     /// A row has neither a gain nor a loss.
     RowProtectsNothing,
     /// A share is zero or negative.
@@ -63,16 +63,49 @@ pub enum StrategyError {
 }
 
 impl StrategyError {
-    /// A sentence for the trader, saying what to do instead.
-    pub fn advice(self) -> &'static str {
+    /// What is wrong, as the plan's card heads it.
+    #[must_use]
+    pub fn problem(self) -> String {
         match self {
-            Self::Empty => "a strategy needs at least one row",
-            Self::TooManyRows => "a strategy takes at most four rows - merge two of them",
-            Self::SharesDoNotSumToWhole => "the shares must add up to 100%",
-            Self::RowProtectsNothing => "every row needs a gain or a loss - give this one either",
-            Self::ShareNotPositive => "every row must close a positive share",
-            Self::Ladder(error) => error.advice(),
+            Self::Empty => "The plan has no exit".to_owned(),
+            Self::TooManyRows => "The plan has more than four exits".to_owned(),
+            Self::SharesDoNotSumToWhole(total) => {
+                format!(
+                    "The exits close {}% of the position",
+                    display_decimal(total)
+                )
+            }
+            Self::RowProtectsNothing => "An exit has no stop and no target".to_owned(),
+            Self::ShareNotPositive => "An exit closes 0%".to_owned(),
+            Self::Ladder(error) => format!("The exits cannot be placed: {}", error.advice()),
         }
+    }
+
+    /// How to fix it.
+    #[must_use]
+    pub fn fix(self) -> String {
+        match self {
+            Self::Empty => "Add an exit to use this plan.".to_owned(),
+            Self::TooManyRows => "Merge two of them to use this plan.".to_owned(),
+            Self::SharesDoNotSumToWhole(total) => {
+                let (word, gap) = if total < Decimal::ONE_HUNDRED {
+                    ("Add", Decimal::ONE_HUNDRED - total)
+                } else {
+                    ("Remove", total - Decimal::ONE_HUNDRED)
+                };
+                let more = if word == "Add" { " more" } else { "" };
+                format!("{word} {}%{more} to use this plan.", display_decimal(gap))
+            }
+            Self::RowProtectsNothing => "Type one of them, or remove the exit.".to_owned(),
+            Self::ShareNotPositive => "Give it a share, or remove it.".to_owned(),
+            Self::Ladder(_) => "Change its distances, or pick another plan.".to_owned(),
+        }
+    }
+
+    /// Both, as one sentence for a refusal.
+    #[must_use]
+    pub fn advice(self) -> String {
+        format!("{}. {}", self.problem(), self.fix())
     }
 }
 
@@ -100,7 +133,7 @@ impl OrderStrategy {
             total = total.saturating_add(row.share_percent);
         }
         if total != Decimal::ONE_HUNDRED {
-            return Err(StrategyError::SharesDoNotSumToWhole);
+            return Err(StrategyError::SharesDoNotSumToWhole(total));
         }
         Ok(())
     }
@@ -182,7 +215,7 @@ impl OrderStrategy {
     #[must_use]
     pub fn starter(existing: usize) -> Self {
         Self {
-            name: format!("Strategy {}", existing + 1),
+            name: format!("Plan {}", existing + 1),
             rows: vec![StrategyRow {
                 share_percent: Decimal::ONE_HUNDRED,
                 gain_ticks: Some(NEW_RUNG_TICKS),
@@ -216,27 +249,23 @@ impl OrderStrategy {
         });
     }
 
-    /// The strategy said in one line: the rungs, in the trader's own order.
+    /// The plan as the selector's list hints it: `stop / target` in points
+    /// for one exit, else how many there are.
     #[must_use]
-    pub fn summary(&self) -> String {
-        let rungs: Vec<String> = self
-            .rows
-            .iter()
-            .map(|row| {
-                let gain = row
-                    .gain_ticks
-                    .map_or_else(|| "runs".to_owned(), |ticks| format!("+{ticks}"));
-                let loss = row
-                    .loss_ticks
-                    .map_or_else(|| "no stop".to_owned(), |ticks| format!("-{ticks}"));
-                format!("{}% {gain}/{loss}", display_decimal(row.share_percent))
-            })
-            .collect();
-        rungs.join(" · ")
+    pub fn hint(&self, tick: Option<Decimal>) -> String {
+        match (self.rows.as_slice(), tick) {
+            ([row], Some(tick)) => {
+                let points = |ticks: Option<u32>| {
+                    ticks.map_or_else(|| "-".to_owned(), |t| points_text(t, tick))
+                };
+                format!("{} / {}", points(row.loss_ticks), points(row.gain_ticks))
+            }
+            ([_], None) => String::new(),
+            (rows, _) => format!("{} exits", rows.len()),
+        }
     }
 }
 
-/// The farthest a rung may sit from its entry, in ticks.
 pub const MAX_RUNG_TICKS: u32 = 100_000;
 
 /// One change to a strategy's name or rows: the editor sends these, and
@@ -259,6 +288,31 @@ pub enum StrategyEdit {
     /// Split the exit once more, as [`OrderStrategy::push_row`] does.
     AddRow,
     RemoveRow(usize),
+}
+
+impl StrategyEdit {
+    /// A share as typed: empty is none of the position; `None` for what is no number.
+    #[must_use]
+    pub fn share_typed(row: usize, text: &str) -> Option<Self> {
+        let typed = text.trim();
+        let percent = if typed.is_empty() {
+            Decimal::ZERO
+        } else {
+            typed.parse().ok()?
+        };
+        Some(Self::SetShare { row, percent })
+    }
+}
+
+/// "1 contract", "2 contracts".
+#[must_use]
+pub fn contracts(quantity: Decimal) -> String {
+    let word = if quantity == Decimal::ONE {
+        "contract"
+    } else {
+        "contracts"
+    };
+    format!("{} {word}", quantity.normalize())
 }
 
 /// Why a [`StrategyEdit`] was refused; the strategy is left unchanged.
@@ -320,6 +374,96 @@ impl OrderStrategy {
     fn row_mut(&mut self, row: usize) -> Result<&mut StrategyRow, StrategyEditError> {
         self.rows.get_mut(row).ok_or(StrategyEditError::NoSuchRow)
     }
+}
+
+/// `ticks` of the instrument as points, written out.
+#[must_use]
+pub fn points_text(ticks: u32, tick: Decimal) -> String {
+    // Exact, never rounded for show: the box reads it back.
+    tick.saturating_mul(Decimal::from(ticks))
+        .normalize()
+        .to_string()
+}
+
+/// The whole ticks nearest `points`, never less than one.
+#[must_use]
+pub fn ticks_of(points: Decimal, tick: Decimal) -> u32 {
+    let ticks = points.checked_div(tick).map_or(Decimal::ONE, |steps| {
+        steps.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
+    });
+    u32::try_from(ticks).map_or(MAX_RUNG_TICKS, |t| t.clamp(1, MAX_RUNG_TICKS))
+}
+
+/// A points box as typed: empty is no leg, a positive number its ticks, and
+/// anything else (a half-typed value) nothing to change.
+#[must_use]
+pub fn ticks_typed(text: &str, tick: Decimal) -> Option<Option<u32>> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Some(None);
+    }
+    let points: Decimal = text.parse().ok()?;
+    (points > Decimal::ZERO).then(|| Some(ticks_of(points, tick)))
+}
+
+/// One exit of a resolved order: what it closes, and how far its stop and
+/// target sit from the entry, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExitLeg {
+    pub quantity: Decimal,
+    pub stop: Option<Decimal>,
+    pub target: Option<Decimal>,
+}
+
+/// The exits `bracket` rests around `entry`, for an order of `quantity`.
+#[must_use]
+pub fn exit_legs(bracket: &Bracket, entry: Decimal, quantity: Decimal) -> Vec<ExitLeg> {
+    let away = |level: Decimal| (level - entry).abs().normalize();
+    bracket
+        .parts()
+        .map(|part| ExitLeg {
+            quantity: part.quantity.unwrap_or(quantity),
+            stop: part.stop_loss.map(away),
+            target: part.take_profit.map(away),
+        })
+        .collect()
+}
+
+/// What `legs` do, a line each: the words, and the figure they lead to.
+#[must_use]
+pub fn outcome_lines(legs: &[ExitLeg]) -> Vec<(String, String)> {
+    let count = |leg: &ExitLeg| display_decimal(leg.quantity);
+    let mut lines: Vec<(String, String)> = legs
+        .iter()
+        .map(|leg| match leg.target {
+            Some(target) => (
+                format!("{} leaves at", count(leg)),
+                format!("+{target} pts"),
+            ),
+            None => (
+                format!("{} stays with no target", count(leg)),
+                String::new(),
+            ),
+        })
+        .collect();
+    let shared = legs
+        .first()
+        .filter(|first| legs.iter().all(|leg| leg.stop == first.stop));
+    match shared.and_then(|first| first.stop) {
+        Some(stop) => {
+            let who = match legs.len() {
+                1 => "Stops at".to_owned(),
+                2 => "Both stop at".to_owned(),
+                _ => "All stop at".to_owned(),
+            };
+            lines.push((who, format!("-{stop} pts")));
+        }
+        None => lines.extend(legs.iter().map(|leg| match leg.stop {
+            Some(stop) => (format!("{} stops at", count(leg)), format!("-{stop} pts")),
+            None => (format!("{} has no stop", count(leg)), String::new()),
+        })),
+    }
+    lines
 }
 
 #[cfg(test)]

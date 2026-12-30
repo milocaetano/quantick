@@ -20,7 +20,7 @@ use std::borrow::BorrowMut;
 
 use quantick_engine::Side;
 use quantick_paper::PaperAccount;
-use quantick_paper::account::{EntryRefusal, SCRIPT_LOCK};
+use quantick_paper::account::{AccountEnv, EntryRefusal, SCRIPT_LOCK};
 use quantick_paper::trading_lock::Reason;
 use quantick_sources::sync::Desync;
 use quantick_trading::{Bracket, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent};
@@ -181,7 +181,9 @@ impl TradeOutcome {
                 refusal: Some(TradeRefusal::Locked(refusal)),
                 ..Self::default()
             },
-            EntryRefusal::Risk(_) | EntryRefusal::ReverseWaits => Self::refused(refusal.sentence()),
+            EntryRefusal::Risk(_) | EntryRefusal::ReverseWaits | EntryRefusal::Plan(_) => {
+                Self::refused(refusal.sentence())
+            }
         }
     }
 }
@@ -281,6 +283,13 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 .price
                 .or_else(|| self.core().mark_price())
                 .unwrap_or_default();
+            let env = self.account_env(intent.side, reference);
+            let quantity = Some(intent.quantity);
+            if let Some(reason) =
+                (self.core()).exit_refusal(intent.side, reference, quantity, intent.flat_only, &env)
+            {
+                return TradeOutcome::refused_entry(EntryRefusal::Plan(reason));
+            }
             self.armed_bracket(intent.side, reference, intent.quantity)
         } else {
             named
@@ -309,9 +318,17 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let Some((side, reference)) = self.core().reverse_aim() else {
             return TradeOutcome::refused(NOTHING_TO_REVERSE.to_owned());
         };
-        let Some(bracket) = self.parse_bracket(side, reference) else {
+        let Some(typed) = self.parse_bracket(side, reference) else {
             return self.refused_by_toast();
         };
+        // The leg it opens, without the ruler; the account refuses a plan that
+        // cannot be used.
+        let size = (self.core().venue().position()).map_or(Decimal::ONE, |open| open.quantity);
+        let env = AccountEnv {
+            ruler_levels: None,
+            ..self.account_env(side, reference)
+        };
+        let bracket = self.core().aim_bracket(side, reference, size, typed, &env);
         match self.core_mut().try_reverse_position(bracket) {
             Ok(events) => TradeOutcome::sent(events),
             Err(refusal) => {

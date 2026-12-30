@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use quantick_paper::PaperAccount;
+use quantick_paper::account::ExitChoice;
 use quantick_paper::desk::CmdTradingSettings;
 use quantick_paper::order_strategies::OrderStrategy;
 use quantick_paper::pnl::PnlSettings;
@@ -77,6 +78,8 @@ pub enum SharedSettings {
     Strategies {
         strategies: Vec<OrderStrategy>,
         selected: Option<String>,
+        /// The selector says None rather than Manual.
+        no_exits: bool,
         steps: BTreeMap<String, Decimal>,
     },
     /// How the trading lock's marks draw.
@@ -99,6 +102,7 @@ impl SharedSettings {
             SharedChange::OrderStrategies => Self::Strategies {
                 strategies: account.order_strategies().to_vec(),
                 selected: (account.selected_order_strategy()).map(|pick| pick.name.clone()),
+                no_exits: account.exit_choice() == ExitChoice::None,
                 steps: (paper.ruler_steps().iter())
                     .map(|(symbol, step)| (symbol.clone(), step.normalize()))
                     .collect(),
@@ -126,10 +130,14 @@ impl SharedSettings {
             Self::Strategies {
                 strategies,
                 selected,
+                no_exits,
                 steps,
             } => {
                 let account: &mut PaperAccount = paper.account.borrow_mut();
                 account.set_order_strategies(strategies.clone(), selected.as_deref());
+                if *no_exits {
+                    account.choose_exit(ExitChoice::None);
+                }
                 paper.set_ruler_steps(steps.clone());
             }
             Self::LockMark(display) => {
@@ -189,8 +197,10 @@ impl SharedSettings {
             Self::Strategies {
                 strategies,
                 selected,
+                no_exits,
                 steps,
             } => {
+                state.exit_plan_none = no_exits.then_some(true);
                 state.order_strategies = Some(strategies.clone());
                 state.selected_order_strategy.clone_from(selected);
                 state.ruler_steps = (steps.iter())
@@ -249,6 +259,9 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             state.order_strategies.clone().unwrap_or_default(),
             state.selected_order_strategy.as_deref(),
         );
+        if state.exit_plan_none == Some(true) && account.selected_strategy().is_none() {
+            account.choose_exit(ExitChoice::None);
+        }
         self.set_ruler_steps(
             (state.ruler_steps.iter())
                 .filter_map(|(symbol, step)| Some((symbol.clone(), step.parse().ok()?)))

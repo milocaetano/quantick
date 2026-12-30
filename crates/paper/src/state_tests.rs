@@ -34,6 +34,7 @@ fn the_choices_round_trip_through_disk() {
             }],
         }]),
         selected_order_strategy: Some("halves".to_owned()),
+        exit_plan_none: Some(true),
         pnl_primary: Some("points_per_contract".to_owned()),
         report_merge_currency: Some("BRL".to_owned()),
         cmd_entry_kind: Some("limit".to_owned()),

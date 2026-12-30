@@ -129,11 +129,11 @@ fn the_shares_must_add_up_and_say_so_when_they_do_not() {
     strategy.rows[1].share_percent = dec(40);
     assert_eq!(
         strategy.validate(),
-        Err(StrategyError::SharesDoNotSumToWhole)
+        Err(StrategyError::SharesDoNotSumToWhole(dec(90)))
     );
     assert_eq!(
         strategy.resolve(Side::Buy, dec(1000), dec(2), Decimal::ONE),
-        Err(StrategyError::SharesDoNotSumToWhole),
+        Err(StrategyError::SharesDoNotSumToWhole(dec(90))),
         "and resolving refuses for the same reason"
     );
 }
@@ -287,5 +287,20 @@ fn an_edit_outside_the_ladder_is_refused_and_changes_nothing() {
             Ok(()),
             "{edge:?} is the edge, not past it"
         );
+    }
+}
+
+#[test]
+fn typed_points_snap_to_the_tick() {
+    for (typed, ticks) in [
+        ("100", Some(Some(20))),
+        ("102", Some(Some(20))),
+        ("103", Some(Some(21))),
+        ("1", Some(Some(1))),
+        ("", Some(None)),
+        ("0", None),
+        ("abc", None),
+    ] {
+        assert_eq!(ticks_typed(typed, dec(5)), ticks, "typed {typed:?}");
     }
 }
