@@ -26,10 +26,6 @@ pub struct AccountName {
     /// that predates it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub trade_mode: String,
-    /// The app holds a halt again and no longer knows its mode: a bridge that
-    /// holds it with one keeps to that.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub held: bool,
 }
 
 impl AccountName {

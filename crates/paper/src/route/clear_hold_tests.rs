@@ -68,6 +68,7 @@ fn account(login: u64) -> HaltedAccount {
     HaltedAccount {
         login,
         server: "XPMT5-PRD".to_owned(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
     }
 }
 
@@ -246,15 +247,22 @@ fn a_halt_the_window_cannot_clear_says_what_the_trader_can_do() {
     let here = "Something of quantick's is open on the account logged in. The kill switch does not close it: close it yourself.";
     assert_eq!(desk.row().subs, [first, here, way_out]);
 
-    let mut desk = Desk::tripped();
-    desk.script.borrow_mut().halted_on.push(account(7));
-    desk.report(0, true);
-    desk.keep(1_100);
-    let why = "account 7 at XPMT5-PRD was not seen flat for 12 seconds: log in to it";
-    desk.script.borrow_mut().kill.kept = Some(why.to_owned());
-    desk.session.frame(&mut desk.host);
+    // Another login, then the demo account of the one logged in.
+    let mut demo = account(51_234_567);
+    demo.trade_mode = quantick_trading::TradeMode::Demo;
+    let why = "that account was not seen flat for 12 seconds: log in to it";
     let refused = format!("Still on: at the last try the bridge could not clear it: {why}.");
-    assert_eq!(desk.row().subs, [refused.as_str(), way_out]);
+    let [_, desk] = [account(7), demo].map(|other| {
+        let mut desk = Desk::tripped();
+        desk.script.borrow_mut().halted_on[0].trade_mode = quantick_trading::TradeMode::Real;
+        desk.script.borrow_mut().halted_on.push(other);
+        desk.report(0, true);
+        desk.keep(1_100);
+        desk.script.borrow_mut().kill.kept = Some(why.to_owned());
+        desk.session.frame(&mut desk.host);
+        assert_eq!(desk.row().subs, [refused.as_str(), way_out]);
+        desk
+    });
     desk.script.borrow_mut().kill.open_elsewhere = true;
     let closing = "Not yet: positions are still being closed.";
     assert_eq!(desk.row().subs, [closing], "no file to delete meanwhile");

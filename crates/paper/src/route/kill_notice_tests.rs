@@ -11,6 +11,7 @@ fn account(login: u64) -> HaltedAccount {
     HaltedAccount {
         login,
         server: "XPMT5-PRD".to_owned(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
     }
 }
 
@@ -46,7 +47,7 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
     let closing = Some("Not yet: positions are still being closed.");
     let other = Some("Log in to that account first: it is not confirmed flat.");
     let not_known = Some("Not yet: what is open at the broker is not known. Check the terminal.");
-    let cases: [Case; 15] = [
+    let cases: [Case; 16] = [
         ("done", |_| {}, NothingOpen, nothing, None),
         (
             "an older bridge, which sweeps any account",
@@ -71,6 +72,16 @@ fn the_broker_is_called_closed_only_when_it_was_read_there() {
             NothingOpen,
             "Quantick has nothing open on the REAL account. It is on for another account too.",
             None,
+        ),
+        (
+            "pressed on the demo account of the same login and server",
+            |script| {
+                script.halted_on[0].trade_mode = quantick_trading::TradeMode::Demo;
+                script.kill.held_here = false;
+            },
+            OtherAccount,
+            "At the broker it is for another account, not the REAL account logged in.",
+            other,
         ),
         (
             "not confirmed",

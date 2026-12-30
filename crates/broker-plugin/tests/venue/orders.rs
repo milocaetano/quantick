@@ -814,6 +814,7 @@ fn the_kill_switch_names_its_accounts_until_it_is_cleared() {
     let away = HaltedAccount {
         login: LOGIN + 1,
         server: "example-demo".to_owned(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
     };
     rig.core.hold_halt(from_ref(&away));
     let here = HaltedAccount {

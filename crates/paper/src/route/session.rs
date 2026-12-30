@@ -459,9 +459,9 @@ impl BrokerSession {
     fn refused_beside_another(&self, venue: Option<&dyn BrokerVenue>) -> bool {
         let kill = venue.map(BrokerVenue::kill_bridge).unwrap_or_default();
         let here = venue.and_then(BrokerVenue::account);
-        let here = here.map(|here| (here.login, &here.server));
-        let mut halted = kill.accounts.iter().map(|one| (one.login, &one.server));
-        self.clear_words.is_some() && kill.kept.is_some() && halted.any(|one| Some(one) != here)
+        let here = here.map(HaltedAccount::of);
+        let elsewhere = |one: &HaltedAccount| !here.as_ref().is_some_and(|here| one.matches(here));
+        self.clear_words.is_some() && kill.kept.is_some() && kill.accounts.iter().any(elsewhere)
     }
 
     /// The status bar's P&L cell while a broker account is shown without its

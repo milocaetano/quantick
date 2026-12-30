@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_plugin_protocol::{
     AccountName, HostToPluginMsg, OrderReport, PluginToHostMsg, PositionReport,
 };
-use quantick_trading::broker::{HaltedAccount, KillBridge};
+use quantick_trading::broker::{HaltedAccount, KillBridge, TradeMode};
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
 use quantick_trading::{VenueEvent, VenueRequest};
 use rust_decimal::Decimal;
@@ -194,6 +194,8 @@ impl PluginCore {
         self.account.as_ref().map(|facts| HaltedAccount {
             login: facts.login,
             server: facts.server.clone(),
+            // A plugin's halt is for both modes of one login and server.
+            trade_mode: TradeMode::Unknown,
         })
     }
 
