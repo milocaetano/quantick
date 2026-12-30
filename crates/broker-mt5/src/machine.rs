@@ -126,7 +126,6 @@ pub struct BrokerConfig {
     pub session_tag: String,
 }
 
-use quantick_trading::broker::HaltedAccount;
 /// Whether the execution channel is up: the venue-neutral state.
 pub use quantick_trading::broker::LinkState;
 

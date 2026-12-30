@@ -211,10 +211,8 @@ fn a_halt_handed_to_a_new_venue_is_asked_for_by_name_and_for_no_other() {
         venue.poll();
         venue.tick(0);
         let sent = halts(&bridge);
-        assert!(
-            sent.iter().all(|h| h["accounts"] == named(&[LOGIN])),
-            "{sent:?}"
-        );
+        let held = json!([{"login": LOGIN, "server": "Broker-DEMO", "held": true}]);
+        assert!(sent.iter().all(|h| h["accounts"] == held), "{sent:?}");
         assert_eq!(sent.is_empty(), !by_account, "an older one closes here");
         assert!(note(&venue).contains("1234567 at Broker-DEMO"));
         bridge.push(&state(LOGIN, None));

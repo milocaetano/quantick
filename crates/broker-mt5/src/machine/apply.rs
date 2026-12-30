@@ -623,7 +623,8 @@ impl BrokerCore {
         let what = (request.pending.request()).filter(|_| wire::ACCOUNT_REFUSED.contains(&code))?;
         let made_for = request.made_for.as_ref();
         if matches!(what, VenueRequest::Cancel | VenueRequest::Close)
-            && made_for == self.known_account.as_ref().map(name_of).as_ref()
+            && (made_for.zip(self.known_account.as_ref()))
+                .is_some_and(|(made_for, known)| made_for.matches(&name_of(known)))
         {
             // The Trading panel keeps it: the toast is for what was refused.
             self.drop_exit(&mut Vec::new());

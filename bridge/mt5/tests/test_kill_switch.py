@@ -1582,6 +1582,9 @@ def test_a_halt_on_demo_closes_nothing_on_the_real_namesake():
     s.answer({"type": "halt", "id": "h-1", "accounts": [HERE_DEMO]})
     s.pump()
     check("the real account is left alone", broker.sent == [], broker.sent)
+    s.answer({"type": "halt", "id": "h-2", "accounts": [{**HERE, "held": True}]})
+    s.pump()
+    check("nor once the app holds it again without the mode", broker.sent == [], broker.sent)
     broker.account.trade_mode = 0
     again(s)
     check("the demo account is closed", closed(broker) == [77], broker.sent)

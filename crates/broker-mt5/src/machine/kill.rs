@@ -28,6 +28,7 @@ pub(super) fn name_of(facts: &AccountFacts) -> AccountName {
         login: facts.login,
         server: facts.server.clone(),
         trade_mode: trade_mode.to_owned(),
+        held: false,
     }
 }
 
@@ -75,11 +76,13 @@ impl BrokerCore {
     pub fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
         self.kill.latched = true;
         for account in accounts {
-            // Kept without its mode, so it is for both of one login and server.
+            // The port names no mode: until the bridge says one, it is for both
+            // of one login and server.
             self.halt_covers(AccountName {
                 login: account.login,
                 server: account.server.clone(),
                 trade_mode: String::new(),
+                held: true,
             });
         }
         if self.link == LinkState::Up {
@@ -112,6 +115,12 @@ impl BrokerCore {
         self.kill.held_here = false;
         if state.halted {
             self.kill.latched = true;
+            let pair = |of: &AccountName| (of.login, of.server.clone());
+            let moded: Vec<_> = (state.halted_on.iter())
+                .filter(|account| !account.trade_mode.is_empty())
+                .map(pair)
+                .collect();
+            (self.kill.accounts).retain(|account| !account.held || !moded.contains(&pair(account)));
             for account in &state.halted_on {
                 self.halt_covers(account.clone());
             }

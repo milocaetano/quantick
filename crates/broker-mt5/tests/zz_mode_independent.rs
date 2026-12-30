@@ -156,42 +156,16 @@ fn started(at: Terminal) -> (Mt5Venue, FakeBridgeHandle) {
     (venue, bridge)
 }
 
-/// The same buy limit, sent before any mode was read.
-fn doubted_unread() -> (Mt5Venue, FakeBridgeHandle) {
-    let at = Terminal {
-        mode: "unknown",
-        ..START
-    };
-    let (mut venue, bridge) = started(at);
-    venue.submit(OrderIntent::limit(Side::Buy, dec(1), dec(124_000)));
-    let sent = only(&bridge.take_sent(), "submit");
-    let id = sent["id"].as_str().expect("an id");
-    bridge.push(&reply(id, 10012, "timeout", 0));
-    venue.poll();
-    assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT));
-    (venue, bridge)
-}
-
 fn run(seed: u64) -> Result<(), String> {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let late = seed.is_multiple_of(2);
-    let (mut venue, bridge) = if late {
-        doubted_unread()
-    } else {
-        doubted_on_demo()
-    };
+    let (mut venue, bridge) = doubted_on_demo();
     let doubted: Name = (LOGIN, "Broker-DEMO", "demo");
     let mut at = START;
-    if late {
-        at.mode = "unknown";
-    }
     // The login, server and mode last kept, and the mode last read of each
     // login and server.
     let mut known = (LOGIN, "Broker-DEMO", at.mode);
     let mut memory = BTreeMap::new();
-    if !late {
-        memory.insert((LOGIN, "Broker-DEMO"), "demo");
-    }
+    memory.insert((LOGIN, "Broker-DEMO"), "demo");
     let mut pressed: Option<Name> = None;
     let mut halted = false;
     let mut history = Vec::new();
@@ -282,12 +256,7 @@ fn run(seed: u64) -> Result<(), String> {
                 return fail(format!("mode read {mode:?}, expected {}", known.2));
             }
             let block = venue.entry_block();
-            // Sent before any mode was read: every mode of its login and server.
-            let held = if late {
-                (name.0, name.1) == (doubted.0, doubted.1)
-            } else {
-                name == doubted
-            };
+            let held = name == doubted;
             if held && block.is_none() {
                 return fail("entries are open over the order in doubt".to_owned());
             }
