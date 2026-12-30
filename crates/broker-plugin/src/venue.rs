@@ -308,6 +308,10 @@ impl BrokerVenue for PluginVenue {
         self.core.is_acknowledged(id)
     }
 
+    fn pair_is_apart(&self) -> bool {
+        self.core.pair_is_apart()
+    }
+
     fn kill_bridge(&self) -> KillBridge {
         self.core.kill_bridge()
     }

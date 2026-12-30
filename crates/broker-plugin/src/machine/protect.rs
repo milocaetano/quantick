@@ -40,6 +40,7 @@ pub const NO_PAIR: &str =
     "the plugin's broker cannot link a stop to a target, and both could fill - use one of the two";
 pub const NO_TICK: &str = "the broker's stop needs a limit price, and the contract's price step or the configured offset is missing - no stop can be sent";
 pub const NO_MOVE: &str = "the stop and target at the broker are not one of each for this position - nothing was sent, press Flatten, or change them at the broker's own terminal";
+pub const PAIR_APART: &str = "the stop and target are not linked at the broker: keep quantick open until the position is closed";
 pub const PAIR_ENDS: &str = "the stop or target that is left has no position to close, and the broker does not link it to the other one - its cancel was sent";
 pub const NO_LEVELS: &str = "no stop or target is known for this position, so there is none to set again - set one by its price";
 pub const SET_WAITS: &str =
@@ -75,6 +76,10 @@ pub(super) struct Want {
     due: bool,
     /// One left later than the other, so the broker links neither to the other.
     apart: bool,
+    /// That was said.
+    apart_said: bool,
+    /// Both of such a pair filled, and what that opened has no stop.
+    turned: bool,
     /// When a hand took one of the two away. A venue that ends the other one with it
     /// gets that one again.
     removed_ms: Option<i64>,
@@ -83,6 +88,20 @@ pub(super) struct Want {
 }
 
 impl Want {
+    fn new(side: Side, stop: Option<Decimal>, target: Option<Decimal>, due: bool) -> Self {
+        Self {
+            side,
+            stop,
+            target,
+            due,
+            apart: false,
+            apart_said: false,
+            turned: false,
+            removed_ms: None,
+            heard_ms: None,
+        }
+    }
+
     fn level(&mut self, stops: bool) -> &mut Option<Decimal> {
         if stops {
             &mut self.stop
@@ -248,6 +267,8 @@ impl PluginCore {
             target: bracket.take_profit().or(old.and_then(|old| old.target)),
             due: true,
             apart: old.is_some_and(|old| old.apart),
+            apart_said: old.is_some_and(|old| old.apart_said),
+            turned: old.is_some_and(|old| old.turned),
             removed_ms: None,
             heard_ms: old.and_then(|old| old.heard_ms),
         };
@@ -328,15 +349,7 @@ impl PluginCore {
         if let Some(reason) = self.levels_block(side, bracket.is_laddered(), stop, target) {
             return vec![VenueEvent::Rejected(reason)];
         }
-        let want = Want {
-            side,
-            stop,
-            target,
-            due: true,
-            apart: false,
-            removed_ms: None,
-            heard_ms: None,
-        };
+        let want = Want::new(side, stop, target, true);
         self.protection.wants.insert(symbol, want);
         let mut events = Vec::new();
         self.run_protection(&mut events);
@@ -406,7 +419,7 @@ impl PluginCore {
         }
         if let Some(want) = self.protection.wants.get_mut(&symbol) {
             *want.level(stops) = Some(level);
-            want.apart = true;
+            (want.apart, want.apart_said) = (true, false);
         }
         self.refresh_views();
         Vec::new()
@@ -455,6 +468,7 @@ impl PluginCore {
             }
         }
         self.show_levels(events);
+        self.say_apart(events);
         self.say_trouble(events);
     }
 
@@ -488,6 +502,13 @@ impl PluginCore {
             && old.stop.is_some()
         {
             events.extend(Self::blocked(STOP_TURNED));
+            if old.apart {
+                let bare = Want {
+                    turned: true,
+                    ..Want::new(side, None, None, false)
+                };
+                self.protection.wants.insert(symbol.to_owned(), bare);
+            }
         }
         self.take_over(symbol, side);
         self.follow_the_pair(symbol);
@@ -528,6 +549,9 @@ impl PluginCore {
             let (stop, mut target) = levels.unwrap_or_default();
             if stop.is_some() && target.is_some() && !self.links_exits() {
                 target = None;
+                if let Some(want) = self.protection.wants.get_mut(symbol) {
+                    want.target = None;
+                }
                 events.extend(Self::blocked(NO_PAIR));
             }
             let sent = self.send_set(symbol, stop, target);
@@ -542,19 +566,26 @@ impl PluginCore {
     }
 
     /// What is left of a set that is owed again has the size that is open: it stays, and
-    /// the one that lacks leaves beside it. A stop that fits is never cancelled.
+    /// one at another level is moved, and the one that lacks leaves beside it. A stop
+    /// that fits is never cancelled.
     fn complete_the_set(&mut self, symbol: &str, events: &mut Vec<VenueEvent>) {
-        let ends = |one: &Tracked| one.cancelled && !one.cancel_failed;
-        if self.set_here().any(ends) {
+        let settles = |one: &Tracked| one.change.is_some() || (one.cancelled && !one.cancel_failed);
+        if self.set_here().any(settles) {
             return;
         }
         self.owe_no_set(symbol);
         let levels = self.want().map(|want| [want.stop, want.target]);
         for (stops, level) in [true, false].into_iter().zip(levels.unwrap_or_default()) {
-            let lacks = !self.set_here().any(|one| one.is_stop() == stops);
-            if let Some(level) = level.filter(|_| lacks) {
-                events.extend(self.add_to_set(stops, level));
-            }
+            let Some(level) = level else {
+                continue;
+            };
+            let mut its = self.set_here().filter(|one| one.is_stop() == stops);
+            let its = its.next().map(|one| (one.id(), one.price()));
+            events.extend(match its {
+                None => self.add_to_set(stops, level),
+                Some((id, at)) if at != Some(level) => self.send_changes(&[(id, level)]),
+                Some(_) => Vec::new(),
+            });
         }
     }
 
@@ -564,8 +595,11 @@ impl PluginCore {
     fn follow_the_pair(&mut self, symbol: &str) {
         let any = self.holds_a_set();
         let target = self.set_here().any(|one| !one.is_stop());
+        let side = self.want().map(|want| want.side.opposite());
         let stays = |stops: bool| {
-            let mut its = self.set_here().filter(|one| one.is_stop() == stops);
+            // One of an earlier position, on the other side, is no level of this one.
+            let its = |one: &&Tracked| one.is_stop() == stops && Some(one.side()) == side;
+            let mut its = self.set_here().filter(its);
             its.find(|one| one.cancel_failed).and_then(Tracked::price)
         };
         let stays = [stays(true), stays(false)];
@@ -598,15 +632,7 @@ impl PluginCore {
         };
         let (stop, target) = (level(true), level(false));
         if stop.is_some() || target.is_some() {
-            let want = Want {
-                side,
-                stop,
-                target,
-                due: false,
-                apart: false,
-                removed_ms: None,
-                heard_ms: None,
-            };
+            let want = Want::new(side, stop, target, false);
             self.protection.wants.insert(symbol.to_owned(), want);
         }
     }
@@ -730,6 +756,12 @@ impl PluginCore {
         }
         let over = [true, false].map(|stops| self.set_left(stops) > open.quantity);
         let over = over.contains(&true).then_some(STOP_OVER);
+        if self
+            .want()
+            .is_some_and(|want| want.turned && want.stop.is_none())
+        {
+            return Some(STOP_TURNED);
+        }
         let Some(want) = self.want().filter(|want| want.stop.is_some()) else {
             return over;
         };
@@ -801,12 +833,33 @@ impl PluginCore {
         self.stop_trouble().is_some() || self.shown().any(unarmed)
     }
 
+    /// Whether a stop and a target rest here that the broker does not link.
+    #[must_use]
+    pub fn pair_is_apart(&self) -> bool {
+        let holds = |stops: bool| self.set_here().any(|one| one.is_stop() == stops);
+        self.want().is_some_and(|want| want.apart) && holds(true) && holds(false)
+    }
+
+    /// Say once of such a pair, when the broker holds both, what depends on this core.
+    fn say_apart(&mut self, events: &mut Vec<VenueEvent>) {
+        let held = self.pair_is_apart() && self.set_here().all(|one| one.stage() == Stage::Working);
+        let Some(symbol) = self.symbol().map(str::to_owned).filter(|_| held) else {
+            return;
+        };
+        let want = self.protection.wants.get_mut(&symbol);
+        if let Some(want) = want.filter(|want| !want.apart_said) {
+            want.apart_said = true;
+            events.extend(Self::blocked(PAIR_APART));
+        }
+    }
+
     /// Before the chart leaves: whether a set stays beside an order that may close
-    /// its position, with nobody here to cancel it then.
+    /// its position, with nobody here to cancel it then. The other one of a pair that is
+    /// not linked is such an order.
     pub(super) fn leaves_a_stop_behind(&self) -> bool {
         let side = self.book.position().map(|open| open.side);
         let closes = |one: &Tracked| !one.is_protective() && Some(one.side()) != side;
-        self.holds_a_set() && self.shown().any(closes)
+        self.pair_is_apart() || (self.holds_a_set() && self.shown().any(closes))
     }
 
     /// The position's levels are those the broker holds, for all that is open.

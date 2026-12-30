@@ -3,9 +3,9 @@
 
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
-    MODE_REFUSED, NO_BRACKET, NO_LADDER, NO_LEVELS, NO_PAIR, NO_STOP, NO_TICK, PAIR_ENDS,
-    SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER, STOP_SIZE,
-    STOP_TRIGGERED, STOP_WRONG,
+    MODE_REFUSED, NO_BRACKET, NO_LADDER, NO_LEVELS, NO_PAIR, NO_STOP, NO_TICK, PAIR_APART,
+    PAIR_ENDS, SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER,
+    STOP_SIZE, STOP_TRIGGERED, STOP_TURNED, STOP_WRONG,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -927,7 +927,8 @@ fn the_missing_order_leaves_alone_and_the_one_left_ends_with_the_position() {
         let sent = Bracket::whole(added.stop_price, added.target_price);
         let alone = [stop_only(), target_only()][usize::from(new == OrderRole::Target)];
         assert_eq!((rig.sets().len(), sent), (2, alone));
-        rig.order(leg(&added, new, OrderStatus::Working, 0));
+        let events = rig.order(leg(&added, new, OrderStatus::Working, 0));
+        assert!(says(&events, PAIR_APART) && rig.core.pair_is_apart());
         assert_eq!(held(&rig), (Some(STOP), Some(TARGET)));
         assert_eq!(rig.core.stop_trouble(), None);
         assert!(cancelled(&rig).is_empty());
@@ -939,6 +940,11 @@ fn the_missing_order_leaves_alone_and_the_one_left_ends_with_the_position() {
             [leg(&set, old, OrderStatus::Working, 0).id.unwrap()]
         );
         assert!(says(&events, PAIR_ENDS), "{events:?}");
+
+        // It filled before its cancel came: what that opened is bare, and stays said.
+        let events = rig.order(leg(&set, old, OrderStatus::Filled, 2));
+        assert!(says(&events, STOP_TURNED), "{events:?}");
+        assert_eq!(rig.core.stop_trouble(), Some(STOP_TURNED));
     }
 }
 
@@ -1024,6 +1030,29 @@ fn a_stop_that_fits_is_not_cancelled_to_bring_the_target_back() {
     let target = last_set(&rig);
     let sent = (target.stop_price, target.target_price, target.quantity);
     assert_eq!(sent, (None, Some(dec(TARGET)), dec(1)));
+}
+
+#[test]
+fn an_order_of_the_old_position_gives_no_level_to_the_turned_one() {
+    let (mut rig, set) = protected(2, both());
+    let stop = Bracket::whole(Some(dec(PRICE + 100)), None);
+    let turn = OrderIntent::market(Side::Sell, dec(4)).with_bracket(stop);
+    let (_, sent) = rig.submit(turn);
+    rig.order(report(&sent, OrderStatus::Filled, 4));
+    state(&mut rig, position(-2));
+    rig.after(GRACE_MS);
+    for (request, _) in rig.cancels() {
+        rig.say(PluginToHostMsg::RequestResult {
+            request,
+            ok: false,
+            reason: None,
+            text: None,
+        });
+    }
+    answer_set(&mut rig, &set, OrderStatus::Cancelled);
+    let new = last_set(&rig);
+    assert_eq!((rig.sets().len(), new.target_id), (2, None));
+    assert_eq!(new.stop_price, Some(dec(PRICE + 100)));
 }
 
 #[test]
