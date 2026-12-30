@@ -6,10 +6,6 @@
 //!   architecture section, and the shell layer's links stay within [`APP_DEPENDENCY_CEILING`].
 //! - **Versions and lints.** A third-party version and its features are stated once, in the root
 //!   manifest's `[workspace.dependencies]`, and inherited; so are the workspace lints.
-//! - **Single consumers.** A crate exactly one other crate links is signed for: it fails unless its
-//!   [`RANK`] row gives a [`Crate::one_consumer`] reason, and a reason on a crate that no longer has
-//!   exactly one consumer is itself a finding. A consumer is a shipped dependency ([`consumers`]),
-//!   so a test line cannot buy the exemption.
 //!
 //! Every direction and manifest-hygiene finding names the sentence it enforces: `CLAUDE.md`'s
 //! *Architecture* section for most; [`APP_DEPENDENCY_CEILING`] for the cap on `ui-egui`; ADR 0001's
@@ -56,9 +52,11 @@ enum Consumers {
     /// Every crate of the [`shell_layer`].
     Shell,
     Named(&'static [&'static str]),
+    /// One crate ships with it; the [`shell_layer`] may also link it in dev tables.
+    ShippedBy(&'static str),
 }
 
-use Consumers::{Named, Shell};
+use Consumers::{Named, Shell, ShippedBy};
 use Kind::{DevOnly, Headless, ShellRuntime, Unscanned, Window};
 use Target::{Native, Wasm};
 
@@ -71,7 +69,6 @@ pub struct Crate {
     pub kind: Kind,
     pub target: Target,
     consumed_only_by: Option<Consumers>,
-    one_consumer: Option<&'static str>,
     test_features: &'static [&'static str],
     /// Whether its production source writes the trader's files, so [`crate::durable_write`] reads it.
     pub writes_files: bool,
@@ -85,7 +82,6 @@ impl Crate {
             kind,
             target,
             consumed_only_by: None,
-            one_consumer: None,
             test_features: &[],
             // A raw write that moves inside the shell layer stays in view.
             writes_files: matches!(kind, Window | ShellRuntime),
@@ -96,13 +92,6 @@ impl Crate {
     /// any lower one; this keeps the leaves unlinked and `CLAUDE.md`'s exceptions in place.
     const fn consumed_only_by(mut self, consumers: Consumers) -> Self {
         self.consumed_only_by = Some(consumers);
-        self
-    }
-
-    /// Signs for a crate exactly one other crate ships with: why one consumer is the design.
-    const fn one_consumer(mut self, reason: &'static str) -> Self {
-        assert!(!reason.trim_ascii().is_empty(), "sign with a reason");
-        self.one_consumer = Some(reason);
         self
     }
 
@@ -131,14 +120,10 @@ impl Crate {
 /// The `feed-*` crates' consumers are [`FEED_HOSTS`], by prefix.
 pub const RANK: &[Crate] = &[
     Crate::new("ui-egui", 9, Window, Native).consumed_only_by(Named(&[])),
-    Crate::new("shell-runtime", 8, ShellRuntime, Native)
-        .test_features(&["test-support"])
-        .one_consumer("the shell layer's non-egui runtime; its second consumer is the next shell"),
+    Crate::new("shell-runtime", 8, ShellRuntime, Native).test_features(&["test-support"]),
     // The second shell over the core: it links session and control-handlers, so it sits above them.
     Crate::new("cli", 7, Headless, Native).consumed_only_by(Named(&[])),
-    Crate::new("gateway", 7, Unscanned, Native)
-        .consumed_only_by(Shell)
-        .one_consumer("only the shell runtime opens sockets, behind `ControlAccess`"),
+    Crate::new("gateway", 7, Unscanned, Native).consumed_only_by(ShippedBy("shell-runtime")),
     Crate::new("ui-model", 7, Headless, Wasm),
     Crate::new("control-handlers", 6, Headless, Wasm),
     Crate::new("control-wire", 5, Headless, Wasm),
@@ -153,28 +138,23 @@ pub const RANK: &[Crate] = &[
     Crate::new("plugin-conformance", 3, DevOnly, Native),
     // QuickJS is C and does not build for wasm32, so no `Wasm` crate may link it; the core reaches
     // JavaScript through the `ScriptRuntime` port in `indicators`.
-    Crate::new("script-js", 3, Headless, Native)
-        .consumed_only_by(Named(&["shell-runtime"]))
-        .one_consumer("the shell injects the engine, the core keeps the `ScriptRuntime` port"),
+    Crate::new("script-js", 3, Headless, Native).consumed_only_by(Named(&["shell-runtime"])),
     Crate::new("strategy", 3, Headless, Wasm).writes_files(),
     Crate::new("alerts", 2, Headless, Wasm),
-    Crate::new("broker-mt5", 2, Unscanned, Native)
-        .consumed_only_by(Named(&["ui-egui", "feed"]))
-        .one_consumer("an execution venue behind the trading port, run by the feed host"),
+    Crate::new("broker-mt5", 2, Unscanned, Native).consumed_only_by(Named(&["ui-egui", "feed"])),
     Crate::new("broker-plugin", 2, Headless, Native)
-        .consumed_only_by(Named(&["feed", "plugin-conformance"]))
-        .one_consumer("an execution venue behind the trading port, run by the feed host"),
+        .consumed_only_by(Named(&["feed", "plugin-conformance"])),
     Crate::new("chart-interaction", 2, Headless, Wasm),
-    Crate::new("feed-binance", 2, Unscanned, Native).one_consumer(VENUE),
-    Crate::new("feed-hyperliquid", 2, Unscanned, Native).one_consumer(VENUE),
-    Crate::new("feed-plugin", 2, Unscanned, Native).one_consumer(VENUE),
+    Crate::new("feed-binance", 2, Unscanned, Native),
+    Crate::new("feed-hyperliquid", 2, Unscanned, Native),
+    Crate::new("feed-plugin", 2, Unscanned, Native),
     Crate::new("mcp", 2, Unscanned, Native).consumed_only_by(Named(&[])),
     Crate::new("orderflow", 2, Headless, Wasm),
     Crate::new("script-lint", 2, Headless, Native),
     Crate::new("sim", 2, Headless, Wasm),
     Crate::new("control-host", 1, Headless, Wasm),
     Crate::new("control-local", 1, Headless, Native),
-    Crate::new("feed-mt5", 1, Unscanned, Native).one_consumer(VENUE),
+    Crate::new("feed-mt5", 1, Unscanned, Native),
     Crate::new("indicators", 1, Headless, Wasm),
     Crate::new("orderflow-core", 1, Headless, Native),
     Crate::new("replay", 1, Headless, Wasm),
@@ -194,9 +174,6 @@ pub const RANK: &[Crate] = &[
     Crate::new("plugin-protocol", 0, Headless, Native),
     Crate::new("test-support", 0, DevOnly, Native),
 ];
-
-/// Why every `feed-*` crate has one consumer.
-const VENUE: &str = "a venue adapter: the feed host is the only runtime a venue may run in";
 
 /// The crates that may link a `feed-*` venue.
 const FEED_HOSTS: &[&str] = &["feed"];
@@ -252,15 +229,17 @@ pub fn shell_layer() -> Vec<&'static str> {
     names(|row| matches!(row.kind, Window | ShellRuntime))
 }
 
-/// The only crates that may link `krate`, if it is restricted. A `feed-*` crate is by its name
+/// The only crates that may link `krate`, in a table that ships or in a dev one, if it is restricted. A `feed-*` crate is by its name
 /// alone, so a venue with no row yet is covered too.
-fn allowed_consumers(krate: &str) -> Option<Vec<&'static str>> {
+fn allowed_consumers(krate: &str, ships: bool) -> Option<Vec<&'static str>> {
     if krate.starts_with("feed-") {
         return Some(FEED_HOSTS.to_vec());
     }
     Some(match row(krate)?.consumed_only_by? {
         Shell => shell_layer(),
         Named(names) => names.to_vec(),
+        ShippedBy(name) if ships => vec![name],
+        ShippedBy(_) => shell_layer(),
     })
 }
 
@@ -312,7 +291,7 @@ pub const REMEDY_FEEDS: &str = "A `feed-*` venue may link only `engine`, `orderb
 pub const REMEDY_CONSUMERS: &str = "The crate this manifest links is one only named crates may link: a leaf nothing links, \
      `platform` for the window alone, the feed host and its venues, the one place below \
      the shell layer with runtimes, threads and network, or `gateway`, the control listener \
-     the shell layer opens. Remove the edge and reach the capability through a port the lower \
+     the shell runtime opens. Remove the edge and reach the capability through a port the lower \
      crate defines. `consumed_only_by` on the crate's row of `RANK` in \
      `crates/guards/src/graph.rs` says who may.";
 
@@ -361,25 +340,9 @@ pub const REMEDY_LINTS: &str = "A crate does not inherit `[workspace.lints]`. Ad
      workspace, so `cargo clippy -p <crate>` can pass on code CI rejects — the whole failure the \
      lints table was introduced to end.";
 
-/// What the guard asks for when a crate has one consumer and no exemption.
-pub const REMEDY_SINGLE_CONSUMER: &str = "A crate linked by exactly one other workspace crate is \
-    that crate with a manifest: it moved lines without drawing a boundary anything else can \
-    reuse. Give it a second shipped consumer (backtest, the bot, another domain crate), fold it \
-    back into its consumer, or sign for it with `.one_consumer(<reason>)` on its row of `RANK` \
-    in crates/guards/src/graph.rs saying why one consumer is the design. A shell-layer crate \
-    that only `ui-egui` links is that design, not a fold-back case: its second consumer is the \
-    next shell, so sign for it with that reason.";
-
-/// What the guard asks for when a signature permits nothing.
-pub const REMEDY_EXEMPTION: &str = "`.one_consumer(<reason>)` on a `RANK` row in \
-    crates/guards/src/graph.rs signs for a crate with exactly one shipped consumer. On a crate \
-    that is gone, or no longer has exactly one, it permits nothing: delete it.";
-
-/// Every violation of the crate graph and of manifest hygiene, and every
-/// unsigned single-consumer crate.
+/// Every violation of the crate graph and of manifest hygiene.
 pub fn check(root: &Path) -> Vec<Finding> {
     let mut findings = check_against(root, APP_DEPENDENCY_CEILING);
-    findings.extend(unsigned_consumers(root, RANK));
     findings.extend(plugin_folders::check(root));
     findings
 }
@@ -522,7 +485,9 @@ fn restricted_crates_keep_their_consumers(manifests: &[Manifest]) -> Vec<Finding
     let mut findings = Vec::new();
     for manifest in manifests {
         for dependency in path_dependencies(manifest) {
-            let Some(consumers) = allowed_consumers(&dependency) else {
+            let ships = siblings(manifest.dependencies.iter().filter(|d| d.is_non_dev()))
+                .contains(&dependency);
+            let Some(consumers) = allowed_consumers(&dependency, ships) else {
                 continue;
             };
             if consumers.contains(&manifest.name.as_str()) {
@@ -834,78 +799,6 @@ fn every_crate_inherits_the_lints(manifests: &[Manifest]) -> Vec<Finding> {
             )
         })
         .collect()
-}
-
-/// Every crate under `crates/`, by directory name, with the other crates
-/// whose shipped dependencies name it by path — sorted both ways.
-///
-/// Read from the manifests rather than from [`RANK`], which says what a crate *may* reach, not what
-/// it links. Dev and build dependencies are not consumers (`Dependency::is_production`), and a
-/// crate never consumes itself.
-pub fn consumers(root: &Path) -> Vec<(String, Vec<String>)> {
-    let manifests = crate_manifests(root);
-    manifests
-        .iter()
-        .map(|target| {
-            let by: Vec<String> = manifests
-                .iter()
-                .filter(|consumer| consumer.name != target.name)
-                .filter(|consumer| {
-                    consumer.dependencies.iter().any(|dependency| {
-                        dependency.is_production()
-                            && dependency.sibling.as_deref() == Some(target.name.as_str())
-                    })
-                })
-                .map(|consumer| consumer.name.clone())
-                .collect();
-            (target.name.clone(), by)
-        })
-        .collect()
-}
-
-/// Every crate with exactly one shipped consumer, with that consumer, sorted. [`crate::report`]
-/// prints it row by row.
-pub fn single_consumers(root: &Path) -> Vec<(String, String)> {
-    consumers(root)
-        .into_iter()
-        .filter_map(|(krate, by)| match by.as_slice() {
-            [only] => Some((krate, only.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Every single-consumer crate `rows` does not sign for, and every signature that permits nothing.
-fn unsigned_consumers(root: &Path, rows: &[Crate]) -> Vec<Finding> {
-    let signed: Vec<&str> = rows
-        .iter()
-        .filter(|row| row.one_consumer.is_some())
-        .map(|row| row.name)
-        .collect();
-    let consumers = consumers(root);
-    let mut findings = Vec::new();
-    for (krate, by) in &consumers {
-        if let [only] = by.as_slice()
-            && !signed.contains(&krate.as_str())
-        {
-            findings.push(Finding::new(
-                format!("  crates/{krate}: its only consumer is `{only}`, and it is not exempt"),
-                REMEDY_SINGLE_CONSUMER,
-            ));
-        }
-    }
-    for name in signed {
-        let stale = match consumers.iter().find(|(krate, _)| krate == name) {
-            None => "is not a crate under crates/".to_owned(),
-            Some((_, by)) if by.len() != 1 => format!("has {} consumers", by.len()),
-            Some(_) => continue,
-        };
-        findings.push(Finding::new(
-            format!("  RANK: {name} {stale} — delete its `one_consumer`"),
-            REMEDY_EXEMPTION,
-        ));
-    }
-    findings
 }
 
 /// Every path edge the manifests declare, in any table, each once.

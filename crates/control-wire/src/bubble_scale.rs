@@ -1,7 +1,6 @@
 //! Independent bubble magnification, applied after factual grouping and sizing.
 use quantick_control::{
     error::ControlError,
-    registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Posture};
@@ -84,17 +83,6 @@ crate::define_capability! {
             ..DURABLE
         },
     },
-    readbacks: [
-        crate::readback::snapshot(
-            BUBBLE_SCALE_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-            "tabs[].panes[].bubbles.display_scale",
-            "the addressed pane reports independent tape and candle bubble radius multipliers",
-            &[crate::readback::EVERY_OPTIONAL_TEST],
-        )
-        .replays_stateful(),
-    ],
     documents: [
         ("orderflow-bubble-scale-input-v1.schema.json", BubbleScaleInput),
         ("orderflow-bubble-scale-result-v1.schema.json", BubbleScaleResult),

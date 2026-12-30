@@ -2,15 +2,10 @@
 //! the live tape averages it, how opaque it is and the exponent its colour
 //! curve reads intensity through.
 
-use quantick_control::{
-    registry::IdempotencyPolicy,
-    wire::{CanonicalDecimal, WireU64},
-};
+use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_control_host::authority::{LAYOUT_PERMISSIONS, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
 
 /// `quantick_control_handlers::orderflow::HEATMAP_SCOPE_ID`, the scope that
 /// reads the look back, spelled here so the wire crate does not import its
@@ -77,22 +72,6 @@ crate::define_capability! {
         ),
         posture: TRANSIENT,
     },
-    readbacks: [snapshot(
-        HEATMAP_LOOK_SET_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        HEATMAP_SCOPE,
-        "tabs[].panes[].heatmap.opacity, tabs[].panes[].heatmap.gamma, tabs[].panes[].heatmap.colours_choice, tabs[].panes[].heatmap.model",
-        "the addressed pane reports the look kept",
-        &[
-            "the_look_is_set_clamped_read_back_and_refused_without_a_view",
-            EVERY_OPTIONAL_TEST,
-        ],
-    )
-    .replays(
-        1,
-        Expect::Moves,
-        r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "gamma": "1.5"}"#,
-    )],
     documents: [],
 }
 

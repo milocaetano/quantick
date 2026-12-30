@@ -3,16 +3,14 @@
 
 use quantick_control::{
     error::ControlError,
-    registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::chart::{MODULE_ID, SCOPE_ID, ViewportSnapshot};
+use crate::chart::{MODULE_ID, ViewportSnapshot};
 use crate::command::CommandId;
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
 
 crate::define_capability! {
     pub const PRICE_AXIS_CAPABILITY_ID: &str = "chart.price_axis.set";
@@ -36,53 +34,6 @@ crate::define_capability! {
         ),
         posture: TRANSIENT,
     },
-    readbacks: [
-        snapshot(
-            PRICE_AXIS_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            SCOPE_ID,
-            "panes[].viewport",
-            "The target pane reports manual framing with the requested price_range, or automatic fitting after reset.",
-            &[
-                EVERY_OPTIONAL_TEST,
-                "the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_moving_the_left_pane",
-            ],
-        )
-        .replays(
-            1,
-            Expect::Moves,
-            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "mode": {"kind": "manual", "low": "80", "high": "120"}}"#,
-        ),
-        snapshot(
-            PRICE_AXIS_OPEN_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            SCOPE_ID,
-            "panes[].viewport.price_axis_open",
-            "the addressed pane reports the requested price_axis_open; every other pane keeps its own",
-            &[
-                EVERY_OPTIONAL_TEST,
-                "the_open_call_moves_the_addressed_axis_alone_and_answers_what_stands",
-            ],
-        )
-        .replays(
-            1,
-            Expect::Moves,
-            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "open": false}"#,
-        ),
-        // After the row above, which left one axis closed for this one to open.
-        snapshot(
-            PRICE_AXIS_OPEN_ALL_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            SCOPE_ID,
-            "panes[].viewport.price_axis_open",
-            "every pane of every open tab reports the requested price_axis_open",
-            &[
-                EVERY_OPTIONAL_TEST,
-                "the_open_all_call_moves_every_axis_that_stands_otherwise",
-            ],
-        )
-        .replays(1, Expect::Moves, r#"{"open": true}"#),
-    ],
     documents: [
         ("chart-price-axis-input-v1.schema.json", PriceAxisInput),
         ("chart-price-axis-result-v1.schema.json", PriceAxisResult),

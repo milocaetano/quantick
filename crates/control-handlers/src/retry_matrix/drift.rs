@@ -1,4 +1,5 @@
-//! What keeps the written rows honest against the registry they describe.
+//! What keeps the written rows honest against the registry they describe, and
+//! which capabilities owe one ([`needs_row`]).
 //!
 //! [`quantick_control_wire::retry_matrix`] states which half of the matrix is derived and
 //! which is written. This module is the comparison between them: the
@@ -6,7 +7,13 @@
 
 use quantick_control::id::PermissionId;
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
-use quantick_control_host::authority::SNAPSHOT_CAPABILITY_ID;
+use quantick_control_host::authority::{
+    ANNOTATE_ATTENTION_PERMISSION_ID, ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_PERMISSION_ID,
+    COCKPIT_ALERT_DELETE_PERMISSION_ID, COCKPIT_DESK_PERMISSION_ID,
+    COCKPIT_INDICATORS_PERMISSION_ID, COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID,
+    COCKPIT_PLUGIN_TEXTS_PERMISSION_ID, NOTIFY_PERMISSION_ID, NOTIFY_SOUND_PERMISSION_ID,
+    SCRIPT_TOOLS_MODULE_ID, SNAPSHOT_CAPABILITY_ID, STRATEGY_MODULE_ID, TRADE_MODULE_ID,
+};
 use quantick_control_host::contract::CapabilityContract;
 use quantick_control_host::events::READ_CAPABILITY_ID as EVENTS_READ_CAPABILITY_ID;
 use quantick_control_wire::readback::{Readback, Replay, SampleFacts};
@@ -14,13 +21,53 @@ use quantick_control_wire::retry_matrix::{Holder, holder};
 
 use serde_json::Value;
 
+/// Modules whose every mutable call reaches orders, positions, the trading
+/// lock, accounts, strategy or script arming, or the session.
+const GUARDED_MODULES: [&str; 4] = [
+    TRADE_MODULE_ID,
+    STRATEGY_MODULE_ID,
+    SCRIPT_TOOLS_MODULE_ID,
+    quantick_control_wire::session::MODULE_ID,
+];
+
+/// Permissions that only arrange, draw on, annotate or save what the screen
+/// shows. A call asking for any other permission owes a row, so a permission
+/// this list has never heard of does too.
+const UNGUARDED_PERMISSIONS: [&str; 12] = [
+    COCKPIT_PERMISSION_ID,
+    COCKPIT_LAYOUT_PERMISSION_ID,
+    COCKPIT_INDICATORS_PERMISSION_ID,
+    COCKPIT_ALERT_DELETE_PERMISSION_ID,
+    COCKPIT_DESK_PERMISSION_ID,
+    COCKPIT_PLUGIN_TEXTS_PERMISSION_ID,
+    ANNOTATE_PERMISSION_ID,
+    ANNOTATE_CHART_PERMISSION_ID,
+    ANNOTATE_ATTENTION_PERMISSION_ID,
+    NOTIFY_PERMISSION_ID,
+    NOTIFY_SOUND_PERMISSION_ID,
+    "observe.user_text",
+];
+
+/// Whether a lost answer to this call could cost money, protection or access,
+/// so the matrix must have its row: read from the module and permissions it is
+/// registered with. A row for any other call is allowed, and checked.
+#[must_use]
+pub fn needs_row(capability: &CapabilityDescriptor) -> bool {
+    !capability.read_only
+        && (GUARDED_MODULES.contains(&capability.module.as_str())
+            || capability
+                .required_permissions
+                .iter()
+                .any(|permission| !UNGUARDED_PERMISSIONS.contains(&permission.as_str())))
+}
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// One way the written rows and the registry disagree.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Drift {
-    /// A mutable capability the matrix has no row for.
+    /// A capability that [`needs_row`] and has none.
     Unmapped { capability: String },
     /// A row for a capability that is not registered, or that cannot change
     /// state and so needs no reconciling.
@@ -72,7 +119,8 @@ impl fmt::Display for Drift {
         match self {
             Self::Unmapped { capability } => write!(
                 f,
-                "`{capability}` is mutable and has no row: add its readback to READBACKS"
+                "`{capability}` can cost money, protection or access and has no row: \
+                 add its readback to READBACKS"
             ),
             Self::Orphan { capability } => write!(
                 f,
@@ -171,8 +219,8 @@ pub fn drift<P>(rows: &[Readback], contract: &CapabilityContract<P>) -> Vec<Drif
             });
         }
     }
-    for capability in mutable.keys() {
-        if !seen.contains_key(capability) {
+    for (capability, versions) in &mutable {
+        if !seen.contains_key(capability) && versions.iter().any(|d| needs_row(d)) {
             findings.push(Drift::Unmapped {
                 capability: (*capability).to_owned(),
             });

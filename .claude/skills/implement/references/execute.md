@@ -2,7 +2,7 @@
 
 **Level:** the higher of the plan's `Review:` and this floor: `high` for hooks, guards, auth, orders/trading, concurrency, public contracts or >600 changed lines outside `schemas/`; `low` for non-behavioral docs/config/tests or a local <=150-line change without contract change; otherwise `medium`.
 
-**Critical areas:** orders and money, the trading lock, saved data, engine determinism, parsing and wire formats, concurrency, authorization, public contracts.
+**Critical areas:** orders and money, the trading lock, saved data, engine determinism, parsing and wire formats, concurrency, authorization, public contracts, hooks and guards.
 
 **Turns:** batch 3-5 slices a call (`sh tools/peek.sh path:a-b ...`), one `rg -l`/`-c` sweep per symbol set; wide searches go to one fresh `haiku` locator returning `path:line`.
 Search without tests first (`rg -g '!*_tests.rs' -g '!**/tests/**'`); read a module's tests when changing its behaviour.
@@ -32,7 +32,7 @@ Count tool calls: at ~40 since start or handoff on a >8-file plan or ~150k conte
    Required checks still pass; add any row or test they demand.
    Run what [CONTRIBUTING](../../../../CONTRIBUTING.md#i-changed-x-run-y) lists; keep raw output out of Git. Iterate with `cargo check -p <crates>`; `sh tools/verify.sh` (not for prose) once on a stable tree before review, again only if code, toolchain or environment changed, never to re-own a pass; rustfmt once pre-commit; measure only hot touched paths.
    No production actions or live trades.
-5. **Independent review:** commit the scoped work. Ordinary docs alone (not `CLAUDE.md`, `AGENTS.md`, skills, hooks, `.github/` or contract docs) need no reviewer. Else someone other than the implementer reviews via the host's code-review interface (Codex: native review or inspection), level first where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
+5. **Independent review:** commit the scoped work. Ordinary docs alone (not `CLAUDE.md`, `AGENTS.md`, skills, hooks, `.github/` or contract docs, such as `docs/plugins/PROTOCOL.md`, `docs/control-plane/control-contract.md`, the threat model, `docs/architecture/decisions/` and `docs/agentic-development.md`) need no reviewer. Else someone other than the implementer reviews via the host's code-review interface (Codex: native review or inspection), level first where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
    The reviewer checks acceptance, evidence and Size, runs missing or doubtful checks and names any in-process mirror, type restating another's fields, test outside critical areas or against step 4, type added to moved code, glue or name-restating comment, or cut that step 2 forbids.
    A step 2 crate, family or trait without its reason is a `blocker`.
    For any user-visible or agent-facing change, an independent test agent then uses it like a human (the app via `ui-harness`, else CLI/MCP) on a stable snapshot without chat context, covering authorization, effects, retries; a failure blocks.

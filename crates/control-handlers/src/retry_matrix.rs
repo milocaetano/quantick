@@ -14,7 +14,8 @@ mod render;
 mod rows;
 
 pub use drift::{
-    Drift, MAX_SCHEMA_HOPS, branches, drift, read_needs, readable, row_drift, schema_has_path,
+    Drift, MAX_SCHEMA_HOPS, branches, drift, needs_row, read_needs, readable, row_drift,
+    schema_has_path,
 };
 pub use render::{PREAMBLE, RenderedRow, enforced, policy_name, render};
 pub use rows::{FAMILIES, READBACKS, readback};

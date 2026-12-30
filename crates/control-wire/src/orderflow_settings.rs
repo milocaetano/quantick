@@ -1,7 +1,6 @@
 //! The order-flow panel by name, on the wire: its calls' ids, inputs, answer
 //! and specs, the section a call names, and what each call's readback reads.
 
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID};
 use quantick_stores::ui_state::PanelSection;
@@ -9,7 +8,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::CommandId;
-use crate::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 
 /// The panel's state, read off the tab: no paint needed, unlike the scene's controls.
 pub const SETTINGS_SCOPE_ID: &str = "orderflow.settings";
@@ -206,51 +204,3 @@ crate::define_capability! {
         posture: DURABLE,
     },
 }
-
-const fn readback(
-    capability: &'static str,
-    field: &'static str,
-    applied_when: &'static str,
-) -> Readback {
-    snapshot(
-        capability,
-        IdempotencyPolicy::Optional,
-        SETTINGS_SCOPE_ID,
-        field,
-        applied_when,
-        &[EVERY_OPTIONAL_TEST],
-    )
-}
-
-pub const READBACKS: &[Readback] = &[
-    readback(
-        OPEN_CAPABILITY_ID,
-        "tabs[].open",
-        "the tab's row reads open, and the section asked for reads open too",
-    )
-    .replays_stateful(),
-    readback(
-        CLOSE_CAPABILITY_ID,
-        "tabs[].open",
-        "the tab's row no longer reads open",
-    )
-    .replays_stateful(),
-    readback(
-        LIGHTS_CAPABILITY_ID,
-        "tabs[].lights_on",
-        "the tab's row reads the value asked for",
-    )
-    .replays_stateful(),
-    readback(
-        HELP_CAPABILITY_ID,
-        "tabs[].help_open",
-        "the tab's row reads the value asked for",
-    )
-    .replays_stateful(),
-    readback(
-        SECTION_CAPABILITY_ID,
-        "tabs[].l2_open",
-        "the tab's row reads the value asked for in l2_open or bubbles_open",
-    )
-    .replays_stateful(),
-];

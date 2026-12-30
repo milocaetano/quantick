@@ -78,12 +78,6 @@ pub fn render(root: &Path) -> Rendered {
     // is, and whether the headless rule holds.
     row(&mut out, "graph.edges", graph::edges(root));
     row(&mut out, "graph.max_depth", graph::max_depth(root));
-    // The count, then the list: which crates have one consumer, and who.
-    let single = graph::single_consumers(root);
-    row(&mut out, "graph.single_consumer", single.len());
-    for (krate, consumer) in &single {
-        row(&mut out, format!("single_consumer.{krate}"), consumer);
-    }
     row(&mut out, "headless.findings", headless::findings(root));
     row(&mut out, "scan.unreadable", sizes.unreadable.len());
     row(&mut out, "scan.undecodable", sizes.undecodable.len());

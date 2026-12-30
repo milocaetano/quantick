@@ -11,7 +11,7 @@
 //! `workspace.unknown`.
 
 use quantick_control::error::ControlError;
-use quantick_control::registry::{IdempotencyPolicy, RegistryError};
+use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::workspaces::{RenameOutcome, WorkspaceColour, WorkspaceRefusal};
@@ -25,7 +25,6 @@ use super::{
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::Lend;
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control_wire::workspace_calls::*;
 use quantick_control_wire::workspace_colour::{
     ColourWarningDto, WORKSPACE_COLOUR_PALETTE, WORKSPACE_COLOUR_POPOVER,
@@ -462,101 +461,3 @@ fn revert_result(tab: u64, outcome: RevertOutcome) -> WorkspaceRevertResult {
         changed: outcome.changed,
     }
 }
-
-/// A call whose journal event, after a pre-call cursor, shows it landed.
-const fn optional(
-    capability: &'static str,
-    event: &'static str,
-    field: &'static str,
-    applied_when: &'static str,
-) -> Readback {
-    journal(
-        capability,
-        IdempotencyPolicy::Optional,
-        event,
-        field,
-        applied_when,
-        &[EVERY_OPTIONAL_TEST],
-    )
-}
-
-/// How a client reconciles an interrupted call.
-pub const READBACKS: &[Readback] = &[
-    optional(
-        TAB_WORKSPACE_SET_CAPABILITY_ID,
-        TAB_WORKSPACE_SET_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor names the requested workspace",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_SAVE_TO_CAPABILITY_ID,
-        WORKSPACE_SAVED_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor names the tab's workspace",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_REVERT_CAPABILITY_ID,
-        WORKSPACE_REVERTED_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor names the tab's workspace",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_REVERT_UNDO_CAPABILITY_ID,
-        WORKSPACE_REVERT_UNDONE_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor names the tab's workspace",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_SAVE_AS_CAPABILITY_ID,
-        WORKSPACE_SAVED_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor names the new workspace",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_NEW_CAPABILITY_ID,
-        WORKSPACE_CREATED_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor names the new workspace",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_AUTOSAVE_SET_CAPABILITY_ID,
-        WORKSPACE_AUTOSAVE_SET_EVENT_KIND,
-        "payload.auto_save",
-        "an event after the pre-call cursor carries the requested state",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_RENAME_CAPABILITY_ID,
-        WORKSPACE_RENAMED_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor carries the new name",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_COLOUR_SET_CAPABILITY_ID,
-        WORKSPACE_COLOUR_SET_EVENT_KIND,
-        "payload.colour",
-        "an event after the pre-call cursor gives the workspace the requested colour's word",
-    )
-    .replays_stateful(),
-    optional(
-        TAB_CLOSE_CAPABILITY_ID,
-        TAB_CLOSED_EVENT_KIND,
-        "payload.tab_id",
-        "an event after the pre-call cursor names the closed tab",
-    )
-    .replays_stateful(),
-    optional(
-        WORKSPACE_DELETE_CAPABILITY_ID,
-        WORKSPACE_DELETED_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor names the deleted workspace",
-    )
-    .replays_stateful(),
-];

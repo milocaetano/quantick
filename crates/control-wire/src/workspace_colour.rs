@@ -5,16 +5,12 @@
 //! answers the swap question without a mouse. `workspace.colour.set`, in
 //! `workspace_book`, sets a colour outright.
 
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{DESK_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, Spec};
 use quantick_stores::workspaces::palette::{ColourWarning, Palette, Swatch};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
-use crate::workspace::{
-    BOOK_WRITE, MODULE_ID, WORKSPACE_COLOUR_SET_EVENT_KIND, WorkspaceColourDto,
-};
+use crate::workspace::{BOOK_WRITE, MODULE_ID, WorkspaceColourDto};
 
 pub const WORKSPACE_COLOUR_PALETTE_CAPABILITY_ID: &str = "workspace.colour.palette";
 pub const WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID: &str = "workspace.colour.popover";
@@ -177,16 +173,6 @@ pub const WORKSPACE_COLOUR_POPOVER: Spec = Spec {
     posture: BOOK_WRITE,
     pagination: None,
 };
-
-/// How a client reconciles an interrupted act.
-pub const READBACKS: &[Readback] = &[journal(
-    WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    WORKSPACE_COLOUR_SET_EVENT_KIND,
-    "payload.colour",
-    "an event after the pre-call cursor gives the workspace the picked colour's word; opening, closing and Custom's field change no file",
-    &[EVERY_OPTIONAL_TEST],
-).replays(1, Expect::Stays, r#"{"act": "open"}"#)];
 
 #[cfg(test)]
 #[path = "workspace_colour_tests.rs"]
