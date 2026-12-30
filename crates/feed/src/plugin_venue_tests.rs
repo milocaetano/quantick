@@ -297,7 +297,12 @@ fn a_market_order_reaches_the_broker_once() {
 fn the_grants_offset_sets_the_limit_of_the_stop_the_broker_gets() {
     let mut bench = Bench::trading(json!({"stop_limit_offset_ticks": 7}));
     let bracket = Bracket::whole(Some(Decimal::from(1_000)), None);
-    bench.venue().submit(buy().with_bracket(bracket));
+    bench.broker.say_tick("WINZ26", Decimal::from(5));
+    // Refused, with nothing sent, until the price step has arrived.
+    bench.until("an entry taken", |bench| {
+        let events = bench.venue().submit(buy().with_bracket(bracket));
+        matches!(events[..], [VenueEvent::Placed(_)])
+    });
     bench.until("the order", |bench| bench.placed() > 0);
     let requests = bench.broker.requests_received();
     let [BrokerRequest::Place(Some(entry)), ..] = &requests[..] else {

@@ -94,6 +94,11 @@ impl FakeBroker {
         self.book(|book| book.orders().to_vec())
     }
 
+    /// See [`Book::say_tick`].
+    pub fn say_tick(&self, symbol: &str, tick: Decimal) {
+        self.book(|book| book.say_tick(symbol, tick));
+    }
+
     fn book<T>(&self, act: impl FnOnce(&mut Book) -> T) -> T {
         with(&self.desk, |desk| act(&mut desk.book))
     }
