@@ -42,8 +42,9 @@ impl AccountName {
     /// The words for it, with its mode where `beside` differs by that alone.
     #[must_use]
     pub fn text(&self, beside: Option<&Self>) -> String {
-        let namesake =
-            beside.is_some_and(|b| (b.login, &b.server) == (self.login, &self.server) && b != self);
+        let namesake = beside.is_some_and(|b| {
+            (b.login, &b.server) == (self.login, &self.server) && !self.matches(b)
+        });
         let mode = match self.trade_mode.as_str() {
             "" => String::new(),
             mode if namesake => format!(" ({mode})"),

@@ -132,7 +132,7 @@ fn each_order_request_names_its_account_and_an_exit_says_so() {
         press(&mut venue);
         let sent = asked(&bridge);
         assert_eq!(sent.len(), 1, "press {at}: {sent:?}");
-        let name = json!({"login": LOGIN, "server": "Broker-DEMO"});
+        let name = json!({"login": LOGIN, "server": "Broker-DEMO", "trade_mode": "demo"});
         assert_eq!(sent[0]["account"], name, "press {at}");
         assert_eq!(sent[0]["exit"] == true, exit, "press {at}: {sent:?}");
     }
