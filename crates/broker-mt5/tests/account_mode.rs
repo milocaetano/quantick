@@ -115,12 +115,14 @@ fn an_order_in_doubt_stays_with_its_own_account() {
 #[test]
 fn an_unread_mode_refuses_an_entry_and_sends_a_close_that_names_the_last_one() {
     let (mut venue, bridge) = connected();
-    push(&mut venue, &bridge, &long("demo"));
-    push(&mut venue, &bridge, &long("unknown"));
+    push(&mut venue, &bridge, &on("demo"));
+    push(&mut venue, &bridge, &on("unknown"));
     assert_eq!(venue.entry_block(), Some(MODE_UNREAD));
     bridge.take_sent();
     venue.submit(OrderIntent::limit(Side::Buy, dec(1), dec(124_000)));
     assert_eq!(kinds(&bridge), Vec::<String>::new(), "no entry");
+    push(&mut venue, &bridge, &long("unknown"));
+    bridge.take_sent();
     venue.flatten();
     let sent = bridge.take_sent();
     assert_eq!(sent[0]["account"]["trade_mode"], "demo", "{sent:?}");
