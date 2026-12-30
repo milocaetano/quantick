@@ -184,13 +184,6 @@ pub struct ReplayLink {
 }
 
 impl ReplayLink {
-    /// Where the recording says its trade sides come from.
-    #[must_use]
-    pub fn side_source(&self) -> &str {
-        let source = self.session.header.side_source.as_deref();
-        source.unwrap_or("not recorded")
-    }
-
     /// A link with no worker behind it: the status a fresh playhead over
     /// `session` publishes, and nothing releasing trades.
     ///
