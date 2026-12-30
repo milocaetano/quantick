@@ -3,6 +3,8 @@
 //! and the status line while the link is down. Decided here, painted by the
 //! window, so a second operator reads the very same sentences.
 
+use std::borrow::Cow;
+
 use rust_decimal::Decimal;
 
 use quantick_engine::display::display_decimal;
@@ -12,7 +14,7 @@ use quantick_workspace::dock::DockTab;
 
 use super::desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
 use super::{AccountRoute, Disarm, Leave, Refusal, Route};
-use crate::format::position_word;
+use crate::format::{PositionSummary, position_word};
 
 /// The colour family a route wears. The window owns the pixels; the two
 /// broker tones are fixed here because a trader learns them as meaning.
@@ -158,6 +160,20 @@ struct TicketFacts {
 }
 
 pub const SIM_TITLE: &str = DockTab::Trading.title();
+
+/// The strip's hover of `tab`: the Trading one also names an open position.
+#[must_use]
+pub fn strip_hover(tab: DockTab, position: Option<&PositionSummary>) -> Cow<'static, str> {
+    match (tab, position) {
+        (DockTab::Trading, Some(summary)) => Cow::Owned(format!(
+            "{} — {} {} open",
+            tab.hover_text(),
+            position_word(summary.side),
+            display_decimal(summary.quantity),
+        )),
+        _ => Cow::Borrowed(tab.hover_text()),
+    }
+}
 
 /// The title a dock tab goes by while `sheet` is the route block shown
 /// (`None` while broker routes are not offered), shared by the panel and the scene.

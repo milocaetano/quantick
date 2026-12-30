@@ -2,10 +2,39 @@
 //! over it a click, a text field or a list for each of its areas.
 
 use eframe::egui::{self, Rect, Sense, vec2};
+use egui_phosphor::regular::DOTS_THREE;
 use quantick_shell_runtime::plugin_panel::Shown;
+use quantick_ui_model::dock::Intent;
 use quantick_ui_model::plugin_panel::{Area, AreaKind};
 
 use crate::theme;
+use crate::widgets::{IconButton, RAIL_ICON};
+
+/// One button for each plugin with a screen, the fifth on behind the last one.
+pub(super) fn strip(ui: &mut egui::Ui, shown: &Shown, open: bool) -> Option<Intent> {
+    let mut picked = None;
+    let (first, rest) = shown.buttons.split_at(shown.buttons.len().min(4));
+    for plugin in first {
+        let button = IconButton::new(&plugin.glyph, RAIL_ICON).strong();
+        let button = button.active(open && plugin.id == shown.chosen);
+        if button.hover_text(&plugin.name).show(ui).clicked() {
+            picked = Some(&plugin.id);
+        }
+    }
+    if !rest.is_empty() {
+        crate::menus::button(ui, egui::Button::new(DOTS_THREE), |ui| {
+            for plugin in rest {
+                if ui.button(&plugin.name).clicked() {
+                    picked = Some(&plugin.id);
+                    ui.close();
+                }
+            }
+        });
+    }
+    let picked = picked?;
+    ui.ctx().request_repaint();
+    Some(shown.press_button(picked, open))
+}
 
 pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown) {
     let palette = theme::get(ui.ctx());

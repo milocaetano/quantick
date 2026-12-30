@@ -1,6 +1,7 @@
 # A plugin's panel in the drawer
 
-A folder of scripts may draw one panel. quantick gives it a tab, paints what it
+A folder of scripts may draw one panel. quantick gives it its own button on the
+drawer's strip (the fifth plugin on goes behind "..."), paints what it
 describes and passes presses back. The plugin decides what is drawn.
 
 ```toml
@@ -14,6 +15,7 @@ version = "0.1.0"
 description = "Opening range helpers."
 capabilities = ["scripts"]
 screen = ["kit.js", "screen.js"]  # joined in this order, run as one script
+icon = "lock"  # lock, bell, chart, clock, shield, star, target or note; else `chip`
 ```
 
 Every other `.js` file of the folder is a script of the library, named

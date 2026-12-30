@@ -12,11 +12,12 @@ use crate::paper_trading::account_route;
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::Side;
+use quantick_paper::route::strip_hover;
+pub use quantick_ui_model::dock::tab_icon;
 use quantick_ui_model::dock::{Intent, Model};
 use quantick_ui_model::{Slot, UpdateSession};
 use quantick_workspace::dock::{DOCK_MAX_WIDTH, DOCK_MIN_WIDTH, DockTab};
 
-use crate::paper_chrome::{display_decimal, position_word};
 use crate::paper_trading::TradingTabAction;
 use crate::theme;
 use crate::widgets::{IconButton, RAIL_ICON};
@@ -25,18 +26,6 @@ use crate::widgets::{IconButton, RAIL_ICON};
 pub const TAB_STRIP_WIDTH: f32 = 36.0;
 /// Radius of the open-position badge on the Trading strip icon, in pixels.
 const BADGE_RADIUS_PX: f32 = 3.5;
-
-/// The Phosphor glyph on the strip.
-#[must_use]
-pub fn tab_icon(tab: DockTab) -> &'static str {
-    match tab {
-        DockTab::Session => icons::FILM_STRIP,
-        DockTab::Trading => icons::TREND_UP,
-        DockTab::Trades => icons::RECEIPT,
-        DockTab::Strategies => icons::STRATEGY,
-        DockTab::Plugins => icons::PUZZLE_PIECE,
-    }
-}
 
 /// Draw the strip and, when a tab is open, its body panel.
 fn draw(
@@ -71,29 +60,17 @@ fn draw(
                 .clicked();
             let position = env.paper.position_summary();
             for tab in DockTab::ALL {
-                if tab == DockTab::Plugins && env.facts.plugins.is_none() {
+                if tab == DockTab::Plugins {
+                    let open = dock.state().tab() == Some(tab);
+                    let asked = env.facts.plugins;
+                    let asked = asked.and_then(|p| super::plugin_panel::strip(ui, p, open));
+                    asked.into_iter().for_each(|intent| dock.update(intent));
                     continue;
                 }
-                // Only the Trading-with-position hover is dynamic; the
-                // static texts stay borrowed rather than re-allocated
-                // sixty times a second.
-                let position_hover = match (tab, &position) {
-                    (DockTab::Trading, Some(summary)) => Some(format!(
-                        "{} — {} {} open",
-                        tab.hover_text(),
-                        position_word(summary.side),
-                        display_decimal(summary.quantity),
-                    )),
-                    _ => None,
-                };
                 let button = IconButton::new(tab_icon(tab), RAIL_ICON)
                     .strong()
                     .active(dock.state().tab() == Some(tab))
-                    .hover_text(
-                        position_hover
-                            .as_deref()
-                            .unwrap_or_else(|| tab.hover_text()),
-                    )
+                    .hover_text(&strip_hover(tab, position.as_ref()))
                     .show(ui);
                 // An open position must be findable from the chrome even
                 // with the tab closed: the badge wears the side's own
@@ -135,8 +112,9 @@ fn draw(
             ))
             .show(ui, |ui| {
                 let mut export = false;
-                let title = env.facts.route.filter(|_| tab == DockTab::Trading);
-                draw_tab_header(ui, (tab, title), &mut collapse, |ui| {
+                let route = env.facts.route.filter(|_| tab == DockTab::Trading);
+                let named = env.facts.plugins.and_then(|p| p.title(tab));
+                draw_tab_header(ui, (tab, route, named), &mut collapse, |ui| {
                     if tab == DockTab::Trades
                         && ui
                             .small_button(icons::DOWNLOAD_SIMPLE)
@@ -208,14 +186,14 @@ fn draw(
 /// The Trades tab writes it on the settings panels' title plate.
 fn draw_tab_header(
     ui: &mut egui::Ui,
-    (tab, route): (DockTab, Option<&quantick_paper::route::Sheet>),
+    (tab, route, plugin): (DockTab, Option<&quantick_paper::route::Sheet>, Option<&str>),
     collapse: &mut bool,
     actions: impl FnOnce(&mut egui::Ui),
 ) {
     let palette = theme::get(ui.ctx());
     let row = |ui: &mut egui::Ui| {
         let ink = (ui.visuals().override_text_color).unwrap_or(palette.text_primary());
-        let title = quantick_paper::route::dock_title(tab, route);
+        let title = plugin.unwrap_or_else(|| quantick_paper::route::dock_title(tab, route));
         let ink = route.map_or(ink, |sheet| account_route::tone_color(sheet.tone, ink));
         ui.label(egui::RichText::new(title).strong().color(ink));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -255,14 +233,7 @@ fn draw_session_tab(
                     .strong(),
             );
             ui.small(format!("file: {}", link.session.path.display()));
-            ui.small(format!(
-                "side source: {}",
-                link.session
-                    .header
-                    .side_source
-                    .as_deref()
-                    .unwrap_or("not recorded")
-            ));
+            ui.small(format!("side source: {}", link.side_source()));
             ui.add_space(6.0);
             if ui
                 .button("Close replay")

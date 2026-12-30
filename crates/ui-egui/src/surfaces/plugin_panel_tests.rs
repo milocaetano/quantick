@@ -25,7 +25,7 @@ fn nothing_a_plugin_draws_ends_the_program() {
         }
     }
     let answer = json!({ "shapes": shapes, "height": 200 });
-    let drawing = read(&answer, (300.0, 16.0), "Locks", &[]);
+    let drawing = read(&answer, 16.0);
     assert!(drawing.unknown.is_empty(), "{:?}", drawing.unknown);
     let mut shown = Shown::default();
     shown.drawing.clone_from(&drawing);
@@ -76,7 +76,7 @@ fn a_field_sends_what_was_typed_when_it_is_left() {
         let answer =
             json!({ "shapes": [["input", 100, 0, 120, 20, "stop", "5", "Stop"]], "height": 24 });
         let mut shown = Shown::default();
-        shown.drawing = read(&answer, (300.0, 16.0), "Locks", &[]);
+        shown.drawing = read(&answer, 16.0);
         let ctx = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 600.0));
         let pass = |events: Vec<egui::Event>| {
