@@ -186,7 +186,7 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     let kept = (state.looks.iter()).find(|(at, ..)| Some(*at) == read && !opened);
     if let Some((_, drawing, view)) = kept.cloned() {
         (state.drawing, state.looked) = (drawing, read);
-        state.chosen_mut().into_iter().for_each(|s| s.view = view);
+        state.chosen_mut().into_iter().for_each(|s| s.view.clone_from(&view));
     } else {
         state.looked = Some(now);
         look(host, open);
