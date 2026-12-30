@@ -131,7 +131,6 @@ fn a_line_released_over_the_other_side_keeps_its_own_price() {
 /// a line grabbed on the tape drags freely into and from the lower tape region.
 #[test]
 fn a_tape_line_drags_into_and_from_the_lower_tape_below_the_trail() {
-    use super::geometry::Rect;
     let dir = ScratchDir::new("side-axis-lower-tape");
     let (mut desk, mut account) = (Desk::default(), account(&dir));
     // Tape axis: y = 200 - (price - 100) * 20 -> price 80 is at y = 600, price 75 is at y = 700.
@@ -139,16 +138,9 @@ fn a_tape_line_drags_into_and_from_the_lower_tape_below_the_trail() {
     let placed = desk.place_resting(&mut account, Side::Buy, EntryKind::Limit, 80.0);
     assert_eq!(placed, Ok(true));
     let with_taller_tape = |mut f: ChartFrame| {
-        f.chart = Rect {
-            left: 0.0,
-            top: 0.0,
-            right: 800.0,
-            bottom: 550.0,
-        };
-        f.aim_area = Rect {
-            bottom: 800.0,
-            ..f.chart
-        };
+        f.chart.max.y = 550.0;
+        f.aim_area = f.chart;
+        f.aim_area.max.y = 800.0;
         f
     };
     let start = Point::new(700.0, Axis { tape: true }.y(80.0));
