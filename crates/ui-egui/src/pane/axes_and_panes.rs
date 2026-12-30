@@ -269,10 +269,9 @@ fn price_zoom(
     )
 }
 
-/// The gestures on the frame around the candles: the lane divider, the time strip and its
-/// jump-to-live chip, the lane's own strip, and the price gutter with its menu. One arm of
-/// [`ChartPane::handle_navigation`], registered after the chart body so each handle takes the
-/// drag that would otherwise pan behind it.
+/// The frame around the candles: the time strips and their jump-to-live chips, the lane
+/// divider over them, the price columns and their menu. One arm of
+/// [`ChartPane::handle_navigation`], after the chart body: each handle takes its drag.
 pub(super) fn handle_axis_gestures(
     pane: &mut ChartPane,
     ui: &egui::Ui,
@@ -281,12 +280,8 @@ pub(super) fn handle_axis_gestures(
     paper_held: bool,
 ) {
     let side = pane.axis_side();
-    if let Some(inner) = areas.inner_gutter() {
-        let (res, intent) = price_zoom(pane, ui, "trail_price_nav", inner, side);
-        pane.core.navigate(intent);
-        price_menu(pane, &res, side, chrome);
-    }
-    super::lane_rail::lane_divider(pane, ui, areas.plot(), false);
+    let trail =
+        (areas.trail_band()).map(|band| price_zoom(pane, ui, "trail_price_nav", band, side));
 
     // Bottom time strip: drag or scroll to zoom. The segment under the
     // lane zooms the lane's window, the rest zooms the candle spacing —
@@ -318,6 +313,7 @@ pub(super) fn handle_axis_gestures(
     }
     // The tape's way back after its strip, as the candles' above: its double click's path.
     live_chip(pane, ui, super::lane_rail::tape_live_chip(pane), true);
+    super::lane_rail::lane_divider(pane, ui, areas.plot(), false);
 
     let rail = super::lane_rail::painted_rail(pane);
     let mut left = areas.grab_left;
@@ -329,9 +325,12 @@ pub(super) fn handle_axis_gestures(
     let wall = pane.frame.plot_area.map_or(f32::NAN, |area| area.right);
     let at = (flow_rect(areas.price_gutter), wall);
     let view = pane.core.price_view_mut(side);
-    let step = price_axis_drag(view, ui, &price_gutter, at, paper_held);
+    // Both columns are one hand: a press off the outer gutter is never its arrow's.
+    let band = (trail.iter()).fold(price_gutter, |band, (column, _)| band.union(column.clone()));
+    let step = price_axis_drag(view, ui, &band, at, paper_held);
     if step.scales {
-        pane.core.navigate(intent);
+        let intents = trail.map(|(_, intent)| intent).into_iter().chain([intent]);
+        intents.for_each(|intent| pane.core.navigate(intent));
     }
     if let Some((press, by)) = step.pan {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
@@ -343,10 +342,10 @@ pub(super) fn handle_axis_gestures(
         let id = quantick_stores::pane_setting::PRICE_AXIS.id.to_owned();
         pane.apply_menu_intent(MenuIntent::SetPaneSwitch { id, on }, chrome);
     }
-    if (price_gutter.interact_pointer_pos()).is_some_and(|at| on_scaled_plot(areas, at)) {
+    if (band.interact_pointer_pos()).is_some_and(|at| on_scaled_plot(areas, at)) {
         return; // The chart's menu opens there.
     }
-    price_menu(pane, &price_gutter, side, chrome);
+    price_menu(pane, &band, side, chrome);
 }
 
 /// The price axis's own menu: about the scale and what is written on it, the compass's price
