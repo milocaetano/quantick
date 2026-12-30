@@ -7,9 +7,10 @@
 //!
 //! `orders` holds the rule for one order, `position` what is known of the net
 //! position, `exit` the rule for closing it, `hand` its presses by hand, `protect` its
-//! stop and target, `halt` the kill switch, `readout` what is known of any symbol. This file holds the session,
+//! stop and target, `amend` their moves and those of a resting limit, `halt` the kill switch, `readout` what is known of any symbol. This file holds the session,
 //! the gates of an entry and the reads.
 
+mod amend;
 mod exit;
 mod halt;
 mod hand;
@@ -18,6 +19,7 @@ mod position;
 mod protect;
 mod readout;
 
+pub use amend::{CHANGE_PENDING, NOT_CONFIRMED, PRICE_OFF_TICK};
 pub use exit::{
     CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
     CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
@@ -72,7 +74,6 @@ pub const NO_STOP_ENTRY: &str = "this venue does not carry a stop entry yet - us
 pub const NO_CONDITION: &str =
     "the broker cannot hold a cancel-at price or a fill-only-when-flat order - place it without";
 pub const CANCEL_NOT_SENT: &str = "the order was NOT cancelled, as nothing was sent: the session with the execution plugin is ending - cancel it again once the link is back, or at the broker's own terminal";
-pub const NO_AMEND: &str = "this venue does not move an order yet - cancel it and place a new one";
 pub const OTHER_ACCOUNT: &str = "the plugin is on another account now - nothing was sent";
 pub const NOT_VALID: &str = "this order does not fit the plugin's rules - nothing was sent";
 pub const CANCELS_EVERY_ORDER: &str = "this plugin's flatten also cancels orders placed outside this application, so it takes no new entries - exits still go";
@@ -509,7 +510,8 @@ impl PluginCore {
         let just_asked = (self.asked_ms.zip(self.clock))
             .is_some_and(|(at, now)| (0..SNAPSHOT_EVERY_MS).contains(&now.saturating_sub(at)));
         let doubt = self.doubts_here().next().is_some();
-        let unsettled = unread || doubt || self.unknown || self.recount || self.wants_position();
+        let lacks = self.recount || self.wants_position() || self.wants_a_price();
+        let unsettled = unread || doubt || self.unknown || lacks;
         if self.reached() && unsettled && !just_asked {
             self.ask();
         }
@@ -539,6 +541,7 @@ impl PluginCore {
         }
         self.doubt_unanswered(Some(now_ms), &mut events);
         self.drop_cancels(Some(now_ms), &mut events);
+        self.doubt_changes(Some(now_ms), &mut events);
         self.run_exits(&mut events);
         self.run_protection(&mut events);
         self.ask_if_unsettled();
@@ -645,6 +648,7 @@ impl PluginCore {
         self.drop_waiting(events);
         self.doubt_unanswered(None, events);
         self.drop_cancels(None, events);
+        self.doubt_changes(None, events);
     }
 
     /// Say when the link comes and goes. Up needs the account and, where the
@@ -736,6 +740,10 @@ impl PluginCore {
                 reason,
                 text,
             } => {
+                let said = (!ok).then_some((reason, text.as_deref()));
+                if self.on_change_result(request, said, events) {
+                    return;
+                }
                 let refused = (!ok).then(|| refusal(reason, text.as_deref(), VenueRequest::Cancel));
                 self.on_result(request, refused, events);
             }

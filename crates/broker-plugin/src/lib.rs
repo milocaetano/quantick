@@ -39,7 +39,7 @@
 //! The kill switch (`machine/halt.rs`) also ends in `send_flatten`.
 //!
 //! Still missing, on a real account as on a demo one, and refused in words: a stop or
-//! target on a resting order, a stop entry, moving a stop or target that is set, amends.
+//! target on a resting order, a stop entry, adding or removing one of a set that is there.
 //! A halt does not survive a restart.
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.

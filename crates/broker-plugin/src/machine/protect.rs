@@ -36,7 +36,7 @@ pub const NO_PAIR: &str =
 pub const NO_TICK: &str = "the broker's stop needs a limit price, and the contract's price step or the configured offset is missing - no stop can be sent";
 pub const OFF_TICK: &str =
     "the stop or target is not on the contract's price step - move it to one the broker takes";
-pub const NO_MOVE: &str = "this venue does not move or remove a stop or target that is set yet - close the position, or change it at the broker's own terminal";
+pub const NO_MOVE: &str = "this venue moves a stop or target that is set, but does not add or remove one beside it yet - close the position, or change it at the broker's own terminal";
 pub const NO_LEVELS: &str = "no stop or target is known for this position, so there is none to set again - set one by its price";
 pub const SET_WAITS: &str =
     "an exit is not finished yet - set the stop once the position was read after it";
@@ -116,7 +116,13 @@ impl PluginCore {
         self.levels_block(side, bracket.is_laddered(), stop, target)
     }
 
-    fn levels_block(
+    /// Whether `price` is between two steps of the contract, once those are known.
+    pub(super) fn is_off_tick(&self, price: Decimal) -> bool {
+        let tick = self.symbol().and_then(|at| self.protection.ticks.get(at));
+        tick.is_some_and(|tick| price.checked_rem(*tick) != Some(Decimal::ZERO))
+    }
+
+    pub(super) fn levels_block(
         &self,
         side: Side,
         laddered: bool,
@@ -124,17 +130,17 @@ impl PluginCore {
         target: Option<Decimal>,
     ) -> Option<RejectReason> {
         let linked = (self.session.as_ref()).is_some_and(|said| said.execution.linked_exits);
-        let tick = self.symbol().and_then(|at| self.protection.ticks.get(at));
-        let off = |price: &Decimal| {
-            tick.is_some_and(|tick| price.checked_rem(*tick) != Some(Decimal::ZERO))
-        };
         let sentence = if laddered {
             NO_LADDER
         } else if stop.is_some() && target.is_some() && !linked {
             NO_PAIR
         } else if stop.is_some_and(|stop| self.limit_of(side, stop).is_err()) {
             NO_TICK
-        } else if stop.iter().chain(&target).any(off) {
+        } else if stop
+            .iter()
+            .chain(&target)
+            .any(|price| self.is_off_tick(*price))
+        {
             OFF_TICK
         } else {
             let mark = self.mark_price()?;
@@ -155,7 +161,11 @@ impl PluginCore {
 
     /// The limit of a stop at `stop` that protects a position on `side`: none where a
     /// triggered stop is a market order.
-    fn limit_of(&self, side: Side, stop: Decimal) -> Result<Option<Decimal>, &'static str> {
+    pub(super) fn limit_of(
+        &self,
+        side: Side,
+        stop: Decimal,
+    ) -> Result<Option<Decimal>, &'static str> {
         let session = self.session.as_ref().ok_or(LINK_DOWN)?;
         if session.execution.stops == StopStyle::Market {
             return Ok(None);
@@ -206,6 +216,23 @@ impl PluginCore {
         }
     }
 
+    /// The order `id` of a set is at `level` now: a set of another size keeps that.
+    pub(super) fn want_level(&mut self, id: OrderId, level: Decimal) {
+        // The levels wanted are those of the account named, and no other's.
+        let here = |one: &&Tracked| one.is_protective() && one.is_on(self.named.as_ref());
+        let Some(one) = self.orders.get(&id).filter(here) else {
+            return;
+        };
+        if let Some(want) = self.protection.wants.get_mut(&one.place().1) {
+            let its = if one.is_stop() {
+                &mut want.stop
+            } else {
+                &mut want.target
+            };
+            *its = Some(level);
+        }
+    }
+
     /// A flatten takes the set away, and nothing here brings it back.
     pub(super) fn owe_no_set(&mut self, symbol: &str) {
         if let Some(want) = self.protection.wants.get_mut(symbol) {
@@ -215,8 +242,8 @@ impl PluginCore {
 
     // --- pressed ----------------------------------------------------------
 
-    /// Set the stop and the target of the open position. In this version only where no
-    /// stop is; an empty bracket then says that none is wanted.
+    /// Set the stop and the target of the open position, or move those that are set. An
+    /// empty bracket says that none is wanted, where none is.
     pub fn amend_bracket(&mut self, target: BracketTarget, bracket: Bracket) -> Vec<VenueEvent> {
         if target != BracketTarget::Position {
             return Self::blocked(NO_BRACKET);
@@ -230,6 +257,10 @@ impl PluginCore {
         };
         if let Some(sentence) = self.set_block() {
             return Self::blocked(sentence);
+        }
+        if self.keeps_its_set() {
+            let moved = self.move_set(side, &bracket);
+            return moved.unwrap_or_else(|| Self::blocked(NO_MOVE));
         }
         if bracket.is_empty() {
             self.protection.wants.remove(&symbol);
@@ -259,6 +290,9 @@ impl PluginCore {
             return Self::blocked(NO_LEVELS);
         };
         let bracket = Bracket::whole(want.stop, want.target);
+        if self.keeps_its_set() {
+            return Self::blocked(self.set_block().unwrap_or(NO_MOVE));
+        }
         let (may, sent) = (self.set_block().is_none(), self.outbox.len());
         let mut events = self.amend_bracket(BracketTarget::Position, bracket);
         let stuck = self.set_here().any(|one| one.cancel_failed);
@@ -300,10 +334,15 @@ impl PluginCore {
         if self.set_here().any(|one| one.stage() == Stage::InDoubt) {
             return Some(ORDER_IN_DOUBT);
         }
-        // A target alone makes room when the stop beside it was wanted and is gone.
+        None
+    }
+
+    /// Whether a set is here that no other replaces. A target alone makes room when the
+    /// stop beside it was wanted and is gone.
+    fn keeps_its_set(&self) -> bool {
         let lacks_its_stop = self.want().is_some_and(|want| want.stop.is_some())
             && !self.set_here().any(Tracked::is_stop);
-        (self.holds_a_set() && !lacks_its_stop).then_some(NO_MOVE)
+        self.holds_a_set() && !lacks_its_stop
     }
 
     /// Only what an entry may go to, though a set only ever reduces.
@@ -320,7 +359,7 @@ impl PluginCore {
     // --- followed ---------------------------------------------------------
 
     /// The orders of a set here that may still trade.
-    fn set_here(&self) -> impl Iterator<Item = &Tracked> {
+    pub(super) fn set_here(&self) -> impl Iterator<Item = &Tracked> {
         self.shown().filter(|one| one.is_protective())
     }
 

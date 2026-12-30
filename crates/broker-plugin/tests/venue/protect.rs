@@ -23,9 +23,9 @@ use crate::rig::{
     dec, foreign, ids_of, no_net, position, quote, report,
 };
 
-const STOP: i64 = PRICE - 100;
-const TARGET: i64 = PRICE + 200;
-const TICK: i64 = 5;
+pub const STOP: i64 = PRICE - 100;
+pub const TARGET: i64 = PRICE + 200;
+pub const TICK: i64 = 5;
 /// How long a venue may correct a pair of which one part filled.
 const GRACE_MS: i64 = 2_000;
 
@@ -37,13 +37,13 @@ fn step() -> PluginToHostMsg {
     message
 }
 
-fn holding(net: i64) -> Rig {
+pub fn holding(net: i64) -> Rig {
     let mut rig = Rig::open(config(), net);
     rig.say(step());
     rig
 }
 
-fn both() -> Bracket {
+pub fn both() -> Bracket {
     Bracket::whole(Some(dec(STOP)), Some(dec(TARGET)))
 }
 
@@ -56,7 +56,7 @@ fn buy(quantity: i64, bracket: Bracket) -> OrderIntent {
 }
 
 /// The state of one order of `set`.
-fn leg(set: &ProtectPlace, role: OrderRole, status: OrderStatus, filled: i64) -> OrderReport {
+pub fn leg(set: &ProtectPlace, role: OrderRole, status: OrderStatus, filled: i64) -> OrderReport {
     let stop = role == OrderRole::Stop;
     let (id, kind, price) = if stop {
         (&set.stop_id, OrderKind::Stop, set.stop_limit)
@@ -100,7 +100,7 @@ fn state(rig: &mut Rig, said: PositionReport) {
 }
 
 /// Bought `quantity` with `bracket`, all filled and stated; the set just left.
-fn entered(quantity: i64, bracket: Bracket) -> (Rig, ProtectPlace) {
+pub fn entered(quantity: i64, bracket: Bracket) -> (Rig, ProtectPlace) {
     let mut rig = holding(0);
     let (_, sent) = rig.submit(buy(quantity, bracket));
     rig.order(report(&sent, OrderStatus::Filled, quantity));
@@ -110,7 +110,7 @@ fn entered(quantity: i64, bracket: Bracket) -> (Rig, ProtectPlace) {
 }
 
 /// The same with the set at the broker.
-fn protected(quantity: i64, bracket: Bracket) -> (Rig, ProtectPlace) {
+pub fn protected(quantity: i64, bracket: Bracket) -> (Rig, ProtectPlace) {
     let (mut rig, set) = entered(quantity, bracket);
     answer_set(&mut rig, &set, OrderStatus::Working);
     assert_eq!(rig.core.stop_trouble(), None);
@@ -137,11 +137,11 @@ fn close(rig: &mut Rig, amount: CloseAmount) -> OrderPlace {
     rig.placed().pop().unwrap()
 }
 
-fn set_levels(rig: &mut Rig, bracket: Bracket) -> Vec<VenueEvent> {
+pub fn set_levels(rig: &mut Rig, bracket: Bracket) -> Vec<VenueEvent> {
     rig.press(|core| core.amend_bracket(BracketTarget::Position, bracket))
 }
 
-fn held(rig: &Rig) -> (Option<i64>, Option<i64>) {
+pub fn held(rig: &Rig) -> (Option<i64>, Option<i64>) {
     let open = rig.core.book().position().expect("a position");
     let whole = |price: rust_decimal::Decimal| i64::try_from(price).unwrap();
     (open.stop_loss.map(whole), open.take_profit.map(whole))
@@ -919,7 +919,7 @@ fn an_open_position_without_a_set_takes_a_stop_by_hand() {
 }
 
 #[test]
-fn a_set_that_is_there_is_neither_moved_nor_removed() {
+fn a_set_that_is_there_loses_no_order_by_hand() {
     let (mut rig, _) = protected(2, both());
     for bracket in [stop_only(), Bracket::none()] {
         assert_eq!(blocked(&set_levels(&mut rig, bracket)), Some(NO_MOVE));
