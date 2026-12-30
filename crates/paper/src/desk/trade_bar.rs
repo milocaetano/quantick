@@ -12,7 +12,7 @@ use super::ticket::{ENTRY_FACE_MAX_CHARS, entry_face, entry_label};
 use crate::PaperAccount;
 use crate::account::REVERSE_WAITS;
 use crate::order_gate::NO_ANSWER;
-use crate::trading_lock::{Answer, Reason};
+use crate::trading_lock::{Answer, LockRule, Reason};
 
 // The toolbar paints these widths; they live beside the faces that fit them.
 /// One TRADE button's own horizontal padding, in pixels.
@@ -154,6 +154,10 @@ impl PositionActions {
 
 /// The trading lock's rule as an entry button says it, refused or warned.
 fn rule_sentence(refusal: &Reason) -> String {
+    // A losing run or the trader makes a pause: the sentence says which.
+    if refusal.rule.id == LockRule::Pause.id() {
+        return format!("pause - {}", refusal.sentence);
+    }
     format!("{} rule - {}", refusal.rule.name, refusal.sentence)
 }
 

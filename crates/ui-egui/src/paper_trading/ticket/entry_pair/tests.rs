@@ -42,7 +42,7 @@ fn trade_actions_keep_readable_labels() {
                         ..Default::default()
                     },
                     |ui| {
-                        press = entry_pair(ui, &ticket, ready);
+                        press = entry_pair(ui, &ticket, [(!ready).then_some("held"); 2]);
                     },
                 );
                 assert_eq!(press, None, "painting or hovering never submits an order");
@@ -116,7 +116,7 @@ fn trade_actions_keep_readable_labels() {
                         ..Default::default()
                     },
                     |ui| {
-                        clicked = entry_pair(ui, &ticket, ready);
+                        clicked = entry_pair(ui, &ticket, [(!ready).then_some("held"); 2]);
                     },
                 );
             }
