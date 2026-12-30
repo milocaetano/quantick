@@ -502,7 +502,7 @@ impl PluginCore {
             && old.stop.is_some()
         {
             events.extend(Self::blocked(STOP_TURNED));
-            if old.apart {
+            if old.apart && !self.holds_a_set() {
                 let bare = Want {
                     turned: true,
                     ..Want::new(side, None, None, false)
@@ -579,12 +579,13 @@ impl PluginCore {
             let Some(level) = level else {
                 continue;
             };
-            let mut its = self.set_here().filter(|one| one.is_stop() == stops);
-            let its = its.next().map(|one| (one.id(), one.price()));
+            let its = (self.set_here().find(|one| one.is_stop() == stops))
+                .map(|one| (one.id(), one.price(), self.order_block(one)));
             events.extend(match its {
                 None => self.add_to_set(stops, level),
-                Some((id, at)) if at != Some(level) => self.send_changes(&[(id, level)]),
-                Some(_) => Vec::new(),
+                Some((_, at, _)) if at == Some(level) => Vec::new(),
+                Some((_, _, Some(sentence))) => Self::blocked(sentence),
+                Some((id, _, None)) => self.send_changes(&[(id, level)]),
             });
         }
     }

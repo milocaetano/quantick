@@ -204,7 +204,7 @@ impl PluginCore {
     }
 
     /// Why this one cannot.
-    fn order_block(&self, one: &Tracked) -> Option<&'static str> {
+    pub(super) fn order_block(&self, one: &Tracked) -> Option<&'static str> {
         let ends = self.cancels.values().any(|(id, _)| *id == one.id());
         if one.change.is_some() || ends {
             Some(CHANGE_PENDING)
@@ -218,7 +218,7 @@ impl PluginCore {
     }
 
     /// The only place an `order_amend` is built. All of `moves` leave, or none.
-    fn send_changes(&mut self, moves: &[(OrderId, Decimal)]) -> Vec<VenueEvent> {
+    pub(super) fn send_changes(&mut self, moves: &[(OrderId, Decimal)]) -> Vec<VenueEvent> {
         let mut ready = Vec::new();
         for (id, to) in moves {
             match self.change(*id, *to) {
