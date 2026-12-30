@@ -451,6 +451,9 @@ pub enum VenueNotice {
     ExitDropped,
     /// The same with `sent` of it sent already.
     ExitCut { sent: Decimal },
+    /// A flatten here reaches further than this application: the venue also
+    /// cancels what was placed by hand. Said at each press that flattens.
+    FlattenCancelsByHand,
     /// An own position the book no longer held, closed at the broker: no round trip.
     UnattributedClose {
         side: Side,
@@ -544,6 +547,10 @@ impl std::fmt::Display for VenueNotice {
             Self::ExitDropped => write!(
                 f,
                 "the exit that was waiting was NOT sent - check the position and press again"
+            ),
+            Self::FlattenCancelsByHand => write!(
+                f,
+                "this flatten also cancels orders placed by hand, here and at the broker's own terminal"
             ),
             Self::ExitCut { sent } => write!(
                 f,

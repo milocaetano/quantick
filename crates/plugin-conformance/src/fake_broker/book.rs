@@ -6,8 +6,8 @@
 
 use quantick_plugin_protocol::{
     AccountName, Decimal, EntryGate, HostToPluginMsg, MarginMode, OrderKind, OrderPlace,
-    OrderReport, OrderRole, OrderSide, OrderStatus, PluginToHostMsg, PositionReport, ProtectPlace,
-    TradeMode,
+    OrderReport, OrderRole, OrderSide, OrderStatus, PluginDataMode, PluginToHostMsg,
+    PositionReport, ProtectPlace, TradeMode,
 };
 
 use crate::driver::Market;
@@ -46,6 +46,26 @@ impl Book {
             last: last_price(),
             tick: Decimal::from(5),
         }
+    }
+
+    /// Say the price step of `symbol`, as a broker's quote does.
+    pub fn say_tick(&mut self, symbol: &str, tick: Decimal) {
+        self.out.push(PluginToHostMsg::QuoteReference {
+            symbol: symbol.to_owned(),
+            timestamp_ms: 0,
+            prev_close: None,
+            open: None,
+            high: None,
+            low: None,
+            last: None,
+            tick_size: Some(tick),
+            data_mode: PluginDataMode::default(),
+        });
+    }
+
+    #[must_use]
+    pub fn orders(&self) -> &[OrderReport] {
+        &self.orders
     }
 
     #[must_use]

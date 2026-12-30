@@ -62,6 +62,9 @@ pub const FLATTEN_RUNS: &str = "a flatten is on its way - entries wait until the
 const MAY_BE_OPEN: &str = "THE POSITION MAY STILL BE OPEN, and its stop may be gone";
 pub(super) const FLATTEN_LOST: &str = "THE POSITION MAY STILL BE OPEN, and its stop may be gone: no answer came to the flatten, or the broker has not stated the position since";
 
+const CLOSE_LOST: &str =
+    "THE POSITION MAY STILL BE OPEN: no answer came to the close - check the broker's own terminal";
+
 /// What was pressed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Exit {
@@ -151,6 +154,11 @@ impl PluginCore {
     }
 
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
+        let events = self.pressed_flatten();
+        self.warned(events)
+    }
+
+    fn pressed_flatten(&mut self) -> Vec<VenueEvent> {
         self.press(Exit::Flatten, None)
     }
 
@@ -639,7 +647,7 @@ impl PluginCore {
     }
 
     /// The account named and the contract shown, or the chart's symbol without one.
-    fn place_shown(&self) -> Place {
+    pub(super) fn place_shown(&self) -> Place {
         let symbol = self.symbol().unwrap_or(&self.chart);
         (self.named.clone(), symbol.to_owned())
     }
@@ -671,8 +679,46 @@ impl PluginCore {
         }
     }
 
+    /// The closes with no answer once no session is left to give one: a flatten
+    /// has its line from the start, a close only its doubt.
+    fn unanswered_closes(&self) -> impl Iterator<Item = (OrderId, &Tracked)> {
+        let gone = self.session.is_none();
+        let closes = (self.exits.iter()).filter(move |exit| gone && exit.request.is_none());
+        let rows = closes.filter_map(|exit| Some((exit.id, self.orders.get(&exit.id)?)));
+        rows.filter(|(_, row)| row.stage() == Stage::InDoubt)
+    }
+
+    /// The session is gone: the list moved if it left a close unclear.
+    pub(super) fn note_unanswered_closes(&mut self) {
+        let moved = u64::from(self.unanswered_closes().next().is_some());
+        self.revision = self.revision.saturating_add(moved);
+    }
+
+    /// The trader read of them.
+    pub(super) fn check_unanswered_closes(&mut self) {
+        let read: Vec<OrderId> = self.unanswered_closes().map(|(id, _)| id).collect();
+        for id in read {
+            self.move_to(id, Stage::Acknowledged, &mut Vec::new());
+        }
+    }
+
+    fn unanswered_lines(&self) -> impl Iterator<Item = Mismatch> {
+        self.unanswered_closes().map(|(_, row)| {
+            let (account, symbol) = row.place();
+            Mismatch {
+                symbol,
+                ticket: None,
+                kind: MismatchKind::ExitUnsent {
+                    account: account.map(|account| account.login),
+                    said: CLOSE_LOST.to_owned(),
+                    cancels: false,
+                },
+            }
+        })
+    }
+
     pub(super) fn unsent_exits(&self) -> impl Iterator<Item = Mismatch> {
-        self.unsent.iter().map(|line| Mismatch {
+        let kept = self.unsent.iter().map(|line| Mismatch {
             symbol: line.at.1.clone(),
             ticket: None,
             kind: MismatchKind::ExitUnsent {
@@ -680,7 +726,8 @@ impl PluginCore {
                 said: line.said.clone(),
                 cancels: line.cancels,
             },
-        })
+        });
+        kept.chain(self.unanswered_lines()).chain(self.owed_line())
     }
 }
 

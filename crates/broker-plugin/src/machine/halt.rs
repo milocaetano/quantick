@@ -5,7 +5,8 @@
 //! position or an order of ours gets one flatten of its own. No press sends two to one
 //! contract, nor any on another account. A lost link ends no press: a contract not
 //! heard of yet is closed when it is, until it is acknowledged or the switch cleared. So
-//! is every one, that shown too, of a press while the session ends. A
+//! is every one, that shown too, of a press while the session ends. A press with no
+//! account to send to is owed, and made once the plugin names it. A
 //! halt that only stands ([`PluginCore::hold_halt`]) sends none.
 //!
 //! A contract the plugin does not state for [`super::WAIT_MS`] is named in the reconcile
@@ -34,6 +35,12 @@ pub const HALT_UNREAD: &str = "the kill switch could not read whether anything i
 /// Short, so that the names after it fit in what a venue may say.
 pub const HALT_CUT_OFF: &str = "NOT CLOSED OR READ by the kill switch before the session ended";
 
+pub const HALT_OWED: &str = "NOTHING WAS CLOSED yet: the kill switch will still flatten once the plugin names this account - clear the switch to stop it before you close anything at the broker's own terminal";
+
+const OWED_ELSEWHERE: &str = "NOTHING WAS CLOSED by the kill switch: it was pressed on another account than the plugin names now - press it again, or close at the broker's own terminal";
+
+pub const OWED_UNTAKEN: &str = "NOTHING WAS CLOSED by the kill switch: no account was known when it was pressed, and no entry goes to the one named now - press it again to close there, or close at the broker's own terminal";
+
 /// How long what a press closes may stay open before the trader is sent to the
 /// terminal: until then a flatten leaves out what an earlier close may still take.
 const LATE_MS: i64 = 12_000;
@@ -43,6 +50,9 @@ pub(super) struct Halt {
     on: bool,
     /// The accounts it is for.
     accounts: Vec<HaltedAccount>,
+    /// A press that had no account to send to, with the one named then, if any.
+    owed: bool,
+    owed_to: Option<AccountName>,
     /// Where it was pressed last, and when.
     pressed: Option<(AccountName, i64)>,
     /// The contracts this press has not closed, nor seen with nothing open.
@@ -87,6 +97,8 @@ impl PluginCore {
         self.halt.pressed = None;
         self.halt.left.clear();
         let reaches = self.account_to_close();
+        self.halt.owed = reaches.is_err();
+        self.halt.owed_to.clone_from(&self.named);
         if let Ok(pressed) = &reaches {
             self.halt.pressed = Some(pressed.clone());
             let shown = self.symbol().filter(|_| self.link_ends).map(str::to_owned);
@@ -100,7 +112,11 @@ impl PluginCore {
         let mut events = Vec::new();
         if self.link_ends && reaches.is_ok() {
             self.say_owed(&mut events);
-        } else if reaches.is_err() || self.symbol().is_some() {
+        } else if reaches.is_err() {
+            // Its line lasts as long as it is owed: see `owed_line`.
+            self.revision = self.revision.saturating_add(1);
+            events.extend(Self::blocked(HALT_OWED));
+        } else if self.symbol().is_some() {
             self.send_exit(&Exit::Flatten, &mut events);
         }
         // An order known to be live elsewhere needs no answer first. A position waits for
@@ -112,7 +128,43 @@ impl PluginCore {
         }
         self.ask_elsewhere();
         self.refresh_views();
-        events
+        self.warned(events)
+    }
+
+    /// Make the press that had no account to send to, once this session named one
+    /// and reaches its broker.
+    pub(super) fn press_owed(&mut self, events: &mut Vec<VenueEvent>) {
+        let named = (self.session.as_ref()).is_some_and(|said| said.account_said);
+        let can = named && self.reached() && !self.link_ends;
+        if !self.halt.owed || !can || self.account_to_close().is_err() {
+            return;
+        }
+        // A press that knew no account goes only where an entry may.
+        let refused = match &self.halt.owed_to {
+            Some(known) => (Some(known) != self.named.as_ref()).then_some(OWED_ELSEWHERE),
+            None => self.account_block().map(|_| OWED_UNTAKEN),
+        };
+        if let Some(said) = refused {
+            self.halt.owed = false;
+            self.keep(self.place_shown(), said.to_owned(), false, true);
+            events.extend(Self::blocked(said));
+            return;
+        }
+        events.extend(self.halt());
+    }
+
+    /// The line of a press that is still owed, which no acknowledgement ends.
+    pub(super) fn owed_line(&self) -> Option<Mismatch> {
+        let (account, symbol) = self.place_shown();
+        self.halt.owed.then(|| Mismatch {
+            symbol,
+            ticket: None,
+            kind: MismatchKind::ExitUnsent {
+                account: account.map(|account| account.login),
+                said: HALT_OWED.to_owned(),
+                cancels: false,
+            },
+        })
     }
 
     /// Latch it for `accounts`: a halt that stands, not a press.
@@ -129,7 +181,7 @@ impl PluginCore {
 
     pub fn resume(&mut self) {
         let gone = std::mem::take(&mut self.halt);
-        let moved = u64::from(!gone.named.is_empty());
+        let moved = u64::from(!gone.named.is_empty() || gone.owed);
         self.revision = self.revision.saturating_add(moved);
     }
 

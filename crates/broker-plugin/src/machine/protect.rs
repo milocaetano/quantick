@@ -309,7 +309,7 @@ impl PluginCore {
     }
 
     /// Only what an entry may go to, though a set only ever reduces.
-    fn account_block(&self) -> Option<&'static str> {
+    pub(super) fn account_block(&self) -> Option<&'static str> {
         let Some(account) = &self.account else {
             return Some(NO_STATE);
         };

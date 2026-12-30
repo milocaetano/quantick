@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use quantick_trading::broker::HaltedAccount;
+use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
@@ -76,7 +77,7 @@ pub struct KillReport {
 #[derive(Default)]
 pub struct BrokerSession {
     desk: BrokerDesk,
-    /// `[broker.metatrader] allow_agent_orders`.
+    /// The chosen venue's `allow_agent_orders` under `[broker]`.
     allow_agent_orders: bool,
     /// What the panel and the toolbar paint, as of the last change; `None`
     /// while broker routes are not offered.
@@ -341,6 +342,24 @@ impl BrokerSession {
         }
     }
 
+    /// One turn of the app's exit, asked again until it answers true: the
+    /// connector ends what it started, and the venue is polled and told the
+    /// time meanwhile, so that an exit which waits in it still goes out.
+    pub fn wind_down(&mut self, host: &mut dyn RouteHost) -> bool {
+        self.desk.connector.begin_end();
+        // Asked first, so that the venue hears the last words before the answer.
+        let ended = self.desk.connector.has_ended();
+        self.frame(host);
+        ended
+    }
+
+    /// Whether the venue lists an exit that was not carried out, unacknowledged.
+    #[must_use]
+    pub fn exit_unsent(&self, port: &dyn AccountsPort) -> bool {
+        let venue = self.desk.venue(port);
+        venue.is_some_and(|venue| venue.reconcile().unacked().any(Mismatch::is_unsent))
+    }
+
     /// A named request for a route, judged by the route.
     ///
     /// # Errors
@@ -598,6 +617,17 @@ impl<'a> RouteCall<'a> {
     #[must_use]
     pub fn new(session: &'a mut BrokerSession, host: Box<dyn RouteHost + 'a>) -> Self {
         Self { session, host }
+    }
+
+    /// See [`BrokerSession::wind_down`].
+    pub fn wind_down(&mut self) -> bool {
+        self.session.wind_down(&mut *self.host)
+    }
+
+    /// See [`BrokerSession::exit_unsent`].
+    #[must_use]
+    pub fn exit_unsent(&self) -> bool {
+        self.session.exit_unsent(&*self.host)
     }
 
     /// One frame. See [`BrokerSession::frame`].

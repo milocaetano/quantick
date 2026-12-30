@@ -3,11 +3,9 @@
 
 use quantick_drawings::DrawingId;
 
-#[cfg(test)]
 pub use quantick_strategy::anchors::AlarmMark;
 
 /// One armed strategy riding one drawing.
-#[cfg(test)]
 pub type AnchoredInstance = quantick_strategy::anchors::AnchoredInstance<DrawingId>;
 
 /// The pane's armed instances.

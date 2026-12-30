@@ -3,6 +3,7 @@ use super::menu_bar::{MenuCommand, apply_menu_command_on};
 use super::{ArrangementHost, GatewayPort as _, QuantickApp, title_bar::TitleBarState};
 use eframe::egui;
 use quantick_session::{close_queue::*, workspace_menu::WorkspaceCommand};
+use quantick_shell_runtime::workspace_runtime::ExitStep;
 use quantick_workspace::arrangement::{
     tab_drag::{self, Gesture, Point, Strip},
     windows::{TransferTarget, WindowId},
@@ -123,7 +124,10 @@ pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
             super::title_bar::send_state(ctx, viewport(*window), state);
         }
     }
-    answer_close(app, ctx, WindowId::ROOT, egui::ViewportId::ROOT);
+    let asked = answer_close(app, ctx, WindowId::ROOT, egui::ViewportId::ROOT);
+    if asked && app.presentation.native.final_exit {
+        hold_exit(app, ctx);
+    }
     // While nothing paints, no status line watches the connections and no
     // child answers for itself.
     if hidden {
@@ -136,6 +140,24 @@ pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
                 answer_close(app, ctx, window, viewport(window));
             }
         }
+    }
+}
+
+/// Hold the close, hidden, while the execution plugin has something left to do.
+fn hold_exit(app: &mut QuantickApp, ctx: &egui::Context) {
+    let step = app.runtime.exit_step(&app.config);
+    if step == ExitStep::Leave {
+        return;
+    }
+    let tell = |command| ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, command);
+    tell(egui::ViewportCommand::CancelClose);
+    tell(egui::ViewportCommand::Visible(step == ExitStep::Show));
+    if step == ExitStep::Wait {
+        tell(egui::ViewportCommand::Close);
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    } else {
+        tell(egui::ViewportCommand::Minimized(false));
+        app.presentation.native.final_exit = false;
     }
 }
 
@@ -269,7 +291,9 @@ fn answer_close(
     let info = info.unwrap_or_default();
     let asked = info.close_requested();
     let tell = |command| ctx.send_viewport_cmd_to(target, command);
-    if app.runtime.tabs.windows().window(window).is_none() {
+    if asked && window == WindowId::ROOT && app.runtime.plugin_route.keeps_open() {
+        tell(egui::ViewportCommand::CancelClose);
+    } else if app.runtime.tabs.windows().window(window).is_none() {
         tell(egui::ViewportCommand::Visible(false));
         if app.presentation.native.final_exit {
             tell(egui::ViewportCommand::Close);
