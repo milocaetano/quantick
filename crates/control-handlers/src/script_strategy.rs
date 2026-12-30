@@ -196,6 +196,7 @@ pub struct LibraryListing {
     /// the folder's `.js` files, sorted.
     pub scripts: Vec<String>,
     /// Those of them whose text has a line opening with `lock(`.
+    #[serde(default)]
     pub locks: Vec<String>,
 }
 

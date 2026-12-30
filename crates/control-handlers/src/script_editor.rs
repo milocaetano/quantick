@@ -70,9 +70,8 @@ pub fn run(
             host.set_script_numeric_input(&id, &name, value)?;
         }
         EditorOperation::AddToChart { id } if id.starts_with(STRATEGY) => {
-            return Err(IndicatorRefusal::Rejected(
-                "a lock goes on from its panel".into(),
-            ));
+            let refused = "a lock goes on from its panel".into();
+            return Err(IndicatorRefusal::Rejected(refused));
         }
         EditorOperation::AddToChart { id } => host.add_library_script(&id)?,
         operation => {
