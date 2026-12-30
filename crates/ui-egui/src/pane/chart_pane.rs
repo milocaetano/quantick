@@ -537,7 +537,9 @@ impl ChartPane {
 
         axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome, paper_gesture);
 
-        axes_and_panes::handle_indicator_pane_gestures(self, ui, &areas, chrome, primary_free);
+        if total > 0 {
+            axes_and_panes::handle_indicator_pane_gestures(self, ui, &areas, chrome, primary_free);
+        }
     }
 
     /// The drawing tool's placement gesture; true while a tool is armed.

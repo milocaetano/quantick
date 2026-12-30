@@ -171,7 +171,10 @@ pub(crate) fn draw_canvas(
         let palette = theme::get(ui.ctx());
         let prim = canvas_chrome_scene::surface_fill(boxed(area), premultiplied(fill).into());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        tab.panes_mut().for_each(|p| p.frame.docked = false);
+        tab.panes_mut().for_each(|p| {
+            p.frame.docked = false;
+            p.frame.clear_empty();
+        });
         return None;
     }
     let columns = tab.canvas.column_painted();
@@ -596,6 +599,7 @@ fn draw_panes(
     // however many panes it walks.
     let focused = tab.focused_side().index();
     let clock_ms = tab.tape().market_now_ms();
+    let overlay_shown = tab.core.connection.overlay_shown();
     // Read the worker's current grid even when the flow pane is collapsed.
     tab.follow_market_footprint_group();
     let Tab {
@@ -710,7 +714,9 @@ fn draw_panes(
         };
         chrome.style = style;
         let asked = pane.model.asks.len();
-        pane.handle_navigation(ui, rect, &mut chrome);
+        if !(overlay_shown && pane.slots() == 0) {
+            pane.handle_navigation(ui, rect, &mut chrome);
+        }
         pane.draw_chart(ui.painter(), rect, &mut chrome);
         if pane.layer_visible(ChartLayer::Drawings, style) {
             let marks = pane.hit_test();

@@ -529,6 +529,105 @@ fn the_connection_overlay_covers_only_the_pane_still_waiting() {
     );
 }
 
+/// Indicators stay hidden on every pane without bars or under the loading
+/// overlay, keep showing on sibling panes that already have bars, and keep
+/// their pane heights once bars arrive.
+#[test]
+fn pane_indicators_hide_while_loading_and_return_when_bars_arrive() {
+    use quantick_chart::connection_state::OVERLAY_DELAY_MS;
+    use quantick_chart::indicator_session::IndicatorSource;
+    use quantick_chart::indicator_views::PaneSizing;
+    use quantick_sources::feed_event::FeedConnectionState;
+
+    let config = crate::tab::test_support::test_config();
+    let mut tab = tab_with_context_panes(1);
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    let at = |left, right| PixelRect {
+        left,
+        right,
+        top: 0.0,
+        bottom: 600.0,
+    };
+    tab.time_panes[0].drawn_at(at(0.0, 400.0));
+    tab.flow_pane.drawn_at(at(408.0, 1_000.0));
+    let dragged = PaneSizing::Manual(140.0);
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        let pane = tab.pane_mut(side);
+        pane.add_indicator(IndicatorSource::Native {
+            id: "native.cvd".to_owned(),
+            values: Vec::new(),
+        });
+        pane.indicator_worker.flush();
+        pane.apply_indicator_events();
+        pane.indicators
+            .visible_panes_mut()
+            .next()
+            .expect("cvd")
+            .sizing = dragged;
+    }
+
+    let t0 = 1_000_000;
+    tab.link.feed_connection = FeedConnectionState::Connecting;
+    tab.observe_connection(&config, t0, None);
+    tab.observe_connection(&config, t0 + OVERLAY_DELAY_MS + 1, None);
+    assert!(tab.core.connection.overlay_owns_canvas());
+
+    let cases = [
+        ("loading whole canvas hides flow", PaneSide::Flow, false),
+        ("loading whole canvas hides time", PaneSide::Time(0), false),
+    ];
+    for (label, side, expected) in cases {
+        assert_eq!(tab.shows_pane_indicators(side), expected, "{label}");
+    }
+
+    // Time pane receives bars while flow pane still shows the loading screen.
+    let candles = (0..120).map(|minute| candle(minute * MINUTE)).collect();
+    assert!(tab.time_panes[0].install_history_prefix(candles));
+    tab.observe_connection(&config, t0 + OVERLAY_DELAY_MS + 2, None);
+    assert!(!tab.core.connection.overlay_owns_canvas());
+    for (label, side, expected) in [
+        (
+            "time pane with bars keeps indicators",
+            PaneSide::Time(0),
+            true,
+        ),
+        (
+            "empty flow pane under overlay hides indicators",
+            PaneSide::Flow,
+            false,
+        ),
+    ] {
+        assert_eq!(tab.shows_pane_indicators(side), expected, "{label}");
+    }
+
+    // Flow pane receives bars: both panes show indicators with unchanged heights.
+    let flow_candles = (0..60).map(|minute| candle(minute * MINUTE)).collect();
+    assert!(tab.flow_pane.install_history_prefix(flow_candles));
+    tab.observe_connection(&config, t0 + OVERLAY_DELAY_MS + 3, None);
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        assert!(
+            tab.shows_pane_indicators(side),
+            "{side:?} shows once loaded"
+        );
+        assert_eq!(
+            tab.pane(side)
+                .indicators
+                .visible_panes()
+                .next()
+                .expect("cvd")
+                .sizing,
+            dragged,
+            "{side:?} keeps its pane height"
+        );
+    }
+
+    // Reconnecting while bars are already present keeps indicators visible.
+    tab.link.feed_connection = FeedConnectionState::Reconnecting;
+    tab.observe_connection(&config, t0 + OVERLAY_DELAY_MS + 4, None);
+    assert!(tab.shows_pane_indicators(PaneSide::Flow));
+    assert!(tab.shows_pane_indicators(PaneSide::Time(0)));
+}
+
 /// In the Time layout the focused pane's selector re-cuts the chart on
 /// screen and not the hidden flow pane.
 #[test]
