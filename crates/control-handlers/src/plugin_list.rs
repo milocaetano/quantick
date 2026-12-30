@@ -24,7 +24,7 @@ pub struct PluginListInput {}
 pub struct PluginList {
     pub plugins: Vec<PluginView>,
     /// The plugin folders that could not be read, and why.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
 }
 

@@ -35,6 +35,7 @@ impl IndicatorWiring<'_> {
     /// every indicator command lands on the focused pane (§11), so the library
     /// and what it attaches can only agree if the pane it was opened for has focus.
     pub(crate) fn open_indicator_picker_on(&mut self, side: PaneSide) {
+        self.runtime.indicators.script_library.refresh_plugins();
         self.runtime.active_tab_mut().focus = side;
         let target = (
             self.runtime.tabs.active_id(),
