@@ -47,9 +47,10 @@ would be told has changed. `unit` is the height of a line of text.
 ["choice", x, y, w, h, id, value, options, label]
 ```
 
-Colours are `text`, `dim`, `panel`, `accent`, `bad` or `#rrggbb`. A label is
-what a keyboard or a reader hears. Give each area its own id. Anything else is
-left out and named above the panel.
+Colours are `text`, `dim`, `panel`, `accent`, `bad` or `#rrggbb`. A press's
+label is what a keyboard or a reader hears; a field's and a list's is their
+hover text. Give each area its own id. Another shape is left out and named above
+the panel. Only the first 2000 shapes and the first 8 reads are taken.
 
 ## What a press may ask
 

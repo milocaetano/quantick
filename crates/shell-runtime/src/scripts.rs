@@ -165,6 +165,26 @@ pub fn lock_hint_runtime() -> &'static dyn ScriptRuntime {
     &HINTS
 }
 
+/// The engine a plugin's panel screen runs on, its stuck scripts counted apart:
+/// no screen stops a lock from loading.
+#[must_use]
+pub fn panel_script_runtime() -> &'static dyn ScriptRuntime {
+    &PANELS
+}
+
+/// What a screen's load or call may spend: the lock scripts' limits.
+pub const PANEL_LIMITS: ScriptLimits = ScriptLimits {
+    fuel: 8,
+    memory_bytes: 4 * 1024 * 1024,
+};
+
+static PANELS_STOPPING: Stopping = Stopping::new();
+
+static PANELS: Deadlined = Deadlined {
+    stopping: &PANELS_STOPPING,
+    in_line: false,
+};
+
 /// QuickJS, each script on its own thread, every load and call under
 /// [`DEADLINE`].
 struct Deadlined {

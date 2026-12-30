@@ -10,7 +10,7 @@ use serde_json::json;
 use super::lock_calls_tests::{Access, Host};
 use super::*;
 use crate::hand_calls::{Hand, HandResult};
-use crate::plugin_panel::{PanelHand, PluginPanel, may_read, press};
+use crate::plugin_panel::{PanelHand, PluginPanel, draw, may_read, press};
 
 impl Hand for Host {
     fn invoke(&mut self, call: Invoke) -> HandResult {
@@ -59,6 +59,13 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
     let endless = "screen({ drawer() {}, press() { for (;;) {} } });";
     let said = pressed(&mut host, endless).expect("stopped");
     assert!(said.contains("time") || said.contains("fuel"), "{said}");
+
+    // One that never drew still has its head, where another is chosen.
+    let broken = vec![("screen.js".to_owned(), "for (;;) {}".to_owned())];
+    host.desk.runtime.plugin_panel.load("broken", broken);
+    draw(&mut host);
+    let panel = &host.desk.runtime.plugin_panel;
+    assert!(panel.said().is_some() && !panel.drawing.prims.is_empty());
 
     let loosen = r#"screen({ drawer() { return { shapes: [] }; }, press() {
         return { do: { call: "trade.lock.script.inputs.set",

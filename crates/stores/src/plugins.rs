@@ -40,12 +40,14 @@ impl InstalledPlugin {
     /// # Errors
     ///
     /// The first that cannot be read or is too large, with why.
-    pub fn screen_files(&self) -> Result<Vec<(String, String)>, String> {
+    pub fn screen_files(&self) -> std::io::Result<Vec<(String, String)>> {
         let read = |file: &String| {
             let path = self.install_dir.join(file);
-            let text = fs::read_to_string(path).map_err(|error| format!("{file}: {error}"))?;
+            let refused =
+                |why: &dyn std::fmt::Display| std::io::Error::other(format!("{file}: {why}"));
+            let text = fs::read_to_string(path).map_err(|error| refused(&error))?;
             if text.len() > crate::script_library::MAX_SOURCE_BYTES {
-                return Err(format!("{file}: it is too large"));
+                return Err(refused(&"it is too large"));
             }
             Ok((file.clone(), text))
         };

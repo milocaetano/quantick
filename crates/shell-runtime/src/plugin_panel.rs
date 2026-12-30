@@ -15,13 +15,14 @@ use std::time::{Duration, Instant};
 
 use quantick_control::registry::CapabilityDescriptor;
 use quantick_control_wire::lock_script::ANSWERS;
-use quantick_indicators::javascript::LIMITS;
-use quantick_indicators::script_runtime::{Script, ScriptFault};
 use quantick_stores::plugins::{PluginRegistry, root};
+use quantick_strategy::script_runtime::{Script, ScriptFault};
+use quantick_ui_model::error::ModelError;
 use quantick_ui_model::plugin_panel::{self as model, Drawing};
 use serde_json::{Map, Value, json};
 
 use crate::hand_calls::{Hand, HandResult};
+use crate::scripts::{PANEL_LIMITS, panel_script_runtime};
 
 /// How long the folders and what was read are trusted.
 const LOOK: Duration = Duration::from_secs(1);
@@ -83,7 +84,7 @@ pub struct PluginPanel {
     size: (f32, f32),
     memo: Value,
     view: Value,
-    drawing: Drawing,
+    pub(crate) drawing: Drawing,
     fault: Option<String>,
     refused: Option<String>,
     painted: Rc<RefCell<Painted>>,
@@ -186,7 +187,12 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
             state.load(&plugin.manifest.id, files);
             draw(host);
         }
-        Err(why) => state.fault = Some(why),
+        // Forgotten, so the next good read loads afresh.
+        Err(why) => {
+            (state.loaded, state.script) = (Default::default(), None);
+            state.fault = Some(why.to_string());
+            state.headed(&Value::Null);
+        }
     }
 }
 
@@ -202,7 +208,7 @@ impl PluginPanel {
         (self.fault, self.refused, self.view) = (None, None, Value::Null);
         let texts: Vec<&str> = files.iter().map(|(_, text)| text.as_str()).collect();
         let source = format!("{PRELUDE}{}", texts.join("\n"));
-        let loaded = crate::scripts::lock_script_runtime().load(&source, LIMITS);
+        let loaded = panel_script_runtime().load(&source, PANEL_LIMITS);
         let script = loaded.map_err(|fault| self.fault = Some(said(&fault, &files)));
         self.script = script.ok();
         self.loaded = (id.to_owned(), files);
@@ -219,6 +225,13 @@ impl PluginPanel {
         self.fault.clone().or_else(|| self.refused.clone())
     }
 
+    /// `answer` drawn under the chosen plugin's name, or the list of them.
+    fn headed(&mut self, answer: &Value) {
+        let names: Vec<&str> = self.folders.iter().map(|(_, name)| name.as_str()).collect();
+        let name = self.chosen.as_deref().and_then(|id| self.name_of(id));
+        self.drawing = model::read(answer, self.size, name.unwrap_or_default(), &names);
+    }
+
     fn name_of(&self, id: &str) -> Option<&str> {
         let found = self.folders.iter().find(|(of, _)| of == id);
         found.map(|(_, name)| name.as_str())
@@ -226,7 +239,7 @@ impl PluginPanel {
 
     /// Call `hook` of the screen; a fault stops it.
     fn call(&mut self, hook: &str, input: &Value) -> Option<Value> {
-        let answer = self.script.as_mut()?.call(hook, input, LIMITS.fuel);
+        let answer = self.script.as_mut()?.call(hook, input, PANEL_LIMITS.fuel);
         answer
             .map_err(|fault| {
                 self.fault = Some(said(&fault, &self.loaded.1));
@@ -256,7 +269,7 @@ fn said(fault: &ScriptFault, files: &[(String, String)]) -> String {
 }
 
 /// Tell the screen what there is now, and draw it when that changed.
-fn draw<H: PanelHand + ?Sized>(host: &mut H) {
+pub(crate) fn draw<H: PanelHand + ?Sized>(host: &mut H) {
     let reads = host.plugin_panel().reads.clone();
     let data: Map<String, Value> = reads
         .into_iter()
@@ -273,16 +286,13 @@ fn draw<H: PanelHand + ?Sized>(host: &mut H) {
         return;
     }
     panel.view = view.clone();
-    let Some(answer) = panel.call("__drawer", &view) else {
-        return;
-    };
-    let names: Vec<&str> = panel
-        .folders
-        .iter()
-        .map(|(_, name)| name.as_str())
-        .collect();
-    let name = panel.name_of(&panel.loaded.0).unwrap_or_default();
-    panel.drawing = model::read(&answer, (width, line), name, &names);
+    match panel.call("__drawer", &view) {
+        Some(answer) => panel.headed(&answer),
+        // A stopped screen keeps its last drawing; one that never drew keeps
+        // the head, so another plugin can still be chosen.
+        None if panel.drawing == Drawing::default() => panel.headed(&Value::Null),
+        None => {}
+    }
 }
 
 /// The user pressed the area `id`, or gave the field or list `id` the `value`.
@@ -318,20 +328,20 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
         let call = model::press_call(&plugin, step, &rows)?;
         host.invoke(call)
             .map(drop)
-            .map_err(|refused| refused.message)
+            .map_err(|refused| ModelError::host(refused.message))
     });
     let state = host.plugin_panel();
-    state.refused = sent.err();
+    state.refused = sent.err().map(|refused| refused.to_string());
     state.looked = Some(crate::metrics::instant_now());
     draw(host);
 }
 
 /// Every watched row and its script.
-fn rows<H: PanelHand + ?Sized>(host: &mut H) -> Result<Vec<(String, String)>, String> {
-    let answer = host.read(ANSWERS.id).map_err(|refused| refused.message)?;
-    let rows = answer["locks"]
-        .as_array()
-        .ok_or("the rows could not be read")?;
+fn rows<H: PanelHand + ?Sized>(host: &mut H) -> Result<Vec<(String, String)>, ModelError> {
+    let answer = host.read(ANSWERS.id);
+    let answer = answer.map_err(|refused| ModelError::host(refused.message))?;
+    let rows = (answer["locks"].as_array())
+        .ok_or_else(|| ModelError::host("the rows could not be read"))?;
     let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
     Ok((rows.iter())
         .map(|row| (text(row, "row"), text(row, "script")))

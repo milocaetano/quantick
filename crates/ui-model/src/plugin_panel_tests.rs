@@ -41,3 +41,18 @@ fn a_press_reaches_no_other_call_and_no_other_plugins_script() {
         );
     }
 }
+
+#[test]
+fn a_far_off_dashed_line_costs_the_painter_a_bounded_amount() {
+    let lines: Vec<_> = (0..50)
+        .map(|_| json!(["line", 0, 0, 1e9, 0, "dim", true]))
+        .collect();
+    let drawing = read(&json!({ "shapes": lines }), (300.0, 16.0), "Locks", &[]);
+    let dashed: f32 = (drawing.prims.iter())
+        .filter_map(|prim| match prim {
+            ScenePrim::Dashed(ends, ..) => Some((ends[1][0] - ends[0][0]).abs()),
+            _ => None,
+        })
+        .sum();
+    assert!(dashed > 0.0 && dashed <= MAX_DASHED, "{dashed}");
+}

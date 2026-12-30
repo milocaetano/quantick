@@ -12,10 +12,15 @@ use quantick_control_wire::lock_script::{COUNT, INPUTS, STOP, WATCH};
 use quantick_control_wire::script_editor::SCRIPT_EDITOR_CAPABILITY_ID;
 use serde_json::{Value, json};
 
+use crate::error::ModelError;
+
 /// The most shapes of one drawing that are read.
 const MAX_SHAPES: usize = 2_000;
-/// The tallest drawing, in points.
+/// The tallest drawing, in points, and how far from its corner a shape reaches.
 const MAX_HEIGHT: f32 = 20_000.0;
+/// The most length of dashed line in one drawing: the painter makes a shape of
+/// every few points of it. Past it a line is drawn whole.
+const MAX_DASHED: f32 = 100_000.0;
 /// The id of the list of plugins, above the drawing when there are several.
 pub const SWITCH: &str = "\u{0}plugin";
 
@@ -27,6 +32,8 @@ pub struct Drawing {
     pub height: f32,
     /// The shapes left out, by name, each once.
     pub unknown: Vec<String>,
+    /// The dashed length so far.
+    dashed: f32,
 }
 
 /// A rectangle `[left, top, width, height]` the user acts on.
@@ -86,7 +93,11 @@ pub fn read(answer: &Value, (width, line): (f32, f32), name: &str, names: &[&str
 impl Drawing {
     /// One shape; `None` for one that cannot be read.
     fn add(&mut self, name: &str, parts: &[Value], (line, top): (f32, f32)) -> Option<()> {
-        let at = |index: usize| parts.get(index).and_then(number);
+        // Kept near the panel: the painter's work grows with a line's length.
+        let at = |index: usize| {
+            let number = parts.get(index).and_then(number)?;
+            Some(number.clamp(-MAX_HEIGHT, MAX_HEIGHT))
+        };
         let down = |index: usize| at(index).map(|y| y + top);
         let text = |index: usize| parts.get(index).map(words);
         let area = |kind: AreaKind, label: usize| {
@@ -109,7 +120,12 @@ impl Drawing {
                     width: 1.0,
                     ink: ink(parts.get(5)?)?,
                 };
-                let dashed = parts.get(6).and_then(Value::as_bool) == Some(true);
+                let length = (ends[1][0] - ends[0][0]).hypot(ends[1][1] - ends[0][1]);
+                let dashed = parts.get(6).and_then(Value::as_bool) == Some(true)
+                    && self.dashed + length <= MAX_DASHED;
+                if dashed {
+                    self.dashed += length;
+                }
                 self.prims.push(if dashed {
                     ScenePrim::Dashed(ends, stroke, 4.0, 3.0)
                 } else {
@@ -183,7 +199,11 @@ pub fn reaches(plugin: &str, script: &str) -> bool {
 ///
 /// # Errors
 /// What the panel asked that it may not, said to the user.
-pub fn press_call(plugin: &str, step: &Value, rows: &[(String, String)]) -> Result<Invoke, String> {
+pub fn press_call(
+    plugin: &str,
+    step: &Value,
+    rows: &[(String, String)],
+) -> Result<Invoke, ModelError> {
     let (call, input) = (step["call"].as_str().unwrap_or_default(), &step["input"]);
     let script_of = |row: &str| {
         let found = rows.iter().find(|(id, _)| id == row);
@@ -204,12 +224,13 @@ pub fn press_call(plugin: &str, step: &Value, rows: &[(String, String)]) -> Resu
         let own = may(operation["id"].as_str());
         (SCRIPT_EDITOR_CAPABILITY_ID, opens && own)
     } else {
-        return Err(format!("a panel cannot call '{call}'"));
+        let refused = format!("a panel cannot call '{call}'");
+        return Err(ModelError::invalid(refused));
     };
     if !admitted {
-        return Err(format!(
+        return Err(ModelError::invalid(format!(
             "{call}: a panel reaches only its plugin's scripts and your own"
-        ));
+        )));
     }
     Ok(Invoke::new(CommandId::new(id), input))
 }
