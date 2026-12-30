@@ -73,6 +73,25 @@ fn locked_account(dir: &ScratchDir, mode: LockMode) -> (PaperAccount, LockHandle
     lost_a_contract(dir, rules)
 }
 
+/// The toolbar's button that only reduces stays live under the lock; one that
+/// would open, by side or by size, stays locked.
+#[test]
+fn the_toolbar_keeps_the_reducing_side_live_and_the_opening_side_locked() {
+    let dir = ScratchDir::new("lock-toolbar-reduces");
+    let (account, _lock) = locked_account(&dir, LockMode::Refuse);
+    let mut desk = crate::desk::Desk::default();
+    for (size, sell_off) in [("1", false), ("2", true)] {
+        desk.ticket.qty_text = size.to_owned();
+        let bar = desk.trade_bar(&account, "");
+        assert!(bar.entry_block(Side::Buy).is_some(), "size {size}");
+        assert_eq!(
+            bar.entry_block(Side::Sell).is_some(),
+            sell_off,
+            "size {size}"
+        );
+    }
+}
+
 /// Long 1 at 100 with a buy limit working at 80 under `rules`, after a
 /// partial exit of -10 points.
 fn lost_a_contract(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {

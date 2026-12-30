@@ -118,7 +118,7 @@ fn only_a_lock_with_inputs_has_a_row_and_a_form() {
     let form = LockInputsForm::open(&locks, "a.js").expect("it has inputs");
     assert_eq!(form.note(), Some(WAITS_NOTE));
     set(&mut locks, 5);
-    assert_eq!(rows(&locks), [row("counts on SIM")]);
+    assert_eq!(rows(&locks), [row("counts")]);
 }
 
 #[test]

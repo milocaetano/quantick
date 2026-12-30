@@ -65,8 +65,11 @@ pub struct EntryTexts {
 pub struct TradeBar {
     /// Why the entries and the reverse are off, when they are: no market
     /// yet, the trading lock's rule, or the risk lock's own sentence. `None`
-    /// enables them.
+    /// enables them. An entry button reads [`Self::entry_block`].
     pub blocked: Option<String>,
+    /// The side whose button stays live over the trading lock's refusal, as its
+    /// order only reduces the open position.
+    pub reducing: Option<Side>,
     /// Whether [`Self::blocked`] is the trading lock's: the buttons wear its
     /// padlock.
     pub rule_locked: bool,
@@ -83,6 +86,13 @@ pub struct TradeBar {
 }
 
 impl TradeBar {
+    /// Why `side`'s entry button is off, if it is.
+    #[must_use]
+    pub fn entry_block(&self, side: Side) -> Option<&str> {
+        let blocked = self.blocked.as_deref();
+        blocked.filter(|_| self.reducing != Some(side))
+    }
+
     /// The group with the route's notice beside it.
     #[must_use]
     pub fn with_notice(mut self, notice: Option<crate::route::RouteNotice>) -> Self {
@@ -216,6 +226,22 @@ impl Desk {
             _ => String::new(),
         };
         let position = account.venue().position();
+        // The trading lock's refusal alone lets a reducing press go: the broker,
+        // the market, the kill switch and the risk lock hold it too.
+        let lock_alone = blocked.is_some()
+            && opening_block(account, &Answer::Pass, locked, String::new).is_none();
+        let reduces = |side: Side| {
+            let mark = account.mark_price().unwrap_or_default();
+            let env = self.account_env(account, side, mark);
+            let sent = account.risk_state(side, mark, &env).derived_quantity();
+            // The larger of the size shown and the size a press would send.
+            sent.or_else(|| self.ticket.quantity_preview())
+                .zip(quantity)
+                .is_some_and(|(sent, shown)| account.only_reduces(side, sent.max(shown)))
+        };
+        let reducing = [Side::Buy, Side::Sell]
+            .into_iter()
+            .find(|side| lock_alone && reduces(*side));
         let texts = |side: Side| {
             let face = entry_face(side, quantity);
             let label = entry_label(side, quantity, position);
@@ -229,6 +255,7 @@ impl Desk {
         };
         TradeBar {
             blocked,
+            reducing,
             rule_locked,
             buy: texts(Side::Buy),
             sell: texts(Side::Sell),

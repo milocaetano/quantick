@@ -364,6 +364,7 @@ fn flat_trade(ready: bool) -> PaperTradeModel {
     };
     PaperTradeModel {
         blocked: (!ready).then(|| quantick_paper::desk::NO_MARKET_YET.to_owned()),
+        reducing: None,
         rule_locked: false,
         buy: texts("BUY 1", "simulated market buy"),
         sell: texts("SELL 1", "simulated market sell"),

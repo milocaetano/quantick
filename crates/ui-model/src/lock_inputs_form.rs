@@ -55,7 +55,7 @@ pub fn rows(locks: &WatchedLocks) -> Vec<LockRow> {
             title: title(lock),
             state: match (lock.counts, locks.counting().waits(&lock.id)) {
                 (_, true) => "changes tomorrow",
-                (true, false) => "counts on SIM",
+                (true, false) => "counts",
                 (false, false) => "watched only",
             },
         })

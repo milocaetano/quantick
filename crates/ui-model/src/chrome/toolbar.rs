@@ -323,7 +323,8 @@ impl Snapshot {
             }
             Action::CancelHistory => self.history.status.running(),
             Action::LoadOlderCandles => self.older_candles.is_available(),
-            Action::PaperBuy | Action::PaperSell => self.paper.blocked.is_none(),
+            Action::PaperBuy => self.paper.entry_block(Side::Buy).is_none(),
+            Action::PaperSell => self.paper.entry_block(Side::Sell).is_none(),
             Action::PaperReverse => self.paper.blocked.is_none() && self.paper.close.is_some(),
             Action::PaperClose => self.paper.close.is_some(),
             Action::OpenAccountList => self.paper.notice.is_some(),

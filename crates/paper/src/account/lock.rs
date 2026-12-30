@@ -286,6 +286,12 @@ impl PaperAccount {
         self.outgrows(side, Some(quantity), except, flat_only, Self::leaving)
     }
 
+    /// Whether a market order of `quantity` on `side` would only take off what
+    /// is open, so no lock is asked about it.
+    pub(crate) fn only_reduces(&self, side: Side, quantity: Decimal) -> bool {
+        !self.asks(side, quantity, None, false)
+    }
+
     fn outgrows(
         &self,
         side: Side,
