@@ -39,7 +39,7 @@ use quantick_chart::axis_scene::{LastPrice, PriceAxis, past_lag_warning, strip_n
 use quantick_chart::covered_prices::CoveredPrices;
 use quantick_chart::pane_split::{self, PaneSplit};
 use quantick_chart::pointer_compass;
-use quantick_chart::price_tag::{RowChip, TimeChip, grab_left};
+use quantick_chart::price_tag::{RowChip, TimeChip};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
@@ -774,7 +774,7 @@ impl ChartPane {
         (slot, covered): (egui::layers::ShapeIdx, &mut CoveredPrices),
     ) {
         let (ctx, gutter) = (frame.painter.ctx(), frame.areas.price_gutter);
-        let band = gutter.with_min_x(grab_left(flow_rect(gutter)));
+        let band = gutter.with_min_x(frame.areas.grab_left);
         let over = |at| band.contains(at) && ctx.layer_id_at(at) == Some(frame.painter.layer_id());
         if !ctx.pointer_hover_pos().is_some_and(over) {
             return;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::price_view::PriceView;
 
 /// The rule the captures found: a chip and a gridline label on the same
 /// row read as neither. The round number stands aside — it is the part
@@ -122,7 +123,8 @@ fn a_price_never_takes_more_decimals_than_a_price_can_hold() {
 }
 
 /// Whatever the plot's width, what is anchored at its clear edge ends where the
-/// band a closed axis is scaled from starts; an open axis takes nothing.
+/// band a closed axis is scaled from starts, the width its tags take beside the
+/// strip; an open axis takes nothing but half its border arrow.
 #[test]
 fn a_closed_gutter_keeps_the_order_tags_clear_of_its_grab_band() {
     let across = |left: f32, right: f32| FlowRect {
@@ -131,23 +133,24 @@ fn a_closed_gutter_keeps_the_order_tags_clear_of_its_grab_band() {
         right,
         bottom: 300.0,
     };
-    let open = PriceScale::from_range(100.0, 110.0, 0.0, 300.0);
-    let closed = open.with_tag_room(-60.0);
+    let mut view = PriceView::new();
+    let open = view.scale((100.0, 110.0), 0.0, 300.0);
+    assert_eq!(view.grab_left(across(900.0, 960.0)), 896.0);
+    assert!(view.set_axis_open(false));
+    let closed = view.scale((100.0, 110.0), 0.0, 300.0);
+    let tags = closed.inside_tags().expect("a closed axis");
     for width in [20.0_f32, 119.0, 121.0, 900.0] {
         let (plot, strip) = (across(0.0, width), across(width, width + CLOSED_GUTTER_PX));
         assert_eq!(open.clear_right(plot), width, "{width}: open");
-        let clear = closed.clear_right(plot);
-        assert!((clear - grab_left(strip)).abs() < 1e-3, "{width}: {clear}");
-        assert!(in_axis_grab(strip, grab_left(strip)) && !in_axis_grab(strip, clear - 0.1));
+        assert_eq!(closed.clear_right(plot), width - tags, "{width}");
+        assert_eq!(view.grab_left(strip), width - tags, "{width}");
     }
-    let gutter = across(900.0, 960.0);
-    assert_eq!((is_closed(gutter), grab_left(gutter)), (false, 896.0));
-    assert!(
-        !in_axis_grab(gutter, 895.5),
-        "only the arrow's half is taken off the plot"
-    );
     assert_eq!(open.tag_column(900.0, 960.0), (900.0, 960.0));
-    assert_eq!(closed.tag_column(955.0, 960.0), (895.0, 955.0));
+    assert_eq!(
+        closed.tag_column(955.0, 960.0),
+        (955.0 - tags, 955.0),
+        "the band is the column the tags stand in"
+    );
 }
 
 /// The newest candle ends with the plot at every zoom, so an arrow that starts

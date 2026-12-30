@@ -80,9 +80,6 @@ pub fn border_line(gutter: FlowRect, ink: Token) -> ScenePrim {
     )
 }
 
-/// A closed gutter's hand from the pane's edge: its arrow, then 40 px that scale.
-pub const CLOSED_GRAB_PX: f32 = ARROW_ZONE_PX + 40.0;
-
 /// How far into a closed gutter the ruler tick of a value reaches, in pixels.
 pub(crate) const RULER_TICK_PX: f32 = 3.0;
 
@@ -116,23 +113,6 @@ pub fn is_closed(gutter: FlowRect) -> bool {
     gutter.right - gutter.left < CLOSED_GUTTER_PX + 0.5
 }
 
-/// Where the price axis takes the hand from: half its border arrow before an open gutter,
-/// or while it is closed [`CLOSED_GRAB_PX`] in from the pane's edge.
-#[must_use]
-pub fn grab_left(gutter: FlowRect) -> f32 {
-    if is_closed(gutter) {
-        gutter.right - CLOSED_GRAB_PX
-    } else {
-        gutter.left - BORDER_ARROW_ZONE_PX / 2.0
-    }
-}
-
-/// Whether `x`, on the plot, is the price axis's and no order's or drawing's.
-#[must_use]
-pub fn in_axis_grab(gutter: FlowRect, x: f32) -> bool {
-    x >= grab_left(gutter)
-}
-
 impl PriceScale {
     /// The width the tags of this scale's gutter take inside the plot while the
     /// gutter is closed; `None` while it is open and holds them itself.
@@ -147,8 +127,7 @@ impl PriceScale {
     /// Paint and press both ask this.
     #[must_use]
     pub fn clear_right(&self, plot: FlowRect) -> f32 {
-        let taken = (self.inside_tags()).map_or(0.0, |_| CLOSED_GRAB_PX - CLOSED_GUTTER_PX);
-        plot.right - taken
+        plot.right - self.inside_tags().unwrap_or(0.0)
     }
 
     /// The left and right edge of the column this scale's tags stand in: its

@@ -78,6 +78,18 @@ pub struct AxisDragStep {
 }
 
 impl PriceView {
+    /// Where this axis takes the hand from: half its border arrow before an open
+    /// gutter; closed, the width its tags and prices stand in inside the plot.
+    #[must_use]
+    pub fn grab_left(&self, gutter: FlowRect) -> f32 {
+        let reach = if self.is_axis_open() {
+            BORDER_ARROW_ZONE_PX / 2.0
+        } else {
+            -self.gutter.tag_room() // Minus the tags' width while closed.
+        };
+        gutter.left - reach
+    }
+
     /// Whether a press that may still move the axis is in the hand.
     #[must_use]
     pub fn is_axis_held(&self) -> bool {
