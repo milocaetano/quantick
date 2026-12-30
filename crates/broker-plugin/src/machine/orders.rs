@@ -42,8 +42,8 @@ use rust_decimal::Decimal;
 
 use super::exit::{FLATTEN_LOST, FLATTEN_RUNS, closes_for};
 use super::{
-    LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID, PluginCore, refusal,
-    waited,
+    CANCEL_NOT_SENT, LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID,
+    PluginCore, refusal, waited,
 };
 
 /// Places a price derived from two averages is rounded to.
