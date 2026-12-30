@@ -34,10 +34,10 @@ fn lock_row(ui: &mut egui::Ui, lock: &LockRow) {
     ui.horizontal(|ui| {
         ui.add_space(INDENT);
         ui.label(RichText::new(&lock.title).strong())
-            .on_hover_text(&lock.script);
+            .on_hover_text(&lock.id);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let gear = ui.small_button(icons::GEAR).on_hover_text(GEAR_HOVER);
-            send_on(&gear, &lock.script);
+            send_on(&gear, &lock.id);
             ui.label(word(ui, (lock.state, Ink::Muted)));
         });
     });

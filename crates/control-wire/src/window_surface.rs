@@ -12,7 +12,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
-use crate::script::STRATEGY_NAME_MAX_BYTES;
 use crate::windows::WINDOWS;
 
 /// A surface act that changed its surface.
@@ -208,14 +207,14 @@ crate::define_capability! {
     input:
     /// Which watched lock script's inputs to open.
     struct LockInputsOpenInput {
-        /// The name it is watched under.
-        #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
-        pub script: String,
+        /// The row's id.
+        #[schemars(length(min = 1, max = 200))]
+        pub row: String,
     },
     spec: LOCK_INPUTS_OPEN = {
         module: TRADE_MODULE_ID,
         title: "Open a lock script's inputs",
-        description: "Opens the form of a watched lock script's inputs, as the gear of its row in the Strategies tab does. It sets nothing: trade.lock.script.inputs.set does. A name nothing is watched under, a lock without inputs, or a form already open on it changes nothing.",
+        description: "Opens the form of a watched lock script's inputs, as the gear of its row in the Strategies tab does. It sets nothing: trade.lock.script.inputs.set does. A row not watched, a lock without inputs, or a form already open on it changes nothing.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(SETS),
         posture: BOUNDED,
@@ -254,7 +253,7 @@ const fn readback(capability: &'static str) -> Readback {
 
 /// How a client reconciles an interrupted call.
 pub const READBACKS: &[Readback] =
-    &[readback(LOCK_INPUTS_OPEN_CAPABILITY_ID).replays(1, Expect::Stays, r#"{"script": "x.js"}"#)];
+    &[readback(LOCK_INPUTS_OPEN_CAPABILITY_ID).replays(1, Expect::Stays, r#"{"row": "x.js"}"#)];
 
 /// Published schemas of the surface calls.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

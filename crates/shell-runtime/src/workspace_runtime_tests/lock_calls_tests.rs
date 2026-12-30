@@ -209,7 +209,9 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
     assert_eq!(
         watched,
         json!({
+            "row": "range.js",
             "script": "range.js",
+            "asset": null,
             "title": "Range",
             "inputs": [{
                 "name": watched["inputs"][0]["name"],
@@ -251,11 +253,11 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
             "it takes a number of 0 or more",
         ),
     ] {
-        let input = json!({ "script": "range.js", "values": values });
+        let input = json!({ "row": "range.js", "values": values });
         let (refused, _) = host.call("inputs.set", &input).expect_err(why);
         assert!(refused.contains(why), "{input}: {refused}");
     }
-    let input = json!({ "script": "range.js", "values": { name: times("5") } });
+    let input = json!({ "row": "range.js", "values": { name: times("5") } });
     let set = host.call("inputs.set", &input).expect("sets");
     assert_eq!(set["inputs"][0]["value"], times("5"));
 
@@ -293,7 +295,7 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
         let read = host.call("answers", &json!({})).expect("reads");
         assert_eq!(read["locks"][0]["file"], file);
     }
-    let stop = json!({ "script": "range.js" });
+    let stop = json!({ "row": "range.js" });
     for stopped in [true, false] {
         let answer = host.call("stop", &stop).expect("answers");
         assert_eq!(answer["stopped"], stopped);
@@ -316,14 +318,14 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
 }
 
 #[test]
-fn an_edited_lock_keeps_the_values_its_text_still_takes_by_key_and_by_asset() {
+fn an_edited_lock_keeps_the_values_its_text_still_takes_by_key() {
     let _healthy = super::lock_count_tests::healthy();
     let home = ScratchDir::new("lock-calls-keys");
     let text = |inputs: &str| format!("lock(\"Keyed\", {{}}, () => {{}});\n{inputs}");
     home.write(
         "library/keyed.js",
         &text(
-            r#"const most = input.float("Most points", 5, { key: "most", unit: "pts", hint: "From the candle.", looser: "up", perAsset: true });
+            r#"const most = input.float("Most points", 5, { key: "most", unit: "pts", hint: "From the candle.", looser: "up" });
 const few = input.int("Few", 1, { key: "few" });"#,
         ),
     );
@@ -341,63 +343,35 @@ const few = input.int("Few", 1, { key: "few" });"#,
             &json!("From the candle.")
         )
     );
-    assert_eq!(
-        (&most["looser"], &most["assets"]),
-        (&json!("up"), &json!({}))
-    );
+    assert_eq!(most["looser"], "up");
     let few = &watched["inputs"][1];
-    assert!(few.get("looser").is_none() && few.get("assets").is_none());
+    assert!(few.get("looser").is_none());
 
     let float = |value: &str| json!({ "type": "float", "value": value });
-    let asset = host.account().lock_at().asset.to_owned();
-    let set = |asset: Option<&str>, values: Value| json!({ "script": "keyed.js", "asset": asset, "values": values });
-    for (input, why) in [
-        (
-            set(Some("NOWHERE"), json!({ "most": float("9") })),
-            asset.as_str(),
-        ),
-        (
-            set(
-                Some(&asset),
-                json!({ "few": { "type": "int", "value": 2 } }),
-            ),
-            "one value for every asset",
-        ),
-    ] {
-        let (refused, _) = host.call("inputs.set", &input).expect_err(why);
-        assert!(refused.contains(why), "{refused}");
-    }
-    for input in [
-        set(Some(&asset), json!({ "most": float("9") })),
-        set(
-            None,
-            json!({ "most": float("7"), "few": { "type": "int", "value": 2 } }),
-        ),
-    ] {
-        host.call("inputs.set", &input).expect("sets");
-    }
+    let set = |values: Value| json!({ "row": "keyed.js", "values": values });
+    let two = json!({ "type": "int", "value": 2 });
+    (host.call(
+        "inputs.set",
+        &set(json!({ "most": float("7"), "few": two })),
+    ))
+    .expect("sets");
 
     // Another label and place, a lower limit for one, no more of the other.
     home.write(
         "library/keyed.js",
-        &text(
-            r#"const most = input.float("Farthest", 6, { key: "most", max: 8, perAsset: true });"#,
-        ),
+        &text(r#"const most = input.float("Farthest", 6, { key: "most", max: 8 });"#),
     );
     let again = host.call("watch", &script).expect("a lock");
     let most = &again["inputs"][0];
     assert_eq!(
-        (&most["title"], &most["value"], &most["assets"]),
-        (&json!("Farthest"), &float("7"), &json!({}))
+        (&most["title"], &most["value"]),
+        (&json!("Farthest"), &float("7"))
     );
     assert_eq!(
         again["inputs_dropped"],
-        json!([
-            "few = 2: the text has no such input now",
-            format!("most for {asset} = 9: the input does not take it now"),
-        ])
+        json!(["few = 2: the text has no such input now"])
     );
-    let back = set(None, json!({ "most": null }));
+    let back = set(json!({ "most": null }));
     let back = host.call("inputs.set", &back).expect("its default");
     assert_eq!(back["inputs"][0]["value"], float("6"));
 }
@@ -410,7 +384,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     let mut host = Host::open(&home);
     let patient = super::lock_count_tests::patient;
     super::lock_count_tests::timed_by(&mut host.desk, patient, &home.join(FILE));
-    let count = |counts: bool| json!({ "script": "range.js", "counts": counts });
+    let count = |counts: bool| json!({ "row": "range.js", "counts": counts });
     let unknown = host
         .call("count", &count(true))
         .expect_err("not watched yet");
@@ -422,7 +396,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
         .expect("a lock");
     host.prints(1, 6);
     let counted = host.call("count", &count(true)).expect("counts");
-    let expected = |counts: bool, waits: bool| json!({ "script": "range.js", "counts": counts, "waits_until_next_session": waits });
+    let expected = |counts: bool, waits: bool| json!({ "row": "range.js", "counts": counts, "waits_until_next_session": waits });
     assert_eq!(counted, expected(true, false));
 
     // Nothing was traded, but it is an agent that asks.
@@ -453,7 +427,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
 
     // The day has a trade: it counts as it did until the next session date.
     let times = |value: &str| json!({ "type": "float", "value": value });
-    let set = json!({ "script": "range.js", "values": { "Times": times("2") } });
+    let set = json!({ "row": "range.js", "values": { "Times": times("2") } });
     let set = host.call("inputs.set", &set).expect("sets");
     let read = host.call("answers", &json!({})).expect("reads");
     for lock in [&set, &read["locks"][0]] {
@@ -466,7 +440,7 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
     }
     for (call, input) in [
         ("count", count(false)),
-        ("stop", json!({ "script": "range.js" })),
+        ("stop", json!({ "row": "range.js" })),
     ] {
         let answer = host.call(call, &input).expect("answers");
         assert_eq!(answer["waits_until_next_session"], true, "{call}");
@@ -553,7 +527,7 @@ fn a_call_that_cannot_be_carried_out_says_why() {
         ),
         (
             "inputs.set",
-            json!({ "script": "range.js", "values": {} }),
+            json!({ "row": "range.js", "values": {} }),
             "range.js",
         ),
         ("answers", json!({ "limit": 0 }), "1 to 256"),
@@ -575,8 +549,8 @@ fn a_call_that_cannot_be_carried_out_says_why() {
     let refused = host.call("watch", &json!({ "script": "range.js" }));
     assert_eq!(refused.expect_err("kept"), (problem.clone(), false));
     for (call, input) in [
-        ("stop", json!({ "script": "range.js" })),
-        ("inputs.set", json!({ "script": "range.js", "values": {} })),
+        ("stop", json!({ "row": "range.js" })),
+        ("inputs.set", json!({ "row": "range.js", "values": {} })),
     ] {
         let refused = host.call(call, &input).expect_err("the file may hold it");
         assert_eq!(refused, (problem.clone(), false), "{call}");
@@ -605,7 +579,7 @@ fn what_stands_without_an_order_is_checked_and_read_by_name() {
     assert!(!said.contains("WARNING"), "{said}");
     let shut = json!({ "script": "shut.js" });
     host.call("watch", &shut).expect("watched");
-    host.call("count", &json!({ "script": "shut.js", "counts": true }))
+    host.call("count", &json!({ "row": "shut.js", "counts": true }))
         .expect("counts");
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut first = 1;

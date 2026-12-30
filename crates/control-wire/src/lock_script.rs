@@ -41,6 +41,16 @@ crate::define_capability! {
         /// `strategy.script.list` reports it.
         #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
         pub script: String,
+        /// The row to give this text, or a new row's name. Absent: the
+        /// script's row on `asset`, or a new one.
+        #[serde(default)]
+        #[schemars(length(min = 1, max = 200))]
+        pub row: Option<String>,
+        /// The row's one asset, such as `WIN`. Absent: a new row is on every
+        /// asset, a named one stays.
+        #[serde(default)]
+        #[schemars(length(min = 1, max = 64))]
+        pub asset: Option<String>,
     },
     result: struct WatchResult {
         #[serde(flatten)]
@@ -52,7 +62,7 @@ crate::define_capability! {
     spec: WATCH = {
         module: TRADE_MODULE_ID,
         title: "Watch a lock script",
-        description: "Reads a .js file from the strategy library that opens with lock() and watches it: from the next frame on, after each entry, repriced entry, exit left resting once its position is gone, or loosened stop the trading lock let go, one the broker then refused included, the script is asked about it and what it would have answered is kept for trade.lock.script.answers. One the trading lock refused, an order that only reduces, a cancel or a tighter stop is not asked about. script.save with role lock puts one there, and strategy.script.list names the files. It only reads: no order is changed, delayed or refused, on any route, and nothing pops up or rings, until trade.lock.script.count has it count. The text watched is the file's now, not one edited later; watch it again to take an edit. Its inputs keep their values by key, or by title without one; a value never changed follows the text's new default, and inputs_dropped names each value the new text no longer takes, with why. One that counts goes on counting, and takes the new text at once when the trader watches it and today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone (waits_until_next_session); until then a tighter input counts on the old one. Kept across restarts. A script that is no lock is refused with its fault. At most 16 are watched. Journaled as trade.lock.script.watched.",
+        description: "Watches a lock() .js file of the strategy library as a row: a script, an asset or every asset, values, counting or not. script.save with role lock puts one there; strategy.script.list names the files. From the next frame each row that fits an order's asset is asked about entries, repriced entries, exits left resting once their position is gone and loosened stops the trading lock let go; never about reducing orders, cancels or tighter stops. Watching only reads; trade.lock.script.count has a row count. The text is the file's now; watch again to take an edit. Values stay by key or title; inputs_dropped names those the text no longer takes. A row that counts takes a new text or asset at once only when the trader does it on a day without trade, lock or open position, else from midnight (waits_until_next_session), the old one counting meanwhile; a moved row counts on its new asset at once. Kept across restarts. At most 16 rows. Journaled as trade.lock.script.watched.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants watched; repeating it watches the file as it is then, under the same name."),
         posture: SCRIPT,
@@ -63,14 +73,14 @@ crate::define_capability! {
     call;
     pub const COUNT_CAPABILITY_ID: &str = "trade.lock.script.count";
     input: struct CountInput {
-        /// The name it is watched under.
-        #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
-        pub script: String,
+        /// The row's id.
+        #[schemars(length(min = 1, max = 200))]
+        pub row: String,
         /// Whether it counts, or is only watched.
         pub counts: bool,
     },
     result: struct CountResult {
-        pub script: String,
+        pub row: String,
         pub counts: bool,
         /// Today it goes on as before; the change starts at the next session
         /// date.
@@ -79,7 +89,7 @@ crate::define_capability! {
     spec: COUNT = {
         module: TRADE_MODULE_ID,
         title: "Have a lock script count, or only watch",
-        description: "Switches one watched lock script (trade.lock.script.watch) between watching and counting. One that counts is asked before each order the trading lock let go that opens or grows a position on the simulator, live or on a recording, and before a stop there is moved away or taken off; all of them are asked at once and the strictest answer stands: a refusal, the smallest trim, a warning, nothing. One that is late, broken, stuck or does not load refuses new entries, naming itself. The close and flatten calls, a cancel, a tighter stop and the kill switch never ask. An order that only reduces the position is not asked about, whatever other exits rest; one still resting once that position is gone is asked about then, as a reprice, and cancelled if refused. A position's stop is asked about whenever it moves away, within a profit too; a stop of a resting order is not while the farthest ends no farther, its stops risk no more together and no contract loses its stop. A part of an exit ladder beyond the order's size, which no script can be told of, is left out of a new order, and a resting order is given none; one that has one can only have its stops moved closer, get a ladder within its size or be cancelled. On a demo or real account it is only watched. Counting starts at once. Ending it takes effect at once when the trader does it and today has no trade, lock or open position, else tomorrow, from midnight in the app's time zone; waits_until_next_session says which. Kept across restarts. Each order asked about is kept in lock-decisions.jsonl with its question and answers. Journaled as trade.lock.script.count_changed.",
+        description: "Switches one row between watching and counting. One that counts is asked before each order that opens or grows a simulator position, live or recorded, and before a stop there moves away or is taken off; all rows are asked at once and the strictest stands: refusal, smallest trim, warning. No answer refuses new entries, naming the row. Close, flatten, cancel, tighter stops and the kill switch never ask; an exit still resting once its position is gone is asked about, and cancelled if refused. A part of an exit ladder beyond the order's size is left out of a new order, and a resting order is given none. Demo and real accounts are only watched. Counting starts at once. Ending it is at once when the trader does it on a day without trade, lock or open position, else from midnight in the app's time zone. Kept across restarts; decisions go to lock-decisions.jsonl. Journaled as trade.lock.script.count_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock and what it wants of it; repeating it leaves the same."),
         posture: SCRIPT,
@@ -90,12 +100,12 @@ crate::define_capability! {
     call;
     pub const STOP_CAPABILITY_ID: &str = "trade.lock.script.stop";
     input: struct StopInput {
-        /// The name it is watched under.
-        #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
-        pub script: String,
+        /// The row's id.
+        #[schemars(length(min = 1, max = 200))]
+        pub row: String,
     },
     result: struct StopResult {
-        pub script: String,
+        pub row: String,
         /// False when no lock was watched under that name.
         pub stopped: bool,
         /// It counted, and does so until the next session date.
@@ -104,7 +114,7 @@ crate::define_capability! {
     spec: STOP = {
         module: TRADE_MODULE_ID,
         title: "Stop watching a lock script",
-        description: "Takes one lock script off the watched list, also after a restart; the answers it gave stay readable. One that counts ends at once when the trader stops it and today has no trade, lock or open position, else it counts until midnight in the app's time zone (waits_until_next_session); no change of the zone brings the end of what an agent changed nearer. A name nothing is watched under answers stopped: false. A stop that took one off is journaled as trade.lock.script.stopped.",
+        description: "Takes one row off the list; its answers stay readable. One that counts ends at once when the trader stops it on a day without trade, lock or open position, else at midnight in the app's time zone (waits_until_next_session). An unknown row answers stopped: false. Journaled as trade.lock.script.stopped.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock it wants off the list; repeating it answers stopped: false."),
         posture: SCRIPT,
@@ -115,22 +125,16 @@ crate::define_capability! {
     call;
     pub const INPUTS_CAPABILITY_ID: &str = "trade.lock.script.inputs.set";
     input: struct InputsInput {
-        /// The name it is watched under.
-        #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
-        pub script: String,
-        /// New values by input name; one left out keeps its value, and null
-        /// puts it back at its default, or with `asset` at the common value.
+        /// The row's id.
+        #[schemars(length(min = 1, max = 200))]
+        pub row: String,
+        /// By input name; one left out stays, null is the default again.
         pub values: BTreeMap<String, Option<Value>>,
-        /// Set them for this asset alone, such as `WIN` for each of its
-        /// contracts: only inputs whose `assets` is there.
-        #[serde(default)]
-        #[schemars(length(min = 1, max = 64))]
-        pub asset: Option<String>,
     },
     spec: INPUTS = {
         module: TRADE_MODULE_ID,
         title: "Set a watched lock script's inputs",
-        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list with what each takes, a value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. With asset they hold on every chart of that asset alone, and the others go by the common value; one no chart traded since the start is refused. Used from the next order asked about; an order that already went is not asked again. One that counts takes a tighter value at once, by the input's looser. A looser one, or any change of an input without looser, waits for tomorrow, from midnight in the app's time zone (waits_until_next_session), when an agent sets it or today has a trade, lock or open position. An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
+        description: "Sets inputs of one row by the names .watch and .answers list, each value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. A row that counts takes a tighter value at once, by the input's looser; a looser one, or a change of an input without looser, waits for midnight in the app's time zone when an agent sets it or today has a trade, lock or open position. An unknown name, another type or a value outside the limits changes nothing. Journaled as trade.lock.script.inputs_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the values it wants; repeating it leaves the same ones."),
         posture: SCRIPT,
@@ -156,7 +160,7 @@ crate::define_capability! {
         /// Why the saved list was not used, when it was not. While a newer
         /// quantick's file stands there, every change is refused.
         pub list_problem: Option<String>,
-        /// The locks asked on the live simulator today, without a change that
+        /// The rows asked on the live simulator today, without a change that
         /// waits.
         pub counting_today: Vec<String>,
         /// Why the newest decision is not in lock-decisions.jsonl.
@@ -174,7 +178,7 @@ crate::define_capability! {
     spec: ANSWERS = {
         module: TRADE_MODULE_ID,
         title: "Read the watched lock scripts and their answers",
-        description: "Reads every watched lock script and what each answered, or would have, about the orders since the app started: the question as it stood, its answer and the time it took. An answer with order is of a lock that counts, asked before the order went; one without touched no order, and does not say whether the broker refused it. The newest 256 are kept, not saved; the run log has each too. Changes nothing.",
+        description: "Reads every row and what each answered about the orders since the app started: the question, the answer, the time. An answer with order is of a row that counts, asked before the order went; one without touched no order. The newest 256 are kept, not saved. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,
@@ -185,10 +189,18 @@ crate::define_capability! {
 // go into the descriptor of the answers, which is near its limit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WatchedLock {
-    /// The file name it is watched under.
+    pub row: String,
     pub script: String,
+    /// Null: every asset.
+    pub asset: Option<String>,
     /// The title it declares; absent when it no longer loads.
     pub title: Option<String>,
+    /// Its `summary()` with these values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// `[now, of]` it last answered without an order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meter: Option<[f64; 2]>,
     /// Absent when it no longer loads, as what it declares is not known then;
     /// the values stay kept.
     pub inputs: Option<Vec<LockInput>>,
@@ -225,9 +237,6 @@ pub struct LockInput {
     /// `up` or `down`: the way that lets more through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looser: Option<String>,
-    /// The assets with a value of their own; absent when none may.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assets: Option<BTreeMap<String, Value>>,
 }
 
 /// What became of the file a lock was watched from.
@@ -251,7 +260,7 @@ pub struct Answer {
     pub sequence: WireU64,
     /// When the answer was taken, UTC milliseconds.
     pub utc_ms: i64,
-    pub script: String,
+    pub row: String,
     /// `sim`, `demo` or `real`.
     pub route: String,
     /// The order was placed on a recording being played.
@@ -565,30 +574,26 @@ pub const READBACKS: &[Readback] = &[
         IdempotencyPolicy::Forbidden,
         COUNTED_EVENT_KIND,
         "payload.counts",
-        "an event after the pre-call cursor names the script and what was asked of it",
+        "an event after the pre-call cursor names the row and what was asked of it",
         &[EVERY_FORBIDDEN_TEST],
     )
-    .replays(
-        1,
-        Expect::Stays,
-        r#"{"script": "keyed.js", "counts": true}"#,
-    ),
+    .replays(1, Expect::Stays, r#"{"row": "keyed.js", "counts": true}"#),
     journal(
         STOP_CAPABILITY_ID,
         IdempotencyPolicy::Forbidden,
         STOPPED_EVENT_KIND,
-        "payload.script",
-        "an event after the pre-call cursor names the script the call asked for",
+        "payload.row",
+        "an event after the pre-call cursor names the row the call asked for",
         &[EVERY_FORBIDDEN_TEST],
     )
-    .replays(1, Expect::Stays, r#"{"script": "keyed.js"}"#),
+    .replays(1, Expect::Stays, r#"{"row": "keyed.js"}"#),
     journal(
         INPUTS_CAPABILITY_ID,
         IdempotencyPolicy::Forbidden,
         INPUTS_EVENT_KIND,
         "payload.inputs",
-        "an event after the pre-call cursor names the script with the values asked for",
+        "an event after the pre-call cursor names the row with the values asked for",
         &[EVERY_FORBIDDEN_TEST],
     )
-    .replays(1, Expect::Stays, r#"{"script": "keyed.js", "values": {}}"#),
+    .replays(1, Expect::Stays, r#"{"row": "keyed.js", "values": {}}"#),
 ];

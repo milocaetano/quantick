@@ -107,7 +107,7 @@ fn each_call_runs_its_act_once_and_journals_its_capability() {
             LOCK_INPUTS_OPEN_CAPABILITY_ID,
             WindowAct::OpenLockInputs("x.js".to_owned()),
             run_call::<LockInputsOpenInput, FakeSurfaces>,
-            json!({ "script": "x.js" }),
+            json!({ "row": "x.js" }),
         ),
     ];
     for (capability, act, call, input) in rows {

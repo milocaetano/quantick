@@ -17,7 +17,6 @@ use quantick_control_handlers::lock_list::{
 };
 use quantick_control_handlers::lock_script::{does_not_load, not_asked};
 use quantick_control_wire::lock_script::LockFile;
-use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{JsError, LockAnswer, LockDeclaration};
 use quantick_paper::PaperAccount;
 use quantick_paper::plugin_api::settings::Part;
@@ -164,7 +163,6 @@ fn setting(part: &Part, today: &LockRules, next: &LockRules) -> Option<Setting> 
     let set = |name: &str, title: &str, unit: &str, value: &dyn Fn(&LockRules) -> String| Setting {
         name: name.to_owned(),
         title: title.to_owned(),
-        asset: None,
         unit: (!unit.is_empty()).then(|| unit.to_owned()),
         today: Some(value(today)),
         next: Some(value(next)),
@@ -231,9 +229,11 @@ struct Scripts<'a> {
     replay: bool,
 }
 
-/// One script as the saved list has it.
+/// One row as the saved list has it.
 struct Wanted<'a> {
+    id: &'a str,
     script: &'a str,
+    asset: Option<&'a str>,
     source: &'a str,
     counts: bool,
     loaded: Result<Loaded<'a>, &'a JsError>,
@@ -242,43 +242,56 @@ struct Wanted<'a> {
 }
 
 impl Scripts<'_> {
-    /// The ones listed, in the order they were enabled, those that do not load
-    /// after them, and last the ones stopped that still count.
+    /// The rows listed, in the order they were enabled, those that do not load
+    /// after them, and last the ones taken off or moved that still count.
     fn rows(&self, file: impl Fn(&str, &str) -> LockFile) -> Vec<ListedLock> {
         let watched = self.locks.watch.locks().iter().map(|lock| Wanted {
+            id: &lock.id,
             script: &lock.script,
+            asset: lock.asset.as_deref(),
             source: &lock.source,
             counts: lock.counts,
             loaded: Ok((&lock.declaration, &lock.inputs)),
             not_asked: not_asked(lock),
         });
         let broken = self.locks.broken().map(|(saved, fault)| Wanted {
+            id: &saved.id,
             script: &saved.script,
+            asset: saved.asset.as_deref(),
             source: &saved.source,
             counts: saved.counts,
             loaded: Err(fault),
             not_asked: None,
         });
         let wanted: Vec<_> = watched.chain(broken).collect();
-        let own = |script: &str| self.in_force.iter().find(|own| own.saved.script == script);
-        let listed = |script: &str| wanted.iter().any(|lock| lock.script == script);
+        let same = |lock: &Wanted<'_>, own: &CountingLock| {
+            (lock.id, lock.asset) == (&own.saved.id, own.saved.asset.as_deref())
+        };
+        let own = |lock: &Wanted<'_>| self.in_force.iter().find(|own| same(lock, own));
         let stopped = self.in_force.iter();
-        let stopped = stopped.filter(|own| !listed(&own.saved.script));
+        let stopped = stopped.filter(|own| !wanted.iter().any(|lock| same(lock, own)));
         (wanted.iter())
-            .map(|lock| self.row(lock.script, Some(lock), own(lock.script), &file))
-            .chain(stopped.map(|own| self.row(&own.saved.script, None, Some(own), &file)))
+            .map(|lock| self.row(Some(lock), own(lock), &file))
+            .chain(stopped.map(|own| self.row(None, Some(own), &file)))
             .collect()
     }
 
-    /// The row of `script`, `wanted` from the next session date and in force as
-    /// `own`: one of the two is there.
+    /// The row `wanted` from the next session date and in force as `own`: one
+    /// of the two is there.
     fn row(
         &self,
-        script: &str,
         wanted: Option<&Wanted<'_>>,
         own: Option<&Rc<CountingLock>>,
         file: &impl Fn(&str, &str) -> LockFile,
     ) -> ListedLock {
+        let saved = own.map(|own| &own.saved);
+        let text = |of: Option<&str>| of.unwrap_or_default().to_owned();
+        let id = text(wanted.map(|lock| lock.id).or(saved.map(|saved| &*saved.id)));
+        let script = text((wanted.map(|lock| lock.script)).or(saved.map(|saved| &*saved.script)));
+        let asset = match wanted {
+            Some(lock) => lock.asset,
+            None => saved.and_then(|saved| saved.asset.as_deref()),
+        };
         let next = wanted.map(|lock| lock.loaded);
         // One only watched goes by what is wanted at once.
         let today = match own {
@@ -288,16 +301,14 @@ impl Scripts<'_> {
         let source = own.map(|own| &*own.source);
         let source = source.or(wanted.map(|lock| lock.source));
         let source = source.unwrap_or_default();
-        let (now, last) = (self.standing(script), self.last(script, source));
+        let (now, last) = (self.standing(&id), self.last(&id, source));
         let fault = today.and_then(Result::err);
         let not_asked = wanted.and_then(|lock| lock.not_asked.clone());
         let title = |of: Option<Result<Loaded<'_>, &JsError>>| Some(of?.ok()?.0.title.clone());
         ListedLock {
             kind: LockKind::Script,
-            id: script.to_owned(),
-            name: (title(today).or_else(|| title(next))).unwrap_or_else(|| script.to_owned()),
-            // A script declares none: it is asked about every order.
-            asset: None,
+            name: (title(today).or_else(|| title(next))).unwrap_or_else(|| script.clone()),
+            asset: asset.map(str::to_owned),
             counts_today: match own {
                 Some(_) => Counts::Simulator,
                 None => Counts::Watches,
@@ -309,27 +320,26 @@ impl Scripts<'_> {
             },
             settings: settings(today.and_then(Result::ok), next.and_then(Result::ok)),
             text_waits: wanted.is_some_and(|lock| lock.source != source),
-            file: Some(file(script, source)),
+            file: Some(file(&script, source)),
             now,
             last,
             problem: fault.map(does_not_load).or(not_asked),
+            id,
         }
     }
 
-    /// What `script` holds against any entry on the chart, without an order.
-    fn standing(&self, script: &str) -> Option<Said> {
+    /// What the row `id` holds against any entry on the chart, without an order.
+    fn standing(&self, id: &str) -> Option<Said> {
         let mut asked = self.standing.iter();
-        let (_, said) = asked.find(|(lock, _)| lock == script)?;
+        let (_, said) = asked.find(|(lock, _)| lock == id)?;
         Some(said_of(said.as_ref()?, None))
     }
 
-    /// What the text `source` of `script` answered last about an order on a
+    /// What the text `source` of the row `id` answered last about an order on a
     /// recording, or on a live chart, whichever this is.
-    fn last(&self, script: &str, source: &str) -> Option<Said> {
+    fn last(&self, id: &str, source: &str) -> Option<Said> {
         let of = |answered: &&Answered| {
-            answered.script == script
-                && *answered.source == *source
-                && answered.replay == self.replay
+            answered.row == id && *answered.source == *source && answered.replay == self.replay
         };
         let last = self.locks.watch.after(0).filter(of).last()?;
         Some(said_of(&last.answer, Some(last.utc_ms)))
@@ -350,8 +360,7 @@ fn said_of(answer: &StandingAnswer, at_ms: Option<i64>) -> Said {
     Said { word, text, at_ms }
 }
 
-/// Every input of `today` and of `next`, in common and for each asset with a
-/// value of its own in either. One given another name keeps its row.
+/// Every input of `today` and of `next`. One given another name keeps its row.
 fn settings(today: Option<Loaded<'_>>, next: Option<Loaded<'_>>) -> Vec<Setting> {
     let mut rows = Vec::new();
     let mut paired = Vec::new();
@@ -360,10 +369,10 @@ fn settings(today: Option<Loaded<'_>>, next: Option<Loaded<'_>>) -> Vec<Setting>
         let then = inputs(next).find(|(_, spec)| Some(*spec) == named.as_deref());
         let then = then.map(|(at, _)| at);
         paired.extend(then);
-        put(&mut rows, today.map(|today| (today, at)), next.zip(then));
+        rows.extend(put(today.map(|today| (today, at)), next.zip(then)));
     }
     for (at, _) in inputs(next).filter(|(at, _)| !paired.contains(at)) {
-        put(&mut rows, None, next.map(|next| (next, at)));
+        rows.extend(put(None, next.map(|next| (next, at))));
     }
     rows
 }
@@ -374,42 +383,21 @@ fn inputs(of: Option<Loaded<'_>>) -> impl Iterator<Item = (usize, &str)> {
     specs.map(|spec| spec.name()).enumerate()
 }
 
-/// Add one input, by its place in the text of today and of tomorrow.
-fn put(
-    rows: &mut Vec<Setting>,
-    today: Option<(Loaded<'_>, usize)>,
-    next: Option<(Loaded<'_>, usize)>,
-) {
-    let Some(((lock, _), at)) = next.or(today) else {
-        return;
-    };
-    let assets = [today, next].into_iter().flatten();
-    let mut assets: Vec<_> = assets
-        .flat_map(|((lock, inputs), at)| {
-            let name = lock.inputs[at].name();
-            let own = inputs.assets.iter();
-            own.filter_map(move |(asset, own)| own.contains_key(name).then_some(asset))
-        })
-        .collect();
-    assets.sort_unstable();
-    assets.dedup();
-    let value = |of: Option<(Loaded<'_>, usize)>, asset: Option<&String>| {
-        let ((lock, inputs), at) = of?;
-        let own = asset.and_then(|asset| inputs.assets.get(asset)?.get(lock.inputs[at].name()));
-        let value: &InputValue = own.or_else(|| inputs.common.get(at))?;
-        Some(text(value))
+/// One input, by its place in the text of today and of tomorrow.
+fn put(today: Option<(Loaded<'_>, usize)>, next: Option<(Loaded<'_>, usize)>) -> Option<Setting> {
+    let ((lock, _), at) = next.or(today)?;
+    let value = |of: Option<(Loaded<'_>, usize)>| {
+        let ((_, inputs), at) = of?;
+        inputs.values.get(at).map(text)
     };
     let (spec, details) = (&lock.inputs[at], lock.details.get(at));
-    for asset in std::iter::once(None).chain(assets.into_iter().map(Some)) {
-        rows.push(Setting {
-            name: spec.name().to_owned(),
-            title: spec.title().to_owned(),
-            asset: asset.cloned(),
-            unit: details.and_then(|details| details.unit.clone()),
-            today: value(today, asset),
-            next: value(next, asset),
-        });
-    }
+    Some(Setting {
+        name: spec.name().to_owned(),
+        title: spec.title().to_owned(),
+        unit: details.and_then(|details| details.unit.clone()),
+        today: value(today),
+        next: value(next),
+    })
 }
 
 #[cfg(test)]

@@ -1158,11 +1158,6 @@ fn a_lock_that_does_not_load_says_why() {
             "JS_THROWN",
             "hint must be a text of 1 to 200",
         ),
-        (
-            "lock('x', {}, () => {}); input.float('f', 1, { perAsset: 'yes' });",
-            "JS_THROWN",
-            "perAsset must be true or false",
-        ),
         ("lock('x', {}, async () => {});", "JS_SYNTAX", "`async`"),
     ];
     for (source, code, words) in rows {
@@ -1255,7 +1250,7 @@ fn long_faults_are_cut_and_an_input_that_is_no_number_stops_a_lock() {
 fn an_input_is_read_by_its_key_and_says_what_it_is() {
     let mut lock = load(
         r#"lock("x", {}, () => ({ refuse: `${most} ${from} ${on} ${plain}` }));
-const most = input.float("Most points", 5, { key: "most", unit: "pts", hint: "From the candle.", looser: "up", perAsset: true });
+const most = input.float("Most points", 5, { key: "most", unit: "pts", hint: "From the candle.", looser: "up" });
 const from = input.time("From", "09:00", { key: "from", looser: "down" });
 const on = input.bool("On", true, { looser: "down" });
 const plain = input.string("Plain", "a");"#,
@@ -1264,24 +1259,18 @@ const plain = input.string("Plain", "a");"#,
     let names: Vec<_> = declared.inputs.iter().map(InputSpec::name).collect();
     assert_eq!(names, ["most", "from", "On", "Plain"]);
     assert_eq!(declared.inputs[0].title(), "Most points");
-    let said = |unit: Option<&str>, hint: Option<&str>, looser, per_asset| InputDetails {
+    let said = |unit: Option<&str>, hint: Option<&str>, looser| InputDetails {
         unit: unit.map(str::to_owned),
         hint: hint.map(str::to_owned),
         looser,
-        per_asset,
     };
     assert_eq!(
         declared.details,
         [
-            said(
-                Some("pts"),
-                Some("From the candle."),
-                Some(Looser::Up),
-                true
-            ),
-            said(None, None, Some(Looser::Down), false),
-            said(None, None, Some(Looser::Down), false),
-            said(None, None, None, false),
+            said(Some("pts"), Some("From the candle."), Some(Looser::Up)),
+            said(None, None, Some(Looser::Down)),
+            said(None, None, Some(Looser::Down)),
+            said(None, None, None),
         ]
     );
     lock.set_inputs(&[

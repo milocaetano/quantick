@@ -81,7 +81,9 @@ fn watch(desk: &mut Desk, source: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
     let file = desk.dir.join(quantick_stores::watched_locks::FILE);
     desk.runtime.watched_locks.open(&file);
-    while let Err(error) = (desk.runtime.watched_locks).watch("watched.js", source, false) {
+    while let Err(error) =
+        (desk.runtime.watched_locks).watch("watched.js", source, None, None, false)
+    {
         assert!(Instant::now() < deadline, "{source}: {error}");
         std::thread::sleep(Duration::from_millis(5));
     }

@@ -75,7 +75,7 @@ pub enum Counts {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ListedLock {
     pub kind: LockKind,
-    /// The rule's id, or the file name the script is watched under.
+    /// The rule's id, or the script row's.
     pub id: String,
     /// As the trader reads it: the script's title, its file name while it does
     /// not load.
@@ -112,9 +112,6 @@ pub struct Setting {
     /// What the call that sets it names it.
     pub name: String,
     pub title: String,
-    /// The asset with a value of its own; absent for the common one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub asset: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
     /// The value in force; absent while the text in force has no such input.
@@ -157,7 +154,7 @@ impl<H: Lend<LockLists> + ?Sized> Call<H> for LockListInput {
         id: LIST_CAPABILITY_ID,
         module: TRADE_MODULE_ID,
         title: "List every lock",
-        description: "Reads every lock over the active chart in one list, each in the same shape: the trading lock's rules, on or off, and every lock script that is watched, counts today or no longer loads. Each says what it is set to, today and from the next session date, for which asset, whether it counts and on which accounts, what it says now, what it answered last, and why it cannot answer when it cannot. trade.lock.read has the day's numbers of each account, trade.lock.script.answers each answer with its question. Changes nothing.",
+        description: "Reads every lock over the active chart in one list, each in the same shape: the trading lock's rules, on or off, and every lock script row, also one taken off that counts today. Each says what it is set to, today and from the next session date, for which asset, whether it counts and on which accounts, what it says now, what it answered last, and why it cannot answer when it cannot. trade.lock.read has the day's numbers of each account, trade.lock.script.answers each answer with its question. Changes nothing.",
         permissions: &["observe", "observe.paper", "observe.user_text"],
         stale_input_safety: None,
         posture: READ,

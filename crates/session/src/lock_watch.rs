@@ -116,8 +116,12 @@ impl LockAsks {
 /// One lock script being watched: the text it had when it was enabled.
 #[derive(Debug, Clone)]
 pub struct WatchedLock {
-    /// The file name it is known by.
+    /// The row's own name.
+    pub id: String,
+    /// The file name of its script.
     pub script: String,
+    /// The one asset it is on; `None`, every asset.
+    pub asset: Option<String>,
     pub source: Arc<str>,
     pub declaration: LockDeclaration,
     pub inputs: LockInputs,
@@ -128,9 +132,10 @@ pub struct WatchedLock {
 }
 
 impl WatchedLock {
-    /// Whether the watch asks it about an order on `route`.
-    fn asked_on(&self, route: Route) -> bool {
-        !(self.counts && route == Route::Sim)
+    /// Whether the watch asks it about the order `asked`.
+    fn asked_on(&self, asked: &Asked) -> bool {
+        let asset = asked.ask.asset.as_deref().ok();
+        !(self.counts && asked.route == Route::Sim) && counting::fits(self.asset.as_deref(), asset)
     }
 }
 
@@ -141,8 +146,8 @@ pub struct Answered {
     pub sequence: u64,
     /// When the answer was taken, UTC milliseconds.
     pub utc_ms: i64,
-    /// The lock's file name.
-    pub script: String,
+    /// The row asked.
+    pub row: String,
     /// The text it was watched with.
     pub source: Arc<str>,
     /// The question, with the bars this lock reads.
@@ -211,7 +216,9 @@ impl LockWatch {
             .declaration()
             .clone();
         Ok(WatchedLock {
+            id: script.to_owned(),
             script: script.to_owned(),
+            asset: None,
             source: source.into(),
             inputs: LockInputs::defaults(&declaration),
             declaration,
@@ -220,10 +227,9 @@ impl LockWatch {
         })
     }
 
-    /// Watch `lock` from the next tick on; one watched under its name already
-    /// is replaced.
+    /// Watch `lock` from the next tick on; the row of its id is replaced.
     fn put(&mut self, lock: WatchedLock) -> &WatchedLock {
-        let at = self.at(&lock.script).unwrap_or(self.locks.len());
+        let at = self.at(&lock.id).unwrap_or(self.locks.len());
         if at == self.locks.len() {
             self.locks.push(lock);
         } else {
@@ -232,24 +238,24 @@ impl LockWatch {
         &self.locks[at]
     }
 
-    /// Stop watching `script`; whether it was watched. Its answers stay.
-    fn stop(&mut self, script: &str) -> bool {
-        let watched = self.at(script).map(|at| self.locks.remove(at)).is_some();
+    /// Stop watching the row `id`; whether it was watched. Its answers stay.
+    fn stop(&mut self, id: &str) -> bool {
+        let watched = self.at(id).map(|at| self.locks.remove(at)).is_some();
         if !self.watching() {
             self.waiting.clear();
         }
         watched
     }
 
-    fn at(&self, script: &str) -> Option<usize> {
-        self.locks.iter().position(|lock| lock.script == script)
+    fn at(&self, id: &str) -> Option<usize> {
+        self.locks.iter().position(|lock| lock.id == id)
     }
 
     /// Take the questions of one tab.
     pub fn hear(&mut self, asks: &mut LockAsks) {
         self.lose(std::mem::take(&mut asks.lost));
         let locks = &self.locks;
-        let watched = |asked: &Asked| locks.iter().any(|lock| lock.asked_on(asked.route));
+        let watched = |asked: &Asked| locks.iter().any(|lock| lock.asked_on(asked));
         self.waiting.extend(asks.waiting.drain(..).filter(watched));
     }
 
@@ -265,7 +271,7 @@ impl LockWatch {
                 break;
             };
             let why = "too many orders were waiting to be asked about";
-            let locks = (self.locks.iter()).filter(|lock| lock.asked_on(asked.route));
+            let locks = (self.locks.iter()).filter(|lock| lock.asked_on(&asked));
             let answers = locks.map(|lock| not_asked(lock, &asked, why)).collect();
             self.keep(answers, now_ms);
         }
@@ -276,7 +282,7 @@ impl LockWatch {
             let all = (Arc::clone(&asked), Arc::clone(&locks));
             let lost = move || {
                 let pairs = all.0.iter().flat_map(|asked| {
-                    let locks = (all.1.iter()).filter(|lock| lock.asked_on(asked.route));
+                    let locks = (all.1.iter()).filter(|lock| lock.asked_on(asked));
                     locks.map(move |lock| not_asked(lock, asked, "its thread ended early"))
                 });
                 pairs.collect()
@@ -302,7 +308,7 @@ impl LockWatch {
                 Answered {
                     sequence: 0,
                     utc_ms: 0,
-                    script: counted.lock.saved.script.clone(),
+                    row: counted.lock.saved.id.clone(),
                     source: Arc::clone(&counted.lock.source),
                     missing: facts::missing(&ask),
                     ask,
@@ -396,7 +402,7 @@ fn judge(
         let from = answers.len();
         // Loaded here, off every order's path, so only the asking is timed.
         for ((lock, script), timeouts) in locks.iter().zip(&mut scripts).zip(&timeouts) {
-            if !lock.asked_on(asked.route) {
+            if !lock.asked_on(asked) {
                 continue;
             }
             if *timeouts >= MAX_TIMEOUTS {
@@ -411,13 +417,9 @@ fn judge(
                 answered.ask.bars.insert(read.timeframe.clone(), bars);
             }
             answered.missing = facts::missing(&answered.ask);
-            let asset = asked.ask.asset.as_deref().ok();
-            let inputs = lock
-                .inputs
-                .on(&lock.declaration, asset)
-                .ok_or_else(no_asset);
-            let put = inputs.and_then(|inputs| {
-                ready(runtime, lock, script)?.set_inputs(&inputs);
+            let known = lock.asset.is_none() || asked.ask.asset.is_ok();
+            let put = (known.then_some(()).ok_or_else(no_asset)).and_then(|()| {
+                ready(runtime, lock, script)?.set_inputs(&lock.inputs.values);
                 Ok(())
             });
             if let Err(fault) = put {
@@ -427,7 +429,7 @@ fn judge(
             answers.push(answered);
         }
         let scripts = scripts.iter_mut().zip(locks);
-        let scripts = scripts.filter(|(_, lock)| lock.asked_on(asked.route));
+        let scripts = scripts.filter(|(_, lock)| lock.asked_on(asked));
         let mut put: Vec<_> = (scripts.zip(&mut answers[from..]))
             .filter_map(|((script, _), answered)| Some((script.as_mut()?, answered)))
             .collect();
@@ -438,7 +440,7 @@ fn judge(
             (answered.answer, answered.spent) = (answer, Some(spent));
         }
         let timeouts = timeouts.iter_mut().zip(locks);
-        let timeouts = timeouts.filter(|(_, lock)| lock.asked_on(asked.route));
+        let timeouts = timeouts.filter(|(_, lock)| lock.asked_on(asked));
         for ((timeouts, _), answered) in timeouts.zip(&answers[from..]) {
             *timeouts = after(*timeouts, &answered.answer);
         }
@@ -461,12 +463,12 @@ fn ready<'a>(
     }
 }
 
-/// Why a lock with values by asset is not asked while the asset is not known.
+/// Why a row of one asset is not asked while the asset is not known.
 fn no_asset() -> JsError {
     JsError {
         code: NOT_ASKED,
         line: None,
-        message: "the chart has named no asset yet, and it has values by asset".to_owned(),
+        message: "the chart has named no asset yet, and it is on one".to_owned(),
     }
 }
 
@@ -475,7 +477,7 @@ fn not_asked(lock: &WatchedLock, asked: &Asked, why: &str) -> Answered {
     Answered {
         sequence: 0,
         utc_ms: 0,
-        script: lock.script.clone(),
+        row: lock.id.clone(),
         source: Arc::clone(&lock.source),
         missing: facts::missing(&asked.ask),
         ask: asked.ask.clone(),
@@ -495,7 +497,7 @@ fn not_asked(lock: &WatchedLock, asked: &Asked, why: &str) -> Answered {
 fn log(answered: &Answered) {
     let Answered {
         sequence,
-        script,
+        row,
         ask,
         route,
         replay,
@@ -518,7 +520,7 @@ fn log(answered: &Answered) {
         schema_version = 1_u8,
         event_code = if outcome.is_some() { "LOCK_COUNT_ANSWER" } else { "LOCK_WATCH_ANSWER" },
         sequence,
-        script,
+        row,
         route = route.id(),
         replay,
         symbol = ask.symbol,

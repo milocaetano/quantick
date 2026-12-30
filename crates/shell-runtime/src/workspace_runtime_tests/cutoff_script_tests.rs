@@ -162,7 +162,7 @@ impl App {
             for (call, input) in [
                 (
                     "trade.lock.script.inputs.set",
-                    json!({ "script": FILE_NAME, "values": {
+                    json!({ "row": FILE_NAME, "values": {
                         "From": from,
                         "While the day is down": flag(setting.when_down),
                         "While the last position lost": flag(setting.when_last_lost),
@@ -171,7 +171,7 @@ impl App {
                 ),
                 (
                     "trade.lock.script.count",
-                    json!({ "script": FILE_NAME, "counts": setting.on }),
+                    json!({ "row": FILE_NAME, "counts": setting.on }),
                 ),
             ] {
                 if let Err(refused) = self.host.invoke(call, &input) {
@@ -905,7 +905,7 @@ fn a_time_that_is_none_is_refused_when_it_is_set() {
     app.trade(&[(0, -100)]);
     app.at(0, 11, 59);
     for from in ["noon", "9:30", "25:00", "12:00 "] {
-        let input = json!({ "script": FILE_NAME, "values": {
+        let input = json!({ "row": FILE_NAME, "values": {
             "From": { "type": "str", "value": from },
         }});
         let refused = app.host.invoke("trade.lock.script.inputs.set", &input);

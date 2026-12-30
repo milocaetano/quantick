@@ -83,7 +83,11 @@ impl App {
     }
 
     fn count(&mut self) {
-        let input = json!({ "script": FILE_NAME, "counts": true });
+        self.count_row(FILE_NAME);
+    }
+
+    fn count_row(&mut self, row: &str) {
+        let input = json!({ "row": row, "counts": true });
         let counts = self.host.invoke("trade.lock.script.count", &input);
         counts.unwrap_or_else(|refused| panic!("{refused:?}"));
         // A chart hands its prints over with the next tick.
@@ -115,8 +119,8 @@ impl App {
         }
     }
 
-    fn set(&mut self, asset: Option<&str>, values: &Value) {
-        let input = json!({ "script": FILE_NAME, "asset": asset, "values": values });
+    fn set(&mut self, row: &str, values: &Value) {
+        let input = json!({ "row": row, "values": values });
         let set = self.host.invoke("trade.lock.script.inputs.set", &input);
         set.unwrap_or_else(|refused| panic!("{input}: {refused:?}"));
     }
@@ -416,7 +420,7 @@ fn the_total_follows_the_numbers_it_is_made_of() {
         ),
     ] {
         let mut app = App::watched();
-        app.set(None, &json!({ "most": float("150") }));
+        app.set(FILE_NAME, &json!({ "most": float("150") }));
         app.count();
         app.candles(away);
         if let Some(act) = before {
@@ -534,15 +538,25 @@ fn two_assets_go_by_values_of_their_own() {
     app.candles(300);
     let second = app.account().lock_at().asset.to_owned();
     assert_ne!(first, second);
+    // A row for each, and none for every asset.
+    let stop = json!({ "row": FILE_NAME });
+    (app.host.invoke("trade.lock.script.stop", &stop)).expect("off");
+    let rows = [&first, &second].map(|asset| {
+        let watch = json!({ "script": FILE_NAME, "asset": asset });
+        (app.host.invoke("trade.lock.script.watch", &watch)).expect("watched");
+        format!("{FILE_NAME}@{asset}")
+    });
     app.set(
-        Some(&first),
+        &rows[0],
         &json!({ "most": float("300"), "full": float("3") }),
     );
     app.set(
-        Some(&second),
+        &rows[1],
         &json!({ "most": float("100"), "mostAlone": float("200"), "pause": int(30) }),
     );
-    app.count();
+    for row in &rows {
+        app.count_row(row);
+    }
     let refused = app.decided(Market(Buy, 1, None)).expect("asked");
     let told = line(&refused);
     assert!(
@@ -572,7 +586,7 @@ fn two_assets_go_by_values_of_their_own() {
             "the last candles are not known: only ",
         ),
     ] {
-        app.set(None, &value);
+        app.set(&rows[0], &value);
         let said = app.tell(Market(Buy, 1, None));
         assert!(said.contains(told), "{value}: {said}");
     }

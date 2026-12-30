@@ -53,7 +53,7 @@ fn apply_sets_the_inputs_by_the_named_call_and_keeps_a_refused_draft() {
         let form = shown(&mut host).expect("still open");
         assert_eq!((form.dirty(), form.error.is_some()), (refused, refused));
         let locks = host.desk.runtime.watched_locks.watch.locks();
-        assert_eq!(locks[0].inputs.common, [InputValue::Int(kept)]);
+        assert_eq!(locks[0].inputs.values, [InputValue::Int(kept)]);
         settle(&mut host, form, true, false);
     }
     let form = shown(&mut host).expect("open");

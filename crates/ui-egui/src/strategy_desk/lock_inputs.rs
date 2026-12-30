@@ -4,9 +4,7 @@
 use eframe::egui;
 use quantick_shell_runtime::hand_calls::{StrategyHand, settle_lock_inputs};
 use quantick_shell_runtime::lock_inputs as locks;
-use quantick_ui_model::lock_inputs_form::{
-    ASSET_LOCKED, EVERY_ASSET, LockInputsForm, RESET, RESET_ASSET_HOVER, RESET_HOVER,
-};
+use quantick_ui_model::lock_inputs_form::{LockInputsForm, RESET, RESET_HOVER};
 
 use crate::indicator_panel::{input_row, sections};
 use crate::theme;
@@ -31,10 +29,6 @@ pub(super) fn show<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) 
 /// The values and the buttons; whether Apply and Close were pressed.
 fn body(ui: &mut egui::Ui, form: &mut LockInputsForm) -> [bool; 2] {
     let palette = theme::get(ui.ctx());
-    if !form.assets().is_empty() {
-        assets(ui, form);
-        ui.separator();
-    }
     let specs = form.specs().to_vec();
     // The rest of the window, its title and buttons, stays on the screen.
     let room = (ui.ctx().content_rect().height() - 240.0).max(120.0);
@@ -45,15 +39,12 @@ fn body(ui: &mut egui::Ui, form: &mut LockInputsForm) -> [bool; 2] {
                 return;
             };
             let (unit, hint) = form.details(at);
-            let title = ui.add_enabled_ui(form.editable(at), |ui| ui.label(label));
+            let title = ui.label(label);
             if let Some(hint) = hint {
-                let title = title.inner.on_hover_text(hint);
-                title.on_disabled_hover_text(hint);
+                title.on_hover_text(hint);
             }
-            ui.add_enabled_ui(form.editable(at), |ui| {
-                let by_hand = egui::SliderClamping::Edits;
-                input_row(ui, &specs[at], &mut value, &kept, by_hand);
-            });
+            let by_hand = egui::SliderClamping::Edits;
+            input_row(ui, &specs[at], &mut value, &kept, by_hand);
             ui.label(egui::RichText::new(unit.unwrap_or_default()).color(palette.text_muted()));
             form.edit(at, value);
         });
@@ -71,33 +62,10 @@ fn body(ui: &mut egui::Ui, form: &mut LockInputsForm) -> [bool; 2] {
     ui.separator();
     ui.horizontal(|ui| {
         let apply = ui.add_enabled(form.dirty(), egui::Button::new("Apply"));
-        let one_asset = form.asset().is_some();
-        let hover = if one_asset {
-            RESET_ASSET_HOVER
-        } else {
-            RESET_HOVER
-        };
-        if ui.button(RESET).on_hover_text(hover).clicked() {
+        if ui.button(RESET).on_hover_text(RESET_HOVER).clicked() {
             form.reset();
         }
         [apply.clicked(), ui.button("Close").clicked()]
     })
     .inner
-}
-
-/// Whose values are shown: every asset's, or one asset's own.
-fn assets(ui: &mut egui::Ui, form: &mut LockInputsForm) {
-    let mut asset = form.asset().map(str::to_owned);
-    let shown = ui.add_enabled_ui(!form.dirty(), |ui| {
-        egui::ComboBox::from_id_salt("lock-inputs-asset")
-            .selected_text(asset.as_deref().unwrap_or(EVERY_ASSET))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut asset, None, EVERY_ASSET);
-                for known in form.assets() {
-                    ui.selectable_value(&mut asset, Some(known.clone()), known);
-                }
-            });
-    });
-    shown.response.on_disabled_hover_text(ASSET_LOCKED);
-    form.choose(asset);
 }

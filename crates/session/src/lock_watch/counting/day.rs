@@ -19,15 +19,15 @@ use quantick_paper::trading_lock::EditDay;
 use quantick_stores::watched_locks::DayEnd;
 
 use super::CountingLock;
-use crate::lock_watch::inputs::{InputChange, InputPlace, LockInputs};
+use crate::lock_watch::inputs::{InputChange, LockInputs};
 
 /// What an agent changed last. Until the session date it did so on is over, none
 /// of it makes a lock looser, on a day that takes an edit too.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Held {
-    /// The inputs it set, by lock.
-    pub inputs: BTreeMap<String, BTreeSet<InputPlace>>,
-    /// The locks it stopped, had count or gave another text.
+    /// The inputs it set, by row.
+    pub inputs: BTreeMap<String, BTreeSet<String>>,
+    /// The rows it stopped, had count or gave another text.
     pub locks: BTreeSet<String>,
     /// `None` until a date is told.
     pub until: Option<DayEnd>,
@@ -46,7 +46,7 @@ impl Held {
     }
 }
 
-/// The inputs of one lock the trader sets now, which wait for nothing an agent
+/// The inputs of one row the trader sets now, which wait for nothing an agent
 /// changed.
 pub(super) type Free<'a> = Option<(&'a str, &'a [InputChange])>;
 
@@ -107,13 +107,11 @@ impl DayList {
     /// `lock` with the inputs `agent` holds as strict as they are here.
     fn holding(&self, lock: &Rc<CountingLock>, agent: &Held) -> Rc<CountingLock> {
         let mut own = self.locks();
-        let own = own.find(|own| own.saved.script == lock.saved.script);
-        let (Some(own), Some(places)) = (own, agent.inputs.get(&lock.saved.script)) else {
+        let own = own.find(|own| own.same_row(lock));
+        let (Some(own), Some(places)) = (own, agent.inputs.get(&lock.saved.id)) else {
             return Rc::clone(lock);
         };
-        let held = waiting(own, lock, |asset, name| {
-            (places.iter()).any(|(of, input)| of.as_deref() == asset && input == name)
-        });
+        let held = waiting(own, lock, |name| places.contains(name));
         // One that does not load stays as strict too, for when it does.
         let there = if lock.loaded.is_ok() { lock } else { own };
         held.unwrap_or_else(|| Rc::clone(there))
@@ -129,7 +127,7 @@ impl DayList {
         free: Free<'_>,
     ) -> Vec<Rc<CountingLock>> {
         let open = day.takes_edits || self.ends(day);
-        let stays = |lock: &CountingLock| !open || agent.locks.contains(&lock.saved.script);
+        let stays = |lock: &CountingLock| !open || agent.locks.contains(&lock.saved.id);
         let own = self.locks().filter(|own| stays(own));
         let mut locks: Vec<_> = own.cloned().collect();
         for lock in wanted {
@@ -137,13 +135,12 @@ impl DayList {
                 locks.push(self.holding(lock, agent));
                 continue;
             }
-            let wait = |asset: Option<&str>, name: &str| {
-                let sets =
-                    |change: &InputChange| change.asset.as_deref() == asset && change.name == name;
-                let own = free.filter(|(script, _)| open && *script == lock.saved.script);
-                !own.is_some_and(|(_, changes)| changes.iter().any(sets))
+            let wait = |name: &str| {
+                let own = free.filter(|(id, _)| open && *id == lock.saved.id);
+                !own.is_some_and(|(_, changes)| changes.iter().any(|change| change.name == name))
             };
-            let held = (locks.iter_mut()).find(|held| held.saved.script == lock.saved.script);
+            // One moved to another asset is another row: the old one stays.
+            let held = (locks.iter_mut()).find(|held| held.same_row(lock));
             match held {
                 None => locks.push(Rc::clone(lock)),
                 Some(held) if held.saved.same(&lock.saved) && held.loaded.is_err() => {
@@ -209,8 +206,8 @@ impl DayList {
     pub fn make_room(&mut self, wanted: &[Rc<CountingLock>], most: usize) {
         let mut over = self.locks.len().saturating_sub(most);
         self.locks.retain(|held| {
-            let script = &held.lock.saved.script;
-            let goes = over > 0 && !wanted.iter().any(|lock| lock.saved.script == *script);
+            let id = &held.lock.saved.id;
+            let goes = over > 0 && !wanted.iter().any(|lock| lock.saved.id == *id);
             over -= usize::from(goes);
             !goes
         });
@@ -253,7 +250,7 @@ impl DayList {
 fn waiting(
     own: &Rc<CountingLock>,
     wanted: &Rc<CountingLock>,
-    wait: impl Fn(Option<&str>, &str) -> bool,
+    wait: impl Fn(&str) -> bool,
 ) -> Option<Rc<CountingLock>> {
     let (declaration, wants) = wanted.loaded.as_ref().ok()?;
     if Rc::ptr_eq(own, wanted) {
@@ -287,7 +284,7 @@ fn waiting(
 fn tightened(
     own: &Rc<CountingLock>,
     wanted: &CountingLock,
-    wait: impl Fn(Option<&str>, &str) -> bool,
+    wait: impl Fn(&str) -> bool,
 ) -> Option<Rc<CountingLock>> {
     let (old, was) = own.loaded.as_ref().ok()?;
     let (edited, wants) = wanted.loaded.as_ref().ok()?;
