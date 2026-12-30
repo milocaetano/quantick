@@ -95,6 +95,13 @@ pub struct ReplayView {
 }
 
 impl ReplayView {
+    /// Where the recording says its trade sides come from.
+    #[must_use]
+    pub fn side_source(&self) -> &str {
+        let source = self.session.header.side_source.as_deref();
+        source.unwrap_or("not recorded")
+    }
+
     /// Instrument and day, e.g. `WINJ26 · 2026-03-16`.
     #[must_use]
     pub fn label(&self) -> String {
