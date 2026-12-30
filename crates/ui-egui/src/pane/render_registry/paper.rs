@@ -53,7 +53,13 @@ fn paper(p: &mut PaperPass<'_>) {
     let hover = p.painter.ctx().pointer_hover_pos().map(crate::drawings::px);
     let across = [p.rect, p.gutter].map(crate::drawings::px_rect);
     let fonts = super::TextFonts(p.painter.ctx());
-    let marks = price_marks::on_pane(p.paper, [&p.scale, &p.tag_scale], across, hover, &fonts);
+    let scales = [&p.scale, &p.tag_scale];
+    let (marks, hand) = price_marks::on_pane(p.paper, scales, across, hover, &fonts);
+    if hand {
+        p.painter
+            .ctx()
+            .set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     scene_painter::paint_inside(p.painter, &marks, &palette);
 }
 fn trades(p: &mut TradesPass<'_>) {

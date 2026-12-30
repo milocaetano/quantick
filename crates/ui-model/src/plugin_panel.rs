@@ -94,7 +94,7 @@ pub struct Drawing {
     pub unknown: Vec<String>,
     /// Plates still to be sized to their text, each before the prim at its
     /// index.
-    tags: Vec<(usize, Tag)>,
+    pub(crate) tags: Vec<(usize, Tag)>,
     /// The dashed length so far.
     dashed: f32,
 }
@@ -102,7 +102,7 @@ pub struct Drawing {
 /// Text on a plate sized to it. `run.at` is the plate's left or right edge, as
 /// `run.align` says, and its middle, or its bottom for a bottom alignment.
 #[derive(Debug, Clone, PartialEq)]
-struct Tag {
+pub(crate) struct Tag {
     run: FixedRun,
     fill: Ink,
     edge: Option<Stroke>,
@@ -111,8 +111,8 @@ struct Tag {
 }
 
 impl Tag {
-    /// The plate and the text on it.
-    fn prims(&self, fonts: &dyn TextMetrics) -> [ScenePrim; 2] {
+    /// The plate as `[left, top, right, bottom]`, and its text's middle.
+    pub(crate) fn bounds(&self, fonts: &dyn TextMetrics) -> ([f32; 4], f32) {
         let font = self.run.font;
         let spec = match font.family {
             FontFamily::Monospace => FontSpec::monospace(font.size),
@@ -129,9 +129,14 @@ impl Tag {
         };
         let border = self.edge.map_or(0.0, |edge| edge.width / 2.0);
         let y = y.min(self.floor - half - border);
-        let bounds = [left, y - half, left + width, y + half];
+        ([left, y - half, left + width, y + half], y)
+    }
+
+    /// The plate and the text on it.
+    fn prims(&self, fonts: &dyn TextMetrics) -> [ScenePrim; 2] {
+        let (bounds, y) = self.bounds(fonts);
         let text = FixedRun {
-            at: [left + TAG_PAD[0], y],
+            at: [bounds[0] + TAG_PAD[0], y],
             align: Align::Left,
             ..self.run.clone()
         };

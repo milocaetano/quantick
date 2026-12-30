@@ -212,6 +212,12 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     for (id, value) in acted {
         press(host, &id, value.as_deref());
     }
+    let clicked = Lend::<Paper>::lend(host)
+        .active_desk_mut()
+        .map(|desk| desk.take_mark_clicks());
+    for click in clicked.unwrap_or_default() {
+        send(host, Some(&click.screen), &click.press, None);
+    }
     let state = host.plugin_panel();
     let opened = !std::mem::replace(&mut state.open, open) && open;
     // A new read of the folders refreshes every screen.
@@ -477,7 +483,7 @@ fn mark<H: PanelHand + ?Sized>(host: &mut H) {
         }
         screen.told.clone_from(&view);
         if let Some(answer) = screen.call("__marks", &view) {
-            screen.marks = price_marks::read(&answer);
+            screen.marks = price_marks::read(&answer, &screen.id);
         }
     }
     let panel = host.plugin_panel();
@@ -533,12 +539,22 @@ pub(crate) fn draw<H: PanelHand + ?Sized>(host: &mut H) {
 
 /// The user pressed the area `id`, or gave the field or list `id` the `value`.
 pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>) {
+    send(host, None, id, value);
+}
+
+/// [`press`], or with `marked` a click on that screen's mark, told its marks' view.
+fn send<H: PanelHand + ?Sized>(host: &mut H, marked: Option<&str>, id: &str, value: Option<&str>) {
     let state = host.plugin_panel();
     state.refused = None;
-    let Some(screen) = state.chosen_mut() else {
+    let screen = match marked {
+        Some(by) => state.screens.iter_mut().find(|s| s.id == by),
+        None => state.chosen_mut(),
+    };
+    let Some(screen) = screen else {
         return;
     };
-    let input = json!({ "id": id, "value": value, "view": screen.view });
+    let view = marked.map_or(&screen.view, |_| &screen.told);
+    let input = json!({ "id": id, "value": value, "view": view });
     let Some(mut answer) = screen.call("__press", &input) else {
         return;
     };
@@ -569,7 +585,10 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
     if plugin == model::MANAGER {
         state.asked = None;
     }
-    draw(host);
+    // A mark's screen may be closed: the next look draws what is open.
+    if marked.is_none() {
+        draw(host);
+    }
 }
 
 /// Every watched row and its script.

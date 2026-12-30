@@ -4,7 +4,9 @@
 //! Contract: a mark is `{id, price | from_last, on, above, below, hover}`,
 //! each group `{shapes}` in points from the mark's point on the axis, and an
 //! optional `closed` with the groups that replace them beside a closed axis.
-//! `above` and `below` are shown pinned to the edge a mark lies beyond.
+//! `above` and `below` are shown pinned to the edge a mark lies beyond. With
+//! `press: id`, a mark not pinned takes a click on the plates of `on`, or
+//! without plates on the axis at its height.
 //! Owner: `quantick-ui-model`.
 
 use std::borrow::BorrowMut;
@@ -13,6 +15,7 @@ use quantick_appearance::scene::ScenePrim;
 use quantick_chart::geometry::PriceScale;
 use quantick_drawings::{Px, PxRect, TextMetrics};
 use quantick_paper::PaperAccount;
+use quantick_paper::desk::{Bounds, MarkTarget, Point};
 use quantick_session::paper::TabPaper;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
@@ -29,12 +32,17 @@ const PIN_INSET: f32 = 6.0;
 /// How near the pointer must come to a mark's height on the axis to hover it.
 const HOVER_BAND: f32 = 6.0;
 
-/// The marks of `answer`, `[{id, price, ..}]`.
+/// The marks of `answer`, `[{id, price, ..}]`, drawn by `screen`.
 #[must_use]
-pub fn read(answer: &Value) -> Vec<Value> {
+pub fn read(answer: &Value, screen: &str) -> Vec<Value> {
     let marks = answer.as_array().into_iter().flatten();
     let marks = marks.filter(|mark| mark.is_object());
-    marks.take(MAX_MARKS).cloned().collect()
+    // Whose click it is is quantick's to say, never the script's.
+    let by = |mut mark: Value| {
+        mark["screen"] = screen.into();
+        mark
+    };
+    marks.take(MAX_MARKS).cloned().map(by).collect()
 }
 
 fn amount(value: &Value) -> Option<f64> {
@@ -85,15 +93,20 @@ pub fn rows<A: BorrowMut<PaperAccount>>(
     prices.map(move |price| stand(price, &scale).0)
 }
 
-/// The marks of `paper` on one pane, in painting order.
+fn bounds([left, top, right, bottom]: [f32; 4]) -> Bounds {
+    Bounds::from_min_max(Point::new(left, top), Point::new(right, bottom))
+}
+
+/// The marks of `paper` on one pane, in painting order, and whether the pointer
+/// is over one a click changes. The desk is told where those clicks land.
 #[must_use]
 pub fn on_pane<A: BorrowMut<PaperAccount>>(
-    paper: &TabPaper<A>,
+    paper: &mut TabPaper<A>,
     [scale, axis]: [&PriceScale; 2],
     [chart, gutter]: [PxRect; 2],
     pointer: Option<Px>,
     fonts: &dyn TextMetrics,
-) -> Vec<ScenePrim> {
+) -> (Vec<ScenePrim>, bool) {
     let (marks, last) = marks(paper);
     let account: &PaperAccount = std::borrow::Borrow::borrow(paper.account());
     let prices = account.prices();
@@ -102,7 +115,12 @@ pub fn on_pane<A: BorrowMut<PaperAccount>>(
     let pointer = pointer.map(|at| [at.x, at.y]);
     // The capture hook that opens every tag stands for a pointer on each.
     let forced = paper.desk.gesture.order_hover_force;
-    lay(marks, across, [scale, axis], (pointer, forced), last, label).placed(fonts)
+    let hand = (pointer, forced);
+    let (drawing, targets) = lay(marks, across, [scale, axis], hand, last, label, fonts);
+    let plot = bounds([chart.min.x, chart.min.y, chart.max.x, chart.max.y]);
+    let prims = drawing.placed(fonts);
+    paper.desk.gesture.marks.show(plot, targets);
+    (prims, paper.desk.gesture.marks.hand == Some(plot))
 }
 
 /// `marks` placed on one pane: `across` is the plot's left and right edge and
@@ -114,7 +132,9 @@ fn lay(
     (pointer, forced): (Option<[f32; 2]>, bool),
     last: Option<f64>,
     label: impl Fn(f64) -> String,
-) -> Drawing {
+    fonts: &dyn TextMetrics,
+) -> (Drawing, Vec<MarkTarget>) {
+    let mut targets = Vec::new();
     let [plot, edge, left, right] = across;
     // Beside a closed axis the marks stand inside the plot, where its tags do.
     let (axis, end) = scale.tag_column(left, right);
@@ -126,7 +146,8 @@ fn lay(
         };
         let (y, pinned) = stand(price, scale);
         let tag_y = axis_scale.y(price);
-        let on_it = |[x, y]: [f32; 2]| x >= axis && x <= end && (y - tag_y).abs() <= HOVER_BAND;
+        let near = |to: f32, row: f32| (to - row).abs() <= HOVER_BAND;
+        let on_it = |[x, to]: [f32; 2]| x >= axis && x <= end && (near(to, tag_y) || near(to, y));
         let hovered = pinned.is_none() && (forced || pointer.is_some_and(on_it));
         let text = label(price);
         let place = Place {
@@ -138,6 +159,7 @@ fn lay(
         };
         let groups = [Some(pinned.unwrap_or("on")), hovered.then_some("hover")];
         for group in groups.into_iter().flatten() {
+            let before = drawing.tags.len();
             let own = mark["closed"].get(group).filter(|_| closed);
             let shapes = own.unwrap_or(&mark[group])["shapes"].as_array();
             for shape in shapes.into_iter().flatten().take(MAX_GROUP) {
@@ -148,9 +170,24 @@ fn lay(
                     let _ = drawing.add(name, parts, &place);
                 }
             }
+            if group == "on"
+                && let Some(press) = mark["press"].as_str()
+            {
+                let plates = drawing.tags[before..].iter();
+                let mut rects: Vec<_> = plates.map(|(_, tag)| tag.bounds(fonts).0).collect();
+                if rects.is_empty() {
+                    rects.push([axis, y - HOVER_BAND, end, y + HOVER_BAND]);
+                }
+                let screen = mark["screen"].as_str().unwrap_or_default();
+                targets.extend(rects.into_iter().map(|rect| MarkTarget {
+                    rect: bounds(rect),
+                    screen: screen.to_owned(),
+                    press: press.to_owned(),
+                }));
+            }
         }
     }
-    drawing
+    (drawing, targets)
 }
 
 #[cfg(test)]

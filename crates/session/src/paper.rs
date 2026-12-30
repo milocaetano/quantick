@@ -723,6 +723,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     pub fn stand_down(&mut self) {
         self.clear_cmd_preview();
         self.desk.gesture.entry_press = None;
+        self.desk.gesture.marks.drop_hand();
     }
 
     /// What the risk per trade says about the entry the aim is holding.

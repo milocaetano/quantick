@@ -51,6 +51,7 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_paper::desk::MarkTarget;
 use quantick_paper::plugin_api::notices::Reply;
 /// The ledger pick a [`PaperOwner`] takes, named where its hosts import it.
 pub use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
@@ -365,6 +366,8 @@ pub trait TradeDesk: DeskReport {
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks>;
     /// The marks plugins put on the desk's price axis.
     fn plugin_marks(&mut self) -> &mut PluginMarks;
+    /// Those marks' clicks since the last call.
+    fn take_mark_clicks(&mut self) -> Vec<MarkTarget>;
     /// What a lock script says and asks on the chart:
     /// `quantick_session::paper::TabPaper::lock_notices`.
     fn lock_notices(&self) -> &LockNotices;
@@ -409,6 +412,9 @@ where
     }
     fn plugin_marks(&mut self) -> &mut PluginMarks {
         &mut self.plugin_marks
+    }
+    fn take_mark_clicks(&mut self) -> Vec<MarkTarget> {
+        std::mem::take(&mut self.desk.gesture.marks.clicked)
     }
     fn lock_notices(&self) -> &LockNotices {
         (**self).lock_notices()

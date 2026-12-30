@@ -293,6 +293,7 @@ fn a_fast_click_by_a_moving_hand_is_never_refused() {
                             pass,
                             pressed_at: button[0].then_some(Point::new(400.0, hand.y)),
                             lost: false,
+                            covered: false,
                         },
                         ..hand.frame(button)
                     };
