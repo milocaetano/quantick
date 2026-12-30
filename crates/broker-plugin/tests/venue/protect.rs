@@ -3,9 +3,9 @@
 
 use quantick_broker_plugin::PluginCore;
 use quantick_broker_plugin::machine::{
-    CANCEL_STUCK, NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP, NO_TICK, NOT_DEMO,
-    OFF_TICK, SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT, STOP_OVER,
-    STOP_SIZE, STOP_TRIGGERED, STOP_WRONG,
+    CANCEL_STUCK, MODE_REFUSED, NO_BRACKET, NO_LADDER, NO_LEVELS, NO_MOVE, NO_PAIR, NO_STOP,
+    NO_TICK, OFF_TICK, SET_ENDING, SET_WAITS, STOP_AWAY, STOP_BEHIND, STOP_COMING, STOP_LEFT,
+    STOP_OVER, STOP_SIZE, STOP_TRIGGERED, STOP_WRONG,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -952,7 +952,10 @@ fn a_stop_by_hand_needs_a_position_and_a_demo_account() {
     rig.say(real);
     rig.next_snapshot(2);
     rig.say(step());
-    assert_eq!(blocked(&set_levels(&mut rig, stop_only())), Some(NOT_DEMO));
+    assert_eq!(
+        blocked(&set_levels(&mut rig, stop_only())),
+        Some(MODE_REFUSED)
+    );
     assert!(rig.sets().is_empty());
 
     let mut allowed = config();

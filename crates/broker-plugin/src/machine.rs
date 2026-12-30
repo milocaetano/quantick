@@ -58,7 +58,7 @@ pub const NO_STATE: &str =
 pub const NO_ACCOUNT: &str = "the plugin has not named its account in a way that can be read - nothing is sent until it does";
 pub const NOT_NETTING: &str =
     "only an account with one net position per symbol is traded here - this one is not known to be";
-pub const NOT_DEMO: &str = "this account takes no new entry: a demo one does, a real one only with allow_real_account = true under [broker.plugins.<id>], a contest or unread one never";
+pub const MODE_REFUSED: &str = "this account takes no entry, stop or target from here: a demo one does, a real one only with allow_real_account = true under [broker.plugins.<id>], a contest or unread one never";
 pub const UNMAPPED: &str =
     "this chart's symbol is not in the plugin's symbol map - add the contract it trades";
 pub const EXPIRED: &str =
@@ -370,7 +370,7 @@ impl PluginCore {
         match account.trade_mode {
             TradeMode::Demo => None,
             TradeMode::Real if self.config.allow_real_account && said => None,
-            _ => Some(NOT_DEMO),
+            _ => Some(MODE_REFUSED),
         }
     }
 

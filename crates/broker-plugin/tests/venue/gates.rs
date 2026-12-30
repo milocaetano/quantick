@@ -1,7 +1,7 @@
 //! The gates of an entry, one closed at a time.
 
 use quantick_broker_plugin::machine::{
-    CANCELS_EVERY_ORDER, ENTRIES_BLOCKED, EXPIRED, LINK_DOWN, NO_STATE, NOT_DEMO, NOT_NETTING,
+    CANCELS_EVERY_ORDER, ENTRIES_BLOCKED, EXPIRED, LINK_DOWN, MODE_REFUSED, NO_STATE, NOT_NETTING,
     POSITION_UNKNOWN, PRICE_GAP, PRICE_UNCHECKED, QUOTE_RECENT_MS, UNMAPPED,
 };
 use quantick_plugin_protocol::{EntryGate, FlattenCancels, MarginMode, PluginToHostMsg, TradeMode};
@@ -70,7 +70,7 @@ fn an_account_not_known_to_be_a_demo_blocks() {
         let mut rig = Rig::ready();
         rig.say(account_of(LOGIN, "example-demo", mode, MarginMode::Netting));
         rig.next_snapshot(0);
-        assert_eq!(rig.core.entry_block(), Some(NOT_DEMO), "{mode:?}");
+        assert_eq!(rig.core.entry_block(), Some(MODE_REFUSED), "{mode:?}");
     }
 }
 
@@ -78,7 +78,7 @@ fn an_account_not_known_to_be_a_demo_blocks() {
 fn a_demo_configured_as_real_blocks() {
     let mut as_real = config();
     as_real.treat_as_real = true;
-    assert_eq!(Rig::open(as_real, 0).core.entry_block(), Some(NOT_DEMO));
+    assert_eq!(Rig::open(as_real, 0).core.entry_block(), Some(MODE_REFUSED));
 }
 
 #[test]
@@ -86,12 +86,12 @@ fn a_grant_for_real_accounts_takes_them_and_never_a_contest_or_unread_one() {
     for (treat_as_real, mode, blocked) in [
         (false, TradeMode::Real, None),
         (false, TradeMode::Demo, None),
-        (false, TradeMode::Contest, Some(NOT_DEMO)),
-        (false, TradeMode::Unknown, Some(NOT_DEMO)),
+        (false, TradeMode::Contest, Some(MODE_REFUSED)),
+        (false, TradeMode::Unknown, Some(MODE_REFUSED)),
         (true, TradeMode::Real, None),
         (true, TradeMode::Demo, None),
-        (true, TradeMode::Contest, Some(NOT_DEMO)),
-        (true, TradeMode::Unknown, Some(NOT_DEMO)),
+        (true, TradeMode::Contest, Some(MODE_REFUSED)),
+        (true, TradeMode::Unknown, Some(MODE_REFUSED)),
     ] {
         let mut allowed = config();
         allowed.allow_real_account = true;
