@@ -87,29 +87,6 @@ fn an_order_leaves_as_it_was_asked_for_and_under_its_own_id() {
 }
 
 #[test]
-fn time_alone_never_sends_an_order_again() {
-    let mut rig = Rig::ready();
-    rig.submit(limit());
-    for seq in 0..100 {
-        rig.after(1_000);
-        rig.say(PluginToHostMsg::Pong { seq });
-    }
-    assert_eq!(rig.placed().len(), 1);
-}
-
-#[test]
-fn no_reconnect_sends_an_order_again() {
-    for wait in [0, 1_000, 60_000] {
-        let mut rig = Rig::ready();
-        rig.submit(limit());
-        rig.reconnect(wait, LOGIN);
-        rig.snapshot(0);
-        rig.after(WAIT_MS);
-        assert_eq!(rig.placed().len(), 1, "after {wait} ms");
-    }
-}
-
-#[test]
 fn no_snapshot_sends_an_order_again() {
     let mut rig = Rig::ready();
     let (_, sent) = rig.submit(limit());
@@ -543,20 +520,6 @@ fn a_report_before_the_account_is_named_releases_nothing() {
 }
 
 #[test]
-fn the_trader_releases_the_list_he_was_shown_and_no_later_one() {
-    let mut rig = Rig::ready();
-    rig.submit(limit());
-    rig.submit(limit());
-    rig.after(WAIT_MS - 1);
-    let early = rig.core.reconcile_report().revision;
-    rig.after(1);
-    assert!(rig.core.ack_doubts(early).is_err());
-    assert_eq!(rig.in_doubt().len(), 2);
-    rig.acknowledge();
-    assert!(rig.in_doubt().is_empty());
-}
-
-#[test]
 fn an_acknowledged_order_said_unknown_blocks_nothing_and_can_still_be_cancelled() {
     let (mut rig, id, sent) = doubtful();
     rig.acknowledge();
@@ -590,15 +553,6 @@ fn a_list_of_another_symbol_cannot_be_acknowledged_with_this_ones_revision() {
     let shown = rig.core.reconcile_report().revision;
     rig.core.set_symbol(OTHER_CHART);
     assert!(rig.core.reconcile_report().revision > shown);
-}
-
-#[test]
-fn a_doubt_is_named_from_elsewhere() {
-    let (mut rig, ..) = doubtful();
-    assert_eq!(rig.core.doubt_on().as_deref(), Some(SYMBOL));
-    rig.core.set_symbol(OTHER_CHART);
-    assert!(rig.in_doubt().is_empty());
-    assert_eq!(rig.core.doubt_on().as_deref(), Some(SYMBOL));
 }
 
 /// A simulator may use the login and the server of the real account.

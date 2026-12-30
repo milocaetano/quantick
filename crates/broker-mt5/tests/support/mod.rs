@@ -213,7 +213,7 @@ pub fn notices(events: &[VenueEvent]) -> Vec<quantick_trading::VenueNotice> {
 
 /// A broker that answers every request at once, as a netting exchange
 /// account would: market orders fill at `fill_price`, pending orders rest,
-/// cancels and changes succeed. Only what the parity tests need.
+/// cancels and changes succeed. Only what the tests of this crate need.
 #[derive(Debug)]
 pub struct AutoBroker {
     pub fill_price: i64,

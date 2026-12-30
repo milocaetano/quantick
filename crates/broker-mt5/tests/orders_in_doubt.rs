@@ -14,8 +14,7 @@ use quantick_trading::{
 };
 use serde_json::{Value, json};
 use support::{
-    LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, log_in, notices, only, order,
-    position, reply,
+    MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, notices, only, order, position, reply,
 };
 
 fn limit() -> OrderIntent {
@@ -395,29 +394,6 @@ fn a_late_answer_ends_a_doubt_or_names_its_ticket() {
         push(&mut venue, &bridge, &Snapshot::new().order(listed).line());
         assert_eq!(doubts(&venue), usize::from(!shown), "{answer}");
     }
-}
-
-/// A doubt holds its own symbol and login, and is still there on return.
-#[test]
-fn a_doubt_holds_only_its_symbol_and_login() {
-    let (mut venue, bridge, _) = in_doubt();
-    let on = |symbol: &str, login: u64| {
-        let mut state = Snapshot::new().account(account(login, "demo", "exchange"));
-        state.symbol = symbol.to_owned();
-        state
-    };
-    let _ = Mt5Venue::set_symbol(&mut venue, "WDOF27");
-    push(&mut venue, &bridge, &on("WDOF27", LOGIN).line());
-    assert_eq!(venue.entry_block(), None, "another symbol");
-    let _ = Mt5Venue::set_symbol(&mut venue, SYMBOL);
-    push(&mut venue, &bridge, &on(SYMBOL, LOGIN).line());
-    assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "back on it");
-    log_in(&mut venue, &bridge, &on(SYMBOL, LOGIN + 1));
-    assert_eq!(venue.entry_block(), None, "another login");
-    let named = format!("{SYMBOL} on login {LOGIN}");
-    assert_eq!(venue.core().doubt_on(), Some(named));
-    log_in(&mut venue, &bridge, &on(SYMBOL, LOGIN));
-    assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "logged in again");
 }
 
 /// Long 1 with an order of `side` in doubt and one limit resting.

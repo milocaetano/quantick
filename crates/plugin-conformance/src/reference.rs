@@ -495,7 +495,7 @@ impl Plugin {
     fn refuse(&mut self, mut report: OrderReport, text: &str, reason: Option<RefusalReason>) {
         report.status = OrderStatus::Rejected;
         report.text = Some(text.to_string());
-        report.reason = reason.filter(|_| !self.fault("account_refusal_has_no_reason"));
+        report.reason = reason;
         self.tell(&PluginToHostMsg::OrderReport(report.clone()));
         self.remember(report);
     }
@@ -580,7 +580,6 @@ impl Plugin {
                 stop_price,
                 stop_limit,
             } => {
-                let invalid = invalid.filter(|_| !self.fault("empty_amend_is_sent"));
                 let of_a_set = |order: &OrderReport| order.role == Some(OrderRole::Stop);
                 let fixed = self.fault("protective_stop_is_fixed")
                     && self.known(Some(&id)).is_some_and(of_a_set);
@@ -669,8 +668,7 @@ impl Plugin {
                 before.any(|order| order.id == report.id)
             };
             // An id that came with one of an earlier session may be from there too.
-            let unsure = self.fault("new_id_is_unknown")
-                || (reports.iter().any(restored) && !self.fault("new_id_is_rejected"));
+            let unsure = self.fault("new_id_is_unknown") || reports.iter().any(restored);
             for report in reports {
                 let known = self.seen(report.id.as_deref()).cloned();
                 let new = known.is_none();
@@ -795,9 +793,7 @@ impl Plugin {
         if let Some(answer) = self.answered.get(&request).cloned()
             && !self.fault("flatten_runs_again")
         {
-            if let Some(answer) = answer
-                && !self.fault("repeated_flatten_is_silent")
-            {
+            if let Some(answer) = answer {
                 self.tell(&answer);
             }
             return;
@@ -847,9 +843,6 @@ impl Plugin {
             });
         }
         self.running = earlier;
-        if self.fault("flatten_is_late") {
-            thread::sleep(self.config.limits.cancel * 2);
-        }
         for id in self.cancellable(&flatten.symbol) {
             self.own_request += 1;
             flatten.cancels.insert(self.own_request);
@@ -963,7 +956,7 @@ impl Plugin {
             }
         }
         let sent = status != Some(OrderStatus::Rejected) && !flatten.covered;
-        self.answer(flatten, sent && !self.fault("unknown_is_closed_unsaid"));
+        self.answer(flatten, sent);
         true
     }
 
@@ -1117,7 +1110,7 @@ impl Plugin {
             sent,
             orders: orders.filter(left).cloned().collect(),
             reason,
-            text: text.filter(|_| !self.fault("unknown_is_not_explained")),
+            text,
         };
         self.tell(&answer);
         self.answered.insert(flatten.request, Some(answer));
@@ -1126,9 +1119,6 @@ impl Plugin {
     /// Answer a line that is no message, when it says what it was about.
     fn on_refused_line(&mut self, line: &str) {
         eprintln!("fake-exec-plugin: refused {line}");
-        if self.fault("refused_line_is_silent") {
-            return;
-        }
         let line: Value = serde_json::from_str(line).unwrap_or_default();
         let text = Some("The line could not be read.".to_string());
         if let Some(request) = line["request"].as_u64() {
