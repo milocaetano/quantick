@@ -252,7 +252,7 @@ fn a_halt_the_window_cannot_clear_says_what_the_trader_can_do() {
     demo.trade_mode = quantick_trading::TradeMode::Demo;
     let why = "that account was not seen flat for 12 seconds: log in to it";
     let refused = format!("Still on: at the last try the bridge could not clear it: {why}.");
-    let [_, mut desk] = [account(7), demo].map(|other| {
+    let [_, desk] = [account(7), demo].map(|other| {
         let mut desk = Desk::tripped();
         desk.script.borrow_mut().halted_on[0].trade_mode = quantick_trading::TradeMode::Real;
         desk.script.borrow_mut().halted_on.push(other);
