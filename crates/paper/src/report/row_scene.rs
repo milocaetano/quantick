@@ -23,10 +23,10 @@ use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
 use rust_decimal::Decimal;
 
-use super::fit::{FittedPieces, fit_trade_row};
+use super::fit::{FACT_SEPARATOR, FittedPieces, elide_to_width, fit_trade_row};
 use super::layout::TRADE_LIST_COLUMNS;
 use super::ledger_rows::{ExitWords, TradeWords};
-use super::{CellInk, ReportView, SessionSource};
+use super::{CellInk, ListCell, ReportView, SessionSource};
 use crate::format::signed_figure;
 
 /// The size the group caption, the "show older" row and the trade list are
@@ -153,6 +153,16 @@ impl Figures {
             size,
             words,
             signed,
+        }
+    }
+
+    /// Quiet secondary figures: all words and numbers in `words` ink, without
+    /// the gain/loss highlight reserved for the primary figure.
+    fn quiet(size: f32, words: Ink) -> Self {
+        Self {
+            size,
+            words,
+            signed: [words; 3],
         }
     }
 
@@ -290,12 +300,14 @@ impl Line {
 /// Fits a header's pieces to a width, given each piece's measured width.
 pub type HeadFit<'a> = dyn Fn(f32, &[&str], &dyn Fn(usize, &str) -> f32) -> FittedPieces + 'a;
 
-/// A header's words: its fold caret, an optional glyph in its own ink, and
-/// the title's pieces.
+/// A header's words: its fold caret, an optional glyph in its own ink, the
+/// title's pieces, and an optional quieter secondary figure painted below the
+/// primary right figure.
 pub struct HeadWords<'a> {
     pub caret: &'a str,
     pub glyph: Option<(&'a str, Token)>,
     pub title: &'a [&'a str],
+    pub behind: &'a str,
 }
 
 /// How a header stands: its look, padding and bold side; `folded`, it
@@ -309,10 +321,12 @@ pub struct HeadStyle {
 }
 
 /// A day's or a session's header, laid out for a width: a large caret, an
-/// optional glyph and the title's pieces, its figures flush right, on one
-/// line `fit` decides, inside its padding, on its own plate.
+/// optional glyph and the title's pieces, its primary figure flush right,
+/// and its secondary figure smaller and quieter below it, inside its padding,
+/// on its own plate.
 pub struct Head {
     line: Line,
+    behind: Option<(Vec<Span>, [f32; 2])>,
     style: HeadStyle,
     /// The line's width inside the padding.
     width: f32,
@@ -345,12 +359,20 @@ impl Head {
             look: style.look.lit_if(style.lit),
             ..style
         };
-        let figures = Figures::of_look(DETAIL_PX, detail, &style.look, theme);
+        let figures = Figures::of_look(TITLE_PX, detail, &style.look, theme);
         let width = (available - style.pad.left - style.pad.right).max(1.0);
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
         let fitted = fit(width, &texts, &widths(measure, &pieces, figures));
+        let behind = (!words.behind.is_empty() && fitted.right.contains(FACT_SEPARATOR))
+            .then(|| {
+                let quiet = Figures::quiet(DETAIL_PX, detail);
+                let text = elide_to_width(words.behind, width, |t| quiet.measure(measure, t)[0]);
+                (!text.is_empty()).then(|| (quiet.spans(&text), quiet.measure(measure, &text)))
+            })
+            .flatten();
         Self {
             line: Line::of(&pieces, &fitted, figures, measure),
+            behind,
             style,
             width,
         }
@@ -359,7 +381,11 @@ impl Head {
     /// The header's height with its padding.
     #[must_use]
     pub fn height(&self) -> f32 {
-        self.line.height() + self.style.pad.top + self.style.pad.bottom
+        let behind = self
+            .behind
+            .as_ref()
+            .map_or(0.0, |(_, size)| LINE_GAP_PX + size[1]);
+        self.line.height() + behind + self.style.pad.top + self.style.pad.bottom
     }
 
     /// The header in `rect`, `hovered` or not.
@@ -379,6 +405,17 @@ impl Head {
         }
         let at = [rect[0] + pad.left, rect[1] + pad.top];
         self.line.paint(&mut prims, at, self.width, self.style.bold);
+        if let Some((runs, size)) = &self.behind {
+            let behind_at = [
+                at[0] + (self.width - size[0]),
+                at[1] + self.line.height() + LINE_GAP_PX,
+            ];
+            prims.push(ScenePrim::Spans(Spans {
+                at: behind_at,
+                runs: runs.clone(),
+                centred: false,
+            }));
+        }
         prims
     }
 }
@@ -440,7 +477,7 @@ impl TradeRow {
         lower.extend([small(detail); 4]);
         let width = (available - TRADE_EDGE_PX - TRADE_PAD.left - TRADE_PAD.right).max(1.0);
         let lead = Figures::of_look(TITLE_PX, words_ink, &look, theme);
-        let behind = Figures::of_look(DETAIL_PX, detail, &look, theme);
+        let behind = Figures::quiet(DETAIL_PX, detail);
         let (one, two) = (
             widths(measure, &head, lead),
             widths(measure, &lower, behind),
@@ -504,8 +541,18 @@ fn source_mark<'a>(
     }
 }
 
+/// Height of one exit line under an opened trade: primary result on line one,
+/// secondary figure smaller and quieter below it.
+#[must_use]
+pub fn exit_line_height(measure: &dyn TextMeasure) -> f32 {
+    let lead = measure.measure("0", FontRole::Monospace, TITLE_PX)[1];
+    let behind = measure.measure("0", FontRole::Monospace, DETAIL_PX)[1];
+    TRADE_PAD.top + lead + LINE_GAP_PX + behind + TRADE_PAD.bottom
+}
+
 /// One exit line under an opened trade, `rect` wide: its words indented from
-/// the left, its result flush right, on the hover or selection fill.
+/// the left, its primary result flush right and its secondary figure smaller
+/// and quieter below it, on the hover or selection fill.
 #[must_use]
 pub fn exit_line_scene(
     rect @ [left, top, right, bottom]: [f32; 4],
@@ -528,26 +575,48 @@ pub fn exit_line_scene(
         .map(|fill| ScenePrim::Rect(rect, look.radius, ink(theme, fill)))
         .into_iter()
         .collect();
+    let words_ink = ink(theme, look.ink);
     let detail = ink(theme, look.detail_at(selected));
-    let figures = Figures::of_look(DETAIL_PX, detail, &look, theme);
-    let [width, height] = figures.measure(measure, &words.result);
-    let y = (top + bottom - height) / 2.0;
-    let text = [Span::plain(
-        words.text.clone(),
-        detail,
-        FontRole::Monospace,
-        DETAIL_PX,
-    )];
-    for (x, runs) in [
-        (left + EXIT_INDENT_PX, text.to_vec()),
-        (
-            right - TRADE_PAD.right - width,
-            figures.spans(&words.result),
-        ),
-    ] {
+    let lead = Figures::of_look(TITLE_PX, words_ink, &look, theme);
+    let behind = Figures::quiet(DETAIL_PX, detail);
+    let [lead_w, lead_h] = lead.measure(measure, &words.result.0);
+    let text_h = measure.measure(&words.text, FontRole::Monospace, DETAIL_PX)[1];
+    let text_y = (top + bottom - text_h) / 2.0;
+    prims.push(ScenePrim::Spans(Spans {
+        at: [left + EXIT_INDENT_PX, text_y],
+        runs: vec![Span::plain(
+            words.text.clone(),
+            detail,
+            FontRole::Monospace,
+            DETAIL_PX,
+        )],
+        centred: false,
+    }));
+    let right_edge = right - TRADE_PAD.right;
+    let has_behind = !words.result.1.is_empty();
+    let lead_y = if has_behind {
+        let [_, behind_h] = behind.measure(measure, &words.result.1);
+        (top + bottom - (lead_h + LINE_GAP_PX + behind_h)) / 2.0
+    } else {
+        (top + bottom - lead_h) / 2.0
+    };
+    let lead_runs = lead.spans(&words.result.0);
+    let lead_x = right_edge - lead_w;
+    prims.push(ScenePrim::Spans(Spans {
+        at: [lead_x + BOLD_STRIKE_PX, lead_y],
+        runs: lead_runs.clone(),
+        centred: false,
+    }));
+    prims.push(ScenePrim::Spans(Spans {
+        at: [lead_x, lead_y],
+        runs: lead_runs,
+        centred: false,
+    }));
+    if has_behind {
+        let [behind_w, _] = behind.measure(measure, &words.result.1);
         prims.push(ScenePrim::Spans(Spans {
-            at: [x, y],
-            runs,
+            at: [right_edge - behind_w, lead_y + lead_h + LINE_GAP_PX],
+            runs: behind.spans(&words.result.1),
             centred: false,
         }));
     }
@@ -602,8 +671,9 @@ pub fn tiles(view: &ReportView, theme: &ResolvedTheme) -> [Tile; 3] {
     ]
 }
 
-/// One trade-list row's cells: its text and ink, column by column.
-pub type ListCells = [(String, CellInk); 11];
+/// One trade-list row's cells: its primary text, optional secondary subline,
+/// and ink, column by column.
+pub type ListCells = [ListCell; 11];
 
 /// The trade list's column widths: each column's floor (scaled with the
 /// theme's layout) or its widest caption or cell, so the header and every
@@ -614,15 +684,21 @@ pub fn list_widths(
     theme: &ResolvedTheme,
     measure: &dyn TextMeasure,
 ) -> Vec<f32> {
-    let width = |text: &str| measure.measure(text, FontRole::Monospace, SMALL_PX)[0];
+    let width = |text: &str, size: f32| measure.measure(text, FontRole::Monospace, size)[0];
     let scale = theme.typography.layout_scale();
     let mut widths: Vec<f32> = TRADE_LIST_COLUMNS
         .iter()
-        .map(|(label, floor)| (floor * scale).max(width(label) + 8.0))
+        .map(|(label, floor)| (floor * scale).max(width(label, SMALL_PX) + 8.0))
         .collect();
     for cells in rows {
-        for ((text, _), column) in cells.iter().zip(&mut widths) {
-            *column = column.max(width(text) + 2.0 * LIST_CELL_PAD_PX);
+        for (cell, column) in cells.iter().zip(&mut widths) {
+            let main_size = if cell.sub.is_empty() {
+                SMALL_PX
+            } else {
+                TITLE_PX
+            };
+            let cell_w = width(&cell.text, main_size).max(width(&cell.sub, SMALL_PX));
+            *column = column.max(cell_w + 2.0 * LIST_CELL_PAD_PX);
         }
     }
     widths
@@ -635,7 +711,9 @@ pub enum ListRow<'a> {
 }
 
 /// One trade-list row in `rect`, its cells at `widths`: the header with its
-/// rule under it, or a trade on its hover fill or alternate band.
+/// rule under it, or a trade on its hover fill or alternate band. Cells with
+/// a secondary line (P&L) paint the primary figure larger and highlighted
+/// above the smaller, quieter secondary figure.
 #[must_use]
 pub fn list_row_scene(
     rect @ [left, top, right, bottom]: [f32; 4],
@@ -646,10 +724,10 @@ pub fn list_row_scene(
     measure: &dyn TextMeasure,
 ) -> Vec<ScenePrim> {
     let mut prims = Vec::new();
-    let cells: Vec<(&str, Token)> = match row {
+    let cells: Vec<(&str, &str, Token)> = match row {
         ListRow::Header => TRADE_LIST_COLUMNS
             .iter()
-            .map(|(label, _)| (*label, Token::TextFaint))
+            .map(|(label, _)| (*label, "", Token::TextFaint))
             .collect(),
         ListRow::Trade(ordinal, cells) => {
             if hovered {
@@ -657,21 +735,52 @@ pub fn list_row_scene(
             } else if ordinal % 2 == 1 {
                 prims.push(ScenePrim::Rect(rect, 0.0, ink(theme, Token::Inset)));
             }
-            let cells = cells.iter();
             cells
-                .map(|(text, cell)| (text.as_str(), cell_ink(*cell, theme)))
+                .iter()
+                .map(|cell| {
+                    (
+                        cell.text.as_str(),
+                        cell.sub.as_str(),
+                        cell_ink(cell.ink, theme),
+                    )
+                })
                 .collect()
         }
     };
     let centre = (top + bottom) / 2.0;
+    let quiet = Figures::quiet(SMALL_PX, ink(theme, Token::TextMuted));
     let mut x = left;
-    for ((text, token), width) in cells.into_iter().zip(widths) {
-        let figures = financial(ink(theme, token), theme);
-        let height = figures.measure(measure, text)[1];
-        if !text.is_empty() {
+    for ((text, sub, token), width) in cells.into_iter().zip(widths) {
+        if sub.is_empty() {
+            let figures = financial(ink(theme, token), SMALL_PX, theme);
+            let height = figures.measure(measure, text)[1];
+            if !text.is_empty() {
+                prims.push(ScenePrim::Spans(Spans {
+                    at: [x + LIST_CELL_PAD_PX, centre - height / 2.0],
+                    runs: figures.spans(text),
+                    centred: false,
+                }));
+            }
+        } else {
+            let lead = financial(ink(theme, token), TITLE_PX, theme);
+            let lead_h = lead.measure(measure, text)[1];
+            let sub_h = quiet.measure(measure, sub)[1];
+            let top_y = centre - (lead_h + LINE_GAP_PX + sub_h) / 2.0;
+            let lead_runs = lead.spans(text);
+            let lead_x = x + LIST_CELL_PAD_PX;
             prims.push(ScenePrim::Spans(Spans {
-                at: [x + LIST_CELL_PAD_PX, centre - height / 2.0],
-                runs: figures.spans(text),
+                at: [lead_x + BOLD_STRIKE_PX, top_y],
+                runs: lead_runs.clone(),
+                centred: false,
+            }));
+            prims.push(ScenePrim::Spans(Spans {
+                at: [lead_x, top_y],
+                runs: lead_runs,
+                centred: false,
+            }));
+            prims.push(ScenePrim::Spans(Spans {
+                at: [lead_x, top_y + lead_h + LINE_GAP_PX],
+                runs: quiet.spans(sub),
                 centred: false,
             }));
         }
@@ -690,10 +799,10 @@ pub fn list_row_scene(
 /// Financial words on the window's inset: Light writes the words in the
 /// inset's ink and each signed figure in its outcome ink; Dark writes it all
 /// in `color`.
-fn financial(color: Ink, theme: &ResolvedTheme) -> Figures {
+fn financial(color: Ink, size: f32, theme: &ResolvedTheme) -> Figures {
     if theme.dark {
         return Figures {
-            size: SMALL_PX,
+            size,
             words: color,
             signed: [color; 3],
         };
@@ -702,7 +811,7 @@ fn financial(color: Ink, theme: &ResolvedTheme) -> Figures {
     let signed = [Ordering::Less, Ordering::Equal, Ordering::Greater]
         .map(|sign| ink(theme, paper::plate_pnl_ink(theme, on.fill, sign)));
     Figures {
-        size: SMALL_PX,
+        size,
         words: ink(theme, on.ink),
         signed,
     }

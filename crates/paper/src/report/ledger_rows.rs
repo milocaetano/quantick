@@ -24,9 +24,15 @@ pub enum LedgerRow<'a> {
     /// A group caption and its count.
     Header(&'static str, usize),
     /// A civil day's caption: the date, how many of the rows under it closed on that
-    /// day, what they netted, whether it is folded shut, and the origins its listed
-    /// sessions hold, which its report menu offers.
-    Day(CivilDate, usize, (Decimal, String), bool, Vec<ReportOrigin>),
+    /// day, what they netted (tint, primary and secondary figures), whether it is folded
+    /// shut, and the origins its listed sessions hold, which its report menu offers.
+    Day(
+        CivilDate,
+        usize,
+        (Decimal, (String, String)),
+        bool,
+        Vec<ReportOrigin>,
+    ),
     /// A session's own row inside its day — every session a file holds.
     SessionHead(SessionHead),
     /// The rename or delete row standing where its session's row was.
@@ -72,8 +78,8 @@ pub struct TradeWords<'a> {
     pub route: String,
     pub symbol: Option<&'a str>,
     pub source: Option<SessionSource>,
-    /// The figure the row writes, and the one that keeps it honest, which
-    /// the row's hover carries ([`SymbolPnl::row_split`]).
+    /// The figure the row leads with, and the secondary figure shown below it
+    /// ([`SymbolPnl::row_split`]).
     pub pnl: (String, String),
     /// Whether the trade won, lost or came out flat; `None` while the position is open.
     pub result: Option<std::cmp::Ordering>,
@@ -195,7 +201,7 @@ impl<'a> TradeWords<'a> {
             clock,
             held,
             reason,
-            behind: "",
+            behind: &self.pnl.1,
         }
     }
 }
@@ -224,8 +230,8 @@ fn account_words(source: Option<SessionSource>) -> Option<String> {
 pub struct ExitWords {
     /// `out 2 → 169850 · 11:01:30`.
     pub text: String,
-    /// The exit's own result, in the figure the list reads.
-    pub result: String,
+    /// The exit's own result: primary figure and secondary figure below it.
+    pub result: (String, String),
     pub outcome: std::cmp::Ordering,
     pub hover: String,
 }
@@ -255,12 +261,12 @@ impl Exit<'_> {
         }
         let mut hover = vec![
             format!("exit: {}", exit_reason_word(trade.exit_reason)),
-            behind,
+            behind.clone(),
         ];
         hover.extend(account_words(self.meta.source));
         ExitWords {
             text,
-            result,
+            result: (result, behind),
             outcome: trade.net_points().cmp(&Decimal::ZERO),
             hover: hover.join("\n"),
         }
@@ -416,8 +422,8 @@ pub struct SessionHead {
     /// from its first entry to its last exit ([`session_title`]).
     pub title: String,
     pub count: usize,
-    /// The leading figure alone; the day above carries the pair.
-    pub net: (Decimal, String),
+    /// The session's net: tint, primary figure and secondary figure below it.
+    pub net: (Decimal, (String, String)),
     pub folded: bool,
     pub focused: bool,
     /// A tab is still journaling to it: delete is refused.
@@ -479,7 +485,7 @@ pub fn push_groups<'a>(
                         key: key.clone(),
                         title,
                         count: session.count,
-                        net: (session.tint, session.lead.clone()),
+                        net: (session.tint, session.net_text.clone()),
                         folded: view.collapsed_sessions.contains(key),
                         focused: view.focused == Some(key),
                         live: view.live.contains(key),

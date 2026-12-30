@@ -78,9 +78,9 @@ fn draw_tile(ui: &mut egui::Ui, width: f32, tile: &Tile) {
     });
 }
 
-/// One trade-list row's height. Tight on purpose: this is a table to scan,
-/// not a list to browse.
-const REPORT_LIST_ROW_H_PX: f32 = 17.0;
+/// One trade-list row's height: tall enough for the P&L cell's primary figure
+/// above its quieter secondary figure.
+const REPORT_LIST_ROW_H_PX: f32 = 32.0;
 
 /// The trades behind the curve: every trade the filters kept, in closing
 /// order, each naming its date, instrument, side, round trip, result and

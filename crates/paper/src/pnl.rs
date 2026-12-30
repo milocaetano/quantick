@@ -170,6 +170,25 @@ impl PnlReader<'_> {
         fmt_trade(&pnl, &units, self.settings.primary(units.money.is_some()))
     }
 
+    /// One stored figure of `symbol` (move × quantity) as a pair of lines:
+    /// the primary figure, then the one that keeps it honest.
+    #[must_use]
+    pub fn trade_split(
+        &self,
+        symbol: &str,
+        pnl_points: Decimal,
+        quantity: Decimal,
+    ) -> (String, String) {
+        let units = self.book.units(symbol);
+        let pnl = TradePnl::of(pnl_points, quantity, &units);
+        split_trade(
+            &pnl,
+            &units,
+            self.settings.primary(units.money.is_some()),
+            fmt_primary,
+        )
+    }
+
     /// The trades' running total, never across currencies.
     #[must_use]
     pub fn sum<'t>(&self, rows: impl IntoIterator<Item = (&'t str, &'t ClosedTrade)>) -> PnlTotal {
@@ -609,16 +628,13 @@ pub fn split_trade(
     )
 }
 
-/// One figure as a trade row inside the ledger writes it: money without
-/// its currency, which the day and session totals above it carry -
-/// `-70.40`, `-58.67 pts`. An unset point value still says so.
+/// One figure as a trade row inside the ledger writes it: money with its
+/// currency (`-41.00 BRL`), points without repeating the quantity that the
+/// row already heads with (`-58.67 pts`). An unset point value still says so.
 #[must_use]
 pub fn fmt_row_figure(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary) -> String {
     match primary {
-        PnlPrimary::Money => pnl
-            .money
-            .as_ref()
-            .map_or_else(|| UNSET_MONEY.to_owned(), |money| cents(money.amount)),
+        PnlPrimary::Money => fmt_money_or_unset(pnl.money.as_ref()),
         // The row already heads with the quantity.
         PnlPrimary::PointsPerContract => format!(
             "{} {}",

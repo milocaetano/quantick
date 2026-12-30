@@ -189,7 +189,13 @@ impl Paint<'_, '_> {
         self.draw_tag_strip(ui, target, focus_tags);
         self.draw_filter_status(ui, shown, all);
         crate::panel_chrome::panel_footer(ui, |ui| {
-            draw_totals_strip(ui, env.pnl.worded(&totals.net), &totals, page, rows_listed);
+            draw_totals_strip(
+                ui,
+                (env.pnl.word_split(&totals.net), env.pnl.tint(&totals.net)),
+                &totals,
+                page,
+                rows_listed,
+            );
         });
         self.draw_ledger_disclosure(ui);
     }
@@ -232,11 +238,12 @@ impl Paint<'_, '_> {
             rows,
             self.ledger_pages(),
             format!(
-                "{:?}{:?}{:?}{:?}{:?}",
+                "{:?}{:?}{:?}{:?}{:?}{:?}",
                 self.sessions().view,
                 self.collapsed_days(),
                 self.ledger_layout_revision(),
                 tz,
+                env.pnl.key(),
                 self.sessions()
                     .edit
                     .as_ref()
@@ -592,10 +599,11 @@ impl RowList<'_, '_> {
 }
 
 /// The strip under the list: trades and win rate over everything in scope
-/// in the footer plate's ink, the net's words too, its figures in its signed inks.
+/// in the footer plate's ink, the net's primary figure highlighted above
+/// its smaller, quieter secondary figure.
 pub(super) fn draw_totals_strip(
     ui: &mut egui::Ui,
-    net: (String, rust_decimal::Decimal),
+    ((lead, behind), tint): ((String, String), rust_decimal::Decimal),
     totals: &LedgerTotals,
     page: LedgerPage,
     rows_listed: usize,
@@ -603,9 +611,16 @@ pub(super) fn draw_totals_strip(
     let palette = theme::get(ui.ctx());
     let summary = totals.summary(page.remaining > 0, rows_listed);
     ui.label(egui::RichText::new(summary).monospace());
-    let color = points_color_on(&palette, FOOTER.fill, net.1);
-    let words = (net.0.as_str(), palette.mono_font(12.0), color);
+    let color = points_color_on(&palette, FOOTER.fill, tint);
+    let words = (lead.as_str(), palette.mono_font(12.0), color);
     ui.label(financial_text_on(&palette, FOOTER, words));
+    if !behind.is_empty() {
+        ui.label(
+            egui::RichText::new(behind)
+                .font(palette.mono_font(10.0))
+                .color(palette.text_muted()),
+        );
+    }
 }
 
 #[cfg(test)]

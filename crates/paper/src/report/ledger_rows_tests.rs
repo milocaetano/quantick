@@ -329,20 +329,24 @@ fn two_sessions_nest_in_their_day_card_and_a_folded_day_closes_its_own() {
     push_groups(&mut rows, &items, &view, &mut false);
     rows.push(LedgerRow::More(3));
 
-    let titles: Vec<(&str, &str)> = rows
+    let titles: Vec<(&str, &str, &str)> = rows
         .iter()
         .filter_map(|row| match row {
-            LedgerRow::SessionHead(head) => Some((head.title.as_str(), head.net.1.as_str())),
+            LedgerRow::SessionHead(head) => Some((
+                head.title.as_str(),
+                head.net.1.0.as_str(),
+                head.net.1.1.as_str(),
+            )),
             _ => None,
         })
         .collect();
     assert_eq!(
         titles,
         [
-            ("Live · 14:57–15:07", "+44 pts/ct"),
-            ("Live · 12:16–13:56", "-332 pts/ct")
+            ("Live · 14:57–15:07", "+44 pts/ct", "— set pt value"),
+            ("Live · 12:16–13:56", "-332 pts/ct", "— set pt value")
         ],
-        "start to last exit, and the leading figure alone"
+        "start to last exit, with both primary and secondary figures"
     );
     assert_eq!(
         titles[1].0, labels[&early].text,
@@ -529,6 +533,12 @@ fn the_open_row_names_its_source_and_splits_its_figures() {
     assert_eq!(words.route, "100.0000 → 115.0000");
     assert_eq!(words.pnl, pnl.row_split(Decimal::from(30), Decimal::TWO));
     assert_eq!(words.pnl.0, "+15 pts");
+    assert_eq!(words.pnl.1, crate::pnl::UNSET_MONEY);
+    let row_text = words.row_text("▷", "");
+    assert_eq!(
+        (row_text.lead, row_text.behind),
+        ("+15 pts", crate::pnl::UNSET_MONEY)
+    );
 
     assert_eq!(words.head, "LONG 2");
 

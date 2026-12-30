@@ -117,22 +117,25 @@ pub(super) fn draw_header(
 }
 
 /// A day's header, the top of its card: a large caret and the bold date,
-/// its complete count and net flush right (`paper::RowKind::Day`). A click
-/// folds the day; folded, the header closes its card.
+/// its complete count and primary net flush right with its secondary net
+/// smaller and quieter below (`paper::RowKind::Day`). A click folds the day;
+/// folded, the header closes its card.
 pub(super) fn draw_day_header(
     ui: &mut egui::Ui,
     date: CivilDate,
     count: usize,
-    net: &(Decimal, String),
+    net: &(Decimal, (String, String)),
     folded: bool,
 ) -> egui::Response {
     let palette = theme::get(ui.ctx());
-    let figures = format!("{count} \u{00b7} {}", net.1);
+    let (lead, behind) = &net.1;
+    let figures = format!("{count} \u{00b7} {lead}");
     let title = date.long();
     let words = HeadWords {
         caret: caret(folded),
         glyph: None,
         title: &[&title],
+        behind,
     };
     let style = HeadStyle {
         look: ledger_row(palette.resolved.dark, RowKind::Day),
@@ -145,9 +148,8 @@ pub(super) fn draw_day_header(
         fit_pieces(width, SIDE_GAP_PX, texts, &figures, true, measure)
     })
     .on_hover_text(format!(
-        "{} · {count} trade(s) closed · {} on the day - click to {}, right-click for reports",
+        "{} · {count} trade(s) closed · {lead} ({behind}) on the day - click to {}, right-click for reports",
         date.iso(),
-        net.1,
         if folded { "open it" } else { "fold it shut" },
     ))
 }
@@ -278,7 +280,8 @@ pub(super) fn draw_exit_row(
 ) -> egui::Response {
     let palette = theme::get(ui.ctx());
     let words = exit.words(tz);
-    let size = egui::vec2(ui.available_width(), palette.layout(LEDGER_ROW_HEIGHT_PX));
+    let height = row_scene::exit_line_height(&FontMeasure(ui.ctx(), &palette));
+    let size = egui::vec2(ui.available_width(), height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let prims = row_scene::exit_line_scene(
