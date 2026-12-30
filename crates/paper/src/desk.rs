@@ -746,7 +746,7 @@ impl Desk {
         if (frame.primary_down || frame.primary_released)
             && let (Some(pointer), Some(axis)) = (frame.pointer, axis)
         {
-            self.follow(account, pointer, frame.chart, axis);
+            self.follow(account, pointer, frame.aim_area, axis);
         }
         if frame.primary_down {
             return InputOutcome::claimed(None);
