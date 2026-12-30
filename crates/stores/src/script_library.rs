@@ -18,6 +18,8 @@ pub use catalog::{
     EMBEDDED_SCRIPTS, POPULAR_INDICATORS, RETIRED_BUILTINS, ScriptMetadata, script_title,
 };
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
+/// An id that opens with this names a script of the strategy library, where the locks are.
+pub const STRATEGY: &str = "strategy:";
 
 /// Default scripts folder, relative to the working directory.
 pub const DEFAULT_DIR: &str = "indicators";
@@ -98,6 +100,8 @@ pub enum ScriptEditorAction {
 pub struct ScriptLibrary {
     entries: Vec<ScriptEntry>,
     directory: PathBuf,
+    /// The strategy library's folder, for ids that open with [`STRATEGY`].
+    strategies: PathBuf,
 }
 
 impl ScriptLibrary {
@@ -114,10 +118,7 @@ impl ScriptLibrary {
                 action = "embedded_scripts_only",
                 "cannot create the indicators directory; using embedded scripts only"
             );
-            return Self {
-                entries: Self::embedded(),
-                directory: dir.to_owned(),
-            };
+            return Self::bundled(dir);
         }
         Self::scan_dir(dir)
     }
@@ -151,7 +152,21 @@ impl ScriptLibrary {
         Self {
             entries: Self::embedded(),
             directory: dir.to_owned(),
+            strategies: PathBuf::new(),
         }
+    }
+
+    /// Reach the strategy library in `folder` too, by ids that open with [`STRATEGY`].
+    #[must_use]
+    pub fn beside(mut self, folder: &str) -> Self {
+        self.strategies = PathBuf::from(folder);
+        self
+    }
+
+    /// For an id of the strategy library: that library, read afresh, and the name there.
+    fn strategy<'a>(&self, id: &'a str) -> Option<(Self, &'a str)> {
+        let name = id.strip_prefix(STRATEGY)?;
+        Some((Self::scan_reporting(&self.strategies, true).0, name))
     }
 
     fn embedded() -> Vec<ScriptEntry> {
@@ -225,6 +240,7 @@ impl ScriptLibrary {
         Self {
             entries,
             directory: dir.to_owned(),
+            strategies: PathBuf::new(),
         }
     }
 
@@ -381,6 +397,11 @@ impl ScriptLibraryPort for ScriptLibrary {
     }
 
     fn read(&self, id: &str) -> Result<ScriptDocument, StoreError> {
+        if let Some((strategies, name)) = self.strategy(id) {
+            let mut file = ScriptLibraryPort::read(&strategies, name)?;
+            file.id = id.to_owned();
+            return Ok(file);
+        }
         let index = self.index_of(id).ok_or_else(|| {
             if is_pine(id) {
                 StoreError::invalid(NOT_JAVASCRIPT)
@@ -400,14 +421,28 @@ impl ScriptLibraryPort for ScriptLibrary {
     }
 
     fn copy(&mut self, id: &str, new_id: &str) -> Result<ScriptDocument, StoreError> {
+        if let Some((mut strategies, name)) = self.strategy(id) {
+            let mut file = strategies.copy_document(name, new_id)?;
+            file.id = format!("{STRATEGY}{new_id}");
+            return Ok(file);
+        }
         self.copy_document(id, new_id)
     }
 
     fn save(&mut self, document: &ScriptDocument) -> Result<(), StoreError> {
+        if let Some((mut strategies, name)) = self.strategy(&document.id) {
+            let mut file = document.clone();
+            file.id = name.to_owned();
+            return strategies.save_document(&file);
+        }
         self.save_document(document)
     }
 
     fn modified(&self, id: &str) -> Option<std::time::SystemTime> {
+        if let Some(name) = id.strip_prefix(STRATEGY) {
+            let file = std::fs::metadata(self.strategies.join(name));
+            return file.and_then(|file| file.modified()).ok();
+        }
         Some(self.file_info(self.index_of(id)?)?.1)
     }
 }

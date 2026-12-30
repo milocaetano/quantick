@@ -1,7 +1,7 @@
 //! Editor decisions are deterministic; its adapter supplies elapsed milliseconds.
 use crate::StoreError;
 use crate::script_library::{
-    MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibraryPort,
+    MAX_SOURCE_BYTES, STRATEGY, ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibraryPort,
 };
 use quantick_indicators::script_runtime::{SCRIPT_EXTENSION, script_stem};
 
@@ -14,6 +14,7 @@ pub const DEBOUNCE_MS: u64 = 350;
 #[must_use]
 pub fn copy_id(id: &str, entries: &[ScriptEntry]) -> String {
     let taken = |name: &str| (entries.iter()).any(|entry| entry.name.eq_ignore_ascii_case(name));
+    let id = id.strip_prefix(STRATEGY).unwrap_or(id);
     let allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     let stem: String = (script_stem(id).unwrap_or(id).chars())
         .map(|c| if allowed(c) { c } else { '-' })

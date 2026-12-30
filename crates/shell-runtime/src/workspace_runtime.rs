@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
+use quantick_control_handlers::script_strategy::DEFAULT_LIBRARY;
 use quantick_paper::PaperAccount;
 use quantick_paper::route::{BrokerSession, RouteCall, Staged};
 use quantick_paper::trading_lock::AssetMove;
@@ -122,6 +123,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             bubble_assets: path(quantick_stores::bubble_assets::ASSETS_FILE),
         };
         let library = crate::paper_home::indicators_dir();
+        let strategies = &crate::operator_home::operator_paths().strategies_dir;
         Self {
             alerts: crate::alerts_host::Runtime::new(path(alerts::ALERTS_FILE), wall_clock_ms()),
             chart_theme: Default::default(),
@@ -131,7 +133,8 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             hidden: Default::default(),
             indicators: IndicatorManager::new(
                 WORKSPACE_ID,
-                quantick_stores::script_library::ScriptLibrary::open(&library),
+                quantick_stores::script_library::ScriptLibrary::open(&library)
+                    .beside(strategies.as_deref().unwrap_or(DEFAULT_LIBRARY)),
                 &stores.indicator_presets,
                 instant_now(),
             ),

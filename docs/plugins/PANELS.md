@@ -58,8 +58,10 @@ the panel. Only the first 2000 shapes and the first 8 reads are taken.
 taken:
 
 - `trade.lock.script.watch`, `.count`, `.inputs.set`, `.stop`;
-- `indicator.library.edit` with `open` or `copy`. It works on the indicator
-  folder, so it cannot edit a lock, which lives in the strategy folder.
+- `indicator.library.edit` with `open` or `copy`. An id opening `strategy:`
+  names the strategy folder, where the locks are: `strategy:my_lock.js`, or
+  `strategy:<plugin id>/<file>` for a template, which `copy` turns into the
+  user's own `new_id` there. Without it the id is the indicator folder's.
 
 Only for scripts of this folder and the user's own, never another plugin's. A
 change that loosens a day already traded waits, as it does from anywhere else,
@@ -67,6 +69,11 @@ and so does ending a row that counts (switched off or removed). A fault or an
 endless loop stops this panel alone, until its files change.
 
 ## Writing the locks behind it
+
+- `strategy.script.list` names under `library.locks` the scripts whose text has
+  a line opening with `lock(`.
+- Saving a lock changes no row: `trade.lock.script.watch` takes the new text.
+  With `asset: "*"` it puts a row of one asset back on every asset.
 
 - A lock is not asked about an order that only closes or reduces. An order
   larger than the position is asked with its whole quantity: trim it to what
