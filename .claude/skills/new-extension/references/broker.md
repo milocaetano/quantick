@@ -4,7 +4,7 @@ A broker is always an execution plugin, never another `BrokerVenue` in the core.
 
 ## Write
 
-1. A program that speaks the [provider protocol](../../../../docs/plugins/PROTOCOL.md): its execution extension for orders, the market-data messages too if it feeds charts.
+1. A program that speaks the [provider protocol](../../../../docs/plugins/PROTOCOL.md): its [execution extension](../../../../docs/plugins/EXECUTION.md) for orders, the market-data messages too if it feeds charts.
 2. Its `plugin.toml`, `capabilities` naming what it does.
 3. A test that implements `plugin-conformance`'s `Broker` over a fake broker and runs every scenario.
 

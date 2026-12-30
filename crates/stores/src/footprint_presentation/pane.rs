@@ -2,6 +2,11 @@
 //! it is configured here, its LOD memory, and the forming bar's ladder as last
 //! snapshotted.
 
+/// How often the forming bar's footprint ladder is re-snapshotted for
+/// drawing, in seconds. ~10 Hz: the eye reads the pattern, not the ticking
+/// digits, and a layout that repaints per print reflows under the pointer.
+const LIVE_LADDER_REFRESH_S: f64 = 0.1;
+
 /// The footprint layer as this pane has it.
 #[derive(Default)]
 pub struct PaneFootprint {
@@ -24,6 +29,41 @@ pub struct PaneFootprint {
 }
 
 impl PaneFootprint {
+    /// Snapshot the forming bar's ladder at ~10 Hz rather than per print;
+    /// between snapshots the drawn numbers hold still. Taken with the
+    /// accumulation switch, because it has two consumers — the footprint layer
+    /// and the range-profile drawings — and each reading the live ladder on its
+    /// own cadence would show two different bars.
+    pub fn snapshot_live_ladder(
+        &mut self,
+        partial_ladder: Option<&quantick_engine::BarFootprint>,
+        closed_total: usize,
+        now: f64,
+    ) {
+        match partial_ladder {
+            Some(partial_ladder) => {
+                let stale = self.live.as_ref().is_none_or(|(taken, snapshot_slot, _)| {
+                    *snapshot_slot != closed_total || now - *taken >= LIVE_LADDER_REFRESH_S
+                });
+                if stale {
+                    self.live = Some((now, closed_total, partial_ladder.clone()));
+                    self.live_version = self.live_version.wrapping_add(1);
+                }
+            }
+            None => {
+                if self.live.take().is_some() {
+                    self.live_version = self.live_version.wrapping_add(1);
+                }
+            }
+        }
+    }
+
+    /// The forming bar's snapshotted ladder, as both of its consumers read it.
+    #[must_use]
+    pub fn live_ladder(&self) -> Option<&quantick_engine::BarFootprint> {
+        self.live.as_ref().map(|(_, _, ladder)| ladder)
+    }
+
     /// The bars with a ladder: `closed` from `first_state_slot`, and the
     /// forming bar's snapshot at `partial_slot` while it is on screen.
     #[must_use]

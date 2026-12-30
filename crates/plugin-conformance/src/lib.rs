@@ -1,4 +1,4 @@
-//! The execution section of `docs/plugins/PROTOCOL.md` as tests a plugin runs.
+//! The execution section of `docs/plugins/EXECUTION.md` as tests a plugin runs.
 //!
 //! **Contract:** a [`Session`] launches a plugin the way Quantick does and speaks to
 //! it; each entry of [`scenarios::ALL`] drives it through one rule and returns a

@@ -1,4 +1,4 @@
-//! Scenarios for the rules of the execution section of `docs/plugins/PROTOCOL.md`.
+//! Scenarios for the rules of the execution section of `docs/plugins/EXECUTION.md`.
 //!
 //! A scenario judges the plugin by what reached the broker, read through
 //! [`Broker`], and by what the plugin told the core. It passes only after it saw
