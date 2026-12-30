@@ -6,10 +6,10 @@
 //! only once a state shows an account the halt is for.
 
 use quantick_trading::broker::HaltedAccount;
-use quantick_trading::{AccountFacts, TradeMode, VenueEvent};
+use quantick_trading::{AccountFacts, VenueEvent};
 
 use super::{BrokerCore, LinkState, Pending};
-use crate::account::facts_from_line;
+use crate::account::{facts_from_line, mode_of, mode_word};
 use crate::wire::{AccountName, Request, State};
 
 /// How long the bridge's sweep may take before the trader is sent to the
@@ -18,17 +18,10 @@ use crate::wire::{AccountName, Request, State};
 const SWEEP_LATE_MS: i64 = 12_000;
 
 pub(super) fn name_of(facts: &AccountFacts) -> AccountName {
-    let trade_mode = match facts.trade_mode {
-        TradeMode::Demo => "demo",
-        TradeMode::Contest => "contest",
-        TradeMode::Real => "real",
-        TradeMode::Unknown => "",
-    };
     AccountName {
         login: facts.login,
         server: facts.server.clone(),
-        trade_mode: trade_mode.to_owned(),
-        held: false,
+        trade_mode: mode_word(facts.trade_mode),
     }
 }
 
@@ -44,13 +37,14 @@ impl BrokerCore {
         }
     }
 
-    /// The accounts the halt is for, by login and server, as the port names them.
+    /// The accounts the halt is for, as the port names them.
     pub(super) fn halted_accounts(&self) -> Vec<HaltedAccount> {
         let mut accounts = Vec::new();
         for name in &self.kill.accounts {
             let account = HaltedAccount {
                 login: name.login,
                 server: name.server.clone(),
+                trade_mode: mode_of(&name.trade_mode),
             };
             if !accounts.contains(&account) {
                 accounts.push(account);
@@ -76,13 +70,10 @@ impl BrokerCore {
     pub fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
         self.kill.latched = true;
         for account in accounts {
-            // The port names no mode: until the bridge says one, it is for both
-            // of one login and server.
             self.halt_covers(AccountName {
                 login: account.login,
                 server: account.server.clone(),
-                trade_mode: String::new(),
-                held: true,
+                trade_mode: mode_word(account.trade_mode),
             });
         }
         if self.link == LinkState::Up {
@@ -115,12 +106,6 @@ impl BrokerCore {
         self.kill.held_here = false;
         if state.halted {
             self.kill.latched = true;
-            let pair = |of: &AccountName| (of.login, of.server.clone());
-            let moded: Vec<_> = (state.halted_on.iter())
-                .filter(|account| !account.trade_mode.is_empty())
-                .map(pair)
-                .collect();
-            (self.kill.accounts).retain(|account| !account.held || !moded.contains(&pair(account)));
             for account in &state.halted_on {
                 self.halt_covers(account.clone());
             }

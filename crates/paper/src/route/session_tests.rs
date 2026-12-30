@@ -877,6 +877,7 @@ fn a_standing_halt_is_never_pressed_again_by_the_session() {
     let first = HaltedAccount {
         login: 7,
         server: "Broker-1".into(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
     };
     script.borrow_mut().halted_on = vec![first.clone()];
     script.borrow_mut().refuses_resume = true;
@@ -915,6 +916,7 @@ fn a_press_no_venue_took_reaches_the_next_one() {
     script.borrow_mut().halted_on = vec![HaltedAccount {
         login: 7,
         server: "Broker-1".into(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
     }];
     for _ in 0..2 {
         session

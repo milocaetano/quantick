@@ -204,6 +204,7 @@ fn a_halt_handed_to_a_new_venue_is_asked_for_by_name_and_for_no_other() {
         venue.hold_halt(&[HaltedAccount {
             login: LOGIN,
             server: "Broker-DEMO".into(),
+            trade_mode: quantick_trading::TradeMode::Demo,
         }]);
         bridge.connect("b");
         hello(&bridge, by_account);
@@ -211,7 +212,7 @@ fn a_halt_handed_to_a_new_venue_is_asked_for_by_name_and_for_no_other() {
         venue.poll();
         venue.tick(0);
         let sent = halts(&bridge);
-        let held = json!([{"login": LOGIN, "server": "Broker-DEMO", "held": true}]);
+        let held = named(&[LOGIN]);
         assert!(sent.iter().all(|h| h["accounts"] == held), "{sent:?}");
         assert_eq!(sent.is_empty(), !by_account, "an older one closes here");
         assert!(note(&venue).contains("1234567 at Broker-DEMO"));
@@ -554,4 +555,37 @@ fn a_halt_pressed_on_demo_is_not_for_the_real_namesake() {
         "not asked for on the real account"
     );
     assert!(note(&venue).contains("(demo)"), "{}", note(&venue));
+}
+
+/// The bridge away and the tab closed: what the port kept is all a new venue has.
+#[test]
+fn a_halt_built_again_stays_on_the_mode_it_was_pressed_on() {
+    for (pressed, now, asked) in [
+        ("demo", "real", false),
+        ("real", "real", true),
+        ("", "real", true),
+    ] {
+        let case = format!("pressed {pressed:?}, now {now}");
+        let on = |mode: &str| {
+            let mut line = state(LOGIN, None);
+            line["account"]["trade_mode"] = json!(mode);
+            line
+        };
+        let (mut first, bridge) = venue();
+        bridge.connect("b");
+        first.poll();
+        hello(&bridge, false);
+        bridge.push(&on(pressed));
+        first.poll();
+        bridge.disconnect();
+        first.poll();
+        first.halt();
+        let (mut venue, bridge) = venue();
+        venue.hold_halt(&first.kill_bridge().accounts);
+        bridge.connect("b");
+        hello(&bridge, false);
+        bridge.push(&on(now));
+        venue.poll();
+        assert_eq!(!halts(&bridge).is_empty(), asked, "{case}");
+    }
 }

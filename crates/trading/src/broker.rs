@@ -30,13 +30,17 @@ pub use readout::{Fact, SymbolReadout};
 
 /// Whether real money is at stake, as the terminal reports it. Read, never
 /// configured.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum TradeMode {
     Demo,
     Contest,
     Real,
     /// A value the adapter does not know. Treated as real by every caller
     /// that has to choose: guessing "demo" is the mistake that costs money.
+    #[default]
     Unknown,
 }
 
@@ -153,6 +157,22 @@ pub enum LinkState {
 pub struct HaltedAccount {
     pub login: u64,
     pub server: String,
+    /// A demo and a real account may share login and server; `unknown` while
+    /// never read.
+    #[serde(default)]
+    pub trade_mode: TradeMode,
+}
+
+impl HaltedAccount {
+    /// Whether both may be one account: an unknown mode on either side parts
+    /// none.
+    #[must_use]
+    pub fn matches(&self, other: &Self) -> bool {
+        let modes = [self.trade_mode, other.trade_mode];
+        self.login == other.login
+            && self.server == other.server
+            && (modes[0] == modes[1] || modes.contains(&TradeMode::Unknown))
+    }
 }
 
 /// A broker venue's kill switch: its latch and what its bridge said.

@@ -53,7 +53,6 @@ fn protocol_md_examples_match_the_codec() {
         .collect();
     let account = AccountName {
         trade_mode: String::new(),
-        held: false,
         login: 1_234_567,
         server: "Broker-DEMO".into(),
     };

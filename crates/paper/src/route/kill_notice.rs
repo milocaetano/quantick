@@ -183,12 +183,13 @@ fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, Strin
     let here = HaltedAccount {
         login: facts.login,
         server: facts.server.clone(),
+        trade_mode: facts.trade_mode,
     };
     if !kill.held_here {
         if kill.accounts.is_empty() {
             return not_known("The broker account it is for is not known.");
         }
-        if !kill.accounts.contains(&here) {
+        if !kill.accounts.iter().any(|account| account.matches(&here)) {
             return (
                 KillState::OtherAccount,
                 format!("At the broker it is for another account, not the {name} logged in."),
@@ -231,7 +232,7 @@ fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, Strin
             format!("Quantick has nothing open on the {name}."),
         )
     };
-    if kill.accounts.iter().any(|account| *account != here) {
+    if !kill.accounts.iter().all(|account| account.matches(&here)) {
         words.push_str(" It is on for another account too.");
     }
     (state, words)

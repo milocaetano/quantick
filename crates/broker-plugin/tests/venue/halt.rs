@@ -26,6 +26,7 @@ fn held() -> Rig {
     let here = HaltedAccount {
         login: LOGIN,
         server: "example-demo".to_owned(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
     };
     rig.press(|core| {
         core.hold_halt(&[here]);
@@ -873,6 +874,7 @@ fn a_halt_that_stands_for_two_accounts_is_acknowledged_on_each() {
     let on = |login| HaltedAccount {
         login,
         server: "example-demo".to_owned(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
     };
     let mut rig = Rig::ready();
     rig.press(|core| {

@@ -177,11 +177,6 @@ class KillSwitch:
             self.older_halt = True
             named = [account_of(terminal)]
             self.owed = self.owed or named == [None]
-        # One the app only holds again, its mode forgotten, widens none held with
-        # a mode: the demo account's halt stays off the real namesake.
-        moded = {(a["login"], a["server"]) for a in self.accounts if "trade_mode" in a}
-        repeated = named if isinstance(named, list) else []
-        named = [a for a in repeated if not (isinstance(a, dict) and a.get("held") is True and (a.get("login"), a.get("server")) in moded)] if repeated else named
         self.accounts += [a for a in accounts_in(named) if a not in self.accounts]
         durable = self.save()
         self.trip("halt_request")
@@ -250,7 +245,11 @@ class KillSwitch:
         if not self.is_flat(here):
             return f"nothing is open, but not for {UNSEEN_REST_S:g} seconds yet: a close or an order sent before may still fill"
         unseen = next((a for a in self.accounts if not same_account(a, here) and not self.is_flat(a)), None)
-        return unseen and f"account {unseen['login']} at {unseen['server']} was not seen flat for {UNSEEN_REST_S:g} seconds: log in to it"
+        if unseen is None:
+            return None
+        namesake = (unseen["login"], unseen["server"]) == (here["login"], here["server"])
+        mode = f" ({unseen.get('trade_mode')})" if namesake else ""
+        return f"account {unseen['login']} at {unseen['server']}{mode} was not seen flat for {UNSEEN_REST_S:g} seconds: log in to it"
 
     def resume(self, terminal) -> str | None:
         """Clear the latch; why not, while its work is unfinished or its file

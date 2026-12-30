@@ -68,6 +68,7 @@ fn account(login: u64) -> HaltedAccount {
     HaltedAccount {
         login,
         server: "XPMT5-PRD".to_owned(),
+        trade_mode: quantick_trading::TradeMode::Unknown,
     }
 }
 
