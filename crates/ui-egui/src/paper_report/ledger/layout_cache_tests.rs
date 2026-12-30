@@ -25,9 +25,7 @@ fn measured_ledger_warm_frames_only_visit_the_viewport() {
                         (
                             Decimal::from(i),
                             (
-                                format!(
-                                    "+{i} BRL and a complete long calculation with neutral units"
-                                ),
+                                format!("+{i} BRL and a complete long calculation"),
                                 format!("+{i} pts/ct"),
                             ),
                         ),

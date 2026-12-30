@@ -22,8 +22,11 @@ use quantick_paper::report::ledger_rows::LedgerPage;
 /// The docked trades panel's width in the trader's screenshot.
 const NARROW_PX: f32 = 300.0;
 const WIDE_PX: f32 = 640.0;
-/// 2026-10-21 10:58:16 UTC.
 const CLOSED_MS: i64 = 1_792_580_296_000;
+
+fn pair(a: &str, b: &str) -> (String, String) {
+    (a.to_owned(), b.to_owned())
+}
 
 fn short_four() -> ClosedTrade {
     ClosedTrade {
@@ -208,11 +211,7 @@ fn a_trade_row_at_the_docked_width_keeps_its_result_and_overlaps_nothing() {
         has(&wide, "211980.5 → 211855"),
         "and its whole route: {wide:?}"
     );
-    assert!(whole(&wide, &lead), "{lead} is whole: {wide:?}");
-    assert!(
-        whole(&wide, &behind),
-        "{behind} is shown below {lead}: {wide:?}"
-    );
+    assert!(whole(&wide, &lead) && whole(&wide, &behind), "{wide:?}");
 }
 
 /// Every galley painted, with how many rows it laid out.
@@ -316,10 +315,7 @@ fn trade_rows_and_session_headers_never_wrap_at_the_docked_widths() {
             key: SessionKey::parse("WINZ26/2026-11-09-replay.csv").unwrap(),
             title: "Replay · rerun 2 · 09:04–12:02".to_owned(),
             count: 12,
-            net: (
-                Decimal::ONE,
-                ("-316.09 BRL".to_owned(), "-1580.45 pts/ct".to_owned()),
-            ),
+            net: (Decimal::ONE, pair("-316.09 BRL", "-1580.45 pts/ct")),
             folded: false,
             focused: false,
             live: false,
@@ -356,34 +352,24 @@ fn trade_rows_and_session_headers_never_wrap_at_the_docked_widths() {
 #[test]
 fn a_day_header_at_the_docked_width_keeps_its_count_and_money() {
     let date = CivilDate::from_ms(CLOSED_MS, TzOffset::new(0));
-    let net = (
-        Decimal::new(11_520, 2),
-        ("+115.20 BRL".to_owned(), "+24 pts/ct".to_owned()),
-    );
+    let net = (Decimal::new(11_520, 2), pair("+115.20 BRL", "+24 pts/ct"));
     let paint = |width| painted_text(width, |ui| _ = draw_day_header(ui, date, 11, &net, false));
 
     let narrow = paint(NARROW_PX - 60.0);
     assert_apart(&narrow, NARROW_PX - 60.0);
     assert!(
-        has(&narrow, "+115.20 BRL"),
-        "the count and money net stay: {narrow:?}"
-    );
-    assert!(
-        has(&narrow, "+24 pts/ct"),
-        "the secondary points figure stays below: {narrow:?}"
+        has(&narrow, "+115.20 BRL") && has(&narrow, "+24 pts/ct"),
+        "{narrow:?}"
     );
 
     let docked = paint(NARROW_PX);
     assert_apart(&docked, NARROW_PX);
 
     let wide = paint(WIDE_PX);
-    assert!(
-        has(&wide, &date.long()),
-        "a wide header keeps the long date: {wide:?}"
-    );
+    assert!(has(&wide, &date.long()), "{wide:?}");
     assert!(
         has(&wide, "+115.20 BRL") && has(&wide, "+24 pts/ct"),
-        "and both figures of the net: {wide:?}"
+        "{wide:?}"
     );
 }
 
@@ -468,10 +454,7 @@ fn a_session_row_at_the_docked_width_keeps_its_span_and_count() {
         key: SessionKey::parse("WINZ26/2026-10-21-replay.csv").unwrap(),
         title: "morning replay of the opening drive · 10:50–10:58".to_owned(),
         count: 11,
-        net: (
-            Decimal::new(11_520, 2),
-            ("+115.20 BRL".to_owned(), "+24 pts/ct".to_owned()),
-        ),
+        net: (Decimal::new(11_520, 2), pair("+115.20 BRL", "+24 pts/ct")),
         folded: false,
         focused: false,
         live: false,
@@ -500,23 +483,12 @@ fn the_totals_strip_at_the_docked_width_keeps_its_net() {
         shown: 50,
         remaining: 26,
     };
-    let lead = "+5056.20 BRL";
-    let behind = "+9112.5 pts/ct";
+    let (lead, behind) = ("+5056.20 BRL", "+9112.5 pts/ct");
     let texts = painted_text(NARROW_PX, |ui| {
-        draw_totals_strip(
-            ui,
-            ((lead.to_owned(), behind.to_owned()), Decimal::ONE),
-            &totals,
-            page,
-            50,
-        );
+        draw_totals_strip(ui, (pair(lead, behind), Decimal::ONE), &totals, page, 50);
     });
     assert_apart(&texts, NARROW_PX);
-    assert!(has(&texts, lead), "the primary net is never cut: {texts:?}");
-    assert!(
-        has(&texts, behind),
-        "the secondary net is shown below it: {texts:?}"
-    );
+    assert!(has(&texts, lead) && has(&texts, behind), "{texts:?}");
 }
 
 #[test]
