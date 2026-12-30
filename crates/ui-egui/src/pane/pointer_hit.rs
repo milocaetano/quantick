@@ -145,10 +145,18 @@ impl PaneHitTest<'_> {
     pub(crate) fn control_pointer_hit(&self) -> Option<ControlPointerHit> {
         let (at, area) = (self.hover_pos?, self.frame.chart_area?);
         let (position, chart) = (pos(at), area.egui());
-        if !chart.contains(position) {
+        let flow_chart = crate::scene_painter::flow_rect(chart);
+        let plot = self.frame.sides.plot(flow_chart).egui();
+        if !plot.contains(position) {
             return None;
         }
-        let band = bands::band_at(&self.frame.bands, at)?;
+        let on_tape = self
+            .frame
+            .sides
+            .side_at(flow_chart, [position.x, position.y])
+            == Some(quantick_orderflow::LaneSide::Tape);
+        let band = bands::band_at(&self.frame.bands, at)
+            .or_else(|| on_tape.then(|| self.frame.bands.first()).flatten())?;
         let history_right = self.frame.candles_right.unwrap_or_else(|| chart.right());
         let total = self.projection.series.slots();
 

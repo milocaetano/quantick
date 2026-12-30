@@ -335,6 +335,7 @@ fn each_side_has_its_own_rectangle_and_gutter() {
         ..TRAIL_CHART
     };
     assert_eq!(SPLIT.inner_gutter(TRAIL_CHART), Some(inner));
+    assert_eq!(SPLIT.lane_width_px(TRAIL_CHART, 600.0, 40.0), 320.0);
     assert_eq!(
         SPLIT.rect(TRAIL_CHART, LaneSide::Trail),
         TRAIL_CHART.with_right(640.0)

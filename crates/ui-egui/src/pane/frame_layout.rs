@@ -86,17 +86,13 @@ impl<'a> Series<'a> {
 }
 
 impl FrameLayout {
-    /// The width the live lane takes off the chart's right edge, `0` without
-    /// one.
+    /// The width the live lane takes off the chart's right edge, `0` without one.
     pub(super) fn lane_width_px(&self) -> f32 {
         if self.tape_only {
-            self.chart_rect.width()
-        } else {
-            self.live_lane.map_or(
-                self.chart_rect.right() - self.history_rect.right(),
-                |lane| lane.width_px,
-            )
+            return self.chart_rect.width();
         }
+        let fallback = self.chart_rect.right() - self.history_rect.right();
+        self.live_lane.map_or(fallback, |lane| lane.width_px)
     }
 
     /// Auto-fit the pane's price range and flip span. `None` when nothing yields a scale.
@@ -109,23 +105,23 @@ impl FrameLayout {
         let bars = (series.prefix, series.closed, series.partial);
         let (fit_prefix, fit_state, fit_partial) =
             quantick_chart::price_axis_fit::window_slices(bars, self.fit_slots);
-        let newest = series.partial.or_else(|| series.closed.last());
+        let own = if self.native_tape {
+            self.areas.side_rect(LaneSide::Tape)
+        } else {
+            self.chart_rect
+        };
         quantick_chart::price_axis_fit::PriceAxisFit {
             native_tape: self.native_tape,
             tape_range,
             previous_auto: last_auto_range,
-            bounds: {
-                let tape = self.areas.side_rect(LaneSide::Tape);
-                let own = if self.native_tape {
-                    tape
-                } else {
-                    self.chart_rect
-                };
-                (own.top(), own.bottom())
-            },
+            bounds: (own.top(), own.bottom()),
             tape_padding_px: self.tape_padding_px,
         }
-        .resolve(fit_prefix.iter().chain(fit_state), fit_partial, newest)
+        .resolve(
+            fit_prefix.iter().chain(fit_state),
+            fit_partial,
+            series.partial.or_else(|| series.closed.last()),
+        )
     }
 
     /// The [`DrawFrame`] over `series` using `scale`.

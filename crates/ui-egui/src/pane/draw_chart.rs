@@ -211,28 +211,25 @@ impl ChartPane {
             _ => Vec::new(),
         };
         let grid = |chart_rect, axis_x, scale, time_grid_xs| {
+            let flow = self.core.orderflow.is_some();
+            let style = chrome.style;
             renderers.grid(&mut GridPass {
                 painter,
                 chart_rect,
                 axis_x,
                 scale,
                 claims: &claims,
-                style: chrome.style,
-                flow: self.core.orderflow.is_some(),
+                style,
+                flow,
                 time_grid_xs,
             });
         };
-        match areas.inner_gutter() {
-            Some(inner) => {
-                grid(
-                    areas.side_rect(LaneSide::Trail),
-                    inner.left(),
-                    &scales[0],
-                    &time_grid_xs,
-                );
-                grid(areas.side_rect(LaneSide::Tape), axis_x, &scales[1], &[]);
-            }
-            None => grid(chart_rect, axis_x, &frame.scale, &time_grid_xs),
+        if let Some(inner) = areas.inner_gutter() {
+            let trail = areas.side_rect(LaneSide::Trail);
+            grid(trail, inner.left(), &scales[0], &time_grid_xs);
+            grid(areas.side_rect(LaneSide::Tape), axis_x, &scales[1], &[]);
+        } else {
+            grid(chart_rect, axis_x, &frame.scale, &time_grid_xs);
         }
         // The day rule over the grid, under the candles; none in tape-only.
         let day_turns = self.day_turns(frame.start..frame.end, chrome.style, chrome.tz);

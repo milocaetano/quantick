@@ -8,17 +8,8 @@ use quantick_ui_model::pane_menu_scene::CORNER_PX;
 
 use crate::scene_painter::{EguiRect as _, flow_rect};
 
-/// Split the plot area into the candle chart, the indicator panes, the
-/// optional live strip, the right price gutter and the bottom time strip, so
-/// the input handler and the renderer agree on the boundaries.
-/// `live_strip_width` of zero means the strip is off and the chart runs
-/// straight into the gutter, exactly as it did before the strip existed.
-///
-/// `pane_sizing` carries one entry per *visible* pane indicator, top to
-/// bottom: the band they claim is carved here, once, rather than by each
-/// caller — a chart rect that two call sites disagree about is two price
-/// scales for the same pixels. Sizing rather than a count, because how tall a
-/// pane is and whether it has room to be drawn at all is the same decision.
+/// Split the plot area into the candle chart, indicator panes, optional live strip,
+/// right price gutter, and bottom time strip so input and rendering share one layout.
 #[cfg(test)]
 pub fn plot_split(
     area: egui::Rect,
@@ -113,26 +104,13 @@ impl PlotAreas {
     }
 }
 
-/// Split the bottom time strip at the lane's divider: the candles' own time
-/// axis on the left, the lane's on the right.
-///
-/// Each pane zooms from the strip under it, which is the only place a zoom
-/// gesture can say *which* time axis it means. Without a divider the whole
-/// strip belongs to the candles, exactly as it did before the lane had a zoom.
+/// Split the bottom time strip at the lane's divider.
 pub fn split_time_strip(
     strip: egui::Rect,
     divider_x: Option<f32>,
 ) -> (egui::Rect, Option<egui::Rect>) {
-    let Some(divider) = divider_x.filter(|x| strip.x_range().contains(*x)) else {
-        return (strip, None);
-    };
-    (
-        egui::Rect::from_min_max(strip.min, egui::pos2(divider, strip.bottom())),
-        Some(egui::Rect::from_min_max(
-            egui::pos2(divider, strip.top()),
-            strip.max,
-        )),
-    )
+    let (h, l) = pane_split::split_time_strip(flow_rect(strip), divider_x);
+    (h.egui(), l.map(|r| r.egui()))
 }
 
 /// The interactive regions of the plot, plus the optional live strip.

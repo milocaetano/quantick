@@ -14,6 +14,22 @@ use crate::flow_geometry::{FlowRect, ProjectedLayout, lane_divider_x};
 use crate::geometry::PriceScale;
 use crate::price_axis_fit::tape_only_candles_px;
 
+/// Split the bottom time strip at the lane's divider: the candles' own time
+/// axis on the left, the lane's on the right.
+#[must_use]
+pub fn split_time_strip(strip: FlowRect, divider_x: Option<f32>) -> (FlowRect, Option<FlowRect>) {
+    let Some(divider) = divider_x.filter(|x| *x >= strip.left && *x <= strip.right) else {
+        return (strip, None);
+    };
+    (
+        strip.with_right(divider),
+        Some(FlowRect {
+            left: divider,
+            ..strip
+        }),
+    )
+}
+
 /// One frame's split of the chart rect.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PaneSplit {
@@ -100,6 +116,15 @@ impl PaneSides {
             right: chart.right,
             ..self.rect(chart, side)
         }
+    }
+
+    /// The tape's width in pixels: from [`Self::seam`] when split, else from `history_right`.
+    #[must_use]
+    pub fn lane_width_px(self, chart: FlowRect, history_right: f32, trail_strip_px: f32) -> f32 {
+        self.seam(chart).map_or_else(
+            || (chart.right - history_right - trail_strip_px).max(0.0),
+            |seam| (chart.right - seam).max(0.0),
+        )
     }
 
     /// `layout` with each side's own rectangle.
