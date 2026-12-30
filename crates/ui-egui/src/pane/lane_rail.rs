@@ -92,19 +92,27 @@ pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::R
 /// Drag the divider to move it or close a side; click a rail to reopen at the
 /// default width, drag it to reopen under the hand. Registered after the chart
 /// body so it takes the drag that would pan.
-pub(super) fn handle_lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: egui::Rect) {
+pub(crate) fn handle_lane_divider(
+    pane: &mut ChartPane,
+    ui: &egui::Ui,
+    chart: egui::Rect,
+    over_splits: bool,
+) {
     let Some(mut rect) = lane_handle(pane, chart) else {
         return;
     };
     let shut = rail(pane, chart);
-    // Where a split reaches a shut side's handle, the strip past the handle is
-    // left alone: no drag towards the split could resize anything there.
-    if let Some(shut) = shut {
+    // Where a split reaches a shut side's handle, the handle alone is grabbed, in
+    // the call made after the splits, so it wins its own pixels.
+    let split = shut.and_then(|shut| {
         let stand = stand(pane, chart, shut.side);
         let handle = screen_rect(stand.rail.handle(stand.area, true).rect);
-        if super::canvas_split::split_reaches(ui.ctx(), handle) {
-            rect = handle;
-        }
+        let split = super::canvas_split::split_reaching(ui.ctx(), handle)?;
+        rect = handle;
+        Some(split)
+    });
+    if split.is_some() != over_splits {
+        return;
     }
     let closed = shut.map(|rail| rail.side);
     let edge_x = shut.map(|rail| chart.left() + rail.edge_px);
@@ -126,6 +134,14 @@ pub(super) fn handle_lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: eg
         tape.set_lane_fold(LaneFold::Open);
     }
     if handle.dragged() {
+        // Off a handle on a split, a drag away from where the side opens is the split's.
+        let from = ui.input(|input| input.pointer.press_origin());
+        if let (Some(split), Some(from), Some(now)) = (split, from, handle.interact_pointer_pos())
+            && (now.x > from.x) != (closed == Some(LaneSide::Trail))
+        {
+            ui.ctx().set_dragged_id(split);
+            return;
+        }
         // Drag left → a wider tape, at the expense of the candles. A closed
         // side opens under the pointer, wherever on its handle it was pressed.
         let (width, now) = (chart.width(), handle.interact_pointer_pos());

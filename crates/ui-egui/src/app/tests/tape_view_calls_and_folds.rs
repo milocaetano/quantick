@@ -281,13 +281,29 @@ fn a_shut_side_leaves_the_split_to_the_charts() {
             let cursor = h.output().platform_output.cursor_icon;
             assert_ne!(cursor, egui::CursorIcon::ResizeHorizontal, "{at:?}");
         }
-        let on = egui::pos2(left + 4.0, y);
-        step_with(&mut h, [press_at(on, true), press_at(on, false)]);
-        h.step();
-        assert_eq!(view_of(h.state()), LaneView::Beside, "a click reopens");
-        let mut h = shut();
-        primary_drag(&mut h, on, on + egui::vec2(200.0, 0.0));
-        assert_eq!(view_of(h.state()), LaneView::Beside, "a drag opens");
+        // Every painted column of the handle, the ones the split's grab covers too.
+        let painted = handle(&h);
+        for x in [
+            painted.left() + 0.5,
+            painted.center().x,
+            painted.right() - 0.5,
+        ] {
+            let on = egui::pos2(x, y);
+            let mut h = shut();
+            step_events(&mut h, vec![egui::Event::PointerMoved(on)]);
+            step_with(&mut h, [press_at(on, true), press_at(on, false)]);
+            h.step();
+            assert_eq!(view_of(h.state()), LaneView::Beside, "a click at {x}");
+            let mut h = shut();
+            primary_drag(&mut h, on, on + egui::vec2(200.0, 0.0));
+            assert_eq!(view_of(h.state()), LaneView::Beside, "a drag right at {x}");
+            let mut h = shut();
+            let width = flow(&h).0.width();
+            primary_drag(&mut h, on, on - egui::vec2(60.0, 0.0));
+            let grown = flow(&h).0.width() - width;
+            assert!(grown > 20.0, "a drag left at {x}: {grown}");
+            assert_eq!(view_of(h.state()), closed, "at {x}");
+        }
     }
 }
 
