@@ -49,10 +49,7 @@ use quantick_session::{paper::order_tag_band, trade_scene};
 use quantick_stores::config::FeedCapabilities;
 
 use super::draw_frame::{AxisChips, DrawFrame};
-use super::frame_layout::{
-    CandleDress, FrameLayout, FrameStart, Series, live_ladder, nothing_in_view,
-    snapshot_live_ladder,
-};
+use super::frame_layout::{CandleDress, FrameLayout, FrameStart, Series, nothing_in_view};
 use super::frame_stages::{FlowFrame, HistoryStage, refresh_drawing_folds};
 use super::primary_button::on_scaled_plot;
 use super::render_registry::*;
@@ -172,7 +169,7 @@ impl ChartPane {
                 state: &self.core.series.state,
                 budget: super::frame_stages::fold_budget(),
                 prefix: frame.prefix,
-                partial_ladder: live_ladder(&self.core.presentation.footprint),
+                partial_ladder: self.core.presentation.footprint.live_ladder(),
                 partial_version: self.core.presentation.footprint.live_version,
                 blocked: start.footprint_blocked,
                 side_inferred: chrome.side_inferred,
@@ -422,8 +419,7 @@ impl ChartPane {
             let now = painter.ctx().input(|i| i.time);
             let closed_total =
                 self.core.series.history_prefix.len() + self.core.series.state.bars().len();
-            snapshot_live_ladder(
-                &mut self.core.presentation.footprint,
+            self.core.presentation.footprint.snapshot_live_ladder(
                 self.core.series.state.partial_footprint(),
                 closed_total,
                 now,
