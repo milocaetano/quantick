@@ -165,11 +165,11 @@ pub fn read(answer: &Value, line: f32) -> Drawing {
         height: number(&answer["height"]).map_or(0.0, |h| h.clamp(0.0, MAX_HEIGHT)),
         ..Drawing::default()
     };
+    let place = Place::panel(line);
     let shapes = answer["shapes"].as_array().into_iter().flatten();
     for shape in shapes.take(MAX_SHAPES) {
         let parts = shape.as_array().map(Vec::as_slice).unwrap_or_default();
         let name = parts.first().and_then(Value::as_str).unwrap_or("?");
-        let place = Place::panel(line);
         if drawing.add(name, parts, &place).is_none() && !drawing.unknown.iter().any(|n| n == name)
         {
             drawing.unknown.push(name.to_owned());

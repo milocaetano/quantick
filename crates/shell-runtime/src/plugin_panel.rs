@@ -216,7 +216,7 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     (state.size, state.dark) = (size, dark);
     if let Some(id) = choose {
         state.select(Some(id));
-        (state.refused, state.looked) = (None, None);
+        state.looked = None;
     }
     let opened = !std::mem::replace(&mut state.open, open) && open;
     // Each tab's desk is read on its own clock: two windows take turns.
@@ -244,7 +244,9 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     }
     let state = host.plugin_panel();
     let chosen = state.chosen.clone()?;
-    let name = state.name_of(&chosen)?.to_owned();
+    // Chosen and no plugin's: the manager.
+    let found = state.folders.iter().find(|plugin| plugin.id == chosen);
+    let name = found.map_or("Plugins", |plugin| &plugin.name).to_owned();
     let unknown = &state.drawing.unknown;
     let unknown = (!unknown.is_empty()).then(|| format!("unknown shapes: {}", unknown.join(", ")));
     Some(Shown {
@@ -305,7 +307,7 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
             }
         }
     }
-    state.choose();
+    state.select(state.chosen.clone());
     mark(host);
     if open {
         draw(host);
@@ -352,19 +354,15 @@ impl Screen {
 }
 
 impl PluginPanel {
-    /// Draw `id` from here on.
-    fn select(&mut self, id: Option<String>) {
-        if self.chosen != id {
-            (self.chosen, self.drawing) = (id, Drawing::default());
+    /// Draw `wanted` from here on, else the first screen.
+    fn select(&mut self, wanted: Option<String>) {
+        let known = self.screens.iter().any(|s| Some(&s.id) == wanted.as_ref());
+        let first = self.screens.first().map(|s| s.id.clone());
+        let next = if known { wanted } else { first };
+        if self.chosen != next {
+            (self.chosen, self.drawing, self.refused) = (next, Drawing::default(), None);
             self.screens.iter_mut().for_each(|s| s.view = Value::Null);
         }
-    }
-
-    /// The chosen screen, else the first.
-    fn choose(&mut self) {
-        let kept = (self.screens.iter()).find(|s| Some(&s.id) == self.chosen.as_ref());
-        let next = kept.or_else(|| self.screens.first()).map(|s| s.id.clone());
-        self.select(next);
     }
 
     fn chosen_mut(&mut self) -> Option<&mut Screen> {
@@ -375,20 +373,10 @@ impl PluginPanel {
     /// Why the chosen screen is stopped or a press was refused.
     #[must_use]
     pub fn said(&self) -> Option<String> {
-        let chosen = self
-            .screens
-            .iter()
-            .find(|s| Some(&s.id) == self.chosen.as_ref());
+        let mut screens = self.screens.iter();
+        let chosen = screens.find(|s| Some(&s.id) == self.chosen.as_ref());
         let fault = chosen.and_then(|s| s.fault.clone());
         fault.or_else(|| self.refused.clone())
-    }
-
-    fn name_of(&self, id: &str) -> Option<&str> {
-        if id == model::MANAGER {
-            return Some("Plugins");
-        }
-        let found = self.folders.iter().find(|plugin| plugin.id == id);
-        found.map(|plugin| plugin.name.as_str())
     }
 }
 
@@ -406,9 +394,9 @@ fn answers<H: PanelHand + ?Sized>(host: &mut H, reads: Vec<String>) -> Map<Strin
 
 /// Ask each screen with marks for them, when what it would be told has changed.
 fn mark<H: PanelHand + ?Sized>(host: &mut H) {
-    let screens = host.plugin_panel().screens.iter().enumerate();
-    let marking = screens.filter(|(_, screen)| screen.has_marks);
-    let marking: Vec<usize> = marking.map(|(at, _)| at).take(MAX_SCREENS).collect();
+    let screens = &host.plugin_panel().screens;
+    let marking = (0..screens.len()).filter(|&at| screens[at].has_marks);
+    let marking: Vec<usize> = marking.take(MAX_SCREENS).collect();
     for &at in &marking {
         let screen = &host.plugin_panel().screens[at];
         if screen.script.is_none() {
