@@ -26,7 +26,6 @@ use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::discipline::LockWindow;
 use quantick_ui_model::indicator_manager::IndicatorManager;
-use quantick_ui_model::lock_inputs_form::LockInputsForm;
 use quantick_ui_model::tab_layout::LayoutRead;
 use quantick_workspace::arrangement::{Arrangement, TabId};
 use quantick_workspace::layout_store::LayoutStore;
@@ -83,8 +82,8 @@ pub struct WorkspaceRuntime<S: TabShell> {
     /// The lock scripts asked about each order, before it goes or after it went,
     /// their answers and the files that keep them.
     pub watched_locks: WatchedLocks,
-    /// The form open over one of them's inputs.
-    pub lock_inputs: Option<LockInputsForm>,
+    /// The panel a plugin draws in the drawer.
+    pub plugin_panel: crate::plugin_panel::PluginPanel,
     /// The Discipline window's draft and the rules banner's last refusal.
     pub lock_window: LockWindow,
     /// What a capture staged for the route.
@@ -165,7 +164,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 LockWatch::new(crate::scripts::lock_script_runtime(), instant_now),
                 crate::scripts::lock_hint_runtime(),
             ),
-            lock_inputs: None,
+            plugin_panel: Default::default(),
             lock_window: LockWindow::default(),
             stage: |_, _| Some((None, None)),
             home,

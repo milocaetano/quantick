@@ -128,7 +128,7 @@ macro_rules! control_families {
             widget { wire: [catalog], handlers: [], actions: [] }
             widgets { wire: none, handlers: [pub widgets], actions: [register] }
             window_menu { wire: [], handlers: [], actions: [] }
-            window_surface { wire: [catalog, readbacks], handlers: [pub window_surface], actions: [register], ui: BEHAVIOURS }
+            window_surface { wire: [catalog], handlers: [pub window_surface], actions: [register], ui: BEHAVIOURS }
             windows { wire: [], handlers: [], actions: [] }
             workspace { wire: [], handlers: [pub workspace], actions: [] }
             workspace_book { wire: none, handlers: [pub workspace_book], actions: [register], ui: BEHAVIOURS }

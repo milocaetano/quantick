@@ -20,6 +20,10 @@ use quantick_control::{
 use serde_json::Value;
 
 use crate::metrics;
+use crate::plugin_panel::may_read;
+use quantick_control::wire::WireU64;
+use quantick_control_wire::drawing_magnet::ObjectMagnetInput;
+use quantick_drawings::DrawingId;
 
 #[cfg(any(feature = "harness", feature = "test-support"))]
 use super::HOOK_ACTOR_CLIENT_NAME;
@@ -90,6 +94,46 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
                 .and_then(|tab| tab.link.replay.as_ref())
                 .map(|link| (link.session.path.clone(), link.status.elapsed_ms()))
         };
+        let call = LocalCall {
+            capability_id,
+            capability_version,
+            input,
+            origin,
+        };
+        self.run_local_action(app, call, replaying)
+    }
+
+    /// A panel's look: a call [`may_read`] admits, run without input, recorded
+    /// in no replay's trace.
+    pub fn read_local_action(
+        &mut self,
+        app: &mut W,
+        capability_id: &str,
+    ) -> Result<Value, ControlError> {
+        let read = self.actions.descriptors().filter(|d| may_read(d));
+        let version = read
+            .filter(|d| d.id.as_str() == capability_id)
+            .map(|d| d.version)
+            .max()
+            .ok_or_else(|| {
+                ControlError::invalid_request(format!("a panel cannot read '{capability_id}'"))
+            })?;
+        let call = LocalCall {
+            capability_id,
+            capability_version: version,
+            input: serde_json::json!({}),
+            origin: ActionOrigin::Human,
+        };
+        self.run_local_action(app, call, None)
+    }
+
+    /// The handler of `call`, with what is refused and traced around it.
+    fn run_local_action(
+        &mut self,
+        app: &mut W,
+        call: LocalCall<'_>,
+        replaying: Option<(std::path::PathBuf, i64)>,
+    ) -> Result<Value, ControlError> {
         let next_ui_request = &mut self.next_ui_request;
         let local_actor = self.seat.identity().map(|identity| {
             move |kind, reason| {
@@ -98,12 +142,6 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
                     .mint(next_ui_request, kind, reason, metrics::wall_clock_ms())
             }
         });
-        let call = LocalCall {
-            capability_id,
-            capability_version,
-            input,
-            origin,
-        };
         let prepared = local_invoke::prepare(
             &self.actions,
             &*app,
@@ -248,6 +286,27 @@ impl<W: GatewayWindow + ?Sized> ControlAccess<W> {
     /// lands without an action call; `None` without a process identity.
     pub fn hand_actor(&mut self) -> Option<ActorContext> {
         self.local_actor(ActorKind::HumanUi, None)
+    }
+
+    /// Journal a hand's flip of the selected drawing's own magnet as the
+    /// call's event: the flip itself landed with the context bar's edited
+    /// copy, so it never enters the control trace a replay re-runs.
+    pub fn journal_own_magnet_flip(&mut self, app: &W, flip: Option<(DrawingId, bool)>) {
+        let Some((id, enabled)) = flip else {
+            return;
+        };
+        let tabs = app.control_tabs();
+        let index = tabs.active_index();
+        let pane = tabs[index].pane(tabs[index].drawing_side());
+        let input = ObjectMagnetInput {
+            tab_id: WireU64::new(tabs.id_at(index)),
+            pane_id: WireU64::new(pane.id),
+            drawing_id: WireU64::new(id.0),
+            enabled,
+        };
+        if let Some(actor) = self.hand_actor() {
+            self.append_event(input.hand_event(&actor));
+        }
     }
 
     /// The trusted actor context for an action taken in this window by the

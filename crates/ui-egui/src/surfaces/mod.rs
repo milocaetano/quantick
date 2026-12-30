@@ -21,6 +21,8 @@ pub(crate) struct DockFacts<'a> {
     pub kill: Option<&'a quantick_paper::route::KillNotice>,
     /// The Strategies tab's rows, read only while it is open.
     pub strategies: Option<&'a crate::strategy_desk::Rail>,
+    /// The panel a plugin draws; none has a tab without it.
+    pub plugins: Option<&'a quantick_shell_runtime::plugin_panel::Shown>,
 }
 /// Validated indicator address and authoritative descriptor/preset services.
 pub(crate) struct IndicatorPanelEnv<'a> {
@@ -33,6 +35,7 @@ pub(crate) struct IndicatorPanelEnv<'a> {
 }
 /// The access host is optional during initialization and teardown.
 mod access_panel_body;
+pub(crate) mod plugin_panel;
 pub(crate) struct AccessPanelEnv<'a> {
     pub access: Option<&'a mut dyn access_panel::AccessPanel>,
 }

@@ -400,10 +400,6 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             generated_schema::<crate::window_surface::SurfaceInput>(),
         ),
         (
-            "window-dock-tab-input-v1.schema.json",
-            generated_schema::<crate::window_surface::DockTabInput>(),
-        ),
-        (
             "window-open-input-v1.schema.json",
             generated_schema::<crate::window_surface::WindowOpenInput>(),
         ),
@@ -518,8 +514,8 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
 }
 
 /// These grew since v0.1.0, the results by optional fields (the viewport's
-/// "Show trades" choice, the order-flow help) and the script editor's input by
-/// `discard`: each must stay a compatible version 1 of what the release
+/// "Show trades" choice, the order-flow help), the script editor's input by
+/// `discard` and the dock tab's by `plugins`: each must stay a compatible version 1 of what the release
 /// published, not its bytes.
 #[test]
 fn grown_schemas_stay_compatible_with_their_release() {
@@ -527,6 +523,10 @@ fn grown_schemas_stay_compatible_with_their_release() {
 
     let released = unpack(&read_pack("v0.1.0"));
     let cases = [
+        (
+            "window-dock-tab-input-v1.schema.json",
+            generated_schema::<crate::window_surface::DockTabInput>(),
+        ),
         (
             "indicator-library-editor-input-v1.schema.json",
             generated_schema::<crate::script_editor::EditorInput>(),

@@ -34,6 +34,7 @@ pub fn tab_icon(tab: DockTab) -> &'static str {
         DockTab::Trading => icons::TREND_UP,
         DockTab::Trades => icons::RECEIPT,
         DockTab::Strategies => icons::STRATEGY,
+        DockTab::Plugins => icons::PUZZLE_PIECE,
     }
 }
 
@@ -70,6 +71,9 @@ fn draw(
                 .clicked();
             let position = env.paper.position_summary();
             for tab in DockTab::ALL {
+                if tab == DockTab::Plugins && env.facts.plugins.is_none() {
+                    continue;
+                }
                 // Only the Trading-with-position hover is dynamic; the
                 // static texts stay borrowed rather than re-allocated
                 // sixty times a second.
@@ -180,6 +184,8 @@ fn draw(
                         Some(rail) => rail.show(ui),
                         None => ui.ctx().request_repaint(),
                     },
+                    DockTab::Plugins => (env.facts.plugins.iter())
+                        .for_each(|shown| super::plugin_panel::show(ui, shown)),
                 }
             });
         crate::dock::note_panel(ctx, id, panel.response.rect);

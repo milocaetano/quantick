@@ -35,6 +35,7 @@ use quantick_workspace::arrangement_document::{
     DeclaredLayout, LAYOUT_UNRECORDED, SavedChrome, SavedFocus, SavedPaneStyle, SavedTab,
 };
 use quantick_workspace::canvas::CanvasState;
+use quantick_workspace::dock::DockTab;
 use quantick_workspace::indicator_document::SavedIndicator;
 use quantick_workspace::layout_document::{LayoutBook, LayoutId};
 use quantick_workspace::market_list::{MarketSnapshot, OpenMarket, RecentMarkets};
@@ -279,7 +280,7 @@ impl<T: TabRecordRead> ArrangementRead<'_, T> {
         let mut chrome = SavedChrome {
             timezone_minutes: self.tz.minutes(),
             dock_visible: self.dock.visible(),
-            dock_tab: self.dock.tab().map(Into::into),
+            dock_tab: self.dock.tab().and_then(DockTab::saved),
             rail_visible: self.toolrail.visible,
             rail_dock: crate::tool_rail::saved_rail_dock(self.toolrail.dock),
             // The switches are put below, by the table.

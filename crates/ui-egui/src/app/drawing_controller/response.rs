@@ -54,7 +54,10 @@ impl DrawingHost for Window<'_> {
         }
     }
     fn settle(&mut self, effects: DrawingEffects) {
-        super::super::drawing_magnet::journal_own_magnet_flip(self.0, effects.own_magnet);
+        let flip = effects.own_magnet;
+        crate::app::control_host::lend_gateway(self.0.as_window(), |gate, desk| {
+            gate.journal_own_magnet_flip(desk.as_window(), flip)
+        });
         let app = &mut *self.0;
         if effects.inspector_moved {
             let files = &mut app.runtime.workspace.files;

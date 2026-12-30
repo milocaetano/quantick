@@ -141,6 +141,10 @@ pub struct PluginManifest {
     /// feed of this plugin that declares none. Empty, each symbol is its own.
     #[serde(default)]
     pub asset_families: Vec<String>,
+    /// The files that draw this folder's panel in the drawer, joined in this
+    /// order and run as one script. Only a folder of scripts has one.
+    #[serde(default)]
+    pub screen: Vec<String>,
 }
 
 /// Validate a plugin identifier: non-empty lowercase kebab-case (`a-z`, `0-9`,
@@ -246,6 +250,13 @@ impl PluginManifest {
         } else if self.command.is_empty() || self.command[0].trim().is_empty() {
             return Err(ProtocolError::new(format!(
                 "plugin '{}' must declare a non-empty command",
+                self.id
+            )));
+        }
+        let plain = |file: &String| file.ends_with(".js") && !file.contains(['/', '\\', ':']);
+        if !(self.screen.is_empty() || self.is_scripts()) || !self.screen.iter().all(plain) {
+            return Err(ProtocolError::new(format!(
+                "plugin '{}': `screen` names .js files of a folder of scripts",
                 self.id
             )));
         }

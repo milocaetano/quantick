@@ -24,10 +24,9 @@ use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::window_surface::{
     DOCK_TAB_OPEN, DOCK_TOGGLE, DockTabInput, INDICATOR_SETTINGS, IndicatorSettingsInput,
-    LEGEND_COLLAPSE, LOCK_INPUTS_OPEN, LockInputsOpenInput, PanelName, REPLAY_BROWSER_OPEN,
-    REPLAY_CLOSE, REPLAY_FORMAT_HELP, SurfaceInput, SurfaceResult, TOOLRAIL_DOCK_SET,
-    TOOLRAIL_VISIBLE_TOGGLE, ToolboxDockInput, ToolboxEdge, WINDOW_ACTED_EVENT_KIND, WINDOW_OPEN,
-    WindowOpenInput,
+    LEGEND_COLLAPSE, PanelName, REPLAY_BROWSER_OPEN, REPLAY_CLOSE, REPLAY_FORMAT_HELP,
+    SurfaceInput, SurfaceResult, TOOLRAIL_DOCK_SET, TOOLRAIL_VISIBLE_TOGGLE, ToolboxDockInput,
+    ToolboxEdge, WINDOW_ACTED_EVENT_KIND, WINDOW_OPEN, WindowOpenInput,
 };
 use quantick_control_wire::windows::{self, WINDOWS};
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -62,6 +61,7 @@ pub fn by_hand(act: WindowAct) -> Invoke {
                 DockTab::Trading => PanelName::Trading,
                 DockTab::Trades => PanelName::Trades,
                 DockTab::Strategies => PanelName::Strategies,
+                DockTab::Plugins => PanelName::Plugins,
             };
             Invoke::new(CommandId::new(DOCK_TAB_OPEN.id), &DockTabInput { panel })
         }
@@ -86,10 +86,6 @@ pub fn by_hand(act: WindowAct) -> Invoke {
             };
             Invoke::new(CommandId::new(INDICATOR_SETTINGS.id), &input)
         }
-        WindowAct::OpenLockInputs(script) => {
-            let input = LockInputsOpenInput { row: script };
-            Invoke::new(CommandId::new(LOCK_INPUTS_OPEN.id), &input)
-        }
     }
 }
 
@@ -100,6 +96,7 @@ fn dock_tab(panel: PanelName) -> DockTab {
         PanelName::Trading => DockTab::Trading,
         PanelName::Trades => DockTab::Trades,
         PanelName::Strategies => DockTab::Strategies,
+        PanelName::Plugins => DockTab::Plugins,
     }
 }
 
@@ -207,21 +204,6 @@ impl<H: Lend<Surfaces> + ?Sized> Call<H> for IndicatorSettingsInput {
     }
 }
 
-impl<H: Lend<Surfaces> + ?Sized> Call<H> for LockInputsOpenInput {
-    type Input = Self;
-    type Answer = SurfaceResult;
-    const SPEC: CallSpec = CallSpec::untraced(LOCK_INPUTS_OPEN);
-
-    fn run<A: JournalAccess>(
-        input: Self,
-        host: &mut H,
-        cx: &mut CallCx<'_, A>,
-    ) -> Result<SurfaceResult, ControlError> {
-        let act = WindowAct::OpenLockInputs(input.row);
-        surface(host, cx, LOCK_INPUTS_OPEN.id, act)
-    }
-}
-
 impl<H: Lend<Surfaces> + ?Sized> Call<H> for ToolboxDockInput {
     type Input = Self;
     type Answer = SurfaceResult;
@@ -252,7 +234,6 @@ where
     dock_call::<DockTabInput, _, _>(registry)?;
     dock_call::<WindowOpenInput, _, _>(registry)?;
     dock_call::<IndicatorSettingsInput, _, _>(registry)?;
-    dock_call::<LockInputsOpenInput, _, _>(registry)?;
     dock_call::<ToolboxDockInput, _, _>(registry)
 }
 
@@ -268,12 +249,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Open an indicator's settings",
         keys: &[(Source::ToolbarAction, "OpenIndicatorSettings")],
         mapping: Mapping::Capabilities(&["indicator.settings.open"]),
-    },
-    UiBehaviour {
-        id: "trade.lock.script.inputs.open",
-        title: "Open a lock script's inputs",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.lock.script.inputs.open"]),
     },
     UiBehaviour {
         id: "window.menu.open",
@@ -325,12 +300,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     },
     UiBehaviour {
         id: "dock.tab.open",
-        title: "Open a panel — session, trading, trades or strategies",
+        title: "Open a panel — session, trading, trades, strategies or plugins",
         keys: &[
             (Source::DockTab, "session"),
             (Source::DockTab, "trading"),
             (Source::DockTab, "trades"),
             (Source::DockTab, "strategies"),
+            (Source::DockTab, "plugins"),
             (Source::MenuEntry, "L2"),
             (Source::MenuEntry, "Bubbles"),
             (Source::MenuEntry, "Session"),
