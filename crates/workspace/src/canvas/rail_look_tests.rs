@@ -419,10 +419,10 @@ fn a_handle_at_the_bottom_stands_on_the_tabs_row_and_never_on_a_tab() {
     }
 }
 
-/// Between two panes the handle stands on the divider with its outline, off
-/// the focused pane's own, and cuts the line at each end.
+/// Between two panes the handle stands centred on the divider, whichever pane
+/// has the focus outline, and cuts the line at each end.
 #[test]
-fn between_panes_the_handle_stays_off_the_focus_outline() {
+fn between_panes_the_handle_stays_centred_on_the_line() {
     let line = rail(1, false, 400.0, [true, true]).line;
     let before = CanvasRect::new(CANVAS.x, CANVAS.y, line.x - CANVAS.x, CANVAS.h);
     let after = CanvasRect::new(line.right(), CANVAS.y, 300.0, CANVAS.h);
@@ -433,8 +433,7 @@ fn between_panes_the_handle_stays_off_the_focus_outline() {
         };
         let stand = rail(1, false, 400.0, [true, true]).stand(CANVAS, &beside);
         let RailHandle { rect, outline, .. } = stand.rail.handle(stand.area, false);
-        let covered = (rect.x - outline[0], rect.right() + outline[2]);
-        assert_eq!(covered, (line.x, line.right()), "{focus:?}");
+        assert_eq!(rect.x + rect.w / 2.0, line.x + line.w / 2.0, "{focus:?}");
         assert_eq!((rect.w, rect.h), HANDLE_PX);
         assert_eq!(outline, [1.0, 2.0, 1.0, 2.0]);
         assert_eq!(stand.line, None);

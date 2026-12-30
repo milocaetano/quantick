@@ -28,6 +28,7 @@ use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES};
 use crate::floating_panes::{model_rect, screen_rect};
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
+    split_handle,
 };
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect, premultiplied};
 use crate::shell::Tab;
@@ -945,7 +946,7 @@ pub(super) fn draw_rail(
     let names = tab.canvas.state.told_apart(&rail.slots, names);
     let words = rail.holds.words(&names);
     let press = screen_rect(rail.press(stand.area)).intersect(canvas);
-    let drag = ui.interact(press, id, egui::Sense::drag());
+    let drag = split_handle(ui, press, id);
     let click = ui.interact(press, id.with("open"), egui::Sense::click());
     if drag.hovered() || drag.dragged() || click.hovered() {
         let row = usize::from(!rail.flat);
@@ -1050,7 +1051,7 @@ fn draw_canvas_divider(
     let strips = closed_axes(tab);
     let grab = upright_grab(model_rect(divider), CANVAS_DIVIDER_HANDLE_PX, &strips);
     let id = egui::Id::unique(("canvas_divider", tab_id));
-    let handle = ui.interact(screen_rect(grab), id, egui::Sense::drag());
+    let handle = split_handle(ui, screen_rect(grab), id);
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
@@ -1060,9 +1061,9 @@ fn draw_canvas_divider(
 
 /// The line between two panes at `at`, where one is `shown`.
 fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
-    if let Some(prims) = canvas_chrome_scene::divider(boxed(at), shown) {
+    if let Some(prim) = canvas_chrome_scene::divider(boxed(at), shown) {
         let palette = theme::get(ui.ctx());
-        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
 }
 
@@ -1108,7 +1109,7 @@ fn draw_context_dividers(
         }
         paint_divider(ui, divider, true);
         let grab = divider.expand2(egui::vec2(0.0, CANVAS_DIVIDER_HANDLE_PX));
-        let handle = (ui.interact(grab, id(tab, index), egui::Sense::drag()))
+        let handle = (split_handle(ui, grab, id(tab, index)))
             .on_hover_text("drag to resize the context charts");
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
