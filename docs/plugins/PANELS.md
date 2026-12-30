@@ -1,7 +1,11 @@
 # A plugin's panel in the drawer
 
-A folder of scripts may draw one panel. quantick gives it a tab, paints what it
+A folder of scripts may draw one panel. quantick gives it its own button on the
+drawer's strip (the fifth plugin on goes behind "..."), paints what it
 describes and passes presses back. The plugin decides what is drawn.
+
+The puzzle button, last on the strip, lists the installed plugins and switches a
+folder of scripts on or off (`plugin.switch`). A screen cannot send that call.
 
 ```toml
 # plugin.toml
@@ -14,6 +18,7 @@ version = "0.1.0"
 description = "Opening range helpers."
 capabilities = ["scripts"]
 screen = ["kit.js", "screen.js"]  # joined in this order, run as one script
+icon = "lock"  # lock, bell, chart, clock, shield, star, target or note; else `chip`
 ```
 
 Every other `.js` file of the folder is a script of the library, named
@@ -54,9 +59,8 @@ would be told has changed. `unit` is the height of a line of text.
 
 A `plate` is sized to its text, 11 points high. x is its left edge (`right`:
 its right one) and y its middle (`above`: its bottom); `edge` outlines it. An x
-is a number, or `[edge, offset]` with `plot` or `edge`, the plot's left or right
-side, or `end`, the right side of where numbers count from: in the drawer the
-panel's width, beside a chart the price axis.
+is a number. In a mark it may also be `[edge, offset]` with `plot` or `edge`, the
+plot's left or right side, or `end`, the price axis's right side.
 
 Colours are `text`, `dim`, `panel`, `accent`, `bad`, `#rrggbb` or `#rrggbbaa`.
 `view.dark` says whether the theme is dark. A press's
@@ -83,8 +87,10 @@ plot.
 
 `marks` runs with the drawer closed too, at most once a second, and at once when
 the tab, the market, the position or the number of resting orders changes.
-Anything else may be up to a second late. The first 32 marks of a plugin and 64
-shapes of a group are read, 200 bytes of a text, and the first 8 plugin folders.
+Anything else may be up to a second late. A plugin switched off draws none; the
+others draw theirs whichever panel is open, or none. The first 32 marks of a
+plugin and 64 shapes of a group are read, 200 bytes of a text, and the first 8
+folders that have marks.
 
 ## What a press may ask
 
@@ -93,8 +99,10 @@ taken:
 
 - `trade.lock.script.watch`, `.count`, `.inputs.set`, `.stop`;
 - `session.lock_mark.set`, how the lock's marks draw;
-- `indicator.library.edit` with `open` or `copy`. It works on the indicator
-  folder, so it cannot edit a lock, which lives in the strategy folder.
+- `indicator.library.edit` with `open` or `copy`. An id opening `strategy:`
+  names the strategy folder, where the locks are: `strategy:my_lock.js`, or
+  `strategy:<plugin id>/<file>` for a template, which `copy` turns into the
+  user's own `new_id` there. Without it the id is the indicator folder's.
 
 Only for scripts of this folder and the user's own, never another plugin's. A
 change that loosens a day already traded waits, as it does from anywhere else,
@@ -102,6 +110,11 @@ and so does ending a row that counts (switched off or removed). A fault or an
 endless loop stops this panel alone, until its files change.
 
 ## Writing the locks behind it
+
+- `strategy.script.list` names under `library.locks` the scripts whose text has
+  a line opening with `lock(`.
+- Saving a lock changes no row: `trade.lock.script.watch` takes the new text.
+  With `asset: "*"` it puts a row of one asset back on every asset.
 
 - A lock is not asked about an order that only closes or reduces. An order
   larger than the position is asked with its whole quantity: trim it to what

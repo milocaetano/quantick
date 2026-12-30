@@ -350,6 +350,7 @@ impl ChartPane {
             panes,
             axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
+        areas.grab_left = axis.grab_left(flow_rect(areas.price_gutter));
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
         areas.split_sides(self.tape_modes().0, super::lane_rail::lane(self));
         // A sub-pane ends with the candles: nothing under the tape takes the pointer.
@@ -484,7 +485,7 @@ impl ChartPane {
             projection: &self.drawing_projection(),
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
-            lane_handle: super::lane_rail::lane_handle(self, areas.chart),
+            lane_handle: super::lane_rail::lane_handle(self, areas.chart, ui.ctx()),
             picked_trade: self.frame.picked_trade,
         }
         .handle(ui, chrome, &areas, &bands, &pointer, tool_armed);

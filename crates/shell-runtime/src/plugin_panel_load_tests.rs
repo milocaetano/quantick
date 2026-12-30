@@ -7,10 +7,9 @@ impl PluginPanel {
     pub(crate) fn load(&mut self, id: &str, files: Vec<(String, String)>) {
         self.screens.retain(|s| s.id == id);
         if self.screens.is_empty() {
-            let (id, name) = (id.to_owned(), id.to_owned());
+            let id = id.to_owned();
             self.screens.push(Screen {
                 id,
-                name,
                 ..Screen::default()
             });
         }

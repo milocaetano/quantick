@@ -47,6 +47,10 @@ pub struct PluginVenueSettings {
     pub allow_agent_orders: bool,
     /// Whether the account is treated as real money whatever the plugin says.
     pub treat_as_real: bool,
+    /// Whether an account that counts as real money takes entries and
+    /// protective sets. Off by default: demo accounts only. A contest account
+    /// and one of unread mode stay refused either way.
+    pub allow_real_account: bool,
     /// How far past its stop price a protective stop's limit sits, in ticks of
     /// the execution symbol.
     pub stop_limit_offset_ticks: u32,
@@ -117,6 +121,7 @@ impl Default for PluginVenueSettings {
             enabled: false,
             allow_agent_orders: false,
             treat_as_real: true,
+            allow_real_account: false,
             stop_limit_offset_ticks: 40,
             price_check: true,
             max_price_gap_percent: Decimal::ONE,

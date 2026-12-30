@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use quantick_broker_plugin::machine::{LINK_DOWN, NO_STATE, NOT_DEMO, WAIT_MS};
+use quantick_broker_plugin::machine::{LINK_DOWN, MODE_REFUSED, NO_STATE, WAIT_MS};
 use quantick_broker_plugin::{
     ExecEvent, ExecLink, ExecSymbols, MappedSymbol, PluginVenue, PluginVenueConfig,
 };
@@ -88,6 +88,7 @@ impl VenueDriver {
             run: "k7f2".to_owned(),
             symbols: ExecSymbols::from([mapped(&market.symbol), mapped(&market.other)]),
             treat_as_real: false,
+            allow_real_account: false,
             max_price_gap_percent: None,
         };
         let wire = Arc::new(Mutex::new(Wire::default()));
@@ -186,7 +187,7 @@ impl Driver for VenueDriver {
         // reading the position after it.
         let deadline = self.session.deadline();
         while let Some(sentence) = self.venue.entry_block() {
-            if sentence == NOT_DEMO {
+            if sentence == MODE_REFUSED {
                 return Err(Failure::Broken(sentence.to_owned()));
             }
             if Instant::now() >= deadline {
@@ -361,7 +362,7 @@ fn every_scenario_for_any_core_is_run_here() {
 fn account_change_refuses_requests() {
     let (_, outcome) = outcome_of("account_change_refuses_requests");
     assert!(
-        matches!(&outcome, Err(Failure::Broken(why)) if why == NOT_DEMO),
+        matches!(&outcome, Err(Failure::Broken(why)) if why == MODE_REFUSED),
         "{outcome:?}"
     );
 }

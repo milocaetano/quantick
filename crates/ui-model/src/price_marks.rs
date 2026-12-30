@@ -130,7 +130,7 @@ fn lay(
         let hovered = pinned.is_none() && (forced || pointer.is_some_and(on_it));
         let text = label(price);
         let place = Place {
-            x: [plot, edge, axis, end],
+            x: [plot, edge, axis, end].map(Some),
             dy: y,
             line: 0.0,
             floor: scale.rows().1,

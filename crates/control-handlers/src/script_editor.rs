@@ -13,6 +13,7 @@ use quantick_control_wire::script_editor::{
     ScriptDocument, by_hand,
 };
 use quantick_operability::{Mapping, UiBehaviour};
+use quantick_stores::script_library::STRATEGY;
 
 /// Dock the editor call; a replay never records or runs it.
 ///
@@ -67,6 +68,10 @@ pub fn run(
     match input.operation {
         EditorOperation::SetNumericInput { id, name, value } => {
             host.set_script_numeric_input(&id, &name, value)?;
+        }
+        EditorOperation::AddToChart { id } if id.starts_with(STRATEGY) => {
+            let refused = "a lock goes on from its panel".into();
+            return Err(IndicatorRefusal::Rejected(refused));
         }
         EditorOperation::AddToChart { id } => host.add_library_script(&id)?,
         operation => {

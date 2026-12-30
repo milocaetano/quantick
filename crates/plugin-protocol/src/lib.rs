@@ -145,6 +145,9 @@ pub struct PluginManifest {
     /// order and run as one script. Only a folder of scripts has one.
     #[serde(default)]
     pub screen: Vec<String>,
+    /// The screen's button on the drawer's strip, by name; else `chip` is.
+    #[serde(default)]
+    pub icon: String,
 }
 
 /// Validate a plugin identifier: non-empty lowercase kebab-case (`a-z`, `0-9`,

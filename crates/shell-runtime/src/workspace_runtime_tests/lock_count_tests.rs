@@ -207,6 +207,10 @@ fn a_lock_from_a_plugin_folder_counts_on_after_the_folder_is_changed_or_gone() {
     let refused = Err("Refuses: not now".to_owned());
     std::fs::write(pack.join("refuses.js"), NOTHING).unwrap();
     assert_eq!(buy(&mut desk, 1), refused);
+    // Switched off, its script is listed no more and the row refuses on.
+    quantick_stores::plugins::PluginRegistry::set_enabled(&plugins, "pack", false).unwrap();
+    assert!(matches!(library(), LoadedScript::Missing { .. }));
+    assert_eq!(buy(&mut desk, 1), refused);
     std::fs::remove_dir_all(&pack).unwrap();
     assert!(matches!(library(), LoadedScript::Missing { .. }));
     assert_eq!(buy(&mut desk, 1), refused);

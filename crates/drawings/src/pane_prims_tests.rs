@@ -69,6 +69,18 @@ fn the_off_band_caret_marks_only_an_object_wholly_off_its_band() {
     );
 }
 
+/// A pane squeezed to no width still paints its shared drawings; a band that
+/// cannot hold the caret gets none.
+#[test]
+fn a_zero_width_band_gets_no_off_band_caret() {
+    let drawings = placed("horizontal-line");
+    let band = PxRect::from_min_max(Px::new(2046.1666, 400.0), Px::new(2046.1666, 500.0));
+    for y in [100.0, 600.0] {
+        let points = [Px::new(300.0, y)];
+        assert_eq!(off_band_caret(band, &points, &drawings.items()[0]), None);
+    }
+}
+
 /// The hint rides 14 points below-right of the cursor, a padded plate around
 /// its words; a tool with no words of its own reports its progress.
 #[test]

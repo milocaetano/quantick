@@ -8,12 +8,14 @@
 use quantick_appearance::scene::TextRun;
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke};
 use quantick_appearance::{FontFamily, FontRole, PremultipliedRgba, Token};
+use quantick_control_handlers::plugin_list::SWITCH_CAPABILITY_ID;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::lock_script::{COUNT, INPUTS, STOP, WATCH};
 use quantick_control_wire::script_editor::SCRIPT_EDITOR_CAPABILITY_ID;
 use quantick_control_wire::trade_lock::MARK_SET_CAPABILITY_ID;
 use quantick_drawings::{FontSpec, TextMetrics};
-use serde_json::{Value, json};
+use quantick_stores::script_library::STRATEGY;
+use serde_json::Value;
 
 use crate::error::ModelError;
 
@@ -32,8 +34,55 @@ const MAX_TAG_CHARS: usize = 200;
 const TAG_SIZE: f32 = 11.0;
 /// Room between a plate's text and its edge, across and down.
 const TAG_PAD: [f32; 2] = [3.0, 1.0];
-/// The id of the list of plugins, above the drawing when there are several.
-pub const SWITCH: &str = "\u{0}plugin";
+/// The id of quantick's own screen that manages plugins; no plugin can have it.
+pub const MANAGER: &str = "quantick:plugins";
+/// The most plugins with a button of their own on the strip.
+const MAX_BUTTONS: usize = 4;
+
+/// A button on the drawer's strip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Button {
+    pub id: String,
+    pub name: String,
+    pub glyph: String,
+    /// The plugins behind this one, which then opens no panel of its own.
+    pub more: Vec<Button>,
+}
+
+/// The strip's buttons: the first of `plugins`, the rest behind one, then the
+/// plugin manager's.
+#[must_use]
+pub fn strip(mut plugins: Vec<Button>) -> Vec<Button> {
+    let button = |id: &str, name: &str, glyph: &str, more| Button {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        glyph: glyph.to_owned(),
+        more,
+    };
+    if plugins.len() > MAX_BUTTONS {
+        let more = plugins.split_off(MAX_BUTTONS);
+        plugins.push(button("", "More plugins", "\u{e1fe}", more));
+    }
+    plugins.push(button(MANAGER, "Plugins", "\u{e596}", Vec::new()));
+    plugins
+}
+
+/// `icon` of a plugin's manifest as the glyph of its button, else its `chip`.
+#[must_use]
+pub fn glyph(icon: &str, chip: char) -> String {
+    let glyph = match icon {
+        "lock" => "\u{e2fa}",
+        "bell" => "\u{e0ce}",
+        "chart" => "\u{e150}",
+        "clock" => "\u{e19a}",
+        "shield" => "\u{e40a}",
+        "star" => "\u{e46a}",
+        "target" => "\u{e47c}",
+        "note" => "\u{e348}",
+        _ => return chip.to_string(),
+    };
+    glyph.to_owned()
+}
 
 /// One drawing, ready to paint.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -109,34 +158,18 @@ pub enum AreaKind {
     Choice(String, Vec<String>),
 }
 
-/// `answer`, a drawing `{shapes, height}`, under the name of its plugin, a list
-/// of `names` when there are several. `width` and `line`, the height of one line
-/// of text, are the panel's.
+/// `answer`, a drawing `{shapes, height}`, its text lines `line` high.
 #[must_use]
-pub fn read(answer: &Value, (width, line): (f32, f32), name: &str, names: &[&str]) -> Drawing {
-    let top = line + 8.0;
+pub fn read(answer: &Value, line: f32) -> Drawing {
     let mut drawing = Drawing {
-        height: top + number(&answer["height"]).map_or(0.0, |h| h.clamp(0.0, MAX_HEIGHT)),
+        height: number(&answer["height"]).map_or(0.0, |h| h.clamp(0.0, MAX_HEIGHT)),
         ..Drawing::default()
     };
-    if names.len() > 1 {
-        let options = names.iter().map(|name| (*name).to_owned()).collect();
-        drawing.areas.push(Area {
-            rect: [0.0, 0.0, width, line + 4.0],
-            id: SWITCH.to_owned(),
-            label: "Plugin".to_owned(),
-            kind: AreaKind::Choice(name.to_owned(), options),
-        });
-    } else {
-        let head = json!(["text", 0, 0, width, name, "dim"]);
-        let parts = head.as_array().map(Vec::as_slice).unwrap_or_default();
-        let _ = drawing.add("text", parts, &Place::panel(width, 0.0, line));
-    }
     let shapes = answer["shapes"].as_array().into_iter().flatten();
     for shape in shapes.take(MAX_SHAPES) {
         let parts = shape.as_array().map(Vec::as_slice).unwrap_or_default();
         let name = parts.first().and_then(Value::as_str).unwrap_or("?");
-        let place = Place::panel(width, top, line);
+        let place = Place::panel(line);
         if drawing.add(name, parts, &place).is_none() && !drawing.unknown.iter().any(|n| n == name)
         {
             drawing.unknown.push(name.to_owned());
@@ -146,11 +179,11 @@ pub fn read(answer: &Value, (width, line): (f32, f32), name: &str, names: &[&str
 }
 
 /// Where the shapes of one group stand. An x is a number, from the third of
-/// these edges, or `[edge, offset]`.
+/// these edges, or `[edge, offset]` where that edge is known.
 pub(crate) struct Place<'a> {
     /// `plot`, the plot's left edge; `edge`, its right one; the price axis's
     /// left edge, which a plain number counts from; `end`, its right one.
-    pub x: [f32; 4],
+    pub x: [Option<f32>; 4],
     /// Added to every y.
     pub dy: f32,
     /// The height of a line of text: a `text`'s y is its line's top.
@@ -162,10 +195,11 @@ pub(crate) struct Place<'a> {
 }
 
 impl Place<'_> {
-    fn panel(width: f32, dy: f32, line: f32) -> Self {
+    /// The drawer's: its script is told its width, so no edge is named.
+    fn panel(line: f32) -> Self {
         Self {
-            x: [0.0, width, 0.0, width],
-            dy,
+            x: [None, None, Some(0.0), None],
+            dy: 0.0,
             line,
             floor: f32::MAX,
             price: None,
@@ -184,7 +218,7 @@ impl Place<'_> {
             "end" => 3,
             _ => return None,
         };
-        Some(self.x[edge] + near(offset)?)
+        Some(self.x[edge]? + near(offset)?)
     }
 
     fn words(&self, value: &Value) -> String {
@@ -383,7 +417,7 @@ fn ink(value: &Value) -> Option<Ink> {
         "dim" => Token::TextMuted,
         "panel" => Token::Control,
         "accent" => Token::Accent,
-        "bad" => Token::Sell,
+        "bad" => Token::Warn,
         hex => {
             let digits = hex.strip_prefix('#').filter(|d| d.len() <= 8)?;
             let digits = digits
@@ -443,11 +477,14 @@ pub fn press_call(
     } else if call == SCRIPT_EDITOR_CAPABILITY_ID {
         let operation = &input["operation"];
         let opens = matches!(operation["action"].as_str(), Some("open" | "copy"));
-        let own = may(operation["id"].as_str());
+        let id = operation["id"].as_str();
+        let own = may(id.map(|id| id.strip_prefix(STRATEGY).unwrap_or(id)));
         (SCRIPT_EDITOR_CAPABILITY_ID, opens && own)
     } else if call == MARK_SET_CAPABILITY_ID {
         // How the marks draw: a display choice, on no script.
         (MARK_SET_CAPABILITY_ID, true)
+    } else if call == SWITCH_CAPABILITY_ID && plugin == MANAGER {
+        (SWITCH_CAPABILITY_ID, true)
     } else {
         let refused = format!("a panel cannot call '{call}'");
         return Err(ModelError::invalid(refused));

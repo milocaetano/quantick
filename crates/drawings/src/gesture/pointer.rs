@@ -540,7 +540,8 @@ fn move_handle(
             band,
             (history_right, total),
         );
-        let position = Px::new(pointer.x.clamp(band.rect.left(), history_right), y);
+        // `history_right` is the last frame's and can sit left of the band.
+        let position = Px::new(pointer.x.min(history_right).max(band.rect.left()), y);
         if !reshaped
             && let Some(point) = projection.drawing_point_at(
                 position,

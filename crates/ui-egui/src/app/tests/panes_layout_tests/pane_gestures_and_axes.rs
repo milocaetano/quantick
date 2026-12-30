@@ -488,12 +488,12 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
     }
 }
 
-/// A closed axis that ends at the split answers on every pixel of its strip: a
-/// double click opens it, a drag off its arrow alone does, and the split stays. The
-/// split still moves from its line and just past it, the time row's too. The two painters of
-/// a split agree, and none of it gives an armed ticket an order.
+/// Beside a closed axis the split is grabbed as wide as beside an open one. The
+/// arrow stands left of the grab: a drag off it opens, and so does its double click.
+/// The two painters of a split agree, and no press in the grab gives an armed
+/// ticket an order.
 #[test]
-fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves() {
+fn a_closed_axis_beside_a_split_leaves_it_its_whole_grab() {
     for (preset, columns) in [("time+flow", true), ("charts-2", false)] {
         let (mut app, _cmd_rx) = app_with_history(50);
         let ctx = egui::Context::default();
@@ -530,18 +530,16 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
         let width = quantick_chart::price_tag::CLOSED_GUTTER_PX;
         assert!((strip.width() - width).abs() < 0.01, "{preset}: {strip:?}");
         let y = strip.center().y;
-        for into in [0.5, 5.5, 9.5] {
-            let from = egui::pos2(strip.left() + into, y);
-            close(&mut app);
-            drag_chart(&mut app, &ctx, from, from - egui::vec2(80.0, 0.0));
-            assert_eq!(is_open(&app), into > 5.0, "{preset}: a drag from {into}");
-            close(&mut app);
-            click_chart(&mut app, &ctx, from);
-            click_chart(&mut app, &ctx, from);
-            assert!(is_open(&app), "{preset}: a double click at {into} opens it");
-            assert_eq!(close(&mut app), strip, "{preset}: the split stood");
-        }
-        for (past, y) in [(0.5, y), (5.5, strip.bottom() + 5.0)] {
+        // Just left of the grab, then in it: 6.5 px before the line.
+        let arrow = egui::pos2(strip.right() - 9.0, y);
+        drag_chart(&mut app, &ctx, arrow, arrow - egui::vec2(80.0, 0.0));
+        assert!(is_open(&app), "{preset}: a drag off the arrow");
+        close(&mut app);
+        click_chart(&mut app, &ctx, arrow);
+        click_chart(&mut app, &ctx, arrow);
+        assert!(is_open(&app), "{preset}: a double click on the arrow");
+        assert_eq!(close(&mut app), strip, "{preset}: the split stood");
+        for (past, y) in [(-5.5, y), (0.5, y), (5.5, strip.bottom() + 5.0)] {
             let from = close(&mut app);
             let press = egui::pos2(from.right() + past, y);
             // The hand gets there before it presses.
@@ -558,7 +556,7 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
             );
         }
         // A still press in the grab is the split's too; clear of it the ticket places.
-        for (open, past) in [(false, 3.0), (true, 3.0), (true, 30.0)] {
+        for (open, past) in [(false, -5.0), (false, 6.0), (true, 3.0), (true, 30.0)] {
             let line = close(&mut app).right();
             let view = app.active_tab_mut().time_panes[0].pv_mut();
             view.set_axis_open(open);

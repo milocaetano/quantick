@@ -1,0 +1,85 @@
+// The Plugins panel: every installed plugin under "Installed", the switched-on
+// ones under "Active", each folder's switch and why a folder was not read.
+// Only this screen may send plugin.switch.
+
+const LIST = "plugin.list";
+const ROWS = "trade.lock.script.answers";
+
+const listOf = (view) => (view.data[LIST] || {}).plugins || [];
+
+// `words` in lines that fit `width`; a letter is about half a line high.
+function wrap(words, width, unit) {
+  const most = Math.max(12, Math.floor(width / (unit * 0.5)));
+  const lines = [""];
+  for (const word of words.split(" ")) {
+    const last = lines[lines.length - 1];
+    if (last && last.length + word.length >= most) lines.push(word);
+    else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+  }
+  return lines;
+}
+
+function notes(plugin, rows) {
+  const out = [[plugin.description || "", "dim"]];
+  if (plugin.doors.includes("program")) out.push(["A program. It is set in the config file.", "dim"]);
+  else if (typeof plugin.on !== "boolean") out.push(["Built into quantick.", "dim"]);
+  const locks = rows.filter((r) => (r.counts || r.waits_until_next_session) && r.script.startsWith(`${plugin.id}/`)).length;
+  if (plugin.on === false && locks) out.push([`${locks} ${locks === 1 ? "lock" : "locks"} still on`, "bad"]);
+  return out.filter(([words]) => words);
+}
+
+screen({
+  reads: [LIST, ROWS],
+
+  drawer(view) {
+    const { width, unit } = view;
+    const all = listOf(view);
+    const active = all.filter((p) => p.on);
+    const tab = (view.memo || {}).tab === "active" ? "active" : "installed";
+    const rows = (view.data[ROWS] || {}).locks || [];
+    const line = unit + 4;
+    const shapes = [];
+    let y = 0;
+    const text = (x, words, ink) => shapes.push(["text", x, y, width - x, words, ink]);
+    const tabs = [["installed", `Installed ${all.length}`], ["active", `Active ${active.length}`]];
+    tabs.forEach(([id, name], at) => {
+      const x = (at * width) / 2;
+      if (id === tab) shapes.push(["box", x, y, width / 2 - 4, line, "panel"]);
+      shapes.push(["text", x + 6, y + 2, width / 2 - 12, name, id === tab ? "text" : "dim"]);
+      shapes.push(["press", x, y, width / 2 - 4, line, `tab/${id}`, name]);
+    });
+    y += line + 8;
+    for (const plugin of tab === "active" ? active : all) {
+      if (typeof plugin.on === "boolean") {
+        const word = plugin.on ? "off" : "on";
+        shapes.push(["box", 0, y + 2, 30, unit, plugin.on ? "accent" : "panel"]);
+        shapes.push(["box", plugin.on ? 16 : 2, y + 4, 12, unit - 4, "text"]);
+        shapes.push(["press", 0, y, 32, line, `switch/${plugin.id}`, `Switch ${plugin.name} ${word}`]);
+      }
+      text(40, `${plugin.name}  ${plugin.version}`, "text");
+      y += line;
+      for (const [words, ink] of notes(plugin, rows)) {
+        text(40, words, ink);
+        y += line;
+      }
+      y += 8;
+    }
+    const read = view.data[LIST] || {};
+    const problems = tab === "installed" ? read.problems || [] : [];
+    for (const problem of read.error ? [read.error] : problems) {
+      for (const part of wrap(problem, width, unit)) {
+        text(0, part, "bad");
+        y += line;
+      }
+    }
+    return { height: y, shapes };
+  },
+
+  press(id, value, view) {
+    const at = id.indexOf("/");
+    const [what, key] = [id.slice(0, at), id.slice(at + 1)];
+    if (what === "tab") return { memo: { tab: key } };
+    const plugin = listOf(view).find((p) => p.id === key);
+    return { do: { call: "plugin.switch", input: { plugin: key, on: !plugin.on } } };
+  },
+});

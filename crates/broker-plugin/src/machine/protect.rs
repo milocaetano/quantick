@@ -20,15 +20,13 @@ use quantick_engine::Side;
 use quantick_plugin_protocol::{self as wire, HostToPluginMsg, ProtectPlace, StopStyle};
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
 use quantick_trading::{
-    Bracket, BracketTarget, OrderId, OrderIntent, RejectReason, TradeMode, VenueEvent,
-    VenueRequest, VenueText,
+    Bracket, BracketTarget, OrderId, OrderIntent, RejectReason, VenueEvent, VenueRequest, VenueText,
 };
 use rust_decimal::Decimal;
 
 use super::orders::{Stage, Tracked, wire_side};
 use super::{
-    LINK_DOWN, NO_BRACKET, NO_STATE, NOT_DEMO, NOT_NETTING, NOT_VALID, POSITION_UNKNOWN,
-    PluginCore, is_past,
+    LINK_DOWN, NO_BRACKET, NO_STATE, NOT_NETTING, NOT_VALID, POSITION_UNKNOWN, PluginCore, is_past,
 };
 
 pub const NO_LADDER: &str =
@@ -316,7 +314,7 @@ impl PluginCore {
         if !account.margin_mode.nets() {
             return Some(NOT_NETTING);
         }
-        (account.trade_mode != TradeMode::Demo).then_some(NOT_DEMO)
+        self.mode_block(account)
     }
 
     // --- followed ---------------------------------------------------------

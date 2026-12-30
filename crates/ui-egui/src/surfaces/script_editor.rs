@@ -7,9 +7,8 @@ use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui_phosphor::regular as icons;
 use quantick_session::close_queue::CloseAnswer;
 use quantick_session::prompt::Prompt;
-use quantick_stores::script_editor::copy_id;
 use quantick_stores::script_library::{
-    MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptEntry,
+    MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptLibrary,
 };
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::code_edit::{EditKey, Selection, press_all, take_keys};
@@ -190,7 +189,7 @@ impl View {
         &mut self,
         session: &mut UpdateSession<'_, Model>,
         ui: &mut egui::Ui,
-        entries: &[ScriptEntry],
+        library: &ScriptLibrary,
         charts: Charts,
     ) {
         let ctx = &ui.ctx().clone();
@@ -338,7 +337,7 @@ impl View {
                     }
                     let copy = (ui.button("Make a copy"))
                         .on_hover_text("an editable copy in your library");
-                    let new_id = copy.clicked().then(|| copy_id(&document.id, entries));
+                    let new_id = copy.clicked().then(|| library.free_copy_id(&document.id));
                     intents.extend(new_id.map(|new_id| Intent::MakeCopy { new_id }));
                 });
             }
@@ -701,13 +700,13 @@ fn edit_key(event: &egui::Event) -> Option<EditKey> {
 pub(crate) fn draw_panel(
     surface: &mut ScriptEditorSurface,
     ui: &mut egui::Ui,
-    entries: &[ScriptEntry],
+    library: &ScriptLibrary,
     charts: Charts,
 ) -> SurfaceResponse {
     let mut response = SurfaceResponse::default();
     surface.with_updates(
         |effect| response.merge(effect),
-        |view, session| view.panel(session, ui, entries, charts),
+        |view, session| view.panel(session, ui, library, charts),
     );
     response
 }

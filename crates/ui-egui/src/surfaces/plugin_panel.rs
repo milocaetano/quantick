@@ -3,14 +3,42 @@
 
 use eframe::egui::{self, Rect, Sense, vec2};
 use quantick_shell_runtime::plugin_panel::Shown;
+use quantick_ui_model::dock::Intent;
 use quantick_ui_model::plugin_panel::{Area, AreaKind};
 
 use crate::theme;
+use crate::widgets::{IconButton, RAIL_ICON};
+
+/// The strip's plugin buttons; what a press asks of the dock.
+pub(super) fn strip(ui: &mut egui::Ui, shown: &Shown, open: bool) -> Option<Intent> {
+    let mut picked = None;
+    for plugin in &shown.buttons {
+        if plugin.more.is_empty() {
+            let button = IconButton::new(&plugin.glyph, RAIL_ICON).strong();
+            let button = button.active(open && plugin.id == shown.chosen);
+            if button.hover_text(&plugin.name).show(ui).clicked() {
+                picked = Some(&plugin.id);
+            }
+            continue;
+        }
+        crate::menus::button(ui, egui::Button::new(&plugin.glyph), |ui| {
+            for behind in &plugin.more {
+                if ui.button(&behind.name).clicked() {
+                    picked = Some(&behind.id);
+                    ui.close();
+                }
+            }
+        });
+    }
+    let picked = picked?;
+    ui.ctx().request_repaint();
+    Some(shown.press_button(picked, open))
+}
 
 pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown) {
     let palette = theme::get(ui.ctx());
     if let Some(said) = &shown.said {
-        ui.colored_label(palette.sell(), said);
+        ui.colored_label(palette.warn(), said);
     }
     let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
     scroll.show(ui, |ui| {
@@ -28,6 +56,17 @@ pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown) {
             act(ui, shown, area, rect);
         }
     });
+}
+
+fn escape(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key {
+            key: egui::Key::Escape,
+            pressed: true,
+            ..
+        }
+    )
 }
 
 /// The widget of one area; its label is what a keyboard or a reader is told.
@@ -56,11 +95,15 @@ fn act(ui: &mut egui::Ui, shown: &Shown, area: &Area, rect: Rect) {
             let mut text = typed.unwrap_or_else(|| value.clone());
             let field = egui::TextEdit::singleline(&mut text).id(id);
             let field = ui.put(rect, field).on_hover_text(&area.label);
-            if field.has_focus() {
+            // `field.has_focus()` is false while the window is not in front,
+            // though the field still takes keys: the draft would be dropped.
+            if ui.memory(|memory| memory.has_focus(id)) {
                 ui.data_mut(|data| data.insert_temp(id, text));
             } else {
                 ui.data_mut(|data| data.remove::<String>(id));
-                if field.lost_focus() && text != *value {
+                // Raw: a window painted before may have consumed the key.
+                let escaped = ui.input(|input| input.raw.events.iter().any(escape));
+                if field.lost_focus() && !escaped && text != *value {
                     send(ui.ctx(), Some(text));
                 }
             }
