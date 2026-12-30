@@ -246,7 +246,7 @@ fn time_strip(
 fn price_zoom(
     pane: &ChartPane,
     ui: &egui::Ui,
-    id: &str,
+    id: &'static str,
     band: egui::Rect,
     side: LaneSide,
 ) -> (egui::Response, Intent) {
