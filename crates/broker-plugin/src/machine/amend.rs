@@ -336,6 +336,31 @@ impl PluginCore {
         }
     }
 
+    /// The price asked for `one` that the broker did not confirm yet. Once the silence
+    /// was said there is none.
+    fn wanted(one: &Tracked) -> Option<Decimal> {
+        let waits = one.change.filter(|change| change.heard != Heard::Silence);
+        waits.map(|change| change.to)
+    }
+
+    #[must_use]
+    pub fn wanted_price(&self, id: OrderId) -> Option<Decimal> {
+        self.orders.get(&id).and_then(Self::wanted)
+    }
+
+    /// The stop and the target on their way: new, or to another price.
+    #[must_use]
+    pub fn wanted_levels(&self) -> Bracket {
+        let level = |stops: bool| {
+            let mut its = self.set_here().filter(|one| one.is_stop() == stops);
+            its.find_map(|one| match one.stage() {
+                Stage::OnItsWay { .. } | Stage::Queued => one.price(),
+                _ => Self::wanted(one),
+            })
+        };
+        Bracket::whole(level(true), level(false))
+    }
+
     /// Whether a change here only lacks a report of the order.
     pub(super) fn wants_a_price(&self) -> bool {
         let lacks = |one: &Tracked| one.change.is_some_and(|it| it.heard != Heard::Nothing);

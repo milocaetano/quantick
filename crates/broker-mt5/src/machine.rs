@@ -1171,6 +1171,36 @@ impl BrokerCore {
         self.ids.acked.contains(&id) && !self.changing.contains(&id)
     }
 
+    /// The price a change of order `id` asks for, until it is answered.
+    #[must_use]
+    pub fn wanted_price(&self, id: OrderId) -> Option<Decimal> {
+        let was = self
+            .requests
+            .values()
+            .find_map(|sent| match &sent.pending {
+                Pending::Modify { id: of, previous } if *of == id => Some(previous.price),
+                _ => None,
+            })?;
+        let now = self.working.iter().find(|order| order.id == id)?.price;
+        now.filter(|_| now != was)
+    }
+
+    /// The stop and the target of the position that a change on its way asks for.
+    #[must_use]
+    pub fn wanted_levels(&self) -> Bracket {
+        let was = self.requests.values().find_map(|sent| match sent.pending {
+            Pending::PositionStops { previous } => Some(previous),
+            _ => None,
+        });
+        let (Some((stop, target)), Some(open)) = (was, self.book.position()) else {
+            return Bracket::none();
+        };
+        Bracket::whole(
+            open.stop_loss.filter(|_| open.stop_loss != stop),
+            open.take_profit.filter(|_| open.take_profit != target),
+        )
+    }
+
     /// Whether the position's protective prices are the broker's, rather
     /// than a change still on its way there.
     #[must_use]
