@@ -65,6 +65,10 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
     let said = pressed(&mut host, endless).expect("stopped");
     assert!(said.contains("time") || said.contains("fuel"), "{said}");
 
+    // A press that answers no object does nothing.
+    let bare = "screen({ drawer() {}, press() { return 5; } });";
+    assert_eq!(pressed(&mut host, bare), None);
+
     // One that never drew still has its head, where another is chosen.
     let broken = vec![("screen.js".to_owned(), "for (;;) {}".to_owned())];
     host.desk.runtime.plugin_panel.load("broken", broken);

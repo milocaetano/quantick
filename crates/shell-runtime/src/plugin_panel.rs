@@ -316,7 +316,8 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
         state.memo = answer["memo"].take();
     }
     let plugin = state.loaded.0.clone();
-    let steps = match answer["do"].take() {
+    // Read by key only: a press may answer anything.
+    let steps = match answer.get_mut("do").map(Value::take).unwrap_or_default() {
         Value::Array(steps) => steps,
         Value::Null => Vec::new(),
         step => vec![step],
