@@ -1,10 +1,10 @@
 //! The gates of an entry, one closed at a time.
 
 use quantick_broker_plugin::machine::{
-    ENTRIES_BLOCKED, EXPIRED, LINK_DOWN, NO_STATE, NOT_DEMO, NOT_NETTING, POSITION_UNKNOWN,
-    PRICE_GAP, PRICE_UNCHECKED, QUOTE_RECENT_MS, UNMAPPED,
+    CANCELS_EVERY_ORDER, ENTRIES_BLOCKED, EXPIRED, LINK_DOWN, NO_STATE, NOT_DEMO, NOT_NETTING,
+    POSITION_UNKNOWN, PRICE_GAP, PRICE_UNCHECKED, QUOTE_RECENT_MS, UNMAPPED,
 };
-use quantick_plugin_protocol::{EntryGate, MarginMode, PluginToHostMsg, TradeMode};
+use quantick_plugin_protocol::{EntryGate, FlattenCancels, MarginMode, PluginToHostMsg, TradeMode};
 use quantick_trading::LinkState;
 use quantick_trading::fake::print_at;
 
@@ -162,4 +162,15 @@ fn a_contract_price_of_nothing_never_passes_the_check() {
     let mut rig = with_price_check();
     rig.say(quote(SYMBOL, 0));
     assert_eq!(rig.core.entry_block(), Some(PRICE_GAP));
+}
+
+#[test]
+fn a_plugin_whose_flatten_cancels_every_order_takes_exits_and_no_entry() {
+    let mut rig = Rig::unconnected(config());
+    rig.execution.flatten_cancels = FlattenCancels::All;
+    rig.connect(LOGIN);
+    rig.snapshot(2);
+    assert_eq!(rig.core.entry_block(), Some(CANCELS_EVERY_ORDER));
+    rig.press(|core| core.flatten());
+    assert_eq!(rig.flattens().len(), 1);
 }
