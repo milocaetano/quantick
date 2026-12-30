@@ -12,7 +12,7 @@ use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::lock_script::{COUNT, INPUTS, STOP, WATCH};
 use quantick_control_wire::script_editor::SCRIPT_EDITOR_CAPABILITY_ID;
 use quantick_stores::script_library::STRATEGY;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::error::ModelError;
 
