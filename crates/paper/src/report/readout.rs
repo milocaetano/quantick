@@ -315,7 +315,7 @@ impl ReportView {
         self.pnl_rows = self
             .rows
             .iter()
-            .map(|row| pnl.trade(&row.symbol, row.trade.net_points(), row.trade.quantity))
+            .map(|row| pnl.trade_split(&row.symbol, row.trade.net_points(), row.trade.quantity))
             .collect();
         if self.equity.walks().len() > 1 {
             // Units that never add up: the net is each walk's end, the
@@ -340,32 +340,47 @@ impl ReportView {
         self.pnl_key.as_ref().is_some_and(|key| pnl.wrote(key))
     }
 
-    /// Row `index` as the trade list reads it; empty before [`Self::with_pnl`].
+    /// Row `index` as `(primary, secondary)`; empty strings before [`Self::with_pnl`].
     #[must_use]
-    pub fn trade_text(&self, index: usize) -> &str {
-        self.pnl_rows.get(index).map_or("", String::as_str)
+    pub fn trade_split(&self, index: usize) -> (&str, &str) {
+        self.pnl_rows
+            .get(index)
+            .map_or(("", ""), |(lead, behind)| (lead.as_str(), behind.as_str()))
+    }
+
+    /// Row `index` as one line for hovers and curve callouts; empty before [`Self::with_pnl`].
+    #[must_use]
+    pub fn trade_text(&self, index: usize) -> String {
+        let (lead, behind) = self.trade_split(index);
+        if behind.is_empty() {
+            lead.to_owned()
+        } else {
+            format!("{lead} · {behind}")
+        }
     }
 
     /// Trade `ordinal`'s row in the trade list, cell by cell in
     /// `TRADE_LIST_COLUMNS` order, each with the ink it is painted in.
     #[must_use]
-    pub fn trade_cells(&self, ordinal: usize) -> [(String, CellInk); 11] {
+    pub fn trade_cells(&self, ordinal: usize) -> [ListCell; 11] {
         let row = &self.rows[ordinal];
         let trade = &row.trade;
         let index = ordinal + 1;
+        let (lead, behind) = self.trade_split(ordinal);
+        let (source, source_ink) = source_cell(row.source);
         [
             // Exits of one position share its number.
-            (
+            ListCell::plain(
                 format!("{}", self.positions.ordinal(ordinal) + 1),
                 CellInk::Faint,
             ),
-            (
+            ListCell::plain(
                 CivilDate::from_ms(trade.closed_ms, self.tz).iso(),
                 CellInk::Primary,
             ),
-            (clock_second(trade.closed_ms, self.tz), CellInk::Muted),
-            (row.symbol.clone(), CellInk::Primary),
-            (
+            ListCell::plain(clock_second(trade.closed_ms, self.tz), CellInk::Muted),
+            ListCell::plain(row.symbol.clone(), CellInk::Primary),
+            ListCell::plain(
                 format!(
                     "{} {}",
                     position_word(trade.side),
@@ -373,7 +388,7 @@ impl ReportView {
                 ),
                 CellInk::Side(trade.side),
             ),
-            (
+            ListCell::plain(
                 format!(
                     "{} → {}",
                     display_decimal(trade.entry_price),
@@ -381,17 +396,18 @@ impl ReportView {
                 ),
                 CellInk::Muted,
             ),
-            (held(trade), CellInk::Muted),
-            (exit_reason_word(trade.exit_reason), CellInk::Muted),
-            (
-                self.trade_text(ordinal).to_owned(),
-                CellInk::Outcome(trade.net_points()),
-            ),
-            (
+            ListCell::plain(held(trade), CellInk::Muted),
+            ListCell::plain(exit_reason_word(trade.exit_reason), CellInk::Muted),
+            ListCell {
+                text: lead.to_owned(),
+                sub: behind.to_owned(),
+                ink: CellInk::Outcome(trade.net_points()),
+            },
+            ListCell::plain(
                 self.equity.text(index),
                 CellInk::Outcome(self.equity.value(index)),
             ),
-            source_cell(row.source),
+            ListCell::plain(source, source_ink),
         ]
     }
 
@@ -415,6 +431,26 @@ impl ReportView {
             held(trade),
             source_cell(row.source).0,
         )
+    }
+}
+
+/// One cell of the performance report's trade list: its primary text, an
+/// optional quieter line below it (used by the P&L column), and its ink.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListCell {
+    pub text: String,
+    pub sub: String,
+    pub ink: CellInk,
+}
+
+impl ListCell {
+    #[must_use]
+    pub fn plain(text: String, ink: CellInk) -> Self {
+        Self {
+            text,
+            sub: String::new(),
+            ink,
+        }
     }
 }
 

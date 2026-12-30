@@ -2,13 +2,11 @@
 //! edge leaves, and a click on its rail undoes. An alias over
 //! [`crate::tape_view_set`], with no state of its own.
 
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 use quantick_orderflow::LaneFold;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
 
 /// Which side of the pane is closed to a rail.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -67,24 +65,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [
-        snapshot(
-            TAPE_FOLD_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-            "tabs[].panes[].bubbles.tape_fold",
-            "the addressed pane reports which side its view closes",
-            &[
-                "the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back",
-                EVERY_OPTIONAL_TEST,
-            ],
-        )
-        .replays(
-            1,
-            Expect::Moves,
-            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "fold": "candles"}"#,
-        ),
-    ],
     documents: [],
 }
 

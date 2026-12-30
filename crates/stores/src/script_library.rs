@@ -1,9 +1,10 @@
 //! The script library: where `.js` sources come from.
 //!
-//! Embedded starter scripts plus the `.js` files in the indicators
-//! directory (created on first scan). The window hands the directory in;
-//! nothing here reads the environment. The scan runs once at startup; the
-//! window reloads a loaded file-backed script when its mtime changes.
+//! Embedded starter scripts, the `.js` files in the indicators directory
+//! (created on first scan) and those of each plugin folder of scripts, named
+//! `<plugin id>/<file>` and never written. The window hands the directory in;
+//! nothing here reads the environment. The window reloads a loaded
+//! file-backed script when its mtime changes.
 
 use crate::StoreError;
 use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript, not_javascript};
@@ -39,6 +40,8 @@ pub struct ScriptEntry {
 pub enum ScriptOrigin {
     Embedded(&'static str),
     File(PathBuf),
+    /// A file of a plugin folder, read-only here.
+    Plugin(PathBuf),
 }
 
 /// A script source owned by the store. The file name is its stable identity.
@@ -119,6 +122,28 @@ impl ScriptLibrary {
         Self::scan_dir(dir)
     }
 
+    /// List the plugin folders' scripts not listed yet. An entry already
+    /// listed keeps its place, which open charts are keyed by.
+    pub fn refresh_plugins(&mut self) {
+        if let Some(root) = crate::plugins::root() {
+            self.add_plugins(root);
+        }
+    }
+
+    /// [`Self::refresh_plugins`] over the plugins root `root`.
+    pub fn add_plugins(&mut self, root: &Path) {
+        let registry = crate::plugins::PluginRegistry::discover(root);
+        for plugin in registry.script_folders() {
+            for (file, path) in script_files(&plugin.install_dir) {
+                let name = format!("{}/{file}", plugin.manifest.id);
+                if self.entries.iter().all(|entry| entry.name != name) {
+                    let origin = ScriptOrigin::Plugin(path);
+                    self.entries.push(ScriptEntry { name, origin });
+                }
+            }
+        }
+    }
+
     /// The embedded scripts alone, over `dir`.
     fn bundled(dir: &Path) -> Self {
         Self {
@@ -139,7 +164,7 @@ impl ScriptLibrary {
 
     /// Embedded scripts plus the `.js` files in `dir`, without creating it.
     pub fn scan_dir(dir: &Path) -> Self {
-        match std::fs::read_dir(dir) {
+        let mut library = match std::fs::read_dir(dir) {
             Ok(read) => Self::listed(dir, read),
             Err(error) => {
                 tracing::warn!(
@@ -153,7 +178,9 @@ impl ScriptLibrary {
                 );
                 Self::bundled(dir)
             }
-        }
+        };
+        library.refresh_plugins();
+        library
     }
 
     /// The strategy library: the embedded scripts plus the `.js` files of
@@ -165,32 +192,22 @@ impl ScriptLibrary {
     ///
     /// Any other failure to read the folder, the embedded scripts listed.
     pub fn scan_reporting(dir: &Path, is_default: bool) -> (Self, std::io::Result<bool>) {
-        match std::fs::read_dir(dir) {
+        let (mut library, read) = match std::fs::read_dir(dir) {
             Ok(read) => (Self::listed(dir, read), Ok(true)),
             Err(error) if is_default && error.kind() == std::io::ErrorKind::NotFound => {
                 (Self::bundled(dir), Ok(false))
             }
             Err(error) => (Self::bundled(dir), Err(error)),
-        }
+        };
+        library.refresh_plugins();
+        (library, read)
     }
 
     /// Embedded scripts plus the `.js` files `read` lists from `dir`, any
     /// case: on Windows `EMA.JS` is a `.js` file.
     fn listed(dir: &Path, read: std::fs::ReadDir) -> Self {
         let mut entries = Self::embedded();
-        let mut files: Vec<PathBuf> = read
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
-            .map(|entry| entry.path())
-            .filter(|path| is_javascript(&path.to_string_lossy()))
-            .collect();
-        // Deterministic menu order whatever the OS returns.
-        files.sort();
-        for path in files {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string());
+        for (name, path) in javascript_files(read) {
             // A same-named file never shadows a bundled script.
             if entries
                 .iter()
@@ -218,7 +235,7 @@ impl ScriptLibrary {
     pub fn file_info(&self, index: usize) -> Option<(std::path::PathBuf, std::time::SystemTime)> {
         match &self.entries.get(index)?.origin {
             ScriptOrigin::Embedded(_) => None,
-            ScriptOrigin::File(path) => {
+            ScriptOrigin::File(path) | ScriptOrigin::Plugin(path) => {
                 let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
                 Some((path.clone(), mtime))
             }
@@ -230,7 +247,7 @@ impl ScriptLibrary {
         let entry = self.entries.get(index)?;
         Some(match &entry.origin {
             ScriptOrigin::Embedded(source) => Ok((*source).to_owned()),
-            ScriptOrigin::File(path) => persistence::read_source(path),
+            ScriptOrigin::File(path) | ScriptOrigin::Plugin(path) => persistence::read_source(path),
         })
     }
 
@@ -278,6 +295,31 @@ impl ScriptLibrary {
             },
         })
     }
+}
+
+/// The `.js` files `read` lists, any case (on Windows `EMA.JS` is one), by
+/// name and path, sorted whatever order the OS returns.
+fn javascript_files(read: std::fs::ReadDir) -> Vec<(String, PathBuf)> {
+    let mut files: Vec<PathBuf> = read
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| is_javascript(&path.to_string_lossy()))
+        .collect();
+    files.sort();
+    let name = |path: &PathBuf| {
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string())
+    };
+    files.into_iter().map(|path| (name(&path), path)).collect()
+}
+
+/// The scripts of one plugin folder; a folder that cannot be read has none.
+fn script_files(folder: &Path) -> Vec<(String, PathBuf)> {
+    std::fs::read_dir(folder)
+        .map(javascript_files)
+        .unwrap_or_default()
 }
 
 /// Whether `name` is a `.pine` file, any case.
@@ -351,7 +393,7 @@ impl ScriptLibraryPort for ScriptLibrary {
             source: self
                 .read(index)
                 .ok_or_else(|| StoreError::not_found(format!("unknown script: {id}")))??,
-            read_only: matches!(entry.origin, ScriptOrigin::Embedded(_)),
+            read_only: !matches!(entry.origin, ScriptOrigin::File(_)),
         })
     }
 

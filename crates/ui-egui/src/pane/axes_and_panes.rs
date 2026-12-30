@@ -145,7 +145,7 @@ fn axis_zoom_gesture(
     (response, intent)
 }
 
-/// The price axis's sideways drag, decided by [`PriceView::drag_axis`]: the pointer read off its
+/// The price axis's arrows and pan, decided by [`PriceView::drag_axis`]: the pointer read off its
 /// `band`, the cursor, and the painted answer a release would give. The pane ends at `wall`;
 /// `taken` is a press an order tag or a paper line claimed first.
 fn price_axis_drag(
@@ -158,9 +158,11 @@ fn price_axis_drag(
     // Held, the drag has Esc before any armed order or selection hears it.
     let escape = view.is_axis_held() && crate::popup::take_escape(ui.ctx(), band.id);
     let (down, double_clicked) = (band.is_pointer_button_down_on(), band.double_clicked());
+    let clicked = band.interact_pointer_pos().filter(|_| band.clicked());
     let hand = ui.input(|input| {
         let pointer = &input.pointer;
-        let press = (pointer.press_origin()).filter(|_| down && pointer.primary_pressed());
+        let press = (pointer.press_origin().filter(|_| down).or(clicked))
+            .filter(|_| pointer.primary_pressed());
         AxisHand {
             press: press.map(Into::into),
             taken,
@@ -173,16 +175,14 @@ fn price_axis_drag(
         }
     });
     let step = view.drag_axis(hand, gutter, wall);
-    if step.sideways {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    if step.arrow.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::None);
     }
-    if let Some(y) = step.armed_at {
-        let (ctx, palette) = (ui.ctx(), crate::theme::axes(ui.ctx()));
-        let prims = view.axis_drag_preview(gutter, y, &FontMeasure(ctx, &palette));
-        // Over the chart, which paints after its gestures.
-        let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, band.id));
-        crate::scene_painter::paint(&layer, egui::Pos2::ZERO, &prims, &palette);
-    }
+    let (ctx, palette) = (ui.ctx(), crate::theme::axes(ui.ctx()));
+    let prims = view.axis_drag_preview(step, gutter, &FontMeasure(ctx, &palette));
+    // Over the chart, which paints after its gestures.
+    let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, band.id));
+    crate::scene_painter::paint(&layer, egui::Pos2::ZERO, &prims, &palette);
     step
 }
 
@@ -283,7 +283,7 @@ pub(super) fn handle_axis_gestures(
         pane.core.navigate(intent);
         price_menu(pane, &res, side, chrome);
     }
-    super::lane_rail::handle_lane_divider(pane, ui, areas.plot());
+    super::lane_rail::lane_divider(pane, ui, areas.plot(), false);
 
     // Bottom time strip: drag or scroll to zoom. The segment under the
     // lane zooms the lane's window, the rest zooms the candle spacing —

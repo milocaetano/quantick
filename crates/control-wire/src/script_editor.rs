@@ -1,6 +1,4 @@
 //! Bounded editor/library control contract; stable ids are separate from titles.
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, journal};
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{
     COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE,
 };
@@ -87,19 +85,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [journal(
-        SCRIPT_EDITOR_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        EVENT_KIND,
-        "payload.script_editor",
-        "the event reports the resulting editor revision; inspect reconciles source and diagnostics",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(
-        1,
-        Expect::Moves,
-        r#"{"operation": {"action": "open", "id": "ema.js"}}"#,
-    )],
     documents: [
         ("indicator-library-editor-input-v1.schema.json", EditorInput),
         ("indicator-library-editor-result-v1.schema.json", EditorResult),
@@ -290,9 +275,9 @@ pub fn capture(
             .map(|entry| LibraryEntry {
                 id: entry.name.clone(),
                 title: quantick_stores::script_library::script_title(&entry.name),
-                read_only: matches!(
+                read_only: !matches!(
                     entry.origin,
-                    quantick_stores::script_library::ScriptOrigin::Embedded(_)
+                    quantick_stores::script_library::ScriptOrigin::File(_)
                 ),
             })
             .collect(),

@@ -117,7 +117,7 @@ pub enum Actor {
 /// broker's own state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RouteFacts {
-    /// `[broker.metatrader] enabled`.
+    /// A venue under `[broker]` is enabled.
     pub broker_enabled: bool,
     /// The venue takes orders from the active chart
     /// ([`quantick_trading::BrokerConnector::route_block`]).

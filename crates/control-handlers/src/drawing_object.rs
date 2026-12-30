@@ -4,7 +4,7 @@
 //! and journals under `ANNOTATE_MODULE_ID`. The window only lends the
 //! addressed pane ([`AddressedPanePort::addressed_pane`]).
 //!
-//! The whole family is this file: wire shapes, specs, readbacks and handlers.
+//! The whole family is this file: wire shapes, specs and handlers.
 
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
@@ -13,12 +13,10 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::pane_marks::PaneMarks;
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::{ControlError, codes};
-use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_drawings::{
     DrawingAuthor, DrawingId, DrawingTool, Drawings, EditRefusal, ObjectEdit, PaneEdit,
 };
@@ -192,32 +190,6 @@ pub const PANE_DRAWINGS: Spec = Spec {
     posture: DURABLE,
     pagination: None,
 };
-
-/// How a client reconciles an interrupted edit of drawings.
-pub const READBACKS: &[Readback] = &[
-    journal(
-        DRAWING_OBJECT_CAPABILITY_ID,
-        Optional,
-        DRAWING_OBJECT_EVENT_KIND,
-        "payload.drawing_object.action",
-        "an event after the pre-call cursor names the requested `drawing_id` and `action`",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-    journal(
-        PANE_DRAWINGS_CAPABILITY_ID,
-        Optional,
-        PANE_DRAWINGS_EVENT_KIND,
-        "payload.pane_drawings.action",
-        "an event after the pre-call cursor names the requested `pane_id` and `action`",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(
-        1,
-        Expect::Moves,
-        r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "op": {"action": "unlock_all"}}"#,
-    ),
-];
 
 /// Dock both calls.
 ///

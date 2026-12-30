@@ -565,3 +565,45 @@ fn the_traders_ack_through_the_call_names_the_revision_it_read() {
     assert_eq!(acked["revision"], 4);
     assert_eq!(acked["acked"][0]["ticket"], 9);
 }
+
+#[test]
+fn the_press_for_the_stop_is_a_registered_call_that_answers_what_the_venue_said() {
+    use crate::trade_position::{PROTECT_AGAIN_CAPABILITY_ID, PROTECT_AGAIN_EVENT_KIND};
+    let dir = crate::scratch::ScratchDir::new("handler-protect-again");
+    let mut account = quantick_paper::PaperAccount::with_trades_dir(dir.path().join("paper"));
+    account.set_symbol("WINZ26");
+    let built = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let session = quantick_paper::route::BrokerSession::new(Box::new(Demo(built.clone())), false);
+    let mut window = LiveWindow(session, OneTab(account));
+    let demo = RouteRequest::new(quantick_paper::route::Route::Demo, Actor::Trader, None);
+    window.request_route(demo).expect("DEMO arms");
+    let script = built.borrow().clone().expect("built");
+
+    let mut registry =
+        quantick_control_host::actions::ActionRegistry::<LiveWindow, FakeAccess>::new();
+    crate::trade_position::register(&mut registry).expect("the family docks");
+    let again = registry.lookup(PROTECT_AGAIN_CAPABILITY_ID, 1).unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    let mut press = |actor, input| (again.handler)(&mut window, &mut access, &actor, &input);
+
+    let refused = press(FakeWindow::assistant(), json!({})).expect_err("agent orders are off");
+    assert_eq!(route_code(&refused), Some("route.agent_orders_off"));
+    press(FakeWindow::trader(), json!({ "stop": "99" })).expect_err("it takes no level");
+    assert_eq!(script.borrow().protects, 0, "nothing reached the venue");
+
+    let wrong = "the stop is not at the broker";
+    script.borrow_mut().stop_trouble = Some(wrong.to_owned());
+    let sent = press(FakeWindow::trader(), json!({})).expect("asked");
+    assert_eq!(sent, json!({ "refused": null, "stop_trouble": wrong }));
+    script.borrow_mut().refuses_stop = Some("no level is known");
+    let told = press(FakeWindow::trader(), json!({})).expect("an answer, not an error");
+    assert_eq!(told["refused"], "no level is known", "{told}");
+    assert_eq!(script.borrow().protects, 2);
+    let journaled = access.events.iter();
+    let journaled = journaled.filter(|event| event.kind.as_str() == PROTECT_AGAIN_EVENT_KIND);
+    assert_eq!(
+        journaled.count(),
+        2,
+        "one row for each press that was answered"
+    );
+}

@@ -21,7 +21,7 @@ use crate::toolrail::Tool;
 use quantick_orderflow::LaneSide;
 
 use super::{PaneChrome, SharedPointer};
-use quantick_chart::price_tag::in_closed_grab;
+use quantick_chart::price_tag::in_axis_grab;
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
 use quantick_session::{paper::order_tag_band, trade_scene};
@@ -86,7 +86,8 @@ impl PaperArbitration<'_> {
         let press = PanePointer {
             over_floating: on(&|at| super::gesture_input::over_chrome(ui, at)),
             on_pane_chrome: on(&|at| pane_chrome_hit(areas, at)),
-            on_lane_handle: on(&|at| self.lane_handle.is_some_and(|r| r.x_range().contains(at.x))),
+            on_lane_handle: on(&|at| self.lane_handle.is_some_and(|r| r.x_range().contains(at.x)))
+                || super::canvas_split::split_takes_press(ui.ctx()),
             pointer_tool: chrome.toolrail.tool() == Tool::Pointer,
             shift: hand.keys.shift,
             command: hand.keys.command,
@@ -176,14 +177,14 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsules.any(|rect| rect.contains(pos))
 }
 
-/// Whether `pos` is on the part of the chart a closed price axis is scaled from.
+/// Whether `pos` is on the part of the chart that is the price axis's to take.
 pub(super) fn on_scaled_plot(areas: &PlotAreas, pos: egui::Pos2) -> bool {
-    areas.plot().contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x)
+    areas.plot().contains(pos) && in_axis_grab(flow_rect(areas.price_gutter), pos.x)
 }
 
 /// Pixels inside a band that belong to the pane's own chrome rather than
 /// to its canvas: the collapse chevron, the divider grab band, the layer
-/// capsules and the part of the plot a closed price axis is scaled from.
+/// capsules and the part of the plot the price axis takes.
 ///
 /// A drawing gesture never takes them. egui hands an overlapping rect to
 /// whoever registers last, and both of those register after the canvas —

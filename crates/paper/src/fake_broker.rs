@@ -45,6 +45,8 @@ pub struct Script {
     pub loses_flattens: bool,
     /// A cancel is sent and goes no further.
     pub loses_cancels: bool,
+    /// An ack of the mismatches is refused with this.
+    pub refuses_ack: Option<&'static str>,
     /// Polls bring no state while set; otherwise each brings one.
     pub silent: bool,
     pub state_reads: u64,
@@ -91,6 +93,13 @@ pub struct Script {
     /// What it answers about a symbol in place of the three lists above.
     pub readouts: BTreeMap<String, SymbolReadout>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
+    /// No stop rests at the broker.
+    pub no_stops: bool,
+    /// What is wrong with the stop, and every press to set it again.
+    pub stop_trouble: Option<String>,
+    pub protects: u32,
+    /// The venue's refusal of that press.
+    pub refuses_stop: Option<&'static str>,
 }
 
 impl Script {
@@ -385,10 +394,23 @@ impl BrokerVenue for FakeBroker {
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.script.borrow().tickets.contains_key(&id)
     }
+    fn stops_rest_at_broker(&self) -> bool {
+        !self.script.borrow().no_stops
+    }
+    fn stop_trouble_in_full(&self) -> Option<String> {
+        self.script.borrow().stop_trouble.clone()
+    }
+    fn protect_again(&mut self) -> Vec<VenueEvent> {
+        let mut script = self.script.borrow_mut();
+        script.protects += 1;
+        let refused = script.refuses_stop.map(RejectReason::Blocked);
+        refused.map(VenueEvent::Rejected).into_iter().collect()
+    }
     fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
         self.script.borrow().reconcile.clone()
     }
     fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
+        self.script.borrow().refuses_ack.map_or(Ok(()), Err)?;
         let report = self.reconcile();
         let fresh = report.unacked().filter(|m| !m.is_doubt()).cloned();
         self.script.borrow_mut().reconcile.acked.extend(fresh);

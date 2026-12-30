@@ -7,7 +7,7 @@ use quantick_sources::plugin::{FlattenCancels, PluginExecution, StopStyle};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
 
-use crate::exec_session::{ExecEvent, ExecSession, open, session_over};
+use crate::exec_session::{ExecSession, SessionEvent, open, session_over};
 use crate::process_end::may_still_run;
 use crate::process_end::process_end_tests::Stuck;
 use crate::supervisor::{LaunchOptions, SessionTransport, SupervisedProcess};
@@ -27,7 +27,7 @@ async fn connection() -> (TcpStream, SessionTransport) {
     (plugin, SessionTransport::from_stream(host))
 }
 
-async fn next(session: &mut ExecSession) -> ExecEvent {
+async fn next(session: &mut ExecSession) -> SessionEvent {
     let waited = timeout(PATIENCE, async {
         loop {
             match session.poll() {
@@ -60,7 +60,7 @@ async fn ending(
     let (mut session, work) = session_over(id.to_owned(), open);
     tokio::spawn(work);
     let first = next(&mut session).await;
-    assert!(matches!(first, ExecEvent::Connected { .. }), "{first:?}");
+    assert!(matches!(first, SessionEvent::Connected { .. }), "{first:?}");
     drop(plugin);
     session
 }
@@ -78,7 +78,7 @@ async fn the_end_is_reported_only_after_the_process_is_gone() {
     let end = next(&mut session).await;
     let gone = matches!(
         end,
-        ExecEvent::Disconnected {
+        SessionEvent::Disconnected {
             process_gone: true,
             ..
         }
@@ -94,7 +94,7 @@ async fn a_process_that_does_not_end_is_reported_and_nothing_starts_beside_it() 
     let end = next(&mut session).await;
     let stuck = matches!(
         end,
-        ExecEvent::Disconnected {
+        SessionEvent::Disconnected {
             process_gone: false,
             ..
         }
@@ -119,7 +119,7 @@ async fn a_process_that_does_not_end_is_reported_and_nothing_starts_beside_it() 
         let (mut session, work) = session_over(id.to_owned(), start);
         tokio::spawn(work);
         match next(&mut session).await {
-            ExecEvent::Disconnected {
+            SessionEvent::Disconnected {
                 reason,
                 process_gone,
                 ..

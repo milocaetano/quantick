@@ -52,7 +52,7 @@ use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
 use quantick_workspace::workspace_commit::DeskWrite;
 
-use super::WorkspaceRuntime;
+use super::{ExitStep, PluginRoute, WorkspaceRuntime};
 use crate::arrangement_adapter::arrangement_adapter_tests::Chrome as ArrangementChrome;
 use crate::health::HealthCounters;
 use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
@@ -619,4 +619,19 @@ fn a_tab_the_broker_holds_neither_closes_nor_changes_its_market() {
     let id = desk.runtime.tabs.id_at(0);
     let mut lent = Lent::new(&desk);
     assert_eq!(desk.owners(&mut lent).tab_leave_block(id), Some(why));
+}
+
+#[test]
+fn the_exit_waits_shows_an_unsent_exit_once_and_gives_up_in_time() {
+    let mut route = PluginRoute::default();
+    assert_eq!(route.step(0, false, false), ExitStep::Wait);
+    assert_eq!(route.step(29_999, false, false), ExitStep::Wait);
+    assert_eq!(route.step(30_000, false, false), ExitStep::Leave, "gave up");
+
+    let mut route = PluginRoute::default();
+    assert_eq!(route.step(0, true, true), ExitStep::Show);
+    assert!(route.keeps_open(), "the close already asked for");
+    assert!(!route.keeps_open(), "the next one is the trader's");
+    assert_eq!(route.step(1, true, true), ExitStep::Leave, "told already");
+    assert_eq!(PluginRoute::default().step(0, true, false), ExitStep::Leave);
 }

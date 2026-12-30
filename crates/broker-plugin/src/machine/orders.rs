@@ -42,8 +42,8 @@ use rust_decimal::Decimal;
 
 use super::exit::{FLATTEN_LOST, FLATTEN_RUNS, closes_for};
 use super::{
-    LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID, PluginCore, refusal,
-    waited,
+    CANCEL_NOT_SENT, LINK_DOWN, NO_ACCOUNT, NO_BRACKET, NO_CONDITION, NO_STOP_ENTRY, NOT_VALID,
+    PluginCore, refusal, waited,
 };
 
 /// Places a price derived from two averages is rounded to.
@@ -653,6 +653,10 @@ impl PluginCore {
         if session.account_refused {
             return Self::blocked(NO_ACCOUNT);
         }
+        // A session told to end takes nothing more, so a cancel would be lost.
+        if self.link_ends {
+            return Self::blocked(CANCEL_NOT_SENT);
+        }
         let one = (self.orders.get_mut(&id)).filter(|one| one.own && one.stage != Stage::Ended);
         let Some(one) = one else {
             return vec![VenueEvent::Rejected(RejectReason::UnknownOrder(id))];
@@ -805,6 +809,7 @@ impl PluginCore {
             return Err(sentence);
         }
         self.end_unsent(|_| true);
+        self.check_unanswered_closes();
         self.check_named();
         Ok(())
     }

@@ -83,9 +83,10 @@ pub fn render<P>(contract: &CapabilityContract<P>) -> String {
 
 pub const PREAMBLE: &str = concat!(
     "What a client does when a call that changes something did not answer:\n",
-    "read the state back unless cancellation proved it never started. One row\n",
-    "per mutable capability the running application registers; read-only\n",
-    "capabilities change nothing and need no reconciling.\n",
+    "read the state back unless cancellation proved it never started. A row\n",
+    "is required for each call whose lost answer could cost money, protection\n",
+    "or access; any other call with no row is read back through what it\n",
+    "changed. Read-only capabilities need no reconciling.\n",
     "\n",
     "This file is generated and never committed, so a hand edit is lost.\n",
     "Each row lives beside the capability it reconciles, in that family's own\n",
@@ -183,7 +184,7 @@ pub const PREAMBLE: &str = concat!(
     "\n",
     "`quantick_invoke` accepts an optional `idempotency_key` (1 to 128 printable\n",
     "ASCII bytes) and passes it unchanged in the request envelope. The runtime\n",
-    "enforces the row's key policy. The MCP adapter learns read-only retry\n",
+    "enforces the capability's key policy. The MCP adapter learns read-only retry\n",
     "classification from the runtime registry; unknown metadata is conservative.\n",
     "\n",
     "Real post-start deadline and post-execution socket-loss proofs live in\n",

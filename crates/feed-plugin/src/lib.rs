@@ -24,7 +24,7 @@ mod tape_out;
 
 pub use child_console::hide_console;
 pub use error::PluginError;
-pub use exec_session::{ExecEvent, ExecSession, SendRefused, exec_session};
+pub use exec_session::{ExecSession, SendRefused, SessionEvent, exec_session};
 pub use hub::{
     BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
     SubscriberCommand,

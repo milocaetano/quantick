@@ -50,7 +50,8 @@ impl std::error::Error for FillError {
 pub const TRADE_UNREACHABLE_TEST: &str = "no_grant_hands_out_a_ceiling_outside_the_grantable_list";
 
 /// One mutable capability, and how a client reconciles a call to it whose
-/// answer it never saw.
+/// answer it never saw. Only some owe a row
+/// (`quantick_control_handlers::retry_matrix::needs_row`).
 #[derive(Clone, Copy, Debug)]
 pub struct Readback {
     /// The capability this row covers.

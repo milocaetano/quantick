@@ -1,6 +1,5 @@
 //! Bounded live appearance, with a host-selected persistence destination.
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -58,21 +57,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [
-        snapshot(
-            APPEARANCE_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            SCOPE_ID,
-            "source",
-            "the active source matches the candidate; durable reports the last successful load/save",
-            &[EVERY_OPTIONAL_TEST],
-        )
-        .replays(
-            1,
-            Expect::Moves,
-            r#"{"source": "version = 1\nname = 'Retry appearance'"}"#,
-        ),
-    ],
     documents: [
         ("observer-appearance-state-v1.schema.json", AppearanceSnapshot),
     ],

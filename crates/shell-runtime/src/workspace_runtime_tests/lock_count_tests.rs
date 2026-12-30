@@ -176,6 +176,48 @@ fn sixteen_locks_are_all_asked_and_a_restart_asks_them_again() {
     assert_eq!(buy(&mut again, 1), Err("Close: close 108".to_owned()));
 }
 
+#[test]
+fn a_lock_from_a_plugin_folder_counts_on_after_the_folder_is_changed_or_gone() {
+    use quantick_stores::script_library::{LoadedScript, ScriptLibrary};
+    let _healthy = healthy();
+    let mut desk = counting(patient, &[]);
+    let plugins = desk.dir.join("plugins");
+    let pack = plugins.join("pack");
+    std::fs::create_dir_all(&pack).unwrap();
+    let manifest = "schema = 1\nid = \"pack\"\nname = \"Pack\"\nshort_name = \"PCK\"\n\
+                    chip = \"P\"\nversion = \"1\"\ncapabilities = [\"scripts\"]\n";
+    std::fs::write(pack.join("plugin.toml"), manifest).unwrap();
+    std::fs::write(pack.join("refuses.js"), REFUSES).unwrap();
+    let scripts = desk.dir.join("scripts");
+    let library = || {
+        let mut library = ScriptLibrary::scan_dir(&scripts);
+        library.add_plugins(&plugins);
+        library.load("pack/refuses.js")
+    };
+    let LoadedScript::Read { text, .. } = library() else {
+        panic!("the folder's script is listed");
+    };
+    assert_eq!(
+        buy(&mut desk, 1),
+        Ok(Decimal::ONE),
+        "nothing counts by itself"
+    );
+
+    count(&mut desk, "pack/refuses.js", &text);
+    let refused = Err("Refuses: not now".to_owned());
+    std::fs::write(pack.join("refuses.js"), NOTHING).unwrap();
+    assert_eq!(buy(&mut desk, 1), refused);
+    std::fs::remove_dir_all(&pack).unwrap();
+    assert!(matches!(library(), LoadedScript::Missing { .. }));
+    assert_eq!(buy(&mut desk, 1), refused);
+
+    let file = desk.dir.join(quantick_stores::watched_locks::FILE);
+    let mut again = Desk::new();
+    timed_by(&mut again, patient, &file);
+    live(&mut again, 1..=8);
+    assert_eq!(buy(&mut again, 1), refused);
+}
+
 /// Long 2 at 104 stopped at 90, with a buy limit of 1 at 80 stopped at 70.
 fn holding(desk: &mut Desk) {
     let stopped = |stop: i64| Bracket::whole(Some(stop.into()), None);

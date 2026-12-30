@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use quantick_feed_plugin::exec_session::{EVENT_CAPACITY, OUTGOING_CAPACITY};
 use quantick_feed_plugin::{
-    ExecEvent, ExecSession, HostToPluginMsg, LaunchOptions, MAX_LINE_BYTES, PluginManifest,
-    PluginToHostMsg, SendRefused, exec_session,
+    ExecSession, HostToPluginMsg, LaunchOptions, MAX_LINE_BYTES, PluginManifest, PluginToHostMsg,
+    SendRefused, SessionEvent, exec_session,
 };
 use quantick_sources::plugin::{AccountName, TradeMode};
 use serde_json::json;
@@ -246,7 +246,7 @@ async fn assert_gone(mut process: TcpStream, row: &str) {
     assert!(matches!(end, Ok(0) | Err(_)), "{row}: {end:?}");
 }
 
-async fn next(session: &mut ExecSession) -> ExecEvent {
+async fn next(session: &mut ExecSession) -> SessionEvent {
     let waited = timeout(PATIENCE, async {
         loop {
             match session.poll() {
@@ -260,17 +260,17 @@ async fn next(session: &mut ExecSession) -> ExecEvent {
 
 async fn connected(session: &mut ExecSession) -> u64 {
     match next(session).await {
-        ExecEvent::Connected { session, .. } => session,
+        SessionEvent::Connected { session, .. } => session,
         other => panic!("expected a connection, got {other:?}"),
     }
 }
 
 /// Everything up to the end, and its reason. The end is reported once.
-async fn until_end(session: &mut ExecSession) -> (Vec<ExecEvent>, String) {
+async fn until_end(session: &mut ExecSession) -> (Vec<SessionEvent>, String) {
     let mut events = Vec::new();
     loop {
         match next(session).await {
-            ExecEvent::Disconnected { reason, .. } => {
+            SessionEvent::Disconnected { reason, .. } => {
                 assert_eq!(session.poll(), None, "the end is the last event");
                 return (events, reason);
             }
@@ -282,8 +282,10 @@ async fn until_end(session: &mut ExecSession) -> (Vec<ExecEvent>, String) {
 async fn next_result(session: &mut ExecSession) -> u64 {
     loop {
         match next(session).await {
-            ExecEvent::Message(PluginToHostMsg::RequestResult { request, .. }) => return request,
-            ExecEvent::Message(PluginToHostMsg::Pong { .. }) => {}
+            SessionEvent::Message(PluginToHostMsg::RequestResult { request, .. }) => {
+                return request;
+            }
+            SessionEvent::Message(PluginToHostMsg::Pong { .. }) => {}
             other => panic!("expected a result, got {other:?}"),
         }
     }
@@ -364,10 +366,10 @@ async fn a_message_for_an_ended_session_never_reaches_the_next_one() {
         ended.send(old, cancel(request)).unwrap();
     }
     let (events, _) = until_end(&mut ended).await;
-    let answered = |event: &ExecEvent| {
+    let answered = |event: &SessionEvent| {
         matches!(
             event,
-            ExecEvent::Message(PluginToHostMsg::RequestResult { .. })
+            SessionEvent::Message(PluginToHostMsg::RequestResult { .. })
         )
     };
     assert!(!events.iter().any(answered), "{events:?}");
@@ -400,10 +402,10 @@ async fn a_full_channel_to_the_plugin_ends_the_session() {
     assert_eq!(session.send(number, cancel(901)), Err(SendRefused::Ended));
     let (events, reason) = until_end(&mut session).await;
     assert!(reason.contains("full"), "{reason}");
-    let last_word = |event: &ExecEvent| {
+    let last_word = |event: &SessionEvent| {
         matches!(
             event,
-            ExecEvent::Message(PluginToHostMsg::RequestResult {
+            SessionEvent::Message(PluginToHostMsg::RequestResult {
                 request: LAST_WORD,
                 ..
             })
@@ -427,8 +429,8 @@ async fn a_full_channel_from_the_plugin_ends_the_session() {
     timeout(PATIENCE, work).await.unwrap().unwrap();
     let (events, reason) = until_end(&mut session).await;
     assert!(reason.contains("full"), "{reason}");
-    let expected: Vec<ExecEvent> = (0..EVENT_CAPACITY as u64)
-        .map(|seq| ExecEvent::Message(PluginToHostMsg::Pong { seq }))
+    let expected: Vec<SessionEvent> = (0..EVENT_CAPACITY as u64)
+        .map(|seq| SessionEvent::Message(PluginToHostMsg::Pong { seq }))
         .collect();
     assert!(events == expected, "all before the end, none skipped");
 }
@@ -555,7 +557,7 @@ async fn a_refused_line_is_reported_without_its_content_and_the_session_goes_on(
         None,
         None,
     ] {
-        let ExecEvent::Refused { kind: named, why } = next(&mut session).await else {
+        let SessionEvent::Refused { kind: named, why } = next(&mut session).await else {
             panic!("{kind:?}: not refused");
         };
         assert_eq!(named.as_deref(), kind, "{why}");
@@ -567,7 +569,7 @@ async fn a_refused_line_is_reported_without_its_content_and_the_session_goes_on(
     assert!(
         matches!(
             quote,
-            ExecEvent::Message(PluginToHostMsg::QuoteReference { .. })
+            SessionEvent::Message(PluginToHostMsg::QuoteReference { .. })
         ),
         "{quote:?}"
     );
@@ -590,7 +592,7 @@ async fn an_idle_session_pings_every_two_seconds() {
     let bench = Bench::new().await;
     let (mut session, _work) = bench.start("answers");
     connected(&mut session).await;
-    let pong = |seq| ExecEvent::Message(PluginToHostMsg::Pong { seq });
+    let pong = |seq| SessionEvent::Message(PluginToHostMsg::Pong { seq });
     assert_eq!(next(&mut session).await, pong(1));
     let first = Instant::now();
     assert_eq!(next(&mut session).await, pong(2));

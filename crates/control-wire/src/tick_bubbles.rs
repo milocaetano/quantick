@@ -1,8 +1,5 @@
 //! A scoped tick-chart appearance operation; the tape retains its own settings.
-use quantick_control::{
-    registry::IdempotencyPolicy,
-    wire::{CanonicalDecimal, WireU64},
-};
+use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Posture};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -62,17 +59,6 @@ crate::define_capability! {
             ..DURABLE
         },
     },
-    readbacks: [
-        crate::readback::snapshot(
-            TICK_BUBBLES_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-            "tabs[].panes[].bubbles.tick_bubbles",
-            "the addressed pane reports the selected tick sphere calibration independently of the tape",
-            &[crate::readback::EVERY_OPTIONAL_TEST],
-        )
-        .replays_stateful(),
-    ],
     documents: [],
 }
 

@@ -99,10 +99,16 @@ fn text_repeat_requires_authority_and_key_and_replays_once() {
     assert_eq!(first.outcome, retry.outcome);
     assert!(repeated.iter().all(|request| !request.began));
     assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 2);
-    assert_eq!(
-        readback(&mut app, &ctx, &mut client, CAPABILITY),
-        vec![placed]
-    );
+    let page = json!({ "start": "oldest", "limit": CONTROL_DEFAULT_PAGE_ITEMS });
+    let events = read_call(&mut app, &ctx, &mut client, "events.read", page);
+    let added: Vec<_> = success_result(&events)["events"]
+        .as_array()
+        .expect("a page of events")
+        .iter()
+        .filter(|event| event["kind"] == "annotate.text.repeated")
+        .map(|event| event["payload"]["target"].clone())
+        .collect();
+    assert_eq!(added, vec![placed]);
     let pane = &mut app.active_tab_mut().flow_pane;
     assert_eq!(
         pane.drawings.items()[1]

@@ -456,6 +456,7 @@ impl QuantickApp {
                     footprint: &mut self.runtime.footprint_config,
                     settings: self.runtime.workspace.files.canvas_settings(),
                     panel_folds,
+                    alerts: &self.runtime.alerts.core.book,
                     kill,
                 };
                 let lines = draw_canvas(tab, popup_tab, ui, area, &mut chrome);

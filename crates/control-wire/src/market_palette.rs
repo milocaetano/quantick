@@ -2,7 +2,7 @@
 //! adding a market to its venue's list or taking one the trader added back
 //! out. The palette and these calls decide through one headless list
 //! (`quantick_workspace::market_list`).
-use quantick_control::registry::{EffectPersistence, IdempotencyPolicy};
+use quantick_control::registry::EffectPersistence;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{
     CATALOG_MODULE_ID, DESK_PERMISSIONS, LAYOUT_PERMISSIONS, MARKET_MODULE_ID,
@@ -13,7 +13,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{CommandId, Invoke};
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 
 const RESULT_MAX_BYTES: usize = 1024;
 
@@ -297,49 +296,6 @@ pub fn show_palette(switch: bool) -> Invoke {
     };
     Invoke::new(PALETTE_OPEN_COMMAND, &input)
 }
-
-pub const READBACKS: &[Readback] = &[
-    snapshot(
-        MARKET_OPEN_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        crate::workspace::SCOPE_ID,
-        "tabs[].tab_id",
-        "a tab with the answer's tab_id shows the market, active unless background",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-    journal(
-        MARKET_PALETTE_OPEN_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        PALETTE_OPENED_EVENT_KIND,
-        "payload.query",
-        "an event after the pre-call cursor names the query and the mode",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(1, Expect::Moves, r#"{"query": "btc"}"#),
-    snapshot(
-        CATALOG_REMOVE_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        crate::recovery::FEED_SCOPE_ID,
-        "sources[].symbols",
-        "the feed's symbols no longer list the symbol",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-    snapshot(
-        CATALOG_ADD_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        crate::recovery::FEED_SCOPE_ID,
-        "sources[].symbols",
-        "the feed's symbols list the symbol",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(
-        1,
-        Expect::Moves,
-        r#"{"feed": {feed_id}, "symbol": "RETRYADDUSDT"}"#,
-    ),
-];
 
 /// The size a bar kind opens on when the trader picks it: its registry
 /// default, as the config writes it; empty for a kind the registry lacks.

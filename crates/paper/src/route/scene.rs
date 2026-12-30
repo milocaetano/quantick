@@ -18,7 +18,7 @@ pub struct Scene {
     pub arm: bool,
     /// Once armed, drop the link.
     pub lost: bool,
-    /// The chart's tape stands in for a live MetaTrader one.
+    /// The chart's tape stands in for a live routing one.
     pub live: bool,
 }
 
@@ -50,7 +50,7 @@ impl Scene {
         self.account.is_some()
     }
 
-    /// Whether the chart's tape stands in for a live MetaTrader one, so a capture
+    /// Whether the chart's tape stands in for a live routing one, so a capture
     /// over a recording can show an armable route (not in an `idle` scene).
     #[must_use]
     pub fn stands_in_live(&self) -> bool {

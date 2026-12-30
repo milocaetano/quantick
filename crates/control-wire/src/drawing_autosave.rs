@@ -1,6 +1,5 @@
 //! The chart context menu's Save drawing preference, independent of workspace Save.
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, journal};
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 
 pub const EVENT_KIND: &str = "chart.drawings.autosave.changed";
@@ -31,24 +30,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [
-        journal(
-            DRAWING_AUTOSAVE_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            EVENT_KIND,
-            "payload.drawing_autosave.on",
-            "the event for the addressed tab and pane reports the requested value; calling again without on also reads the effective preference",
-            &[
-                EVERY_OPTIONAL_TEST,
-                "drawing_autosave_call_inspects_sets_and_retries",
-            ],
-        )
-        .replays(
-            1,
-            Expect::Moves,
-            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "on": false}"#,
-        ),
-    ],
     documents: [
         ("chart-drawings-autosave-input-v1.schema.json", Input),
         ("chart-drawings-autosave-result-v1.schema.json", Output),

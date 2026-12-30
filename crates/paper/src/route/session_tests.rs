@@ -67,6 +67,10 @@ struct Wiring {
     revived: usize,
     revived_for: Option<String>,
     severed: bool,
+    by_hand: usize,
+    ending: usize,
+    running: bool,
+    trouble: Option<String>,
     script: Option<Rc<RefCell<Script>>>,
 }
 
@@ -90,10 +94,22 @@ impl quantick_trading::BrokerConnector for Connector {
     fn sever(&mut self) {
         self.wiring.borrow_mut().severed = true;
     }
+    fn begin_end(&mut self) {
+        self.wiring.borrow_mut().ending += 1;
+    }
+    fn has_ended(&mut self) -> bool {
+        !self.wiring.borrow().running
+    }
     fn revive(&mut self, symbol: &str) {
         let mut wiring = self.wiring.borrow_mut();
         wiring.revived += 1;
         wiring.revived_for = Some(symbol.to_owned());
+    }
+    fn revive_by_hand(&mut self, _symbol: &str) {
+        self.wiring.borrow_mut().by_hand += 1;
+    }
+    fn trouble(&self) -> Option<String> {
+        self.wiring.borrow().trouble.clone()
     }
 }
 
@@ -1165,4 +1181,63 @@ fn a_press_halts_every_venue_at_once_and_a_clear_asks_the_broker_first() {
     script.borrow_mut().clears = Some(true);
     session.frame(&mut host);
     assert_eq!(heard.take(), ["resume simulator 1", "resume simulator 2"]);
+}
+
+#[test]
+fn the_traders_press_asks_for_the_link_also_while_it_reads_up_and_says_why_not() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session.press(&mut host, RoutePress::OpenList);
+    session.press(&mut host, RoutePress::OpenList);
+    let asked = |wiring: &Wiring| (wiring.revived, wiring.by_hand);
+    assert_eq!(asked(&wiring.borrow()), (0, 1), "a healthy link");
+
+    let why = "the plugin lost a line and takes no entries";
+    wiring.borrow_mut().trouble = Some(why.to_owned());
+    session.press(&mut host, RoutePress::OpenList);
+    assert_eq!(asked(&wiring.borrow()), (1, 2));
+    session.frame(&mut host);
+    assert_eq!(asked(&wiring.borrow()), (1, 2), "only at a press");
+    let sheet = session.sheet().expect("offered");
+    assert_eq!(sheet.reconcile, Some((why.to_owned(), None)));
+    assert_eq!(sheet.rows[1].subs.last().map(String::as_str), Some(why));
+}
+
+#[test]
+fn the_press_for_the_stop_reaches_the_venue_and_an_agent_is_held_to_the_route() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    assert_eq!(
+        session.protect_again(&mut host, Actor::Trader),
+        Err(Refusal::NoAccount)
+    );
+    session
+        .request(
+            &mut host,
+            RouteRequest::new(Route::Demo, Actor::Trader, None),
+        )
+        .expect("DEMO arms for the trader");
+    let script = wiring.borrow().script.clone().expect("built");
+    assert_eq!(session.protect_again(&mut host, Actor::Trader), Ok(None));
+    assert_eq!(script.borrow().protects, 1);
+    assert_eq!(
+        session.protect_again(&mut host, Actor::Agent),
+        Err(Refusal::AgentOrdersOff)
+    );
+    assert_eq!(script.borrow().protects, 1);
+}
+
+#[test]
+fn the_exit_ends_the_connector_and_keeps_the_venue_heard_until_it_has_ended() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session.press(&mut host, RoutePress::OpenList);
+    let script = wiring.borrow().script.clone().expect("built");
+    for (turn, ended) in [(1, false), (2, true)] {
+        wiring.borrow_mut().running = !ended;
+        host.now_ms = turn * 1_000;
+        assert_eq!(session.wind_down(&mut host), ended, "turn {turn}");
+        assert_eq!(wiring.borrow().ending, turn as usize);
+        assert_eq!(script.borrow().ticked.last(), Some(&host.now_ms));
+    }
 }

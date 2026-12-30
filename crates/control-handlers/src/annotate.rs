@@ -940,7 +940,6 @@ fn permission_denied(message: impl Into<String>) -> ControlError {
 mod behaviours;
 pub mod tools;
 pub use behaviours::BEHAVIOURS;
-pub use tools::READBACKS;
 use tools::ToolCall;
 #[cfg(test)]
 #[path = "annotate_tests.rs"]

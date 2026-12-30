@@ -317,6 +317,18 @@ impl BrokerVenue for PluginVenue {
         Vec::new()
     }
 
+    fn stops_rest_at_broker(&self) -> bool {
+        self.core.stops_rest_at_broker()
+    }
+
+    fn stop_trouble_in_full(&self) -> Option<String> {
+        self.core.stop_trouble_in_full()
+    }
+
+    fn protect_again(&mut self) -> Vec<VenueEvent> {
+        PluginVenue::protect_again(self)
+    }
+
     fn reconcile(&self) -> ReconcileReport {
         self.core.reconcile_report()
     }

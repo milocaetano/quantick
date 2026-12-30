@@ -520,3 +520,60 @@ fn the_report_footnote_names_the_chosen_figure_and_the_catalog() {
         "{footnote}"
     );
 }
+
+#[test]
+fn row_and_trade_splits_swap_primary_and_secondary_and_keep_unset_honest() {
+    let catalog = shipped();
+    let declared = InstrumentBook::new();
+    let cases = [
+        (
+            "WINZ25",
+            Some(PnlPrimary::Money),
+            ("+80.00 BRL", "+200 pts"),
+            ("+80.00 BRL", "+200 pts × 2"),
+        ),
+        (
+            "WINZ25",
+            Some(PnlPrimary::PointsPerContract),
+            ("+200 pts", "+80.00 BRL"),
+            ("+200 pts × 2", "+80.00 BRL"),
+        ),
+        (
+            "WINZ25",
+            Some(PnlPrimary::PointsTimesQty),
+            ("+400 pts", "+80.00 BRL"),
+            ("+400 pts", "+80.00 BRL"),
+        ),
+        (
+            "XAUUSD",
+            None,
+            ("+200 pts", UNSET_MONEY),
+            ("+200 pts × 2", UNSET_MONEY),
+        ),
+        (
+            "XAUUSD",
+            Some(PnlPrimary::Money),
+            (UNSET_MONEY, "+200 pts"),
+            (UNSET_MONEY, "+200 pts × 2"),
+        ),
+    ];
+    for (symbol, chosen, want_row, want_trade) in cases {
+        let settings = PnlSettings {
+            chosen,
+            ..PnlSettings::default()
+        };
+        let reader = b3_reader(&declared, &catalog, &settings);
+        let row = reader.of(symbol).row_split(d("400"), d("2"));
+        assert_eq!(
+            (row.0.as_str(), row.1.as_str()),
+            want_row,
+            "row_split {symbol} {chosen:?}"
+        );
+        let trade = reader.trade_split(symbol, d("400"), d("2"));
+        assert_eq!(
+            (trade.0.as_str(), trade.1.as_str()),
+            want_trade,
+            "trade_split {symbol} {chosen:?}"
+        );
+    }
+}

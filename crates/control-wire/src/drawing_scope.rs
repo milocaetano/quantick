@@ -4,11 +4,8 @@
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use schemars::JsonSchema;
 
-use crate::analysis::DRAWINGS_SCOPE_ID;
-use crate::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::ControlError;
-use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::wire::WireU64;
 use serde::{Deserialize, Serialize};
 
@@ -169,13 +166,3 @@ pub const DRAWING_SCOPE: Spec = Spec {
     posture: DURABLE,
     pagination: None,
 };
-
-/// How a client reconciles an interrupted call that sets a drawing's scope.
-pub const READBACKS: &[Readback] = &[snapshot(
-    DRAWING_SCOPE_CAPABILITY_ID,
-    Optional,
-    DRAWINGS_SCOPE_ID,
-    "tabs[].panes[].drawings[].scope",
-    "the row under the named `tab_id` and `pane_id` whose `drawing_id` was named carries the requested scope",
-    &[EVERY_OPTIONAL_TEST],
-).replays_stateful()];

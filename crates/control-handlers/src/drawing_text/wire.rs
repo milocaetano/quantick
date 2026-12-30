@@ -5,7 +5,6 @@ use quantick_control::{
     wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Posture, Spec};
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -112,23 +111,3 @@ pub const TEXT_REPEAT: Spec = Spec {
     },
     pagination: None,
 };
-
-pub const READBACKS: &[Readback] = &[
-    journal(
-        SET_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        CHANGED,
-        "payload.target",
-        "the event names the note and its resulting appearance",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-    journal(
-        REPEAT_CAPABILITY_ID,
-        IdempotencyPolicy::Required,
-        REPEATED,
-        "payload.target",
-        "the event identifies the independent new note",
-        &["text_repeat_requires_authority_and_key_and_replays_once"],
-    ),
-];

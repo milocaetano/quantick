@@ -31,8 +31,8 @@ use quantick_control_wire::readback::{Expect, journal, snapshot};
 const RENAME: &str = "fixture.tab.rename";
 /// Forbidden, under the annotate tier, read back through the journal.
 const TOAST: &str = "fixture.toast";
-/// Required, under the desk grant.
-const SAVE: &str = "fixture.desk.save";
+/// Required, under the desk grant, in a module whose calls owe a row.
+const SAVE: &str = "trade.fixture.save";
 /// Optional, with an input schema its replay sample must satisfy.
 const SETTINGS: &str = "fixture.settings.open";
 /// A scope the default grant reads.
@@ -141,10 +141,12 @@ fn contract() -> ObserverContract<(), ()> {
         "required": ["slot_id"],
         "additionalProperties": false
     });
+    let mut save = action(SAVE, authority::DESK_PERMISSIONS, required);
+    save.module = module(authority::TRADE_MODULE_ID);
     for descriptor in [
         action(RENAME, authority::LAYOUT_PERMISSIONS, DURABLE),
         action(TOAST, &[authority::ANNOTATE_PERMISSION_ID], forbidden),
-        action(SAVE, authority::DESK_PERMISSIONS, required),
+        save,
         settings,
     ] {
         actions
@@ -235,20 +237,67 @@ fn the_fixture_rows_agree_with_their_contract() {
     assert!(findings.is_empty(), "{findings:?}");
 }
 
-/// The case the guard exists for: a capability registered tomorrow with no
-/// word on how a client reconciles it.
+/// The case the guard exists for: a call that can cost money, protection or
+/// access, registered tomorrow with no word on how a client reconciles it. A
+/// call that cannot owes no row.
 #[test]
-fn a_mutable_capability_without_a_row_is_drift() {
-    let rows: Vec<Readback> = rows()
-        .into_iter()
-        .filter(|row| row.capability != SAVE)
-        .collect();
-    assert_finds(
-        &rows,
-        &Drift::Unmapped {
+fn only_a_guarded_capability_without_a_row_is_drift() {
+    let without = |capability: &str| -> Vec<Drift> {
+        let mut rows = rows();
+        rows.retain(|row| row.capability != capability);
+        drift(&rows, contract().capabilities())
+    };
+    assert_eq!(
+        without(SAVE),
+        [Drift::Unmapped {
             capability: SAVE.to_owned(),
-        },
+        }]
     );
+    assert_eq!(without(RENAME), []);
+}
+
+/// What owes a row, read from the registered module and permissions.
+#[test]
+fn money_protection_and_access_calls_need_a_row() {
+    type Case = (&'static str, &'static str, &'static [&'static str], bool);
+    let cases: [Case; 9] = [
+        ("trade permission", "fixture", &["trade"], true),
+        (
+            "closes positions",
+            "fixture",
+            &["cockpit", "cockpit.recover"],
+            true,
+        ),
+        (
+            "attaches a script",
+            "indicator",
+            &["annotate", "annotate.script"],
+            true,
+        ),
+        (
+            "unheard-of permission",
+            "fixture",
+            &["cockpit", "access.grant"],
+            true,
+        ),
+        ("trading module", "trade", &["annotate"], true),
+        ("strategy module", "strategy", &["annotate"], true),
+        ("session module", "session", &["cockpit"], true),
+        (
+            "arranges the screen",
+            "layout",
+            &["cockpit", "cockpit.layout"],
+            false,
+        ),
+        ("draws", "annotate", &["annotate"], false),
+    ];
+    for (name, owner, permissions, expected) in cases {
+        let mut descriptor = action("fixture.case", permissions, DURABLE);
+        descriptor.module = module(owner);
+        assert_eq!(needs_row(&descriptor), expected, "{name}");
+        descriptor.read_only = true;
+        assert!(!needs_row(&descriptor), "{name}, read only");
+    }
 }
 
 /// A row for something that is gone, or for a read that needs no

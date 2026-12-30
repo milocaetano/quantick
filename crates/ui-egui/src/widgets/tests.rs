@@ -58,87 +58,29 @@ fn a_vector_icon_paints_the_letter_it_was_given() {
 }
 
 #[test]
-fn idle_is_muted_on_bare_chrome() {
-    let paint = icon_paint(
-        &theme::get(&egui::Context::default()),
-        true,
-        false,
-        false,
-        false,
-        theme::ACCENT,
-    );
-    assert_eq!(paint.fill, None);
-    assert_eq!(paint.glyph, theme::TEXT_MUTED);
-}
-
-#[test]
-fn hover_lifts_the_glyph_on_a_border_fill() {
-    let paint = icon_paint(
-        &theme::get(&egui::Context::default()),
-        true,
-        false,
-        false,
-        true,
-        theme::ACCENT,
-    );
-    assert_eq!(paint.fill, Some(theme::BORDER));
-    assert_eq!(paint.glyph, theme::TEXT_PRIMARY);
-}
-
-#[test]
-fn active_tints_in_the_layer_accent_even_under_hover() {
-    for hovered in [false, true] {
-        let paint = icon_paint(
-            &theme::get(&egui::Context::default()),
-            true,
-            false,
-            true,
-            hovered,
-            theme::BUY,
-        );
-        assert_eq!(paint.fill, Some(theme::active_tint(theme::BUY)));
-        assert_eq!(paint.glyph, theme::BUY);
-    }
-}
-
-#[test]
 fn precedence_is_disabled_pressed_active_hover_idle() {
+    let palette = theme::get(&egui::Context::default());
     // The full boolean cross-product, so no state combination can drift.
     for pressed in [false, true] {
         for active in [false, true] {
             for hovered in [false, true] {
-                let disabled = icon_paint(
-                    &theme::get(&egui::Context::default()),
-                    false,
-                    pressed,
-                    active,
-                    hovered,
-                    theme::ACCENT,
-                );
+                let disabled = icon_paint(&palette, false, pressed, active, hovered, theme::ACCENT);
                 assert_eq!(disabled.fill, None, "disabled beats everything");
                 assert!(
                     disabled.glyph.a() < theme::TEXT_MUTED.a(),
                     "disabled glyph must be dimmer than idle"
                 );
-
-                let paint = icon_paint(
-                    &theme::get(&egui::Context::default()),
-                    true,
-                    pressed,
-                    active,
-                    hovered,
-                    theme::ACCENT,
-                );
-                let expected_fill = if pressed {
-                    Some(theme::press_tint(theme::ACCENT))
+                let paint = icon_paint(&palette, true, pressed, active, hovered, theme::BUY);
+                let (expected_fill, expected_glyph) = if pressed {
+                    (Some(theme::press_tint(theme::BUY)), theme::BUY)
                 } else if active {
-                    Some(theme::active_tint(theme::ACCENT))
+                    (Some(theme::active_tint(theme::BUY)), theme::BUY)
                 } else if hovered {
-                    Some(theme::BORDER)
+                    (Some(theme::BORDER), theme::TEXT_PRIMARY)
                 } else {
-                    None
+                    (None, theme::TEXT_MUTED)
                 };
-                assert_eq!(paint.fill, expected_fill);
+                assert_eq!((paint.fill, paint.glyph), (expected_fill, expected_glyph));
             }
         }
     }

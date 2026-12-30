@@ -86,7 +86,7 @@ impl ScriptEditor {
                     .ok_or_else(|| StoreError::invalid("open a script first"))?;
                 if document.read_only {
                     return Err(StoreError::invalid(
-                        "built-in scripts are read-only; create an editable copy",
+                        "built-in and plugin scripts are read-only; create an editable copy",
                     ));
                 }
                 let file = if self.dirty {
@@ -142,7 +142,7 @@ impl ScriptEditor {
             (self.document.as_mut()).ok_or_else(|| StoreError::invalid("open a script first"))?;
         if document.read_only {
             return Err(StoreError::invalid(
-                "built-in scripts are read-only; create an editable copy",
+                "built-in and plugin scripts are read-only; create an editable copy",
             ));
         }
         // A call that repeats what was typed still has it saved.

@@ -2,7 +2,8 @@
 //!
 //! Keeps one capability's wire contract — identifier constant, input/result
 //! structs (`deny_unknown_fields` on input, `JsonSchema` on both), `Spec`,
-//! `READBACKS`, and `documents()` — in a single block. Attributes written on
+//! `documents()`, and `READBACKS` where the retry matrix requires rows — in a
+//! single block. Attributes written on
 //! a struct or a field pass through, so doc comments still become schema
 //! descriptions; they follow the derives, so `#[serde]`, `#[schemars]` and an
 //! extra `#[derive]` all apply.
@@ -28,6 +29,7 @@
 //!         stale_input_safety: Some("Repeating the same value is a no-op."),
 //!         posture: DURABLE,
 //!     },
+//!     // Only where `retry_matrix::needs_row` asks for it.
 //!     readbacks: [crate::readback::snapshot(
 //!         EXAMPLE_ID, IdempotencyPolicy::Optional, SCOPE_ID, "tabs[].example",
 //!         "the tab reports the requested value", &[crate::readback::EVERY_OPTIONAL_TEST],
@@ -61,7 +63,7 @@
 //! ```
 
 /// Define one capability's wire identifier, input/result structs, `Spec`,
-/// `READBACKS`, and `documents()` from a single spec block; led by `call;`,
+/// `documents()` and any `READBACKS` from a single spec block; led by `call;`,
 /// only the identifier, the structs it names and the `Spec`.
 #[macro_export]
 macro_rules! define_capability {
@@ -136,7 +138,7 @@ macro_rules! define_capability {
         input: $(#[$in_meta:meta])* struct $input:ident { $($in_body:tt)* },
         result: $(#[$out_meta:meta])* struct $result:ident { $($out_body:tt)* },
         spec: $spec_const:ident = { $($spec:tt)* },
-        readbacks: [ $($readback:expr),* $(,)? ],
+        $(readbacks: $rows:tt,)?
         documents: [ $( ($doc_file:expr, $doc_ty:ty) ),* $(,)? ] $(,)?
     ) => {
         $crate::define_capability! {
@@ -147,7 +149,7 @@ macro_rules! define_capability {
             spec: $spec_const = { $($spec)* },
         }
 
-        pub const READBACKS: &[$crate::readback::Readback] = &[$($readback),*];
+        $(pub const READBACKS: &[$crate::readback::Readback] = &$rows;)?
 
         /// Published schemas for this capability.
         pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

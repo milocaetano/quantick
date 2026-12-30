@@ -16,6 +16,7 @@ use quantick_chart_interaction::pane_focus::{
     AimFacts, DrawnPanes, Pass, PressFacts, aim, pin_after, press_focus,
 };
 use quantick_engine::bar_selection::BarInputAvailability;
+use quantick_layers::ChartLayer;
 use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::layout::TabCanvas;
 use quantick_workspace::canvas::{
@@ -28,6 +29,7 @@ use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES};
 use crate::floating_panes::{model_rect, screen_rect};
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
+    split_handle,
 };
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect, premultiplied};
 use crate::shell::Tab;
@@ -89,6 +91,8 @@ pub struct CanvasChrome<'a> {
     ),
     /// Which order-flow panel sections are open, per asset.
     pub panel_folds: &'a mut quantick_workspace::orderflow_panel::AssetFolds,
+    /// Which drawings wear the alarm clock.
+    pub alerts: &'a quantick_alerts::AlertBook,
     /// The kill switch's words, for a chart in its own OS window.
     pub kill: Option<String>,
 }
@@ -194,7 +198,7 @@ pub(crate) fn draw_canvas(
     // pane pass because each pane paints the *other* pane's marks, and
     // that needs both panes borrowed at once — immutably, which is also
     // the guarantee that a foreign mark can only be looked at.
-    paint_shared_drawings(tab, ui.painter());
+    paint_shared_drawings(tab, ui.painter(), chrome.alerts);
     draw_layer_capsules(tab, ui, chrome, |side| !rects.kept.contains(&side.index()));
     draw_flow_sides(tab, ui, rects.flow_side_row, chrome);
 
@@ -643,7 +647,7 @@ fn draw_panes(
         focused,
         focus_kept: rects.kept.contains(&focused),
     });
-    let chart_style = window.style;
+    let (chart_style, alerts) = (window.style, window.alerts);
     let mut chrome = PaneChrome {
         market: window.settings.0,
         tab: tab_id,
@@ -708,6 +712,10 @@ fn draw_panes(
         let asked = pane.model.asks.len();
         pane.handle_navigation(ui, rect, &mut chrome);
         pane.draw_chart(ui.painter(), rect, &mut chrome);
+        if pane.layer_visible(ChartLayer::Drawings, style) {
+            let marks = pane.hit_test();
+            marks.paint_alarm_marks(ui.painter(), None, alerts);
+        }
         // A settings window edits the focused chart, and this pane's menu
         // is the one the hand asked from.
         if pane.model.asks[asked..].contains(&PaneAsk::FootprintSettings) {
@@ -786,6 +794,10 @@ pub(crate) fn draw_canvas_lines(
     if context || flow {
         draw_side_rail(tab, tab_id, ui, area, surfaces, flow);
     }
+    let drawn = (tab.ui.drawn_bands.iter()).any(|(side, _)| *side == PaneSide::Flow);
+    if let Some(chart) = tab.flow_pane.frame.chart_rect.filter(|_| drawn) {
+        crate::pane::lane_rail::lane_divider(&mut tab.flow_pane, ui, chart.egui(), true);
+    }
 }
 
 /// What the pointer is over, on each pane, among the *other* pane's
@@ -842,20 +854,22 @@ fn shared_picks(tab: &Tab, ui: &egui::Ui) -> SmallVec<[Option<SharedPick>; MAX_C
 /// and those lent by layouts no pane of the tab holds. Scope stops here,
 /// at the tab: the panes below hold one symbol on one feed, which is what
 /// makes a price level mean the same thing on both.
-fn paint_shared_drawings(tab: &Tab, painter: &egui::Painter) {
+fn paint_shared_drawings(tab: &Tab, painter: &egui::Painter, alerts: &quantick_alerts::AlertBook) {
     for viewer in 0..tab.pane_count() {
         let Some(pane) = tab.shared_viewer(viewer) else {
             continue;
         };
-        for owner in tab.mirror_owners(viewer) {
-            if let Some(source) = tab.pane_at(owner) {
-                pane.hit_test()
-                    .paint_shared_from(painter, source.shared_source());
+        let owners = tab.mirror_owners(viewer);
+        let lent = (owners.filter_map(|owner| tab.pane_at(owner)))
+            .map(|source| source.shared_source())
+            .chain((pane.layout.drawing_scope_ready()).then(|| tab.core.lent_marks.source()));
+        for source in lent {
+            pane.hit_test().paint_shared_from(painter, source);
+            // A chart off the canvas has its rectangle in another window.
+            if pane.frame.docked {
+                let marks = pane.hit_test();
+                marks.paint_alarm_marks(painter, Some(source), alerts);
             }
-        }
-        if pane.layout.drawing_scope_ready() {
-            pane.hit_test()
-                .paint_shared_from(painter, tab.core.lent_marks.source());
         }
     }
 }
@@ -945,7 +959,7 @@ pub(super) fn draw_rail(
     let names = tab.canvas.state.told_apart(&rail.slots, names);
     let words = rail.holds.words(&names);
     let press = screen_rect(rail.press(stand.area)).intersect(canvas);
-    let drag = ui.interact(press, id, egui::Sense::drag());
+    let drag = split_handle(ui, press, id);
     let click = ui.interact(press, id.with("open"), egui::Sense::click());
     if drag.hovered() || drag.dragged() || click.hovered() {
         let row = usize::from(!rail.flat);
@@ -1050,7 +1064,7 @@ fn draw_canvas_divider(
     let strips = closed_axes(tab);
     let grab = upright_grab(model_rect(divider), CANVAS_DIVIDER_HANDLE_PX, &strips);
     let id = egui::Id::unique(("canvas_divider", tab_id));
-    let handle = ui.interact(screen_rect(grab), id, egui::Sense::drag());
+    let handle = split_handle(ui, screen_rect(grab), id);
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
@@ -1060,9 +1074,9 @@ fn draw_canvas_divider(
 
 /// The line between two panes at `at`, where one is `shown`.
 fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
-    if let Some(prims) = canvas_chrome_scene::divider(boxed(at), shown) {
+    if let Some(prim) = canvas_chrome_scene::divider(boxed(at), shown) {
         let palette = theme::get(ui.ctx());
-        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
 }
 
@@ -1108,7 +1122,7 @@ fn draw_context_dividers(
         }
         paint_divider(ui, divider, true);
         let grab = divider.expand2(egui::vec2(0.0, CANVAS_DIVIDER_HANDLE_PX));
-        let handle = (ui.interact(grab, id(tab, index), egui::Sense::drag()))
+        let handle = (split_handle(ui, grab, id(tab, index)))
             .on_hover_text("drag to resize the context charts");
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);

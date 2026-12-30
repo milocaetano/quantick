@@ -97,7 +97,7 @@ fn right_click_session_menu_emits_exact_session_and_clicked_day_requests() {
             key: SessionKey::parse(key).unwrap(),
             title: "My opening".to_owned(),
             count: 1,
-            net: (Decimal::ONE, "+1".to_owned()),
+            net: (Decimal::ONE, ("+1".to_owned(), "+1 pts/ct".to_owned())),
             folded: false,
             focused: false,
             live: true,
@@ -127,7 +127,7 @@ fn right_click_session_menu_emits_exact_session_and_clicked_day_requests() {
 #[test]
 fn right_click_day_header_offers_a_report_per_origin_it_holds() {
     let day = quantick_engine::civil::parse_iso_date("2026-11-18").unwrap();
-    let net = (Decimal::ONE, "+1".to_owned());
+    let net = (Decimal::ONE, ("+1".to_owned(), "+1 pts/ct".to_owned()));
     let origins = [ReportOrigin::Simulator, ReportOrigin::Broker];
     let mut draw = |ui: &mut egui::Ui| {
         let header = super::super::rows::draw_day_header(ui, day, 2, &net, false);

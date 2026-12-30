@@ -5,11 +5,10 @@
 //! It is a workspace edit: the tab's workspace keeps it for that pane, so it
 //! marks the tab's workspace copy edited as any other recipe edit does.
 
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 
-use crate::chart::{MODULE_ID, SCOPE_ID};
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
+use crate::chart::MODULE_ID;
 
 crate::define_capability! {
     pub const PRICE_AXIS_FLIP_CAPABILITY_ID: &str = "chart.price_axis.flip_on_drag.set";
@@ -41,24 +40,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [
-        snapshot(
-            PRICE_AXIS_FLIP_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            SCOPE_ID,
-            "panes[].viewport.price_axis_flip_on_drag",
-            "the addressed pane reports the requested price_axis_flip_on_drag; the tab's other panes keep theirs",
-            &[
-                EVERY_OPTIONAL_TEST,
-                "the_flip_call_switches_the_addressed_pane_alone_and_answers_what_stands",
-            ],
-        )
-        .replays(
-            1,
-            Expect::Moves,
-            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "on": true}"#,
-        ),
-    ],
     documents: [
         ("chart-price-axis-flip-on-drag-input-v1.schema.json", PriceAxisFlipInput),
         ("chart-price-axis-flip-on-drag-result-v1.schema.json", PriceAxisFlipResult),

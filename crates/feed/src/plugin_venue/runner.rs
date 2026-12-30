@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_feed_plugin::{
-    ExecEvent as Said, ExecSession, HostToPluginMsg, LaunchOptions, PluginManifest,
-    PluginToHostMsg, exec_session, may_still_run,
+    ExecSession, HostToPluginMsg, LaunchOptions, PluginManifest, PluginToHostMsg, SessionEvent,
+    exec_session, may_still_run,
 };
 use quantick_sources::plugin::AccountName;
 use tokio::runtime::Builder;
@@ -267,23 +267,23 @@ impl Runner {
         while let Some(said) = live.session.poll() {
             live.quiet_ms = 0;
             let event = match said {
-                Said::Connected { session, execution } => {
+                SessionEvent::Connected { session, execution } => {
                     live.connected = true;
                     ExecEvent::Connected { session, execution }
                 }
-                Said::Message(message) => {
+                SessionEvent::Message(message) => {
                     if let PluginToHostMsg::FlattenResult { request, .. } = &message {
                         live.flattens.retain(|(waits, _)| waits != request);
                     }
                     live.note_said(&message);
                     ExecEvent::Message(Box::new(message))
                 }
-                Said::Refused { kind, .. } => {
+                SessionEvent::Refused { kind, .. } => {
                     let may_be = |name: &&str| kind.as_deref().is_none_or(|kind| kind == *name);
                     live.lost.extend(SAID_ONCE.into_iter().filter(may_be));
                     ExecEvent::Refused { kind }
                 }
-                Said::Disconnected {
+                SessionEvent::Disconnected {
                     reason,
                     process_gone,
                     ..

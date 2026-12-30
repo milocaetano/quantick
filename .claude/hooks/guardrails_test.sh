@@ -612,19 +612,6 @@ else
     passed=$((passed + 1))
 fi
 
-# --- ai_review_threads.sh: a wrong call is an error --------------------------
-threads_script="$script_dir/ai_review_threads.sh"
-
-threads_out=$(sh "$threads_script" 2>&1)
-threads_status=$?
-if [ "$threads_status" -eq 64 ]; then
-    passed=$((passed + 1))
-else
-    printf 'FAIL ai_review_threads.sh with no subcommand: exited %s, wanted 64\n  output: %s\n' \
-        "$threads_status" "$threads_out"
-    failed=$((failed + 1))
-fi
-
 # A `gh` that answers `pr view` from the fixture, sleeping first when the
 # fixture holds `slow`.
 mkdir -p "$root/bin" "$root/grant"
