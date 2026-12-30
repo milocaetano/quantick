@@ -954,6 +954,17 @@ fn a_stop_by_hand_needs_a_position_and_a_demo_account() {
     rig.say(step());
     assert_eq!(blocked(&set_levels(&mut rig, stop_only())), Some(NOT_DEMO));
     assert!(rig.sets().is_empty());
+
+    let mut allowed = config();
+    allowed.allow_real_account = true;
+    let mut rig = Rig::unconnected(allowed);
+    rig.connect(LOGIN);
+    let real = account_of(LOGIN, "example-demo", TradeMode::Real, MarginMode::Netting);
+    rig.say(real);
+    rig.next_snapshot(2);
+    rig.say(step());
+    assert_eq!(blocked(&set_levels(&mut rig, stop_only())), None);
+    assert_eq!(rig.sets().len(), 1);
 }
 
 // --- another chart --------------------------------------------------------

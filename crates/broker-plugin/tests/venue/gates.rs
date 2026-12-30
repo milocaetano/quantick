@@ -103,7 +103,9 @@ fn a_grant_for_real_accounts_takes_them_and_never_a_contest_or_unread_one() {
         assert_eq!(rig.core.entry_block(), blocked, "{row}");
         let counted = rig.core.account().map(|account| account.trade_mode);
         let expected = if treat_as_real { TradeMode::Real } else { mode };
-        assert_eq!(counted, Some(expected), "{row}");
+        // The engine's mode and the wire's are two enums with the same names.
+        let counted = counted.map(|mode| format!("{mode:?}"));
+        assert_eq!(counted, Some(format!("{expected:?}")), "{row}");
     }
 }
 

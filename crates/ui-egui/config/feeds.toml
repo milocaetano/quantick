@@ -421,12 +421,12 @@ exec_bridge_command = ["python", "bridge/mt5/quantick_bridge_exec.py"]
 # counts as real money: without `allow_real_account` it then takes no entry.
 #
 # Still missing, on a real account too: a stop or target on a resting order, a
-# stop entry, and moving an order, stop or target.
+# stop entry, moving an order, stop or target, and a kill-switch halt that
+# survives a restart.
 #
 # The kill switch of a plugin closes the whole net position of every contract in
 # `symbols`, positions taken by hand included. A plugin whose flatten also
-# cancels orders placed by hand says so on screen and takes no entries. A halt
-# does not survive a restart yet.
+# cancels orders placed by hand says so on screen and takes no entries.
 #
 # [broker.plugins.example-plugin]
 # enabled = false
