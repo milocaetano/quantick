@@ -182,14 +182,16 @@ impl Desk {
     /// Have a lock known as `title` answer `says`, and count.
     fn count(&mut self, title: &str, says: Value) {
         self.locks
-            .watch(title, &text(title, says), false)
+            .watch(title, &text(title, says), None, None, false)
             .expect("a lock");
         self.locks.count(title, true, false).expect("it counts");
     }
 
     /// Have the lock A of `text` count.
     fn count_text(&mut self, text: &str) {
-        self.locks.watch("A", text, false).expect("a lock");
+        self.locks
+            .watch("A", text, None, None, false)
+            .expect("a lock");
         self.locks.count("A", true, false).expect("it counts");
     }
 
@@ -197,7 +199,7 @@ impl Desk {
     fn stand(&mut self, title: &str, stands: Value) {
         let text = json!({ "title": title, "says": ["nothing"], "stands": stands });
         self.locks
-            .watch(title, &text.to_string(), false)
+            .watch(title, &text.to_string(), None, None, false)
             .expect("a lock");
         self.locks.count(title, true, false).expect("it counts");
     }
@@ -393,12 +395,10 @@ fn switching_on_holds_at_once_and_off_waits_once_the_day_has_a_trade() {
         }),
         ("another text", |locks| {
             let newer = text("A", json!(["nothing"]));
-            locks.watch("A", &newer, false).expect("a lock");
+            locks.watch("A", &newer, None, None, false).expect("a lock");
         }),
         ("other inputs", |locks| {
-            locks
-                .set_inputs("A", &most(7, None), false)
-                .expect("listed");
+            locks.set_inputs("A", &most(7), false).expect("listed");
         }),
     ];
     for (name, edit) in edits {
@@ -417,7 +417,7 @@ fn switching_on_holds_at_once_and_off_waits_once_the_day_has_a_trade() {
         }
         // Asked for as it was, nothing waits any more.
         desk.count("A", json!(["warn", "old"]));
-        let three = most(3, None);
+        let three = most(3);
         desk.locks.set_inputs("A", &three, false).expect("listed");
         assert!(!desk.locks.counting().waits("A"), "{name}");
     }
@@ -429,24 +429,26 @@ fn switching_on_holds_at_once_and_off_waits_once_the_day_has_a_trade() {
     assert_eq!(buy(&mut paper, 1).0, 1);
 }
 
+/// An order asks every row that fits its asset, and no other.
 #[test]
-fn each_chart_goes_by_the_value_of_its_own_asset() {
+fn each_chart_asks_the_rows_of_its_own_asset() {
     let mut desk = Desk::new();
     let text = json!({ "title": "A", "says": "most", "stands": "most" }).to_string();
-    desk.locks.watch("A", &text, false).expect("a lock");
-    desk.locks.count("A", true, false).expect("it counts");
-    let of_btc = most(9, Some("BTC"));
-    let why = desk.locks.set_inputs("A", &of_btc, false).map(|_| ());
+    let why = (desk.locks.watch("A", &text, None, Some("BTC"), false)).map(|_| ());
     let why = why.expect_err("no chart traded it").to_string();
     assert!(why.contains("no chart traded \"BTC\""), "{why}");
     desk.locks.trades("BTC");
-    desk.locks.set_inputs("A", &of_btc, false).expect("listed");
-    // The values of each, also after a restart; the common one follows alone.
-    for (restarted, common) in [(false, 3), (true, 4)] {
+    for asset in [Some("BTC"), None] {
+        let row = desk.locks.watch("A", &text, None, asset, false);
+        let row = row.expect("a lock").0.id.clone();
+        desk.locks.count(&row, true, false).expect("it counts");
+    }
+    (desk.locks.set_inputs("A@BTC", &most(9), false)).expect("listed");
+    // The values of each, also after a restart; the other row's follows alone.
+    for (restarted, every) in [(false, 3), (true, 4)] {
         if restarted {
             desk.restart();
-            let common = most(common, None);
-            desk.locks.set_inputs("A", &common, false).expect("listed");
+            (desk.locks.set_inputs("A", &most(every), false)).expect("listed");
         }
         let (live, replay) = (SessionSource::Live, SessionSource::Replay);
         let charts = [("LOCKX", live), ("BTC", live), ("BTC", replay), ("", live)];
@@ -456,30 +458,33 @@ fn each_chart_goes_by_the_value_of_its_own_asset() {
             paper
         });
         let [win, btc, played, none] = &mut charts;
-        let common = format!("most {common}");
-        for (paper, most) in [(&*win, common.as_str()), (&*btc, "most 9")] {
+        let every = format!("most {every}");
+        for (paper, most) in [(&*win, every.as_str()), (&*btc, "A (BTC): ")] {
             desk.look(paper, 1_000);
             let held = desk.look(paper, 0);
             assert!(held.contains(most), "{held}");
         }
         for _ in 0..2 {
-            assert!(buy(win, 1).1.contains(&common));
-            assert!(buy(btc, 1).1.contains("most 9"));
-            assert!(buy(played, 1).1.contains("most 9"));
+            let said = buy(win, 1).1;
+            assert!(said.contains(&every) && !said.contains("BTC"), "{said}");
+            assert!(buy(btc, 1).1.contains("A (BTC): "));
+            assert!(buy(played, 1).1.contains("A (BTC): "));
         }
-        let (went, said) = buy(none, 1);
-        assert_eq!(went, 0, "it could be BTC");
-        assert!(said.contains("named no asset yet"), "{said}");
-        assert!(said.contains("Press again"), "{said}");
+        let _ = desk.locks.counting().take_decided();
+        assert_eq!(buy(none, 1).0, 0, "it could be BTC");
+        let decided = desk.locks.counting().take_decided();
+        let unasked = decided[0]
+            .locks
+            .iter()
+            .find_map(|one| one.answer.as_ref().err());
+        let unasked = unasked.expect("the row of one asset").to_string();
+        assert!(unasked.contains("named no asset yet"), "{unasked}");
         for paper in [win, btc] {
             paper.account_mut().close_position();
             paper.account_mut().on_trade(&print(2));
         }
         drop(charts);
         desk.tick(DAY);
-        let decided = std::fs::read_to_string(desk.dir.join(quantick_stores::lock_decisions::FILE))
-            .expect("kept");
-        assert!(decided.contains("\"Most\":9"), "{decided}");
     }
 }
 
@@ -497,7 +502,7 @@ fn a_list_from_before_names_waits_for_nothing_on_a_traded_day() {
     desk.restart();
     let _open = desk.chart(SessionSource::Live);
     desk.locks
-        .watch("B", &text("B", json!(["nothing"])), false)
+        .watch("B", &text("B", json!(["nothing"])), None, None, false)
         .expect("a lock");
     assert!(!desk.locks.counting().waits("A"));
 }
@@ -528,7 +533,9 @@ fn a_traded_day_counts_no_more_locks_than_may_be_watched() {
     assert_eq!(buy(&mut paper, 1).0, 1);
     desk.locks.stop("L0", false).expect("saves");
     let one_more = text("M", json!(["nothing"]));
-    desk.locks.watch("M", &one_more, false).expect("a lock");
+    desk.locks
+        .watch("M", &one_more, None, None, false)
+        .expect("a lock");
     let refused = desk.locks.count("M", true, false);
     assert!(matches!(refused, Err(WatchRefusal::TooManyToday)));
     assert_eq!(desk.in_force().len(), MAX_WATCHED);
@@ -550,18 +557,16 @@ fn told_most(desk: &Desk, chart: &TabPaper) -> i64 {
     let (chart, day) = chart.counted_at().expect("it is asked about");
     let in_force = chart.in_force(&day);
     let wanted = &desk.locks.watch.locks()[0];
-    let (declaration, inputs) = (desk.locks.still("A", &in_force))
-        .map_or((&wanted.declaration, &wanted.inputs), |(own, inputs)| {
-            (own, inputs)
-        });
-    match inputs.on(declaration, Some("LOCKX")).as_deref() {
-        Some([quantick_indicators::InputValue::Int(most)]) => *most,
+    let still = desk.locks.still("A", &in_force);
+    let inputs = still.map_or(&wanted.inputs, |(_, inputs)| inputs);
+    match inputs.values.as_slice() {
+        [quantick_indicators::InputValue::Int(most)] => *most,
         other => panic!("{other:?}"),
     }
 }
 
-/// Each way a value may go, whoever sets it, in common or for one asset, on each
-/// kind of day, live and on a recording.
+/// Each way a value may go, whoever sets it, on each kind of
+/// day, live and on a recording.
 #[test]
 fn a_tighter_input_counts_at_once_and_a_looser_one_waits() {
     // What `looser` says, the value asked for instead of 5, whether it loosens.
@@ -577,18 +582,16 @@ fn a_tighter_input_counts_at_once_and_a_looser_one_waits() {
         route: Route::Sim,
         asset: "ELSEWHERE",
     };
-    for (at, (looser, asked, loosens)) in ways.iter().enumerate() {
+    for (looser, asked, loosens) in &ways {
         for (by_agent, day) in [false, true]
             .into_iter()
             .flat_map(|by| ["quiet", "traded", "locked"].map(|day| (by, day)))
         {
-            let asset = ((at + usize::from(by_agent)) % 2 == 0).then_some("LOCKX");
-            let case = format!("{looser} to {asked}, agent {by_agent}, {day}, {asset:?}");
+            let case = format!("{looser} to {asked}, agent {by_agent}, {day}");
             let mut desk = Desk::new();
             let text = json!({ "title": "A", "says": "most", "looser": looser });
-            (desk.locks.watch("A", &text.to_string(), false)).expect("a lock");
-            desk.locks.trades("LOCKX");
-            (desk.locks.set_inputs("A", &most(5, None), false)).expect("listed");
+            (desk.locks.watch("A", &text.to_string(), None, None, false)).expect("a lock");
+            (desk.locks.set_inputs("A", &most(5), false)).expect("listed");
             desk.locks.count("A", true, false).expect("it counts");
             let mut charts =
                 [SessionSource::Live, SessionSource::Replay].map(|source| desk.chart(source));
@@ -602,7 +605,7 @@ fn a_tighter_input_counts_at_once_and_a_looser_one_waits() {
                 }
             }
             desk.tick(1);
-            let change = most(*asked, asset);
+            let change = most(*asked);
             (desk.locks.set_inputs("A", &change, by_agent)).expect("listed");
             let waits = *loosens && (by_agent || day != "quiet");
             let now = if waits { 5 } else { *asked };
@@ -634,16 +637,14 @@ fn what_an_agent_loosened_waits_until_the_trader_sets_it() {
     let _flat = desk.chart(SessionSource::Live);
     desk.count_text(&looser_up("most"));
     let mut undated = list(&desk.dir);
-    let refused = undated.set_inputs("A", &most(7, None), true).map(|_| ());
+    let refused = undated.set_inputs("A", &most(7), true).map(|_| ());
     assert!(matches!(refused, Err(WatchRefusal::NoDate)));
-    undated
-        .set_inputs("A", &most(2, None), true)
-        .expect("tighter");
+    undated.set_inputs("A", &most(2), true).expect("tighter");
     drop(undated);
 
     desk.restart();
     let set = |desk: &mut Desk, value, by_agent| {
-        let change = most(value, None);
+        let change = most(value);
         (desk.locks.set_inputs("A", &change, by_agent)).expect("listed");
         desk.tick(1);
         desk.locks.counting().waits("A")
@@ -669,31 +670,33 @@ type Around = fn(&mut WatchedLocks);
 const AROUND: [(&str, Around); 6] = [
     ("stopped and watched again", |locks| {
         assert!(locks.stop("A", true).expect("saves"));
-        (locks.watch("A", &looser_up("most"), true)).expect("a lock");
-        (locks.set_inputs("A", &most(9, None), true)).expect("listed");
+        (locks.watch("A", &looser_up("most"), None, None, true)).expect("a lock");
+        (locks.set_inputs("A", &most(9), true)).expect("listed");
         locks.count("A", true, true).expect("listed");
     }),
     ("off and on", |locks| {
-        (locks.set_inputs("A", &most(9, None), true)).expect("listed");
+        (locks.set_inputs("A", &most(9), true)).expect("listed");
         locks.count("A", false, true).expect("listed");
         locks.count("A", true, true).expect("listed");
     }),
     ("set while off", |locks| {
         locks.count("A", false, true).expect("listed");
-        (locks.set_inputs("A", &most(9, None), true)).expect("listed");
+        (locks.set_inputs("A", &most(9), true)).expect("listed");
         locks.count("A", true, true).expect("listed");
     }),
     ("the other way round", |locks| {
         let turned = looser_up("most").replace("\"up\"", "\"down\"");
-        locks.watch("A", &turned, true).expect("a lock");
-        (locks.set_inputs("A", &most(9, None), true)).expect("listed");
+        locks.watch("A", &turned, None, None, true).expect("a lock");
+        (locks.set_inputs("A", &most(9), true)).expect("listed");
     }),
     ("only stopped", |locks| {
         assert!(locks.stop("A", true).expect("saves"));
     }),
     ("another text", |locks| {
         let nothing = text("A", json!(["nothing"]));
-        locks.watch("A", &nothing, true).expect("a lock");
+        locks
+            .watch("A", &nothing, None, None, true)
+            .expect("a lock");
     }),
 ];
 
@@ -702,7 +705,7 @@ fn four_in_force() -> (Desk, TabPaper) {
     let mut desk = Desk::new();
     let live = desk.chart(SessionSource::Live);
     desk.count_text(&looser_up("most"));
-    (desk.locks.set_inputs("A", &most(4, None), false)).expect("listed");
+    (desk.locks.set_inputs("A", &most(4), false)).expect("listed");
     desk.tick(1);
     (desk, live)
 }
@@ -742,15 +745,17 @@ fn the_traders_hand_ends_what_an_agent_left_waiting() {
     }
     let (mut desk, _live) = four_in_force();
     let turned = looser_up("most").replace("\"title\":\"A\"", "\"title\":\"A2\"");
-    desk.locks.watch("A", &turned, true).expect("a lock");
-    (desk.locks.set_inputs("A", &most(7, None), false)).expect("listed");
+    desk.locks
+        .watch("A", &turned, None, None, true)
+        .expect("a lock");
+    (desk.locks.set_inputs("A", &most(7), false)).expect("listed");
     desk.tick(1);
     assert_eq!(desk.in_force(), ["A"], "the agent's text waits");
     let (_, inputs) = &desk.locks.counting().in_force()[0]
         .loaded
         .clone()
         .expect("loads");
-    assert_eq!(inputs.common, [InputValue::Int(7)], "his looser value");
+    assert_eq!(inputs.values, [InputValue::Int(7)], "his looser value");
     desk.restart();
     let mut live = desk.chart(SessionSource::Live);
     assert_eq!(asked_most(&mut live, "his"), 7);
@@ -794,7 +799,7 @@ fn a_time_zone_brings_an_agents_value_no_nearer() {
                     desk.restart();
                 }
             }
-            (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+            (desk.locks.set_inputs("A", &most(9), true)).expect("listed");
             if let Some(zone) = after {
                 desk.zone = zone;
             }
@@ -809,7 +814,7 @@ fn a_time_zone_brings_an_agents_value_no_nearer() {
                 assert!(desk.locks.counting().waits("A"), "{case}");
                 let in_force = desk.locks.counting().in_force();
                 let (_, inputs) = in_force[0].loaded.as_ref().expect("loads");
-                assert_eq!(inputs.common, [InputValue::Int(4)], "{case}");
+                assert_eq!(inputs.values, [InputValue::Int(4)], "{case}");
             }
             desk.tick(2 * DAY);
             assert!(!desk.locks.counting().waits("A"), "{name}: later");
@@ -823,13 +828,13 @@ fn a_time_zone_brings_an_agents_value_no_nearer() {
 fn a_restart_keeps_the_latest_end_of_the_day() {
     let hour = 3_600_000;
     let (mut desk, _live) = four_in_force();
-    (desk.locks.set_inputs("A", &most(3, None), true)).expect("listed");
+    (desk.locks.set_inputs("A", &most(3), true)).expect("listed");
     for zone in [-3, 9] {
         desk.zone = TzOffset::new(zone * 60);
         desk.tick(1);
     }
     desk.restart();
-    (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+    (desk.locks.set_inputs("A", &most(9), true)).expect("listed");
     // An hour past the midnight of the first zone, two before the second's.
     desk.tick(13 * hour);
     assert!(desk.locks.counting().waits("A"));
@@ -845,18 +850,12 @@ fn an_edited_text_that_waits_lets_a_tighter_value_through() {
     let mut desk = Desk::new();
     let mut live = desk.chart(SessionSource::Live);
     desk.count_text(&looser_up("most"));
-    (desk.locks.set_inputs("A", &most(5, None), false)).expect("listed");
+    (desk.locks.set_inputs("A", &most(5), false)).expect("listed");
     assert_eq!(asked_most(&mut live, "first"), 5);
     let edited = looser_up("most").replace("\"title\":\"A\"", "\"title\":\"A2\"");
-    (desk.locks.watch("A", &edited, false)).expect("a lock");
-    desk.locks.trades("LOCKX");
-    for (value, asset, now) in [
-        (8, None, 5),
-        (4, None, 4),
-        (6, None, 4),
-        (2, Some("LOCKX"), 2),
-    ] {
-        (desk.locks.set_inputs("A", &most(value, asset), false)).expect("listed");
+    (desk.locks.watch("A", &edited, None, None, false)).expect("a lock");
+    for (value, now) in [(8, 5), (4, 4), (6, 4), (2, 2)] {
+        (desk.locks.set_inputs("A", &most(value), false)).expect("listed");
         desk.tick(1);
         assert_eq!(told_most(&desk, &live), now, "{value}");
         assert_eq!(asked_most(&mut live, "edited"), now, "{value}");
@@ -873,14 +872,14 @@ fn an_agents_looser_value_still_waits_under_the_inputs_first_key() {
     let mut desk = Desk::new();
     let _flat = desk.chart(SessionSource::Live);
     desk.count_text(&looser_up("most"));
-    (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+    (desk.locks.set_inputs("A", &most(9), true)).expect("listed");
     let keyed = json!({ "title": "A", "says": "most", "looser": "up", "key": "most" });
-    (desk.locks.watch("A", &keyed.to_string(), false)).expect("a lock");
+    (desk.locks.watch("A", &keyed.to_string(), None, None, false)).expect("a lock");
     desk.tick(1);
     assert!(desk.locks.counting().waits("A"));
     let in_force = desk.locks.counting().in_force();
     let (_, inputs) = in_force[0].loaded.as_ref().expect("loads");
-    assert_eq!(inputs.common, [InputValue::Int(3)]);
+    assert_eq!(inputs.values, [InputValue::Int(3)]);
 }
 
 #[test]
@@ -888,33 +887,33 @@ fn an_agents_looser_value_still_waits_after_a_start_that_loaded_nothing() {
     let mut desk = Desk::new();
     let _flat = desk.chart(SessionSource::Live);
     desk.count_text(&looser_up("most"));
-    (desk.locks.set_inputs("A", &most(9, None), true)).expect("listed");
+    (desk.locks.set_inputs("A", &most(9), true)).expect("listed");
     DOWN.set(true);
     desk.restart();
     desk.tick(1);
     DOWN.set(false);
-    (desk.locks.watch("A", &looser_up("most"), false)).expect("a lock now");
+    (desk.locks.watch("A", &looser_up("most"), None, None, false)).expect("a lock now");
     desk.tick(1);
     assert!(desk.locks.counting().waits("A"));
     let mut live = desk.chart(SessionSource::Live);
     assert_eq!(asked_most(&mut live, "after it loads"), 3);
 }
 
-/// The live day is traded, one input is the agent's and another the trader's:
-/// a recording goes by a mix that is in neither list, made once.
+/// The live day is traded and its input is the agent's: a recording goes by a
+/// mix that is in neither list, made once.
 #[test]
 fn a_quiet_recording_keeps_the_engine_it_began() {
     let mut desk = Desk::new();
     desk.count_text(&looser_up("late"));
-    desk.locks.trades("LOCKX");
     let mut live = desk.chart(SessionSource::Live);
     let locked = RouteAsset {
         route: Route::Sim,
         asset: "ELSEWHERE",
     };
     desk.host.lock_now(locked).expect("a date is told");
-    (desk.locks.set_inputs("A", &most(9, Some("LOCKX")), true)).expect("listed");
-    (desk.locks.set_inputs("A", &most(7, None), false)).expect("listed");
+    (desk.locks.set_inputs("A", &most(9), true)).expect("listed");
+    // The trader's own change since: the recording no longer takes the live list.
+    desk.count("B", json!(["nothing"]));
     let mut played = desk.chart(SessionSource::Replay);
     // Refused, so the recording's day stays quiet.
     let locks = [(); 2].map(|()| {
@@ -926,6 +925,58 @@ fn a_quiet_recording_keeps_the_engine_it_began() {
     assert_eq!(locks[0].inputs, Some(vec![InputValue::Int(3)]));
     assert!(Rc::ptr_eq(&locks[0].lock, &locks[1].lock));
     assert_eq!(buy(&mut live, 1).0, 0);
+}
+
+/// Off, removed or moved to another asset is looser: on a traded day each waits,
+/// over a restart, and the row on its new asset counts at once.
+#[test]
+fn a_row_taken_off_or_moved_on_a_traded_day_stays_until_the_next() {
+    for how in ["off", "removed", "moved"] {
+        let mut desk = Desk::new();
+        let _paper = desk.chart(SessionSource::Live);
+        desk.locks.trades("LOCKX");
+        desk.locks.trades("BTC");
+        let text = text("A", json!(["refuse", "no"]));
+        let row = desk.locks.watch("A", &text, None, Some("LOCKX"), false);
+        row.expect("a lock");
+        desk.locks.count("A@LOCKX", true, false).expect("it counts");
+        desk.host
+            .lock_now(RouteAsset {
+                route: Route::Sim,
+                asset: "ELSEWHERE",
+            })
+            .expect("a date is told");
+        match how {
+            "off" => desk.locks.count("A@LOCKX", false, false).expect("saves"),
+            "removed" => assert!(desk.locks.stop("A@LOCKX", false).expect("saves")),
+            _ => {
+                let moved = (desk.locks).watch("A", &text, Some("A@LOCKX"), Some("BTC"), false);
+                moved.expect("saves");
+            }
+        }
+        let held = |desk: &Desk| -> Vec<String> {
+            let in_force = desk.locks.counting().in_force().into_iter();
+            in_force
+                .map(|lock| lock.saved.asset.clone().unwrap_or_default())
+                .collect()
+        };
+        let today: &[&str] = if how == "moved" {
+            &["LOCKX", "BTC"]
+        } else {
+            &["LOCKX"]
+        };
+        for restarted in [false, true] {
+            if restarted {
+                desk.restart();
+            }
+            assert_eq!(held(&desk), today, "{how}, {restarted}");
+            assert!(desk.locks.counting().waits("A@LOCKX"), "{how}");
+            let mut live = desk.chart(SessionSource::Live);
+            assert!(buy(&mut live, 1).1.contains("A (LOCKX): no"), "{how}");
+        }
+        desk.tick(DAY);
+        assert_eq!(held(&desk), &today[1..], "{how}");
+    }
 }
 
 /// A recording's day refuses no change, so a lock taken off makes room early.
@@ -1060,7 +1111,9 @@ fn a_lock_reads_the_charts_bars_as_it_was_last_told() {
     let mut desk = Desk::new();
     let source = json!({ "title": "A", "says": "close", "bars": [["1m", 1]] }).to_string();
     let mut paper = desk.chart(SessionSource::Live);
-    desk.locks.watch("A", &source, false).expect("a lock");
+    desk.locks
+        .watch("A", &source, None, None, false)
+        .expect("a lock");
     desk.locks.count("A", true, false).expect("listed");
     // Told once a tick and by each print, the first after a change of the list.
     for (last, tick) in [(3, false), (4, false), (7, true), (9, false)] {

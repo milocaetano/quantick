@@ -21,6 +21,7 @@ use crate::price_view::PriceView;
 use crate::scene_painter::EguiRect;
 use quantick_chart::indicator_session::SlotId;
 use quantick_drawings::DrawingBand;
+use quantick_orderflow::LaneSide;
 
 use super::PaneFrame;
 use super::SharedSource;
@@ -179,10 +180,15 @@ impl PaneHitTest<'_> {
     pub(crate) fn control_pointer_hit(&self) -> Option<ControlPointerHit> {
         let (at, area) = (self.hover_pos?, self.frame.chart_area?);
         let (position, chart) = (pos(at), area.egui());
-        if !chart.contains(position) {
+        let flow_chart = crate::scene_painter::flow_rect(chart);
+        let plot = self.frame.sides.plot(flow_chart).egui();
+        if !plot.contains(position) {
             return None;
         }
-        let band = bands::band_at(&self.frame.bands, at)?;
+        let (sides, pt) = (self.frame.sides, [position.x, position.y]);
+        let on_tape = sides.side_at(flow_chart, pt) == Some(LaneSide::Tape);
+        let band = bands::band_at(&self.frame.bands, at)
+            .or_else(|| on_tape.then(|| self.frame.bands.first()).flatten())?;
         let history_right = self.frame.candles_right.unwrap_or_else(|| chart.right());
         let total = self.projection.series.slots();
 
@@ -196,7 +202,16 @@ impl PaneHitTest<'_> {
                     .slot_at_x(position.x, history_right, total)
             })
             .flatten();
-        let axis_value = band.scale.as_ref().map(|scale| scale.price_at(position.y));
+        let axis_value = if on_tape {
+            let tape = self.frame.sides.rect(flow_chart, LaneSide::Tape);
+            self.frame.auto_range.map(|auto| {
+                self.pointed_view
+                    .scale(auto, tape.top, tape.bottom)
+                    .price_at(position.y)
+            })
+        } else {
+            band.scale.as_ref().map(|scale| scale.price_at(position.y))
+        };
         // What the pointer's y means on this band. A time-only band has no
         // value axis of its own, so y is read on the pane's price axis, which
         // is what `axis_value` below is computed from.

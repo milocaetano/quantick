@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::scratch::ScratchDir;
+use quantick_indicators::InputValue;
 
 /// 2026-12-28 at noon, UTC.
 const NOON: i64 = 1_798_459_200_000;
@@ -67,7 +68,7 @@ fn text(title: &str, inputs: &[(&str, &str)], says: Value) -> String {
         .map(|(key, title)| {
             json!({
                 "type": "int", "key": key, "title": title, "default": "3", "unit": "pts",
-                "looser": "up", "perAsset": true,
+                "looser": "up",
             })
         })
         .collect();
@@ -126,7 +127,9 @@ impl Desk {
 
     /// Have `script` read `text`, and count.
     fn count(&mut self, script: &str, text: &str) {
-        self.locks.watch(script, text, false).expect("a lock");
+        self.locks
+            .watch(script, text, None, None, false)
+            .expect("a lock");
         self.locks.count(script, true, false).expect("it counts");
     }
 
@@ -163,15 +166,15 @@ fn row<'a>(list: &'a LockList, id: &str) -> &'a ListedLock {
         .unwrap_or_else(|| panic!("{id}: {list:?}"))
 }
 
-/// Each setting: its name, its asset, and its value today and next.
-fn values(row: &ListedLock) -> Vec<(&str, &str, &str, &str)> {
+/// Each setting: its name and its value today and next.
+fn values(row: &ListedLock) -> Vec<(&str, &str, &str)> {
     fn text<'a>(of: &'a Option<String>, none: &'a str) -> &'a str {
         of.as_deref().unwrap_or(none)
     }
     (row.settings.iter())
         .map(|set| {
             let (today, next) = (text(&set.today, "-"), text(&set.next, "-"));
-            (set.name.as_str(), text(&set.asset, ""), today, next)
+            (set.name.as_str(), today, next)
         })
         .collect()
 }
@@ -275,7 +278,7 @@ fn a_rule_edited_on_a_traded_day_names_both_values_and_an_assets_own_names_the_a
     desk.host.set_rules(wanted.clone()).expect("it takes them");
     let list = desk.read(&paper);
     let size = row(&list, "max_size");
-    assert_eq!(values(size), [("max_size.contracts", "", "2", "5")]);
+    assert_eq!(values(size), [("max_size.contracts", "2", "5")]);
     assert_eq!((size.name.as_str(), &size.asset), ("max size", &None));
     assert_eq!(size.settings[0].unit.as_deref(), Some("contracts"));
     let cutoff = row(&list, "cutoff");
@@ -305,32 +308,28 @@ fn every_script_is_listed_with_what_counts_today_and_what_waits() {
         desk.count("b.js", &text("B", &[most, ("few", "Few")], nothing()));
         desk.count("c.js", &text("C", &[], nothing()));
         let watched = text("D", &[], nothing());
-        desk.locks.watch("d.js", &watched, false).expect("a lock");
+        desk.locks
+            .watch("d.js", &watched, None, None, false)
+            .expect("a lock");
         let mut live = desk.chart(SessionSource::Live);
         assert!(trade(&mut live, 1_010));
         let mut paper = desk.chart(source);
         assert!(trade(&mut paper, 1_010), "{source:?}");
-        desk.locks.trades("LOCKX");
-        for (asset, value) in [(None, 9), (Some("LOCKX"), 2)] {
-            let change = InputChange {
-                name: "most".to_owned(),
-                asset: asset.map(str::to_owned),
-                value: Some(InputValue::Int(value)),
-            };
-            desk.locks.set_inputs("a.js", &[change], false).expect("it");
-        }
+        let change = InputChange {
+            name: "most".to_owned(),
+            value: Some(InputValue::Int(9)),
+        };
+        desk.locks.set_inputs("a.js", &[change], false).expect("it");
         // Another title and one input for another.
         let edited = text("B2", &[most, ("new", "New")], nothing());
-        desk.locks.watch("b.js", &edited, false).expect("a lock");
+        desk.locks
+            .watch("b.js", &edited, None, None, false)
+            .expect("a lock");
         desk.locks.stop("c.js", false).expect("it stops");
 
         let list = desk.read(&paper);
         let a = row(&list, "a.js");
-        assert_eq!(
-            values(a),
-            [("most", "", "3", "9"), ("most", "LOCKX", "2", "2")],
-            "{source:?}"
-        );
+        assert_eq!(values(a), [("most", "3", "9")], "{source:?}");
         assert_eq!((a.name.as_str(), a.text_waits), ("A", false));
         assert_eq!(a.counts_today, Counts::Simulator);
         let last = a.last.clone().expect("it was asked");
@@ -342,11 +341,7 @@ fn every_script_is_listed_with_what_counts_today_and_what_waits() {
         assert_eq!((b.name.as_str(), b.text_waits), ("B", true), "{source:?}");
         assert_eq!(
             values(b),
-            [
-                ("most", "", "3", "3"),
-                ("few", "", "3", "-"),
-                ("new", "", "-", "3")
-            ]
+            [("most", "3", "3"), ("few", "3", "-"), ("new", "-", "3")]
         );
         for (id, today, next) in [
             ("c.js", Counts::Simulator, Counts::Off),

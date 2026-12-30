@@ -1,7 +1,6 @@
 //! The watch over an engine double: each source answers as its words say, and
 //! the detached jobs wait until the test runs them.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -94,11 +93,10 @@ impl Script for Lock {
     }
 }
 
-/// The change that sets `Most` to `value`, for `asset` alone when it is named.
-pub(super) fn most(value: i64, asset: Option<&str>) -> [InputChange; 1] {
+/// The change that sets `Most` to `value`.
+pub(super) fn most(value: i64) -> [InputChange; 1] {
     [InputChange {
         name: "Most".to_owned(),
-        asset: asset.map(str::to_owned),
         value: Some(InputValue::Int(value)),
     }]
 }
@@ -228,12 +226,14 @@ fn a_question_sees_the_prints_before_the_order_and_none_after() {
 }
 
 #[test]
-fn each_order_is_asked_about_with_the_value_of_its_asset() {
+fn an_order_is_watched_by_the_rows_of_its_asset() {
     let engine = Engine::new();
     let mut watch = watch(engine);
     watch.watch("a.js", REFUSES).expect("a lock");
-    let own = BTreeMap::from([("Most".to_owned(), InputValue::Int(9))]);
-    (watch.locks[0].inputs.assets).insert("BTC".to_owned(), own);
+    let mut own = watch.locks[0].clone();
+    (own.id, own.asset) = ("a.js@BTC".to_owned(), Some("BTC".to_owned()));
+    own.inputs.values = vec![InputValue::Int(9)];
+    watch.put(own);
     for asset in ["LOCKX", "BTC", "", "LOCKX"] {
         orders_on(&mut watch, asset, 1);
     }
@@ -241,7 +241,14 @@ fn each_order_is_asked_about_with_the_value_of_its_asset() {
     engine.run();
     watch.tick(2);
     let told = told(&watch);
-    let says = ["most 3", "most 9", "named no asset yet", "most 3"];
+    let says = [
+        "most 3",
+        "most 3",
+        "most 9",
+        "most 3",
+        "named no asset yet",
+        "most 3",
+    ];
     assert_eq!(told.len(), says.len());
     for (told, says) in told.iter().zip(says) {
         assert!(told.contains(says), "{told}");
@@ -253,7 +260,7 @@ fn answers_come_in_order_with_the_inputs_set_and_never_wait_for_the_job() {
     let engine = Engine::new();
     let mut watch = watch(engine);
     watch.watch("a.js", REFUSES).expect("a lock");
-    watch.locks[0].inputs.common = vec![InputValue::Int(7)];
+    watch.locks[0].inputs.values = vec![InputValue::Int(7)];
     orders(&mut watch, 2);
     watch.tick(10);
     orders(&mut watch, 1);

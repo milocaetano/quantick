@@ -2,9 +2,7 @@
 //! resolves before any layer goes down, each computed once by a named stage:
 //! [`FrameStart`] (what the opening writes decided), [`FrameLayout`] (the
 //! rects, the live lane and the visible slot range), the [`DrawFrame`] that
-//! [`FrameLayout::resolve`] builds from the series and the price scale, and
-//! [`CandleDress`] (how the candles are laid out for the footprint style
-//! that will actually paint).
+//! [`FrameLayout::resolve`] builds from the series and the price scale.
 //!
 //! Every one is a plain value or a borrow the frame already holds: nothing
 //! here allocates, and nothing reads the pane past the fields it is handed.
@@ -14,10 +12,8 @@ use quantick_engine::Bar;
 
 use crate::orderflow_view::LiveLane;
 use crate::plot_area::PlotAreas;
-use crate::style::CandleStyle;
+use quantick_orderflow::LaneSide;
 
-use super::PaneChrome;
-use super::PaneFootprint;
 use super::draw_frame::DrawFrame;
 
 /// What the frame's opening writes decided, for the stages after them.
@@ -70,69 +66,46 @@ pub(super) struct FrameLayout {
     pub(super) tape_padding_px: f32,
 }
 
-/// Both bar series the frame reads: the venue prefix, the engine's closed
-/// bars and the forming one.
-#[derive(Clone, Copy)]
-pub(super) struct Series<'a> {
-    pub(super) prefix: &'a [Bar],
-    pub(super) closed: &'a [Bar],
-    pub(super) partial: Option<&'a Bar>,
-}
-
-impl<'a> Series<'a> {
-    pub(super) fn of(series: &'a quantick_session::series::PaneSeries) -> Self {
-        Self {
-            prefix: series.history_prefix.as_slice(),
-            closed: series.state.bars(),
-            partial: series.state.partial(),
-        }
-    }
-}
-
 impl FrameLayout {
-    /// The width the live lane takes off the chart's right edge, `0` without
-    /// one.
+    /// The width the live lane takes off the chart's right edge, `0` without one.
     pub(super) fn lane_width_px(&self) -> f32 {
         if self.tape_only {
-            self.chart_rect.width()
-        } else {
-            self.live_lane.map_or(
-                self.chart_rect.right() - self.history_rect.right(),
-                |lane| lane.width_px,
-            )
+            return self.chart_rect.width();
         }
+        let fallback = self.chart_rect.right() - self.history_rect.right();
+        self.live_lane.map_or(fallback, |lane| lane.width_px)
     }
 
     /// Auto-fit the pane's price range and flip span. `None` when nothing yields a scale.
     pub(super) fn fit_price(
         &self,
-        series: Series<'_>,
+        bars: (&[Bar], &[Bar], Option<&Bar>),
         tape_range: Option<(f64, f64)>,
-        last_auto_range: Option<(f64, f64)>,
+        previous_auto: Option<(f64, f64)>,
     ) -> Option<((f64, f64), f64)> {
-        let bars = (series.prefix, series.closed, series.partial);
-        let (fit_prefix, fit_state, fit_partial) =
-            quantick_chart::price_axis_fit::window_slices(bars, self.fit_slots);
-        let newest = series.partial.or_else(|| series.closed.last());
+        let own = if self.native_tape {
+            self.areas.side_rect(LaneSide::Tape)
+        } else {
+            self.chart_rect
+        };
         quantick_chart::price_axis_fit::PriceAxisFit {
             native_tape: self.native_tape,
             tape_range,
-            previous_auto: last_auto_range,
-            bounds: (self.chart_rect.top(), self.chart_rect.bottom()),
+            previous_auto,
+            bounds: (own.top(), own.bottom()),
             tape_padding_px: self.tape_padding_px,
         }
-        .resolve(fit_prefix.iter().chain(fit_state), fit_partial, newest)
+        .resolve_window(bars, self.fit_slots)
     }
 
-    /// The [`DrawFrame`] over `series` using `scale`.
+    /// The [`DrawFrame`] over `bars` using `scale`.
     pub(super) fn draw_frame<'a>(
         &'a self,
         painter: &'a egui::Painter,
-        series: Series<'a>,
+        bars: (&'a [Bar], &'a [Bar], Option<&'a Bar>),
         scale: crate::chart::PriceScale,
         canvas_background: egui::Color32,
     ) -> DrawFrame<'a> {
-        let bars = (series.prefix, series.closed, series.partial);
         let (visible_prefix, visible_state, partial_visible) =
             quantick_chart::price_axis_fit::window_slices(bars, (self.start, self.end));
         DrawFrame {
@@ -147,72 +120,15 @@ impl FrameLayout {
             closed_start: self.start.min(self.closed_total),
             closed_total: self.closed_total,
             scale,
-            prefix: series.prefix,
-            closed: series.closed,
-            partial: series.partial,
+            prefix: bars.0,
+            closed: bars.1,
+            partial: bars.2,
             partial_visible,
             visible_prefix,
             visible_state,
             canvas_background,
             view: self.view,
             cw: self.cw,
-        }
-    }
-}
-
-/// How the candles sit under the footprint this frame: the body's
-/// half-width, the lane a sidebar candle keeps, the half-width the ladder's
-/// content spans, and the faded style the layer leaves the candle in.
-pub(super) struct CandleDress {
-    pub(super) half: f32,
-    pub(super) candle_lane: f32,
-    pub(super) content_half: f32,
-    pub(super) faded: Option<CandleStyle>,
-}
-
-impl CandleDress {
-    /// How the candle behaves under the footprint is the *style's* answer,
-    /// not the frame's: a style that draws inside the candle needs its
-    /// interior, and one that draws in a box beside it needs the candle out
-    /// of the way entirely. With the layer off, candles are untouched at any
-    /// zoom.
-    pub(super) fn resolve(
-        footprint: &PaneFootprint,
-        chrome: &PaneChrome<'_>,
-        paints: bool,
-        cw: f32,
-        text_width_scale: f32,
-    ) -> Self {
-        let half = chrome.style.candles.body_half_width(cw);
-        // The style that will actually draw, not the one that was asked for:
-        // a style below its own zoom floor hands over, and the candle must be
-        // laid out for whichever one paints. Asking the requested style put a
-        // sidebar lane under a style that draws full width.
-        let config = footprint.config.resolve(chrome.footprint);
-        let footprint_style = footprint.lod.effective_style(config.style);
-        let treatment = footprint_style.candle_treatment();
-        // The lane a sidebar candle keeps at the left of its slot, and the
-        // style the layer leaves the candle in. Both from one function, whose
-        // whole point is that they answer to `paints` and never to the
-        // accumulation switch — see `candle_dressing`.
-        let (candle_lane, faded) = quantick_stores::footprint_presentation::candle_dressing(
-            paints,
-            treatment,
-            cw,
-            config.body_fade_end_px() * text_width_scale,
-            chrome.style.candles,
-        );
-        // The half-width the footprint's content actually spans. The lane is
-        // cut out of *this*, so the candle placed beside it has to be measured
-        // from the same edge — measuring from the candle's own body width put
-        // it inside the box the lane was reserved next to, where the opaque
-        // plate then painted straight over it.
-        let content_half = treatment.content_half_width(cw, half);
-        Self {
-            half,
-            candle_lane,
-            content_half,
-            faded,
         }
     }
 }

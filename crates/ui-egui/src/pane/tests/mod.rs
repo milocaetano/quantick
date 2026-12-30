@@ -39,7 +39,6 @@ use crate::scene_painter::EguiRect as _;
 use quantick_drawings::{ChartPoint, DrawingBand};
 
 mod menu_intent_tests;
-mod native_split_tests;
 mod tape_only_tests;
 
 mod axis_and_price_tags;

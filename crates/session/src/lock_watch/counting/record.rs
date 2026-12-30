@@ -58,7 +58,7 @@ fn said(counted: &Counted) -> LockSaid {
         Err(_) => (Value::Null, Value::Null),
     };
     LockSaid {
-        script: lock.saved.script.clone(),
+        script: lock.saved.id.clone(),
         source: Arc::clone(&lock.source),
         inputs,
         reads,

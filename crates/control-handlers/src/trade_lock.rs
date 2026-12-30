@@ -92,7 +92,7 @@ pub struct LockRead {
 /// One lock script's hint on the entry buttons.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ScriptStanding {
-    /// The file name it counts under.
+    /// The row's id.
     pub script: String,
     /// Absent until it answered.
     #[serde(skip_serializing_if = "Option::is_none")]

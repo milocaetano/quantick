@@ -281,8 +281,6 @@ pub struct InputDetails {
     pub hint: Option<String>,
     /// `None`: any change may let more through.
     pub looser: Option<Looser>,
-    /// It may have a value of its own for each asset.
-    pub per_asset: bool,
 }
 
 /// Whether `text` is a time of day in the one spelling that compares in order:

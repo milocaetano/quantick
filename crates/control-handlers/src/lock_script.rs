@@ -96,12 +96,12 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for CountInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<CountResult, ControlError> {
-        let CountInput { script, counts } = input;
+        let CountInput { row, counts } = input;
         let locks = host.lend().locks;
-        (locks.count(&script, counts, by_agent(cx))).map_err(refused)?;
+        (locks.count(&row, counts, by_agent(cx))).map_err(refused)?;
         Ok(CountResult {
-            waits_until_next_session: locks.counting().waits(&script),
-            script,
+            waits_until_next_session: locks.counting().waits(&row),
+            row,
             counts,
         })
     }
@@ -123,8 +123,9 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for WatchInput {
             chart,
         } = host.lend();
         let source = load_source(library, &input.script)?;
+        let (row, asset) = (input.row.as_deref(), input.asset.as_deref());
         let (lock, dropped) =
-            (locks.watch(&input.script, &source, by_agent(cx))).map_err(refused)?;
+            (locks.watch(&input.script, &source, row, asset, by_agent(cx))).map_err(refused)?;
         let lock = lock.clone();
         Ok(WatchResult {
             lock: watched(
@@ -149,10 +150,10 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for StopInput {
         cx: &mut CallCx<'_, A>,
     ) -> Result<StopResult, ControlError> {
         let locks = host.lend().locks;
-        let stopped = (locks.stop(&input.script, by_agent(cx))).map_err(refused)?;
+        let stopped = (locks.stop(&input.row, by_agent(cx))).map_err(refused)?;
         let result = StopResult {
-            waits_until_next_session: locks.counting().waits(&input.script),
-            script: input.script,
+            waits_until_next_session: locks.counting().waits(&input.row),
+            row: input.row,
             stopped,
         };
         if stopped {
@@ -184,21 +185,20 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
             chart,
         } = host.lend();
         let lock = (locks.watch.locks().iter())
-            .find(|lock| lock.script == input.script)
-            .ok_or_else(|| refused(locks.unlisted(&input.script)))?;
+            .find(|lock| lock.id == input.row)
+            .ok_or_else(|| refused(locks.unlisted(&input.row)))?;
         let mut changes = Vec::with_capacity(input.values.len());
         for (name, value) in input.values {
             let at = place(&lock.declaration, &name)
-                .map_err(|refusal| invalid(format!("{}: {refusal}", input.script)))?;
+                .map_err(|refusal| invalid(format!("{}: {refusal}", input.row)))?;
             let spec = &lock.declaration.inputs[at];
             let value = value.map(|value| value.validate(spec)).transpose();
             changes.push(InputChange {
                 name,
-                asset: input.asset.clone(),
                 value: value.map_err(invalid)?,
             });
         }
-        let lock = (locks.set_inputs(&input.script, &changes, by_agent(cx)))
+        let lock = (locks.set_inputs(&input.row, &changes, by_agent(cx)))
             .map_err(refused)?
             .clone();
         let file = file_state(&library_of(library), &lock.script, &lock.source);
@@ -232,15 +232,19 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             .map(|lock| watched(locks, &in_force, lock, file(&lock.script, &lock.source)))
             .collect();
         listed.extend(locks.broken().map(|(saved, fault)| wire::WatchedLock {
+            row: saved.id.clone(),
             script: saved.script.clone(),
+            asset: saved.asset.clone(),
             title: None,
+            summary: None,
+            meter: None,
             inputs: None,
-            inputs_in_force: still(locks, &in_force, &saved.script),
+            inputs_in_force: still(locks, &in_force, &saved.id),
             file: file(&saved.script, &saved.source),
             not_asked: Some(does_not_load(fault)),
             counts: saved.counts,
-            waits_until_next_session: locks.counting().waits(&saved.script),
-            standing: standing(locks, &saved.script),
+            waits_until_next_session: locks.counting().waits(&saved.id),
+            standing: standing(locks, &saved.id),
         }));
         let kept: Vec<&Answered> = locks.watch.after(0).collect();
         let sequence = |answer: Option<&&Answered>| {
@@ -257,7 +261,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
             locks: listed,
             list_problem: locks.problem(),
             counting_today: (locks.counting().in_force().iter())
-                .map(|lock| lock.saved.script.clone())
+                .map(|lock| lock.saved.id.clone())
                 .collect(),
             decisions_problem: locks.not_kept().map(str::to_owned),
             answers: new.iter().map(|answered| told(answered)).collect(),
@@ -333,10 +337,9 @@ fn still(
 
 /// `inputs`, of the lock that declares `declaration`.
 fn values(declaration: &LockDeclaration, inputs: &LockInputs) -> Vec<LockInput> {
-    let own = &inputs.assets;
     let declared = declaration.inputs.iter().zip(&declaration.details);
     declared
-        .zip(&inputs.common)
+        .zip(&inputs.values)
         .map(|((spec, details), value)| LockInput {
             name: spec.name().to_owned(),
             title: spec.title().to_owned(),
@@ -351,13 +354,6 @@ fn values(declaration: &LockDeclaration, inputs: &LockInputs) -> Vec<LockInput> 
                 };
                 way.to_owned()
             }),
-            assets: details.per_asset.then(|| {
-                own.iter()
-                    .filter_map(|(asset, own)| {
-                        Some((asset.clone(), Value::from_input(own.get(spec.name())?)))
-                    })
-                    .collect()
-            }),
         })
         .collect()
 }
@@ -369,22 +365,26 @@ fn watched(
     file: LockFile,
 ) -> wire::WatchedLock {
     wire::WatchedLock {
+        row: lock.id.clone(),
         script: lock.script.clone(),
+        asset: lock.asset.clone(),
         title: Some(lock.declaration.title.clone()),
+        summary: lock.declaration.summary_of(&lock.inputs.values),
+        meter: locks.counting().meter(&lock.id),
         inputs: Some(values(&lock.declaration, &lock.inputs)),
-        inputs_in_force: still(locks, in_force, &lock.script),
+        inputs_in_force: still(locks, in_force, &lock.id),
         file,
         not_asked: not_asked(lock),
         counts: lock.counts,
-        waits_until_next_session: locks.counting().waits(&lock.script),
-        standing: standing(locks, &lock.script),
+        waits_until_next_session: locks.counting().waits(&lock.id),
+        standing: standing(locks, &lock.id),
     }
 }
 
-/// What `script` last said stands against any entry on the chart in view.
-fn standing(locks: &WatchedLocks, script: &str) -> Option<String> {
+/// What the row `id` last said stands against any entry on the chart in view.
+fn standing(locks: &WatchedLocks, id: &str) -> Option<String> {
     let asked = locks.counting().standing();
-    let (_, said) = (asked.into_iter()).find(|(lock, _)| lock.saved.script == script)?;
+    let (_, said) = (asked.into_iter()).find(|(lock, _)| lock.saved.id == id)?;
     Some(match said? {
         Ok(LockAnswer::Refuse(why, _)) => format!("refuse: {why}"),
         Ok(LockAnswer::Warn(why, _)) => format!("warn: {why}"),
@@ -397,7 +397,7 @@ fn told(answered: &Answered) -> Answer {
     Answer {
         sequence: WireU64::new(answered.sequence),
         utc_ms: answered.utc_ms,
-        script: answered.script.clone(),
+        row: answered.row.clone(),
         route: answered.route.id().to_owned(),
         replay: answered.replay,
         question: (&answered.ask).into(),

@@ -44,7 +44,13 @@ pub fn flow_cell_at(
     } else {
         config.depth_visible()
     };
-    if !layer_visible || !contains(layout.chart_rect, position) {
+    let (layout, area) = if in_lane {
+        let tape = layout.on_tape_side();
+        (tape, tape.lane_rect())
+    } else {
+        (layout, layout.trail_half())
+    };
+    if !layer_visible || !contains(area, position) {
         return None;
     }
 

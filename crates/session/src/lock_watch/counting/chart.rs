@@ -284,19 +284,17 @@ impl ChartLocks {
         day: &LockHandle,
         replay: bool,
     ) -> Answer {
-        if list.locks().next().is_none() {
-            return Answer::Pass;
-        }
         let (runtime, clock) = (self.all.runtime, self.all.clock);
         let started = clock();
         list.prepare(runtime);
         list.tell_replies();
         let replies = list.replies().clone();
         let ask = self.facts(order.clone(), day, list.locks());
-        let asset = ask.asset.as_deref().ok();
-        let mut locks: Vec<Counted> = (list.each())
+        let asset = ask.asset.as_deref().ok().map(str::to_owned);
+        let asked = |held: &&mut InForce| held.lock.fits(asset.as_deref());
+        let mut locks: Vec<Counted> = (list.each().filter(asked))
             .map(|held| {
-                let inputs = held.lock.inputs_on(asset);
+                let inputs = held.lock.inputs_on(asset.as_deref());
                 let fault = (held.fault.clone()).or(inputs.as_ref().err().cloned());
                 let replies = replies.get(&held.lock.saved.script).cloned();
                 Counted {
@@ -308,8 +306,11 @@ impl ChartLocks {
                 }
             })
             .collect();
+        if locks.is_empty() {
+            return Answer::Pass;
+        }
         let before = clock().saturating_duration_since(started);
-        let engines = (list.each().zip(&mut locks)).filter_map(|(held, counted)| {
+        let engines = (list.each().filter(asked).zip(&mut locks)).filter_map(|(held, counted)| {
             let InForce { engine, fault, .. } = held;
             let engine = engine.as_mut().filter(|_| fault.is_none())?;
             engine.set_inputs(counted.inputs.as_ref()?);

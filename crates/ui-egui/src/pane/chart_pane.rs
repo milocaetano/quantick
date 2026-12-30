@@ -9,7 +9,6 @@ use quantick_chart::flow_band::{flow_sides, gutter_strip_px, side_headers, side_
 use quantick_chart::pane_header::{
     BubbleSample, Capsule, CapsuleSide, FlowHeaderState, HeaderIntent, LayerGlyph, LayerToggle,
 };
-use quantick_chart::pane_split::side_at;
 use quantick_chart::side_label::SideLabel;
 use quantick_control_handlers::bubble_scale::BubbleScalePane;
 use quantick_engine::bar_selection::BarInputAvailability;
@@ -133,6 +132,7 @@ impl TabPane for ChartPane {
     }
     fn forget_lane_divider(&mut self) {
         self.frame.lane_divider_x = None;
+        self.frame.sides = Default::default();
     }
     fn sync_price_axis_mode(&mut self) {
         if self.core.refit_on_axis_mode() {
@@ -206,8 +206,7 @@ impl ChartPane {
     /// published; `None` off the chart.
     pub(super) fn side_at(&self, at: egui::Pos2) -> Option<LaneSide> {
         let chart = flow_rect(self.frame.chart_area?.egui());
-        let (tape_only, _) = self.tape_modes();
-        side_at(chart, tape_only, self.frame.lane_divider_x, at.into())
+        self.frame.sides.side_at(chart, at.into())
     }
 
     /// The side under the hovering pointer, or without one the pane's own.
@@ -219,7 +218,8 @@ impl ChartPane {
     /// The price scale of `side` over `chart`, on the last draw's fit.
     fn input_scale(&self, side: LaneSide, chart: egui::Rect) -> Option<PriceScale> {
         let auto = self.frame.auto_range?;
-        Some((self.price_view_of(side)).scale(auto, chart.top(), chart.bottom()))
+        let own = self.frame.sides.rect(flow_rect(chart), side);
+        Some((self.price_view_of(side)).scale(auto, own.top, own.bottom))
     }
 
     /// The marks this pane lends its companions: its store and the object
@@ -351,10 +351,11 @@ impl ChartPane {
             axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
+        areas.split_sides(self.tape_modes().0, super::lane_rail::lane(self));
         // A sub-pane ends with the candles: nothing under the tape takes the pointer.
         let candles = bands::drawing_area(areas.chart, self.frame.candles_right);
         for slot in &mut areas.indicator_panes {
-            slot.rect = slot.rect.with_max_x(candles.right());
+            slot.rect = slot.rect.with_max_x(slot.rect.right().min(candles.right()));
         }
         areas
     }
@@ -417,8 +418,9 @@ impl ChartPane {
         let total = self.slots();
 
         // Chart body: `canvas_gestures` pans and zooms it.
+        let plot = areas.plot();
         let chart = ui.interact(
-            areas.chart,
+            plot,
             self.interaction_id("chart_nav"),
             egui::Sense::click_and_drag(),
         );
@@ -432,7 +434,7 @@ impl ChartPane {
         // Under an armed tool neither the placement surface nor the chart reads as hovered, so
         // the pointer itself says where it is.
         let hover = if tool_armed {
-            (ui.input(|i| i.pointer.latest_pos())).filter(|_| ui.rect_contains_pointer(areas.chart))
+            (ui.input(|i| i.pointer.latest_pos())).filter(|_| ui.rect_contains_pointer(plot))
         } else {
             shown.hover_pos().filter(|_| idle || !scaled)
         };
@@ -478,6 +480,7 @@ impl ChartPane {
         let paper_gesture = primary_button::PaperArbitration {
             scale: self.input_scale(side, areas.chart),
             tape: side == LaneSide::Tape,
+            aim_area: areas.sides.reach(flow_rect(areas.chart), side).egui(),
             projection: &self.drawing_projection(),
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
@@ -503,6 +506,7 @@ impl ChartPane {
                     ..pointer
                 },
                 on_pane_chrome: on(&|at| primary_button::pane_chrome_hit(&areas, at)),
+                click_only: on(&|at| primary_button::beside_closed_axis(&areas, at)),
                 alt: modifiers.alt,
                 shift: modifiers.shift,
                 double_clicked: chart.double_clicked(),
@@ -528,7 +532,7 @@ impl ChartPane {
             ui,
             super::canvas_gestures::CanvasInput {
                 chart: &chart,
-                area: areas.chart,
+                area: plot,
                 total,
                 primary_free,
                 scroll_taken: chrome.paper.consumed_scroll(),

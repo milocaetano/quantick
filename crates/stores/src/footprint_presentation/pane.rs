@@ -2,6 +2,8 @@
 //! it is configured here, its LOD memory, and the forming bar's ladder as last
 //! snapshotted.
 
+use quantick_chart::style::CandleStyle;
+
 /// How often the forming bar's footprint ladder is re-snapshotted for
 /// drawing, in seconds. ~10 Hz: the eye reads the pattern, not the ticking
 /// digits, and a layout that repaints per print reflows under the pointer.
@@ -75,5 +77,61 @@ impl PaneFootprint {
     ) -> super::LadderSlots<'a> {
         let live = self.live.as_ref().map(|(_, _, ladder)| ladder);
         super::LadderSlots::new(first_state_slot, closed, partial_slot.zip(live))
+    }
+}
+
+/// How the candles sit under the footprint this frame: the body's
+/// half-width, the lane a sidebar candle keeps, the half-width the ladder's
+/// content spans, and the faded style the layer leaves the candle in.
+#[derive(Debug, Clone)]
+pub struct CandleDress {
+    pub half: f32,
+    pub candle_lane: f32,
+    pub content_half: f32,
+    pub faded: Option<CandleStyle>,
+}
+
+impl CandleDress {
+    /// How the candle behaves under the footprint is the *style's* answer,
+    /// not the frame's: a style that draws inside the candle needs its
+    /// interior, and one that draws in a box beside it needs the candle out
+    /// of the way entirely. With the layer off, candles are untouched at any
+    /// zoom.
+    #[must_use]
+    pub fn resolve(
+        footprint: &PaneFootprint,
+        window: &crate::footprint_config::FootprintConfig,
+        base: CandleStyle,
+        (paints, candle_width, text_width_scale): (bool, f32, f32),
+    ) -> Self {
+        let half = base.body_half_width(candle_width);
+        // The style that will actually draw, not the one that was asked for:
+        // a style below its own zoom floor hands over, and the candle must be
+        // laid out for whichever one paints. Asking the requested style put a
+        // sidebar lane under a style that draws full width.
+        let config = footprint.config.resolve(window);
+        let treatment = footprint
+            .lod
+            .effective_style(config.style)
+            .candle_treatment();
+        // The lane a sidebar candle keeps at the left of its slot, and the
+        // style the layer leaves the candle in. Both from one function, whose
+        // whole point is that they answer to `paints` and never to the
+        // accumulation switch — see `candle_dressing`.
+        let fade_end = config.body_fade_end_px() * text_width_scale;
+        let (candle_lane, faded) =
+            super::candle_dressing(paints, treatment, candle_width, fade_end, base);
+        // The half-width the footprint's content actually spans. The lane is
+        // cut out of *this*, so the candle placed beside it has to be measured
+        // from the same edge — measuring from the candle's own body width put
+        // it inside the box the lane was reserved next to, where the opaque
+        // plate then painted straight over it.
+        let content_half = treatment.content_half_width(candle_width, half);
+        Self {
+            half,
+            candle_lane,
+            content_half,
+            faded,
+        }
     }
 }

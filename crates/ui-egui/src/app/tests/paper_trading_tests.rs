@@ -1,4 +1,5 @@
 use crate::panel_test_support::TestPass as _;
+mod own_areas_tests;
 mod tape_aim_tests;
 
 use super::*;

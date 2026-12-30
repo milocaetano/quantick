@@ -36,8 +36,8 @@ use serde_json::{Map, Value, json};
 
 use super::lock_question::{LockReply, question, replies_json};
 use super::{
-    BAR_FUEL, JsError, LIMITS, WINDOW_BARS, error, input_details, input_spec, inputs_json, start,
-    wrap,
+    BAR_FUEL, JsError, LIMITS, WINDOW_BARS, error, input_details, input_json, input_spec,
+    inputs_json, start, wrap,
 };
 use crate::input::{InputDetails, InputSpec, InputValue};
 use crate::script_runtime::{Script, ScriptFault, ScriptRuntime};
@@ -295,6 +295,8 @@ pub struct LockDeclaration {
     pub reads: Vec<BarsRead>,
     /// It is also asked what stands against any entry.
     pub standing: bool,
+    /// Its `summary()`, with each value's place as `{name}`.
+    pub summary: Option<String>,
 }
 
 impl LockDeclaration {
@@ -302,6 +304,19 @@ impl LockDeclaration {
     #[must_use]
     pub fn inputs_json(&self, values: &[InputValue]) -> Value {
         inputs_json(&self.inputs, values)
+    }
+
+    /// Its `summary()` with `values` in their places.
+    #[must_use]
+    pub fn summary_of(&self, values: &[InputValue]) -> Option<String> {
+        let named = self.inputs.iter().zip(values);
+        Some(named.fold(self.summary.clone()?, |said, (spec, value)| {
+            let value = match input_json(value) {
+                Value::String(text) => text,
+                other => other.to_string(),
+            };
+            said.replace(&format!("{{{}}}", spec.name()), &value)
+        }))
     }
 }
 
@@ -334,6 +349,8 @@ impl LockAnswer {
 pub struct Stood {
     /// Never a trim: there is no order to trim.
     pub answer: Result<LockAnswer, JsError>,
+    /// `[now, of]` answered beside it.
+    pub meter: Option<[f64; 2]>,
     /// The inputs it was asked with.
     inputs: Value,
     ask: Value,
@@ -492,11 +509,14 @@ impl LockScript {
             let answered = self.engine();
             answered.and_then(|mut engine| engine.call(ASK, &input, BAR_FUEL))
         });
+        let mut meter = None;
         let (answer, read) = match answered {
             Ok(Ok(mut answered)) => {
                 let names = answered.get("read").and_then(Value::as_array);
                 let names = names.into_iter().flatten().filter_map(Value::as_str);
                 let read = names.map(str::to_owned).collect();
+                meter = (answered.get_mut("meter"))
+                    .and_then(|meter| serde_json::from_value(meter.take()).ok());
                 let said = (answered.get_mut("said")).map_or(Value::Null, Value::take);
                 let trims = said.get(0).and_then(Value::as_str) == Some("trim");
                 let answer = if trims {
@@ -514,6 +534,7 @@ impl LockScript {
         };
         Stood {
             answer,
+            meter,
             inputs: self.inputs.clone(),
             ask: told,
             read,
@@ -674,6 +695,7 @@ fn declaration(declared: &Value) -> Result<LockDeclaration, JsError> {
         details: (inputs.iter().map(input_details).collect::<Option<_>>()).ok_or_else(unread)?,
         reads,
         standing: opened.get("standing").and_then(Value::as_bool) == Some(true),
+        summary: (opened.get("summary").and_then(Value::as_str)).map(str::to_owned),
     })
 }
 

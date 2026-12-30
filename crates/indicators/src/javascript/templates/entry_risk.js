@@ -109,14 +109,14 @@ lock("Entry risk by recent candles", { bars: { "1m": 10, "2m": 10, "5m": 10 } },
   return { trim: goes, reason: `risk too high: ${why}` };
 });
 
-const count = input.int("Candles", 5, { key: "candles", unit: "candles", min: 1, max: 10, looser: "down", perAsset: true, hint: "How many candles the low or high is taken from, the forming one included." });
-const minutes = input.int("Candle length", 1, { key: "minutes", unit: "min", min: 1, max: 5, looser: "down", perAsset: true, hint: "1, 2 or 5 minutes." });
-const full = input.float("Contracts in the total", 2, { key: "full", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "Times the most points for each: the most points at risk in all, but for a first entry of the contracts allowed beyond. It is no cap on contracts." });
-const most = input.float("Most points, each contract", 250, { key: "most", unit: "pts", min: 0, looser: "up", perAsset: true });
-const alone = input.float("Contracts allowed beyond that", 1, { key: "alone", unit: "contracts", min: 0, looser: "up", perAsset: true, hint: "In one order. Adding is limited by the total." });
-const mostAlone = input.float("Most points, those contracts", 400, { key: "mostAlone", unit: "pts", min: 0, looser: "up", perAsset: true, hint: "Farther than this no entry goes, and it asks for the pause." });
-const pause = input.int("Pause", 15, { key: "pause", unit: "min", min: 1, max: 240, looser: "down", perAsset: true });
-const seconds = input.int("Time to answer", 10, { key: "seconds", unit: "s", min: 3, max: 30, looser: "down", perAsset: true });
+const count = input.int("Candles", 5, { key: "candles", unit: "candles", min: 1, max: 10, looser: "down", hint: "How many candles the low or high is taken from, the forming one included." });
+const minutes = input.int("Candle length", 1, { key: "minutes", unit: "min", min: 1, max: 5, looser: "down", hint: "1, 2 or 5 minutes." });
+const full = input.float("Contracts in the total", 2, { key: "full", unit: "contracts", min: 0, looser: "up", hint: "Times the most points for each: the most points at risk in all, but for a first entry of the contracts allowed beyond. It is no cap on contracts." });
+const most = input.float("Most points, each contract", 250, { key: "most", unit: "pts", min: 0, looser: "up" });
+const alone = input.float("Contracts allowed beyond that", 1, { key: "alone", unit: "contracts", min: 0, looser: "up", hint: "In one order. Adding is limited by the total." });
+const mostAlone = input.float("Most points, those contracts", 400, { key: "mostAlone", unit: "pts", min: 0, looser: "up", hint: "Farther than this no entry goes, and it asks for the pause." });
+const pause = input.int("Pause", 15, { key: "pause", unit: "min", min: 1, max: 240, looser: "down" });
+const seconds = input.int("Time to answer", 10, { key: "seconds", unit: "s", min: 3, max: 30, looser: "down" });
 
 // 0.3 - 0.1 is not exactly 0.2.
 function round(value) {

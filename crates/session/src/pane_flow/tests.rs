@@ -9,7 +9,9 @@ mod controller_tests;
 mod flow_readback_tests;
 mod pending_tests;
 mod revive_tests;
+mod side_memory_tests;
 mod sides_tests;
+mod split_tests;
 
 #[test]
 fn a_divider_drag_resizes_the_lane_and_the_menu_door_switches_its_view() {

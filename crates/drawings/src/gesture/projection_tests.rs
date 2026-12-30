@@ -499,6 +499,7 @@ fn own_pane_frame(
             cached_bands: bands,
             pointer,
             on_pane_chrome: false,
+            click_only: false,
             alt: false,
             shift: false,
             double_clicked: false,

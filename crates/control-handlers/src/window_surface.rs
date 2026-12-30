@@ -87,7 +87,7 @@ pub fn by_hand(act: WindowAct) -> Invoke {
             Invoke::new(CommandId::new(INDICATOR_SETTINGS.id), &input)
         }
         WindowAct::OpenLockInputs(script) => {
-            let input = LockInputsOpenInput { script };
+            let input = LockInputsOpenInput { row: script };
             Invoke::new(CommandId::new(LOCK_INPUTS_OPEN.id), &input)
         }
     }
@@ -217,7 +217,7 @@ impl<H: Lend<Surfaces> + ?Sized> Call<H> for LockInputsOpenInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<SurfaceResult, ControlError> {
-        let act = WindowAct::OpenLockInputs(input.script);
+        let act = WindowAct::OpenLockInputs(input.row);
         surface(host, cx, LOCK_INPUTS_OPEN.id, act)
     }
 }

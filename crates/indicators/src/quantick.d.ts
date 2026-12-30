@@ -35,10 +35,9 @@ type Color = string;
  * What only an input of a `lock()` also takes. `key`, 1 to 40 letters, digits,
  * `_` or `-`, is the name its value is kept and set under, so a new `title` or
  * place keeps the value; without one the title is that name. `hint` is a
- * sentence about it. `perAsset: true` lets each asset have a value of its own;
- * one without goes by the common value.
+ * sentence about it.
  */
-type LockInput = { key?: string; hint?: string; perAsset?: boolean };
+type LockInput = { key?: string; hint?: string };
 /**
  * Which way lets more orders through: `"up"` is a larger number, a later time or
  * `true`. While the lock counts, a change the other way starts at once, also on
@@ -612,15 +611,28 @@ declare function lock(
 ): void;
 
 /**
+ * The lock in one line, shown beside it with the values it has: `{key}` stands
+ * for the input of that name. After `lock()`.
+ *
+ *   summary("No entry after {losses} losses in a row");
+ */
+declare function summary(text: string): void;
+
+/**
+ * `meter: [now, of]` may go beside any answer, or alone: how far the rule is
+ * from holding, shown from the answer without an order.
  * `trim` is the quantity to send in place of the one asked, a number or
  * decimal text, not how much to cut. `reason`, `warn` and `refuse` are what the
  * trader reads, on a strip at the top of the chart that sent the order.
  */
 type LockAnswer =
   | void
-  | { warn: string; question?: Question }
-  | { trim: number | Decimal; reason: string }
-  | { refuse: string; question?: Question };
+  | ((
+      | {}
+      | { warn: string; question?: Question }
+      | { trim: number | Decimal; reason: string }
+      | { refuse: string; question?: Question }
+    ) & { meter?: [number, number] });
 
 /**
  * One question with two buttons, on the strip below the sentence beside it. The

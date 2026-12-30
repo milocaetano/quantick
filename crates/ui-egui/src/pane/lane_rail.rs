@@ -147,8 +147,8 @@ pub(crate) fn lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: egui::Rec
     }
 }
 
-/// The bar between two open sides, from their headers to the chart's bottom, with
-/// its grip, and its faint trace through the indicator panes below.
+/// The bar between two open sides, from their headers to the tape's foot, with
+/// its grip.
 pub(super) fn paint_flow_divider(
     pane: &ChartPane,
     ui: &egui::Ui,
@@ -158,19 +158,12 @@ pub(super) fn paint_flow_divider(
     let (Some(chart), Some(area)) = (pane.frame.chart_rect, pane.frame.area) else {
         return;
     };
-    let trace_bottom = pane
-        .frame
-        .cached_bands()
-        .get(1..)
-        .and_then(<[_]>::last)
-        .map(|last| last.rect.max.y);
     let prims = flow_divider_prims(
         shown,
         (area.left, area.right),
         pane.frame.lane_divider_x,
         top,
-        chart.bottom,
-        trace_bottom,
+        chart.bottom.max(pane.frame.sides.tape_bottom),
     );
     if !prims.is_empty() {
         let palette = pane.palette(ui.ctx());

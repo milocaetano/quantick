@@ -163,9 +163,17 @@ pub struct DotRungMemory {
     tape_px_per_ms: Option<f64>,
     /// Candle pixels per bar at the last chosen zoom.
     px_per_bar: Option<f32>,
+    /// The tape's own height, when it is not the candles'.
+    tape_height_px: Option<f32>,
 }
 
 impl DotRungMemory {
+    /// The tape's chart height for the next [`Self::choose`], where it differs
+    /// from [`PaneGeometry::height_px`].
+    pub fn set_tape_height(&mut self, height_px: Option<f32>) {
+        self.tape_height_px = height_px;
+    }
+
     /// The rungs for this frame, each held with [`hold_rung`]: the tape's window
     /// at its width; the tape's level over `tape_span`, the tape's own prints'
     /// price range (else `price_range`, never under one tick); the candles' level
@@ -180,6 +188,7 @@ impl DotRungMemory {
         let dot_px = 2.0 * f64::from(config.bubbles.max_radius);
         let tick = native_grouping(config).bucket_width.to_f64().unwrap_or(0.0);
         let height = f64::from(geometry.height_px);
+        let tape_height_px = self.tape_height_px.unwrap_or(geometry.height_px);
         let axis_span = price_range.1 - price_range.0;
         let tape_span = tape_span
             .filter(|span| span.is_finite())
@@ -208,7 +217,7 @@ impl DotRungMemory {
             hold_rung(
                 &DOT_LEVEL_LADDER_TICKS,
                 self.tape_level_ticks,
-                height * tick / tape_span,
+                f64::from(tape_height_px) * tick / tape_span,
                 dot_px,
             )
         };
@@ -226,7 +235,7 @@ impl DotRungMemory {
         let tape_lead_share = super::TapeHorizontalGeometry::from_config(
             config,
             geometry.lane_width_px,
-            geometry.height_px,
+            tape_height_px,
         )
         .map_or(0.0, super::TapeHorizontalGeometry::lead_share);
         DotZoom {

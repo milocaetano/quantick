@@ -243,6 +243,29 @@ fn time_strip(
     strip
 }
 
+fn price_zoom(
+    pane: &ChartPane,
+    ui: &egui::Ui,
+    id: &'static str,
+    band: egui::Rect,
+    side: LaneSide,
+) -> (egui::Response, Intent) {
+    let (auto, view) = (pane.frame.auto_range, pane.price_view_of(side));
+    let target = ScaleTarget::Price {
+        tape: side == LaneSide::Tape,
+    };
+    let flip = view.drag_flip_span(auto, pane.frame.flip_span);
+    axis_zoom_gesture(
+        ui,
+        pane.interaction_id(id),
+        band,
+        target,
+        auto,
+        view.is_inverted(),
+        flip,
+    )
+}
+
 /// The gestures on the frame around the candles: the lane divider, the time strip and its
 /// jump-to-live chip, the lane's own strip, and the price gutter with its menu. One arm of
 /// [`ChartPane::handle_navigation`], registered after the chart body so each handle takes the
@@ -254,8 +277,13 @@ pub(super) fn handle_axis_gestures(
     chrome: &mut PaneChrome<'_>,
     paper_held: bool,
 ) {
-    let auto = pane.frame.auto_range;
-    super::lane_rail::lane_divider(pane, ui, areas.chart, false);
+    let side = pane.axis_side();
+    if let Some(inner) = areas.inner_gutter() {
+        let (res, intent) = price_zoom(pane, ui, "trail_price_nav", inner, side);
+        pane.core.navigate(intent);
+        price_menu(pane, &res, side, chrome);
+    }
+    super::lane_rail::lane_divider(pane, ui, areas.plot(), false);
 
     // Bottom time strip: drag or scroll to zoom. The segment under the
     // lane zooms the lane's window, the rest zooms the candle spacing —
@@ -288,24 +316,13 @@ pub(super) fn handle_axis_gestures(
     // The tape's way back after its strip, as the candles' above: its double click's path.
     live_chip(pane, ui, super::lane_rail::tape_live_chip(pane), true);
 
-    // The candles' own axis gesture, their height only: the bands below are the panes'.
-    let side = pane.axis_side();
-    let gutter_view = pane.price_view_of(side);
-    let tape = side == LaneSide::Tape;
-    let mut left = quantick_chart::price_tag::grab_left(flow_rect(areas.price_gutter));
     let rail = super::lane_rail::painted_rail(pane);
+    let mut left = quantick_chart::price_tag::grab_left(flow_rect(areas.price_gutter));
     if rail.is_some_and(|(_, handle)| ui.rect_contains_pointer(handle)) {
         left = areas.price_gutter.left(); // A folded tape's handle keeps its press.
     }
-    let (price_gutter, intent) = axis_zoom_gesture(
-        ui,
-        pane.interaction_id("price_nav"),
-        areas.price_gutter.with_min_x(left),
-        ScaleTarget::Price { tape },
-        auto,
-        gutter_view.is_inverted(),
-        gutter_view.drag_flip_span(auto, pane.frame.flip_span),
-    );
+    let band = areas.price_gutter.with_min_x(left);
+    let (price_gutter, intent) = price_zoom(pane, ui, "price_nav", band, side);
     let wall = pane.frame.plot_area.map_or(f32::NAN, |area| area.right);
     let at = (flow_rect(areas.price_gutter), wall);
     let view = pane.core.price_view_mut(side);
@@ -315,7 +332,7 @@ pub(super) fn handle_axis_gestures(
     }
     if let Some((press, by)) = step.pan {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
-        let tape = pane.side_at(areas.chart.clamp(press.into())) == Some(LaneSide::Tape);
+        let tape = pane.side_at(areas.plot().clamp(press.into())) == Some(LaneSide::Tape);
         pane.pan_canvas(by.into(), pane.slots(), [tape && pane.tape_modes().1, tape]);
     }
     // The menu row's own command, so the drag and the double click write as it does.
@@ -326,9 +343,18 @@ pub(super) fn handle_axis_gestures(
     if (price_gutter.interact_pointer_pos()).is_some_and(|at| on_scaled_plot(areas, at)) {
         return; // The chart's menu opens there.
     }
-    // The axis's own menu: about the scale and what is written on it, the compass's price half
-    // included, not the canvas (the layer menu stays the canvas's right-click).
-    crate::menus::context_menu(&price_gutter, |ui| {
+    price_menu(pane, &price_gutter, side, chrome);
+}
+
+/// The price axis's own menu: about the scale and what is written on it, the compass's price
+/// half included, not the canvas (the layer menu stays the canvas's right-click).
+fn price_menu(
+    pane: &mut ChartPane,
+    gutter: &egui::Response,
+    side: LaneSide,
+    chrome: &mut PaneChrome<'_>,
+) {
+    crate::menus::context_menu(gutter, |ui| {
         let entries = price_axis_entries(
             &pane.layer_read(),
             chrome.capabilities,
@@ -470,7 +496,8 @@ pub(super) fn handle_indicator_pane_gestures(
         .zip(&areas.indicator_panes)
     {
         let id = egui::Id::unique(("pane_divider", pane_id, view.slot));
-        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, areas.chart));
+        let trail = areas.side_rect(LaneSide::Trail);
+        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, trail));
     }
     (intents.into_iter()).for_each(|intent| pane.core.navigate(intent));
 }

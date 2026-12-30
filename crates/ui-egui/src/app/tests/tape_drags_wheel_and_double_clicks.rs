@@ -183,7 +183,7 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
         for (tape_only, on_tape) in [(false, false), (false, true), (true, true)] {
             for middle in [false, true] {
                 for dy in [-60.0, 60.0] {
-                    let (mut h, tape, candles) = tape_split();
+                    let (mut h, tape, _) = tape_split();
                     for agg_id in 401..=440 {
                         let mut print = trade(agg_id);
                         print.timestamp_ms += 120_000;
@@ -234,7 +234,14 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     } else if on_tape {
                         tape
                     } else {
-                        candles
+                        let frame = &h.state().active_tab().flow_pane.frame;
+                        let chart =
+                            crate::scene_painter::flow_rect(frame.chart_rect.unwrap().egui());
+                        let trail = frame
+                            .sides
+                            .rect(chart, quantick_orderflow::LaneSide::Trail)
+                            .egui();
+                        egui::pos2(trail.center().x, trail.top() + 100.0)
                     };
                     click_at(&mut h, at);
                     click_at(&mut h, at);

@@ -35,6 +35,8 @@ pub struct PaneFrame {
     pub lane_divider_x: Option<f32>,
     /// Where the candles ended last frame: the divider, or a closed tape's rail.
     pub candles_right: Option<f32>,
+    /// Each side's own rectangle, as the last layout split the chart.
+    pub sides: quantick_chart::pane_split::PaneSides,
     /// Actual indicator legend footprint, published before floating chrome.
     pub indicator_legend: Option<PixelRect>,
     /// The canvas the last draw used. Published for the same reason the divider
@@ -156,6 +158,7 @@ impl Default for PaneFrame {
             covered: Default::default(),
             lane_divider_x: None,
             candles_right: None,
+            sides: Default::default(),
             indicator_legend: None,
             chart_rect: None,
             area: None,
@@ -185,6 +188,7 @@ impl PaneFrame {
     pub fn clear_hidden(&mut self) {
         self.lane_divider_x = None;
         self.candles_right = None;
+        self.sides = Default::default();
         self.indicator_legend = None;
         self.chart_rect = None;
         self.area = None;

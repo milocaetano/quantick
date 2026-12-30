@@ -444,6 +444,15 @@ function lock(title, reads, answer) {
   __onlyTheQuestion();
 }
 
+// The lock in one line, `{key}` standing for that input's value.
+function summary(text) {
+  if (!__declaring) return;
+  __first("summary()");
+  if (__declared.kind !== "lock") __fail("summary(): only a lock() has one");
+  if (typeof text !== "string" || text.trim() === "" || text.length > 200) __fail("summary(text): a text of 1 to 200 characters");
+  __declared.summary = text;
+}
+
 function __input(type, title, defval, options, valid, what) {
   const call = "input." + type + '("' + title + '")';
   const key = options?.key ?? title;
@@ -462,12 +471,13 @@ function __input(type, title, defval, options, valid, what) {
   const numeric = type === "int" || type === "float";
   const allowed = type === "float" ? ["min", "max", "step"] : numeric ? ["min", "max"] : [];
   if (__declared.kind === "lock") {
+    // `perAsset` is taken and ignored: kept texts name it.
     allowed.push("key", "hint", "perAsset");
     if (numeric) allowed.push("unit");
     // A text or a colour has no order, so neither way lets more through.
     if (type !== "string" && type !== "color") allowed.push("looser");
   }
-  const { min, max, step, unit, hint, looser, perAsset = false } = __options(call, options, allowed);
+  const { min, max, step, unit, hint, looser } = __options(call, options, allowed);
   if (options?.key !== undefined && !(typeof options.key === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(options.key))) {
     __fail(call + ": key must be 1 to 40 letters, digits, _ or -");
   }
@@ -478,7 +488,6 @@ function __input(type, title, defval, options, valid, what) {
   if (looser !== undefined && looser !== "up" && looser !== "down") {
     __fail(call + ': looser must be "up" or "down", the way that lets more through');
   }
-  if (typeof perAsset !== "boolean") __fail(call + ": perAsset must be true or false");
   if (step !== undefined && !(valid(step) && step > 0)) __fail(call + ": step must be " + what + " above 0");
   for (const bound of [min, max]) {
     if (bound !== undefined && !valid(bound)) __fail(call + ": min and max must be " + what);
@@ -487,7 +496,7 @@ function __input(type, title, defval, options, valid, what) {
     __fail(call + ": the default must lie between min and max");
   }
   const text = (value) => (value === undefined ? null : String(value));
-  __inputs.push({ type, title, key, default: numeric ? String(defval) : defval, min: text(min), max: text(max), step: text(step), unit, hint, looser, perAsset });
+  __inputs.push({ type, title, key, default: numeric ? String(defval) : defval, min: text(min), max: text(max), step: text(step), unit, hint, looser });
   return defval;
 }
 
@@ -1007,10 +1016,17 @@ function __answered(answer) {
   // Asked with `in`: a part of `ask` handed back stops at a name it does not have.
   const question = "question" in answer ? answer.question : undefined;
   const asks = question !== undefined;
-  const keys = Object.keys(answer).filter((key) => asks || key !== "question").sort();
+  const metered = "meter" in answer;
+  if (metered && !(Array.isArray(answer.meter) && answer.meter.length === 2 && answer.meter.every(Number.isFinite))) {
+    return ["fault", "the lock's `meter` must be [now, of], two numbers"];
+  }
+  const keys = Object.keys(answer).filter((key) => (asks || key !== "question") && key !== "meter").sort();
   const text = (key, value) =>
     typeof value === "string" ? null : ["fault", "the lock's `" + key + "` must be a sentence, not " + (value === null ? "null" : typeof value)];
   switch (keys.join()) {
+    case "":
+      if (metered) return ["nothing"];
+      break;
     case "warn":
       return text("warn", answer.warn) ?? ["warn", answer.warn];
     case "refuse":
@@ -1100,5 +1116,7 @@ function __quantickAsk(input) {
   const ask = __facts("ask", input.ask);
   if (input.standing !== true) return __answered(__lockAnswer(ask));
   const read = new Set();
-  return { said: __answered(__lockAnswer(__standing(ask, read))), read: [...read] };
+  const answer = __lockAnswer(__standing(ask, read));
+  const said = __answered(answer);
+  return { said, meter: said[0] === "fault" ? null : (answer?.meter ?? null), read: [...read] };
 }

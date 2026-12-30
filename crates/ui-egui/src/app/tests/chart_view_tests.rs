@@ -26,7 +26,7 @@ fn the_pointer_hook_parks_the_mouse_among_the_candles() {
     let pane = &app.active_tab().flow_pane;
     let candles = crate::bands::drawing_area(
         pane.frame.chart_rect.expect("the canvas laid out").egui(),
-        pane.frame.lane_divider_x,
+        pane.frame.candles_right,
     );
     let position = app
         .chrome
@@ -677,7 +677,7 @@ fn squeezing_shows_more_bars_and_never_merges_any() {
             let pane = &app.active_tab().flow_pane;
             let area = crate::bands::drawing_area(
                 pane.frame.chart_rect.expect("the chart was painted").egui(),
-                pane.frame.lane_divider_x,
+                pane.frame.candles_right,
             );
             let slots = pane.slots();
             let (start, end) = pane.model.viewport.visible_range(area.width(), slots);

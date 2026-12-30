@@ -49,7 +49,10 @@ fn rail_pause_sends_the_desk_command() {
     assert_eq!(states(&mut app), [DeskState::Watching, DeskState::Watching]);
 
     let few = r#"lock("Few", {}, () => {}); input.float("R", 0.3, {min: 0, max: 1, step: 0.1});"#;
-    (app.runtime.watched_locks.watch("few.js", few, false)).expect("a lock");
+    (app.runtime
+        .watched_locks
+        .watch("few.js", few, None, None, false))
+    .expect("a lock");
     app.surfaces.dock.open_tab(crate::dock::DockTab::Strategies);
     let mut h = app_harness(app, TEST_WINDOW);
     // The asset header's pause first, then one per row.
