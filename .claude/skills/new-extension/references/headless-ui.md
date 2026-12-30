@@ -1,6 +1,6 @@
 # Headless UI surface: model, view, one catalog line
 
-The default route for any new UI surface.
+The route for a new UI surface with its own state or decisions.
 Zero `QuantickApp` edits.
 
 1. **Model** — `crates/ui-model/src/<name>.rs`: implement `quantick_ui_model::Model` with `State`, `Intent`, `Effects` and `update(&mut State, Intent) -> Effects`.

@@ -13,7 +13,7 @@ Load only relevant `.agents/skills/` adapters.
 - Order-flow band key: `BAND_KEYS` in `crates/ui-model/src/pane_header/scene.rs`.
 - Drawing tool an agent places: the table in `crates/control-handlers/src/annotate/tools.rs`.
 
-[Docking a capability](docs/architecture/docking-shape.md#dock-one) has the edits left beside each row.
+[Dock one](docs/architecture/docking-shape.md#dock-one) and [What each addition costs](docs/architecture/docking-shape.md#what-each-addition-costs) have the edits left beside each row.
 
 ## The map
 
