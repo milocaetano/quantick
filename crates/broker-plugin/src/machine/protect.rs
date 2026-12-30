@@ -472,11 +472,12 @@ impl PluginCore {
                 want.due = true;
             }
         } else if self.position_proven() && !self.venue_corrects() {
-            let apart = self.want().is_some_and(|want| want.apart);
-            if apart && self.set_here().any(|one| !one.cancelled) {
+            let rests = |core: &Self| core.set_here().any(|one| !one.cancelled);
+            let apart = self.want().is_some_and(|want| want.apart) && rests(self);
+            self.cancel_set(true, Decimal::ZERO, events);
+            if apart && !rests(self) {
                 events.extend(Self::blocked(PAIR_ENDS));
             }
-            self.cancel_set(true, Decimal::ZERO, events);
         }
     }
 
@@ -513,8 +514,10 @@ impl PluginCore {
                 want.due |= wrong || over || short;
                 want.due
             });
-            if owed || wrong {
+            if wrong || over || short {
                 self.cancel_set(wrong, open, events);
+            } else if owed {
+                self.complete_the_set(symbol, events);
             }
             return;
         }
@@ -522,7 +525,11 @@ impl PluginCore {
         let some = self.closable().is_some_and(|(_, size)| !size.is_zero());
         if self.want().is_some_and(|want| want.due) && exits_are_over && some {
             let levels = self.want().map(|want| (want.stop, want.target));
-            let (stop, target) = levels.unwrap_or_default();
+            let (stop, mut target) = levels.unwrap_or_default();
+            if stop.is_some() && target.is_some() && !self.links_exits() {
+                target = None;
+                events.extend(Self::blocked(NO_PAIR));
+            }
             let sent = self.send_set(symbol, stop, target);
             self.owe_no_set(symbol);
             if let Some(want) = self.protection.wants.get_mut(symbol) {
@@ -534,22 +541,47 @@ impl PluginCore {
         }
     }
 
+    /// What is left of a set that is owed again has the size that is open: it stays, and
+    /// the one that lacks leaves beside it. A stop that fits is never cancelled.
+    fn complete_the_set(&mut self, symbol: &str, events: &mut Vec<VenueEvent>) {
+        let ends = |one: &Tracked| one.cancelled && !one.cancel_failed;
+        if self.set_here().any(ends) {
+            return;
+        }
+        self.owe_no_set(symbol);
+        let levels = self.want().map(|want| [want.stop, want.target]);
+        for (stops, level) in [true, false].into_iter().zip(levels.unwrap_or_default()) {
+            let lacks = !self.set_here().any(|one| one.is_stop() == stops);
+            if let Some(level) = level.filter(|_| lacks) {
+                events.extend(self.add_to_set(stops, level));
+            }
+        }
+    }
+
     /// A target that was added and is gone is wanted no more, unless a new set is owed.
-    /// What a hand left there, and the venue ended with the other one, is owed.
+    /// What a hand left there, and the venue ended with the other one, is owed. What it
+    /// took away and the broker did not cancel is wanted as before.
     fn follow_the_pair(&mut self, symbol: &str) {
         let any = self.holds_a_set();
         let target = self.set_here().any(|one| !one.is_stop());
+        let stays = |stops: bool| {
+            let mut its = self.set_here().filter(|one| one.is_stop() == stops);
+            its.find(|one| one.cancel_failed).and_then(Tracked::price)
+        };
+        let stays = [stays(true), stays(false)];
         let now_ms = self.clock;
         let Some(want) = self.protection.wants.get_mut(symbol) else {
             return;
         };
-        if want.apart && !want.due && !target {
-            (want.target, want.apart) = (None, false);
-        }
+        want.stop = want.stop.or(stays[0]);
+        want.target = want.target.or(stays[1]);
         let removed = want.removed_ms.zip(now_ms);
         let just_now = removed.is_some_and(|(at, now)| !is_past(at, WAIT_MS, now));
         if just_now && !any && (want.stop.is_some() || want.target.is_some()) {
             (want.due, want.removed_ms) = (true, None);
+        }
+        if want.apart && !want.due && !target {
+            (want.target, want.apart) = (None, false);
         }
     }
 

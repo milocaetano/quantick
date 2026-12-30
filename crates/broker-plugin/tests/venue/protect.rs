@@ -981,6 +981,52 @@ fn one_order_of_a_set_is_taken_away_by_hand_and_the_other_stays() {
 }
 
 #[test]
+fn a_stop_whose_removal_is_refused_is_wanted_as_before() {
+    let (mut rig, _) = protected(2, both());
+    set_levels(&mut rig, target_only());
+    let (request, _) = rig.cancels()[0].clone();
+    rig.say(PluginToHostMsg::RequestResult {
+        request,
+        ok: false,
+        reason: None,
+        text: None,
+    });
+    assert!(rig.core.stops_rest_at_broker());
+    state(&mut rig, position(2));
+    assert_eq!(held(&rig), (Some(STOP), Some(TARGET)));
+
+    rig.core.hold_halt(&[]);
+    let halted = [VenueEvent::Rejected(RejectReason::KillHalted)];
+    assert_eq!(set_levels(&mut rig, target_only()), halted);
+}
+
+/// The target would not go for a smaller set, and ends later: the new stop fits.
+#[test]
+fn a_stop_that_fits_is_not_cancelled_to_bring_the_target_back() {
+    let (mut rig, set) = protected(2, both());
+    let sent = close(&mut rig, CloseAmount::Partial(dec(1)));
+    rig.order(report(&sent, OrderStatus::Filled, 1));
+    rig.next_snapshot_of(&rows(&set, OrderStatus::Working), 1);
+    rig.after(GRACE_MS);
+    let (request, _) = rig.cancels()[0].clone();
+    rig.say(PluginToHostMsg::RequestResult {
+        request,
+        ok: false,
+        reason: None,
+        text: None,
+    });
+    rig.order(leg(&set, OrderRole::Stop, OrderStatus::Cancelled, 0));
+    rig.press(PluginCore::protect_again);
+    let stop = last_set(&rig);
+    rig.order(leg(&stop, OrderRole::Stop, OrderStatus::Working, 0));
+    rig.order(leg(&set, OrderRole::Target, OrderStatus::Cancelled, 0));
+    assert!(!cancelled(&rig).contains(&stop.stop_id.unwrap()));
+    let target = last_set(&rig);
+    let sent = (target.stop_price, target.target_price, target.quantity);
+    assert_eq!(sent, (None, Some(dec(TARGET)), dec(1)));
+}
+
+#[test]
 fn an_order_not_filled_yet_takes_no_levels_by_hand() {
     let (mut rig, _) = protected(2, both());
     let order = BracketTarget::Order(OrderId(1));
