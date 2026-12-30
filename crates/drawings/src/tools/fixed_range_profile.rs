@@ -541,11 +541,16 @@ impl MarkTool for FixedRangeProfile {
             (visible_top + visible_bottom) / 2.0
         } else {
             chart_rect.center().y
-        }
-        .clamp(
+        };
+        let (low, high) = (
             chart_rect.top() + HANDLE_EDGE_MARGIN_PX,
             chart_rect.bottom() - HANDLE_EDGE_MARGIN_PX,
         );
+        let mid = if low <= high {
+            mid.clamp(low, high)
+        } else {
+            chart_rect.center().y
+        };
         Some(Handles::from_slice(&[
             pos2(points[0].x, mid),
             pos2(points[1].x, mid),

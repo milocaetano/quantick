@@ -33,7 +33,8 @@ const HINT_RADIUS_PX: f32 = 3.0;
 /// own directional language, in the object's own colour, at the object's own
 /// x — so the trader reads *where* it went, not merely that something did.
 /// `points` are the object's anchors on screen; nothing when one is inside
-/// the band, or the object has no value to be off it by.
+/// the band, the object has no value to be off it by, or the band is too
+/// narrow to hold the caret.
 #[must_use]
 pub fn off_band_caret<T>(band: PxRect, points: &[Px], drawing: &Drawing<T>) -> Option<ScenePrim> {
     // A time-only object has no value to be off the band by.
@@ -52,10 +53,12 @@ pub fn off_band_caret<T>(band: PxRect, points: &[Px], drawing: &Drawing<T>) -> O
     // the edge itself put half the triangle outside the band's clip — the
     // mark then read as a smudge instead of a direction (seen in the visual
     // QA pass of 2026-08-07).
-    let x = x.clamp(
+    let (low, high) = (
         band.left() + OFF_BAND_CARET_HALF_PX,
         band.right() - OFF_BAND_CARET_HALF_PX,
     );
+    // Also false for a NaN edge, on which `clamp` panics too.
+    let x = (low <= high).then(|| x.clamp(low, high))?;
     let (tip, base) = if above {
         (
             band.top() + 1.0,
