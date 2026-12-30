@@ -37,8 +37,7 @@ fn print(agg_id: u64, price: i64) -> Trade {
 }
 
 /// A tag ends clear of the band a closed axis is scaled from, whether the candles
-/// or the whole plot hold it; candles ending short of it, an open axis and no
-/// scale at all change nothing.
+/// or the whole plot hold it; an open axis and no scale at all change nothing.
 #[test]
 fn a_closed_axis_takes_the_order_tags_up_to_its_grab_band() {
     let across = |right: f32| FlowRect {
@@ -60,7 +59,7 @@ fn a_closed_axis_takes_the_order_tags_up_to_its_grab_band() {
         (800.0, None, 800.0),
         (500.0, Some(&open), 500.0),
         (800.0, Some(&closed), clear),
-        (500.0, Some(&closed), 500.0),
+        (500.0, Some(&closed), 500.0 - tags + TAG_GAP_PX),
         (0.0, Some(&open), 800.0),
         (0.0, Some(&closed), clear),
     ] {

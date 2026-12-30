@@ -621,3 +621,74 @@ fn every_left_right_cursor_beside_a_shut_side_drags_the_split_left() {
         "left-right cursor, split stuck: {stuck:?}"
     );
 }
+
+/// Every price column pans on a sideways drag, the trail's closed one is as wide as
+/// the outer one, the split runs down over the time strip, and no zone passes its pane.
+#[test]
+fn every_price_column_pans_sideways_and_stays_inside_its_pane() {
+    for open in [true, false] {
+        let (mut h, _, _) = tape_split();
+        h.state_mut()
+            .active_tab_mut()
+            .flow_pane
+            .pv_mut()
+            .set_axis_open(open);
+        h.run_steps(3);
+        let frame = &h.state().active_tab().flow_pane.frame;
+        let gutter = frame.price_gutter.expect("drawn").egui();
+        let area = frame.plot_area.expect("drawn").egui();
+        let divider = frame.lane_divider_x.expect("the divider");
+        let y = gutter.center().y;
+        let cursor = |h: &mut AppHarness, at| {
+            for _ in 0..2 {
+                step_events(h, vec![egui::Event::PointerMoved(at)]);
+            }
+            h.output().platform_output.cursor_icon
+        };
+        // The trail's column and the outer one, clear of the arrows and the split.
+        let trail = divider - if open { gutter.width() / 2.0 } else { 40.0 };
+        let outer = gutter.right() - if open { gutter.width() / 2.0 } else { 40.0 };
+        // The trail's column pans the candles, the tape's its own time.
+        for (x, tape) in [(trail, false), (outer, true)] {
+            let at = egui::pos2(x, y);
+            assert_eq!(
+                cursor(&mut h, at),
+                egui::CursorIcon::ResizeVertical,
+                "{open} {x}"
+            );
+            let before = candles_view(h.state());
+            primary_drag(&mut h, at, at + egui::vec2(80.0, 0.0));
+            let after = candles_view(h.state());
+            let end = h.state().active_tab().tape().tape_end();
+            let panned = if tape {
+                !end.is_live()
+            } else {
+                after.1 < before.1
+            };
+            assert!(panned, "{open} {x}: {before:?} {after:?} {end:?}");
+            assert!(
+                h.state().active_tab().flow_pane.pv().is_auto(),
+                "{open} {x}"
+            );
+            h.run_steps(30);
+        }
+        // Past the 5 px egui still reaches for a widget beside the pointer.
+        let past = egui::pos2(area.right() + 12.0, y);
+        let shown = cursor(&mut h, past);
+        assert_ne!(
+            shown,
+            egui::CursorIcon::ResizeVertical,
+            "{open}: past the pane"
+        );
+        assert_ne!(shown, egui::CursorIcon::None, "{open}: past the pane");
+
+        let foot = egui::pos2(divider, area.bottom() - 4.0);
+        assert_eq!(cursor(&mut h, foot), egui::CursorIcon::ResizeHorizontal);
+        primary_drag(&mut h, foot, foot - egui::vec2(60.0, 0.0));
+        let moved = h.state().active_tab().flow_pane.frame.lane_divider_x;
+        assert!(
+            moved.is_some_and(|x| x < divider - 30.0),
+            "{open}: {moved:?}"
+        );
+    }
+}

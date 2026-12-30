@@ -103,6 +103,11 @@ impl PlotAreas {
     pub fn plot(&self) -> egui::Rect {
         self.sides.plot(flow_rect(self.chart)).egui()
     }
+    /// [`PaneSides::trail_band`] of this split.
+    pub fn trail_band(&self) -> Option<egui::Rect> {
+        let (chart, outer) = (flow_rect(self.chart), flow_rect(self.price_gutter));
+        (self.sides.trail_band(chart, outer, self.grab_left)).map(EguiRect::egui)
+    }
 }
 
 /// Split the bottom time strip at the lane's divider.
