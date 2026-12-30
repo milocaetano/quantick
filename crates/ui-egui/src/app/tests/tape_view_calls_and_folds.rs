@@ -150,7 +150,8 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
         "orderflow.tape.fold.set"
     );
 
-    click_at(&mut h, egui::pos2(chart.right() - 4.0, y));
+    // Left of the price column's border arrow.
+    click_at(&mut h, egui::pos2(chart.right() - 6.0, y));
     h.step();
     assert_eq!(view_of(h.state()), LaneView::Beside);
     assert_eq!(lane_of(h.state()).width_share, DEFAULT_LIVE_LANE_SHARE);
@@ -207,7 +208,7 @@ fn a_button_closed_side_reopens_by_dragging_its_rail() {
         assert!(wide.width() > chart.width() + 20.0, "{closed:?}");
         let chart = wide;
         let (grab, drop) = if from_right {
-            (chart.right() - 4.0, chart.right() - 300.0)
+            (chart.right() - 6.0, chart.right() - 300.0)
         } else {
             (chart.left() + 2.0, chart.left() + 300.0)
         };
@@ -580,7 +581,7 @@ fn every_left_right_cursor_beside_a_shut_side_drags_the_split_left() {
     (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
     h.run_steps(2);
     let home = h.state().active_tab().canvas.split_fraction;
-    let mut stuck = Vec::new();
+    let (mut stuck, mut seen) = (Vec::new(), 0);
     for closed in [LaneView::TapeOnly, LaneView::CandlesOnly] {
         for low in [0.0, 150.0] {
             for past in -8..=30_i8 {
@@ -607,12 +608,14 @@ fn every_left_right_cursor_beside_a_shut_side_drags_the_split_left() {
                 );
                 h.run_steps(2);
                 let went = chart.left() - flow(&h).left();
+                seen += u32::from(shown == egui::CursorIcon::ResizeHorizontal);
                 if shown == egui::CursorIcon::ResizeHorizontal && went < 20.0 {
                     stuck.push((closed, low, past, went));
                 }
             }
         }
     }
+    assert!(seen >= 40, "the sweep crossed the split: {seen}");
     assert!(
         stuck.is_empty(),
         "left-right cursor, split stuck: {stuck:?}"
