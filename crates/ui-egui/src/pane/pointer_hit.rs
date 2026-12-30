@@ -115,6 +115,40 @@ impl PaneHitTest<'_> {
         );
     }
 
+    /// The alarm clock on each drawing shown here that has an alert: this
+    /// pane's own, or those `lent` to it.
+    pub(crate) fn paint_alarm_marks(
+        &self,
+        painter: &egui::Painter,
+        lent: Option<SharedSource<'_>>,
+        alerts: &quantick_alerts::AlertBook,
+    ) {
+        let Some((_, history_right, total, _)) = self.last_projection() else {
+            return;
+        };
+        let on = (&self.frame.bands[..], history_right, total);
+        let alerted = |drawing: &Drawing| {
+            let target = drawing.durable_identity.as_ref();
+            target.is_some_and(|target| alerts.drawing_alert_count(target) > 0)
+        };
+        let palette = crate::theme::get(painter.ctx());
+        let accent = painter.ctx().global_style().visuals.selection.stroke.color;
+        let ink =
+            quantick_appearance::scene::Ink::Rgba(crate::scene_painter::premultiplied(accent));
+        let paint = |(at, clip): (quantick_drawings::Px, quantick_drawings::PxRect)| {
+            let prims = quantick_ui_model::drawing_chrome::scene::alert_marker([at.x, at.y], ink);
+            let clipped = painter.with_clip_rect(egui_rect(clip));
+            crate::scene_painter::paint(&clipped, egui::Pos2::ZERO, &prims, &palette);
+        };
+        match lent {
+            None => (self.projection.alarm_marks(self.drawings, on, alerted)).for_each(paint),
+            Some(source) => {
+                let from = (source.drawings, self.drawings.layout());
+                (self.projection.lent_alarm_marks(from, on, alerted)).for_each(paint);
+            }
+        }
+    }
+
     /// This pane's own projection, rebuilt from the geometry the last
     /// draw cached. `None` before the pane has drawn once, or while it has
     /// no price range to project against.

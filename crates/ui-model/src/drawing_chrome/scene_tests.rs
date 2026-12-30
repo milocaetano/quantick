@@ -100,9 +100,8 @@ fn alert_marker_and_inspector_title_anchor_cleanly() {
     golden(
         &alert_marker([220.0, 50.0], ink),
         &[
-            "Rect([211.0, 41.0, 229.0, 59.0], 4.0, Token(Chrome, 1.0))",
-            "RectStroke([211.0, 41.0, 229.0, 59.0], 4.0, Stroke { width: 1.0, ink: Token(Border, 1.0) })",
-            "Text(TextRun { at: [220.0, 50.0], text: \"\\u{e006}\", ink: Token(Accent, 1.0), align: InkCentre, font: Body, size: 14.0 })",
+            "Rect([214.0, 44.0, 226.0, 56.0], 3.0, Token(Chrome, 1.0))",
+            "Text(TextRun { at: [220.0, 50.0], text: \"\\u{e006}\", ink: Token(Accent, 1.0), align: InkCentre, font: Body, size: 10.0 })",
         ],
     );
     golden(
