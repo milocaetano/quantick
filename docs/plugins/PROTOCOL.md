@@ -5,6 +5,8 @@ Each plugin runs as a child process supervised by `quantick-feed-plugin` and
 communicates with Quantick over a loopback TCP socket using newline-delimited
 JSON (NDJSON).
 
+**Start here** to add a broker: [the guide](../../.claude/skills/new-extension/references/broker.md).
+
 ## Transport & Security
 
 - **Transport**: TCP on `127.0.0.1` only (never bound to a public interface).

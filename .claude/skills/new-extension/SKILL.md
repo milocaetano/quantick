@@ -14,6 +14,7 @@ In the trunk, dock at a port; [what each addition costs](../../../docs/architect
 | --- | --- | --- |
 | User feature off the chart | `Plugin` doors (`crates/plugin-api/src/plugin.rs`) | a folder under `plugins/`, a workspace member that `control-handlers` links, one line in `control-handlers/src/built_in.rs` |
 | Market data source | `FeedEvent` channel + `FeedCapabilities` | new `feed-*` crate; entry in `crates/ui-egui/config/feeds.toml`. A data-provider plugin is its own program under `plugins/` (`cedro`, `metatrader`; [protocol](../../../docs/plugins/PROTOCOL.md)) |
+| Broker | execution plugin | [references/broker.md](references/broker.md) |
 | Bar/aggregation type | `BarBuilder` + `BarDefinition` (`crates/engine/src/bar_registry.rs`) | a file under `bar_registry/definitions/` plus one `register!` line in its `mod.rs` |
 | Indicator | `Indicator` trait (commit/preview + rollback) | a `.js` script (data only; `script.api`, `script.check`, `script.save`), else a native file under `crates/indicators/src/native/` plus one `pub use` and one `NATIVES` entry (stable id like `native.sma`, the menu label printed verbatim, a `fn() -> Box<dyn Indicator>`) — nothing in `ui-egui` |
 | Chart layer / overlay | `LayerDescriptor` (`persistence` keeps the switch) + render `Package` | descriptor in `crates/layers/src/builtins.rs`; module in `ui-egui/src/pane/render_registry/` plus one `PACKAGES` entry |
