@@ -13,7 +13,7 @@ The user turns it on under `[broker.plugins.<id>]`: `enabled`, `symbols`.
 ## Traps
 
 - Debug, test and `harness` builds start only the reference plugin, `fake-exec-plugin`.
-- Only demo accounts that net their positions take entries. `treat_as_real` defaults to `true`, which blocks entries on a demo account too.
+- Only accounts that net their positions take entries: demo ones, and real ones once the user sets `allow_real_account = true`. `treat_as_real` defaults to `true`, which counts a demo account as real money.
 - Data and execution are separate processes of the same program: allow for two broker sessions.
 - `login` is a number. A text account id goes in `server`.
 - `order_amend` is specified, but the core never sends it.

@@ -14,7 +14,8 @@
 //!   goes out beside it.
 //! - **One exit at a time.** `machine/exit.rs` holds that rule. No gate of an entry
 //!   stops one, and nothing repeats one.
-//! - **Demo accounts only**, that net their positions.
+//! - **Demo accounts only**, unless the grant says `allow_real_account`; either way the
+//!   account nets its positions, and a contest or unread one takes no entry.
 //! - An order this application did not send is counted and never touched here. But a
 //!   flatten cancels it where the plugin declares `flatten_cancels: "all"`, so such
 //!   a plugin gets exits only, the flatten among them.
@@ -37,8 +38,9 @@
 //!
 //! The kill switch (`machine/halt.rs`) also ends in `send_flatten`.
 //!
-//! Not here yet, and refused in words: a stop or target on a resting order, moving one
-//! that is set, amends. No route may offer it for a real account until they are.
+//! Still missing, on a real account as on a demo one, and refused in words: a stop or
+//! target on a resting order, a stop entry, moving a stop or target that is set, amends.
+//! A halt does not survive a restart.
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
