@@ -718,9 +718,13 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.gesture.cmd_preview = None;
     }
 
-    /// Whether the price axis leaves this release be: see the desk's marks.
-    pub fn marked(&self) -> bool {
-        self.desk.gesture.marks.took
+    /// Whether the axis leaves this release be. A drag that scales it presses no mark.
+    pub fn marked(&mut self, scales: bool) -> bool {
+        let marks = &mut self.desk.gesture.marks;
+        if scales && !marks.took {
+            marks.drop_hand();
+        }
+        marks.took
     }
 
     /// Something else took the hand: the aim goes, and a press on an entry

@@ -50,7 +50,6 @@ pub struct MarkDisplay {
     pub break_even_tick: bool,
 }
 
-/// A choice saved before there were tags drew a tick.
 fn ticked() -> bool {
     true
 }

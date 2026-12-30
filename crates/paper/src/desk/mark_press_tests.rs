@@ -51,6 +51,25 @@ fn a_free_mark_takes_the_click_and_sends_nothing() {
     assert!(outcomes.iter().all(|o| o.command.is_none()), "{outcomes:?}");
     assert!(!outcomes[0].owned, "a press there still pans");
     assert!(outcomes[1].owned, "the click is not the chart's too");
+    // egui counts a double click from the first release, not its press.
+    let mut drifted = marked_desk();
+    let up = Point {
+        y: AT.y + 4.0,
+        ..AT
+    };
+    let on = Point {
+        y: AT.y + 8.0,
+        ..AT
+    };
+    pass(&mut drifted, &account, frame(AT, false, true));
+    pass(&mut drifted, &account, held(up, false, true));
+    drifted
+        .gesture
+        .marks
+        .show(frame(AT, false, false).aim_area, Vec::new());
+    pass(&mut drifted, &account, frame(on, false, true));
+    pass(&mut drifted, &account, held(on, false, true));
+    assert!(drifted.gesture.marks.took);
     // Another window of the tab hears the same desk between press and release.
     let mut two = marked_desk();
     pass(&mut two, &account, frame(AT, false, true));

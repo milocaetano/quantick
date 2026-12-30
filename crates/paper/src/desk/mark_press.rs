@@ -14,13 +14,10 @@ pub struct MarkTarget {
 /// The marks as painted, and the hand on them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Marks {
-    /// Painted targets by plot.
     shown: Vec<(Bounds, Vec<MarkTarget>)>,
     held: Option<(Bounds, MarkTarget, Point)>,
-    /// Where the last click a mark took began.
     last: Option<(Bounds, Point)>,
     pub clicked: Vec<MarkTarget>,
-    /// The pane whose pointer is over what a click changes.
     pub hand: Option<Bounds>,
     /// The axis leaves this release be: a mark took it, or the click before it.
     pub took: bool,
@@ -67,7 +64,7 @@ impl Marks {
         } else if frame.primary_released {
             self.clicked
                 .extend(self.held.take().map(|(_, target, _)| target));
-            (self.last, self.took) = (Some((plot, from)), true);
+            (self.last, self.took) = (Some((plot, at)), true);
             return true;
         }
         false
