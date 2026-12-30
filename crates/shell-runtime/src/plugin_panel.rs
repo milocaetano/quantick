@@ -82,6 +82,8 @@ pub struct PluginPanel {
     screens: Vec<Screen>,
     chosen: Option<String>,
     looked: Option<Instant>,
+    /// Each read younger than `LOOK`: its drawing and what the screen was told.
+    looks: Vec<(Instant, Drawing, Value)>,
     open: bool,
     dark: bool,
     /// The panel's width and line height, in points.
@@ -175,14 +177,23 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
     });
     let state = host.plugin_panel();
     (state.size, state.dark) = (size, dark);
-    let opened = open && !std::mem::replace(&mut state.open, open);
+    let opened = !std::mem::replace(&mut state.open, open) && open;
     // Each tab's desk is read on its own clock: two windows take turns.
     let read = seen.as_ref().map_or(state.looked, |(.., read)| *read);
-    let old = read.is_none_or(|at| now.saturating_duration_since(at) >= LOOK);
-    if old || opened || state.looked.is_none() {
+    // Each tab's kept read is drawn back unread; a press or another choice drops all.
+    let looked = state.looked.is_some();
+    (state.looks).retain(|(at, ..)| looked && now.saturating_duration_since(*at) < LOOK);
+    let kept = (state.looks.iter()).find(|(at, ..)| Some(*at) == read && !opened);
+    if let Some((_, drawing, view)) = kept.cloned() {
+        (state.drawing, state.looked) = (drawing, read);
+        state.chosen_mut().into_iter().for_each(|s| s.view = view);
+    } else {
         state.looked = Some(now);
         look(host, open);
-        let marks = Rc::clone(&host.plugin_panel().marks);
+        let state = host.plugin_panel();
+        let view = state.chosen_mut().map_or(Value::Null, |s| s.view.clone());
+        state.looks.push((now, state.drawing.clone(), view));
+        let marks = Rc::clone(&state.marks);
         let mut owner = Lend::<Paper>::lend(host);
         if let (Some((symbol, stamp, _)), Some(desk)) = (seen, owner.active_desk_mut()) {
             *desk.plugin_marks() = (symbol, stamp, Some(now), marks);
