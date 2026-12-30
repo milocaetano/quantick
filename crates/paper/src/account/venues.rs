@@ -918,12 +918,6 @@ impl PaperAccount {
         broker.entry_block()
     }
 
-    /// Whether an entry button may be pressed: a price and no broker block.
-    #[must_use]
-    pub fn entry_ready(&self) -> bool {
-        self.ready() && self.entry_block().is_none()
-    }
-
     /// Whether what the broker shows is only what was read last: its link is
     /// up, but its account is not read, or not again since it was away.
     pub(super) fn last_read(&self) -> bool {
