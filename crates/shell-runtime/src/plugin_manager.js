@@ -40,7 +40,12 @@ screen({
     const line = unit + 4;
     const shapes = [];
     let y = 0;
-    const text = (x, words, ink) => shapes.push(["text", x, y, width - x, words, ink]);
+    const text = (x, words, ink) => {
+      for (const part of wrap(words, width - x, unit)) {
+        shapes.push(["text", x, y, width - x, part, ink]);
+        y += line;
+      }
+    };
     const tabs = [["installed", `Installed ${all.length}`], ["active", `Active ${active.length}`]];
     tabs.forEach(([id, name], at) => {
       const x = (at * width) / 2;
@@ -57,20 +62,14 @@ screen({
         shapes.push(["press", 0, y, 32, line, `switch/${plugin.id}`, `Switch ${plugin.name} ${word}`]);
       }
       text(40, `${plugin.name}  ${plugin.version}`, "text");
-      y += line;
-      for (const [words, ink] of notes(plugin, rows)) {
-        text(40, words, ink);
-        y += line;
-      }
+      for (const [words, ink] of notes(plugin, rows)) text(40, words, ink);
       y += 8;
     }
     const read = view.data[LIST] || {};
     const problems = tab === "installed" ? read.problems || [] : [];
-    for (const problem of read.error ? [read.error] : problems) {
-      for (const part of wrap(problem, width, unit)) {
-        text(0, part, "bad");
-        y += line;
-      }
+    for (const problem of read.error ? [read.error] : problems) text(0, problem, "bad");
+    if (!all.some((p) => typeof p.on === "boolean" || p.doors.includes("program"))) {
+      text(0, "To add one, put its folder in the plugins folder of quantick's data folder and restart.", "dim");
     }
     return { height: y, shapes };
   },
