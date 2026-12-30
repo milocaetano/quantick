@@ -252,11 +252,13 @@ pub(super) fn draw_session_head(ui: &mut egui::Ui, head: &SessionHead) -> Option
         ("Simulator", look.detail)
     };
     let (stem, span) = title_span(&head.title);
-    let figures = (head.count, head.net.1.as_str());
+    let (lead, behind) = &head.net.1;
+    let figures = (head.count, lead.as_str());
     let words = HeadWords {
         caret: caret(head.folded),
         glyph: Some(origin),
         title: &[stem, span],
+        behind,
     };
     let style = HeadStyle {
         look,

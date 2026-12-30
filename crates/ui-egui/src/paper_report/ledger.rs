@@ -71,10 +71,7 @@ impl Paint<'_, '_> {
             draw_open_row(ui, open, env.pnl.of(env.symbol), env.symbol);
         }
 
-        let saved_len = self
-            .history_cache()
-            .as_ref()
-            .map_or(0, |cache| cache.rows.len());
+        let saved_len = self.history_cache().as_ref().map_or(0, |c| c.rows.len());
         if env.session_trades.is_empty() && saved_len == 0 {
             if env.open.is_none() {
                 self.draw_empty_state(ui, env);
@@ -189,7 +186,13 @@ impl Paint<'_, '_> {
         self.draw_tag_strip(ui, target, focus_tags);
         self.draw_filter_status(ui, shown, all);
         crate::panel_chrome::panel_footer(ui, |ui| {
-            draw_totals_strip(ui, env.pnl.worded(&totals.net), &totals, page, rows_listed);
+            draw_totals_strip(
+                ui,
+                (env.pnl.word_split(&totals.net), env.pnl.tint(&totals.net)),
+                &totals,
+                page,
+                rows_listed,
+            );
         });
         self.draw_ledger_disclosure(ui);
     }
@@ -223,6 +226,11 @@ impl Paint<'_, '_> {
 
     /// The row list's layout identity: anything that moves a row changes it.
     fn ledger_layout_key(&self, env: &ReportEnv<'_>, tz: TzOffset, rows: usize) -> egui::Id {
+        let edit = self
+            .sessions()
+            .edit
+            .as_ref()
+            .map(|e| (std::mem::discriminant(e), e.session()));
         egui::Id::unique((
             self.ledger_layout_revision(),
             env.symbol,
@@ -235,12 +243,9 @@ impl Paint<'_, '_> {
                 "{:?}{:?}{:?}{:?}{:?}",
                 self.sessions().view,
                 self.collapsed_days(),
-                self.ledger_layout_revision(),
                 tz,
-                self.sessions()
-                    .edit
-                    .as_ref()
-                    .map(|edit| (std::mem::discriminant(edit), edit.session()))
+                env.pnl.key(),
+                edit,
             ),
         ))
     }
@@ -319,8 +324,9 @@ impl Paint<'_, '_> {
     fn draw_empty_state(&mut self, ui: &mut egui::Ui, env: &ReportEnv<'_>) {
         let palette = theme::get(ui.ctx());
         ui.add_space(12.0);
-        let headline = self.ledger_headline(env.symbol);
-        ui.label(egui::RichText::new(headline).color(palette.text_primary()));
+        ui.label(
+            egui::RichText::new(self.ledger_headline(env.symbol)).color(palette.text_primary()),
+        );
         ui.label(
             egui::RichText::new(
                 "Close a position and it lands here - this session and every saved one.",
@@ -328,11 +334,11 @@ impl Paint<'_, '_> {
             .color(palette.text_support()),
         );
         ui.add_space(4.0);
-        let open_ticket = ui
+        if ui
             .button("Open the ticket")
             .on_hover_text("switch to the Trading tab and place an order")
-            .clicked();
-        if open_ticket {
+            .clicked()
+        {
             self.ledger(LedgerIntent::OpenTicket);
         }
     }
@@ -591,21 +597,26 @@ impl RowList<'_, '_> {
     }
 }
 
-/// The strip under the list: trades and win rate over everything in scope
-/// in the footer plate's ink, the net's words too, its figures in its signed inks.
+/// The strip under the list: trades, win rate, and primary/secondary net.
 pub(super) fn draw_totals_strip(
     ui: &mut egui::Ui,
-    net: (String, rust_decimal::Decimal),
+    ((lead, behind), tint): ((String, String), rust_decimal::Decimal),
     totals: &LedgerTotals,
     page: LedgerPage,
     rows_listed: usize,
 ) {
     let palette = theme::get(ui.ctx());
-    let summary = totals.summary(page.remaining > 0, rows_listed);
-    ui.label(egui::RichText::new(summary).monospace());
-    let color = points_color_on(&palette, FOOTER.fill, net.1);
-    let words = (net.0.as_str(), palette.mono_font(12.0), color);
-    ui.label(financial_text_on(&palette, FOOTER, words));
+    ui.label(egui::RichText::new(totals.summary(page.remaining > 0, rows_listed)).monospace());
+    let color = points_color_on(&palette, FOOTER.fill, tint);
+    ui.label(financial_text_on(
+        &palette,
+        FOOTER,
+        (lead.as_str(), palette.mono_font(12.0), color),
+    ));
+    if !behind.is_empty() {
+        let quiet = egui::RichText::new(behind).font(palette.mono_font(10.0));
+        ui.label(quiet.color(palette.text_muted()));
+    }
 }
 
 #[cfg(test)]

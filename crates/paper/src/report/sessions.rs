@@ -621,9 +621,9 @@ pub struct DayGroup {
     pub day: CivilDate,
     pub count: usize,
     pub net: Decimal,
-    /// The same net in every figure, and as the header reads it.
+    /// The same net in every figure, and as the header reads it: primary and secondary.
     pub pnl: PnlTotal,
-    pub net_text: String,
+    pub net_text: (String, String),
     /// The sign of the header's leading figure, which its colour follows.
     pub tint: Decimal,
     /// In the order their newest trade appears.
@@ -639,8 +639,8 @@ pub struct SessionGroup {
     pub net: Decimal,
     /// The same net in every figure.
     pub pnl: PnlTotal,
-    /// The leading figure alone, as the session row writes it.
-    pub lead: String,
+    /// The session row's primary and secondary figures.
+    pub net_text: (String, String),
     /// The sign of the row's leading figure, which its colour follows.
     pub tint: Decimal,
     /// Positions in the grouped input, in input order.
@@ -683,7 +683,7 @@ pub fn group_by_day_and_session<'a>(
                 count: 0,
                 net: Decimal::ZERO,
                 pnl: PnlTotal::default(),
-                net_text: String::new(),
+                net_text: (String::new(), String::new()),
                 tint: Decimal::ZERO,
                 sessions: Vec::new(),
             });
@@ -705,7 +705,7 @@ pub fn group_by_day_and_session<'a>(
                     count: 0,
                     net: Decimal::ZERO,
                     pnl: PnlTotal::default(),
-                    lead: String::new(),
+                    net_text: (String::new(), String::new()),
                     tint: Decimal::ZERO,
                     items: Vec::new(),
                     row: SessionRow::Bare,
@@ -721,9 +721,10 @@ pub fn group_by_day_and_session<'a>(
     }
     if let Some(reader) = reader {
         for day in &mut days {
-            (day.net_text, day.tint) = reader.worded(&day.pnl);
+            day.net_text = reader.word_split(&day.pnl);
+            day.tint = reader.tint(&day.pnl);
             for session in &mut day.sessions {
-                session.lead = reader.word_split(&session.pnl).0;
+                session.net_text = reader.word_split(&session.pnl);
                 session.tint = reader.tint(&session.pnl);
             }
         }

@@ -31,7 +31,7 @@ pub mod sessions;
 pub mod snapshot;
 pub mod sources;
 
-pub use readout::{CellInk, EquityWalk, EquityWalks};
+pub use readout::{CellInk, EquityWalk, EquityWalks, ListCell};
 pub use sources::SourceSelection;
 
 use sessions::{SessionInfo, SessionKey};
@@ -432,8 +432,8 @@ pub struct ReportView {
     /// re-walked on every frame.
     pub equity: EquityWalks,
     pub report: PerformanceReport,
-    /// Each row worded by [`Self::with_pnl`]; empty on a bare cut.
-    pnl_rows: Vec<String>,
+    /// Each row worded by [`Self::with_pnl`] as `(primary, secondary)`; empty on a bare cut.
+    pnl_rows: Vec<(String, String)>,
     /// The net as the headline reads it: primary figure, then secondary.
     pub net_text: (String, String),
     /// The sign of the net's leading figure, which its tile is coloured by.

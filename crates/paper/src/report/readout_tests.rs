@@ -532,22 +532,23 @@ fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
 
     let cells = view.trade_cells(0);
     let expected = [
-        ("1", CellInk::Faint),
-        ("1969-12-31", CellInk::Primary),
-        ("21:00:01", CellInk::Muted),
-        ("WINZ26", CellInk::Primary),
-        ("LONG 2", CellInk::Side(Side::Buy)),
-        ("100 → 100", CellInk::Muted),
-        ("00:00", CellInk::Muted),
-        ("take profit", CellInk::Muted),
-        ("+80.00 BRL · +200 pts × 2", CellInk::Outcome(d("400"))),
-        ("+80.00 BRL", CellInk::Outcome(d("80"))),
-        ("Broker DEMO", CellInk::Warn),
+        ("1", "", CellInk::Faint),
+        ("1969-12-31", "", CellInk::Primary),
+        ("21:00:01", "", CellInk::Muted),
+        ("WINZ26", "", CellInk::Primary),
+        ("LONG 2", "", CellInk::Side(Side::Buy)),
+        ("100 → 100", "", CellInk::Muted),
+        ("00:00", "", CellInk::Muted),
+        ("take profit", "", CellInk::Muted),
+        ("+80.00 BRL", "+200 pts × 2", CellInk::Outcome(d("400"))),
+        ("+80.00 BRL", "", CellInk::Outcome(d("80"))),
+        ("Broker DEMO", "", CellInk::Warn),
     ];
-    for (column, ((text, ink), (want_text, want_ink))) in cells.iter().zip(expected).enumerate() {
+    for (column, (cell, (want_text, want_sub, want_ink))) in cells.iter().zip(expected).enumerate()
+    {
         assert_eq!(
-            (text.as_str(), *ink),
-            (want_text, want_ink),
+            (cell.text.as_str(), cell.sub.as_str(), cell.ink),
+            (want_text, want_sub, want_ink),
             "column {column}"
         );
     }
@@ -560,8 +561,12 @@ fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
         (2, ("Sim replay", CellInk::Warn)),
         (3, ("Sim (feed unknown)", CellInk::Faint)),
     ] {
-        let [.., (text, cell_ink)] = view.trade_cells(ordinal);
-        assert_eq!((text.as_str(), cell_ink), (source, ink), "row {ordinal}");
+        let [.., last] = view.trade_cells(ordinal);
+        assert_eq!(
+            (last.text.as_str(), last.ink),
+            (source, ink),
+            "row {ordinal}"
+        );
     }
 }
 

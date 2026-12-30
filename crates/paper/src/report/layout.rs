@@ -27,12 +27,16 @@ pub const CALENDAR_CELL_H_PX: f32 = 28.0;
 /// The tallest the report's trade list grows before it scrolls inside
 /// itself, so the metric grids under it stay reachable by scrolling the page.
 pub const REPORT_LIST_MAX_H_PX: f32 = 220.0;
+/// One trade-list row's height: tall enough for the P&L cell's primary figure
+/// above its quieter secondary figure.
+pub const REPORT_LIST_ROW_H_PX: f32 = 32.0;
 /// Gap between headline tiles.
 pub const TILE_GUTTER_PX: f32 = 8.0;
 /// The report's hero numbers — the one type size above 16 in the app.
 pub const HEADLINE_FONT_PX: f32 = 22.0;
-/// The equity curve's readable floor.
-pub const CURVE_MIN_H_PX: f32 = 160.0;
+/// The equity curve's readable floor, sized so the stacked trade-list row
+/// and footer stay inside the default viewport together.
+pub const CURVE_MIN_H_PX: f32 = 140.0;
 /// Stops the curve from eating a resized window.
 pub const CURVE_MAX_H_PX: f32 = 240.0;
 /// Alpha of the equity area fill — ground under the line, not a mark.
@@ -52,8 +56,10 @@ pub const REPORT_MIN_HEIGHT_PX: f32 = 360.0;
 pub const REPORT_FOOTER_RESERVE_PX: f32 = 64.0;
 /// Width of the typed-period field beside the pills — room for "999h".
 pub const CUSTOM_PERIOD_FIELD_PX: f32 = 44.0;
-/// The grids' readable floor inside a squeezed window.
-pub const REPORT_GRID_MIN_H_PX: f32 = 80.0;
+/// The grids' readable floor inside a squeezed or freshly opened window:
+/// tall enough for the trade-list header and one complete two-line P&L row
+/// without pushing the footer past the default window viewport.
+pub const REPORT_GRID_MIN_H_PX: f32 = 94.0;
 /// Width of the equity curve's y-tick gutter.
 pub const CURVE_GUTTER_PX: f32 = 52.0;
 

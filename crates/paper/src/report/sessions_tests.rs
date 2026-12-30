@@ -133,7 +133,8 @@ fn three_replays_of_one_day_are_three_sessions_not_one() {
     assert_eq!(days[0].count, 5);
     assert_eq!(days[0].net, Decimal::from(4 + 4 + 4 - 1 - 1));
     assert_eq!(
-        days[0].net_text, "+10 pts/ct · — set pt value",
+        days[0].net_text,
+        ("+10 pts/ct".to_owned(), "— set pt value".to_owned()),
         "a day with no point value leads with points and says money is unset"
     );
     let mut keys: Vec<_> = days[0]

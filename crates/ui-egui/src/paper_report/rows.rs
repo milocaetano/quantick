@@ -75,20 +75,15 @@ fn bounds(rect: egui::Rect) -> [f32; 4] {
     [rect.left(), rect.top(), rect.right(), rect.bottom()]
 }
 
-/// A group caption inside the ledger, before its measured trade rows:
-/// THIS SESSION or EARLIER SESSIONS, bold on the panel's ground.
+/// A group caption inside the ledger: THIS SESSION or EARLIER SESSIONS.
 pub(super) fn draw_group_header(ui: &mut egui::Ui, label: &str, count: usize) {
     let palette = theme::get(ui.ctx());
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(width, palette.layout(LEDGER_ROW_HEIGHT_PX)),
-        egui::Sense::hover(),
-    );
-    if !ui.is_rect_visible(rect) {
-        return;
+    let size = egui::vec2(ui.available_width(), palette.layout(LEDGER_ROW_HEIGHT_PX));
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let prims = row_scene::group_header_scene(bounds(rect), label, count, &palette.resolved);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
-    let prims = row_scene::group_header_scene(bounds(rect), label, count, &palette.resolved);
-    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// A day's or a session's header (`row_scene::Head`) on its own plate
@@ -117,22 +112,25 @@ pub(super) fn draw_header(
 }
 
 /// A day's header, the top of its card: a large caret and the bold date,
-/// its complete count and net flush right (`paper::RowKind::Day`). A click
-/// folds the day; folded, the header closes its card.
+/// its complete count and primary net flush right with its secondary net
+/// smaller and quieter below (`paper::RowKind::Day`). A click folds the day;
+/// folded, the header closes its card.
 pub(super) fn draw_day_header(
     ui: &mut egui::Ui,
     date: CivilDate,
     count: usize,
-    net: &(Decimal, String),
+    net: &(Decimal, (String, String)),
     folded: bool,
 ) -> egui::Response {
     let palette = theme::get(ui.ctx());
-    let figures = format!("{count} \u{00b7} {}", net.1);
+    let (lead, behind) = &net.1;
+    let figures = format!("{count} \u{00b7} {lead}");
     let title = date.long();
     let words = HeadWords {
         caret: caret(folded),
         glyph: None,
         title: &[&title],
+        behind,
     };
     let style = HeadStyle {
         look: ledger_row(palette.resolved.dark, RowKind::Day),
@@ -145,9 +143,8 @@ pub(super) fn draw_day_header(
         fit_pieces(width, SIDE_GAP_PX, texts, &figures, true, measure)
     })
     .on_hover_text(format!(
-        "{} · {count} trade(s) closed · {} on the day - click to {}, right-click for reports",
+        "{} · {count} trade(s) closed · {lead} ({behind}) on the day - click to {}, right-click for reports",
         date.iso(),
-        net.1,
         if folded { "open it" } else { "fold it shut" },
     ))
 }
@@ -161,16 +158,11 @@ pub(super) fn caret(folded: bool) -> &'static str {
     }
 }
 
-/// The "show older" control at the foot of the saved history: it names how
-/// many trades are still held back, so the end of the list is never
-/// mistaken for the end of the history.
+/// The "show older" control at the foot of the saved history.
 pub(super) fn draw_more_row(ui: &mut egui::Ui, remaining: usize) -> bool {
     let palette = theme::get(ui.ctx());
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(width, palette.layout(LEDGER_ROW_HEIGHT_PX)),
-        egui::Sense::click(),
-    );
+    let size = egui::vec2(ui.available_width(), palette.layout(LEDGER_ROW_HEIGHT_PX));
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     if !ui.is_rect_visible(rect) {
         return response.clicked();
     }
@@ -239,12 +231,6 @@ fn paint_trade(
 }
 
 /// One closed trade in the ledger, one row however many exits it left by.
-/// Every row selects on click (the tag strip edits the selected one; the flow
-/// chart centres on a row of its own market, quietly where its bars do not
-/// reach it), a grouped one also opens to its exits, and it carries its tags
-/// on the detail line; session rows also carry a separate jump-to-chart link.
-/// The day's card above carries the date, and the row names its instrument
-/// only where it is not the `chart`'s.
 pub(super) fn draw_ledger_row(
     ui: &mut egui::Ui,
     item: &Item<'_>,
@@ -256,8 +242,6 @@ pub(super) fn draw_ledger_row(
     let words = TradeWords::closed(item, chart, tz, expanded);
     let response =
         paint_trade(ui, &words, selected, egui::Sense::click()).on_hover_text(words.hover.as_str());
-    // Navigation gets its own row; it never covers the date or financial text.
-    // An accent text action, not a pill: the row is the thing, this a link.
     let navigate = item.pick().live.is_some()
         && ui
             .link(egui::RichText::new(format!("{} Center on chart", icons::ARROW_UP_RIGHT)).small())
@@ -278,8 +262,9 @@ pub(super) fn draw_exit_row(
 ) -> egui::Response {
     let palette = theme::get(ui.ctx());
     let words = exit.words(tz);
-    let size = egui::vec2(ui.available_width(), palette.layout(LEDGER_ROW_HEIGHT_PX));
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let h = row_scene::exit_line_height(&FontMeasure(ui.ctx(), &palette));
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let prims = row_scene::exit_line_scene(
             bounds(rect),
