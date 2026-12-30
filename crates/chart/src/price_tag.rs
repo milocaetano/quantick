@@ -69,6 +69,17 @@ pub const CLOSED_GUTTER_PX: f32 = ARROW_BODY_PX + ARROW_TIP_PX + 1.0;
 pub const ARROW_ZONE_PX: f32 = 5.0;
 pub const BORDER_ARROW_ZONE_PX: f32 = 8.0;
 
+/// The 1 px line along an open gutter's border, where its arrow stands.
+#[must_use]
+pub fn border_line(gutter: FlowRect, ink: Token) -> ScenePrim {
+    let right = gutter.left + 1.0;
+    ScenePrim::Rect(
+        [gutter.left, gutter.top, right, gutter.bottom],
+        0.0,
+        ink.into(),
+    )
+}
+
 /// A closed gutter's hand from the pane's edge: its arrow, then 40 px that scale.
 pub const CLOSED_GRAB_PX: f32 = ARROW_ZONE_PX + 40.0;
 

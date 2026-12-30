@@ -10,7 +10,7 @@ use quantick_orderflow::LaneView;
 use crate::day_turn::{self, DayTurn};
 use crate::flow_band::{DIVIDER_WIDTH_PX, side_headers};
 use crate::flow_geometry::FlowRect;
-use crate::price_tag::TAG_ROUNDING;
+use crate::price_tag::{TAG_ROUNDING, border_line, is_closed};
 use crate::viewport::Viewport;
 
 /// Font size, in points, of the "nothing in view" line drawn where the candles
@@ -74,6 +74,9 @@ pub fn canvas_background_prims(
                 0.0,
                 Ink::from(Token::FlowSurface),
             ));
+        }
+        if !is_closed(gutter) {
+            prims.push(border_line(gutter, Token::TextFaint));
         }
     }
     prims

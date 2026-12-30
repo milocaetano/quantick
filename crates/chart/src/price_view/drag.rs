@@ -9,8 +9,12 @@ use quantick_appearance::{FontRole, Token};
 use super::PriceView;
 use crate::constants::AXIS_LABEL_FONT_PX;
 use crate::flow_geometry::FlowRect;
-use crate::price_tag::{ARROW_ZONE_PX, BORDER_ARROW_ZONE_PX, CLOSED_GUTTER_PX, TAG_PAD_X_PX};
+use crate::price_tag::{
+    ARROW_ZONE_PX, BORDER_ARROW_ZONE_PX, CLOSED_GUTTER_PX, TAG_PAD_X_PX, border_line,
+};
 
+/// The painted arrow cursor, tail to tip.
+const ARROW_LENGTH_PX: f32 = 14.0;
 /// How far a drag goes before its release moves the axis; half of a gutter
 /// narrower than twice this, so the wall is never short of it.
 const ARM_PX: f32 = 24.0;
@@ -103,6 +107,8 @@ impl PriceView {
                     closed_arrow(x)
                 }
         };
+        // An open axis's arrow is centred, not tailed, on the hand and the border.
+        let centred = if open { ARROW_LENGTH_PX / 2.0 } else { 0.0 };
         // The way the arrow points, and the drag that moves the axis goes.
         let toward = if open { 1.0 } else { -1.0 };
         let free = AxisDragStep {
@@ -110,7 +116,7 @@ impl PriceView {
             scales: !(hand.double_clicked && (hand.at).is_some_and(|[x, _]| closed_arrow(x))),
             arrow: (hand.at)
                 .filter(|&at| hand.over && !hand.down && on_arrow(at))
-                .map(|at| (at, toward)),
+                .map(|[x, y]| ([if open { gutter.left - centred } else { x }, y], toward)),
             ..AxisDragStep::default()
         };
         if let Some(press) = hand.press {
@@ -180,7 +186,7 @@ impl PriceView {
         }
         self.drag = Some(drag);
         AxisDragStep {
-            arrow: Some(([x, y], toward)),
+            arrow: Some(([x - centred, y], toward)),
             armed_at: armed.then_some(y),
             ..AxisDragStep::default()
         }
@@ -196,9 +202,12 @@ impl PriceView {
         gutter: FlowRect,
         measure: &dyn TextMeasure,
     ) -> Vec<ScenePrim> {
+        // The border lights while the arrow is out, as the split's line does.
+        let lit = step.arrow.filter(|_| self.is_axis_open());
+        let lit = lit.map(|_| border_line(gutter, Token::Accent));
         let arrow = step.arrow.map(|(at, toward)| arrow_cursor(at, toward));
         let Some(y) = step.armed_at else {
-            return arrow.into_iter().collect();
+            return lit.into_iter().chain(arrow).collect();
         };
         let (edge, words) = if self.is_axis_open() {
             (gutter.right - CLOSED_GUTTER_PX, "Release to close")
@@ -218,7 +227,8 @@ impl PriceView {
             width: 1.0,
             ink: accent,
         };
-        let mut prims = vec![
+        let mut prims: Vec<_> = lit.into_iter().collect();
+        prims.extend([
             ScenePrim::Rect([left, gutter.top, gutter.right, gutter.bottom], 0.0, ground),
             ScenePrim::Rect([edge, gutter.top, edge + 1.0, gutter.bottom], 0.0, accent),
             ScenePrim::Plate(plate, [3.0; 4], ground, Some(border)),
@@ -230,7 +240,7 @@ impl PriceView {
                 font: FontRole::ChartLabel,
                 size: AXIS_LABEL_FONT_PX,
             }),
-        ];
+        ]);
         prims.extend(arrow);
         prims
     }
@@ -238,7 +248,7 @@ impl PriceView {
 
 /// The one-headed cursor no system has: its tail at `at`, pointing `toward`.
 fn arrow_cursor([x, y]: [f32; 2], toward: f32) -> ScenePrim {
-    let [length, half, head, shaft] = [14.0, 5.25, 5.25, 1.5];
+    let [length, half, head, shaft] = [ARROW_LENGTH_PX, 5.25, 5.25, 1.5];
     let (tip, neck) = (x + toward * length, x + toward * (length - head));
     // From the tip, which sees every other point: a fan fills it.
     let points = vec![
