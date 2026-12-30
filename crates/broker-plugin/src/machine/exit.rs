@@ -140,11 +140,6 @@ pub(super) struct Unsent {
 }
 
 impl Unsent {
-    /// Whether it says `sentence` and nothing else.
-    pub(super) fn says(&self, sentence: &str) -> bool {
-        self.said == sentence
-    }
-
     /// Whether it is of `place`, or of the time before its account was named.
     fn is_of(&self, place: &Place) -> bool {
         self.at.1 == place.1 && (self.at.0 == place.0 || self.at.0.is_none())
@@ -732,7 +727,7 @@ impl PluginCore {
                 cancels: line.cancels,
             },
         });
-        kept.chain(self.unanswered_lines())
+        kept.chain(self.unanswered_lines()).chain(self.owed_line())
     }
 }
 

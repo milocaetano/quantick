@@ -113,7 +113,8 @@ impl PluginCore {
         if self.link_ends && reaches.is_ok() {
             self.say_owed(&mut events);
         } else if reaches.is_err() {
-            self.keep(self.place_shown(), HALT_OWED.to_owned(), false, true);
+            // Its line lasts as long as it is owed: see `owed_line`.
+            self.revision = self.revision.saturating_add(1);
             events.extend(Self::blocked(HALT_OWED));
         } else if self.symbol().is_some() {
             self.send_exit(&Exit::Flatten, &mut events);
@@ -138,7 +139,6 @@ impl PluginCore {
         if !self.halt.owed || !can || self.account_to_close().is_err() {
             return;
         }
-        self.end_unsent(|line| line.says(HALT_OWED));
         // A press that knew no account goes only where an entry may.
         let refused = match &self.halt.owed_to {
             Some(known) => (Some(known) != self.named.as_ref()).then_some(OWED_ELSEWHERE),
@@ -151,6 +151,20 @@ impl PluginCore {
             return;
         }
         events.extend(self.halt());
+    }
+
+    /// The line of a press that is still owed, which no acknowledgement ends.
+    pub(super) fn owed_line(&self) -> Option<Mismatch> {
+        let (account, symbol) = self.place_shown();
+        self.halt.owed.then(|| Mismatch {
+            symbol,
+            ticket: None,
+            kind: MismatchKind::ExitUnsent {
+                account: account.map(|account| account.login),
+                said: HALT_OWED.to_owned(),
+                cancels: false,
+            },
+        })
     }
 
     /// Latch it for `accounts`: a halt that stands, not a press.
@@ -167,9 +181,8 @@ impl PluginCore {
 
     pub fn resume(&mut self) {
         let gone = std::mem::take(&mut self.halt);
-        let moved = u64::from(!gone.named.is_empty());
+        let moved = u64::from(!gone.named.is_empty() || gone.owed);
         self.revision = self.revision.saturating_add(moved);
-        self.end_unsent(|line| line.says(HALT_OWED));
     }
 
     #[must_use]
