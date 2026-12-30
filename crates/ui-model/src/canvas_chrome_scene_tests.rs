@@ -17,7 +17,7 @@ fn surface_fill_and_divider_emit_sharp_rects() {
     );
     assert_eq!(divider([100.0, 0.0, 101.0, 300.0], false), None);
     let shown = divider([100.0, 0.0, 101.0, 300.0], true).expect("visible divider");
-    assert_golden(&[shown], &["rect 100,0 101,300 r0 Border*1"]);
+    assert_golden(&[shown], &["rect 100,0 101,300 r0 TextFaint*1"]);
 }
 
 #[test]

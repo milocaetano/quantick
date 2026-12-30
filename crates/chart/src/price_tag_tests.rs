@@ -141,9 +141,9 @@ fn a_closed_gutter_keeps_the_order_tags_clear_of_its_grab_band() {
         assert!(in_axis_grab(strip, grab_left(strip)) && !in_axis_grab(strip, clear - 0.1));
     }
     let gutter = across(900.0, 960.0);
-    assert_eq!((is_closed(gutter), grab_left(gutter)), (false, 897.5));
+    assert_eq!((is_closed(gutter), grab_left(gutter)), (false, 896.0));
     assert!(
-        !in_axis_grab(gutter, 897.0),
+        !in_axis_grab(gutter, 895.5),
         "only the arrow's half is taken off the plot"
     );
     assert_eq!(open.tag_column(900.0, 960.0), (900.0, 960.0));

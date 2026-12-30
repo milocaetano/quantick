@@ -73,8 +73,18 @@ pub(super) fn held_tape_strip(pane: &ChartPane) -> Option<egui::Rect> {
     held.then_some(strip)
 }
 
+/// The painted handle of the closed `side`, as pressed.
+fn shut_handle(pane: &ChartPane, chart: egui::Rect, side: LaneSide) -> egui::Rect {
+    let stand = stand(pane, chart, side);
+    screen_rect(stand.rail.handle(stand.area, true).rect)
+}
+
 /// Where the divider takes the pointer; `None` without a divider to move.
-pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::Rect> {
+pub(super) fn lane_handle(
+    pane: &ChartPane,
+    chart: egui::Rect,
+    ctx: &egui::Context,
+) -> Option<egui::Rect> {
     let hit = lane(pane)?.divider_hit(chart.width(), LANE_HANDLE_HALF_WIDTH_PX)?;
     let rect = span(chart, hit);
     // An open divider takes the hand up through the side headers `flow_pane_layout`
@@ -82,8 +92,12 @@ pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::R
     let row_top = pane.frame.side_row.map_or(chart.top(), |row| row.top);
     Some(match rail(pane, chart) {
         Some(shut) => {
-            let stand = stand(pane, chart, shut.side);
-            rect.union(screen_rect(stand.rail.handle(stand.area, true).rect))
+            let handle = shut_handle(pane, chart, shut.side);
+            // Beside a split the painted handle alone is the side's: the rest is the chart's.
+            match find_split(ctx, |r| r.rect.intersects(handle)) {
+                Some(_) => handle,
+                None => rect.union(handle),
+            }
         }
         None => rect.with_min_y(row_top),
     })
@@ -93,17 +107,16 @@ pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::R
 /// default width, drag it to reopen under the hand. Registered after the chart
 /// body so it takes the drag that would pan.
 pub(crate) fn lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: egui::Rect, top: bool) {
-    let Some(mut rect) = lane_handle(pane, chart) else {
+    let Some(rect) = lane_handle(pane, chart, ui.ctx()) else {
         return;
     };
     let shut = rail(pane, chart);
     // A handle on a split is grabbed alone, by the `top` call, if the drag began on it.
     let from = ui.input(|input| input.pointer.press_origin());
     let split = shut.and_then(|shut| {
-        let stand = stand(pane, chart, shut.side);
-        let handle = screen_rect(stand.rail.handle(stand.area, true).rect);
+        let handle = shut_handle(pane, chart, shut.side);
         let ours = from.is_none_or(|from| handle.contains(from));
-        find_split(ui.ctx(), |r| ours && r.rect.intersects(handle)).inspect(|_| rect = handle)
+        find_split(ui.ctx(), |r| ours && r.rect.intersects(handle))
     });
     if split.is_some() != top {
         return;

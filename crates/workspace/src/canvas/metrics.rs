@@ -7,11 +7,6 @@
 /// that ranks below the data either side; the hand grabs a wider band.
 pub const CANVAS_DIVIDER_PX: f32 = 1.0;
 
-/// How far past the line the grab of an upright split reaches where a closed
-/// price axis ends at it: into the chart on the right, which has no price axis
-/// and no order tags there. The strip on the left stays whole.
-pub const CLOSED_AXIS_REACH_PX: f32 = 5.0;
-
 /// How narrow a divider drag has to get before the pane is dismissed rather
 /// than squeezed.
 ///

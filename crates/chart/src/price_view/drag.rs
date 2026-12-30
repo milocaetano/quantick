@@ -9,7 +9,7 @@ use quantick_appearance::{FontRole, Token};
 use super::PriceView;
 use crate::constants::AXIS_LABEL_FONT_PX;
 use crate::flow_geometry::FlowRect;
-use crate::price_tag::{ARROW_ZONE_PX, CLOSED_GUTTER_PX, TAG_PAD_X_PX};
+use crate::price_tag::{ARROW_ZONE_PX, BORDER_ARROW_ZONE_PX, CLOSED_GUTTER_PX, TAG_PAD_X_PX};
 
 /// How far a drag goes before its release moves the axis; half of a gutter
 /// narrower than twice this, so the wall is never short of it.
@@ -53,6 +53,8 @@ pub struct AxisHand {
     pub released: bool,
     pub double_clicked: bool,
     pub escape: bool,
+    /// How much of the gutter's right edge a split's grab takes.
+    pub split: f32,
 }
 
 /// What a frame of the hand asks of the axis and its look.
@@ -90,20 +92,22 @@ impl PriceView {
             };
         }
         let outer = (wall - gutter.right).abs() < EDGE_SLACK_PX;
+        // A closed axis's arrow stands left of what the split takes.
+        let edge = gutter.right - hand.split;
+        let closed_arrow = |x: f32| (edge - ARROW_ZONE_PX..=edge).contains(&x);
         let on_arrow = |[x, _]: [f32; 2]| {
             outer
                 && if open {
-                    (x - gutter.left).abs() <= ARROW_ZONE_PX / 2.0
+                    (x - gutter.left).abs() <= BORDER_ARROW_ZONE_PX / 2.0
                 } else {
-                    x >= gutter.right - ARROW_ZONE_PX
+                    closed_arrow(x)
                 }
         };
         // The way the arrow points, and the drag that moves the axis goes.
         let toward = if open { 1.0 } else { -1.0 };
         let free = AxisDragStep {
             // The arrow's first click opened it: a second is no refit.
-            scales: !(hand.double_clicked
-                && (hand.at).is_some_and(|[x, _]| x >= gutter.right - ARROW_ZONE_PX)),
+            scales: !(hand.double_clicked && (hand.at).is_some_and(|[x, _]| closed_arrow(x))),
             arrow: (hand.at)
                 .filter(|&at| hand.over && !hand.down && on_arrow(at))
                 .map(|at| (at, toward)),
