@@ -88,6 +88,7 @@ impl VenueDriver {
             run: "k7f2".to_owned(),
             symbols: ExecSymbols::from([mapped(&market.symbol), mapped(&market.other)]),
             treat_as_real: false,
+            allow_real_account: false,
             max_price_gap_percent: None,
         };
         let wire = Arc::new(Mutex::new(Wire::default()));

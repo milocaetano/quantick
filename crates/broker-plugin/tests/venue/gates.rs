@@ -82,6 +82,32 @@ fn a_demo_configured_as_real_blocks() {
 }
 
 #[test]
+fn a_grant_for_real_accounts_takes_them_and_never_a_contest_or_unread_one() {
+    for (treat_as_real, mode, blocked) in [
+        (false, TradeMode::Real, None),
+        (false, TradeMode::Demo, None),
+        (false, TradeMode::Contest, Some(NOT_DEMO)),
+        (false, TradeMode::Unknown, Some(NOT_DEMO)),
+        (true, TradeMode::Real, None),
+        (true, TradeMode::Demo, None),
+        (true, TradeMode::Contest, Some(NOT_DEMO)),
+        (true, TradeMode::Unknown, Some(NOT_DEMO)),
+    ] {
+        let mut allowed = config();
+        allowed.allow_real_account = true;
+        allowed.treat_as_real = treat_as_real;
+        let mut rig = Rig::open(allowed, 0);
+        rig.say(account_of(LOGIN, "example-demo", mode, MarginMode::Netting));
+        rig.next_snapshot(0);
+        let row = format!("{mode:?}, treat_as_real = {treat_as_real}");
+        assert_eq!(rig.core.entry_block(), blocked, "{row}");
+        let counted = rig.core.account().map(|account| account.trade_mode);
+        let expected = if treat_as_real { TradeMode::Real } else { mode };
+        assert_eq!(counted, Some(expected), "{row}");
+    }
+}
+
+#[test]
 fn a_contract_past_its_date_blocks_from_that_millisecond() {
     let mut dated = config();
     dated.symbols.get_mut(CHART).unwrap().until_ms = Some(2_000);

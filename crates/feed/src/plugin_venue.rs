@@ -27,8 +27,8 @@
 //! The venue judges a silence by its own 6 s and by the clock alone, so after a window
 //! that stood still it reads the plugin as lost, and as back once it is read again.
 //!
-//! Which accounts take entries is the venue's to say, by `treat_as_real` and what the
-//! plugin names. Nothing here loosens it.
+//! Which accounts take entries is the venue's to say, by the grant's `treat_as_real`
+//! and `allow_real_account` and what the plugin names. Nothing here loosens it.
 
 mod numbers;
 mod runner;
@@ -146,6 +146,7 @@ impl PluginVenueConnector {
             run: new_run((self.clock)())?,
             symbols: contracts(&self.grant.symbols),
             treat_as_real: self.grant.treat_as_real,
+            allow_real_account: self.grant.allow_real_account,
             max_price_gap_percent: (self.grant.price_check)
                 .then_some(self.grant.max_price_gap_percent),
         };

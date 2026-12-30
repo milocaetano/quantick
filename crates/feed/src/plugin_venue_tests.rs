@@ -892,6 +892,15 @@ fn an_account_counts_as_real_unless_the_grant_says_otherwise() {
 }
 
 #[test]
+fn a_grant_for_real_accounts_reaches_the_venue() {
+    let grant = json!({"treat_as_real": true, "allow_real_account": true});
+    let mut bench = Bench::new("reference", grant);
+    assert!(bench.connect());
+    bench.until("the state", |bench| bench.venue().is_read());
+    assert_eq!(bench.venue().entry_block(), None);
+}
+
+#[test]
 fn a_mapping_ends_at_midnight_utc_after_its_day() {
     let day = CivilDate::from_ymd(2026, 12, 29);
     let end = mapping_ends_ms(day);

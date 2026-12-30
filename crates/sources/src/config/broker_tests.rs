@@ -35,6 +35,7 @@ fn a_plugin_named_with_only_its_symbols_is_off_and_guarded() {
     assert!(!plugin.enabled);
     assert!(!plugin.allow_agent_orders);
     assert!(plugin.treat_as_real);
+    assert!(!plugin.allow_real_account);
     assert_eq!(plugin.stop_limit_offset_ticks, 40);
     assert!(plugin.price_check);
     assert_eq!(plugin.max_price_gap_percent, Decimal::ONE);
@@ -49,6 +50,7 @@ fn every_plugin_key_is_read_and_a_misspelt_one_refused() {
         enabled = true
         allow_agent_orders = true
         treat_as_real = false
+        allow_real_account = true
         stop_limit_offset_ticks = 12
         price_check = false
         max_price_gap_percent = 0.5
@@ -66,6 +68,7 @@ fn every_plugin_key_is_read_and_a_misspelt_one_refused() {
             enabled: true,
             allow_agent_orders: true,
             treat_as_real: false,
+            allow_real_account: true,
             stop_limit_offset_ticks: 12,
             price_check: false,
             max_price_gap_percent: Decimal::new(5, 1),
