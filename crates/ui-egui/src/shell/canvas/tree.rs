@@ -178,6 +178,9 @@ pub(super) fn draw_tree_seams(
         let handle = crate::pane::split_handle(ui, grab, id(&seam.address));
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(CURSORS[usize::from(row)]);
+            if row {
+                super::light_divider(ui, rect(seam.rect));
+            }
         }
         moved(tab, &seam.address, super::hand(&handle, row, 0.0));
     }

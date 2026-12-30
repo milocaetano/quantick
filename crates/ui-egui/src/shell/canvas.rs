@@ -1071,6 +1071,7 @@ fn draw_canvas_divider(
     let handle = split_handle(ui, grab, id);
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        light_divider(ui, divider);
     }
     let line = divider.center().x;
     apply_canvas_drag(tab, &handle, line - area.left(), area.width(), line);
@@ -1082,6 +1083,13 @@ fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
         let palette = theme::get(ui.ctx());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
+}
+
+/// Brightens the line of an upright split the hand is on or drags.
+fn light_divider(ui: &egui::Ui, at: egui::Rect) {
+    let line = canvas_chrome_scene::surface_fill(boxed(at), Token::Accent.into());
+    let palette = theme::get(ui.ctx());
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[line], &palette);
 }
 
 /// The strips of the docked panes' closed price axes, which a fold leaves to the hand.

@@ -593,7 +593,7 @@ fn every_left_right_cursor_beside_a_shut_side_drags_the_split_left() {
                 };
                 let chart = flow(&h);
                 let at = egui::pos2(chart.left() + f32::from(past), chart.center().y + low);
-                let to = |left: f32| moved(at - egui::vec2(left, 0.0));
+                let to = |left: f32| egui::Event::PointerMoved(at - egui::vec2(left, 0.0));
                 step_events(&mut h, vec![to(0.0)]);
                 step_events(&mut h, vec![to(0.0)]);
                 let shown = h.output().platform_output.cursor_icon;
