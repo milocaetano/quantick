@@ -1,5 +1,4 @@
 use super::*;
-use crate::lines;
 use crate::manifest::features_listed;
 use crate::scratch_dir::ScratchDir;
 
@@ -467,7 +466,7 @@ fn the_shell_runtime_is_ranked_below_the_window_and_may_link_the_exceptions() {
     assert!(rank_of("shell-runtime") > rank_of("gateway"));
     for exception in ["feed", "gateway", "platform"] {
         assert!(
-            allowed_consumers(exception).is_some_and(|by| by.contains(&"shell-runtime")),
+            allowed_consumers(exception, true).is_some_and(|by| by.contains(&"shell-runtime")),
             "`{exception}`"
         );
     }
@@ -604,6 +603,19 @@ fn a_restricted_crate_linked_by_another_is_a_finding() {
     );
 }
 
+/// The window's gateway tests link the listener; what it ships with may not.
+#[test]
+fn only_the_shell_runtime_ships_the_gateway() {
+    let link = edge("gateway");
+    let dev = format!("\n[dev-dependencies]\n{link}");
+    for (name, table, expected) in [("shipped", &link, 1), ("dev", &dev, 0)] {
+        let root = workspace("graph-gateway", &[("gateway", ""), ("ui-egui", table)]);
+        let manifests = read_manifests(root.path()).0;
+        let findings = restricted_crates_keep_their_consumers(&manifests);
+        assert_eq!(findings.len(), expected, "{name}");
+    }
+}
+
 /// A path that leads out of `crates/` has no rank to compare and is
 /// reported rather than passing unread.
 #[test]
@@ -622,90 +634,6 @@ fn a_path_dependency_outside_the_workspace_crates_is_a_finding() {
             .contains("depends by path on `../vendor/x`, which is no ranked crate")),
         "the stray path is named: {findings:#?}"
     );
-}
-
-// --- Single-consumer crates, signed for ---------------------------------------
-
-/// [`workspace`] over owned manifests.
-fn owned_workspace(crates: &[(&str, String)]) -> ScratchDir {
-    let crates: Vec<(&str, &str)> = crates.iter().map(|(n, body)| (*n, body.as_str())).collect();
-    workspace("single-consumer", &crates)
-}
-
-/// A row signing for `name`.
-const fn signed(name: &'static str) -> Crate {
-    Crate::new(name, 0, Unscanned, Native).one_consumer("the venue host")
-}
-
-fn uses(names: &[&str]) -> String {
-    names.iter().map(|name| edge(name)).collect()
-}
-
-/// `engine` has two consumers; `feed` has one; `ui-egui` and `backtest` are
-/// leaves with none.
-fn consumer_graph() -> Vec<(&'static str, String)> {
-    vec![
-        ("ui-egui", uses(&["engine", "feed"])),
-        ("backtest", uses(&["engine"])),
-        ("engine", String::new()),
-        ("feed", uses(&["engine"])),
-    ]
-}
-
-#[test]
-fn a_crate_with_one_consumer_and_no_exemption_fails() {
-    let crates = consumer_graph();
-    let root = owned_workspace(&crates);
-    let found = lines(&unsigned_consumers(root.path(), &[]));
-    assert_eq!(
-        found, "  crates/feed: its only consumer is `ui-egui`, and it is not exempt",
-        "leaves and multi-consumer crates are not findings"
-    );
-    assert_eq!(
-        single_consumers(root.path()),
-        vec![("feed".to_owned(), "ui-egui".to_owned())]
-    );
-}
-
-/// How exemptions and dependency tables decide, one row per case: what the
-/// `backtest` manifest adds, the signed rows, and every line that must be
-/// reported — none for a clean row. A dev-dependency cannot buy the second
-/// consumer; a target-specific one is shipped and can.
-#[test]
-fn exemptions_and_consumer_tables_decide_as_signed() {
-    let feed = edge("feed");
-    let dev = format!("\n[dev-dependencies]\n{feed}");
-    let target = format!("\n[target.'cfg(windows)'.dependencies]\n{feed}");
-    let only = "crates/feed: its only consumer is `ui-egui`";
-    let rows: [(&str, &str, &[Crate], &[&str]); 5] = [
-        ("signed exemption", "", &[signed("feed")], &[]),
-        (
-            "gained a consumer",
-            &feed,
-            &[signed("feed")],
-            &["feed has 2 consumers — delete its `one_consumer`"],
-        ),
-        (
-            "missing crate",
-            "",
-            &[signed("feed"), signed("gone")],
-            &["gone is not a crate under crates/"],
-        ),
-        ("dev-dependency", &dev, &[], &[only]),
-        ("target-specific dependency", &target, &[], &[]),
-    ];
-    for (name, extra, exemptions, expected) in rows {
-        let mut crates = consumer_graph();
-        crates[1].1.push_str(extra);
-        let found = lines(&unsigned_consumers(
-            owned_workspace(&crates).path(),
-            exemptions,
-        ));
-        assert_eq!(found.is_empty(), expected.is_empty(), "{name}: {found}");
-        for line in expected {
-            assert!(found.contains(line), "{name}: {found}");
-        }
-    }
 }
 
 // --- Every manifest shape, through the one parser ------------------------------
@@ -920,44 +848,6 @@ fn a_test_only_feature_is_a_finding_in_every_manifest_shape() {
                 "crates/ui-model/Cargo.toml: turns on `shell-runtime`'s test-only feature `test-support`"
             ),
             "{shape}: {lines:#?}"
-        );
-    }
-}
-
-/// A sibling linked through a sub-table, a rename or the root's table is a
-/// shipped consumer like a plain entry: `feed` gains its second one.
-#[test]
-fn a_consumer_counts_in_every_manifest_shape() {
-    let shapes = [
-        ("plain", "", edge("feed")),
-        (
-            "sub-table",
-            "",
-            "[dependencies.quantick-feed]\npath = \"../feed\"\n".to_owned(),
-        ),
-        (
-            "rename",
-            "",
-            "venues = { package = \"quantick-feed\", path = \"../feed\" }\n".to_owned(),
-        ),
-        (
-            "inherited",
-            "[workspace.dependencies]\nquantick-feed = { path = \"crates/feed\" }\n",
-            "quantick-feed = { workspace = true }\n".to_owned(),
-        ),
-    ];
-    for (shape, root_manifest, extra) in shapes {
-        let mut crates = consumer_graph();
-        crates[1].1.push_str(&extra);
-        let root = owned_workspace(&crates);
-        if !root_manifest.is_empty() {
-            fs::write(root.join("Cargo.toml"), root_manifest)
-                .expect("the root manifest is writable");
-        }
-        assert_eq!(
-            lines(&unsigned_consumers(root.path(), &[])),
-            "",
-            "{shape}: feed has two consumers"
         );
     }
 }

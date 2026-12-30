@@ -21,6 +21,22 @@
 //! - **One protective set at a time.** `machine/protect.rs` holds that rule: a stop is
 //!   the position's only once the broker holds it, and nothing sends one again but a hand.
 //!
+//! **A flatten, end to end** (files under `src/`):
+//!
+//! 1. `venue.rs`: `PluginVenue::flatten` calls the core.
+//! 2. `machine/exit.rs`: `press` lets it wait behind a fresh unfinished exit.
+//! 3. `send_exit`, then `flatten_here`, find the account and contract shown.
+//! 4. `send_flatten`, the only builder, draws the request number, tracks its row
+//!    and queues `HostToPluginMsg::Flatten`.
+//! 5. `venue.rs` hands the queue to [`ExecLink::send`]; in the app,
+//!    `feed/src/plugin_venue/runner.rs` stores the number, then writes it.
+//! 6. `machine.rs` takes `FlattenResult` to `on_flatten_result`, which says what
+//!    may still be open.
+//! 7. `finish_exits` ends it once no order of it can trade and a complete snapshot,
+//!    asked for after that, states the position.
+//!
+//! The kill switch (`machine/halt.rs`) also ends in `send_flatten`.
+//!
 //! Not here yet, and refused in words: a stop or target on a resting order, moving one
 //! that is set, amends. No route may offer it for a real account until they are.
 

@@ -5,12 +5,9 @@ use crate::command::CommandId;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec, TRANSIENT};
 use schemars::JsonSchema;
 
-use crate::analysis::DRAWINGS_SCOPE_ID;
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
-use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
 use serde::{Deserialize, Serialize};
@@ -165,26 +162,6 @@ pub const OBJECT_MAGNET: Spec = Spec {
     posture: DURABLE,
     pagination: None,
 };
-
-/// How a client reconciles an interrupted call that sets a magnet.
-pub const READBACKS: &[Readback] = &[
-    journal(
-        DRAWING_MAGNET_CAPABILITY_ID,
-        Optional,
-        DRAWING_MAGNET_EVENT_KIND,
-        "payload.drawing_magnet.enabled",
-        "an event after the pre-call cursor carries the requested boolean",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays(1, Expect::Moves, r#"{"enabled": true}"#),
-    snapshot(
-        OBJECT_MAGNET_CAPABILITY_ID,
-        Optional,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].magnet",
-        "the row under the named `tab_id` and `pane_id` whose `drawing_id` was named carries the requested boolean",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-];
 
 /// The drawing rail's magnet switch, implemented by the tool rail's state.
 pub trait RailMagnetPort {

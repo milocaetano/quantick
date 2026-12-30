@@ -1120,10 +1120,10 @@ fn a_profile_range_released_past_the_newest_tick_bar_places_on_that_slot() {
 }
 
 /// Every registered drawing tool has one matrix row, in tool id order; each
-/// call its row names is docked and has one readback; and no create call is
+/// call its row names is docked; and no create call is
 /// left out of the rows.
 #[test]
-fn each_drawing_tool_has_one_behaviour_and_each_of_its_calls_one_spec_and_readback() {
+fn each_drawing_tool_has_one_behaviour_and_each_of_its_calls_one_spec() {
     let mut registry = ActionRegistry::<FakeWindow, FakeAccess>::new();
     register(&mut registry).expect("the annotate descriptors are valid");
     let docked: Vec<_> = registry
@@ -1143,8 +1143,6 @@ fn each_drawing_tool_has_one_behaviour_and_each_of_its_calls_one_spec_and_readba
             continue;
         };
         for call in calls {
-            let readbacks = READBACKS.iter().filter(|row| row.capability == *call);
-            assert_eq!(readbacks.count(), 1, "{call} has one readback");
             named.push((*call, CAPABILITY_VERSION));
             if *call == PROFILE_CAPABILITY_ID {
                 named.push((*call, PROFILE_CAPABILITY_VERSION));

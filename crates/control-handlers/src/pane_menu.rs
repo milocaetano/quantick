@@ -31,23 +31,19 @@ use crate::tabs::OpenTabs;
 use quantick_chart_interaction::pane::MenuIntent;
 use quantick_chart_interaction::trade_display::{TradeDisplay, TradeScope};
 use quantick_control::{error::ControlError, registry::RegistryError};
-use quantick_control::{
-    registry::{CapabilityDescriptor, IdempotencyPolicy},
-    wire::WireU64,
-};
+use quantick_control::{registry::CapabilityDescriptor, wire::WireU64};
 use quantick_control_wire::chart::{TradeDisplaySnapshot, TradeScopeSnapshot};
 
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
-use quantick_control_wire::chart::{MODULE_ID, SCOPE_ID};
+use quantick_control_wire::chart::MODULE_ID;
 use quantick_control_wire::price_axis_flip::{
     PRICE_AXIS_FLIP, PriceAxisFlipInput, PriceAxisFlipResult,
 };
 use quantick_control_wire::price_tag_progress::{
     PRICE_TAG_PROGRESS, PriceTagProgressInput, PriceTagProgressResult,
 };
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 use quantick_stores::pane_setting::FLIP_ON_DRAG;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -253,23 +249,6 @@ pub const PANE_MENU_INVOKE: Spec = Spec {
     posture: DURABLE,
     pagination: None,
 };
-
-pub const READBACKS: &[Readback] = &[snapshot(
-    PANE_MENU_INVOKE_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    SCOPE_ID,
-    "panes[].viewport.price_axis_inverted",
-    "the addressed pane reports the inverted scale the choice set",
-    &[
-        EVERY_OPTIONAL_TEST,
-        "the_price_tag_progress_call_switches_the_market_and_reads_it_back",
-    ],
-)
-.replays(
-    PANE_MENU_INVOKE_VERSION,
-    Expect::Moves,
-    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "choice": {"set_price_inverted": true}}"#,
-)];
 
 /// The documents this module publishes, as `(file name, schema)`.
 #[must_use]

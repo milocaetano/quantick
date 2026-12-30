@@ -14,6 +14,7 @@ macro_rules! family_readbacks {
     (@family $family:ident [handler_catalog_readbacks: $($path:ident)::+]) => {
         crate::$($path)::+::READBACKS
     };
+    (@family $family:ident [handler_catalog: $($path:ident)::+]) => { &[] };
     (@family $family:ident none) => { &[] };
     (@family $family:ident [$(catalog)?]) => { &[] };
 }
@@ -37,7 +38,7 @@ const fn from_first_declaring<'a>(mut families: &'a [&'a [Readback]]) -> &'a [&'
     families
 }
 
-/// Every mutable capability's readback.
+/// Every declared readback; [`super::needs_row`] says which capabilities owe one.
 pub const READBACKS: &[Readback] = &JOINED;
 
 /// The row for `capability`, if the matrix has one.

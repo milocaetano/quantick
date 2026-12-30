@@ -2,13 +2,12 @@
 //! the candles back to live at the overview spacing; or back to live with the
 //! last price centred: the open-canvas double- and triple-click, by name.
 
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{LAYOUT_PERMISSIONS, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::chart::{MODULE_ID, SCOPE_ID, ViewportSnapshot};
-use crate::readback::{EVERY_OPTIONAL_TEST, snapshot};
+use crate::chart::{MODULE_ID, ViewportSnapshot};
 
 crate::define_capability! {
     pub const TIME_AXIS_RESET_CAPABILITY_ID: &str = "chart.time_axis.reset";
@@ -41,22 +40,6 @@ crate::define_capability! {
         ),
         posture: TRANSIENT,
     },
-    readbacks: [
-        snapshot(
-            TIME_AXIS_RESET_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            SCOPE_ID,
-            "panes[].viewport",
-            "The target pane reports its opening pixels_per_bar, or its tape window back on the asset's setting; after the live overview, follows_live and the overview pixels_per_bar; after the live centre, follows_live, the kept (or doubled) pixels_per_bar, or the tape at live, and, from the next frame, a manual price_range centred on the last price.",
-            &[
-                EVERY_OPTIONAL_TEST,
-                "the_time_axis_reset_call_matches_the_strip_double_click_and_reads_it_back",
-                "the_live_overview_call_returns_the_candles_to_a_live_overview",
-                "the_live_centre_calls_match_the_canvas_double_and_triple_click",
-            ],
-        )
-        .replays_stateful(),
-    ],
     documents: [],
 }
 

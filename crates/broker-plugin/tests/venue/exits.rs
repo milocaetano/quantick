@@ -3,9 +3,10 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT, CLOSE_SETTLING, CLOSE_TURNED,
-    CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED, FLATTEN_RUNS, NO_ACCOUNT_TO_CLOSE,
-    NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT, SESSION_ENDING, UNMAPPED_EXIT, WAIT_MS,
+    CANCEL_NOT_SENT, CLOSE_COVERED, CLOSE_FLAT, CLOSE_INFERRED_FLAT, CLOSE_NOT_SENT,
+    CLOSE_SETTLING, CLOSE_TURNED, CLOSE_UNKNOWN, EXIT_ALREADY, FLATTEN_BLIND, FLATTEN_COVERED,
+    FLATTEN_RUNS, HALT_OWED, NO_ACCOUNT_TO_CLOSE, NOTHING_SENT, OTHER_ACCOUNT, REVERSE_CUT,
+    SESSION_ENDING, UNMAPPED_EXIT, WAIT_MS,
 };
 use quantick_engine::Side;
 use quantick_plugin_protocol::{
@@ -19,8 +20,9 @@ use quantick_trading::{
 };
 
 use crate::rig::{
-    LOGIN, OTHER_CHART, Rig, SYMBOL, account, account_name, account_of, blocked, broker_link,
-    closing, config, dec, exits_said, foreign, gate, no_net, position, refused, report, said,
+    LOGIN, OTHER_CHART, PRICE, Rig, SYMBOL, account, account_name, account_of, blocked,
+    broker_link, closing, config, dec, exits_said, foreign, gate, no_net, position, refused,
+    report, said,
 };
 
 const QUEUED: &VenueNotice = &VenueNotice::ExitWaits;
@@ -455,17 +457,23 @@ fn the_end_of_the_session_drops_what_waits_and_doubts_what_was_sent() {
     for part in [VenueNotice::ExitDropped.to_string().as_str(), MAY_BE_OPEN] {
         assert!(line.contains(part), "{part}: {line}");
     }
-    for refused in [
-        flatten(&mut rig),
-        close(&mut rig, CloseAmount::All),
-        rig.press(|core| core.halt()),
-    ] {
+    for refused in [flatten(&mut rig), close(&mut rig, CloseAmount::All)] {
         assert_eq!(blocked(&refused), Some(NOTHING_SENT));
     }
+    assert_eq!(blocked(&rig.press(|core| core.halt())), Some(HALT_OWED));
     rig.after(WAIT_MS);
     rig.connect(LOGIN);
     rig.snapshot(2);
-    assert_eq!(rig.flattens().len(), 1);
+    // The one sent before, and the kill switch's own, which was owed.
+    assert_eq!(rig.flattens().len(), 2);
+}
+
+#[test]
+fn a_close_with_no_answer_is_an_exit_the_trader_is_told_of() {
+    let mut rig = long(2);
+    close(&mut rig, CloseAmount::All);
+    rig.hear(ExecEvent::Disconnected);
+    assert!(!rig.unsent().is_empty());
 }
 
 // --- another account ------------------------------------------------------
@@ -1455,4 +1463,18 @@ fn an_exit_that_took_the_place_of_another_hands_is_taken_back_by_neither() {
     let events = rig.press(|core| core.close_by_hand(&agent("one"), part(1), &[], "asked"));
     assert_eq!(dropped(&events), 0);
     assert!(rig.core.exit_waits());
+}
+
+/// A session told to end takes nothing more, so a cancel would be lost in silence.
+#[test]
+fn a_cancel_pressed_while_the_session_ends_says_nothing_was_sent() {
+    let mut rig = long(2);
+    let (id, _) = rig.submit(OrderIntent::limit(Side::Buy, 1.into(), dec(PRICE - 50)));
+    rig.core.hold_exits(true);
+    let events = rig.press(|core| core.cancel(id));
+    assert_eq!(blocked(&events), Some(CANCEL_NOT_SENT));
+    assert!(rig.cancels().is_empty());
+    rig.core.hold_exits(false);
+    rig.press(|core| core.cancel(id));
+    assert_eq!(rig.cancels().len(), 1);
 }

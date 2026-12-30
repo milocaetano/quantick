@@ -50,6 +50,7 @@ fn notices() -> Vec<VenueNotice> {
         VenueNotice::CloseWhileChanging,
         VenueNotice::ExitDropped,
         VenueNotice::ExitCut { sent: one },
+        VenueNotice::FlattenCancelsByHand,
         VenueNotice::UnattributedClose {
             side: Side::Buy,
             volume: one,

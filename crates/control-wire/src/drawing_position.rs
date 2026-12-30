@@ -6,9 +6,7 @@ use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
-use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 
 pub const SET_CAPABILITY_ID: &str = "annotate.position.set";
@@ -141,25 +139,3 @@ pub const POSITION_DEFAULT: Spec = Spec {
     posture: DURABLE,
     pagination: None,
 };
-
-/// How a client reconciles an interrupted position call.
-pub const READBACKS: &[Readback] = &[
-    journal(
-        SET_CAPABILITY_ID,
-        Optional,
-        SET_EVENT_KIND,
-        "payload.position",
-        "an event after the pre-call cursor names the drawing with the requested look",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-    journal(
-        DEFAULT_CAPABILITY_ID,
-        Optional,
-        DEFAULT_EVENT_KIND,
-        "payload.position_default",
-        "an event after the pre-call cursor carries the tool's resulting opening look",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-];

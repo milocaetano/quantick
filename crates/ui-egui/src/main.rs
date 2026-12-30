@@ -89,7 +89,7 @@ mod scratch;
 mod shell;
 mod statusbar;
 mod store_home;
-mod strategy_anchors;
+use quantick_shell_runtime::strategy_anchors;
 mod strategy_desk;
 #[cfg(any(feature = "harness", test))]
 mod stress_input;

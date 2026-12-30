@@ -1,10 +1,8 @@
 //! The asset's setting that folds the tape while the market is closed: the
 //! checkbox in the Bubbles settings, by name.
 
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
-
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
 
 crate::define_capability! {
     pub const TAPE_MARKET_FOLD_CAPABILITY_ID: &str = "orderflow.tape.market_fold.set";
@@ -30,21 +28,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [
-        snapshot(
-            TAPE_MARKET_FOLD_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-            "tabs[].panes[].bubbles.fold_market_closed",
-            "the addressed pane reports whether its tape folds while the market is closed",
-            &[EVERY_OPTIONAL_TEST],
-        )
-        .replays(
-            1,
-            Expect::Moves,
-            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "enabled": false}"#,
-        ),
-    ],
     documents: [],
 }
 

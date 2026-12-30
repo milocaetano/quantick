@@ -2,12 +2,10 @@
 //! of one window — and its candle presets, shared by the double click, the
 //! toolbar, the menus and automation.
 
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_stores::candle_settings::ChartSettingsTab;
 
 mod style_schema;
@@ -116,17 +114,6 @@ pub const CHART_SETTINGS: Spec = Spec {
     posture: DURABLE,
     pagination: None,
 };
-
-/// How a client reconciles an interrupted call.
-pub const READBACKS: &[Readback] = &[journal(
-    CHART_SETTINGS_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    CHART_SETTINGS_EVENT_KIND,
-    "payload.chart_settings",
-    "an event after the pre-call cursor carries the window and presets the call left",
-    &[EVERY_OPTIONAL_TEST],
-)
-.replays(1, Expect::Moves, r#"{"action": "open", "tab": "candles"}"#)];
 
 /// Published schemas of the chart settings.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

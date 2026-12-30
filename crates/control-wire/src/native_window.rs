@@ -41,17 +41,6 @@ crate::define_capability! {
             ..TRANSIENT
         },
     },
-    readbacks: [
-        // Scene selection reports OS-observed presentation, independently of acceptance.
-        crate::readback::snapshot(
-            WINDOW_STATE_CAPABILITY_ID,
-            IdempotencyPolicy::Required,
-            crate::scene::CONTROLS_SCOPE_ID,
-            "controls[].selected",
-            "Read scene.read with window_id from the accepted result. tab_strip.maximize or tab_strip.minimize is selected once that native viewport reports its state; both clear in normal state",
-            &["native_window_requests_validate_authority_and_retry_without_repeating_the_effect"],
-        ),
-    ],
     documents: [
         ("native-window-input-v1.schema.json", WindowInput),
         ("native-window-result-v1.schema.json", WindowResult),

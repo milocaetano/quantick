@@ -13,7 +13,6 @@ use quantick_control_host::authority::{
 };
 use quantick_control_host::projection::ProjectionRegistry;
 use quantick_control_wire::native_window::{WindowInput, WindowState};
-use quantick_control_wire::readback::{Readback, snapshot};
 use quantick_control_wire::workspace::{
     MarketWindowSnapshot, NativeObservation, PhysicalPlacement,
 };
@@ -598,65 +597,6 @@ pub fn operate_tabs<R: TabRuntime>(
         .map_err(command_error)?;
     Ok((operation_result(outcome, gesture), present))
 }
-
-/// How a client reconciles an interrupted call: every one reads back in
-/// `workspace.windows`.
-pub const READBACKS: &[Readback] = &[
-    windows(
-        REORDER_CAPABILITY_ID,
-        "windows[].ordered_tab_ids",
-        "the source window lists the tab at the requested insertion index",
-    ),
-    windows(
-        DETACH_CAPABILITY_ID,
-        "windows[].ordered_tab_ids",
-        "the result's new window owns the same tab identity",
-    ),
-    windows(
-        ATTACH_CAPABILITY_ID,
-        "windows[].ordered_tab_ids",
-        "the destination lists the same tab at the requested index",
-    ),
-    windows(
-        SELECT_CAPABILITY_ID,
-        "windows[].selected_tab_id",
-        "only the named window selects the requested tab",
-    ),
-    windows(
-        BEGIN_DRAG_CAPABILITY_ID,
-        "drag",
-        "pending is true with the source and tab, and ownership and order are unchanged",
-    ),
-    windows(
-        CANCEL_DRAG_CAPABILITY_ID,
-        "drag",
-        "pending is false and cancelled is true after an active gesture was cancelled, without changing ownership or order",
-    ),
-    windows(
-        CLOSE_WINDOW_CAPABILITY_ID,
-        "windows",
-        "the closed window is absent and all of its tabs survive in the result's survivor; final-window exit is refused",
-    ),
-    windows(
-        PLACE_WINDOW_CAPABILITY_ID,
-        "windows[].observed",
-        "native viewport observations report actual placement after OS handling, independently of request acceptance",
-    ),
-];
-
-const fn windows(capability: &'static str, field: &'static str, applied: &'static str) -> Readback {
-    snapshot(
-        capability,
-        IdempotencyPolicy::Required,
-        WINDOWS_SCOPE_ID,
-        field,
-        applied,
-        PROOF,
-    )
-}
-
-const PROOF: &[&str] =
-    &["market_window_operations_validate_authority_preserve_identity_and_replay_safely"];
 
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     use quantick_control::schema::generated_schema as schema;

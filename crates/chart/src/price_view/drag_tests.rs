@@ -185,15 +185,15 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
             (scales, idle, None),
         ),
         (
-            "on the plot's last pixel, where an order may be",
+            "on the plot, past the arrow's half",
             (open, WALL),
-            (956.0, false),
+            (953.0, false),
             &[[30.0, 0.0]],
             Release,
             (scales, idle, None),
         ),
         (
-            "off the divider, on the numbers",
+            "off the arrow, on the numbers",
             (open, WALL),
             (970.0, false),
             &[[30.0, 0.0]],
@@ -219,7 +219,7 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
         (
             "a strip pulled off the wall",
             (strip, WALL),
-            (990.0, false),
+            (998.0, false),
             &[[-10.0, 0.0], [-30.0, 1.0]],
             Release,
             (still, armed, Some(true)),
@@ -227,7 +227,7 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
         (
             "a strip pulled short",
             (strip, WALL),
-            (990.0, false),
+            (998.0, false),
             &[[-12.0, 0.0]],
             Release,
             (still, idle, None),
@@ -235,8 +235,48 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
         (
             "a strip pushed at the wall",
             (strip, WALL),
-            (990.0, false),
+            (998.0, false),
             &[[40.0, 0.0]],
+            Release,
+            (still, idle, None),
+        ),
+        (
+            "a click on the arrow",
+            (strip, WALL),
+            (998.0, false),
+            &[[-2.0, 1.0]],
+            Release,
+            (still, idle, Some(true)),
+        ),
+        (
+            "out past the threshold and back is no click",
+            (strip, WALL),
+            (998.0, false),
+            &[[-30.0, 0.0], [0.0, 0.0]],
+            Release,
+            (still, idle, None),
+        ),
+        (
+            "not twice as far sideways as down",
+            (strip, WALL),
+            (998.0, false),
+            &[[-8.0, 5.0], [-40.0, 5.0]],
+            Release,
+            (scales, idle, None),
+        ),
+        (
+            "a click on the open axis's arrow",
+            (open, WALL),
+            (954.0, false),
+            &[],
+            Release,
+            (still, idle, None),
+        ),
+        (
+            "the column beside the strip's arrow",
+            (strip, WALL),
+            (994.0, false),
+            &[[-40.0, 0.0]],
             Release,
             (still, idle, None),
         ),
@@ -349,6 +389,15 @@ fn a_double_click_opens_a_strip_and_is_the_scales_on_an_open_axis() {
         let step = view.drag_axis(twice, at.0, at.1);
         let expected = (open, (!open).then_some(true));
         assert_eq!((step.scales, step.set_open), expected, "{open}");
+        // On the arrow, whose first click opened it.
+        let again = AxisHand {
+            at: Some([WALL - 1.0, 200.0]),
+            ..twice
+        };
+        assert!(
+            !view.drag_axis(again, at.0, at.1).scales,
+            "{open}: no refit"
+        );
     }
 }
 
@@ -389,7 +438,11 @@ fn the_preview_stands_where_the_release_leaves_the_axis() {
     ] {
         view.set_axis_open(open);
         for y in [2.0, 200.0] {
-            let prims = view.axis_drag_preview(gutter(left), y, &FixedMeasure);
+            let step = AxisDragStep {
+                armed_at: Some(y),
+                ..AxisDragStep::default()
+            };
+            let prims = view.axis_drag_preview(step, gutter(left), &FixedMeasure);
             let [
                 ScenePrim::Rect(ground, ..),
                 ScenePrim::Rect(line, ..),

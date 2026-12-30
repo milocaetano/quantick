@@ -3,14 +3,11 @@
 //! paints. Presentation only: nothing a chart holds changes, and nothing is
 //! saved.
 use crate::command::CommandId;
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{
     LAYOUT_PERMISSIONS, READ, Spec, TRANSIENT, WIDGET_MODULE_ID,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 
 pub const WIDGET_OPEN_CAPABILITY_ID: &str = "widget.open";
 pub const WIDGET_CLOSE_CAPABILITY_ID: &str = "widget.close";
@@ -103,27 +100,6 @@ pub const WIDGET_READ: Spec = Spec {
     posture: READ,
     pagination: None,
 };
-
-pub const READBACKS: &[Readback] = &[
-    journal(
-        WIDGET_OPEN_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        WIDGET_CHANGED_EVENT_KIND,
-        "payload.open",
-        "an event after the pre-call cursor names the pane with open true",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-    journal(
-        WIDGET_CLOSE_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        WIDGET_CHANGED_EVENT_KIND,
-        "payload.open",
-        "an event after the pre-call cursor names the pane with open false",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-];
 
 /// Published schemas of the widget panes.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

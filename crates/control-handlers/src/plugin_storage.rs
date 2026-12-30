@@ -6,13 +6,12 @@
 use std::path::PathBuf;
 
 use quantick_control::error::ControlError;
-use quantick_control::registry::{IdempotencyPolicy, RegistryError};
+use quantick_control::registry::RegistryError;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
     COCKPIT_PERMISSION_ID, COCKPIT_PLUGIN_TEXTS_PERMISSION_ID, DURABLE, PLUGIN_MODULE_ID, READ,
     Spec,
 };
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_paper::plugin_api::plugin::Plugin;
 use quantick_stores::StoreError;
 use quantick_stores::plugin_records::{PluginRecords, file_name};
@@ -308,46 +307,6 @@ pub fn register<H: Lend<PluginStorage> + ?Sized, A: JournalAccess>(
     dock_call::<Change, H, A>(registry)?;
     dock_call::<StorageDeleteInput, H, A>(registry)
 }
-
-/// Its sample names no plugin of any build, so it is refused and changes nothing.
-const fn row(
-    capability: &'static str,
-    event: &'static str,
-    applied_when: &'static str,
-    input: &'static str,
-) -> Readback {
-    journal(
-        capability,
-        IdempotencyPolicy::Optional,
-        event,
-        "payload.key",
-        applied_when,
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(1, Expect::Stays, input)
-}
-
-/// How a client reconciles an interrupted call.
-pub const READBACKS: &[Readback] = &[
-    row(
-        WRITE_CAPABILITY_ID,
-        WRITTEN_EVENT_KIND,
-        "an event after the pre-call cursor names the key written",
-        r#"{"plugin": "none", "key": "a", "text": "b"}"#,
-    ),
-    row(
-        CHANGE_CAPABILITY_ID,
-        CHANGED_EVENT_KIND,
-        "an event after the pre-call cursor names the key changed",
-        r#"{"plugin": "none", "key": "a", "text": "b"}"#,
-    ),
-    row(
-        DELETE_CAPABILITY_ID,
-        DELETED_EVENT_KIND,
-        "an event after the pre-call cursor names the key deleted",
-        r#"{"plugin": "none", "key": "a"}"#,
-    ),
-];
 
 #[cfg(test)]
 #[path = "plugin_storage_tests.rs"]

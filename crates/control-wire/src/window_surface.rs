@@ -252,19 +252,8 @@ const fn readback(capability: &'static str) -> Readback {
 }
 
 /// How a client reconciles an interrupted call.
-pub const READBACKS: &[Readback] = &[
-    readback(DOCK_TOGGLE_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
-    readback(TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
-    readback(REPLAY_BROWSER_OPEN_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
-    readback(REPLAY_FORMAT_HELP_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
-    readback(REPLAY_CLOSE_CAPABILITY_ID).replays(1, Expect::Stays, "{}"),
-    readback(LEGEND_COLLAPSE_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
-    readback(DOCK_TAB_OPEN_CAPABILITY_ID).replays(1, Expect::Moves, r#"{"panel": "trades"}"#),
-    readback(WINDOW_OPEN_CAPABILITY_ID).replays(1, Expect::Moves, r#"{"id": "discipline"}"#),
-    readback(TOOLRAIL_DOCK_SET_CAPABILITY_ID).replays(1, Expect::Moves, r#"{"edge": "top"}"#),
-    readback(INDICATOR_SETTINGS_CAPABILITY_ID).replays(1, Expect::Stays, r#"{"slot": "1"}"#),
-    readback(LOCK_INPUTS_OPEN_CAPABILITY_ID).replays(1, Expect::Stays, r#"{"row": "x.js"}"#),
-];
+pub const READBACKS: &[Readback] =
+    &[readback(LOCK_INPUTS_OPEN_CAPABILITY_ID).replays(1, Expect::Stays, r#"{"row": "x.js"}"#)];
 
 /// Published schemas of the surface calls.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

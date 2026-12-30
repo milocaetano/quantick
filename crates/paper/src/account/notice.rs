@@ -43,6 +43,7 @@ impl ToastKind {
             | VenueNotice::CloseWhileChanging
             | VenueNotice::ExitDropped
             | VenueNotice::ExitCut { .. }
+            | VenueNotice::FlattenCancelsByHand
             | VenueNotice::UnattributedClose { .. }
             | VenueNotice::CloseNotCounted
             | VenueNotice::SecondClose

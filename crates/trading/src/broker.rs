@@ -484,7 +484,8 @@ pub const FEED_CANNOT_ROUTE: &str = "this source does not route orders";
 pub struct ChartRoute<'a> {
     /// The chart's symbol; empty while no chart is open.
     pub symbol: &'a str,
-    /// The chart's own feed can route orders.
+    /// The chart's own feed can route orders. For a venue that brings its own
+    /// symbol map, the host's word that the config lets this chart trade by it.
     pub feed_routes: bool,
     /// The chart plays a recording.
     pub replay: bool,

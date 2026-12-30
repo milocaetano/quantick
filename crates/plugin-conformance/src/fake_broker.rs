@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use quantick_plugin_protocol::Decimal;
+use quantick_plugin_protocol::{Decimal, OrderReport};
 
 use crate::driver::Market;
 use crate::scenarios::{AccountChange, Broker, BrokerRequest, Hold};
@@ -86,6 +86,17 @@ impl FakeBroker {
     #[must_use]
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Every order the broker knows, with the prices it holds for each.
+    #[must_use]
+    pub fn orders(&self) -> Vec<OrderReport> {
+        self.book(|book| book.orders().to_vec())
+    }
+
+    /// See [`Book::say_tick`].
+    pub fn say_tick(&self, symbol: &str, tick: Decimal) {
+        self.book(|book| book.say_tick(symbol, tick));
     }
 
     fn book<T>(&self, act: impl FnOnce(&mut Book) -> T) -> T {

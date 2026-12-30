@@ -1,7 +1,7 @@
 //! Whole bubble looks, shared with the Bubbles settings picker.
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{
-    DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID, READ, Spec,
+    DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID, READ, Spec,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -229,25 +229,6 @@ pub const BUBBLE_PRESETS_LIST: Spec = Spec {
         MAX_PRESETS,
     )),
 };
-
-pub const READBACKS: &[crate::readback::Readback] = &[
-    crate::readback::snapshot(
-        BUBBLE_PRESET_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        ORDERFLOW_BUBBLES_SCOPE_ID,
-        "tabs[].panes[].bubbles.preset",
-        "the addressed pane reports the selected whole look and effective tape policy after application",
-        &[crate::readback::EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-    crate::readback::snapshot(
-        BUBBLE_RESET_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        ORDERFLOW_BUBBLES_SCOPE_ID,
-        "tabs[].panes[].bubbles.preset",
-        "the addressed pane reports the factory look it wears after the reset",
-        &[crate::readback::EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-];
 
 /// Published schemas for the bubble configuration family, generated canonically.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

@@ -12,6 +12,11 @@ impl PluginCore {
     /// A flatten as a hand presses it. Over closes in doubt that he was not asked
     /// about, only what no close covers goes, and the rest when he presses again.
     pub fn flatten_by_hand(&mut self, hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent> {
+        let events = self.flatten_over(hand, beside);
+        self.warned(events)
+    }
+
+    fn flatten_over(&mut self, hand: &TradeOrigin, beside: &[String]) -> Vec<VenueEvent> {
         if self.unclear_closes().is_empty() {
             return self.press(Exit::Flatten, Some(hand));
         }

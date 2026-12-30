@@ -46,7 +46,7 @@ use quantick_feed_plugin::{
     generate_secret_hex,
 };
 use quantick_sources::config::{Mapped, PluginVenueSettings, SymbolMap};
-use quantick_trading::broker::{BrokerConnector, BrokerVenue};
+use quantick_trading::broker::{BrokerConnector, BrokerVenue, ChartRoute};
 use tracing::warn;
 
 use crate::clock::wall_clock_ms;
@@ -56,6 +56,9 @@ use runner::{Clock, Runner};
 
 /// The public reference plugin, which trades with a fake broker.
 const REFERENCE_PLUGIN: &str = "fake-exec-plugin";
+const REPLAY_BLOCK: &str = "a replay is a recording - orders from it stay on the simulator";
+const MISFIT_BLOCK: &str =
+    "the execution plugin's symbol map does not fit this chart's feed - the log says why";
 /// Whether this is a build for tests, which must reach no broker.
 const REFERENCE_ONLY: bool = cfg!(any(test, debug_assertions, feature = "harness"));
 /// How often a dropped connector looks whether its plugin ended.
@@ -154,7 +157,9 @@ impl PluginVenueConnector {
         runner.start()?;
         let runner = Arc::new(Mutex::new(runner));
         self.runner = Some(Arc::clone(&runner));
-        Ok(PluginVenue::new(config, symbol, Box::new(Link(runner))).after_request(last))
+        Ok(PluginVenue::new(config, symbol, Box::new(Link(runner)))
+            .after_request(last)
+            .with_stop_offset(self.grant.stop_limit_offset_ticks))
     }
 
     fn runner(&self) -> Option<MutexGuard<'_, Runner>> {
@@ -193,6 +198,19 @@ impl PluginVenueConnector {
 impl BrokerConnector for PluginVenueConnector {
     fn label(&self) -> &'static str {
         "execution plugin"
+    }
+
+    /// The chart needs a contract in the grant's map, not expired today, and
+    /// the host's word that the config lets it trade it.
+    fn route_block(&self, chart: ChartRoute<'_>) -> Option<&'static str> {
+        if chart.replay {
+            return Some(REPLAY_BLOCK);
+        }
+        let today = CivilDate::from_ms((self.clock)(), TzOffset::new(0));
+        match self.grant.symbols.resolve(chart.symbol, today) {
+            Err(refused) => Some(refused.sentence()),
+            Ok(_) => (!chart.feed_routes).then_some(MISFIT_BLOCK),
+        }
     }
 
     fn connect(&mut self, symbol: &str) -> Option<Box<dyn BrokerVenue>> {

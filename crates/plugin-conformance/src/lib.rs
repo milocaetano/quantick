@@ -8,7 +8,7 @@
 //!
 //! [`FakeCore`] is this contract's reading of a core, not Quantick's core. A scenario
 //! that is [`Run::Core`] is a sequence a correct core can produce and takes any
-//! [`Driver`]: the application's venue has to pass these too, once it exists.
+//! [`Driver`]: the application's venue runs them too (`tests/plugin_venue.rs`).
 //!
 //! [`FakeBroker`] and the `fake-exec-plugin` binary ([`reference`]) are the reference pair: they
 //! pass every scenario, and stand in for a real plugin in the core's own tests.

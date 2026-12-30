@@ -2,16 +2,18 @@
 
 use quantick_broker_plugin::ExecEvent;
 use quantick_broker_plugin::machine::{
-    HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_UNREAD, NOTHING_SENT, WAIT_MS,
+    HALT_CUT_OFF, HALT_MAPPED_ONLY, HALT_OWED, HALT_UNREAD, OWED_UNTAKEN, WAIT_MS,
 };
-use quantick_plugin_protocol::{OrderReport, OrderStatus, PluginToHostMsg, PositionReport};
+use quantick_plugin_protocol::{
+    MarginMode, OrderReport, OrderStatus, PluginToHostMsg, PositionReport, TradeMode,
+};
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::MismatchKind;
 use quantick_trading::{CloseAmount, OrderIntent, RejectReason, VenueEvent};
 
 use crate::rig::{
-    CHART, LOGIN, OTHER, OTHER_CHART, Rig, SYMBOL, account, account_name, blocked, broker_link,
-    config, dec, foreign, no_net, position_on, report,
+    CHART, LOGIN, OTHER, OTHER_CHART, Rig, SYMBOL, account, account_name, account_of, blocked,
+    broker_link, config, dec, foreign, no_net, position_on, report,
 };
 
 fn halt(rig: &mut Rig) -> Vec<VenueEvent> {
@@ -307,16 +309,28 @@ fn another_account_is_swept_by_no_press_made_on_the_first() {
 }
 
 #[test]
-fn a_press_with_no_session_reaches_nothing_and_nothing_goes_later() {
+fn a_press_with_no_session_is_sent_once_when_the_account_is_named() {
     let mut rig = Rig::ready();
     rig.hear(ExecEvent::Disconnected);
-    assert_eq!(blocked(&halt(&mut rig)), Some(NOTHING_SENT));
+    assert_eq!(blocked(&halt(&mut rig)), Some(HALT_OWED));
     rig.connect(LOGIN);
     rig.snapshot(2);
     there(&mut rig, &[], position_on(OTHER, 1), true);
+    rig.reconnect(1_000, LOGIN);
+    rig.snapshot(2);
+    assert_eq!(flattened(&rig), [SYMBOL, OTHER]);
+}
+
+#[test]
+fn a_press_that_knew_no_account_is_not_sent_where_no_entry_may_go() {
+    let mut rig = Rig::unconnected(config());
+    halt(&mut rig);
+    rig.start_session();
+    rig.say(broker_link(true));
+    let real = account_of(LOGIN, "example-real", TradeMode::Real, MarginMode::Netting);
+    assert_eq!(blocked(&rig.say(real)), Some(OWED_UNTAKEN));
+    rig.snapshot(2);
     assert!(rig.flattens().is_empty());
-    let kill = rig.core.kill_bridge();
-    assert!(kill.halted && kill.late, "open, and nothing closes it");
 }
 
 #[test]
@@ -415,11 +429,11 @@ fn a_press_with_no_session_leaves_nothing_of_the_one_before_to_be_sent() {
     let mut rig = Rig::ready();
     halt(&mut rig);
     rig.hear(ExecEvent::Disconnected);
-    assert_eq!(blocked(&halt(&mut rig)), Some(NOTHING_SENT));
+    assert_eq!(blocked(&halt(&mut rig)), Some(HALT_OWED));
     rig.connect(LOGIN);
     rig.snapshot(0);
     there(&mut rig, &[], position_on(OTHER, 1), true);
-    assert_eq!(flattened(&rig), [SYMBOL]);
+    assert_eq!(flattened(&rig), [SYMBOL, SYMBOL, OTHER]);
 }
 
 #[test]

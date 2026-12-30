@@ -1,6 +1,6 @@
 //! Optional opening-burst display scaling; execution facts remain unchanged.
 
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -47,21 +47,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [
-        crate::readback::snapshot(
-            OPENING_SCALE_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-            "tabs[].panes[].opening_scale",
-            "the addressed pane reports independent tape and candle opening-burst scaling preferences",
-            &[crate::readback::EVERY_OPTIONAL_TEST],
-        )
-        .replays(
-            1,
-            crate::readback::Expect::Moves,
-            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "ignore_opening_burst_in_scale": true}"#,
-        ),
-    ],
     documents: [
         ("orderflow-opening-scale-input-v1.schema.json", OpeningScaleInput),
         ("orderflow-opening-scale-result-v1.schema.json", OpeningScaleResult),

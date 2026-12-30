@@ -20,8 +20,6 @@ use quantick_control::registry::{EffectPersistence, IdempotencyPolicy};
 
 use schemars::JsonSchema;
 
-use crate::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
-use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use serde::{Deserialize, Serialize};
 
 // The module the notification capabilities belong to.
@@ -145,36 +143,3 @@ pub const fn notification(
         pagination: None,
     }
 }
-
-/// The owner test that journals each channel's notification with its message.
-pub const NOTIFY_TEST: &str = "every_channel_journals_the_message_it_raised";
-/// How a client reconciles an interrupted notification.
-///
-/// `retry_matrix` joins every family's rows into one table; a row belongs
-/// here, beside the capability it reconciles.
-pub const READBACKS: &[Readback] = &[
-    journal(
-        "notify.popup",
-        Forbidden,
-        NOTIFICATION_EVENT_KIND,
-        "payload.message",
-        "an event after the pre-call cursor carries the call's own `message`; send one unique to the call",
-        &[NOTIFY_TEST, EVERY_FORBIDDEN_TEST],
-    ).replays(1, Expect::Stays, r#"{"message": "keyed"}"#),
-    journal(
-        "notify.sound",
-        Forbidden,
-        NOTIFICATION_EVENT_KIND,
-        "payload.message",
-        "an event after the pre-call cursor carries the call's own `message`; send one unique to the call",
-        &[NOTIFY_TEST, EVERY_FORBIDDEN_TEST],
-    ).replays(1, Expect::Stays, r#"{"message": "keyed"}"#),
-    journal(
-        "notify.toast",
-        Forbidden,
-        NOTIFICATION_EVENT_KIND,
-        "payload.message",
-        "an event after the pre-call cursor carries the call's own `message`; send one unique to the call",
-        &[NOTIFY_TEST, EVERY_FORBIDDEN_TEST],
-    ).replays(1, Expect::Stays, r#"{"message": "keyed"}"#),
-];

@@ -48,6 +48,7 @@ pub mod replay_home;
 pub mod scripts;
 pub mod startup_failure;
 pub mod store_home;
+pub mod strategy_anchors;
 pub mod strategy_describe;
 pub mod strategy_desk;
 pub mod tab_chips;

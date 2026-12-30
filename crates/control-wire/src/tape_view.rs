@@ -5,7 +5,6 @@
 use quantick_control::wire::canonical_f32;
 use quantick_control::{
     error::ControlError,
-    registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::authority::{LAYOUT_PERMISSIONS, TRANSIENT};
@@ -14,8 +13,7 @@ use quantick_orderflow::tape_view::TapeEnd;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::chart::{MODULE_ID, SCOPE_ID};
-use crate::readback::{EVERY_OPTIONAL_TEST, snapshot};
+use crate::chart::MODULE_ID;
 
 /// Opacity, gamma and the size scales are UI floats in a small range; six
 /// places is the resolution `health.rs` publishes its own metrics at.
@@ -88,21 +86,6 @@ crate::define_capability! {
         // description names `file` as the one input that also saves.
         posture: TRANSIENT,
     },
-    readbacks: [
-        snapshot(
-            TAPE_VIEW_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            SCOPE_ID,
-            "panes[].viewport.tape",
-            "The target pane's tape reports the requested end (or live) and window.",
-            &[
-                EVERY_OPTIONAL_TEST,
-                "the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back",
-                "the_tape_window_selector_and_the_filing_call_are_one_setting",
-            ],
-        )
-        .replays_stateful(),
-    ],
     documents: [
         ("chart-tape-view-input-v1.schema.json", TapeViewInput),
         ("chart-tape-view-result-v1.schema.json", TapeViewResult),

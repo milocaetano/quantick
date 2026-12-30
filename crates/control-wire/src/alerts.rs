@@ -405,37 +405,3 @@ pub fn output_schema(id: &str) -> Value {
 fn sound_schema() -> Value {
     json!({"enum":[null,"information","question","exclamation","critical","beep","american-phone","business-phone","cuckoo","english-phone","high-pitched-beep","low-beep","short-beep","aviary","brook","city","dock","dockside","ebb-tide","everglades","foghorn","hail","northwoods","oceanside","rain","rainforest","steam-train","summer-night","surfs-up","thunderstorm","white-noise","wind-chimes","yosemite-falls"]})
 }
-
-const fn readback(capability: &'static str) -> crate::readback::Readback {
-    crate::readback::journal(
-        capability,
-        IdempotencyPolicy::Required,
-        CHANGED_EVENT,
-        "payload.receipt",
-        "an event after the pre-call cursor names the operation and original request_id; receipt reports the committed alert id/revision or exact durable target. Read alerts.list/read/history for current state. A dropped-before cursor requires reconciliation before a new command.",
-        &[
-            "alert_socket_crud_retry_and_readback",
-            "alert_socket_target_binding_and_reopen",
-        ],
-    )
-}
-pub const READBACKS: &[crate::readback::Readback] = &[
-    crate::readback::snapshot(
-        OPEN,
-        IdempotencyPolicy::Optional,
-        crate::scene::CONTROLS_SCOPE_ID,
-        "controls[].selected",
-        "dock.alerts is selected",
-        &["alerts_right_rail_entry"],
-    )
-    .replays(1, crate::readback::Expect::Moves, "{}"),
-    readback(CREATE),
-    readback(EDIT),
-    readback(PAUSE),
-    readback(RESUME),
-    readback(REARM),
-    readback(DELETE),
-    readback(DELETE_MANY),
-    readback(CLEAR_HISTORY),
-    readback(TARGET_RESOLVE),
-];

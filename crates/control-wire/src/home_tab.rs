@@ -1,6 +1,5 @@
 //! Bring the Home tab forward, and put the market back. Presentation only: no
 //! market, feed or worker changes, and nothing is saved.
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{
     HOME_MODULE_ID, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
 };
@@ -63,28 +62,6 @@ pub const HOME_LEAVE: Spec = Spec {
     posture: BOUNDED,
     pagination: None,
 };
-
-/// The scene names the surface on screen; `tab_strip.home` carries the bounds.
-pub const READBACKS: &[crate::readback::Readback] = &[
-    crate::readback::snapshot(
-        HOME_SHOW_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        crate::scene::CONTROLS_SCOPE_ID,
-        "active_surface",
-        "active_surface is home, and the tab_strip.home control is selected",
-        &[crate::readback::EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-    crate::readback::snapshot(
-        HOME_LEAVE_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        crate::scene::CONTROLS_SCOPE_ID,
-        "active_surface",
-        "active_surface is market, and the active market's panes are listed",
-        &[crate::readback::EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-];
 
 #[cfg(test)]
 #[path = "home_tab_tests.rs"]

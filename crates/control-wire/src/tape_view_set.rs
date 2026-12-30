@@ -3,13 +3,11 @@
 //! A side closed by name ([`crate::tape_fold`]) is one of these views, and beside
 //! releases the market's hold as asking that fold open does.
 
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 use quantick_orderflow::LaneView;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::readback::{EVERY_OPTIONAL_TEST, snapshot};
 
 /// What the flow pane shows: names the side shown.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -67,20 +65,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [
-        snapshot(
-            TAPE_VIEW_SET_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-            "tabs[].panes[].bubbles.tape_view",
-            "the addressed pane reports which of its three views it shows",
-            &[
-                "the_tape_view_is_named_retry_safe_refused_without_a_lane_and_read_back",
-                EVERY_OPTIONAL_TEST,
-            ],
-        )
-        .replays_stateful(),
-    ],
     documents: [],
 }
 

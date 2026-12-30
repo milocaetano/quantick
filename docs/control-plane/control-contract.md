@@ -289,9 +289,10 @@ A keyed call whose outcome cannot be determined — the application had still no
 answered a full request window after the caller's own deadline expired —
 records a non-retryable refusal naming the uncertainty rather than releasing
 its key. The retry receives that refusal instead of either a second execution
-or an indefinite hold, and reconciles by reading state back. Which read
-reconciles each mutable capability is listed, rendered from the registry, in
-the retry matrix ([on demand](README.md#on-demand-outputs)).
+or an indefinite hold, and reconciles by reading state back. Where a lost
+answer could cost money, protection or access, the read that reconciles the
+call is listed, rendered from the registry, in the retry matrix
+([on demand](README.md#on-demand-outputs)).
 
 ### 5.3 Pagination cursors
 

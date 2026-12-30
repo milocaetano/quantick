@@ -479,28 +479,12 @@ pub const READBACKS: &[Readback] = &[
         &[EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
     snapshot(
-        "feed.reconnect",
-        Optional,
-        FEED_SCOPE_ID,
-        "tabs[].feed_generation",
-        "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
-        &[EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
-    ).replays_stateful(),
-    snapshot(
         "feed.reload",
         Optional,
         FEED_SCOPE_ID,
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
         &[EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
-    ).replays_stateful(),
-    snapshot(
-        "feed.deal_recording.set",
-        Optional,
-        FEED_SCOPE_ID,
-        "tabs[].deal_recording.state",
-        "the tab's recorder reads the state asked for: `recording` or `stale` after `enabled: true`, `off` after `enabled: false`, and `record_by_default` the standing choice asked for; a tab whose feed carries no counter and has no recorded day lists no `deal_recording` at all, and the call changed nothing there",
-        &[EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
 ];
 

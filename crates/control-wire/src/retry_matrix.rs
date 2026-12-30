@@ -7,9 +7,10 @@
 //! descriptors answer half of that — each publishes an
 //! [`quantick_control::registry::IdempotencyPolicy`] — and
 //! `gateway/idempotency.rs` enforces it. The other
-//! half had no home: *which read* tells a client whether its lost
-//! `annotate.label.create` landed was written in prose beside the capability,
-//! if anywhere, and nothing failed when a new capability arrived without one.
+//! half is the row: *which read* tells a client whether its lost
+//! `trade.order.place` landed. A row is required where a lost answer could
+//! cost money, protection or access
+//! (`quantick_control_handlers::retry_matrix::needs_row`), and nowhere else.
 //!
 //! This module holds the row vocabulary and a grant's reach, and each family
 //! module — its wire module, or its handler module — is where a row is
@@ -32,7 +33,7 @@
 //! key, and whether any grant reaches the capability at all. Written in the
 //! family module, because no registry knows it: which read reconciles a call. The drift check in
 //! `quantick_control_handlers::retry_matrix` is what keeps the written half
-//! honest against the derived half — a mutable capability with no row, a row
+//! honest against the derived half — a capability that owes a row and has none, a row
 //! for nothing, a declared policy the descriptor no longer publishes, a
 //! readback capability or scope the registry does not carry or that can
 //! change state, a read with a scope or event kind it does not take, a

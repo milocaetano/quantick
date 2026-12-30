@@ -5,8 +5,8 @@ use quantick_broker_plugin::machine::{
     POSITION_UNKNOWN, PRICE_GAP, PRICE_UNCHECKED, QUOTE_RECENT_MS, UNMAPPED,
 };
 use quantick_plugin_protocol::{EntryGate, FlattenCancels, MarginMode, PluginToHostMsg, TradeMode};
-use quantick_trading::LinkState;
 use quantick_trading::fake::print_at;
+use quantick_trading::{LinkState, VenueEvent, VenueNotice};
 
 use crate::rig::{
     CHART, LOGIN, OTHER, PRICE, Rig, SYMBOL, account_of, broker_link, config, dec, gate, no_net,
@@ -171,6 +171,8 @@ fn a_plugin_whose_flatten_cancels_every_order_takes_exits_and_no_entry() {
     rig.connect(LOGIN);
     rig.snapshot(2);
     assert_eq!(rig.core.entry_block(), Some(CANCELS_EVERY_ORDER));
-    rig.press(|core| core.flatten());
+    let warning = VenueEvent::Notice(VenueNotice::FlattenCancelsByHand);
+    let flatten = rig.press(|core| core.flatten());
+    assert_eq!(flatten.first(), Some(&warning));
     assert_eq!(rig.flattens().len(), 1);
 }
