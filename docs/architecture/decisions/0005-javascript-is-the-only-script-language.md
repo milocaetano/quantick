@@ -80,13 +80,13 @@ With nothing else running, 16 locks of 500 bars take 42 ms, so they never fit. A
 
 ## Addendum, 2026-12-28: a lock script can count
 
-**Where it is asked.** After the trading lock let an order go, and before the order leaves: on the simulator, live or on a recording. The strictest answer stands, and a trim goes through the trading lock again. A broker's order is never held back by a script; there it is only watched. The close and flatten calls, a cancel, a tighter stop and the kill switch do not reach the question, so nothing of a script can delay them. What grows is the trading lock's measure: an exit is not asked about, and one still resting once the position it reduced is gone is asked about then, and cancelled if refused. A stop of the position is asked about whenever it moves away, within a profit too, where the trading lock's own rules are not.
+**Where it is asked.** After the trading lock let an order go, and before the order leaves: on the simulator, live or on a recording, and since 2026-12-30 (the owner's yes of 2026-12-29) on demo and real accounts. The strictest answer stands, and a trim goes through the trading lock again. The close and flatten calls, a cancel, a tighter stop and the kill switch do not reach the question, so nothing of a script can delay them. What grows is the trading lock's measure: an exit is not asked about, and one still resting once the position it reduced is gone is asked about then, and cancelled if refused. A stop of the position is asked about whenever it moves away, within a profit too, where the trading lock's own rules are not.
 
 **No answer refuses.** A lock that is late, broken, stuck, missing or answers nonsense refuses a new entry and leaves a loosened stop where it was, naming itself and the way back. The order path waits at most the 30 ms above, for all locks together.
 
 **Loosening waits, as the trading lock's does.** Counting starts at once. Ending it, a new text or new inputs start with the next session date once the day has a trade, a lock or an open position; what an agent changes always does, unless it is a tighter input. The list in force is kept in `watched-locks.toml`, so a restart changes nothing.
 
-**Grant.** Switching it asks for the script grant, as watching does, since it only ever holds orders back on the simulator. A broker account would need a grant of its own.
+**Grant.** Switching it asks for the script grant, as watching does, since it only ever holds orders back. On a demo or real account it needs no grant of its own, for the same reason.
 
 **Record.** `lock-decisions.jsonl` keeps each question, what every lock read and said, and what became of the order; each script text stands in it once. Two files of 4 MiB at most.
 

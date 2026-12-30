@@ -1025,18 +1025,42 @@ fn a_lock_on_a_locked_day_goes_on_until_the_next() {
 }
 
 #[test]
-fn a_brokers_order_is_never_held_back() {
+fn a_brokers_order_a_lock_refused_is_never_sent() {
     for mode in [TradeMode::Demo, TradeMode::Real] {
         let mut desk = Desk::new();
         desk.count("A", json!(["refuse", "no"]));
         let mut paper = desk.chart(SessionSource::Live);
-        let account = paper.account_mut();
         let (venue, script) = broker(mode);
-        account.attach_broker(venue);
-        let one = OrderIntent::market(Side::Buy, Decimal::ONE);
-        account.try_place_intent(one).expect("it goes");
-        assert_eq!(script.borrow().submits, 1, "{mode:?}");
-        assert!(desk.locks.counting().take_decided().is_empty());
+        paper.account_mut().attach_broker(venue);
+        assert_eq!(buy(&mut paper, 1), (0, "A: no".to_owned()), "{mode:?}");
+        desk.tick(1_000);
+        paper.account_mut().on_trade(&print(2));
+        assert_eq!(script.borrow().submits, 0, "{mode:?}");
+    }
+}
+
+/// What the broker has not said is told as unknown, never as flat or as a day
+/// with nothing on it.
+#[test]
+fn what_a_broker_has_not_said_is_told_as_unknown() {
+    let cases = [
+        (TradeMode::Demo, false, [true, true, true]),
+        (TradeMode::Real, true, [false, false, false]),
+        // The venue reads, but whose day it is is not known.
+        (TradeMode::Unknown, false, [true, true, false]),
+    ];
+    for (mode, unread, known) in cases {
+        let mut desk = Desk::new();
+        desk.count("A", json!(["refuse", "no"]));
+        let mut paper = desk.chart(SessionSource::Live);
+        let (venue, script) = broker(mode);
+        script.borrow_mut().unread = unread;
+        paper.account_mut().attach_broker(venue);
+        buy(&mut paper, 1);
+        let decided = desk.locks.counting().take_decided();
+        let ask = &decided.last().expect("asked").ask;
+        let told = [ask.position.is_ok(), ask.orders.is_ok(), ask.day.is_ok()];
+        assert_eq!(told, known, "{mode:?} unread {unread}");
     }
 }
 
@@ -1404,24 +1428,6 @@ fn a_lock_that_spent_its_work_on_a_late_look_waits_too_and_says_so() {
 }
 
 #[test]
-fn a_brokers_buttons_are_never_held_by_a_script() {
-    for mode in [TradeMode::Demo, TradeMode::Real] {
-        let mut desk = Desk::new();
-        desk.stand("A", json!(["refuse", "shut"]));
-        let mut paper = desk.chart(SessionSource::Live);
-        desk.look(&paper, 0);
-        assert_eq!(desk.look(&paper, 0), SHUT);
-        let (venue, _script) = broker(mode);
-        paper.account_mut().attach_broker(venue);
-        for later in [0, 1_000, 1_000] {
-            desk.look(&paper, later);
-            assert!(!paper.trade_bar("").rule_locked, "{mode:?}");
-            assert!(paper.scripts_standing().is_empty(), "{mode:?}");
-        }
-    }
-}
-
-#[test]
 fn a_refused_press_answers_why_and_is_said_on_the_strip_or_from_a_hidden_chart_as_the_toast() {
     let mut desk = Desk::new();
     desk.count("Far", json!(["refuse", "too far"]));
@@ -1514,6 +1520,34 @@ fn a_yes_pauses_the_day_of_the_lock_and_sends_nothing() {
         assert!(sentence.contains("you paused entries here"), "{sentence}");
         let again = paper.answer_lock_question("pause", Reply::Yes);
         assert!(again.is_err(), "once");
+    }
+}
+
+#[test]
+fn a_yes_holds_the_account_it_was_asked_on_and_no_other() {
+    for asked_at_broker in [false, true] {
+        let mut desk = Desk::new();
+        desk.count("A", asking("refuse", "pause"));
+        let mut paper = desk.chart(SessionSource::Live);
+        let (venue, _script) = broker(TradeMode::Demo);
+        let mut venue = Some(venue);
+        if asked_at_broker {
+            paper
+                .account_mut()
+                .attach_broker(venue.take().expect("one"));
+        }
+        assert!(!buy_one(&mut paper));
+        assert!(settled(&mut paper, Instant::now(), 0).is_some());
+        // Asked on the simulator, the chart goes to the broker before the yes.
+        if let Some(venue) = venue {
+            paper.account_mut().attach_broker(venue);
+        }
+        let answered = paper.answer_lock_question("pause", Reply::Yes);
+        assert_eq!(answered.is_ok(), asked_at_broker);
+        let paused = matches!(paper.account().lock_standing(), Answer::Refuse(_));
+        assert_eq!(paused, asked_at_broker);
+        let sim = desk.chart(SessionSource::Live);
+        assert_eq!(sim.account().lock_standing(), Answer::Pass);
     }
 }
 

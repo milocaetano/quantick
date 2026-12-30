@@ -65,8 +65,6 @@ pub enum Counts {
     Watches,
     /// None: the rules' mode lets the order go and warns, on every account.
     Warns,
-    /// The simulator's, live or on a recording.
-    Simulator,
     /// Those of SIM, DEMO and REAL.
     EveryAccount,
 }

@@ -27,7 +27,7 @@
 //! - **What stands against any entry is only shown** ([`OrderLocks::standing`],
 //!   [`PaperAccount::entry_standing`]): on the entry buttons, never to an order or
 //!   to an exit left resting.
-//! - Without a door, or while it asks nothing about the route, nothing is built.
+//! - Without a door, or while it asks nothing, nothing is built.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -39,7 +39,7 @@ use rust_decimal::Decimal;
 use super::lock::{Admit, Away, LockGate, stop_points};
 use super::{LockQuestion, PaperAccount, QuestionKind};
 use crate::order_gate::{NoAnswer, checked};
-use crate::plugin_api::{Answer, Ask, Entry, Failure, Question, Reason, Route, Rule};
+use crate::plugin_api::{Answer, Ask, Entry, Failure, Question, Reason, Rule};
 use crate::trading_lock::LockHandle;
 
 /// The rule a lock script's word stands on. What it says is shown on the strip of
@@ -52,8 +52,8 @@ pub const SCRIPT_LOCK: Rule = Rule {
 /// Locks a host keeps beside the trading lock, as one account asks them: two
 /// accounts number their orders alike. See the module docs.
 pub trait OrderLocks: std::fmt::Debug {
-    /// Whether an order on `route` is asked about at all now.
-    fn asks(&self, route: Route) -> bool;
+    /// Whether any order is asked about at all now, on whatever account.
+    fn asks(&self) -> bool;
 
     /// The word on `question`, which is about `order`, on the day `day` keeps.
     /// It comes in a bounded time, as the order waits for it.
@@ -131,10 +131,10 @@ impl PaperAccount {
         self.order_locks.locks = locks;
     }
 
-    /// The locks to ask about an order on this account's route now.
+    /// The locks to ask about an order now.
     pub(super) fn locks_beside(&self) -> Option<&Rc<dyn OrderLocks>> {
         let locks = self.order_locks.locks.as_ref()?;
-        locks.asks(self.route_kind()).then_some(locks)
+        locks.asks().then_some(locks)
     }
 
     /// Whether the locks beside the trading lock are asked about orders here now.

@@ -941,7 +941,8 @@ impl PaperAccount {
         if let Some(asks) = &reason.question
             && self.outbox.lock_asks.len() < MAX_LOCK_WORDS
         {
-            self.outbox.lock_asks.push(YesNo::clone(asks));
+            let asked = (self.route_kind(), YesNo::clone(asks));
+            self.outbox.lock_asks.push(asked);
         }
     }
 
@@ -951,9 +952,13 @@ impl PaperAccount {
         std::mem::take(&mut self.outbox.lock_words)
     }
 
-    /// What they asked the trader beside it, oldest first.
+    /// What they asked the trader beside it, oldest first: of the account the
+    /// chart still trades.
     pub fn take_lock_asks(&mut self) -> Vec<YesNo> {
-        std::mem::take(&mut self.outbox.lock_asks)
+        let route = self.route_kind();
+        let mut asked = std::mem::take(&mut self.outbox.lock_asks);
+        asked.retain(|(of, _)| *of == route);
+        asked.into_iter().map(|(_, asks)| asks).collect()
     }
 
     /// Post a trim or a warn-mode breach after the order went, over its fill

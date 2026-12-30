@@ -22,7 +22,7 @@ fn the_strip_names_who_when_and_how_often() {
     let mut notices = LockNotices::default();
     let now = Instant::now();
     notices.tick("WINX", None, now);
-    assert_eq!(LockStrip::read(&notices, TzOffset::new(0), false), None);
+    assert_eq!(LockStrip::read(&notices, TzOffset::new(0)), None);
     for level in [Level::Info, Level::Warn, Level::Block] {
         let message = Message {
             from: "lock script",
@@ -30,11 +30,11 @@ fn the_strip_names_who_when_and_how_often() {
             level,
         };
         notices.hear(message.clone(), now, 1_000);
-        let once = LockStrip::read(&notices, TzOffset::new(0), false).expect("one message");
+        let once = LockStrip::read(&notices, TzOffset::new(0)).expect("one message");
         assert_eq!(once.from, "LOCK SCRIPT  00:00:01");
         assert_eq!((once.text.as_str(), once.level), ("Risk: too high", level));
         notices.hear(message, now, 2_000);
-        let twice = LockStrip::read(&notices, TzOffset::new(0), false).expect("one message");
+        let twice = LockStrip::read(&notices, TzOffset::new(0)).expect("one message");
         assert_eq!(twice.from, "LOCK SCRIPT  00:00:02  ×2");
     }
 }
@@ -136,38 +136,33 @@ fn each_level_has_an_edge_of_its_own() {
     assert!(info != warn && warn != block && info != block);
 }
 
-/// A strip with the pause question on it, `broker` or not.
-fn asking(broker: bool) -> LockStrip {
+/// A strip with the pause question on it.
+fn asking() -> LockStrip {
     let mut notices = LockNotices::default();
     let now = Instant::now();
     let day = LockHandle::new(TradingLock::new(LockRules::default(), None));
     notices.tick("WINX", Some(&day), now);
     assert!(notices.ask(pause_question(), now));
-    LockStrip::read(&notices, TzOffset::new(0), broker).expect("it asks")
+    LockStrip::read(&notices, TzOffset::new(0)).expect("it asks")
 }
 
 #[test]
 fn a_question_has_two_buttons_inside_the_card_and_says_what_a_yes_does() {
     let theme = ResolvedTheme::bundled(true);
-    for (width, broker) in [(1_400.0, false), (400.0, false), (240.0, true)] {
-        let strip = asking(broker);
+    for width in [1_400.0, 400.0, 240.0] {
+        let strip = asking();
         let mut around = Around {
             pane: Some(rect(0.0, 80.0, width, 800.0)),
             ..Around::default()
         };
         let laid = strip.scene(&around, theme, &FixedMeasure).expect("a pane");
         let note = "30 s · Pause: no new entries for 15 min";
-        let (yes, note) = if broker {
-            ("Pause (simulator only)", format!("Simulator only · {note}"))
-        } else {
-            ("Pause", note.to_owned())
-        };
         let said: Vec<_> = texts(&laid.prims).collect();
         for words in [
             "LOCK SCRIPT",
             "Pause for 15 minutes?",
-            &note,
-            yes,
+            note,
+            "Pause",
             "Not now",
         ] {
             assert!(said.contains(&words), "{words}: {said:?}");
@@ -213,7 +208,7 @@ fn a_low_chart_takes_the_lines_it_has_room_for() {
     assert!(low.is_sorted() && low[0] == 1 && low.contains(&2) && low.contains(&3));
     let both = LockStrip {
         text: strip.text.clone(),
-        ..asking(false)
+        ..asking()
     };
     let around = Around {
         pane: Some(rect(0.0, 80.0, 400.0, 200.0)),

@@ -22,7 +22,7 @@ use quantick_indicators::javascript::{
 };
 use quantick_paper::account::{Became, LockQuestion, OrderLocks};
 use quantick_paper::plugin_api::notices::{Reply, YesNo};
-use quantick_paper::plugin_api::{Answer, Failure, Question, Route};
+use quantick_paper::plugin_api::{Answer, Failure, Question};
 use quantick_paper::trading_lock::LockHandle;
 use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
@@ -334,6 +334,7 @@ impl ChartLocks {
             order: (self.number, order.id),
             utc_ms: self.all.now_ms.get(),
             replay,
+            route: question.route,
             ask,
             locks,
             answer: answer.clone(),
@@ -364,8 +365,8 @@ fn not_begun() -> JsError {
 }
 
 impl OrderLocks for ChartLocks {
-    fn asks(&self, route: Route) -> bool {
-        route == Route::Sim && self.any()
+    fn asks(&self) -> bool {
+        self.any()
     }
 
     fn standing(&self, day: &LockHandle) -> Answer {

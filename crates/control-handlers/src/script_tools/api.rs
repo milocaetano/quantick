@@ -68,7 +68,7 @@ const LOCK_STEPS: [&str; 5] = [
     "script.save {name: \"x.js\", source, role: \"lock\"}: asks it sample questions, refuses it with the line and the fix when it faults, else keeps it and watches nothing; one that stops only when a fact is not known is kept, and summary names the fact; script.check {source} asks the same, shows each answer, also reads the source for unknown names, and saves nothing",
     "trade.lock.script.watch {script: \"x.js\"} (asset: \"WIN\" for one asset alone): a row, asked from then on about each new or moved entry and each loosened stop, after the order went; until it counts it changes, delays and refuses none",
     "trade.lock.script.answers {}: the rows, and what each answered, or would have",
-    "trade.lock.script.count {row: \"x.js\", counts: true}: it counts at once: an order on the simulator, live or on a recording, waits for its answer and a refusal holds it back; a demo or real order never waits for it. A new text, another asset, an end to counting and a looser input wait for the next session date, always when an agent asks for them and else once today has a trade, a lock or an open position; an input is looser when its looser says so or it names none. waits_until_next_session is true while any change of it waits",
+    "trade.lock.script.count {row: \"x.js\", counts: true}: it counts at once: an order on any account, simulator, demo or real, waits for its answer and a refusal holds it back. A demo or real day is the closes quantick counted for that account today; one made while quantick was not running may be missing. A new text, another asset, an end to counting and a looser input wait for the next session date, always when an agent asks for them and else once today has a trade, a lock or an open position; an input is looser when its looser says so or it names none. waits_until_next_session is true while any change of it waits",
     "trade.lock.script.inputs.set {row: \"x.js\", values: {\"most\": {\"type\": \"float\", \"value\": \"40\"}}}: other values for its inputs, by key, or by title without one; a time as {\"type\": \"str\", \"value\": \"09:30\"}; trade.lock.script.stop {row: \"x.js\"} takes it off",
 ];
 
@@ -79,7 +79,7 @@ impl ScriptRole {
             Self::Alarm => "an indicator() whose alert() rings when a bar closes",
             Self::Strategy => "a strategy() whose alert() is an entry, once armed for orders",
             Self::Lock => {
-                "a lock() asked about one order: nothing, a warning, fewer contracts or a refusal; watched only until trade.lock.script.count has it count, then on the simulator alone, never on demo or real"
+                "a lock() asked about one order: nothing, a warning, fewer contracts or a refusal; watched only until trade.lock.script.count has it count, then on every account, simulator, demo and real"
             }
         }
     }

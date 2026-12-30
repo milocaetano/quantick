@@ -32,7 +32,11 @@ impl Decided {
             question,
             bars,
             locks: self.locks.iter().map(said).collect(),
-            outcome: json!({ "answer": together(&self.answer), "order": order(&self.outcome) }),
+            outcome: json!({
+                "route": self.route.id(),
+                "answer": together(&self.answer),
+                "order": order(&self.outcome),
+            }),
         }
     }
 }

@@ -38,7 +38,7 @@ use quantick_paper::plugin_api::notices::{Level, Message};
 use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::risk_sizing::RiskState;
 use quantick_paper::route::Route;
-use quantick_paper::trading_lock::{LockHandle, RouteAsset};
+use quantick_paper::trading_lock::LockHandle;
 use quantick_paper::{PaperAccount, PaperError};
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
@@ -374,8 +374,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let account: &mut PaperAccount = self.account.borrow_mut();
         let words = account.take_lock_words();
         let asks = account.take_lock_asks();
-        let day = account.lock_on(Route::Sim);
-        let ended = self.notices.tick(account.symbol(), day, now);
+        let day = account.trading_lock();
+        let ended = self.notices.tick(&about(account), day, now);
         self.notices.from_chart(shown);
         for asks in asks {
             let (lock, id) = (asks.by.clone(), asks.id.clone());
@@ -395,7 +395,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 self.notices.hear(message, now, wall_ms);
             }
         } else if let Some(message) = words.into_iter().max_by_key(|word| word.level) {
-            account.set_toast(format!("{}: {}", Route::Sim.word(), message.text));
+            account.set_toast(format!("{}: {}", account.route_kind().word(), message.text));
         }
         if let Some((asked, day)) = ended {
             self.lock_question_ended(&asked, Reply::None, &day);
@@ -403,24 +403,21 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     }
 
     /// The trader answers `reply` to the question `id` on this chart: a yes does at
-    /// once what the question says, on the simulator, and no answer sends an order.
+    /// once what the question says, on the account the chart trades, and no answer
+    /// sends an order.
     ///
     /// # Errors
     ///
     /// No such question stands, or the day cannot be locked; nothing changed then.
     pub fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
-        let symbol = self.core().symbol().to_owned();
-        let Some((asked, day)) = self.notices.take_question(id, &symbol) else {
+        let about = about(self.core());
+        let Some((asked, day)) = self.notices.take_question(id, &about) else {
             return Err(PaperError::refused(format!(
                 "no lock asks '{id}' on this chart now"
             )));
         };
-        let at = RouteAsset {
-            route: Route::Sim,
-            ..self.core().lock_at()
-        };
         let done = match reply {
-            Reply::Yes => day.tighten(at, asked.on_yes),
+            Reply::Yes => day.tighten(self.core().lock_at(), asked.on_yes),
             Reply::No | Reply::None => Ok(()),
         };
         let reply = if done.is_ok() { reply } else { Reply::None };
@@ -784,4 +781,9 @@ impl<A: BorrowMut<PaperAccount>> quantick_strategy::runner::StrategyPort for Tab
         }
         self.desk.ticket.quantity_preview()
     }
+}
+
+/// What the strip's words and question are about: the market, and the account.
+fn about(account: &PaperAccount) -> String {
+    format!("{} {}", account.route_kind().word(), account.symbol())
 }

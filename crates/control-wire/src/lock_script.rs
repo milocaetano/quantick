@@ -2,9 +2,8 @@
 //! and what each answered about every order.
 //!
 //! Watching only reads: an answer comes after its order went and changes
-//! nothing, on any route. One that counts is asked before an order on the
-//! simulator goes, and heard; a broker's order it only watches. The answers
-//! never name an account or a server.
+//! nothing, on any route. One that counts is asked before an order on any
+//! account goes, and heard. The answers never name an account or a server.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -89,7 +88,7 @@ crate::define_capability! {
     spec: COUNT = {
         module: TRADE_MODULE_ID,
         title: "Have a lock script count, or only watch",
-        description: "Switches one row between watching and counting. One that counts is asked before each order that opens or grows a simulator position, live or recorded, and before a stop there moves away or is taken off; all rows are asked at once and the strictest stands: refusal, smallest trim, warning. No answer refuses new entries, naming the row. Close, flatten, cancel, tighter stops and the kill switch never ask; an exit still resting once its position is gone is asked about, and cancelled if refused. A part of an exit ladder beyond the order's size is left out of a new order, and a resting order is given none. Demo and real accounts are only watched. Counting starts at once. Ending it is at once when the trader does it on a day without trade, lock or open position, else from midnight in the app's time zone. Kept across restarts; decisions go to lock-decisions.jsonl. Journaled as trade.lock.script.count_changed.",
+        description: "Switches one row between watching and counting. One that counts is asked before each order that opens or grows a position, on the simulator, live or recorded, demo or real, and before a stop there moves away or is taken off; all rows are asked at once and the strictest stands: refusal, smallest trim, warning. No answer refuses new entries, naming the row. Close, flatten, cancel, tighter stops and the kill switch never ask; an exit still resting once its position is gone is asked about, and cancelled if refused. A part of an exit ladder beyond the order's size is left out of a new order, and a resting order is given none. Counting starts at once. Ending it is at once when the trader does it on a day without trade, lock or open position, else from midnight in the app's time zone. Kept across restarts; decisions go to lock-decisions.jsonl. Journaled as trade.lock.script.count_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock and what it wants of it; repeating it leaves the same."),
         posture: SCRIPT,
@@ -211,7 +210,7 @@ pub struct WatchedLock {
     pub file: LockFile,
     /// Why it is not watched; one that counts is still asked.
     pub not_asked: Option<String>,
-    /// On the simulator only; false for one only watched.
+    /// Asked before an order goes; false for one only watched.
     pub counts: bool,
     /// A change of it waits for the next session date.
     pub waits_until_next_session: bool,

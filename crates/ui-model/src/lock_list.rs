@@ -310,12 +310,12 @@ impl Scripts<'_> {
             name: (title(today).or_else(|| title(next))).unwrap_or_else(|| script.clone()),
             asset: asset.map(str::to_owned),
             counts_today: match own {
-                Some(_) => Counts::Simulator,
+                Some(_) => Counts::EveryAccount,
                 None => Counts::Watches,
             },
             counts_next: match wanted {
                 None => Counts::Off,
-                Some(lock) if lock.counts => Counts::Simulator,
+                Some(lock) if lock.counts => Counts::EveryAccount,
                 Some(_) => Counts::Watches,
             },
             settings: settings(today.and_then(Result::ok), next.and_then(Result::ok)),

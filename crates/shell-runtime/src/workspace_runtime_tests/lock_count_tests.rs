@@ -1,6 +1,6 @@
 //! Counting locks on the real script engine, from the list to the order: what
 //! each answer does on the simulator, sixteen of them, one that is stuck, and
-//! that a broker's orders and every close go as without any.
+//! that every close goes as without any.
 
 use std::path::Path;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};
@@ -337,31 +337,13 @@ fn a_lock_stuck_without_an_order_keeps_no_order_waiting() {
 }
 
 #[test]
-fn a_brokers_session_is_the_same_with_a_lock_that_would_refuse_all_of_it() {
+fn a_lock_with_nothing_to_say_changes_nothing_on_any_account() {
     let _healthy = healthy();
-    for route in [TradeMode::Demo, TradeMode::Real] {
-        let (_, without) = session(Some(route), None);
-        for source in [REFUSES, LOCKS[4].1] {
-            let (mut desk, with) = session(Some(route), Some((source, true)));
-            assert_eq!(with, without, "{route:?}");
-            assert!(
-                desk.runtime
-                    .watched_locks
-                    .counting()
-                    .take_decided()
-                    .is_empty()
-            );
-            // It is watched there.
-            let deadline = Instant::now() + Duration::from_secs(60);
-            while desk.runtime.watched_locks.watch.after(0).next().is_none() {
-                assert!(Instant::now() < deadline, "no answer came");
-                desk.runtime.drain_tabs(&test_config());
-            }
-        }
+    for route in [None, Some(TradeMode::Demo), Some(TradeMode::Real)] {
+        let (_, without) = session(route, None);
+        let (_, with) = session(route, Some((NOTHING, true)));
+        assert_eq!(with, without, "{route:?}");
     }
-    // One with nothing to say changes nothing on the simulator either.
-    let (_, without) = session(None, None);
-    assert_eq!(session(None, Some((NOTHING, true))).1, without);
 }
 
 #[test]

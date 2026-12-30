@@ -55,7 +55,7 @@ pub struct YesNo {
     pub on_yes: Tighten,
 }
 
-/// What a yes does, on the simulator: it takes something away from the trader until
+/// What a yes does, on the account the chart trades: it takes something away from the trader until
 /// it ends, and never gives anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tighten {

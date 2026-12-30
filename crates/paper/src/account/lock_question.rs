@@ -22,7 +22,7 @@ use std::collections::VecDeque;
 
 use quantick_engine::Side;
 use quantick_trading::reconcile::Mismatch;
-use quantick_trading::{Bracket, BracketTarget, BrokerVenue, Order, OrderId, Position};
+use quantick_trading::{Bracket, BracketTarget, BrokerVenue, Order, OrderId, Position, TradeMode};
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
@@ -194,6 +194,15 @@ impl PaperAccount {
         let venue = self.venue();
         let at = self.lock_at();
         let lock = self.trading_lock().ok_or(Unknown::NoTradingLock);
+        // Whose day it is, is not known until the broker said.
+        let account =
+            (self.broker().filter(|_| self.broker_shown())).and_then(BrokerVenue::account);
+        let whose = match self.venue_read() {
+            Ok(()) if account.is_some_and(|facts| facts.trade_mode == TradeMode::Unknown) => {
+                Err(Unknown::BrokerCannotSay)
+            }
+            read => read,
+        };
         let read = self.orders_read();
         let entries = self.unanswered_entries();
         let others = venue.in_flight().saturating_sub(entries.len());
@@ -223,7 +232,8 @@ impl PaperAccount {
             unanswered_entries: read.clone().map(|()| entries),
             unanswered_others: read.map(|()| others),
             // What an account that names no asset closed is not the asset's day.
-            day: (lock.clone())
+            day: whose
+                .and(lock.clone())
                 .and_then(|lock| lock.asset_day(at).map_err(Unknown::Day))
                 .and_then(|day| match at.asset {
                     "" => Err(Unknown::NoAsset),

@@ -2,8 +2,8 @@
 //!
 //! # Contract
 //!
-//! - **The simulator only**, live or playing a recording. A broker's orders are
-//!   never held back here; there a counting lock goes on being watched.
+//! - **Every account**: the simulator, live or playing a recording, demo and
+//!   real. A refusal means nothing is sent, then or later.
 //! - **Every counting lock is asked, all at the same time**, within
 //!   [`QUESTION_LIMIT`] whatever their number, the bars they read included. The
 //!   strictest answer stands: a refusal, then the smallest trim, then every
@@ -60,7 +60,7 @@ use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclarat
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::plugin_api::notices::YesNo;
-use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason};
+use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason, Route};
 use quantick_paper::trading_lock::{EditDay, LockHandle};
 use quantick_stores::watched_locks::{AgentInput, CountsToday, DayEnd, SavedLock};
 use rust_decimal::Decimal;
@@ -160,6 +160,8 @@ pub struct Decided {
     pub utc_ms: i64,
     /// It was placed on a recording being played.
     pub replay: bool,
+    /// The account it was for.
+    pub route: Route,
     /// The question, with every bar any of the locks reads.
     pub ask: LockAsk,
     pub locks: Vec<Counted>,
@@ -676,7 +678,7 @@ fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
         format!("gave no answer ({fault})")
     };
     let what = if entry {
-        "no new entries on the simulator; closing and reducing work"
+        "no new entries; closing and reducing work"
     } else {
         "the stop stays where it is; closing and moving it closer work"
     };
