@@ -561,7 +561,7 @@ impl PluginCore {
                 self.say_owed(&mut events);
                 self.lose_session(&mut events);
                 self.session = None;
-                self.note_unclear_closes();
+                self.note_unanswered_closes();
             }
             ExecEvent::Message(message) => {
                 if !self.hear() {
