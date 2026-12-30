@@ -18,7 +18,7 @@ use support::{LOGIN, MAGIC, Snapshot, account, deal, dec, only, order, position,
 const OTHER: u64 = 7;
 
 fn named(logins: &[u64]) -> Value {
-    let name = |login: &u64| json!({"login": login, "server": "Broker-DEMO"});
+    let name = |login: &u64| json!({"login": login, "server": "Broker-DEMO", "trade_mode": "demo"});
     logins.iter().map(name).collect()
 }
 
@@ -211,10 +211,8 @@ fn a_halt_handed_to_a_new_venue_is_asked_for_by_name_and_for_no_other() {
         venue.poll();
         venue.tick(0);
         let sent = halts(&bridge);
-        assert!(
-            sent.iter().all(|h| h["accounts"] == named(&[LOGIN])),
-            "{sent:?}"
-        );
+        let held = json!([{"login": LOGIN, "server": "Broker-DEMO", "held": true}]);
+        assert!(sent.iter().all(|h| h["accounts"] == held), "{sent:?}");
         assert_eq!(sent.is_empty(), !by_account, "an older one closes here");
         assert!(note(&venue).contains("1234567 at Broker-DEMO"));
         bridge.push(&state(LOGIN, None));
@@ -535,4 +533,25 @@ fn one_state_says_whether_the_halt_is_held_here_and_what_is_open_elsewhere() {
         venue.poll();
         assert!(!venue.kill_bridge().open_elsewhere);
     }
+}
+
+/// An older bridge names no mode: its halt is for either of the two, and the
+/// app's own, pressed on demo, is not for the real namesake.
+#[test]
+fn a_halt_pressed_on_demo_is_not_for_the_real_namesake() {
+    let (mut venue, bridge) = read_on(LOGIN, true);
+    venue.halt();
+    assert_eq!(
+        only(&bridge.take_sent(), "halt")["accounts"][0]["trade_mode"],
+        "demo"
+    );
+    let mut real = state(LOGIN, None);
+    real["account"]["trade_mode"] = json!("real");
+    bridge.push(&real);
+    venue.poll();
+    assert!(
+        halts(&bridge).is_empty(),
+        "not asked for on the real account"
+    );
+    assert!(note(&venue).contains("(demo)"), "{}", note(&venue));
 }

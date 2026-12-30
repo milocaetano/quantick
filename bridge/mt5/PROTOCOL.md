@@ -678,6 +678,12 @@ for up to three times, 100 ms apart. Only the reading is repeated, never the
 send. After a wait the order is built again: a stop may have filled meanwhile.
 `"account":null` is refused.
 
+`account`, `logged_in` and each account of a halt also carry `trade_mode`
+(`demo`, `contest`, `real`), left out while not read: a demo and a real account
+may share login and server. Two modes that differ are two accounts; a side
+without one parts none. While the terminal's mode cannot be read, a `submit`,
+and a `modify` without `exit`, are refused with `account.unread`.
+
 Without the field, as from an older quantick, the request is served as before;
 an older bridge ignores it. The terminal can still change account between the
 last look and `order_send`: that gap cannot be closed from here.

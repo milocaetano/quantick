@@ -51,7 +51,9 @@ fn protocol_md_examples_match_the_codec() {
         .lines()
         .filter(|line| line.starts_with("{\"type\":"))
         .collect();
-    let account = HaltedAccount {
+    let account = AccountName {
+        trade_mode: String::new(),
+        held: false,
         login: 1_234_567,
         server: "Broker-DEMO".into(),
     };

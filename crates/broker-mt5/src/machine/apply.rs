@@ -2,7 +2,6 @@
 //! reply, each pushed state and the deals inside it.
 
 use quantick_engine::Side;
-use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::{self, Expected, Observed, Persisting, SymbolSummary};
 use quantick_trading::{
     Bracket, CancelReason, EntryKind, ExitReason, Fill, FillRole, Order, OrderId, OrderRole,
@@ -20,9 +19,10 @@ use super::{
 };
 use crate::account::facts_from_line;
 use crate::wire::{
-    self, ClosedOrderLine, DealLine, EXEC_SCHEMA_VERSION, Inbound, OrderLine, PositionLine, Reply,
-    Request, State,
+    self, AccountName, ClosedOrderLine, DealLine, EXEC_SCHEMA_VERSION, Inbound, OrderLine,
+    PositionLine, Reply, Request, State,
 };
+use quantick_trading::TradeMode;
 
 /// A cancel waited for the ticket of an order whose answer named none.
 const CANCEL_NOT_SENT: VenueEvent = VenueEvent::Notice(VenueNotice::NotSent {
@@ -570,6 +570,7 @@ impl BrokerCore {
             return false;
         };
         let mut facts = facts_from_line(line);
+        self.mode_unread = facts.trade_mode == TradeMode::Unknown;
         self.modes.keep(&mut facts);
         let changed = self
             .known_account
@@ -605,13 +606,13 @@ impl BrokerCore {
             .collect()
     }
 
-    fn cancel_not_sent(&self, order: &Order, made_for: Option<&HaltedAccount>) -> VenueEvent {
+    fn cancel_not_sent(&self, order: &Order, made_for: Option<&AccountName>) -> VenueEvent {
         let (id, side, volume) = (order.id, order.side.as_str(), order.quantity);
         let price = (order.price).map_or(String::new(), |price| format!(" @ {price}"));
         let symbol = &self.config.symbol;
         VenueEvent::Notice(VenueNotice::CancelNotSent {
             order: format!("order {id} ({side} {volume} {symbol}{price})"),
-            made_for: made_for.map_or("no known account".to_owned(), account_text),
+            made_for: made_for.map_or("no known account".to_owned(), |name| name.text(None)),
         })
     }
 
@@ -622,7 +623,8 @@ impl BrokerCore {
         let what = (request.pending.request()).filter(|_| wire::ACCOUNT_REFUSED.contains(&code))?;
         let made_for = request.made_for.as_ref();
         if matches!(what, VenueRequest::Cancel | VenueRequest::Close)
-            && made_for == self.known_account.as_ref().map(name_of).as_ref()
+            && (made_for.zip(self.known_account.as_ref()))
+                .is_some_and(|(made_for, known)| made_for.matches(&name_of(known)))
         {
             // The Trading panel keeps it: the toast is for what was refused.
             self.drop_exit(&mut Vec::new());
@@ -634,8 +636,8 @@ impl BrokerCore {
         }
         Some(VenueEvent::Notice(VenueNotice::OtherAccount {
             request: what,
-            made_for: made_for.map(account_text),
-            logged_in: reply.logged_in.as_ref().map(account_text),
+            made_for: made_for.map(|name| name.text(reply.logged_in.as_ref())),
+            logged_in: reply.logged_in.as_ref().map(|name| name.text(made_for)),
             exit: request.exit,
         }))
     }
@@ -1200,10 +1202,6 @@ pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectRea
             request,
         },
     }
-}
-
-fn account_text(account: &HaltedAccount) -> String {
-    format!("{} at {}", account.login, account.server)
 }
 
 fn broker_order(

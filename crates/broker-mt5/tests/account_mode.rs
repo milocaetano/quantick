@@ -5,6 +5,7 @@
 mod support;
 
 use quantick_broker_mt5::fake::FakeBridgeHandle;
+use quantick_broker_mt5::machine::MODE_UNREAD;
 use quantick_broker_mt5::{Mt5Venue, TradeMode};
 use quantick_engine::Side;
 use quantick_trading::reconcile::ORDER_IN_DOUBT;
@@ -109,6 +110,22 @@ fn an_order_in_doubt_stays_with_its_own_account() {
     assert!(venue.core().doubt_on().is_some(), "not forgotten");
     log_in(&mut venue, &bridge, &on("demo"));
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "back on demo");
+}
+
+#[test]
+fn an_unread_mode_refuses_an_entry_and_sends_a_close_that_names_the_last_one() {
+    let (mut venue, bridge) = connected();
+    push(&mut venue, &bridge, &on("demo"));
+    push(&mut venue, &bridge, &on("unknown"));
+    assert_eq!(venue.entry_block(), Some(MODE_UNREAD));
+    bridge.take_sent();
+    venue.submit(OrderIntent::limit(Side::Buy, dec(1), dec(124_000)));
+    assert_eq!(kinds(&bridge), Vec::<String>::new(), "no entry");
+    push(&mut venue, &bridge, &long("unknown"));
+    bridge.take_sent();
+    venue.flatten();
+    let sent = bridge.take_sent();
+    assert_eq!(sent[0]["account"]["trade_mode"], "demo", "{sent:?}");
 }
 
 /// The exits kept as never carried out.

@@ -42,6 +42,8 @@ UNCLEAR = (10011, 10012, 10023, 10028, 10031)
 #: request of quantick says its id, and an order placed by hand has no magic.
 COMMENT = "quantick kill switch"
 HALTED = "kill.halted"
+#: The terminal's `trade_mode` numbers, by documented value.
+TRADE_MODES = {0: "demo", 1: "contest", 2: "real"}
 
 
 @dataclass
@@ -175,6 +177,11 @@ class KillSwitch:
             self.older_halt = True
             named = [account_of(terminal)]
             self.owed = self.owed or named == [None]
+        # One the app only holds again, its mode forgotten, widens none held with
+        # a mode: the demo account's halt stays off the real namesake.
+        moded = {(a["login"], a["server"]) for a in self.accounts if "trade_mode" in a}
+        repeated = named if isinstance(named, list) else []
+        named = [a for a in repeated if not (isinstance(a, dict) and a.get("held") is True and (a.get("login"), a.get("server")) in moded)] if repeated else named
         self.accounts += [a for a in accounts_in(named) if a not in self.accounts]
         durable = self.save()
         self.trip("halt_request")
@@ -185,7 +192,8 @@ class KillSwitch:
 
     def covers(self, here: dict | None) -> bool:
         """Whether the account logged in is swept."""
-        return here in self.accounts or (self.older_app is True and (self.older_halt or not self.accounts))
+        swept = here is not None and any(same_account(here, one) for one in self.accounts)
+        return swept or (self.older_app is True and (self.older_halt or not self.accounts))
 
     def save(self) -> bool:
         """Write the latch and its accounts, whole or not at all."""
@@ -217,8 +225,10 @@ class KillSwitch:
     def is_flat(self, account: dict) -> bool:
         """Whether nothing of its own was seen there for as long as anything
         sent before may take to show."""
-        first, last = self.flat.get((account["login"], account["server"]), (0.0, 0.0))
-        return last - first >= UNSEEN_REST_S
+        return any(
+            same_account(account, {"login": login, "server": server, "trade_mode": mode}) and last - first >= UNSEEN_REST_S
+            for (login, server, mode), (first, last) in self.flat.items()
+        )
 
     def unfinished(self, terminal) -> str | None:
         """Why the latch may not go yet: something of its own is open on the
@@ -239,7 +249,7 @@ class KillSwitch:
             return f"still open at the broker: {len(own[0])} position(s), {len(own[1])} order(s) on {where}{left}"
         if not self.is_flat(here):
             return f"nothing is open, but not for {UNSEEN_REST_S:g} seconds yet: a close or an order sent before may still fill"
-        unseen = next((a for a in self.accounts if a != here and not self.is_flat(a)), None)
+        unseen = next((a for a in self.accounts if not same_account(a, here) and not self.is_flat(a)), None)
         return unseen and f"account {unseen['login']} at {unseen['server']} was not seen flat for {UNSEEN_REST_S:g} seconds: log in to it"
 
     def resume(self, terminal) -> str | None:
@@ -353,7 +363,7 @@ class KillSwitch:
             return
         if here is None or account_of(terminal) != here:
             return  # logged out, or the lists may be another account's
-        self.look((here["login"], here["server"]), all_orders, all_positions, last)
+        self.look((here["login"], here["server"], here.get("trade_mode")), all_orders, all_positions, last)
         if self.owed:
             self.owed = False
             self.accounts += [here] if here not in self.accounts else []
@@ -581,20 +591,38 @@ def shape_of(position) -> tuple[int, float]:
 
 
 def account_of(terminal) -> dict | None:
-    """The account logged in, as a halt names it."""
+    """The account logged in, as a halt names it; without `trade_mode` while
+    that is not read."""
     info = terminal.account_info()
-    return None if info is None or not int(info.login) else {"login": int(info.login), "server": str(info.server)}
+    if info is None or not int(info.login):
+        return None
+    name = {"login": int(info.login), "server": str(info.server)}
+    mode = TRADE_MODES.get(getattr(info, "trade_mode", None))
+    return {**name, "trade_mode": mode} if mode else name
 
 
 def accounts_in(value: object) -> list[dict]:
     """The accounts a request or the file names; anything else names none."""
     lines = value if isinstance(value, list) else []
     return [
-        {"login": line["login"], "server": line["server"]}
+        {
+            "login": line["login"],
+            "server": line["server"],
+            **({"trade_mode": line["trade_mode"]} if line.get("trade_mode") in TRADE_MODES.values() else {}),
+        }
         for line in lines
         if isinstance(line, dict) and type(line.get("login")) is int and 0 < line["login"] < 2**64
         and isinstance(line.get("server"), str)
     ]
+
+
+def same_account(one: dict, other: dict | None) -> bool:
+    """Whether both may be one account: a demo and a real account may share
+    login and server, and a mode either side lacks parts none."""
+    if other is None or (one["login"], one["server"]) != (other["login"], other["server"]):
+        return False
+    modes = one.get("trade_mode"), other.get("trade_mode")
+    return None in modes or modes[0] == modes[1]
 
 
 def filling(terminal, info) -> int:
