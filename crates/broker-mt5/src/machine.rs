@@ -189,6 +189,8 @@ enum Pending {
         previous: Box<Order>,
     },
     PositionStops {
+        /// The position's ticket.
+        of: u64,
         previous: (Option<Decimal>, Option<Decimal>),
     },
     /// A close of `volume` on `side` of the asset `of`, sized against what was
@@ -267,7 +269,8 @@ pub struct BrokerCore {
     changing: BTreeSet<OrderId>,
     /// Cancels asked for before the order had a ticket to cancel by.
     cancel_on_ack: BTreeMap<OrderId, CancelReason>,
-    stops_pending: bool,
+    /// The ticket of the position whose stops wait for an answer.
+    stops_pending: Option<u64>,
     requests: BTreeMap<u64, Unanswered>,
     outbox: Vec<String>,
     /// Close orders the terminal accepted that are still taking quantity
@@ -470,7 +473,7 @@ impl BrokerCore {
             ids: Tickets::default(),
             changing: BTreeSet::new(),
             cancel_on_ack: BTreeMap::new(),
-            stops_pending: false,
+            stops_pending: None,
             requests: BTreeMap::new(),
             outbox: Vec::new(),
             closing: BTreeMap::new(),
@@ -710,15 +713,18 @@ impl BrokerCore {
         else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
-        if self.stops_pending {
+        if self.stops_pending == Some(ticket) {
             return Self::blocked(STOPS_PENDING);
         }
         let previous = (position.stop_loss, position.take_profit);
         position.stop_loss = bracket.stop_loss();
         position.take_profit = bracket.take_profit();
-        self.stops_pending = true;
+        self.stops_pending = Some(ticket);
         self.queue(
-            Pending::PositionStops { previous },
+            Pending::PositionStops {
+                of: ticket,
+                previous,
+            },
             &Request::PositionStops {
                 symbol: self.config.symbol.clone(),
                 position: ticket,
@@ -917,7 +923,7 @@ impl BrokerCore {
         self.ids = Tickets::default();
         self.changing.clear();
         self.cancel_on_ack.clear();
-        self.stops_pending = false;
+        self.stops_pending = None;
         self.closing.clear();
         self.close_tickets.clear();
         self.forget_unsettled();
@@ -1171,11 +1177,45 @@ impl BrokerCore {
         self.ids.acked.contains(&id) && !self.changing.contains(&id)
     }
 
+    /// The price a change of order `id` asks for, until it is answered.
+    #[must_use]
+    pub fn wanted_price(&self, id: OrderId) -> Option<Decimal> {
+        let mut sent = (self.requests.values()).filter(|_| self.changing.contains(&id));
+        let was = sent.find_map(|sent| match &sent.pending {
+            Pending::Modify { id: of, previous } if *of == id => Some(previous.price),
+            _ => None,
+        })?;
+        let now = self.working.iter().find(|order| order.id == id)?.price;
+        now.filter(|_| now != was)
+    }
+
+    /// The stop and the target of the position that a change on its way asks for.
+    #[must_use]
+    pub fn wanted_levels(&self) -> Bracket {
+        let mut sent = self
+            .requests
+            .values()
+            .filter(|_| !self.position_stops_acknowledged());
+        let was = sent.find_map(|sent| match sent.pending {
+            Pending::PositionStops { of, previous } if Some(of) == self.position_ticket => {
+                Some(previous)
+            }
+            _ => None,
+        });
+        let (Some((stop, target)), Some(open)) = (was, self.book.position()) else {
+            return Bracket::none();
+        };
+        Bracket::whole(
+            open.stop_loss.filter(|_| open.stop_loss != stop),
+            open.take_profit.filter(|_| open.take_profit != target),
+        )
+    }
+
     /// Whether the position's protective prices are the broker's, rather
     /// than a change still on its way there.
     #[must_use]
     pub fn position_stops_acknowledged(&self) -> bool {
-        !self.stops_pending
+        self.stops_pending.is_none() || self.stops_pending != self.position_ticket
     }
 
     /// The broker's ticket for the open position.

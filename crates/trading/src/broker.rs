@@ -18,7 +18,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::events::VenueEvent;
-use crate::order::OrderId;
+use crate::order::{Bracket, OrderId};
 use crate::venue::TradingVenue;
 use crate::{CloseAmount, OrderIntent, TradeOrigin};
 
@@ -338,6 +338,17 @@ pub trait BrokerVenue: TradingVenue {
     /// Whether the broker confirmed this order as it stands. `false` paints
     /// it dashed: sent, not yet held.
     fn is_acknowledged(&self, id: OrderId) -> bool;
+
+    /// The price a change on its way asks for order `id`, until the broker answers or
+    /// the wait is over. For drawing alone: nothing is judged or sized by it.
+    fn wanted_price(&self, _id: OrderId) -> Option<Decimal> {
+        None
+    }
+
+    /// The same for the stop and the target of the position: only those on their way.
+    fn wanted_levels(&self) -> Bracket {
+        Bracket::none()
+    }
 
     /// Whether a stop and a target rest that the broker does not link: only this
     /// application cancels one when the other filled.

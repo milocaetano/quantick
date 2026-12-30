@@ -859,6 +859,23 @@ impl PaperAccount {
                 .is_some_and(|broker| !broker.is_acknowledged(id))
     }
 
+    /// The price a change on its way asks of the broker for order `id`: for drawing
+    /// alone. Lock, risk and position read the price the venue shows.
+    #[must_use]
+    pub fn wanted_price(&self, id: OrderId) -> Option<Decimal> {
+        let broker = self.broker().filter(|_| self.broker_shown())?;
+        broker.wanted_price(id)
+    }
+
+    /// The same for the stop and the target of the position.
+    #[must_use]
+    pub fn wanted_levels(&self) -> quantick_trading::Bracket {
+        let broker = self.broker().filter(|_| self.broker_shown());
+        broker.map_or_else(quantick_trading::Bracket::none, |broker| {
+            broker.wanted_levels()
+        })
+    }
+
     /// Whether orders go to the broker venue.
     #[must_use]
     pub fn broker_routed(&self) -> bool {

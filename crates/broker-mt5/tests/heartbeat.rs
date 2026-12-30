@@ -10,8 +10,8 @@ use quantick_broker_mt5::LinkState;
 use quantick_broker_mt5::machine::{LINK_DOWN, NO_CLOCK, STALE_AFTER_MS};
 use quantick_engine::{Side, Trade};
 use quantick_trading::{
-    BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
-    VenueRequest,
+    Bracket, BracketTarget, BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue,
+    VenueEvent, VenueNotice, VenueRequest,
 };
 use support::{MAGIC, Snapshot, connected, dec, notices, only, position, reply};
 
@@ -65,6 +65,22 @@ fn silence_before_any_bridge_dialed_is_not_a_lost_link() {
     assert!(venue.tick(0).is_empty());
     assert!(venue.tick(10 * STALE_AFTER_MS).is_empty());
     assert_eq!(venue.link_state(), LinkState::NeverConnected);
+}
+
+#[test]
+fn a_stop_nobody_confirmed_goes_back_to_the_one_the_broker_said_last() {
+    let (mut venue, bridge) = connected();
+    let open = position(77, "buy", 2, 125_000, MAGIC);
+    bridge.push(&Snapshot::new().position(open).line());
+    venue.poll();
+    venue.tick(1_000);
+    let stop = Bracket::whole(Some(dec(124_900)), None);
+    venue.amend_bracket(BracketTarget::Position, stop);
+    assert_eq!(venue.wanted_levels(), stop);
+
+    venue.tick(1_000 + STALE_AFTER_MS);
+    assert_eq!(venue.wanted_levels(), Bracket::none());
+    assert_eq!(venue.book().position().unwrap().stop_loss, None);
 }
 
 /// A link declared lost for its silence still has its socket, and the hung
