@@ -373,3 +373,9 @@ impl DrawingGestures for Unreached {
         match *self {}
     }
 }
+
+impl<'a> From<Unreached> for &'a mut crate::plugin_list::Shelf {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
