@@ -7,11 +7,6 @@ use quantick_appearance::scene::ScenePrim;
 use rust_decimal::prelude::ToPrimitive as _;
 use std::collections::BTreeSet;
 
-/// Points of overlap that hide a price, and of clear room that bring it back,
-/// so a ticking candle does not blink it.
-const HIDE_AT: f32 = 1.0;
-const SHOW_AT: f32 = 3.0;
-
 /// This frame's candles, and the prices they keep off the plot.
 #[derive(Default)]
 pub struct CoveredPrices {
@@ -33,44 +28,37 @@ impl CoveredPrices {
         self.candles.push([left, top, right, bottom]);
     }
 
-    /// `prims` without the price tags that cover a candle. A tag is its plate
-    /// and the text after it: give it only tags that may be left out.
+    /// `prims` without the tags (a plate and its text) that cover a candle. A
+    /// price hides at 1pt of overlap and returns 3pt clear, so ticks do not blink it.
     #[must_use]
     pub fn uncovered(&mut self, prims: &[ScenePrim]) -> Vec<ScenePrim> {
-        prims
-            .chunk_by(|_, next| matches!(next, ScenePrim::Text(_)))
-            .filter(|tag| !self.covers(tag))
-            .flatten()
-            .cloned()
-            .collect()
-    }
-
-    fn covers(&mut self, tag: &[ScenePrim]) -> bool {
-        let [
-            ScenePrim::Rect(at, ..) | ScenePrim::Plate(at, ..),
-            ScenePrim::Text(run),
-            ..,
-        ] = tag
-        else {
-            return false;
-        };
-        let grow = if self.hidden.contains(&run.text) {
-            SHOW_AT
-        } else {
-            -HIDE_AT
-        };
-        let covers = self.candles.iter().any(|candle| {
-            at[0] - grow <= candle[2]
-                && at[2] + grow >= candle[0]
-                && at[1] - grow <= candle[3]
-                && at[3] + grow >= candle[1]
+        let tags = prims.chunk_by(|_, next| matches!(next, ScenePrim::Text(_)));
+        let shown = tags.filter(|tag| {
+            let [
+                ScenePrim::Rect(at, ..) | ScenePrim::Plate(at, ..),
+                ScenePrim::Text(run),
+                ..,
+            ] = tag
+            else {
+                return true;
+            };
+            let grow = if self.hidden.remove(&run.text) {
+                3.0
+            } else {
+                -1.0
+            };
+            let covers = self.candles.iter().any(|&[left, top, right, bottom]| {
+                at[0] - grow <= right
+                    && at[2] + grow >= left
+                    && at[1] - grow <= bottom
+                    && at[3] + grow >= top
+            });
+            if covers {
+                self.hidden.insert(run.text.clone());
+            }
+            !covers
         });
-        if covers {
-            self.hidden.insert(run.text.clone());
-        } else {
-            self.hidden.remove(&run.text);
-        }
-        covers
+        shown.flatten().cloned().collect()
     }
 }
 
