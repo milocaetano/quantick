@@ -170,12 +170,13 @@ impl BrokerCore {
                 Some(id)
             }
             Pending::Cancel { id, .. } => Some(id),
-            Pending::Modify { id, .. } => {
-                self.changing.remove(&id);
+            // What the broker last said is shown again: the next state has the rest.
+            Pending::Modify { id, previous } => {
+                self.undo_change(id, *previous, events);
                 Some(id)
             }
-            Pending::PositionStops { .. } => {
-                self.stops_pending = false;
+            Pending::PositionStops { previous } => {
+                self.undo_stops(previous, events);
                 None
             }
             Pending::Close { .. } => None,
@@ -184,6 +185,32 @@ impl BrokerCore {
             request.map(|request| VenueEvent::Notice(VenueNotice::OutcomeUnknown { request, id })),
         );
         events.extend(uncancelled.then_some(CANCEL_NOT_SENT));
+    }
+
+    /// The order `id` as it was before a change nobody confirmed.
+    fn undo_change(&mut self, id: OrderId, previous: Order, events: &mut Vec<VenueEvent>) {
+        let changing = self.changing.remove(&id);
+        let mut shown = self.working.iter_mut().filter(|_| changing);
+        if let Some(order) = shown.find(|order| order.id == id) {
+            *order = previous.clone();
+            events.push(VenueEvent::Updated(previous));
+        }
+    }
+
+    /// The same for the stop and the target of the position.
+    fn undo_stops(
+        &mut self,
+        previous: (Option<Decimal>, Option<Decimal>),
+        events: &mut Vec<VenueEvent>,
+    ) {
+        let pending = std::mem::take(&mut self.stops_pending);
+        if let Some(position) = self.book.position_mut().filter(|_| pending) {
+            (position.stop_loss, position.take_profit) = previous;
+            events.push(VenueEvent::BracketSet {
+                stop_loss: previous.0,
+                take_profit: previous.1,
+            });
+        }
     }
 
     /// Take an own order out of the working list or the in-flight entries.
@@ -301,24 +328,13 @@ impl BrokerCore {
                 }
             }
             Pending::Modify { id, previous } => {
-                self.changing.remove(&id);
                 events.push(VenueEvent::Rejected(refusal));
-                if let Some(order) = self.working.iter_mut().find(|order| order.id == id) {
-                    *order = (*previous).clone();
-                    events.push(VenueEvent::Updated(*previous));
-                }
+                self.undo_change(id, *previous, events);
             }
             Pending::PositionStops { .. } if ok => self.stops_pending = false,
             Pending::PositionStops { previous } => {
-                self.stops_pending = false;
                 events.push(VenueEvent::Rejected(refusal));
-                if let Some(position) = self.book.position_mut() {
-                    (position.stop_loss, position.take_profit) = previous;
-                    events.push(VenueEvent::BracketSet {
-                        stop_loss: previous.0,
-                        take_profit: previous.1,
-                    });
-                }
+                self.undo_stops(previous, events);
             }
             Pending::Close { side, volume, of } if ok && reply.order != 0 => {
                 // After a new link its deals may come before this answer.

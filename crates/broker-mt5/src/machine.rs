@@ -1174,13 +1174,11 @@ impl BrokerCore {
     /// The price a change of order `id` asks for, until it is answered.
     #[must_use]
     pub fn wanted_price(&self, id: OrderId) -> Option<Decimal> {
-        let was = self
-            .requests
-            .values()
-            .find_map(|sent| match &sent.pending {
-                Pending::Modify { id: of, previous } if *of == id => Some(previous.price),
-                _ => None,
-            })?;
+        let mut sent = (self.requests.values()).filter(|_| self.changing.contains(&id));
+        let was = sent.find_map(|sent| match &sent.pending {
+            Pending::Modify { id: of, previous } if *of == id => Some(previous.price),
+            _ => None,
+        })?;
         let now = self.working.iter().find(|order| order.id == id)?.price;
         now.filter(|_| now != was)
     }
@@ -1188,7 +1186,8 @@ impl BrokerCore {
     /// The stop and the target of the position that a change on its way asks for.
     #[must_use]
     pub fn wanted_levels(&self) -> Bracket {
-        let was = self.requests.values().find_map(|sent| match sent.pending {
+        let mut sent = self.requests.values().filter(|_| self.stops_pending);
+        let was = sent.find_map(|sent| match sent.pending {
             Pending::PositionStops { previous } => Some(previous),
             _ => None,
         });
