@@ -27,11 +27,17 @@ pub(crate) fn split_handle(ui: &egui::Ui, at: egui::Rect, id: egui::Id) -> egui:
 /// Whether a split takes a press where the pointer is now: egui's own hit test,
 /// which the resize cursor follows too.
 pub(super) fn split_takes_press(ctx: &egui::Context) -> bool {
+    any_split(ctx, |r| r.hovered() || r.dragged())
+}
+
+/// Whether a split's grab reaches into `at`.
+pub(super) fn split_reaches(ctx: &egui::Context, at: egui::Rect) -> bool {
+    any_split(ctx, |r| r.rect.intersects(at))
+}
+
+fn any_split(ctx: &egui::Context, found: impl Fn(egui::Response) -> bool) -> bool {
     let key = egui::Id::unique(SPLIT_HANDLES);
     let ids = ctx.data(|data| data.get_temp::<egui::IdSet>(key));
-    let takes = |id| {
-        ctx.read_response(id)
-            .is_some_and(|r| r.hovered() || r.dragged())
-    };
-    ids.is_some_and(|ids| ids.into_iter().any(takes))
+    let split = |id| ctx.read_response(id).is_some_and(&found);
+    ids.is_some_and(|ids| ids.into_iter().any(split))
 }

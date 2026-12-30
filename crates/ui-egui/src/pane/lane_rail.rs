@@ -93,10 +93,19 @@ pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::R
 /// default width, drag it to reopen under the hand. Registered after the chart
 /// body so it takes the drag that would pan.
 pub(super) fn handle_lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: egui::Rect) {
-    let Some(rect) = lane_handle(pane, chart) else {
+    let Some(mut rect) = lane_handle(pane, chart) else {
         return;
     };
     let shut = rail(pane, chart);
+    // Where a split reaches a shut side's handle, the strip past the handle is
+    // left alone: no drag towards the split could resize anything there.
+    if let Some(shut) = shut {
+        let stand = stand(pane, chart, shut.side);
+        let handle = screen_rect(stand.rail.handle(stand.area, true).rect);
+        if super::canvas_split::split_reaches(ui.ctx(), handle) {
+            rect = handle;
+        }
+    }
     let closed = shut.map(|rail| rail.side);
     let edge_x = shut.map(|rail| chart.left() + rail.edge_px);
     let sense = closed.map_or(egui::Sense::drag(), |_| egui::Sense::click_and_drag());
