@@ -307,7 +307,7 @@ impl WatchedLocks {
     /// Watch `source`, the file `script`, from the next tick on and after every
     /// restart, as the row `row`; without one, as that script's row on `asset`,
     /// or a new one. A new row takes every input at its default. A row there
-    /// takes this text, and `asset` when one is named, and keeps the values of
+    /// takes this text, and `asset` when one is named (`*`: every asset), and keeps the values of
     /// its inputs as far as the text still takes them ([`LockInputs::bind`]):
     /// the others come with it. One that counts goes on counting, with the new
     /// text once the day lets it.
@@ -327,6 +327,8 @@ impl WatchedLocks {
         let mut lock = self.watch.load(script, source)?;
         let mut dropped = Vec::new();
         let mut kept = self.kept();
+        let every = asset == Some("*");
+        let asset = asset.filter(|_| !every);
         let used = |asset: &str| kept.iter().any(|kept| kept.asset.as_deref() == Some(asset));
         if let Some(asset) = asset.filter(|asset| !self.assets.contains(*asset) && !used(asset)) {
             return Err(self.unknown(asset));
@@ -346,7 +348,7 @@ impl WatchedLocks {
             }
             Some(kept) => {
                 lock.counts = kept.counts;
-                lock.asset = lock.asset.or_else(|| kept.asset.clone());
+                lock.asset = lock.asset.or_else(|| kept.asset.clone().filter(|_| !every));
                 let old = self.watch.at(&lock.id).map(|at| &self.watch.locks[at]);
                 let was = if kept.source == source {
                     Some(&lock.declaration)

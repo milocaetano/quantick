@@ -10,6 +10,7 @@ use quantick_appearance::{FontRole, PremultipliedRgba, Token, scene::Align};
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::lock_script::{COUNT, INPUTS, STOP, WATCH};
 use quantick_control_wire::script_editor::SCRIPT_EDITOR_CAPABILITY_ID;
+use quantick_stores::script_library::STRATEGY;
 use serde_json::{Value, json};
 
 use crate::error::ModelError;
@@ -222,7 +223,8 @@ pub fn press_call(
     } else if call == SCRIPT_EDITOR_CAPABILITY_ID {
         let operation = &input["operation"];
         let opens = matches!(operation["action"].as_str(), Some("open" | "copy"));
-        let own = may(operation["id"].as_str());
+        let id = operation["id"].as_str();
+        let own = may(id.map(|id| id.strip_prefix(STRATEGY).unwrap_or(id)));
         (SCRIPT_EDITOR_CAPABILITY_ID, opens && own)
     } else {
         let refused = format!("a panel cannot call '{call}'");

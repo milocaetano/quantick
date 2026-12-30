@@ -56,6 +56,8 @@ Source sent with `replace_source` saves and applies itself after 350 ms, unless
 something else saved the file meanwhile. That idle save never sends a source with
 an error to the charts; `save` does, and they mark an indicator stale or stop a
 strategy.
+An id opening `strategy:` names a script of the strategy library, where the
+locks are: the same calls open, copy and save it, and it is checked as a lock.
 Add-to-chart preserves library identity, file watching and workspace settings;
 repeating it for the same identity on the focused pane is a no-op.
 To commit a numerical setting through the same path as settings **Apply**, open

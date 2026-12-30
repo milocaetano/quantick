@@ -195,6 +195,9 @@ pub struct LibraryListing {
     /// The scripts `strategy.script.arm` can name: the bundled ones, then
     /// the folder's `.js` files, sorted.
     pub scripts: Vec<String>,
+    /// Those of them whose text has a line opening with `lock(`.
+    #[serde(default)]
+    pub locks: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -226,7 +229,7 @@ pub struct ScriptPane<'a> {
 
 /// The folder the library scans when the launch named none, relative to the
 /// working directory.
-pub(crate) const DEFAULT_LIBRARY: &str = "strategies";
+pub const DEFAULT_LIBRARY: &str = "strategies";
 
 /// One open tab, lent for one call: its strategies, its charts with the
 /// flow chart first, the library folder the launch named (`None`: the
@@ -533,14 +536,20 @@ pub(crate) struct FolderUnreadable {
 
 fn listing(folder: Option<&str>) -> LibraryListing {
     let (library, read) = library_of(folder);
+    let scripts: Vec<String> = (library.entries().iter())
+        .filter(|entry| is_javascript(&entry.name))
+        .map(|entry| entry.name.clone())
+        .collect();
+    let lock = |name: &&String| {
+        matches!(library.load(name), LoadedScript::Read { text, .. }
+            if text.lines().any(|line| line.starts_with("lock(")))
+    };
     LibraryListing {
         folder: folder.unwrap_or(DEFAULT_LIBRARY).to_owned(),
         found: read == Ok(true),
         error: read.err().map(|error| error.to_string()),
-        scripts: (library.entries().iter())
-            .filter(|entry| is_javascript(&entry.name))
-            .map(|entry| entry.name.clone())
-            .collect(),
+        locks: scripts.iter().filter(lock).cloned().collect(),
+        scripts,
     }
 }
 
