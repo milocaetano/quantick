@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
-use quantick_broker_plugin::machine::{HALT_CUT_OFF, NOT_DEMO, SESSION_ENDING};
+use quantick_broker_plugin::machine::{HALT_CUT_OFF, MODE_REFUSED, SESSION_ENDING};
 use quantick_engine::Side;
 use quantick_plugin_conformance::{Broker as _, BrokerRequest, FakeBroker, Hold, reference};
 use quantick_sources::config::MapRefusal;
@@ -887,8 +887,17 @@ fn an_account_counts_as_real_unless_the_grant_says_otherwise() {
         matches!(events[..], [VenueEvent::Rejected(_)]),
         "{events:?}"
     );
-    assert_eq!(bench.venue().entry_block(), Some(NOT_DEMO));
+    assert_eq!(bench.venue().entry_block(), Some(MODE_REFUSED));
     assert_eq!(bench.placed(), 0);
+}
+
+#[test]
+fn a_grant_for_real_accounts_reaches_the_venue() {
+    let grant = json!({"treat_as_real": true, "allow_real_account": true});
+    let mut bench = Bench::new("reference", grant);
+    assert!(bench.connect());
+    bench.until("the state", |bench| bench.venue().is_read());
+    assert_eq!(bench.venue().entry_block(), None);
 }
 
 #[test]

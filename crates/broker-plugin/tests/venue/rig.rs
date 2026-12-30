@@ -42,6 +42,7 @@ pub fn config() -> PluginVenueConfig {
             (OTHER_CHART.to_owned(), mapped(OTHER)),
         ]),
         treat_as_real: false,
+        allow_real_account: false,
         max_price_gap_percent: None,
     }
 }

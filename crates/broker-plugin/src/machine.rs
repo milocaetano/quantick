@@ -58,8 +58,7 @@ pub const NO_STATE: &str =
 pub const NO_ACCOUNT: &str = "the plugin has not named its account in a way that can be read - nothing is sent until it does";
 pub const NOT_NETTING: &str =
     "only an account with one net position per symbol is traded here - this one is not known to be";
-pub const NOT_DEMO: &str =
-    "this version sends orders to demo accounts only - this account counts as real money";
+pub const MODE_REFUSED: &str = "this account takes no entry, stop or target from here: a demo one does, a real one only with allow_real_account = true under [broker.plugins.<id>], a contest or unread one never";
 pub const UNMAPPED: &str =
     "this chart's symbol is not in the plugin's symbol map - add the contract it trades";
 pub const EXPIRED: &str =
@@ -111,6 +110,8 @@ pub struct PluginVenueConfig {
     pub symbols: ExecSymbols,
     /// Read the account as real money whatever the plugin says of it.
     pub treat_as_real: bool,
+    /// Let a real account take entries and protective sets, not only a demo.
+    pub allow_real_account: bool,
     /// With `price_check`, the widest gap in percent between the chart's price
     /// and the contract's.
     pub max_price_gap_percent: Option<Decimal>,
@@ -336,8 +337,8 @@ impl PluginCore {
         if !account.margin_mode.nets() {
             return Some(NOT_NETTING);
         }
-        if account.trade_mode != TradeMode::Demo {
-            return Some(NOT_DEMO);
+        if let Some(sentence) = self.mode_block(account) {
+            return Some(sentence);
         }
         if mapped.until_ms.is_some_and(|until| now_ms >= until) {
             return Some(EXPIRED);
@@ -358,6 +359,19 @@ impl PluginCore {
             return Some(sentence);
         }
         self.price_block(now_ms)
+    }
+
+    /// Why the account's trade mode takes no entry and no protective set, if it
+    /// does not. `treat_as_real` reads any account as real, so the plugin's own
+    /// word is asked too: a contest or unread account is never let through.
+    pub(super) fn mode_block(&self, account: &AccountFacts) -> Option<&'static str> {
+        let named = self.named.as_ref().map(|name| name.trade_mode);
+        let said = matches!(named, Some(wire::TradeMode::Demo | wire::TradeMode::Real));
+        match account.trade_mode {
+            TradeMode::Demo => None,
+            TradeMode::Real if self.config.allow_real_account && said => None,
+            _ => Some(MODE_REFUSED),
+        }
     }
 
     /// The contract's last price, while it says something about now.

@@ -412,18 +412,26 @@ exec_bridge_command = ["python", "bridge/mt5/quantick_bridge_exec.py"]
 # table above: one run routes orders to one venue. OFF unless `enabled` says so.
 # The chart needs no order routing of its own, only an entry in `symbols`.
 #
-# Only demo accounts take entries. `treat_as_real` is true unless you set it
-# false, and while true no account takes one: a simulator or demo account needs
-# `treat_as_real = false`. Exits go out on any account.
+# Only demo accounts take entries and protective sets, unless you set
+# `allow_real_account = true`: then a real account does too, armed like any real
+# route by holding its row. Contest and unread accounts never do. Exits go out
+# on any account.
+#
+# `treat_as_real` is true unless you set it false, and while true a demo account
+# counts as real money: without `allow_real_account` it then takes no entry.
+#
+# Still missing, on a real account too: a stop or target on a resting order, a
+# stop entry, moving an order, stop or target, and a kill-switch halt that
+# survives a restart.
 #
 # The kill switch of a plugin closes the whole net position of every contract in
 # `symbols`, positions taken by hand included. A plugin whose flatten also
-# cancels orders placed by hand says so on screen and takes no entries. A halt
-# does not survive a restart yet.
+# cancels orders placed by hand says so on screen and takes no entries.
 #
 # [broker.plugins.example-plugin]
 # enabled = false
 # treat_as_real = false
+# allow_real_account = false
 # allow_agent_orders = false
 # stop_limit_offset_ticks = 40
 # binary_sha256 = "<64 hex digits of the plugin's executable>"
