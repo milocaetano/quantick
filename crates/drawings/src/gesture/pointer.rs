@@ -4,7 +4,7 @@ use super::band::{self, Band};
 use super::projection::{ClickKind, DrawingProjection, PressTarget};
 use super::{
     DRAWING_DRAG_THRESHOLD_PX, DrawingDrag, GestureCursor, Marks, PaneGestures, SharedDrag,
-    SharedInteraction, SharedPick, SharedPointer, TranslateFrom,
+    SharedEdit, SharedInteraction, SharedPick, SharedPointer, TranslateFrom,
 };
 use crate::{Constrain, DrawingId, PointerHint, Px};
 
@@ -17,6 +17,9 @@ pub struct PointerFrame<'a> {
     /// Whether the pointer is on the pane's own chrome (an indicator pane's
     /// chevron, header or divider), which no drawing gesture may take.
     pub on_pane_chrome: bool,
+    /// A drag here is the price axis's: only a plain click is the drawings',
+    /// whatever `on_pane_chrome` says, and nothing is held or moved.
+    pub click_only: bool,
     /// Alt held: a click walks down the z-order.
     pub alt: bool,
     /// Shift held: a handle drag keeps its level.
@@ -106,7 +109,7 @@ impl PaneGestures {
         let pointer_band = pointer
             .position
             .filter(|_| !pointer.over_chrome)
-            .filter(|_| !frame.on_pane_chrome)
+            .filter(|_| !frame.on_pane_chrome || frame.click_only)
             .and_then(|position| band::band_at(frame.bands, position))
             .filter(|band| band.drawable());
         let pick = pointer.position.map(|position| LocalPick {
@@ -118,6 +121,10 @@ impl PaneGestures {
         let mut click_taken = false;
         let mut single_click_taken = false;
         let mut click_press = None;
+        if frame.click_only && pointer.pressed {
+            // Only remembered, before a release in this same frame reads it.
+            self.drag_pending_from = pointer_band.and(pointer.position);
+        }
         if let Some(pick) = pick {
             let (cursor, hint) = local_hover_cursor(drawings, projection, pick, frame.held);
             // Alt+click only selects: no band announces an extension.
@@ -148,6 +155,7 @@ impl PaneGestures {
             }
         }
         let started = pointer.pressed
+            && !frame.click_only
             && pick.is_some_and(|pick| self.begin_local_drag(drawings, projection, pick));
         // Keep threshold calculation unconditional and before initiation gating.
         let past_threshold = self.past_drag_threshold(pointer.position);
@@ -162,7 +170,14 @@ impl PaneGestures {
             !started && past_threshold,
             &mut outcome,
         );
-        if !self.drag.is_active() {
+        if frame.click_only && !self.shared_drag.is_active() {
+            // A click takes a mirrored mark when it took none of this pane's.
+            let pick = frame.shared_pick.filter(|_| drawings.selected().is_none());
+            if let Some(pick) = pick.filter(|_| click_press.is_some()) {
+                outcome.shared.owner = Some(pick.owner);
+                outcome.shared.edit = Some(SharedEdit::Select(pick.index));
+            }
+        } else if !self.drag.is_active() {
             self.interact_shared(
                 projection,
                 frame.cached_bands,

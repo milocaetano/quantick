@@ -21,7 +21,7 @@ use crate::toolrail::Tool;
 use quantick_orderflow::LaneSide;
 
 use super::{PaneChrome, SharedPointer};
-use quantick_chart::price_tag::in_axis_grab;
+use quantick_chart::price_tag::{in_axis_grab, is_closed};
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
 use quantick_session::{paper::order_tag_band, trade_scene};
@@ -180,6 +180,12 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 /// Whether `pos` is on the part of the chart that is the price axis's to take.
 pub(super) fn on_scaled_plot(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     areas.plot().contains(pos) && in_axis_grab(flow_rect(areas.price_gutter), pos.x)
+}
+
+/// Where a closed price axis scales from over the plot: its plain clicks are the drawings'.
+pub(super) fn beside_closed_axis(areas: &PlotAreas, pos: egui::Pos2) -> bool {
+    let closed = is_closed(flow_rect(areas.price_gutter));
+    closed && on_scaled_plot(areas, pos) && !capsule_hit(areas, pos)
 }
 
 /// Pixels inside a band that belong to the pane's own chrome rather than
