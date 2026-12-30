@@ -97,10 +97,7 @@ pub fn on_pane<A: BorrowMut<PaperAccount>>(
     let (marks, last) = marks(paper);
     let account: &PaperAccount = std::borrow::Borrow::borrow(paper.account());
     let prices = account.prices();
-    let label = |price: f64| {
-        let price = Decimal::from_f64(price).unwrap_or_default();
-        prices.axis(price)
-    };
+    let label = |price| prices.axis(Decimal::from_f64(price).unwrap_or_default());
     let across = [chart.min.x, chart.max.x, gutter.min.x, gutter.max.x];
     let pointer = pointer.map(|at| [at.x, at.y]);
     // The capture hook that opens every tag stands for a pointer on each.
