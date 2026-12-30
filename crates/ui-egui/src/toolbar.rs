@@ -431,7 +431,7 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
     let locked = paper.blocked.as_deref().unwrap_or_default();
     let [buy_on, sell_on] = [Side::Buy, Side::Sell].map(|side| paper.entry_block(side).is_none());
     // The trading lock's refusal wears its padlock on the faces it holds.
-    let face = |face: &str, on| {
+    let face = |face: &str, on: bool| {
         let held = paper.rule_locked && !on;
         let padlock = if held { icons::LOCK } else { "" };
         format!("{padlock} {face}").trim_start().to_owned()
