@@ -15,8 +15,8 @@ use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{DrawingFact, Model};
 use quantick_chart_interaction::pane_menu::{
     ChipFact, DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, ObjectFact, PlaceFact,
-    StrategyFact, TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
-    pane_choice_entry, pane_switch_entry,
+    StrategyFact, TapeFact, Trace, bar_progress_entry, discipline_entries, inverted_entry,
+    layer_entry, pane_choice_entry, pane_switch_entry,
 };
 use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_drawings::alert_geometry::{region_can_fire, region_pause};
@@ -178,7 +178,7 @@ pub fn drawing_fact(drawing: &Drawing<DrawingTool>) -> DrawingFact {
 
 /// The price axis menu, top to bottom: the forming bar's progress on the
 /// price tag, the flip, the pane settings' rows (whether the drag may flip), the
-/// day lock's section while one stands, then the switch of the pointer's
+/// lock's rules while the lock stands, then the switch of the pointer's
 /// price mark below a rule.
 pub fn price_axis_entries<F: FlowLayers>(
     layers: &PaneLayerRead<'_, F>,
@@ -186,7 +186,7 @@ pub fn price_axis_entries<F: FlowLayers>(
     style: &ChartStyle,
     bar_progress: bool,
     price_view: &PriceView,
-    lock_mark: Vec<Entry>,
+    marks_stand: bool,
 ) -> Vec<Entry> {
     let mut entries = vec![
         bar_progress_entry(bar_progress),
@@ -197,7 +197,9 @@ pub fn price_axis_entries<F: FlowLayers>(
         footprint: None,
     };
     entries.extend(pane_setting_entries(pane, PANE_SETTINGS));
-    entries.extend(lock_mark);
+    if marks_stand {
+        entries.extend(discipline_entries());
+    }
     entries.push(Entry {
         label: String::new(),
         hint: None,

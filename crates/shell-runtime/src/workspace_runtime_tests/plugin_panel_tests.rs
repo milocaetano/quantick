@@ -2,9 +2,16 @@
 //! press loosens waits as any other change does.
 
 use quantick_control::error::ControlError;
+use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::lock_script::register;
+use quantick_control_handlers::trade::{Paper, PaperOwner, TradeDesk};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::command::Invoke;
+use quantick_engine::civil::TzOffset;
+use quantick_paper::report::session_edit::{
+    JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
+};
+use quantick_session::paper::SharedChange;
 use serde_json::json;
 
 use super::lock_calls_tests::{Access, Host};
@@ -18,6 +25,36 @@ impl Hand for Host {
     fn invoke(&mut self, call: Invoke) -> HandResult {
         let answer = Self::invoke(self, call.id, &call.input);
         answer.map_err(|(refused, _)| ControlError::invalid_request(refused))
+    }
+}
+
+/// No chart: the panel reads only the active desk.
+struct NoChart;
+
+impl PaperOwner for NoChart {
+    fn active_desk(&self) -> Option<&dyn TradeDesk> {
+        None
+    }
+    fn active_desk_mut(&mut self) -> Option<&mut dyn TradeDesk> {
+        None
+    }
+    fn persist(&mut self, _: SharedChange) {
+        panic!("a panel persists nothing")
+    }
+    fn journal_scope(&self) -> JournalScope {
+        panic!("a panel reads no journal")
+    }
+    fn journal_timezone(&self) -> TzOffset {
+        panic!("a panel reads no journal")
+    }
+    fn edit_journal(&mut self, _: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
+        panic!("a panel edits no journal")
+    }
+}
+
+impl Lend<Paper> for Host {
+    fn lend(&mut self) -> Box<dyn PaperOwner + '_> {
+        Box::new(NoChart)
     }
 }
 
@@ -106,13 +143,15 @@ fn a_read_of_the_folders_that_does_not_answer_keeps_the_last_strip() {
     };
     assert!(answered.send(found).is_ok());
     host.desk.runtime.plugin_panel.shelf.asked = Some(asked);
-    let strip = shown(&mut host, false).expect("a panel").buttons;
+    let strip = shown(&mut host, false, false).expect("a panel").buttons;
     assert_eq!(strip[0].id, "range");
 
     // Held and never sent: a disk that does not answer.
     let (_busy, asked) = std::sync::mpsc::channel();
     host.desk.runtime.plugin_panel.shelf.asked = Some(asked);
-    let kept = shown(&mut host, false).expect("the panel stays").buttons;
+    let kept = shown(&mut host, false, false)
+        .expect("the panel stays")
+        .buttons;
     assert!(kept == strip);
 }
 

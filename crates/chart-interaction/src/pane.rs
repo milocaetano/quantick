@@ -76,8 +76,7 @@ pub enum MenuIntent {
     SetIgnoreFlowOpening(bool),
     #[serde(skip)]
     OpenFootprintSettings,
-    /// The trading lock's Discipline window, from the price axis's day-lock
-    /// section.
+    /// The trading lock's Discipline window, from the price axis menu.
     #[serde(skip)]
     OpenDiscipline,
     /// Open the flow pane's settings panel on the section that configures
