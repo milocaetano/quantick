@@ -1,7 +1,6 @@
-//! Plugins' screens over the window: each folder's drawer panel and price-axis
-//! marks, and quantick's own screen that manages them, run on the lock scripts'
-//! engine and limits, told what the calls it names answer, and the calls a
-//! press sends.
+//! Plugins' screens: each folder's drawer panel and price-axis marks, and
+//! quantick's own that manages them, run on the lock scripts' engine and limits,
+//! told what the calls it names answer, and the calls a press sends.
 //!
 //! Contract: a screen is `screen({ reads, drawer, marks, press })`. A read is a
 //! call whose descriptor says it changes nothing ([`may_read`]), made at most
