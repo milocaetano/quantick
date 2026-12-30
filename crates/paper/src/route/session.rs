@@ -380,6 +380,14 @@ impl BrokerSession {
         venue.is_some_and(|venue| venue.reconcile().unacked().any(Mismatch::is_unsent))
     }
 
+    /// See [`quantick_trading::BrokerVenue::pair_is_apart`].
+    #[must_use]
+    pub fn pair_is_apart(&self, port: &dyn AccountsPort) -> bool {
+        self.desk
+            .venue(port)
+            .is_some_and(|venue| venue.pair_is_apart())
+    }
+
     /// A named request for a route, judged by the route.
     ///
     /// # Errors
@@ -653,6 +661,12 @@ impl<'a> RouteCall<'a> {
     #[must_use]
     pub fn exit_unsent(&self) -> bool {
         self.session.exit_unsent(&*self.host)
+    }
+
+    /// See [`BrokerSession::pair_is_apart`].
+    #[must_use]
+    pub fn pair_is_apart(&self) -> bool {
+        self.session.pair_is_apart(&*self.host)
     }
 
     /// One frame. See [`BrokerSession::frame`].
