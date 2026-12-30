@@ -10,7 +10,6 @@ use std::path::PathBuf;
 
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
-use quantick_chart::price_tag::{CLOSED_GRAB_PX, CLOSED_GUTTER_PX};
 use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
 use quantick_paper::desk::geometry::{TAG_GAP_PX, bracket_handle_rect};
@@ -53,7 +52,8 @@ fn a_closed_axis_takes_the_order_tags_up_to_its_grab_band() {
     assert!(view.set_axis_open(false));
     let closed = view.scale((90.0, 110.0), 0.0, 400.0);
     // What stays between a tag and the end of its band, which never passes the plot.
-    let clear = (800.0 - (CLOSED_GRAB_PX - CLOSED_GUTTER_PX) + TAG_GAP_PX).min(800.0);
+    let tags = closed.inside_tags().expect("a closed axis");
+    let clear = (800.0 - tags + TAG_GAP_PX).min(800.0);
     let plot = across(800.0);
     for (candles, scale, band) in [
         (800.0, Some(&open), 800.0),

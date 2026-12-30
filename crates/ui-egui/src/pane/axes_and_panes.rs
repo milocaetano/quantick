@@ -320,7 +320,7 @@ pub(super) fn handle_axis_gestures(
     live_chip(pane, ui, super::lane_rail::tape_live_chip(pane), true);
 
     let rail = super::lane_rail::painted_rail(pane);
-    let mut left = quantick_chart::price_tag::grab_left(flow_rect(areas.price_gutter));
+    let mut left = areas.grab_left;
     if rail.is_some_and(|(_, handle)| ui.rect_contains_pointer(handle)) {
         left = areas.price_gutter.left(); // A folded tape's handle keeps its press.
     }
