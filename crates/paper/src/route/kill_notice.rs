@@ -180,7 +180,7 @@ fn broker_part(venue: Option<&dyn BrokerVenue>, name: &str) -> (KillState, Strin
         return not_known("No broker account can be read: what is open there is not known.");
     };
     let kill = venue.kill_bridge();
-    let here = HaltedAccount::of(&facts);
+    let here = HaltedAccount::of(facts);
     if !kill.held_here {
         if kill.accounts.is_empty() {
             return not_known("The broker account it is for is not known.");
