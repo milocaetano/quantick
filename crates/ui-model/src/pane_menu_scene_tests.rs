@@ -226,9 +226,12 @@ fn the_corner_button_stands_on_one_spot_clear_of_labels_and_tags() {
     }
     let full = corner_button(PANE, time_row(805.0), true, slot, &state);
     assert_eq!(full, None, "no corner left free, no button");
+    let maximize = corner_button(PANE, time_row(746.0), true, slot, &state).expect("docked");
+    assert_eq!(maximize.tooltip("F11"), "Maximize (F11)");
     (state.maximize(slot)).expect("a docked chart fills the canvas");
-    let restore = corner_button(PANE, time_row(746.0), true, slot, &state);
-    assert_eq!(restore.expect("maximized").item, PaneMenuItem::Restore);
+    let restore = corner_button(PANE, time_row(746.0), true, slot, &state).expect("maximized");
+    assert_eq!(restore.item, PaneMenuItem::Restore);
+    assert_eq!(restore.tooltip("F11"), "Restore size (F11)");
 }
 
 /// On any screen the plate and its brackets stand on whole device pixels, with

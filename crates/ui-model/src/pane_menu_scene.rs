@@ -131,6 +131,12 @@ pub struct CornerButton {
 }
 
 impl CornerButton {
+    /// Hover tooltip text for the corner button, naming its shortcut key.
+    #[must_use]
+    pub fn tooltip(&self, shortcut: &str) -> String {
+        format!("{} ({shortcut})", self.item.label())
+    }
+
     /// The plate and its brackets, on whole device pixels: the plate ends where
     /// the price tags do and is centred on the time labels' digits. It wears what
     /// the crosshair's price tag does, edged under the pointer and filled while

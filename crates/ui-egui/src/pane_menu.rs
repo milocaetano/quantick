@@ -202,7 +202,8 @@ pub(crate) fn corner_button(
         let prims = button.prims(hovered, pressed, ctx.pixels_per_point());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        response.on_hover_text(item.label());
+        let key = crate::app::shortcut_text(ctx, &crate::app::MAXIMIZE_PANE_SHORTCUT);
+        response.on_hover_text(button.tooltip(&key));
     });
     menus.publish(button.id, item.label(), cell, Some(item_capability(item)));
 }
