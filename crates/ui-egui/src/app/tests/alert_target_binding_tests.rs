@@ -129,3 +129,36 @@ fn alert_target_binding_offers_every_straight_line() {
         assert_eq!(choice.kind, quantick_alerts::TargetKind::Line, "{tool}");
     }
 }
+
+/// The mark needs no selection, and follows the alert and the drawing's
+/// visibility.
+#[test]
+fn alert_target_binding_marks_an_unselected_drawing() {
+    use super::alerts_native_tests::{command, spec};
+    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let index = place_drawing(&mut h, "horizontal-line", &[egui::pos2(560.0, 320.0)]);
+    let app = h.state_mut();
+    app.surfaces.toolrail.arm(Tool::Pointer);
+    app.drawing_pane_mut().drawings.select(None);
+    h.run_steps(2);
+    assert_eq!(painted_text_center(h.output(), ALARM), None, "no alert");
+    let app = h.state_mut();
+    let selector = DrawingSelector {
+        tab_id: app.runtime.tabs.active_id(),
+        pane_id: app.active_tab().drawing_pane().id,
+        drawing_id: app.active_tab().drawing_pane().drawings.items()[index].id.0,
+    };
+    let target = app.owners().alert_resolve_target(selector).unwrap();
+    let mut rule = spec(app);
+    rule.conditions[0].target = quantick_alerts::TargetRef::Drawing(target);
+    rule.conditions[0].operator = quantick_alerts::Operator::Crossing;
+    command(app, quantick_alerts::AlertCommand::Create(rule)).unwrap();
+    h.run_steps(2);
+    assert!(painted_text_center(h.output(), ALARM).is_some(), "alerted");
+    h.state_mut()
+        .drawing_pane_mut()
+        .drawings
+        .set_all_hidden(true);
+    h.run_steps(2);
+    assert_eq!(painted_text_center(h.output(), ALARM), None, "hidden");
+}

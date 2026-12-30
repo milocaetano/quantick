@@ -37,9 +37,9 @@ pub const WIDTH_ROW_LABEL_PX: f32 = 11.0;
 /// Corner radius of a width-popover row highlight.
 pub const WIDTH_ROW_RADIUS_PX: f32 = 4.0;
 /// Linked-alert clock glyph size on the selected drawing.
-pub const ALERT_MARKER_PX: f32 = 14.0;
+pub const ALERT_MARKER_PX: f32 = 10.0;
 /// Corner radius of the chip under it.
-pub const ALERT_CHIP_RADIUS_PX: f32 = 4.0;
+pub const ALERT_CHIP_RADIUS_PX: f32 = 3.0;
 /// Inspector title bar horizontal metrics and font sizes.
 pub const INSPECTOR_TITLE_PAD_X_PX: f32 = 2.0;
 pub const INSPECTOR_TITLE_TEXT_X_PX: f32 = 18.0;
@@ -219,23 +219,14 @@ pub fn width_popover_row(
     prims
 }
 
-/// The alarm clock on its chip, centred where the selected drawing places it,
-/// when alerts are linked to it. The glyph comes from a fallback font, so it
+/// The alarm clock on its chip, centred where a drawing with alerts places it. The glyph comes from a fallback font, so it
 /// is centred on its ink rather than on its line box.
 #[must_use]
-pub fn alert_marker([x, y]: [f32; 2], ink: Ink) -> [ScenePrim; 3] {
+pub fn alert_marker([x, y]: [f32; 2], ink: Ink) -> [ScenePrim; 2] {
     let half = MARK_CHIP_PX * 0.5;
     let chip = [x - half, y - half, x + half, y + half];
     [
         ScenePrim::Rect(chip, ALERT_CHIP_RADIUS_PX, Token::Chrome.into()),
-        ScenePrim::RectStroke(
-            chip,
-            ALERT_CHIP_RADIUS_PX,
-            Stroke {
-                width: 1.0,
-                ink: Token::Border.into(),
-            },
-        ),
         ScenePrim::Text(TextRun {
             at: [x, y],
             text: icons::ALARM.to_owned(),

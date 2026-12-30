@@ -17,7 +17,6 @@ impl<'a> DrawingEnv<'a> {
             },
             store,
             linked_alerts: 0,
-            alarm_mark: None,
             selected: None,
             automatic_bar_area: None,
             selected_bbox: None,

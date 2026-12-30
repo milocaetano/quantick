@@ -5,6 +5,7 @@
 //! position are not here. Plain data in screen pixels ([`Px`]): the window
 //! reads its pointer into a [`PointerFrame`] or a [`PlacementFrame`].
 
+mod alarm_marks;
 mod band;
 mod band_label;
 mod band_scenes;

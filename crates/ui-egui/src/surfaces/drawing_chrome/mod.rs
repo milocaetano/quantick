@@ -136,9 +136,6 @@ pub(crate) struct DrawingEnv<'a> {
     /// The store of the pane the chrome speaks for, read-only.
     pub store: &'a Drawings,
     pub linked_alerts: usize,
-    /// Where the selected drawing wears its alarm clock and the band that
-    /// cuts it; only while alerts are linked to it.
-    pub alarm_mark: Option<(quantick_drawings::Px, quantick_drawings::PxRect)>,
     /// The selected object on the pane the chrome speaks for, if any.
     pub selected: Option<SelectedDrawing<'a>>,
     /// Selected indicator band's body, excluding its header. Parked chrome

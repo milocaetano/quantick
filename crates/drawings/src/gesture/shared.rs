@@ -318,7 +318,7 @@ impl DrawingProjection<'_> {
 impl DrawingProjection<'_> {
     /// Re-express a foreign drawing's anchors in this pane's bar space, and
     /// whether any had to be clamped to an end of this pane's series.
-    fn reproject(&self, drawing: &Mark) -> Option<(SmallVec<[ChartPoint; 4]>, bool)> {
+    pub(super) fn reproject(&self, drawing: &Mark) -> Option<(SmallVec<[ChartPoint; 4]>, bool)> {
         let slots = self.series.slots();
         if slots == 0 {
             return None;
