@@ -15,7 +15,7 @@ use crate::price_tag::{ARROW_ZONE_PX, BORDER_ARROW_ZONE_PX, CLOSED_GUTTER_PX, TA
 /// narrower than twice this, so the wall is never short of it.
 const ARM_PX: f32 = 24.0;
 
-/// A press's travel to scale; sideways, over twice that up or down, to pan or pull.
+/// A press's travel to scale; [`SIDEWAYS_PX`], to pan or to judge an arrow's way.
 const SCALE_PX: f32 = 3.0;
 const SIDEWAYS_PX: f32 = 6.0;
 
@@ -140,13 +140,21 @@ impl PriceView {
         let travel = [x - drag.press[0], y - drag.press[1]];
         let [across, along] = travel.map(f32::abs);
         let leans = across > 2.0 * along;
-        let moved = across.hypot(along) >= SCALE_PX;
-        if !drag.sideways && !leans && moved {
+        let far = across.hypot(along);
+        let moved = far >= SCALE_PX;
+        // An arrow is judged once: only a clearly vertical pull scales.
+        let (scales, keeps) = match drag.panned {
+            None => (
+                far >= SIDEWAYS_PX && along > 2.0 * across,
+                far >= SIDEWAYS_PX,
+            ),
+            Some(_) => (!leans && moved, leans && across >= SIDEWAYS_PX),
+        };
+        if !drag.sideways && scales {
             return free; // Dropped: the scale's until the release.
         }
         let pulled = travel[0] * toward;
-        let way = drag.panned.map_or(pulled, |_| across);
-        drag.sideways |= leans && way >= SIDEWAYS_PX;
+        drag.sideways |= keeps;
         if let Some(panned) = &mut drag.panned {
             let mut step = AxisDragStep::default();
             if drag.sideways && !hand.released {
