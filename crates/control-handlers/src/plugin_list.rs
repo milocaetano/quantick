@@ -43,7 +43,7 @@ pub struct PluginView {
     pub name: String,
     pub version: String,
     /// One line, as its manifest says it.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     /// Whether an installed folder of scripts is switched on; absent for one
     /// `plugin.switch` does not switch.
@@ -133,7 +133,7 @@ impl<H: ?Sized> Call<H> for PluginSwitchInput {
             id: SWITCH_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "Switch a plugin on or off",
-            description: "Switches an installed folder of scripts on or off, also after a restart. Off hides its panel and takes its scripts out of the lists; a lock made from one and counting goes on refusing, from the text it saved. Nothing is loosened. Journaled as plugin.switched.",
+            description: "Switches an installed folder of scripts on or off, also after a restart. Off hides its panel and takes its scripts out of the script and lock lists, an indicator menu's after a restart; a lock made from one and counting goes on refusing, from the text it saved. Nothing is loosened. Journaled as plugin.switched.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some("The call says where the switch is to stand, not to flip it."),
             posture: DURABLE,

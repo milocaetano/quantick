@@ -23,7 +23,7 @@ function notes(plugin, rows) {
   const out = [[plugin.description || "", "dim"]];
   if (plugin.doors.includes("program")) out.push(["A program. It is set in the config file.", "dim"]);
   else if (typeof plugin.on !== "boolean") out.push(["Built into quantick.", "dim"]);
-  const locks = rows.filter((r) => r.counts && r.script.startsWith(`${plugin.id}/`)).length;
+  const locks = rows.filter((r) => (r.counts || r.waits_until_next_session) && r.script.startsWith(`${plugin.id}/`)).length;
   if (plugin.on === false && locks) out.push([`${locks} ${locks === 1 ? "lock" : "locks"} still on`, "bad"]);
   return out.filter(([words]) => words);
 }
