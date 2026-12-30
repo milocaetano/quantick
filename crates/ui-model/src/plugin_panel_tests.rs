@@ -32,6 +32,11 @@ fn a_press_reaches_no_other_call_and_no_other_plugins_script() {
             false,
         ),
         ("trade.lock.set", json!({}), false),
+        (
+            "plugin.switch",
+            json!({ "plugin": "locks", "on": false }),
+            false,
+        ),
         ("trade.order.place", json!({}), false),
     ] {
         assert_eq!(

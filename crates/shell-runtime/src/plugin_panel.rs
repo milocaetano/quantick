@@ -1,6 +1,6 @@
 //! A plugin's drawer panel over the window: the screen of one plugin folder,
-//! run on the lock scripts' engine and limits, told what the calls it names
-//! answer, and the calls a press sends.
+//! or quantick's own that manages them, run on the lock scripts' engine and
+//! limits, told what the calls it names answer, and the calls a press sends.
 //!
 //! Contract: the screen names what it reads, `screen({ reads, drawer, press })`.
 //! A read is a call whose descriptor says it changes nothing ([`may_read`]),
@@ -30,6 +30,9 @@ use crate::scripts::{PANEL_LIMITS, panel_script_runtime};
 const LOOK: Duration = Duration::from_secs(1);
 /// The most calls one screen reads.
 const MAX_READS: usize = 8;
+
+/// The plugin manager's screen.
+const MANAGER_JS: &str = include_str!("plugin_manager.js");
 
 /// What the screen is run behind, on the first line of the first file so that
 /// every line keeps its number.
@@ -105,9 +108,10 @@ struct Painted {
 /// What one frame paints.
 #[derive(Clone, Default)]
 pub struct Shown {
-    /// The buttons of the strip, and the plugin the panel is of.
+    /// The buttons of the strip, and whose panel this is, by id and name.
     pub buttons: Vec<model::Button>,
     pub chosen: String,
+    pub name: String,
     pub drawing: Drawing,
     /// A fault of the screen, a refused press or shapes left out.
     pub said: Option<String>,
@@ -124,9 +128,7 @@ impl Shown {
     /// The title of `tab`'s drawer when the plugin's panel is in it: its name.
     #[must_use]
     pub fn title(&self, tab: DockTab) -> Option<&str> {
-        let found = self.buttons.iter().find(|plugin| plugin.id == self.chosen);
-        let found = found.filter(|_| tab == DockTab::Plugins);
-        found.map(|plugin| plugin.name.as_str())
+        (tab == DockTab::Plugins).then_some(self.name.as_str())
     }
 
     /// The button of the plugin `id` was pressed, its panel `open` or not: a
@@ -155,8 +157,7 @@ impl Shown {
     }
 }
 
-/// The panel for this frame, its tab `open` or not; `None` while no plugin has
-/// a screen. What the last painting handed back is sent first.
+/// The panel for this frame, its tab `open` or not. What the last painting handed back is sent first.
 pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool) -> Option<Shown> {
     let now = crate::metrics::instant_now();
     let painted = Rc::clone(&host.plugin_panel().painted);
@@ -183,16 +184,17 @@ pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool) -> Option<Shown> {
     }
     let state = host.plugin_panel();
     let chosen = state.chosen.clone()?;
-    let name = state.name_of(&chosen)?;
+    let name = state.name_of(&chosen)?.to_owned();
     let unknown = &state.drawing.unknown;
     let unknown = (!unknown.is_empty()).then(|| format!("unknown shapes: {}", unknown.join(", ")));
     Some(Shown {
-        buttons: state.folders.clone(),
+        buttons: model::strip(state.folders.clone()),
         chosen,
         said: state
             .said()
             .or(unknown)
             .map(|said| format!("{name}: {said}")),
+        name,
         drawing: state.drawing.clone(),
         painted,
     })
@@ -209,22 +211,26 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
             id: p.manifest.id.clone(),
             name: p.manifest.name.clone(),
             glyph: model::glyph(&p.manifest.icon, p.manifest.chip),
+            more: Vec::new(),
         })
         .collect();
-    let chosen = (screens.iter())
+    let manager = state.chosen.as_deref() == Some(model::MANAGER);
+    let plugin = (screens.iter())
         .find(|p| Some(&p.manifest.id) == state.chosen.as_ref())
-        .or_else(|| screens.first());
-    let Some(plugin) = chosen else {
-        state.chosen = None;
-        return;
-    };
-    state.chosen = Some(plugin.manifest.id.clone());
+        .or_else(|| screens.first())
+        .filter(|_| !manager);
+    let id = plugin.map_or(model::MANAGER, |p| p.manifest.id.as_str());
+    state.chosen = Some(id.to_owned());
     if !open {
         return;
     }
-    match plugin.screen_files() {
+    let files = plugin.map_or_else(
+        || Ok(vec![("plugins.js".to_owned(), MANAGER_JS.to_owned())]),
+        |plugin| plugin.screen_files(),
+    );
+    match files {
         Ok(files) => {
-            state.load(&plugin.manifest.id, files);
+            state.load(id, files);
             draw(host);
         }
         // Forgotten, so the next good read loads afresh.
@@ -266,6 +272,9 @@ impl PluginPanel {
     }
 
     fn name_of(&self, id: &str) -> Option<&str> {
+        if id == model::MANAGER {
+            return Some("Plugins");
+        }
         let found = self.folders.iter().find(|plugin| plugin.id == id);
         found.map(|plugin| plugin.name.as_str())
     }
@@ -354,7 +363,8 @@ pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>)
     });
     let state = host.plugin_panel();
     state.refused = sent.err().map(|refused| refused.to_string());
-    state.looked = Some(crate::metrics::instant_now());
+    // A switch changes the strip, so the folders are read again at once.
+    state.looked = (plugin != model::MANAGER).then(crate::metrics::instant_now);
     draw(host);
 }
 

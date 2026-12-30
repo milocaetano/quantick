@@ -7,6 +7,7 @@
 
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba, Token, scene::Align};
+use quantick_control_handlers::plugin_list::SWITCH_CAPABILITY_ID;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::lock_script::{COUNT, INPUTS, STOP, WATCH};
 use quantick_control_wire::script_editor::SCRIPT_EDITOR_CAPABILITY_ID;
@@ -23,12 +24,37 @@ const MAX_HEIGHT: f32 = 20_000.0;
 /// every few points of it. Past it a line is drawn whole.
 const MAX_DASHED: f32 = 100_000.0;
 
-/// A plugin's button on the drawer's strip.
+/// The id of quantick's own screen that manages plugins; no plugin can have it.
+pub const MANAGER: &str = "quantick:plugins";
+/// The most plugins with a button of their own on the strip.
+const MAX_BUTTONS: usize = 4;
+
+/// A button on the drawer's strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Button {
     pub id: String,
     pub name: String,
     pub glyph: String,
+    /// The plugins behind this one, which then opens no panel of its own.
+    pub more: Vec<Button>,
+}
+
+/// The strip's buttons: the first of `plugins`, the rest behind one, then the
+/// plugin manager's.
+#[must_use]
+pub fn strip(mut plugins: Vec<Button>) -> Vec<Button> {
+    let button = |id: &str, name: &str, glyph: &str, more| Button {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        glyph: glyph.to_owned(),
+        more,
+    };
+    if plugins.len() > MAX_BUTTONS {
+        let more = plugins.split_off(MAX_BUTTONS);
+        plugins.push(button("", "More plugins", "\u{e1fe}", more));
+    }
+    plugins.push(button(MANAGER, "Plugins", "\u{e596}", Vec::new()));
+    plugins
 }
 
 /// `icon` of a plugin's manifest as the glyph of its button, else its `chip`.
@@ -230,6 +256,8 @@ pub fn press_call(
         let id = operation["id"].as_str();
         let own = may(id.map(|id| id.strip_prefix(STRATEGY).unwrap_or(id)));
         (SCRIPT_EDITOR_CAPABILITY_ID, opens && own)
+    } else if call == SWITCH_CAPABILITY_ID && plugin == MANAGER {
+        (SWITCH_CAPABILITY_ID, true)
     } else {
         let refused = format!("a panel cannot call '{call}'");
         return Err(ModelError::invalid(refused));
