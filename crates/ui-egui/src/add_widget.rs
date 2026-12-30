@@ -61,7 +61,7 @@ pub(crate) fn hang(
         return;
     };
     let muted = theme::get(ctx).text_muted();
-    let shown = egui::Area::new(egui::Id::unique("add_widget_menu"))
+    let shown = egui::Area::new(egui::Id::unique(("add_widget_menu", ctx.viewport_id())))
         .order(egui::Order::Foreground)
         .fixed_pos(door.right_bottom() + vec2(0.0, 4.0))
         .pivot(Align2::RIGHT_TOP)

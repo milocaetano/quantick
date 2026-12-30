@@ -81,6 +81,7 @@ impl BrokerCore {
         self.settle_closes(&state);
         self.recon.paused = true;
         self.has_state = true;
+        self.note_in_reach();
         events
     }
 }

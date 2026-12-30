@@ -71,8 +71,13 @@ fn layout_change_shows_unsaved_marks_until_ctrl_s() {
 }
 
 fn picker_rect(ctx: &egui::Context) -> egui::Rect {
-    ctx.memory(|memory| memory.area_rect(egui::Id::unique("layout_popover")))
+    ctx.memory(|memory| memory.area_rect(egui::Id::unique(("layout_popover", ctx.viewport_id()))))
         .expect("the picker was laid out")
+}
+
+fn popovers(app: &mut QuantickApp) -> &quantick_ui_model::canvas_popovers::State {
+    let scope = app.runtime.tabs.windows().presented().0;
+    app.surfaces.canvas_popovers.scoped(scope).0
 }
 
 fn open_picker(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2) {
@@ -81,8 +86,10 @@ fn open_picker(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2) {
     for _ in 0..2 {
         run_sized_frame(app, ctx, size, Vec::new());
     }
-    let open = app.surfaces.canvas_popovers.model_state.projection();
-    assert!(open.layout_open, "the miniature opens the picker");
+    assert!(
+        popovers(app).projection().layout_open,
+        "the miniature opens the picker"
+    );
 }
 
 /// The picker's frame is its content's size in every state — saved, unsaved
@@ -124,8 +131,10 @@ fn the_picker_is_its_contents_size_and_hangs_below_its_button() {
             );
             let escape = vec![key_press(egui::Key::Escape)];
             run_sized_frame(&mut app, &ctx, TEST_WINDOW, escape);
-            let open = app.surfaces.canvas_popovers.model_state.projection();
-            assert!(!open.layout_open, "Esc closes at once");
+            assert!(
+                !popovers(&mut app).projection().layout_open,
+                "Esc closes at once"
+            );
         }
     }
     let short = egui::vec2(1100.0, 380.0);
@@ -208,8 +217,10 @@ fn a_pick_confirms_and_ctrl_z_restores_the_previous_layout() {
         "Ctrl+Z"
     );
     frames(&mut app, &ctx, 90);
-    let open = app.surfaces.canvas_popovers.model_state.projection();
-    assert!(!open.layout_open, "the confirmation closes the picker");
+    assert!(
+        !popovers(&mut app).projection().layout_open,
+        "the confirmation closes the picker"
+    );
 }
 
 /// One display name per layout: a cell's scene label, the header after its
@@ -305,11 +316,11 @@ fn canvas_popover_projection_is_consumed_by_one_paint() {
     use quantick_ui_model::canvas_popovers::Intent;
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
+    let scope = app.runtime.tabs.windows().presented().0;
     app.surfaces
         .canvas_popovers
-        .update(Intent::SetAddOpen(true));
+        .update_scoped(scope, Intent::SetAddOpen(true));
     frames(&mut app, &ctx, 2);
-    let scope = app.runtime.tabs.windows().presented().0;
     let (state, view) = app.surfaces.chrome_toolbar.scoped(scope);
     assert!(
         view.popovers.is_none(),
@@ -327,13 +338,7 @@ fn canvas_popover_projection_is_consumed_by_one_paint() {
         "a second paint without input is inert"
     );
     assert_eq!(view.capsule.miniature, capsule.miniature);
-    assert!(
-        app.surfaces
-            .canvas_popovers
-            .model_state
-            .projection()
-            .add_open
-    );
+    assert!(popovers(&mut app).projection().add_open);
 }
 
 /// The picker belongs to its tab: after a pick on one tab, another tab's
@@ -362,16 +367,11 @@ fn a_tab_change_closes_the_picker_and_ctrl_z_spares_the_other_tab() {
         other,
         "the other tab"
     );
-    let open = app.surfaces.canvas_popovers.model_state.projection();
-    assert!(!open.layout_open, "the picker closed with its tab");
     assert!(
-        app.surfaces
-            .canvas_popovers
-            .model_state
-            .picker()
-            .changed
-            .is_none()
+        !popovers(&mut app).projection().layout_open,
+        "the picker closed with its tab"
     );
+    assert!(popovers(&mut app).picker().changed.is_none());
 }
 
 /// The revert slot right of the floppy: a layout change shows the revert

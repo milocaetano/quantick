@@ -47,7 +47,8 @@ pub fn draw(
         .corner_radius(model::RADIUS_PT);
     let frame = frame.stroke((model::BORDER_PT, rgba(picker.edge)));
     let (mut drawn, mut over, at) = (Drawn::default(), None, egui::pos2(spot.x, spot.y));
-    let (id, scroll) = (egui::Id::unique(ID), egui::ScrollArea::vertical());
+    let id = egui::Id::unique((ID, ctx.viewport_id()));
+    let scroll = egui::ScrollArea::vertical();
     let area = egui::Area::new(id).order(egui::Order::Foreground);
     let area = area.constrain(false).fixed_pos(at).show(ctx, |ui| {
         frame.show(ui, |ui| {

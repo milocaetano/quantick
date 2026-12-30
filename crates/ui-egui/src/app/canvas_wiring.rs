@@ -80,9 +80,9 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
             },
         );
         if open {
-            app.surfaces
-                .canvas_popovers
-                .update(quantick_ui_model::canvas_popovers::Intent::SetAddOpen(true));
+            let scope = app.runtime.tabs.windows().presented().0;
+            let open = quantick_ui_model::canvas_popovers::Intent::SetAddOpen(true);
+            app.surfaces.canvas_popovers.update_scoped(scope, open);
         }
         acts
     };
@@ -115,42 +115,40 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let tab = runtime.active_tab_mut();
     let (canvas, ui) = (&mut tab.canvas, &mut tab.ui);
     let mut act = None;
-    if surface.supports_pass(quantick_ui_model::Slot::Overlay) {
-        surface.with_scoped_updates(
-            scope,
-            |response| {
-                for effect in response.model_effects {
-                    if let crate::surfaces::HostEffect::RemoveChart(Effects::Act(value)) = effect {
-                        act = value;
-                    }
+    surface.with_scoped_pass(
+        scope,
+        quantick_ui_model::Slot::Overlay,
+        |response| {
+            for effect in response.model_effects {
+                if let crate::surfaces::HostEffect::RemoveChart(Effects::Act(value)) = effect {
+                    act = value;
                 }
-            },
-            |_, session| {
-                if let Some(intent) = session.state().observe(
-                    escape,
-                    &canvas.state,
-                    saved.as_ref(),
-                    (&name, autosave),
-                ) {
-                    session.update(intent);
-                }
-                let Some((slot, prompt)) = session.state().open() else {
-                    return;
-                };
-                let side = match slot_seat(&canvas.model.state, &mut canvas.model.seats, slot) {
-                    Some(Some(seat)) => crate::pane::PaneSide::Time(seat),
-                    _ => crate::pane::PaneSide::Flow,
-                };
-                let doomed = ui.drawn_bands.iter().find(|(drawn, _)| *drawn == side);
-                let doomed = doomed.map_or(egui::Rect::NOTHING, |(_, rect)| *rect);
-                if let Some(intent) =
-                    crate::surfaces::remove_chart::draw(ctx, prompt, doomed, &mut ui.menus)
-                {
-                    session.update(intent);
-                }
-            },
-        );
-    }
+            }
+        },
+        |_, session| {
+            if let Some(intent) =
+                session
+                    .state()
+                    .observe(escape, &canvas.state, saved.as_ref(), (&name, autosave))
+            {
+                session.update(intent);
+            }
+            let Some((slot, prompt)) = session.state().open() else {
+                return;
+            };
+            let side = match slot_seat(&canvas.model.state, &mut canvas.model.seats, slot) {
+                Some(Some(seat)) => crate::pane::PaneSide::Time(seat),
+                _ => crate::pane::PaneSide::Flow,
+            };
+            let doomed = ui.drawn_bands.iter().find(|(drawn, _)| *drawn == side);
+            let doomed = doomed.map_or(egui::Rect::NOTHING, |(_, rect)| *rect);
+            if let Some(intent) =
+                crate::surfaces::remove_chart::draw(ctx, prompt, doomed, &mut ui.menus)
+            {
+                session.update(intent);
+            }
+        },
+    );
     hand::run_all(app.as_window(), act.map(by_hand));
 }
 
@@ -232,8 +230,10 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
     let capabilities = app.active_tab().capabilities(&app.config);
     let serves = |widget: &WidgetSpec| crate::widget_surfaces::serves(widget.id, &capabilities);
     let rows = add_menu(&app.active_tab().canvas.state, serves);
+    let scope = app.runtime.tabs.windows().presented().0;
     let mut picked = None;
-    app.surfaces.canvas_popovers.with_pass(
+    app.surfaces.canvas_popovers.with_scoped_pass(
+        scope,
         quantick_ui_model::Slot::Toolbar,
         |response| {
             for effect in response.model_effects {

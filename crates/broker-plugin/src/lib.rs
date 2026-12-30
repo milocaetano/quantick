@@ -18,9 +18,11 @@
 //! - An order this application did not send is counted and never touched here. But a
 //!   flatten cancels it too where the plugin declares `flatten_cancels: "all"`, and
 //!   nothing on the screen says so yet.
+//! - **One protective set at a time.** `machine/protect.rs` holds that rule: a stop is
+//!   the position's only once the broker holds it, and nothing sends one again but a hand.
 //!
-//! Not here yet, and refused in words: stops, targets, amends. No route may offer it for
-//! a real account until they are.
+//! Not here yet, and refused in words: a stop or target on a resting order, moving one
+//! that is set, amends. No route may offer it for a real account until they are.
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

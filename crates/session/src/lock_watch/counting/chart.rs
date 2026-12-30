@@ -173,6 +173,19 @@ impl ChartLocks {
         with(list)
     }
 
+    /// The locks an order here is asked at on `day`, the live one or a
+    /// recording's.
+    #[must_use]
+    pub fn in_force(&self, day: &LockHandle) -> Vec<Rc<CountingLock>> {
+        let lists = self.all.lists.borrow();
+        let locks = |list: &DayList| list.locks().cloned().collect();
+        if lists.live_lock.is_none() || lists.is_live(day) {
+            locks(&lists.live)
+        } else {
+            self.on_recording(&lists, day, |list| locks(list))
+        }
+    }
+
     /// Whether a lock counts on the live day, on a recording's here, or will.
     fn any(&self) -> bool {
         let recordings = self.recordings.borrow();

@@ -234,24 +234,22 @@ fn home_draws_no_toolbar_and_the_canvas_returns_at_its_full_size() {
     let area = app.active_tab().flow_pane.frame.chart_area;
     assert!(area.is_some());
 
-    app.surfaces
-        .canvas_popovers
-        .update(quantick_ui_model::canvas_popovers::Intent::SetLayoutOpen(
-            true,
-        ));
+    let scope = app.runtime.tabs.windows().presented().0;
+    let open = quantick_ui_model::canvas_popovers::Intent::SetLayoutOpen(true);
+    app.surfaces.canvas_popovers.update_scoped(scope, open);
     show_home(app.as_window());
     for _ in 0..3 {
         let output = frame(&mut app, &ctx);
         assert!(painted_text_center(&output, &buy).is_none(), "on Home");
     }
-    assert!(
-        !app.surfaces
-            .canvas_popovers
-            .model_state
-            .projection()
-            .layout_open,
-        "the picker went with it"
-    );
+    let open = app
+        .surfaces
+        .canvas_popovers
+        .scoped(scope)
+        .0
+        .projection()
+        .layout_open;
+    assert!(!open, "the picker went with it");
     assert!(app.active_tab().paper.is_flat());
 
     app.chrome.title_bar.surface.show_market();

@@ -54,7 +54,9 @@ pub mod conduct;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 
-pub use broker::{AccountFacts, BrokerConnector, BrokerVenue, LinkState, MarginMode, TradeMode};
+pub use broker::{
+    AccountFacts, BrokerConnector, BrokerVenue, LinkState, MarginMode, ModesRead, TradeMode,
+};
 pub use command::Command;
 pub use costs::{Commission, CostsError, FillCosts};
 pub use drawdown::deepest_drawdown;

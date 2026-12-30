@@ -360,3 +360,34 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
     );
     assert!(position(&tab).is_none());
 }
+
+/// Two instances co-triggered by one closed bar must not stack: the
+/// first one's *queued* entry already occupies the account, so the
+/// second holds fire — "at most one live operation per chart" is a
+/// property of the gate, not of luck.
+#[test]
+fn co_triggered_instances_do_not_stack_orders() {
+    let mut tab = tab();
+    let mut form = StoredPreset::starting_point(quantick_engine::Side::Buy);
+    form.window = 3;
+    form.min_range = "0".to_owned();
+    armed_region(&mut tab, PaneSide::Flow, 100.0, 110.0, &form);
+    armed_region(&mut tab, PaneSide::Flow, 95.0, 115.0, &form);
+
+    let mut id = 0u64;
+    bar(&mut tab, &mut id, "100", "101");
+    bar(&mut tab, &mut id, "101", "102");
+    bar(&mut tab, &mut id, "102", "103");
+    bar(&mut tab, &mut id, "103", "107");
+    let fired = tab
+        .anchors_on(PaneSide::Flow)
+        .expect("the pane has held a strategy")
+        .instances
+        .iter()
+        .filter(|instance| matches!(instance.armed.state(), ArmedState::Fired { .. }))
+        .count();
+    assert_eq!(
+        fired, 1,
+        "the queued entry blocks the second instance: the simulator models one netted position carrying one bracket, so a second fill would overwrite the first's stop with no event"
+    );
+}

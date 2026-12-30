@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 
-use quantick_indicators::javascript::JsError;
+use quantick_indicators::javascript::{JsError, LockDeclaration};
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_stores::StoreError;
 use quantick_stores::lock_decisions::{self, LockDecisions};
@@ -269,6 +269,22 @@ impl WatchedLocks {
                 (declaration, inputs)
             }),
         })
+    }
+
+    /// What the lock `script` declares and its values as an order goes by them, of
+    /// the locks `in_force`, while the text or the values wanted are others; `None`
+    /// also when that lock does not load.
+    #[must_use]
+    pub fn still<'a>(
+        &self,
+        script: &str,
+        in_force: &'a [Rc<CountingLock>],
+    ) -> Option<&'a (LockDeclaration, LockInputs)> {
+        let own = in_force.iter().find(|own| own.saved.script == script)?;
+        let loaded = own.loaded.as_ref().ok()?;
+        let wanted = self.watch.locks().iter().find(|lock| lock.script == script);
+        let same = wanted.is_some_and(|lock| lock.source == own.source && lock.inputs == loaded.1);
+        (!same).then_some(loaded)
     }
 
     /// The kept locks that do not load, each with its reason.

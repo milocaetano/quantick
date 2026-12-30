@@ -15,7 +15,7 @@ pub mod unreadable;
 pub(crate) mod tests;
 
 pub use change::{Change, NOT_RESTORED, NOT_SAVED, RESTORE_UNREAD, SAVE_UNREAD};
-pub use form::{RuleRow, RulesForm};
+pub use form::{LockWindow, RuleRow, RulesForm};
 pub use quantick_paper::plugin_api::settings::Part;
 pub use unreadable::UnreadableBanner;
 

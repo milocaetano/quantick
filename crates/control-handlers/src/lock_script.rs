@@ -3,6 +3,8 @@
 //! (`quantick_session::lock_watch::saved`); what is here is the file read from
 //! the strategy library, the inputs by name and the answer's shape.
 
+use std::rc::Rc;
+
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
@@ -15,10 +17,11 @@ use quantick_control_wire::lock_script::{
 };
 use quantick_control_wire::native_indicator::{Value, accepted};
 use quantick_indicators::Looser;
-use quantick_indicators::javascript::{LockAnswer, LockDeclaration};
+use quantick_indicators::javascript::{JsError, LockAnswer, LockDeclaration};
 use quantick_paper::route::Actor;
-use quantick_session::lock_watch::counting::Outcome;
-use quantick_session::lock_watch::inputs::{InputChange, place};
+use quantick_paper::trading_lock::LockHandle;
+use quantick_session::lock_watch::counting::{ChartLocks, CountingLock, Outcome};
+use quantick_session::lock_watch::inputs::{InputChange, LockInputs, place};
 use quantick_session::lock_watch::saved::{WatchRefusal, WatchedLocks};
 use quantick_session::lock_watch::{ANSWERS_KEPT, Answered, MAX_TIMEOUTS, NOT_RUN, WatchedLock};
 use quantick_stores::StoreError;
@@ -38,11 +41,24 @@ impl Family for LockScripts {
     type Lent<'a> = LockDesk<'a>;
 }
 
-/// The watched locks for one call, and the strategy library folder the launch
-/// named (`None`: the default).
+/// The watched locks for one call, the strategy library folder the launch
+/// named (`None`: the default), and the chart in view with the day of its
+/// simulator.
 pub struct LockDesk<'a> {
     pub locks: &'a mut WatchedLocks,
     pub library: Option<&'a str>,
+    pub chart: Option<(Rc<ChartLocks>, LockHandle)>,
+}
+
+/// The locks asked about an order on `chart`; without one, on a live chart.
+fn in_force(
+    locks: &WatchedLocks,
+    chart: Option<&(Rc<ChartLocks>, LockHandle)>,
+) -> Vec<Rc<CountingLock>> {
+    chart.map_or_else(
+        || locks.counting().in_force(),
+        |(chart, day)| chart.in_force(day),
+    )
 }
 
 /// # Errors
@@ -101,13 +117,22 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for WatchInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WatchResult, ControlError> {
-        let LockDesk { locks, library } = host.lend();
+        let LockDesk {
+            locks,
+            library,
+            chart,
+        } = host.lend();
         let source = load_source(library, &input.script)?;
         let (lock, dropped) =
             (locks.watch(&input.script, &source, by_agent(cx))).map_err(refused)?;
         let lock = lock.clone();
         Ok(WatchResult {
-            lock: watched(locks, &lock, LockFile::Same),
+            lock: watched(
+                locks,
+                &in_force(locks, chart.as_ref()),
+                &lock,
+                LockFile::Same,
+            ),
             inputs_dropped: dropped.iter().map(ToString::to_string).collect(),
         })
     }
@@ -153,7 +178,11 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<wire::WatchedLock, ControlError> {
-        let LockDesk { locks, library } = host.lend();
+        let LockDesk {
+            locks,
+            library,
+            chart,
+        } = host.lend();
         let lock = (locks.watch.locks().iter())
             .find(|lock| lock.script == input.script)
             .ok_or_else(|| refused(locks.unlisted(&input.script)))?;
@@ -173,7 +202,8 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
             .map_err(refused)?
             .clone();
         let file = file_state(&library_of(library), &lock.script, &lock.source);
-        Ok(watched(locks, &lock, file))
+        let in_force = in_force(locks, chart.as_ref());
+        Ok(watched(locks, &in_force, &lock, file))
     }
 }
 
@@ -191,18 +221,23 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for AnswersInput {
         if !(1..=ANSWERS_KEPT).contains(&limit) {
             return Err(invalid(format!("limit is 1 to {ANSWERS_KEPT}")));
         }
-        let LockDesk { locks, library } = host.lend();
-        let library = library_of(library);
-        let file = |script: &str, source: &str| file_state(&library, script, source);
+        let LockDesk {
+            locks,
+            library,
+            chart,
+        } = host.lend();
+        let file = files(library);
+        let in_force = in_force(locks, chart.as_ref());
         let mut listed: Vec<_> = (locks.watch.locks().iter())
-            .map(|lock| watched(locks, lock, file(&lock.script, &lock.source)))
+            .map(|lock| watched(locks, &in_force, lock, file(&lock.script, &lock.source)))
             .collect();
         listed.extend(locks.broken().map(|(saved, fault)| wire::WatchedLock {
             script: saved.script.clone(),
             title: None,
             inputs: None,
+            inputs_in_force: still(locks, &in_force, &saved.script),
             file: file(&saved.script, &saved.source),
-            not_asked: Some(format!("it does not load: {fault}")),
+            not_asked: Some(does_not_load(fault)),
             counts: saved.counts,
             waits_until_next_session: locks.counting().waits(&saved.script),
             standing: standing(locks, &saved.script),
@@ -249,6 +284,27 @@ fn refused(refusal: WatchRefusal) -> ControlError {
     }
 }
 
+/// Why a kept lock is not asked, whose text gives `fault`.
+#[must_use]
+pub fn does_not_load(fault: &JsError) -> String {
+    format!("it does not load: {fault}")
+}
+
+/// Why a watched lock is no longer asked; `None` while it is.
+#[must_use]
+pub fn not_asked(lock: &WatchedLock) -> Option<String> {
+    (lock.timeouts >= MAX_TIMEOUTS).then(|| {
+        format!("it ran out of time {MAX_TIMEOUTS} times in a row; watch it again to ask it")
+    })
+}
+
+/// What became of the files of the scripts in `library`, the strategy library's
+/// folder (`None`: the default), by a script's name and the text in use.
+pub fn files(library: Option<&str>) -> impl Fn(&str, &str) -> LockFile {
+    let library = library_of(library);
+    move |script, source| file_state(&library, script, source)
+}
+
 /// `read` says whether the library's folder could be read at all: a file it
 /// does not show is not gone then.
 fn file_state<E>(
@@ -265,44 +321,60 @@ fn file_state<E>(
     }
 }
 
-fn watched(locks: &WatchedLocks, lock: &WatchedLock, file: LockFile) -> wire::WatchedLock {
-    let LockDeclaration {
-        inputs, details, ..
-    } = &lock.declaration;
-    let inputs = inputs.iter().zip(details).zip(&lock.inputs.common);
+/// What [`WatchedLocks::still`] says of `script`.
+fn still(
+    locks: &WatchedLocks,
+    in_force: &[Rc<CountingLock>],
+    script: &str,
+) -> Option<Vec<LockInput>> {
+    let (declaration, inputs) = locks.still(script, in_force)?;
+    Some(values(declaration, inputs))
+}
+
+/// `inputs`, of the lock that declares `declaration`.
+fn values(declaration: &LockDeclaration, inputs: &LockInputs) -> Vec<LockInput> {
+    let own = &inputs.assets;
+    let declared = declaration.inputs.iter().zip(&declaration.details);
+    declared
+        .zip(&inputs.common)
+        .map(|((spec, details), value)| LockInput {
+            name: spec.name().to_owned(),
+            title: spec.title().to_owned(),
+            value: Value::from_input(value),
+            takes: accepted(spec),
+            unit: details.unit.clone(),
+            hint: details.hint.clone(),
+            looser: details.looser.map(|looser| {
+                let way = match looser {
+                    Looser::Up => "up",
+                    Looser::Down => "down",
+                };
+                way.to_owned()
+            }),
+            assets: details.per_asset.then(|| {
+                own.iter()
+                    .filter_map(|(asset, own)| {
+                        Some((asset.clone(), Value::from_input(own.get(spec.name())?)))
+                    })
+                    .collect()
+            }),
+        })
+        .collect()
+}
+
+fn watched(
+    locks: &WatchedLocks,
+    in_force: &[Rc<CountingLock>],
+    lock: &WatchedLock,
+    file: LockFile,
+) -> wire::WatchedLock {
     wire::WatchedLock {
         script: lock.script.clone(),
         title: Some(lock.declaration.title.clone()),
-        inputs: Some(
-            inputs
-                .map(|((spec, details), value)| LockInput {
-                    name: spec.name().to_owned(),
-                    title: spec.title().to_owned(),
-                    value: Value::from_input(value),
-                    takes: accepted(spec),
-                    unit: details.unit.clone(),
-                    hint: details.hint.clone(),
-                    looser: details.looser.map(|looser| {
-                        let way = match looser {
-                            Looser::Up => "up",
-                            Looser::Down => "down",
-                        };
-                        way.to_owned()
-                    }),
-                    assets: details.per_asset.then(|| {
-                        let own = lock.inputs.assets.iter();
-                        own.filter_map(|(asset, own)| {
-                            Some((asset.clone(), Value::from_input(own.get(spec.name())?)))
-                        })
-                        .collect()
-                    }),
-                })
-                .collect(),
-        ),
+        inputs: Some(values(&lock.declaration, &lock.inputs)),
+        inputs_in_force: still(locks, in_force, &lock.script),
         file,
-        not_asked: (lock.timeouts >= MAX_TIMEOUTS).then(|| {
-            format!("it ran out of time {MAX_TIMEOUTS} times in a row; watch it again to ask it")
-        }),
+        not_asked: not_asked(lock),
         counts: lock.counts,
         waits_until_next_session: locks.counting().waits(&lock.script),
         standing: standing(locks, &lock.script),

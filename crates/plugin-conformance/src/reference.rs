@@ -581,7 +581,12 @@ impl Plugin {
                 stop_limit,
             } => {
                 let invalid = invalid.filter(|_| !self.fault("empty_amend_is_sent"));
-                let refusal = invalid.or(shut).or_else(|| self.not_working(&id));
+                let of_a_set = |order: &OrderReport| order.role == Some(OrderRole::Stop);
+                let fixed = self.fault("protective_stop_is_fixed")
+                    && self.known(Some(&id)).is_some_and(of_a_set);
+                let fixed = fixed.then(|| "A stop is not moved.".to_string());
+                let refusal = invalid.or(shut).or(fixed);
+                let refusal = refusal.or_else(|| self.not_working(&id));
                 // The broker replaces every price, so the omitted ones are filled in.
                 let current = self.known(Some(&id)).cloned();
                 let current = current.filter(|_| !self.fault("amend_drops_omitted_prices"));
@@ -1048,6 +1053,24 @@ impl Plugin {
         self.forward(&HostToPluginMsg::OrderPlace(order));
     }
 
+    /// Only a fault does this: cancel the stop when a part of its target fills.
+    fn end_the_stop(&mut self, target: &OrderReport) {
+        let part =
+            target.role == Some(OrderRole::Target) && target.status == OrderStatus::PartiallyFilled;
+        let live =
+            |order: &&OrderReport| order.role == Some(OrderRole::Stop) && !order.status.is_final();
+        let stop = self.orders.iter().find(live);
+        let stop = stop.and_then(|stop| stop.id.clone());
+        if let (true, Some(id), Some(account)) = (part, stop, self.account.clone()) {
+            self.own_request += 1;
+            self.forward(&HostToPluginMsg::OrderCancel {
+                account,
+                request: self.own_request,
+                id,
+            });
+        }
+    }
+
     /// What a flatten says that did not know the position.
     fn nothing_closed(&self, flatten: &Flatten) -> String {
         let cancelled = |name: &String| {
@@ -1204,7 +1227,13 @@ impl Plugin {
             PluginToHostMsg::OrderReport(report) => {
                 let of_the_core = report.id.is_some() && !is_close(report);
                 report.own = of_the_core || self.fault("foreign_is_own");
+                if self.fault("trigger_is_not_said") {
+                    report.triggered = report.triggered.map(|_| false);
+                }
                 self.remember(report.clone());
+                if self.fault("part_ends_the_pair") {
+                    self.end_the_stop(report);
+                }
                 if self.fault("ended_close_is_sent_again") {
                     self.close_again(report);
                 }

@@ -53,6 +53,14 @@ impl LockHandle {
         if !lock.due.contains_key(&key) {
             return;
         }
+        // The saved words name no mode: the account the lock fired on does.
+        let sent = lock.sent.get(&key).and_then(Option::as_ref);
+        let fired_on = sent.or_else(|| lock.due_accounts.get(&key));
+        let other = |here: &AccountFacts| {
+            let of = fired_on.and_then(|due| due.of.as_ref());
+            of.is_some_and(|of| !of.same_account(here))
+        };
+        let flat_on = flat_on.filter(|here| !other(here));
         let day = lock.day.as_mut();
         let Some(due) = day.and_then(|day| day.kept.close_due(&key, symbol)) else {
             return;

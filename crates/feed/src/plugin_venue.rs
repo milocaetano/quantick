@@ -17,10 +17,12 @@
 //! - After a line that nothing asks the plugin to say again, there is one new
 //!   session. If that one loses such a line too, it stays: it takes no entries, but
 //!   exits still go out, until the trader asks.
-//! - Before a session ends, an unanswered flatten has 6 s. An end by the owner is
-//!   [`BrokerConnector::begin_end`], and the app exits only once
-//!   [`BrokerConnector::has_ended`] says so, or it cuts that flatten off. A dropped
-//!   connector ends its plugin behind it.
+//! - Before a session ends, an unanswered flatten has 6 s. An exit that has yet to leave
+//!   the venue, the kill switch's included, and an unanswered close have 7 s.
+//!   Once it was told to end it takes no exit: one pressed then is refused, and the
+//!   kill switch sends its own in the next session.
+//! - The app exits only once [`BrokerConnector::wind_down`] says so, or it cuts an exit
+//!   off. A dropped connector ends its plugin behind it, and what waits is not sent.
 //!
 //! The venue judges a silence by its own 6 s and by the clock alone, so after a window
 //! that stood still it reads the plugin as lost, and as back once it is read again.
@@ -265,6 +267,14 @@ impl ExecLink for Link {
 
     fn entry_block(&self) -> Option<&'static str> {
         lock(&self.0).entry_block()
+    }
+
+    fn takes_exits(&self) -> bool {
+        lock(&self.0).takes_exits()
+    }
+
+    fn hold_end(&mut self, hold: bool) {
+        lock(&self.0).hold_end(hold);
     }
 }
 

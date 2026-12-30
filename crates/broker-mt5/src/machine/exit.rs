@@ -136,8 +136,9 @@ pub(super) struct Loose {
     absent: std::collections::BTreeMap<u64, Option<i64>>,
     /// Orders cancelled since the position was read: it may lack a last fill.
     pub(super) just_cancelled: Vec<Unsettled>,
-    /// An exit dropped while nothing could be pressed: said again on return.
-    dropped: Option<VenueNotice>,
+    /// An exit dropped while nothing could be pressed: said again on return,
+    /// unless a press since then closes or waits.
+    pub(super) dropped: Option<VenueNotice>,
 }
 
 impl BrokerCore {
@@ -168,7 +169,7 @@ impl BrokerCore {
         });
         let here = self.view_key();
         let sent = (self.requests.iter()).filter_map(move |(number, sent)| match &sent.pending {
-            Pending::Close { side, volume, of } if *of == here => {
+            Pending::Close { side, volume, of } if self.close_stands(*number, of, &here) => {
                 Some(Unsettled::close(*side, *volume).of(*number))
             }
             _ => None,
@@ -307,6 +308,13 @@ impl BrokerCore {
         events
     }
 
+    /// A waiting exit has no age from a moment at which the account can be traded.
+    pub(super) fn note_in_reach(&mut self) {
+        if let (None, Some(exit)) = (self.write_block(), &mut self.exit) {
+            exit.seen = self.silence.clock;
+        }
+    }
+
     /// Say a drop again with the first position read after it: the trader can
     /// press only now.
     pub(super) fn say_dropped(&mut self) -> Option<VenueEvent> {
@@ -318,13 +326,13 @@ impl BrokerCore {
     /// Send the rest of a waiting exit, if it is time. After every line; only
     /// one that read the position (`read`) can finish it.
     pub(super) fn finish_exit(&mut self, read: bool) -> Vec<VenueEvent> {
+        self.note_in_reach();
         // The bridge answers in order: a watch answered proves that nothing
         // sent before it is still to be executed.
         let watching = (self.requests.values()).any(|request| {
             matches!(request.pending, Pending::Watch) && !self.is_overdue(request.sent)
         });
-        let in_reach = self.write_block().is_none();
-        let quiet = in_reach && !watching && self.unsettled().next().is_none();
+        let quiet = self.write_block().is_none() && !watching && self.unsettled().next().is_none();
         let (reads, swept) = (self.state_reads, self.sweeps_here());
         let (open, unknown) = (self.may_be_open(), self.position_unknown());
         let unclear = self.unclear().next().is_some();
@@ -332,10 +340,6 @@ impl BrokerCore {
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
-        if in_reach {
-            // Back in time: from here on it has no age.
-            exit.seen = self.silence.clock;
-        }
         if !quiet {
             exit.quiet_at = None;
             return Vec::new();

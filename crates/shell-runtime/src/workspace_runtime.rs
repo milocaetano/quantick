@@ -24,6 +24,7 @@ use quantick_stores::config::AppConfig;
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::workspaces::WorkspaceBookStore;
+use quantick_ui_model::discipline::LockWindow;
 use quantick_ui_model::indicator_manager::IndicatorManager;
 use quantick_ui_model::lock_inputs_form::LockInputsForm;
 use quantick_ui_model::tab_layout::LayoutRead;
@@ -83,6 +84,8 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub watched_locks: WatchedLocks,
     /// The form open over one of them's inputs.
     pub lock_inputs: Option<LockInputsForm>,
+    /// The Discipline window's draft and the rules banner's last refusal.
+    pub lock_window: LockWindow,
     /// What a capture staged for the route.
     pub stage: RouteStage,
     /// Where this run's cockpit lives.
@@ -161,6 +164,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 crate::scripts::lock_hint_runtime(),
             ),
             lock_inputs: None,
+            lock_window: LockWindow::default(),
             stage: |_, _| Some((None, None)),
             home,
         }

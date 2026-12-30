@@ -259,7 +259,7 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
 /// A right click on the price gutter the draw published opens the axis's
 /// own menu, whose "Price axis" row closes the axis. The grid's numbers then
 /// show only while the pointer is where the axis is grabbed. Beside the strip an
-/// armed click places nothing and its drag scales; a double click opens the axis.
+/// armed click places nothing and its drag scales or pans; a double click opens it.
 /// Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
 /// land on the published strips is `quantick_ui_model::harness`'s
 /// `the_axis_and_time_hooks_land_on_their_published_strips`.
@@ -309,11 +309,8 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
         prices(run_frame_with_events(&mut app, &ctx, events))
     };
     let [strip_shows, chart_shows] = [strip.center(), wide.center()].map(&mut at);
-    let only_on_the_strip = strip_shows.difference(&chart_shows).count();
-    assert!(
-        only_on_the_strip >= 3,
-        "{strip_shows:?} against {chart_shows:?}"
-    );
+    let only = strip_shows.difference(&chart_shows).count();
+    assert!(only >= 3, "{strip_shows:?} against {chart_shows:?}");
 
     app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
         side: quantick_engine::Side::Buy,
@@ -321,12 +318,30 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     });
     let edge = egui::pos2(wide.right() - 1.0, wide.bottom() - 40.0);
     drag_chart(&mut app, &ctx, edge, edge - egui::vec2(0.0, 20.0));
+    assert!(app.active_tab().flow_pane.model.viewport.follows_live());
+    drag_chart(&mut app, &ctx, edge, edge - egui::vec2(80.0, 0.0));
     let tab = app.active_tab();
     assert!(!tab.flow_pane.pv().is_auto(), "the drag scaled");
+    assert!(!tab.flow_pane.model.viewport.follows_live(), "it panned");
     assert!(tab.paper.desk.armed.is_some() && tab.paper.working_orders().is_empty());
     click_chart(&mut app, &ctx, edge - egui::vec2(100.0, 0.0));
     let resting = app.active_tab().paper.working_orders().len();
     assert_eq!(resting, 1, "the same row clear of the edge takes the click");
+    // Its line, back in view, is taken from the clear plot and never from the zone.
+    app.active_tab_mut().flow_pane.pv_mut().reset();
+    run_frame(&mut app, &ctx);
+    let price = app.active_tab().paper.working_orders()[0].price;
+    let price = price.expect("a limit").try_into().expect("finite");
+    let row = price_y(&app, PaneSide::Flow, price);
+    for (x, taken) in [(edge.x - 300.0, true), (edge.x, false)] {
+        let at = egui::pos2(x, row);
+        let press = vec![egui::Event::PointerMoved(at), pointer_button(at, true)];
+        run_frame_with_events(&mut app, &ctx, press);
+        let held = app.active_tab().paper.desk.gesture.active();
+        assert_eq!(held, taken, "from {at:?}");
+        run_frame_with_events(&mut app, &ctx, vec![pointer_button(at, false)]);
+    }
+    drag_chart(&mut app, &ctx, edge, edge - egui::vec2(0.0, 20.0));
 
     // Idle frames, so the double click is not read as a triple.
     for _ in 0..30 {
@@ -336,6 +351,55 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     click_chart(&mut app, &ctx, strip.center());
     let view = app.active_tab().flow_pane.pv();
     assert!(view.is_axis_open() && !view.is_auto(), "opened, not refit");
+}
+
+/// The part of the chart a closed axis is scaled from keeps the chart's own marks and
+/// menu: the pointer reads there, but not with a ticket armed or the aim key held, and
+/// a right click opens the chart's menu on the price under it, the axis's from the column.
+#[test]
+fn the_chart_beside_a_closed_axis_keeps_its_pointer_and_its_menu() {
+    let (mut app, _cmd_rx) = app_with_history(50);
+    let ctx = egui::Context::default();
+    app.active_tab_mut().flow_pane.pv_mut().set_axis_open(false);
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx);
+    }
+    let frame = &app.active_tab().flow_pane.frame;
+    let plot = frame.chart_area.expect("drawn").egui();
+    let at = plot.right_bottom() - egui::vec2(20.0, 60.0);
+    let reads = |app: &mut QuantickApp, at, keys| {
+        for _ in 0..2 {
+            let onto = vec![egui::Event::PointerMoved(at)];
+            run_frame_sized(app, &ctx, TEST_WINDOW, onto, keys);
+        }
+        app.active_tab().flow_pane.hover_pos.is_some()
+    };
+    assert!(reads(&mut app, at, egui::Modifiers::NONE));
+    assert!(!reads(&mut app, at, egui::Modifiers::SHIFT), "the aim key");
+    app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
+        side: quantick_engine::Side::Buy,
+        kind: quantick_trading::EntryKind::Limit,
+    });
+    assert!(!reads(&mut app, at, egui::Modifiers::NONE), "a ticket");
+    app.active_tab_mut().paper.desk.armed = None;
+    assert!(reads(&mut app, at, egui::Modifiers::NONE));
+
+    let mut menu_at = |spot: egui::Pos2| {
+        app.active_tab_mut().flow_pane.model.menu.price = None;
+        for down in [true, false] {
+            let events = vec![
+                egui::Event::PointerMoved(spot),
+                secondary_button(spot, down),
+            ];
+            run_frame_with_events(&mut app, &ctx, events);
+        }
+        let pane = &app.active_tab().flow_pane;
+        let auto = pane.frame.auto_range.expect("fitted");
+        let scale = pane.pv().scale(auto, plot.top(), plot.bottom());
+        (pane.model.menu.price).map(|price| (scale.y(price) - spot.y).abs())
+    };
+    assert!(menu_at(at).is_some_and(|off| off < 0.5));
+    assert_eq!(menu_at(egui::pos2(plot.right() + 5.0, at.y)), None);
 }
 
 /// The divider dragged to the wall says what a release would do, moves nothing
