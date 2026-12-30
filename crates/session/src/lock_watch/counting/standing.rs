@@ -83,6 +83,8 @@ type Said = Vec<Stood>;
 #[derive(Default)]
 pub(super) struct Standing {
     about: Option<About>,
+    /// The chart's, as last asked about.
+    asset: Option<String>,
     kept: Vec<Kept>,
     running: Option<Look>,
     looked_ms: Option<i64>,
@@ -140,6 +142,7 @@ impl Standing {
             }
         }
         let asset = ask.asset.as_deref().ok();
+        self.asset = asset.map(str::to_owned);
         let asked = (self.kept.iter()).filter(|kept| kept.asked(now_ms) && kept.lock.fits(asset));
         let (asked, scripts): (Vec<_>, Vec<_>) = asked
             .filter_map(|kept| {
@@ -204,6 +207,7 @@ impl Standing {
     /// ones ran out of time or work.
     fn forget(&mut self) {
         self.running = None;
+        self.asset = None;
         self.kept.iter_mut().for_each(|kept| kept.stood = None);
     }
 
@@ -233,13 +237,18 @@ impl Standing {
             let spent = || kept.spent.as_ref().map(|(_, fault)| Err(fault.clone()));
             (Rc::clone(&kept.lock), tired().or(answer).or_else(spent))
         };
-        self.kept.iter().map(said).collect()
+        self.here().map(said).collect()
+    }
+
+    /// Those of the chart's asset: one row moved is here twice for a day.
+    fn here(&self) -> impl Iterator<Item = &Kept> {
+        let asset = self.asset.as_deref();
+        self.kept.iter().filter(move |kept| kept.lock.fits(asset))
     }
 
     /// The meter the row `id` last answered.
     pub fn meter(&self, id: &str) -> Option<[f64; 2]> {
-        let mut kept = self.kept.iter();
-        let kept = kept.find(|kept| kept.lock.saved.id == id)?;
+        let kept = self.here().find(|kept| kept.lock.saved.id == id)?;
         kept.stood.as_ref()?.meter
     }
 
