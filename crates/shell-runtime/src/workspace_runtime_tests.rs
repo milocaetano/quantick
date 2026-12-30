@@ -636,6 +636,15 @@ fn the_exit_waits_shows_an_unsent_exit_once_and_gives_up_in_time() {
     assert_eq!(PluginRoute::default().step(0, true, false), ExitStep::Leave);
 }
 
+#[test]
+fn the_exit_stops_once_for_a_stop_and_target_only_this_app_links() {
+    let mut route = PluginRoute::default();
+    assert!(!route.stops_for_a_pair(false));
+    assert!(route.stops_for_a_pair(true));
+    assert!(!route.keeps_open(), "the next close is the trader's");
+    assert!(!route.stops_for_a_pair(true), "told already");
+}
+
 /// Changing the broker changes whose `allow_agent_orders` holds. Nothing is
 /// connected: MetaTrader's port is taken, so no venue is built and no bridge
 /// is started.

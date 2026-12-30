@@ -350,6 +350,12 @@ pub trait BrokerVenue: TradingVenue {
         Bracket::none()
     }
 
+    /// Whether a stop and a target rest that the broker does not link: only this
+    /// application cancels one when the other filled.
+    fn pair_is_apart(&self) -> bool {
+        false
+    }
+
     /// The kill switch: this side's latch, and its bridge's where it has one.
     fn kill_bridge(&self) -> KillBridge;
 

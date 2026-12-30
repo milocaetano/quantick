@@ -316,6 +316,10 @@ impl BrokerVenue for PluginVenue {
         self.core.wanted_levels()
     }
 
+    fn pair_is_apart(&self) -> bool {
+        self.core.pair_is_apart()
+    }
+
     fn kill_bridge(&self) -> KillBridge {
         self.core.kill_bridge()
     }

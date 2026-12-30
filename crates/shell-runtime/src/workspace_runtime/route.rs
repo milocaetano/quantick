@@ -30,6 +30,8 @@ use crate::workspace_store::WorkspaceStore;
 const EXIT_PATIENCE_MS: i64 = 30_000;
 const EXIT_NOT_CARRIED: &str = "an exit was not carried out - check the position and the orders at the broker's own terminal; the execution plugin is disconnected, close the window again to leave";
 
+const EXIT_LEAVES_A_PAIR: &str = "the stop and target at the broker are not linked. With quantick closed, the one left can open a position. Cancel one, or close the window again to leave";
+
 /// What the app's exit does now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitStep {
@@ -50,6 +52,8 @@ pub struct PluginRoute {
     exit_since_ms: Option<i64>,
     /// The trader was shown an exit that was not carried out.
     told: bool,
+    /// The trader was shown that a pair stays which only this app watches.
+    pair_told: bool,
     /// The close asked for before the window was brought back is still to come.
     queued_close: bool,
 }
@@ -97,6 +101,13 @@ impl PluginRoute {
     /// brought back, which must not close it. True once.
     pub fn keeps_open(&mut self) -> bool {
         std::mem::take(&mut self.queued_close)
+    }
+
+    /// Whether the exit stops, before anything ends, for a pair left `apart`. True once.
+    pub(super) fn stops_for_a_pair(&mut self, apart: bool) -> bool {
+        let stops = apart && !self.pair_told && self.exit_since_ms.is_none();
+        self.pair_told |= stops;
+        stops
     }
 
     /// What the exit does at `now_ms`, with the connector `ended` or not and,
@@ -197,16 +208,25 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
         if plugin_grant(config, self.chosen.as_ref()).is_none() {
             return ExitStep::Leave;
         }
+        let apart = self.route(config).pair_is_apart();
+        if self.plugin_route.stops_for_a_pair(apart) {
+            self.tell_active(EXIT_LEAVES_A_PAIR);
+            return ExitStep::Show;
+        }
         let ended = self.route(config).wind_down();
         let unsent = ended && self.route(config).exit_unsent();
         let now_ms = crate::metrics::wall_clock_ms();
         let step = self.plugin_route.step(now_ms, ended, unsent);
         if step == ExitStep::Show {
-            let active = self.tabs.active_index();
-            let desk = &mut self.tabs.runtime_mut(active).paper;
-            desk.show_toast(EXIT_NOT_CARRIED.to_owned());
+            self.tell_active(EXIT_NOT_CARRIED);
         }
         step
+    }
+
+    fn tell_active(&mut self, sentence: &str) {
+        let active = self.tabs.active_index();
+        let desk = &mut self.tabs.runtime_mut(active).paper;
+        desk.show_toast(sentence.to_owned());
     }
 
     /// What the window showing the active chart says while the kill switch is on.
