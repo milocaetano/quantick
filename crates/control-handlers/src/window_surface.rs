@@ -300,12 +300,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     },
     UiBehaviour {
         id: "dock.tab.open",
-        title: "Open a panel — session, trading, trades or strategies",
+        title: "Open a panel — session, trading, trades, strategies or plugins",
         keys: &[
             (Source::DockTab, "session"),
             (Source::DockTab, "trading"),
             (Source::DockTab, "trades"),
             (Source::DockTab, "strategies"),
+            (Source::DockTab, "plugins"),
             (Source::MenuEntry, "L2"),
             (Source::MenuEntry, "Bubbles"),
             (Source::MenuEntry, "Session"),
