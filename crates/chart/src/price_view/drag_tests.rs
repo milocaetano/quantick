@@ -187,7 +187,7 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
         (
             "on the plot, past the arrow's half",
             (open, WALL),
-            (953.0, false),
+            (951.0, false),
             &[[30.0, 0.0]],
             Release,
             (scales, idle, None),
@@ -257,12 +257,12 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
             (still, idle, None),
         ),
         (
-            "not twice as far sideways as down",
+            "not twice as far sideways as down is still the arrow's",
             (strip, WALL),
             (998.0, false),
             &[[-8.0, 5.0], [-40.0, 5.0]],
             Release,
-            (scales, idle, None),
+            (still, armed, Some(true)),
         ),
         (
             "a click on the open axis's arrow",
@@ -294,6 +294,57 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
         view.set_axis_open(at.0 != strip);
         let told = drive(&mut view, *at, *press, path, *end);
         assert_eq!(told, *expected, "{name}");
+    }
+}
+
+/// Both arrows against the angle of the pull, in degrees from level: judged
+/// once at 6 px, and only past twice as far up or down as sideways it scales.
+#[test]
+fn an_arrow_scales_only_when_pulled_clearly_up_or_down() {
+    let (open, strip) = (gutter(956.0), gutter(WALL - CLOSED_GUTTER_PX));
+    let arrows = [(open, 958.0, 1.0_f32, false), (strip, 998.0, -1.0, true)];
+    for (at, press, toward, opens) in arrows {
+        for (degrees, vertical) in [
+            (30.0_f32, false),
+            (45.0, false),
+            (60.0, false),
+            (75.0, true),
+        ] {
+            for down in [1.0, -1.0] {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let to = |far: f32| [toward * far * cos, down * far * sin];
+                let mut view = PriceView::new();
+                view.set_axis_open(at != strip);
+                let path = [to(4.0), to(8.0), to(60.0)];
+                let told = drive(&mut view, (at, WALL), (press, false), &path, Release);
+                let expected = (vertical, !vertical, (!vertical).then_some(opens));
+                assert_eq!(
+                    told, expected,
+                    "{degrees} degrees, toward {toward}, y {down}"
+                );
+            }
+        }
+    }
+}
+
+/// Beside a split a closed strip's arrow stands just left of the split's grab.
+#[test]
+fn a_splits_grab_pushes_the_closed_arrow_left_of_it() {
+    let strip = gutter(WALL - CLOSED_GUTTER_PX);
+    for (x, opens) in [(988.0, false), (989.0, true), (993.0, true), (994.0, false)] {
+        let mut view = PriceView::new();
+        view.set_axis_open(false);
+        let mut hand = AxisHand {
+            press: Some([x, 200.0]),
+            at: Some([x, 200.0]),
+            down: true,
+            split: 6.5,
+            ..AxisHand::default()
+        };
+        view.drag_axis(hand, strip, WALL);
+        (hand.press, hand.down, hand.released) = (None, false, true);
+        let up = view.drag_axis(hand, strip, WALL);
+        assert_eq!(up.set_open, opens.then_some(true), "{x}");
     }
 }
 

@@ -218,16 +218,16 @@ fn every_painter_paints_one_handle_that_lights_under_the_pointer() {
 }
 
 /// A divider between two open panes is no rail: one fill of the theme's
-/// border, on both painters.
+/// faint text ink, on both painters.
 #[test]
 fn a_divider_between_open_panes_paints_as_before() {
     for source in [DARK, LIGHT] {
         let h = column_app("time+flow", source);
         let divider = h.state().active_tab().ui.canvas_divider;
         let divider = divider.expect("a divider");
-        let border = ink(source, Token::Border);
+        let faint = ink(source, Token::TextFaint);
         let painted = painted_in(h.output(), divider);
-        assert_eq!(painted, vec![(divider, border)], "column");
+        assert_eq!(painted, vec![(divider, faint)], "column");
 
         let h = tree_app("time+time+flow", source);
         let app = h.state();
@@ -238,7 +238,7 @@ fn a_divider_between_open_panes_paints_as_before() {
         );
         for seam in seams {
             let at = screen_rect(seam.rect);
-            assert_eq!(painted_in(h.output(), at), vec![(at, border)], "tree");
+            assert_eq!(painted_in(h.output(), at), vec![(at, faint)], "tree");
         }
     }
 }

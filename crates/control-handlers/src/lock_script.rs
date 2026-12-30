@@ -370,7 +370,7 @@ fn watched(
         asset: lock.asset.clone(),
         title: Some(lock.declaration.title.clone()),
         summary: lock.declaration.summary_of(&lock.inputs.values),
-        meter: locks.counting().meter(&lock.id),
+        meter: locks.counting().meter(&lock.id).and_then(wire::meter),
         inputs: Some(values(&lock.declaration, &lock.inputs)),
         inputs_in_force: still(locks, in_force, &lock.id),
         file,

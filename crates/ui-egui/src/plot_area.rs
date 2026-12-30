@@ -58,6 +58,7 @@ pub fn plot_split_with_metrics(
             )
         }),
         price_gutter: band(plot.top(), chart.bottom()),
+        grab_left: gutter_x,
         time_strip: egui::Rect::from_min_max(
             egui::pos2(plot.left(), split_y),
             egui::pos2(time_x, plot.bottom()),
@@ -134,6 +135,8 @@ pub struct PlotAreas {
     /// or beside a tape on the trail, against the divider (`ChartPane::lay_out`).
     pub live_strip: Option<egui::Rect>,
     pub price_gutter: egui::Rect,
+    /// Where the price axis takes the hand from (`PriceView::grab_left`).
+    pub grab_left: f32,
     pub time_strip: egui::Rect,
 }
 

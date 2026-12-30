@@ -409,26 +409,6 @@ fn a_folded_grid_is_one_rail_wide() {
     assert!(bands.iter().filter(|band| band.railed).count() == 4);
 }
 
-/// Where a closed price axis ends at it a seam is grabbed from its line, its
-/// whole length, a few points into the chart past it and none into the strip; a
-/// strip elsewhere costs it nothing.
-#[test]
-fn a_seam_beside_a_closed_price_axis_reaches_only_past_its_line() {
-    let seams = tree_seams(&canvas("charts-2"), AREA, DIVIDER);
-    let line = seams[0].rect;
-    let strip = |right: f32, y: f32| CanvasRect::new(right - 5.0, y, 5.0, 300.0);
-    let whole = CanvasRect::new(792.0, 0.0, 16.0, 900.0);
-    let past = CanvasRect::new(line.x, 0.0, line.w + 5.0, 900.0);
-    for (name, strip, grab) in [
-        ("at the line", strip(line.x, 50.0), past),
-        ("a point short of it", strip(line.x - 1.0, 50.0), past),
-        ("at the canvas's edge", strip(AREA.w, 50.0), whole),
-        ("past the seam's end", strip(line.x, AREA.h), whole),
-    ] {
-        assert_eq!(seams[0].grab(6.0, &[strip]), grab, "{name}");
-    }
-}
-
 /// The painted split is a hairline in every preset, upright and flat.
 #[test]
 fn every_preset_splits_its_charts_by_a_hairline() {
@@ -460,10 +440,7 @@ fn an_upright_seam_wins_the_crossing_with_a_flat_one() {
 fn a_fold_at_the_edge_is_grabbed_over_its_press_width() {
     let mut state = canvas("charts-2");
     let open = tree_seams(&state, AREA, DIVIDER)[0].clone();
-    assert_eq!(
-        open.grab(6.0, &[]),
-        CanvasRect::new(792.0, 0.0, 16.0, 900.0)
-    );
+    assert_eq!(open.grab(6.0), CanvasRect::new(792.0, 0.0, 16.0, 900.0));
     drag(&mut state, &root(0), AREA.w);
     let rail = tree_rails(&state, AREA, DIVIDER)[0].rail.clone();
     assert_eq!(rail.reach, [true, false]);

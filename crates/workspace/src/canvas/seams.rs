@@ -9,7 +9,6 @@
 //! folded strip beside a seam is skipped: the seam trades with the nearest
 //! open child past it, and the strip slides along.
 
-use super::metrics::CLOSED_AXIS_REACH_PX;
 use super::presets::{LayoutPreset, PaneKind};
 use super::rail_look::{Rail, RailHolds, rail_line, runs};
 use super::state::{CanvasRefusal, CanvasState};
@@ -85,34 +84,15 @@ impl TreeSeam {
         self.rail.is_none()
     }
 
-    /// What takes the drag: the seam with `handle` points either side, or an
-    /// upright one's [`upright_grab`] among the closed price axes in `strips`.
+    /// What takes the drag: the seam with `handle` points either side.
     #[must_use]
-    pub fn grab(&self, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
+    pub fn grab(&self, handle: f32) -> CanvasRect {
         let at = self.rect;
         match self.axis {
-            SplitAxis::Row => upright_grab(at, handle, strips),
+            SplitAxis::Row => CanvasRect::new(at.x - handle, at.y, at.w + 2.0 * handle, at.h),
             SplitAxis::Column => CanvasRect::new(at.x, at.y - handle, at.w, at.h + 2.0 * handle),
         }
     }
-}
-
-/// What takes the drag of the upright `line`: `handle` points either side. Where
-/// a closed price axis in `strips` ends at the line it takes none of the strip,
-/// which has no other place to be pressed, and [`CLOSED_AXIS_REACH_PX`] past it.
-#[must_use]
-pub fn upright_grab(line: CanvasRect, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
-    let from = line.x - handle;
-    let beside = |strip: &CanvasRect| {
-        let along = strip.y < line.bottom() && strip.bottom() > line.y;
-        along && strip.x < line.x && strip.right() > from
-    };
-    let (left, right) = if strips.iter().any(beside) {
-        (0.0, CLOSED_AXIS_REACH_PX)
-    } else {
-        (handle, handle)
-    };
-    CanvasRect::new(line.x - left, line.y, line.w + left + right, line.h)
 }
 
 /// Every seam of `state`'s docked tree when the canvas is `area` with

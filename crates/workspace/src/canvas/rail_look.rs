@@ -86,6 +86,24 @@ pub struct RailHandle {
     pub lit: bool,
 }
 
+impl RailHandle {
+    /// The tab hanging at the top centre of `canvas`, counting the charts a
+    /// maximize hid. Shallow enough to stay on the pane's header.
+    #[must_use]
+    pub fn top_tab(canvas: CanvasRect, count: usize, lit: bool) -> Self {
+        let (high, wide) = HANDLE_COUNT_PX;
+        let x = canvas.x + (canvas.w - wide) / 2.0;
+        let rim = HANDLE_OUTLINE_PX;
+        Self {
+            rect: CanvasRect::new(x, canvas.y, wide, high),
+            corners: [0.0, 0.0, 4.0, 4.0],
+            outline: [rim, 0.0, rim, rim],
+            count: Some(count),
+            lit,
+        }
+    }
+}
+
 /// What is drawn beside the lines of a canvas, for [`Rail::stand`].
 #[derive(Clone, Debug, Default)]
 pub struct Beside {

@@ -30,6 +30,12 @@ pub(super) fn split_takes_press(ctx: &egui::Context) -> bool {
     find_split(ctx, |r| r.hovered() || r.dragged()).is_some()
 }
 
+/// How far a split's grab reaches into the pane at `at`, by its right edge.
+pub(super) fn split_reach(ctx: &egui::Context, at: egui::Pos2) -> f32 {
+    let beside = find_split(ctx, |r| r.rect.contains(at));
+    beside.map_or(0.0, |_| CANVAS_DIVIDER_HANDLE_PX)
+}
+
 /// The first split `found` picks among this frame's.
 pub(super) fn find_split(
     ctx: &egui::Context,

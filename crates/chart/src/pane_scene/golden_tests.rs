@@ -67,6 +67,7 @@ fn canvas_background_splits_light_flow_and_dark_flow_surfaces() {
         &[
             "rect 0,0 300,200 r0 ChartCanvas*1",
             "rect 0,0 250,180 r0 #101214ff",
+            "rect 250,0 251,180 r0 TextFaint*1",
         ],
     );
 
@@ -76,13 +77,17 @@ fn canvas_background_splits_light_flow_and_dark_flow_surfaces() {
         &[
             "rect 0,0 300,200 r0 #101214ff",
             "rect 0,180 300,200 r0 FlowSurface*1",
+            "rect 250,0 251,180 r0 TextFaint*1",
         ],
     );
 
     // Time pane (no orderflow): single canvas_background fill.
     assert_golden(
         &canvas_background_prims(area, Some((gutter, strip)), bg, false, true, true),
-        &["rect 0,0 300,200 r0 #101214ff"],
+        &[
+            "rect 0,0 300,200 r0 #101214ff",
+            "rect 250,0 251,180 r0 TextFaint*1",
+        ],
     );
 }
 
