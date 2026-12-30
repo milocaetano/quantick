@@ -21,6 +21,7 @@ use quantick_session::lock_watch::LockWatch;
 use quantick_session::lock_watch::saved::WatchedLocks;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
+use quantick_sources::config::VenueGrant;
 use quantick_stores::config::AppConfig;
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::paths::ResolvedStorePaths;
@@ -74,6 +75,8 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub workspace: WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
     pub broker: BrokerSession,
+    /// The venue in use, which `broker` was built for.
+    chosen: Option<VenueGrant>,
     pub plugin_route: PluginRoute,
     /// The trading lock every tab's account answers to, and its files; a tab
     /// playing a recording keeps that one's day apart from it.
@@ -124,6 +127,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         };
         let library = crate::paper_home::indicators_dir();
         let strategies = &crate::operator_home::operator_paths().strategies_dir;
+        let chosen = config.broker.enabled_venue();
         Self {
             alerts: crate::alerts_host::Runtime::new(path(alerts::ALERTS_FILE), wall_clock_ms()),
             chart_theme: Default::default(),
@@ -159,7 +163,8 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 path(quantick_paper::state::STATE_FILE),
                 open_book,
             ),
-            broker: broker_session(config, path),
+            broker: broker_session(config, chosen.as_ref(), path),
+            chosen,
             plugin_route: PluginRoute::default(),
             lock,
             lock_day: LatestRead::default(),
@@ -247,9 +252,11 @@ impl<S: TabShell> WorkspaceRuntime<S> {
     /// The route session, joined with the tabs it routes for.
     pub fn route<'a>(&'a mut self, config: &'a AppConfig) -> RouteCall<'a> {
         let active = &self.tabs[self.tabs.active_index()];
-        let plugin_allows = self.plugin_route.judge(config, active);
+        let chosen = self.chosen.as_ref();
+        let plugin_allows = self.plugin_route.judge(config, chosen, active);
         let tabs = RouteTabs {
             plugin_allows,
+            broker_enabled: chosen.is_some(),
             tabs: &mut self.tabs,
             config,
             stage: self.stage,

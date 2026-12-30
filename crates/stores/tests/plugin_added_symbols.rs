@@ -12,6 +12,12 @@ use quantick_workspace::workspace_document::Workspace;
 mod plugin_launch;
 use plugin_launch::{home, launch};
 
+/// The block on the venue the config grants.
+fn block_of(config: &AppConfig, feed: &str, symbol: &str) -> Option<String> {
+    let venue = config.broker.enabled_venue();
+    config.execution_block(venue.as_ref(), feed, symbol)
+}
+
 fn offered<'a>(config: &'a AppConfig, feed: &str) -> &'a [String] {
     &config.feed(feed).expect("the feed").symbols
 }
@@ -85,11 +91,11 @@ fn a_mapped_symbol_added_to_an_installed_plugin_is_not_blocked() {
                [broker.plugins.example-broker.symbols]\n\
                AAAH9 = { symbol = \"AAAM9\", tick = \"5\" }\n";
     let without = launch(&home("plugin-added-unmapped", ""), map);
-    assert!(without.execution_block("example-tape", "AAAH9").is_some());
+    assert!(block_of(&without, "example-tape", "AAAH9").is_some());
 
     let home = home("plugin-added-mapped", "example-tape = [\"AAAH9\"]");
     let config = launch(&home, map);
-    assert_eq!(config.execution_block("example-tape", "AAAH9"), None);
+    assert_eq!(block_of(&config, "example-tape", "AAAH9"), None);
 }
 
 #[test]

@@ -109,12 +109,12 @@ impl AppConfig {
         moved
     }
 
-    /// Why the enabled execution plugin takes no order for `chart_symbol` on
+    /// Why the execution plugin `venue` takes no order for `chart_symbol` on
     /// feed `feed_id`, as the sentence its route shows: the map would trade
     /// another asset than the chart shows, or split one contract's daily loss
     /// limit in two, since the trading lock keeps it by route and
-    /// [asset](Self::market_asset). `None` when nothing blocks it, or no
-    /// execution plugin is on. An entry's `until` day is
+    /// [asset](Self::market_asset). `None` when nothing blocks it, or `venue`
+    /// is no execution plugin. An entry's `until` day is
     /// [`SymbolMap::resolve`](quantick_sources::config::SymbolMap::resolve)'s.
     ///
     /// Only charts of one contract are compared: two contracts of a market
@@ -123,11 +123,16 @@ impl AppConfig {
     /// Read from [`Self::feeds`] as they stand on every call, so no edit of
     /// the list can leave an old answer behind.
     #[must_use]
-    pub fn execution_block(&self, feed_id: &str, chart_symbol: &str) -> Option<String> {
-        let Some(VenueGrant::Plugin(id)) = self.broker.enabled_venue() else {
+    pub fn execution_block(
+        &self,
+        venue: Option<&VenueGrant>,
+        feed_id: &str,
+        chart_symbol: &str,
+    ) -> Option<String> {
+        let Some(VenueGrant::Plugin(id)) = venue else {
             return None;
         };
-        let map = self.broker.plugins.get(&id).map(|plugin| &plugin.symbols);
+        let map = self.broker.plugins.get(id).map(|plugin| &plugin.symbols);
         let entries = || map.into_iter().flat_map(|map| map.iter());
         let Some((_, mapped)) = entries().find(|(chart, _)| *chart == chart_symbol) else {
             return Some(MapRefusal::Unmapped.sentence().to_owned());
