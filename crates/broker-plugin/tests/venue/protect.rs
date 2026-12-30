@@ -903,12 +903,18 @@ fn after_a_restart_a_pair_that_is_not_linked_is_still_said_so_and_still_moves() 
         target_id: Some("renamed-9".to_owned()),
         ..earlier(2)
     };
+    let both_renamed = ProtectPlace {
+        stop_id: Some("renamed-7".to_owned()),
+        target_id: Some("renamed-8".to_owned()),
+        ..earlier(2)
+    };
     let cases = [
         ("sent as one", left_behind(both()), false),
         ("of an earlier run, sent as one", earlier(2), false),
         ("a target added", left_behind(stop_only()), true),
         ("a stop added", left_behind(target_only()), true),
         ("an id that tells nothing", renamed, true),
+        ("two such ids in a row", both_renamed, true),
     ];
     for (case, set, apart) in cases {
         let mut rig = Rig::unconnected(config());

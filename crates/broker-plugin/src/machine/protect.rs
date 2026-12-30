@@ -114,8 +114,10 @@ impl Want {
 }
 
 /// Whether one message sent the stop and the target of these ids: see the module doc.
-fn sent_as_one(stop: &str, target: &str) -> bool {
+/// Only an id whose run is `run_len` long is a core's: a plugin's own tells nothing.
+fn sent_as_one(stop: &str, target: &str, run_len: usize) -> bool {
     let next = |(run, number): (&str, &str)| {
+        let run = Some(run).filter(|run| run.len() == run_len)?;
         let number = number.parse::<u64>().ok()?.checked_add(1)?;
         Some(format!("{run}-{number}"))
     };
@@ -429,7 +431,7 @@ impl PluginCore {
         if !stops
             && self
                 .set_here()
-                .any(|one| one.is_stop() && sent_as_one(one.tag(), &next))
+                .any(|one| one.is_stop() && sent_as_one(one.tag(), &next, self.config.run.len()))
         {
             self.next_order = self.next_order.saturating_add(1);
         }
@@ -649,8 +651,9 @@ impl PluginCore {
             (self.set_here()).find(|one| one.is_stop() == stops && one.side() == side.opposite())
         };
         let (stop, target) = (order(true), order(false));
-        let apart =
-            (stop.zip(target)).is_some_and(|(stop, target)| !sent_as_one(stop.tag(), target.tag()));
+        let run_len = self.config.run.len();
+        let apart = (stop.zip(target))
+            .is_some_and(|(stop, target)| !sent_as_one(stop.tag(), target.tag(), run_len));
         let level = |one: Option<&Tracked>| one.and_then(Tracked::price);
         let (stop, target) = (level(stop), level(target));
         if stop.is_some() || target.is_some() {
