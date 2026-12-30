@@ -175,6 +175,13 @@ fn alert_target_binding_end_to_end() {
         target: TargetRef::Drawing(target.clone()),
     };
     command(app, AlertCommand::Create(rule)).unwrap();
+    app.drawing_pane_mut().drawings.select(None);
+    h.run_steps(2);
+    assert!(
+        painted_text_center(h.output(), ALARM).is_some(),
+        "unselected"
+    );
+    let app = h.state_mut();
     let reopened =
         quantick_stores::alerts::AlertRuntime::open(app.runtime.alerts.core.store.path.clone(), 0);
     assert_eq!(
