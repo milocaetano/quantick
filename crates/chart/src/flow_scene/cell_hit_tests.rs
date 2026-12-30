@@ -262,3 +262,39 @@ fn the_pointer_reads_a_stale_row_on_the_axis_it_was_painted_on() {
         assert_eq!(hit.map(|hit| hit.quantity), expected, "{row}");
     }
 }
+
+/// With an inner gutter and a taller tape, a hit in the tape reads the tape's
+/// full height (including below the trail's bottom), and the inner gutter hits nothing.
+#[test]
+fn tape_hit_uses_tape_height_and_inner_gutter_hits_nothing() {
+    let viewport = Viewport::new();
+    let mut split = layout(&viewport);
+    split.inner_gutter_px = 60.0;
+    split.tape_bottom = 200.0;
+    let tape_cell = cell(0.5, 1.0, 2);
+    // y0..y1 = 0.4..0.6 on 0..200 is y = 80..120; at y = 110 it is below CHART.bottom (100).
+    let below_trail = (centre(split.on_tape_side(), &tape_cell).0, 110.0);
+    let hit = flow_cell_at(
+        CellProbe {
+            layout: split,
+            position: below_trail,
+            axis: None,
+        },
+        &config(),
+        &frame(),
+        || None,
+    );
+    assert_eq!(hit.map(|h| h.quantity), Some(Decimal::from(2)));
+    // Inside the trail's inner gutter (640..700): hits nothing.
+    let miss = flow_cell_at(
+        CellProbe {
+            layout: split,
+            position: (670.0, 50.0),
+            axis: None,
+        },
+        &config(),
+        &frame(),
+        || None,
+    );
+    assert!(miss.is_none());
+}

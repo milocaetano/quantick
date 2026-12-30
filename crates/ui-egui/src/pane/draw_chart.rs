@@ -210,7 +210,7 @@ impl ChartPane {
             Some(_) if !layout.tape_only => time_marks.iter().map(|mark| mark.x).collect(),
             _ => Vec::new(),
         };
-        let grid = |chart_rect, axis_x, scale| {
+        let grid = |chart_rect, axis_x, scale, time_grid_xs| {
             renderers.grid(&mut GridPass {
                 painter,
                 chart_rect,
@@ -219,15 +219,20 @@ impl ChartPane {
                 claims: &claims,
                 style: chrome.style,
                 flow: self.core.orderflow.is_some(),
-                time_grid_xs: &time_grid_xs,
+                time_grid_xs,
             });
         };
         match areas.inner_gutter() {
             Some(inner) => {
-                grid(areas.side_rect(LaneSide::Trail), inner.left(), &scales[0]);
-                grid(areas.side_rect(LaneSide::Tape), axis_x, &scales[1]);
+                grid(
+                    areas.side_rect(LaneSide::Trail),
+                    inner.left(),
+                    &scales[0],
+                    &time_grid_xs,
+                );
+                grid(areas.side_rect(LaneSide::Tape), axis_x, &scales[1], &[]);
             }
-            None => grid(chart_rect, axis_x, &frame.scale),
+            None => grid(chart_rect, axis_x, &frame.scale, &time_grid_xs),
         }
         // The day rule over the grid, under the candles; none in tape-only.
         let day_turns = self.day_turns(frame.start..frame.end, chrome.style, chrome.tz);
@@ -763,7 +768,7 @@ impl ChartPane {
             return;
         }
         let axis = PriceAxis {
-            chart: flow_rect(frame.chart_rect),
+            chart: flow_rect(frame.areas.plot()),
             axis_x: gutter.left(),
             scale,
         };
