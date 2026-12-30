@@ -205,7 +205,7 @@ pub fn route_result(read: &RouteRead) -> AccountRouteResult {
                 }
                 .to_owned(),
                 gesture: match row.gesture {
-                    RowGesture::Click(_) => "click",
+                    RowGesture::Click(_) | RowGesture::Switch => "click",
                     RowGesture::Hold => "hold",
                     RowGesture::None => "none",
                 }

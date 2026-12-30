@@ -125,6 +125,12 @@ impl PluginRoute {
     }
 }
 
+/// The granted venue that is not `chosen`.
+fn other_venue(config: &AppConfig, chosen: Option<&VenueGrant>) -> Option<VenueGrant> {
+    let mut granted = config.broker.granted_venues().into_iter();
+    granted.find(|venue| Some(venue) != chosen)
+}
+
 /// The session the window holds: the chosen execution plugin's connector, or
 /// the configured MetaTrader one, its kill-switch file beside the trading
 /// lock's (`path`) unless configured. The plugin's last request number is kept
@@ -135,18 +141,29 @@ pub fn broker_session(
     chosen: Option<&VenueGrant>,
     path: fn(&str) -> PathBuf,
 ) -> BrokerSession {
+    let name = |venue: VenueGrant| match venue {
+        VenueGrant::MetaTrader => "MetaTrader 5".to_owned(),
+        VenueGrant::Plugin(id) => id,
+    };
+    let here = chosen.cloned().map(name).unwrap_or_default();
+    let other = other_venue(config, chosen).map(name);
     if let Some((id, grant)) = plugin_grant(config, chosen) {
         let numbers = path(&format!("plugin-{id}-requests.json"));
         let connector =
             quantick_feed::plugin_venue::PluginVenueConnector::new(id, grant.clone(), numbers);
-        return BrokerSession::new(Box::new(connector), grant.allow_agent_orders);
+        let session = BrokerSession::new(Box::new(connector), grant.allow_agent_orders);
+        return session.beside(here, other);
     }
     let mut mt5 = config.broker.metatrader.clone();
     (mt5.halt_file).get_or_insert_with(|| path(quantick_paper::trading_lock::store::HALT_FILE));
     let allow_agent_orders = mt5.allow_agent_orders;
     let halt_file = mt5.halt_file.clone();
     let connector = quantick_feed::mt5_bridge::exec::Mt5Connector::new(mt5);
-    BrokerSession::new(Box::new(connector), allow_agent_orders).halt_file(halt_file)
+    let session = BrokerSession::new(Box::new(connector), allow_agent_orders);
+    session
+        .halt_file(halt_file)
+        .beside(here, other)
+        .account_wide()
 }
 
 impl<S: TabShell> super::WorkspaceRuntime<S> {
@@ -154,8 +171,24 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
     /// run keeps them.
     pub fn reopen_broker(&mut self, config: &AppConfig) {
         self.plugin_route = PluginRoute::default();
-        self.chosen = config.broker.enabled_venue();
+        self.chosen = config.broker.launch_venue();
         self.broker = broker_session(config, self.chosen.as_ref(), self.home.path);
+    }
+
+    /// Change to the other granted venue once the session left has ended
+    /// everything it started, so that two execution processes never run.
+    pub fn follow_switch(&mut self, config: &AppConfig) {
+        if !self.broker.switched() {
+            return;
+        }
+        let Some(next) = other_venue(config, self.chosen.as_ref()) else {
+            return;
+        };
+        self.plugin_route = PluginRoute::default();
+        self.chosen = Some(next);
+        let session = broker_session(config, self.chosen.as_ref(), self.home.path);
+        let left = std::mem::replace(&mut self.broker, session);
+        self.broker.carry(left);
     }
 
     /// One turn of the app's exit, asked every frame while the window is

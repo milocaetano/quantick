@@ -155,22 +155,34 @@ impl AppConfig {
                  matching both to its asset_families, in [[feeds]] or the plugin's plugin.toml"
             ));
         }
+        let split = |other: &str, on: &str| {
+            format!(
+                "{table} trades '{execution}' for '{chart_symbol}' as asset '{asset}' on \
+                 feed '{feed_id}', but as '{other}' on feed '{on}'; declare the same \
+                 asset_families entry on both, or each keeps its own daily loss limit"
+            )
+        };
         for (chart, _) in entries().filter(|(_, other)| other.symbol == execution) {
             for feed in self.feeds.iter().filter(|feed| offers(feed, chart)) {
                 let other = self.market_asset(&feed.id, chart);
                 // A chart that reads its own pair as two assets is blocked
                 // itself, so it can open no second ledger.
                 if other != asset && other == self.market_asset(&feed.id, execution) {
-                    return Some(format!(
-                        "{table} trades '{execution}' for '{chart_symbol}' as asset '{asset}' on \
-                         feed '{feed_id}', but as '{other}' on feed '{}'; declare the same \
-                         asset_families entry on both, or each keeps its own daily loss limit",
-                        feed.id
-                    ));
+                    return Some(split(&other, &feed.id));
                 }
             }
         }
-        None
+        // A granted MetaTrader venue trades the contract on its own feeds,
+        // mapped or not, under the asset each of them keys it by.
+        let terminals = self.feeds.iter().filter(|feed| {
+            self.broker.metatrader.enabled
+                && feed.provider == ProviderKind::MetaTrader
+                && offers(feed, execution)
+        });
+        terminals
+            .map(|feed| (self.market_asset(&feed.id, execution), feed))
+            .find(|(other, _)| *other != asset)
+            .map(|(other, feed)| split(&other, &feed.id))
     }
 
     /// The letter a venue's markets wear (B, H, 5, or a plugin's manifest chip / P).

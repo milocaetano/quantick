@@ -220,6 +220,20 @@ fn a_result_counts_once_when_the_position_did_not_include_its_fill() {
     assert!(unread(&events).is_empty());
 }
 
+/// A venue built again the same day: what closed before it is in the day
+/// already, so a snapshot listing it says no result.
+#[test]
+fn a_venue_built_again_counts_no_close_of_an_earlier_run() {
+    let mut earlier = Rig::ready();
+    let (_, sent) = earlier.submit(OrderIntent::market(Side::Sell, dec(1)));
+    let row = report(&sent, OrderStatus::Filled, 1);
+    let mut rig = Rig::unconnected(config());
+    rig.connect(LOGIN);
+    let mut events = rig.answer(std::slice::from_ref(&row), position(0), true);
+    events.extend(rig.order(row));
+    assert_eq!(results(&events), 0);
+}
+
 /// Two orders of an earlier run at rest beside a position of `net`: a buy of 2 and
 /// a sell of 2.
 fn beside_two_orders(net: i64) -> (Rig, [OrderReport; 2]) {

@@ -635,3 +635,33 @@ fn the_exit_waits_shows_an_unsent_exit_once_and_gives_up_in_time() {
     assert_eq!(route.step(1, true, true), ExitStep::Leave, "told already");
     assert_eq!(PluginRoute::default().step(0, true, false), ExitStep::Leave);
 }
+
+/// Changing the broker changes whose `allow_agent_orders` holds. Nothing is
+/// connected: MetaTrader's port is taken, so no venue is built and no bridge
+/// is started.
+#[test]
+fn an_agent_s_permission_follows_the_chosen_broker() {
+    use quantick_paper::route::{Actor, Leave, Refusal, Route, RoutePress, RouteRequest};
+    use quantick_sources::config::PluginVenueSettings;
+
+    let mut desk = Desk::new();
+    let mut config = test_config();
+    config.broker.metatrader.enabled = true;
+    let taken_port = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+    config.broker.metatrader.exec_port = taken_port.local_addr().expect("bound").port();
+    let plugin = PluginVenueSettings {
+        enabled: true,
+        allow_agent_orders: true,
+        ..PluginVenueSettings::default()
+    };
+    let id = "example-broker".to_owned();
+    config.broker.plugins.insert(id, plugin);
+    desk.runtime.reopen_broker(&config);
+    let flatten = RouteRequest::new(Route::Sim, Actor::Agent, Some(Leave::FlattenFirst));
+    let refused = desk.runtime.route(&config).request(flatten);
+    assert_eq!(refused, Err(Refusal::AgentOrdersOff), "MetaTrader's word");
+    desk.runtime.route(&config).press(RoutePress::SwitchBroker);
+    desk.runtime.follow_switch(&config);
+    let taken = desk.runtime.route(&config).request(flatten);
+    assert_eq!(taken, Ok(()), "the plugin's word");
+}
