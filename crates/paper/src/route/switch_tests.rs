@@ -138,6 +138,27 @@ fn a_flat_venue_may_be_left_read_or_never_connected() {
     }
 }
 
+/// Closing the chart that holds the venue forgets the venue, not the position.
+#[test]
+fn a_chart_closed_over_a_position_keeps_the_broker_until_it_is_read_flat() {
+    let (mut session, mut host, wiring) = beside();
+    parked_long(&mut session, &mut host);
+    to_sim(&mut session, &mut host, None);
+    host.tabs.active = 2;
+    host.tabs.accounts.remove(&1);
+    session.frame(&mut host);
+    assert!(!change(&mut session, &mut host), "no venue to ask");
+    wiring.borrow_mut().silent = true;
+    session.press(&mut host, RoutePress::OpenList);
+    assert!(
+        !change(&mut session, &mut host),
+        "a venue that read nothing"
+    );
+    assert_eq!(wiring.borrow().built, 2);
+    let toast = host.toasts.last().cloned().unwrap_or_default();
+    assert!(toast.contains("was not read closed"), "{toast}");
+}
+
 #[test]
 fn the_change_waits_for_what_runs_and_starts_nothing_meanwhile() {
     let (mut session, mut host, wiring) = beside();

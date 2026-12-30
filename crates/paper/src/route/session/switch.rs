@@ -20,7 +20,7 @@ pub(super) struct Switch {
     account_wide: bool,
     /// The trader chose the other venue; this one is ending.
     pub(super) asked: bool,
-    /// The venue last seen had something open, or may have.
+    /// Something was seen open at the broker and not read closed since.
     open_seen: bool,
     /// The trader's choice built this session: connect at the first frame.
     connect: bool,
@@ -29,8 +29,7 @@ pub(super) struct Switch {
 const KILL_ON: &str = "the kill switch is on";
 const DAY_PENDING: &str = "the kill switch has not locked the day yet";
 const ARMED: &str = "go back to Simulated first";
-const LOST: &str =
-    "a closed chart may have left something open at the broker: check the terminal and restart";
+const LOST: &str = "what was last seen open at the broker was not read closed: check the terminal";
 const CLOSING: &str = "a close is still on its way";
 const DOUBT: &str = "an order may be live: check the terminal and acknowledge it";
 const MISMATCH: &str = "the broker and the book disagree: acknowledge it first";
@@ -90,6 +89,8 @@ impl BrokerSession {
         self.day_pending = from.day_pending;
         self.desk.sheet_open = from.desk.sheet_open;
         self.switch.connect = true;
+        // Painted until the first frame, so the panel does not blink.
+        self.sheet = from.sheet;
     }
 
     /// Whether [`Self::carry`] asks for the venue now, once.
@@ -97,11 +98,15 @@ impl BrokerSession {
         std::mem::take(&mut self.switch.connect)
     }
 
-    /// Remember what the venue last said it had open: a chart closed with the
-    /// venue in it leaves nothing to ask.
+    /// Remember what was seen open: a chart closed with the venue in it leaves
+    /// nothing to ask, and a venue built after it knows nothing until read.
     pub(super) fn note_open(&mut self, host: &dyn RouteHost) {
         if let Some(venue) = self.desk.venue(host) {
-            self.switch.open_seen = !venue.is_idle();
+            if !venue.is_idle() {
+                self.switch.open_seen = true;
+            } else if venue.is_read() {
+                self.switch.open_seen = false;
+            }
         }
     }
 
@@ -144,6 +149,9 @@ impl BrokerSession {
         let working = !venue.working_orders().is_empty();
         if venue.position().is_some() || working || !venue.is_idle() {
             return Some(OPEN);
+        }
+        if self.switch.open_seen && !venue.is_read() {
+            return Some(LOST);
         }
         let tabs = host.tabs().into_iter();
         let charts: Vec<&PaperAccount> = tabs.filter_map(|key| host.account(key)).collect();
