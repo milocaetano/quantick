@@ -182,7 +182,7 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
             (958.0, false),
             &[[30.0, 0.0]],
             Release,
-            (scales, idle, None),
+            (still, idle, None),
         ),
         (
             "on the plot, past the arrow's half",
@@ -190,7 +190,7 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
             (951.0, false),
             &[[30.0, 0.0]],
             Release,
-            (scales, idle, None),
+            (still, idle, None),
         ),
         (
             "off the arrow, on the numbers",
@@ -198,7 +198,7 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
             (970.0, false),
             &[[30.0, 0.0]],
             Release,
-            (scales, idle, None),
+            (still, idle, None),
         ),
         (
             "an order tag under the press",
@@ -414,6 +414,38 @@ fn a_drag_on_the_chart_beside_a_strip_scales_or_pans_and_never_opens_it() {
         hand.released = true;
         let up = view.drag_axis(hand, strip, wall);
         assert_eq!((up.pan, up.set_open), (None, None), "{name}: let go");
+    }
+}
+
+/// Sideways, a press anywhere on a column pans, and on an arrow so does a pull
+/// against it: nothing scales, opens or closes. Up or down it scales.
+#[test]
+fn a_sideways_drag_off_an_arrows_way_pans_and_never_moves_the_axis() {
+    let (open, strip) = (gutter(956.0), gutter(WALL - CLOSED_GUTTER_PX));
+    for (name, at, press, travel, scales) in [
+        ("the open column, left", open, 980.0, [-30.0, 2.0], false),
+        ("the open column, right", open, 980.0, [30.0, 0.0], false),
+        ("against the open arrow", open, 956.0, [-30.0, 0.0], false),
+        ("against the closed arrow", strip, 998.0, [30.0, 0.0], false),
+        ("the open column, up", open, 980.0, [0.0, -30.0], true),
+    ] {
+        let mut view = PriceView::new();
+        view.set_axis_open(at != strip);
+        let from = [press, 200.0];
+        let mut hand = AxisHand {
+            press: Some(from),
+            at: Some(from),
+            down: true,
+            ..AxisHand::default()
+        };
+        view.drag_axis(hand, at, WALL);
+        hand.press = None;
+        hand.at = Some([from[0] + travel[0], from[1] + travel[1]]);
+        let step = view.drag_axis(hand, at, WALL);
+        let panned = (!scales).then_some((from, travel));
+        assert_eq!((step.scales, step.pan), (scales, panned), "{name}");
+        (hand.down, hand.released) = (false, true);
+        assert_eq!(view.drag_axis(hand, at, WALL).set_open, None, "{name}");
     }
 }
 

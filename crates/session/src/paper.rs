@@ -76,7 +76,12 @@ pub use wire::{
 /// the same `candles` and `plot`.
 #[must_use]
 pub fn order_tag_band(candles: FlowRect, plot: FlowRect, scale: Option<&PriceScale>) -> FlowRect {
-    let clear = scale.map_or(plot.right, |scale| scale.clear_right(plot));
+    let clear = scale.map_or(plot.right, |scale| {
+        // Candles ending short of the plot end at the trail's column: tags clear its zone too.
+        let held = candles.width() >= geometry::TAG_GAP_PX + geometry::TAG_BUTTON_PX;
+        let end = if held { candles.right } else { plot.right };
+        scale.clear_right(plot.with_right(plot.right.min(end)))
+    });
     let plot = plot.with_right(plot.right.min(clear + geometry::TAG_GAP_PX));
     let desk = |rect: FlowRect| {
         let min = Point::new(rect.left, rect.top);

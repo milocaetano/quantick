@@ -88,8 +88,9 @@ pub(super) fn lane_handle(
     let hit = lane(pane)?.divider_hit(chart.width(), LANE_HANDLE_HALF_WIDTH_PX)?;
     let rect = span(chart, hit);
     // An open divider takes the hand up through the side headers `flow_pane_layout`
-    // carved, clamped as they are, and never into the band; no row, no reach.
+    // carved, never into the band (no row, no reach), and down over the time strip.
     let row_top = pane.frame.side_row.map_or(chart.top(), |row| row.top);
+    let foot = (pane.frame.plot_area).map_or(rect.bottom(), |area| area.bottom);
     Some(match rail(pane, chart) {
         Some(shut) => {
             let handle = shut_handle(pane, chart, shut.side);
@@ -99,7 +100,7 @@ pub(super) fn lane_handle(
                 None => rect.union(handle),
             }
         }
-        None => rect.with_min_y(row_top),
+        None => rect.with_min_y(row_top).with_max_y(foot),
     })
 }
 

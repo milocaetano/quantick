@@ -1,7 +1,8 @@
-//! The arrows of a price axis and the pan beside a closed one. An open axis's
-//! border pulled to the wall closes it; a closed one's edge, clicked or pulled off
-//! the wall, opens it. A press keeps one meaning; up or down it scales. Nothing
-//! here writes the axis: a release answers what to set, through its own setting.
+//! The arrows of a price axis and the pan of its column. An open axis's border
+//! pulled to the wall closes it; a closed one's edge, clicked or pulled off the
+//! wall, opens it. A press keeps one meaning: up or down it scales, sideways off
+//! an arrow or against it it pans. Nothing here writes the axis: a release
+//! answers what to set, through its own setting.
 
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Token};
@@ -29,14 +30,14 @@ const HINT_RISE_PX: f32 = 20.0;
 /// Slack for an edge read back off screen coordinates.
 const EDGE_SLACK_PX: f32 = 0.5;
 
-/// A press on an arrow or in a closed axis's band, still in the hand.
+/// A press on an axis, still in the hand.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AxisDrag {
     press: [f32; 2],
     /// The axis was open at the press.
     open: bool,
     sideways: bool,
-    /// Pressed in a closed axis's band but its arrow: how far it has panned.
+    /// Not the arrow's press, or pulled against it: how far it has panned.
     panned: Option<[f32; 2]>,
     /// Esc spent this press: it asks nothing more until the button is up.
     cancelled: bool,
@@ -81,13 +82,13 @@ impl PriceView {
     /// Where this axis takes the hand from: half its border arrow before an open
     /// gutter; closed, the width its tags and prices stand in inside the plot.
     #[must_use]
-    pub fn grab_left(&self, gutter: FlowRect) -> f32 {
+    pub fn grab_left(&self, gutter: FlowRect, pane_left: f32) -> f32 {
         let reach = if self.is_axis_open() {
             BORDER_ARROW_ZONE_PX / 2.0
         } else {
             -self.gutter.tag_room() // Minus the tags' width while closed.
         };
-        gutter.left - reach
+        (gutter.left - reach).max(pane_left)
     }
 
     /// Whether a press that may still move the axis is in the hand.
@@ -97,7 +98,7 @@ impl PriceView {
     }
 
     /// One frame of `hand` on this axis, whose gutter was drawn at `gutter` in
-    /// a pane ending at `wall`. A gutter short of the wall has no drag.
+    /// a pane ending at `wall`. A gutter short of the wall has no arrow.
     pub fn drag_axis(&mut self, hand: AxisHand, gutter: FlowRect, wall: f32) -> AxisDragStep {
         let open = self.is_axis_open();
         if hand.double_clicked && !open {
@@ -133,7 +134,7 @@ impl PriceView {
         };
         if let Some(press) = hand.press {
             let arrow = on_arrow(press);
-            self.drag = (!hand.taken && (arrow || !open)).then_some(AxisDrag {
+            self.drag = (!hand.taken).then_some(AxisDrag {
                 press,
                 open,
                 sideways: false,
@@ -172,9 +173,16 @@ impl PriceView {
             return free; // Dropped: the scale's until the release.
         }
         let pulled = travel[0] * toward;
+        if keeps && !drag.sideways && pulled < 0.0 {
+            drag.panned.get_or_insert([0.0; 2]);
+        }
         drag.sideways |= keeps;
         if let Some(panned) = &mut drag.panned {
-            let mut step = AxisDragStep::default();
+            // A still release is a click: its double click is the scale's.
+            let mut step = AxisDragStep {
+                scales: free.scales && hand.released && !drag.sideways,
+                ..AxisDragStep::default()
+            };
             if drag.sideways && !hand.released {
                 let [x, y] = std::mem::replace(panned, travel);
                 step.pan = Some((drag.press, [travel[0] - x, travel[1] - y]));
