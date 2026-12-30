@@ -49,7 +49,7 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 
 | Skill | What it owns |
 | --- | --- |
-| `implement` | The default path. It writes a plan of about 200 tokens and a `/goal` line; the goal then builds, takes one independent review sized by risk, gets a test agent for anything user-visible, and delivers a ready PR with green CI. |
+| `implement` | The default path. It writes a plan of about 200 tokens and a `/goal` line; the goal then builds, takes an independent review sized by risk (none for ordinary docs), writes automated tests for the critical areas, gets a test agent for anything user-visible or agent-facing, and delivers a ready PR with green CI. |
 | `issue` | Turns an idea into an issue with scope, acceptance criteria, labels and board placement. `/issue start <N>` hands one to `/implement`. |
 | `new-extension` | `CLAUDE.md`'s docking rule at build time: the port and registration for each kind of feature. |
 | `ui-harness` | Every user-visible surface reachable from a fresh launch by environment hooks alone, and the QA pass on it: drive each surface, ask the control plane what is on screen, read captures against a defect checklist. |
@@ -59,7 +59,7 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 
 ## What this does not claim
 
-No human reviews each PR: the maintainer delegated that to agents, and each PR records its independent agent review. No agent merges to `main` by hand; GitHub auto-merges once CI passes. The gates catch classes of failure — drift, untested surfaces, mouse-only capabilities — not all failure, and the process is only as good as the acceptance criteria a plan writes down. Cost is managed by policy, not measured per PR: the review level is sized by risk, and the token telemetry was removed in #1761.
+No human reviews each PR: the maintainer delegated that to agents, and each PR beyond ordinary docs records an independent agent review. No agent merges to `main` by hand; GitHub auto-merges once CI passes. The gates catch classes of failure — drift, untested surfaces, mouse-only capabilities — not all failure, and the process is only as good as the acceptance criteria a plan writes down. Cost is managed by policy, not measured per PR: the review level is sized by risk, and the token telemetry was removed in #1761.
 
 ## Why the rules read the way they do
 

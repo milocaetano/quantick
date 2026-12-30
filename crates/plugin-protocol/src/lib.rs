@@ -53,6 +53,8 @@ pub enum PluginCapabilityKind {
     MarketData,
     /// Routes orders and execution reports.
     Execution,
+    /// A folder of scripts, run by quantick's script engine: no program.
+    Scripts,
 }
 
 /// Timeliness mode reported by a plugin session or symbol.
@@ -126,6 +128,8 @@ pub struct PluginManifest {
     pub description: String,
     #[serde(default)]
     pub capabilities: Vec<PluginCapabilityKind>,
+    /// The program to start; none for a folder of scripts.
+    #[serde(default)]
     pub command: Vec<String>,
     #[serde(default)]
     pub single_connection: bool,
@@ -183,6 +187,12 @@ pub fn validate_plugin_id(id: &str) -> Result<(), ProtocolError> {
 }
 
 impl PluginManifest {
+    /// Whether the folder holds scripts and no program.
+    #[must_use]
+    pub fn is_scripts(&self) -> bool {
+        self.capabilities.contains(&PluginCapabilityKind::Scripts)
+    }
+
     /// Validate all manifest invariants before registering or launching a plugin.
     ///
     /// # Errors
@@ -226,7 +236,14 @@ impl PluginManifest {
                 self.id
             )));
         }
-        if self.command.is_empty() || self.command[0].trim().is_empty() {
+        if self.is_scripts() {
+            if self.capabilities.len() > 1 || !self.command.is_empty() {
+                return Err(ProtocolError::new(format!(
+                    "plugin '{}' is a folder of scripts: it takes no other capability and no command",
+                    self.id
+                )));
+            }
+        } else if self.command.is_empty() || self.command[0].trim().is_empty() {
             return Err(ProtocolError::new(format!(
                 "plugin '{}' must declare a non-empty command",
                 self.id

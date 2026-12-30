@@ -46,19 +46,6 @@ pub(crate) fn draw(
         return ask;
     };
     let index = selected.index;
-    // Under every window and popup, over the chart, and cut to its band.
-    if let Some((at, clip)) = env.alarm_mark {
-        let palette = crate::theme::get(ctx);
-        let layer = egui::Id::unique(("drawing_alert_marker", env.facts.pane_id));
-        let painter = ctx
-            .layer_painter(egui::LayerId::new(egui::Order::Background, layer))
-            .with_clip_rect(egui_rect(clip));
-        let ink = quantick_appearance::scene::Ink::Rgba(crate::scene_painter::premultiplied(
-            ctx.global_style().visuals.selection.stroke.color,
-        ));
-        let prims = quantick_ui_model::drawing_chrome::scene::alert_marker([at.x, at.y], ink);
-        crate::scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
-    }
     if show.hidden.is_some() {
         return ask;
     }

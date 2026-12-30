@@ -61,8 +61,13 @@ asset_families = []
 - `chip`: Single non-whitespace, non-control character displayed in the venue chip.
 - `version`: Non-empty version string (SemVer recommended).
 - `description`: Optional concise plain-English description of the plugin (defaults to `""`).
-- `capabilities`: Non-empty array of `"market_data"` and/or `"execution"`.
-- `command`: Non-empty argv array (`command[0]` must be non-empty).
+- `capabilities`: Non-empty array of `"market_data"` and/or `"execution"`, or
+  `["scripts"]` alone: a folder of scripts, with no program. Every `.js` file
+  beside `plugin.toml` is a script, listed as `<id>/<file>`, never written, and
+  nothing in it counts or watches until asked to. This protocol does not apply
+  to it.
+- `command`: Non-empty argv array (`command[0]` must be non-empty); left out
+  for `["scripts"]`.
 - `single_connection`: `true` if one plugin process multiplexes multiple
   symbols over a single TCP connection; `false` if one process runs per symbol.
 - `bridged`: `true` if the plugin bridges a local desktop terminal or external

@@ -127,6 +127,7 @@ impl<S: TabShell + 'static, C> WorkspaceOwners<'_, S, C> {
 
 impl<S: TabShell + 'static, C> IndicatorPickerPort for WorkspaceOwners<'_, S, C> {
     fn indicator_picker(&mut self, request: Request) -> (Picker, Vec<Entry>) {
+        self.runtime.indicators.script_library.refresh_plugins();
         ops::indicator_picker(self.runtime, self.indicator_picker, request)
     }
 }
@@ -172,6 +173,7 @@ where
         Ok(())
     }
     fn add_library_script(&mut self, id: &str) -> Result<(), IndicatorRefusal> {
+        self.runtime.indicators.script_library.refresh_plugins();
         if let Some(index) = ops::library_script_to_add(self.runtime, id)?
             && let Some(edit) = ops::add_library_script_at(self.runtime, index)
         {
@@ -193,6 +195,7 @@ where
         &mut self,
         action: ScriptEditorAction,
     ) -> Result<Option<ScriptDocument>, IndicatorRefusal> {
+        self.runtime.indicators.script_library.refresh_plugins();
         host::apply(&mut self.editor(), action)
             .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))
     }
