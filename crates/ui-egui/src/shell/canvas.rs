@@ -1087,7 +1087,8 @@ fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
 
 /// Brightens the line of an upright split the hand is on or drags.
 fn light_divider(ui: &egui::Ui, at: egui::Rect) {
-    let line = canvas_chrome_scene::surface_fill(boxed(at), Token::Accent.into());
+    let line =
+        canvas_chrome_scene::surface_fill(boxed(at), quantick_appearance::Token::Accent.into());
     let palette = theme::get(ui.ctx());
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[line], &palette);
 }
