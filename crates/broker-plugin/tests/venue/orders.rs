@@ -87,6 +87,29 @@ fn an_order_leaves_as_it_was_asked_for_and_under_its_own_id() {
 }
 
 #[test]
+fn time_alone_never_sends_an_order_again() {
+    let mut rig = Rig::ready();
+    rig.submit(limit());
+    for seq in 0..100 {
+        rig.after(1_000);
+        rig.say(PluginToHostMsg::Pong { seq });
+    }
+    assert_eq!(rig.placed().len(), 1);
+}
+
+#[test]
+fn no_reconnect_sends_an_order_again() {
+    for wait in [0, 1_000, 60_000] {
+        let mut rig = Rig::ready();
+        rig.submit(limit());
+        rig.reconnect(wait, LOGIN);
+        rig.snapshot(0);
+        rig.after(WAIT_MS);
+        assert_eq!(rig.placed().len(), 1, "after {wait} ms");
+    }
+}
+
+#[test]
 fn no_snapshot_sends_an_order_again() {
     let mut rig = Rig::ready();
     let (_, sent) = rig.submit(limit());

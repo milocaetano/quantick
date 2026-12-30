@@ -128,6 +128,7 @@ blocked_entries_keep_exits | blocked_is_checked_before_repeat | 'b' was reported
 shutdown_sends_nothing | leaves_by_cancelling | after the core left reached the broker
 restart_keeps_ids | restart_forgets_ids | the snapshot must list 'e1'
 restart_keeps_ids | restored_order_is_new | repeated after a restart reached the broker
+restart_keeps_ids | new_id_is_rejected | 'new-target' must be unknown
 snapshot_lists_final_orders | snapshot_omits_final_orders | the snapshot must list 'e1'
 snapshot_lists_final_orders | snapshot_mixes_symbols | has the position of
 foreign_order_is_left_alone | foreign_is_own | has no id
@@ -150,16 +151,19 @@ lagging_position_is_said | position_lag_is_hidden | is not inferred
 lagging_position_is_said | inferred_flat_is_sure | was answered sent: true
 unknown_position_is_said | unknown_is_flat | an unknown position has no net
 unknown_position_is_said | unknown_is_closed | was answered sent: true
+unknown_position_is_said | unknown_is_closed_unsaid | closed a position the plugin does not know
 lost_link_ends_a_position | lost_link_keeps_the_position | the position is 3 or unknown, not Some(2)
 account_change_refuses_requests | account_is_ignored | must be unknown before the new account
 account_change_refuses_requests | only_the_login_is_compared | for an earlier account reached the broker
 account_change_refuses_requests | the_trade_mode_is_not_compared | for an earlier account reached the broker
 account_change_refuses_requests | account_change_keeps_queue | for an earlier account reached the broker
+account_change_refuses_requests | account_refusal_has_no_reason | must be rejected for its account
 account_change_refuses_requests | open_orders_stay_as_they_were | must be unknown before the new account
 account_change_stops_a_flatten | stopped_flatten_still_closes | what a stopped flatten still sent
 account_change_stops_a_flatten | trade_mode_is_ignored | did not stop for its account
 account_change_stops_a_flatten | stopped_flatten_hides_its_cancels | must name one order cancelled
 amend_keeps_omitted_prices | amend_drops_omitted_prices | the amend must leave
+amend_keeps_omitted_prices | empty_amend_is_sent | was answered ok: true
 linked_exits_match_the_declaration | pair_is_taken_undeclared | 'one-stop' must be rejected
 amend_moves_a_protective_stop | protective_stop_is_fixed | was answered ok: false
 part_of_a_pair_keeps_the_other_order | part_ends_the_pair | must stay for the rest
@@ -178,6 +182,7 @@ second_set_waits_for_a_live_one | unknown_set_blocks | to receive Place(Some(fou
 flatten_passes_waiting_entries | waits_for_answers | the broker to receive a flatten
 closes_are_never_queued | close_is_queued | to receive Place(Some(c))
 end_of_file_sends_nothing | stays_after_the_core | to exit after EndOfFile
+flatten_runs_once_per_request | repeated_flatten_is_silent | the repeated flatten_result
 flatten_cancels_a_resting_close | flatten_leaves_its_old_close | to receive Cancel
 flatten_buys_back_a_short | net_has_no_sign | a position of -2
 flatten_order_keeps_its_id | flatten_order_is_unmarked | order 'flatten-
