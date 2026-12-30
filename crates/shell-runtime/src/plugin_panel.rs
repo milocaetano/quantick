@@ -17,8 +17,10 @@ use quantick_control::registry::CapabilityDescriptor;
 use quantick_control_wire::lock_script::ANSWERS;
 use quantick_stores::plugins::{PluginRegistry, root};
 use quantick_strategy::script_runtime::{Script, ScriptFault};
+use quantick_ui_model::dock::Intent;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::plugin_panel::{self as model, Drawing};
+use quantick_workspace::dock::DockTab;
 use serde_json::{Map, Value, json};
 
 use crate::hand_calls::{Hand, HandResult};
@@ -70,8 +72,8 @@ pub trait PanelHand: Hand {
 /// The panel between frames.
 #[derive(Default)]
 pub struct PluginPanel {
-    /// The plugins with a screen, by id and name.
-    folders: Vec<(String, String)>,
+    /// The plugins with a screen.
+    folders: Vec<model::Button>,
     chosen: Option<String>,
     /// The plugin whose screen is loaded, and its files by name and text.
     loaded: (String, Vec<(String, String)>),
@@ -96,11 +98,16 @@ struct Painted {
     /// Each area acted on, with a field's or a list's new value.
     acted: Vec<(String, Option<String>)>,
     size: (f32, f32),
+    /// The plugin whose button was pressed.
+    choose: Option<String>,
 }
 
 /// What one frame paints.
 #[derive(Clone, Default)]
 pub struct Shown {
+    /// The buttons of the strip, and the plugin the panel is of.
+    pub buttons: Vec<model::Button>,
+    pub chosen: String,
     pub drawing: Drawing,
     /// A fault of the screen, a refused press or shapes left out.
     pub said: Option<String>,
@@ -112,6 +119,25 @@ impl Shown {
     pub fn act(&self, id: &str, value: Option<String>) {
         let acted = (id.to_owned(), value);
         self.painted.borrow_mut().acted.push(acted);
+    }
+
+    /// The title of `tab`'s drawer when the plugin's panel is in it: its name.
+    #[must_use]
+    pub fn title(&self, tab: DockTab) -> Option<&str> {
+        let found = self.buttons.iter().find(|plugin| plugin.id == self.chosen);
+        let found = found.filter(|_| tab == DockTab::Plugins);
+        found.map(|plugin| plugin.name.as_str())
+    }
+
+    /// The button of the plugin `id` was pressed, its panel `open` or not: a
+    /// second press closes it, else its panel shows from the next [`shown`] on.
+    #[must_use]
+    pub fn press_button(&self, id: &str, open: bool) -> Intent {
+        if open && id == self.chosen {
+            return Intent::Select(DockTab::Plugins);
+        }
+        self.painted.borrow_mut().choose = Some(id.to_owned());
+        Intent::OpenTab(DockTab::Plugins)
     }
 
     /// What the panel was acted on since the last [`shown`].
@@ -134,14 +160,18 @@ impl Shown {
 pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool) -> Option<Shown> {
     let now = crate::metrics::instant_now();
     let painted = Rc::clone(&host.plugin_panel().painted);
-    let (acted, size) = {
+    let (acted, size, choose) = {
         let mut painted = painted.borrow_mut();
-        (std::mem::take(&mut painted.acted), painted.size)
+        let acted = std::mem::take(&mut painted.acted);
+        (acted, painted.size, painted.choose.take())
     };
     for (id, value) in acted {
         press(host, &id, value.as_deref());
     }
     let state = host.plugin_panel();
+    if choose.is_some() {
+        (state.chosen, state.refused, state.looked) = (choose, None, None);
+    }
     if state.size != size {
         (state.size, state.looked) = (size, None);
     }
@@ -152,10 +182,13 @@ pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool) -> Option<Shown> {
         look(host, open);
     }
     let state = host.plugin_panel();
-    let name = state.name_of(state.chosen.as_deref()?)?;
+    let chosen = state.chosen.clone()?;
+    let name = state.name_of(&chosen)?;
     let unknown = &state.drawing.unknown;
     let unknown = (!unknown.is_empty()).then(|| format!("unknown shapes: {}", unknown.join(", ")));
     Some(Shown {
+        buttons: state.folders.clone(),
+        chosen,
         said: state
             .said()
             .or(unknown)
@@ -171,12 +204,13 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
     let screens = registry.script_folders();
     let screens: Vec<_> = screens.filter(|p| !p.manifest.screen.is_empty()).collect();
     let state = host.plugin_panel();
-    let folders: Vec<_> = (screens.iter())
-        .map(|p| (p.manifest.id.clone(), p.manifest.name.clone()))
+    state.folders = (screens.iter())
+        .map(|p| model::Button {
+            id: p.manifest.id.clone(),
+            name: p.manifest.name.clone(),
+            glyph: model::glyph(&p.manifest.icon, p.manifest.chip),
+        })
         .collect();
-    if state.folders != folders {
-        (state.folders, state.view) = (folders, Value::Null);
-    }
     let chosen = (screens.iter())
         .find(|p| Some(&p.manifest.id) == state.chosen.as_ref())
         .or_else(|| screens.first());
@@ -197,7 +231,7 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
         Err(why) => {
             (state.loaded, state.script) = (Default::default(), None);
             state.fault = Some(why.to_string());
-            state.headed(&Value::Null);
+            state.drawing = Drawing::default();
         }
     }
 }
@@ -231,16 +265,9 @@ impl PluginPanel {
         self.fault.clone().or_else(|| self.refused.clone())
     }
 
-    /// `answer` drawn under the chosen plugin's name, or the list of them.
-    fn headed(&mut self, answer: &Value) {
-        let names: Vec<&str> = self.folders.iter().map(|(_, name)| name.as_str()).collect();
-        let name = self.chosen.as_deref().and_then(|id| self.name_of(id));
-        self.drawing = model::read(answer, self.size, name.unwrap_or_default(), &names);
-    }
-
     fn name_of(&self, id: &str) -> Option<&str> {
-        let found = self.folders.iter().find(|(of, _)| of == id);
-        found.map(|(_, name)| name.as_str())
+        let found = self.folders.iter().find(|plugin| plugin.id == id);
+        found.map(|plugin| plugin.name.as_str())
     }
 
     /// Call `hook` of the screen; a fault stops it.
@@ -292,12 +319,9 @@ pub(crate) fn draw<H: PanelHand + ?Sized>(host: &mut H) {
         return;
     }
     panel.view = view.clone();
-    match panel.call("__drawer", &view) {
-        Some(answer) => panel.headed(&answer),
-        // A stopped screen keeps its last drawing; one that never drew keeps
-        // the head, so another plugin can still be chosen.
-        None if panel.drawing == Drawing::default() => panel.headed(&Value::Null),
-        None => {}
+    // A stopped screen keeps its last drawing.
+    if let Some(answer) = panel.call("__drawer", &view) {
+        panel.drawing = model::read(&answer, line);
     }
 }
 
@@ -305,15 +329,6 @@ pub(crate) fn draw<H: PanelHand + ?Sized>(host: &mut H) {
 pub fn press<H: PanelHand + ?Sized>(host: &mut H, id: &str, value: Option<&str>) {
     let state = host.plugin_panel();
     state.refused = None;
-    if id == model::SWITCH {
-        let chosen = state
-            .folders
-            .iter()
-            .find(|(_, name)| Some(name.as_str()) == value);
-        state.chosen = chosen.map(|(id, _)| id.clone());
-        state.looked = None;
-        return;
-    }
     let input = json!({ "id": id, "value": value, "view": state.view });
     let Some(mut answer) = state.call("__press", &input) else {
         return;

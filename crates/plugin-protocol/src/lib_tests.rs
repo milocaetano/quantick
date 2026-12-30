@@ -16,6 +16,7 @@ fn sample_manifest() -> PluginManifest {
         default_symbols: vec!["WINZ26".to_string(), "WDOZ26".to_string()],
         asset_families: vec!["WIN*".to_string(), "WDO*".to_string()],
         screen: Vec::new(),
+        icon: String::new(),
     }
 }
 

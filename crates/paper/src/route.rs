@@ -25,7 +25,7 @@ pub use scene::Scene;
 pub use session::{BrokerSession, KillReport, RouteCall, RouteHost, RouteRead, Staged};
 pub use sheet::{
     AccountRow, Dot, LEAVE_CHOICES, LEAVE_PROMPT, NOTICE_LEAD, RouteNotice, RouteTone, RowGesture,
-    RowState, SIM_TITLE, Sheet, dock_title,
+    RowState, SIM_TITLE, Sheet, dock_title, strip_hover,
 };
 
 /// How long a REAL row is held before it arms, in milliseconds.

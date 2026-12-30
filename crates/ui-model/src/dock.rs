@@ -1,6 +1,18 @@
 //! Catalog ownership of dock chrome; workspace retains every dock policy.
 use quantick_workspace::dock::{Dock, DockTab};
 
+/// The glyph of `tab` on the strip, from the icon font the window paints with.
+#[must_use]
+pub const fn tab_icon(tab: DockTab) -> &'static str {
+    match tab {
+        DockTab::Session => "\u{e792}",
+        DockTab::Trading => "\u{e4ae}",
+        DockTab::Trades => "\u{e3ec}",
+        DockTab::Strategies => "\u{ea3a}",
+        DockTab::Plugins => "\u{e596}",
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     dock: Dock,

@@ -69,12 +69,11 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
     let bare = "screen({ drawer() {}, press() { return 5; } });";
     assert_eq!(pressed(&mut host, bare), None);
 
-    // One that never drew still has its head, where another is chosen.
     let broken = vec![("screen.js".to_owned(), "for (;;) {}".to_owned())];
     host.desk.runtime.plugin_panel.load("broken", broken);
     draw(&mut host);
     let panel = &host.desk.runtime.plugin_panel;
-    assert!(panel.said().is_some() && !panel.drawing.prims.is_empty());
+    assert!(panel.said().is_some());
 
     let loosen = r#"screen({ drawer() { return { shapes: [] }; }, press() {
         return { do: { call: "trade.lock.script.inputs.set",
