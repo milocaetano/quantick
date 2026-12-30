@@ -62,6 +62,9 @@ pub const FLATTEN_RUNS: &str = "a flatten is on its way - entries wait until the
 const MAY_BE_OPEN: &str = "THE POSITION MAY STILL BE OPEN, and its stop may be gone";
 pub(super) const FLATTEN_LOST: &str = "THE POSITION MAY STILL BE OPEN, and its stop may be gone: no answer came to the flatten, or the broker has not stated the position since";
 
+const CLOSE_LOST: &str =
+    "THE POSITION MAY STILL BE OPEN: no answer came to the close - check the broker's own terminal";
+
 /// What was pressed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Exit {
@@ -120,8 +123,10 @@ impl SentExit {
         self.over_at.is_some()
     }
 
-    pub(super) fn is_flatten(&self, row: OrderId) -> bool {
-        self.id == row && self.request.is_some()
+    /// What the trader is told when `row` is this exit and no answer came to it.
+    pub(super) fn lost(&self, row: OrderId) -> Option<&'static str> {
+        let said = self.request.map_or(CLOSE_LOST, |_| FLATTEN_LOST);
+        (self.id == row).then_some(said)
     }
 }
 
@@ -644,7 +649,7 @@ impl PluginCore {
     }
 
     /// The account named and the contract shown, or the chart's symbol without one.
-    fn place_shown(&self) -> Place {
+    pub(super) fn place_shown(&self) -> Place {
         let symbol = self.symbol().unwrap_or(&self.chart);
         (self.named.clone(), symbol.to_owned())
     }

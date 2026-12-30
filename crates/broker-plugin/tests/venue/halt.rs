@@ -307,16 +307,16 @@ fn another_account_is_swept_by_no_press_made_on_the_first() {
 }
 
 #[test]
-fn a_press_with_no_session_reaches_nothing_and_nothing_goes_later() {
+fn a_press_with_no_session_is_sent_once_when_the_account_is_named() {
     let mut rig = Rig::ready();
     rig.hear(ExecEvent::Disconnected);
     assert_eq!(blocked(&halt(&mut rig)), Some(NOTHING_SENT));
     rig.connect(LOGIN);
     rig.snapshot(2);
     there(&mut rig, &[], position_on(OTHER, 1), true);
-    assert!(rig.flattens().is_empty());
-    let kill = rig.core.kill_bridge();
-    assert!(kill.halted && kill.late, "open, and nothing closes it");
+    rig.reconnect(1_000, LOGIN);
+    rig.snapshot(2);
+    assert_eq!(flattened(&rig), [SYMBOL, OTHER]);
 }
 
 #[test]
@@ -419,7 +419,7 @@ fn a_press_with_no_session_leaves_nothing_of_the_one_before_to_be_sent() {
     rig.connect(LOGIN);
     rig.snapshot(0);
     there(&mut rig, &[], position_on(OTHER, 1), true);
-    assert_eq!(flattened(&rig), [SYMBOL]);
+    assert_eq!(flattened(&rig), [SYMBOL, SYMBOL, OTHER]);
 }
 
 #[test]

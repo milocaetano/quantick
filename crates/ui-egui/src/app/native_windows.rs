@@ -157,6 +157,7 @@ fn hold_exit(app: &mut QuantickApp, ctx: &egui::Context) {
         tell(egui::ViewportCommand::Close);
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     } else {
+        tell(egui::ViewportCommand::Minimized(false));
         app.presentation.native.final_exit = false;
     }
 }

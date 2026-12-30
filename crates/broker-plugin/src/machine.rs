@@ -579,6 +579,7 @@ impl PluginCore {
                 }
             }
         }
+        self.press_owed(&mut events);
         self.run_exits(&mut events);
         self.run_protection(&mut events);
         self.ask_if_unsettled();

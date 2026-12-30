@@ -467,7 +467,16 @@ fn the_end_of_the_session_drops_what_waits_and_doubts_what_was_sent() {
     rig.after(WAIT_MS);
     rig.connect(LOGIN);
     rig.snapshot(2);
-    assert_eq!(rig.flattens().len(), 1);
+    // The one sent before, and the kill switch's own, which was owed.
+    assert_eq!(rig.flattens().len(), 2);
+}
+
+#[test]
+fn a_close_with_no_answer_is_an_exit_the_trader_is_told_of() {
+    let mut rig = long(2);
+    close(&mut rig, CloseAmount::All);
+    rig.hear(ExecEvent::Disconnected);
+    assert!(!rig.unsent().is_empty());
 }
 
 // --- another account ------------------------------------------------------
