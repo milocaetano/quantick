@@ -4,38 +4,38 @@
 
 **Critical areas:** orders and money, the trading lock, saved data, engine determinism, parsing and wire formats, concurrency, authorization, public contracts.
 
-**Turns:** batch 3-5 slices a call (`sh tools/peek.sh path:a-b ...`), one `rg -l`/`-c` sweep per symbol set, never one small read a turn; wide searches go to one fresh `haiku` locator returning `path:line`.
+**Turns:** batch 3-5 slices a call (`sh tools/peek.sh path:a-b ...`), one `rg -l`/`-c` sweep per symbol set; wide searches go to one fresh `haiku` locator returning `path:line`.
 Search without tests first (`rg -g '!*_tests.rs' -g '!**/tests/**'`); read a module's tests when changing its behaviour.
 Build/test output goes to a file; read its `tail -30` or `grep -E "^(error|warning)|test result"`.
 Count tool calls: at ~40 since start or handoff on a >8-file plan or ~150k context, with work left, commit a green seam (WIP if needed), append done/next to the plan and continue in a fresh `Agent` given plan path, worktree, SHA, level and next action, never chat; it returns SHA and checks.
 
 1. **Isolate:** verify the pinned base, target, remote and CI.
    The base must contain each `After:` PR's merge, not be its branch; else stop `BLOCKED`.
-   Reuse a task worktree only if owner, branch, base and status fit; else create one.
+   Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
    Preserve unrelated changes; work in its directory.
 2. **Build:** first find the owning module, its types and contracts; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
-   Extend an existing crate, table or call before adding one. A new workspace crate, control family or single-implementation `pub trait` needs its reason in the plan: a second production consumer (a test fake is none), a built-in plugin's crate, a door a real plugin uses, a process/WASM/FFI boundary, dependency direction or headless tests.
-   Owner command and result types are the wire types unless the wire differs.
+   Extend existing crates, tables and calls first. A new workspace crate, control family or single-implementation `pub trait` needs its reason in the plan: a second production consumer (a test fake is none), a built-in plugin's crate, a door a real plugin uses, a process/WASM/FFI boundary, dependency direction or headless tests.
+   Owner command and result types are the wire types unless the wire must differ.
    New state and decisions go in a headless crate; `ui-egui` adds only an owner field, one-line calls, painting and input.
    Keep APIs narrow: no enum for a bool, no struct or parser beside an existing one.
    Functions <=200 lines; no unrelated restructuring or dependencies.
    Constants for policy, configuration for varying values; no secrets.
-   Make the smallest complete testable change. At ~2x the planned `Size:` files or lines, or a second goal, stop: commit the green part serving the plan, open its PR, report each extra goal as a follow-up plan. Lines removed because the change replaces them do not count. A drive-by fix becomes a GitHub issue, never a commit here. Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
+   Make the smallest complete change. At ~2x the planned `Size:` files or lines, or a second goal, stop: commit the green part serving the plan, open its PR, report each extra goal as a follow-up plan. Lines removed because the change replaces them do not count. A drive-by fix becomes a GitHub issue, never a commit here. Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
    A new module opens with a //! line; a port, hub or crate root also states its contract and owner; other comments state only a why or contract identifiers cannot.
 3. **Agent operation:** expose new user workflows via the existing API/CLI/MCP contract besides the UI: discoverable calls, validated inputs, structured results and errors, state inspection, bounded outputs, progress.
    Enforce authorization and side effects in code; retries never repeat non-idempotent actions; a fix or restyle adds no capability, call or schema beyond a refusal code; a missing one is a Decisions line.
-4. **Checks:** automated tests cover only critical areas, plus reproducing, at the layer that decided wrong, a bug fixed there or any bug that came back; a behaviour-free move adds none.
-   There, test each decision once, in its owner crate, with refusals, failures and boundaries; data variants are rows of one table test whose messages name the row.
+4. **Checks:** automated tests cover only critical areas, plus reproducing, at the layer that decided wrong, a bug fixed there or any bug that came back; a behaviour-free move adds none and keeps those it carries.
+   There, test each decision once, in its owner crate, with refusals, failures and boundaries, kept when merging; data variants are rows of one table test whose messages name the row.
    Use owner fixtures and module setup helpers, never full struct literals or copies, in a sibling `<module>_tests.rs`, never inline; deterministic; golden fixtures stay files.
    Everything else (layout, words, colours, menus, wiring between parts) gets no new test: the test agent uses the app, and the PR says what it did and saw.
-   Delete, naming it in the PR, a touched test that repeats an owner's result, or checks only wiring or looks outside critical areas; a critical decision's sole cover moves to its owner instead. No mass deletion; never delete or weaken a test to turn red green.
+   Delete, naming it in the PR, a touched test that repeats an owner's result (name the covering owner test), or checks only wiring or looks outside critical areas; a critical decision's sole cover moves to its owner instead. No mass deletion; never delete an approved golden, or delete or weaken a test to turn red green.
    Required checks still pass; add any row or test they demand.
    Run what [CONTRIBUTING](../../../../CONTRIBUTING.md#i-changed-x-run-y) lists; keep raw output out of Git. Iterate with `cargo check -p <crates>`; `sh tools/verify.sh` (not for prose) once on a stable tree before review, again only if code, toolchain or environment changed, never to re-own a pass; rustfmt once pre-commit; measure only hot touched paths.
    No production actions or live trades.
 5. **Independent review:** commit the scoped work. Ordinary docs alone (not `CLAUDE.md`, `AGENTS.md`, skills, hooks, `.github/` or contract docs) need no reviewer. Else someone other than the implementer reviews via the host's code-review interface (Codex: native review or inspection), level first where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
-   The reviewer checks acceptance, evidence and Size, runs doubtful checks and names any in-process mirror, type restating another's fields, test outside critical areas or against step 4, type added to moved code, glue or name-restating comment, or cut that step 2 forbids.
+   The reviewer checks acceptance, evidence and Size, runs missing or doubtful checks and names any in-process mirror, type restating another's fields, test outside critical areas or against step 4, type added to moved code, glue or name-restating comment, or cut that step 2 forbids.
    A step 2 crate, family or trait without its reason is a `blocker`.
-   For any user-visible or agent-facing change, an independent test agent then uses it like a human (the app via `ui-harness`, else CLI/MCP) on a stable snapshot without chat context, covering authorization, effects and retries; a failure blocks.
+   For any user-visible or agent-facing change, an independent test agent then uses it like a human (the app via `ui-harness`, else CLI/MCP) on a stable snapshot without chat context, covering authorization, effects, retries; a failure blocks.
 
    The reviewer tags each finding `blocker` (failed acceptance or check, wrong or unsafe behavior, data loss, a broken `CLAUDE.md` rule) or `follow-up`.
    Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, docking raise) also links an issue.
