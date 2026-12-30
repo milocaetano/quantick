@@ -1506,11 +1506,12 @@ fn where_the_drag_is_the_axiss_only_a_click_selects() {
         };
         let on_line = crate::pos2(100.0, 100.0);
         let off_line = crate::pos2(100.0, 40.0);
-        for (case, at, travel, own, shared) in [
-            ("click on an own mark", on_line, 0.0, Some(0), false),
-            ("click beside it", off_line, 0.0, None, true),
-            ("drag from an own mark", on_line, 30.0, None, false),
-            ("drag from beside it", off_line, 30.0, None, false),
+        for (case, at, travel, one_frame, own, shared) in [
+            ("click on an own mark", on_line, 0.0, false, Some(0), false),
+            ("tap on an own mark", on_line, 0.0, true, Some(0), false),
+            ("click beside it", off_line, 0.0, false, None, true),
+            ("drag from an own mark", on_line, 30.0, false, None, false),
+            ("drag from beside it", off_line, 30.0, false, None, false),
         ] {
             let mut store = local_line();
             let original = store.items()[0].points.clone();
@@ -1535,13 +1536,16 @@ fn where_the_drag_is_the_axiss_only_a_click_selects() {
                 gestures.handle_pointer_tool(&mut store, projection, frame)
             };
             pointer.pressed = true;
-            let press = frame(&mut gestures, &pointer);
-            pointer.pressed = false;
-            pointer.position = Some(at + crate::vec2(0.0, travel));
-            let held = frame(&mut gestures, &pointer);
+            let mut before = Vec::new();
+            if !one_frame {
+                before.push(frame(&mut gestures, &pointer));
+                pointer.pressed = false;
+                pointer.position = Some(at + crate::vec2(0.0, travel));
+                before.push(frame(&mut gestures, &pointer));
+            }
             (pointer.down, pointer.released) = (false, true);
             let release = frame(&mut gestures, &pointer);
-            for outcome in [press, held] {
+            for outcome in before {
                 assert_eq!(outcome.shared, SharedInteraction::default(), "{case}");
                 assert!(!outcome.consumed, "{case}");
             }

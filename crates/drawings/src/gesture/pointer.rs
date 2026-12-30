@@ -121,6 +121,10 @@ impl PaneGestures {
         let mut click_taken = false;
         let mut single_click_taken = false;
         let mut click_press = None;
+        if frame.click_only && pointer.pressed {
+            // Only remembered, before a release in this same frame reads it.
+            self.drag_pending_from = pointer_band.and(pointer.position);
+        }
         if let Some(pick) = pick {
             let (cursor, hint) = local_hover_cursor(drawings, projection, pick, frame.held);
             // Alt+click only selects: no band announces an extension.
@@ -151,14 +155,8 @@ impl PaneGestures {
             }
         }
         let started = pointer.pressed
-            && pick.is_some_and(|pick| {
-                if frame.click_only {
-                    // Only remembered: the release decides.
-                    self.drag_pending_from = pick.band.map(|_| pick.position);
-                    return false;
-                }
-                self.begin_local_drag(drawings, projection, pick)
-            });
+            && !frame.click_only
+            && pick.is_some_and(|pick| self.begin_local_drag(drawings, projection, pick));
         // Keep threshold calculation unconditional and before initiation gating.
         let past_threshold = self.past_drag_threshold(pointer.position);
         self.advance_local_drag(
