@@ -200,11 +200,12 @@ impl PaperTrading {
         self.paper.account_mut().apply_risk_draft(draft);
         ui.add_space(4.0);
 
-        // The lock, enforced on the surface as well as at the click: a
-        // ceiling the trader can still press through is one they will press
-        // through by accident on a fast tape.
-        let ready = self.paper.account().entry_ready() && !risk_blocks;
-        match entry_pair(ui, self, ready) {
+        // Held as the toolbar's are; under a lock the armed side still disarms.
+        let bar = self.paper.trade_bar("");
+        let armed = self.paper.desk.armed.filter(|_| bar.rule_locked);
+        let blocks = [Side::Buy, Side::Sell]
+            .map(|side| (bar.entry_block(side)).filter(|_| armed.is_none_or(|a| a.side != side)));
+        match entry_pair(ui, self, blocks) {
             None => {}
             Some(EntryPress::Disarm) => self.paper.desk.armed = None,
             Some(EntryPress::Fire(side)) => self.market(side),
