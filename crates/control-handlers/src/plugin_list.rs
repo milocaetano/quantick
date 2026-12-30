@@ -21,7 +21,8 @@ use crate::built_in::PLUGINS;
 use crate::call::{Call, CallCx, CallSpec, dock_call, write_failed};
 use crate::invalid;
 use crate::lend::{Family, Lend};
-use crate::lock_script::{Files, files};
+use crate::lock_script::{Files, files_of};
+use crate::script_strategy::{LibraryListing, listing, scan};
 
 pub const LIST_CAPABILITY_ID: &str = "plugin.list";
 pub const SWITCH_CAPABILITY_ID: &str = "plugin.switch";
@@ -75,6 +76,8 @@ pub struct Folders {
     pub screens: BTreeMap<String, ScreenFiles>,
     /// What became of the lock scripts' files.
     pub files: Files,
+    /// The script library as `strategy.script.list` answers it.
+    pub listing: LibraryListing,
 }
 
 impl Folders {
@@ -85,9 +88,11 @@ impl Folders {
         let shown = plugins.installed().iter();
         let shown = shown.filter(|p| !p.manifest.screen.is_empty());
         let screens = shown.map(|p| (p.manifest.id.clone(), p.screen_files().map_err(Arc::new)));
+        let scan = scan(library);
         Self {
             screens: screens.collect(),
-            files: files(library),
+            listing: listing(library, &scan),
+            files: files_of(scan),
             plugins,
         }
     }

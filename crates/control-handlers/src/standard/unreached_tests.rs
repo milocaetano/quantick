@@ -379,3 +379,9 @@ impl From<Unreached> for &mut crate::plugin_list::Shelf {
         match never {}
     }
 }
+
+impl From<Unreached> for crate::script_strategy::LastListing<'_> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}

@@ -31,7 +31,7 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call, write_failed};
 use crate::invalid;
 use crate::lend::{Family, Lend};
-use crate::script_strategy::{library_of, load_source};
+use crate::script_strategy::{Scan, load_source, scan};
 use crate::trade_account::actor_of;
 
 /// The watched locks' family: every call borrows the window's [`LockDesk`].
@@ -323,9 +323,10 @@ pub type Files = Box<dyn Fn(&str, &str) -> LockFile + Send>;
 /// script read now: asking it opens no file.
 #[must_use]
 pub fn files(library: Option<&str>) -> Files {
-    let (library, read) = library_of(library);
-    let entries = 0..library.entries().len();
-    let loaded: Vec<_> = entries.filter_map(|at| library.load_at(at)).collect();
+    files_of(scan(library))
+}
+
+pub(crate) fn files_of((library, read, loaded): Scan) -> Files {
     // A file a folder that did not read does not show is not gone.
     let unlisted = read.is_err();
     Box::new(

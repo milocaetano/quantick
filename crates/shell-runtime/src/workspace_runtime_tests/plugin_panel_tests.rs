@@ -102,8 +102,7 @@ fn a_read_of_the_folders_that_does_not_answer_keeps_the_last_strip() {
     let (answered, asked) = std::sync::mpsc::channel();
     let found = Folders {
         plugins: PluginRegistry::discover(&home.path().join("plugins")),
-        screens: Default::default(),
-        files: quantick_control_handlers::lock_script::files(None),
+        ..Folders::read(None)
     };
     assert!(answered.send(found).is_ok());
     host.desk.runtime.plugin_panel.shelf.asked = Some(asked);

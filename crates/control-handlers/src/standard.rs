@@ -68,7 +68,7 @@ use crate::{
     plugin_list::PluginFolders,
     plugin_storage::PluginStorage,
     replay::Replay,
-    script_strategy::ScriptStrategyHost,
+    script_strategy::{ScriptListing, ScriptStrategyHost},
     session::SessionTab,
     strategy_describe::StrategyDescribe,
     strategy_desk::StrategyDeskHost,
@@ -128,6 +128,7 @@ standard_host! {
     + NativeWindowHost
     + Lend<OrderflowSettings>
     + Lend<PluginFolders>
+    + Lend<ScriptListing>
     + Lend<PluginStorage>
     + Lend<RailMagnet>
     + Lend<Replay>

@@ -11,6 +11,7 @@ use quantick_control_handlers::lock_script::{LockDesk, files};
 use quantick_control_handlers::plugin_list::Shelf;
 use quantick_control_handlers::plugin_storage::PluginFiles;
 use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
+use quantick_control_handlers::script_strategy::LastListing;
 use quantick_control_handlers::session_journal_export::ExportRefusal;
 use quantick_control_handlers::tab_doors::TabHooks;
 use quantick_control_handlers::trade::{ChartPick, PaperOwner, PickRefusal, TradeDesk};
@@ -89,6 +90,14 @@ where
 impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for &'a mut Shelf {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
         &mut owners.runtime.plugin_panel.shelf
+    }
+}
+
+/// The script library as last listed.
+impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LastListing<'a> {
+    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
+        let found = owners.runtime.plugin_panel.shelf.found.as_ref();
+        LastListing(found.map(|found| &found.listing))
     }
 }
 
