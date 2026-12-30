@@ -126,7 +126,9 @@ proptest! {
             let closes_only = reduces(held, side_of(order.buy), held.abs()) && held.abs() == SIZE_LIMIT;
             if reduces(held, side_of(order.buy), order.quantity) {
                 prop_assert!(verdict.is_ok(), "a reduction was refused: {order:?} on {held}");
-            } else if !closes_only && order.stop.is_none_or(|away| away > STOP_LIMIT) {
+            } else if closes_only {
+                prop_assert!(verdict.is_ok(), "the close was refused: {order:?} on {held}");
+            } else if order.stop.is_none_or(|away| away > STOP_LIMIT) {
                 prop_assert!(verdict.is_err(), "a breach went: {order:?} on {held}");
             }
             account.on_trade(&print(count, PRICE));

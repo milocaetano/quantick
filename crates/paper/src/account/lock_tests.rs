@@ -527,6 +527,15 @@ fn an_order_against_a_position_its_stop_takes_first_opens_no_more_than_the_size_
         let four = OrderIntent::market(Side::Sell, Decimal::from(4));
         account.try_place_intent(four).is_ok()
     };
+    let twice: Door = |account| {
+        let three = OrderIntent::market(Side::Sell, Decimal::from(3));
+        account.try_place_intent(three).is_ok() && account.try_place_intent(three).is_ok()
+    };
+    let both: Door = |account| {
+        let three = OrderIntent::market(Side::Sell, Decimal::from(3));
+        account.try_reverse_position(Bracket::none()).is_ok()
+            && account.try_place_intent(three).is_ok()
+    };
     // (the order against long 2, largest size, the price it fills at, net after).
     for (name, send, size, at, net) in [
         ("reverse, the stop first", reverse, 2, 90, 0),
@@ -534,6 +543,8 @@ fn an_order_against_a_position_its_stop_takes_first_opens_no_more_than_the_size_
         ("reverse with room, the stop first", reverse, 4, 90, -4),
         ("reverse with room", reverse, 4, 100, -2),
         ("reverse with no room", reverse, 2, 100, 0),
+        ("two sells of 3, the stop first", twice, 4, 90, -3),
+        ("reverse and a sell of 3, the stop first", both, 5, 90, -4),
     ] {
         let dir = ScratchDir::new("account-lock-stop-first");
         let mut rules = LockRules::default();

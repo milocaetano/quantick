@@ -1008,17 +1008,17 @@ impl PaperAccount {
     /// The most an order of `quantity` on `side` may leave there, with every
     /// other entry on that side working or in flight — `except` the one being
     /// judged — filled before it. A position on the other side takes nothing off
-    /// the order: its stop may fill first, and a broker caps no order.
+    /// an order, only off exits resting there: its stop may fill first, and a
+    /// broker caps no order.
     fn exposure_after(&self, side: Side, quantity: Decimal, except: Option<OrderId>) -> Decimal {
         match self.venue().position() {
             Some(open) if open.side == side => {
                 open.quantity + quantity + self.pending(side, except)
             }
-            // The others close first what no close on its way takes. One that
-            // rests as an entry is not judged again if a later close does.
+            // Exits resting close first what no close on its way takes.
             Some(open) => {
                 let beside = self.pending(side, except) - self.kept(open);
-                quantity + beside.max(self.resting_entries(side, except))
+                quantity + beside.max(self.opening_entries(side, except))
             }
             None => quantity + self.pending(side, except),
         }
@@ -1032,12 +1032,12 @@ impl PaperAccount {
             .fold(Decimal::ZERO, Decimal::saturating_add)
     }
 
-    /// The quantity of those that rest as entries whatever is open: neither watched
-    /// ([`super::reducing`]) nor filling only while flat.
-    fn resting_entries(&self, side: Side, except: Option<OrderId>) -> Decimal {
+    /// The quantity of those no position takes off: all but the exits resting there
+    /// and the ones filling only while flat, of which one alone ever fills.
+    fn opening_entries(&self, side: Side, except: Option<OrderId>) -> Decimal {
         (self.entries(side, except).iter())
-            .filter(|order| order.kind != EntryKind::Market && !order.flat_only)
-            .filter(|order| !self.is_watched(order.id))
+            .filter(|order| !order.flat_only)
+            .filter(|order| order.kind == EntryKind::Market || !self.rests_as_exit(order.id))
             .map(|order| order.quantity)
             .fold(Decimal::ZERO, Decimal::saturating_add)
     }
