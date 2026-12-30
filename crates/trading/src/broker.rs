@@ -164,6 +164,16 @@ pub struct HaltedAccount {
 }
 
 impl HaltedAccount {
+    /// The name of the account `facts` is about.
+    #[must_use]
+    pub fn of(facts: &AccountFacts) -> Self {
+        Self {
+            login: facts.login,
+            server: facts.server.clone(),
+            trade_mode: facts.trade_mode,
+        }
+    }
+
     /// Whether both may be one account: an unknown mode on either side parts
     /// none.
     #[must_use]
