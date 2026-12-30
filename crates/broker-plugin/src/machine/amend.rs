@@ -22,13 +22,12 @@ use rust_decimal::Decimal;
 
 use super::exit::FLATTEN_RUNS;
 use super::orders::{Stage, Tracked};
-use super::{LINK_DOWN, NO_STATE, NOT_VALID, PluginCore, STOP_TRIGGERED, refusal, waited};
+use super::{LINK_DOWN, NO_PAIR, NO_STATE, NOT_VALID, PluginCore, STOP_TRIGGERED, refusal, waited};
 
 pub const CHANGE_PENDING: &str =
     "the broker has not answered the last change to this order yet - wait for it";
 pub const NOT_CONFIRMED: &str =
     "the broker has not confirmed this order yet - wait for it, then change it";
-pub const PRICE_OFF_TICK: &str = "this price is not on the contract's price step - nothing was sent, move the order to one the broker takes";
 
 /// What the plugin said of a change so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,11 +71,13 @@ fn kind_of(one: &Tracked) -> VenueRequest {
 impl PluginCore {
     // --- pressed ----------------------------------------------------------
 
-    /// Move the resting limit order `id` to `price`, its quantity as it is.
+    /// Move the resting limit order `id` to the price step nearest to `price`, its
+    /// quantity as it is.
     pub fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
         if price <= Decimal::ZERO {
             return vec![VenueEvent::Rejected(RejectReason::PriceNotPositive)];
         }
+        let price = self.nearest_step(price);
         let wanted = |one: &&Tracked| one.id() == id && one.is_resting_limit();
         let Some(one) = self.shown().find(wanted) else {
             return vec![VenueEvent::Rejected(RejectReason::UnknownOrder(id))];
@@ -91,15 +92,13 @@ impl PluginCore {
         if self.halted() {
             return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
         }
-        if self.is_off_tick(price) {
-            return Self::blocked(PRICE_OFF_TICK);
-        }
         self.send_changes(&[(id, price)])
     }
 
     /// Move the orders of the set here to the levels of `bracket`, each that has
-    /// another one. `None` where that asks for another set: an order more, or less.
-    pub(super) fn move_set(&mut self, side: Side, bracket: &Bracket) -> Option<Vec<VenueEvent>> {
+    /// another one; cancel the one it leaves out, and send alone the one it adds. `None`
+    /// where the orders here are not one of each at most, or it has parts.
+    pub(super) fn change_set(&mut self, side: Side, bracket: &Bracket) -> Option<Vec<VenueEvent>> {
         let open = self.book.position()?;
         let shown = |stops: bool| {
             if stops {
@@ -108,7 +107,10 @@ impl PluginCore {
                 open.take_profit
             }
         };
-        let mut set = Vec::new();
+        if bracket.is_laddered() {
+            return None;
+        }
+        let (mut set, mut added, mut removed) = (Vec::new(), None, Vec::new());
         for (stops, level) in [(true, bracket.stop_loss()), (false, bracket.take_profit())] {
             let its = self.set_here().filter(|one| one.is_stop() == stops);
             match (its.collect::<Vec<_>>().as_slice(), level) {
@@ -116,16 +118,18 @@ impl PluginCore {
                 // Nobody took away an order the chart does not show.
                 (_, None) if shown(stops).is_none() => {}
                 ([one], Some(level)) if one.side() != side => set.push((*one, level)),
+                ([one], None) if one.side() != side => removed.push(*one),
+                ([], Some(level)) => added = Some((stops, level)),
                 _ => return None,
             }
         }
-        if set.is_empty() {
+        if set.is_empty() && removed.is_empty() {
             return None;
         }
         let moved: Vec<_> = (set.iter())
             .filter(|(one, level)| one.price() != Some(*level))
             .collect();
-        if moved.is_empty() {
+        if moved.is_empty() && added.is_none() && removed.is_empty() {
             let waits = set.iter().any(|(one, _)| one.change.is_some());
             return Some(if waits {
                 Self::blocked(CHANGE_PENDING)
@@ -136,14 +140,31 @@ impl PluginCore {
         if let Some(sentence) = moved.iter().find_map(|(one, _)| self.order_block(one)) {
             return Some(Self::blocked(sentence));
         }
-        let held = set.iter().find(|(one, _)| one.is_stop());
-        if self.halted() && bracket.loosens_stop(side, held.and_then(|(one, _)| one.price())) {
+        let mut here = set
+            .iter()
+            .map(|(one, _)| *one)
+            .chain(removed.iter().copied());
+        let ends = |one: &Tracked| one.cancelled && !one.cancel_failed;
+        if (added.is_some() || !removed.is_empty()) && here.clone().any(ends) {
+            return Some(Self::blocked(CHANGE_PENDING));
+        }
+        let stop = here.find(|one| one.is_stop());
+        if let Some((false, _)) = added {
+            // Only a stop the broker holds gets a target beside it.
+            let waits = stop.and_then(|one| self.order_block(one));
+            let block = waits.or((!self.links_exits()).then_some(NO_PAIR));
+            if let Some(sentence) = block {
+                return Some(Self::blocked(sentence));
+            }
+        }
+        if self.halted() && bracket.loosens_stop(side, stop.and_then(Tracked::price)) {
             return Some(vec![VenueEvent::Rejected(RejectReason::KillHalted)]);
         }
         // An order that stays is no reason to refuse the other one.
         let level = |stops: bool| {
             let its = moved.iter().find(|(one, _)| one.is_stop() == stops);
-            its.map(|(_, level)| *level)
+            let new = added.filter(|(its, _)| *its == stops);
+            its.map(|(_, level)| *level).or(new.map(|(_, level)| level))
         };
         if let Some(reason) = self.levels_block(side, false, level(true), level(false)) {
             return Some(vec![VenueEvent::Rejected(reason)]);
@@ -151,7 +172,22 @@ impl PluginCore {
         let moves: Vec<_> = (moved.iter())
             .map(|(one, level)| (one.id(), *level))
             .collect();
-        Some(self.send_changes(&moves))
+        let removed: Vec<_> = (removed.iter())
+            .map(|one| (one.id(), one.is_stop()))
+            .collect();
+        let mut events = self.send_changes(&moves);
+        if let Some((stops, level)) = added.filter(|_| events.is_empty()) {
+            events = self.add_to_set(stops, level);
+        }
+        for (id, stops) in removed {
+            if events.is_empty() {
+                events = self.cancel(id);
+            }
+            if events.is_empty() {
+                self.want_no_more(stops);
+            }
+        }
+        Some(events)
     }
 
     /// Why no order here can be moved now.
@@ -168,7 +204,7 @@ impl PluginCore {
     }
 
     /// Why this one cannot.
-    fn order_block(&self, one: &Tracked) -> Option<&'static str> {
+    pub(super) fn order_block(&self, one: &Tracked) -> Option<&'static str> {
         let ends = self.cancels.values().any(|(id, _)| *id == one.id());
         if one.change.is_some() || ends {
             Some(CHANGE_PENDING)
@@ -182,7 +218,7 @@ impl PluginCore {
     }
 
     /// The only place an `order_amend` is built. All of `moves` leave, or none.
-    fn send_changes(&mut self, moves: &[(OrderId, Decimal)]) -> Vec<VenueEvent> {
+    pub(super) fn send_changes(&mut self, moves: &[(OrderId, Decimal)]) -> Vec<VenueEvent> {
         let mut ready = Vec::new();
         for (id, to) in moves {
             match self.change(*id, *to) {
