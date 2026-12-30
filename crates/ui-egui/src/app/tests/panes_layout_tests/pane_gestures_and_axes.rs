@@ -490,7 +490,7 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
 
 /// A closed axis that ends at the split answers on every pixel of its strip: a
 /// drag off it and a double click open it, and the split stays where it is. The
-/// split still moves from its whole band, the time row's too. The two painters of
+/// split still moves from its line and just past it, the time row's too. The two painters of
 /// a split agree, and none of it gives an armed ticket an order.
 #[test]
 fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves() {
@@ -541,7 +541,7 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
             assert!(is_open(&app), "{preset}: a double click at {into} opens it");
             assert_eq!(close(&mut app), strip, "{preset}: the split stood");
         }
-        for (past, y) in [(0.5, y), (CANVAS_DIVIDER_PX - 0.5, strip.bottom() + 5.0)] {
+        for (past, y) in [(0.5, y), (5.5, strip.bottom() + 5.0)] {
             let from = close(&mut app);
             let press = egui::pos2(from.right() + past, y);
             // The hand gets there before it presses.
@@ -557,12 +557,18 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
                 "{preset}: the split's drag is not the axis's"
             );
         }
-        let paper = &app.active_tab().paper;
-        let resting = paper.working_orders().len();
-        assert!(
-            resting == 0 && paper.desk.armed.is_some(),
-            "{preset}: {resting}"
-        );
+        // A still press in the grab is the split's too; clear of it the ticket places.
+        for (open, past) in [(false, 3.0), (true, 3.0), (true, 30.0)] {
+            let line = close(&mut app).right();
+            let view = app.active_tab_mut().time_panes[0].pv_mut();
+            view.set_axis_open(open);
+            run_frame(&mut app, &ctx);
+            let at = egui::pos2(line + past, strip.bottom() - 40.0);
+            run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
+            click_chart(&mut app, &ctx, at);
+            let resting = app.active_tab().paper.working_orders().len();
+            assert_eq!(resting, usize::from(past > 7.0), "{preset}: {open} {past}");
+        }
     }
 }
 

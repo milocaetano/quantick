@@ -42,6 +42,7 @@ pub use quantick_ui_model::pane_frame::PaneFrame;
 
 /// The canvas split and the shared-mark contract keep their public paths
 /// here: the tab, the layouts and the control plane name them as `pane::`.
+pub(crate) use canvas_split::split_handle;
 pub use canvas_split::{CANVAS_DIVIDER_HANDLE_PX, PaneSide, clamp_pane_fraction};
 pub(crate) use pointer_hit::PaneHitTest;
 pub(crate) use pointer_hit::{ControlDrawingHit, ControlPointerHit};

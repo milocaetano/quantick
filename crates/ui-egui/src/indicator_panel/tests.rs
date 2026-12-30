@@ -1,5 +1,5 @@
 use super::*;
-use crate::event_test_support::key_press;
+use crate::event_test_support::{key_press, pointer_button, secondary_button};
 use crate::panel_test_support::TestPass as _;
 
 fn plot(title: &str) -> PlotSpec {
@@ -51,22 +51,17 @@ fn draw(
     let mut outcome = SettingsOutcome::Open;
     editor.with_updates(
         |response| {
+            use quantick_ui_model::indicator_settings::Change;
             for effect in response.model_effects {
-                if let crate::surfaces::HostEffect::IndicatorSettings(effects) = effect {
-                    for change in effects.changes {
-                        outcome = match change {
-                            quantick_ui_model::indicator_settings::Change::Inputs {
-                                commit: true,
-                                ..
-                            } => SettingsOutcome::Apply,
-                            quantick_ui_model::indicator_settings::Change::Inputs { .. } => {
-                                SettingsOutcome::Preview
-                            }
-                            quantick_ui_model::indicator_settings::Change::Style(_) => {
-                                SettingsOutcome::StyleChanged
-                            }
-                        };
-                    }
+                let crate::surfaces::HostEffect::IndicatorSettings(effects) = effect else {
+                    continue;
+                };
+                for change in effects.changes {
+                    outcome = match change {
+                        Change::Inputs { commit: true, .. } => SettingsOutcome::Apply,
+                        Change::Inputs { .. } => SettingsOutcome::Preview,
+                        Change::Style(_) => SettingsOutcome::StyleChanged,
+                    };
                 }
             }
         },
@@ -298,4 +293,94 @@ fn first_frame_widget_normalization_is_not_a_preview() {
         dialog.model_state.dialog().unwrap().committed,
         "whatever the widgets normalized became the baseline"
     );
+}
+
+#[test]
+fn preset_delete_control_is_visible_confirms_without_loading_and_works_without_mouse() {
+    use egui::Key::{Enter, Tab};
+    let (names, ask) = (["fast".to_owned(), "slow".to_owned()], "Delete \"fast\"?");
+    let del = || SettingsOutcome::DeletePreset("fast".into());
+    let rects = |o: &egui::FullOutput, needle: &str| -> Vec<egui::Rect> {
+        o.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t) if t.galley.text() == needle => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let pass = |ctx: &egui::Context, list: &[String], events: Vec<egui::Event>| {
+        let (mut draft, mut out) = (String::new(), SettingsOutcome::Open);
+        let inp = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let o = ctx.panel_pass(inp, |ui| {
+            preset_row(ui, 1, list, &None, &mut draft, &mut out)
+        });
+        (o, out)
+    };
+    let click = |ctx: &egui::Context, p: egui::Pos2, sec: bool| {
+        let b = [pointer_button, secondary_button][usize::from(sec)];
+        pass(
+            ctx,
+            &names,
+            vec![egui::Event::PointerMoved(p), b(p, true), b(p, false)],
+        )
+    };
+    for (case, via_btn, confirm) in [
+        ("btn_del", true, true),
+        ("btn_keep", true, false),
+        ("rclick", false, true),
+    ] {
+        let ctx = egui::Context::default();
+        let combo = rects(&pass(&ctx, &names, vec![]).0, "custom")[0].center();
+        let _ = click(&ctx, combo, false);
+        let open = pass(&ctx, &names, vec![]).0;
+        let def_y = rects(&open, DEFAULT_PRESET)[0].center().y;
+        let trash = rects(&open, icons::TRASH);
+        assert_eq!(trash.len(), names.len(), "{case}: one trash per preset");
+        assert!(trash.iter().all(|r| (r.center().y - def_y).abs() > 4.0));
+        let pos = [rects(&open, "fast")[0], trash[0]][usize::from(via_btn)].center();
+        assert_eq!(
+            click(&ctx, pos, !via_btn).1,
+            SettingsOutcome::Open,
+            "{case}"
+        );
+        let settled = pass(&ctx, &names, vec![]).0;
+        assert!(rects(&settled, icons::TRASH).is_empty() && rects(&settled, ask).len() == 1);
+        let ans = rects(&settled, if confirm { "Delete" } else { "Keep" })[0].center();
+        let want = if confirm {
+            del()
+        } else {
+            SettingsOutcome::Open
+        };
+        assert_eq!(click(&ctx, ans, false).1, want, "{case}");
+        assert!(
+            rects(&pass(&ctx, &names, vec![]).0, ask).is_empty(),
+            "{case}"
+        );
+    }
+    let (ctx, one) = (egui::Context::default(), &names[..1]);
+    let _ = pass(&ctx, one, vec![]);
+    for key in [Tab, Enter, Tab, Tab, Tab] {
+        let _ = pass(&ctx, one, vec![key_press(key)]);
+    }
+    let (asked, ask_out) = pass(&ctx, one, vec![key_press(Enter)]);
+    assert_eq!(
+        (ask_out, rects(&asked, ask).len()),
+        (SettingsOutcome::Open, 1)
+    );
+    let deleted = (0..6).any(|_| {
+        let _ = pass(&ctx, one, vec![key_press(Tab)]);
+        let pos = rects(&pass(&ctx, one, vec![]).0, "Delete")[0].center();
+        let foc = ctx
+            .memory(|m| m.focused())
+            .and_then(|id| ctx.read_response(id));
+        foc.is_some_and(|r| r.rect.contains(pos))
+            && pass(&ctx, one, vec![key_press(Enter)]).1 == del()
+    });
+    assert!(deleted, "Tab + Enter confirms Delete without a mouse");
 }
