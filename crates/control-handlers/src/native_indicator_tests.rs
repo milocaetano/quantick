@@ -140,7 +140,7 @@ fn an_edit_is_validated_before_it_is_applied_and_journaled_once() {
         .map(|(slot, edit)| (*slot, matches!(edit, wire::Prepared::Remove)))
         .collect();
     assert_eq!(applied, [(None, false), (Some(3), false), (Some(3), true)]);
-    // The retry matrix reconciles an edit by this event's slot.
+    // A client reconciles an edit by this event's slot.
     let slots: Vec<_> = access
         .events
         .iter()

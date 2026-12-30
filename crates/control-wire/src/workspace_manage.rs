@@ -6,7 +6,6 @@
 //! `workspace.delete`; the create dialogs' Save is `workspace.save_as` or
 //! `workspace.new` with their `colour`.
 
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{
     DESK_PERMISSIONS, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
@@ -14,7 +13,6 @@ use quantick_control_host::authority::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use crate::workspace::{BOOK_WRITE, MODULE_ID, WorkspaceColourDto};
 
 pub const WORKSPACE_DIALOG_OPEN_CAPABILITY_ID: &str = "workspace.dialog.open";
@@ -134,28 +132,6 @@ pub const WORKSPACE_DELETE_UNDO: Spec = Spec {
     posture: BOOK_WRITE,
     pagination: None,
 };
-
-/// How a client reconciles an interrupted call.
-pub const READBACKS: &[Readback] = &[
-    journal(
-        WORKSPACE_DIALOG_OPEN_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        WORKSPACE_DIALOG_OPENED_EVENT_KIND,
-        "payload.dialog",
-        "an event after the pre-call cursor names the requested dialog",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(1, Expect::Moves, r#"{"mode": "manage"}"#),
-    journal(
-        WORKSPACE_DELETE_UNDO_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        WORKSPACE_RESTORED_EVENT_KIND,
-        "payload.workspace",
-        "an event after the pre-call cursor names the restored workspace",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays_stateful(),
-];
 
 #[cfg(test)]
 #[path = "workspace_manage_tests.rs"]

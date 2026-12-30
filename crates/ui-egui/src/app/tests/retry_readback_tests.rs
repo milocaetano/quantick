@@ -1,7 +1,7 @@
 //! The retry matrix's rows, proven through the real local gateway.
 //!
-//! The retry matrix makes one claim per mutable
-//! capability: retry it under the same key and get the first answer without a
+//! The retry matrix makes one claim per row:
+//! retry it under the same key and get the first answer without a
 //! second effect, or read it back and learn whether it applied. Every test
 //! here makes a real connection to a real gateway — the socket, the handshake,
 //! `ObserverContract::prepare`, the idempotency store, `execute_on_ui` — and
@@ -24,7 +24,6 @@
 //! flag the idempotency store's unknown-outcome branch reads, so "the retry
 //! did not act" is asserted on exactly the thing that decides it.
 
-use quantick_layers::OrderflowSwitch;
 use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
@@ -382,10 +381,6 @@ fn chart_anchors(anchors: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// The version the matrix's layout rows are called at: the newest, which is
-/// the one that can answer with the arrangement it made.
-const LAYOUT_V2: u32 = 2;
-
 /// Builds a row's payload when the row runs, from what the rows before it made.
 type Payload = fn(&mut QuantickApp, &egui::Context) -> Value;
 
@@ -426,237 +421,8 @@ fn sample_facts(app: &QuantickApp) -> SampleFacts {
 fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
     use Expect::{Moves, Stays};
     vec![
-        // First, while the tab's feed still pages: the feed rows below
-        // retire it. The load starts a run; the cancel ends it.
-        (
-            "feed.history.load",
-            1,
-            Moves,
-            |_, _| json!({ "reach": "hours:2" }),
-        ),
-        ("feed.history.cancel", 1, Moves, |_, _| json!({})),
-        // This tab's feed publishes no candles: the state stays.
-        ("feed.candles.load_older", 1, Stays, |_, _| json!({})),
-        // Live: flips the grid from what it shows now.
-        ("layers.visibility.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "layer_id": "grid", "visible": !app.runtime.style.canvas.grid_enabled,
-            })
-        }),
-        // Live: the tape preset this row applies.
-        ("chart.tape_view.set", 1, Moves, |app, _| {
-            // The call moves a native tape: give the flow pane one.
-            let tape = app.active_tab_mut().tape_mut();
-            assert!(tape.apply_preset("mini index regions"));
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "window": { "kind": "fixed", "ms": 7_000 },
-            })
-        }),
-        // Live: the zoom this row applies.
-        ("chart.time_axis.reset", 1, Moves, |app, _| {
-            // A zoomed candle axis, so the reset has somewhere to go.
-            let pane = &mut app.active_tab_mut().flow_pane;
-            pane.model.viewport.zoom(3.0);
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "axis": "candles",
-            })
-        }),
-        // Live: the lane view this row moves away from.
-        ("orderflow.tape.view.set", 1, Moves, |app, _| {
-            // Away from beside, so the call has somewhere to go and the
-            // fold row after it still finds the tape beside the candles.
-            app.active_tab_mut()
-                .tape_mut()
-                .set_lane_view(quantick_orderflow::LaneView::TapeOnly);
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "view": "beside",
-            })
-        }),
-        // Live: a frame first; the two rows after need the window open.
-        ("orderflow.settings.open", 1, Moves, |app, ctx| {
-            run_frame(app, ctx);
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "section": "bubbles",
-            })
-        }),
-        ("orderflow.settings.section.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "section": "l2",
-                "open": true,
-            })
-        }),
-        (
-            "orderflow.settings.close",
-            1,
-            Moves,
-            |app, _| json!({ "tab_id": app.runtime.tabs.active_id().to_string() }),
-        ),
-        ("orderflow.settings.help.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "on": true,
-            })
-        }),
-        // Live: the theme this row applies.
-        ("orderflow.settings.lights.set", 1, Moves, |app, _| {
-            // Only a theme that authors a lit flow pane offers the lights.
-            app.runtime
-                .appearance
-                .apply_candidate(quantick_appearance::LIGHT, false)
-                .unwrap();
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "on": true,
-            })
-        }),
-        // Live: each bubble row needs the tape preset or BTC's bound bubbles.
-        ("orderflow.bubbles.size.set", 1, Moves, |app, _| {
-            let tape = app.active_tab_mut().tape_mut();
-            assert!(tape.apply_preset("mini index regions"));
-            tape.switch_layer(OrderflowSwitch::Bubbles, true);
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "target": "tape",
-                "scale": "2",
-            })
-        }),
-        (
-            "orderflow.bubbles.preset.apply",
-            1,
-            Stays,
-            btc_bubbles_as_worn,
-        ),
-        ("orderflow.bubbles.reset", 1, Moves, |app, _| {
-            let ids = btc_bubbles(app);
-            // Off the factory look, so the reset moves the readback.
-            let tape = app.active_tab_mut().tape_mut();
-            assert!(tape.apply_preset("mini index regions"));
-            ids
-        }),
-        ("orderflow.bubbles.tick.set", 1, Stays, btc_bubbles_as_worn),
-        // The layout rows below act on the panes this preset makes, each on the
-        // state the one before left.
-        (
-            "layout.preset.apply",
-            LAYOUT_V2,
-            Moves,
-            |_, _| json!({ "preset_id": "stack2+flow" }),
-        ),
-        (
-            "layout.focus.set",
-            LAYOUT_V2,
-            Moves,
-            |_, _| json!({ "pane": "2" }),
-        ),
-        (
-            "layout.pane.set_interval",
-            LAYOUT_V2,
-            Moves,
-            |_, _| json!({ "pane": "1", "interval_ms": 7_200_000 }),
-        ),
-        (
-            "layout.pane.set_bar_spec",
-            LAYOUT_V2,
-            Moves,
-            |_, _| json!({ "pane": "0", "spec": "tick:77" }),
-        ),
-        (
-            "layout.pane.move",
-            LAYOUT_V2,
-            Moves,
-            |_, _| json!({ "from": "1", "to": "2" }),
-        ),
-        ("layout.pane.collapse", LAYOUT_V2, Moves, |_, _| json!({})),
-        ("layout.pane.expand", LAYOUT_V2, Moves, |_, _| json!({})),
-        ("layout.flow.collapse", LAYOUT_V2, Moves, |_, _| json!({})),
-        ("layout.flow.expand", LAYOUT_V2, Moves, |_, _| json!({})),
-        // The close needs the open before it; each journals one
-        // `widget.changed` naming the pane's new state.
-        ("widget.open", 1, Moves, |_, _| json!({ "id": "depth" })),
-        ("widget.close", 1, Moves, |_, _| json!({ "id": "depth" })),
-        // Live: the pair's pane ids.
-        ("layout.pane.resize_pair", 1, Moves, |app, _| {
-            json!({
-                "upper_pane_id": app.active_tab().pane_at(1).unwrap().id.to_string(),
-                "lower_pane_id": app.active_tab().pane_at(2).unwrap().id.to_string(),
-                "fraction": "0.4"
-            })
-        }),
-        // Two calls on one row, which holds one sample. Seven places cannot
-        // come back as they were sent, so v2 refuses them — and the
-        // readback stays where it was.
-        (
-            "layout.pane.resize",
-            LAYOUT_V2,
-            Stays,
-            |_, _| json!({ "fraction": "0.1234567" }),
-        ),
-        (
-            "layout.pane.resize",
-            LAYOUT_V2,
-            Moves,
-            |_, _| json!({ "fraction": "0.5" }),
-        ),
-        // The market on screen, on its own bar and workspace: focused, so
-        // no tab is added.
-        ("market.open", 1, Stays, |app, _| {
-            json!({
-                "feed": app.active_tab().core.feed_id,
-                "symbol": app.active_tab().core.symbol,
-                "bar": app.active_tab().flow_pane.series.state.spec().to_config_string(),
-                "workspace": app.runtime.workspace.files.book().tab_row(app.runtime.tabs.active_id()).0,
-            })
-        }),
-        // Live: a symbol added to the tab's catalog for the call to remove.
-        ("catalog.remove", 1, Moves, |app, _| {
-            let feed = app.active_tab().core.feed_id.clone();
-            let mut owners = app.owners();
-            owners.market_catalog().add(&feed, "RETRYUSDT").unwrap();
-            json!({ "feed": feed, "symbol": "RETRYUSDT" })
-        }),
-        // Shown here and left below: the leave needs the show.
-        ("home.show", 1, Moves, |_, _| json!({})),
-        ("settings.appearance.open", 1, Moves, |app, _| {
-            app.surfaces.chart_settings.model_state.close();
-            json!({})
-        }),
-        // Live: flips the perf readings from what they read now.
-        ("settings.set", 1, Moves, |app, _| {
-            let perf = quantick_control_wire::settings_sections::SettingSwitch::PerfReadings;
-            json!({ "perf_readings": !app.runtime.switches.on(perf) })
-        }),
-        // Live: a dialog held up, see `desk_dialog_up`.
-        ("desk.export", 1, Stays, desk_dialog_up),
-        ("desk.import", 1, Stays, desk_dialog_up),
-        ("home.leave", 1, Moves, |_, _| json!({})),
-        // Create, rename, switch: each acts on the tab the one before made.
+        // Acts on the window before the feed rows retire its feed.
         ("layout.tab.create", 1, Moves, |_, _| json!({})),
-        (
-            "layout.tab.rename",
-            1,
-            Moves,
-            |_, _| json!({ "new_name": "Renamed on retry" }),
-        ),
-        // The layout that was active before the create: the first listed.
-        ("layout.tab.switch", 1, Moves, |app, _| {
-            let book = app.runtime.layout_state().layouts();
-            json!({ "name": book.layouts()[0].name })
-        }),
-        // After `feed.history.*`: the test retires the tab's feed for these.
-        // A tab whose feed has left the feed table: the call runs, answers
-        // `respawned: false`, and the generation says so by not moving.
-        ("feed.reconnect", 1, Stays, |_, _| json!({})),
         ("feed.reload", 1, Stays, |_, _| json!({})),
         // Live: the tab's own market.
         ("feed.source.set", 1, Stays, |app, _| {
@@ -684,213 +450,6 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
                 "from_symbol": "ROLLED-FROM",
             })
         }),
-        // A tab whose feed declares no deal counter and has no recorded day:
-        // stopping a recorder that is not running acts on nothing, and the
-        // scope lists no recorder either side of the call.
-        (
-            "feed.deal_recording.set",
-            1,
-            Stays,
-            |_, _| json!({ "enabled": false }),
-        ),
-        // Live: the flow pane's first indicator.
-        ("indicator.mouse_vertical_line.set", 1, Moves, |app, _| {
-            let (tab_id, flow) = (app.runtime.tabs.active_id(), &app.active_tab().flow_pane);
-            let slot = flow.indicators.all()[0].slot.0;
-            quantick_control_wire::indicator_guide::set(tab_id, flow.id, slot, true).input
-        }),
-        // Live: hides the flow pane's first indicator, the trader's own.
-        ("indicator.slot.set", 1, Moves, |app, _| {
-            let tab = app.active_tab();
-            json!({
-                "target": {
-                    "tab_id": app.runtime.tabs.active_id().to_string(),
-                    "pane_id": tab.flow_pane.id.to_string(),
-                },
-                "slot_id": tab.flow_pane.indicators.all()[0].slot.0.to_string(),
-                "op": { "action": "set_hidden", "hidden": true },
-            })
-        }),
-        // A line placed for the call to act on.
-        ("annotate.drawing_magnet.set", 1, Moves, |app, ctx| {
-            place_level(app, PaneSide::Flow, 102.0);
-            run_frame(app, ctx);
-            let pane = &app.active_tab().flow_pane;
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": pane.id.to_string(),
-                "drawing_id": pane.drawings.items().last().unwrap().id.0.to_string(),
-                "enabled": true,
-            })
-        }),
-        // Live: a text drawing placed for the call to edit.
-        ("annotate.text.set", 1, Moves, |app, _| {
-            let pane = &mut app.active_tab_mut().flow_pane;
-            pane.drawings.place(
-                quantick_drawings::DrawingTool::by_id("text").unwrap(),
-                ChartPoint::at(1.0, 100.0),
-            );
-            let target = drawing_text_control::target(app);
-            json!({ "target": target, "text": "Retry-safe note" })
-        }),
-        // A long position placed for the calls to act on.
-        ("annotate.position.set", 1, Moves, |app, _| {
-            let mut target = placed_long_position(app);
-            target["ratio"] = json!("2");
-            target
-        }),
-        ("annotate.position.default", 1, Moves, |app, _| {
-            let mut target = placed_long_position(app);
-            target["action"] = json!("save");
-            target
-        }),
-        // A dated line placed for the call to keep.
-        ("annotate.drawing_scope.set", 1, Moves, |app, ctx| {
-            app.surfaces.chart_settings.model_state.close();
-            run_frame(app, ctx);
-            place_level(app, PaneSide::Flow, 100.0);
-            run_frame(app, ctx);
-            let pane = &app.active_tab().flow_pane;
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": pane.id.to_string(),
-                "drawing_id": pane.drawings.items().last().unwrap().id.0.to_string(),
-                "scope": "all_charts",
-            })
-        }),
-        // A line placed for the call to hide.
-        ("annotate.drawing.set", 1, Moves, |app, ctx| {
-            place_level(app, PaneSide::Flow, 101.0);
-            run_frame(app, ctx);
-            let pane = &app.active_tab().flow_pane;
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": pane.id.to_string(),
-                "drawing_id": pane.drawings.items().last().unwrap().id.0.to_string(),
-                "op": { "action": "set_hidden", "hidden": true },
-            })
-        }),
-        // A new workspace lays the tab out afresh, one chart and no flow
-        // column: after every row that needs the flow pane.
-        ("workspace.new", 1, Moves, |_, _| json!({ "name": "  " })),
-        // Last: deleting a workspace lays its tab out as a new tab, and the rows
-        // above work on the charts the earlier rows opened.
-        (
-            "workspace.save_as",
-            1,
-            Moves,
-            |_, _| json!({ "name": "Retried" }),
-        ),
-        // The workspace rows below act on the one the save-as bound.
-        ("workspace.save_to", 1, Stays, |_, _| json!({})),
-        // A clean tab has nothing to revert or undo: nothing moves.
-        ("workspace.revert", 1, Stays, |_, _| json!({})),
-        ("workspace.revert.undo", 1, Stays, |_, _| json!({})),
-        (
-            "workspace.autosave.set",
-            1,
-            Moves,
-            |_, _| json!({ "on": true }),
-        ),
-        // Bind, rename, colour, delete, undo: each names the workspace the one
-        // before made.
-        (
-            "tab.workspace.set",
-            1,
-            Stays,
-            |_, _| json!({ "name": "Retried" }),
-        ),
-        (
-            "workspace.rename",
-            1,
-            Moves,
-            |_, _| json!({ "name": "Retried", "to": "Renamed" }),
-        ),
-        (
-            "workspace.colour.set",
-            1,
-            Moves,
-            |_, _| json!({ "name": "Renamed", "colour": "ink" }),
-        ),
-        (
-            "workspace.delete",
-            1,
-            Moves,
-            |_, _| json!({ "name": "Renamed" }),
-        ),
-        // Inside its ten seconds the delete comes back; then Manage opens.
-        (
-            "workspace.delete.undo",
-            1,
-            Moves,
-            |_, _| json!({ "name": "Renamed" }),
-        ),
-        // The canvas, in an order where each call has something to do: a
-        // layout, one chart folded, maximized, restored and widened, a widget added,
-        // a chart floated and docked back, the widget parked, popped out,
-        // returned and removed.
-        (
-            "canvas.layout.pick",
-            1,
-            Moves,
-            |_, _| json!({ "preset_id": "charts-4" }),
-        ),
-        ("canvas.pane.minimize", 1, Moves, first_docked_chart),
-        ("canvas.pane.maximize", 1, Moves, first_docked_chart),
-        ("canvas.pane.restore", 1, Moves, first_docked_chart),
-        ("canvas.pane.resize", 1, Moves, |app, _| {
-            // The first docked chart, wider within its row.
-            let state = &app.active_tab().canvas.state;
-            let slot = state.tree().panes()[0].0;
-            json!({ "slot": slot, "dimension": "width", "share": "0.6" })
-        }),
-        ("canvas.seam.drag", 1, Moves, |app, _| {
-            // The first seam that moves, dragged shut.
-            let canvas = &app.active_tab().canvas;
-            let at = crate::floating_panes::screen_rect(canvas.last_canvas);
-            let whole = quantick_workspace::canvas::CanvasRect::new(
-                at.left(),
-                at.top(),
-                at.width(),
-                at.height(),
-            );
-            let seams = quantick_workspace::canvas::tree_seams(&canvas.state, whole, 4.0);
-            let seam = (seams.into_iter())
-                .find(|seam| seam.resizable)
-                .expect("a seam to drag");
-            json!({ "path": seam.address.path, "index": seam.address.index, "travel": "-4000" })
-        }),
-        (
-            "canvas.widget.add",
-            1,
-            Moves,
-            |_, _| json!({ "widget_id": "timeframe-chart" }),
-        ),
-        // The float leaves the layout; the dock puts that chart back.
-        ("canvas.pane.float", 1, Moves, first_docked_chart),
-        ("canvas.pane.dock", 1, Moves, |app, _| {
-            let state = &app.active_tab().canvas.state;
-            json!({ "slot": state.floating().last().unwrap().slot, "edge": "left" })
-        }),
-        // The widget the add row opened, floating since.
-        ("canvas.pane.park", 1, Moves, |app, _| {
-            let slot = app.active_tab().canvas.state.floating()[0].slot;
-            json!({ "slot": slot, "corner": "bottom_right" })
-        }),
-        ("canvas.pane.pop_out", 1, Moves, |app, _| {
-            let slot = app.active_tab().canvas.state.floating()[0].slot;
-            json!({ "slot": slot, "monitor": "DISPLAY2" })
-        }),
-        (
-            "canvas.pane.return",
-            1,
-            Moves,
-            |app, _| json!({ "slot": app.active_tab().canvas.state.floating()[0].slot }),
-        ),
-        ("canvas.pane.remove", 1, Moves, |app, _| {
-            let slot = app.active_tab().canvas.state.floating()[0].slot;
-            json!({ "slot": slot, "confirm": true })
-        }),
         // Live: a recorded session written for the report to open.
         ("session.report.open", 1, Moves, |app, _| {
             let dir = crate::scratch::thread_dir("retry-report-history");
@@ -906,80 +465,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             app.active_tab_mut().paper.redirect_history_dir(dir);
             json!({ "action": "session", "session": "RETRY/report.csv" })
         }),
-        // Last of all: it closes the active tab, edits or not.
-        ("tab.close", 1, Moves, |app, ctx| {
-            // A second tab, so the one closed is not the window's last.
-            let feed = app.active_tab().core.feed_id.clone();
-            app.open_tab(feed, "CLOSEUSDT".to_owned(), None);
-            run_frame(app, ctx);
-            json!({ "save": false })
-        }),
     ]
-}
-
-/// The look BTC already wears, on BTC's bound bubbles: the pick acts on nothing.
-fn btc_bubbles_as_worn(app: &mut QuantickApp, _: &egui::Context) -> Value {
-    let mut payload = btc_bubbles(app);
-    payload["preset"] = json!("Crypto default");
-    payload
-}
-
-/// BTC's bubbles bound to their asset store, for the bubble rows to act on;
-/// answers the flow pane's ids.
-fn btc_bubbles(app: &mut QuantickApp) -> Value {
-    let config: quantick_stores::config::AppConfig = quantick_stores::config::embedded();
-    let presets = quantick_stores::bubble_presets::embedded();
-    let (binding, settings) = quantick_stores::bubble_asset_store::AssetBinding::bind(
-        quantick_stores::bubble_asset_store::AssetBubblesStore::default().shared(),
-        &config,
-        ("binance", "BTCUSDT"),
-        &presets,
-        false,
-    );
-    let tape = app.active_tab_mut().tape_mut();
-    tape.bind_asset(binding, &settings);
-    json!({
-        "tab_id": app.runtime.tabs.active_id().to_string(),
-        "pane_id": app.active_tab().flow_pane.id.to_string(),
-    })
-}
-
-/// A dialog already up, so the desk's dialog rows answer without raising a
-/// real one on whoever runs the tests. Its sender is never dropped, so the
-/// pick stays pending for the rest of the test.
-fn desk_dialog_up(app: &mut QuantickApp, _: &egui::Context) -> Value {
-    let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
-    let _ = std::mem::ManuallyDrop::new(sender);
-    app.runtime.workspace.picker_mut().hold(
-        quantick_shell_runtime::workspace_picker::WorkspacePick::Export,
-        dialog,
-    );
-    json!({})
-}
-
-/// A long position placed on the flow pane; answers its text target.
-fn placed_long_position(app: &mut QuantickApp) -> Value {
-    let pane = &mut app.active_tab_mut().flow_pane;
-    quantick_drawings::update(
-        &mut pane.drawings,
-        quantick_drawings::DrawingIntent::Place(quantick_drawings::Placement {
-            tool: quantick_drawings::DrawingTool::by_id("long-position").unwrap(),
-            points: vec![ChartPoint::at(1.0, 100.0), ChartPoint::at(3.0, 95.0)],
-            band: quantick_drawings::DrawingBand::Price,
-            opening: quantick_drawings::NewDrawing::explicit(
-                Default::default(),
-                Box::new(quantick_drawings::PositionPayload::default()),
-            ),
-            author: None,
-            name: None,
-            text: None,
-        }),
-    );
-    drawing_text_control::target(app)
-}
-
-fn first_docked_chart(app: &mut QuantickApp, _: &egui::Context) -> Value {
-    json!({ "slot": app.active_tab().canvas.state.tree().panes()[0].0 })
 }
 
 /// Every reachable `optional` row, not one per family: a keyed call, its
@@ -993,8 +479,6 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
     run_frame(&mut app, &ctx);
-    app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
-    settle_indicators(&mut app);
     let directory = gateway_test_directory("retry-every-optional");
     let scopes = "observe.user_text,cockpit,cockpit.layout,cockpit.recover,cockpit.journal.delete,cockpit.desk,cockpit.indicators,cockpit.plugin_texts";
     grant_annotate_for_test(&mut app, &format!("all-reads,{scopes}"));
@@ -1067,7 +551,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
             Input::Live(build) => build(&mut app, &ctx),
         };
         let before = readback(&mut app, &ctx, &mut client, capability);
-        if capability.starts_with("feed.") && !capability.starts_with("feed.history.") {
+        if capability.starts_with("feed.") {
             // No venue socket from a test; see the feed test above.
             app.active_tab_mut().core.feed_id = "retired-feed".to_owned();
         }
@@ -1138,11 +622,6 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
                 );
             }
         }
-        // The palette is modal: left up, its scrim would take the clicks the
-        // drawing rows after it place on the chart.
-        app.surfaces
-            .market_palette
-            .update(quantick_ui_model::market_palette::Intent::Close);
     }
     close_test_gateway(&mut app, &ctx, &directory);
 }

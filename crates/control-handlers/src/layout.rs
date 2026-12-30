@@ -22,19 +22,17 @@ use crate::owner_fault::OwnerFault;
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
 use quantick_chart::state::{BarConfiguration, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control::registry::IdempotencyPolicy::{self, Optional};
+use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::{
     envelope::ActorKind, error::ControlError, registry::RegistryError, wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::{
-    DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec, TRANSIENT,
-};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec, TRANSIENT};
 use quantick_control_wire::canvas::REARRANGE_STALE;
 use quantick_control_wire::readback::{
-    EVERY_OPTIONAL_TEST, Expect, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
+    EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
 };
-use quantick_control_wire::{chart, workspace};
+use quantick_control_wire::workspace;
 use quantick_engine::bar_registry::definitions::TIME;
 use quantick_engine::invariant::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -897,166 +895,17 @@ pub const RESIZE_PAIR: CallSpec = layout(
     ),
 );
 
-/// The scene reports the same splitter's current bounds after an uncertain call.
-pub const READBACK: Readback = Readback {
-    capability: RESIZE_PAIR_CAPABILITY_ID,
-    policy: IdempotencyPolicy::Optional,
-    read: SNAPSHOT_CAPABILITY_ID,
-    scope: Some(quantick_control_wire::scene::CONTROLS_SCOPE_ID),
-    event: None,
-    field: "controls[].bounds",
-    applied_when: "the addressed context divider's bounds reflect the applied vertical position",
-    proven_by: &["every_reachable_optional_row_replays_a_dropped_answer_and_begins_once"],
-    replay: Some(quantick_control_wire::readback::Replay::Stateful),
-};
-
-/// Version 2 of the layout calls answers the share exactly, and v1 stays.
-pub const LAYOUT_V2_TEST: &str = "every_v2_layout_call_answers_the_share_as_a_decimal_string";
-
-pub const LAYOUT_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST, LAYOUT_V2_TEST];
-
-/// A version-1 answer the wire refuses still reaches its client, as the
-/// refusal that says the call may have acted; collapse is the call that
-/// answers one.
-pub const LAYOUT_COLLAPSE_PROOF: &[&str] = &[
-    EVERY_OPTIONAL_TEST,
-    LAYOUT_V2_TEST,
-    "an_answer_the_wire_refuses_reaches_the_client_as_a_may_have_acted_refusal",
-    "an_unencodable_answer_says_the_call_may_have_acted",
-];
-
-/// Resize's v2 takes its share as an exact decimal and refuses one it could
-/// not store as sent.
-pub const RESIZE_PROOF: &[&str] = &[
-    EVERY_OPTIONAL_TEST,
-    "a_v2_resize_answers_the_share_it_stored_and_refuses_one_it_cannot",
-];
-
-/// The layout-tab calls have one version and are not called by the v2 test.
-pub const LAYOUT_TAB_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST];
-
-/// `layout.pane.set_bar_spec` has a v2, which the every-optional-row test
-/// drives; the v2 test predates it and does not call it.
-pub const BAR_SPEC_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST];
-/// How a client reconciles an interrupted call that rearranges the cockpit.
-///
-/// `retry_matrix` joins every family's rows into one table; a row belongs
-/// here, beside the capability it reconciles.
-pub const READBACKS: &[Readback] = &[
-    READBACK,
-    snapshot(
-        "layout.focus.set",
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].panes[].focused",
-        "the pane at the address asked for is the focused one, per pane since two context charts share a side; the flag is reported for the active tab only, and a collapsed column reports the flow pane, so reconcile a background or collapsed tab once it is shown",
-        LAYOUT_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.pane.collapse",
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].context_collapsed",
-        "the tab's context column reads collapsed",
-        LAYOUT_COLLAPSE_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.pane.expand",
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].context_collapsed",
-        "the tab's context column no longer reads collapsed",
-        LAYOUT_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        FLOW_COLLAPSE_CAPABILITY_ID,
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].flow_collapsed",
-        "the tab's flow pane reads collapsed",
-        LAYOUT_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        FLOW_EXPAND_CAPABILITY_ID,
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].flow_collapsed",
-        "the tab's flow pane no longer reads collapsed",
-        LAYOUT_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.pane.move",
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].panes[].pane_id",
-        "the moved pane's `pane_id` is listed at the address asked for",
-        LAYOUT_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.pane.resize",
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].split_fraction",
-        "the tab's split is the share asked for",
-        RESIZE_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.pane.set_interval",
-        Optional,
-        chart::SCOPE_ID,
-        "panes[].bar_spec",
-        "the pane's bar spec is the interval asked for; it is the spec the bars were built with, which follows a new interval within two frames on the active tab and when a background tab is next shown, so read until it settles",
-        LAYOUT_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.pane.set_bar_spec",
-        Optional,
-        chart::SCOPE_ID,
-        "panes[].bar_spec",
-        "the pane's bar spec is the rule asked for; it is the spec the bars were built with, which follows the call once the pane is re-cut, so read until it settles",
-        BAR_SPEC_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.preset.apply",
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].layout",
-        "the tab's layout is the preset asked for",
-        LAYOUT_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.tab.create",
-        Optional,
-        workspace::SCOPE_ID,
-        "layouts[].name",
-        "one more layout than the pre-call reading listed",
-        &[EVERY_OPTIONAL_TEST, UNKNOWN_OUTCOME_TEST],
-    ).replays_stateful(),
-    snapshot(
-        "layout.tab.rename",
-        Optional,
-        workspace::SCOPE_ID,
-        "layouts[].name",
-        "the layout carries the name asked for",
-        LAYOUT_TAB_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        "layout.tab.switch",
-        Optional,
-        workspace::SCOPE_ID,
-        "tabs[].panes[].layout_id",
-        "the pane the call named (the active tab's focused pane unless `tab_id`/`pane` say otherwise) carries the layout asked for",
-        LAYOUT_TAB_PROOF,
-    ).replays_stateful(),
-    snapshot(
-        OPEN_STRIP_CAPABILITY_ID,
-        Optional,
-        quantick_control_wire::scene::CONTROLS_SCOPE_ID,
-        "controls[].selected",
-        "the focused pane's layout_strip control is listed and selected",
-        LAYOUT_TAB_PROOF,
-    ).replays(1, Expect::Moves, "{}"),
-];
+/// The one row no rule asks for: the transport tests' money-free sample of a
+/// keyed retry and of an unknown outcome.
+pub const READBACKS: &[Readback] = &[snapshot(
+    "layout.tab.create",
+    Optional,
+    workspace::SCOPE_ID,
+    "layouts[].name",
+    "one more layout than the pre-call reading listed",
+    &[EVERY_OPTIONAL_TEST, UNKNOWN_OUTCOME_TEST],
+)
+.replays_stateful()];
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[

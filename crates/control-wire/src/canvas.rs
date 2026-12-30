@@ -5,11 +5,10 @@
 //! stands afterwards, so a caller reads the effect off the result.
 //!
 //! Owns each call's id, input, answer and spec, the share precision and seam
-//! drag limits, the readback rows and the documents. The model behind them is
+//! drag limits and the documents. The model behind them is
 //! `quantick_workspace::canvas`; these are its wire words. Slots are the
 //! canvas's stable pane ids.
 
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::authority::{
     CANVAS_MODULE_ID, DURABLE, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, Posture, READ, TRANSIENT,
@@ -17,7 +16,6 @@ use quantick_control_host::authority::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 use crate::workspace::{CanvasDimension, CanvasPaneDto};
 
 /// The longest seam drag a call takes, in points either way.
@@ -427,61 +425,6 @@ pub const CANVAS_CAPABILITY_IDS: &[&str] = &[
     RESIZE_CAPABILITY_ID,
     SEAM_DRAG_CAPABILITY_ID,
 ];
-
-/// How a client reconciles an interrupted canvas call: the window menu reads
-/// back as the list door's scene control, every canvas edit as the tab's
-/// `canvas` in the workspace summary.
-pub const READBACKS: &[Readback] = &[
-    snapshot(
-        OPEN_WINDOW_MENU_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        crate::scene::CONTROLS_SCOPE_ID,
-        "controls[].selected",
-        "the toolbar.window_menu control is listed and selected",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(1, Expect::Moves, "{}"),
-    edit(
-        PICK_LAYOUT_CAPABILITY_ID,
-        "the tab's canvas names the picked preset",
-    )
-    .replays_stateful(),
-    edit(MINIMIZE_CAPABILITY_ID, "the pane reads minimized").replays_stateful(),
-    edit(MAXIMIZE_CAPABILITY_ID, "the pane reads maximized").replays_stateful(),
-    edit(RESTORE_CAPABILITY_ID, "the pane reads docked").replays_stateful(),
-    edit(REMOVE_CAPABILITY_ID, "the pane is no longer listed").replays_stateful(),
-    edit(ADD_WIDGET_CAPABILITY_ID, "a new floating pane is listed").replays_stateful(),
-    edit(FLOAT_CAPABILITY_ID, "the pane reads floating").replays_stateful(),
-    edit(DOCK_CAPABILITY_ID, "the pane reads docked").replays_stateful(),
-    edit(
-        PARK_CAPABILITY_ID,
-        "the pane still reads floating; its place moved",
-    )
-    .replays_stateful(),
-    edit(POP_OUT_CAPABILITY_ID, "the pane reads os_window").replays_stateful(),
-    edit(RETURN_CAPABILITY_ID, "the pane reads floating").replays_stateful(),
-    edit(
-        RESIZE_CAPABILITY_ID,
-        "the pane's width_share or height_share reads the applied share",
-    )
-    .replays_stateful(),
-    edit(
-        SEAM_DRAG_CAPABILITY_ID,
-        "the folded side reads railed, or the reopened side no longer does",
-    )
-    .replays_stateful(),
-];
-
-const fn edit(capability: &'static str, applied: &'static str) -> Readback {
-    snapshot(
-        capability,
-        IdempotencyPolicy::Optional,
-        crate::workspace::SCOPE_ID,
-        "tabs[].canvas",
-        applied,
-        &[EVERY_OPTIONAL_TEST],
-    )
-}
 
 /// Published schemas of the canvas capabilities.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

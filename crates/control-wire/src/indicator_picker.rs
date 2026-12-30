@@ -1,6 +1,5 @@
 //! Bounded, retry-safe control of the indicator library dialog.
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, journal};
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{
     COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, TRANSIENT,
 };
@@ -54,15 +53,6 @@ crate::define_capability! {
         ),
         posture: TRANSIENT,
     },
-    readbacks: [journal(
-        PICKER_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        EVENT_KIND,
-        "payload.indicator_picker",
-        "the event reports the picker state after the call",
-        &[EVERY_OPTIONAL_TEST],
-    )
-    .replays(1, Expect::Moves, r#"{"operation": {"action": "open"}}"#)],
     documents: [
         ("indicator-picker-input-v1.schema.json", PickerInput),
         ("indicator-picker-result-v1.schema.json", PickerResult),

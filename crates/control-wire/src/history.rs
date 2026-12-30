@@ -13,9 +13,6 @@ use quantick_control_host::authority::{COCKPIT_PERMISSIONS, Spec, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use quantick_control::registry::IdempotencyPolicy::Optional;
-
 pub const LOAD_CAPABILITY_ID: &str = "feed.history.load";
 
 pub const CANCEL_CAPABILITY_ID: &str = "feed.history.cancel";
@@ -185,30 +182,3 @@ pub const CANCEL: Spec = Spec {
     posture: TRANSIENT,
     pagination: None,
 };
-
-pub const READBACKS: &[Readback] = &[
-    snapshot(
-        LOAD_CAPABILITY_ID,
-        Optional,
-        crate::recovery::FEED_SCOPE_ID,
-        "tabs[].history_load.state",
-        "the tab's run reads `loading` or `queued` for the target asked for (a target already on the chart answers `finished` and the state stays `idle`, with the note saying so)",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-    snapshot(
-        CANCEL_CAPABILITY_ID,
-        Optional,
-        crate::recovery::FEED_SCOPE_ID,
-        "tabs[].history_load.state",
-        "the tab's run reads `idle`: nothing pages and nothing is queued",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-    snapshot(
-        OLDER_CANDLES_CAPABILITY_ID,
-        Optional,
-        crate::recovery::FEED_SCOPE_ID,
-        "tabs[].older_candles",
-        "the tab reads `fetching` while the span is out; `available` or `record_starts_here` once it landed",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-];

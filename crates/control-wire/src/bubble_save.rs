@@ -1,7 +1,7 @@
 //! "Save changes for this asset": whether the bubble settings a pane changes
 //! are stored for the asset it shows.
 
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use quantick_stores::bubble_asset_store::SaveSwitch;
 use schemars::JsonSchema;
@@ -87,20 +87,3 @@ pub const SAVE_CHANGES: Spec = Spec {
     posture: DURABLE,
     pagination: None,
 };
-
-pub const READBACKS: &[crate::readback::Readback] = &[crate::readback::snapshot(
-    SAVE_CHANGES_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-    "tabs[].panes[].bubbles.asset.save_changes",
-    "the addressed pane's asset reports the requested switch",
-    &[
-        "save_changes_is_the_assets_permission_checked_retry_safe_and_read_back",
-        crate::readback::EVERY_OPTIONAL_TEST,
-    ],
-)
-.replays(
-    1,
-    crate::readback::Expect::Moves,
-    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "save_changes": false}"#,
-)];

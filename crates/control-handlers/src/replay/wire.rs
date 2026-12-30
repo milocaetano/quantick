@@ -11,13 +11,9 @@
 //!
 //! Rate class: a human or an agent rehearsing a session. Never per trade.
 
-use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
-use quantick_control_wire::session::REPLAY_SCOPE_ID;
 
 pub const TRANSPORT_SET_CAPABILITY_ID: &str = "replay.transport.set";
 
@@ -28,9 +24,6 @@ pub const MAX_LISTED_SESSIONS: usize = 256;
 
 /// The most problems one listing carries; the rest are counted, not sent.
 pub const MAX_LISTED_PROBLEMS: usize = 64;
-
-/// The tests that prove the transport call over a fake tab.
-pub const TRANSPORT_TEST: &str = "every_transport_action_reaches_the_replaying_tab";
 
 /// One command for the transport, as its bar offers it. A number is a
 /// canonical decimal string, and the answer echoes it as the transport took
@@ -134,20 +127,3 @@ pub struct LibraryListResult {
     /// cover part of it; a `scan_truncated` problem says so too.
     pub scan_truncated: bool,
 }
-
-/// How a client reconciles an interrupted transport command: the replay
-/// scope reads the playback it moved. On a live tab the call is refused and
-/// the scope reads the tab as not replaying.
-pub const READBACKS: &[Readback] = &[snapshot(
-    TRANSPORT_SET_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    REPLAY_SCOPE_ID,
-    "tabs[].session.playing, tabs[].session.speed, tabs[].session.progress",
-    "the named tab's session reads the state asked for once the worker ticked: playing for play, paused for pause, the speed asked, progress near the fraction asked",
-    &[TRANSPORT_TEST, EVERY_OPTIONAL_TEST],
-)
-.replays(
-    1,
-    Expect::Stays,
-    r#"{"tab_id": {tab_id}, "op": {"action": "pause"}}"#,
-)];

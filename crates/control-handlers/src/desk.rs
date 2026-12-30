@@ -22,7 +22,7 @@ use crate::settings::{
 use quantick_control::{
     envelope::{ActorContext, ActorKind},
     error::{ControlError, codes},
-    registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
+    registry::{EffectPersistence, RegistryError},
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
@@ -31,7 +31,6 @@ use quantick_control_host::authority::{
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::{CommandId, Invoke};
-use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control_wire::settings_sections::{
     SettingsAct, SettingsResult, SettingsSection, SettingsSetInput,
 };
@@ -482,74 +481,6 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for DeskReopenInput {
         })
     }
 }
-
-/// How a client reconciles an interrupted call.
-pub const READBACKS: &[Readback] = &[
-    snapshot(
-        SETTINGS_OPEN_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        quantick_control_wire::scene::CONTROLS_SCOPE_ID,
-        "controls[].selected",
-        "the asked section's settings.section control is listed and selected",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays(1, Expect::Moves, r#"{"section": "data"}"#),
-    snapshot(
-        SETTINGS_SET_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        quantick_control_wire::workspace::SCOPE_ID,
-        "timezone_offset_minutes, performance_readings_visible, progressive_venue_history, venue_lead_in",
-        "each asked value is the one read; record_deals is read from the answer of a settings.set that names nothing",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-    snapshot(
-        APPEARANCE_OPEN_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        quantick_control_wire::scene::CONTROLS_SCOPE_ID,
-        "controls[].selected",
-        "chart_settings.tab.candles is listed and selected; chart.settings.set with inspect names the chart it shows",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-    journal(
-        DESK_SAVE_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        DESK_SAVED_EVENT_KIND,
-        "payload.written",
-        "an event after the pre-call cursor says written",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays(1, Expect::Moves, "{}"),
-    journal(
-        DESK_EXPORT_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        DESK_PICKER_EVENT_KIND,
-        "payload.capability",
-        "an event after the pre-call cursor names desk.export",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-    journal(
-        DESK_IMPORT_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        DESK_PICKER_EVENT_KIND,
-        "payload.capability",
-        "an event after the pre-call cursor names desk.import",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful(),
-    journal(
-        DESK_FORGET_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        DESK_FORGOTTEN_EVENT_KIND,
-        "payload.written",
-        "an event after the pre-call cursor says written",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays(1, Expect::Moves, "{}"),
-    journal(
-        DESK_REOPEN_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        DESK_REOPEN_EVENT_KIND,
-        "payload.reopen",
-        "an event after the pre-call cursor carries the requested choice",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays(1, Expect::Moves, r#"{"reopen": true}"#),
-];
 
 /// Published schemas of the desk and the settings opener.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

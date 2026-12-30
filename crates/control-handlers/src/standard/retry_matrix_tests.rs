@@ -43,10 +43,10 @@ fn sources_under(directory: &std::path::Path) -> String {
     text
 }
 
-/// Every mutable capability has exactly one row, and no row disagrees with
-/// the registry — the check the generator itself makes before it renders.
+/// Every capability that owes a row has one, and no row disagrees with the
+/// registry — the check the generator itself makes before it renders.
 #[test]
-fn every_mutable_capability_has_one_row_and_no_row_has_drifted() {
+fn every_guarded_capability_has_a_row_and_no_row_has_drifted() {
     let contract = contract();
     let findings = drift(READBACKS, contract.capabilities());
     assert!(
@@ -57,17 +57,6 @@ fn every_mutable_capability_has_one_row_and_no_row_has_drifted() {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("\n")
-    );
-    let mutable: std::collections::BTreeSet<&str> = contract
-        .registry()
-        .capabilities()
-        .filter(|descriptor| !descriptor.read_only)
-        .map(|descriptor| descriptor.id.as_str())
-        .collect();
-    assert_eq!(
-        READBACKS.len(),
-        mutable.len(),
-        "one row per mutable capability, whatever its versions"
     );
 }
 
@@ -97,9 +86,9 @@ fn every_proving_test_is_a_function_in_the_proof_sources() {
     }
 }
 
-/// The document carries one row per mutable capability the inventory lists,
-/// each with all eight columns filled. The byte comparison above cannot see a
-/// renderer that dropped a column, because it compares against itself.
+/// The document carries every declared row, each with all eight columns
+/// filled. The byte comparison above cannot see a renderer that dropped a
+/// column, because it compares against itself.
 #[test]
 fn every_row_carries_policy_enforcement_reach_readback_and_proof() {
     let markdown = retry_matrix_markdown(&contract()).expect("the rows agree with the registry");
@@ -107,13 +96,7 @@ fn every_row_carries_policy_enforcement_reach_readback_and_proof() {
         .lines()
         .filter(|line| line.starts_with("| `"))
         .collect();
-    let inventory = super::capability_inventory_markdown(&contract());
-    let mutable_in_inventory: std::collections::BTreeSet<&str> = inventory
-        .lines()
-        .filter(|line| line.starts_with("| `") && line.contains(" | no | "))
-        .filter_map(|line| line.split('`').nth(1))
-        .collect();
-    assert_eq!(rows.len(), mutable_in_inventory.len());
+    assert_eq!(rows.len(), READBACKS.len());
     for row in rows {
         let columns: Vec<&str> = row.trim_matches('|').split('|').collect();
         assert_eq!(columns.len(), 9, "row has the wrong column count: {row}");

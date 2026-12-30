@@ -397,28 +397,6 @@ pub const LIST: Spec = Spec {
     posture: READ,
     pagination: None,
 };
-pub const READBACKS: &[crate::readback::Readback] = &[
-    crate::readback::journal(
-        EDIT_CAPABILITY_ID,
-        IdempotencyPolicy::Required,
-        EVENT,
-        "payload.native_indicator.slot_id",
-        "the event names the created or edited slot; indicator.native.list reads committed settings",
-        &["an_edit_is_validated_before_it_is_applied_and_journaled_once"],
-    ),
-    crate::readback::journal(
-        SLOT_SET_CAPABILITY_ID,
-        IdempotencyPolicy::Optional,
-        SLOT_EVENT,
-        "payload.indicator_slot.slot_id",
-        "the event names the slot set; analysis.indicators reads its hidden state and presence",
-        &[
-            "a_script_slot_hides_and_shows",
-            "every_reachable_optional_row_replays_a_dropped_answer_and_begins_once",
-        ],
-    )
-    .replays_stateful(),
-];
 
 /// The shared owner hands over saved documents, never preview inputs.
 pub fn capture(

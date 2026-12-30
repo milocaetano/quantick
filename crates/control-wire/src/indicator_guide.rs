@@ -4,8 +4,6 @@ use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SCRIPT_MODULE_ID};
 
 use crate::command::{CommandId, Invoke};
-use crate::readback::{EVERY_OPTIONAL_TEST, journal};
-use quantick_control::registry::IdempotencyPolicy::Optional;
 
 pub const INDICATOR_GUIDE_EVENT_KIND: &str = "indicator.mouse_vertical_line.changed";
 
@@ -36,18 +34,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    // How a client reconciles an interrupted call that moves the guide line.
-    //
-    // `retry_matrix` joins every family's rows into one table; a row belongs
-    // here, beside the capability it reconciles.
-    readbacks: [journal(
-        "indicator.mouse_vertical_line.set",
-        Optional,
-        INDICATOR_GUIDE_EVENT_KIND,
-        "payload.indicator_guide.enabled",
-        "an event after the pre-call cursor carries the requested boolean and its payload names the exact tab, pane and slot",
-        &[EVERY_OPTIONAL_TEST],
-    ).replays_stateful()],
     documents: [],
 }
 

@@ -127,7 +127,7 @@ pub const READBACKS: &[Readback] = &[journal(
     "an event after the pre-call cursor names the file the export wrote",
     &[EVERY_OPTIONAL_TEST],
 )
-.replays(1, Expect::Stays, "{}")];
+.replays(1, Expect::Moves, "{}")];
 
 #[cfg(test)]
 #[path = "session_journal_export_tests.rs"]

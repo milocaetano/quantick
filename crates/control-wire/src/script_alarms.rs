@@ -44,7 +44,6 @@ crate::define_capability! {
         stale_input_safety: None,
         posture: READ,
     },
-    readbacks: [],
     documents: [("alerts-script-fired-event-v1.schema.json", ScriptAlarm)],
 }
 

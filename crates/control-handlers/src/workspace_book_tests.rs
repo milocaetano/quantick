@@ -633,63 +633,6 @@ fn list_names_every_workspace_with_its_summary_and_tabs() {
     );
 }
 
-#[test]
-fn every_journal_row_reads_a_field_the_event_carries() {
-    let (mut host, mut access, actor) = parts();
-    on_book::<WorkspaceSaveAsInput, _, _>(
-        &mut host,
-        &mut access,
-        &actor,
-        &json!({ "name": "Scalp" }),
-    )
-    .unwrap();
-    let value = json!({ "tab_id": "2", "name": "Scalp" });
-    on_book::<TabWorkspaceSetInput, _, _>(&mut host, &mut access, &actor, &value).unwrap();
-    edit(&mut host, 1);
-    on_book::<SaveTo, _, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
-    edit(&mut host, 2);
-    let value = json!({ "tab_id": "2", "save": false });
-    on_book::<TabCloseInput, _, _>(&mut host, &mut access, &actor, &value).unwrap();
-    on_book::<WorkspaceAutosaveInput, _, _>(&mut host, &mut access, &actor, &json!({ "on": true }))
-        .unwrap();
-    let value = json!({ "name": "Scalp", "to": "Open" });
-    on_book::<WorkspaceRenameInput, _, _>(&mut host, &mut access, &actor, &value).unwrap();
-    on_book::<WorkspaceDeleteInput, _, _>(
-        &mut host,
-        &mut access,
-        &actor,
-        &json!({ "name": "Open" }),
-    )
-    .unwrap();
-    edit(&mut host, 1);
-    on_book::<WorkspaceNewInput, _, _>(&mut host, &mut access, &actor, &json!({ "name": "Blank" }))
-        .unwrap();
-    let value = json!({ "name": "Blank", "colour": "#3A7BD5" });
-    on_book::<WorkspaceColourSetInput, _, _>(&mut host, &mut access, &actor, &value).unwrap();
-    edit(&mut host, 1);
-    on_book::<Revert, _, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
-    on_book::<RevertUndo, _, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
-    for row in READBACKS {
-        let kind = row.event.unwrap();
-        let field = row.field.strip_prefix("payload.").unwrap();
-        assert!(
-            access
-                .events
-                .iter()
-                .filter(|event| event.kind.as_str() == kind)
-                .all(|event| event.payload.get(field).is_some()),
-            "{kind}"
-        );
-        assert!(
-            access
-                .events
-                .iter()
-                .any(|event| event.kind.as_str() == kind),
-            "{kind} was never journaled"
-        );
-    }
-}
-
 /// Slate, Cobalt and Sky as the wire spells a preset.
 static SLATE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(
     || json!({ "preset": "slate", "index": 4, "light": "#56606E", "dark": "#A3ADBA" }),

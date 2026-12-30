@@ -5,11 +5,10 @@
 //! settings document: every pane of that market follows it, and it is never
 //! a workspace or layout edit.
 
-use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 
-use crate::chart::{MODULE_ID, SCOPE_ID};
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, snapshot};
+use crate::chart::MODULE_ID;
 
 crate::define_capability! {
     pub const PRICE_TAG_PROGRESS_CAPABILITY_ID: &str = "chart.price_tag.progress.set";
@@ -40,24 +39,6 @@ crate::define_capability! {
         ),
         posture: DURABLE,
     },
-    readbacks: [
-        snapshot(
-            PRICE_TAG_PROGRESS_CAPABILITY_ID,
-            IdempotencyPolicy::Optional,
-            SCOPE_ID,
-            "panes[].price_tag_progress",
-            "every pane of the addressed pane's market reports the requested price_tag_progress",
-            &[
-                EVERY_OPTIONAL_TEST,
-                "the_price_tag_progress_call_switches_the_market_and_reads_it_back",
-            ],
-        )
-        .replays(
-            1,
-            Expect::Moves,
-            r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "on": false}"#,
-        ),
-    ],
     documents: [
         ("chart-price-tag-progress-input-v1.schema.json", PriceTagProgressInput),
         ("chart-price-tag-progress-result-v1.schema.json", PriceTagProgressResult),
