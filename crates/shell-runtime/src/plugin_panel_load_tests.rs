@@ -3,9 +3,10 @@
 use super::*;
 
 impl PluginPanel {
-    /// Run `files` as the screen of `id`, and choose it.
+    /// Run `files` as the one screen, that of `id`.
     pub(crate) fn load(&mut self, id: &str, files: Vec<(String, String)>) {
-        if !self.screens.iter().any(|s| s.id == id) {
+        self.screens.retain(|s| s.id == id);
+        if self.screens.is_empty() {
             let (id, name) = (id.to_owned(), id.to_owned());
             self.screens.push(Screen {
                 id,
