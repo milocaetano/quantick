@@ -135,7 +135,7 @@ fn long_with_a_stop(dir: &scratch::ScratchDir) -> (PaperAccount, Arc<Mutex<Wire>
     account.poll_broker(1_001);
     let stop = account.venue().position().expect("open").stop_loss;
     assert_eq!(stop, Some(Decimal::from(167_900)));
-    account.take_toast();
+    account.take_notice();
     (account, wire)
 }
 
@@ -146,7 +146,7 @@ fn a_stop_dragged_past_the_locks_distance_never_reaches_the_plugin() {
     let mut drag = |to: i64| {
         let to = Some(Decimal::from(to));
         account.amend_leg(BracketTarget::Position, Leg::StopLoss, to);
-        account.take_toast().unwrap_or_default()
+        (account.take_notice()).map_or_else(String::new, |notice| notice.words)
     };
     let toast = drag(167_800);
     assert!(toast.contains("over your limit of 150 pts"), "{toast}");
