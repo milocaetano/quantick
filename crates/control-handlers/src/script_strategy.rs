@@ -41,6 +41,7 @@ use std::path::Path;
 
 use crate::JournalAccess;
 use crate::invalid;
+use crate::lend::{Family, Lend};
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
@@ -285,7 +286,7 @@ impl<T: MarketTabHost + ?Sized> ScriptStrategyHost for T {
 /// A capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: ScriptStrategyHost + ?Sized,
+    H: ScriptStrategyHost + Lend<ScriptListing> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<ArmInput, _, _>(registry)?;
@@ -430,7 +431,7 @@ pub(crate) fn load_source(folder: Option<&str>, name: &str) -> Result<String, Co
 /// Placing orders is the trade tier's; this call sits in the script tier.
 const ORDER_ARM: &str = "strategy.script.arm arms alarms only: arm it, then switch it to orders with strategy.script.action.set";
 
-impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
+impl<H: ScriptStrategyHost + Lend<ScriptListing> + ?Sized> Call<H> for ListInput {
     type Input = Self;
     type Answer = ListResult;
 
@@ -438,7 +439,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
         id: LIST_CAPABILITY_ID,
         module: STRATEGY_MODULE_ID,
         title: "List script strategies",
-        description: "Reads the strategy library (the bundled scripts, the folder's .js files, sorted, then each plugin folder's as `<plugin id>/<file>`: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
+        description: "Reads the strategy library (the bundled scripts, the folder's .js files, sorted, then each plugin folder's as `<plugin id>/<file>`: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. The library is as last read, about a second old: a script saved just now may not be listed yet. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -452,11 +453,14 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
     ) -> Result<ListResult, ControlError> {
         let index = tab_index(host, input.tab_id)?;
         let tab_id = host.tab_id_at(index);
+        let last_read = host.lend().0.cloned();
         let tab = host.script_tab(index).ok_or_else(tab_closed)?;
         tab.strategies.catch_up_scripts();
+        // Read here only before the first look has answered.
+        let now = || listing(tab.library, &scan(tab.library));
         Ok(ListResult {
             tab_id: WireU64::new(tab_id),
-            library: listing(tab.library),
+            library: last_read.unwrap_or_else(now),
             armed: tab
                 .strategies
                 .script_readings()
@@ -534,20 +538,44 @@ pub(crate) struct FolderUnreadable {
     cause: String,
 }
 
-fn listing(folder: Option<&str>) -> LibraryListing {
+/// The library as the window last read it, `None` before its first read.
+pub struct LastListing<'a>(pub Option<&'a LibraryListing>);
+
+/// The family `strategy.script.list` borrows it by.
+pub struct ScriptListing;
+
+impl Family for ScriptListing {
+    type Lent<'a> = LastListing<'a>;
+}
+
+/// One scan of the library and one load of each of its scripts.
+pub(crate) type Scan = (
+    ScriptLibrary,
+    Result<bool, FolderUnreadable>,
+    Vec<LoadedScript>,
+);
+
+pub(crate) fn scan(folder: Option<&str>) -> Scan {
     let (library, read) = library_of(folder);
+    let entries = 0..library.entries().len();
+    let loaded = entries.filter_map(|at| library.load_at(at)).collect();
+    (library, read, loaded)
+}
+
+pub(crate) fn listing(folder: Option<&str>, (library, read, loaded): &Scan) -> LibraryListing {
     let scripts: Vec<String> = (library.entries().iter())
         .filter(|entry| is_javascript(&entry.name))
         .map(|entry| entry.name.clone())
         .collect();
     let lock = |name: &&String| {
-        matches!(library.load(name), LoadedScript::Read { text, .. }
+        let found = library.index_of(name).and_then(|at| loaded.get(at));
+        matches!(found, Some(LoadedScript::Read { text, .. })
             if text.lines().any(|line| line.starts_with("lock(")))
     };
     LibraryListing {
         folder: folder.unwrap_or(DEFAULT_LIBRARY).to_owned(),
-        found: read == Ok(true),
-        error: read.err().map(|error| error.to_string()),
+        found: *read == Ok(true),
+        error: read.as_ref().err().map(ToString::to_string),
         locks: scripts.iter().filter(lock).cloned().collect(),
         scripts,
     }

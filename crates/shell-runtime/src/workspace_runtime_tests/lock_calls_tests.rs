@@ -48,6 +48,7 @@ impl Lend<LockScripts> for Host {
             chart: self.desk.runtime.active_tab_mut().paper.counted_at(),
             locks: &mut self.desk.runtime.watched_locks,
             library: Some(&self.library),
+            read: None,
         }
     }
 }

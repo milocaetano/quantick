@@ -2,13 +2,17 @@
 //! and those installed. `plugin.switch`: an installed folder of scripts, on or
 //! off.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, READ, Spec,
 };
-use quantick_stores::plugins::PluginRegistry;
+use quantick_stores::plugins::{PluginRegistry, root};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +20,9 @@ use crate::JournalAccess;
 use crate::built_in::PLUGINS;
 use crate::call::{Call, CallCx, CallSpec, dock_call, write_failed};
 use crate::invalid;
+use crate::lend::{Family, Lend};
+use crate::lock_script::{Files, files_of};
+use crate::script_strategy::{LibraryListing, listing, scan};
 
 pub const LIST_CAPABILITY_ID: &str = "plugin.list";
 pub const SWITCH_CAPABILITY_ID: &str = "plugin.switch";
@@ -59,7 +66,54 @@ pub struct PluginView {
     pub calls: Vec<String>,
 }
 
-impl<H: ?Sized> Call<H> for PluginListInput {
+/// A screen's files by name and text, or why they did not read.
+pub type ScreenFiles = Result<Vec<(String, String)>, Arc<std::io::Error>>;
+
+/// One read of the plugin folders and script library, for the window's thread.
+pub struct Folders {
+    pub plugins: PluginRegistry,
+    /// Each folder's screen files, by plugin id.
+    pub screens: BTreeMap<String, ScreenFiles>,
+    /// What became of the lock scripts' files.
+    pub files: Files,
+    /// The script library as `strategy.script.list` answers it.
+    pub listing: LibraryListing,
+}
+
+impl Folders {
+    /// Waits for the disk: never on the window's thread.
+    #[must_use]
+    pub fn read(library: Option<&str>) -> Self {
+        let plugins = root().map(PluginRegistry::discover).unwrap_or_default();
+        let shown = plugins.installed().iter();
+        let shown = shown.filter(|p| !p.manifest.screen.is_empty());
+        let screens = shown.map(|p| (p.manifest.id.clone(), p.screen_files().map_err(Arc::new)));
+        let scan = scan(library);
+        Self {
+            screens: screens.collect(),
+            listing: listing(library, &scan),
+            files: files_of(scan),
+            plugins,
+        }
+    }
+}
+
+/// The last [`Folders`] and the read under way, which whoever owns a thread
+/// starts and takes in.
+#[derive(Default)]
+pub struct Shelf {
+    pub found: Option<Folders>,
+    pub asked: Option<Receiver<Folders>>,
+}
+
+/// The window's [`Shelf`].
+pub struct PluginFolders;
+
+impl Family for PluginFolders {
+    type Lent<'a> = &'a mut Shelf;
+}
+
+impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
     type Input = Self;
     type Answer = PluginList;
 
@@ -80,7 +134,7 @@ impl<H: ?Sized> Call<H> for PluginListInput {
 
     fn run<A: JournalAccess>(
         _: Self,
-        _: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<PluginList, ControlError> {
         let texts = |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect();
@@ -93,9 +147,15 @@ impl<H: ?Sized> Call<H> for PluginListInput {
             doors: texts(&plugin.doors()),
             calls: texts(plugin.calls),
         });
-        let installed = quantick_stores::plugins::root()
-            .map(PluginRegistry::discover)
-            .unwrap_or_default();
+        // Read here only before the first look has answered.
+        let now;
+        let installed = match &host.lend().found {
+            Some(found) => &found.plugins,
+            None => {
+                now = root().map(PluginRegistry::discover).unwrap_or_default();
+                &now
+            }
+        };
         let others = installed.installed().iter().map(|plugin| {
             let scripts = plugin.manifest.is_scripts();
             PluginView {
@@ -124,7 +184,7 @@ pub struct PluginSwitchInput {
     pub on: bool,
 }
 
-impl<H: ?Sized> Call<H> for PluginSwitchInput {
+impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
     type Input = Self;
     type Answer = Self;
 
@@ -145,11 +205,10 @@ impl<H: ?Sized> Call<H> for PluginSwitchInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        _: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<Self, ControlError> {
-        let root = quantick_stores::plugins::root();
-        let folder = root.filter(|root| {
+        let folder = root().filter(|root| {
             let registry = PluginRegistry::discover(root);
             let found = registry.get(&input.plugin);
             found.is_some_and(|plugin| plugin.manifest.is_scripts())
@@ -162,6 +221,11 @@ impl<H: ?Sized> Call<H> for PluginSwitchInput {
         })?;
         PluginRegistry::set_enabled(root, &input.plugin, input.on)
             .map_err(|error| write_failed("plugin_switch_unavailable", error.to_string()))?;
+        // Said at once, and a read begun before the switch is dropped.
+        let shelf = host.lend();
+        let found = shelf.found.iter_mut();
+        found.for_each(|found| found.plugins.switched(&input.plugin, input.on));
+        shelf.asked = None;
         Ok(input)
     }
 }
@@ -171,7 +235,7 @@ impl<H: ?Sized> Call<H> for PluginSwitchInput {
 /// # Errors
 ///
 /// The capability is already docked.
-pub fn register<H: ?Sized, A: JournalAccess>(
+pub fn register<H: Lend<PluginFolders> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call::<PluginListInput, H, A>(registry)?;

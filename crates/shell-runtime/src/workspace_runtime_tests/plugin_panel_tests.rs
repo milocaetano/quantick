@@ -10,7 +10,9 @@ use serde_json::json;
 use super::lock_calls_tests::{Access, Host};
 use super::*;
 use crate::hand_calls::{Hand, HandResult};
-use crate::plugin_panel::{PanelHand, PluginPanel, draw, may_read, press};
+use crate::plugin_panel::{PanelHand, PluginPanel, draw, may_read, press, shown};
+use quantick_control_handlers::plugin_list::Folders;
+use quantick_stores::plugins::PluginRegistry;
 
 impl Hand for Host {
     fn invoke(&mut self, call: Invoke) -> HandResult {
@@ -85,6 +87,33 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
         .expect("reads");
     assert_eq!(read["locks"][0]["waits_until_next_session"], true);
     assert_eq!(read["locks"][0]["inputs_in_force"][0]["value"]["value"], 1);
+}
+
+#[test]
+fn a_read_of_the_folders_that_does_not_answer_keeps_the_last_strip() {
+    let home = ScratchDir::new("plugin-panel-busy-disk");
+    home.write(
+        "plugins/range/plugin.toml",
+        "schema = 1\nid = \"range\"\nname = \"Range\"\nshort_name = \"Range\"\nchip = \"R\"\n\
+         version = \"0.1.0\"\ndescription = \"Range.\"\ncapabilities = [\"scripts\"]\n\
+         screen = [\"screen.js\"]\n",
+    );
+    let mut host = Host::open(&home);
+    let (answered, asked) = std::sync::mpsc::channel();
+    let found = Folders {
+        plugins: PluginRegistry::discover(&home.path().join("plugins")),
+        ..Folders::read(None)
+    };
+    assert!(answered.send(found).is_ok());
+    host.desk.runtime.plugin_panel.shelf.asked = Some(asked);
+    let strip = shown(&mut host, false).expect("a panel").buttons;
+    assert_eq!(strip[0].id, "range");
+
+    // Held and never sent: a disk that does not answer.
+    let (_busy, asked) = std::sync::mpsc::channel();
+    host.desk.runtime.plugin_panel.shelf.asked = Some(asked);
+    let kept = shown(&mut host, false).expect("the panel stays").buttons;
+    assert!(kept == strip);
 }
 
 #[test]

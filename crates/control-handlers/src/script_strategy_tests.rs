@@ -47,6 +47,12 @@ impl crate::lend::Lend<crate::indicator_host::Indicators> for Window {
 
 crate::test_support::fake_tab_directory!(Window, |_host| [TAB]);
 
+impl crate::lend::Lend<crate::script_strategy::ScriptListing> for Window {
+    fn lend(&mut self) -> crate::script_strategy::LastListing<'_> {
+        crate::script_strategy::LastListing(None)
+    }
+}
+
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
         (index == 0).then(|| ScriptTab {

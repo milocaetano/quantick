@@ -7,15 +7,19 @@
 //! made at most once a second and after a press. A press is the only thing that
 //! sends another call, once `quantick_ui_model::plugin_panel` admits it. A
 //! fault stops this panel alone, until its files change.
+//! No folder or file is read on the window's thread: a thread of its own reads
+//! them ([`Folders`]) and the panel goes by the last read it finished.
 //! Owner: `quantick-shell-runtime`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use quantick_control::registry::CapabilityDescriptor;
+use quantick_control_handlers::lock_script::Files;
+use quantick_control_handlers::plugin_list::{Folders, Shelf};
 use quantick_control_wire::lock_script::ANSWERS;
-use quantick_stores::plugins::{PluginRegistry, root};
 use quantick_strategy::script_runtime::{Script, ScriptFault};
 use quantick_ui_model::dock::Intent;
 use quantick_ui_model::error::ModelError;
@@ -84,6 +88,10 @@ pub struct PluginPanel {
     script: Option<Box<dyn Script>>,
     reads: Vec<String>,
     looked: Option<Instant>,
+    /// The strategy library's folder; `None`: the default.
+    library: Option<&'static str>,
+    /// What the folders held when last read.
+    pub(crate) shelf: Shelf,
     open: bool,
     /// The panel's width and line height, in points.
     size: (f32, f32),
@@ -176,10 +184,14 @@ pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool) -> Option<Shown> {
     if state.size != size {
         (state.size, state.looked) = (size, None);
     }
+    let arrived = state.take_look();
     let opened = open && !std::mem::replace(&mut state.open, open);
     let due = (state.looked).is_none_or(|at| now.saturating_duration_since(at) >= LOOK);
     if due || opened {
         state.looked = Some(now);
+        state.ask();
+    }
+    if arrived || due || opened {
         look(host, open);
     }
     let state = host.plugin_panel();
@@ -200,12 +212,14 @@ pub fn shown<H: PanelHand + ?Sized>(host: &mut H, open: bool) -> Option<Shown> {
     })
 }
 
-/// Read the plugin folders again, and with the tab open draw.
+/// Go by the last read of the folders, and with the tab open draw.
 fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
-    let registry = root().map(PluginRegistry::discover).unwrap_or_default();
-    let screens = registry.script_folders();
-    let screens: Vec<_> = screens.filter(|p| !p.manifest.screen.is_empty()).collect();
     let state = host.plugin_panel();
+    let Some(found) = &state.shelf.found else {
+        return;
+    };
+    let screens = found.plugins.script_folders();
+    let screens: Vec<_> = screens.filter(|p| !p.manifest.screen.is_empty()).collect();
     state.folders = (screens.iter())
         .map(|p| model::Button {
             id: p.manifest.id.clone(),
@@ -220,17 +234,21 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
         .or_else(|| screens.first())
         .filter(|_| !manager);
     let id = plugin.map_or(model::MANAGER, |p| p.manifest.id.as_str());
-    state.chosen = Some(id.to_owned());
+    let id = id.to_owned();
+    state.chosen = Some(id.clone());
     if !open {
         return;
     }
     let files = plugin.map_or_else(
         || Ok(vec![("plugins.js".to_owned(), MANAGER_JS.to_owned())]),
-        |plugin| plugin.screen_files(),
+        |plugin| {
+            let files = found.screens.get(&plugin.manifest.id).cloned();
+            files.unwrap_or_else(|| Ok(Vec::new()))
+        },
     );
     match files {
         Ok(files) => {
-            state.load(id, files);
+            state.load(&id, files);
             draw(host);
         }
         // Forgotten, so the next good read loads afresh.
@@ -243,6 +261,45 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
 }
 
 impl PluginPanel {
+    /// A panel whose script library is in `library` (`None`: the default).
+    pub(crate) fn over(library: Option<&'static str>) -> Self {
+        Self {
+            library,
+            ..Self::default()
+        }
+    }
+
+    /// The script files as last read.
+    pub(crate) fn files(&self) -> Option<&Files> {
+        self.shelf.found.as_ref().map(|found| &found.files)
+    }
+
+    /// Read the folders on a thread of its own, one read at a time. Nothing
+    /// joins it, so it holds up no close.
+    fn ask(&mut self) {
+        if self.shelf.asked.is_some() {
+            return;
+        }
+        let (send, found) = channel();
+        let library = self.library;
+        let work = move || drop(send.send(Folders::read(library)));
+        // Refused, the last read stays and the next is asked in a second.
+        if crate::threads::spawn_detached("quantick-plugin-folders", work).is_ok() {
+            self.shelf.asked = Some(found);
+        }
+    }
+
+    /// Keep what the read under way found, if it is there; never waits.
+    fn take_look(&mut self) -> bool {
+        let answer = match self.shelf.asked.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => return false,
+            Some(answer) => answer,
+        };
+        self.shelf.asked = None;
+        let found = answer.map(|found| self.shelf.found = Some(found));
+        found.is_ok()
+    }
+
     /// Run `files` as the screen of `id`, unless they already did.
     pub(crate) fn load(&mut self, id: &str, files: Vec<(String, String)>) {
         if self.loaded.0 == id && self.loaded.1 == files {
