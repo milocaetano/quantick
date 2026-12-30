@@ -77,6 +77,7 @@ impl Terminal {
                 ("WDOFUT".to_owned(), mapped("WDOF27")),
             ]),
             treat_as_real: false,
+            allow_real_account: false,
             max_price_gap_percent: None,
         };
         let wire = Arc::new(Mutex::new(Wire::default()));
