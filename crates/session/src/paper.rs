@@ -374,7 +374,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let account: &mut PaperAccount = self.account.borrow_mut();
         let words = account.take_lock_words();
         let asks = account.take_lock_asks();
-        let day = account.lock_on(Route::Sim);
+        let day = account.trading_lock();
         let ended = self.notices.tick(&about(account), day, now);
         self.notices.from_chart(shown);
         for asks in asks {
@@ -410,7 +410,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     ///
     /// No such question stands, or the day cannot be locked; nothing changed then.
     pub fn answer_lock_question(&mut self, id: &str, reply: Reply) -> Result<(), PaperError> {
-        let about = about(&self.core());
+        let about = about(self.core());
         let Some((asked, day)) = self.notices.take_question(id, &about) else {
             return Err(PaperError::refused(format!(
                 "no lock asks '{id}' on this chart now"

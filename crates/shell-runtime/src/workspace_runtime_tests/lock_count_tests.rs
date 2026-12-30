@@ -1,6 +1,6 @@
 //! Counting locks on the real script engine, from the list to the order: what
 //! each answer does on the simulator, sixteen of them, one that is stuck, and
-//! that a broker's orders and every close go as without any.
+//! that every close goes as without any.
 
 use std::path::Path;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};

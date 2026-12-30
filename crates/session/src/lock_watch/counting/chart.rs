@@ -334,6 +334,7 @@ impl ChartLocks {
             order: (self.number, order.id),
             utc_ms: self.all.now_ms.get(),
             replay,
+            route: question.route,
             ask,
             locks,
             answer: answer.clone(),

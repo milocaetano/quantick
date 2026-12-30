@@ -194,12 +194,13 @@ impl PaperAccount {
         let venue = self.venue();
         let at = self.lock_at();
         let lock = self.trading_lock().ok_or(Unknown::NoTradingLock);
-        // Which account's day it is, is not known until the broker said.
-        let account = self.broker().filter(|_| self.broker_shown());
-        let account = account.and_then(BrokerVenue::account);
-        let mode_unread = account.is_some_and(|facts| facts.trade_mode == TradeMode::Unknown);
+        // Whose day it is, is not known until the broker said.
+        let account =
+            (self.broker().filter(|_| self.broker_shown())).and_then(BrokerVenue::account);
         let whose = match self.venue_read() {
-            Ok(()) if mode_unread => Err(Unknown::BrokerCannotSay),
+            Ok(()) if account.is_some_and(|facts| facts.trade_mode == TradeMode::Unknown) => {
+                Err(Unknown::BrokerCannotSay)
+            }
             read => read,
         };
         let read = self.orders_read();

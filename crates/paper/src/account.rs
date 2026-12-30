@@ -124,7 +124,7 @@ pub struct AccountResponse {
     /// most [`lock::MAX_LOCK_WORDS`].
     lock_words: Vec<Message>,
     /// What they asked beside it, oldest first, as many at most.
-    lock_asks: Vec<YesNo>,
+    lock_asks: Vec<(crate::route::Route, YesNo)>,
     /// A venue close attempted to change the journal since the host last asked.
     ///
     /// Raised for each Closed event journaled by [`PaperAccount::handle_events`]

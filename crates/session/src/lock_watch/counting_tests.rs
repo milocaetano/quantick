@@ -1539,7 +1539,9 @@ fn a_yes_holds_the_account_it_was_asked_on_and_no_other() {
         assert!(!buy_one(&mut paper));
         assert!(settled(&mut paper, Instant::now(), 0).is_some());
         // Asked on the simulator, the chart goes to the broker before the yes.
-        venue.map(|venue| paper.account_mut().attach_broker(venue));
+        if let Some(venue) = venue {
+            paper.account_mut().attach_broker(venue);
+        }
         let answered = paper.answer_lock_question("pause", Reply::Yes);
         assert_eq!(answered.is_ok(), asked_at_broker);
         let paused = matches!(paper.account().lock_standing(), Answer::Refuse(_));

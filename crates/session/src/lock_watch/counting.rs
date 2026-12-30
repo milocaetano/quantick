@@ -60,7 +60,7 @@ use quantick_indicators::javascript::{JsError, LockAnswer, LockAsk, LockDeclarat
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_paper::account::SCRIPT_LOCK;
 use quantick_paper::plugin_api::notices::YesNo;
-use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason};
+use quantick_paper::plugin_api::{Answer, Ask, Entry, Reason, Route};
 use quantick_paper::trading_lock::{EditDay, LockHandle};
 use quantick_stores::watched_locks::{AgentInput, CountsToday, DayEnd, SavedLock};
 use rust_decimal::Decimal;
@@ -160,6 +160,8 @@ pub struct Decided {
     pub utc_ms: i64,
     /// It was placed on a recording being played.
     pub replay: bool,
+    /// The account it was for.
+    pub route: Route,
     /// The question, with every bar any of the locks reads.
     pub ask: LockAsk,
     pub locks: Vec<Counted>,

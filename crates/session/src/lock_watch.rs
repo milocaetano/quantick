@@ -131,12 +131,10 @@ pub struct WatchedLock {
     pub counts: bool,
 }
 
-impl WatchedLock {
-    /// Whether the watch asks it about the order `asked`.
-    fn asked_on(&self, asked: &Asked) -> bool {
-        let asset = asked.ask.asset.as_deref().ok();
-        !self.counts && counting::fits(self.asset.as_deref(), asset)
-    }
+/// Whether the watch asks `lock` about the order `asked`: one that counts is
+/// asked before the order goes instead.
+fn asked_on(lock: &WatchedLock, asked: &Asked) -> bool {
+    !lock.counts && counting::fits(lock.asset.as_deref(), asked.ask.asset.as_deref().ok())
 }
 
 /// What one lock would have answered about one order.
@@ -255,7 +253,7 @@ impl LockWatch {
     pub fn hear(&mut self, asks: &mut LockAsks) {
         self.lose(std::mem::take(&mut asks.lost));
         let locks = &self.locks;
-        let watched = |asked: &Asked| locks.iter().any(|lock| lock.asked_on(asked));
+        let watched = |asked: &Asked| locks.iter().any(|lock| asked_on(lock, asked));
         self.waiting.extend(asks.waiting.drain(..).filter(watched));
     }
 
@@ -271,7 +269,7 @@ impl LockWatch {
                 break;
             };
             let why = "too many orders were waiting to be asked about";
-            let locks = (self.locks.iter()).filter(|lock| lock.asked_on(&asked));
+            let locks = (self.locks.iter()).filter(|lock| asked_on(lock, &asked));
             let answers = locks.map(|lock| not_asked(lock, &asked, why)).collect();
             self.keep(answers, now_ms);
         }
@@ -282,7 +280,7 @@ impl LockWatch {
             let all = (Arc::clone(&asked), Arc::clone(&locks));
             let lost = move || {
                 let pairs = all.0.iter().flat_map(|asked| {
-                    let locks = (all.1.iter()).filter(|lock| lock.asked_on(asked));
+                    let locks = (all.1.iter()).filter(|lock| asked_on(lock, asked));
                     locks.map(move |lock| not_asked(lock, asked, "its thread ended early"))
                 });
                 pairs.collect()
@@ -312,7 +310,7 @@ impl LockWatch {
                     source: Arc::clone(&counted.lock.source),
                     missing: facts::missing(&ask),
                     ask,
-                    route: Route::Sim,
+                    route: decided.route,
                     replay: decided.replay,
                     answer: counted.answer.clone(),
                     spent: counted.spent,
@@ -402,7 +400,7 @@ fn judge(
         let from = answers.len();
         // Loaded here, off every order's path, so only the asking is timed.
         for ((lock, script), timeouts) in locks.iter().zip(&mut scripts).zip(&timeouts) {
-            if !lock.asked_on(asked) {
+            if !asked_on(lock, asked) {
                 continue;
             }
             if *timeouts >= MAX_TIMEOUTS {
@@ -429,7 +427,7 @@ fn judge(
             answers.push(answered);
         }
         let scripts = scripts.iter_mut().zip(locks);
-        let scripts = scripts.filter(|(_, lock)| lock.asked_on(asked));
+        let scripts = scripts.filter(|(_, lock)| asked_on(lock, asked));
         let mut put: Vec<_> = (scripts.zip(&mut answers[from..]))
             .filter_map(|((script, _), answered)| Some((script.as_mut()?, answered)))
             .collect();
@@ -440,7 +438,7 @@ fn judge(
             (answered.answer, answered.spent) = (answer, Some(spent));
         }
         let timeouts = timeouts.iter_mut().zip(locks);
-        let timeouts = timeouts.filter(|(_, lock)| lock.asked_on(asked));
+        let timeouts = timeouts.filter(|(_, lock)| asked_on(lock, asked));
         for ((timeouts, _), answered) in timeouts.zip(&answers[from..]) {
             *timeouts = after(*timeouts, &answered.answer);
         }
