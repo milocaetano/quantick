@@ -342,8 +342,7 @@ impl ChartPane {
             &levels,
             (time_chip, book),
             chrome,
-            &time_marks,
-            &mut covered,
+            (&time_marks, &mut covered),
         );
         self.frame.covered = covered;
         let clock = layout
@@ -1064,8 +1063,10 @@ impl ChartPane {
             Option<quantick_chart::flow_scene::uncovered::BookStart>,
         ),
         chrome: &PaneChrome<'_>,
-        time_marks: &crate::pane::render_registry::StripMarks,
-        covered: &mut CoveredPrices,
+        (time_marks, covered): (
+            &crate::pane::render_registry::StripMarks,
+            &mut CoveredPrices,
+        ),
     ) {
         let &DrawFrame {
             painter,
