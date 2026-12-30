@@ -39,6 +39,9 @@ const NOT_RECORDED: &str = "order in doubt cleared - not recorded, no chart hold
 const EXIT_NOT_RECORDED: &str =
     "exit not carried out acknowledged - not recorded, no chart holds the broker now";
 
+/// The same for both at once.
+const BOTH_NOT_RECORDED: &str = "order in doubt cleared and exit not carried out acknowledged - not recorded, no chart holds the broker now";
+
 /// The host's tabs, as the desk reaches them: which one is active, and each
 /// one's account by a key the host keeps stable for the tab's life.
 pub trait AccountsPort {
@@ -650,15 +653,18 @@ impl BrokerDesk {
                 Ok(())
             };
             cleared.and_then(|()| {
-                let ended = if exits {
-                    loose.ack_reconcile(rev)
-                } else {
-                    Ok(())
-                };
-                if doubts {
+                if !exits {
                     return Ok(Some(NOT_RECORDED.to_owned()));
                 }
-                ended.map(|()| Some(EXIT_NOT_RECORDED.to_owned()))
+                match loose.ack_reconcile(rev) {
+                    Ok(()) if doubts => Ok(Some(BOTH_NOT_RECORDED.to_owned())),
+                    Ok(()) => Ok(Some(EXIT_NOT_RECORDED.to_owned())),
+                    // The doubts are gone already, so both are said.
+                    Err(why) if doubts => Ok(Some(format!(
+                        "{NOT_RECORDED}; the exit not carried out still waits: {why}"
+                    ))),
+                    Err(why) => Err(why),
+                }
             })
         };
         if let Some(said) = said.map_err(Refusal::Reconcile)? {

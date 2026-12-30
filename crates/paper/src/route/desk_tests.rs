@@ -1005,15 +1005,62 @@ fn an_exit_not_carried_out_is_acknowledged_while_no_chart_holds_the_venue() {
         said: "the broker refused".to_owned(),
         cancels: false,
     });
+    let doubt = line(MismatchKind::OrderInDoubt {
+        tag: "q-7".to_owned(),
+        side: Side::Buy,
+        volume: Decimal::ONE,
+        price: None,
+    });
     let other = line(MismatchKind::PositionMissing {
         local: Decimal::ONE,
     });
-    for (case, lines, answer) in [
-        ("an unsent exit", vec![unsent.clone()], Ok(())),
+    let moved = "the list moved";
+    let exit_said =
+        "exit not carried out acknowledged - not recorded, no chart holds the broker now";
+    let both_said = "order in doubt cleared and exit not carried out acknowledged - not recorded, \
+                     no chart holds the broker now";
+    let half_said = "order in doubt cleared - not recorded, no chart holds the broker now; the exit \
+                     not carried out still waits: the list moved";
+    for (case, lines, refuses, answer, said, left) in [
+        (
+            "an unsent exit",
+            vec![unsent.clone()],
+            None,
+            Ok(()),
+            Some(exit_said),
+            0,
+        ),
+        (
+            "a refused unsent exit",
+            vec![unsent.clone()],
+            Some(moved),
+            Err(Refusal::Reconcile(moved)),
+            None,
+            1,
+        ),
+        (
+            "with a doubt",
+            vec![doubt.clone(), unsent.clone()],
+            None,
+            Ok(()),
+            Some(both_said),
+            0,
+        ),
+        (
+            "refused after the doubt was cleared",
+            vec![doubt, unsent.clone()],
+            Some(moved),
+            Ok(()),
+            Some(half_said),
+            1,
+        ),
         (
             "beside one that must be journaled",
             vec![other, unsent],
+            None,
             Err(Refusal::NoAccount),
+            None,
+            2,
         ),
     ] {
         let (venue, script) = broker(TradeMode::Real);
@@ -1021,6 +1068,7 @@ fn an_exit_not_carried_out_is_acknowledged_while_no_chart_holds_the_venue() {
         desk.install(venue);
         let mut tabs = Tabs::new();
         script.borrow_mut().reconcile.mismatches = lines;
+        script.borrow_mut().refuses_ack = refuses;
         let shown = script.borrow().reconcile.revision;
         assert_eq!(
             desk.ack(&mut tabs, Actor::Trader, shown, 5_000),
@@ -1028,9 +1076,10 @@ fn an_exit_not_carried_out_is_acknowledged_while_no_chart_holds_the_venue() {
             "{case}"
         );
         let stands = desk.sheet(&tabs, LIVE, None, 5_000).reconcile;
-        assert_eq!(stands.is_none(), answer.is_ok(), "{case}");
-        assert_eq!(desk.take_toast().is_some(), answer.is_ok(), "{case}");
+        assert_eq!(stands.is_some(), left > 0, "{case}");
+        assert_eq!(desk.take_toast().as_deref(), said, "{case}");
         let script = script.borrow();
+        assert_eq!(script.reconcile.unacked().count(), left, "{case}");
         assert_eq!((script.submits, script.flattens), (0, 0), "{case}");
     }
 }

@@ -45,6 +45,8 @@ pub struct Script {
     pub loses_flattens: bool,
     /// A cancel is sent and goes no further.
     pub loses_cancels: bool,
+    /// An ack of the mismatches is refused with this.
+    pub refuses_ack: Option<&'static str>,
     /// Polls bring no state while set; otherwise each brings one.
     pub silent: bool,
     pub state_reads: u64,
@@ -408,6 +410,7 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().reconcile.clone()
     }
     fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
+        self.script.borrow().refuses_ack.map_or(Ok(()), Err)?;
         let report = self.reconcile();
         let fresh = report.unacked().filter(|m| !m.is_doubt()).cloned();
         self.script.borrow_mut().reconcile.acked.extend(fresh);
