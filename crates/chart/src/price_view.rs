@@ -23,7 +23,7 @@ use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
 use std::hash::{Hash as _, Hasher as _};
 
-pub use drag::{AxisDragStep, AxisHand};
+pub use drag::{AxisDragStep, AxisHand, arrow_cursor};
 
 /// What a pane's frame tells its price view about the live edge.
 #[derive(Debug, Clone, Copy, Default)]

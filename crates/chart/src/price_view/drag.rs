@@ -1,30 +1,28 @@
-//! The sideways drag of a price axis. Pulled to the pane's wall the divider
-//! closes the gutter, and a closed one pulled off the wall opens. A press
-//! takes one direction and keeps it: up or down it scales the price. Nothing
-//! here writes the axis: a release answers what to set, through the axis's own
-//! setting.
+//! The arrows of a price axis and the pan beside a closed one. An open axis's
+//! border pulled toward the pane's wall closes the gutter; a closed one's wall
+//! edge, clicked or pulled off the wall, opens it. A press takes one meaning and
+//! keeps it: up or down it scales the price. Nothing here writes the axis: a
+//! release answers what to set, through the axis's own setting.
 
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Token};
-use quantick_chart_interaction::tape_drag::TapeDrag;
 
 use super::PriceView;
 use crate::constants::AXIS_LABEL_FONT_PX;
 use crate::flow_geometry::FlowRect;
-use crate::price_tag::{CLOSED_GUTTER_PX, TAG_PAD_X_PX};
-
-/// How far into an open gutter its divider takes the hand. It never reaches
-/// into the plot, where the same press may grab an order.
-const DIVIDER_GRIP_PX: f32 = 10.0;
+use crate::price_tag::{ARROW_ZONE_PX, CLOSED_GUTTER_PX, TAG_PAD_X_PX};
 
 /// How far a drag goes before its release moves the axis; half of a gutter
 /// narrower than twice this, so the wall is never short of it.
 const ARM_PX: f32 = 24.0;
 
-/// How far a press on the plot beside a closed gutter goes up or down to scale, and
-/// how far sideways to pan, which takes over twice the travel up or down.
-const PLOT_SCALE_PX: f32 = 3.0;
-const PLOT_PAN_PX: f32 = 6.0;
+/// How far a press goes to scale, and how far sideways to pan or to take an arrow's
+/// way, which also takes over twice the travel up or down.
+const SCALE_PX: f32 = 3.0;
+const SIDEWAYS_PX: f32 = 6.0;
+
+/// An arrow cursor's length, half height, head length and half shaft.
+const CURSOR_PX: [f32; 4] = [14.0, 5.25, 5.25, 1.5];
 
 /// How far above the pointer the hint stands, clear of the cursor.
 const HINT_RISE_PX: f32 = 20.0;
@@ -32,15 +30,14 @@ const HINT_RISE_PX: f32 = 20.0;
 /// Slack for an edge read back off screen coordinates.
 const EDGE_SLACK_PX: f32 = 0.5;
 
-/// A press on the divider or on a closed strip, still in the hand.
+/// A press on an arrow or in a closed axis's band, still in the hand.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AxisDrag {
     press: [f32; 2],
     /// The axis was open at the press.
     open: bool,
-    direction: TapeDrag,
     sideways: bool,
-    /// Pressed on the plot beside a closed gutter: how far it has panned.
+    /// Pressed in a closed axis's band but its arrow: how far it has panned.
     panned: Option<[f32; 2]>,
     /// Esc spent this press: it asks nothing more until the button is up.
     cancelled: bool,
@@ -68,8 +65,9 @@ pub struct AxisHand {
 pub struct AxisDragStep {
     /// The hand's travel is the price scale's.
     pub scales: bool,
-    /// The pointer reads as a sideways handle.
-    pub sideways: bool,
+    /// The pointer is an arrow, here and pointing this way (-1 left, 1 right):
+    /// paint [`arrow_cursor`] for it.
+    pub arrow: Option<([f32; 2], f32)>,
     /// Where the press went down, and what it now pans the chart by.
     pub pan: Option<([f32; 2], [f32; 2])>,
     /// A release now moves the axis: paint
@@ -98,25 +96,32 @@ impl PriceView {
             };
         }
         let outer = (wall - gutter.right).abs() < EDGE_SLACK_PX;
-        // The plot owns its right edge itself: a press there may be an order's.
-        let on_divider = |[x, _]: [f32; 2]| {
-            let into = x - gutter.left;
-            outer && open && into > 0.0 && into <= DIVIDER_GRIP_PX
+        let on_arrow = |[x, _]: [f32; 2]| {
+            outer
+                && if open {
+                    (x - gutter.left).abs() <= ARROW_ZONE_PX / 2.0
+                } else {
+                    x >= gutter.right - ARROW_ZONE_PX
+                }
         };
+        // The way the arrow points, and the drag that moves the axis goes.
+        let toward = if open { 1.0 } else { -1.0 };
         let free = AxisDragStep {
-            scales: true,
-            sideways: hand.over && hand.at.is_some_and(on_divider),
+            // The arrow's first click opened it: a second is no refit.
+            scales: !(hand.double_clicked
+                && (hand.at).is_some_and(|[x, _]| x >= gutter.right - ARROW_ZONE_PX)),
+            arrow: (hand.at)
+                .filter(|&at| hand.over && !hand.down && on_arrow(at))
+                .map(|at| (at, toward)),
             ..AxisDragStep::default()
         };
         if let Some(press) = hand.press {
-            let on_plot = !open && press[0] < gutter.left;
-            let ours = !hand.taken && (on_plot || outer && (!open || on_divider(press)));
-            self.drag = ours.then_some(AxisDrag {
+            let arrow = on_arrow(press);
+            self.drag = (!hand.taken && (arrow || !open)).then_some(AxisDrag {
                 press,
                 open,
-                direction: TapeDrag::default(),
                 sideways: false,
-                panned: on_plot.then_some([0.0; 2]),
+                panned: (!arrow).then_some([0.0; 2]),
                 cancelled: false,
             });
         }
@@ -135,13 +140,16 @@ impl PriceView {
             return AxisDragStep::default();
         };
         let travel = [x - drag.press[0], y - drag.press[1]];
+        let [across, along] = travel.map(f32::abs);
+        let leans = across > 2.0 * along;
+        let moved = across.hypot(along) >= SCALE_PX;
+        if !drag.sideways && !leans && moved {
+            return free; // Dropped: the scale's until the release.
+        }
+        let pulled = travel[0] * toward;
+        let way = drag.panned.map_or(pulled, |_| across);
+        drag.sideways |= leans && way >= SIDEWAYS_PX;
         if let Some(panned) = &mut drag.panned {
-            let [across, along] = travel.map(f32::abs);
-            let leans = across > 2.0 * along;
-            if !drag.sideways && (hand.released || !leans && across.hypot(along) >= PLOT_SCALE_PX) {
-                return free;
-            }
-            drag.sideways |= leans && across >= PLOT_PAN_PX;
             let mut step = AxisDragStep::default();
             if drag.sideways && !hand.released {
                 let [x, y] = std::mem::replace(panned, travel);
@@ -150,28 +158,23 @@ impl PriceView {
             self.drag = (!hand.released).then_some(drag);
             return step;
         }
-        if !drag.sideways {
-            // One press, so one identity.
-            drag.sideways = !hand.released && drag.direction.moves_time(Some(0.0), travel);
-            if hand.released || drag.direction.moves_price() {
-                return free;
-            }
-        }
-        let (pulled, arms_at) = if open {
-            (travel[0], ARM_PX.min(gutter.width() / 2.0))
+        let arms_at = if open {
+            ARM_PX.min(gutter.width() / 2.0)
         } else {
-            (-travel[0], ARM_PX)
+            ARM_PX
         };
         let armed = drag.sideways && pulled >= arms_at;
         if hand.released {
+            // A plain click opens; it never closes.
+            let click = !open && !drag.sideways && !moved;
             return AxisDragStep {
-                set_open: armed.then_some(!open),
+                set_open: (armed || click).then_some(!open),
                 ..AxisDragStep::default()
             };
         }
         self.drag = Some(drag);
         AxisDragStep {
-            sideways: drag.sideways || free.sideways,
+            arrow: Some(([x, y], toward)),
             armed_at: armed.then_some(y),
             ..AxisDragStep::default()
         }
@@ -219,6 +222,29 @@ impl PriceView {
             }),
         ]
     }
+}
+
+/// The one-headed arrow the pointer is on a price axis, which no system cursor
+/// is: its tail at `at`, the rest of it `toward` the side it points to.
+#[must_use]
+pub fn arrow_cursor([x, y]: [f32; 2], toward: f32) -> ScenePrim {
+    let [length, half, head, shaft] = CURSOR_PX;
+    let (tip, neck) = (x + toward * length, x + toward * (length - head));
+    // From the tip, which sees every other point: a fan fills it.
+    let points = vec![
+        [tip, y],
+        [neck, y + half],
+        [neck, y + shaft],
+        [x, y + shaft],
+        [x, y - shaft],
+        [neck, y - shaft],
+        [neck, y - half],
+    ];
+    let edge = Stroke {
+        width: 1.0,
+        ink: Ink::from(Token::Canvas),
+    };
+    ScenePrim::OutlinedPolygon(points, Ink::from(Token::TextPrimary), edge)
 }
 
 #[cfg(test)]

@@ -65,8 +65,13 @@ pub const SECOND_LINE_MIN_PX: f32 = 5.0;
 /// arrow and a pixel before its tip, so none reaches the newest candle.
 pub const CLOSED_GUTTER_PX: f32 = ARROW_BODY_PX + ARROW_TIP_PX + 1.0;
 
-/// How far in from the pane's edge a closed gutter takes the hand: 35 px of the plot too.
-pub const CLOSED_GRAB_PX: f32 = CLOSED_GUTTER_PX + 35.0;
+/// How wide an arrow of the price axis is: the one that opens a closed gutter at
+/// the pane's edge, and the one that closes an open gutter, centred on its border.
+pub const ARROW_ZONE_PX: f32 = 5.0;
+
+/// How far in from the pane's edge a closed gutter takes the hand: its arrow, and
+/// 40 px that scale the price, 35 of them on the plot.
+pub const CLOSED_GRAB_PX: f32 = ARROW_ZONE_PX + 40.0;
 
 /// How far into a closed gutter the ruler tick of a value reaches, in pixels.
 pub(crate) const RULER_TICK_PX: f32 = 3.0;
@@ -101,21 +106,22 @@ pub fn is_closed(gutter: FlowRect) -> bool {
     gutter.right - gutter.left < CLOSED_GUTTER_PX + 0.5
 }
 
-/// Where the band that scales the price axis starts: the gutter's own edge, or
-/// while it is closed [`CLOSED_GRAB_PX`] in from the pane's, inside the plot.
+/// Where the band that takes the hand for the price axis starts, inside the plot:
+/// half an arrow before an open gutter's border, or while it is closed
+/// [`CLOSED_GRAB_PX`] in from the pane's edge.
 #[must_use]
 pub fn grab_left(gutter: FlowRect) -> f32 {
     if is_closed(gutter) {
         gutter.right - CLOSED_GRAB_PX
     } else {
-        gutter.left
+        gutter.left - ARROW_ZONE_PX / 2.0
     }
 }
 
-/// Whether `x` lies in the part of the plot a closed `gutter` is scaled from.
+/// Whether `x`, on the plot, is the price axis's and no order's or drawing's.
 #[must_use]
-pub fn in_closed_grab(gutter: FlowRect, x: f32) -> bool {
-    is_closed(gutter) && x >= grab_left(gutter)
+pub fn in_axis_grab(gutter: FlowRect, x: f32) -> bool {
+    x >= grab_left(gutter)
 }
 
 impl PriceScale {
