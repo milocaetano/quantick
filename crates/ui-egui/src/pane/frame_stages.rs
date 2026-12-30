@@ -214,7 +214,7 @@ impl<'a> FlowFrame<'a> {
         owner: Option<&OrderflowView>,
     ) -> Option<quantick_chart::flow_scene::uncovered::BookStart> {
         let (owner, frame) = owner.zip(self.projection.as_deref())?;
-        let at = (self.rect, self.viewport, self.total);
+        let at = (flow_rect(self.rect), self.viewport, self.total);
         (owner.depth_visible() && owner.cached_config().show_gaps).then(|| {
             quantick_chart::flow_scene::uncovered::book_start(
                 owner.projected(at, frame, self.lane_width),

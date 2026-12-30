@@ -5,11 +5,12 @@ use std::cell::Ref;
 use std::sync::Arc;
 
 use quantick_backpressure::worker::WorkerThreads;
-use quantick_chart::flow_geometry::ProjectedLayout;
+use quantick_chart::flow_geometry::{FlowRect, ProjectedLayout};
 use quantick_chart::flow_scene::bubbles::PaintedBubbles;
 use quantick_chart::flow_scene::pane::{self, BubblePass, KeptFlow, TapeMemory};
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
 use quantick_chart::state::ChartState;
+use quantick_chart::viewport::Viewport;
 use quantick_engine::BarFootprint;
 use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
@@ -28,6 +29,20 @@ use quantick_orderflow::{LaneSide, LiveEdge};
 use super::{OrderflowPane, VisibleBarTimeline, sides};
 
 impl<T: WorkerThreads> OrderflowPane<T> {
+    /// `frame`'s layout over the chart, the strip the pane carved left of the
+    /// divider included: every painter and the cursor's lookup map through it.
+    pub fn projected<'a>(
+        &self,
+        (chart, viewport, total_bars): (FlowRect, &'a Viewport, usize),
+        frame: &VisibleOrderflow,
+        lane_px: f32,
+    ) -> ProjectedLayout<'a> {
+        let (first, slots) = (frame.first_bar_index, frame.slot_count);
+        let mut layout = ProjectedLayout::new(chart, viewport, total_bars, first, slots, lane_px);
+        (layout.trail_strip_px, layout.prefix_len) = (self.trail_strip_px, self.prefix_len);
+        self.sides.lay(layout)
+    }
+
     /// Request projection of the visible bar slice for each side shown and
     /// return an already-built frame to paint. The two sides share one price
     /// range today, so one frame answers both; once their frames differ this

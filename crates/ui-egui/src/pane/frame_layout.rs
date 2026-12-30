@@ -66,25 +66,6 @@ pub(super) struct FrameLayout {
     pub(super) tape_padding_px: f32,
 }
 
-/// Both bar series the frame reads: the venue prefix, the engine's closed
-/// bars and the forming one.
-#[derive(Clone, Copy)]
-pub(super) struct Series<'a> {
-    pub(super) prefix: &'a [Bar],
-    pub(super) closed: &'a [Bar],
-    pub(super) partial: Option<&'a Bar>,
-}
-
-impl<'a> Series<'a> {
-    pub(super) fn of(series: &'a quantick_session::series::PaneSeries) -> Self {
-        Self {
-            prefix: series.history_prefix.as_slice(),
-            closed: series.state.bars(),
-            partial: series.state.partial(),
-        }
-    }
-}
-
 impl FrameLayout {
     /// The width the live lane takes off the chart's right edge, `0` without one.
     pub(super) fn lane_width_px(&self) -> f32 {
@@ -98,13 +79,10 @@ impl FrameLayout {
     /// Auto-fit the pane's price range and flip span. `None` when nothing yields a scale.
     pub(super) fn fit_price(
         &self,
-        series: Series<'_>,
+        bars: (&[Bar], &[Bar], Option<&Bar>),
         tape_range: Option<(f64, f64)>,
-        last_auto_range: Option<(f64, f64)>,
+        previous_auto: Option<(f64, f64)>,
     ) -> Option<((f64, f64), f64)> {
-        let bars = (series.prefix, series.closed, series.partial);
-        let (fit_prefix, fit_state, fit_partial) =
-            quantick_chart::price_axis_fit::window_slices(bars, self.fit_slots);
         let own = if self.native_tape {
             self.areas.side_rect(LaneSide::Tape)
         } else {
@@ -113,26 +91,21 @@ impl FrameLayout {
         quantick_chart::price_axis_fit::PriceAxisFit {
             native_tape: self.native_tape,
             tape_range,
-            previous_auto: last_auto_range,
+            previous_auto,
             bounds: (own.top(), own.bottom()),
             tape_padding_px: self.tape_padding_px,
         }
-        .resolve(
-            fit_prefix.iter().chain(fit_state),
-            fit_partial,
-            series.partial.or_else(|| series.closed.last()),
-        )
+        .resolve_window(bars, self.fit_slots)
     }
 
-    /// The [`DrawFrame`] over `series` using `scale`.
+    /// The [`DrawFrame`] over `bars` using `scale`.
     pub(super) fn draw_frame<'a>(
         &'a self,
         painter: &'a egui::Painter,
-        series: Series<'a>,
+        bars: (&'a [Bar], &'a [Bar], Option<&'a Bar>),
         scale: crate::chart::PriceScale,
         canvas_background: egui::Color32,
     ) -> DrawFrame<'a> {
-        let bars = (series.prefix, series.closed, series.partial);
         let (visible_prefix, visible_state, partial_visible) =
             quantick_chart::price_axis_fit::window_slices(bars, (self.start, self.end));
         DrawFrame {
@@ -147,9 +120,9 @@ impl FrameLayout {
             closed_start: self.start.min(self.closed_total),
             closed_total: self.closed_total,
             scale,
-            prefix: series.prefix,
-            closed: series.closed,
-            partial: series.partial,
+            prefix: bars.0,
+            closed: bars.1,
+            partial: bars.2,
             partial_visible,
             visible_prefix,
             visible_state,

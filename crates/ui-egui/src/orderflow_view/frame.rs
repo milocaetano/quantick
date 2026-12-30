@@ -8,7 +8,6 @@
 //! blits them; nothing here is retained between frames.
 
 use eframe::egui;
-use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_chart::flow_scene::lane::lane_boundary;
 use quantick_engine::BarFootprint;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
@@ -25,27 +24,6 @@ use quantick_shell_runtime::metrics::StageClock;
 use super::OrderflowView;
 
 impl OrderflowView {
-    /// `frame`'s layout over the chart, the strip the pane carved left of the
-    /// divider included: every painter and the cursor's lookup map through it.
-    pub(crate) fn projected<'a>(
-        &self,
-        (chart_rect, viewport, total_bars): (egui::Rect, &'a Viewport, usize),
-        frame: &VisibleOrderflow,
-        lane_px: f32,
-    ) -> ProjectedLayout<'a> {
-        let (first, slots) = (frame.first_bar_index, frame.slot_count);
-        let mut layout = ProjectedLayout::new(
-            flow_rect(chart_rect),
-            viewport,
-            total_bars,
-            first,
-            slots,
-            lane_px,
-        );
-        (layout.trail_strip_px, layout.prefix_len) = (self.trail_strip_px, self.prefix_len);
-        self.sides.lay(layout)
-    }
-
     /// The render style over `background`, in the pane's surface palette.
     fn style(&self, painter: &egui::Painter, background: egui::Color32) -> OrderflowRenderStyle {
         OrderflowRenderStyle::with_appearance(
@@ -86,7 +64,11 @@ impl OrderflowView {
         bubbles: ((f64, f64), bool),
     ) {
         let layout = self
-            .projected((chart_rect, viewport, total_bars), frame, lane_width_px)
+            .projected(
+                (flow_rect(chart_rect), viewport, total_bars),
+                frame,
+                lane_width_px,
+            )
             .with_inverted(inverted);
         let mut clock = StageClock::start();
         let look = (layout, self.style(painter, canvas_background));
@@ -115,7 +97,11 @@ impl OrderflowView {
         inverted: bool,
         bubbles: ((f64, f64), bool),
     ) {
-        let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
+        let layout = self.projected(
+            (flow_rect(chart_rect), viewport, total_bars),
+            frame,
+            lane_width_px,
+        );
         let look = (
             layout.with_inverted(inverted),
             self.style(painter, canvas_background),

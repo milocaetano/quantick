@@ -50,7 +50,7 @@ use quantick_stores::config::FeedCapabilities;
 use quantick_stores::footprint_presentation::CandleDress;
 
 use super::draw_frame::{AxisChips, DrawFrame};
-use super::frame_layout::{FrameLayout, FrameStart, Series, nothing_in_view};
+use super::frame_layout::{FrameLayout, FrameStart, nothing_in_view};
 use super::frame_stages::{FlowFrame, HistoryStage, refresh_drawing_folds};
 use super::primary_button::on_scaled_plot;
 use super::render_registry::*;
@@ -114,7 +114,7 @@ impl ChartPane {
         );
         self.core.measure_inside_tags(&self.frame.axis_metrics);
         let Some((auto_range, flip_span)) = layout.fit_price(
-            Series::of(&self.core.series),
+            self.core.series.bar_slices(),
             tape_range,
             self.frame.auto_range,
         ) else {
@@ -127,7 +127,7 @@ impl ChartPane {
         });
         let frame = layout.draw_frame(
             painter,
-            Series::of(&self.core.series),
+            self.core.series.bar_slices(),
             scales[axis_side as usize],
             start.canvas_background,
         );
@@ -212,16 +212,14 @@ impl ChartPane {
             _ => Vec::new(),
         };
         let grid = |chart_rect, axis_x, scale, time_grid_xs| {
-            let flow = self.core.orderflow.is_some();
-            let style = chrome.style;
             renderers.grid(&mut GridPass {
                 painter,
                 chart_rect,
                 axis_x,
                 scale,
                 claims: &claims,
-                style,
-                flow,
+                style: chrome.style,
+                flow: self.core.orderflow.is_some(),
                 time_grid_xs,
             });
         };

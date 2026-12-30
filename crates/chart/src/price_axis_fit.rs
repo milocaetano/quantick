@@ -69,6 +69,20 @@ impl PriceAxisFit {
         };
         Some((range, flip_span))
     }
+
+    /// Resolve the price window over `slots` of `(prefix, closed, partial)`.
+    pub fn resolve_window(
+        &self,
+        bars: (&[Bar], &[Bar], Option<&Bar>),
+        slots: (usize, usize),
+    ) -> Option<((f64, f64), f64)> {
+        let (fit_prefix, fit_state, fit_partial) = window_slices(bars, slots);
+        self.resolve(
+            fit_prefix.iter().chain(fit_state),
+            fit_partial,
+            bars.2.or_else(|| bars.1.last()),
+        )
+    }
 }
 
 /// The candles' right edge beside the tape whose divider stands at `divider`

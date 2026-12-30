@@ -100,7 +100,7 @@ impl OrderflowView {
             .sides
             .lane_width_px(chart, history_right, self.trail_strip_px);
         let frame = &**self.drawn_frame_at(position.x, chart_rect.right - lane_px)?;
-        let layout = self.projected((chart_rect.egui(), viewport, total_bars), frame, lane_px);
+        let layout = self.projected((chart, viewport, total_bars), frame, lane_px);
         let probe = CellProbe {
             layout: layout.with_inverted(inverted),
             position: (position.x, position.y),
