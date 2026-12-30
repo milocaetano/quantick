@@ -175,7 +175,7 @@ fn ink(value: &Value) -> Option<Ink> {
         "dim" => Token::TextMuted,
         "panel" => Token::Control,
         "accent" => Token::Accent,
-        "bad" => Token::Sell,
+        "bad" => Token::Warn,
         hex => {
             let digits = hex.strip_prefix('#').filter(|d| d.len() == 6)?;
             let [_, r, g, b] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();

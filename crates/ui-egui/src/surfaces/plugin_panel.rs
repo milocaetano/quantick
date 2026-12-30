@@ -10,7 +10,7 @@ use crate::theme;
 pub(crate) fn show(ui: &mut egui::Ui, shown: &Shown) {
     let palette = theme::get(ui.ctx());
     if let Some(said) = &shown.said {
-        ui.colored_label(palette.sell(), said);
+        ui.colored_label(palette.warn(), said);
     }
     let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
     scroll.show(ui, |ui| {
@@ -55,11 +55,14 @@ fn act(ui: &mut egui::Ui, shown: &Shown, area: &Area, rect: Rect) {
             let mut text = typed.unwrap_or_else(|| value.clone());
             let field = egui::TextEdit::singleline(&mut text).id(id);
             let field = ui.put(rect, field).on_hover_text(&area.label);
-            if field.has_focus() {
+            // `field.has_focus()` is false while the window is not in front,
+            // though the field still takes keys: the draft would be dropped.
+            if ui.memory(|memory| memory.has_focus(id)) {
                 ui.data_mut(|data| data.insert_temp(id, text));
             } else {
                 ui.data_mut(|data| data.remove::<String>(id));
-                if field.lost_focus() && text != *value {
+                let escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
+                if field.lost_focus() && !escaped && text != *value {
                     send(ui.ctx(), Some(text));
                 }
             }
