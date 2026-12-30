@@ -3,7 +3,7 @@ use quantick_shell_runtime::plugin_panel::Shown;
 use quantick_ui_model::plugin_panel::read;
 use serde_json::json;
 
-use crate::panel_test_support_tests::TestPass as _;
+use crate::panel_test_support::TestPass as _;
 
 #[test]
 fn nothing_a_plugin_draws_ends_the_program() {
