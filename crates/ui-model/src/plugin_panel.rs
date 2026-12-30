@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::error::ModelError;
 
-/// The most shapes of one drawing that are read.
+/// The most shapes of one drawing, and options of one list, that are read.
 const MAX_SHAPES: usize = 2_000;
 /// The tallest drawing, in points, and how far from its corner a shape reaches.
 const MAX_HEIGHT: f32 = 20_000.0;
@@ -139,14 +139,15 @@ impl Drawing {
                     ink: ink(parts.get(5)?)?,
                     align: Align::Left,
                     font: FontRole::Body,
-                    size: 0.0,
+                    size: FontRole::Body.reference_size(),
                 };
                 self.prims.push(ScenePrim::FittedText(run, at(3)?.max(0.0)));
             }
             "press" => self.areas.push(area(AreaKind::Press, 6)?),
             "input" => self.areas.push(area(AreaKind::Input(text(6)?), 7)?),
             "choice" => {
-                let options = parts.get(7)?.as_array()?.iter().map(words).collect();
+                let options = parts.get(7)?.as_array()?.iter().take(MAX_SHAPES);
+                let options = options.map(words).collect();
                 (self.areas).push(area(AreaKind::Choice(text(6)?, options), 8)?);
             }
             _ => return None,
