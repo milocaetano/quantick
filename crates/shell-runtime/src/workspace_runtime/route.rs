@@ -141,16 +141,18 @@ pub fn broker_session(
     chosen: Option<&VenueGrant>,
     path: fn(&str) -> PathBuf,
 ) -> BrokerSession {
-    let other = other_venue(config, chosen).map(|venue| match venue {
+    let name = |venue: VenueGrant| match venue {
         VenueGrant::MetaTrader => "MetaTrader 5".to_owned(),
         VenueGrant::Plugin(id) => id,
-    });
+    };
+    let here = chosen.cloned().map(name).unwrap_or_default();
+    let other = other_venue(config, chosen).map(name);
     if let Some((id, grant)) = plugin_grant(config, chosen) {
         let numbers = path(&format!("plugin-{id}-requests.json"));
         let connector =
             quantick_feed::plugin_venue::PluginVenueConnector::new(id, grant.clone(), numbers);
         let session = BrokerSession::new(Box::new(connector), grant.allow_agent_orders);
-        return session.beside(other);
+        return session.beside(here, other);
     }
     let mut mt5 = config.broker.metatrader.clone();
     (mt5.halt_file).get_or_insert_with(|| path(quantick_paper::trading_lock::store::HALT_FILE));
@@ -158,7 +160,10 @@ pub fn broker_session(
     let halt_file = mt5.halt_file.clone();
     let connector = quantick_feed::mt5_bridge::exec::Mt5Connector::new(mt5);
     let session = BrokerSession::new(Box::new(connector), allow_agent_orders);
-    session.halt_file(halt_file).beside(other).account_wide()
+    session
+        .halt_file(halt_file)
+        .beside(here, other)
+        .account_wide()
 }
 
 impl<S: TabShell> super::WorkspaceRuntime<S> {

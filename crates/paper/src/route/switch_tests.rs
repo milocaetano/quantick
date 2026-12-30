@@ -11,7 +11,7 @@ type Built = (BrokerSession, Host, Rc<RefCell<Wiring>>);
 /// A session beside another granted venue, its venue built and read.
 fn beside() -> Built {
     let (session, wiring) = session(Some(TradeMode::Real), None);
-    let mut session = session.beside(Some("MetaTrader 5".to_owned()));
+    let mut session = session.beside("example-broker".to_owned(), Some("MetaTrader 5".to_owned()));
     let mut host = Host::new(LIVE);
     session.press(&mut host, RoutePress::OpenList);
     session.frame(&mut host);
@@ -133,6 +133,7 @@ fn a_flat_venue_may_be_left_read_or_never_connected() {
     for link in [LinkState::Up, LinkState::Lost, LinkState::NeverConnected] {
         let (mut session, mut host, wiring) = beside();
         script(&wiring).borrow_mut().link = Some(link);
+        host.now_ms += 10_000;
         assert!(change(&mut session, &mut host), "{link:?}");
         assert!(!session.has_venue(), "{link:?}");
     }
@@ -147,9 +148,9 @@ fn a_chart_closed_over_a_position_keeps_the_broker_until_it_is_read_flat() {
     host.tabs.active = 2;
     host.tabs.accounts.remove(&1);
     session.frame(&mut host);
-    assert!(!change(&mut session, &mut host), "no venue to ask");
     wiring.borrow_mut().silent = true;
-    session.press(&mut host, RoutePress::OpenList);
+    assert!(!change(&mut session, &mut host), "asked for by the press");
+    host.now_ms += 10_000;
     assert!(
         !change(&mut session, &mut host),
         "a venue that read nothing"
@@ -157,6 +158,27 @@ fn a_chart_closed_over_a_position_keeps_the_broker_until_it_is_read_flat() {
     assert_eq!(wiring.borrow().built, 2);
     let toast = host.toasts.last().cloned().unwrap_or_default();
     assert!(toast.contains("was not read closed"), "{toast}");
+}
+
+#[test]
+fn a_venue_still_connecting_is_left_only_after_the_wait() {
+    for link in [LinkState::NeverConnected, LinkState::Lost] {
+        let (mut session, mut host, wiring) = beside();
+        let script = script(&wiring);
+        script.borrow_mut().link = Some(link);
+        script.borrow_mut().silent = true;
+        script.borrow_mut().state_reads = 0;
+        assert!(!change(&mut session, &mut host), "{link:?} at once");
+        let toast = host.toasts.last().cloned().unwrap_or_default();
+        assert!(toast.contains("has not said yet"), "{toast}");
+        host.now_ms += 10_000;
+        session.frame(&mut host);
+        let rows = &session.sheet().expect("offered").rows;
+        let row = rows.iter().find(|row| row.title == "MetaTrader 5");
+        let said = row.expect("listed").subs.join(" ");
+        assert!(said.contains("example-broker was not read"), "{said}");
+        assert!(change(&mut session, &mut host), "{link:?} after the wait");
+    }
 }
 
 #[test]
@@ -205,7 +227,7 @@ fn both_venues_count_into_one_day_limit_once_each() {
     lose_ten(&mut first, &mut host);
     assert!(change(&mut first, &mut host), "{:?}", host.toasts);
     let (next, _wiring) = session(Some(TradeMode::Real), None);
-    let mut next = next.beside(Some("example-broker".to_owned()));
+    let mut next = next.beside("MetaTrader 5".to_owned(), Some("example-broker".to_owned()));
     next.carry(first);
     next.frame(&mut host);
     assert!(!locked(&mut next, &mut host), "10 lost, not counted twice");

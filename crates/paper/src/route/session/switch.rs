@@ -3,8 +3,8 @@
 //! is let go, what runs for it ends, and then the host builds the next session
 //! ([`BrokerSession::switched`]).
 
-use quantick_trading::LinkState;
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
+use quantick_trading::{BrokerVenue, LinkState};
 
 use super::{BrokerSession, RouteHost};
 use crate::PaperAccount;
@@ -13,6 +13,10 @@ use crate::route::sheet::{AccountRow, RouteTone, RowGesture, RowState};
 /// What the session knows about leaving its venue.
 #[derive(Default)]
 pub(super) struct Switch {
+    /// This venue's name.
+    here: String,
+    /// When this venue was asked for.
+    pub(super) asked_ms: Option<i64>,
     /// The other granted venue's name, if one is granted.
     other: Option<String>,
     /// The venue lists own exposure account-wide, so a list it could not read
@@ -25,6 +29,10 @@ pub(super) struct Switch {
     /// The trader's choice built this session: connect at the first frame.
     connect: bool,
 }
+
+/// How long a venue still connecting is not taken for flat: past it, a closed
+/// terminal can still be left.
+const CONNECT_WAIT_MS: i64 = 10_000;
 
 const KILL_ON: &str = "the kill switch is on";
 const DAY_PENDING: &str = "the kill switch has not locked the day yet";
@@ -41,10 +49,11 @@ const UNREAD: &str = "a close has a result not read yet";
 const HELD: &str = "a chart still holds the broker";
 
 impl BrokerSession {
-    /// The same session with the other granted venue's name, listed as a row
-    /// that changes to it.
+    /// The same session with this venue's name and the other granted one's,
+    /// listed as a row that changes to it.
     #[must_use]
-    pub fn beside(mut self, other: Option<String>) -> Self {
+    pub fn beside(mut self, here: String, other: Option<String>) -> Self {
+        self.switch.here = here;
         self.switch.other = other;
         self
     }
@@ -85,7 +94,8 @@ impl BrokerSession {
     /// while it ended holds here too.
     pub fn carry(&mut self, from: Self) {
         self.killed |= from.killed;
-        self.pressed = self.killed;
+        // A halt file alone is held by the venue built, never pressed again.
+        self.pressed = from.killed;
         self.day_pending = from.day_pending;
         self.desk.sheet_open = from.desk.sheet_open;
         self.switch.connect = true;
@@ -137,11 +147,9 @@ impl BrokerSession {
         if report.unacked().next().is_some() {
             return Some(MISMATCH);
         }
-        let never_read = venue.state_reads() == 0;
-        match venue.link_state() {
-            LinkState::Up if !venue.is_read() => return Some(NOT_READ),
-            LinkState::Lost if never_read => return Some(NOT_READ),
-            _ => {}
+        let up = venue.link_state() == LinkState::Up;
+        if (up && !venue.is_read()) || (unheard(venue) && self.connecting(host)) {
+            return Some(NOT_READ);
         }
         if venue.position_unknown() {
             return Some(UNKNOWN);
@@ -174,15 +182,30 @@ impl BrokerSession {
         held.then_some(HELD)
     }
 
+    /// Whether the venue may still answer: asked for a moment ago, and not
+    /// said that it cannot connect.
+    fn connecting(&self, host: &dyn RouteHost) -> bool {
+        let waits = |at: i64| host.now_ms().saturating_sub(at) < CONNECT_WAIT_MS;
+        self.switch.asked_ms.is_some_and(waits) && self.desk.connector.trouble().is_none()
+    }
+
     /// The other venue's row: what a press does, or why it does nothing.
     pub(super) fn switch_row(&self, host: &dyn RouteHost) -> Option<AccountRow> {
         let title = self.switch.other.clone()?;
         let why = self.leave_block(host).filter(|_| !self.switch.asked);
+        let left_unread =
+            why.is_none() && !self.switch.asked && self.desk.venue(host).is_some_and(unheard);
         let mut subs = vec![
             "Changes the broker. It arms nothing.".to_owned(),
             "The kill switch does not reach it.".to_owned(),
         ];
         subs.extend(why.map(cannot_change));
+        if left_unread {
+            let here = &self.switch.here;
+            subs.push(format!(
+                "{here} was not read: a position there is not watched."
+            ));
+        }
         let off = why.is_some() || self.switch.asked;
         let hint = match (self.switch.asked, off) {
             (true, _) => "changing…",
@@ -203,6 +226,12 @@ impl BrokerSession {
             progress: None,
         })
     }
+}
+
+/// Whether the venue never said what is open at the broker.
+fn unheard(venue: &dyn BrokerVenue) -> bool {
+    venue.link_state() != LinkState::Up
+        && (venue.state_reads() == 0 || venue.link_state() == LinkState::NeverConnected)
 }
 
 /// The sentence a refused change of broker shows.

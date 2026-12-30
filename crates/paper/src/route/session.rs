@@ -322,6 +322,10 @@ impl BrokerSession {
             return self.hold_to_clear(host, fresh);
         }
         if press == RoutePress::SwitchBroker {
+            // A venue never asked for is not known flat.
+            if !self.desk.has_venue() {
+                self.ensure_venue(host);
+            }
             if let Err(why) = self.switch(host) {
                 host.toast(switch::cannot_change(why));
             }
@@ -580,6 +584,7 @@ impl BrokerSession {
                 let _ = venue.halt();
             }
             self.desk.install(venue);
+            self.switch.asked_ms = Some(host.now_ms());
         }
     }
 
