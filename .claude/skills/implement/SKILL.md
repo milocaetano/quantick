@@ -31,7 +31,7 @@ Decide, or record the question, as [who decides what](../../../docs/agentic-deve
 Repo: <root>; base: <SHA>; PR: <remote/target>.
 Rules: <absolute-path>/references/execute.md
 Do: <change and essential contract>.
-Touch: <paths/symbols: headless crate outside `ui-egui` for logic first; `ui-egui` only for the field, calls and painting>.
+Touch: <paths/symbols: existing table, script or plugin door first; else headless crate outside `ui-egui` for logic; `ui-egui` only for the field, calls and painting>.
 After: <#N of each open PR touching a Touch path>.
 Done: <verifiable acceptance>.
 Reuse: <existing type or helper that already solves this, or "none found: <searched>">.

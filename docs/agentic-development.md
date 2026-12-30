@@ -54,7 +54,6 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 | `new-extension` | `CLAUDE.md`'s docking rule at build time: the port and registration for each kind of feature. |
 | `ui-harness` | Every user-visible surface reachable from a fresh launch by environment hooks alone, and the QA pass on it: drive each surface, ask the control plane what is on screen, read captures against a defect checklist. |
 | `trader-ux-review` | The harness's screenshots, judged by trader personas: does this cost attention, clicks or trust while the market moves? |
-| `ai-review` | A diff read for modularity, decoupling and agent legibility, posted to the PR as resolvable threads. |
 
 `ui-harness` is the *operable without a hand* rule applied to development: the control plane lets an agent operate the app, the harness hooks let it test it, and a mouse-only capability fails both.
 

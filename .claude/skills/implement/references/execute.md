@@ -11,12 +11,13 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
    Preserve unrelated changes; run tools in its directory.
 2. **Build:** first find the owning module, its types, contracts and tests; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
+   Extend an existing crate, table or call before adding one. A new workspace crate, control family or single-implementation `pub trait` needs its reason in the plan: a second production consumer (a test fake is none), a built-in plugin's crate, a door a real plugin uses, a process/WASM/FFI boundary, dependency direction or headless tests.
    Owner command and result types are the wire types; a DTO only where the wire must differ.
    New state and decisions go in a headless crate outside `ui-egui`, with their tests; in `ui-egui` a feature adds only an owner field holding that state, one-line calls into it, and egui painting and input.
    Keep APIs narrow: no enum for a bool, no struct or parser beside an existing one.
    Functions <=200 lines; no unrelated restructuring or dependencies.
    Constants for policy, configuration for varying values; no secrets.
-   Make the smallest complete testable change. At ~2x the planned `Size:` files or lines, or a second goal, stop: commit the green part serving the plan, open its PR, report each extra goal as a follow-up plan. A drive-by fix becomes a GitHub issue, never a commit here. Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
+   Make the smallest complete testable change. At ~2x the planned `Size:` files or lines, or a second goal, stop: commit the green part serving the plan, open its PR, report each extra goal as a follow-up plan. Lines removed because the change replaces them do not count. A drive-by fix becomes a GitHub issue, never a commit here. Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
    A new module opens with a //! line; a port, hub or crate root also states its contract and owner; other comments state only a why or contract identifiers cannot.
 3. **Agent operation:** expose new user workflows via the existing API/CLI/MCP contract besides the UI: discoverable calls, validated inputs, structured results and errors, state inspection, bounded outputs, progress.
    Enforce authorization and side effects in code; retries never repeat non-idempotent actions; a fix or restyle adds no capability, call or schema beyond a refusal code; a missing one is a Decisions line.
