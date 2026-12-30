@@ -6,7 +6,7 @@ use quantick_chart::pane_scene::flow_divider_prims;
 use quantick_chart_interaction::{pane::Intent, pane_axis::AxisGesture};
 use quantick_orderflow::{FoldRail, LaneFold, LaneSide, LiveLaneStyle};
 
-use super::{ChartPane, LANE_HANDLE_HALF_WIDTH_PX};
+use super::{ChartPane, LANE_HANDLE_HALF_WIDTH_PX, canvas_split::find_split};
 use crate::canvas_layout as canvas;
 use crate::floating_panes::{model_rect, screen_rect};
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect};
@@ -92,29 +92,20 @@ pub(super) fn lane_handle(pane: &ChartPane, chart: egui::Rect) -> Option<egui::R
 /// Drag the divider to move it or close a side; click a rail to reopen at the
 /// default width, drag it to reopen under the hand. Registered after the chart
 /// body so it takes the drag that would pan.
-pub(crate) fn handle_lane_divider(
-    pane: &mut ChartPane,
-    ui: &egui::Ui,
-    chart: egui::Rect,
-    over_splits: bool,
-) {
+pub(crate) fn lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: egui::Rect, top: bool) {
     let Some(mut rect) = lane_handle(pane, chart) else {
         return;
     };
     let shut = rail(pane, chart);
-    // Where a split reaches a shut side's handle, the handle alone is grabbed, in
-    // the call made after the splits, so it wins its own pixels. A drag that began
-    // elsewhere, as one closing the side does, stays where it began.
+    // A handle on a split is grabbed alone, by the `top` call, if the drag began on it.
     let from = ui.input(|input| input.pointer.press_origin());
     let split = shut.and_then(|shut| {
         let stand = stand(pane, chart, shut.side);
         let handle = screen_rect(stand.rail.handle(stand.area, true).rect);
         let ours = from.is_none_or(|from| handle.contains(from));
-        let split = super::canvas_split::split_reaching(ui.ctx(), handle).filter(|_| ours)?;
-        rect = handle;
-        Some(split)
+        find_split(ui.ctx(), |r| ours && r.rect.intersects(handle)).inspect(|_| rect = handle)
     });
-    if split.is_some() != over_splits {
+    if split.is_some() != top {
         return;
     }
     let closed = shut.map(|rail| rail.side);

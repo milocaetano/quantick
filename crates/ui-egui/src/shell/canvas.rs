@@ -789,7 +789,7 @@ pub(crate) fn draw_canvas_lines(
     }
     let drawn = (tab.ui.drawn_bands.iter()).any(|(side, _)| *side == PaneSide::Flow);
     if let Some(chart) = tab.flow_pane.frame.chart_rect.filter(|_| drawn) {
-        crate::pane::lane_rail::handle_lane_divider(&mut tab.flow_pane, ui, chart.egui(), true);
+        crate::pane::lane_rail::lane_divider(&mut tab.flow_pane, ui, chart.egui(), true);
     }
 }
 

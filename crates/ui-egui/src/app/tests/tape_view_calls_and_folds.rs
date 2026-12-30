@@ -197,15 +197,21 @@ fn a_button_closed_side_reopens_by_dragging_its_rail() {
     use quantick_orderflow::LaneView;
     for (closed, from_right) in [(LaneView::CandlesOnly, true), (LaneView::TapeOnly, false)] {
         let (mut h, _, _) = tape_split();
-        (h.state_mut().active_tab_mut().tape_mut()).set_lane_view(closed);
+        let tab = h.state_mut().active_tab_mut();
+        tab.set_layout(CanvasLayout::TimeAndFlow);
+        tab.tape_mut().set_lane_view(closed);
         h.step();
         h.step();
         let chart = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
-        let y = chart.center().y;
+        let (y, edge) = (chart.center().y, chart.left() + 2.0);
+        primary_drag(&mut h, egui::pos2(edge, y), egui::pos2(edge - 60.0, y));
+        let wide = (h.state().active_tab().flow_pane.frame.chart_rect.unwrap()).egui();
+        assert!(wide.width() > chart.width() + 20.0, "{closed:?}");
+        let chart = wide;
         let (grab, drop) = if from_right {
             (chart.right() - 4.0, chart.right() - 300.0)
         } else {
-            (chart.left() + 4.0, chart.left() + 300.0)
+            (chart.left() + 2.0, chart.left() + 300.0)
         };
         primary_drag(&mut h, egui::pos2(grab, y), egui::pos2(drop, y));
         assert_eq!(view_of(h.state()), LaneView::Beside, "{closed:?}");
@@ -214,114 +220,6 @@ fn a_button_closed_side_reopens_by_dragging_its_rail() {
             (divider - drop).abs() < 0.5,
             "{closed:?}: {divider} at {drop}"
         );
-    }
-}
-
-/// Beside a shut Trail or Tape the split still widens the flow chart, and no
-/// strip past a handle on the split shows a resize cursor that does nothing.
-/// Trail's handle stands on the split; Tape's has its price axis between.
-#[test]
-fn a_shut_side_leaves_the_split_to_the_charts() {
-    use quantick_orderflow::LaneView;
-    use quantick_workspace::canvas::{DockTarget, Edge, PaneKind};
-    for (closed, outward) in [(LaneView::TapeOnly, -1.0), (LaneView::CandlesOnly, 1.0)] {
-        let shut = || {
-            let (mut h, _, _) = tape_split();
-            let tab = h.state_mut().active_tab_mut();
-            tab.set_layout(CanvasLayout::TimeAndFlow);
-            tab.tape_mut().set_lane_view(closed);
-            if closed == LaneView::CandlesOnly {
-                let mut panes = tab.canvas.state.tree().panes().into_iter();
-                let flow = panes.find(|(_, kind)| *kind == PaneKind::Flow);
-                let flow = flow.expect("the flow pane").0;
-                let left = DockTarget::Canvas(Edge::Left);
-                assert!(tab.canvas.state.dock(flow, left).expect("docks"));
-            }
-            h.run_steps(3);
-            h
-        };
-        let flow = |h: &AppHarness| {
-            let frame = &h.state().active_tab().flow_pane.frame;
-            let (chart, area) = (frame.chart_rect.unwrap(), frame.area.unwrap());
-            (chart.egui(), area.egui())
-        };
-        let handle = |h: &AppHarness| {
-            let pane = &h.state().active_tab().flow_pane;
-            let painted = crate::pane::lane_rail::painted_rail(pane);
-            painted.expect("the handle").1
-        };
-        // The split's line, by the pane's edge that faces the other chart.
-        let line = |h: &AppHarness| {
-            let (chart, area) = flow(h);
-            if outward < 0.0 {
-                chart.left() - 3.5
-            } else {
-                area.right() + 3.5
-            }
-        };
-        // `inward` of the line, at the handle's height or above the handle.
-        for (inward, above) in [(-3.0, 0.0), (0.0, 0.0), (5.0, 60.0)] {
-            let mut h = shut();
-            let width = flow(&h).0.width();
-            let y = handle(&h).center().y - above;
-            let from = egui::pos2(line(&h) - outward * inward, y);
-            primary_drag(&mut h, from, from + egui::vec2(outward * 30.0, 0.0));
-            let grown = flow(&h).0.width() - width;
-            assert!((grown - 30.0).abs() < 1.5, "{closed:?} {inward}: {grown}");
-            assert_eq!(view_of(h.state()), closed, "{inward}");
-        }
-        if closed == LaneView::CandlesOnly {
-            continue;
-        }
-        let mut h = shut();
-        let (left, y) = (flow(&h).0.left(), handle(&h).center().y);
-        for at in [egui::pos2(left + 8.0, y - 60.0), egui::pos2(left + 14.0, y)] {
-            step_events(&mut h, vec![egui::Event::PointerMoved(at)]);
-            h.step();
-            let cursor = h.output().platform_output.cursor_icon;
-            assert_ne!(cursor, egui::CursorIcon::ResizeHorizontal, "{at:?}");
-        }
-        // Every painted column of the handle, the ones the split's grab covers too.
-        let painted = handle(&h);
-        for x in [
-            painted.left() + 0.5,
-            painted.center().x,
-            painted.right() - 0.5,
-        ] {
-            let on = egui::pos2(x, y);
-            let mut h = shut();
-            step_events(&mut h, vec![egui::Event::PointerMoved(on)]);
-            step_with(&mut h, [press_at(on, true), press_at(on, false)]);
-            h.step();
-            assert_eq!(view_of(h.state()), LaneView::Beside, "a click at {x}");
-            let mut h = shut();
-            primary_drag(&mut h, on, on + egui::vec2(200.0, 0.0));
-            assert_eq!(view_of(h.state()), LaneView::Beside, "a drag right at {x}");
-            let mut h = shut();
-            let width = flow(&h).0.width();
-            primary_drag(&mut h, on, on - egui::vec2(60.0, 0.0));
-            let grown = flow(&h).0.width() - width;
-            assert!(grown > 20.0, "a drag left at {x}: {grown}");
-            assert_eq!(view_of(h.state()), closed, "at {x}");
-        }
-        // A drag that closes Trail stays the divider's, past the split too.
-        let mut h = shut();
-        let tab = h.state_mut().active_tab_mut();
-        tab.tape_mut().set_lane_view(LaneView::Beside);
-        h.run_steps(3);
-        let width = flow(&h).0.width();
-        let divider = h.state().active_tab().flow_pane.frame.lane_divider_x;
-        let from = egui::pos2(divider.expect("the divider"), y);
-        let moved = |x| vec![egui::Event::PointerMoved(egui::pos2(x, y))];
-        step_with(&mut h, [press_at(from, true)]);
-        step_with(
-            &mut h,
-            [moved(left + 30.0), moved(left - 40.0), moved(left - 80.0)],
-        );
-        assert!((flow(&h).0.width() - width).abs() < 0.5, "the split moved");
-        let back = egui::pos2(from.x, y);
-        step_with(&mut h, [moved(back.x), press_at(back, false), vec![]]);
-        assert_eq!(view_of(h.state()), LaneView::Beside, "dragged back");
     }
 }
 

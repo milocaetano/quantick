@@ -30,14 +30,13 @@ pub(super) fn split_takes_press(ctx: &egui::Context) -> bool {
     find_split(ctx, |r| r.hovered() || r.dragged()).is_some()
 }
 
-/// The split whose grab reaches into `at`.
-pub(super) fn split_reaching(ctx: &egui::Context, at: egui::Rect) -> Option<egui::Id> {
-    find_split(ctx, |r| r.rect.intersects(at))
-}
-
-fn find_split(ctx: &egui::Context, found: impl Fn(egui::Response) -> bool) -> Option<egui::Id> {
+/// The first split `found` picks among this frame's.
+pub(super) fn find_split(
+    ctx: &egui::Context,
+    found: impl Fn(egui::Response) -> bool,
+) -> Option<egui::Id> {
     let key = egui::Id::unique(SPLIT_HANDLES);
     let ids = ctx.data(|data| data.get_temp::<egui::IdSet>(key));
-    let split = |id: &egui::Id| ctx.read_response(*id).is_some_and(&found);
-    ids?.into_iter().find(split)
+    ids?.into_iter()
+        .find(|id| ctx.read_response(*id).is_some_and(&found))
 }
