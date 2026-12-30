@@ -112,7 +112,7 @@ pub(super) fn arm(desk: &mut Desk) {
     });
     let request = ScriptArm {
         pane_id: tab.flow_pane.id,
-        row: "always.js",
+        script: "always.js",
         source: "strategy(\"always\");\nalert(\"Long\", { side: \"buy\" });",
         runtime: Some(crate::scripts::script_runtime()),
         spec: ArmSpec {

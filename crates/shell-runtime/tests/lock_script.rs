@@ -1267,15 +1267,10 @@ const plain = input.string("Plain", "a");"#,
     assert_eq!(
         declared.details,
         [
-            said(
-                Some("pts"),
-                Some("From the candle."),
-                Some(Looser::Up),
-                true
-            ),
-            said(None, None, Some(Looser::Down), false),
-            said(None, None, Some(Looser::Down), false),
-            said(None, None, None, false),
+            said(Some("pts"), Some("From the candle."), Some(Looser::Up)),
+            said(None, None, Some(Looser::Down)),
+            said(None, None, Some(Looser::Down)),
+            said(None, None, None),
         ]
     );
     lock.set_inputs(&[

@@ -339,6 +339,7 @@ impl WatchedLocks {
             .or_else(|| own.map(|own| own.id.clone()));
         lock.id = id.unwrap_or_else(new);
         lock.asset = asset.map(str::to_owned);
+        let full = kept.len() >= MAX_WATCHED;
         match kept.iter_mut().find(|kept| kept.id == lock.id) {
             Some(kept) if kept.script != script || (row.is_none() && kept.asset != lock.asset) => {
                 return Err(WatchRefusal::RowTaken(lock.id));
@@ -355,7 +356,7 @@ impl WatchedLocks {
                 (lock.inputs, dropped) = LockInputs::bind(kept, was, &lock.declaration);
                 *kept = saved(&lock);
             }
-            None if kept.len() >= MAX_WATCHED => return Err(WatchRefusal::TooMany),
+            None if full => return Err(WatchRefusal::TooMany),
             None => kept.push(saved(&lock)),
         }
         self.save(&kept, Some(&lock), &Edit::of(&lock.id, by_agent))?;

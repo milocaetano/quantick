@@ -612,7 +612,7 @@ fn strictest(locks: &[Counted], ask: Ask) -> Answer {
     let failed = || {
         (locks.iter()).find_map(|counted| {
             let fault = counted.answer.as_ref().err()?;
-            let why = no_answer(counted.lock.name(), fault, entry.is_some());
+            let why = no_answer(&counted.lock.name(), fault, entry.is_some());
             Some((why, None))
         })
     };

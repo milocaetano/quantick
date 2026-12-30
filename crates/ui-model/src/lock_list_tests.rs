@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::scratch::ScratchDir;
+use quantick_indicators::InputValue;
 
 /// 2026-12-28 at noon, UTC.
 const NOON: i64 = 1_798_459_200_000;
@@ -277,7 +278,7 @@ fn a_rule_edited_on_a_traded_day_names_both_values_and_an_assets_own_names_the_a
     desk.host.set_rules(wanted.clone()).expect("it takes them");
     let list = desk.read(&paper);
     let size = row(&list, "max_size");
-    assert_eq!(values(size), [("max_size.contracts", "", "2", "5")]);
+    assert_eq!(values(size), [("max_size.contracts", "2", "5")]);
     assert_eq!((size.name.as_str(), &size.asset), ("max size", &None));
     assert_eq!(size.settings[0].unit.as_deref(), Some("contracts"));
     let cutoff = row(&list, "cutoff");

@@ -470,7 +470,7 @@ fn each_chart_asks_the_rows_of_its_own_asset() {
             assert!(buy(btc, 1).1.contains("A (BTC): "));
             assert!(buy(played, 1).1.contains("A (BTC): "));
         }
-        desk.locks.counting().take_decided();
+        let _ = desk.locks.counting().take_decided();
         assert_eq!(buy(none, 1).0, 0, "it could be BTC");
         let decided = desk.locks.counting().take_decided();
         let unasked = decided[0]
@@ -557,18 +557,16 @@ fn told_most(desk: &Desk, chart: &TabPaper) -> i64 {
     let (chart, day) = chart.counted_at().expect("it is asked about");
     let in_force = chart.in_force(&day);
     let wanted = &desk.locks.watch.locks()[0];
-    let (declaration, inputs) = (desk.locks.still("A", &in_force))
-        .map_or((&wanted.declaration, &wanted.inputs), |(own, inputs)| {
-            (own, inputs)
-        });
-    match inputs.on(declaration, Some("LOCKX")).as_deref() {
-        Some([quantick_indicators::InputValue::Int(most)]) => *most,
+    let still = desk.locks.still("A", &in_force);
+    let inputs = still.map_or(&wanted.inputs, |(_, inputs)| inputs);
+    match inputs.values.as_slice() {
+        [quantick_indicators::InputValue::Int(most)] => *most,
         other => panic!("{other:?}"),
     }
 }
 
-/// Each way a value may go, whoever sets it, on each
-/// kind of day, live and on a recording.
+/// Each way a value may go, whoever sets it, on each kind of
+/// day, live and on a recording.
 #[test]
 fn a_tighter_input_counts_at_once_and_a_looser_one_waits() {
     // What `looser` says, the value asked for instead of 5, whether it loosens.
@@ -856,14 +854,8 @@ fn an_edited_text_that_waits_lets_a_tighter_value_through() {
     assert_eq!(asked_most(&mut live, "first"), 5);
     let edited = looser_up("most").replace("\"title\":\"A\"", "\"title\":\"A2\"");
     (desk.locks.watch("A", &edited, None, None, false)).expect("a lock");
-    desk.locks.trades("LOCKX");
-    for (value, asset, now) in [
-        (8, None, 5),
-        (4, None, 4),
-        (6, None, 4),
-        (2, Some("LOCKX"), 2),
-    ] {
-        (desk.locks.set_inputs("A", &most(value, asset), false)).expect("listed");
+    for (value, now) in [(8, 5), (4, 4), (6, 4), (2, 2)] {
+        (desk.locks.set_inputs("A", &most(value), false)).expect("listed");
         desk.tick(1);
         assert_eq!(told_most(&desk, &live), now, "{value}");
         assert_eq!(asked_most(&mut live, "edited"), now, "{value}");

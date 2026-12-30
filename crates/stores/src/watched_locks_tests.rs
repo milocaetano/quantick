@@ -120,16 +120,22 @@ fn an_old_list_asks_no_order_less_once_it_is_rows() {
                 "[[locks]]\nscript = \"{at}.js\"\nsource = \"text {at}\"\ncounts = {}\n",
                 roll(&mut seed, 2) == 0
             );
-            let value = |seed: &mut u64| format!("{{ int = {} }}", roll(seed, 100));
+            let value =
+                |seed: &mut u64| format!("{{ type = \"int\", value = {} }}", roll(seed, 100));
             let names: Vec<_> = NAMES.iter().filter(|_| roll(&mut seed, 3) > 0).collect();
             let values: Vec<_> = names.iter().map(|_| value(&mut seed)).collect();
             text += &format!("names = {names:?}\ninputs = [{}]\n", values.join(", "));
             text += &format!("unset = {:?}\n", &names[..names.len().min(1)]);
-            for asset in ASSETS.iter().filter(|_| roll(&mut seed, 2) == 0) {
-                let own: Vec<_> = (names.iter())
-                    .filter(|_| roll(&mut seed, 2) == 0)
-                    .map(|name| format!("{name} = {}", value(&mut seed)))
-                    .collect();
+            for asset in ASSETS {
+                if roll(&mut seed, 2) > 0 {
+                    continue;
+                }
+                let mut own = Vec::new();
+                for name in &names {
+                    if roll(&mut seed, 2) == 0 {
+                        own.push(format!("{name} = {}", value(&mut seed)));
+                    }
+                }
                 if !own.is_empty() {
                     text += &format!("[locks.assets.{asset}]\n{}\n", own.join("\n"));
                 }
@@ -192,10 +198,10 @@ fn what_waits_in_an_old_file_is_rows_too_and_an_agents_change_holds_them() {
     let lock = |of: &str, assets: &str| {
         format!(
             "[[{of}]]\nscript = \"a.js\"\nsource = \"t\"\nnames = [\"n\"]\n\
-             inputs = [{{ int = 3 }}]\nunset = [\"n\"]\ncounts = true\n{assets}"
+             inputs = [{{ type = \"int\", value = 3 }}]\nunset = [\"n\"]\ncounts = true\n{assets}"
         )
     };
-    let own = |of: &str| format!("[{of}.assets.WIN]\nn = {{ int = 9 }}\n");
+    let own = |of: &str| format!("[{of}.assets.WIN]\nn = {{ type = \"int\", value = 9 }}\n");
     let text = format!(
         "version = 3\n{}[today]\ndate = \"2026-12-28\"\nby_agent = true\n\
          agent = [{{ script = \"a.js\", asset = \"WIN\", name = \"n\" }}]\n{}",
