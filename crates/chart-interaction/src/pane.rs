@@ -76,8 +76,7 @@ pub enum MenuIntent {
     SetIgnoreFlowOpening(bool),
     #[serde(skip)]
     OpenFootprintSettings,
-    /// The trading lock's Discipline window, from the price axis's day-lock
-    /// section.
+    /// The trading lock's Discipline window, from the price axis menu.
     #[serde(skip)]
     OpenDiscipline,
     /// Open the flow pane's settings panel on the section that configures
@@ -129,7 +128,7 @@ pub enum MenuIntent {
     StrategyRemove(DrawingId),
     #[serde(skip)]
     ObjectsAsk(ObjectAction),
-    /// The price axis's day-lock section: how the trading lock's marks draw.
+    /// How the trading lock's marks draw.
     LockMark(LockMarkPick),
     /// How far back the pane paints closed trades; the sources are pane
     /// switches (`trades_live`, `trades_replay`, `trades_broker`).
@@ -155,7 +154,7 @@ mod lane_window_wire {
     }
 }
 
-/// One choice the price axis's day-lock section makes; the paper account
+/// One choice of how the trading lock's marks draw; the paper account
 /// owns the display it changes.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,

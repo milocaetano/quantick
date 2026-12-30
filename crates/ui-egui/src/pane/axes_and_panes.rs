@@ -361,7 +361,7 @@ fn price_menu(
             chrome.style,
             chrome.price_tag.on,
             pane.price_view_of(side),
-            !chrome.paper.plugin_marks.3.is_empty(),
+            chrome.paper.lock_marks().is_some(),
         );
         axis_menu(pane, ui, &entries, chrome);
     });

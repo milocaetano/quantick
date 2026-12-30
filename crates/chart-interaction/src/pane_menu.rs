@@ -129,7 +129,7 @@ fn heading(label: impl Into<String>) -> Entry {
     )
 }
 /// The way to the trading lock's rules under a rule of its own, on the price
-/// axis menu while a mark stands there.
+/// axis menu while the lock has marks or the day is locked.
 #[must_use]
 pub fn discipline_entries() -> [Entry; 2] {
     [

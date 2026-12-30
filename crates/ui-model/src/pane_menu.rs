@@ -178,7 +178,7 @@ pub fn drawing_fact(drawing: &Drawing<DrawingTool>) -> DrawingFact {
 
 /// The price axis menu, top to bottom: the forming bar's progress on the
 /// price tag, the flip, the pane settings' rows (whether the drag may flip), the
-/// lock's rules while a mark stands, then the switch of the pointer's
+/// lock's rules while the lock stands, then the switch of the pointer's
 /// price mark below a rule.
 pub fn price_axis_entries<F: FlowLayers>(
     layers: &PaneLayerRead<'_, F>,
