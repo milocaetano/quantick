@@ -6,7 +6,7 @@ use quantick_chart::pane_split::{self, PaneSides};
 use quantick_orderflow::{LaneSide, LiveLaneStyle};
 use quantick_ui_model::pane_menu_scene::CORNER_PX;
 
-use crate::scene_painter::{EguiRect as _, flow_rect};
+use crate::scene_painter::{EguiRect, flow_rect};
 
 /// Split the plot area into the candle chart, indicator panes, optional live strip,
 /// right price gutter, and bottom time strip so input and rendering share one layout.
@@ -97,7 +97,7 @@ impl PlotAreas {
     pub fn inner_gutter(&self) -> Option<egui::Rect> {
         self.sides
             .inner_gutter(flow_rect(self.chart))
-            .map(|g| g.egui())
+            .map(EguiRect::egui)
     }
     pub fn plot(&self) -> egui::Rect {
         self.sides.plot(flow_rect(self.chart)).egui()

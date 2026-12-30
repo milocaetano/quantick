@@ -193,9 +193,7 @@ pub(super) fn on_scaled_plot(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 /// this, arming a tool silently kills the chevron and the pane resize.
 pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsule_hit(areas, pos)
-        || areas
-            .inner_gutter()
-            .is_some_and(|gutter| gutter.contains(pos))
+        || areas.inner_gutter().is_some_and(|g| g.contains(pos))
         || on_scaled_plot(areas, pos)
         || areas.indicator_panes.iter().any(|slot| {
             pane_disclosure_rect(slot.rect, slot.collapsed).contains(pos)

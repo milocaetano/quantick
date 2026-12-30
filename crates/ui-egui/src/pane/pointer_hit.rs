@@ -185,11 +185,8 @@ impl PaneHitTest<'_> {
         if !plot.contains(position) {
             return None;
         }
-        let on_tape = self
-            .frame
-            .sides
-            .side_at(flow_chart, [position.x, position.y])
-            == Some(LaneSide::Tape);
+        let (sides, pt) = (self.frame.sides, [position.x, position.y]);
+        let on_tape = sides.side_at(flow_chart, pt) == Some(LaneSide::Tape);
         let band = bands::band_at(&self.frame.bands, at)
             .or_else(|| on_tape.then(|| self.frame.bands.first()).flatten())?;
         let history_right = self.frame.candles_right.unwrap_or_else(|| chart.right());
