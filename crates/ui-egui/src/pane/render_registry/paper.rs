@@ -30,6 +30,15 @@ pub(in crate::pane) struct TradesPass<'a> {
     pub axes: &'a TradeAxes<'a>,
 }
 fn paper(p: &mut PaperPass<'_>) {
+    let ctx = p.painter.ctx();
+    let palette = crate::theme::get(ctx);
+    let hover = ctx.pointer_hover_pos().map(crate::drawings::px);
+    let across = [p.rect, p.gutter].map(crate::drawings::px_rect);
+    let fonts = super::TextFonts(ctx);
+    let (marks, hot) =
+        price_marks::on_pane(p.paper, [&p.scale, &p.tag_scale], across, hover, &fonts);
+    hot.then(|| ctx.set_cursor_icon(egui::CursorIcon::PointingHand));
+    scene_painter::paint_inside(p.painter, &marks, &palette);
     let pointer = if p.takes_input {
         p.pointer
             .or_else(|| (p.paper).forced_hover_pointer(p.rect, p.tag_right, &p.hand_scale))
@@ -49,15 +58,6 @@ fn paper(p: &mut PaperPass<'_>) {
     if let Some(chip_rows) = p.chip_rows.as_deref_mut() {
         chip_rows.extend(rows);
     }
-    let ctx = p.painter.ctx();
-    let palette = crate::theme::get(ctx);
-    let hover = ctx.pointer_hover_pos().map(crate::drawings::px);
-    let across = [p.rect, p.gutter].map(crate::drawings::px_rect);
-    let fonts = super::TextFonts(ctx);
-    let (marks, hot) =
-        price_marks::on_pane(p.paper, [&p.scale, &p.tag_scale], across, hover, &fonts);
-    hot.then(|| ctx.set_cursor_icon(egui::CursorIcon::PointingHand));
-    scene_painter::paint_inside(p.painter, &marks, &palette);
 }
 fn trades(p: &mut TradesPass<'_>) {
     let palette = crate::theme::get(p.painter.ctx());
