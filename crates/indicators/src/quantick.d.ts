@@ -647,9 +647,8 @@ type LockAnswer =
  *
  * A yes only takes something away: `pause`, no new entries for that many minutes,
  * 1 to 240, or `lockDay`, none until the next session date. Both hold on the
- * simulator alone, also when the chart is on a broker, for this market's asset,
- * and stand after a restart; closing and reducing still go, and nothing ends them
- * sooner. A pause ends with the day too, and runs on the market's time while a
+ * account the chart trades, for this market's asset, and stand after a restart;
+ * closing and reducing still go, and nothing ends them sooner. A pause ends with the day too, and runs on the market's time while a
  * recording plays.
  *
  * It is asked when its lock counts and its sentence is the one shown: of several
@@ -770,7 +769,9 @@ type Ask = {
    * The trading day so far of this account and asset, `date` its session date:
    * closed trades only, never the open position, in points times contracts
    * before fees. `lost` is the losing closes as a positive sum, `best` the
-   * highest `result` has been, 0 before any gain.
+   * highest `result` has been, 0 before any gain. On a demo or real account
+   * these are the closes quantick counted for it today: one made while quantick
+   * was not running may be missing.
    */
   readonly day: Known<{
     readonly date: string;

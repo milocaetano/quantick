@@ -72,6 +72,8 @@ pub struct WatchedLocks {
     file: Option<WatchedLocksFile>,
     decisions: Option<LockDecisions>,
     not_kept: Option<String>,
+    /// The locks that count on demo and real from this build on, not said yet.
+    newly_at_broker: Option<String>,
     /// The assets the charts traded since the start.
     assets: BTreeSet<String>,
 }
@@ -88,6 +90,7 @@ impl WatchedLocks {
             file: None,
             decisions: None,
             not_kept: None,
+            newly_at_broker: None,
             assets: BTreeSet::new(),
         }
     }
@@ -114,6 +117,11 @@ impl WatchedLocks {
     #[must_use]
     pub fn not_kept(&self) -> Option<&str> {
         self.not_kept.as_deref()
+    }
+
+    /// Which locks count at a broker since this build, once.
+    pub fn take_newly_at_broker(&mut self) -> Option<String> {
+        self.newly_at_broker.take()
     }
 
     /// Keep what was decided since the last tick, then [`LockWatch::tick`].
@@ -231,16 +239,22 @@ impl WatchedLocks {
             (today, locks)
         });
         self.counting.open(resolve(&wanted), today);
-        if kept.lost
+        let counting = self.counting.known().into_iter().map(|lock| lock.name());
+        let names = Vec::from_iter(counting.collect::<BTreeSet<_>>()).join(", ");
+        self.newly_at_broker = (kept.sim_only && !names.is_empty()).then(|| {
+            format!("these lock scripts now also count on demo and real accounts: {names}")
+        });
+        // Kept at once, so it is said once.
+        if (kept.lost || self.newly_at_broker.is_some())
             && let Err(error) = self.save(&self.kept(), None, &Edit::default())
         {
-            // It is said again at the next start, as long as it is lost.
+            // It is said again at the next start.
             tracing::warn!(
                 target: "quantick::app",
                 schema_version = 1_u8,
                 event_code = "WATCHED_LOCKS_LOST",
                 %error,
-                "the list was lost while a lock counted, and a new one is not kept"
+                "the list of lock scripts could not be written again at launch"
             );
         }
     }

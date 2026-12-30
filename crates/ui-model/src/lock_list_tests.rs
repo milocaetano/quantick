@@ -331,7 +331,7 @@ fn every_script_is_listed_with_what_counts_today_and_what_waits() {
         let a = row(&list, "a.js");
         assert_eq!(values(a), [("most", "3", "9")], "{source:?}");
         assert_eq!((a.name.as_str(), a.text_waits), ("A", false));
-        assert_eq!(a.counts_today, Counts::Simulator);
+        assert_eq!(a.counts_today, Counts::EveryAccount);
         let last = a.last.clone().expect("it was asked");
         assert_eq!((last.word, last.text.as_str()), (Word::Warns, "careful"));
         assert_eq!(last.at_ms, Some(NOON));
@@ -344,7 +344,7 @@ fn every_script_is_listed_with_what_counts_today_and_what_waits() {
             [("most", "3", "3"), ("few", "3", "-"), ("new", "-", "3")]
         );
         for (id, today, next) in [
-            ("c.js", Counts::Simulator, Counts::Off),
+            ("c.js", Counts::EveryAccount, Counts::Off),
             ("d.js", Counts::Watches, Counts::Watches),
         ] {
             let row = row(&list, id);
@@ -379,7 +379,11 @@ fn a_script_that_is_late_gone_or_does_not_load_says_so() {
     let list = desk.read(&paper);
     let dark = row(&list, "late.js");
     assert_eq!((dark.name.as_str(), &dark.last), ("late.js", &None));
-    assert_eq!(dark.counts_today, Counts::Simulator, "it refuses entries");
+    assert_eq!(
+        dark.counts_today,
+        Counts::EveryAccount,
+        "it refuses entries"
+    );
     let why = dark.problem.as_deref().unwrap_or_default();
     assert!(why.starts_with("it does not load: "), "{why}");
     DOWN.set(false);

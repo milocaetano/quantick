@@ -27,9 +27,9 @@
 //!   ([`MAX_TIMEOUTS`]) until it is watched again: a script stuck inside the
 //!   engine holds a core. One that is only late ([`QUESTION_LIMIT`]) is not
 //!   counted, as a busy machine makes any lock late.
-//! - **A lock that counts** ([`counting`]) is asked about a simulator order
-//!   before it goes, so the watch does not ask it again and keeps that answer
-//!   ([`LockWatch::keep_counted`]). A broker's order it only watches.
+//! - **A lock that counts** ([`counting`]) is asked about an order before it
+//!   goes, so the watch does not ask it again and keeps that answer
+//!   ([`LockWatch::keep_counted`]).
 //! - No lock watched, nothing here runs: the accounts record no question.
 //!
 //! Told the time; the clock an answer is timed by is handed in.
@@ -127,7 +127,7 @@ pub struct WatchedLock {
     pub inputs: LockInputs,
     /// Time-outs in a row; [`MAX_TIMEOUTS`] of them and it is no longer asked.
     pub timeouts: u32,
-    /// Orders on the simulator are asked about before they go, not here.
+    /// Orders are asked about before they go, not here.
     pub counts: bool,
 }
 
@@ -135,7 +135,7 @@ impl WatchedLock {
     /// Whether the watch asks it about the order `asked`.
     fn asked_on(&self, asked: &Asked) -> bool {
         let asset = asked.ask.asset.as_deref().ok();
-        !(self.counts && asked.route == Route::Sim) && counting::fits(self.asset.as_deref(), asset)
+        !self.counts && counting::fits(self.asset.as_deref(), asset)
     }
 }
 

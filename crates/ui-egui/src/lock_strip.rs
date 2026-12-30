@@ -4,7 +4,6 @@
 use eframe::egui;
 use quantick_chart::geometry::PixelRect;
 use quantick_engine::civil::TzOffset;
-use quantick_paper::route::Route;
 use quantick_ui_model::lock_strip::press_guard::PressGuard;
 use quantick_ui_model::lock_strip::{Around, BANNER_AREA, CARD_AREA, LockStrip};
 
@@ -15,8 +14,7 @@ use crate::shell::Tab;
 /// `ui` it stands in: the canvas, a floating chart's layer or its own window. The
 /// question answered just now, and whether with a yes.
 pub(crate) fn draw(ui: &egui::Ui, tab: &Tab, tz: TzOffset) -> Option<(String, bool)> {
-    let broker = tab.paper.account().route_kind() != Route::Sim;
-    let strip = LockStrip::read(tab.paper.lock_notices(), tz, broker)?;
+    let strip = LockStrip::read(tab.paper.lock_notices(), tz)?;
     let ctx = ui.ctx();
     let above = [BANNER_AREA, crate::surfaces::agent_popup::ID];
     let frame = &tab.pane(tab.strip_side()).frame;

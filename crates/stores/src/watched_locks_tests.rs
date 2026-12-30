@@ -80,6 +80,7 @@ fn the_text_and_the_inputs_read_back_as_they_were() {
             locks,
             today,
             lost: false,
+            sim_only: false,
         };
         assert_eq!(WatchedLocksFile::open(&path).1, kept);
         let text = std::fs::read_to_string(&path).expect("written");

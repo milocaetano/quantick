@@ -91,28 +91,15 @@ impl Laid {
 }
 
 impl LockStrip {
-    /// What `notices` calls for now, times in `tz`, on a chart whose orders go to a
-    /// `broker` or not; `None` paints nothing.
+    /// What `notices` calls for now, times in `tz`; `None` paints nothing.
     #[must_use]
-    pub fn read(notices: &LockNotices, tz: TzOffset, broker: bool) -> Option<Self> {
+    pub fn read(notices: &LockNotices, tz: TzOffset) -> Option<Self> {
         let asks = notices.question().map(|(asks, seconds)| Asks {
             id: asks.id.clone(),
             key: format!("{}: {}", asks.by, asks.id),
             text: asks.text.clone(),
-            buttons: [
-                // A broker's orders are not what it pauses.
-                if broker {
-                    format!("{} (simulator only)", asks.yes)
-                } else {
-                    asks.yes.clone()
-                },
-                asks.no.clone(),
-            ],
-            note: {
-                // Ahead of what a small chart cuts off.
-                let only = if broker { "Simulator only · " } else { "" };
-                format!("{only}{seconds} s · {}: {}", asks.yes, asks.on_yes)
-            },
+            buttons: [asks.yes.clone(), asks.no.clone()],
+            note: format!("{seconds} s · {}: {}", asks.yes, asks.on_yes),
         });
         let Some(said) = notices.message() else {
             return asks.map(|asks| Self {

@@ -137,6 +137,8 @@ pub struct Kept {
     pub today: Option<CountsToday>,
     /// A lock counted, and the list that named it is gone or cannot be used.
     pub lost: bool,
+    /// The list is from a build whose counting locks held the simulator alone.
+    pub sim_only: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -146,6 +148,9 @@ struct Document {
     locks: Vec<SavedLock>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     today: Option<CountsToday>,
+    /// Kept by a build whose counting locks hold every account, which said so.
+    #[serde(default)]
+    every_account: bool,
 }
 
 /// The file the watched locks are kept in.
@@ -163,10 +168,16 @@ impl WatchedLocksFile {
             versioned_store::parse_versioned::<Document>(text, &FORMAT)
         });
         let kept = match opened.loaded() {
-            Some(Document { locks, today, .. }) => Kept {
+            Some(Document {
+                locks,
+                today,
+                every_account,
+                ..
+            }) => Kept {
                 locks,
                 today,
                 lost: false,
+                sim_only: !every_account,
             },
             None => Kept {
                 lost: path.with_file_name(COUNTING_FILE).exists(),
@@ -208,6 +219,7 @@ impl WatchedLocksFile {
             version: FORMAT.current,
             locks: locks.to_vec(),
             today: today.cloned(),
+            every_account: true,
         };
         let text = toml::to_string_pretty(&document).map_err(StoreError::parse)?;
         let marker = self.path.with_file_name(COUNTING_FILE);

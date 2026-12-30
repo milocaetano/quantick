@@ -38,7 +38,7 @@ use quantick_paper::plugin_api::notices::{Level, Message};
 use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::risk_sizing::RiskState;
 use quantick_paper::route::Route;
-use quantick_paper::trading_lock::{LockHandle, RouteAsset};
+use quantick_paper::trading_lock::LockHandle;
 use quantick_paper::{PaperAccount, PaperError};
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
@@ -395,7 +395,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 self.notices.hear(message, now, wall_ms);
             }
         } else if let Some(message) = words.into_iter().max_by_key(|word| word.level) {
-            account.set_toast(format!("{}: {}", Route::Sim.word(), message.text));
+            account.set_toast(format!("{}: {}", account.route_kind().word(), message.text));
         }
         if let Some((asked, day)) = ended {
             self.lock_question_ended(&asked, Reply::None, &day);
@@ -403,7 +403,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     }
 
     /// The trader answers `reply` to the question `id` on this chart: a yes does at
-    /// once what the question says, on the simulator, and no answer sends an order.
+    /// once what the question says, on the account the chart trades, and no answer
+    /// sends an order.
     ///
     /// # Errors
     ///
@@ -415,12 +416,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 "no lock asks '{id}' on this chart now"
             )));
         };
-        let at = RouteAsset {
-            route: Route::Sim,
-            ..self.core().lock_at()
-        };
         let done = match reply {
-            Reply::Yes => day.tighten(at, asked.on_yes),
+            Reply::Yes => day.tighten(self.core().lock_at(), asked.on_yes),
             Reply::No | Reply::None => Ok(()),
         };
         let reply = if done.is_ok() { reply } else { Reply::None };

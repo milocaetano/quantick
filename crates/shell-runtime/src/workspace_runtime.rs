@@ -209,6 +209,13 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             self.watched_locks.trades(&asset);
             account.record_lock_questions(self.watched_locks.watch.watching());
             tab.paper.count_with(self.watched_locks.counting());
+            // Once its chart has a price, or a change of market forgets it.
+            if tab_id == active
+                && account.ready()
+                && let Some(note) = self.watched_locks.take_newly_at_broker()
+            {
+                account.say_of_lock_scripts(note);
+            }
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the

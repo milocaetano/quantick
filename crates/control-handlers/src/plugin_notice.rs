@@ -73,7 +73,7 @@ pub struct NoticeQuestion {
     /// The two buttons.
     pub yes: String,
     pub no: String,
-    /// What a yes does, on the simulator.
+    /// What a yes does, on the account the chart trades.
     pub on_yes: String,
     /// Then it counts as a no.
     pub seconds_left: u64,
@@ -178,7 +178,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for NoticeAnswerInput {
             id: ANSWER_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "Answer a lock script's question",
-            description: "Answers the question a lock script asks on the active chart (plugin.notice.read), as its two buttons do. A yes does at once what on_yes says, on the simulator, or on a recording being played its own day: no new entries for some minutes, or until tomorrow, in warn mode too; closing, reducing and cancelling still go. It is kept with the day, so a restart keeps it, and nothing ends it sooner. A no changes nothing, as does no answer in time. The order asked about was decided before, and no answer sends it. The script reads the answer in its next question. Refused when no such question stands. Answers what is left on the strip.",
+            description: "Answers the question a lock script asks on the active chart (plugin.notice.read), as its two buttons do. A yes does at once what on_yes says, on the account the chart trades, or on a recording being played its own day: no new entries for some minutes, or until tomorrow, in warn mode too; closing, reducing and cancelling still go. It is kept with the day, so a restart keeps it, and nothing ends it sooner. A no changes nothing, as does no answer in time. The order asked about was decided before, and no answer sends it. The script reads the answer in its next question. Refused when no such question stands. Answers what is left on the strip.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The call names the question by its id; one that ran out or was answered is refused and changes nothing.",

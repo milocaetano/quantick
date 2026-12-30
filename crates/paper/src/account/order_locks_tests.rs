@@ -24,8 +24,8 @@ struct StandIn {
 }
 
 impl OrderLocks for StandIn {
-    fn asks(&self, route: Route) -> bool {
-        route == Route::Sim
+    fn asks(&self) -> bool {
+        true
     }
 
     fn judge(&self, question: &Question<'_>, order: &LockQuestion, _: &LockHandle) -> Said {
@@ -95,7 +95,11 @@ fn stopped(stop: i64) -> Bracket {
 
 /// Long 2 at 100 stopped at 90, with a buy limit of 2 at 80 stopped at 70.
 fn long_two(dir: &ScratchDir, rules: LockRules) -> PaperAccount {
-    let (mut account, _) = account_under(dir, rules);
+    open_two(account_under(dir, rules).0)
+}
+
+/// [`long_two`] on `account`, on whatever it routes to.
+fn open_two(mut account: PaperAccount) -> PaperAccount {
     account.set_lock_asset("LOCKX");
     assert!(account.market(Side::Buy, Decimal::from(100), stopped(90), &env(2)));
     account.on_trade(&print(1, 100));
@@ -303,28 +307,26 @@ fn every_entry_and_looser_stop_waits_for_the_answer_and_a_failure_refuses() {
 
 #[test]
 fn what_closes_or_protects_never_gets_there() {
-    for (name, door) in EXITS {
+    let routes = [None, Some(TradeMode::Demo), Some(TradeMode::Real)];
+    for (route, (name, door)) in routes.iter().flat_map(|r| EXITS.map(|exit| (r, exit))) {
+        // Strategies trade the simulator only.
+        if route.is_some() && name.contains("strategy") {
+            continue;
+        }
         let dir = ScratchDir::new("order-locks-exits");
-        let mut account = long_two(&dir, LockRules::default());
+        let mut account = match route {
+            None => long_two(&dir, LockRules::default()),
+            Some(mode) => {
+                let (mut account, _) = account_under(&dir, LockRules::default());
+                account.attach_broker(crate::fake_broker::broker(*mode).0);
+                account.seed(&print(0, 100));
+                open_two(account)
+            }
+        };
         let locks = beside(&mut account, Err(Failure::Late));
-        assert_eq!(door(&mut account), Ok(()), "{name}");
-        assert!(locks.asked.borrow().is_empty(), "{name}");
+        assert_eq!(door(&mut account), Ok(()), "{route:?} {name}");
+        assert!(locks.asked.borrow().is_empty(), "{route:?} {name}");
     }
-}
-
-#[test]
-fn a_route_nothing_is_asked_about_builds_and_changes_nothing() {
-    let dir = ScratchDir::new("order-locks-broker");
-    let (mut account, _) = account_under(&dir, LockRules::default());
-    let (venue, _script) = crate::fake_broker::broker(TradeMode::Demo);
-    account.attach_broker(venue);
-    account.seed(&print(0, 100));
-    let locks = beside(&mut account, refuse());
-    let buy = OrderIntent::market(Side::Buy, Decimal::ONE);
-    account
-        .try_place_intent(buy)
-        .expect("a broker's order goes");
-    assert!(locks.asked.borrow().is_empty() && locks.told.borrow().is_empty());
 }
 
 #[test]

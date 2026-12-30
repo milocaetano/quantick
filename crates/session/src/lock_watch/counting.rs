@@ -2,8 +2,8 @@
 //!
 //! # Contract
 //!
-//! - **The simulator only**, live or playing a recording. A broker's orders are
-//!   never held back here; there a counting lock goes on being watched.
+//! - **Every account**: the simulator, live or playing a recording, demo and
+//!   real. A refusal means nothing is sent, then or later.
 //! - **Every counting lock is asked, all at the same time**, within
 //!   [`QUESTION_LIMIT`] whatever their number, the bars they read included. The
 //!   strictest answer stands: a refusal, then the smallest trim, then every
@@ -85,7 +85,7 @@ pub struct CountingLock {
 
 impl CountingLock {
     /// The name its sentences open with.
-    fn name(&self) -> String {
+    pub(super) fn name(&self) -> String {
         let title = match &self.loaded {
             Ok((declaration, _)) => &declaration.title,
             Err(_) => &self.saved.script,
@@ -676,7 +676,7 @@ fn no_answer(name: &str, fault: &JsError, entry: bool) -> String {
         format!("gave no answer ({fault})")
     };
     let what = if entry {
-        "no new entries on the simulator; closing and reducing work"
+        "no new entries; closing and reducing work"
     } else {
         "the stop stays where it is; closing and moving it closer work"
     };

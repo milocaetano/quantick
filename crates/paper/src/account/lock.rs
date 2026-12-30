@@ -945,6 +945,16 @@ impl PaperAccount {
         }
     }
 
+    /// Say `sentence` of the lock scripts on this account's strip, as a warning.
+    pub fn say_of_lock_scripts(&mut self, sentence: String) {
+        let reason = Reason {
+            rule: SCRIPT_LOCK,
+            sentence,
+            question: None,
+        };
+        self.say_on_strip(&reason, Level::Warn);
+    }
+
     /// What the lock scripts said of this account's orders since the last take,
     /// oldest first.
     pub fn take_lock_words(&mut self) -> Vec<Message> {
