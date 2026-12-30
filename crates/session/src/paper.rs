@@ -520,6 +520,12 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.entry_hover(self.core(), side)
     }
 
+    /// The ticket's own pair; see `Desk::ticket_bar`.
+    #[must_use]
+    pub fn ticket_bar(&self) -> TradeBar {
+        self.desk.ticket_bar(self.core())
+    }
+
     /// The toolbar TRADE group's words, from one risk read.
     #[must_use]
     pub fn trade_bar(&self, reverse_key: &str) -> TradeBar {

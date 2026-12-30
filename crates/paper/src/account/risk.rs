@@ -122,22 +122,25 @@ impl PaperAccount {
     }
 
     /// The size and bracket an entry takes, or nothing with the reason posted.
+    /// A `resting` one may outlive the position, so reducing does not excuse
+    /// its plan.
     pub fn entry_size(
         &mut self,
         side: Side,
         reference: Decimal,
         ticket: Bracket,
         env: &AccountEnv,
+        resting: bool,
     ) -> Option<(Decimal, Bracket)> {
-        let (state, resting) = self.risk_sized(side, reference, ticket, env);
+        let (state, sized) = self.risk_sized(side, reference, ticket, env);
         let typed = env.form.quantity.as_ref().ok().copied();
         let size = state.derived_quantity().or(typed);
         if env.ruler_levels.is_none()
             && let Some(quantity) = size
             && self.plan_error(side, reference, quantity).is_some()
         {
-            // It only reduces, so neither the plan nor a stop to size holds it.
-            let Some(reason) = self.exit_refusal(side, reference, Some(quantity), false, env)
+            // A market order that only reduces: neither the plan nor a stop to size holds it.
+            let Some(reason) = self.exit_refusal(side, reference, Some(quantity), resting, env)
             else {
                 return Some((quantity, Bracket::none()));
             };
@@ -151,7 +154,7 @@ impl PaperAccount {
             return None;
         }
         if let Some(quantity) = state.derived_quantity() {
-            return Some((quantity, resting));
+            return Some((quantity, sized));
         }
         // Off, or nothing to size against: the typed quantity rules, and an
         // unparsable one complains in the ticket's own words, after the route's.

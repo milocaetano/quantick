@@ -430,7 +430,7 @@ fn the_lock_refuses_an_entry_against_an_amount_in_another_currency() {
     assert!(blocks, "the ticket's entry is refused");
     assert_eq!(state.sentence(), sentence);
     let ticket = Bracket::whole(Some(Decimal::from(99)), None);
-    let sized = account.entry_size(Side::Buy, Decimal::from(100), ticket, &plain_env());
+    let sized = account.entry_size(Side::Buy, Decimal::from(100), ticket, &plain_env(), false);
     assert_eq!(sized, None, "a hand entry sends nothing");
     assert_eq!(
         account.peek_toast().map(String::as_str),

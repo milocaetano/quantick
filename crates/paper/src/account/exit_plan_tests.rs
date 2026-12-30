@@ -96,6 +96,26 @@ fn an_order_that_only_reduces_still_goes_and_one_that_turns_does_not() {
 }
 
 #[test]
+fn a_resting_order_that_would_only_reduce_is_refused_and_the_market_one_passes() {
+    let dir = ScratchDir::new("exit-resting");
+    let mut account = selected(&dir, 80);
+    long_two(&mut account);
+    let (price, above) = (Decimal::from(100), Decimal::from(110));
+    let env = plain_env();
+    let kind = quantick_trading::EntryKind::Limit;
+    assert!(!account.place_resting(Side::Sell, kind, above, Bracket::none(), &env));
+    assert_eq!(
+        account.entry_as_sent(Side::Sell, above, typed(), &env),
+        None
+    );
+    assert!(
+        account.working_orders().is_empty(),
+        "nothing to outlive the long"
+    );
+    assert!(account.market(Side::Sell, price, Bracket::none(), &env));
+}
+
+#[test]
 fn the_rulers_levels_do_not_use_the_plan() {
     let dir = ScratchDir::new("exit-ruler");
     let mut account = selected(&dir, 80);

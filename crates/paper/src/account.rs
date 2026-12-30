@@ -349,7 +349,7 @@ impl PaperAccount {
     ) -> Result<Vec<VenueEvent>, Option<Reason>> {
         // The same sources the aim reads, in the same order, so an armed ladder and the
         // risk per trade govern a toolbar press as much as the aim.
-        let Some((quantity, bracket)) = self.entry_size(side, reference, ticket, env) else {
+        let Some((quantity, bracket)) = self.entry_size(side, reference, ticket, env, false) else {
             return Err(None);
         };
         let admit = match self.lock_entry(side, quantity, reference, &bracket, false) {

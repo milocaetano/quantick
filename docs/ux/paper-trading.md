@@ -400,8 +400,9 @@ stored in ticks. The risk per trade sizes the entry and the plan divides it;
 the last row takes the rounding.
 
 A plan that cannot be used (shares not 100%, say) refuses whatever would open
-or add to a position. It never falls back to the typed offsets. An order that
-only reduces, the ruler's levels and an order naming its own levels go.
+or add to a position. It never falls back to the typed offsets. A market order
+that only reduces goes, a resting one does not (it may outlive the position);
+the ruler's levels and an order naming its own levels go.
 
 The editor is a window (`Edit plans…` in the selector, or
 `QUANTICK_PAPER_STRATEGY_EDITOR=1`). Plans and the selection are app-wide and

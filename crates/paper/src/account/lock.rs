@@ -348,6 +348,31 @@ impl PaperAccount {
         Ok(admit)
     }
 
+    /// The lock's word on `quantity`, where it lets no more than `held` go:
+    /// a close, which needs no question.
+    pub(super) fn lock_closing_only(
+        &self,
+        side: Side,
+        quantity: Decimal,
+        held: Decimal,
+        reference: Decimal,
+        bracket: &Bracket,
+    ) -> Option<Admit> {
+        let admit = self
+            .judge_new(side, quantity, reference, bracket, false)
+            .ok()?;
+        let asked = AskedEntry {
+            kind: QuestionKind::Entry,
+            side,
+            reference,
+            bracket,
+            except: None,
+            flat_only: false,
+        };
+        let admit = self.beside_entry(admit, asked).ok()?;
+        (admit.quantity <= held).then_some(admit)
+    }
+
     /// [`Self::lock_entry`] for an order only looked at: no question is built.
     fn judge_new(
         &self,
@@ -375,10 +400,8 @@ impl PaperAccount {
         let size = (state.derived_quantity()).or_else(|| env.form.quantity.as_ref().ok().copied());
         let broken = env.ruler_levels.is_none()
             && size.is_some_and(|size| self.plan_error(side, price, size).is_some());
-        if broken && self.exit_refusal(side, price, size, false, env).is_some() {
-            return None;
-        }
-        if !broken && state.blocks_entry(self.lock_mode()) {
+        // What is shown here rests, so nothing excuses an unusable plan.
+        if broken || state.blocks_entry(self.lock_mode()) {
             return None;
         }
         let (quantity, bracket) = match state.derived_quantity() {

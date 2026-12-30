@@ -23,7 +23,9 @@ use quantick_paper::PaperAccount;
 use quantick_paper::account::{AccountEnv, EntryRefusal, SCRIPT_LOCK};
 use quantick_paper::trading_lock::Reason;
 use quantick_sources::sync::Desync;
-use quantick_trading::{Bracket, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent};
+use quantick_trading::{
+    Bracket, EntryKind, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent,
+};
 use rust_decimal::Decimal;
 
 use super::{ProtectInput, TabPaper};
@@ -285,8 +287,9 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 .unwrap_or_default();
             let env = self.account_env(intent.side, reference);
             let quantity = Some(intent.quantity);
+            let must_stand = intent.flat_only || intent.kind != EntryKind::Market;
             if let Some(reason) =
-                (self.core()).exit_refusal(intent.side, reference, quantity, intent.flat_only, &env)
+                (self.core()).exit_refusal(intent.side, reference, quantity, must_stand, &env)
             {
                 return TradeOutcome::refused_entry(EntryRefusal::Plan(reason));
             }

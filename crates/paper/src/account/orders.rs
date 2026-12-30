@@ -27,7 +27,7 @@ impl PaperAccount {
         ticket: Bracket,
         env: &AccountEnv,
     ) -> bool {
-        let Some((quantity, bracket)) = self.entry_size(side, price, ticket, env) else {
+        let Some((quantity, bracket)) = self.entry_size(side, price, ticket, env, true) else {
             return false;
         };
         let admit = match self.lock_entry(side, quantity, price, &bracket, false) {
@@ -118,6 +118,19 @@ impl PaperAccount {
         }
         let whole = position.quantity.saturating_add(position.quantity);
         let mark = self.venue.mark_price().unwrap_or_default();
+        // An unusable plan is said before any lock speaks: only a reversal the
+        // lock trims to a plain close still goes.
+        if let Some(error) = self.plan_error(side, mark, position.quantity) {
+            let trimmed = self.lock_closing_only(side, whole, position.quantity, mark, &bracket);
+            let Some(admit) = trimmed else {
+                return Err(super::EntryRefusal::Plan(self.plan_sentence(error)));
+            };
+            let events = self.close_reversing();
+            if asks_again(&events).is_none() {
+                self.say_lock_note(&admit, &events);
+            }
+            return Ok(events);
+        }
         let admit = (self.lock_entry(side, whole, mark, &bracket, false))
             .inspect_err(|refusal| self.strip_refusal(refusal))
             .map_err(super::EntryRefusal::Lock)?;

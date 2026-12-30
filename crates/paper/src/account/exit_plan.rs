@@ -3,8 +3,9 @@
 //! Contract: one resolution, [`PaperAccount::exits_for`], answers the order,
 //! the chart's projection and the ticket's card. A selected plan that is
 //! invalid or cannot resolve refuses whatever would open or add to a
-//! position; it never falls through to the typed offsets. The ruler's levels
-//! and an order that only reduces do not use the plan.
+//! position, and any resting order; it never falls through to the typed
+//! offsets. The ruler's levels and a market order that only reduces do not use
+//! the plan.
 
 use quantick_engine::Side;
 use quantick_trading::Bracket;
@@ -117,8 +118,9 @@ impl PaperAccount {
         format!("exit plan {name} - {}", error.advice())
     }
 
-    /// Why an entry is refused for the selected plan: it cannot be used and
-    /// the order opens or adds. `flat_only` never reduces; an unknown
+    /// Why an entry is refused for the selected plan: it cannot be used, and
+    /// the order opens, adds or stays behind. `must_stand` is an order that
+    /// rests or may only open, so reducing does not excuse it; an unknown
     /// `quantity` is taken as opening.
     #[must_use]
     pub fn exit_refusal(
@@ -126,14 +128,14 @@ impl PaperAccount {
         side: Side,
         price: Decimal,
         quantity: Option<Decimal>,
-        flat_only: bool,
+        must_stand: bool,
         env: &AccountEnv,
     ) -> Option<String> {
         if env.ruler_levels.is_some() {
             return None;
         }
         let error = self.plan_error(side, price, quantity.unwrap_or(Decimal::ONE))?;
-        let reduces = !flat_only && quantity.is_some_and(|q| self.only_reduces(side, q));
+        let reduces = !must_stand && quantity.is_some_and(|q| self.only_reduces(side, q));
         (!reduces).then(|| self.plan_sentence(error))
     }
 

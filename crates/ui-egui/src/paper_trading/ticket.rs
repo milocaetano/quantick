@@ -208,7 +208,7 @@ impl PaperTrading {
         ui.add_space(4.0);
 
         // Held as the toolbar's are; under a lock the armed side still disarms.
-        let bar = self.paper.trade_bar("");
+        let bar = self.paper.ticket_bar();
         let armed = self.paper.desk.armed.filter(|_| bar.blocked.is_some());
         let blocks = [Side::Buy, Side::Sell]
             .map(|side| (bar.entry_block(side)).filter(|_| armed.is_none_or(|a| a.side != side)));

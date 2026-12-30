@@ -5,6 +5,7 @@
 //! by one rule.
 
 use quantick_engine::Side;
+use quantick_trading::EntryKind;
 use rust_decimal::Decimal;
 
 use super::Desk;
@@ -219,6 +220,21 @@ impl Desk {
         }
     }
 
+    /// [`Self::trade_bar`] as the ticket's own pair wears it: armed for a
+    /// limit or stop, an unusable exit plan holds the reducing side too.
+    #[must_use]
+    pub fn ticket_bar(&self, account: &PaperAccount) -> TradeBar {
+        let mut bar = self.trade_bar(account, "");
+        let rests = self.ticket.order_type != EntryKind::Market;
+        let mark = account.mark_price().unwrap_or_default();
+        let quantity = self.ticket.quantity_preview().unwrap_or(Decimal::ONE);
+        let broken = |side| account.plan_error(side, mark, quantity).is_some();
+        if rests && bar.reducing.is_some_and(broken) {
+            bar.reducing = None;
+        }
+        bar
+    }
+
     /// The TRADE group's words, from one risk read. `reverse_key` is the reverse
     /// shortcut as the host spells it (`Shift+R`).
     #[must_use]
@@ -228,6 +244,7 @@ impl Desk {
             .derived_quantity()
             .or_else(|| self.ticket.quantity_preview());
         let standing = account.entry_standing();
+        // The toolbar and keys send at the market; the ticket's limit and stop rest.
         let plan = [Side::Buy, Side::Sell].into_iter().find_map(|side| {
             let mark = account.mark_price().unwrap_or_default();
             let env = self.account_env(account, side, mark);
