@@ -264,6 +264,7 @@ fn an_answer_about_an_earlier_account_moves_no_stop_of_this_one() {
     };
     rig.next_snapshot_of(std::slice::from_ref(&theirs), 2);
     rig.result(request, None);
+    rig.say(PluginToHostMsg::PositionReport(position(3)));
     rig.next_snapshot_of(std::slice::from_ref(&theirs), 3);
     rig.order(OrderReport {
         status: OrderStatus::Cancelled,
