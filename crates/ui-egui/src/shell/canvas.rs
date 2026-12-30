@@ -20,7 +20,8 @@ use quantick_layers::ChartLayer;
 use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::layout::TabCanvas;
 use quantick_workspace::canvas::{
-    Beside, CanvasRect, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, RailStand, seat_slot, slot_seat,
+    Beside, CanvasRect, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, RailHandle, RailStand,
+    seat_slot, slot_seat,
 };
 use smallvec::SmallVec;
 
@@ -799,9 +800,34 @@ pub(crate) fn draw_canvas_lines(
     if context || flow {
         draw_side_rail(tab, tab_id, ui, area, surfaces, flow);
     }
+    draw_restore_tab(tab, tab_id, ui, area);
     let drawn = (tab.ui.drawn_bands.iter()).any(|(side, _)| *side == PaneSide::Flow);
     if let Some(chart) = tab.flow_pane.frame.chart_rect.filter(|_| drawn) {
         crate::pane::lane_rail::lane_divider(&mut tab.flow_pane, ui, chart.egui(), true);
+    }
+}
+
+/// The tab over a maximized chart: how many charts it hid, and the way back.
+/// Its click asks for the same restore as a folded chart's handle.
+fn draw_restore_tab(tab: &mut Tab, tab_id: u64, ui: &egui::Ui, canvas: egui::Rect) {
+    let Some((slot, hidden)) = tab.canvas.state.hidden_by_maximize() else {
+        return;
+    };
+    let handle = |lit| RailHandle::top_tab(model_rect(canvas), hidden, lit);
+    let at = screen_rect(handle(false).rect);
+    // Takes the drag too, so none reaches the header under it.
+    let id = egui::Id::unique(("restore_tab", tab_id));
+    let click = ui.interact(at, id, egui::Sense::click_and_drag());
+    if click.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let prims = canvas_chrome_scene::fold_handle(handle(rail_hot(ui.painter(), &[at])), false);
+    let palette = theme::get(ui.ctx());
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+    let words = format!("Restore the layout (hidden charts: {hidden})");
+    (tab.ui.menus).publish_rail(Rail::control_id(slot), at, words.clone());
+    if click.on_hover_text(words).clicked() {
+        tab.ui.menus.opens.push(slot);
     }
 }
 

@@ -296,6 +296,17 @@ impl CanvasState {
         out
     }
 
+    /// The maximized pane and how many open docked ones its maximize hid;
+    /// `None` when it hid none.
+    #[must_use]
+    pub fn hidden_by_maximize(&self) -> Option<(PaneSlot, usize)> {
+        let slot = self.maximized?;
+        let open = |held: PaneSlot| held != slot && matches!(self.pin(held), Pin::Open);
+        let panes = self.tree.panes().into_iter();
+        let hidden = panes.filter(|(held, _)| open(*held)).count();
+        (hidden > 0).then_some((slot, hidden))
+    }
+
     /// The docked panes' rectangles in `area`, in slot order: the maximized
     /// pane alone over all of it, or the tree with each minimized pane held
     /// to a [`MINIMIZED_STRIP_PX`] strip.
