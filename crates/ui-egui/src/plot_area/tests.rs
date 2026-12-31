@@ -118,3 +118,18 @@ fn the_time_strip_splits_at_the_lane_divider() {
     // A divider off the strip is not a split either.
     assert_eq!(split_time_strip(strip, Some(-5.0)), (strip, None));
 }
+
+#[test]
+fn no_indicator_pane_or_gutter_leaves_a_short_plot() {
+    for height in [0.0, 5.0, 19.0, 40.0, 70.0, 130.0] {
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 50.0), egui::vec2(1000.0, height));
+        let areas = plot_split(area, 0.0, &[PaneSizing::Manual(300.0); MAX_PANES]);
+        let slots = areas.indicator_panes.iter().map(|slot| slot.rect);
+        for rect in slots.chain(areas.pane_gutters.iter().copied()) {
+            assert!(
+                rect.top() >= area.top() && rect.bottom() <= area.bottom() + 0.01,
+                "plot {height} tall: {rect:?}"
+            );
+        }
+    }
+}

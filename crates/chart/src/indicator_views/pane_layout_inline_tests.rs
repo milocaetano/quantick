@@ -58,3 +58,29 @@ fn a_short_band_folds_a_pane_and_a_tall_one_opens_every_pane() {
     let tall = pane_heights(1000.0, &auto, strip);
     assert!(!tall.contains(&strip), "room for every pane: {tall:?}");
 }
+
+/// Strips that no longer fit share the band; none reaches past it.
+#[test]
+fn no_band_is_too_short_to_hold_its_own_panes() {
+    let sizing = [
+        PaneSizing::Manual(300.0),
+        PaneSizing::Auto,
+        PaneSizing::Auto,
+    ];
+    for count in 1..=MAX_PANES {
+        for band in [0.0, 1.0, 19.0, 45.0, 59.0, 61.0, 400.0] {
+            let (chart, panes) = stack_panes(10.0, band, &sizing[..count], BASE_PANE_HEADER_PX);
+            assert!(chart >= 0.0);
+            for pane in &panes {
+                assert!(
+                    pane.top >= 10.0 && pane.bottom() <= 10.0 + band + 0.01,
+                    "{count} panes in {band}: {pane:?}"
+                );
+                assert!(
+                    band >= 100.0 || pane.collapsed,
+                    "{count} in {band}: {pane:?}"
+                );
+            }
+        }
+    }
+}

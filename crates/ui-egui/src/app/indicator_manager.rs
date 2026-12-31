@@ -27,6 +27,10 @@ pub(super) fn draw_legend(
     let Some(mut rect) = pane.frame.chart_area.map(EguiRect::egui) else {
         return Vec::new();
     };
+    // Down to the pane's own foot: over its sub-panes, never a neighbour.
+    if let Some(area) = pane.frame.plot_area.map(EguiRect::egui) {
+        rect.max = area.max;
+    }
     rect.min.y +=
         indicator_legend::hud_offset_px(pane.paper_hud_anchor().is_some() && position_open);
     let preview = settings.previewed_slot(tab, side);

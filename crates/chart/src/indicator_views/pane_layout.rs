@@ -59,6 +59,8 @@ pub fn pane_heights(band_height: f32, sizing: &[PaneSizing], strip_height: f32) 
     }
     let band_height = band_height.max(0.0);
     // Strips are mandatory chrome; only the expansion above a strip is negotiated.
+    // A band too short for them is shared, so none reaches into a neighbouring pane.
+    let strip_height = strip_height.min(band_height / count as f32);
     let mandatory = strip_height * count as f32;
     let mut budget = (band_height - MIN_CHART_HEIGHT_PX - mandatory).max(0.0);
 

@@ -415,3 +415,42 @@ fn stale_rows_say_stale_and_an_empty_list_paints_nothing() {
     let empty = IndicatorViews::new();
     assert!(painted(&ctx, &empty).is_empty(), "no rows, no chrome");
 }
+
+/// A pane shorter than its legend: nothing is painted below it, and a
+/// pointer there does not find the legend.
+#[test]
+fn the_legend_of_a_short_pane_stays_inside_it() {
+    let ctx = egui::Context::default();
+    let mut views = IndicatorViews::new();
+    for _ in 0..6 {
+        let slot = views.allocate_slot("test.indicator");
+        views.apply(crate::indicator_event_fixture::rebuilt(
+            slot,
+            descriptor("ema.js"),
+            vec![vec![1.0]],
+        ));
+    }
+    let room = egui::Rect::from_min_max(egui::pos2(0.0, 100.0), egui::pos2(800.0, 160.0));
+    let mut footprint = None;
+    let mut shapes = Vec::new();
+    for _ in 0..3 {
+        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
+            footprint = draw(ctx, 0, room, views.all(), None, false).1;
+        });
+        shapes = output.shapes;
+    }
+    let footprint = footprint.expect("drawn");
+    assert!(room.contains_rect(footprint), "press area: {footprint:?}");
+    for clipped in shapes {
+        let seen = clipped
+            .clip_rect
+            .intersect(clipped.shape.visual_bounding_rect());
+        assert!(
+            !seen.is_positive() || seen.bottom() <= room.bottom(),
+            "{seen:?}"
+        );
+    }
+    let below = egui::pos2(footprint.left() + 5.0, room.bottom() + 5.0);
+    let layer = ctx.layer_id_at(below).map(|layer| layer.order);
+    assert_ne!(layer, Some(egui::Order::Middle), "a neighbour's pointer");
+}
