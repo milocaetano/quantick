@@ -41,11 +41,12 @@ following arguments:
 A plugin folder holds code only: a new version replaces it. Quantick names the
 folder for the plugin's own files in the `QUANTICK_PLUGIN_DATA_DIR` environment
 variable: `<data folder>/plugin-data/<id>/`, made before the start and never
-removed by Quantick. A plugin that ignores it keeps working; without it (an older
+removed by Quantick. The secret file of a run is written there too. A plugin that ignores it keeps working; without it (an older
 Quantick), use the plugin folder.
 
 A program plugin first seen on a computer is not started until the user turns it
-on in the Plugins panel.
+on in the Plugins panel; one [shipped with quantick](README.md#shipped-with-quantick)
+is on until turned off.
 
 ## Manifest Schema (`plugin.toml`, v1)
 
@@ -197,9 +198,12 @@ The plugin holds the venue's connection, so these are its job:
   than the new backfill (no field asks to refill it). When the plugin
   reconnects on its own, send `notice` `reconnecting`, then `connected`, never
   send a print twice, and send a `tape_gap` for what it could not recover.
-  Recovered prints go in `tape_backfill` before the live ones when the live
-  tape has not started; afterwards there is no way to send history, so mark
-  the gap: a `trade` counts as live for fills and alarms.
+  `tape_backfill` is the opening history only: every frame of it goes before the
+  symbol's first print, none follows, and `connected` is said after the last one
+  (again, if it was said before). Prints recovered later, even before the first
+  live one, go in `trades_batch`, oldest first and ahead of the prints after
+  them; they count as live for fills and alarms. The host's kept tape drops what
+  a second backfill repeats of its newest millisecond.
 - **Trade ids.** The host numbers prints itself. Drop repeats and find missing
   ids in the plugin, and report them with `tape_gap`.
 - **Older pages.** To keep trades that share a millisecond, remember the venue id

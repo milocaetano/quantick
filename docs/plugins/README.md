@@ -19,6 +19,10 @@ quantick finds a folder at `plugins/<id>/` in its data folder (`QUANTICK_DATA_DI
 
 Do not copy what is compiled into quantick: the `feed-*` and `broker-*` crates, `plugins/trade-notes` and `plugins/trading-lock`.
 
+## Shipped with quantick
+
+quantick also reads `plugins/<id>/` beside its executable, read only. A program there is on until the user turns it off; an upgrade replaces the folder and keeps the switch and the data folder; the user's own folder of the same id is used instead. [`tools/release/build.py`](../../tools/release/build.py) lists what ships, packs it in a release and, run without arguments, builds the app with it locally.
+
 ## Rules
 
 Every plugin

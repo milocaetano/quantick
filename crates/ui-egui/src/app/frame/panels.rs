@@ -194,6 +194,7 @@ pub(super) fn observe_connections(
     if crate::loading::reconnect_press_due(now_ms) {
         let _ = tabs.runtime_mut(tabs.active_index()).reconnect_feed(config);
     }
+    frame_upkeep::reconnect_dead_plugins(tabs, config, now_ms);
     let active = tabs.active_index();
     let tab = tabs.runtime_mut(active);
     tab.observe_connection(config, now_ms, active_stall);

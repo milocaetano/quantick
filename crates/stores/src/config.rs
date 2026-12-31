@@ -567,7 +567,10 @@ impl AppConfig {
         home: Option<PathBuf>,
     ) -> Vec<(quantick_sources::plugin::PluginManifest, PathBuf)> {
         let Some(home) = home else {
-            return Vec::new();
+            // What ships still loads, on, with nothing read or kept.
+            let shipped = crate::plugins::PluginRegistry::shipped();
+            self.register_installed_plugins(&shipped);
+            return shipped.enabled_manifests();
         };
         let root = home.join("plugins");
         crate::plugins::set_root(&root);
