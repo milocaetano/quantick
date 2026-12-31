@@ -197,12 +197,12 @@ The plugin holds the venue's connection, so these are its job:
   than the new backfill (no field asks to refill it). When the plugin
   reconnects on its own, send `notice` `reconnecting`, then `connected`, never
   send a print twice, and send a `tape_gap` for what it could not recover.
-  `tape_backfill` is the opening history only: every frame of it goes before
-  the symbol's first print, none follows, and `connected` is said after the
-  last one (again, if it was said before). Prints recovered later, even before the first live one, go in `trades_batch`,
-  oldest first and ahead of the prints after them; they count as live for
-  fills and alarms. The host's kept tape drops what a second backfill repeats
-  of its newest millisecond.
+  `tape_backfill` is the opening history only: every frame of it goes before the
+  symbol's first print, none follows, and `connected` is said after the last one
+  (again, if it was said before). Prints recovered later, even before the first
+  live one, go in `trades_batch`, oldest first and ahead of the prints after
+  them; they count as live for fills and alarms. The host's kept tape drops what
+  a second backfill repeats of its newest millisecond.
 - **Trade ids.** The host numbers prints itself. Drop repeats and find missing
   ids in the plugin, and report them with `tape_gap`.
 - **Older pages.** To keep trades that share a millisecond, remember the venue id
