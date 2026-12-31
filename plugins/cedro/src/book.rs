@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
+use quantick_plugin_protocol::PluginBookLevelWire;
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
 
 use crate::book_clock::BookClock;
 use crate::book_hold::CrossHold;
@@ -18,13 +18,6 @@ use crate::protocol::{BookDeleteKind, BookSide, RawBookEntry};
 struct PositionalLevel {
     price: Option<Decimal>,
     qty: Decimal,
-}
-
-/// Wire order-book price level (`quantity == 0` removes a level in a delta).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginBookLevelWire {
-    pub price: Decimal,
-    pub quantity: Decimal,
 }
 
 /// Output emitted by `OrderBookState` after processing a Cedro `Z:` message.

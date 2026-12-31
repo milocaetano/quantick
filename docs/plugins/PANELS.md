@@ -4,8 +4,10 @@ A folder of scripts may draw one panel. quantick gives it its own button on the
 drawer's strip (the fifth plugin on goes behind "..."), paints what it
 describes and passes presses back. The plugin decides what is drawn.
 
-The puzzle button, last on the strip, lists the installed plugins and switches a
-folder of scripts on or off (`plugin.switch`). A screen cannot send that call.
+The puzzle button, last on the strip, lists the plugins and the built-in market
+providers and switches them on or off (`plugin.switch`). A provider or a program
+switched off starts nothing from the next start. A screen cannot send that
+call.
 
 ```toml
 # plugin.toml

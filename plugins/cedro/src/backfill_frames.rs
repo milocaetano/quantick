@@ -8,11 +8,10 @@
 //! millisecond, because the host joins a later backfill by dropping its prints at or before the
 //! newest it holds. Owner: the bridge.
 
+use quantick_plugin_protocol::{PluginToHostMsg, PluginTradeWire};
 use std::io;
 
 use tracing::warn;
-
-use crate::plugin_wire::{PluginToHostMsg, PluginTradeWire};
 
 /// Bytes of serialised prints per frame: half the host's line limit, so the frame's own fields
 /// and the rest of the millisecond it closes on still fit.

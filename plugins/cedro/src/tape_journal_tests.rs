@@ -1,3 +1,4 @@
+use quantick_plugin_protocol::{PluginTradeSide, PluginTradeWire};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -5,9 +6,8 @@ use std::time::{Duration, Instant};
 use rust_decimal::Decimal;
 
 use super::{FLUSH_EVERY, KEEP_DAYS, Recorded, TapeGap, TapeJournal, merge};
-use crate::plugin_wire::PluginTradeWire;
-use crate::protocol::Aggressor::{self, Buy, Sell, Unknown};
 use crate::time::CivilDate;
+use quantick_plugin_protocol::PluginTradeSide::{Buy, Sell, Unknown};
 
 /// A fresh, empty folder for one test, removed when dropped.
 struct Scratch(PathBuf);
@@ -35,7 +35,7 @@ fn day(d: u8) -> CivilDate {
     CivilDate::new(2026, 12, d).expect("valid date")
 }
 
-fn print(ts: i64, id: Option<&str>, qty: i64, side: Aggressor) -> PluginTradeWire {
+fn print(ts: i64, id: Option<&str>, qty: i64, side: PluginTradeSide) -> PluginTradeWire {
     PluginTradeWire {
         timestamp_ms: ts,
         price: Decimal::new(1_234_555, 1),
