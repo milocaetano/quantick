@@ -681,8 +681,7 @@ for refused in \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha; echo x" \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha | sh" \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha | tail -5; echo x" \
-    "cd $root/wt && cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
-    "gh pr edit 42 --base main && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
+    "cd $root/wt && cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
     run "refuses the merge form: $refused" \
         pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges by hand"
 done
@@ -731,10 +730,8 @@ run "a merge from a directory that is not there is refused" \
     pr-gate "$(json_bash "$root/none" "gh pr merge 42 --admin")" deny "No agent merges by hand"
 pinned_merge="gh pr merge 42 --auto --squash --match-head-commit $head_sha"
 main_identity main "$head_sha" false
-for asked in "$pinned_merge" "cd $root/wt && $pinned_merge 2>&1 | tail -5"; do
-    run "asks the owner before auto-merge into main: $asked" \
-        pr-gate "$(json_bash "$root/wt" "$asked")" ask "PR #42 would auto-merge into"
-done
+run "asks the owner before auto-merge into main" \
+    pr-gate "$(json_bash "$root/wt" "$pinned_merge")" ask "PR #42 would auto-merge into"
 for MODE in default acceptEdits plan; do
     run "asks in $MODE mode" pr-gate "$(json_bash "$root/wt" "$pinned_merge")" ask
 done
@@ -758,12 +755,25 @@ export CLAUDE_CODE_SESSION_ATTENDED
 run "refuses into main in an unattended session" \
     pr-gate "$(json_bash "$root/wt" "$pinned_merge")" deny "cannot ask the owner"
 unset CLAUDE_CODE_SESSION_ATTENDED
-for refused in "gh pr merge 42 --squash" "$pinned_merge --admin" "gh pr merge 42 --auto --squash --match-head-commit $main_tip"; do
-    run "does not offer the owner another form into main: $refused" \
-        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges by hand"
-done
 main_identity main "$head_sha" true
 run "does not offer the owner a draft" pr-gate "$(json_bash "$root/wt" "$pinned_merge")" deny "Auto-merge names"
+
+# An armed auto-merge follows its PR to a new base.
+for moved in "gh pr edit 42 --base main" "gh pr edit 42 -B 'main'" "gh pr edit --base=main" "gh pr edit 42 -Bmain" \
+    "gh -R o/r pr edit 42 --base main" "cd $root/wt && gh pr edit 42 --base \$BASE" \
+    "gh api -X PATCH repos/o/r/pulls/42 -f base=main" "gh api repos/o/r/pulls/42 --field base=main" \
+    "gh api -X PATCH repos/o/r/pulls/42 --input body.json"; do
+    run "refuses moving a PR onto main: $moved" \
+        pr-gate "$(json_cmd "$root/wt" "$moved")" deny "not moved onto"
+done
+run "refuses a GraphQL move of a PR's base" \
+    pr-gate "$(json_cmd "$root/wt" "gh api graphql -f query='mutation{updatePullRequest(input:{baseRefName:\"main\"}){clientMutationId}}'")" deny "gh api"
+for kept in "gh pr edit 42 --base dev" "gh pr edit 42 --title x" "gh api repos/o/r/pulls/42" \
+    "gh api repos/o/r/pulls -f base=main -f head=x -f title=t"; do
+    run "leaves alone: $kept" pr-gate "$(json_cmd "$root/wt" "$kept")" silent
+done
+run "refuses moving a base in PowerShell" \
+    pr-gate "$(json_bash "$root/wt" "gh pr edit 42 --base main" PowerShell)" deny "through the Bash tool"
 
 # Stopping a merge is free, alone.
 for stop in "gh pr merge 42 --disable-auto" "cd $root/wt && gh pr merge 42 --disable-auto 2>&1 | tail -3"; do

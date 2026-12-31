@@ -9,7 +9,7 @@ anything, and only outside the repository:
 
   - writes `[build] jobs = <n>` to the user's cargo config when no cap exists;
   - with -PruneMerged, removes clean worktrees whose branch is merged into
-    origin/main, and deletes their branches;
+    origin/dev or origin/main, and deletes their branches;
   - with -LowerAgentPriority, sets running Claude Code processes to
     BelowNormal, so the cargo they start inherits it;
   - with -DisableRustAnalyzerPlugin, turns off the rust-analyzer LSP plugin in
@@ -132,7 +132,8 @@ function Get-MergedWorktrees([string]$Repo) {
         elseif ($line -like 'branch refs/heads/*') { $branch = $line.Substring(18) }
         elseif ($line -eq '' -and $path -and $branch -and $branch -notin 'main', 'dev') {
             $tip = Invoke-Git @('-C', $Repo, 'rev-parse', $branch)
-            $isAncestor = Test-Git @('-C', $Repo, 'merge-base', '--is-ancestor', $branch, 'origin/main')
+            $isAncestor = (Test-Git @('-C', $Repo, 'merge-base', '--is-ancestor', $branch, 'origin/dev')) -or
+                (Test-Git @('-C', $Repo, 'merge-base', '--is-ancestor', $branch, 'origin/main'))
             if ($isAncestor -and $tip -and -not $mainline.ContainsKey($tip)) {
                 $merged += [pscustomobject]@{ Path = $path; Branch = $branch }
             }
@@ -162,7 +163,7 @@ function Invoke-WorktreeReport {
             Write-Step 'kept' "$($w.Path) could not be removed (a process may hold it)"
             continue
         }
-        # Verified merged into origin/main above, so -D loses no commits even
+        # Verified merged into origin/dev or origin/main above, so -D loses no commits even
         # when the local main checkout is behind and -d would refuse.
         $null = Test-Git @('-C', $repo, 'branch', '-D', $w.Branch)
         Write-Step 'removed' "$($w.Path) ($($w.Branch))"

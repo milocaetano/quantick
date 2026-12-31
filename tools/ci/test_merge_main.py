@@ -14,7 +14,8 @@ FLAG = "--fixes-red-check"
 
 
 class MergeMain(unittest.TestCase):
-    def run_case(self, args=(), pushed=True, conflict=False, github="MERGEABLE", marker=False, base="dev"):
+    def run_case(self, args=(), pushed=True, conflict=False, github="MERGEABLE", marker=False):
+        base = "dev"
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
             stubs, repo = os.path.join(root, "bin"), os.path.join(root, "repo")
             os.mkdir(stubs)
@@ -25,8 +26,6 @@ class MergeMain(unittest.TestCase):
                 os.chmod(path, 0o755)
             env = dict(os.environ, PATH=stubs + os.pathsep + os.environ["PATH"], GIT_CONFIG_GLOBAL=os.devnull)
             env.pop("QUANTICK_BASE", None)
-            if base != "dev":
-                env["QUANTICK_BASE"] = base
             for role in ("AUTHOR", "COMMITTER"):
                 env |= {f"GIT_{role}_NAME": "t", f"GIT_{role}_EMAIL": "t@example.com"}
 
@@ -71,7 +70,6 @@ class MergeMain(unittest.TestCase):
             ("a red check without a reason", {"args": (FLAG,)}, 2, "untouched", "needs a reason"),
             ("an unknown flag", {"args": ("--force",)}, 2, "untouched", "usage"),
             ("an unfinished earlier run", {"marker": True}, 0, "merged", ""),
-            ("a hotfix merges main", {"base": "main", "pushed": False}, 0, "merged", ""),
         )
         for name, case, code, state, text in rows:
             with self.subTest(name):

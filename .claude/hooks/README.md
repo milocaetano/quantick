@@ -40,7 +40,8 @@ answer, Claude Code itself denies.
 `gh pr merge <n> --disable-auto`, alone, passes: it only stops a merge. Any
 other merge form (immediate, unpinned, `--admin`, `--no-verify`, `--rebase`,
 another repository, a `$( )` sha, compound) is refused, as are `gh api`
-merges.
+merges. So is moving a PR onto `main` (`gh pr edit --base`, or `gh api`): an
+auto-merge armed for `dev` would follow it.
 
 The pinned merge is read after stripping **one** leading `cd <dir> &&` (a
 directory without spaces), the directory the gate judges, and a trailing

@@ -707,6 +707,7 @@ powershell_gated() {
         $0 ~ "(^|[^a-z0-9_-])git" opts "(checkout|restore)( .*)? (\\./?|:/|\\*)( |$)" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "merge( |$)" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])gh" opts "api .*(merge( |$)|graphql| -x| -f|--method|--field|--raw-field|--input)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "edit .*( --base| -B)" { hit = 1 }
         END { exit !(hit || (commit && skip)) }'
 }
 
@@ -861,12 +862,32 @@ api_ships_pr() {
         /^gh api([ \t]|$)/ {
             s = tolower($0); gsub(/["\047\\]/, "", s)
             if (s ~ /[ \t](https?:\/\/[^ \t]*)?\/?graphql([ \t?]|$)/ && s ~ /mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch|updaterefs?[^a-z]|deleteref|createcommitonbranch|--input|query=@|\$/) hit = 1
+            if (s ~ /[ \t]\/?graphql([ \t?]|$)/ && s ~ /updatepullrequest[^a-z]/ && s ~ /baserefname/) hit = 1
             if (s ~ /pulls\/[^\/ \t]+\/merge/ && s ~ /(-x|--method)[= ]?["\047]?put/) hit = 1
             # Moving a branch ref, merging branches server-side or committing
             # a file through the API ships code past every PR check: any write
             # to `git/refs`, `merges` or `contents/`.
             if (s ~ /(git\/refs|\/merges)([\/ \t?]|$)|\/contents\// && s ~ /(-x|--method)[= ]?(post|put|patch|delete)|(^| )(-f|--field|--raw-field|--input)( |=|$)/) hit = 1
         }
+        END { exit !hit }'
+}
+
+# True when a statement in `$1` moves a PR onto `main`, where an auto-merge
+# armed for `dev` would follow it: `gh pr edit --base`, or a write of `base` to
+# REST `pulls/<n>`. A base the gate cannot read counts as `main`.
+retargets_main() {
+    printf '%s\n' "$1" | awk '
+        { sub(/^#in /, ""); s = $0; gsub(/["\047\\]/, "", s) }
+        s ~ /^gh pr edit([ \t]|$)/ {
+            n = split(s, w, /[ \t]+/)
+            for (i = 4; i <= n; i++) {
+                if (w[i] == "--base" || w[i] == "-B") v = w[i + 1]
+                else if (w[i] ~ /^(--base=|-B)/) { v = w[i]; sub(/^(--base=|-B=?)/, "", v) }
+                else continue
+                if (v == "" || v == "main" || v ~ /[$`]/) hit = 1
+            }
+        }
+        s ~ /^gh api[ \t]/ && s ~ /pulls\/[^\/ \t]+([ \t]|$)/ && s ~ /[ \t](base=(main([ \t]|$)|\$)|--input)/ { hit = 1 }
         END { exit !hit }'
 }
 
@@ -996,6 +1017,9 @@ pr_gate_deep() {
     # flags this gate reads, so it never carries it.
     api_ships_pr "$gate_lines" &&
         deny '"`gh api` does not merge or enqueue a PR, or write a branch or a file, past this gate; push the branch and use `gh pr merge <number> --auto`, which it checks."'
+
+    retargets_main "$gate_lines" &&
+        deny '"A PR is not moved onto `main`, where an armed auto-merge would follow it. For a hotfix, open a new PR with `--base main`."'
 
     # Recognition is not proof. Text the splitter did not read as a gated
     # statement, flattened (quotes, escapes, `$`, braces and commas removed,

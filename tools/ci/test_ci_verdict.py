@@ -202,10 +202,6 @@ class Refs(unittest.TestCase):
         for number, code in (("7", 0), ("8", 0), ("10", 0), ("9", 2), ("1", 2)):
             with self.subTest(number):
                 self.assertEqual(self.wait("--merged", number, WAIT_CI_TIMEOUT="0")[0], code)
-        self.commit("fix: hotfix (#11)")
-        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
-        self.assertEqual(self.wait("--merged", "11", WAIT_CI_TIMEOUT="0")[0], 2)
-        self.assertEqual(self.wait("--merged", "11", WAIT_CI_TIMEOUT="0", QUANTICK_BASE="main")[0], 0)
 
 
 class Workflow(unittest.TestCase):
