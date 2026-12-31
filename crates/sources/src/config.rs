@@ -96,7 +96,7 @@ pub struct FeedCapabilities {
     /// Deliberately not folded into
     /// [`history_paging`](Self::history_paging): that one is about reaching
     /// further back in the *tape*, on demand and repeatedly, and the two do not
-    /// travel together. a venue may publish months of candles and no pageable
+    /// travel together. A venue may publish months of candles and no pageable
     /// trade history at all; a recording is the mirror image, holding every
     /// tick it captured and no candles whatsoever.
     pub ohlcv_history: bool,
@@ -113,7 +113,7 @@ pub struct FeedCapabilities {
     /// replacement for one already delivered.
     ///
     /// Zero, and staying zero forever, is the correct answer for a pull-based
-    /// feed: Binance answers whenever they are asked, so nothing
+    /// feed: it answers whenever it is asked, so nothing
     /// ever changes behind the consumer's back. Read this as "the answer
     /// changed, ask again if you care", never as "how many blocks exist".
     ///

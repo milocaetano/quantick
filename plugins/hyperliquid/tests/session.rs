@@ -27,6 +27,8 @@ struct Script {
     /// Rows of the one-minute candles; the daily request answers `day_open`.
     candles: Vec<Value>,
     day_open: Option<&'static str>,
+    /// How long the venue keeps the trades back once subscribed.
+    trades_after: Duration,
 }
 
 /// A venue on loopback. Every connection but the last scripted one of its kind
@@ -70,6 +72,9 @@ async fn venue(script: Script) -> (String, UnboundedReceiver<()>) {
                         *next += 1;
                         (frames, *next >= lists.len())
                     };
+                    if kind == "trades" {
+                        tokio::time::sleep(script.trades_after).await;
+                    }
                     for frame in frames {
                         let _ = socket.send(Message::Text(frame.to_string())).await;
                     }
@@ -323,6 +328,31 @@ async fn a_silent_venue_never_holds_back_quantick() {
             complete: true,
         }
     );
+}
+
+/// The first batch opens the chart only inside the wait: past it the chart has
+/// opened empty, and the batch is live.
+#[tokio::test]
+async fn a_batch_after_the_recovery_wait_is_live() {
+    let (script, _) = golden("start");
+    let (url, _closed) = venue(Script {
+        trades: connections(&script["trades"]),
+        trades_after: Duration::from_millis(900),
+        ..Script::default()
+    })
+    .await;
+    let mut host = Host::start(url, Duration::from_millis(200)).await;
+    host.tape().await;
+    let mut opening = None;
+    let live = loop {
+        match host.next().await {
+            PluginToHostMsg::TapeBackfill { trades, .. } => opening = Some(trades.len()),
+            PluginToHostMsg::TradesBatch { trades, .. } => break trades.len(),
+            _ => {}
+        }
+    };
+    assert_eq!(opening, Some(0), "the chart opened empty");
+    assert!(live > 0);
 }
 
 #[tokio::test]
