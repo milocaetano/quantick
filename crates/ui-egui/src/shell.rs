@@ -138,8 +138,7 @@ impl TabShell for EguiShell {
         mt: &MetaTraderSettings,
         shelf: Option<PathBuf>,
     ) -> FeedHandle {
-        let plugin = feed.plugin_id.as_deref();
-        quantick_feed::spawn_for_feed(feed.provider, plugin, symbol, mt, shelf)
+        quantick_feed::spawn_for_feed(&feed.provider, symbol, mt, shelf)
     }
 }
 

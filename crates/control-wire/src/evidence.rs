@@ -991,7 +991,7 @@ pub fn redact_feed(feed: &FeedConfig, gaps: &mut Vec<EvidenceGap>) -> EvidenceFe
     EvidenceFeedConfiguration {
         id: feed.id.clone(),
         name: feed.name.clone(),
-        provider: feed.provider.manifest().id.clone(),
+        provider: feed.provider.clone(),
         symbol_count: feed.symbols.len(),
         symbols,
         default_layout: feed.default_layout.and_then(layout_id),

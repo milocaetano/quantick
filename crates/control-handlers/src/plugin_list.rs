@@ -158,8 +158,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 &now
             }
         };
-        let providers = installed.built_in().map(|(one, on)| {
-            let manifest = one.manifest();
+        let providers = installed.built_in().map(|(manifest, on)| {
             let execution = PluginCapabilityKind::Execution;
             let doors: &[&str] = match manifest.capabilities.contains(&execution) {
                 true => &["market_data", "execution"],
@@ -230,8 +229,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
         let known = root().filter(|root| {
             let registry = PluginRegistry::discover(root);
             let mut built_in = registry.built_in();
-            registry.get(&input.plugin).is_some()
-                || built_in.any(|(one, _)| one.manifest().id == input.plugin)
+            registry.get(&input.plugin).is_some() || built_in.any(|(one, _)| one.id == input.plugin)
         });
         let root = known.ok_or_else(|| {
             invalid(format!(

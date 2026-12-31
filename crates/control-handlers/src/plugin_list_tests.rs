@@ -1,4 +1,4 @@
-use quantick_stores::plugins::BUILT_IN_PROVIDERS;
+use quantick_sources::config::built_in_providers;
 use serde_json::json;
 
 use super::*;
@@ -22,9 +22,7 @@ fn each_built_in_plugin_and_provider_is_listed_with_its_doors_and_calls() {
         .iter()
         .filter_map(|one| one["id"].as_str())
         .collect();
-    let providers = BUILT_IN_PROVIDERS
-        .iter()
-        .map(|one| one.manifest().id.as_str());
+    let providers = built_in_providers().iter().map(|one| one.id.as_str());
     let built_in: Vec<&str> = (PLUGINS.iter().map(|plugin| plugin.id))
         .chain(providers)
         .collect();

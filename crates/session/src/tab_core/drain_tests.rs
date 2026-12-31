@@ -597,7 +597,6 @@ fn continuity_and_refill_reports_reach_integrity_and_seams_but_not_the_tape() {
 #[test]
 fn a_markets_decimals_count_backfilled_prints_and_candles() {
     use quantick_engine::test_support::dec;
-    use quantick_sources::config::ProviderKind;
     use quantick_stores::config::{FeedConfig, WidgetSetup};
 
     use crate::tab_quote::market_decimals;
@@ -674,7 +673,7 @@ fn a_markets_decimals_count_backfilled_prints_and_candles() {
         ("tick", vec![venue_says(), backfill()], false, Some("5"), 0),
     ];
     for (row, events, armed, tick, decimals) in rows {
-        let mut feed = FeedConfig::new("feed", "Feed", ProviderKind::Hyperliquid, &["TEST"]);
+        let mut feed = FeedConfig::new("feed", "Feed", "hyperliquid", &["TEST"]);
         let setup = WidgetSetup {
             tick: tick.map(str::to_owned),
             ..WidgetSetup::default()

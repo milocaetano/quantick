@@ -205,7 +205,7 @@ fn switch<O: SourceOwners>(
         event_code = "FEED_SWITCH",
         feed = %parts.core.feed_id,
         symbol = %parts.core.symbol,
-        provider = ?feed.provider,
+        provider = %feed.provider,
         resume_book_capture,
         action = "reset_market_state",
         "switching feed/symbol; resetting chart"

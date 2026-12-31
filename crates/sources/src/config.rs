@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::error::SourceError;
-use quantick_plugin_protocol::PluginManifest;
 
 mod broker;
 mod broker_symbols;
@@ -21,75 +20,47 @@ pub use broker::{
     BrokerSettings, MAX_DEVIATION_POINTS, MetaTraderBrokerSettings, PluginVenueSettings, VenueGrant,
 };
 pub use broker_symbols::{MapRefusal, Mapped, SymbolMap};
-pub use built_in::CRYPTO_LOOK;
+pub use built_in::{CRYPTO_LOOK, METATRADER, built_in_providers, provider_manifest};
 
-/// Which backend streams a feed. This is the one place a config string is mapped
-/// to a code path; adding a provider means adding a variant here and a matching
-/// arm in the feed host's `spawn`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ProviderKind {
-    /// Binance public aggTrades (REST backfill + live WebSocket).
-    Binance,
-    /// Binance USD-M perpetual public market data, independent of Spot.
-    #[serde(rename = "binance-futures")]
-    BinanceFutures,
-    /// Hyperliquid public perpetual trades and complete L2 images.
-    Hyperliquid,
-    /// MetaTrader 5 via the local QuantickBridge EA (see `bridge/mt5/`).
-    MetaTrader,
-    /// Out-of-process provider plugin speaking Quantick Plugin Protocol v1.
-    #[serde(rename = "plugin")]
-    Plugin,
+/// The `provider` value that names an installed plugin through `plugin_id`.
+pub const PLUGIN_PROVIDER: &str = "plugin";
+
+/// The `provider` values a config file may write beside [`PLUGIN_PROVIDER`],
+/// in the order a refusal lists them. A name stays when its built-in provider
+/// goes: the file still loads, and its chart says what is not installed.
+pub const CONFIG_PROVIDERS: [&str; 5] = [
+    "binance",
+    "binance-futures",
+    "hyperliquid",
+    METATRADER,
+    PLUGIN_PROVIDER,
+];
+
+/// What a config refusal asks for when `provider` would not take `symbol`.
+/// One provider has a grammar of its own: Binance's USD-M perpetuals carry the
+/// `.p` display suffix (`BTCUSDT.p`).
+#[must_use]
+pub fn refused_symbol_grammar(provider: &str, symbol: &str) -> Option<&'static str> {
+    (provider == "binance-futures" && !crate::perpetual::is_canonical(symbol))
+        .then_some("canonical USD-M symbols such as BTCUSDT.p")
 }
 
-impl ProviderKind {
-    /// What quantick knows of this provider. An installed plugin's feed
-    /// answers with its own manifest instead.
-    #[must_use]
-    pub fn manifest(self) -> &'static PluginManifest {
-        &built_in::MANIFESTS[self as usize]
-    }
-
-    /// Whether `symbol` follows this provider's symbol grammar. USD-M
-    /// perpetuals carry the canonical `.p` display suffix (`BTCUSDT.p`);
-    /// every other provider takes the venue's own name as written.
-    #[must_use]
-    pub fn canonical_symbol(self, symbol: &str) -> bool {
-        match self {
-            Self::BinanceFutures => crate::perpetual::is_canonical(symbol),
-            Self::Binance | Self::Hyperliquid | Self::MetaTrader | Self::Plugin => true,
-        }
-    }
-
-    /// What [`Self::canonical_symbol`] asks for, in a config refusal.
-    #[must_use]
-    pub const fn symbol_grammar(self) -> &'static str {
-        match self {
-            Self::BinanceFutures => "canonical USD-M symbols such as BTCUSDT.p",
-            Self::Binance | Self::Hyperliquid | Self::MetaTrader | Self::Plugin => {
-                "the venue's own symbol names"
-            }
-        }
-    }
-
-    /// What this provider's backend can do before a session says otherwise.
-    ///
-    /// The UI asks the capability, never the provider name: a feature gate
-    /// written as "is this Binance?" has to be found and edited every time a
-    /// venue is added, and silently withholds a feature the new venue supports.
-    ///
-    /// This is the answer for the provider as such; a running feed may narrow
-    /// it once it learns what its symbol actually offers (see
-    /// `FeedHandle::capabilities` in the feed host).
-    #[must_use]
-    pub fn capabilities(self) -> FeedCapabilities {
-        self.manifest().starting_capabilities.into()
-    }
+/// What the provider `id` can do before a session says otherwise.
+///
+/// The UI asks the capability, never the provider name: a feature gate
+/// written as "is this Binance?" has to be found and edited every time a
+/// venue is added, and silently withholds a feature the new venue supports.
+///
+/// This is the answer for the provider as such; a running feed may narrow
+/// it once it learns what its symbol actually offers (see
+/// `FeedHandle::capabilities` in the feed host).
+#[must_use]
+pub fn starting_capabilities(id: &str) -> FeedCapabilities {
+    provider_manifest(id).starting_capabilities.into()
 }
 
 /// The prints one request of a history campaign asks for: the provider's own
-/// page ([`PluginManifest::history_page_size`]), else the configured one,
+/// page (its manifest's `history_page_size`), else the configured one,
 /// within the campaign's ceiling.
 #[must_use]
 pub fn campaign_page_size(own: Option<usize>, configured: usize) -> usize {

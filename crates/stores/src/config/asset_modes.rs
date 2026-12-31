@@ -110,7 +110,7 @@ impl AppConfig {
             .or(tab_feed)?;
         let alike = || feed.like_the_declared(symbol);
         feed.mode_asset(symbol).or_else(alike).or_else(|| {
-            if feed.plugin_id.is_none()
+            if !feed.is_plugin()
                 || feed.declared_asset(symbol).is_some()
                 || feed.bubble_preset.is_some()
             {

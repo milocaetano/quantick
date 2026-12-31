@@ -2,7 +2,7 @@
 //! symbol's name.
 use std::collections::BTreeMap;
 
-use super::{AppConfig, FeedConfig, ProviderKind, declared, key_matches};
+use super::{AppConfig, FeedConfig, declared, key_matches};
 use crate::StoreError;
 use crate::symbols_file::AddedSymbols;
 use quantick_sources::config::{MapRefusal, VenueGrant};
@@ -175,9 +175,7 @@ impl AppConfig {
         // A granted MetaTrader venue trades the contract on its own feeds,
         // mapped or not, under the asset each of them keys it by.
         let terminals = self.feeds.iter().filter(|feed| {
-            self.broker.metatrader.enabled
-                && feed.provider == ProviderKind::MetaTrader
-                && offers(feed, execution)
+            self.broker.metatrader.enabled && feed.is_metatrader() && offers(feed, execution)
         });
         terminals
             .map(|feed| (self.market_asset(&feed.id, execution), feed))

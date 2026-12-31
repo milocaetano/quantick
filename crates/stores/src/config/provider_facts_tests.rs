@@ -1,15 +1,19 @@
 //! What quantick knows of each provider, one row apiece: the four built in,
 //! and a plugin whose manifest names none of the optional facts.
 
+use quantick_sources::config::provider_manifest;
 use std::fs;
 
-use quantick_sources::config::{FeedCapabilities, ProviderKind, campaign_page_size};
+use quantick_sources::config::{FeedCapabilities, campaign_page_size};
 
-use super::{AppConfig, ConfigSource, parse_config_source};
+use super::{AppConfig, ConfigSource, DeclaredLayout, parse_config_source};
 use crate::plugins::PLUGIN_MANIFEST_FILE;
 use crate::removed_looks::venue_look;
 use crate::scratch::ScratchDir;
 use crate::symbols_file::AddedSymbols;
+use crate::ui_state::plan_opening;
+use quantick_workspace::arrangement_document::SavedTab;
+use quantick_workspace::workspace_document::Workspace;
 
 const EMBEDDED: &str = include_str!("../../../ui-egui/config/feeds.toml");
 const NET: &str = "Check this machine's internet connection, then reconnect, or pick another feed.";
@@ -64,7 +68,7 @@ fn each_provider_answers_its_own_facts() {
         },
         Row {
             feed: "plain",
-            wire: "plugin",
+            wire: "plain",
             chip: 'Q',
             bridged: false,
             can: [false; 6],
@@ -92,7 +96,7 @@ fn each_provider_answers_its_own_facts() {
         let feed = config.feed(id).expect(id);
         let facts = feed.manifest();
         let venue = venues.iter().find(|venue| venue.feed_id == id).expect(id);
-        assert_eq!(feed.provider.manifest().id, row.wire, "{id}: wire");
+        assert_eq!(feed.provider, row.wire, "{id}: wire");
         assert_eq!((venue.chip, venue.bridged), (row.chip, row.bridged), "{id}");
         let [book, paging, candles, split, native, orders] = row.can;
         let can = FeedCapabilities {
@@ -119,8 +123,8 @@ fn each_provider_answers_its_own_facts() {
         (plain.name.as_str(), &plain.symbols),
         ("Plain", &vec!["ABC".to_owned()])
     );
-    assert_eq!(plain.plugin_id.as_deref(), Some("plain"));
-    assert_eq!(ProviderKind::Plugin.manifest().chip, 'P');
+    assert_eq!(plain.provider, "plain");
+    assert_eq!(provider_manifest("absent").chip, 'P');
 }
 
 #[test]
@@ -146,7 +150,79 @@ fn a_plugin_manifest_offers_its_feeds_and_their_facts() {
             (name, symbols),
             "{id}"
         );
-        assert_eq!(feed.plugin_id.as_deref(), Some("pair"), "{id}");
+        assert_eq!(feed.provider, "pair", "{id}");
         assert_eq!(venue_look(Some(feed.manifest())), "Crypto default", "{id}");
+    }
+}
+
+/// Each `provider` form a config writes: the id it reads as, or the refusal in
+/// the words quantick has always used.
+#[test]
+fn each_provider_form_reads_as_an_id_or_keeps_its_refusal() {
+    const NEEDS_ID: &str = "feed 'a' uses provider = \"plugin\" and must set plugin_id";
+    const STRAY_ID: &str =
+        "feed 'a' sets plugin_id, which is only valid when provider = \"plugin\"";
+    const UNKNOWN: &str = "unknown variant `kraken`, expected one of `binance`, \
+                           `binance-futures`, `hyperliquid`, `metatrader`, `plugin`";
+    let rows: [(&str, &str, Result<&str, &str>); 13] = [
+        ("binance", "", Ok("binance")),
+        ("binance-futures", "", Ok("binance-futures")),
+        ("hyperliquid", "", Ok("hyperliquid")),
+        ("metatrader", "", Ok("metatrader")),
+        ("plugin", "cedro-b3", Ok("cedro-b3")),
+        ("plugin", "not-installed", Ok("not-installed")),
+        ("plugin", "binance", Ok("binance")),
+        ("plugin", "plugin", Ok("plugin")),
+        ("plugin", "", Err(NEEDS_ID)),
+        ("plugin", "Bad_ID", Err("feed 'a' has invalid plugin_id: ")),
+        ("binance", "cedro-b3", Err(STRAY_ID)),
+        ("binance", "binance", Err(STRAY_ID)),
+        ("kraken", "", Err(UNKNOWN)),
+    ];
+    let added = std::path::Path::new("no-added-symbols.toml");
+    for (provider, plugin_id, expected) in rows {
+        let symbol = if provider == "binance-futures" {
+            "ABC.p"
+        } else {
+            "ABC"
+        };
+        let mut text = format!(
+            "default_feed = \"a\"\ndefault_symbol = \"{symbol}\"\n[[feeds]]\nid = \"a\"\n\
+             name = \"A\"\nsymbols = [\"{symbol}\"]\nprovider = \"{provider}\"\n"
+        );
+        if !plugin_id.is_empty() {
+            text += &format!("plugin_id = \"{plugin_id}\"\n");
+        }
+        let row = format!("{provider} {plugin_id}");
+        let read = parse_config_source(&text, &ConfigSource::Embedded, added);
+        match (read, expected) {
+            (Ok(config), Ok(id)) => assert_eq!(config.provider_of("a"), Some(id), "{row}"),
+            (Err(error), Err(words)) => {
+                assert!(error.to_string().contains(words), "{row}: {error}");
+            }
+            (read, _) => panic!("{row}: {read:?}"),
+        }
+    }
+}
+
+/// A saved workspace whose first tab is on a shipped feed, or on a plugin's,
+/// opens on it.
+#[test]
+fn a_saved_workspace_opens_on_each_feed() {
+    let added = std::path::Path::new("no-added-symbols.toml");
+    let text = format!(
+        "{EMBEDDED}\n[[feeds]]\nid = \"cedro\"\nname = \"Cedro\"\nprovider = \"plugin\"\n\
+         plugin_id = \"cedro-crystal\"\nsymbols = [\"WINFUT\"]\n"
+    );
+    let shipped = parse_config_source(&text, &ConfigSource::Embedded, added).expect("it loads");
+    for feed in &shipped.feeds {
+        let (id, symbol) = (feed.id.as_str(), feed.symbols[0].as_str());
+        let tab = SavedTab::new(id, symbol, DeclaredLayout::Flow, "tick:50");
+        let saved = Workspace::new(true, None, 0, vec![tab], None);
+        let mut config = shipped.clone();
+        let opening = plan_opening(saved, &mut config, false, |split| split).expect(id);
+        assert_eq!(opening.feed.id, id);
+        assert_eq!(opening.feed.provider, feed.provider, "{id}");
+        assert_eq!(opening.symbol, symbol, "{id}");
     }
 }

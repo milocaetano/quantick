@@ -30,12 +30,7 @@ fn declaring(layout: Option<DeclaredLayout>, bars: Option<&str>) -> AppConfig {
     config.feeds.push(quantick_stores::config::FeedConfig {
         default_layout: layout,
         default_bars: bars.map(str::to_owned),
-        ..quantick_stores::config::FeedConfig::new(
-            "binance",
-            "Binance",
-            quantick_sources::config::ProviderKind::Binance,
-            &["BTCUSDT"],
-        )
+        ..quantick_stores::config::FeedConfig::new("binance", "Binance", "binance", &["BTCUSDT"])
     });
     config
 }

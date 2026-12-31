@@ -1,4 +1,4 @@
-//! Feed-host adapter for out-of-process provider plugins (`ProviderKind::Plugin`).
+//! Feed-host adapter for out-of-process provider plugins.
 //!
 //! **Owner & contract:** Bridges [`quantick_feed_plugin::PluginSessionHub`] to
 //! the provider-agnostic [`FeedHandle`] port. Maintains a process-wide
@@ -22,7 +22,7 @@ use crate::{
     DEFAULT_BACKFILL_TARGET, FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target,
     unsplit_latency,
 };
-use quantick_sources::config::{FeedCapabilities, ProviderKind};
+use quantick_sources::config::{FeedCapabilities, PLUGIN_PROVIDER, starting_capabilities};
 use quantick_sources::feed_event::FeedNotice;
 use quantick_sources::seams::ResumeSeam;
 
@@ -62,7 +62,7 @@ fn installed_plugins() -> &'static Mutex<BTreeMap<String, (PluginManifest, PathB
 }
 
 /// Register the process's installed & enabled provider plugins so
-/// [`spawn_registered`] can resolve a `plugin_id` to its manifest and install
+/// [`crate::spawn`] can resolve a `plugin_id` to its manifest and install
 /// directory.
 pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginManifest, PathBuf)>) {
     let mut guard = installed_plugins()
@@ -80,16 +80,6 @@ pub(crate) fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     guard.get(id).cloned()
-}
-
-/// Spawn a live [`FeedHandle`] for `symbol` backed by the registered plugin
-/// `plugin_id`, falling back to [`spawn_unconfigured`] when not registered.
-#[must_use]
-pub fn spawn_registered(plugin_id: &str, symbol: &str) -> FeedHandle {
-    match installed(plugin_id) {
-        Some((manifest, install_dir)) => spawn(plugin_id, symbol, &manifest, &install_dir),
-        None => spawn_unconfigured(plugin_id, symbol),
-    }
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin
@@ -196,7 +186,7 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
     let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
-    let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
+    let (caps_tx, capabilities) = watch::channel(starting_capabilities(PLUGIN_PROVIDER));
     let (commands, commands_rx) = mpsc::channel(64);
 
     let hub = hub.clone();
@@ -264,7 +254,7 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
         events,
         book_events,
         notices,
-        capabilities: fixed_capabilities(ProviderKind::Plugin.capabilities()),
+        capabilities: fixed_capabilities(starting_capabilities(PLUGIN_PROVIDER)),
         latency: unsplit_latency(),
         commands,
         replay: None,

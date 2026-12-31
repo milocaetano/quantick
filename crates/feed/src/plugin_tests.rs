@@ -191,7 +191,8 @@ async fn spawn_with_hub_multiplexes_two_feed_handles_over_one_plugin_session() {
 }
 
 #[test]
-fn configure_installed_plugins_and_spawn_registered_fallback() {
+fn configure_installed_plugins_and_start_by_id() {
+    let start = |id: &str| crate::spawn_for_feed(id, "WINFUT", &Default::default(), None);
     let manifest: PluginManifest = serde_json::from_value(serde_json::json!({
         "schema": 1, "id": "cedro-test-unlaunchable", "name": "Cedro Test", "short_name": "CT",
         "chip": "C", "version": "0.1.0", "description": "Test manifest",
@@ -200,10 +201,18 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
     }))
     .expect("the test manifest parses");
 
-    configure_installed_plugins([(manifest, PathBuf::from("."))]);
+    // One plugin under a built-in provider's id: the installed one starts.
+    let shadow = PluginManifest {
+        id: "hyperliquid".to_owned(),
+        ..manifest.clone()
+    };
+    configure_installed_plugins([manifest, shadow].map(|one| (one, PathBuf::from("."))));
+    let mut shadowed = start("hyperliquid");
+    let notice = shadowed.notices.try_recv().expect("working notice");
+    assert!(matches!(notice, FeedNotice::Working { .. }), "{notice:?}");
 
-    // Unregistered plugin falls back cleanly to spawn_unconfigured.
-    let mut missing = spawn_registered("not-installed-plugin", "WINFUT");
+    // An id that is neither installed nor built in says so.
+    let mut missing = start("not-installed-plugin");
     let notice = missing.notices.try_recv().expect("unconfigured notice");
     assert!(matches!(
         notice,
@@ -212,7 +221,7 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
     ));
 
     // Registered plugin queues a starting Working notice (rather than unconfigured Attention).
-    let mut registered = spawn_registered("cedro-test-unlaunchable", "WINFUT");
+    let mut registered = start("cedro-test-unlaunchable");
     let start_notice = registered
         .notices
         .try_recv()

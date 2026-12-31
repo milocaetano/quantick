@@ -168,10 +168,7 @@ default_symbols = ["WINFUT", "WINZ26"]
     assert_eq!(cedro.chip, 'C');
     assert!(!cedro.bridged);
     assert_eq!(config.feed_code("cedro-crystal"), "CED");
-    assert_eq!(
-        config.feed("cedro-crystal").unwrap().plugin_id.as_deref(),
-        Some("cedro-crystal")
-    );
+    assert_eq!(config.provider_of("cedro-crystal"), Some("cedro-crystal"));
 
     let cedro_symbols: Vec<&str> = markets
         .iter()

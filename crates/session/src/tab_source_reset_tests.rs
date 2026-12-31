@@ -1,6 +1,7 @@
 //! What a tab forgets when its source resets, reconnects or switches market,
 //! and how a split's venue prefix meets the bars the tape built.
 
+use quantick_sources::config::starting_capabilities;
 use std::sync::Arc;
 
 use quantick_chart::loading::LoadingTask;
@@ -10,9 +11,7 @@ use quantick_drawings::{ChartPoint, DrawingTool};
 use quantick_engine::bar_registry::definitions::{DOLLAR, IMBALANCE, TICK, TIME, VOLUME};
 use quantick_paper::instruments::InstrumentCatalog;
 use quantick_paper::pnl::PnlSettings;
-use quantick_sources::config::{
-    BackfillState, FeedCapabilities, MetaTraderSettings, ProviderKind, TapeBackfill,
-};
+use quantick_sources::config::{BackfillState, FeedCapabilities, MetaTraderSettings, TapeBackfill};
 use quantick_sources::feed_event::{FeedEvent, FeedGap};
 use quantick_sources::link_request::LinkRequest;
 use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OhlcvSlice};
@@ -44,7 +43,7 @@ fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
 
     // Respawned onto a fresh feed, as the Reconnect button does.
     let mut handle = Some(FakePort {
-        capabilities: Some(ProviderKind::MetaTrader.capabilities()),
+        capabilities: Some(starting_capabilities("metatrader")),
         ..FakePort::default()
     });
     let mut spawn = |_: &quantick_stores::config::FeedConfig,
@@ -395,7 +394,7 @@ fn drain_at_refill_now(tab: &mut TestTab) {
 /// Respawn the tab onto a fresh feed, as the Reconnect button does.
 fn reconnect_onto_fresh_feed(tab: &mut TestTab) {
     let mut handle = Some(FakePort {
-        capabilities: Some(ProviderKind::MetaTrader.capabilities()),
+        capabilities: Some(starting_capabilities("metatrader")),
         ..FakePort::default()
     });
     let mut spawn = |_: &quantick_stores::config::FeedConfig,

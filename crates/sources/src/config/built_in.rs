@@ -10,6 +10,10 @@ use quantick_plugin_protocol::{
 
 use crate::history_reach::CAMPAIGN_PAGE_PRINTS;
 
+/// The built-in MetaTrader provider's id. Its own rules ask for it by this:
+/// side source, terminals, order venue, port checks and replay download.
+pub const METATRADER: &str = "metatrader";
+
 /// The look every crypto venue opens on.
 pub const CRYPTO_LOOK: &str = "Crypto default";
 
@@ -96,21 +100,35 @@ fn metatrader() -> PluginManifest {
             order_routing: true,
             ..PluginCapabilitiesWire::default()
         },
-        ..manifest("metatrader", "MetaTrader 5", '5')
+        ..manifest(METATRADER, "MetaTrader 5", '5')
     }
 }
 
-/// In the order of [`super::ProviderKind`]'s variants. The last is a plugin
-/// nothing is known of yet: bridged, its chip a `P`.
-pub(super) static MANIFESTS: LazyLock<[PluginManifest; 5]> = LazyLock::new(|| {
+static BUILT_IN: LazyLock<[PluginManifest; 4]> = LazyLock::new(|| {
     [
         crypto("binance", "Binance", 'B'),
         crypto("binance-futures", "Binance Futures", 'B'),
         hyperliquid(),
         metatrader(),
-        PluginManifest {
-            bridged: true,
-            ..manifest("plugin", "Plugin", 'P')
-        },
     ]
 });
+
+/// A plugin nothing is known of: bridged, its chip a `P`.
+static UNKNOWN: LazyLock<PluginManifest> = LazyLock::new(|| PluginManifest {
+    bridged: true,
+    ..manifest(super::PLUGIN_PROVIDER, "Plugin", 'P')
+});
+
+/// The providers built into quantick. Each is listed and switched off like an
+/// installed plugin, under its manifest's id.
+#[must_use]
+pub fn built_in_providers() -> &'static [PluginManifest] {
+    BUILT_IN.as_slice()
+}
+
+/// What quantick knows of the provider `id` before any plugin is asked.
+#[must_use]
+pub fn provider_manifest(id: &str) -> &'static PluginManifest {
+    let built_in = BUILT_IN.iter().find(|manifest| manifest.id == id);
+    built_in.unwrap_or(&UNKNOWN)
+}

@@ -162,7 +162,7 @@ pub(crate) fn run() -> eframe::Result {
         config_source = %source,
         feed = %opening.feed.id,
         symbol = %opening.symbol,
-        provider = ?opening.feed.provider,
+        provider = %opening.feed.provider,
         "starting quantick"
     );
 

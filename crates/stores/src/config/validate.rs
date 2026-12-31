@@ -1,8 +1,9 @@
 //! Whole-config validation: ids, defaults, symbols, sections and the MetaTrader port map.
 
+use quantick_sources::config::{PLUGIN_PROVIDER, refused_symbol_grammar};
 use quantick_sources::plugin::validate_plugin_id;
 
-use super::{AppConfig, ProviderKind, key_matches};
+use super::{AppConfig, key_matches};
 use crate::StoreError;
 
 impl AppConfig {
@@ -10,8 +11,7 @@ impl AppConfig {
         self.feeds
             .iter()
             .filter(|feed| {
-                feed.provider == ProviderKind::MetaTrader
-                    && feed.symbols.iter().any(|offered| offered == symbol)
+                feed.is_metatrader() && feed.symbols.iter().any(|offered| offered == symbol)
             })
             .map(|feed| feed.id.as_str())
             .collect()
@@ -68,8 +68,8 @@ impl AppConfig {
             if feed.id.trim().is_empty() {
                 return Err(StoreError::invalid(format!("feed #{i} has an empty id")));
             }
-            match (feed.provider, feed.plugin_id.as_deref()) {
-                (ProviderKind::Plugin, Some(plugin_id)) => {
+            match (feed.provider.as_str(), feed.plugin_id.as_deref()) {
+                (PLUGIN_PROVIDER, Some(plugin_id)) => {
                     validate_plugin_id(plugin_id).map_err(|reason| {
                         StoreError::invalid(format!(
                             "feed '{}' has invalid plugin_id: {reason}",
@@ -77,7 +77,7 @@ impl AppConfig {
                         ))
                     })?;
                 }
-                (ProviderKind::Plugin, None) => {
+                (PLUGIN_PROVIDER, None) => {
                     return Err(StoreError::invalid(format!(
                         "feed '{}' uses provider = \"plugin\" and must set plugin_id",
                         feed.id
@@ -101,11 +101,10 @@ impl AppConfig {
             }
             // Symbols match the venue's names exactly, so padding is a silent mismatch.
             for symbol in &feed.symbols {
-                if !feed.provider.canonical_symbol(symbol) {
+                if let Some(grammar) = refused_symbol_grammar(&feed.provider, symbol) {
                     return Err(StoreError::invalid(format!(
-                        "feed '{}' requires {}",
-                        feed.id,
-                        feed.provider.symbol_grammar()
+                        "feed '{}' requires {grammar}",
+                        feed.id
                     )));
                 }
                 if symbol.trim().is_empty() {

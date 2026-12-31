@@ -32,7 +32,7 @@ fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
         },
         history_candles: 0,
         older_candles: quantick_sources::candles::OlderCandles::NotArrivedYet,
-        capabilities: quantick_sources::config::ProviderKind::Binance.capabilities(),
+        capabilities: quantick_sources::config::starting_capabilities("binance"),
         dock_visible: false,
         lamps: Vec::new(),
         paper: quantick_paper::desk::TradeBar {

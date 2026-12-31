@@ -65,7 +65,7 @@ use quantick_feed_mt5::{
 };
 
 use quantick_sources::config::{
-    BackfillStop, FeedCapabilities, MetaTraderSettings, Mt5Endpoint, Mt5SideSource, ProviderKind,
+    BackfillStop, FeedCapabilities, MetaTraderSettings, Mt5Endpoint, Mt5SideSource,
 };
 use quantick_sources::timing::FeedLatency;
 
@@ -168,7 +168,9 @@ fn spawn_holding(
     // Until a bridge says hello, the provider's own answer stands: this
     // terminal usually streams an exchange contract with a book and a tape,
     // and the session narrows that the moment it knows better.
-    let (caps_tx, caps_rx) = watch::channel(ProviderKind::MetaTrader.capabilities());
+    let (caps_tx, caps_rx) = watch::channel(quantick_sources::config::starting_capabilities(
+        quantick_sources::config::METATRADER,
+    ));
     // Nothing measured yet. The chart shows the end-to-end figure alone until
     // the first sample arrives, rather than a breakdown of zeros.
     let (latency_tx, latency_rx) = watch::channel::<Option<FeedLatency>>(None);

@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use quantick_sources::config::ProviderKind;
 use quantick_stores::config::{AppConfig, ConfigSource, EMBEDDED_DEFAULT, FeedConfig};
 use quantick_stores::script_alarms::SourceRef;
 use quantick_strategy::{ArmedState, DisarmReason};
@@ -24,8 +23,8 @@ pub(crate) fn config() -> AppConfig {
     )
     .expect("the embedded default parses");
     config.feeds = vec![
-        FeedConfig::new("alpha", "Alpha", ProviderKind::Binance, &["AAA", "BBB"]),
-        FeedConfig::new("beta", "Beta", ProviderKind::Hyperliquid, &["CCC"]),
+        FeedConfig::new("alpha", "Alpha", "binance", &["AAA", "BBB"]),
+        FeedConfig::new("beta", "Beta", "hyperliquid", &["CCC"]),
     ];
     config
 }

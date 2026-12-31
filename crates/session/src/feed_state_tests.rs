@@ -1,6 +1,7 @@
 //! The feed state's own bookkeeping: notices, arrivals, latency, the entry
 //! pause's readings, the roll note and a feed that ended.
 
+use quantick_sources::config::provider_manifest;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
@@ -10,7 +11,6 @@ use quantick_sources::recovery::RollOffer;
 use super::*;
 use crate::session_tests::trade;
 use crate::tab::test_support::FakePort;
-use quantick_sources::config::ProviderKind;
 
 fn reading(capabilities: FeedCapabilities) -> FeedReading {
     FeedReading {
@@ -356,7 +356,7 @@ fn alternating_supervisor_lines_cannot_reset_the_reconnect_budget() {
     }
     assert_eq!(link.connection_since_ms, 0, "no line re-stamped it");
     let stall = link.stall_at(
-        &ProviderKind::MetaTrader.manifest().recovery_hint,
+        &provider_manifest("metatrader").recovery_hint,
         "MT5",
         true,
         None,
@@ -701,7 +701,7 @@ fn a_feed_that_never_connects_stalls_and_a_forced_stall_wins() {
     let (link, _port) = link();
     let at = |link: &FeedState, transport, now| {
         link.stall_at(
-            &ProviderKind::MetaTrader.manifest().recovery_hint,
+            &provider_manifest("metatrader").recovery_hint,
             "MT5",
             transport,
             None,

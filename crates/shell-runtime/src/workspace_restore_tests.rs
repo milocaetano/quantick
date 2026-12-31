@@ -9,7 +9,7 @@ use quantick_chart_interaction::viewport::{DEFAULT_PX_PER_BAR, FLOW_OPENING_PX_P
 use quantick_engine::bar_registry::definitions::{DOLLAR, TICK};
 use quantick_engine::civil::TzOffset;
 use quantick_session::tab::test_support::FakePort;
-use quantick_stores::config::{AppConfig, DeclaredLayout, FeedConfig, ProviderKind};
+use quantick_stores::config::{AppConfig, DeclaredLayout, FeedConfig};
 use quantick_stores::ui_state;
 use quantick_workspace::arrangement_document::{
     SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
@@ -25,11 +25,7 @@ type Spawned = Vec<String>;
 
 fn spawn_into(spawned: &mut Spawned) -> impl FnMut(&AppConfig, &FeedConfig, &str) -> FakePort + '_ {
     |_, feed, symbol| {
-        assert_eq!(
-            feed.provider,
-            ProviderKind::Binance,
-            "the config's provider"
-        );
+        assert_eq!(feed.provider, "binance", "the config's provider");
         spawned.push(format!("{}/{symbol}", feed.id));
         FakePort::default()
     }

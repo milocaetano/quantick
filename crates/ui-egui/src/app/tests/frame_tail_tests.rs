@@ -99,7 +99,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
                      symbol: &str,
                      _settings: &quantick_sources::config::MetaTraderSettings,
                      _cache| {
-        assert_eq!(feed.provider, ProviderKind::Binance);
+        assert_eq!(feed.provider, "binance");
         assert_eq!(symbol, "TESTUSDT");
         calls.set(calls.get() + 1);
         let (feed, ends) = stub_feed();
