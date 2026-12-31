@@ -163,6 +163,34 @@ fn the_ticket_reads_its_boxes() {
     assert_eq!(ticket.qty_text, "2", "and never under it");
 }
 
+/// A first declaration keeps what was typed until it is whole, is read from
+/// the whole step, and never follows the trader to another symbol.
+#[test]
+fn money_typed_for_an_undeclared_symbol_survives_until_it_is_whole() {
+    let mut boxes = Ticket::default().money;
+    boxes.follow("PETR4", None);
+    boxes.point_value_text = "1".to_owned();
+    boxes.currency_text = "BRL".to_owned();
+    let half = boxes.follow("PETR4", None);
+    assert_eq!(half, (Decimal::ONE, Decimal::ZERO), "no step is invented");
+    assert_eq!(boxes.point_value_text, "1");
+    assert_eq!(boxes.declaration(half, None, true, false), None);
+
+    boxes.size_step_text = "100".to_owned();
+    let whole = boxes.follow("PETR4", None);
+    assert_eq!(
+        boxes.declaration(whole, None, true, true),
+        None,
+        "still typing"
+    );
+    let money = boxes.declaration(whole, None, false, false).flatten();
+    let money = money.expect("whole and left alone");
+    assert_eq!(money.min_size, Decimal::ONE_HUNDRED);
+
+    assert_eq!(boxes.follow("VALE3", None), (Decimal::ZERO, Decimal::ZERO));
+    assert_eq!(boxes.point_value_text + &boxes.currency_text, "");
+}
+
 /// The entry button says what the press does to the open position.
 #[test]
 fn the_entry_label_discloses_close_add_and_reverse() {
