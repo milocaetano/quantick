@@ -407,16 +407,21 @@ pub struct LockMarkRead;
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetLockMarkInput {
-    /// The lock mark as a dashed line across the pane (`true`) or a tick
-    /// at the price axis's edge (`false`).
+    /// The lock mark as a dashed line across the pane.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_dashed: Option<bool>,
     /// Show the break-even mark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub break_even: Option<bool>,
-    /// The break-even mark as a dashed line (`true`) or a tick (`false`).
+    /// The break-even mark as a dashed line across the pane.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub break_even_dashed: Option<bool>,
+    /// The lock mark, not dashed, as a tick (`true`) or a tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_tick: Option<bool>,
+    /// The same for break-even.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub break_even_tick: Option<bool>,
 }
 
 /// The marks on the active chart and how they draw.
@@ -447,7 +452,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockMarkRead {
             id: MARK_READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read the trading lock's price-axis marks",
-            description: "Reads where the day-lock and break-even marks stand on the active chart and how they are drawn. The lock price is where closing the open position would bring the day's counted loss to the daily limit; the break-even price is where closing it would bring the day's result back to zero. With a position open there is one side, from its average entry and size; flat there are two, a long and a short, for an entry of the ticket's quantity at the last price. Answers the route, the reference price, the quantity, the limit and the day's result in points times contracts, whether the day is locked already (then no lock price stands), and the display: each mark as a tick or a dashed line, and whether break-even is shown. Absent marks mean the daily-loss rule is off or nothing to measure from yet. Changes nothing.",
+            description: "Reads where the day-lock and break-even marks stand on the active chart and how they are drawn. The lock price is where closing the open position would bring the day's counted loss to the daily limit; the break-even price is where closing it would bring the day's result back to zero. With a position open there is one side, from its average entry and size; flat there are two, a long and a short, for an entry of the ticket's quantity at the last price. Answers the route, the reference price, the quantity, the limit and the day's result in points times contracts, whether the day is locked already (then no lock price stands), and the display: each mark as a dashed line, else a tag or a tick, and whether break-even is shown. Absent marks mean the daily-loss rule is off or nothing to measure from yet. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -476,7 +481,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for SetLockMarkInput {
             id: MARK_SET_CAPABILITY_ID,
             module: quantick_control_wire::session::MODULE_ID,
             title: "Set how the trading lock's marks draw",
-            description: "Sets how the day-lock and break-even marks draw on the price axis of every chart: each as a small tick at the axis edge or as a dashed line across the pane with its tag, and whether the break-even mark is shown. A choice left out stays as it is; an empty call only reads. The choice is remembered across restarts, the same as the price axis menu's day-lock section. A display preference: it changes no rule, order, position or stored trade. Answers what `trade.lock.mark.read` does.",
+            description: "Sets how the day-lock and break-even marks draw on the price axis of every chart: each as a dashed line across the pane, else as a tag (name and price at the axis) or a small tick there, and whether the break-even mark is shown. A choice left out stays as it is; an empty call only reads. The choice is remembered across restarts. A display preference: it changes no rule, order, position or stored trade. Answers what `trade.lock.mark.read` does.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some(
                 "The call names the state it wants rather than toggling it; repeating it leaves the same display and answers it.",
@@ -504,6 +509,8 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for SetLockMarkInput {
             lock_dashed: input.lock_dashed.unwrap_or(was.lock_dashed),
             break_even: input.break_even.unwrap_or(was.break_even),
             break_even_dashed: input.break_even_dashed.unwrap_or(was.break_even_dashed),
+            lock_tick: input.lock_tick.unwrap_or(was.lock_tick),
+            break_even_tick: input.break_even_tick.unwrap_or(was.break_even_tick),
         };
         if display != was {
             account.set_lock_mark(display);

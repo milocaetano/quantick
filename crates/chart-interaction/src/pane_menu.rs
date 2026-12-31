@@ -128,6 +128,21 @@ fn heading(label: impl Into<String>) -> Entry {
         },
     )
 }
+/// The way to the trading lock's rules under a rule of its own, on the price
+/// axis menu while the lock has marks or the day is locked.
+#[must_use]
+pub fn discipline_entries() -> [Entry; 2] {
+    [
+        separator(),
+        button(
+            "Discipline rules\u{2026}",
+            MenuIntent::OpenDiscipline,
+            "the trading lock's rules",
+            "discipline rules",
+        ),
+    ]
+}
+
 fn separator() -> Entry {
     Entry::new("", Kind::Separator)
 }
@@ -751,9 +766,6 @@ pub fn describe(model: &Model, facts: &Facts) -> Vec<Entry> {
     }
     out
 }
-
-mod lock_mark;
-pub use lock_mark::{LockMarkFact, lock_mark_entries};
 
 #[cfg(test)]
 #[path = "pane_menu_tests.rs"]

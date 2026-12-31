@@ -30,19 +30,28 @@ use serde::{Deserialize, Serialize};
 
 use super::{LockRules, LossBasis, RouteDay};
 
-/// How the trader wants the marks drawn. Every choice ships off: the lock
-/// mark as a tick at the axis edge, no break-even mark. It lives in the paper
-/// sidecar, so an unknown field is ignored rather than refused: a newer
-/// build's choice must not make an older one drop the whole file.
+/// How the marks are drawn: each a dashed line, else a tag (name and price) or a
+/// tick. New ones are tags; an older saved choice draws as before. It lives in
+/// the paper sidecar: an unknown field is ignored, not the whole file dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct MarkDisplay {
-    /// The lock mark as a dashed line across the pane, not a tick.
+    /// The lock mark as a dashed line across the pane.
     pub lock_dashed: bool,
     /// Whether the break-even mark is shown at all.
     pub break_even: bool,
-    /// The break-even mark as a dashed line across the pane, not a tick.
+    /// The break-even mark as a dashed line across the pane.
     pub break_even_dashed: bool,
+    /// The lock mark, not dashed, as a tick rather than a tag.
+    #[serde(default = "ticked")]
+    pub lock_tick: bool,
+    /// The same for break-even.
+    #[serde(default = "ticked")]
+    pub break_even_tick: bool,
+}
+
+fn ticked() -> bool {
+    true
 }
 
 /// What the marks are measured from.

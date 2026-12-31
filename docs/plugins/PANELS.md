@@ -36,6 +36,8 @@ screen({
 });
 ```
 
+`marks(view)` is optional; see "Marks at the price axis".
+
 `data` holds each answer under its call's name, or `{error}`. A read is a call
 that changes nothing and names no account or server; it gets no input. quantick
 reads at most once a second and after a press, and calls `drawer` when what it
@@ -44,18 +46,63 @@ would be told has changed. `unit` is the height of a line of text.
 ## Shapes
 
 ```
-["box", x, y, w, h, colour]
-["line", x1, y1, x2, y2, colour, dashed]
+["box", x, y, w, h, colour, radius]     radius 3 when left out
+["line", x1, y1, x2, y2, colour, dashed, width, dash, gap]   1, 4, 3
+["circle", x, y, r, fill, edge, width]  the edge is optional
+["polygon", [[x, y], ...], colour]      convex, 3 to 16 points
+["plate", x, y, text, ink, fill, {right, above, mono, edge}]
 ["text", x, y, w, text, colour]        cut with "..." past w
 ["press", x, y, w, h, id, label]
 ["input", x, y, w, h, id, value, label]
 ["choice", x, y, w, h, id, value, options, label]
 ```
 
-Colours are `text`, `dim`, `panel`, `accent`, `bad` or `#rrggbb`. A press's
+A `plate` is sized to its text, 11 points high. x is its left edge (`right`:
+its right one) and y its middle (`above`: its bottom); `edge` outlines it. An x
+is a number. In a mark it may also be `[edge, offset]` with `plot` or `edge`, the
+plot's left or right side, or `end`, the price axis's right side.
+
+Colours are `text`, `dim`, `panel`, `accent`, `bad`, `#rrggbb` or `#rrggbbaa`.
+`view.dark` says whether the theme is dark. A press's
 label is what a keyboard or a reader hears; a field's and a list's is their
 hover text. Give each area its own id. Another shape is left out and named above
 the panel. Only the first 2000 shapes and the first 8 reads are taken.
+
+## Marks at the price axis
+
+```js
+marks(view) {                          // {dark, memo, data}
+  return [{ id: "floor", price: 100, on: { shapes: [["box", ["end", -16], -1, 14, 2, "bad", 0]] } }];
+}
+```
+
+A mark is `{id, price | from_last, on, above, below, hover, closed}`. quantick
+places it on every chart of the tab whose market was read, each frame, without
+calling the script. `from_last` is added to the last price. In a shape, x 0 is
+the price axis's left edge, y 0 the mark's height, and `{price}` in a text is
+the price as that market writes it. `above` and `below` are shown pinned to the
+edge a mark lies beyond, `hover` under the pointer on the axis. `closed` holds
+groups that replace those beside a closed axis. A plate never reaches below the
+plot.
+
+A mark with `press: "<id>"` takes a plain click on the plates of its `on`
+group, or, where that group has none, on the price axis at its height; the
+pointer is a hand there. The screen that drew it gets `press(id, value, view)`,
+`view` being the one `marks` was last told and `value` null, one call a click.
+A click a mark takes does not centre or open the axis, nor does a double click
+it began. With the tape and the trail side by side, some marks may take none. A
+pinned mark takes none, nor does any mark while a drawing tool is armed or on a
+pane that takes no paper input. Orders come first: with an entry armed, a
+modifier held, or an order's, stop's, target's or position's line, label or
+control under the pointer, the click is theirs. A drag that begins on a mark is
+the chart's.
+
+`marks` runs with the drawer closed too, at most once a second, and at once when
+the tab, the market, the position or the number of resting orders changes.
+Anything else may be up to a second late. A plugin switched off draws none; the
+others draw theirs whichever panel is open, or none. The first 32 marks of a
+plugin and 64 shapes of a group are read, 200 bytes of a text, and the first 8
+folders that have marks.
 
 ## What a press may ask
 
@@ -63,6 +110,7 @@ the panel. Only the first 2000 shapes and the first 8 reads are taken.
 taken:
 
 - `trade.lock.script.watch`, `.count`, `.inputs.set`, `.stop`;
+- `session.lock_mark.set`, how the lock's marks draw;
 - `indicator.library.edit` with `open` or `copy`. An id opening `strategy:`
   names the strategy folder, where the locks are: `strategy:my_lock.js`, or
   `strategy:<plugin id>/<file>` for a template, which `copy` turns into the

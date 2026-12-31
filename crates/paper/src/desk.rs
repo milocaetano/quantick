@@ -23,6 +23,7 @@ pub mod cmd;
 pub mod geometry;
 pub mod gesture;
 pub mod leg_tag;
+pub mod mark_press;
 pub mod ruler;
 pub mod ticket;
 mod trade_bar;
@@ -54,6 +55,7 @@ pub use gesture::{
     ArmedPlacement, ChartCommand, ChartFrame, ClickPass, ClickRefusal, CursorHint, Gesture,
     InputOutcome, OpenTag, PaperControl, PaperDrag, ShownLevel, TagKey, line_at,
 };
+pub use mark_press::{MarkTarget, Marks};
 pub use ruler::Ruler;
 pub use ticket::Ticket;
 pub use trade_bar::{
@@ -664,12 +666,16 @@ impl Desk {
         // paper takes the press: an invisible line is not a control.
         if !frame.layer_visible {
             self.gesture.drop_drag();
+            self.gesture.marks.drop_hand();
             return InputOutcome {
                 owned: false,
                 command: None,
             };
         }
-        let outcome = self.press(account, frame, axis, strayed);
+        let mut outcome = self.press(account, frame, axis, strayed);
+        let free = !outcome.owned && outcome.command.is_none();
+        let free = free && !self.holds_press(account, frame, axis);
+        outcome.owned |= self.gesture.marks.hear(frame, free);
         // Only now: the press reads the label of the pass before, a refused click
         // shows none, and another pane's pass says nothing about this aim.
         if let Some(held) = &mut self.gesture.aim_hold
@@ -678,6 +684,25 @@ impl Desk {
             held.label = self.gesture.cmd_preview.or(held.label);
         }
         outcome
+    }
+
+    /// Whether this pointer is the orders': an entry armed or aimed, or a line
+    /// (its whole row, the axis too), label or control of theirs under it.
+    fn holds_press(
+        &self,
+        account: &PaperAccount,
+        frame: &ChartFrame,
+        axis: Option<&dyn PriceAxis>,
+    ) -> bool {
+        let (Some(at), Some(axis)) = (frame.pointer, axis) else {
+            return true;
+        };
+        let chart = frame.tag_band();
+        self.armed.is_some()
+            || frame.keys != HeldKeys::default()
+            || self.gesture.control_at(account, at, chart, axis).is_some()
+            || line_at(account, at, axis).is_some()
+            || self.gesture.label_reads_price(account, at, chart, axis)
     }
 
     /// The press half of [`Self::handle_input`], once the frame's facts are

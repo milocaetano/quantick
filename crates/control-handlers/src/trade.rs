@@ -52,6 +52,7 @@ use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_paper::account::ExitChoice;
+use quantick_paper::desk::MarkTarget;
 use quantick_paper::plugin_api::notices::Reply;
 /// The ledger pick a [`PaperOwner`] takes, named where its hosts import it.
 pub use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
@@ -64,8 +65,8 @@ use quantick_session::lock_notices::LockNotices;
 use quantick_session::lock_watch::counting::StandingAnswer;
 use quantick_session::paper::{
     BRACKET_EVENT_KIND, BracketInput, CANCEL_EVENT_KIND, CancelInput, FLATTEN_EVENT_KIND,
-    FlattenInput, PLACE_EVENT_KIND, PlaceInput, REVERSE_EVENT_KIND, ReverseInput, SharedChange,
-    TabPaper, TradeCommand, TradeOutcome, TradeRefusal, TradeResult,
+    FlattenInput, PLACE_EVENT_KIND, PlaceInput, PluginMarks, REVERSE_EVENT_KIND, ReverseInput,
+    SharedChange, TabPaper, TradeCommand, TradeOutcome, TradeRefusal, TradeResult,
 };
 use quantick_trading::{Order, TradeOrigin, VenueEvent};
 use schemars::JsonSchema;
@@ -366,6 +367,9 @@ pub trait TradeDesk: DeskReport {
     /// Where the trading lock's price-axis marks stand:
     /// `quantick_session::paper::TabPaper::lock_marks`.
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks>;
+    /// The marks plugins put on the desk's price axis.
+    fn plugin_marks(&mut self) -> &mut PluginMarks;
+    fn take_mark_clicks(&mut self) -> Vec<MarkTarget>;
     /// What a lock script says and asks on the chart:
     /// `quantick_session::paper::TabPaper::lock_notices`.
     fn lock_notices(&self) -> &LockNotices;
@@ -407,6 +411,12 @@ where
     }
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
         (**self).lock_marks()
+    }
+    fn plugin_marks(&mut self) -> &mut PluginMarks {
+        &mut self.plugin_marks
+    }
+    fn take_mark_clicks(&mut self) -> Vec<MarkTarget> {
+        std::mem::take(&mut self.desk.gesture.marks.clicked)
     }
     fn lock_notices(&self) -> &LockNotices {
         (**self).lock_notices()

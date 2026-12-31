@@ -5,7 +5,7 @@
 
 use super::*;
 use quantick_chart::state::ChartState;
-use quantick_chart_interaction::pane_menu::{BAR_PROGRESS_LABEL, LockMarkFact, lock_mark_entries};
+use quantick_chart_interaction::pane_menu::{BAR_PROGRESS_LABEL, discipline_entries};
 use quantick_drawings::{ChartPoint, DrawingAuthor, PaneKey};
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
@@ -182,17 +182,11 @@ fn layer_rows_list_the_candles_then_the_tape() {
 fn each_axis_menu_lists_its_entries_in_painted_order() {
     let pane = Pane::new();
     let layers = pane.layer_read();
-    let lock = lock_mark_entries(&LockMarkFact {
-        lock_heading: "DAY LOCK".to_owned(),
-        lock_dashed: false,
-        break_even: false,
-        break_even_heading: None,
-        break_even_dashed: false,
-    });
-    let price = |lock: Vec<Entry>| {
+    let price = |marks: bool| {
         let view = quantick_chart::price_view::PriceView::new();
-        price_axis_entries(&layers, capabilities(), &pane.style, true, &view, lock)
+        price_axis_entries(&layers, capabilities(), &pane.style, true, &view, marks)
     };
+    let lock = discipline_entries();
     let head = [
         BAR_PROGRESS_LABEL,
         "Inverted chart",
@@ -204,12 +198,12 @@ fn each_axis_menu_lists_its_entries_in_painted_order() {
     let rows = [
         (
             "price, no lock",
-            price(Vec::new()),
+            price(false),
             [&head[..], &tail[..]].concat(),
         ),
         (
             "price, a lock standing",
-            price(lock.clone()),
+            price(true),
             [&head[..], &labels(&lock), &tail[..]].concat(),
         ),
         (

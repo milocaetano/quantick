@@ -26,6 +26,7 @@ use std::time::Instant;
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
 use quantick_chart::state::ChartState;
+use quantick_chart_interaction::pane::LockMarkPick;
 use quantick_engine::{Side, Trade};
 #[cfg(any(test, feature = "test-support"))]
 use quantick_paper::account::SCRIPT_LOCK;
@@ -38,7 +39,7 @@ use quantick_paper::plugin_api::notices::{Level, Message};
 use quantick_paper::plugin_api::notices::{Reply, YesNo};
 use quantick_paper::risk_sizing::RiskState;
 use quantick_paper::route::Route;
-use quantick_paper::trading_lock::LockHandle;
+use quantick_paper::trading_lock::{LockHandle, LockMarks};
 use quantick_paper::{PaperAccount, PaperError};
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_paper::{account::CaptureOrders, desk::CmdPreviewForce};
@@ -52,15 +53,12 @@ use crate::lock_watch::counting::{ChartLocks, CountingLocks, StandingAnswer};
 mod command;
 #[path = "paper_gate.rs"]
 mod gate;
-#[path = "paper_lock_mark.rs"]
-mod lock_mark;
 #[path = "paper_settings.rs"]
 mod settings;
 #[path = "paper_wire.rs"]
 mod wire;
 
 pub use command::{NOTHING_TO_REVERSE, TradeCommand, TradeOutcome, TradeRefusal};
-pub use lock_mark::MarkFrame;
 pub use settings::{
     SharedChange, SharedSettings, journal_scope, record_trades_dir, rereads_journal, share_pending,
 };
@@ -137,6 +135,10 @@ pub(crate) fn reset_toast(reset: TimelineReset) -> Option<&'static str> {
     }
 }
 
+/// The marks plugins drew for one tab: the symbol they were read on, what they
+/// were read for, when, and the marks.
+pub type PluginMarks = (String, String, Option<Instant>, Rc<Vec<serde_json::Value>>);
+
 /// One tab's paper trading: the desk and the account it trades on.
 /// See the module docs.
 #[derive(Debug)]
@@ -158,6 +160,9 @@ pub struct TabPaper<A = PaperAccount> {
     notices: LockNotices,
     /// The chart whose hand sent an order since the last [`Self::settle_lock_words`].
     sent_from: Option<usize>,
+    /// The marks plugins put on this tab's price axis: another market's panes
+    /// show none of them.
+    pub plugin_marks: PluginMarks,
     /// A capture run's resting orders, rested on the first print that has a
     /// mark (`Self::on_trade`); `None` once they rest.
     #[cfg(any(feature = "harness", feature = "test-support", test))]
@@ -231,9 +236,30 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             locks: None,
             notices: LockNotices::default(),
             sent_from: None,
+            plugin_marks: Default::default(),
             #[cfg(any(feature = "harness", feature = "test-support", test))]
             capture_orders: None,
         }
+    }
+
+    /// Where the lock's price-axis marks stand on this tab.
+    #[must_use]
+    pub fn lock_marks(&self) -> Option<LockMarks> {
+        let account = self.core();
+        account.lock_marks(self.desk.entry_quantity(account))
+    }
+
+    /// Apply one choice of how the marks draw, and queue it for every tab and
+    /// the sidecar.
+    pub fn pick_lock_mark(&mut self, pick: LockMarkPick) {
+        let mut display = self.core().lock_mark();
+        match pick {
+            LockMarkPick::LockDashed(on) => display.lock_dashed = on,
+            LockMarkPick::BreakEven(on) => display.break_even = on,
+            LockMarkPick::BreakEvenDashed(on) => display.break_even_dashed = on,
+        }
+        self.core_mut().set_lock_mark(display);
+        self.share_later(SharedChange::LockMark);
     }
 
     /// Have this tab's orders asked about at `locks` from here on.
@@ -701,11 +727,23 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.gesture.cmd_preview = None;
     }
 
+    pub fn marked(&self) -> bool {
+        self.desk.gesture.marks.took
+    }
+
+    pub fn axis_scales(&mut self, scales: bool, dragged: bool) -> bool {
+        if scales && dragged {
+            self.desk.gesture.marks.drop_hand();
+        }
+        scales && !self.marked()
+    }
+
     /// Something else took the hand: the aim goes, and a press on an entry
     /// with it, so its release sends nothing.
     pub fn stand_down(&mut self) {
         self.clear_cmd_preview();
         self.desk.gesture.entry_press = None;
+        self.desk.gesture.marks.drop_hand();
     }
 
     /// What the risk per trade says about the entry the aim is holding.

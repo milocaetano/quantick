@@ -42,6 +42,7 @@ pub mod pane_menu_scene;
 pub mod pane_strategies;
 pub mod paper_report;
 pub mod plugin_panel;
+pub mod price_marks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod probe;
 #[cfg(test)]
