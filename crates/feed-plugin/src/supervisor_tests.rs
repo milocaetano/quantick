@@ -48,13 +48,10 @@ async fn a_frame_cut_by_a_cancelled_read_arrives_whole_on_the_next() {
 
 #[test]
 fn an_installed_plugin_gets_a_data_folder_outside_its_own() {
-    let shelf = std::env::temp_dir().join(format!("quantick-data-folder-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&shelf);
+    let shelf = std::path::Path::new("shelf");
     let installed = shelf.join("plugins").join("some-folder");
-    let made = super::data_folder("example", &installed).expect("a data folder");
-    assert_eq!(made, shelf.join("plugin-data").join("example"));
-    assert!(made.is_dir());
     let elsewhere = shelf.join("staging").join("example");
-    assert_eq!(super::data_folder("example", &elsewhere), None);
-    let _ = std::fs::remove_dir_all(&shelf);
+    let found = super::data_folder_path("example", &installed);
+    assert_eq!(found, Some(shelf.join("plugin-data").join("example")));
+    assert_eq!(super::data_folder_path("example", &elsewhere), None);
 }

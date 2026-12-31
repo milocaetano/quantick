@@ -86,15 +86,18 @@ async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
 const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
 
 /// `<data folder>/plugin-data/<id>` for a plugin installed under
-/// `<data folder>/plugins`, made here: outside the plugin folder, so a new
-/// version of it loses nothing. `None` for one run from elsewhere, or when the
-/// folder cannot be made.
-pub(crate) fn data_folder(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+/// `<data folder>/plugins`: outside the plugin folder, so a new version of it
+/// loses nothing. `None` for one run from elsewhere.
+fn data_folder_path(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
     let root = install_dir.parent();
     let root = root.filter(|root| root.file_name() == Some(OsStr::new("plugins")))?;
-    let dir = root.parent()?.join("plugin-data").join(plugin_id);
+    Some(root.parent()?.join("plugin-data").join(plugin_id))
+}
+
+/// [`data_folder_path`], made; `None` too when it cannot be.
+fn data_folder(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
     // The plugin runs in its own folder, where a relative path names another one.
-    let dir = std::path::absolute(dir).ok()?;
+    let dir = std::path::absolute(data_folder_path(plugin_id, install_dir)?).ok()?;
     if let Err(error) = fs::create_dir_all(&dir) {
         warn!(plugin_id, %error, "could not make the plugin's data folder");
         return None;
