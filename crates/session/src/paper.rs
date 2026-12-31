@@ -371,7 +371,10 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// The bracket the ticket's offsets describe, or `None` with the
     /// complaint about the text that does not parse posted as the toast.
     pub fn parse_bracket(&mut self, side: Side, reference: Decimal) -> Option<Bracket> {
-        match self.desk.ticket.parse_bracket(side, reference) {
+        match self
+            .desk
+            .typed_bracket(self.account.borrow(), side, reference)
+        {
             Ok(bracket) => Some(bracket),
             Err(message) => {
                 self.show_toast(message.to_string());
@@ -545,7 +548,13 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// The quantity and protective offsets an entry press will use.
     #[must_use]
     pub fn entry_hover(&self, side: Side) -> String {
-        self.desk.ticket.entry_hover(side)
+        self.desk.entry_hover(self.core(), side)
+    }
+
+    /// The ticket's own pair; see `Desk::ticket_bar`.
+    #[must_use]
+    pub fn ticket_bar(&self) -> TradeBar {
+        self.desk.ticket_bar(self.core())
     }
 
     /// The toolbar TRADE group's words, from one risk read.

@@ -7,10 +7,9 @@ use std::time::Duration;
 use quantick_engine::Side;
 use quantick_feed_plugin::{
     BOOK_EVENT_CHANNEL_CAPACITY, HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1,
-    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginHostPlaceholder,
-    PluginNotice, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide,
-    PluginTradeWire, SubscriberCommand, connect_accepted_stream, encode_host_line,
-    generate_secret_hex, parse_plugin_line,
+    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginNotice, PluginNoticeLevel,
+    PluginSessionHub, PluginToHostMsg, PluginTradeSide, PluginTradeWire, SubscriberCommand,
+    connect_accepted_stream, encode_host_line, generate_secret_hex, parse_plugin_line,
 };
 use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
 use quantick_sources::feed_event::FeedEvent;
@@ -122,18 +121,12 @@ async fn start_authenticated_hub(
 }
 
 #[test]
-fn framing_helpers_and_placeholder_work() {
+fn framing_helpers_work() {
     let ping_line = encode_host_line(&HostToPluginMsg::Ping { seq: 7 }).expect("encode ping");
     assert_eq!(ping_line, r#"{"type":"ping","seq":7}"#);
 
     let pong = parse_plugin_line("{\"type\":\"pong\",\"seq\":7}\n").expect("parse pong");
     assert_eq!(pong, PluginToHostMsg::Pong { seq: 7 });
-
-    let placeholder = PluginHostPlaceholder::new("WINFUT");
-    assert_eq!(placeholder.symbol(), "WINFUT");
-    let (headline, next_step) = placeholder.attention_message();
-    assert!(headline.contains("WINFUT"));
-    assert!(!next_step.is_empty());
 }
 
 #[tokio::test]

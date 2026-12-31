@@ -199,7 +199,7 @@ impl Ticket {
     /// The entry buttons' hover text: the quantity and protective offsets
     /// the press will use, which the toolbar itself has no widgets for.
     #[must_use]
-    pub fn entry_hover(&self, side: Side) -> String {
+    pub fn entry_hover(&self, side: Side, exits: Option<&str>) -> String {
         let quantity = match self.quantity_preview() {
             Some(qty) => format!("quantity {}", display_decimal(qty)),
             None => "the quantity is not a positive number".to_owned(),
@@ -221,6 +221,7 @@ impl Ticket {
             }
             _ => "an offset field needs fixing".to_owned(),
         };
+        let bracket = exits.map_or(bracket, str::to_owned);
         let hotkey = match side {
             Side::Buy => "Shift+B",
             Side::Sell => "Shift+S",

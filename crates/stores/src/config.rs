@@ -653,7 +653,11 @@ impl AppConfig {
             return Some((note, None));
         }
         // Nothing is known of a feed whose plugin is absent, so nothing is said.
-        if self.feed(id).is_some_and(|feed| !feed.unanswered()) && !traded_volume {
+        if self
+            .feed(id)
+            .is_some_and(|feed| !feed.is_plugin() || feed.installed.is_some())
+            && !traded_volume
+        {
             let hover = "this venue quotes prices but prints no trades: every candle is built \
                          from one synthetic print per tick, at the mid of bid and ask, carrying \
                          one unit — never a traded size";

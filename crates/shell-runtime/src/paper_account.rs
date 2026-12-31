@@ -159,8 +159,8 @@ impl PaperAccount {
         self.core.apply_risk_draft(draft);
     }
 
-    pub fn select_strategy(&mut self, index: Option<usize>) {
-        self.core.select_strategy(index);
+    pub fn choose_exit(&mut self, exit: quantick_paper::account::ExitChoice) {
+        self.core.choose_exit(exit);
     }
 
     pub fn add_order_strategy(&mut self, strategy: OrderStrategy) -> usize {

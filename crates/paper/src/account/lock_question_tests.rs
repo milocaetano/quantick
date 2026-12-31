@@ -1102,3 +1102,44 @@ proptest! {
         }
     }
 }
+
+/// An unusable exit plan refuses a reversal that would open, in its own words;
+/// one the lock trims to a plain close still goes.
+#[test]
+fn an_unusable_exit_plan_holds_a_reversal_unless_it_only_closes() {
+    for closes in [false, true] {
+        let dir = ScratchDir::new("lock-question-reversal-plan");
+        let mut rules = LockRules::default();
+        rules.max_size.enabled = true;
+        // At a largest size of 1 the lock trims the reversal of a 1 lot to a
+        // plain close; 2 gives it room to open.
+        rules.max_size.contracts = if closes { Decimal::ONE } else { Decimal::TWO };
+        let (mut account, _lock) = account_under(&dir, rules);
+        assert!(account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+        account.on_trade(&print(1, 100));
+        account.add_order_strategy(crate::order_strategies::OrderStrategy {
+            name: "Partial".to_owned(),
+            rows: vec![crate::order_strategies::StrategyRow {
+                share_percent: Decimal::from(80),
+                gain_ticks: Some(2),
+                loss_ticks: Some(2),
+                gain_points: None,
+                loss_points: None,
+            }],
+        });
+        account.choose_exit(crate::account::ExitChoice::Plan(0));
+        let answer = account.try_reverse_position(Bracket::none());
+        account.on_trade(&print(2, 100));
+        if closes {
+            assert!(answer.is_ok(), "{answer:?}");
+            assert!(account.position_summary().is_none(), "it only closed");
+        } else {
+            let said = match &answer {
+                Err(crate::account::EntryRefusal::Plan(said)) => said.as_str(),
+                _ => "",
+            };
+            assert!(said.contains("close 80%"), "{answer:?}");
+            assert!(account.position_summary().is_some(), "still long");
+        }
+    }
+}

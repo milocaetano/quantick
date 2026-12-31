@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::config::{AppConfig, ConfigSource, DeclaredLayout, parse_config_source};
+use crate::config::{AppConfig, ConfigSource, DeclaredLayout, FeedConfig, parse_config_source};
 use crate::plugins::{PLUGIN_MANIFEST_FILE, PluginRegistry};
 use crate::scratch::ScratchDir;
 use crate::ui_state::plan_opening;
@@ -213,6 +213,23 @@ fn a_feed_only_a_plugin_serves_stays_when_the_plugin_is_off() {
     let feed = config.feed("hyperliquid").expect("still declared");
     assert!(feed.installed.is_none());
     assert_ne!(config.default_feed, "hyperliquid");
+}
+
+/// A provider nobody installed, a misspelt one too, loads: its feed is listed
+/// for its chart to say so, and is never the one opened by itself.
+#[test]
+fn a_provider_no_plugin_answers_loads_listed_and_never_opens_by_itself() {
+    for provider in ["metatarder", "acme-markets"] {
+        let mut config = config(false, false);
+        let added = FeedConfig::new("other", "Other", provider, &["X"]);
+        config.feeds.push(added);
+        config.default_feed = "other".to_owned();
+        config.default_symbol = "X".to_owned();
+        let loaded = launched(config, &[]);
+        assert!(loaded.feed("other").is_some(), "{provider}: listed");
+        assert_ne!(loaded.default_feed, "other", "{provider}");
+        loaded.validate().expect("what is left is a whole config");
+    }
 }
 
 /// A feed nothing answers carries no claim about how its prints are known.

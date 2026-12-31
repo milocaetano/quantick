@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "quantick-plugin-kit"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+description = "What the crypto data plugins share; no plugin of its own"
+
+[dependencies]
+quantick-plugin-protocol = { path = "../../crates/plugin-protocol" }
+thiserror = "2"
+tokio = { version = "1", features = ["net", "time"] }
+tokio-tungstenite = { version = "0.24", default-features = false, features = [
+    "connect",
+    "rustls-tls-webpki-roots",
+] }
+
+[lints.rust]
+warnings = "deny"

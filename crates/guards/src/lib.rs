@@ -19,6 +19,7 @@
 //! | [`language`] | everything written into a tracked file is English | none | rule |
 //! | [`encoding`] | sources are UTF-8 with no BOM, no mojibake and no welded doc comments | none | rule |
 //! | [`graph`] | the crate graph runs one way, manifests inherit versions and lints, a built-in plugin links the contract alone ([`plugin_folders`]) | none | rule |
+//! | [`broker_names`] | no production code outside `plugins/` names a broker that is a plugin | none | rule |
 //! | [`headless`] | no UI toolkit, async, thread, wall clock or hash map below the shell layer and in the built-in plugins (network is not scanned), no toolkit in `shell-runtime`, no clock or thread in `ui-egui` | `[headless]` | rule |
 //! | [`durable_write`] | the trader's files are written through the one durable helper | `[durable-write]` | rule |
 //! | [`generated`] | every hook the code reads is declared, and Markdown links resolve | none | rule |
@@ -32,6 +33,7 @@
 )]
 
 pub mod app_lines;
+pub mod broker_names;
 pub mod caps;
 pub mod cycle;
 pub mod docking;
@@ -186,6 +188,10 @@ pub const GUARDS: &[Guard] = &[
     Guard {
         name: "durable-write",
         check: durable_write::check,
+    },
+    Guard {
+        name: "broker-names",
+        check: broker_names::check,
     },
     Guard {
         name: "generated",

@@ -1,8 +1,6 @@
 //! What a switched-off plugin takes out of the loaded config, so that it starts
 //! nothing. It only takes away: no grant is ever turned on here.
 
-use quantick_sources::config::built_in_providers;
-
 use super::{AppConfig, FeedConfig, METATRADER};
 use crate::plugins::PluginRegistry;
 
@@ -26,11 +24,8 @@ impl AppConfig {
             grant.enabled &= registry.is_on(id);
         }
 
-        // An installed plugin hides every built-in it answers for, off or on:
-        // no feed stays on the built-in while its sibling is gone.
-        let built_in = |id: &str| built_in_providers().iter().any(|one| one.id == id);
         let installed = registry.installed();
-        // A provider only a plugin serves runs while one that answers is on.
+        // A plugin's feed runs while an installed plugin that answers is on.
         let runs = |feed: &FeedConfig| {
             let provider = feed.provider.as_str();
             let answering = installed.iter();
@@ -38,7 +33,7 @@ impl AppConfig {
                 .filter(|one| one.manifest.answers(provider))
                 .peekable();
             let answered = match answers.peek() {
-                None => feed.is_plugin() || built_in(provider),
+                None => !feed.is_plugin(),
                 Some(_) => answers.any(|one| registry.is_on(&one.manifest.id)),
             };
             registry.is_on(provider) && answered
@@ -48,7 +43,7 @@ impl AppConfig {
         let unbuilt = |feed: &FeedConfig| {
             let provider = feed.provider.as_str();
             let own = installed.iter().any(|one| one.manifest.id == provider);
-            !feed.is_plugin() && !built_in(provider) && (own || registry.is_on(provider))
+            feed.is_plugin() && (own || registry.is_on(provider))
         };
         let stays = |feed: &&FeedConfig| runs(feed) || unbuilt(feed);
         let mut running = self.feeds.iter().filter(|feed| runs(feed));

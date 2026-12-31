@@ -134,9 +134,10 @@ fn run_unpainted_stage(
         FrameStage::ExpireHistoryNotes => frame_calls::expire_history_notes(app, now),
         #[cfg(any(feature = "harness", test))]
         FrameStage::HistoryNoteHook => {
-            app.chrome
-                .harness
-                .apply_history_note_hook(&mut app.runtime.tabs);
+            quantick_shell_runtime::tab_hooks::apply_history_note_hook(
+                &mut app.chrome.harness,
+                &mut app.runtime.tabs,
+            );
         }
         FrameStage::ReplayTrace => {
             super::control_host::lend_gateway(app, |access, app| {
@@ -389,7 +390,8 @@ impl QuantickApp {
         let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
         let lead = statusbar::StatusLead::of(tab, stall, now_ms, open);
         let runtime = self.runtime.bound(&self.presentation.binding);
-        let model = super::window_health::status_model(&self.health, runtime, &self.config);
+        let model =
+            quantick_shell_runtime::status_model::status_model(&self.health, runtime, &self.config);
         scratch.status = statusbar::draw(ui, &model, self.runtime.tz, &lead);
         if scratch.status.open_display_settings {
             let display = MenuCommand::settings(SettingsSection::Display);
@@ -538,7 +540,7 @@ impl QuantickApp {
     /// The status line's model, as the status stage reads it.
     pub(super) fn status_model(&self) -> crate::statusbar::StatusModel {
         let runtime = self.runtime.bound(&self.presentation.binding);
-        super::window_health::status_model(&self.health, runtime, &self.config)
+        quantick_shell_runtime::status_model::status_model(&self.health, runtime, &self.config)
     }
 
     /// The health line, as the housekeeping stage emits it.

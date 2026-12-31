@@ -62,6 +62,8 @@ pub mod tab_record;
 pub mod testkit;
 pub mod wheel;
 pub mod window_geometry;
+#[cfg(any(feature = "harness", test))]
+pub mod window_hooks;
 #[cfg(test)]
 mod windows_tests;
 pub mod workspace_menu;

@@ -46,7 +46,10 @@ fn the_scripted_click_lands_on_the_pane_it_names() {
 fn the_replay_restart_hook_seeks_once_on_a_recording_after_its_trades() {
     let (mut app, evt_tx, mut cmd_rx, _book_tx) = test_app();
     let apply = |app: &mut QuantickApp| {
-        (app.chrome.harness).apply_replay_restart(&mut app.runtime.tabs);
+        quantick_shell_runtime::tab_hooks::apply_replay_restart(
+            &mut app.chrome.harness,
+            &mut app.runtime.tabs,
+        );
         app.chrome.harness.replay_restart_after()
     };
     // Whatever the startup already asked the feed for is not the subject.
@@ -173,9 +176,10 @@ fn the_scripted_view_targets_visible_tick_candles_beside_an_independent_tape() {
 
     app.chrome.harness.arm_candle_width(40.0);
     app.chrome.harness.arm_pan_px(-160.0);
-    app.chrome
-        .harness
-        .apply_scripted_view(&mut app.runtime.tabs);
+    quantick_shell_runtime::tab_hooks::apply_scripted_view(
+        &app.chrome.harness,
+        &mut app.runtime.tabs,
+    );
 
     let candles_after = viewport_snapshot(&app.active_tab().time_panes[0]);
     assert_eq!(candles_after.pixels_per_bar.as_str(), "40");

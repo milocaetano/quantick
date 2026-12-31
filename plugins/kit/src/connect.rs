@@ -7,14 +7,14 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 /// Why one attempt gave no websocket.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum ConnectError {
+pub enum ConnectError {
     #[error("no connection after {} s", CONNECT_TIMEOUT.as_secs())]
     TimedOut,
     #[error("{0}")]
     Failed(String),
 }
 
-pub(crate) async fn connect(
+pub async fn connect(
     url: &str,
 ) -> Result<WebSocketStream<MaybeTlsStream<TcpStream>>, ConnectError> {
     match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url)).await {

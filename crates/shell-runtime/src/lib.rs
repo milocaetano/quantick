@@ -48,11 +48,14 @@ mod plugin_secrets;
 pub mod replay_home;
 pub mod scripts;
 pub mod startup_failure;
+pub mod status_model;
 pub mod store_home;
 pub mod strategy_anchors;
 pub mod strategy_describe;
 pub mod strategy_desk;
 pub mod tab_chips;
+#[cfg(any(feature = "harness", test))]
+pub mod tab_hooks;
 pub mod threads;
 pub mod window_capture;
 pub mod workspace_bundle;
