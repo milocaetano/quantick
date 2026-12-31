@@ -8,6 +8,7 @@
 //! keyboard. Every policy name is re-exported so callers keep one address.
 
 use quantick_paper::InstrumentMoney;
+use quantick_paper::desk::ticket::MoneyBoxes;
 use rust_decimal::Decimal;
 
 pub(crate) use quantick_paper::risk_sizing::*;
@@ -26,9 +27,7 @@ pub(crate) struct RiskBlock<'a> {
     pub amount_text: &'a mut String,
     pub percent_text: &'a mut String,
     pub capital_text: &'a mut String,
-    pub point_value_text: &'a mut String,
-    pub size_step_text: &'a mut String,
-    pub currency_text: &'a mut String,
+    pub money: &'a mut MoneyBoxes,
 }
 
 /// Draw the risk-per-trade block. Returns whether anything changed, so the
@@ -51,8 +50,9 @@ pub(crate) fn draw_risk_block(ui: &mut eframe::egui::Ui, mut block: RiskBlock<'_
         .get(block.symbol)
         .cloned()
         .or(block.seeded.take());
+    let values = block.money.follow(block.symbol, declared.as_ref());
     let currency_code = declared.as_ref().map_or_else(
-        || block.currency_text.trim().to_uppercase(),
+        || block.money.currency_text.trim().to_uppercase(),
         |money| money.currency.code().to_owned(),
     );
     match block.settings.basis {
@@ -66,9 +66,8 @@ pub(crate) fn draw_risk_block(ui: &mut eframe::egui::Ui, mut block: RiskBlock<'_
             book: block.book,
             declared: declared.as_ref(),
             currency_code: &currency_code,
-            point_value_text: block.point_value_text,
-            size_step_text: block.size_step_text,
-            currency_text: block.currency_text,
+            money: block.money,
+            values,
         }
         .show(ui);
     }
@@ -113,7 +112,7 @@ impl RiskBlock<'_> {
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("Lose at most").color(palette.text_muted()));
-            if edit_decimal(ui, self.amount_text, &mut self.settings.amount, 64.0) {
+            if edit_decimal(ui, self.amount_text, &mut self.settings.amount, 64.0).0 {
                 changed = true;
             }
             // The amount's own currency: 100 BRL never reads as 100 USD.
@@ -136,7 +135,7 @@ impl RiskBlock<'_> {
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("Lose at most").color(palette.text_muted()));
-            if edit_decimal(ui, self.percent_text, &mut self.settings.percent, 44.0) {
+            if edit_decimal(ui, self.percent_text, &mut self.settings.percent, 44.0).0 {
                 changed = true;
             }
             ui.label(egui::RichText::new("% of").color(palette.text_support()));
@@ -145,7 +144,7 @@ impl RiskBlock<'_> {
                 .then_some(Decimal::ZERO)
                 .or_else(|| self.capital.get(currency_code).copied())
                 .unwrap_or(Decimal::ZERO);
-            if edit_decimal(ui, self.capital_text, &mut capital_value, 72.0)
+            if edit_decimal(ui, self.capital_text, &mut capital_value, 72.0).0
                 && !currency_code.is_empty()
             {
                 if capital_value > Decimal::ZERO {
@@ -185,9 +184,9 @@ struct InstrumentMoneySection<'a> {
     /// The declaration on file before this frame's edits.
     declared: Option<&'a InstrumentMoney>,
     currency_code: &'a str,
-    point_value_text: &'a mut String,
-    size_step_text: &'a mut String,
-    currency_text: &'a mut String,
+    money: &'a mut MoneyBoxes,
+    /// The point value and step the boxes stand for.
+    values: (Decimal, Decimal),
 }
 
 impl InstrumentMoneySection<'_> {
@@ -206,28 +205,23 @@ impl InstrumentMoneySection<'_> {
                 .color(palette.text_muted()),
             );
             ui.label(egui::RichText::new("point value").color(palette.text_support()));
-            let mut point_value = self
-                .declared
-                .map_or(Decimal::ZERO, |money| money.point_value);
-            let point_changed = edit_decimal(ui, self.point_value_text, &mut point_value, 56.0);
+            let (mut point_value, mut size_step) = self.values;
+            let text = &mut self.money.point_value_text;
+            let point = edit_decimal(ui, text, &mut point_value, 56.0);
             ui.label(egui::RichText::new("step").color(palette.text_support()));
-            let mut size_step = self.declared.map_or(Decimal::ZERO, |money| money.size_step);
-            let step_changed = edit_decimal(ui, self.size_step_text, &mut size_step, 56.0);
-            let currency_changed = edit_currency(ui, self.currency_text, self.currency_code);
-            if point_changed || step_changed || currency_changed {
-                let typed = (self.currency_text.as_str(), point_value, size_step);
-                match InstrumentMoney::declared(typed, self.declared) {
-                    Some(money) => {
-                        self.book.insert(self.symbol.to_owned(), money);
-                    }
-                    // Half a declaration is no declaration. Dropping it is
-                    // what keeps the ticket saying "nothing here knows what
-                    // one point is worth" instead of sizing off a stray
-                    // number the trader was still typing.
-                    None => {
-                        self.book.remove(self.symbol);
-                    }
-                }
+            let step = edit_decimal(ui, &mut self.money.size_step_text, &mut size_step, 56.0);
+            let code = edit_currency(ui, &mut self.money.currency_text, self.currency_code);
+            if let Some(money) = self.money.declaration(
+                (point_value, size_step),
+                self.declared,
+                point.0 || step.0 || code.0,
+                point.1 || step.1 || code.1,
+            ) {
+                match money {
+                    Some(money) => self.book.insert(self.symbol.to_owned(), money),
+                    // Half a declaration is no declaration.
+                    None => self.book.remove(self.symbol),
+                };
                 changed = true;
             }
         });
@@ -242,7 +236,8 @@ impl InstrumentMoneySection<'_> {
 /// Without this the field kept the previous instrument's currency after a
 /// symbol switch, and the next nudge of the point value wrote *that* currency
 /// onto the new instrument - a money value in a currency nobody chose.
-fn edit_currency(ui: &mut eframe::egui::Ui, text: &mut String, declared: &str) -> bool {
+/// Returns whether it changed and whether it holds the keyboard.
+fn edit_currency(ui: &mut eframe::egui::Ui, text: &mut String, declared: &str) -> (bool, bool) {
     use eframe::egui;
 
     let response = ui
@@ -257,15 +252,16 @@ fn edit_currency(ui: &mut eframe::egui::Ui, text: &mut String, declared: &str) -
             text.clear();
             text.push_str(declared);
         }
-        return false;
+        return (false, false);
     }
-    response.changed()
+    (response.changed(), response.has_focus())
 }
 
 /// A decimal field that follows the model while the trader is not typing in
 /// it.
 ///
-/// Returns whether the value changed. An unparsable or blank field leaves
+/// Returns whether the value changed and whether the field holds the
+/// keyboard. An unparsable or blank field leaves
 /// the model alone and is not a change: a half-typed "0." must not reset a
 /// point value to nothing between two keystrokes.
 fn edit_decimal(
@@ -273,7 +269,7 @@ fn edit_decimal(
     text: &mut String,
     value: &mut Decimal,
     width: f32,
-) -> bool {
+) -> (bool, bool) {
     use eframe::egui;
 
     let response = ui.add(egui::TextEdit::singleline(text).desired_width(width));
@@ -287,10 +283,10 @@ fn edit_decimal(
         if *text != shown {
             *text = shown;
         }
-        return false;
+        return (false, false);
     }
     if !response.changed() {
-        return false;
+        return (false, response.has_focus());
     }
     // Strictly positive: a half-typed "0." is unparsable and therefore safe,
     // but a bare "0" parses - and as the first keystroke of a retype it used
@@ -299,8 +295,8 @@ fn edit_decimal(
     match Decimal::from_str_exact(text.trim()) {
         Ok(parsed) if parsed > Decimal::ZERO && parsed != *value => {
             *value = parsed;
-            true
+            (true, response.has_focus())
         }
-        _ => false,
+        _ => (false, response.has_focus()),
     }
 }

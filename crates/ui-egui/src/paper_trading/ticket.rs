@@ -192,9 +192,7 @@ impl PaperTrading {
                 amount_text: &mut self.paper.desk.ticket.risk_amount_text,
                 percent_text: &mut self.paper.desk.ticket.risk_percent_text,
                 capital_text: &mut self.paper.desk.ticket.capital_text,
-                point_value_text: &mut self.paper.desk.ticket.point_value_text,
-                size_step_text: &mut self.paper.desk.ticket.size_step_text,
-                currency_text: &mut self.paper.desk.ticket.currency_text,
+                money: &mut self.paper.desk.ticket.money,
             },
         );
         self.paper.account_mut().apply_risk_draft(draft);
