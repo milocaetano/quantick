@@ -38,7 +38,8 @@ screen({
 });
 ```
 
-`marks(view)` is optional; see "Marks at the price axis".
+`marks(view)` is optional; see "Marks at the price axis". `lamp(view)` is
+optional; see "A lamp in the top bar".
 
 `data` holds each answer under its call's name, or `{error}`. A read is a call
 that changes nothing and names no account or server; it gets no input. quantick
@@ -106,7 +107,20 @@ the tab, the market, the position or the number of resting orders changes.
 Anything else may be up to a second late. A plugin switched off draws none; the
 others draw theirs whichever panel is open, or none. The first 32 marks of a
 plugin and 64 shapes of a group are read, 200 bytes of a text, and the first 8
-folders that have marks.
+folders that have marks or a lamp.
+
+## A lamp in the top bar
+
+`lamp(view)` answers null, for no lamp, or `{word, figures, tone, hover}`;
+`tone` is `calm`, `near`, `wait` or `stop`. It is told what `marks` is told,
+`{dark, asset, memo, data}`, when that changed, drawer open or closed. The icon
+is the manifest's, and the hover opens with the plugin's name. 16 characters of
+`word` and of `figures` are kept, 400 of the hover. A click opens the plugin's
+drawer panel, or closes it.
+
+These lamps stand after quantick's own, the most urgent tone first, and the
+kill switch never covers one. A screen that stopped keeps its lamp, which says
+"stopped". One that never loaded lights it if its text has `lamp(`.
 
 ## What a press may ask
 

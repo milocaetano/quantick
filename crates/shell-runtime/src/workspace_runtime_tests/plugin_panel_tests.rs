@@ -17,7 +17,7 @@ use serde_json::json;
 use super::lock_calls_tests::{Access, Host};
 use super::*;
 use crate::hand_calls::{Hand, HandResult};
-use crate::plugin_panel::{PanelHand, PluginPanel, draw, may_read, press, shown};
+use crate::plugin_panel::{PanelHand, PluginPanel, draw, mark, may_read, press, shown};
 use quantick_control_handlers::plugin_list::Folders;
 use quantick_stores::plugins::PluginRegistry;
 
@@ -163,4 +163,33 @@ fn a_panel_looks_only_through_calls_that_change_nothing() {
         .map(|call| call.id.as_str().to_owned())
         .collect();
     assert_eq!(read, ["trade.lock.script.answers"]);
+}
+
+#[test]
+fn a_faulted_lamp_stays_and_says_so() {
+    let home = ScratchDir::new("plugin-lamp");
+    let mut host = Host::open(&home);
+    let load = |host: &mut Host, id: &str, source: &str| {
+        let files = vec![("screen.js".to_owned(), source.to_owned())];
+        host.desk.runtime.plugin_panel.load(id, files);
+    };
+    let lit = |host: &mut Host| {
+        let lamps = host.desk.runtime.plugin_panel.lamps("");
+        let lamp = lamps.first().expect("a lamp");
+        (lamp.word.clone(), lamp.figures.clone())
+    };
+    let stopped = |name: &str| (name.to_owned(), "stopped".to_owned());
+
+    let runaway = r#"screen({ drawer() { for (;;) {} }, lamp() { return { word: "WIN" }; } });"#;
+    load(&mut host, "locks", runaway);
+    mark(&mut host);
+    assert_eq!(lit(&mut host), ("WIN".to_owned(), String::new()));
+    draw(&mut host);
+    assert_eq!(lit(&mut host), stopped("locks"));
+    // Files that no longer load keep the lamp they had.
+    load(&mut host, "locks", "screen({");
+    assert_eq!(lit(&mut host), stopped("locks"));
+    // Never ran: its text says it meant to light one.
+    load(&mut host, "broken", "screen({ lamp( ");
+    assert_eq!(lit(&mut host), stopped("broken"));
 }

@@ -17,6 +17,12 @@ impl PluginPanel {
             (self.chosen, self.drawing) = (Some(id.to_owned()), Drawing::default());
         }
         self.refused = None;
+        self.folders = vec![model::Button {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            glyph: String::new(),
+            more: Vec::new(),
+        }];
         if let Some(screen) = self.screens.iter_mut().find(|s| s.id == id) {
             screen.load(files);
             screen.view = Value::Null;

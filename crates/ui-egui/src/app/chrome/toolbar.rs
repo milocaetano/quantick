@@ -100,7 +100,13 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
             .paper
             .trade_bar(&ctx.format_shortcut(&crate::app::menu_bar::PAPER_REVERSE_SHORTCUT))
             .with_notice(notice),
-        lamps: lamps::lit(tab.paper.account(), app.runtime.kill_notice().as_ref()),
+        lamps: lamps::lit(
+            tab.paper.account(),
+            app.runtime.kill_notice().as_ref(),
+            app.runtime
+                .plugin_panel
+                .lamps(tab.paper.account().lock_at().asset),
+        ),
     };
     app.surfaces.update_scoped(
         scope,
@@ -119,6 +125,11 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
     let view = app.surfaces.chrome_toolbar.scoped(scope).1;
     app.chrome.history_menu_rect = view.history;
     let (capsule_rects, toolbar_door) = (view.capsule, view.door);
+    let lamp = ctx.data_mut(|data| data.remove_temp::<String>(toolbar::lamps::pressed_id()));
+    if let Some(plugin) = lamp {
+        let (dock, panel) = (&mut app.surfaces.dock, &mut app.runtime.plugin_panel);
+        dock.update(panel.press_lamp(&plugin, dock.visible(), dock.tab()));
+    }
     let mut actions = Vec::new();
     for effect in response.model_effects {
         if let quantick_ui_model::HostEffect::ChromeToolbar(effects) = effect {

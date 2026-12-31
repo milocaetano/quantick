@@ -1,18 +1,20 @@
-//! Plugins' screens: each folder's drawer panel and price-axis marks, and
-//! quantick's own that manages them, run on the lock scripts' engine and limits,
+//! Plugins' screens: each folder's drawer panel, price-axis marks and top bar
+//! lamp, and quantick's own that manages them, run on the lock scripts' engine and limits,
 //! told what the calls it names answer, and the calls a press sends.
 //!
-//! Contract: a screen is `screen({ reads, drawer, marks, press })`. A read is a
+//! Contract: a screen is `screen({ reads, drawer, marks, lamp, press })`. A read is a
 //! call whose descriptor says it changes nothing ([`may_read`]), made at most
 //! once a second, after a press, when the folders are read again and when the
 //! active market or its position changes. A press is the only thing that sends
 //! another call, once `quantick_ui_model::plugin_panel` admits it. A fault
-//! stops that screen alone, its marks with it, until its files change.
+//! stops that screen alone, its marks with it and its lamp saying so, until its
+//! files change.
 //! No folder or file is read on the window's thread: a thread of its own reads
 //! them ([`Folders`]) and the panel goes by the last read it finished.
 //! Owner: `quantick-shell-runtime`.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -26,6 +28,7 @@ use quantick_control_wire::lock_script::ANSWERS;
 use quantick_strategy::script_runtime::{Script, ScriptFault};
 use quantick_ui_model::dock::Intent;
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::lamps::ScriptLamp;
 use quantick_ui_model::plugin_panel::{self as model, Drawing};
 use quantick_ui_model::price_marks;
 use quantick_workspace::dock::DockTab;
@@ -38,7 +41,7 @@ use crate::scripts::{PANEL_LIMITS, panel_script_runtime};
 const LOOK: Duration = Duration::from_secs(1);
 /// The most calls one screen reads.
 const MAX_READS: usize = 8;
-/// The most plugin folders whose marks are shown.
+/// The most plugin folders whose marks and lamps are shown.
 const MAX_SCREENS: usize = 8;
 
 /// The plugin manager's screen.
@@ -50,8 +53,9 @@ const PRELUDE: &str = "var __screen; function screen(s) { __screen = s; } \
      function __reads() { return __screen.reads || []; } \
      function __drawer(view) { return __screen.drawer(view); } \
      function __press(p) { return __screen.press(p.id, p.value, p.view); } \
-     function __has_marks() { return typeof __screen.marks === 'function'; } \
-     function __marks(view) { return __screen.marks(view); } ";
+     function __has(name) { return typeof __screen[name] === 'function'; } \
+     function __marks(view) { return __screen.marks(view); } \
+     function __lamp(view) { return __screen.lamp(view) || null; } ";
 
 /// Whether a panel may make this call to look: one that changes nothing, and
 /// whose answer names no account and no server.
@@ -125,6 +129,11 @@ struct Screen {
     script: Option<Box<dyn Script>>,
     reads: Vec<String>,
     has_marks: bool,
+    has_lamp: bool,
+    /// Its files ran at least once, so `has_lamp` is what they declare.
+    ran: bool,
+    /// What the lamp last answered, by the asset it was told.
+    lamps: BTreeMap<Option<String>, Value>,
     memo: Value,
     /// What the drawer was last told.
     view: Value,
@@ -174,11 +183,7 @@ impl Shown {
     /// second press closes it, else its panel shows from the next [`shown`] on.
     #[must_use]
     pub fn press_button(&self, id: &str, open: bool) -> Intent {
-        if open && id == self.chosen {
-            return Intent::Select(DockTab::Plugins);
-        }
-        self.painted.borrow_mut().choose = Some(id.to_owned());
-        Intent::OpenTab(DockTab::Plugins)
+        choose(&self.painted, &self.chosen, id, open)
     }
 
     /// What the panel was acted on since the last [`shown`].
@@ -194,6 +199,15 @@ impl Shown {
         let size = &mut self.painted.borrow_mut().size;
         std::mem::replace(size, (width, line)) != (width, line)
     }
+}
+
+/// The press of the button of the plugin `id`, `chosen`'s panel `open` or not.
+fn choose(painted: &RefCell<Painted>, chosen: &str, id: &str, open: bool) -> Intent {
+    if open && id == chosen {
+        return Intent::Select(DockTab::Plugins);
+    }
+    painted.borrow_mut().choose = Some(id.to_owned());
+    Intent::OpenTab(DockTab::Plugins)
 }
 
 /// The panel for this frame, its tab `open` or not, on a `dark` chart or not;
@@ -338,6 +352,8 @@ fn look<H: PanelHand + ?Sized>(host: &mut H, open: bool) {
                 *screen = Screen {
                     id: std::mem::take(&mut screen.id),
                     fault: Some(why.to_string()),
+                    has_lamp: screen.has_lamp,
+                    ran: screen.ran,
                     ..Screen::default()
                 };
             }
@@ -358,6 +374,7 @@ impl Screen {
         }
         (self.fault, self.view, self.told) = (None, Value::Null, Value::Null);
         self.marks.clear();
+        self.lamps.clear();
         if self.memo.is_null() {
             self.memo = json!({});
         }
@@ -372,8 +389,20 @@ impl Screen {
             .and_then(|reads| serde_json::from_value(reads).ok())
             .unwrap_or_default();
         self.reads.truncate(MAX_READS);
-        let has_marks = self.call("__has_marks", &Value::Null);
-        self.has_marks = has_marks.is_some_and(|has| has == Value::Bool(true));
+        self.has_marks = self.has("marks");
+        let has_lamp = self.has("lamp");
+        if self.script.is_some() {
+            (self.has_lamp, self.ran) = (has_lamp, true);
+        } else if !self.ran {
+            // Never ran: only its text can say it meant to light one.
+            self.has_lamp = self.files.iter().any(|(_, text)| text.contains("lamp("));
+        }
+    }
+
+    /// Whether the screen has the function `name`.
+    fn has(&mut self, name: &str) -> bool {
+        let has = self.call("__has", &Value::from(name));
+        has == Some(Value::Bool(true))
     }
 
     /// Call `hook` of the screen; a fault stops it and takes its marks.
@@ -445,6 +474,32 @@ impl PluginPanel {
         self.screens.iter_mut().find(|s| s.id == chosen)
     }
 
+    /// The screens' lamps on a chart of `asset`, empty for none: what each
+    /// answered when told it, never another's.
+    #[must_use]
+    pub fn lamps(&self, asset: &str) -> Vec<ScriptLamp> {
+        let asset = (!asset.is_empty()).then(|| asset.to_owned());
+        let lit = self.screens.iter().filter(|screen| screen.has_lamp);
+        lit.filter_map(|screen| {
+            let plugin = self.folders.iter().find(|p| p.id == screen.id)?;
+            let answer = match &screen.fault {
+                Some(fault) => Err(fault.as_str()),
+                None => Ok(screen.lamps.get(&asset)?),
+            };
+            ScriptLamp::read(plugin, answer)
+        })
+        .collect()
+    }
+
+    /// The lamp of the plugin `id` was pressed: its strip button's press, the
+    /// dock `visible` on `tab`.
+    #[must_use]
+    pub fn press_lamp(&mut self, id: &str, visible: bool, tab: Option<DockTab>) -> Intent {
+        let chosen = self.chosen.as_deref().unwrap_or_default();
+        let open = visible && tab == Some(DockTab::Plugins);
+        choose(&self.painted, chosen, id, open)
+    }
+
     /// Why the chosen screen is stopped or a press was refused.
     #[must_use]
     pub fn said(&self) -> Option<String> {
@@ -467,10 +522,11 @@ fn answers<H: PanelHand + ?Sized>(host: &mut H, reads: Vec<String>) -> Map<Strin
         .collect()
 }
 
-/// Ask each screen with marks for them, when what it would be told has changed.
-fn mark<H: PanelHand + ?Sized>(host: &mut H) {
+/// Ask each screen with marks or a lamp for them, when what it would be told
+/// has changed.
+pub(crate) fn mark<H: PanelHand + ?Sized>(host: &mut H) {
     let screens = &host.plugin_panel().screens;
-    let marking = (0..screens.len()).filter(|&at| screens[at].has_marks);
+    let marking = (0..screens.len()).filter(|&at| screens[at].has_marks || screens[at].has_lamp);
     let marking: Vec<usize> = marking.take(MAX_SCREENS).collect();
     for &at in &marking {
         let screen = &host.plugin_panel().screens[at];
@@ -487,8 +543,15 @@ fn mark<H: PanelHand + ?Sized>(host: &mut H) {
             continue;
         }
         screen.told.clone_from(&view);
-        if let Some(answer) = screen.call("__marks", &view) {
+        if screen.has_marks
+            && let Some(answer) = screen.call("__marks", &view)
+        {
             screen.marks = price_marks::read(&answer, &screen.id);
+        }
+        if screen.has_lamp
+            && let Some(answer) = screen.call("__lamp", &view)
+        {
+            screen.lamps.insert(asset, answer);
         }
     }
     let panel = host.plugin_panel();
