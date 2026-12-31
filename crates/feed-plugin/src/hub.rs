@@ -1220,7 +1220,6 @@ impl HubActor {
                 self.ended_tapes.insert(symbol.to_string(), None);
                 self.tape_cache.forget(symbol);
                 self.newest_print_ms.remove(symbol);
-                self.symbol_tick_sizes.remove(symbol);
                 self.day_references.remove(symbol);
                 self.owed_gaps.remove(symbol);
                 let _ = self
