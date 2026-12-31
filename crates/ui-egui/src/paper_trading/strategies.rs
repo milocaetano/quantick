@@ -206,7 +206,6 @@ fn boxed(text: &mut String) -> egui::TextEdit<'_> {
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .min_size(egui::vec2(0.0, FIELD_HEIGHT))
-        .vertical_align(egui::Align::Center)
 }
 
 /// The editor window's width, in points.
