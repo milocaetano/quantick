@@ -89,22 +89,24 @@ async fn a_long_hole_before_the_opening_is_marked() {
     }
 }
 
-/// The open hole: the opening is the venue's newest prints, so one that starts
-/// past the held print has lost what traded between, and the chart marks a
-/// stretch only from `MIN_MARKED_GAP_MS`. Both feeds join a shorter one.
+/// The opening is the venue's newest prints, so one that starts past the held
+/// print has lost what traded between. The chart marks a stretch itself only
+/// from `MIN_MARKED_GAP_MS`: the plugin path marks a shorter one too, the
+/// built-in feed still joins it.
 #[tokio::test]
-async fn a_short_hole_before_the_opening_is_joined_by_both_today() {
+async fn a_short_hole_before_the_opening_is_marked_for_a_plugin() {
     let held = OPENING_FROM_MS - 1_000;
     assert_eq!(resumed_built_in(held).await.1, [TAPE_HOLE]);
-    assert_eq!(resumed_plugin(held).await.1, [TAPE_HOLE]);
+    let marked = resumed_plugin(held).await.1;
+    assert_eq!(marked, [(held, OPENING_FROM_MS), TAPE_HOLE]);
 }
 
 /// The plugin's opening read failed: an empty backfill, then live prints. The
 /// built-in feed reads by id from the held print here
 /// (`a_kept_chart_without_an_opening_fills_or_marks_what_it_missed`); a plugin
-/// is not told what the chart holds, so only the time rule is left.
+/// is not told what the chart holds, so the hole is marked.
 #[tokio::test]
-async fn a_failed_plugin_opening_joins_a_short_hole_today() {
+async fn a_failed_plugin_opening_marks_a_short_hole() {
     let held = OPENING_FROM_MS - 1_000;
     let frames = [
         json!({"type": "tape_backfill", "symbol": "BTCUSDT", "trades": [], "complete": true}),
@@ -116,5 +118,6 @@ async fn a_failed_plugin_opening_joins_a_short_hole_today() {
     let mut plugin = crate::plugin::spawn_with_hub("BTCUSDT", &hub);
     plugin.commands.send(seam(held)).await.ok().unwrap();
     let (kept, marked) = on_the_chart(held, &collect(&mut plugin.events).await);
-    assert_eq!((kept, marked), (vec![OPENING_FROM_MS], Vec::new()));
+    let hole = vec![(held, OPENING_FROM_MS)];
+    assert_eq!((kept, marked), (vec![OPENING_FROM_MS], hole));
 }
