@@ -333,11 +333,11 @@ fn saved_fixed_btc_tapes_preserve_source_facts_and_consolidated_sizes() {
             recording.start_ms + 20_000,
             recording.start_ms,
         );
-        for (width, height, window_ms, price_shift) in [
-            (640.0, 800.0, 60_000, Decimal::ZERO),
-            (640.0, 400.0, 30_000, Decimal::ZERO),
-            (250.0, 400.0, 60_000, Decimal::ZERO),
-            (640.0, 400.0, 60_000, Decimal::from(10)),
+        for (width, height, window_ms, price_shift, zooms_time) in [
+            (640.0, 800.0, 60_000, Decimal::ZERO, false),
+            (640.0, 400.0, 30_000, Decimal::ZERO, true),
+            (250.0, 400.0, 60_000, Decimal::ZERO, true),
+            (640.0, 400.0, 60_000, Decimal::from(10), false),
         ] {
             let mut changed = memory.clone();
             let mut view = recording.view(recording.start_ms + WINDOW_MS, width, height);
@@ -349,6 +349,13 @@ fn saved_fixed_btc_tapes_preserve_source_facts_and_consolidated_sizes() {
             .unwrap();
             let frame = recording.draw(&mut changed, view);
             assert_facts(&recording, &frame.marks);
+            if zooms_time {
+                // A time zoom groups again, and zooming back restores.
+                let before = recording.view(recording.start_ms + WINDOW_MS, 640.0, 400.0);
+                let back = recording.draw(&mut changed, before);
+                assert_eq!(back.marks, final_frame.marks, "{name} zoom and back");
+                continue;
+            }
             assert_unchanged(
                 &recording,
                 &final_frame,
