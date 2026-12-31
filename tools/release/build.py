@@ -107,7 +107,7 @@ def main():
     else:
         run("cargo", "build", "-p", "quantick-ui-egui", *profile, *cargo_args)
         # `--features` and the like are the app's own.
-        jobs = [argument for argument in cargo_args if argument.startswith(("-j", "--jobs=", "--locked"))]
+        jobs = [argument for argument in cargo_args if argument.startswith(("-j", "--jobs=", "--locked", "--offline"))]
         for plugin in SHIPPED:
             folder = ship(plugin, target_dir() / ("debug" if options.debug else "release"), profile + jobs)
             print(f"shipped {folder}")

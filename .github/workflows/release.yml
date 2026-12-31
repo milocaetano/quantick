@@ -134,7 +134,7 @@ jobs:
           $phosphor = Split-Path ($packages | Where-Object { $_.name -eq "egui-phosphor" }).manifest_path
           Copy-Item "$egui/fonts/*.txt" "$out/licenses/egui-fonts/"
           Copy-Item "$phosphor/LICENSE-*" "$out/licenses/egui-phosphor/"
-          python tools/release/build.py --package $out --about "$env:RUNNER_TEMP/about.toml" --locked
+          python tools/release/build.py --package $out --about "$env:RUNNER_TEMP/about.toml"
           if ($LASTEXITCODE -ne 0) { throw "a shipped plugin did not pack" }
           Compress-Archive -Path $out -DestinationPath "dist/$out.zip"
       - name: Build the installer
@@ -306,7 +306,7 @@ jobs:
           cp "$(dirname "$egui")"/fonts/*.txt "$out/licenses/egui-fonts/"
           cp "$(dirname "$phosphor")"/LICENSE-* "$out/licenses/egui-phosphor/"
           python3 tools/release/build.py --package "$out" --about "$RUNNER_TEMP/about.toml" \
-            --target x86_64-unknown-linux-gnu --locked
+            --target x86_64-unknown-linux-gnu
           tar --owner=0 --group=0 -czf "dist/$out.tar.gz" "$out"
           cd dist
           sha256sum "$out.tar.gz" > "$out.tar.gz.sha256"
