@@ -188,10 +188,11 @@ async fn main() -> ExitCode {
     if hosts.is_empty() {
         hosts = CedroConfig::default_hosts();
     }
-    let mut symbols = listed("CEDRO_DEFAULT_SYMBOLS", cfg_file.default_symbols);
-    if symbols.is_empty() {
-        symbols = default_symbols();
-    }
+    let symbols = if cfg_file.default_symbols.is_empty() {
+        default_symbols()
+    } else {
+        cfg_file.default_symbols
+    };
 
     let user = std::env::var("CEDRO_USER").unwrap_or_default();
     let password = std::env::var("CEDRO_PASSWORD").unwrap_or_default();

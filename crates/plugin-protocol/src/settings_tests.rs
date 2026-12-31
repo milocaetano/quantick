@@ -15,7 +15,11 @@ fn manifest(settings: &str, capability: &str) -> Result<(), String> {
 }
 
 fn entry(rest: &str) -> String {
-    format!("[[settings]]\nkey = \"one\"\nlabel = \"One\"\n{rest}\n")
+    let env = match rest.contains("env = ") {
+        true => "",
+        false => "env = \"ONE\"\n",
+    };
+    format!("[[settings]]\nkey = \"one\"\nlabel = \"One\"\n{env}{rest}\n")
 }
 
 #[test]
@@ -29,10 +33,13 @@ fn a_manifest_is_refused_for_a_setting_that_cannot_be_offered() {
         "{secret}[[settings]]\nkey = \"two\"\nlabel = \"T\"\nkind = \"text\"\nenv = \"SOME_PASSWORD\""
     );
     for (case, settings) in [
-        ("secret without env", entry("kind = \"secret\"")),
+        (
+            "no env",
+            "[[settings]]\nkey = \"one\"\nlabel = \"x\"\nkind = \"text\"".to_owned(),
+        ),
         (
             "secret with default",
-            entry("kind = \"secret\"\nenv = \"A\"\ndefault = \"x\""),
+            entry("kind = \"secret\"\ndefault = \"x\""),
         ),
         (
             "reserved env",
@@ -63,7 +70,7 @@ fn a_manifest_is_refused_for_a_setting_that_cannot_be_offered() {
         ),
         (
             "bad key",
-            "[[settings]]\nkey = \"A b\"\nlabel = \"x\"\nkind = \"text\"".to_owned(),
+            "[[settings]]\nkey = \"A b\"\nlabel = \"x\"\nenv = \"B\"\nkind = \"text\"".to_owned(),
         ),
         ("key twice", twice),
         ("env twice", shared),
@@ -76,7 +83,7 @@ fn a_manifest_is_refused_for_a_setting_that_cannot_be_offered() {
 #[test]
 fn a_value_is_taken_by_its_own_kind_alone() {
     let spec: SettingSpec =
-        toml::from_str("key = \"k\"\nlabel = \"K\"\nkind = \"secret\"").unwrap();
+        toml::from_str("key = \"k\"\nlabel = \"K\"\nenv = \"K\"\nkind = \"secret\"").unwrap();
     let refused = spec.check(&SettingValue::Text("canary".to_owned()));
     assert!(!refused.unwrap_err().to_string().contains("canary"));
     assert_eq!(

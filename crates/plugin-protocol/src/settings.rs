@@ -1,18 +1,15 @@
 //! The `[[settings]]` of a manifest: what a plugin asks its user to set, and
 //! what a start hands to its process. Quantick keeps the values; a plugin
-//! reads them as environment variables or from its `--config` file.
-
-use std::path::PathBuf;
+//! reads them as environment variables.
 
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::{ProtocolError, validate_plugin_id};
 
 /// The shortest secret kept: a shorter one cannot be removed from a log line
 /// without blanking ordinary words.
 pub const MIN_SECRET_BYTES: usize = 4;
-/// The longest secret kept.
-pub const MAX_SECRET_BYTES: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -79,10 +76,8 @@ pub struct SettingSpec {
     pub unit: String,
     #[serde(default)]
     pub choices: Vec<String>,
-    /// The environment variable the plugin reads it from; without one, the
-    /// value is a key of the `--config` file.
-    #[serde(default)]
-    pub env: Option<String>,
+    /// The environment variable the plugin reads it from.
+    pub env: String,
 }
 
 impl SettingSpec {
@@ -126,12 +121,11 @@ impl SettingSpec {
         if self.label.trim().is_empty() {
             return Err("has an empty label");
         }
-        if let Some(env) = &self.env {
-            let name = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_';
-            let starts = env.starts_with(|c: char| c.is_ascii_uppercase() || c == '_');
-            if !starts || !env.bytes().all(name) || env.starts_with("QUANTICK_") {
-                return Err("names an `env` that is not A-Z, 0-9 and '_', or starts QUANTICK_");
-            }
+        let env = &self.env;
+        let name = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_';
+        let starts = env.starts_with(|c: char| c.is_ascii_uppercase() || c == '_');
+        if !starts || !env.bytes().all(name) || env.starts_with("QUANTICK_") {
+            return Err("names an `env` that is not A-Z, 0-9 and '_', or starts QUANTICK_");
         }
         if (self.kind == SettingKind::Choice) == self.choices.is_empty() {
             return Err("takes `choices` if, and only if, it is a choice");
@@ -139,8 +133,8 @@ impl SettingSpec {
         if self.min.zip(self.max).is_some_and(|(min, max)| min > max) {
             return Err("has `min` above `max`");
         }
-        if self.kind == SettingKind::Secret && (self.env.is_none() || self.default.is_some()) {
-            return Err("is a secret: it needs an `env` and takes no `default`");
+        if self.kind == SettingKind::Secret && self.default.is_some() {
+            return Err("is a secret and takes no `default`");
         }
         if let Some(default) = &self.default {
             self.check(default)
@@ -175,7 +169,7 @@ pub(crate) fn validate(plugin: &str, settings: &[SettingSpec]) -> Result<(), Pro
         if before.iter().any(|other| other.key == spec.key) {
             return refused(&spec.key, "is declared twice");
         }
-        if spec.env.is_some() && before.iter().any(|other| other.env == spec.env) {
+        if before.iter().any(|other| other.env == spec.env) {
             return refused(&spec.key, "shares its `env` with another");
         }
     }
@@ -184,24 +178,17 @@ pub(crate) fn validate(plugin: &str, settings: &[SettingSpec]) -> Result<(), Pro
 
 /// A secret on its way to one plugin process. It has no `Debug`, `Display` or
 /// `Serialize`, and its bytes are wiped when it is dropped.
-pub struct Secret(Vec<u8>);
+pub struct Secret(Zeroizing<Vec<u8>>);
 
 impl Secret {
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self(bytes)
+        Self(Zeroizing::new(bytes))
     }
 
     #[must_use]
     pub fn expose(&self) -> &[u8] {
         &self.0
-    }
-}
-
-impl Drop for Secret {
-    fn drop(&mut self) {
-        self.0.fill(0);
-        std::hint::black_box(&self.0);
     }
 }
 
@@ -213,8 +200,6 @@ pub struct ChildSettings {
     /// Secrets the process inherits from Quantick's own environment: not set
     /// again, only kept out of the log.
     pub inherited: Vec<Secret>,
-    /// Replaces the `--config` file.
-    pub config: Option<PathBuf>,
 }
 
 #[cfg(test)]

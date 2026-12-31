@@ -87,7 +87,6 @@ async fn a_secret_reaches_the_environment_and_never_the_arguments_or_the_log() {
         env: vec![("SOME_USER".to_owned(), "trader".to_owned())],
         secrets: vec![("SOME_PASSWORD".to_owned(), Secret::new(CANARY.into()))],
         inherited: vec![Secret::new(INHERITED.into()), Secret::new("ab".into())],
-        config: None,
     };
     let mut command = std::process::Command::new("program");
     let scrub = crate::child_settings::hand_over(settings, &mut command);
@@ -113,8 +112,32 @@ async fn a_secret_reaches_the_environment_and_never_the_arguments_or_the_log() {
     let _held = tracing::subscriber::set_default(subscriber);
     super::relay_stderr("some".to_owned(), said.as_bytes(), scrub).await;
 
+    let overlapping = ChildSettings {
+        inherited: vec![Secret::new("abcdef".into()), Secret::new("cdefgh".into())],
+        ..ChildSettings::default()
+    };
+    let scrub = crate::child_settings::hand_over(overlapping, &mut command);
+    let mut line = b"<abcdefgh>".to_vec();
+    scrub.line(&mut line, false);
+    assert_eq!(line, b"<***>");
+
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("login *** *** ***"), "{logged}");
     assert!(logged.contains("about"), "a two-letter one blanks nothing");
     assert!(!logged.contains("canar"), "{logged}");
+}
+
+#[test]
+fn a_secret_goes_to_no_program_outside_the_plugins_folder() {
+    let program = std::env::current_exe().unwrap();
+    let folder = program.parent().unwrap();
+    assert!(super::is_inside(&program, folder));
+    let name = std::path::Path::new(program.file_name().unwrap());
+    for (case, program, folder) in [
+        ("left to PATH", name, folder),
+        ("another folder", &program, &*folder.join("other")),
+        ("out through ..", &*folder.join("..").join(name), folder),
+    ] {
+        assert!(!super::is_inside(program, folder), "{case}");
+    }
 }

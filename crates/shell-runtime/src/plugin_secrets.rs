@@ -20,10 +20,10 @@ impl SecretVault for SystemStore {
 
 /// Have every start of a plugin's process handed its settings.
 pub(crate) fn install() {
-    quantick_feed::set_plugin_child_settings(Box::new(|manifest, data_dir, config| {
+    quantick_feed::set_plugin_child_settings(Box::new(|manifest, data_dir, install_dir| {
         let inherited = |name: &str| std::env::var(name).ok();
         let (settings, problems) =
-            child_settings(manifest, data_dir, config, &SystemStore, &inherited);
+            child_settings(manifest, data_dir, install_dir, &SystemStore, &inherited);
         for problem in problems {
             tracing::warn!(
                 target: "quantick::app",

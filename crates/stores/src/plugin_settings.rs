@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use quantick_sources::plugin::{
     ChildSettings, PluginManifest, Secret, SettingKind, SettingSpec, SettingValue,
@@ -21,8 +21,6 @@ use crate::versioned_store::{self, Format};
 
 /// The values, in the plugin's data folder.
 pub const SETTINGS_FILE: &str = "quantick-settings.toml";
-/// The `--config` file written for the values that have no `env`.
-pub const CONFIG_FILE: &str = "quantick-config.toml";
 const VERSION: u32 = 1;
 
 /// Where secrets are kept. An error says why, never what.
@@ -72,6 +70,9 @@ pub fn saved(manifest: &PluginManifest, data_dir: &Path) -> Saved {
     let (file, notice) = load(data_dir);
     saved.problems.extend(notice);
     for (key, value) in file.values {
+        if is_unset(&value) {
+            continue;
+        }
         match spec(manifest, &key).map(|spec| spec.check(&value)) {
             Some(Ok(())) => {
                 saved.values.insert(key, value);
@@ -85,8 +86,17 @@ pub fn saved(manifest: &PluginManifest, data_dir: &Path) -> Saved {
     saved
 }
 
-/// Set each key of `changes` to its value, or clear it with `None`; other
-/// saved keys stay.
+/// An empty text or list sets nothing: the plugin's own way of reading stays.
+fn is_unset(value: &SettingValue) -> bool {
+    match value {
+        SettingValue::Text(text) => text.is_empty(),
+        SettingValue::List(items) => items.is_empty(),
+        SettingValue::Switch(_) | SettingValue::Number(_) => false,
+    }
+}
+
+/// Set each key of `changes` to its value, or clear it with `None` or an empty
+/// one; other saved keys stay.
 ///
 /// # Errors
 /// A value its setting does not take, a file a newer quantick wrote, or a
@@ -99,7 +109,7 @@ pub fn save(
     let (mut file, _) = load(data_dir);
     file.version = VERSION;
     for (key, change) in changes {
-        let Some(value) = change else {
+        let Some(value) = change.filter(|value| !is_unset(value)) else {
             file.values.remove(&key);
             continue;
         };
@@ -116,19 +126,59 @@ pub fn save(
         .map_err(|error| StoreError::io(format!("could not write '{}'", path.display()), error))
 }
 
-/// The name a secret is kept under. It holds a hash of the data folder, so a
-/// run on another folder never reads this one's.
+/// Where the secrets go, as the settings marked `secret_destination` say: each
+/// saved value, else the inherited variable. It is part of a secret's name, so
+/// a secret entered for one place is not handed for another.
 #[must_use]
-pub fn secret_name(data_home: &Path, plugin: &str, key: &str) -> String {
-    let full = std::path::absolute(data_home).unwrap_or_else(|_| data_home.to_path_buf());
-    let mut folder = full.to_string_lossy().into_owned();
-    if cfg!(windows) {
-        folder = folder.replace('/', "\\").to_lowercase();
+pub fn destination(
+    manifest: &PluginManifest,
+    values: &BTreeMap<String, SettingValue>,
+    inherited: &dyn Fn(&str) -> Option<String>,
+) -> String {
+    let marked = manifest.settings.iter().filter(|s| s.secret_destination);
+    let mut text = String::new();
+    for spec in marked {
+        let saved = values.get(&spec.key).map(SettingValue::as_env);
+        if let Some(value) = saved.or_else(|| inherited(&spec.env))
+            && !value.is_empty()
+        {
+            let _ = write!(text, "{}={value}\0", spec.key);
+        }
     }
-    let folder = folder.trim_end_matches(std::path::MAIN_SEPARATOR);
-    let digest = Sha256::digest(folder.as_bytes());
+    text
+}
+
+/// The folder as one text however it is written, links followed.
+fn folder_name(folder: &Path) -> String {
+    let full = std::fs::canonicalize(folder)
+        .or_else(|_| std::path::absolute(folder))
+        .unwrap_or_else(|_| folder.to_path_buf());
+    let mut name = full.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        name = name.replace('/', "\\").to_lowercase();
+    }
+    name.trim_end_matches(std::path::MAIN_SEPARATOR).to_owned()
+}
+
+/// The name a secret is kept under. It holds a hash of the data folder, the
+/// plugin's folder and the [`destination`]: a run on other data, a plugin of
+/// the same id in another folder or another destination reads none of them.
+#[must_use]
+pub fn secret_name(
+    data_home: &Path,
+    install_dir: &Path,
+    plugin: &str,
+    key: &str,
+    destination: &str,
+) -> String {
+    let mut hash = Sha256::new();
+    for part in [&folder_name(data_home), &folder_name(install_dir)] {
+        hash.update(part.as_bytes());
+        hash.update([0]);
+    }
+    hash.update(destination.as_bytes());
     let mut name = "quantick/".to_owned();
-    for byte in &digest[..8] {
+    for byte in &hash.finalize()[..8] {
         let _ = write!(name, "{byte:02x}");
     }
     let _ = write!(name, "/{plugin}/{key}");
@@ -138,13 +188,13 @@ pub fn secret_name(data_home: &Path, plugin: &str, key: &str) -> String {
 /// What one start of the plugin is handed, and what went wrong on the way.
 ///
 /// A value saved in quantick wins over the variable quantick inherited, which
-/// wins over the plugin's own `config.toml`; with nothing saved, nothing is
-/// set. `data_dir` is `<data folder>/plugin-data/<id>`, `config` the file
-/// `--config` would name, and `inherited` reads quantick's environment.
+/// wins over the plugin's own config file; with nothing saved, nothing is set.
+/// `data_dir` is `<data folder>/plugin-data/<id>`, `install_dir` the plugin's
+/// folder, and `inherited` reads quantick's environment.
 pub fn child_settings(
     manifest: &PluginManifest,
     data_dir: &Path,
-    config: Option<&Path>,
+    install_dir: &Path,
     vault: &dyn SecretVault,
     inherited: &dyn Fn(&str) -> Option<String>,
 ) -> (ChildSettings, Vec<String>) {
@@ -157,68 +207,40 @@ pub fn child_settings(
         mut problems,
     } = saved(manifest, data_dir);
     let data_home = data_dir.ancestors().nth(2).unwrap_or(data_dir);
-    let mut keys = toml::Table::new();
+    let destination = destination(manifest, &values, inherited);
     for spec in &manifest.settings {
-        if spec.kind == SettingKind::Secret {
-            // The manifest is refused without one.
-            let Some(env) = &spec.env else { continue };
-            match vault.read(&secret_name(data_home, &manifest.id, &spec.key)) {
-                Ok(Some(secret)) => {
-                    child.secrets.push((env.clone(), secret));
-                    continue;
-                }
-                Ok(None) => {}
-                Err(why) => problems.push(format!("setting '{}': {why}", spec.key)),
+        if spec.kind != SettingKind::Secret {
+            if let Some(value) = values.remove(&spec.key) {
+                child.env.push((spec.env.clone(), value.as_env()));
             }
-            let held = inherited(env).map(|value| Secret::new(value.into_bytes()));
-            child.inherited.extend(held);
-        } else if let Some(value) = values.remove(&spec.key) {
-            match &spec.env {
-                Some(env) => child.env.push((env.clone(), value.as_env())),
-                None => {
-                    if let Ok(value) = toml::Value::try_from(value) {
-                        keys.insert(spec.key.clone(), value);
-                    }
-                }
+            continue;
+        }
+        let name = secret_name(
+            data_home,
+            install_dir,
+            &manifest.id,
+            &spec.key,
+            &destination,
+        );
+        let why = match vault.read(&name) {
+            Ok(Some(secret)) if is_text(&secret) => {
+                child.secrets.push((spec.env.clone(), secret));
+                continue;
             }
-        }
-    }
-    if !keys.is_empty() {
-        match overlay(data_dir, config, keys) {
-            Ok(path) => child.config = Some(path),
-            Err(why) => problems.push(why.to_string()),
-        }
+            Ok(Some(_)) => Some("the stored secret is no text: enter it again".to_owned()),
+            Ok(None) => None,
+            Err(why) => Some(why.to_string()),
+        };
+        problems.extend(why.map(|why| format!("setting '{}': {why}", spec.key)));
+        let held = inherited(&spec.env).map(|value| Secret::new(value.into_bytes()));
+        child.inherited.extend(held);
     }
     (child, problems)
 }
 
-/// [`CONFIG_FILE`]: the config the plugin would have read, with `keys` over it.
-fn overlay(
-    data_dir: &Path,
-    config: Option<&Path>,
-    keys: toml::Table,
-) -> Result<PathBuf, StoreError> {
-    let own = Some(data_dir.join("config.toml")).filter(|path| path.is_file());
-    let mut table = match config.map(Path::to_path_buf).or(own) {
-        Some(base) => {
-            let refused = |why: &dyn std::fmt::Display| {
-                StoreError::parse(format!(
-                    "'{}' does not read, so the saved settings without an `env` are not \
-                     sent: {why}",
-                    base.display()
-                ))
-            };
-            let text = std::fs::read_to_string(&base).map_err(|error| refused(&error))?;
-            toml::from_str::<toml::Table>(&text).map_err(|error| refused(&error.message()))?
-        }
-        None => toml::Table::new(),
-    };
-    table.extend(keys);
-    let path = data_dir.join(CONFIG_FILE);
-    let text = toml::to_string_pretty(&table).map_err(StoreError::parse)?;
-    atomic_write(&path, text)
-        .map_err(|error| StoreError::io(format!("could not write '{}'", path.display()), error))?;
-    Ok(path)
+/// Whether an environment variable can carry `secret`.
+fn is_text(secret: &Secret) -> bool {
+    std::str::from_utf8(secret.expose()).is_ok_and(|text| !text.is_empty() && !text.contains('\0'))
 }
 
 #[cfg(test)]

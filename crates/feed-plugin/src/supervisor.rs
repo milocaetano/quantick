@@ -81,12 +81,13 @@ async fn relay_stderr(plugin_id: String, stderr: impl AsyncRead + Unpin, scrub: 
         if !is_start || lines >= STDERR_LINES_PER_SECOND {
             continue;
         }
+        // A blank one counts too.
+        lines += 1;
         let cut = !starts && part.len() as u64 == STDERR_LINE_BYTES;
         scrub.line(&mut part, cut);
         let text = String::from_utf8_lossy(&part);
         let text = text.trim();
         if !text.is_empty() {
-            lines += 1;
             info!(plugin_id = %plugin_id, said = ?text, "plugin stderr");
         }
     }
@@ -467,9 +468,15 @@ pub async fn connect_accepted_stream(
         }
         other => Err(PluginError::UnexpectedFirstFrame {
             plugin_id: expected_plugin_id.to_string(),
-            frame: format!("{other:?}"),
+            frame: frame_kind(&other),
         }),
     }
+}
+
+/// The `type` of a frame, never its content, which a plugin chose.
+fn frame_kind(frame: &PluginToHostMsg) -> String {
+    let value = serde_json::to_value(frame).unwrap_or_default();
+    value["type"].as_str().unwrap_or("unknown").to_owned()
 }
 
 /// Supervised out-of-process plugin child handle. Dropped before the process is
@@ -539,10 +546,14 @@ impl SupervisedProcess {
         };
         let secret = generate_secret_hex()?;
         let data_dir = data_folder(&manifest.id, install_dir);
-        // After the program was checked: secrets go to no other.
-        let settings =
-            child_settings::for_start(manifest, data_dir.as_deref(), config_path.as_deref());
-        let config_path = settings.config.clone().or(config_path);
+        let settings = child_settings::for_start(manifest, data_dir.as_deref(), install_dir);
+        // Only an order session checks `binary_sha256`, so a saved secret goes
+        // at least to no program from outside the plugin's folder.
+        if !settings.secrets.is_empty() && !is_inside(&program, install_dir) {
+            return Err(PluginError::ProgramOutsideFolder {
+                plugin_id: manifest.id.clone(),
+            });
+        }
         // Not beside the program when it can be helped: a shipped folder is
         // read only.
         let secret_dir = data_dir.as_deref().unwrap_or(install_dir);
@@ -728,6 +739,16 @@ pub(crate) fn resolve_executable(command_zero: &str, install_dir: &Path) -> Path
         }
     }
     candidate.to_path_buf()
+}
+
+/// Whether `program` is a file of `folder`, links followed. A name left to
+/// `PATH` is not one.
+fn is_inside(program: &Path, folder: &Path) -> bool {
+    let real = |path: &Path| fs::canonicalize(path).ok();
+    program.starts_with(folder)
+        && real(program)
+            .zip(real(folder))
+            .is_some_and(|(program, folder)| program.starts_with(folder))
 }
 
 /// Compare the SHA-256 of the file that `program` starts with `expected`.

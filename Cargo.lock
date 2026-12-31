@@ -3723,6 +3723,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 0.8.20",
+ "zeroize",
 ]
 
 [[package]]

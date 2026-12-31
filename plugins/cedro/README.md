@@ -39,8 +39,8 @@ A value saved in Quantick wins over the variable, which wins over `config.toml`.
 - `CEDRO_PASSWORD` (required, secret)
 - `CEDRO_SOFTWARE_KEY` (optional, secret)
 - `CEDRO_HOSTS` (optional comma-separated override, e.g. `crystalhomologacao.cedrotech.com:81`)
-- `CEDRO_DEFAULT_SYMBOLS`, `CEDRO_CONNECT_TIMEOUT_MS`, `CEDRO_HANDSHAKE_TIMEOUT_MS`,
-  `CEDRO_RECONNECT_DELAY_MS`: the `config.toml` keys of the same names
+- `CEDRO_CONNECT_TIMEOUT_MS`, `CEDRO_HANDSHAKE_TIMEOUT_MS`, `CEDRO_RECONNECT_DELAY_MS`: the
+  `config.toml` keys of the same names
 - `CEDRO_TAPE_DIR` (see below)
 
 ## Where it keeps things

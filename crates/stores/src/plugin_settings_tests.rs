@@ -32,6 +32,7 @@ env = "SOME_PASSWORD"
 key = "depth"
 label = "Depth"
 kind = "number"
+env = "SOME_DEPTH"
 min = 1
 default = 10
 "#,
@@ -39,7 +40,7 @@ default = 10
     .unwrap()
 }
 
-/// What the store holds under the one name it is asked for.
+/// What the store holds under whatever name it is asked for.
 struct Vault(Result<Option<&'static str>, &'static str>);
 
 impl SecretVault for Vault {
@@ -71,20 +72,17 @@ fn a_start_gets_what_was_saved_and_no_file_gets_a_secret() {
         set("depth", SettingValue::Number(20)),
     ];
     save(&manifest, &dir, changes.into()).unwrap();
-    std::fs::write(dir.join("config.toml"), "hosts = [\"a\"]\ndepth = 5\n").unwrap();
-
     let vault = Vault(Ok(Some(CANARY)));
-    let (child, problems) = child_settings(&manifest, &dir, None, &vault, &none);
+    let (child, problems) = child_settings(&manifest, &dir, &dir, &vault, &none);
 
     assert_eq!(problems, Vec::<String>::new());
-    assert_eq!(child.env, [("SOME_USER".to_owned(), "trader".to_owned())]);
+    let set_env = [("SOME_USER", "trader"), ("SOME_DEPTH", "20")];
+    assert_eq!(
+        child.env,
+        set_env.map(|(n, v)| (n.to_owned(), v.to_owned()))
+    );
     let secrets: Vec<_> = child.secrets.iter().map(|(n, s)| (n, s.expose())).collect();
     assert_eq!(secrets, [(&"SOME_PASSWORD".to_owned(), CANARY.as_bytes())]);
-    let config = std::fs::read_to_string(child.config.unwrap()).unwrap();
-    assert!(
-        config.contains("depth = 20") && config.contains("hosts"),
-        "{config}"
-    );
     assert!(!files(&dir).contains(CANARY));
 }
 
@@ -94,11 +92,11 @@ fn nothing_saved_sets_nothing_and_an_inherited_secret_is_only_hidden() {
     let inherited = |name: &str| (name == "SOME_PASSWORD").then(|| CANARY.to_owned());
     for (case, vault, problems) in [
         ("none stored", Vault(Ok(None)), 0),
+        ("a NUL in it", Vault(Ok(Some("canary-\0"))), 1),
         ("no store", Vault(Err("no store here")), 1),
     ] {
-        let (child, said) = child_settings(&manifest(), &dir, None, &vault, &inherited);
+        let (child, said) = child_settings(&manifest(), &dir, &dir, &vault, &inherited);
         assert!(child.env.is_empty() && child.secrets.is_empty(), "{case}");
-        assert!(child.config.is_none(), "{case}");
         assert_eq!(child.inherited.len(), 1, "{case}");
         assert_eq!(said.len(), problems, "{case}");
         assert!(!said.concat().contains(CANARY), "{case}");
@@ -143,14 +141,65 @@ fn a_value_the_manifest_does_not_take_is_said_kept_and_not_sent() {
 }
 
 #[test]
-fn a_secret_name_follows_the_data_folder_however_it_is_written() {
-    // Made absolute against the working folder; nothing is written.
-    let root = PathBuf::from("Some Home");
-    let name = secret_name(&root, "p", "k");
-    assert_eq!(secret_name(&root.join(""), "p", "k"), name);
-    assert_ne!(secret_name(&root.join("other"), "p", "k"), name);
+fn an_empty_value_is_not_set() {
+    let dir = ScratchDir::new("plugin-settings-blank");
+    let text = "version = 1\n[values]\nuser = \"\"\n";
+    std::fs::write(dir.join(SETTINGS_FILE), text).unwrap();
+    assert_eq!(saved(&manifest(), &dir), Saved::default());
+    let change = set("user", SettingValue::Text(String::new()));
+    save(&manifest(), &dir, [change].into()).unwrap();
+    assert!(!files(&dir).contains("user"));
+}
+
+#[test]
+fn a_secret_name_follows_both_folders_and_the_destination() {
+    let home = std::env::current_dir().unwrap().join("Some Home");
+    let plugin = home.join("plugins").join("p");
+    let name = secret_name(&home, &plugin, "p", "k", "");
+    assert_eq!(secret_name(&home.join(""), &plugin, "p", "k", ""), name);
+    for (case, other) in [
+        ("data", secret_name(&home.join("b"), &plugin, "p", "k", "")),
+        ("folder", secret_name(&home, &home.join("p"), "p", "k", "")),
+        (
+            "destination",
+            secret_name(&home, &plugin, "p", "k", "hosts=b\0"),
+        ),
+    ] {
+        assert_ne!(other, name, "{case}");
+    }
     if cfg!(windows) {
-        let shouted = root.to_string_lossy().to_uppercase().replace('\\', "/");
-        assert_eq!(secret_name(Path::new(&shouted), "p", "k"), name);
+        let shouted = home.to_string_lossy().to_uppercase().replace('\\', "/");
+        assert_eq!(
+            secret_name(Path::new(&shouted), &plugin, "p", "k", ""),
+            name
+        );
+    }
+}
+
+#[test]
+fn a_secret_entered_for_one_destination_is_not_handed_for_another() {
+    let dir = ScratchDir::new("plugin-settings-destination");
+    let mut manifest = manifest();
+    manifest.settings[0].secret_destination = true;
+    let none = |_: &str| None;
+    let values = BTreeMap::from([("user".to_owned(), SettingValue::Text("a".into()))]);
+    let entered_for = destination(&manifest, &values, &none);
+    let home = dir.ancestors().nth(2).unwrap();
+    let kept = secret_name(home, &dir, "some-plugin", "password", &entered_for);
+    for (value, handed) in [("a", 1), ("b", 0)] {
+        let change = set("user", SettingValue::Text(value.into()));
+        save(&manifest, &dir, [change].into()).unwrap();
+        let vault = Only(kept.clone());
+        let (child, _) = child_settings(&manifest, &dir, &dir, &vault, &none);
+        assert_eq!(child.secrets.len(), handed, "{value}");
+    }
+}
+
+/// A store that holds the canary under one name.
+struct Only(String);
+
+impl SecretVault for Only {
+    fn read(&self, name: &str) -> Result<Option<Secret>, StoreError> {
+        Ok((name == self.0).then(|| Secret::new(CANARY.into())))
     }
 }

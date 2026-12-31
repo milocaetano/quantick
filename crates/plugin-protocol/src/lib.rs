@@ -21,8 +21,7 @@ pub use execution::{
     StopStyle, TradeMode,
 };
 pub use settings::{
-    ChildSettings, MAX_SECRET_BYTES, MIN_SECRET_BYTES, Secret, SettingKind, SettingSpec,
-    SettingValue,
+    ChildSettings, MIN_SECRET_BYTES, Secret, SettingKind, SettingSpec, SettingValue,
 };
 
 /// A manifest, plugin id or order that breaks a rule of the protocol. Display is

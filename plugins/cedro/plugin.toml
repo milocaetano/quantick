@@ -42,14 +42,6 @@ advanced = true
 secret_destination = true
 
 [[settings]]
-key = "default_symbols"
-label = "Symbols offered"
-kind = "list"
-env = "CEDRO_DEFAULT_SYMBOLS"
-advanced = true
-default = ["WINFUT", "WDOFUT", "WINZ26", "WING27", "PETR4"]
-
-[[settings]]
 key = "connect_timeout_ms"
 label = "Connect timeout"
 kind = "number"
