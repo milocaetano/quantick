@@ -11,16 +11,12 @@ fn fetch(before_ms: Option<i64>) -> FeedCommand {
 }
 
 #[test]
-fn every_interval_the_session_asks_for_is_served_by_both_venues() {
+fn every_interval_the_session_asks_for_is_served_by_the_built_in_venue() {
     use quantick_sources::candle_series::NATIVE_CANDLE_INTERVALS_MS;
     for interval_ms in NATIVE_CANDLE_INTERVALS_MS {
         assert!(
             quantick_feed_binance::kline_interval_for(interval_ms).is_some(),
             "Binance serves no kline at {interval_ms} ms"
-        );
-        assert!(
-            quantick_feed_hyperliquid::candle_interval_for(interval_ms).is_some(),
-            "Hyperliquid serves no candle at {interval_ms} ms"
         );
     }
 }

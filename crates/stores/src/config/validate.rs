@@ -1,8 +1,9 @@
 //! Whole-config validation: ids, defaults, symbols, sections and the MetaTrader port map.
 
+use quantick_sources::config::PLUGIN_PROVIDER;
 use quantick_sources::plugin::validate_plugin_id;
 
-use super::{AppConfig, ProviderKind, key_matches};
+use super::{AppConfig, key_matches};
 use crate::StoreError;
 
 impl AppConfig {
@@ -10,8 +11,7 @@ impl AppConfig {
         self.feeds
             .iter()
             .filter(|feed| {
-                feed.provider == ProviderKind::MetaTrader
-                    && feed.symbols.iter().any(|offered| offered == symbol)
+                feed.is_metatrader() && feed.symbols.iter().any(|offered| offered == symbol)
             })
             .map(|feed| feed.id.as_str())
             .collect()
@@ -68,8 +68,8 @@ impl AppConfig {
             if feed.id.trim().is_empty() {
                 return Err(StoreError::invalid(format!("feed #{i} has an empty id")));
             }
-            match (feed.provider, feed.plugin_id.as_deref()) {
-                (ProviderKind::Plugin, Some(plugin_id)) => {
+            match (feed.provider.as_str(), feed.plugin_id.as_deref()) {
+                (PLUGIN_PROVIDER, Some(plugin_id)) => {
                     validate_plugin_id(plugin_id).map_err(|reason| {
                         StoreError::invalid(format!(
                             "feed '{}' has invalid plugin_id: {reason}",
@@ -77,7 +77,7 @@ impl AppConfig {
                         ))
                     })?;
                 }
-                (ProviderKind::Plugin, None) => {
+                (PLUGIN_PROVIDER, None) => {
                     return Err(StoreError::invalid(format!(
                         "feed '{}' uses provider = \"plugin\" and must set plugin_id",
                         feed.id
@@ -93,7 +93,7 @@ impl AppConfig {
             }
             // Only an installed plugin's feed may wait for its first symbol: a
             // manifest must not fail the checks of every other feed.
-            if feed.symbols.is_empty() && feed.plugin_chip.is_none() {
+            if feed.symbols.is_empty() && feed.installed.is_none() {
                 return Err(StoreError::invalid(format!(
                     "feed '{}' lists no symbols",
                     feed.id
@@ -101,11 +101,10 @@ impl AppConfig {
             }
             // Symbols match the venue's names exactly, so padding is a silent mismatch.
             for symbol in &feed.symbols {
-                if !feed.provider.canonical_symbol(symbol) {
+                if let Some(takes) = feed.manifest().refused_symbol(&feed.provider, symbol) {
                     return Err(StoreError::invalid(format!(
-                        "feed '{}' requires {}",
-                        feed.id,
-                        feed.provider.symbol_grammar()
+                        "feed '{}' requires {takes}",
+                        feed.id
                     )));
                 }
                 if symbol.trim().is_empty() {
@@ -186,7 +185,7 @@ impl AppConfig {
                         ))
                     })?;
                 // A deal bar needs a deal counter only some providers carry.
-                if spec.kind().needs_deal_counter() && !feed.provider.may_count_deals() {
+                if spec.kind().needs_deal_counter() && !feed.manifest().may_count_deals {
                     return Err(StoreError::invalid(format!(
                         "feed '{}' opens on '{bars}', but trades bars need a deal counter and \
                          only MetaTrader feeds carry one",
@@ -194,7 +193,7 @@ impl AppConfig {
                     )));
                 }
             }
-            if feed.record_deals && !feed.provider.may_count_deals() {
+            if feed.record_deals && !feed.manifest().may_count_deals {
                 return Err(StoreError::invalid(format!(
                     "feed '{}' sets record_deals, but only MetaTrader feeds carry a deal \
                      counter to record",

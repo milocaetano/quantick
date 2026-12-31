@@ -4,6 +4,7 @@ const OPEN: FlowHeaderState = FlowHeaderState {
     view: LaneView::Beside,
     shown_view: LaneView::Beside,
     market_held: false,
+    market_offline: false,
     candle_sample: None,
     tape_sample: None,
     window: LaneWindow::Auto { zoom: 1.0 },

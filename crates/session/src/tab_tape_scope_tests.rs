@@ -40,7 +40,7 @@ fn automatic_win_look_restores_the_prior_custom_crypto_appearance() {
     for (feed, symbol) in [
         ("binance", "BTCUSDT"),
         ("binance", "ETHUSDT"),
-        ("hyperliquid", "BTC"),
+        ("acme", "BTC"),
         ("custom-btc", "BTCUSDT"),
     ] {
         let mut tab = tab_on(&config, feed, symbol);

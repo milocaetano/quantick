@@ -381,7 +381,7 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for WindowTarget {
     const SPEC: CallSpec = operation(
         CLOSE_WINDOW_CAPABILITY_ID,
         "Close a market window and preserve its tabs",
-        "Retires a live native market window and appends its tabs to a surviving window without recreating sessions. The final market window is refused: process exit is outside agent authority.",
+        "Retires a live native market window and appends its tabs to a surviving window without recreating sessions. The main window (id 0), whose close quits quantick, and the final market window are refused: process exit is outside agent authority.",
     );
 
     fn run<A: JournalAccess>(
@@ -438,6 +438,7 @@ pub fn command_error(error: WindowCommandError) -> ControlError {
         WindowCommandError::OtherDragPending => "market_window.other_drag_pending",
         WindowCommandError::TabNotOwned => "market_window.tab_not_owned_by_window",
         WindowCommandError::FinalWindow => "market_window.final_window_exit_forbidden",
+        WindowCommandError::MainWindow => "market_window.main_window_exit_forbidden",
     })
 }
 

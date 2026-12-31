@@ -13,8 +13,7 @@ use std::path::Path;
 use quantick_chart::connection_state::ConnectionTracker;
 use quantick_drawings::LentMarks;
 use quantick_replay::recorder::DealRecorder;
-use quantick_sources::config::ProviderKind;
-use quantick_stores::config::AppConfig;
+use quantick_stores::config::{AppConfig, FeedConfig};
 use quantick_stores::script_alarms::{AlarmLabels, SourceRef};
 use quantick_strategy::DisarmReason;
 
@@ -92,14 +91,14 @@ pub struct TabCore<D> {
 /// What a diverged selection asks of the window, from
 /// [`TabCore::settle_selection`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Selection {
+pub enum Selection<'a> {
     /// Nothing to do: a replay plays, or the selection is what streams.
     Unchanged,
     /// The selected feed is not in the config; the selection was restored to
     /// what is actually running.
     SnappedBack,
-    /// Spawn this provider for the selection, then [`TabCore::commit_switch`].
-    Switch(ProviderKind),
+    /// Spawn this feed for the selection, then [`TabCore::commit_switch`].
+    Switch(&'a FeedConfig),
 }
 
 impl<D> TabCore<D> {
@@ -201,11 +200,11 @@ impl<D> TabCore<D> {
     ///
     /// A replay owning the chart is refused before this runs
     /// ([`source::SourceRefusal::RecordingOwnsSource`]).
-    pub fn settle_selection(&mut self, config: &AppConfig) -> Selection {
+    pub fn settle_selection<'a>(&mut self, config: &'a AppConfig) -> Selection<'a> {
         if self.active.0 == self.feed_id && self.active.1 == self.symbol {
             return Selection::Unchanged;
         }
-        let Some(provider) = config.provider_of(&self.feed_id) else {
+        let Some(feed) = config.feed(&self.feed_id) else {
             tracing::warn!(
                 target: "quantick::app",
                 feed = %self.feed_id,
@@ -215,7 +214,7 @@ impl<D> TabCore<D> {
             (self.feed_id, self.symbol) = self.active.clone();
             return Selection::SnappedBack;
         };
-        Selection::Switch(provider)
+        Selection::Switch(feed)
     }
 }
 

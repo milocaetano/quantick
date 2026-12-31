@@ -6,6 +6,7 @@ use quantick_feed_plugin::{
     HostToPluginMsg, PluginCapabilitiesWire, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
     PluginTradeSide, PluginTradeWire, connect_accepted_stream, generate_secret_hex,
 };
+use quantick_sources::plugin::PluginFeed;
 use rust_decimal::Decimal;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -191,7 +192,8 @@ async fn spawn_with_hub_multiplexes_two_feed_handles_over_one_plugin_session() {
 }
 
 #[test]
-fn configure_installed_plugins_and_spawn_registered_fallback() {
+fn configure_installed_plugins_and_start_by_id() {
+    let start = |id: &str| crate::spawn_for_feed(id, "WINFUT", &Default::default(), None);
     let manifest: PluginManifest = serde_json::from_value(serde_json::json!({
         "schema": 1, "id": "cedro-test-unlaunchable", "name": "Cedro Test", "short_name": "CT",
         "chip": "C", "version": "0.1.0", "description": "Test manifest",
@@ -200,10 +202,39 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
     }))
     .expect("the test manifest parses");
 
-    configure_installed_plugins([(manifest, PathBuf::from("."))]);
+    // A listed feed answers to its own id, served by the plugin that lists it.
+    let pair = PluginManifest {
+        id: "pair".to_owned(),
+        feeds: ["pair", "binance-futures"]
+            .map(|id| PluginFeed {
+                id: id.to_owned(),
+                name: id.to_owned(),
+                ..PluginFeed::default()
+            })
+            .to_vec(),
+        ..manifest.clone()
+    };
+    configure_installed_plugins([(pair, PathBuf::from("."))]);
+    for id in ["pair", "binance-futures"] {
+        let found = installed(id).map(|(one, _)| one.id);
+        assert_eq!(found.as_deref(), Some("pair"), "{id}");
+    }
+    let mut listed = start("binance-futures");
+    let notice = listed.notices.try_recv().expect("working notice");
+    assert!(matches!(notice, FeedNotice::Working { .. }), "{notice:?}");
 
-    // Unregistered plugin falls back cleanly to spawn_unconfigured.
-    let mut missing = spawn_registered("not-installed-plugin", "WINFUT");
+    // One plugin under a built-in provider's id: the installed one starts.
+    let shadow = PluginManifest {
+        id: "binance".to_owned(),
+        ..manifest.clone()
+    };
+    configure_installed_plugins([manifest, shadow].map(|one| (one, PathBuf::from("."))));
+    let mut shadowed = start("binance");
+    let notice = shadowed.notices.try_recv().expect("working notice");
+    assert!(matches!(notice, FeedNotice::Working { .. }), "{notice:?}");
+
+    // An id that is neither installed nor built in says so.
+    let mut missing = start("not-installed-plugin");
     let notice = missing.notices.try_recv().expect("unconfigured notice");
     assert!(matches!(
         notice,
@@ -212,7 +243,7 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
     ));
 
     // Registered plugin queues a starting Working notice (rather than unconfigured Attention).
-    let mut registered = spawn_registered("cedro-test-unlaunchable", "WINFUT");
+    let mut registered = start("cedro-test-unlaunchable");
     let start_notice = registered
         .notices
         .try_recv()
@@ -224,4 +255,115 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
 
     // Clean up global table for other tests.
     configure_installed_plugins(std::iter::empty());
+}
+
+/// A kept chart whose new session does not reach back to the held print has a
+/// hole, however short; an automatic reconnect makes short ones common.
+#[test]
+fn a_session_that_opens_past_the_held_print_marks_the_hole() {
+    let print_at = |timestamp_ms: i64| quantick_engine::Trade {
+        agg_id: 1,
+        timestamp_ms,
+        price: Decimal::ONE,
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    let prints = |at: &[i64]| -> Vec<_> { at.iter().map(|&ms| print_at(ms)).collect() };
+    for (case, first, marked) in [
+        (
+            "reaches",
+            FeedEvent::Backfilled(prints(&[9_000, 11_000])),
+            false,
+        ),
+        ("opens late", FeedEvent::Backfilled(prints(&[12_000])), true),
+        ("live only", FeedEvent::Live(print_at(12_000)), true),
+    ] {
+        let mut start = ChartStart::default();
+        start.resume(&ResumeSeam {
+            last_ms: 10_000,
+            held_at_last: 1,
+            last_id: None,
+            oldest_ms: 200,
+            oldest_id: None,
+        });
+        assert!(
+            start
+                .unverified(&FeedEvent::Backfilled(Vec::new()))
+                .is_none()
+        );
+        let hole = start.unverified(&first);
+        assert_eq!(hole.is_some(), marked, "{case}");
+        assert!(start.unverified(&first).is_none(), "{case}: judged once");
+    }
+}
+
+/// Through a plugin that sends live prints only: the seam is heard before the
+/// first of them, and the hole goes to the chart ahead of it.
+#[tokio::test]
+async fn a_resumed_plugin_with_live_prints_only_sends_the_hole_first() {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+    let secret = generate_secret_hex().expect("secret");
+    let secret_clone = secret.clone();
+    let peer = tokio::spawn(async move {
+        let stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect");
+        let (r, mut w) = stream.into_split();
+        let mut reader = BufReader::new(r);
+        let capabilities = PluginCapabilitiesWire::default();
+        let hello = hello::hello("venue", secret_clone, capabilities);
+        let mut line = serde_json::to_string(&hello).expect("encode hello");
+        line.push('\n');
+        w.write_all(line.as_bytes()).await.expect("write hello");
+        let mut incoming = String::new();
+        reader.read_line(&mut incoming).await.expect("read sub");
+        let trade = PluginToHostMsg::Trade {
+            symbol: "BTC".to_string(),
+            trade: PluginTradeWire {
+                timestamp_ms: 12_000,
+                price: Decimal::ONE,
+                quantity: Decimal::ONE,
+                side: PluginTradeSide::Buy,
+                trade_id: None,
+                deal_count: None,
+            },
+        };
+        let mut line = serde_json::to_string(&trade).expect("encode trade");
+        line.push('\n');
+        w.write_all(line.as_bytes()).await.expect("write trade");
+        // Held open until the host closes.
+        while reader.read_line(&mut incoming).await.is_ok_and(|n| n > 0) {}
+    });
+
+    let (stream, _) = listener.accept().await.expect("accept");
+    let wait = Duration::from_secs(3);
+    let (hello, transport) = connect_accepted_stream(stream, "venue", &secret, wait)
+        .await
+        .expect("handshake");
+    let hub = PluginSessionHub::from_transport(hello, transport, None);
+    let mut handle = spawn_with_hub("BTC", &hub);
+    let seam = ResumeSeam {
+        last_ms: 10_000,
+        held_at_last: 1,
+        last_id: None,
+        oldest_ms: 200,
+        oldest_id: None,
+    };
+    let resume = FeedCommand::ResumeAfter(seam);
+    handle.commands.send(resume).await.expect("resume");
+
+    let mut next = async || {
+        let event = timeout(Duration::from_secs(2), handle.events.recv()).await;
+        event.expect("an event").expect("open")
+    };
+    let hole = next().await;
+    let marked = matches!(&hole, FeedEvent::Continuity(mark) if mark.gap.is_some_and(
+        |gap| (gap.from_ms, gap.to_ms) == (10_000, 12_000)
+    ));
+    assert!(marked);
+    assert!(matches!(next().await, FeedEvent::Live(_)));
+    peer.abort();
 }

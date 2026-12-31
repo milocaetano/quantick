@@ -3,6 +3,9 @@
 //! Owns discovery, installation, enable/disable state, and uninstallation of
 //! plugins under a caller-supplied plugins root directory: out-of-process
 //! providers and folders of scripts. It also switches the built-in providers.
+//! A second root, read only, holds what quantick ships ([`set_shipped_root`]):
+//! a folder there is on unless switched off, its switch is kept in the user's
+//! root, and the user's own folder of the same id is used in its place.
 //!
 //! Strictly headless: no async, no network, no wall clock, deterministic
 //! ordering (`BTreeMap` / sorted `Vec`), and every state file write goes
@@ -15,6 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use quantick_sources::config::built_in_providers;
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +73,18 @@ static LAUNCH_NOTICE: OnceLock<String> = OnceLock::new();
 /// The plugins root this launch loaded from.
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
+/// The folder of the plugins quantick ships, set once by the launch.
+static SHIPPED_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Name the folder of the shipped plugins, for every later discovery.
+pub fn set_shipped_root(root: PathBuf) {
+    let _ = SHIPPED_ROOT.set(root);
+}
+
+fn shipped_root() -> Option<&'static Path> {
+    SHIPPED_ROOT.get().map(PathBuf::as_path)
+}
+
 /// Where this run's plugins are; `None` before the launch loaded them.
 #[must_use]
 pub fn root() -> Option<&'static Path> {
@@ -101,47 +117,69 @@ pub struct PluginRegistry {
 }
 
 impl PluginRegistry {
-    /// Scan `<plugins_root>/*/plugin.toml`, validate every manifest, and merge
-    /// enabled flags from `<plugins_root>/plugins-state.toml`.
+    /// Scan `<plugins_root>/*/plugin.toml` and then the shipped root, validate
+    /// every manifest, and merge enabled flags from
+    /// `<plugins_root>/plugins-state.toml`.
     ///
     /// Invalid manifests or a malformed state file are recorded in
     /// [`Self::diagnostics`] rather than panicking or aborting discovery of
     /// other plugins. Plugins not explicitly listed in `plugins-state.toml`
-    /// default to enabled.
+    /// default to enabled, except a program plugin of `plugins_root` first seen
+    /// after the baseline ([`PROGRAMS_BASELINE_FILE`]), which is off.
     #[must_use]
     pub fn discover(plugins_root: &Path) -> Self {
+        Self::discover_with(plugins_root, shipped_root())
+    }
+
+    /// [`Self::discover`] with the shipped root handed in.
+    /// Only what ships, all on: for a run with no usable data folder.
+    pub(crate) fn shipped() -> Self {
+        Self::shipped_in(shipped_root())
+    }
+
+    fn shipped_in(root: Option<&Path>) -> Self {
+        let mut shipped = Self::discover_with(Path::new(""), root);
+        shipped
+            .installed
+            .iter_mut()
+            .for_each(|one| one.enabled = true);
+        shipped
+    }
+
+    fn discover_with(plugins_root: &Path, shipped_root: Option<&Path>) -> Self {
         let mut diagnostics = Vec::new();
         let state = load_state_file(plugins_root, &mut diagnostics);
 
-        if !plugins_root.exists() {
-            return Self {
-                installed: Vec::new(),
-                switches: state.enabled,
-                diagnostics,
-            };
+        if plugins_root.exists() {
+            diagnostics.extend(swap::restore(plugins_root));
         }
-
-        diagnostics.extend(swap::restore(plugins_root));
-        let mut subdirs = match list_subdirectories(plugins_root) {
-            Ok(dirs) => dirs,
-            Err(error) => {
+        let asks_first = programs::asks_first(plugins_root);
+        let mut listed = |root: &Path| {
+            if !root.exists() {
+                return Vec::new();
+            }
+            let mut dirs = list_subdirectories(root).unwrap_or_else(|error| {
                 diagnostics.push(PluginDiagnostic {
-                    path: plugins_root.to_path_buf(),
+                    path: root.to_path_buf(),
                     error: error.to_string(),
                 });
-                return Self {
-                    installed: Vec::new(),
-                    switches: state.enabled,
-                    diagnostics,
-                };
-            }
+                Vec::new()
+            });
+            dirs.sort();
+            dirs
         };
-        subdirs.sort();
+        // The user's own first, so that theirs is the one kept of an id.
+        let mut subdirs: Vec<(PathBuf, bool)> = listed(plugins_root)
+            .into_iter()
+            .map(|dir| (dir, false))
+            .collect();
+        let shipped = shipped_root.map(&mut listed).unwrap_or_default();
+        subdirs.extend(shipped.into_iter().map(|dir| (dir, true)));
 
         let mut installed = Vec::new();
         let mut seen_ids = BTreeSet::new();
 
-        for dir in subdirs {
+        for (dir, is_shipped) in subdirs {
             // A half-made or set-aside install is no plugin.
             if swap::is_working_folder(&dir) {
                 continue;
@@ -153,6 +191,9 @@ impl PluginRegistry {
             match load_and_validate_manifest(&manifest_path) {
                 Ok(manifest) => {
                     if !seen_ids.insert(manifest.id.clone()) {
+                        if is_shipped {
+                            continue;
+                        }
                         diagnostics.push(PluginDiagnostic {
                             path: manifest_path,
                             error: format!("duplicate plugin id '{}'", manifest.id),
@@ -171,7 +212,9 @@ impl PluginRegistry {
                             });
                         }
                     }
-                    let enabled = state.enabled.get(&manifest.id).copied().unwrap_or(true);
+                    let new_is_on = is_shipped || manifest.is_scripts() || !asks_first;
+                    let switch = state.enabled.get(&manifest.id).copied();
+                    let enabled = switch.unwrap_or(new_is_on);
                     installed.push(InstalledPlugin {
                         manifest,
                         install_dir: dir,
@@ -198,7 +241,8 @@ impl PluginRegistry {
     /// Validate `<source_dir>/plugin.toml` and install the plugin directory as
     /// `<plugins_root>/<manifest.id>/`, returning the installed record. It is
     /// copied beside the installed one, checked, and only then swapped in. A
-    /// new plugin is marked enabled; a reinstalled one keeps its on/off state.
+    /// new program is marked off, a new folder of scripts on; a reinstalled one
+    /// keeps its on/off state.
     ///
     /// # Errors
     ///
@@ -224,7 +268,7 @@ impl PluginRegistry {
         // First, so that a version set aside counts as installed.
         swap::restore(plugins_root);
         let replacing = dest_dir.exists();
-        let enabled = swap::install(plugins_root, source_dir, &manifest.id).map_err(|error| {
+        let enabled = swap::install(plugins_root, source_dir, &manifest).map_err(|error| {
             if replacing {
                 StoreError::invalid(format!(
                     "{error}; the installed '{}' was kept as it was",
@@ -255,8 +299,10 @@ impl PluginRegistry {
     ) -> Result<(), StoreError> {
         validate_plugin_id(plugin_id)?;
         let manifest_path = plugins_root.join(plugin_id).join(PLUGIN_MANIFEST_FILE);
-        let built_in = BUILT_IN_PROVIDERS.iter().any(|one| one.id == plugin_id);
-        if !built_in && !manifest_path.is_file() {
+        let built_in = built_in_providers().iter().any(|one| one.id == plugin_id);
+        let shipped = shipped_root().map(|root| root.join(plugin_id));
+        let shipped = shipped.is_some_and(|dir| dir.join(PLUGIN_MANIFEST_FILE).is_file());
+        if !built_in && !shipped && !manifest_path.is_file() {
             return Err(StoreError::invalid(format!(
                 "plugin '{plugin_id}' is not installed"
             )));
@@ -314,18 +360,20 @@ impl PluginRegistry {
         &self.diagnostics
     }
 
-    /// Whether nothing switched `id` off.
+    /// Whether `id` is on: as switched, else as the installed plugin of that id
+    /// stands, else on.
     #[must_use]
     pub fn is_on(&self, id: &str) -> bool {
-        self.switches.get(id).copied().unwrap_or(true)
+        let unswitched = || self.get(id).is_none_or(|plugin| plugin.enabled);
+        self.switches.get(id).copied().unwrap_or_else(unswitched)
     }
 
     /// The built-in providers, each with whether it is on. An installed plugin
     /// of the same id is listed in its place.
-    pub fn built_in(&self) -> impl Iterator<Item = (&'static BuiltInProvider, bool)> {
-        let all = BUILT_IN_PROVIDERS.iter();
-        let shown = all.filter(|one| self.get(one.id).is_none());
-        shown.map(|one| (one, self.is_on(one.id)))
+    pub fn built_in(&self) -> impl Iterator<Item = (&'static PluginManifest, bool)> {
+        let all = built_in_providers().iter();
+        let shown = all.filter(|one| self.get(&one.id).is_none());
+        shown.map(|one| (one, self.is_on(&one.id)))
     }
 
     /// Log every problem of [`Self::diagnostics`] and keep it, with `also`,
@@ -345,6 +393,7 @@ impl PluginRegistry {
             }
         }
         let mut lines = self.problems();
+        lines.extend(self.new_programs());
         lines.extend(also.map(str::to_owned));
         if !lines.is_empty() {
             let _ = LAUNCH_NOTICE.set(lines.join("\n"));
@@ -418,9 +467,14 @@ impl PluginRegistry {
     }
 }
 
-mod built_in;
+#[cfg(test)]
+#[path = "plugins_shipped_tests.rs"]
+mod shipped_tests;
+
+mod programs;
 mod swap;
-pub use built_in::{BUILT_IN_PROVIDERS, BuiltInProvider};
+pub use programs::PROGRAMS_BASELINE_FILE;
+pub(crate) use programs::take_baseline;
 
 /// The plugin folder a problem at `path` is about.
 fn folder_of(path: &Path) -> &Path {

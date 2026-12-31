@@ -3472,7 +3472,6 @@ dependencies = [
  "quantick-control-local",
  "quantick-engine",
  "quantick-feed-binance",
- "quantick-feed-hyperliquid",
  "quantick-feed-mt5",
  "quantick-feed-plugin",
  "quantick-operability",
@@ -3515,24 +3514,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quantick-feed-hyperliquid"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "proptest",
- "quantick-engine",
- "quantick-orderbook",
- "quantick-sources",
- "rust_decimal",
- "serde",
- "serde_json",
- "thiserror 2.0.19",
- "tokio",
- "tokio-tungstenite",
- "tracing",
-]
-
-[[package]]
 name = "quantick-feed-mt5"
 version = "0.1.0"
 dependencies = [
@@ -3564,6 +3545,7 @@ dependencies = [
  "thiserror 2.0.19",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -3722,6 +3704,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 0.8.20",
+ "zeroize",
 ]
 
 [[package]]

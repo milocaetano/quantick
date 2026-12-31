@@ -42,6 +42,7 @@ pub mod pane_setting;
 pub mod pane_style;
 pub mod paths;
 pub mod plugin_records;
+pub mod plugin_settings;
 pub mod plugins;
 #[cfg(test)]
 mod plugins_tests;

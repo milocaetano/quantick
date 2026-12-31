@@ -204,3 +204,32 @@ fn a_script_s_edits_are_let_go_or_kept_with_the_app() {
         "a tab's close leaves the script open"
     );
 }
+
+/// An exit with detached windows asks about them once, before any tab: Cancel
+/// ends it with nothing settled, any other answer goes on to the tabs, whose
+/// questions still come. A tab close is never asked about windows.
+#[test]
+fn an_exit_names_the_other_windows_before_it_asks_about_any_tab() {
+    let named = vec!["Quantick - Market window 1".to_owned()];
+    let mut queue = CloseQueue::default();
+    queue.request(CloseScope::App, [1, 2]);
+    queue.name_windows(named.clone());
+    assert_eq!(drive(&mut queue, &[2]), (vec![], CloseStep::Ask));
+    assert_eq!(queue.windows_question(), Some(named.as_slice()));
+    queue.answer(CloseAnswer::Cancel);
+    assert_eq!(queue.next(|_| None), CloseStep::Idle);
+    assert!(!queue.take_exit());
+
+    queue.request(CloseScope::App, [1, 2]);
+    queue.name_windows(named.clone());
+    drive(&mut queue, &[2]);
+    queue.answer(CloseAnswer::CloseWithoutSaving);
+    assert_eq!(drive(&mut queue, &[2]), (vec![], CloseStep::Ask));
+    assert_eq!(queue.windows_question(), None);
+    assert_eq!(queue.question().map(|asked| asked.tab), Some(2));
+
+    let mut tabs = CloseQueue::default();
+    tabs.request(CloseScope::Tabs, [1]);
+    tabs.name_windows(named);
+    assert_eq!(tabs.windows_question(), None);
+}

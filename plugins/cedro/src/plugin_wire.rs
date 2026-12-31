@@ -23,6 +23,7 @@ use crate::protocol::{
     cmd_unsubscribe_trades, map_interval_ms_to_candle_period, sanitize_request_id, sanitize_symbol,
 };
 use crate::quote::SymbolQuoteState;
+use crate::take_over::TapeDirs;
 use crate::tape_journal::{self, TapeJournal};
 use crate::time::{
     BRT_TO_UTC_OFFSET_MS, CivilDate, brt_date_time_to_utc_ms, parse_candle_timestamp_brt,
@@ -43,6 +44,7 @@ const CAPABILITIES: PluginCapabilitiesWire = PluginCapabilitiesWire {
     ohlcv_aggressor_split: false,
     native_candle_intervals: true,
     order_routing: false,
+    history_retention_reached: false,
 };
 
 fn hello(secret: String) -> PluginToHostMsg {
@@ -67,7 +69,7 @@ pub struct BridgeOptions {
     pub missing_credentials_notice: Option<String>,
     pub reconnect_delay: Duration,
     /// Where the day tape journal lives; `None` records nothing.
-    pub tape_dir: Option<std::path::PathBuf>,
+    pub tapes: Option<TapeDirs>,
 }
 
 struct PendingCandleRequest {
@@ -89,6 +91,8 @@ struct BridgeState {
     /// Prints skipped per symbol because their time could not be read.
     untimed_prints: BTreeMap<String, u64>,
     fills: FillCoalescer,
+    /// Live prints not yet sent, per symbol: those of one read batch go together.
+    waiting: BTreeMap<String, Vec<PluginTradeWire>>,
     /// Per symbol, its book and the state beside it. Dirty books are
     /// published together at `book_flush_at`.
     books: BTreeMap<String, SymbolBook>,
@@ -119,6 +123,7 @@ impl BridgeState {
             pending_tape_backfill: BTreeMap::new(),
             untimed_prints: BTreeMap::new(),
             fills: FillCoalescer::default(),
+            waiting: BTreeMap::new(),
             books: BTreeMap::new(),
             book_flush_at: None,
             book_barrier_at: None,
@@ -190,10 +195,11 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
     send_host_msg(&mut host_write, &hello(opts.token.clone())).await?;
 
     let mut state = BridgeState::new(opts.default_symbols.clone());
+    // After `hello`: a long take-over must not fail the handshake.
     state.journal = opts
-        .tape_dir
+        .tapes
         .clone()
-        .map(|dir| TapeJournal::open(dir, Instant::now()));
+        .map(|dirs| TapeJournal::open(dirs, Instant::now()));
     let mut cedro_conn: Option<CedroConnection> = None;
 
     if let Some(notice) = &opts.missing_credentials_notice {
@@ -381,6 +387,7 @@ async fn flush_pending_candles_empty(
                 interval_ms: req.interval_ms,
                 candles: Vec::new(),
                 is_last: true,
+                incomplete: false,
             },
         )
         .await?;
@@ -496,7 +503,8 @@ async fn drain_pending_server_errors(
             break;
         }
     }
-    Ok(())
+    // No read-batch end comes for a connection about to close.
+    flush_prints(state, host_write).await
 }
 
 async fn resubscribe_all(
@@ -654,6 +662,7 @@ async fn handle_host_message(
                         interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -669,6 +678,7 @@ async fn handle_host_message(
                         interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -704,6 +714,7 @@ async fn handle_host_message(
                         interval_ms: req.interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -723,6 +734,7 @@ async fn handle_host_message(
                     symbol: sanitize_symbol(&symbol),
                     trades: Vec::new(),
                     exhausted: true,
+                    by_trade_id: false,
                 },
             )
             .await?;
@@ -857,6 +869,8 @@ async fn handle_cedro_message(
                         symbol: symbol.clone(),
                         from_ms: gap.from_ms,
                         to_ms: gap.to_ms,
+                        missing_messages: None,
+                        non_monotonic: false,
                     },
                 )
                 .await?;
@@ -946,6 +960,7 @@ async fn handle_cedro_message(
                         interval_ms: pending.interval_ms,
                         candles: pending.candles,
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -1001,6 +1016,7 @@ async fn handle_cedro_message(
                     last: reference.last,
                     tick_size: reference.tick_size,
                     data_mode: PluginDataMode::Unknown,
+                    day_open: None,
                 },
             )
             .await?;
@@ -1068,6 +1084,8 @@ async fn flush_books(
     mut cedro_conn: Option<&mut CedroConnection>,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<(), String> {
+    // Prints waiting are older than this image.
+    send_waiting(state, host_write).await?;
     state.book_flush_at = None;
     let mut resyncs = Vec::new();
     let dirty: Vec<(String, i64)> = state
@@ -1090,6 +1108,7 @@ async fn flush_books(
                     last: None,
                     tick_size: Some(tick),
                     data_mode: PluginDataMode::Unknown,
+                    day_open: None,
                 },
             )
             .await?;
@@ -1133,7 +1152,29 @@ async fn flush_books(
     Ok(())
 }
 
-/// Release every print the coalescer holds: on a non-trade message and at each read-batch end.
+/// The most prints one `trades_batch` carries.
+const MAX_BATCH: usize = 512;
+
+/// Send what waits: one print as `trade`, more as one `trades_batch`.
+async fn send_waiting(
+    state: &mut BridgeState,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    for (symbol, mut trades) in std::mem::take(&mut state.waiting) {
+        let msg = match trades.len() {
+            1 => PluginToHostMsg::Trade {
+                symbol,
+                trade: trades.remove(0),
+            },
+            _ => PluginToHostMsg::TradesBatch { symbol, trades },
+        };
+        send_host_msg(host_write, &msg).await?;
+    }
+    Ok(())
+}
+
+/// Release every print the coalescer holds and send what waits: on a non-trade message and at
+/// each read-batch end.
 async fn flush_prints(
     state: &mut BridgeState,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
@@ -1141,7 +1182,7 @@ async fn flush_prints(
     for (symbol, print) in state.fills.drain() {
         route_print(symbol, print, state, host_write).await?;
     }
-    Ok(())
+    send_waiting(state, host_write).await
 }
 
 /// Merge `symbol`'s snapshot with today's journal: the backfill to send, oldest first, and
@@ -1362,11 +1403,12 @@ async fn route_print(
         {
             warn!(symbol = %symbol, error = %err, "Tape journal append failed");
         }
-        let msg = PluginToHostMsg::Trade {
-            symbol,
-            trade: print,
-        };
-        return send_host_msg(host_write, &msg).await;
+        let waiting = state.waiting.entry(symbol).or_default();
+        waiting.push(print);
+        if waiting.len() >= MAX_BATCH {
+            send_waiting(state, host_write).await?;
+        }
+        return Ok(());
     }
     state
         .pending_tape_backfill
@@ -1390,6 +1432,7 @@ async fn emit_book_output(
             sequence: Some(sequence),
             bids,
             asks,
+            coverage: None,
         },
         BookOutput::Delta { bids, asks } => PluginToHostMsg::BookDelta {
             symbol,

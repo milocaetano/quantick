@@ -248,28 +248,26 @@ fn a_resumed_window_keeps_only_what_is_past_the_floor_on_any_event() {
     }
 }
 
-/// The floor lives for exactly one event, whatever it carried: an empty
-/// window takes it, the *load older* page behind it is prepended rather than
-/// swallowed (every older print is below the floor), and the print after
-/// that is live again.
+/// An empty window replays nothing, so the floor waits for prints: the run's
+/// page behind it is still prepended, and the first print marks the hole.
 #[test]
-fn the_floor_lives_for_one_event_even_an_empty_one() {
-    let mut owners = Owners::holding(&charted());
-    owners.seams.arm(Some(FLOOR));
-    let live = owners.receive([
+fn an_empty_window_leaves_the_floor_to_the_first_print() {
+    let mut owners = Owners::pressed_under_floor();
+    let late = FLOOR + MIN_MARKED_GAP_MS;
+    owners.receive([
         FeedEvent::Backfilled(Vec::new()),
         FeedEvent::HistoryPrepended(prints(&[10, 20])),
-        FeedEvent::Live(trade(FLOOR + 1_000)),
     ]);
-    assert!(live);
-    assert!(!owners.seams.armed());
+    assert!(owners.seams.armed());
     assert_eq!(owners.acts("HistoryPage"), 1, "the page is the run's");
     assert_eq!(owners.core.history_trades, 2);
-    assert_eq!(owners.lives(), [FLOOR + 1_000]);
-    assert!(
-        owners.seams.gaps().is_empty(),
-        "nothing fresh, nothing marked"
-    );
+    owners.receive([FeedEvent::Live(trade(late))]);
+    assert!(!owners.seams.armed());
+    let gap = FeedGap {
+        from_ms: FLOOR,
+        to_ms: late,
+    };
+    assert_eq!(owners.seams.gaps(), [gap]);
 }
 
 /// A gap is marked only from the floor to the first print past it, and only
@@ -597,7 +595,6 @@ fn continuity_and_refill_reports_reach_integrity_and_seams_but_not_the_tape() {
 #[test]
 fn a_markets_decimals_count_backfilled_prints_and_candles() {
     use quantick_engine::test_support::dec;
-    use quantick_sources::config::ProviderKind;
     use quantick_stores::config::{FeedConfig, WidgetSetup};
 
     use crate::tab_quote::market_decimals;
@@ -674,7 +671,7 @@ fn a_markets_decimals_count_backfilled_prints_and_candles() {
         ("tick", vec![venue_says(), backfill()], false, Some("5"), 0),
     ];
     for (row, events, armed, tick, decimals) in rows {
-        let mut feed = FeedConfig::new("feed", "Feed", ProviderKind::Hyperliquid, &["TEST"]);
+        let mut feed = FeedConfig::new("feed", "Feed", "acme", &["TEST"]);
         let setup = WidgetSetup {
             tick: tick.map(str::to_owned),
             ..WidgetSetup::default()

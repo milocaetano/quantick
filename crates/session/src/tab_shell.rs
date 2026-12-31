@@ -14,8 +14,9 @@ use std::sync::Arc;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_orderbook::DepthEvent;
 use quantick_replay::Session;
-use quantick_sources::config::{MetaTraderSettings, ProviderKind};
+use quantick_sources::config::MetaTraderSettings;
 use quantick_sources::link_port::LinkPort;
+use quantick_stores::config::FeedConfig;
 
 use crate::feed_state::{FeedHooks, FeedReading};
 use crate::pane_core::{PaneCore, PaneFlow};
@@ -60,15 +61,13 @@ pub trait TabShell {
     fn describe(recording: &Self::Recording) -> RecordingNote;
     /// Spawn a feed that plays `recording`.
     fn spawn_recording(recording: Self::Recording, mt: &MetaTraderSettings) -> Self::Handle;
-    /// Spawn the registered plugin `plugin_id` on `symbol`.
-    fn spawn_plugin(plugin_id: &str, symbol: &str) -> Self::Handle;
     /// Show `dir` in the system's file browser.
     fn reveal(dir: &Path);
     /// The paper shelf a live spawn is handed.
     fn shelf() -> Option<PathBuf>;
-    /// Spawn the live feed `provider` serves `symbol` from.
+    /// Spawn the live feed `feed` serves `symbol` from.
     fn spawn_live(
-        provider: ProviderKind,
+        feed: &FeedConfig,
         symbol: &str,
         mt: &MetaTraderSettings,
         shelf: Option<PathBuf>,
@@ -77,7 +76,7 @@ pub trait TabShell {
 
 /// A live feed spawner: [`TabShell::spawn_live`], or the one a test injects.
 pub type LiveSpawn<'a, H> =
-    dyn FnMut(ProviderKind, &str, &MetaTraderSettings, Option<PathBuf>) -> H + 'a;
+    dyn FnMut(&FeedConfig, &str, &MetaTraderSettings, Option<PathBuf>) -> H + 'a;
 
 /// A feed the shell opened for a tab.
 pub struct OpenedFeed<P> {

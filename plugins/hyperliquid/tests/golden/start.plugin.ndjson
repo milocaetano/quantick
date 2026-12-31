@@ -1,0 +1,3 @@
+{"type": "notice", "level": "connected", "symbol": "BTC"}
+{"type": "tape_backfill", "symbol": "BTC", "trades": [{"timestamp_ms": 1785648520020, "price": "63470.0", "quantity": "0.0002", "side": "sell", "trade_id": "643901415284239"}, {"timestamp_ms": 1785648521306, "price": "63471.0", "quantity": "0.01575", "side": "buy", "trade_id": "957915869971548"}], "complete": true}
+{"type": "notice", "level": "connected", "symbol": "BTC"}

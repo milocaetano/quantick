@@ -371,6 +371,19 @@ impl CountingLocks {
         self.lists.borrow().live_day().date.is_some()
     }
 
+    /// Where the live date ends, once it was told in this run.
+    pub(super) fn day_end(&self) -> Option<DayEnd> {
+        let lists = self.lists.borrow();
+        let date = lists.live_day().date?;
+        lists.day_end.clone().filter(|end| end.date == date)
+    }
+
+    /// Whether the session date ending at `end` is over on the live day.
+    pub(super) fn over(&self, end: &DayEnd) -> bool {
+        let lists = self.lists.borrow();
+        day::over(end, &lists.live_day(), lists.now_ms)
+    }
+
     /// Want `wanted` from now on, which `edit` made of the last list.
     pub(super) fn want(&self, wanted: Vec<Rc<CountingLock>>, edit: &Edit<'_>) {
         self.changes.update(|changes| changes + 1);

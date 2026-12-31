@@ -1,6 +1,7 @@
 //! The feed state's own bookkeeping: notices, arrivals, latency, the entry
 //! pause's readings, the roll note and a feed that ended.
 
+use quantick_sources::config::provider_manifest;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
@@ -321,10 +322,7 @@ fn only_connected_and_reconnecting_move_the_transport_state() {
             FeedNotice::attention("late supervisor warning", "None."),
             Connected,
         ),
-        (
-            FeedNotice::reconnecting("Hyperliquid disconnected"),
-            Reconnecting,
-        ),
+        (FeedNotice::reconnecting("Acme disconnected"), Reconnecting),
         (FeedNotice::Connected, Connected),
     ] {
         say(&mut link, &mut port, notice.clone());
@@ -355,7 +353,7 @@ fn alternating_supervisor_lines_cannot_reset_the_reconnect_budget() {
     }
     assert_eq!(link.connection_since_ms, 0, "no line re-stamped it");
     let stall = link.stall_at(
-        ProviderKind::MetaTrader,
+        &provider_manifest("metatrader").recovery_hint,
         "MT5",
         true,
         None,
@@ -699,7 +697,13 @@ fn a_feed_that_never_connects_stalls_and_a_forced_stall_wins() {
     use quantick_sources::stall::FIRST_CONNECT_BUDGET_MS;
     let (link, _port) = link();
     let at = |link: &FeedState, transport, now| {
-        link.stall_at(ProviderKind::MetaTrader, "MT5", transport, None, now)
+        link.stall_at(
+            &provider_manifest("metatrader").recovery_hint,
+            "MT5",
+            transport,
+            None,
+            now,
+        )
     };
     assert!(at(&link, true, 1).is_none(), "just attached");
     assert!(at(&link, true, FIRST_CONNECT_BUDGET_MS).is_some());

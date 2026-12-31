@@ -27,7 +27,7 @@ fn native_frame(
             app.draw_frame_stage_test_order(
                 ui,
                 now,
-                &mut quantick_feed::spawn_live,
+                &mut <crate::shell::EguiShell as quantick_session::tab_shell::TabShell>::spawn_live,
                 super::super::frame::FramePlan::stages(),
             )
         })

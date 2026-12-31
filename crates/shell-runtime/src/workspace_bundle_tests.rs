@@ -15,7 +15,7 @@ use quantick_layers::LayerRegistry;
 use quantick_platform::dialog::PendingDialog;
 use quantick_session::tab::test_support::{FakePort, TestShell};
 use quantick_stores::alerts::AlertRuntime;
-use quantick_stores::config::{AppConfig, ProviderKind};
+use quantick_stores::config::{AppConfig, FeedConfig};
 use quantick_stores::home::CockpitStore;
 use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::symbols_file::AddedSymbols;
@@ -44,7 +44,7 @@ fn no_home() -> Option<PathBuf> {
 fn footprint_preset() -> PathBuf {
     path("footprint-preset.toml")
 }
-fn spawn(_: &AppConfig, _: ProviderKind, _: &str, _: &str) -> FakePort {
+fn spawn(_: &AppConfig, _: &FeedConfig, _: &str) -> FakePort {
     FakePort::default()
 }
 

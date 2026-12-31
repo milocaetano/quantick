@@ -1,0 +1,37 @@
+schema = 1
+id = "binance"
+name = "Binance"
+short_name = "BIN"
+chip = "B"
+version = "0.1.0"
+description = "Binance Spot and USD-M perpetuals: public trades, book and candles."
+capabilities = ["market_data"]
+command = ["quantick-plugin-binance"]
+single_connection = true
+bridged = false
+default_symbols = []
+asset_families = []
+recovery_hint = "Check this machine's internet connection, then reconnect, or pick another feed."
+opening_look = "Crypto default"
+may_count_deals = false
+
+[starting_capabilities]
+book_capture = true
+history_paging = true
+traded_volume = true
+ohlcv_history = true
+ohlcv_aggressor_split = true
+native_candle_intervals = true
+
+[[feeds]]
+id = "binance"
+name = "Binance"
+short_name = "BIN"
+symbols = ["BTCUSDT", "ETHUSDT"]
+
+[[feeds]]
+id = "binance-futures"
+name = "Binance USD-M perpetual"
+short_name = "BINF"
+symbols = ["BTCUSDT.p"]
+symbol_suffix = ".p"

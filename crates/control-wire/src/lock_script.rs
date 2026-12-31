@@ -77,6 +77,9 @@ crate::define_capability! {
         pub row: String,
         /// Whether it counts, or is only watched.
         pub counts: bool,
+        /// With `counts` true: hold the row until the session date ends.
+        #[serde(default)]
+        pub hold: bool,
     },
     result: struct CountResult {
         pub row: String,
@@ -88,7 +91,7 @@ crate::define_capability! {
     spec: COUNT = {
         module: TRADE_MODULE_ID,
         title: "Have a lock script count, or only watch",
-        description: "Switches one row between watching and counting. One that counts is asked before each order that opens or grows a position, on the simulator, live or recorded, demo or real, and before a stop there moves away or is taken off; all rows are asked at once and the strictest stands: refusal, smallest trim, warning. No answer refuses new entries, naming the row. Close, flatten, cancel, tighter stops and the kill switch never ask; an exit still resting once its position is gone is asked about, and cancelled if refused. A part of an exit ladder beyond the order's size is left out of a new order, and a resting order is given none. Counting starts at once. Ending it is at once when the trader does it on a day without trade, lock or open position, else from midnight in the app's time zone. Kept across restarts; decisions go to lock-decisions.jsonl. Journaled as trade.lock.script.count_changed.",
+        description: "Switches one row between watching and counting. One that counts is asked before each order that opens or grows a position, on the simulator, live or recorded, demo or real, and before a stop there moves away or is taken off; all rows are asked at once and the strictest stands: refusal, smallest trim, warning. No answer refuses new entries, naming the row. Close, flatten, cancel, tighter stops and the kill switch never ask; an exit still resting once its position is gone is asked about, and cancelled if refused. A part of an exit ladder beyond the order's size is left out of a new order, and a resting order is given none. Counting starts at once. Ending it is at once when the trader does it on a day without trade, lock or open position, else from midnight in the app's time zone. Kept across restarts; decisions go to lock-decisions.jsonl. hold, only by the trader and with counts true: until the session date ends every change of the row waits as an agent's does, a quiet day too, so it only gets stricter; nothing releases it. Journaled as trade.lock.script.count_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the lock and what it wants of it; repeating it leaves the same."),
         posture: SCRIPT,
@@ -217,6 +220,8 @@ pub struct WatchedLock {
     /// What it last said of any entry, without an order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<String>,
+    #[serde(default)]
+    pub held: bool,
 }
 
 /// A lock's `[now, of]` as the answers carry it: no call takes or sends a

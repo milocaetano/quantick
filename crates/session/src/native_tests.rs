@@ -100,7 +100,7 @@ impl Shell {
             tape: &self.tape,
             history_wait: false,
             outages: &Vec::<Outage>::new,
-            provider: None,
+            history_page: None,
             page_step: 2_000,
             reach_bounds: ReachBounds::default(),
         };

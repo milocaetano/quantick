@@ -462,7 +462,7 @@ venue = "mt5"
 asset = "WIN"
 
 [[bar_progress_off]]
-venue = "hyperliquid"
+venue = "acme"
 asset = "BTC"
 "#;
     let mut settings: MarketSettings = toml::from_str(text).unwrap();
@@ -470,11 +470,7 @@ asset = "BTC"
         venue: venue.to_owned(),
         asset: asset.to_owned(),
     };
-    for (venue, asset) in [
-        ("mt5", "WIN"),
-        ("binance", "BTCUSDT"),
-        ("hyperliquid", "BTC"),
-    ] {
+    for (venue, asset) in [("mt5", "WIN"), ("binance", "BTCUSDT"), ("acme", "BTC")] {
         assert!(
             !settings.bar_progress_on(&key(venue, asset)),
             "{venue} {asset}"

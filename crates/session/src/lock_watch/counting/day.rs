@@ -40,10 +40,14 @@ impl Held {
 
     /// Whether, at `now_ms` on `day`, its session date is over.
     pub fn over(&self, day: &EditDay, now_ms: i64) -> bool {
-        let date = day.date.as_ref();
-        (self.until.as_ref())
-            .is_some_and(|end| now_ms >= end.ms && date.is_some_and(|date| *date > end.date))
+        (self.until.as_ref()).is_some_and(|end| over(end, day, now_ms))
     }
+}
+
+/// Whether, at `now_ms` on `day`, the session date ending at `end` is over.
+pub(super) fn over(end: &DayEnd, day: &EditDay, now_ms: i64) -> bool {
+    let date = day.date.as_ref();
+    now_ms >= end.ms && date.is_some_and(|date| *date > end.date)
 }
 
 /// The inputs of one row the trader sets now, which wait for nothing an agent

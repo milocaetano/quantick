@@ -1,4 +1,4 @@
-//! Feed-host adapter for out-of-process provider plugins (`ProviderKind::Plugin`).
+//! Feed-host adapter for out-of-process provider plugins.
 //!
 //! **Owner & contract:** Bridges [`quantick_feed_plugin::PluginSessionHub`] to
 //! the provider-agnostic [`FeedHandle`] port. Maintains a process-wide
@@ -22,8 +22,9 @@ use crate::{
     DEFAULT_BACKFILL_TARGET, FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target,
     unsplit_latency,
 };
-use quantick_sources::config::ProviderKind;
+use quantick_sources::config::{FeedCapabilities, PLUGIN_PROVIDER, starting_capabilities};
 use quantick_sources::feed_event::FeedNotice;
+use quantick_sources::feed_event::{FeedContinuity, FeedGap, MIN_MARKED_GAP_MS};
 use quantick_sources::seams::ResumeSeam;
 
 type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
@@ -62,7 +63,7 @@ fn installed_plugins() -> &'static Mutex<BTreeMap<String, (PluginManifest, PathB
 }
 
 /// Register the process's installed & enabled provider plugins so
-/// [`spawn_registered`] can resolve a `plugin_id` to its manifest and install
+/// [`crate::spawn`] can resolve a `plugin_id` to its manifest and install
 /// directory.
 pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginManifest, PathBuf)>) {
     let mut guard = installed_plugins()
@@ -74,40 +75,29 @@ pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginMani
     }
 }
 
-/// The manifest and folder of plugin `id`, when it is installed and enabled.
+/// The manifest and folder of the installed, enabled plugin that answers for
+/// provider `id`: the plugin of that id, else the first listing such a feed.
 pub(crate) fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
     let guard = installed_plugins()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.get(id).cloned()
-}
-
-/// Spawn a live [`FeedHandle`] for `symbol` backed by the registered plugin
-/// `plugin_id`, falling back to [`spawn_unconfigured`] when not registered.
-#[must_use]
-pub fn spawn_registered(plugin_id: &str, symbol: &str) -> FeedHandle {
-    match installed(plugin_id) {
-        Some((manifest, install_dir)) => spawn(plugin_id, symbol, &manifest, &install_dir),
-        None => spawn_unconfigured(plugin_id, symbol),
-    }
+    let listed = || guard.values().find(|(manifest, _)| manifest.answers(id));
+    guard.get(id).or_else(listed).cloned()
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin
 /// `manifest` in `install_dir`.
 ///
-/// Multiple calls with the same `plugin_id` reuse a single running
+/// The provider asked for may be one of its feeds, so the hub is keyed by
+/// `manifest.id`. Multiple calls for one plugin reuse a single running
 /// [`PluginSessionHub`] (and single child process) until the last tab closes.
 #[must_use]
-pub fn spawn(
-    plugin_id: &str,
-    symbol: &str,
-    manifest: &PluginManifest,
-    install_dir: &Path,
-) -> FeedHandle {
+pub fn spawn(symbol: &str, manifest: &PluginManifest, install_dir: &Path) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
     let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
-    let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
+    let (caps_tx, capabilities) =
+        watch::channel(FeedCapabilities::from(manifest.starting_capabilities));
     let (commands, commands_rx) = mpsc::channel(64);
 
     let _ = notices_tx.try_send(FeedNotice::working(format!(
@@ -115,7 +105,7 @@ pub fn spawn(
         manifest.name
     )));
 
-    let slot = hub_slot_for(plugin_id);
+    let slot = hub_slot_for(&manifest.id);
     let manifest_owned = manifest.clone();
     let install_dir_owned = install_dir.to_path_buf();
     let symbol_owned = symbol.to_string();
@@ -195,7 +185,7 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
     let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
-    let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
+    let (caps_tx, capabilities) = watch::channel(starting_capabilities(PLUGIN_PROVIDER));
     let (commands, commands_rx) = mpsc::channel(64);
 
     let hub = hub.clone();
@@ -253,9 +243,14 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
     let (notices_tx, notices) = mpsc::channel(4);
     let (commands, _commands_rx) = mpsc::channel(1);
 
-    let headline = format!("Provider plugin '{plugin_id}' for {symbol} is not installed");
+    // The chart shows only the headline, so it says how to turn it on.
+    let headline = format!(
+        "Plugin '{plugin_id}' for {symbol} is off or not installed: turn it on in the plugin \
+         list, then restart"
+    );
     let next_step = format!(
-        "Install and enable plugin '{plugin_id}' in the plugins directory, or select a built-in feed."
+        "Turn '{plugin_id}' on in the plugin list (or install it), then restart quantick; or pick \
+         another feed."
     );
     let _ = notices_tx.try_send(FeedNotice::attention(headline, next_step));
 
@@ -263,7 +258,7 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
         events,
         book_events,
         notices,
-        capabilities: fixed_capabilities(ProviderKind::Plugin.capabilities()),
+        capabilities: fixed_capabilities(starting_capabilities(PLUGIN_PROVIDER)),
         latency: unsplit_latency(),
         commands,
         replay: None,
@@ -275,7 +270,7 @@ async fn bridge_subscription(
     events_tx: mpsc::Sender<FeedEvent>,
     book_tx: mpsc::Sender<quantick_orderbook::DepthEvent>,
     notices_tx: mpsc::Sender<FeedNotice>,
-    caps_tx: watch::Sender<quantick_sources::config::FeedCapabilities>,
+    caps_tx: watch::Sender<FeedCapabilities>,
     mut commands_rx: mpsc::Receiver<FeedCommand>,
 ) {
     caps_tx.send_replace(*sub.capabilities.borrow());
@@ -283,9 +278,32 @@ async fn bridge_subscription(
 
     loop {
         tokio::select! {
+            // The seam of a kept chart is known before its opening is judged.
+            biased;
+            cmd = commands_rx.recv() => {
+                let Some(cmd) = cmd else { break };
+                if let FeedCommand::ResumeAfter(seam) = &cmd {
+                    chart_start.resume(seam);
+                }
+                if let Some(sub_cmd) = map_command(cmd, chart_start.ms)
+                    && sub.commands.send(sub_cmd).await.is_err()
+                {
+                    break;
+                }
+            }
             ev = sub.events.recv() => {
                 let Some(ev) = ev else { break };
+                // What the hub said before a page reaches the chart before it:
+                // a history run judges the page by these.
+                if sub.capabilities.has_changed().unwrap_or(false) {
+                    caps_tx.send_replace(*sub.capabilities.borrow_and_update());
+                }
                 chart_start.hear(&ev);
+                if let Some(hole) = chart_start.unverified(&ev)
+                    && events_tx.send(hole).await.is_err()
+                {
+                    break;
+                }
                 if events_tx.send(ev).await.is_err() {
                     break;
                 }
@@ -308,18 +326,12 @@ async fn bridge_subscription(
                 }
                 caps_tx.send_replace(*sub.capabilities.borrow_and_update());
             }
-            cmd = commands_rx.recv() => {
-                let Some(cmd) = cmd else { break };
-                if let FeedCommand::ResumeAfter(seam) = &cmd {
-                    chart_start.resume(seam);
-                }
-                if let Some(sub_cmd) = map_command(cmd, chart_start.ms)
-                    && sub.commands.send(sub_cmd).await.is_err()
-                {
-                    break;
-                }
-            }
         }
+    }
+    // A dying plugin's last words, `attention` above all, decide whether it is
+    // tried again.
+    while let Ok(notice) = sub.notices.try_recv() {
+        let _ = notices_tx.try_send(map_notice(notice));
     }
 }
 
@@ -329,12 +341,36 @@ struct ChartStart {
     ms: Option<i64>,
     /// The chart kept its prints across a reconnect.
     resumed: bool,
+    /// The newest print a kept chart held, until the new session's first ones.
+    held_ms: Option<i64>,
 }
 
 impl ChartStart {
     /// A kept chart starts where it did, whatever this session's opening holds.
     fn resume(&mut self, seam: &ResumeSeam) {
         (self.ms, self.resumed) = (Some(seam.oldest_ms), true);
+        self.held_ms = Some(seam.last_ms);
+    }
+
+    /// A new session that does not reach back to the held print lost what
+    /// traded between, however short. The chart marks a long silence itself.
+    fn unverified(&mut self, event: &FeedEvent) -> Option<FeedEvent> {
+        let trades = match event {
+            FeedEvent::Backfilled(trades) | FeedEvent::LiveBatch(trades) => trades.as_slice(),
+            FeedEvent::Live(trade) => std::slice::from_ref(trade),
+            _ => return None,
+        };
+        let from_ms = self.held_ms?;
+        let to_ms = trades.iter().map(|trade| trade.timestamp_ms).min()?;
+        self.held_ms = None;
+        let gap = FeedGap { from_ms, to_ms };
+        (to_ms > from_ms && gap.duration_ms() < MIN_MARKED_GAP_MS).then_some(FeedEvent::Continuity(
+            FeedContinuity {
+                gap: Some(gap),
+                missing_messages: None,
+                non_monotonic: false,
+            },
+        ))
     }
 
     /// Follow what the chart is handed. A kept chart drops the part of an

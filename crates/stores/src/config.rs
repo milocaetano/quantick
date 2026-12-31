@@ -1,5 +1,5 @@
 //! Feed & asset configuration, loaded from TOML rather than hard-coded: which
-//! feeds exist, which backend ([`ProviderKind`]) streams each, their symbols, and
+//! feeds exist, which provider streams each, their symbols, and
 //! what to open on.
 //!
 //! Resolution order (see `load`): `QUANTICK_CONFIG`, then `quantick.toml` in the
@@ -11,6 +11,7 @@ use quantick_engine::bar_registry::definitions::TICK;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::Deserialize;
 
@@ -45,8 +46,8 @@ use quantick_sources::history_reach;
 // The feed-shaped config lives in `quantick-sources`; re-exported under its old
 // names. `Mt5Endpoint` is absent: no caller here names it.
 pub use quantick_sources::config::{
-    BackfillState, BrokerSettings, FeedCapabilities, HistoryBoundary, MetaTraderBrokerSettings,
-    MetaTraderSettings, Mt5SideSource, ProviderKind, TapeBackfill, split_host_port,
+    BackfillState, BrokerSettings, FeedCapabilities, HistoryBoundary, METATRADER,
+    MetaTraderBrokerSettings, MetaTraderSettings, Mt5SideSource, TapeBackfill, split_host_port,
 };
 
 /// The shipped default (`crates/ui-egui/config/feeds.toml`), embedded so the app runs
@@ -327,7 +328,7 @@ impl AppConfig {
         let asset = match tab_feed {
             Some(feed)
                 if offers(feed)
-                    && (feed.provider != ProviderKind::Plugin
+                    && (!feed.is_plugin()
                         || feed.declared_asset(symbol).is_some()
                         || feed.bubble_preset.is_some()) =>
             {
@@ -507,55 +508,52 @@ impl AppConfig {
     }
 
     #[must_use]
-    pub fn provider_of(&self, id: &str) -> Option<ProviderKind> {
-        self.feed(id).map(|f| f.provider)
+    pub fn provider_of(&self, id: &str) -> Option<&str> {
+        self.feed(id).map(|f| f.provider.as_str())
     }
 
-    #[must_use]
-    pub fn plugin_id_of(&self, id: &str) -> Option<&str> {
-        self.feed(id).and_then(|f| f.plugin_id.as_deref())
-    }
-
-    /// Append a [`FeedConfig`] for every enabled installed plugin declaring
-    /// [`quantick_sources::plugin::PluginCapabilityKind::MarketData`] that is
-    /// not already present in [`Self::feeds`]. Every feed of the plugin that
-    /// declares no `asset_families` takes the manifest's.
+    /// Give each enabled [`PluginCapabilityKind::MarketData`] plugin the
+    /// feeds it answers for ([`PluginManifest::answers`]; a plugin's own id
+    /// before another's feed id) and append those of its offered feeds not
+    /// already in [`Self::feeds`], each under its own id as provider. A feed
+    /// that declares no `asset_families` takes the manifest's.
+    ///
+    /// [`PluginCapabilityKind::MarketData`]: quantick_sources::plugin::PluginCapabilityKind
+    /// [`PluginManifest::answers`]: quantick_sources::plugin::PluginManifest::answers
     pub fn register_installed_plugins(&mut self, registry: &crate::plugins::PluginRegistry) {
         use quantick_sources::plugin::PluginCapabilityKind;
 
-        for plugin in registry.enabled_plugins() {
-            let manifest = &plugin.manifest;
-            if !manifest
-                .capabilities
-                .contains(&PluginCapabilityKind::MarketData)
-            {
-                continue;
-            }
+        let mut market = registry.enabled_manifests();
+        market.retain(|(one, _)| one.capabilities.contains(&PluginCapabilityKind::MarketData));
+        let answering = |id: &str| {
+            let own = market.iter().find(|(one, _)| one.id == id);
+            own.or_else(|| market.iter().find(|(one, _)| one.answers(id)))
+                .map(|(one, _)| one.id.as_str())
+        };
+        for (manifest, _) in &market {
+            let ours = Some(manifest.id.as_str());
+            let facts = Arc::new(manifest.clone());
             for feed in &mut self.feeds {
-                if feed.plugin_id.as_ref() == Some(&manifest.id) && feed.asset_families.is_empty() {
+                if answering(&feed.provider) != ours {
+                    continue;
+                }
+                if feed.asset_families.is_empty() {
                     feed.asset_families.clone_from(&manifest.asset_families);
                 }
+                feed.installed.get_or_insert_with(|| Arc::clone(&facts));
             }
-            if let Some(existing) = self.feeds.iter_mut().find(|feed| feed.id == manifest.id) {
-                if existing.provider == ProviderKind::Plugin {
-                    existing.plugin_chip.get_or_insert(manifest.chip);
-                    existing.plugin_bridged.get_or_insert(manifest.bridged);
+            for offered in manifest.offered_feeds() {
+                if self.feed(&offered.id).is_some() || answering(&offered.id) != ours {
+                    continue;
                 }
-                continue;
+                let symbols: Vec<&str> = offered.symbols.iter().map(String::as_str).collect();
+                let mut feed = FeedConfig::new(&offered.id, &offered.name, &offered.id, &symbols);
+                let short_name = offered.short_name.as_ref();
+                feed.short_name = Some(short_name.unwrap_or(&manifest.short_name).clone());
+                feed.installed = Some(Arc::clone(&facts));
+                feed.asset_families.clone_from(&manifest.asset_families);
+                self.feeds.push(feed);
             }
-            let symbols: Vec<&str> = manifest
-                .default_symbols
-                .iter()
-                .map(String::as_str)
-                .collect();
-            let mut feed =
-                FeedConfig::new(&manifest.id, &manifest.name, ProviderKind::Plugin, &symbols);
-            feed.short_name = Some(manifest.short_name.clone());
-            feed.plugin_id = Some(manifest.id.clone());
-            feed.plugin_chip = Some(manifest.chip);
-            feed.plugin_bridged = Some(manifest.bridged);
-            feed.asset_families.clone_from(&manifest.asset_families);
-            self.feeds.push(feed);
         }
     }
 
@@ -569,10 +567,14 @@ impl AppConfig {
         home: Option<PathBuf>,
     ) -> Vec<(quantick_sources::plugin::PluginManifest, PathBuf)> {
         let Some(home) = home else {
-            return Vec::new();
+            // What ships still loads, on, with nothing read or kept.
+            let shipped = crate::plugins::PluginRegistry::shipped();
+            self.register_installed_plugins(&shipped);
+            return shipped.enabled_manifests();
         };
         let root = home.join("plugins");
         crate::plugins::set_root(&root);
+        crate::plugins::take_baseline(&root);
         let registry = crate::plugins::PluginRegistry::discover(&root);
         let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
@@ -584,8 +586,8 @@ impl AppConfig {
     }
 
     #[must_use]
-    pub fn idle_timeouts(&self) -> Vec<(ProviderKind, std::time::Duration)> {
-        let timeout = |f: &FeedConfig| (f.provider, f.idle_timeout());
+    pub fn idle_timeouts(&self) -> Vec<(String, std::time::Duration)> {
+        let timeout = |f: &FeedConfig| (f.provider.clone(), f.idle_timeout());
         self.feeds.iter().map(timeout).collect()
     }
 
@@ -655,7 +657,8 @@ impl AppConfig {
         if let Some(note) = replay {
             return Some((note, None));
         }
-        if self.provider_of(id).is_some() && !traded_volume {
+        // Nothing is known of a feed whose plugin is absent, so nothing is said.
+        if self.feed(id).is_some_and(|feed| !feed.unanswered()) && !traded_volume {
             let hover = "this venue quotes prices but prints no trades: every candle is built \
                          from one synthetic print per tick, at the mid of bid and ask, carrying \
                          one unit — never a traded size";
@@ -668,16 +671,11 @@ impl AppConfig {
     /// when the venue reports true sides. Shown verbatim on the status bar.
     #[must_use]
     pub fn side_note(&self, id: &str) -> Option<&'static str> {
-        match self.provider_of(id)? {
-            ProviderKind::Binance
-            | ProviderKind::BinanceFutures
-            | ProviderKind::Hyperliquid
-            | ProviderKind::Plugin => None,
-            ProviderKind::MetaTrader => Some(match self.metatrader.side_source {
-                Mt5SideSource::TickRule => "side: inferred (tick rule)",
-                Mt5SideSource::Flags => "side: broker flags",
-            }),
-        }
+        let metatrader = self.feed(id)?.is_metatrader();
+        metatrader.then_some(match self.metatrader.side_source {
+            Mt5SideSource::TickRule => "side: inferred (tick rule)",
+            Mt5SideSource::Flags => "side: broker flags",
+        })
     }
 }
 
@@ -692,3 +690,7 @@ mod sync_limits_tests;
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod config_tests;
+
+#[cfg(test)]
+#[path = "config/provider_facts_tests.rs"]
+mod provider_facts_tests;

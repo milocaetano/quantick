@@ -368,10 +368,11 @@ fn two_lamps_stand_worst_first_and_a_card_sends_only_the_calls_listed() {
 #[test]
 fn a_second_lamp_takes_free_room_or_is_counted() {
     let card = Notes(Tone::Calm).lamp(&Facts::default()).expect("a lamp");
-    let bare = Lamp {
+    let bare = RowLamp::Own(Lamp {
         card: None,
         ..card.clone()
-    };
+    });
+    let card = RowLamp::Own(card);
     let two = [card.clone(), card.clone()];
     let rows = [
         reserved(&[]),
@@ -389,4 +390,36 @@ fn a_second_lamp_takes_free_room_or_is_counted() {
     ] {
         assert_eq!(fits(at, lamp, free), shows, "lamp {at} in {free}");
     }
+}
+
+#[test]
+fn script_lamps_never_move_quanticks_own_nor_take_the_kill_switch() {
+    let script = |id: &str, tone: &str| {
+        let button = Button {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            glyph: String::new(),
+            more: Vec::new(),
+        };
+        ScriptLamp::read(&button, Ok(&serde_json::json!({ "tone": tone }))).expect("a lamp")
+    };
+    let report = lock(&Preset::Standard.rules(LockMode::Refuse), "").report();
+    let facts = Facts {
+        day: report.day_on("sim", ""),
+    };
+    let scripts = vec![script("calm", "calm"), script("urgent", "stop")];
+    let own = of(&[TRADING_LOCK, notes(Tone::Calm)], &facts, Some(&kill()));
+    let rows = row(own, scripts.clone());
+    let ids: Vec<&str> = (rows.iter())
+        .map(|lamp| match lamp {
+            RowLamp::Own(lamp) => lamp.id,
+            RowLamp::Script(lamp) => lamp.plugin.as_str(),
+        })
+        .collect();
+    assert_eq!(ids, ["trading-lock", "notes", "urgent", "calm"]);
+    assert_eq!(rows[0].scene(false).word, "KILL SWITCH");
+    // With no lamp of quantick's own, the kill switch stands alone.
+    let alone = row(of(&[], &facts, Some(&kill())), scripts);
+    assert_eq!(alone.len(), 3);
+    assert_eq!(alone[0].scene(false).word, "KILL SWITCH");
 }

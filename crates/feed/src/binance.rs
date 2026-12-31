@@ -36,7 +36,6 @@ use crate::venue_loop::{
     send_or_break,
 };
 use quantick_sources::config::FeedCapabilities;
-use quantick_sources::config::ProviderKind;
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 
 /// Default number of REST depth levels requested per side.
@@ -65,10 +64,10 @@ pub fn spawn(symbol: &str) -> FeedHandle {
     spawn_market(symbol, BinanceMarket::Spot)
 }
 
-const fn provider_of(market: BinanceMarket) -> ProviderKind {
+const fn provider_of(market: BinanceMarket) -> &'static str {
     match market {
-        BinanceMarket::Spot => ProviderKind::Binance,
-        BinanceMarket::UsdM => ProviderKind::BinanceFutures,
+        BinanceMarket::Spot => "binance",
+        BinanceMarket::UsdM => "binance-futures",
     }
 }
 
@@ -82,7 +81,8 @@ pub fn spawn_market(symbol: &str, market: BinanceMarket) -> FeedHandle {
     // Every aggTrade is an execution carrying its real size, and the venue
     // answers the same for every symbol it lists.
     let provider = provider_of(market);
-    let (caps_tx, caps_rx) = watch::channel(provider.capabilities());
+    let (caps_tx, caps_rx) =
+        watch::channel(quantick_sources::config::starting_capabilities(provider));
     let symbol = market.display_symbol(symbol);
     let source = BinanceSource {
         http: BinanceHttp::for_market(market),
@@ -449,8 +449,8 @@ impl BinanceLoop {
     /// Neither the boundary nor a failed fetch is the feed going offline, so
     /// neither raises a [`FeedNotice`]: the boundary withdraws paging before the
     /// page goes out, so the run judging it ends on the venue having nothing
-    /// older, and a failure is logged and answered with an empty page, as
-    /// Hyperliquid answers every request.
+    /// older, and a failure is logged and answered with an empty page, so every
+    /// request is answered.
     async fn load_older(&mut self, count: usize, attempt: u32) -> ControlFlow<()> {
         let symbol = &self.symbol;
         let older = match self.earliest_id {

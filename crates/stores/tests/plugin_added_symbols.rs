@@ -47,7 +47,7 @@ fn a_symbol_added_to_an_installed_plugin_survives_a_relaunch_and_its_tab_opens()
     saved.tabs.push(tab);
     let opening = plan_opening(saved, &mut config, false, |fraction| fraction).unwrap();
     assert_eq!(
-        (opening.feed.as_str(), opening.symbol.as_str()),
+        (opening.feed.id.as_str(), opening.symbol.as_str()),
         ("example-tape", "AAAH9")
     );
     assert!(opening.workspace.parked.is_empty());

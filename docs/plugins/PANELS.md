@@ -29,7 +29,7 @@ Every other `.js` file of the folder is a script of the library, named
 ```js
 screen({
   reads: ["trade.lock.script.answers"],
-  drawer(view) {                      // {width, unit, memo, data}
+  drawer(view) {                      // {width, unit, asset, memo, data}
     return { height: 40, shapes: [["text", 0, 0, view.width, "Hello", "text"]] };
   },
   press(id, value, view) {            // a press, or a new value
@@ -38,12 +38,26 @@ screen({
 });
 ```
 
-`marks(view)` is optional; see "Marks at the price axis".
+`marks(view)` is optional; see "Marks at the price axis". `lamp(view)` is
+optional; see "A lamp in the top bar".
 
 `data` holds each answer under its call's name, or `{error}`. A read is a call
 that changes nothing and names no account or server; it gets no input. quantick
 reads at most once a second and after a press, and calls `drawer` when what it
-would be told has changed. `unit` is the height of a line of text.
+would be told has changed. `unit` is the height of a line of text. `asset` is
+the chart in view's, as the locks name it (`WIN*` where a family is
+configured), or null.
+
+`drawer`, `marks`, `lamp` and `press` run beside the chart, one at a time per
+screen, so a slow one holds up no frame and no other screen. quantick paints
+the last answer meanwhile. After 1 s with no answer the panel says so, the
+marks go and the lamp says "waiting"; an answer older than 3 s is not shown
+at all. A press is told the view of the drawing it was made on and runs once,
+when the screen is free; 16 may wait. Its calls are sent by a frame
+of the tab it was made on; if that tab shows another market by then, or none
+of its frames come within 1 s, they are not sent and the panel says so.
+A press's `memo` is kept once all its calls are taken, at once when it has
+none; a refused press keeps none.
 
 ## Shapes
 
@@ -73,7 +87,7 @@ the panel. Only the first 2000 shapes and the first 8 reads are taken.
 ## Marks at the price axis
 
 ```js
-marks(view) {                          // {dark, memo, data}
+marks(view) {                          // {dark, asset, memo, data}
   return [{ id: "floor", price: 100, on: { shapes: [["box", ["end", -16], -1, 14, 2, "bad", 0]] } }];
 }
 ```
@@ -104,7 +118,20 @@ the tab, the market, the position or the number of resting orders changes.
 Anything else may be up to a second late. A plugin switched off draws none; the
 others draw theirs whichever panel is open, or none. The first 32 marks of a
 plugin and 64 shapes of a group are read, 200 bytes of a text, and the first 8
-folders that have marks.
+folders that have marks or a lamp.
+
+## A lamp in the top bar
+
+`lamp(view)` answers null, for no lamp, or `{word, figures, tone, hover}`;
+`tone` is `calm`, `near`, `wait` or `stop`. It is told what `marks` is told,
+`{dark, asset, memo, data}`, when that changed, drawer open or closed. The icon
+is the manifest's, and the hover opens with the plugin's name. 16 characters of
+`word` and of `figures` are kept, 400 of the hover. A click opens the plugin's
+drawer panel, or closes it.
+
+These lamps stand after quantick's own, the most urgent tone first, and the
+kill switch never covers one. A screen that stopped keeps its lamp, which says
+"stopped". One that never loaded lights it if its text has `lamp(`.
 
 ## What a press may ask
 
@@ -120,7 +147,13 @@ taken:
 
 Only for scripts of this folder and the user's own, never another plugin's. A
 change that loosens a day already traded waits, as it does from anywhere else,
-and so does ending a row that counts (switched off or removed). A fault or an
+and so does ending a row that counts (switched off or removed).
+
+`.count` with `hold: true` (and `counts: true`) ties the row until the session
+date ends: only a stricter change counts before then, and nothing releases it.
+A held row that stops loading or answering refuses new entries all the same, and
+cannot be switched off that day. `.answers` says `held` on the row. A held row
+that was removed is in `counting_today` and not among `locks`. A fault or an
 endless loop stops this panel alone, until its files change.
 
 ## Writing the locks behind it

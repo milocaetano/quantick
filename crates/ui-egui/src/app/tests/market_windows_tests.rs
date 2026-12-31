@@ -457,7 +457,7 @@ fn market_windows_actual_pointer_reorder_is_atomic_and_escape_wins_release() {
 }
 
 #[test]
-fn market_windows_last_tab_detach_and_native_root_close_preserve_siblings() {
+fn market_windows_main_window_close_asks_once_and_quits_keeping_every_window() {
     let ctx = egui::Context::default();
     let (mut app, _, _, _) = test_app();
     let _second = open_second_tab(&mut app, &ctx, "ETHUSDT");
@@ -468,30 +468,36 @@ fn market_windows_last_tab_detach_and_native_root_close_preserve_siblings() {
         .transfer_tab(second, TransferTarget::NewWindow, 0)
         .unwrap()
         .destination;
-    let mut input = viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]);
-    input
-        .viewports
-        .get_mut(&egui::ViewportId::ROOT)
-        .unwrap()
-        .events
-        .push(egui::ViewportEvent::Close);
-    let now = frame_instant(&ctx);
-    let output = ctx.test_pass(input, |ctx| {
-        super::super::native_windows::tick(&mut app, ctx, now)
-    });
-    let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
-    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
-    assert!(commands.contains(&egui::ViewportCommand::Visible(false)));
-    assert_eq!(app.runtime.tabs.len(), 2);
-    assert_eq!(app.runtime.tabs.windows().windows().len(), 1);
-    assert_eq!(app.runtime.tabs.windows().windows()[0].id, child);
-    let moved = app
-        .runtime
-        .tabs
-        .transfer_tab(second, TransferTarget::NewWindow, 0)
-        .unwrap();
-    assert_ne!(moved.destination, child);
-    assert_eq!(app.runtime.tabs.len(), 2);
+    app.runtime.tabs.focus_window(WindowId::ROOT).unwrap();
+    // The hand's close as the tick reads it: an embedded test child would
+    // otherwise read the root viewport's close as its own.
+    let close_root = |app: &mut QuantickApp| {
+        let mut input = viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]);
+        let root = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+        root.events.push(egui::ViewportEvent::Close);
+        let now = frame_instant(&ctx);
+        let _ = ctx.test_pass(input, |ctx| {
+            super::super::native_windows::tick(app, ctx, now)
+        });
+    };
+    close_root(&mut app);
+    let close = &app.chrome.window_menu.tab_workspace.close;
+    let named = close.windows_question().expect("asked");
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert!(named[0].contains(&format!("Market window {}", child.0)));
+    assert!(named[0].contains("ETHUSDT"), "{named:?}");
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    let close = &app.chrome.window_menu.tab_workspace.close;
+    assert!(close.windows_question().is_none(), "Cancel keeps the app");
+    assert_eq!(app.runtime.tabs.windows().windows().len(), 2);
+
+    close_root(&mut app);
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);
+    close_root(&mut app);
+    assert_eq!(app.runtime.tabs.windows().windows().len(), 2);
+    let saved = app.workspace_state().capture_workspace();
+    let windows: Vec<_> = saved.tabs.iter().map(|tab| tab.window).collect();
+    assert_eq!(windows, [None, Some(child.0)]);
 }
 
 #[test]

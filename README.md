@@ -96,6 +96,8 @@ Then run the app:
 cargo run --release -p quantick-ui-egui
 ```
 
+`python tools/release/build.py` builds the app together with the plugins a release ships, beside it in `target/release/`.
+
 The first app build is long: many crates and a large graphics stack. On Ubuntu, first install [the packages CI uses](.github/actions/rust-setup/action.yml):
 
 ```sh
@@ -155,7 +157,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 - **Engine code is test-first.** Fixture trades go in, expected bars are stored beside them, and the builder is changed until they match. Those golden files live in each crate's `tests/fixtures/`; the engine's are under [`crates/engine/tests`](crates/engine/tests).
 - **Unit tests sit beside the code** in a sibling `*_tests.rs` file; larger flows are integration tests in a crate's `tests/` folder.
 - **The command line has goldens too.** `quantick-cli` output for fixed sessions is compared with stored files in `crates/cli/tests/fixtures/`.
-- **Parsers and decoders are fuzzed.** [`fuzz/`](fuzz/README.md) holds `cargo-fuzz` targets for the Binance, Hyperliquid and MetaTrader decoders.
+- **Parsers and decoders are fuzzed.** [`fuzz/`](fuzz/README.md) holds `cargo-fuzz` targets for the Binance and MetaTrader decoders; the Hyperliquid plugin tests its own.
 
 ## Documentation
 

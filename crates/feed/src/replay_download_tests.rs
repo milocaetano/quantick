@@ -171,10 +171,10 @@ impl SessionSource for ScriptedSource {
         "Scripted".to_string()
     }
 
-    fn provider(&self) -> ProviderKind {
+    fn provider(&self) -> &'static str {
         // A second implementer, so the port is exercised by more than the
         // one provider that shipped with it.
-        ProviderKind::Hyperliquid
+        "acme"
     }
 
     fn commands(&self, _request: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {

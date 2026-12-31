@@ -10,8 +10,7 @@
 //! Which backend runs is chosen at [`spawn`] time from a [`FeedSource`], so the
 //! consumer is provider-agnostic: it drains the same [`FeedHandle`] regardless
 //! of where the trades come from. [`binance`] streams public aggTrades
-//! directly; [`hyperliquid`] streams public perpetual trades and complete L2
-//! images; [`metatrader`] listens for the local QuantickBridge EA (see
+//! directly; [`plugin`] hosts the provider plugins; [`metatrader`] listens for the local QuantickBridge EA (see
 //! `bridge/mt5/`); [`replay`] plays a recorded session back through the very
 //! same channel, which is what lets market replay reuse the whole chart
 //! untouched.
@@ -30,7 +29,6 @@ pub mod continuity;
 pub mod day_reference;
 pub mod frame_hang;
 pub mod hooks;
-pub mod hyperliquid;
 mod idle_timeout;
 pub mod log_sink;
 pub mod metatrader;
@@ -60,14 +58,17 @@ use tokio::sync::{mpsc, watch};
 use quantick_engine::Bar;
 use quantick_orderbook::DepthEvent;
 use quantick_replay::clock::ReplayControl;
-use quantick_sources::config::{FeedCapabilities, MetaTraderSettings, ProviderKind};
+use quantick_sources::config::{FeedCapabilities, METATRADER, MetaTraderSettings};
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 use quantick_sources::link_request::{BookCommand, FeedRequest, LinkRequest};
+use quantick_sources::plugin::PluginCapabilityKind;
 use quantick_sources::seams::ResumeSeam;
 use quantick_sources::timing::FeedLatency;
 
 pub use metatrader::forced_latency_split;
 pub use port::FeedPort;
+pub use quantick_feed_plugin::set_child_settings as set_plugin_child_settings;
+pub use quantick_feed_plugin::set_data_home as set_plugin_data_home;
 pub use replay::{ReplayLink, ReplayOptions, ReplayRequest};
 
 /// Default number of recent trades to backfill so the chart opens populated,
@@ -81,8 +82,7 @@ pub enum FeedCommand {
     /// The chart this fresh feed now serves already holds prints up to the seam:
     /// a feed that can refill a reconnect hole starts from there instead of
     /// from an empty chart, Binance and plugins page older from the chart's
-    /// oldest print, not from their own opening, and Hyperliquid opens on its
-    /// first real batch, however late. A recording ignores it.
+    /// oldest print, not from their own opening. A recording ignores it.
     ResumeAfter(ResumeSeam),
     /// Enable or disable synchronized order-book capture.
     SetBookCapture {
@@ -202,20 +202,12 @@ impl From<LinkRequest> for FeedCommand {
     }
 }
 
-/// Where a feed's trades come from. One variant per backend, mirroring the
-/// [`spawn`] dispatch.
+/// Where a feed's trades come from, as [`spawn`] starts it.
 pub enum FeedSource {
     /// A live venue, selected from the configuration.
     Live {
-        /// Which backend streams it.
-        provider: ProviderKind,
-        /// The instrument to stream.
-        symbol: String,
-    },
-    /// An out-of-process provider plugin, identified by its manifest id.
-    Plugin {
-        /// The plugin's kebab-case manifest identifier.
-        plugin_id: String,
+        /// The provider's id.
+        provider: String,
         /// The instrument to stream.
         symbol: String,
     },
@@ -358,7 +350,7 @@ pub fn initial_backfill_target(default: usize) -> usize {
 /// config file.
 pub fn configure_launch(
     book_depth: Option<&str>,
-    idle_timeouts: impl IntoIterator<Item = (ProviderKind, std::time::Duration)>,
+    idle_timeouts: impl IntoIterator<Item = (String, std::time::Duration)>,
 ) {
     binance::configure_initial_book_depth(book_depth);
     idle_timeout::configure_idle_timeouts(idle_timeouts);
@@ -382,59 +374,50 @@ pub fn spawn(
     clock_cache_dir: Option<PathBuf>,
 ) -> FeedHandle {
     match source {
-        FeedSource::Live { provider, symbol } => match provider {
-            ProviderKind::Binance => binance::spawn(&symbol),
-            ProviderKind::BinanceFutures => {
-                binance::spawn_market(&symbol, quantick_feed_binance::BinanceMarket::UsdM)
-            }
-            ProviderKind::Hyperliquid => hyperliquid::spawn(&symbol),
-            ProviderKind::MetaTrader => metatrader::spawn(&symbol, mt5_settings, clock_cache_dir),
-            ProviderKind::Plugin => plugin::spawn_unconfigured("plugin", &symbol),
-        },
-        FeedSource::Plugin { plugin_id, symbol } => plugin::spawn_registered(&plugin_id, &symbol),
+        FeedSource::Live { provider, symbol } => {
+            start_live(&provider, &symbol, mt5_settings, clock_cache_dir)
+        }
         FeedSource::Replay(request) => replay::spawn(*request),
     }
 }
 
-/// Start a live feed for `provider`/`symbol`, routing [`ProviderKind::Plugin`]
-/// through [`FeedSource::Plugin`] when `plugin_id` is present.
-#[must_use]
-pub fn spawn_for_feed(
-    provider: ProviderKind,
-    plugin_id: Option<&str>,
+/// An installed market-data plugin of the id, else the built-in provider, else
+/// the answer that the plugin is not installed.
+fn start_live(
+    provider: &str,
     symbol: &str,
     mt5_settings: &MetaTraderSettings,
     clock_cache_dir: Option<PathBuf>,
 ) -> FeedHandle {
-    let source = match (provider, plugin_id) {
-        (ProviderKind::Plugin, Some(id)) => FeedSource::Plugin {
-            plugin_id: id.to_string(),
-            symbol: symbol.to_string(),
-        },
-        _ => FeedSource::Live {
-            provider,
-            symbol: symbol.to_string(),
-        },
-    };
-    spawn(source, mt5_settings, clock_cache_dir)
+    let market_data = PluginCapabilityKind::MarketData;
+    let installed = plugin::installed(provider)
+        .filter(|(manifest, _)| manifest.capabilities.contains(&market_data));
+    if let Some((manifest, install_dir)) = installed {
+        return plugin::spawn(symbol, &manifest, &install_dir);
+    }
+    match provider {
+        "binance" => binance::spawn(symbol),
+        "binance-futures" => {
+            binance::spawn_market(symbol, quantick_feed_binance::BinanceMarket::UsdM)
+        }
+        METATRADER => metatrader::spawn(symbol, mt5_settings, clock_cache_dir),
+        _ => plugin::spawn_unconfigured(provider, symbol),
+    }
 }
 
-/// Start a live feed for `provider`/`symbol`. A shorthand for the common case.
+/// Start a live feed for the provider id `provider` and `symbol`.
 #[must_use]
-pub fn spawn_live(
-    provider: ProviderKind,
+pub fn spawn_for_feed(
+    provider: &str,
     symbol: &str,
     mt5_settings: &MetaTraderSettings,
     clock_cache_dir: Option<PathBuf>,
 ) -> FeedHandle {
-    spawn(
-        FeedSource::Live {
-            provider,
-            symbol: symbol.to_string(),
-        },
-        mt5_settings,
-        clock_cache_dir,
-    )
+    let source = FeedSource::Live {
+        provider: provider.to_owned(),
+        symbol: symbol.to_owned(),
+    };
+    spawn(source, mt5_settings, clock_cache_dir)
 }
 
 #[cfg(any(test, feature = "harness"))]
