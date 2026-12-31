@@ -1111,7 +1111,8 @@ fn an_unusable_exit_plan_holds_a_reversal_unless_it_only_closes() {
         let dir = ScratchDir::new("lock-question-reversal-plan");
         let mut rules = LockRules::default();
         rules.max_size.enabled = true;
-        rules.max_size.contracts = Decimal::ONE;
+        // Room for the whole reversal, so it opens unless an order rests beside it.
+        rules.max_size.contracts = Decimal::TWO;
         let (mut account, _lock) = account_under(&dir, rules);
         assert!(account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
         account.on_trade(&print(1, 100));
