@@ -245,7 +245,9 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
                         .as_ref()
                         .is_some_and(|(running, _)| *running == generation)
                     {
+                        let held = memory.price_zoom_held();
                         *memory = rebuilt;
+                        memory.hold_price_zoom(held);
                         self.running = None;
                         self.stand_in = None;
                         tracing::info!(

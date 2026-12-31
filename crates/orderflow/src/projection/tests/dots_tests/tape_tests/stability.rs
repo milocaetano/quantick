@@ -197,7 +197,7 @@ fn a_window_re_resolve_or_a_lane_resize_keeps_closed_membership() {
     let changes: [(&str, Change); 3] = [
         ("window re-resolve", |view| view.window_ms = 33_000),
         ("lane resize", |view| view.geometry.width_px *= 1.2),
-        ("chart height", |view| view.geometry.height_px *= 1.4),
+        ("chart height", |view| view.geometry.height_px *= 3.0),
     ];
     let prints = real_win_prints();
     for (change, apply) in changes {
@@ -290,10 +290,18 @@ fn a_zoom_in_either_axis_splits_a_grouped_dot_and_back_restores_it() {
     let mut memory = TapeDotMemory::default();
     let first = draw(&mut memory, &prints, wide);
     assert_eq!(members(&first), [vec![1, 2], vec![3, 4]]);
+    let fitted = draw(&mut memory, &prints, in_price);
+    assert_eq!(
+        members(&fitted),
+        members(&first),
+        "an auto fit keeps the dots"
+    );
+    draw(&mut memory, &prints, wide);
     for (axis, zoomed, parts) in [
         ("time", in_time, [vec![1], vec![2], vec![3, 4]]),
         ("price", in_price, [vec![1, 2], vec![3], vec![4]]),
     ] {
+        memory.hold_price_zoom(axis == "price");
         assert_eq!(
             members(&draw(&mut memory, &prints, zoomed)),
             parts,
@@ -417,12 +425,12 @@ fn automatic_price_transforms_preserve_membership_and_the_full_radius() {
     let first = draw(&mut memory, &prints, view(5_000, "90", "190"));
     assert_eq!(first.marks.len(), 3);
     let originals: Vec<_> = first.marks.iter().map(source_facts).collect();
-    let changed_view = view(5_040, "80", "210");
+    let changed_view = view(5_040, "0", "1000");
     let changed = draw(&mut memory, &prints, changed_view);
     assert_eq!(
         changed.marks.len(),
         3,
-        "an axis fit within the level keeps the groups"
+        "axis changes are not regrouping requests"
     );
     for original in originals {
         let mark = represented(&changed, &original.0);

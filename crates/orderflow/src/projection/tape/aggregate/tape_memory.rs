@@ -33,8 +33,9 @@ pub(crate) use sealed::KEPT_LEVELS;
 mod work;
 pub use work::TapeWork;
 
-/// Drawing inputs. A pan keeps the retained groups; a zoom in time or price
-/// past its level's step groups them again. The pane
+/// Drawing inputs. A pan keeps the retained groups; a zoom in time, or a price
+/// range the trader set ([`TapeDotMemory::hold_price_zoom`]), past its level's
+/// step groups them again. An auto price fit never does. The pane
 /// decides which settings clear the memory
 /// ([`HeatmapConfig::same_tape_grouping`](crate::HeatmapConfig::same_tape_grouping)).
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +64,10 @@ pub struct TapeDotFrame {
 /// sealed with its source facts (`tape_memory/sealed.rs`).
 #[derive(Debug, Default, Clone)]
 pub struct TapeDotMemory {
+    /// The trader set the price range drawn.
+    price_held: bool,
+    /// The drawn level was chosen under such a range.
+    level_held: bool,
     /// The zoom level the groups are kept under.
     zoom: Option<sealed::Zoom>,
     /// The longest window this zoom level has drawn; groups are retained over it.
@@ -124,6 +129,15 @@ impl TapeSource<'_> {
 }
 
 impl TapeDotMemory {
+    /// Say whether the price range drawn next is the trader's own.
+    pub fn hold_price_zoom(&mut self, held: bool) {
+        self.price_held = held;
+    }
+
+    pub(in crate::projection) fn price_zoom_held(&self) -> bool {
+        self.price_held
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }
@@ -330,10 +344,8 @@ impl TapeDotMemory {
         opening_bursts: &[i64],
     ) -> TapeDotFrame {
         self.reconciled = incoming.len();
-        // Grouped at the level's pixels, drawn at the view's.
-        let at = sealed::Zoom::grouping_view(view);
         if below.is_none() {
-            self.recall(at, bubbles.max_radius);
+            self.recall(view, bubbles.max_radius);
         }
         if let Some(horizon) = view.evicted_through_ms {
             self.sealed.evict_through(horizon, view.dot_window_ms);
@@ -371,7 +383,7 @@ impl TapeDotMemory {
                 continue;
             }
             // Settled groups a later window drops are let go once, after the last.
-            self.seal_frontier_at(closed_at, at, bubbles.max_radius);
+            self.seal_frontier_at(closed_at, view, bubbles.max_radius);
             last_closed = Some(closed_at);
             self.grouped += 1;
             self.merged_through = Some(self.merged_through.map_or(window, |at| at.max(window)));
@@ -388,7 +400,7 @@ impl TapeDotMemory {
                 ),
                 quantities: &quantities,
             };
-            self.frontier = merge_groups(candidates, 0, at, sizing, bubbles, lane, reference);
+            self.frontier = merge_groups(candidates, 0, view, sizing, bubbles, lane, reference);
             changed = true;
         }
         if let Some(closed_at) = last_closed {
@@ -397,7 +409,7 @@ impl TapeDotMemory {
         if changed {
             self.coalesce_coincident();
         }
-        self.seal_at(view.now_ms, at, bubbles.max_radius);
+        self.seal_at(view.now_ms, view, bubbles.max_radius);
         let has_forming = !forming.is_empty();
         let active: Vec<&Group> = self.frontier.iter().chain(&forming).collect();
         let quantities = reference_quantities(active.iter().copied(), opening_bursts);
@@ -413,7 +425,7 @@ impl TapeDotMemory {
         };
         let active = preview_groups(
             &active,
-            at,
+            view,
             sizing,
             bubbles,
             lane,
@@ -509,20 +521,25 @@ impl TapeDotMemory {
     }
 
     /// Whether `view` leaves the drawn zoom level, so its cells are all
-    /// grouped again.
+    /// grouped again. The price counts while the trader holds it, and on the
+    /// view that gives it back.
     fn starts_over(&self, view: TapeDotView) -> bool {
         let zoom = sealed::Zoom::of(view);
-        self.zoom.is_some_and(|old| old != zoom)
+        let priced = self.price_held || self.level_held;
+        self.zoom.is_some_and(|old| !old.shares(zoom, priced))
     }
 
     /// Go on at the zoom level of `view`.
     fn prepare_epoch(&mut self, view: TapeDotView) {
         let zoom = sealed::Zoom::of(view);
-        if self.zoom.is_none() {
-            self.zoom = Some(zoom);
-        } else if self.starts_over(view) {
+        if self.starts_over(view) {
             self.switch_level(zoom);
+        } else {
+            // An auto fit takes the level along, so a hand's first price
+            // step counts from what is drawn.
+            self.zoom = Some(zoom);
         }
+        self.level_held = self.price_held;
         self.retained_ms = self.retained_ms.max(view.window_ms);
     }
 

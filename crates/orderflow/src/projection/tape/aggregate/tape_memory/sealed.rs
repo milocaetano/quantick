@@ -12,8 +12,8 @@
 //! at most [`MAX_SEALED_CELLS`] cells each, the farthest from the window out
 //! first. A zoom in time or price, live or held, leaves the level: its cells
 //! are grouped again at the new one, and a kept level comes back as it was.
-//! Levels are fixed steps of scale and cells are grouped at the step's own
-//! scale, so the zoom steps that led to a view never change what it groups.
+//! Levels are fixed steps of scale, so a view names the same level however the
+//! zoom reached it; cells are grouped at the pixels of the view that reads them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -53,28 +53,24 @@ pub(super) struct Zoom {
 }
 
 impl Zoom {
+    /// Whether `other` draws the groups of this level; the price steps matter
+    /// only when `priced`.
+    pub(super) fn shares(self, other: Self, priced: bool) -> bool {
+        self.dot_window_ms == other.dot_window_ms
+            && self.time_step == other.time_step
+            && (!priced || self.price_step == other.price_step)
+    }
+
     pub(super) fn of(view: TapeDotView) -> Self {
         let step = |now: f32, by: f32| (now.ln() / by.ln()).round() as i32;
+        let span = view.prices.high - view.prices.low;
+        let span = span.to_f32().unwrap_or(f32::MAX);
         Self {
             dot_window_ms: view.dot_window_ms,
             time_step: step(view.geometry.width_px / view.window_ms as f32, ZOOM_STEP),
-            price_step: step(view.geometry.height_px / price_span(view), PRICE_ZOOM_STEP),
+            price_step: step(view.geometry.height_px / span, PRICE_ZOOM_STEP),
         }
     }
-
-    /// `view` at the pixels of its level, which its cells are grouped at.
-    pub(super) fn grouping_view(view: TapeDotView) -> TapeDotView {
-        let zoom = Self::of(view);
-        let mut at = view;
-        at.geometry.width_px = ZOOM_STEP.powi(zoom.time_step) * view.window_ms as f32;
-        at.geometry.height_px = PRICE_ZOOM_STEP.powi(zoom.price_step) * price_span(view);
-        at
-    }
-}
-
-fn price_span(view: TapeDotView) -> f32 {
-    let span = view.prices.high - view.prices.low;
-    span.to_f32().unwrap_or(f32::MAX)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -300,11 +296,12 @@ impl TapeDotMemory {
         }
         self.ingested = None;
         self.retained_ms = 0;
+        let priced = self.price_held || self.level_held;
         let frontier = std::mem::take(&mut self.frontier);
         let merged_through = self.merged_through.take();
         let mut sealed = std::mem::take(&mut self.sealed);
         sealed.read.clear();
-        let kept = (self.levels.iter()).position(|level| level.zoom == zoom);
+        let kept = (self.levels.iter()).position(|level| level.zoom.shares(zoom, priced));
         let kept = kept.map(|index| self.levels.remove(index));
         if let Some(old) = self.zoom.replace(zoom) {
             let level = KeptLevel {
@@ -357,8 +354,7 @@ impl TapeDotMemory {
                 self.sealed.evict_through(horizon, view.dot_window_ms);
             }
             if let Some(source) = held {
-                let at = Zoom::grouping_view(view);
-                self.group_held(source, at, sizing, bubbles, lane, opening_bursts);
+                self.group_held(source, view, sizing, bubbles, lane, opening_bursts);
             }
         }
         self.draw_groups(&[], view, sizing, bubbles, opening_bursts, true)

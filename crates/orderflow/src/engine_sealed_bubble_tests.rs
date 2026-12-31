@@ -271,6 +271,7 @@ fn only_a_new_zoom_level_groups_time_again() {
     // Each halving of the price axis is another level.
     let (low, high) = pane.prices;
     let mut away = twice;
+    pane.memory.hold_price_zoom(true);
     for halvings in 1..=crate::projection::KEPT_LEVELS {
         pane.prices = (low, low + (high - low) / f64::from(1 << halvings));
         let (_, counts) = visit(&mut pane, 120_000);

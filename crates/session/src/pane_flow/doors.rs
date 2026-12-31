@@ -35,6 +35,10 @@ impl<T: WorkerThreads> ConfigDoor for OrderflowPane<T> {
 }
 
 impl<T: WorkerThreads> PaneFlow for OrderflowPane<T> {
+    fn hold_price_zoom(&mut self, held: bool) {
+        self.tape_dots.get_mut().hold_price_zoom(held);
+    }
+
     fn record_trade(&mut self, trade: &Trade) {
         Self::record_trade(self, trade);
     }
