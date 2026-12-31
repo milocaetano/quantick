@@ -113,6 +113,10 @@ pub struct PluginCapabilitiesWire {
     pub ohlcv_aggressor_split: bool,
     pub native_candle_intervals: bool,
     pub order_routing: bool,
+    /// The venue keeps no executions older than the chart holds: no more
+    /// *load older*, and the chart says why.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub history_retention_reached: bool,
 }
 
 /// Static manifest loaded from a plugin's `plugin.toml` (schema v1).
@@ -148,6 +152,48 @@ pub struct PluginManifest {
     /// The screen's button on the drawer's strip, by name; else `chip` is.
     #[serde(default)]
     pub icon: String,
+    /// The one line to try when the feed stops delivering: one sentence,
+    /// capitalized, ending in a full stop.
+    #[serde(default = "plugin_recovery_hint")]
+    pub recovery_hint: String,
+    /// The shipped bubble look its markets open on; none, the presets file's.
+    #[serde(default)]
+    pub opening_look: Option<String>,
+    /// Prints one page of a long history reach asks for; none, the
+    /// configured page.
+    #[serde(default)]
+    pub history_page_size: Option<usize>,
+    /// Whether a session may carry the venue's deal counter.
+    #[serde(default = "yes")]
+    pub may_count_deals: bool,
+    /// What the feed can do before `hello` says otherwise; transport is implied.
+    #[serde(default)]
+    pub starting_capabilities: PluginCapabilitiesWire,
+    /// The feeds it offers; none listed, one with the plugin's id and
+    /// `default_symbols`.
+    #[serde(default)]
+    pub feeds: Vec<PluginFeed>,
+}
+
+/// One feed a plugin offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginFeed {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub symbols: Vec<String>,
+}
+
+/// [`PluginManifest::recovery_hint`] of a manifest that gives none.
+pub const PLUGIN_RECOVERY_HINT: &str =
+    "Check that the provider plugin is installed and configured, then reconnect.";
+
+fn plugin_recovery_hint() -> String {
+    PLUGIN_RECOVERY_HINT.to_owned()
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Validate a plugin identifier: non-empty lowercase kebab-case (`a-z`, `0-9`,
@@ -198,6 +244,19 @@ impl PluginManifest {
     #[must_use]
     pub fn is_scripts(&self) -> bool {
         self.capabilities.contains(&PluginCapabilityKind::Scripts)
+    }
+
+    /// The feeds it offers: [`Self::feeds`], else the one it is itself.
+    #[must_use]
+    pub fn offered_feeds(&self) -> Vec<PluginFeed> {
+        if !self.feeds.is_empty() {
+            return self.feeds.clone();
+        }
+        vec![PluginFeed {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            symbols: self.default_symbols.clone(),
+        }]
     }
 
     /// Validate all manifest invariants before registering or launching a plugin.
@@ -263,9 +322,20 @@ impl PluginManifest {
                 self.id
             )));
         }
+        for feed in &self.feeds {
+            validate_plugin_id(&feed.id)?;
+            if feed.name.trim().is_empty() {
+                return Err(ProtocolError::new(format!(
+                    "plugin '{}' lists a feed with an empty name",
+                    self.id
+                )));
+            }
+        }
+        let offered = self.feeds.iter().flat_map(|feed| &feed.symbols);
         for (what, names) in [
-            ("default symbol", &self.default_symbols),
-            ("asset family", &self.asset_families),
+            ("default symbol", self.default_symbols.iter().collect()),
+            ("feed symbol", offered.collect::<Vec<_>>()),
+            ("asset family", self.asset_families.iter().collect()),
         ] {
             for name in names {
                 if name.trim().is_empty() {
@@ -307,6 +377,17 @@ pub struct PluginTradeWire {
 pub struct PluginBookLevelWire {
     pub price: Decimal,
     pub quantity: Decimal,
+}
+
+/// How much of the book a `book_snapshot` covers, when not all of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginBookCoverage {
+    /// At most this many levels a side.
+    Limited(u32),
+    /// A ladder of at most this many levels a side that slides with the price:
+    /// a level leaving its far end was not reported gone.
+    Window(u32),
 }
 
 /// Wire venue-native candle delivered in `ohlcv_history`.
@@ -554,6 +635,13 @@ pub enum PluginToHostMsg {
         symbol: String,
         from_ms: i64,
         to_ms: i64,
+        /// Source messages known to be missing; absent, the loss is unknown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        missing_messages: Option<u64>,
+        /// A repeated or backwards source id, not a stretch: the times are not
+        /// read.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        non_monotonic: bool,
     },
     Trade {
         symbol: String,
@@ -570,6 +658,9 @@ pub enum PluginToHostMsg {
         sequence: Option<u64>,
         bids: Vec<PluginBookLevelWire>,
         asks: Vec<PluginBookLevelWire>,
+        /// Absent, the whole book.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coverage: Option<PluginBookCoverage>,
     },
     BookDelta {
         symbol: String,
@@ -579,6 +670,15 @@ pub enum PluginToHostMsg {
         bids: Vec<PluginBookLevelWire>,
         asks: Vec<PluginBookLevelWire>,
     },
+    /// The venue's book is lost: what the chart shows is not live until the
+    /// next `book_snapshot`.
+    BookDown {
+        symbol: String,
+        /// The venue still answers and the book is being rebuilt; else the
+        /// connection is gone.
+        #[serde(default)]
+        resyncing: bool,
+    },
     OhlcvHistory {
         request_id: u64,
         symbol: String,
@@ -586,6 +686,9 @@ pub enum PluginToHostMsg {
         candles: Vec<PluginCandleWire>,
         #[serde(default)]
         is_last: bool,
+        /// On the last frame: part of the asked span could not be read.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        incomplete: bool,
     },
     HistoryPrepended {
         request_id: u64,
@@ -593,6 +696,10 @@ pub enum PluginToHostMsg {
         trades: Vec<PluginTradeWire>,
         #[serde(default)]
         exhausted: bool,
+        /// The page was cut by the venue's trade id: its prints stamped
+        /// `before_ms` are not among those the chart holds.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_trade_id: bool,
     },
     QuoteReference {
         symbol: String,
@@ -612,6 +719,10 @@ pub enum PluginToHostMsg {
         tick_size: Option<Decimal>,
         #[serde(default)]
         data_mode: PluginDataMode,
+        /// The open of the UTC day holding `timestamp_ms`, for a venue that
+        /// measures its day from it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        day_open: Option<Decimal>,
     },
     DealCounter {
         symbol: String,

@@ -252,18 +252,13 @@ fn without_a_config_the_run_is_judged_on_the_feeds_own_capabilities() {
     let config = crate::tab_core_tests::config();
     let now = Instant::now();
     let rows = [
-        ("no config", None, None, ReachBounds::default()),
-        (
-            "config",
-            Some(&config),
-            Some(ProviderKind::Binance),
-            config.history.reach_bounds(),
-        ),
+        ("no config", None, ReachBounds::default()),
+        ("config", Some(&config), config.history.reach_bounds()),
     ];
-    for (row, config, provider, reach_bounds) in rows {
+    for (row, config, reach_bounds) in rows {
         let judged = Judged::new(config, "alpha", capabilities(), now);
         assert_eq!(judged.capabilities, capabilities(), "{row}");
-        assert_eq!(judged.provider, provider, "{row}");
+        assert_eq!(judged.history_page, None, "{row}");
         assert_eq!(judged.reach_bounds, reach_bounds, "{row}");
     }
     let mut owners = Owners::charted(5 * MINUTE);

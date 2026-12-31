@@ -15,7 +15,7 @@ use quantick_feed::{FeedHandle, FeedPort, ReplayRequest};
 use quantick_session::feed_state::{FeedHooks, FeedReading};
 use quantick_session::tab_core::source::RecordingNote;
 use quantick_session::tab_shell::{OpenedFeed, TabShell};
-use quantick_stores::config::{MetaTraderSettings, ProviderKind};
+use quantick_stores::config::{FeedConfig, MetaTraderSettings};
 
 /// The window's shell: what every tab in it holds.
 pub(crate) enum EguiShell {}
@@ -126,9 +126,6 @@ impl TabShell for EguiShell {
         let source = quantick_feed::FeedSource::Replay(Box::new(recording));
         quantick_feed::spawn(source, mt, quantick_shell_runtime::paper_home::shelf_dir())
     }
-    fn spawn_plugin(plugin_id: &str, symbol: &str) -> FeedHandle {
-        quantick_feed::plugin::spawn_registered(plugin_id, symbol)
-    }
     fn reveal(dir: &Path) {
         quantick_platform::folders::reveal(dir);
     }
@@ -136,12 +133,12 @@ impl TabShell for EguiShell {
         quantick_shell_runtime::paper_home::shelf_dir()
     }
     fn spawn_live(
-        provider: ProviderKind,
+        feed: &FeedConfig,
         symbol: &str,
         mt: &MetaTraderSettings,
         shelf: Option<PathBuf>,
     ) -> FeedHandle {
-        quantick_feed::spawn_live(provider, symbol, mt, shelf)
+        quantick_feed::spawn_for_feed(&feed.provider, symbol, mt, shelf)
     }
 }
 

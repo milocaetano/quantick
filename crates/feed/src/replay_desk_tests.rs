@@ -182,7 +182,7 @@ fn picking_a_contract_clears_the_refusal_it_replaces() {
 /// only end in a refusal.
 #[test]
 fn the_panel_answers_for_the_provider_its_source_serves() {
-    assert_eq!(GetDataPanel::new(None).provider(), ProviderKind::MetaTrader);
+    assert_eq!(GetDataPanel::new(None).provider(), "metatrader");
 }
 
 /// A panel that has been told which days the broker holds, and which one
@@ -544,8 +544,8 @@ impl SessionSource for RecordingSource {
         "Recording".to_string()
     }
 
-    fn provider(&self) -> ProviderKind {
-        ProviderKind::MetaTrader
+    fn provider(&self) -> &'static str {
+        "metatrader"
     }
 
     fn commands(

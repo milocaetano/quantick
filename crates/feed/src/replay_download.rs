@@ -35,7 +35,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use quantick_replay::download_selection::DayTemplate;
 
 use crate::mt5_bridge;
-use quantick_sources::config::ProviderKind;
+use quantick_sources::config::METATRADER;
 
 /// Where `export_session.py` lives, relative to the repository root.
 const EXPORT_SCRIPT: &str = "tools/mt5/export_session.py";
@@ -324,7 +324,7 @@ pub trait SessionSource: Send + Sync {
     /// happens to show. Answering here keeps that judgement with the source
     /// that knows, rather than in the caller that would have to be edited
     /// again for the next one.
-    fn provider(&self) -> ProviderKind;
+    fn provider(&self) -> &'static str;
 
     /// The commands that could answer `request`, best first.
     ///
@@ -435,8 +435,8 @@ impl SessionSource for Mt5SessionSource {
         "MetaTrader 5".to_string()
     }
 
-    fn provider(&self) -> ProviderKind {
-        ProviderKind::MetaTrader
+    fn provider(&self) -> &'static str {
+        METATRADER
     }
 
     fn commands(&self, request: &DownloadRequest) -> Result<Vec<Command>, DownloadError> {

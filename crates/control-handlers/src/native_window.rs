@@ -50,7 +50,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             class: quantick_operability::ExclusionClass::Authority,
             reason: "`docs/control-plane/observer-threat-model.md` section 6 refuses starting or \
              stopping Quantick, a terminal, a broker or any other process. A capability that \
-             closes the final window would end every other capability's session; layout.window.close instead preserves tabs in a sibling and refuses final-window exit",
+             closes the final window would end every other capability's session; layout.window.close instead preserves tabs in a sibling and refuses the main and final windows",
         },
     },
 ];

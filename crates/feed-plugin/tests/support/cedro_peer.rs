@@ -46,6 +46,7 @@ pub async fn serve_winfut(port: u16, secret: String) {
                 ohlcv_aggressor_split: true,
                 native_candle_intervals: true,
                 order_routing: false,
+                history_retention_reached: false,
             },
         ),
     )
@@ -85,6 +86,7 @@ pub async fn serve_winfut(port: u16, secret: String) {
             last: Some(Decimal::new(130_000, 0)),
             tick_size: Some(Decimal::new(5, 0)),
             data_mode: PluginDataMode::Realtime,
+            day_open: None,
         },
     )
     .await;
@@ -150,6 +152,7 @@ pub async fn serve_winfut(port: u16, secret: String) {
                 price: Decimal::new(130_000, 0),
                 quantity: Decimal::new(35, 0),
             }],
+            coverage: None,
         },
     )
     .await;
@@ -206,6 +209,7 @@ pub async fn serve_winfut(port: u16, secret: String) {
                 trade_count: Some(80),
             }],
             is_last: true,
+            incomplete: false,
         },
     )
     .await;

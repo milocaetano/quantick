@@ -3,7 +3,6 @@
 
 use quantick_drawings::DrawingId;
 use quantick_engine::DealSample;
-use quantick_sources::config::ProviderKind;
 use quantick_sources::recovery::AutoRoll;
 use quantick_sources::seams::TimelineSeams;
 
@@ -15,7 +14,7 @@ use crate::tab_core_tests::config;
 enum Call {
     /// A live spawn: its provider, whether it kept the timeline, and the
     /// resume floor standing when it ran.
-    SpawnLive(ProviderKind, bool, Option<i64>),
+    SpawnLive(String, bool, Option<i64>),
     SpawnRecording,
     Detach,
     Flatten,
@@ -79,10 +78,10 @@ impl SourceOwners for Owners {
             speed: 1.0,
         }
     }
-    fn spawn_live(&mut self, provider: ProviderKind, keep_timeline: bool) {
+    fn spawn_live(&mut self, feed: &FeedConfig, keep_timeline: bool) {
         let floor = self.seams.floor();
         self.calls
-            .push(Call::SpawnLive(provider, keep_timeline, floor));
+            .push(Call::SpawnLive(feed.provider.clone(), keep_timeline, floor));
     }
     fn spawn_recording(&mut self, recording: &'static str) -> Option<String> {
         self.calls.push(Call::SpawnRecording);
@@ -293,7 +292,7 @@ fn a_switch_spawns_the_selection_then_resets_and_flattens_after_the_attach() {
     assert_eq!(
         owners.calls,
         [
-            Call::SpawnLive(ProviderKind::Hyperliquid, false, None),
+            Call::SpawnLive("hyperliquid".to_owned(), false, None),
             Call::CandlesChanged,
             Call::ResetPanes,
             Call::MarkDrawings,
@@ -317,7 +316,7 @@ fn a_reconnect_arms_the_floor_before_the_spawn_keeps_the_timeline_and_the_paper(
     assert_eq!(
         owners.calls,
         [
-            Call::SpawnLive(ProviderKind::Binance, true, Some(5_000)),
+            Call::SpawnLive("binance".to_owned(), true, Some(5_000)),
             Call::ResumeSeam,
             Call::EnsureBook,
         ],
@@ -336,7 +335,7 @@ fn a_reload_clears_the_floor_before_the_spawn_and_resets_the_timeline() {
     assert_eq!(
         owners.calls,
         [
-            Call::SpawnLive(ProviderKind::Binance, false, None),
+            Call::SpawnLive("binance".to_owned(), false, None),
             Call::Reset(true),
             Call::EnsureBook,
         ],
@@ -391,7 +390,7 @@ fn closing_a_recording_flattens_before_the_spawn_and_restores_the_readings_after
             Call::CandlesChanged,
             Call::Bubbles,
             Call::Flatten,
-            Call::SpawnLive(ProviderKind::Binance, false, None),
+            Call::SpawnLive("binance".to_owned(), false, None),
             Call::Reset(false),
             Call::Restore(2),
         ]

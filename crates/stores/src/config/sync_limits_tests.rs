@@ -70,7 +70,7 @@ fn a_feeds_idle_timeout_loads_over_the_default() {
         )
     };
     let idle = |config: &AppConfig| config.idle_timeouts();
-    let binance = |secs| vec![(ProviderKind::Binance, std::time::Duration::from_secs(secs))];
+    let binance = |secs| vec![("binance".to_owned(), std::time::Duration::from_secs(secs))];
     let absent = load("").expect("no idle_timeout_secs");
     assert_eq!(idle(&absent), binance(30));
     let set = load("idle_timeout_secs = 90").expect("an override");

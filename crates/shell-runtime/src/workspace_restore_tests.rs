@@ -9,7 +9,7 @@ use quantick_chart_interaction::viewport::{DEFAULT_PX_PER_BAR, FLOW_OPENING_PX_P
 use quantick_engine::bar_registry::definitions::{DOLLAR, TICK};
 use quantick_engine::civil::TzOffset;
 use quantick_session::tab::test_support::FakePort;
-use quantick_stores::config::{AppConfig, DeclaredLayout, ProviderKind};
+use quantick_stores::config::{AppConfig, DeclaredLayout, FeedConfig};
 use quantick_stores::ui_state;
 use quantick_workspace::arrangement_document::{
     SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
@@ -23,12 +23,10 @@ use crate::arrangement_adapter::arrangement_adapter_tests::Desk;
 /// Every feed the restore asked the shell to start, as `feed/symbol`.
 type Spawned = Vec<String>;
 
-fn spawn_into(
-    spawned: &mut Spawned,
-) -> impl FnMut(&AppConfig, ProviderKind, &str, &str) -> FakePort + '_ {
-    |_, provider, feed, symbol| {
-        assert_eq!(provider, ProviderKind::Binance, "the config's provider");
-        spawned.push(format!("{feed}/{symbol}"));
+fn spawn_into(spawned: &mut Spawned) -> impl FnMut(&AppConfig, &FeedConfig, &str) -> FakePort + '_ {
+    |_, feed, symbol| {
+        assert_eq!(feed.provider, "binance", "the config's provider");
+        spawned.push(format!("{}/{symbol}", feed.id));
         FakePort::default()
     }
 }
@@ -337,4 +335,16 @@ fn the_same_market_can_be_open_twice_with_separate_engines() {
     desk.tabs.runtime_mut(0).flow_pane.ingest_live_trade(&print);
     assert!(desk.tabs[0].flow_pane.series.state.partial().is_some());
     assert!(desk.tabs[1].flow_pane.series.state.partial().is_none());
+}
+
+/// A desk saved with a tab in a window of its own reopens it there.
+#[test]
+fn a_saved_detached_tab_reopens_in_its_own_window() {
+    let mut desk = Desk::new();
+    let mut detached = tab("ETHUSDT", "tick:9");
+    detached.window = Some(1);
+    let saved = file(&desk, vec![tab("TESTUSDT", "tick:50"), detached], 0);
+    desk.restore(saved);
+    assert_eq!(desk.tabs.windows().windows().len(), 2);
+    assert_eq!(desk.tabs.active_index(), 0);
 }

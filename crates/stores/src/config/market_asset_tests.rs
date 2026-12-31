@@ -148,8 +148,7 @@ fn declaring_a_family_moves_no_saved_look() {
 #[test]
 fn plugin_feed_uses_fallback_chip_and_bridged_flag() {
     let mut config = shipped();
-    let mut plugin = FeedConfig::new("cedro", "Cedro B3", ProviderKind::Plugin, &["WINZ26"]);
-    plugin.plugin_id = Some("cedro-b3".to_string());
+    let plugin = FeedConfig::new("cedro", "Cedro B3", "cedro-b3", &["WINZ26"]);
     config.feeds.push(plugin);
     let (venues, _) = config.market_catalog(&AddedSymbols::default());
     let cedro = venues

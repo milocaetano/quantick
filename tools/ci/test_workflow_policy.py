@@ -142,9 +142,9 @@ class WorkflowPolicy(unittest.TestCase):
         types = re.search(r"^    types: \[(.*)\]$", WORKFLOW, re.MULTILINE)[1].split(", ")
         self.assertNotIn("edited", types)
 
-    def test_only_a_pr_into_the_default_branch_can_be_prose(self):
+    def test_only_a_pr_into_the_default_branch_or_dev_can_be_prose(self):
         decide = JOB_BODIES["classify"].split("name: Decide what this head needs", 1)[1]
-        self.assertIn('elif [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then\n'
+        self.assertIn('elif [ "$BASE_REF" = "$DEFAULT_BRANCH" ] || [ "$BASE_REF" = dev ]; then\n'
                       '              mode=$(python3 tools/ci/prose_only.py', decide)
         self.assertEqual("${{ github.event.repository.default_branch }}", scalar(decide, "DEFAULT_BRANCH"))
         self.assertEqual("${{ github.event.pull_request.base.ref }}", scalar(decide, "BASE_REF"))
@@ -172,7 +172,7 @@ class WorkflowPolicy(unittest.TestCase):
                      "crates=$(cargo run -q -p quantick-guards -- --wasm-crates)\n"
                      "          cargo check --target wasm32-unknown-unknown $crates\n",
                      "cargo test --target wasm32-wasip1 -p quantick-engine --test '*'\n",
-                     "        run: cargo test -p quantick-trading-lock\n",
+                     "        run: python3 tools/ci/plugin_folders.py\n",
                      "        run: cargo check --manifest-path fuzz/Cargo.toml --target-dir target/fuzz\n",
                      "        run: python3 tools/ci/run_job_tests.py\n"):
             with self.subTest(step=step):
@@ -182,6 +182,11 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertLess(gate.index("cargo clippy"), gate.index("cargo run -q -p quantick-guards"))
         # The guard and drift steps fail before the slower suites start.
         self.assertLess(gate.index("cargo test -p quantick-guards"), gate.index("guardrails_test.sh"))
+
+    def test_both_platforms_check_the_plugin_folders(self):
+        self.assertIn("run: python tools/ci/plugin_folders.py\n", JOB_BODIES["windows"])
+        for job in ("gate", "windows"):
+            self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", JOB_BODIES[job])
 
     def test_classify_decides_the_mode_without_cargo_and_nothing_waits_on_gate(self):
         classify = JOB_BODIES["classify"]

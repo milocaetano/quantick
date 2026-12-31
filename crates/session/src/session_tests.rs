@@ -90,7 +90,7 @@ impl Shell {
             tape: &self.tape,
             history_wait: false,
             outages: &Vec::<Outage>::new,
-            provider: None,
+            history_page: None,
             page_step: 2_000,
             reach_bounds: ReachBounds::default(),
         };
@@ -199,7 +199,7 @@ fn a_press_not_yet_judged_carries_no_verdict_from_the_one_before() {
         tape: &shell.tape,
         history_wait: false,
         outages: &Vec::<Outage>::new,
-        provider: None,
+        history_page: None,
         page_step: 2_000,
         reach_bounds: ReachBounds::default(),
     };

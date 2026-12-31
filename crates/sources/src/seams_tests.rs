@@ -42,9 +42,8 @@ fn a_resumed_batch_drops_the_overlap_at_and_before_the_floor() {
 }
 
 #[test]
-fn the_floor_lives_for_exactly_one_event() {
+fn the_floor_lives_for_exactly_one_event_with_prints() {
     for (row, first_event) in [
-        ("nothing fresh", batch(&[])),
         ("only overlap", batch(&[5, 10])),
         ("fresh prints", batch(&[10, 11])),
     ] {
@@ -56,6 +55,25 @@ fn the_floor_lives_for_exactly_one_event() {
             seams.resume(&older, FEED, SYMBOL).is_empty(),
             "{row}: an unarmed timeline resumes nothing, so the next page takes the ordinary path"
         );
+    }
+}
+
+#[test]
+fn an_empty_answer_leaves_the_hole_to_the_first_print() {
+    let floor = 1_000;
+    let late = floor + MIN_MARKED_GAP_MS;
+    for (row, first_print, gap) in [
+        ("time missing", late, Some((floor, late))),
+        ("no time missing", floor + 1, None),
+    ] {
+        let mut seams = armed_at(floor);
+        assert!(seams.resume(&[], FEED, SYMBOL).is_empty(), "{row}");
+        let live = batch(&[first_print]);
+        let fresh = seams.resume(&live, FEED, SYMBOL);
+        assert_eq!(stamps(fresh), [first_print], "{row}");
+        let gaps = seams.gaps().iter().map(|gap| (gap.from_ms, gap.to_ms));
+        assert_eq!(gaps.collect::<Vec<_>>(), Vec::from_iter(gap), "{row}");
+        assert!(!seams.armed(), "{row}");
     }
 }
 

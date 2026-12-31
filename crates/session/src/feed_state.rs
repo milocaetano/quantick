@@ -14,7 +14,7 @@ use quantick_engine::civil::{ClockPrecision, TzOffset, fmt_clock};
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, position_at_fraction};
 use quantick_replay::format::FileHeader;
-use quantick_sources::config::{FeedCapabilities, ProviderKind};
+use quantick_sources::config::FeedCapabilities;
 use quantick_sources::day_reference::VenueQuote;
 use quantick_sources::drain_time::DrainTime;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedIntegrity, FeedNotice};
@@ -481,14 +481,14 @@ impl FeedState {
     #[must_use]
     pub fn stall_at(
         &self,
-        provider: ProviderKind,
+        recovery_hint: &str,
         provider_name: &str,
         transport: bool,
         tape_age_ms: Option<i64>,
         now_ms: i64,
     ) -> Option<Stall> {
         if let Some(forced) = self.forced_stall {
-            return Some(forced.stall(provider, provider_name));
+            return Some(forced.stall(recovery_hint, provider_name));
         }
         stall::assess(
             &StallInput {
@@ -497,7 +497,7 @@ impl FeedState {
                 connection: self.feed_connection,
                 tape_age_ms,
                 attached_ms: self.feed_attached_ms,
-                provider,
+                recovery_hint,
                 provider_name,
                 replaying: self.replay.is_some() || !transport,
             },

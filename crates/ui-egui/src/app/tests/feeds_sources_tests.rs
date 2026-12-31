@@ -160,11 +160,12 @@ fn respawn_onto_fresh_feed(
     app: &mut QuantickApp,
     recovery: Recovery,
 ) -> (mpsc::Sender<FeedEvent>, mpsc::Receiver<FeedCommand>) {
-    let (feed, ends) = stub_feed_with(ProviderKind::MetaTrader.capabilities());
+    let (feed, ends) = stub_feed_with(starting_capabilities("metatrader"));
     let mut handle = Some(feed);
-    let mut spawn = |_, _: &str, _: &quantick_sources::config::MetaTraderSettings, _| {
-        handle.take().expect("spawned once")
-    };
+    let mut spawn = |_: &quantick_stores::config::FeedConfig,
+                     _: &str,
+                     _: &quantick_sources::config::MetaTraderSettings,
+                     _| { handle.take().expect("spawned once") };
     let (tab, config) = app.active_with_config();
     assert!(match recovery {
         Recovery::Reconnect => tab.reconnect_feed_with_spawn(config, &mut spawn),

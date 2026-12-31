@@ -65,7 +65,7 @@ impl Unread {
             None => Lost::Anything,
             Some(named) if !is_known(named) => Lost::Unknown,
             Some("trade" | "trades_batch" | "tape_backfill" | "tape_gap") => Lost::Tape,
-            Some("book_snapshot" | "book_delta") => Lost::Book,
+            Some("book_snapshot" | "book_delta" | "book_down") => Lost::Book,
             Some("ohlcv_history") => Lost::Candles,
             Some("history_prepended") => Lost::OlderPage,
             Some(_) => Lost::Nothing,

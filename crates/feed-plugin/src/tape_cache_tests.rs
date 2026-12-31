@@ -1,5 +1,5 @@
 use quantick_engine::{Side, Trade};
-use quantick_sources::feed_event::{FeedEvent, FeedGap};
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
 use rust_decimal::Decimal;
 
 use super::{MAX_CACHED_PRINTS, TapeCache};
@@ -45,7 +45,7 @@ fn a_late_subscriber_hears_the_backfill_the_live_prints_since_and_the_gaps() {
         to_ms: 9,
     };
     cache.backfilled("WINZ26", &[trade(2), trade(9)]);
-    cache.gap("WINZ26", gap);
+    cache.gap("WINZ26", FeedContinuity::unrecorded(gap));
     cache.connected(Some("WINZ26"), true);
     cache.live("WINZ26", &[trade(10)]);
     cache.backfilled("WING27", &[trade(5)]);
@@ -67,7 +67,7 @@ fn a_later_backfill_joins_the_tape_without_repeating_it() {
     cache.backfilled("WINZ26", &[trade(1), trade(3)]);
     cache.connected(None, true);
     cache.backfilled("WINZ26", &[trade(1), trade(3), trade(7)]);
-    cache.gap("WINZ26", gap);
+    cache.gap("WINZ26", FeedContinuity::unrecorded(gap));
     assert_eq!(
         heard(&cache, "WINZ26"),
         Some((vec![1, 3, 7], vec![gap], false))

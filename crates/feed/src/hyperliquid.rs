@@ -28,7 +28,6 @@ use crate::venue_loop::{
     CommandPlan, Slot, answer_unsupported_interval, ohlcv_reply_frees_slot, plan_command,
     send_or_break,
 };
-use quantick_sources::config::ProviderKind;
 use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedNotice};
 
 const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
@@ -65,7 +64,9 @@ pub fn spawn(symbol: &str) -> FeedHandle {
         events: rx,
         book_events: book_rx,
         notices: notice_rx,
-        capabilities: super::fixed_capabilities(ProviderKind::Hyperliquid.capabilities()),
+        capabilities: super::fixed_capabilities(quantick_sources::config::starting_capabilities(
+            "hyperliquid",
+        )),
         // A web-socket venue stamps a trade and quantick reads it: there is no
         // hop between those two to attribute a delay to.
         latency: super::unsplit_latency(),
@@ -95,7 +96,7 @@ async fn feed_task(
             &connected_tx,
             mapper,
             trade_backoff,
-            crate::idle_timeout::idle_timeout(ProviderKind::Hyperliquid),
+            crate::idle_timeout::idle_timeout("hyperliquid"),
         )
         .await;
     });

@@ -30,7 +30,7 @@ use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::pane_setting::{self, PANE_SETTINGS, PaneRead, PaneWrite};
 use quantick_stores::symbols_file::AddedSymbols;
 use quantick_stores::workspaces::WorkspaceBookStore;
-use quantick_workspace::arrangement::{Arrangement, TabRuntime};
+use quantick_workspace::arrangement::{Arrangement, TabId, TabRuntime};
 use quantick_workspace::arrangement_document::{
     DeclaredLayout, LAYOUT_UNRECORDED, SavedChrome, SavedFocus, SavedPaneStyle, SavedTab,
 };
@@ -208,6 +208,7 @@ pub fn saved_tab_of<T: TabRecordRead>(tab: &T) -> SavedTab {
     let (focus, focus_slot) = SavedFocus::from_side(tab.focused_side());
     let unrecorded = |pane: &T::Pane| pane.layout_id().map_or(LAYOUT_UNRECORDED, |id| id.0);
     SavedTab {
+        window: None,
         candle_styles: tab.candle_styles(),
         feed: tab.feed().to_owned(),
         symbol: tab.symbol().to_owned(),
@@ -272,6 +273,8 @@ impl<T: TabRecordRead> ArrangementRead<'_, T> {
         let saved = |id| {
             let mut saved = saved_tab_of(self.tabs.by_id(id)?);
             book.stamp_saved_tab(id, &mut saved);
+            let owner = self.tabs.windows().owner(TabId(id));
+            saved.window = owner.map(|window| window.0).filter(|window| *window != 0);
             Some(saved)
         };
         let tabs = self.tabs.iter_presented_ids().filter_map(saved).collect();

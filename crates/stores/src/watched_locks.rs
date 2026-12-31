@@ -137,6 +137,8 @@ pub struct Kept {
     pub today: Option<CountsToday>,
     /// A lock counted, and the list that named it is gone or cannot be used.
     pub lost: bool,
+    /// The rows held until a session date ends, by id, stopped ones included.
+    pub held: BTreeMap<String, DayEnd>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -146,6 +148,8 @@ struct Document {
     locks: Vec<SavedLock>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     today: Option<CountsToday>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    held: BTreeMap<String, DayEnd>,
 }
 
 /// The file the watched locks are kept in.
@@ -163,10 +167,13 @@ impl WatchedLocksFile {
             versioned_store::parse_versioned::<Document>(text, &FORMAT)
         });
         let kept = match opened.loaded() {
-            Some(Document { locks, today, .. }) => Kept {
+            Some(Document {
+                locks, today, held, ..
+            }) => Kept {
                 locks,
                 today,
                 lost: false,
+                held,
             },
             None => Kept {
                 lost: path.with_file_name(COUNTING_FILE).exists(),
@@ -193,13 +200,19 @@ impl WatchedLocksFile {
             .map(StoreError::Refused)
     }
 
-    /// Keep `locks`, and `today` while other locks count, and nothing else.
+    /// Keep `locks`, `today` while other locks count, the rows `held`, and
+    /// nothing else.
     ///
     /// # Errors
     ///
     /// [`Self::refusal`], or the disk refused the write; what was kept before
     /// stands.
-    pub fn save(&self, locks: &[SavedLock], today: Option<&CountsToday>) -> Result<(), StoreError> {
+    pub fn save(
+        &self,
+        locks: &[SavedLock],
+        today: Option<&CountsToday>,
+        held: BTreeMap<String, DayEnd>,
+    ) -> Result<(), StoreError> {
         if let Some(refusal) = self.refusal() {
             return Err(refusal);
         }
@@ -208,6 +221,7 @@ impl WatchedLocksFile {
             version: FORMAT.current,
             locks: locks.to_vec(),
             today: today.cloned(),
+            held,
         };
         let text = toml::to_string_pretty(&document).map_err(StoreError::parse)?;
         let marker = self.path.with_file_name(COUNTING_FILE);

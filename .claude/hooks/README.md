@@ -15,17 +15,35 @@ trust in its `/hooks` screen
 | Mode | Event | Acts on | Effect |
 | --- | --- | --- | --- |
 | `worktree-guard` | `PreToolUse` | `Edit`, `Write`, `NotebookEdit`, `apply_patch` | Denies a write to tracked source, or a new file beside it, in the main checkout, whatever it has checked out. Untracked files, ignored files and folders git tracks nothing of stay writable. Always denies `cedro.txt` and `quantick-real.toml`. |
-| `pr-gate` | `PreToolUse` | `Bash`, `PowerShell`, `exec_command` | Denies destructive commands (see *Destructive commands*). Merge is only head-pinned auto-merge into `main`. `gh pr create` and `gh pr ready` are free. Fails closed at a 7 s deadline. |
+| `pr-gate` | `PreToolUse` | `Bash`, `PowerShell`, `exec_command` | Denies destructive commands (see *Destructive commands*). Merge is only head-pinned auto-merge: into `dev`, or into `main` with the owner's yes. `gh pr create` and `gh pr ready` are free. Fails closed at a 7 s deadline. |
 
 ## Where the gate sits
 
 Opening a PR, draft or not, and marking it ready are free. No agent merges by
 hand: after handoff it may run
 `gh pr merge <n> --auto --merge|--squash --match-head-commit <reviewed HEAD>`
-on its own open non-draft PR into `main`, and the ruleset's required `ci-ok`
-holds the merge until CI is green. Any other merge form (immediate,
-unpinned, `--admin`, `--no-verify`, `--rebase`, another repository, a `$( )`
-sha, compound) is refused, as are `gh api` merges.
+on its own open non-draft PR, and the ruleset's required `ci-ok` holds the
+merge until CI is green:
+
+| PR base | Answer |
+| --- | --- |
+| `dev` | passes |
+| `main` | `ask`: the owner is prompted, with the PR's number |
+| `main`, where nobody can be asked | denied |
+| any other | denied |
+
+`ask` needs Claude Code (`CLAUDECODE=1`, no `turn_id` in the payload) in the
+`default`, `acceptEdits`, `auto` or `plan` mode; Codex runs a command it is
+asked about, so it and any other host are denied. In a `-p` run with nobody to
+answer, Claude Code itself denies.
+
+`gh pr merge <n> --disable-auto`, alone, passes: it only stops a merge. Any
+other merge form (immediate, unpinned, `--admin`, `--no-verify`, `--rebase`,
+another repository, a `$( )` sha, compound) is refused, as are `gh api`
+merges. So is moving a PR onto `main`, which an auto-merge armed for `dev`
+would follow: `gh pr edit --base main`, and any `gh api` call on one
+`pulls/<n>` that sets `base` to other than a literal `dev` or reads a file or
+stdin.
 
 The pinned merge is read after stripping **one** leading `cd <dir> &&` (a
 directory without spaces), the directory the gate judges, and a trailing
@@ -44,7 +62,7 @@ is reported to the coordinator, never routed around.
 
 | Denied | Still allowed |
 | --- | --- |
-| `git push` with force in any form, or to `main` | a push to a task branch |
+| `git push` with force in any form, or to `main` or `dev` | a push to a task branch |
 | `git commit --no-verify` or `-n` | the same words in the message |
 | `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` in the main checkout | the same in a linked worktree or another repository |
 | Stopping a process picked by the name or folder `quantick*` | stopping one by its number |
@@ -63,7 +81,7 @@ One full CI run is the jobs in `FULL_CI_CHECKS` (`.claude/hooks/full_ci.sh`):
 `gate`, `ci`, `linux-tests` and `harness` on Linux, `windows`, `windows-tests`,
 `windows-heavy-tests` and `windows-app-tests` on Windows, in parallel once
 `classify` picks the head's mode: `build`, `prose` (only Markdown or `docs/`
-paths that no crate names, into the default branch) or `reused` (a `full-ci` draft
+paths that no crate names, into `dev` or the default branch) or `reused` (a `full-ci` draft
 flipped to ready whose full jobs are already green at this head). Anything
 but `build` skips the Rust jobs and runs `rust-skip`. `gate` is the fast
 part: fmt, clippy over the whole workspace, guards, generated-file drift, this

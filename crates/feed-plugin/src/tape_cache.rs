@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use quantick_engine::Trade;
-use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent};
 
 /// Prints kept per symbol: a busy futures day after deal coalescing, with room.
 pub const MAX_CACHED_PRINTS: usize = 1_500_000;
@@ -18,7 +18,7 @@ pub const MAX_CACHED_PRINTS: usize = 1_500_000;
 #[derive(Debug, Default)]
 struct SymbolTape {
     trades: Vec<Trade>,
-    gaps: Vec<FeedGap>,
+    gaps: Vec<FeedContinuity>,
     connected: bool,
 }
 
@@ -53,7 +53,7 @@ impl TapeCache {
         }
     }
 
-    pub fn gap(&mut self, symbol: &str, gap: FeedGap) {
+    pub fn gap(&mut self, symbol: &str, gap: FeedContinuity) {
         if let Some(tape) = self.by_symbol.get_mut(symbol) {
             tape.gaps.push(gap);
         }
@@ -77,9 +77,7 @@ impl TapeCache {
     pub fn replay(&self, symbol: &str) -> Option<Replay> {
         let tape = self.by_symbol.get(symbol)?;
         let mut events = vec![FeedEvent::Backfilled(tape.trades.clone())];
-        events.extend(
-            (tape.gaps.iter()).map(|&gap| FeedEvent::Continuity(FeedContinuity::unrecorded(gap))),
-        );
+        events.extend(tape.gaps.iter().map(|&gap| FeedEvent::Continuity(gap)));
         Some(Replay {
             events,
             connected: tape.connected,

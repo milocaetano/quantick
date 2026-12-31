@@ -132,12 +132,7 @@ pub(super) fn test_config() -> AppConfig {
                 max_connecting_ms: i64::MAX,
                 ..Default::default()
             },
-            ..FeedConfig::new(
-                "binance",
-                "Binance",
-                ProviderKind::Binance,
-                &["TESTUSDT", "ETHUSDT"],
-            )
+            ..FeedConfig::new("binance", "Binance", "binance", &["TESTUSDT", "ETHUSDT"])
         }],
     )
 }
@@ -240,7 +235,7 @@ pub(super) fn test_app_with_notices() -> (
             events: evt_rx,
             book_events: book_rx,
             notices: notice_rx,
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+            capabilities: feed::fixed_capabilities(starting_capabilities("binance")),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,
             replay: None,
@@ -408,7 +403,7 @@ pub(super) fn app_on(config: AppConfig, feed_id: &str, symbol: &str) -> Quantick
             events: evt_rx,
             book_events: book_rx,
             notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+            capabilities: feed::fixed_capabilities(starting_capabilities("binance")),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,
             replay: None,
@@ -430,7 +425,7 @@ pub(super) fn scratch_ui_state(name: &str) -> std::path::PathBuf {
 /// A feed handle wired to channels nothing sends on, for a tab a test
 /// opens but does not drive.
 pub(super) fn stub_feed() -> (FeedHandle, TabEnds) {
-    stub_feed_with(ProviderKind::Binance.capabilities())
+    stub_feed_with(starting_capabilities("binance"))
 }
 
 /// [`stub_feed`] for a source that publishes `capabilities`.

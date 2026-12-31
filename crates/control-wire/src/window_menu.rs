@@ -374,6 +374,15 @@ pub const CLOSE_WITHOUT_SAVING: &str = "Close without saving";
 /// The exit prompt's title and save when the script panel holds edits.
 pub const EXIT_TITLE: &str = "Close quantick";
 pub const EXIT_SAVE_SCRIPT: &str = "Save and close";
+/// The exit prompt's button when other windows close with the main one.
+pub const EXIT_CLOSE_ALL: &str = "Close all";
+
+/// What that prompt says: the windows, by their titles.
+#[must_use]
+pub fn exit_windows_body(windows: &[String]) -> String {
+    let all = windows.join(", ");
+    format!("Closing the main window closes quantick, with every window: {all}.")
+}
 /// The switch prompt's middle button; Cancel and the save stand as the close's.
 pub const SWITCH_WITHOUT_SAVING: &str = "Switch without saving";
 /// The toast when a switch question was answered after its tab, its
