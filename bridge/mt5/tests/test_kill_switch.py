@@ -1596,11 +1596,28 @@ def test_a_look_with_the_mode_unread_is_not_a_flat_reading_of_a_named_mode():
     rested(s)
     reply = s.answer({"type": "resume", "id": "r-1"})
     check("still halted: it may be the real namesake", reply["halted"] and f"{HERE['server']} (demo) was not seen flat" in reply["error"], reply)
+    check("and says what is missing", "demo or real" in reply["error"] and "log in" not in reply["error"], reply)
     broker.account.trade_mode = 0
     again(s)
     rested(s)
     reply = s.answer({"type": "resume", "id": "r-2"})
     check("cleared once read as demo and seen flat", reply["halted"] is False, reply)
+
+
+def test_own_exposure_seen_with_the_mode_unread_ends_an_older_flat_reading():
+    broker = FakeBroker()
+    s = latched_session(broker, None)
+    s.answer({"type": "halt", "id": "h-1", "accounts": [HERE_DEMO]})
+    s.pump()
+    rested(s)
+    broker.account.trade_mode = 9
+    broker.positions = [held(77)]
+    again(s)
+    broker.positions = []
+    again(s)
+    rested(s)
+    reply = s.answer({"type": "resume", "id": "r-1"})
+    check("the demo reading from before it is gone", reply["halted"], reply)
 
 
 def test_a_resume_forgets_every_account():

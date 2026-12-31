@@ -208,10 +208,12 @@ class KillSwitch:
     def look(self, who: tuple, orders, positions, last: tuple | None) -> None:
         """Note whether anything of its own is open on the account `who`. The
         count starts again after a pass that did not look at that account, or
-        after a long time without any."""
+        after a long time without any, and something open ends every count it
+        may belong to."""
         now, self.looked = time.monotonic(), who
         if any(int(one.magic) == self.magic for one in (*orders, *positions)):
-            self.flat.pop(who, None)
+            for key in [k for k in self.flat if k[:2] == who[:2] and (k[2] == who[2] or None in (k[2], who[2]))]:
+                del self.flat[key]
         elif who in self.flat and last == who and now - self.flat[who][1] < UNSEEN_REST_S:
             self.flat[who][1] = now
         else:
@@ -251,7 +253,8 @@ class KillSwitch:
             return None
         namesake = (unseen["login"], unseen["server"]) == (here["login"], here["server"])
         mode = f" ({unseen.get('trade_mode')})" if namesake else ""
-        return f"account {unseen['login']} at {unseen['server']}{mode} was not seen flat for {UNSEEN_REST_S:g} seconds: log in to it"
+        todo = "the terminal does not say demo or real" if namesake and "trade_mode" not in here else "log in to it"
+        return f"account {unseen['login']} at {unseen['server']}{mode} was not seen flat for {UNSEEN_REST_S:g} seconds: {todo}"
 
     def resume(self, terminal) -> str | None:
         """Clear the latch; why not, while its work is unfinished or its file
