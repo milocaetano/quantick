@@ -518,12 +518,61 @@ fn beside_a_ladder_opposite_orders_go_for_what_they_leave_together() {
     }
 }
 
+/// The stop of the position may fill before an order against it, which then
+/// opens whole: that too stays within the size allowed.
+#[test]
+fn an_order_against_a_position_its_stop_takes_first_opens_no_more_than_the_size_allowed() {
+    let reverse: Door = |account| account.try_reverse_position(Bracket::none()).is_ok();
+    let sell: Door = |account| {
+        let four = OrderIntent::market(Side::Sell, Decimal::from(4));
+        account.try_place_intent(four).is_ok()
+    };
+    let twice: Door = |account| {
+        let three = OrderIntent::market(Side::Sell, Decimal::from(3));
+        account.try_place_intent(three).is_ok() && account.try_place_intent(three).is_ok()
+    };
+    let both: Door = |account| {
+        let three = OrderIntent::market(Side::Sell, Decimal::from(3));
+        account.try_reverse_position(Bracket::none()).is_ok()
+            && account.try_place_intent(three).is_ok()
+    };
+    // (the order against long 2, largest size, the price it fills at, net after).
+    for (name, send, size, at, net) in [
+        ("reverse, the stop first", reverse, 2, 90, 0),
+        ("a market sell 4, the stop first", sell, 2, 90, 0),
+        ("reverse with room, the stop first", reverse, 4, 90, -4),
+        ("reverse with room", reverse, 4, 100, -2),
+        ("reverse with no room", reverse, 2, 100, 0),
+        ("two sells of 3, the stop first", twice, 4, 90, -3),
+        ("reverse and a sell of 3, the stop first", both, 5, 90, -4),
+    ] {
+        let dir = ScratchDir::new("account-lock-stop-first");
+        let mut rules = LockRules::default();
+        rules.max_size.enabled = true;
+        rules.max_size.contracts = Decimal::from(size);
+        let (mut account, _lock) = account_under(&dir, rules);
+        let long = OrderIntent::market(Side::Buy, Decimal::TWO);
+        let long = long.with_bracket(Bracket::whole(Some(Decimal::from(90)), None));
+        account.try_place_intent(long).expect("two are allowed");
+        account.on_trade(&print(1, 100));
+        assert!(send(&mut account), "{name}");
+        account.on_trade(&print(2, at));
+        let open = account.position_summary();
+        let open = open.map_or(Decimal::ZERO, |open| match open.side {
+            Side::Buy => open.quantity,
+            Side::Sell => -open.quantity,
+        });
+        assert_eq!(open, Decimal::from(net), "{name}");
+    }
+}
+
 /// The size rule counts what an order leaves open, never the ladder it closes.
 #[test]
 fn a_ladder_is_turned_around_at_the_size_allowed() {
     let dir = ScratchDir::new("account-lock-ladder-reverse");
     let mut rules = LockRules::default();
     rules.max_size.enabled = true;
+    rules.max_size.contracts = Decimal::from(4);
     let (mut account, _lock) = account_under(&dir, rules);
     let long = OrderIntent::market(Side::Buy, Decimal::TWO);
     let long = long.with_bracket(held_ladder(Side::Buy, 1, true));
