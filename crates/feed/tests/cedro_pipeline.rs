@@ -7,16 +7,16 @@ use std::time::Duration;
 use quantick_engine::Side;
 use quantick_feed::FeedCommand;
 use quantick_feed::plugin::spawn_with_hub;
-use quantick_feed_plugin::{PluginSessionHub, connect_accepted_stream, generate_secret_hex};
 use quantick_orderbook::DepthEvent;
 use quantick_orderbook::DepthStatus;
+use quantick_plugin_host::{PluginSessionHub, connect_accepted_stream, generate_secret_hex};
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 use quantick_sources::ohlcv::OhlcvSlice;
 use rust_decimal::Decimal;
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
-#[path = "../../feed-plugin/tests/support/cedro_peer.rs"]
+#[path = "../../plugin-host/tests/support/cedro_peer.rs"]
 mod cedro_peer;
 
 #[tokio::test]
@@ -68,7 +68,7 @@ async fn cedro_winfut_feed_handle_receives_backfill_live_depth_and_ohlcv() {
                 assert!(!saw_live, "the live print answered it");
                 assert_eq!(price, Decimal::new(130_000, 0));
             }
-            // The hub's deal reading; its value is pinned in feed-plugin's cedro_pipeline test.
+            // The hub's deal reading; its value is pinned in plugin-host's cedro_pipeline test.
             FeedEvent::DealCounter(_) => {}
             _ => panic!("unexpected FeedEvent before book/ohlcv"),
         }

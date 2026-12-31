@@ -1,8 +1,8 @@
 //! The hello a fake plugin peer opens its session with. Shared by
-//! `quantick-feed-plugin`'s and `quantick-feed`'s tests, so a new field is
+//! `quantick-plugin-host`'s and `quantick-feed`'s tests, so a new field is
 //! filled in here alone.
 
-use quantick_feed_plugin::{
+use quantick_plugin_host::{
     PLUGIN_PROTOCOL_VERSION_V1, PluginCapabilitiesWire, PluginDataMode, PluginToHostMsg,
 };
 

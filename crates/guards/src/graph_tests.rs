@@ -124,12 +124,12 @@ fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
             ("indicators", &edge("engine")),
             ("alerts", &edge("indicators")),
             (
-                "feed-plugin",
+                "plugin-host",
                 &format!("{}{}", edge("engine"), edge("orderbook")),
             ),
             (
                 "feed-mt5",
-                &format!("{}{}", edge("alerts"), edge("feed-plugin")),
+                &format!("{}{}", edge("alerts"), edge("plugin-host")),
             ),
             ("ui-egui", ""),
         ],
@@ -149,9 +149,24 @@ fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
     );
     assert!(
         lines.iter().any(|line| line.contains("`alerts`"))
-            && lines.iter().any(|line| line.contains("`feed-plugin`")),
+            && lines.iter().any(|line| line.contains("`plugin-host`")),
         "each forbidden edge is named: {lines:#?}"
     );
+}
+
+#[test]
+fn the_plugin_host_is_held_to_the_feed_rules() {
+    let root = workspace(
+        "graph-plugin-host",
+        &[
+            ("engine", ""),
+            ("alerts", &edge("engine")),
+            ("plugin-host", &edge("alerts")),
+        ],
+    );
+    let found = feeds_reach_the_domain_only(&crate_manifests(root.path()));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(allowed_consumers("plugin-host", true), Some(vec!["feed"]));
 }
 
 #[test]

@@ -567,7 +567,7 @@ fn pump(
     let mut spawned = None;
     for command in &mut commands {
         command.stdout(Stdio::null()).stderr(Stdio::piped());
-        quantick_feed_plugin::hide_console(command);
+        quantick_plugin_host::hide_console(command);
         match command.spawn() {
             Ok(child) => {
                 spawned = Some(child);

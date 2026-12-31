@@ -3458,12 +3458,12 @@ dependencies = [
  "quantick-control-local",
  "quantick-engine",
  "quantick-feed-mt5",
- "quantick-feed-plugin",
  "quantick-operability",
  "quantick-orderbook",
  "quantick-orderflow-core",
  "quantick-paper",
  "quantick-plugin-conformance",
+ "quantick-plugin-host",
  "quantick-replay",
  "quantick-sources",
  "quantick-test-support",
@@ -3487,25 +3487,6 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
- "thiserror 2.0.19",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "quantick-feed-plugin"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.3.4",
- "quantick-engine",
- "quantick-orderbook",
- "quantick-sources",
- "rust_decimal",
- "serde",
- "serde_json",
- "sha2",
- "subtle",
  "thiserror 2.0.19",
  "tokio",
  "tracing",
@@ -3658,6 +3639,25 @@ dependencies = [
  "quantick-test-support",
  "quantick-trading",
  "serde_json",
+]
+
+[[package]]
+name = "quantick-plugin-host"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "quantick-engine",
+ "quantick-orderbook",
+ "quantick-sources",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "thiserror 2.0.19",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

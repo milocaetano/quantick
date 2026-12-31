@@ -241,7 +241,7 @@ impl ExecBridge {
                 // request it answered), and a traceback says why it died.
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            quantick_feed_plugin::hide_console(&mut command);
+            quantick_plugin_host::hide_console(&mut command);
             let spawned = command.spawn();
             match spawned {
                 Ok(mut child) => {

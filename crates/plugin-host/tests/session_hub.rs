@@ -1,17 +1,17 @@
-//! Integration tests for `quantick-feed-plugin` using an in-process fake
+//! Integration tests for `quantick-plugin-host` using an in-process fake
 //! plugin speaking NDJSON over loopback TCP (no real subprocesses).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Duration;
 
 use quantick_engine::Side;
-use quantick_feed_plugin::{
+use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
+use quantick_plugin_host::{
     BOOK_EVENT_CHANNEL_CAPACITY, HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1,
     PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginNotice, PluginNoticeLevel,
     PluginSessionHub, PluginToHostMsg, PluginTradeSide, PluginTradeWire, SubscriberCommand,
     connect_accepted_stream, encode_host_line, generate_secret_hex, parse_plugin_line,
 };
-use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
 use quantick_sources::feed_event::FeedEvent;
 use quantick_sources::ohlcv::OhlcvSlice;
 use rust_decimal::Decimal;

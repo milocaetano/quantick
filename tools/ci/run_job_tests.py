@@ -28,7 +28,7 @@ JOB_OF = {
         "control-local": "windows",
         "feed": "windows-heavy-tests",
         "feed-mt5": "windows-heavy-tests",
-        "feed-plugin": "windows-heavy-tests",
+        "plugin-host": "windows-heavy-tests",
         "guards": "windows-heavy-tests",
         "indicators": "windows-heavy-tests",
         "orderflow": "windows",

@@ -1,9 +1,9 @@
 //! A fake `cedro-crystal` plugin peer serving one scripted `WINFUT` session:
 //! Hello, quote reference, tape backfill and a live print, book snapshot and
 //! delta, one OHLCV bar, then Shutdown once the host's last subscriber drops.
-//! Shared by `quantick-feed-plugin`'s and `quantick-feed`'s pipeline tests.
+//! Shared by `quantick-plugin-host`'s and `quantick-feed`'s pipeline tests.
 
-use quantick_feed_plugin::{
+use quantick_plugin_host::{
     HostToPluginMsg, PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginDataMode,
     PluginNoticeLevel, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
 };

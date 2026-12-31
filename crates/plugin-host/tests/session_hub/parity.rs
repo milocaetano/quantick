@@ -6,7 +6,7 @@ use quantick_sources::config::HistoryBoundary;
 use quantick_sources::day_reference::DayReference;
 use quantick_sources::feed_event::{FeedContinuity, FeedGap};
 
-use quantick_feed_plugin::PluginSubscription;
+use quantick_plugin_host::PluginSubscription;
 
 use super::*;
 

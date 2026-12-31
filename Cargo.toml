@@ -40,7 +40,7 @@ members = [
     "crates/feed",
     "crates/gateway",
     "crates/feed-mt5",
-    "crates/feed-plugin",
+    "crates/plugin-host",
     "crates/broker-mt5",
     "crates/broker-plugin",
     "crates/backtest",
