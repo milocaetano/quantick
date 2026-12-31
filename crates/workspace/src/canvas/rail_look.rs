@@ -17,6 +17,9 @@ use super::tree::{CanvasRect, PaneSlot, PaneTree, SplitAxis};
 pub const HANDLE_PX: (f32, f32) = (4.0, 36.0);
 pub const HANDLE_LIT_PX: (f32, f32) = (6.0, 52.0);
 pub const HANDLE_COUNT_PX: (f32, f32) = (14.0, 36.0);
+/// How thick a handle is with one pane behind it: room for its faint `1`, and
+/// still within 9 px of an edge, off the prices.
+const HANDLE_ONE_THICK_PX: f32 = 7.0;
 /// A counted handle where its line leaves no room for a whole one.
 pub const HANDLE_SHORT_PX: (f32, f32) = (14.0, 20.0);
 /// The outline around the handle, outside its fill.
@@ -76,7 +79,7 @@ impl RailHolds {
 
 /// A handle as drawn: its fill, that fill's corner radii (top left, top right,
 /// bottom left, bottom right), its outline's width on the left, top, right and
-/// bottom, and the count it writes when more than one pane is behind it.
+/// bottom, and the count of the panes behind it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RailHandle {
     pub rect: CanvasRect,
@@ -332,13 +335,15 @@ impl Rail {
         let (line, area) = (self.upright(self.line), self.upright(area));
         let rim = HANDLE_OUTLINE_PX;
         let gap = if edge.is_some() { rim } else { HANDLE_GAP_PX };
-        let (thick, long) = match (panes > 1, lit) {
-            (true, _) if area.h < HANDLE_COUNT_PX.1 + 2.0 * gap => HANDLE_SHORT_PX,
-            (true, _) => HANDLE_COUNT_PX,
-            (false, true) => HANDLE_LIT_PX,
-            (false, false) => HANDLE_PX,
+        let (thick, long) = match (panes, lit) {
+            (0, true) => HANDLE_LIT_PX,
+            (0, false) => HANDLE_PX,
+            (1, true) => (HANDLE_ONE_THICK_PX, HANDLE_LIT_PX.1),
+            (1, false) => (HANDLE_ONE_THICK_PX, HANDLE_PX.1),
+            _ if area.h < HANDLE_COUNT_PX.1 + 2.0 * gap => HANDLE_SHORT_PX,
+            _ => HANDLE_COUNT_PX,
         };
-        let radius = if panes > 1 { 4.0 } else { thick / 2.0 };
+        let radius = if panes > 0 { 4.0 } else { thick / 2.0 };
         let thin = thick.min(area.w - 2.0 * rim).max(0.0);
         let x = match edge {
             Some(0) => area.x + EDGE_LINE_PX,
@@ -370,7 +375,7 @@ impl Rail {
             rect: self.upright(rect),
             corners,
             outline,
-            count: (panes > 1).then_some(panes),
+            count: (panes > 0).then_some(panes),
             lit,
         }
     }

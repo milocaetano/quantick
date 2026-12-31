@@ -1,8 +1,9 @@
 //! Closing a side of the flow pane with its divider.
 //!
 //! Let go within [`LANE_FOLD_AT_PX`] of the left edge and the view is tape only,
-//! of the right edge candles only ([`LaneView`]); a closed side takes no width
-//! and keeps a handle on its edge that reopens it. Mid-drag the close is only shown
+//! of the right edge candles only ([`LaneView`]); a closed side takes no width,
+//! and one dragged shut keeps a handle on its edge that reopens it, where one
+//! switched off keeps none. Mid-drag the close is only shown
 //! ([`LiveLaneStyle::drag_close`]) until release. The numbers match the app's
 //! `canvas_layout` collapse constants, which assert they agree.
 
@@ -177,6 +178,7 @@ impl LiveLaneStyle {
             return self.open_beside();
         }
         self.enabled = enabled;
+        self.shut_by_drag = false;
         true
     }
 
@@ -199,6 +201,7 @@ impl LiveLaneStyle {
             return self.open_beside();
         }
         self.tape_only = tape_only;
+        self.shut_by_drag = false;
         true
     }
 
@@ -234,13 +237,20 @@ impl LiveLaneStyle {
         }
         let width = self.resolved_width_px(chart_width);
         let x = chart_width - width;
-        (width > 0.0).then_some((x - half_px, x + half_px))
+        (width > 0.0 && self.shown_view() == LaneView::Beside).then_some((x - half_px, x + half_px))
     }
 
-    /// The closed side's rail on a chart this wide, or `None` beside the candles.
+    /// Whether a drag left the side that is away, shown or already let go.
+    #[must_use]
+    pub fn dragged_shut(&self) -> bool {
+        self.drag_close.is_some() || (self.shut_by_drag && !self.market_held())
+    }
+
+    /// The rail of a side dragged shut or held by the market, on a chart this
+    /// wide; `None` beside the candles and for a side switched off.
     #[must_use]
     pub fn fold_rail(&self, chart_width: f32) -> Option<FoldRail> {
-        if !measurable(chart_width) {
+        if !measurable(chart_width) || !(self.dragged_shut() || self.market_held()) {
             return None;
         }
         let hit = LANE_FOLD_HIT_PX.min(chart_width);
@@ -273,9 +283,11 @@ impl LiveLaneStyle {
     /// The hand let go: a close still shown is written now, the one write it
     /// makes. Answers whether the view changed.
     pub fn release_drag_close(&mut self) -> bool {
-        self.drag_close
-            .take()
-            .is_some_and(|view| self.show_by_hand(view))
+        self.drag_close.take().is_some_and(|view| {
+            let changed = self.show_by_hand(view);
+            self.shut_by_drag = true;
+            changed
+        })
     }
 }
 

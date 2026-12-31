@@ -103,6 +103,8 @@ pub struct LiveLaneStyle {
     pub market_hold: MarketHold,
     /// A file's old closed tape, waiting for the look to carry it out.
     pub old_tape_fold: OldTapeFold,
+    /// The side now away was dragged shut, not switched off: it keeps a handle.
+    pub shut_by_drag: bool,
     /// The side a drag past its threshold would close, shown over the stored view
     /// until the release writes it. Runtime only, like the hold.
     pub drag_close: Option<LaneView>,
@@ -113,6 +115,7 @@ super::exact::exact_fields! {
         width_share, window, cluster_ms, radius_scale, show_marks, enabled, show_depth,
         show_aggressions, native_tape, depth_time_averaging, forward_book_preview,
         bbo_lines, stable_size, tape_only, fold_market_closed, market_hold, old_tape_fold, drag_close,
+        shut_by_drag,
     }
 }
 
@@ -136,6 +139,7 @@ impl Default for LiveLaneStyle {
             fold_market_closed: true,
             market_hold: MarketHold::default(),
             old_tape_fold: OldTapeFold::default(),
+            shut_by_drag: false,
             drag_close: None,
         }
     }
@@ -177,6 +181,9 @@ struct LiveLaneStyleRepr {
     /// Written only when on, like `native_tape`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     tape_only: bool,
+    /// Written only when on, like `native_tape`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    shut_by_drag: bool,
     /// Read from a file written while a closed side was stored apart from its
     /// view, and never written ([`LiveLaneStyle::read_old_fold`]).
     #[serde(skip_serializing)]
@@ -219,6 +226,7 @@ impl From<LiveLaneStyleRepr> for LiveLaneStyle {
             fold_market_closed: repr.fold_market_closed,
             market_hold: MarketHold::default(),
             old_tape_fold: OldTapeFold::default(),
+            shut_by_drag: repr.shut_by_drag,
             drag_close: None,
         };
         style.read_old_fold(repr.fold);
@@ -251,6 +259,7 @@ impl From<LiveLaneStyle> for LiveLaneStyleRepr {
             bbo_lines: style.bbo_lines,
             stable_size: style.stable_size,
             tape_only: style.tape_only,
+            shut_by_drag: style.shut_by_drag,
             fold: LaneFold::Open,
             fold_market_closed: style.fold_market_closed,
         }

@@ -570,6 +570,7 @@ fn dress(
     config.bubbles.display_scale = sizes;
     config.set_heat_model(model);
     config.live_lane.tape_only = lane.tape_only;
+    config.live_lane.shut_by_drag = lane.shut_by_drag;
     config.live_lane.window = lane.window;
     config.live_lane.width_share = lane.width_share;
     // A palette bound to the lit flow pane is that pane's, never a look's.

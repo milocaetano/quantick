@@ -22,6 +22,7 @@ fn keep_lane(drawn: &LiveLaneStyle, mine: &LiveLaneStyle) -> LiveLaneStyle {
         show_aggressions: mine.show_aggressions,
         bbo_lines: mine.bbo_lines,
         tape_only: mine.tape_only,
+        shut_by_drag: mine.shut_by_drag,
         fold_market_closed: mine.fold_market_closed,
         old_tape_fold: mine.old_tape_fold,
         // His heat model, which no look pick changes either.

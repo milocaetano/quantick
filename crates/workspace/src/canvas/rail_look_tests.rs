@@ -41,18 +41,19 @@ fn row(folds: usize, edge: bool) -> CanvasState {
 fn the_handle_wears_the_mocks_sizes_centred_on_its_line() {
     let both = [true, true];
     for (name, charts, flat, lit, size, radius) in [
-        ("rest", 1, false, false, (4.0, 36.0), 2.0),
-        ("hovered", 1, false, true, (6.0, 52.0), 3.0),
+        ("rest", 1, false, false, (7.0, 36.0), 4.0),
+        ("hovered", 1, false, true, (7.0, 52.0), 4.0),
+        ("no pane", 0, false, false, (4.0, 36.0), 2.0),
         ("counted", 3, false, false, (14.0, 36.0), 4.0),
         ("counted, hovered", 3, false, true, (14.0, 36.0), 4.0),
-        ("flat", 1, true, false, (36.0, 4.0), 2.0),
+        ("flat", 1, true, false, (36.0, 7.0), 4.0),
         ("flat, counted", 2, true, false, (36.0, 14.0), 4.0),
     ] {
         let rail = rail(charts, flat, 400.0, both);
         let handle = rail.handle(CANVAS, lit);
         assert_eq!((handle.rect.w, handle.rect.h), size, "{name}");
         assert_eq!((handle.corners, handle.lit), ([radius; 4], lit), "{name}");
-        assert_eq!(handle.count, (charts > 1).then_some(charts), "{name}");
+        assert_eq!(handle.count, (charts > 0).then_some(charts), "{name}");
         let (at, line) = (handle.rect, rail.line);
         assert_eq!(at.x + at.w / 2.0, line.x + line.w / 2.0, "{name}");
         assert_eq!(at.y + at.h / 2.0, line.y + line.h / 2.0, "{name}");
@@ -434,7 +435,7 @@ fn between_panes_the_handle_stays_centred_on_the_line() {
         let stand = rail(1, false, 400.0, [true, true]).stand(CANVAS, &beside);
         let RailHandle { rect, outline, .. } = stand.rail.handle(stand.area, false);
         assert_eq!(rect.x + rect.w / 2.0, line.x + line.w / 2.0, "{focus:?}");
-        assert_eq!((rect.w, rect.h), HANDLE_PX);
+        assert_eq!((rect.w, rect.h), (7.0, HANDLE_PX.1));
         assert_eq!(outline, [1.0, 2.0, 1.0, 2.0]);
         assert_eq!(stand.line, None);
     }

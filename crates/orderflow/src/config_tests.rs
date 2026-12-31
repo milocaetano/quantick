@@ -140,6 +140,7 @@ fn sanitizes_invalid_values_without_enabling_the_feature() {
             market_hold: MarketHold::default(),
             old_tape_fold: OldTapeFold::default(),
             drag_close: None,
+            shut_by_drag: false,
         },
         liquidity_correlation_ms: i64::MIN,
         max_history_runs: 0,

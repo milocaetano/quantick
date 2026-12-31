@@ -13,6 +13,16 @@ fn lane(view: LaneView) -> LiveLaneStyle {
     style
 }
 
+/// `view` as a drag of the divider past its threshold leaves it.
+fn shut(view: LaneView) -> LiveLaneStyle {
+    let mut style = LiveLaneStyle {
+        drag_close: Some(view),
+        ..LiveLaneStyle::default()
+    };
+    assert!(style.release_drag_close());
+    style
+}
+
 /// Dragged open and let go of at this hand: the tape under it, at the share it
 /// says, whatever the lane kept.
 fn assert_under_the_hand(style: &LiveLaneStyle, wanted_px: f32) {
@@ -196,7 +206,7 @@ fn one_side_alone_takes_the_whole_chart_and_keeps_a_press_at_the_closed_edge() {
             (0.0, LANE_FOLD_HIT_PX),
         ),
     ] {
-        let alone = lane(view);
+        let alone = shut(view);
         assert_eq!(alone.resolved_width_px(CHART), width, "{view:?}");
         let rail = alone.fold_rail(CHART).expect("a closed side");
         assert_eq!((rail.side, rail.edge_px), (side, edge), "{view:?}");
@@ -208,11 +218,42 @@ fn one_side_alone_takes_the_whole_chart_and_keeps_a_press_at_the_closed_edge() {
     assert_eq!(tape.resolved_width_px(f32::NAN), 0.0);
 }
 
-/// Dragging the divider to the right is the Tape segment's click: the switch
-/// itself goes off, so the segment reads unlit, and it clicks back at the default
-/// width whatever width the lane had.
+/// A side switched off leaves no handle and no divider, whichever switch did
+/// it; a side dragged shut keeps both until a switch is pressed, and stays so
+/// across a file.
 #[test]
-fn dragging_right_is_tape_off_and_the_segment_reopens_at_the_default() {
+fn only_a_side_dragged_shut_keeps_a_handle() {
+    type Switch = fn(&mut LiveLaneStyle) -> bool;
+    let off: [(&str, Switch); 4] = [
+        ("tape segment", |s| s.set_view(LaneView::CandlesOnly)),
+        ("trail segment", |s| s.set_view(LaneView::TapeOnly)),
+        ("tape layer", |s| s.set_enabled(false)),
+        ("tape only", |s| s.set_tape_only(true)),
+    ];
+    for (name, switch) in off {
+        let mut style = LiveLaneStyle::default();
+        assert!(switch(&mut style), "{name}");
+        assert_eq!(style.fold_rail(CHART), None, "{name}");
+        assert_eq!(style.divider_hit(CHART, 5.0), None, "{name}");
+        assert!(!style.dragged_shut(), "{name}");
+    }
+    for view in [LaneView::CandlesOnly, LaneView::TapeOnly] {
+        let style = shut(view);
+        assert!(style.dragged_shut(), "{view:?}");
+        let text = toml::to_string(&style).unwrap();
+        let read: LiveLaneStyle = toml::from_str(&text).unwrap();
+        assert!(read.fold_rail(CHART).is_some(), "{view:?}: {text}");
+    }
+    let mut style = shut(LaneView::TapeOnly);
+    assert!(style.set_enabled(false), "the layer switches the tape off");
+    assert!(!style.dragged_shut());
+}
+
+/// Dragging the divider to the right is the Tape segment's click: the switch
+/// itself goes off, so the segment reads unlit, and it clicks back at the width
+/// the lane had.
+#[test]
+fn dragging_right_is_tape_off_and_the_segment_reopens_at_the_size_it_had() {
     let mut style = LiveLaneStyle {
         width_share: 0.42,
         ..LiveLaneStyle::default()
@@ -230,12 +271,13 @@ fn dragging_right_is_tape_off_and_the_segment_reopens_at_the_default() {
     let back = style.view().toggled(LaneSide::Tape).expect("a way back");
     assert!(style.set_view(back));
     assert_eq!(style.view(), LaneView::Beside);
-    assert_eq!(style.width_share, DEFAULT_LIVE_LANE_SHARE);
+    assert_eq!(style.width_share, 0.42);
+    assert!(!style.dragged_shut());
 }
 
 /// The mirror: dragging left is tape only, and the Trail segment clicks back.
 #[test]
-fn dragging_left_is_tape_only_and_the_trail_segment_reopens_at_the_default() {
+fn dragging_left_is_tape_only_and_the_trail_segment_reopens_at_the_size_it_had() {
     let mut style = LiveLaneStyle {
         width_share: 0.42,
         ..LiveLaneStyle::default()
@@ -252,7 +294,8 @@ fn dragging_left_is_tape_only_and_the_trail_segment_reopens_at_the_default() {
     let back = style.view().toggled(LaneSide::Trail).expect("a way back");
     assert!(style.set_view(back));
     assert_eq!(style.view(), LaneView::Beside);
-    assert_eq!(style.width_share, DEFAULT_LIVE_LANE_SHARE);
+    assert_eq!(style.width_share, 0.42);
+    assert!(!style.dragged_shut());
 }
 
 /// The last-lit rule sees a side closed by hand as it sees one closed by click.
@@ -466,7 +509,7 @@ fn the_divider_is_taken_on_its_band_or_on_its_rail() {
     let open = LiveLaneStyle::default();
     assert_eq!(open.divider_hit(CHART, 5.0), Some((645.0, 655.0)));
     for view in [LaneView::CandlesOnly, LaneView::TapeOnly] {
-        let alone = lane(view);
+        let alone = shut(view);
         let rail = alone.fold_rail(CHART).expect("a rail");
         let hit = Some((rail.hit_from_px, rail.hit_to_px));
         assert_eq!(alone.divider_hit(CHART, 5.0), hit, "{view:?}");
