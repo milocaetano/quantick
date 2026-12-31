@@ -6,6 +6,8 @@
 //! sees it. This keeps what was last read of each. It is shown what the venue
 //! reads, and sends nothing.
 
+use std::collections::BTreeSet;
+
 use quantick_engine::Side;
 use quantick_trading::{BrokerVenue, LinkState};
 use rust_decimal::Decimal;
@@ -68,8 +70,8 @@ struct Held {
     /// One state came without it: closed, unless the account goes next. A
     /// terminal that is logging out can list nothing first.
     missing: bool,
-    /// Which opening this is: kept until it is read closed, so that a later
-    /// one of the same size has other keys, with a ticket or without.
+    /// Which opening this is, so that a later one of the same size has other
+    /// keys, with a ticket or without.
     opening: u64,
 }
 
@@ -97,8 +99,9 @@ pub(super) struct Unwatched {
     /// position" may only mean that nothing was read yet.
     reading: Option<(AccountKey, String, u64)>,
     told: Vec<(Held, Why)>,
-    /// The openings seen so far.
+    /// The openings seen so far, and those a state has been read without.
     openings: u64,
+    closed: BTreeSet<u64>,
     toast: Option<String>,
 }
 
@@ -152,6 +155,13 @@ impl Unwatched {
             missing: false,
             opening: 0,
         });
+        // For the number alone one state is enough, proven or not: a popup
+        // raised twice costs less than a position left out in silence.
+        if open.is_none() && broker.is_read() && !broker.position_unknown() {
+            let known = (self.watched.iter()).chain(self.lost.iter().map(|(lost, _)| lost));
+            let flat = known.filter(|held| held.account == account && held.symbol == symbol);
+            self.closed.extend(flat.map(|held| held.opening));
+        }
         let open = open.map(|held| self.numbered(held));
         // No position in a state that cannot be trusted is not a closed one.
         let unread = open.is_none() && !says_flat(broker);
@@ -180,12 +190,16 @@ impl Unwatched {
         self.reading = Some((account, symbol.to_owned(), since));
     }
 
-    /// `held` under the number of the record of its account and symbol, if
-    /// one is still open here.
+    /// `held` under the number of the record of its account and symbol,
+    /// unless a state was read without that one since.
     fn numbered(&mut self, mut held: Held) -> Held {
         let known = (self.watched.iter())
             .chain(self.lost.iter().map(|(lost, _)| lost))
-            .find(|known| known.account == held.account && known.symbol == held.symbol);
+            .find(|known| {
+                known.account == held.account
+                    && known.symbol == held.symbol
+                    && !self.closed.contains(&known.opening)
+            });
         held.opening = known.map_or_else(
             || {
                 self.openings += 1;

@@ -358,6 +358,37 @@ fn a_position_opened_after_a_close_has_keys_of_its_own() {
     assert_ne!(next.positions, first.positions);
 }
 
+/// A venue may state a close once and no more, or never prove it.
+#[test]
+fn a_close_stated_once_or_unproven_still_ends_the_opening() {
+    for while_away in [false, true] {
+        let (mut desk, mut tabs, script) = long_on_win(TradeMode::Real);
+        away(&mut tabs, &script);
+        let first = said(&mut desk, &mut tabs, LIVE, 200).expect("said");
+        if !while_away {
+            tabs.active = 1;
+            gone(said(&mut desk, &mut tabs, LIVE, 300));
+        }
+        script.borrow_mut().position_on = Some("nothing".to_owned());
+        script.borrow_mut().unproven = while_away;
+        if while_away {
+            script.borrow_mut().open_on.clear();
+            tabs.active = 1;
+        }
+        let _ = said(&mut desk, &mut tabs, LIVE, 400);
+        let _ = said(&mut desk, &mut tabs, LIVE, 500);
+        script.borrow_mut().silent = !while_away;
+        script.borrow_mut().position_on = Some("WINZ26".to_owned());
+        script.borrow_mut().unproven = false;
+        let _ = said(&mut desk, &mut tabs, LIVE, 600);
+        script.borrow_mut().silent = false;
+        away(&mut tabs, &script);
+        let next = said(&mut desk, &mut tabs, LIVE, 2_000).expect("said");
+        assert_ne!(next.positions, first.positions, "away {while_away}");
+        sent_nothing(&script);
+    }
+}
+
 /// A dismissal covers what was on screen: a later logout is news.
 #[test]
 fn a_logout_has_a_key_the_tab_change_did_not_have() {
