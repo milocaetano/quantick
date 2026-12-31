@@ -117,7 +117,7 @@ fn record(
     let unswitched = || replacing && !programs::asks_first(plugins_root);
     let enabled = kept.unwrap_or_else(|| manifest.is_scripts() || unswitched());
     // A new program gets no line, so that the next launch says it is off.
-    if enabled || !programs::asks_first(plugins_root) {
+    if enabled || kept.is_some() || !programs::asks_first(plugins_root) {
         state.enabled.insert(id.clone(), enabled);
     } else {
         state.enabled.remove(id);
