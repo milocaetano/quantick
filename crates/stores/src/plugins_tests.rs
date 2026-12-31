@@ -405,4 +405,9 @@ fn a_feed_a_plugin_offers_is_listed_and_switched_by_its_own_id() {
         [row("pair-perp", false), row("binance-futures", true)]
     );
     assert!(PluginRegistry::set_enabled(&root, "nobody-offers", false).is_err());
+    PluginRegistry::set_enabled(&root, "binance", false).expect("the plugin switches");
+    assert!(
+        offered(&root).iter().all(|(_, on)| !on),
+        "off with its plugin"
+    );
 }

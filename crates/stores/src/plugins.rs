@@ -386,13 +386,14 @@ impl PluginRegistry {
     }
 
     /// The feeds installed plugins offer under ids of their own, each with its
-    /// plugin and whether its switch is on. A plugin's own id is its own row.
+    /// plugin and whether it runs: its own switch and the plugin's. A plugin's
+    /// own id is its own row.
     pub fn offered(&self) -> impl Iterator<Item = (&InstalledPlugin, PluginFeed, bool)> {
         self.installed.iter().flat_map(move |plugin| {
             let own = &plugin.manifest.id;
             let feeds = plugin.manifest.feeds.iter();
             let others = feeds.filter(move |feed| feed.id != *own);
-            others.map(move |feed| (plugin, feed.clone(), self.is_on(&feed.id)))
+            others.map(move |feed| (plugin, feed.clone(), plugin.enabled && self.is_on(&feed.id)))
         })
     }
 

@@ -191,7 +191,15 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
             id: feed.id,
             name: feed.name,
             version: plugin.manifest.version.clone(),
-            description: format!("A feed of the {} plugin.", plugin.manifest.name),
+            description: format!(
+                "A feed of the {} plugin{}.",
+                plugin.manifest.name,
+                if plugin.enabled {
+                    ""
+                } else {
+                    ", off with its plugin"
+                }
+            ),
             on: Some(on),
             doors: texts(&["feed"]),
             calls: Vec::new(),
