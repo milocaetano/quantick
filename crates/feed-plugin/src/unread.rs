@@ -15,11 +15,12 @@ use crate::exec_session::{PING_INTERVAL, SILENCE_LIMIT_MS, kind_of};
 /// garbage gets there at once.
 pub(crate) const BROKEN_LIMIT: u32 = 100;
 
+/// The silence that ends a market-data session: three times an order
+/// session's, because the plugins that ship answer no `ping` while they connect,
+/// which takes MetaTrader 5 up to 60 s and Cedro, on two silent hosts, 50 s.
+const DATA_SILENCE_MS: i64 = 3 * SILENCE_LIMIT_MS;
 /// Pings without a readable line that end a session.
-const QUIET_PINGS: u128 = SILENCE_LIMIT_MS as u128 / PING_INTERVAL.as_millis();
-/// Before its first line a plugin may still be starting its terminal, which
-/// takes the MetaTrader 5 one up to 60 s with no answer to a `ping`.
-const OPENING: u128 = 3;
+const QUIET_PINGS: u128 = DATA_SILENCE_MS as u128 / PING_INTERVAL.as_millis();
 
 /// What the chart may be missing because of a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +93,6 @@ fn is_known(named: &str) -> bool {
 /// is told of each line and of each `ping` sent.
 #[derive(Debug, Default)]
 pub(crate) struct Health {
-    heard: bool,
     quiet_pings: u128,
     broken_in_a_row: u32,
     /// Every line dropped in this session.
@@ -101,7 +101,6 @@ pub(crate) struct Health {
 
 impl Health {
     pub(crate) fn read(&mut self) {
-        self.heard = true;
         self.quiet_pings = 0;
         self.broken_in_a_row = 0;
     }
@@ -121,9 +120,8 @@ impl Health {
     /// A `ping` is due. Returns why the session ends, when it does.
     pub(crate) fn pinged(&mut self) -> Option<String> {
         self.quiet_pings += 1;
-        let opening = if self.heard { 1 } else { OPENING };
-        (self.quiet_pings > QUIET_PINGS * opening).then(|| {
-            let secs = SILENCE_LIMIT_MS / 1_000 * if self.heard { 1 } else { 3 };
+        (self.quiet_pings > QUIET_PINGS).then(|| {
+            let secs = DATA_SILENCE_MS / 1_000;
             format!("it said nothing quantick can read for {secs} s")
         })
     }

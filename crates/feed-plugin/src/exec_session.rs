@@ -39,7 +39,7 @@ pub const EVENT_CAPACITY: usize = 4_096;
 /// How often the session sends `ping`. The caller sees each `pong`.
 pub const PING_INTERVAL: Duration = Duration::from_secs(2);
 
-/// Silence that ends a session, of orders or of market data.
+/// Silence that ends an order session. A market-data one is given three times it.
 pub const SILENCE_LIMIT_MS: i64 = 30_000;
 
 /// How long an ending plugin is still heard: longer than [`end`] waits before it

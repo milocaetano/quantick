@@ -110,7 +110,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 
 On a market-data session the host drops a line it cannot read (also one over the
 4 MiB limit) and marks what may be missing; 100 in a row end it, and so does
-30 s with `ping`s unanswered and no readable line (90 s before the first one).
+90 s with no readable line: a plugin must not leave `ping` unanswered that long.
 
 ### Host → Plugin (`HostToPluginMsg`)
 

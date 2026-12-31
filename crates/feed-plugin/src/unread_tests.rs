@@ -54,12 +54,6 @@ fn broken_lines_in_a_row_end_the_session_and_a_readable_one_starts_over() {
 #[test]
 fn silence_ends_the_session_and_one_readable_line_is_life() {
     let mut health = Health::default();
-    for _ in 0..QUIET_PINGS * OPENING {
-        assert_eq!(health.pinged(), None, "while it starts");
-    }
-    assert!(health.pinged().is_some_and(|why| why.contains("90 s")));
-
-    health.read();
     for _ in 0..3 {
         for _ in 0..QUIET_PINGS {
             assert_eq!(health.pinged(), None, "a quiet market");
@@ -69,5 +63,5 @@ fn silence_ends_the_session_and_one_readable_line_is_life() {
     for _ in 0..QUIET_PINGS {
         assert_eq!(health.pinged(), None);
     }
-    assert!(health.pinged().is_some_and(|why| why.contains("30 s")));
+    assert!(health.pinged().is_some_and(|why| why.contains("90 s")));
 }

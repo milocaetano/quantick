@@ -19,7 +19,8 @@
 //! - A subscriber too slow for its prints is told the gap ([`crate::tape_out`]).
 //! - A line it cannot read is dropped, not the session: what it may have cost
 //!   is marked ([`crate::unread`], `lost`).
-//! - A plugin pinged and not heard for [`SILENCE_LIMIT_MS`] is ended.
+//! - A plugin pinged and not heard for three times [`crate::SILENCE_LIMIT_MS`]
+//!   is ended.
 //! - Clean plugin shutdown when the last active subscriber drops.
 
 use std::collections::btree_map::Entry;
