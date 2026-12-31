@@ -796,7 +796,7 @@ type Ask = {
    * tells this asset's. Closes made while quantick was not running may be
    * missing.
    */
-  readonly account: Known<{
+  readonly money: Known<{
     readonly currency: string;
     readonly closed: Known<Decimal>;
     readonly others: readonly string[];

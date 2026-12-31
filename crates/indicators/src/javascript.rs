@@ -67,8 +67,8 @@ mod lock_sample;
 mod warm_up;
 pub use detached::{Detached, Progress};
 pub use lock::{
-    AskKind, BarsRead, DAY_CLOSES, Fact, JS_LOCK, LockAccount, LockAnswer, LockAsk, LockBar,
-    LockClose, LockDay, LockDeclaration, LockOrder, LockPosition, LockScript, LockStop, Missing,
+    AskKind, BarsRead, DAY_CLOSES, Fact, JS_LOCK, LockAnswer, LockAsk, LockBar, LockClose, LockDay,
+    LockDeclaration, LockMoney, LockOrder, LockPosition, LockScript, LockStop, Missing,
     QUESTION_LIMIT, Stood, ask_together,
 };
 pub use lock_question::{LockReply, replies_json};

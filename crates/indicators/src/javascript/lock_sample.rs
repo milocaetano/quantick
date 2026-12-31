@@ -15,8 +15,8 @@ use rust_decimal::Decimal;
 
 use super::lock::JS_LOCK_ANSWER;
 use super::{
-    AskKind, BarsRead, Fact, JsError, LockAccount, LockAnswer, LockAsk, LockBar, LockClose,
-    LockDay, LockOrder, LockPosition, LockScript, LockStop, Missing,
+    AskKind, BarsRead, Fact, JsError, LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockMoney,
+    LockOrder, LockPosition, LockScript, LockStop, Missing,
 };
 
 /// How many timeframes are left out one at a time; a lock may name 500.
@@ -331,10 +331,10 @@ fn hidden(name: &str, ask: &LockAsk) -> Vec<Question> {
             hide(&mut day.closes);
         }
     });
-    without("account", &|ask| hide(&mut ask.account));
-    without("account.closed", &|ask| {
-        if let Ok(account) = &mut ask.account {
-            hide(&mut account.closed);
+    without("money", &|ask| hide(&mut ask.money));
+    without("money.closed", &|ask| {
+        if let Ok(money) = &mut ask.money {
+            hide(&mut money.closed);
         }
     });
     without("position", &|ask| hide(&mut ask.position));
@@ -403,7 +403,7 @@ fn known(case: &Case, side: Side, reads: &[BarsRead]) -> LockAsk {
         closing: Ok(0),
         clock: Ok(DAY.clock.to_owned()),
         day: Ok(DAY.known()),
-        account: Ok(LockAccount {
+        money: Ok(LockMoney {
             currency: "BRL".to_owned(),
             closed: Ok(Decimal::from(-24)),
             others: Vec::new(),

@@ -350,7 +350,7 @@ pub struct Question {
     /// Closes, and other actions that may change the position, on their way.
     pub closing: Fact<u32>,
     pub day: Fact<Day>,
-    pub account: Fact<Account>,
+    pub money: Fact<DayMoney>,
     /// The bars it read, by timeframe.
     pub bars: BTreeMap<String, Fact<Bars>>,
 }
@@ -412,7 +412,7 @@ pub struct Day {
 
 // The day's closed money on every asset of one currency.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct Account {
+pub struct DayMoney {
     pub currency: String,
     pub closed: Fact<String>,
     /// Currencies left out.
@@ -531,10 +531,10 @@ impl From<&LockAsk> for Question {
                 losing_streak: day.losing_streak,
                 closes: Fact::of(&day.closes, |closes| count(closes.len())),
             }),
-            account: Fact::of(&ask.account, |account| Account {
-                currency: account.currency.clone(),
-                closed: Fact::of(&account.closed, price),
-                others: account.others.clone(),
+            money: Fact::of(&ask.money, |money| DayMoney {
+                currency: money.currency.clone(),
+                closed: Fact::of(&money.closed, price),
+                others: money.others.clone(),
             }),
             bars: (ask.bars.iter())
                 .map(|(timeframe, bars)| (timeframe.clone(), Fact::of(bars, |bars| in_short(bars))))

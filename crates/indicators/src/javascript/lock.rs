@@ -155,7 +155,7 @@ pub struct LockDay {
 
 /// The day's closed money on every asset of the same money.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LockAccount {
+pub struct LockMoney {
     /// The currency of the order's symbol, which the sum is in.
     pub currency: String,
     pub closed: Fact<Decimal>,
@@ -220,7 +220,7 @@ pub struct LockAsk {
     /// their way.
     pub closing: Fact<usize>,
     pub day: Fact<LockDay>,
-    pub account: Fact<LockAccount>,
+    pub money: Fact<LockMoney>,
     /// For each timeframe the lock declared, its bars, oldest first. One left
     /// out is not known.
     pub bars: BTreeMap<String, Fact<Vec<LockBar>>>,
@@ -268,13 +268,13 @@ impl LockAsk {
                     "closes": closes_json(&day.closes),
                 }),
             ),
-            "account": fields(
-                &self.account,
+            "money": fields(
+                &self.money,
                 &["currency", "closed", "others"],
-                |account| json!({
-                    "currency": account.currency,
-                    "closed": scalar(&account.closed, |sum| decimal(*sum)),
-                    "others": account.others,
+                |money| json!({
+                    "currency": money.currency,
+                    "closed": scalar(&money.closed, |sum| decimal(*sum)),
+                    "others": money.others,
                 }),
             ),
             "bars": bars,

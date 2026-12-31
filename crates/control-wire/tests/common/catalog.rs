@@ -73,7 +73,7 @@ const ROUND_TRIPS: &[WireType] = entries! {
         JournalLedgerView JournalSessionsResult;
     layers: SetVisibilityInput;
     lock_script: WatchedLock LockInput LockFile Answer Fact Question QuestionKind Stop Position
-        RestingOrder Day Account Bars Candle Verdict Became;
+        RestingOrder Day DayMoney Bars Candle Verdict Became;
     market_palette: MarketOpenInput MarketOpenResult MarketPaletteOpenInput MarketPaletteOpenResult
         CatalogRemoveInput CatalogRemoveResult CatalogAddInput CatalogAddResult MarketListInput
         MarketKind MarketListStatus MarketListRow MarketListGroup MarketListResult;
