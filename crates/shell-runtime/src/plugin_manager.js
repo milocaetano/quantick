@@ -1,5 +1,6 @@
-// The Plugins panel: every installed plugin under "Installed", the switched-on
-// ones under "Active", each folder's switch and why a folder was not read.
+// The Plugins panel: every plugin and built-in market provider under
+// "Installed", the switched-on ones under "Active", each one's switch and why a
+// folder was not read.
 // Only this screen may send plugin.switch.
 
 const LIST = "plugin.list";
@@ -22,7 +23,10 @@ function wrap(words, width, unit) {
 function notes(plugin, rows) {
   const out = [[plugin.description || "", "dim"]];
   if (plugin.doors.includes("program")) out.push(["A program. It is set in the config file.", "dim"]);
-  else if (typeof plugin.on !== "boolean") out.push(["Built into quantick.", "dim"]);
+  else if (!plugin.doors.includes("scripts")) out.push(["Built into quantick.", "dim"]);
+  if (typeof plugin.on === "boolean" && !plugin.doors.includes("scripts")) {
+    out.push(["Its switch counts after a restart.", "dim"]);
+  }
   const locks = rows.filter((r) => (r.counts || r.waits_until_next_session) && r.script.startsWith(`${plugin.id}/`)).length;
   if (plugin.on === false && locks) out.push([`${locks} ${locks === 1 ? "lock" : "locks"} still on`, "bad"]);
   return out.filter(([words]) => words);
@@ -68,7 +72,7 @@ screen({
     const read = view.data[LIST] || {};
     const problems = tab === "installed" ? read.problems || [] : [];
     for (const problem of read.error ? [read.error] : problems) text(0, problem, "bad");
-    if (!all.some((p) => typeof p.on === "boolean" || p.doors.includes("program"))) {
+    if (!all.some((p) => p.doors.includes("scripts") || p.doors.includes("program"))) {
       text(0, "To add one, put its folder in the plugins folder of quantick's data folder and restart.", "dim");
     }
     return { height: y, shapes };
