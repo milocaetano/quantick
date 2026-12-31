@@ -6,19 +6,18 @@
 //! dropped by `(block time, tid)` ([`wire`]) and a reconnect that does not reach
 //! a print already held is marked as a gap of unknown size.
 
-pub mod backoff;
 pub mod book;
 pub mod bridge;
 pub mod candles;
-mod connect;
 pub mod day;
 pub mod depth;
 pub mod history;
-pub mod plan;
 pub mod stream;
 pub mod wire;
 
 pub use bridge::{Options, STARTUP_RECOVERY_TIMEOUT, run};
+use quantick_plugin_kit::connect;
+pub use quantick_plugin_kit::{backoff, plan};
 use quantick_plugin_protocol::PluginCapabilitiesWire;
 
 pub const PLUGIN_ID: &str = "hyperliquid";

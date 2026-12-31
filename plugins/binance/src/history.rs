@@ -1,74 +1,13 @@
 //! The candle requests of one symbol, answered one at a time, newest slice
 //! first.
 
-use quantick_plugin_protocol::{PluginCandleWire, PluginToHostMsg};
+use quantick_plugin_protocol::PluginToHostMsg;
 use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tracing::warn;
 
-use crate::klines::{BinanceKlineHttp, DAY_MS, KlineSource, fetch_history, kline_interval_for};
+use crate::klines::{BinanceKlineHttp, KlineSource, fetch_history, kline_interval_for};
 use crate::plan::plan;
-
-/// How much of a span one slice covers: two days, so the chart fills from the
-/// right while the rest is read.
-pub const SLICE_MS: i64 = 2 * DAY_MS;
-
-/// Candles of one frame, well under the host's line limit.
-pub const CANDLES_PER_FRAME: usize = 5_000;
-
-/// One `fetch_ohlcv`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CandleRequest {
-    pub request_id: u64,
-    pub symbol: String,
-    pub interval_ms: i64,
-    pub span_ms: i64,
-    pub before_ms: Option<i64>,
-}
-
-impl CandleRequest {
-    fn frame(
-        &self,
-        candles: Vec<PluginCandleWire>,
-        is_last: bool,
-        incomplete: bool,
-    ) -> PluginToHostMsg {
-        PluginToHostMsg::OhlcvHistory {
-            request_id: self.request_id,
-            symbol: self.symbol.clone(),
-            interval_ms: self.interval_ms,
-            candles,
-            is_last,
-            incomplete,
-        }
-    }
-
-    /// The frames of one slice: newest first, only the request's very last one
-    /// saying so.
-    #[must_use]
-    pub fn frames(
-        &self,
-        candles: &[PluginCandleWire],
-        last_slice: bool,
-        complete: bool,
-    ) -> Vec<PluginToHostMsg> {
-        let mut frames: Vec<_> = (candles.rchunks(CANDLES_PER_FRAME))
-            .map(|chunk| self.frame(chunk.to_vec(), false, false))
-            .collect();
-        if frames.is_empty() {
-            frames.push(self.frame(Vec::new(), false, false));
-        }
-        if let Some(PluginToHostMsg::OhlcvHistory {
-            is_last,
-            incomplete,
-            ..
-        }) = frames.last_mut()
-        {
-            *is_last = last_slice;
-            *incomplete = last_slice && !complete;
-        }
-        frames
-    }
-}
+pub use quantick_plugin_kit::candles::{CandleRequest, SLICE_MS};
 
 /// Answer every request in turn until a channel closes.
 pub async fn serve(
@@ -121,7 +60,3 @@ async fn answer<S: KlineSource>(
     }
     Some(())
 }
-
-#[cfg(test)]
-#[path = "history_tests.rs"]
-mod history_tests;
