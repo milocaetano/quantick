@@ -58,6 +58,8 @@ use crate::{MAX_LINE_BYTES, parse_plugin_line};
 
 mod lost;
 mod subscribe;
+mod symbols;
+pub use symbols::SymbolsAnswer;
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +127,10 @@ pub struct PluginSessionHub {
 static NEXT_SUBSCRIBER_ID: AtomicU64 = AtomicU64::new(1);
 
 enum HubControl {
+    ListSymbols {
+        query: String,
+        reply: tokio::sync::oneshot::Sender<SymbolsAnswer>,
+    },
     Subscribe {
         sub_id: u64,
         symbol: String,
@@ -338,6 +344,8 @@ struct HubActor {
     /// The subscriber each request is for, the market time its page must be
     /// older than, and whether another page moved that time since.
     pending_load_older: BTreeMap<u64, (u64, i64, bool)>,
+    /// The `list_symbols` requests not yet answered.
+    pending_symbols: BTreeMap<u64, tokio::sync::oneshot::Sender<SymbolsAnswer>>,
     next_request_id: u64,
     ever_had_subscriber: bool,
     health: Health,
@@ -404,6 +412,7 @@ impl PluginSessionHub {
             day_references: BTreeMap::new(),
             pending_ohlcv: BTreeMap::new(),
             pending_load_older: BTreeMap::new(),
+            pending_symbols: BTreeMap::new(),
             next_request_id: 1,
             ever_had_subscriber: false,
             health: Health::default(),
@@ -539,6 +548,10 @@ impl HubActor {
 
     async fn handle_control(&mut self, msg: HubControl) -> bool {
         match msg {
+            HubControl::ListSymbols { query, reply } => {
+                self.ask_symbols(query, reply).await;
+                true
+            }
             HubControl::Subscribe {
                 sub_id,
                 symbol,
@@ -1122,7 +1135,12 @@ impl HubActor {
                     awaited.take_if(|awaited| *awaited <= seq);
                 }
             }
-            PluginToHostMsg::Hello { .. } | PluginToHostMsg::SymbolsList { .. } => {}
+            PluginToHostMsg::SymbolsList {
+                request_id,
+                symbols,
+                error,
+            } => self.answer_symbols(request_id, symbols, error),
+            PluginToHostMsg::Hello { .. } => {}
             PluginToHostMsg::ExecAccount { .. }
             | PluginToHostMsg::ExecLink { .. }
             | PluginToHostMsg::ExecStatus { .. }

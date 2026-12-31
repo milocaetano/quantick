@@ -269,6 +269,7 @@ fn plugin_to_host_messages_roundtrip_json() {
                 exchange: Some("B3".to_string()),
                 tick_size: Some(Decimal::new(5, 0)),
             }],
+            error: None,
         },
     ];
 

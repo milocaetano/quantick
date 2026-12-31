@@ -255,6 +255,7 @@ impl Bridge {
                 self.send(&PluginToHostMsg::SymbolsList {
                     request_id,
                     symbols: Vec::new(),
+                    error: None,
                 })
                 .await?;
             }

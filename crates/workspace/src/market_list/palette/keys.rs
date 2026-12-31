@@ -6,7 +6,7 @@ use super::super::actions::{
     OpenChoice, PrimaryAction, SwitchChoice, primary_action, switch_action,
 };
 use super::super::copy::BAR_KINDS;
-use super::super::rows::{MarketListing, MarketStatus};
+use super::super::rows::MarketListing;
 use super::super::world::VenueKind;
 use super::{MarketPalette, PaletteFocus};
 
@@ -98,8 +98,7 @@ impl MarketPalette {
     #[must_use]
     pub fn remove_selected(&self, listing: &MarketListing) -> Option<PaletteIntent> {
         let row = self.selected_row(listing)?;
-        let listed = row.kind == VenueKind::Live
-            && !matches!(row.status, MarketStatus::Add | MarketStatus::Roll { .. });
+        let listed = row.kind == VenueKind::Live && !row.adds() && !row.is_roll();
         listed.then(|| PaletteIntent::Remove {
             feed_id: row.feed_id.clone(),
             symbol: row.symbol.clone(),

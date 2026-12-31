@@ -93,6 +93,7 @@ impl Fixture {
             recent: &self.recent,
             starter_feed: "binance",
             inherited_bar: None,
+            extras: &SearchExtras::NONE,
         }
     }
 
@@ -491,6 +492,7 @@ fn the_primary_label_says_what_enter_does() {
                 rows: vec![row.clone()],
             }],
             inherited_bar: None,
+            extras: Default::default(),
         };
         let mut palette = MarketPalette::default();
         let (kind, size) = bar.split_once(':').expect("kind:size");
@@ -1034,6 +1036,7 @@ mod palette_tests {
             markets: fixture.markets.clone(),
             workspaces: vec!["Default".to_owned()],
             inherited_bar: Some("volume:7".to_owned()),
+            extras: Default::default(),
             ..MarketSnapshot::default()
         };
         let choice = snapshot.choice(("b3", "WIN$N"), None, None, false).unwrap();

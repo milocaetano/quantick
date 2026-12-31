@@ -54,7 +54,7 @@ fn hub_slots() -> std::sync::MutexGuard<'static, BTreeMap<String, HubSlot>> {
     map.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn hub_slot_for(plugin_id: &str) -> HubSlot {
+pub(crate) fn hub_slot_for(plugin_id: &str) -> HubSlot {
     hub_slots()
         .entry(plugin_id.to_string())
         .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
@@ -134,6 +134,7 @@ pub fn spawn(symbol: &str, manifest: &PluginManifest, install_dir: &Path) -> Fee
         manifest.name
     )));
 
+    crate::plugin_search::adopt(&manifest.id);
     let slot = hub_slot_for(&manifest.id);
     let manifest_owned = manifest.clone();
     let install_dir_owned = install_dir.to_path_buf();
@@ -228,6 +229,7 @@ pub(crate) async fn candles(
     (interval_ms, span_ms): (i64, i64),
 ) -> Result<(Vec<Bar>, bool), CandlesError> {
     let subscribe = |hub: &PluginSessionHub| hub.subscribe_candles(symbol);
+    crate::plugin_search::adopt(&manifest.id);
     let slot = hub_slot_for(&manifest.id);
     let subscription = attach(&slot, manifest, install_dir, subscribe)
         .await

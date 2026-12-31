@@ -799,6 +799,9 @@ pub enum PluginToHostMsg {
     SymbolsList {
         request_id: u64,
         symbols: Vec<PluginSymbolInfoWire>,
+        /// Why the venue's list could not be read, in the trader's words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     ExecAccount {
         login: u64,
