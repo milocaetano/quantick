@@ -54,3 +54,11 @@ fn a_shipped_program_is_on_until_switched_off_and_the_users_folder_wins() {
     program(&user, "other", "1.0.0");
     assert!(!seen(&user).get("other").expect("listed").enabled);
 }
+
+#[test]
+fn with_no_data_folder_what_ships_still_loads_and_is_on() {
+    let app = ScratchDir::new("plugins-shipped-alone");
+    program(&app, "venue", "1.0.0");
+    let alone = PluginRegistry::shipped_in(Some(&app));
+    assert_eq!(alone.enabled_manifests().len(), 1);
+}
