@@ -601,3 +601,6 @@ async fn a_tab_that_joins_late_hears_the_whole_tape_and_the_last_one_ends_it() {
 
 #[path = "binance_live_compare_tests.rs"]
 mod live;
+
+#[path = "binance_resume_tests.rs"]
+mod resume;
