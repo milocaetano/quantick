@@ -35,8 +35,8 @@ use crate::projection::{AggressionPrimitive, DotSizing, TapeDotGeometry, draws_b
 /// The zoom levels a pane keeps beside the one drawn.
 const KEPT_LEVELS: usize = 2;
 
-/// How much wider one level draws a millisecond than the one below it: two
-/// wheel notches leave a level, one does not.
+/// How much wider one level draws a millisecond than the one below it, a few
+/// wheel notches apart.
 const ZOOM_STEP: f32 = 1.5;
 
 /// The same for a price unit: wider, so an axis fit seldom leaves a level.
