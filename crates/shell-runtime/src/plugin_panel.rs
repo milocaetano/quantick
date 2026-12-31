@@ -104,6 +104,8 @@ pub struct PluginPanel {
     pub(crate) shelf: Shelf,
     open: bool,
     dark: bool,
+    /// The asset of the chart in view, as the locks name it.
+    asset: Option<String>,
     /// The panel's width and line height, in points.
     size: (f32, f32),
     pub(crate) drawing: Drawing,
@@ -234,19 +236,22 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
         let held = held.map(|p| (p.side, p.quantity, p.avg_price));
         let orders = desk.working_orders().len();
         let symbol = desk.account().symbol().to_owned();
-        let stamp = format!("{symbol} {held:?} {orders} {size:?} {dark}");
+        let asset = desk.account().lock_at().asset.to_owned();
+        let stamp = format!("{symbol} {asset} {held:?} {orders} {size:?} {dark}");
         let (_, kept, read, _) = desk.plugin_marks();
         let read = read.filter(|_| *kept == stamp);
-        (symbol, stamp, read)
+        let asset = Some(asset).filter(|asset| !asset.is_empty());
+        (symbol, stamp, read, asset)
     });
     let state = host.plugin_panel();
     (state.size, state.dark) = (size, dark);
+    state.asset = seen.as_ref().and_then(|(.., asset)| asset.clone());
     if let Some(id) = choose {
         state.select(Some(id));
         state.looked = None;
     }
     // Each tab's desk is read on its own clock: two windows take turns.
-    let read = seen.as_ref().map_or(state.looked, |(.., read)| *read);
+    let read = seen.as_ref().map_or(state.looked, |(_, _, read, _)| *read);
     // Each tab's kept read is drawn back unread; a press or another choice drops all.
     let looked = state.looked.is_some();
     (state.looks).retain(|(at, ..)| looked && now.saturating_duration_since(*at) < LOOK);
@@ -264,7 +269,7 @@ pub fn shown<H: PanelHand + Lend<Paper> + ?Sized>(
         state.looks.push((now, state.drawing.clone(), view));
         let marks = Rc::clone(&state.marks);
         let mut owner = Lend::<Paper>::lend(host);
-        if let (Some((symbol, stamp, _)), Some(desk)) = (seen, owner.active_desk_mut()) {
+        if let (Some((symbol, stamp, ..)), Some(desk)) = (seen, owner.active_desk_mut()) {
             *desk.plugin_marks() = (symbol, stamp, Some(now), marks);
         }
     }
@@ -475,9 +480,9 @@ fn mark<H: PanelHand + ?Sized>(host: &mut H) {
         let reads = screen.reads.clone();
         let data = answers(host, reads);
         let panel = host.plugin_panel();
-        let dark = panel.dark;
+        let (dark, asset) = (panel.dark, panel.asset.clone());
         let screen = &mut panel.screens[at];
-        let view = json!({ "dark": dark, "memo": screen.memo, "data": data });
+        let view = json!({ "dark": dark, "asset": asset, "memo": screen.memo, "data": data });
         if view == screen.told {
             continue;
         }
@@ -521,12 +526,12 @@ pub(crate) fn draw<H: PanelHand + ?Sized>(host: &mut H) {
     let reads = screen.reads.clone();
     let data = answers(host, reads);
     let panel = host.plugin_panel();
-    let ((width, line), dark) = (panel.size, panel.dark);
+    let ((width, line), dark, asset) = (panel.size, panel.dark, panel.asset.clone());
     let Some(screen) = panel.chosen_mut() else {
         return;
     };
     let view = json!({ "width": width, "unit": line, "dark": dark,
-        "memo": screen.memo, "data": data });
+        "asset": asset, "memo": screen.memo, "data": data });
     if view == screen.view {
         return;
     }

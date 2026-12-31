@@ -86,6 +86,7 @@ fn a_kept_lock_that_no_longer_loads_stays_and_says_so() {
     kept.save(
         &[lock("old.js", "nothing of the kind"), lock("a.js", REFUSES)],
         None,
+        Default::default(),
     )
     .expect("saves");
     let mut locks = open(&path);
@@ -127,6 +128,7 @@ fn an_engine_with_no_core_holds_the_launch_twice_and_loses_nothing() {
     kept.save(
         &[NO_CORE, NO_CORE, REFUSES].map(|source| lock(source, source)),
         None,
+        Default::default(),
     )
     .expect("saves");
     let engine = Engine::new();
