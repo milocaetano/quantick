@@ -7,7 +7,7 @@ use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::window_surface::WINDOW_OPEN;
 use quantick_control_wire::{history, market_palette, workspace};
 use quantick_engine::Side;
-use quantick_paper::plugin_api::top_bar::{Act, Lamp};
+use quantick_paper::plugin_api::top_bar::Act;
 use quantick_session::paper::ClosePositionInput;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
@@ -16,6 +16,8 @@ use quantick_sources::config::FeedCapabilities;
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::history_run::RunStatus;
 use quantick_workspace::canvas::{LayoutMarks, PaneTree};
+
+use crate::lamps::RowLamp;
 
 /// A side effect the toolbar asks the app to perform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -275,8 +277,8 @@ pub struct Snapshot {
     pub capabilities: FeedCapabilities,
     pub dock_visible: bool,
     pub paper: quantick_paper::desk::TradeBar,
-    /// The lamps, worst first.
-    pub lamps: Vec<Lamp>,
+    /// The lamps, in the row's order.
+    pub lamps: Vec<RowLamp>,
 }
 #[derive(Default)]
 pub struct State {
@@ -329,7 +331,7 @@ impl Snapshot {
             Action::PaperClose => self.paper.close.is_some(),
             Action::OpenAccountList => self.paper.notice.is_some(),
             Action::LampAct(act) => {
-                let mut cards = self.lamps.iter().filter_map(|lamp| lamp.card.as_ref());
+                let mut cards = self.lamps.iter().filter_map(RowLamp::card);
                 cards.any(|card| card.acts.contains(&act))
             }
             _ => true,

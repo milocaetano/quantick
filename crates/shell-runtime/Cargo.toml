@@ -16,6 +16,7 @@ test-support = ["quantick-workspace/test-support", "quantick-gateway/test-suppor
 # stagers.
 harness = [
     "quantick-drawings/harness",
+    "quantick-feed/harness",
     "quantick-session/harness",
     "quantick-ui-model/harness",
 ]
