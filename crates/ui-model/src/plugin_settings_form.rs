@@ -196,6 +196,48 @@ impl Field {
         self.view.source == Some(Source::Inherited)
     }
 
+    /// The label as the field wears it, with its unit and whether it is needed.
+    #[must_use]
+    pub fn title(&self) -> String {
+        let mut title = self.view.label.clone();
+        if !self.view.unit.is_empty() {
+            title = format!("{title} ({})", self.view.unit);
+        }
+        if self.view.required {
+            title.push_str(" *required");
+        }
+        title
+    }
+
+    /// What is said under a field that is not a secret.
+    #[must_use]
+    pub fn hint(&self) -> Option<String> {
+        match self.default_words() {
+            _ if matches!(self.draft, Draft::Secret { .. }) => None,
+            _ if self.inherited() => Some(SET_OUTSIDE.to_owned()),
+            default => default.map(|default| format!("default: {default}")),
+        }
+    }
+
+    /// Where a secret stands.
+    #[must_use]
+    pub fn secret_state(&self) -> &'static str {
+        match () {
+            () if matches!(self.draft, Draft::Secret { remove: true, .. }) => "will be removed",
+            () if self.inherited() => SET_OUTSIDE,
+            () if self.secret_set() => "saved",
+            () => "not set",
+        }
+    }
+
+    /// Whether a secret has to be typed now, `moved` when the secrets'
+    /// destination changes.
+    #[must_use]
+    pub fn asked(&self, moved: bool) -> bool {
+        matches!(&self.draft, Draft::Secret { replace, .. }
+            if *replace || moved && self.secret_set())
+    }
+
     /// What the plugin does with nothing set, as it is written.
     #[must_use]
     pub fn default_words(&self) -> Option<String> {

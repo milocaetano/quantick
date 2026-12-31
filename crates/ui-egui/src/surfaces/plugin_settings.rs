@@ -36,7 +36,7 @@ pub(super) fn show(ui: &mut egui::Ui, form: &mut SettingsForm) {
             if !advanced.is_empty() {
                 let wanted = advanced
                     .iter()
-                    .any(|field| field.error.is_some() || asked(field, moved));
+                    .any(|field| field.error.is_some() || field.asked(moved));
                 egui::CollapsingHeader::new("Advanced")
                     .id_salt(id.with("advanced"))
                     .open(wanted.then_some(true))
@@ -49,11 +49,6 @@ pub(super) fn show(ui: &mut egui::Ui, form: &mut SettingsForm) {
             form.typed |= heard.typed;
             form.ask = form.ask.or(heard.ask);
         });
-}
-
-/// A secret the user has to type again now.
-fn asked(field: &Field, moved: bool) -> bool {
-    matches!(&field.draft, Draft::Secret { replace, .. } if *replace || moved && field.secret_set())
 }
 
 fn foot(ui: &mut egui::Ui, form: &mut SettingsForm) {
@@ -105,23 +100,13 @@ fn draw_field(
     let palette = theme::get(ui.ctx());
     let id = form.with(&field.view.key);
     ui.add_space(8.0);
-    let mut title = field.view.label.clone();
-    if !field.view.unit.is_empty() {
-        title = format!("{title} ({})", field.view.unit);
-    }
-    if field.view.required {
-        title.push_str(" *required");
-    }
-    let label = ui.label(title).id;
+    let label = ui.label(field.title()).id;
     let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
     let default = field.default_words();
-    let hint = match &default {
-        _ if field.inherited() => Some(model::SET_OUTSIDE.to_owned()),
-        Some(default) => Some(format!("default: {default}")),
-        None => None,
-    };
+    let hint = field.hint();
     let saved = field.saved();
     let (secret_set, inherited) = (field.secret_set(), field.inherited());
+    let state = field.secret_state();
     let mut changed = false;
     match &mut field.draft {
         Draft::Text { now, .. } => {
@@ -176,12 +161,6 @@ fn draw_field(
         } => {
             let lost = moved && secret_set && !inherited;
             ui.horizontal_wrapped(|ui| {
-                let state = match () {
-                    () if *remove => "will be removed",
-                    () if inherited => model::SET_OUTSIDE,
-                    () if secret_set => "saved",
-                    () => "not set",
-                };
                 ui.colored_label(palette.text_muted(), state);
                 if *remove || (*replace && secret_set) {
                     if ui.small_button("Keep").clicked() {
@@ -213,8 +192,7 @@ fn draw_field(
             }
         }
     }
-    let secret = matches!(field.draft, Draft::Secret { .. });
-    if let Some(hint) = hint.filter(|_| !secret) {
+    if let Some(hint) = hint {
         ui.colored_label(palette.text_muted(), hint);
     }
     if changed {
