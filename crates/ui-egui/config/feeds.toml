@@ -212,7 +212,8 @@ symbol_icons = { "BTC*" = { glyph = "B", colour = "#F7931A" } }
 default_layout = "time+flow"
 default_bars = "tick:50"
 
-# Hyperliquid perpetuals, over unauthenticated public REST/WebSocket endpoints.
+# Hyperliquid perpetuals, served by the plugin that ships with quantick
+# (plugins/hyperliquid). Turned off or absent, these charts say so.
 # These were the five largest non-delisted markets by 24h notional volume in
 # `metaAndAssetCtxs` when this built-in seed was reviewed on 2026-08-02. The
 # list is deliberately configuration (not provider code), so it remains easy

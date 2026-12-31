@@ -26,7 +26,7 @@ fn config() -> AppConfig {
         default_symbol: "BTCUSDT".to_owned(),
         feeds: vec![
             FeedConfig::new("binance", "Binance", "binance", &["BTCUSDT"]),
-            FeedConfig::new("hyperliquid", "Hyperliquid", "hyperliquid", &["BTC"]),
+            FeedConfig::new("acme", "Acme", "acme", &["BTC"]),
         ],
         broker: Default::default(),
         metatrader: Default::default(),
@@ -111,10 +111,10 @@ fn a_tab_switches_its_market_through_the_selection_and_snaps_back_on_an_unknown_
     let mut tab = TabCore::<u64>::new("binance".to_owned(), "BTCUSDT".to_owned(), now);
     assert_eq!(tab.settle_selection(&config), Selection::Unchanged);
 
-    tab.select("hyperliquid", "BTC");
+    tab.select("acme", "BTC");
     assert_eq!(
         tab.settle_selection(&config),
-        Selection::Switch(config.feed("hyperliquid").unwrap())
+        Selection::Switch(config.feed("acme").unwrap())
     );
     tab.commit_switch(&config);
     assert_eq!(tab.settle_selection(&config), Selection::Unchanged);

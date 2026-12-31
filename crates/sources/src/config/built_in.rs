@@ -79,16 +79,6 @@ fn crypto_perpetuals(id: &str, name: &str, chip: char) -> PluginManifest {
     facts
 }
 
-/// `recentTrades` is a short recovery window, not a pageable history: older
-/// trades are withheld, never made up out of the candles, which the venue does
-/// keep for months.
-fn hyperliquid() -> PluginManifest {
-    let mut facts = crypto("hyperliquid", "Hyperliquid", 'H');
-    facts.starting_capabilities.history_paging = false;
-    facts.starting_capabilities.ohlcv_aggressor_split = false;
-    facts
-}
-
 /// The bridge streams the terminal's Depth of Market; whether a session really
 /// has one is learned at hello. Candle history starts off: here it means "a
 /// block is in hand", which only the bridge's own push makes true, and a
@@ -116,11 +106,10 @@ fn metatrader() -> PluginManifest {
     }
 }
 
-static BUILT_IN: LazyLock<[PluginManifest; 4]> = LazyLock::new(|| {
+static BUILT_IN: LazyLock<[PluginManifest; 3]> = LazyLock::new(|| {
     [
         crypto("binance", "Binance", 'B'),
         crypto_perpetuals("binance-futures", "Binance Futures", 'B'),
-        hyperliquid(),
         metatrader(),
     ]
 });

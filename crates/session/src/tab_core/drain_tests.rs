@@ -671,7 +671,7 @@ fn a_markets_decimals_count_backfilled_prints_and_candles() {
         ("tick", vec![venue_says(), backfill()], false, Some("5"), 0),
     ];
     for (row, events, armed, tick, decimals) in rows {
-        let mut feed = FeedConfig::new("feed", "Feed", "hyperliquid", &["TEST"]);
+        let mut feed = FeedConfig::new("feed", "Feed", "acme", &["TEST"]);
         let setup = WidgetSetup {
             tick: tick.map(str::to_owned),
             ..WidgetSetup::default()

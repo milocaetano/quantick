@@ -486,3 +486,14 @@ fn the_seam_stands_at_the_prints_age_along_the_window() {
     assert_eq!(seam_x_px(tape, 500, 1_000, 1_000), Some(310.0), "no future");
     assert_eq!(seam_x_px(tape, 1_000, 1_000, 0), None);
 }
+
+/// Only a silent link says the market closed; a link that is down says it is
+/// offline, and a retry keeps the last word.
+#[test]
+fn a_hold_over_a_link_that_is_down_is_offline() {
+    let down = next_hold(settled(false), facts(Link::Offline));
+    assert!(down.held && down.offline);
+    let retrying = next_hold(down, facts(Link::Attempting));
+    assert!(retrying.offline);
+    assert!(!next_hold(retrying, facts(Link::Quiet)).offline);
+}

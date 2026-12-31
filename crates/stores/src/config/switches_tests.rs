@@ -178,3 +178,33 @@ fn a_two_feed_plugin_hides_both_built_ins_and_a_feed_switch_takes_one() {
         loaded.validate().expect("what is left is a whole config");
     }
 }
+
+/// The config names a provider only a plugin serves: switched off, its feed
+/// stays for its chart to say so, and is never the one opened by itself.
+#[test]
+fn a_feed_only_a_plugin_serves_stays_when_the_plugin_is_off() {
+    let mut config = config(false, false);
+    config.default_feed = "hyperliquid".to_owned();
+    let home = home(&[]);
+    let root = home.join("plugins");
+    fs::create_dir_all(root.join("hyperliquid")).expect("the plugin folder");
+    let manifest = "schema = 1\nid = \"hyperliquid\"\nname = \"H\"\nshort_name = \"H\"\n\
+         chip = \"H\"\nversion = \"0.1.0\"\ncapabilities = [\"market_data\"]\n\
+         command = [\"example\"]\nsingle_connection = true\nbridged = false\n";
+    let path = root.join("hyperliquid").join(PLUGIN_MANIFEST_FILE);
+    fs::write(path, manifest).expect("the manifest");
+    PluginRegistry::set_enabled(&root, "hyperliquid", false).expect("switched off");
+
+    let _ = config.load_installed_plugins_from_home(Some(home.to_path_buf()));
+
+    let feed = config.feed("hyperliquid").expect("still declared");
+    assert!(feed.installed.is_none());
+    assert_ne!(config.default_feed, "hyperliquid");
+}
+
+/// A feed nothing answers carries no claim about how its prints are known.
+#[test]
+fn a_feed_with_no_plugin_makes_no_claim_about_its_prints() {
+    let config = config(false, false);
+    assert_eq!(config.print_note("hyperliquid", None, false), None);
+}

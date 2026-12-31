@@ -225,11 +225,11 @@ fn configure_installed_plugins_and_start_by_id() {
 
     // One plugin under a built-in provider's id: the installed one starts.
     let shadow = PluginManifest {
-        id: "hyperliquid".to_owned(),
+        id: "binance".to_owned(),
         ..manifest.clone()
     };
     configure_installed_plugins([manifest, shadow].map(|one| (one, PathBuf::from("."))));
-    let mut shadowed = start("hyperliquid");
+    let mut shadowed = start("binance");
     let notice = shadowed.notices.try_recv().expect("working notice");
     assert!(matches!(notice, FeedNotice::Working { .. }), "{notice:?}");
 

@@ -309,6 +309,7 @@ pub struct SideSegment {
     pub ink: SegmentInk,
     pub refusal: Option<SideRefusal>,
     view: LaneView,
+    offline: bool,
 }
 
 impl SideSegment {
@@ -339,6 +340,7 @@ impl SideSegment {
                     .then_some(SideRefusal::LastSideShowing),
             },
             view,
+            offline: state.market_offline,
         }
     }
 
@@ -346,7 +348,11 @@ impl SideSegment {
     #[must_use]
     pub fn word(self) -> &'static str {
         if self.ink == SegmentInk::MarketClosed {
-            MARKET_CLOSED_WORD
+            if self.offline {
+                OFFLINE_WORD
+            } else {
+                MARKET_CLOSED_WORD
+            }
         } else {
             side_word(self.side)
         }
@@ -397,6 +403,8 @@ pub const MARKET_FOLD_SETTING_HOVER: &str = "beside the candles, while the feed 
 
 /// What the tape's segment reads while the market holds it away.
 pub const MARKET_CLOSED_WORD: &str = "Market closed";
+/// What it reads instead while the link is down: nothing says the market closed.
+pub const OFFLINE_WORD: &str = "Offline";
 
 /// Width of the gear's glyph.
 pub const SEGMENT_GLYPH_PX: f32 = 14.0;
@@ -516,6 +524,7 @@ pub struct FlowHeaderState {
     pub shown_view: LaneView,
     /// The market holds the tape away: it reads so, and both segments refuse.
     pub market_held: bool,
+    pub market_offline: bool,
     pub candle_sample: Option<f32>,
     pub tape_sample: Option<f32>,
     /// How much market time the tape shows, and what following the bars works
@@ -550,6 +559,7 @@ impl FlowHeaderState {
             view: lane.view(),
             shown_view: lane.shown_view(),
             market_held: lane.market_held(),
+            market_offline: lane.market_offline(),
             candle_sample,
             tape_sample,
             window: lane.window,

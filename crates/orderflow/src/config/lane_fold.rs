@@ -59,6 +59,8 @@ impl LaneFold {
 pub struct MarketHold {
     /// The tape is away because the market is closed.
     pub held: bool,
+    /// The link is down, not the session over: the key says so.
+    pub offline: bool,
     /// A hand opened the tape: no hold until the next entry into a closed spell.
     pub stood_down: bool,
     /// The link has said closed, and nothing has answered it yet.
@@ -70,7 +72,7 @@ pub struct MarketHold {
 /// Only whether it is held changes what a lane looks like; the rest is memory.
 impl PartialEq for MarketHold {
     fn eq(&self, other: &Self) -> bool {
-        self.held == other.held
+        (self.held, self.offline) == (other.held, other.offline)
     }
 }
 
@@ -156,6 +158,12 @@ impl LiveLaneStyle {
     #[must_use]
     pub fn market_held(&self) -> bool {
         self.view() == LaneView::Beside && self.market_hold.held
+    }
+
+    /// Whether the tape is held away over a link that is down.
+    #[must_use]
+    pub fn market_offline(&self) -> bool {
+        self.market_held() && self.market_hold.offline
     }
 
     /// Switch the tape on or off; answers whether it changed. Back on beside

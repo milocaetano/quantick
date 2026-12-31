@@ -53,6 +53,12 @@ pub fn next_hold(hold: MarketHold, facts: MarketFacts) -> MarketHold {
         && facts.link != Link::NoTransport;
     MarketHold {
         held: may_hold && (hold.held || (closed && !stood_down)),
+        // A retry keeps the last word.
+        offline: match facts.link {
+            Link::Offline => true,
+            Link::Quiet | Link::Live => false,
+            Link::Attempting | Link::NoTransport => hold.offline,
+        },
         stood_down,
         closed_spell: match facts.link {
             Link::Quiet | Link::Offline => true,

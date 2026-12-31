@@ -12,7 +12,6 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 quantick-control = { path = "../crates/control" }
 quantick-feed-binance = { path = "../crates/feed-binance" }
-quantick-feed-hyperliquid = { path = "../crates/feed-hyperliquid" }
 quantick-feed-mt5 = { path = "../crates/feed-mt5" }
 
 [workspace]
@@ -21,13 +20,6 @@ members = ["."]
 [[bin]]
 name = "feed_binance_decode"
 path = "fuzz_targets/feed_binance_decode.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "feed_hyperliquid_decode"
-path = "fuzz_targets/feed_hyperliquid_decode.rs"
 test = false
 doc = false
 bench = false

@@ -1006,23 +1006,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quantick-feed-hyperliquid"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "quantick-engine",
- "quantick-orderbook",
- "quantick-sources",
- "rust_decimal",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
- "tracing",
-]
-
-[[package]]
 name = "quantick-feed-mt5"
 version = "0.1.0"
 dependencies = [
@@ -1043,13 +1026,8 @@ dependencies = [
  "libfuzzer-sys",
  "quantick-control",
  "quantick-feed-binance",
- "quantick-feed-hyperliquid",
  "quantick-feed-mt5",
 ]
-
-[[package]]
-name = "quantick-operability"
-version = "0.1.0"
 
 [[package]]
 name = "quantick-orderbook"
@@ -1071,7 +1049,6 @@ name = "quantick-sources"
 version = "0.1.0"
 dependencies = [
  "quantick-engine",
- "quantick-operability",
  "quantick-plugin-protocol",
  "rust_decimal",
  "serde",

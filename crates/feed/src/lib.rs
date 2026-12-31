@@ -10,8 +10,7 @@
 //! Which backend runs is chosen at [`spawn`] time from a [`FeedSource`], so the
 //! consumer is provider-agnostic: it drains the same [`FeedHandle`] regardless
 //! of where the trades come from. [`binance`] streams public aggTrades
-//! directly; [`hyperliquid`] streams public perpetual trades and complete L2
-//! images; [`metatrader`] listens for the local QuantickBridge EA (see
+//! directly; [`plugin`] hosts the provider plugins; [`metatrader`] listens for the local QuantickBridge EA (see
 //! `bridge/mt5/`); [`replay`] plays a recorded session back through the very
 //! same channel, which is what lets market replay reuse the whole chart
 //! untouched.
@@ -30,7 +29,6 @@ pub mod continuity;
 pub mod day_reference;
 pub mod frame_hang;
 pub mod hooks;
-pub mod hyperliquid;
 mod idle_timeout;
 pub mod log_sink;
 pub mod metatrader;
@@ -83,8 +81,7 @@ pub enum FeedCommand {
     /// The chart this fresh feed now serves already holds prints up to the seam:
     /// a feed that can refill a reconnect hole starts from there instead of
     /// from an empty chart, Binance and plugins page older from the chart's
-    /// oldest print, not from their own opening, and Hyperliquid opens on its
-    /// first real batch, however late. A recording ignores it.
+    /// oldest print, not from their own opening. A recording ignores it.
     ResumeAfter(ResumeSeam),
     /// Enable or disable synchronized order-book capture.
     SetBookCapture {
@@ -402,7 +399,6 @@ fn start_live(
         "binance-futures" => {
             binance::spawn_market(symbol, quantick_feed_binance::BinanceMarket::UsdM)
         }
-        "hyperliquid" => hyperliquid::spawn(symbol),
         METATRADER => metatrader::spawn(symbol, mt5_settings, clock_cache_dir),
         _ => plugin::spawn_unconfigured(provider, symbol),
     }

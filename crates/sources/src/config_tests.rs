@@ -29,7 +29,7 @@ fn only_futures_symbols_must_carry_the_canonical_perpetual_suffix() {
             refused("binance-futures", symbol).as_deref(),
             Some("symbols of upper-case letters and digits ending in '.p'")
         );
-        for other in ["binance", "hyperliquid", "metatrader"] {
+        for other in ["binance", "acme", "metatrader"] {
             assert_eq!(refused(other, symbol), None, "{other} {symbol}");
         }
     }

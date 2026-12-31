@@ -1,6 +1,6 @@
 //! The command side of a streaming venue's feed loop, as a pure decision.
 //!
-//! Binance and Hyperliquid run the same loop shape: a reconnecting trade stream
+//! A streaming venue's loop has this shape: a reconnecting trade stream
 //! the venue crate owns, plus two side tasks the loop starts and stops on the
 //! UI's behalf — a depth capture and a candle fetch. Each side task is a slot
 //! that is either free or busy, and every UI command is answered by looking at

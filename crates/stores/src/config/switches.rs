@@ -1,6 +1,8 @@
 //! What a switched-off plugin takes out of the loaded config, so that it starts
 //! nothing. It only takes away: no grant is ever turned on here.
 
+use quantick_sources::config::built_in_providers;
+
 use super::{AppConfig, FeedConfig, METATRADER};
 use crate::plugins::PluginRegistry;
 
@@ -35,9 +37,16 @@ impl AppConfig {
                 answering.peek().is_none() || answering.any(|one| registry.is_on(&one.manifest.id));
             registry.is_on(provider) && answered
         };
-        let stays = |feed: &&FeedConfig| on(&feed.provider);
-        let mut staying = self.feeds.iter().filter(stays);
-        let Some(fallback) = staying.find(|feed| !feed.symbols.is_empty()) else {
+        let runs = |feed: &FeedConfig| on(&feed.provider);
+        // A feed the config names for a provider only a plugin serves stays,
+        // so that its chart can say the plugin is off.
+        let unbuilt = |feed: &FeedConfig| {
+            let built_in = built_in_providers();
+            !feed.is_plugin() && built_in.iter().all(|one| one.id != feed.provider)
+        };
+        let stays = |feed: &&FeedConfig| runs(feed) || unbuilt(feed);
+        let mut running = self.feeds.iter().filter(|feed| runs(feed));
+        let Some(fallback) = running.find(|feed| !feed.symbols.is_empty()) else {
             tracing::warn!(
                 target: "quantick::app",
                 schema_version = 1_u8,
@@ -49,12 +58,12 @@ impl AppConfig {
         };
         let fallback = (fallback.id.clone(), fallback.symbols[0].clone());
         let kept = self.feeds.iter().take(declared).filter(stays).count();
-        self.feeds.retain(|feed| on(&feed.provider));
+        self.feeds.retain(|feed| stays(&feed));
         // A port for a symbol no MetaTrader feed offers fails validation.
         if metatrader_off {
             self.metatrader.ports.clear();
         }
-        if self.feed(&self.default_feed).is_none() {
+        if !self.feed(&self.default_feed).is_some_and(runs) {
             tracing::info!(
                 target: "quantick::app",
                 schema_version = 1_u8,

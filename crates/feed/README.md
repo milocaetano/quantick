@@ -7,7 +7,7 @@ adapters that run one:
   `FeedHandle`, `FeedSource`, `FeedNotice`, `FeedGap`, `FeedLatency`, and the
   `spawn` that turns a `FeedSource` into a running handle.
 - `binance` — public aggTrades and depth, straight from the venue.
-- `hyperliquid` — public perpetual trades and complete L2 images.
+- `plugin` — the host of the provider plugins.
 - `metatrader` — the local QuantickBridge EA listener (see `bridge/mt5/`).
 - `mt5_bridge` — supervising the bridge process itself.
 - `replay` — a recorded session played back through the very same channel,

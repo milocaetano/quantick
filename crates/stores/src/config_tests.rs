@@ -1,10 +1,15 @@
 use super::loading::{parse, parse_with_additions};
 use super::*;
 use quantick_engine::bar_registry::definitions::{TICK, TIME, TRADES};
-use quantick_sources::config::starting_capabilities;
 
 /// Every shipped feed names its tab code; a feed without one tags its
 /// tabs with its name's initials, and an unknown id with the id's.
+/// The plugins quantick ships, from their folders in this repository.
+fn shipped_plugins() -> crate::plugins::PluginRegistry {
+    let folders = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    crate::plugins::PluginRegistry::discover(&folders)
+}
+
 #[test]
 fn a_tab_code_comes_from_the_config_and_falls_back_to_the_initials() {
     let mut config = parse(
@@ -403,8 +408,12 @@ fn embedded_default_parses_and_validates() {
     let hyperliquid = config.feed("hyperliquid").expect("Hyperliquid feed");
     assert_eq!(hyperliquid.provider, "hyperliquid");
     assert_eq!(hyperliquid.symbols, ["BTC", "ETH", "HYPE", "SOL", "ZEC"]);
+    // Its facts are the shipped plugin's.
+    let mut installed = config.clone();
+    installed.register_installed_plugins(&shipped_plugins());
+    let hyperliquid = installed.feed("hyperliquid").expect("Hyperliquid feed");
     assert_eq!(
-        starting_capabilities(&hyperliquid.provider),
+        FeedCapabilities::from(hyperliquid.manifest().starting_capabilities),
         FeedCapabilities {
             transport: true,
             book_capture: true,

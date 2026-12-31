@@ -96,7 +96,7 @@ pub struct FeedCapabilities {
     /// Deliberately not folded into
     /// [`history_paging`](Self::history_paging): that one is about reaching
     /// further back in the *tape*, on demand and repeatedly, and the two do not
-    /// travel together. Hyperliquid publishes months of candles and no pageable
+    /// travel together. A venue may publish months of candles and no pageable
     /// trade history at all; a recording is the mirror image, holding every
     /// tick it captured and no candles whatsoever.
     pub ohlcv_history: bool,
@@ -113,7 +113,7 @@ pub struct FeedCapabilities {
     /// replacement for one already delivered.
     ///
     /// Zero, and staying zero forever, is the correct answer for a pull-based
-    /// feed: Binance and Hyperliquid answer whenever they are asked, so nothing
+    /// feed: it answers whenever it is asked, so nothing
     /// ever changes behind the consumer's back. Read this as "the answer
     /// changed, ask again if you care", never as "how many blocks exist".
     ///
@@ -128,13 +128,13 @@ pub struct FeedCapabilities {
     pub ohlcv_daily_generation: u64,
     /// Its candles carry the venue's own aggressor split (Binance's taker-buy
     /// volume). False where each side of a candle carries half its volume —
-    /// MetaTrader, Hyperliquid — or where the split is not known, so a bar
+    /// MetaTrader — or where the split is not known, so a bar
     /// summarising candles says its buy, sell and delta were not measured.
     pub ohlcv_aggressor_split: bool,
     /// Serves its own candles at every interval a time pane is cut at,
     /// paged by a request's right-hand edge: the session keeps one series per
     /// interval and reaches back as the pane scrolls, instead of folding one
-    /// base. Binance and Hyperliquid; never MetaTrader, whose bridge pushes
+    /// base. Binance; never MetaTrader, whose bridge pushes
     /// one block, nor a recording.
     pub native_candle_intervals: bool,
     /// There is a transport behind it to be up or down, and to reconnect. False

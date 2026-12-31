@@ -47,9 +47,9 @@ pub const MEAN_TRADES_PER_S: u64 = 55;
 
 /// Depth updates per second, one book. **Derived, not measured**: every
 /// recording on this host is a trade tape without a book. Binance publishes
-/// `depth@100ms` (10/s) and Hyperliquid pushes on change; the MetaTrader
+/// `depth@100ms` (10/s), other venues push on change; the MetaTrader
 /// bridge's rate is unmeasured. The feed-side depth channel holds 8,192
-/// events (`crates/feed/src/binance.rs`, `hyperliquid.rs`,
+/// events (`crates/feed/src/binance.rs`, `plugin.rs`,
 /// `BOOK_EVENT_CHANNEL_CAPACITY`) and a frame drains up to
 /// [`BURST_DEPTH_UPDATES_PER_FRAME`], so this rate leaves the drain a
 /// hundredfold headroom; the burst test drives it synthetically.

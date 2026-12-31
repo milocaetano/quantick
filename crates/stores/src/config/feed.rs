@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use quantick_sources::config::{CONFIG_PROVIDERS, PLUGIN_PROVIDER, provider_manifest};
+use quantick_sources::config::{
+    CONFIG_PROVIDERS, PLUGIN_PROVIDER, built_in_providers, provider_manifest,
+};
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
 use serde::Deserialize;
 
@@ -229,6 +231,12 @@ impl FeedConfig {
     /// itself.
     pub(super) fn is_plugin(&self) -> bool {
         !CONFIG_PROVIDERS.contains(&self.provider.as_str()) || self.provider == PLUGIN_PROVIDER
+    }
+
+    /// Whether no plugin, installed or built in, answers this feed's provider.
+    pub(super) fn unanswered(&self) -> bool {
+        self.installed.is_none()
+            && !(built_in_providers().iter()).any(|built| built.id == self.provider)
     }
 
     /// What quantick knows of this feed's provider: the installed plugin's

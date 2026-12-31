@@ -302,8 +302,7 @@ fn draw_market(ui: &mut egui::Ui, (chip, label): (char, &str), full: bool) -> eg
 /// target and how far back it has got, and a click (or Esc) cancels it.
 ///
 /// The button gates on `history_paging` — older *trades* — but the caret does
-/// not: a feed can serve candle history without paging its tape (Hyperliquid
-/// is exactly that), and gating the menu on the button's capability would
+/// not: a feed can serve candle history without paging its tape, and gating the menu on the button's capability would
 /// leave the candle reach behind a control the trader cannot open.
 fn draw_history(ui: &mut egui::Ui, model: &mut ToolbarModel, actions: &mut Vec<ToolbarAction>) {
     let paging = model.capabilities.history_paging;
@@ -375,7 +374,7 @@ fn draw_history_menu(
         }
     }
     // Candles are the other record, and the other reach: offered only where the feed serves
-    // candles but cannot page its trades (a recording's run-up, Hyperliquid), worded as candles
+    // candles but cannot page its trades (a recording's run-up, a venue without trade history), worded as candles
     // so it is never mistaken for the targets above. A chart opens on one week of them
     // (`TIME_HISTORY_SPAN_MS`, below); this reaches back a week at a time.
     if model.capabilities.ohlcv_history && !model.capabilities.history_paging {

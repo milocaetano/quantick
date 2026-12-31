@@ -13,7 +13,7 @@ use crate::live_sync::LiveSync;
 use crate::strategies_tests::{DrawingId, instance};
 use crate::tab_core::{DEFAULT_HISTORY_STEP, Selection, TabCore};
 
-/// `alpha` (`AAA`, `BBB`) on Binance and `beta` (`CCC`) on Hyperliquid.
+/// `alpha` (`AAA`, `BBB`) on Binance and `beta` (`CCC`) on Acme.
 pub(crate) fn config() -> AppConfig {
     let missing = Path::new("no-added-symbols.toml");
     let mut config = quantick_stores::config::parse_config_source(
@@ -24,7 +24,7 @@ pub(crate) fn config() -> AppConfig {
     .expect("the embedded default parses");
     config.feeds = vec![
         FeedConfig::new("alpha", "Alpha", "binance", &["AAA", "BBB"]),
-        FeedConfig::new("beta", "Beta", "hyperliquid", &["CCC"]),
+        FeedConfig::new("beta", "Beta", "acme", &["CCC"]),
     ];
     config
 }

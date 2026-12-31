@@ -292,7 +292,7 @@ fn a_switch_spawns_the_selection_then_resets_and_flattens_after_the_attach() {
     assert_eq!(
         owners.calls,
         [
-            Call::SpawnLive("hyperliquid".to_owned(), false, None),
+            Call::SpawnLive("acme".to_owned(), false, None),
             Call::CandlesChanged,
             Call::ResetPanes,
             Call::MarkDrawings,
