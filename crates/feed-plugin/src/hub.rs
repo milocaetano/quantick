@@ -38,8 +38,8 @@ use quantick_sources::day_reference::{DayReference, UTC_DAY_MS};
 use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
 use quantick_sources::ohlcv::OhlcvSlice;
 use quantick_sources::plugin::{
-    HostToPluginMsg, PluginBookLevelWire, PluginCandleWire, PluginManifest, PluginNoticeLevel,
-    PluginToHostMsg, PluginTradeSide, PluginTradeWire,
+    HostToPluginMsg, PluginBookCoverage, PluginBookLevelWire, PluginCandleWire, PluginManifest,
+    PluginNoticeLevel, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
 };
 use rust_decimal::Decimal;
 use tokio::sync::{mpsc, watch};
@@ -171,6 +171,7 @@ struct CachedBook {
     last_timestamp_ms: i64,
     bids: BTreeMap<Decimal, Decimal>,
     asks: BTreeMap<Decimal, Decimal>,
+    coverage: BookCoverage,
 }
 
 impl CachedBook {
@@ -179,6 +180,7 @@ impl CachedBook {
         timestamp_ms: i64,
         bids: &[BookLevel],
         asks: &[BookLevel],
+        coverage: Option<PluginBookCoverage>,
     ) -> Self {
         let mut bid_map = BTreeMap::new();
         for lvl in bids {
@@ -197,6 +199,15 @@ impl CachedBook {
             last_timestamp_ms: timestamp_ms,
             bids: bid_map,
             asks: ask_map,
+            coverage: match coverage {
+                None => BookCoverage::Full,
+                Some(PluginBookCoverage::Limited(levels)) => BookCoverage::Limited {
+                    levels_per_side: levels as usize,
+                },
+                Some(PluginBookCoverage::Window(levels)) => BookCoverage::Window {
+                    levels_per_side: levels as usize,
+                },
+            },
         }
     }
 
@@ -240,7 +251,7 @@ impl CachedBook {
         let bid_count = bids.len();
         let ask_count = asks.len();
         (
-            BookSnapshot::new(self.last_update_id, bids, asks, BookCoverage::Full),
+            BookSnapshot::new(self.last_update_id, bids, asks, self.coverage),
             bid_count,
             ask_count,
         )
@@ -316,10 +327,12 @@ struct HubActor {
     /// The last price each symbol's quote states, for tabs that join too;
     /// `None` once a live print answered it.
     venue_last: BTreeMap<String, Option<(Decimal, i64)>>,
+    /// The last day reference each symbol's quote gave.
+    day_references: BTreeMap<String, DayReference>,
     pending_ohlcv: BTreeMap<u64, (u64, i64)>,
-    /// The subscriber each request is for and the market time its page must be
-    /// older than.
-    pending_load_older: BTreeMap<u64, (u64, i64)>,
+    /// The subscriber each request is for, the market time its page must be
+    /// older than, and whether another page moved that time since.
+    pending_load_older: BTreeMap<u64, (u64, i64, bool)>,
     next_request_id: u64,
     ever_had_subscriber: bool,
     health: Health,
@@ -383,6 +396,7 @@ impl PluginSessionHub {
             book_sequences: BTreeMap::new(),
             symbol_tick_sizes: BTreeMap::new(),
             venue_last: BTreeMap::new(),
+            day_references: BTreeMap::new(),
             pending_ohlcv: BTreeMap::new(),
             pending_load_older: BTreeMap::new(),
             next_request_id: 1,
@@ -606,6 +620,8 @@ impl HubActor {
                     },
                 );
 
+                self.hand_references(sub_id, &symbol);
+
                 let count = self.tape_refcounts.entry(symbol.clone()).or_insert(0);
                 *count += 1;
                 if *count == 1 {
@@ -648,7 +664,7 @@ impl HubActor {
                 };
                 self.pending_ohlcv.retain(|_, (owner, _)| *owner != sub_id);
                 self.pending_load_older
-                    .retain(|_, (owner, _)| *owner != sub_id);
+                    .retain(|_, (owner, ..)| *owner != sub_id);
 
                 if sub.book_enabled {
                     self.decrement_book_refcount(&sub.symbol).await;
@@ -786,7 +802,7 @@ impl HubActor {
                 };
                 let request_id = self.allocate_request_id();
                 self.pending_load_older
-                    .insert(request_id, (sub_id, before_ms));
+                    .insert(request_id, (sub_id, before_ms, false));
                 if self
                     .writer
                     .send(&HostToPluginMsg::LoadOlder {
@@ -862,8 +878,18 @@ impl HubActor {
                 symbol,
                 from_ms,
                 to_ms,
+                missing_messages,
+                non_monotonic,
             } => {
-                self.tell_gap(&symbol, FeedGap { from_ms, to_ms });
+                let gap = (!non_monotonic).then_some(FeedGap { from_ms, to_ms });
+                // A repeated id skipped none.
+                let missing_messages = missing_messages.or(non_monotonic.then_some(0));
+                let continuity = FeedContinuity {
+                    gap,
+                    missing_messages,
+                    non_monotonic,
+                };
+                self.tell_gap(&symbol, continuity);
             }
             PluginToHostMsg::BookSnapshot {
                 symbol,
@@ -871,13 +897,19 @@ impl HubActor {
                 sequence,
                 bids,
                 asks,
+                coverage,
             } => {
                 self.book_asks.remove(&symbol);
                 let update_id = self.next_book_sequence(&symbol, sequence);
                 let bid_levels = convert_book_levels(&bids);
                 let ask_levels = convert_book_levels(&asks);
-                let book =
-                    CachedBook::from_snapshot(update_id, timestamp_ms, &bid_levels, &ask_levels);
+                let book = CachedBook::from_snapshot(
+                    update_id,
+                    timestamp_ms,
+                    &bid_levels,
+                    &ask_levels,
+                    coverage,
+                );
                 let price_step = self.symbol_tick_sizes.get(&symbol).copied();
                 let cached: &CachedBook = match self.cached_books.entry(symbol.clone()) {
                     Entry::Occupied(mut slot) => {
@@ -943,11 +975,26 @@ impl HubActor {
                     }
                 }
             }
+            PluginToHostMsg::BookDown { symbol, resyncing } => {
+                let status = if resyncing {
+                    DepthStatus::Resyncing {
+                        reason: DepthResyncReason::SourceRestarted {
+                            cause: "plugin_venue_resync",
+                        },
+                    }
+                } else {
+                    DepthStatus::Disconnected {
+                        error_class: "plugin_venue",
+                    }
+                };
+                self.forget_book(&symbol, &status);
+            }
             PluginToHostMsg::OhlcvHistory {
                 request_id,
                 interval_ms,
                 candles,
                 is_last,
+                incomplete,
                 ..
             } => {
                 let target_sub = if is_last {
@@ -960,7 +1007,9 @@ impl HubActor {
                 {
                     let bars: Vec<Bar> = candles.iter().filter_map(convert_candle).collect();
                     let slice = if is_last {
-                        OhlcvSlice::Last { complete: true }
+                        OhlcvSlice::Last {
+                            complete: !incomplete,
+                        }
                     } else {
                         OhlcvSlice::More
                     };
@@ -975,15 +1024,21 @@ impl HubActor {
                 request_id,
                 symbol,
                 trades,
+                by_trade_id,
                 ..
             } => {
-                if let Some((sub_id, before_ms)) = self.pending_load_older.remove(&request_id) {
-                    let trades = self.older_only(&symbol, trades, before_ms);
+                if let Some((sub_id, before_ms, moved)) =
+                    self.pending_load_older.remove(&request_id)
+                {
+                    // Once another page moved the boundary, this one may repeat it.
+                    let same_ms = by_trade_id && !moved;
+                    let trades = self.older_only(&symbol, trades, before_ms, same_ms);
                     if let Some(first) = trades.first() {
                         // A page still owed to this tab goes in front of this one.
-                        for (owner, before_ms) in self.pending_load_older.values_mut() {
+                        for (owner, before_ms, moved) in self.pending_load_older.values_mut() {
                             if *owner == sub_id {
                                 *before_ms = first.timestamp_ms.min(*before_ms);
+                                *moved = true;
                             }
                         }
                     }
@@ -1062,6 +1117,7 @@ impl HubActor {
                 prev_close,
                 last,
                 tick_size,
+                day_open,
                 ..
             } => {
                 self.state_venue_last(&symbol, last, timestamp_ms);
@@ -1076,16 +1132,19 @@ impl HubActor {
                         }
                     }
                 }
-                if let Some(price) = prev_close
-                    && price > Decimal::ZERO
-                    && timestamp_ms > 0
-                {
-                    let day_start = timestamp_ms.div_euclid(UTC_DAY_MS) * UTC_DAY_MS;
-                    let reference = DayReference::previous_settlement(
-                        price,
-                        day_start,
-                        day_start.saturating_add(UTC_DAY_MS),
-                    );
+                let day_start = timestamp_ms
+                    .div_euclid(UTC_DAY_MS)
+                    .saturating_mul(UTC_DAY_MS);
+                let positive = |price: &Decimal| *price > Decimal::ZERO && timestamp_ms > 0;
+                let settled = || {
+                    let until = day_start.saturating_add(UTC_DAY_MS);
+                    (prev_close.filter(positive))
+                        .map(|price| DayReference::previous_settlement(price, day_start, until))
+                };
+                let opened = (day_open.filter(positive))
+                    .map(|price| DayReference::daily_open(day_start, price));
+                if let Some(reference) = opened.or_else(settled) {
+                    self.day_references.insert(symbol.clone(), reference);
                     for sub in self.subscribers.values() {
                         if sub.symbol == symbol {
                             sub.tape.pass(FeedEvent::DayReference(Some(reference)));
@@ -1110,6 +1169,24 @@ impl HubActor {
             | PluginToHostMsg::ExecSnapshot { .. } => {
                 debug!(plugin_id = %self.plugin_id, "execution message on a market-data session ignored");
             }
+        }
+    }
+
+    /// Tell a tab that joins what the quote said of `symbol`: its decimals,
+    /// and the day reference unless the tape has left that day.
+    fn hand_references(&self, sub_id: u64, symbol: &str) {
+        let Some(sub) = self.subscribers.get(&sub_id) else {
+            return;
+        };
+        if let Some(tick) = self.symbol_tick_sizes.get(symbol) {
+            sub.tape
+                .pass(FeedEvent::PriceDecimals(tick.normalize().scale()));
+        }
+        let newest = self.newest_print_ms.get(symbol);
+        if let Some(&day) = self.day_references.get(symbol)
+            && newest.is_none_or(|&ms| ms < day.until_ms)
+        {
+            sub.tape.pass(FeedEvent::DayReference(Some(day)));
         }
     }
 
@@ -1143,6 +1220,7 @@ impl HubActor {
                 self.ended_tapes.insert(symbol.to_string(), None);
                 self.tape_cache.forget(symbol);
                 self.newest_print_ms.remove(symbol);
+                self.day_references.remove(symbol);
                 self.owed_gaps.remove(symbol);
                 let _ = self
                     .writer
@@ -1247,19 +1325,22 @@ impl HubActor {
         trade
     }
 
-    /// The prints of an older page that are older than `before_ms`: the chart
-    /// holds the rest. A page out of time order has no place in front of the
-    /// chart and is refused whole.
+    /// The prints of an older page that are older than `before_ms`, or with
+    /// `same_ms` those stamped it too: the chart holds the rest. A page out of
+    /// time order has no place in front of the chart and is refused whole.
     fn older_only(
         &self,
         symbol: &str,
         mut trades: Vec<PluginTradeWire>,
         before_ms: i64,
+        same_ms: bool,
     ) -> Vec<PluginTradeWire> {
         let sent = trades.len();
         let ordered = trades.is_sorted_by_key(|trade| trade.timestamp_ms);
         trades.truncate(if ordered {
-            trades.partition_point(|trade| trade.timestamp_ms < before_ms)
+            trades.partition_point(|trade| {
+                trade.timestamp_ms < before_ms || same_ms && trade.timestamp_ms == before_ms
+            })
         } else {
             0
         });

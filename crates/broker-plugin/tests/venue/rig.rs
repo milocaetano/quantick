@@ -110,6 +110,7 @@ pub fn quote(symbol: &str, last: i64) -> PluginToHostMsg {
         last: Some(dec(last)),
         tick_size: None,
         data_mode: PluginDataMode::default(),
+        day_open: None,
     }
 }
 
