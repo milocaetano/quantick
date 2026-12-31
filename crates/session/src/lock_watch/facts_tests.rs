@@ -7,7 +7,7 @@ use quantick_paper::account::LockQuestion;
 use quantick_paper::fake_broker::{TradeMode, broker};
 use quantick_paper::kept_day::RouteAsset;
 use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
-use quantick_trading::{ExitPart, OrderIntent};
+use quantick_trading::{ExitPart, InstrumentMoney, OrderIntent};
 
 use super::*;
 
@@ -33,6 +33,9 @@ fn account() -> PaperAccount {
     lock.tell(0, date, ClockTime::hm(9, 0));
     let mut account = PaperAccount::with_trades_dir(PathBuf::new());
     account.set_symbol("LOCKX");
+    let money = InstrumentMoney::declared(("BRL", Decimal::ONE, Decimal::ONE), None);
+    let priced = money.map(|money| ("LOCKX".to_owned(), money));
+    account.set_instrument_money(priced.into_iter().collect());
     account.set_trading_lock(lock);
     account.set_lock_asset("LOCKX");
     account.seed(&print(0, 100));

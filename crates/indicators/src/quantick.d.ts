@@ -788,6 +788,20 @@ type Ask = {
     readonly closes: Known<readonly DayClose[]>;
   }>;
   /**
+   * The day's closed money on every asset of the same money: real accounts
+   * together, demo together, the simulator alone, a recording's own day apart.
+   * `closed` is in `currency`, the one of this symbol; `others` names the other
+   * currencies with a close today, which are not in it. Closed trades only,
+   * before fees: an open position counts when it closes, and `ask.position`
+   * tells this asset's. Closes made while quantick was not running may be
+   * missing.
+   */
+  readonly account: Known<{
+    readonly currency: string;
+    readonly closed: Known<Decimal>;
+    readonly others: readonly string[];
+  }>;
+  /**
    * What the trader answered this lock's own questions on `day.date`, oldest first,
    * since quantick started: the last 20. `"none"` is no answer in time. `time` is
    * written as `clock` is. Not to ask again after a no:

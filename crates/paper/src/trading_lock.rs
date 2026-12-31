@@ -39,13 +39,11 @@
 //!   reversal too: that position's stop may fill first.
 //! - Told the time, the session date and the local time of day
 //!   ([`TradingLock::tell`]); reads no clock. Only [`store`] touches a file.
-//! - The open result is told, never read: each account holds a [`LockSeat`]
-//!   and tells its open points on its route ([`LockSeat::tell_open`]); a
-//!   route's open result is the sum of its seats, and a seat leaves with its
-//!   account. It is never saved.
-//! - The auto-flatten fires once per route and session date, and its fired
-//!   state is saved with the day: a restart keeps the day locked and sends
-//!   nothing again ([`TradingLock::check_flatten`]).
+//! - The open result is told, never read or saved: each account holds a
+//!   [`LockSeat`] and tells its open points ([`LockSeat::tell_open`]); a
+//!   route's is the sum of its seats, and a seat leaves with its account.
+//! - The auto-flatten fires once per route and session date, saved with the
+//!   day, so a restart sends nothing again ([`TradingLock::check_flatten`]).
 //!
 //! The account holds a [`LockSeat`] on a [`LockHandle`]; the host hands every
 //! tab's account the same handle, so a route's day is one ledger whichever tab
@@ -68,6 +66,7 @@ use crate::plugin_api::notices::Tighten;
 use crate::plugin_api::{Ask, Failure, OrderGate, Question, Rule};
 use crate::route::{AccountKey, Actor, Route};
 
+mod account_day;
 mod budget;
 mod close_due;
 mod day;
@@ -87,6 +86,7 @@ mod tests;
 
 pub use crate::kept_day::{Flattened, RouteAsset, RouteDay};
 pub use crate::plugin_api::{Answer, Entry, Reason};
+pub use account_day::AccountDay;
 pub(crate) use close_due::{LONGEST_STEP_MS, flat_for};
 pub use edit::{EditDay, Preset};
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};

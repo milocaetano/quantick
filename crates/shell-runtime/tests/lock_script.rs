@@ -100,6 +100,7 @@ fn buy(quantity: i64, away: i64) -> LockAsk {
             losing_streak: 1,
             closes: Ok(closes(2)),
         }),
+        account: Err(Missing::new("not part of this test")),
         bars: BTreeMap::from([("1m".to_owned(), Ok(candles))]),
     }
 }
