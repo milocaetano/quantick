@@ -3,8 +3,9 @@
 use std::fs;
 
 use crate::config::{AppConfig, ConfigSource, parse_config_source};
-use crate::plugins::{BUILT_IN_PROVIDERS, PLUGIN_MANIFEST_FILE, PluginRegistry};
+use crate::plugins::{PLUGIN_MANIFEST_FILE, PluginRegistry};
 use crate::scratch::ScratchDir;
+use quantick_sources::config::built_in_providers;
 
 const EMBEDDED: &str = include_str!("../../../ui-egui/config/feeds.toml");
 const PLUGIN: &str = "example-broker";
@@ -89,9 +90,14 @@ fn a_default_feed_switched_off_gives_way_to_the_first_feed_left() {
 
 #[test]
 fn switches_that_leave_no_market_keep_the_feeds_and_no_venue() {
-    let off: Vec<&str> = BUILT_IN_PROVIDERS.iter().map(|one| one.id).collect();
+    let off: Vec<&str> = built_in_providers()
+        .iter()
+        .map(|one| one.id.as_str())
+        .collect();
     let mut declared = config(true, false);
-    declared.feeds.retain(|feed| feed.plugin_id.is_none());
+    declared
+        .feeds
+        .retain(|feed| feed.manifest().id == feed.provider);
     let loaded = launched(declared.clone(), &off);
     assert_eq!(loaded.feeds, declared.feeds);
     assert_eq!(loaded.broker.launch_venue(), None);

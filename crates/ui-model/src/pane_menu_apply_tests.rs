@@ -3,6 +3,7 @@
 //! on the owner it names, a choice naming a gone drawing writes nothing, and
 //! what only the app can carry out comes back in the outcome.
 
+use quantick_sources::config::starting_capabilities;
 use std::path::PathBuf;
 
 use super::*;
@@ -18,7 +19,6 @@ use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::{ChartLayer, LayerState};
 use quantick_orderflow::{BubbleScaleTarget, LaneView, LaneWindow, TickBubbleStyle};
 use quantick_session::series::PaneSeries;
-use quantick_sources::config::ProviderKind;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_strategy::ArmedState;
 use quantick_workspace::layout_document::LayoutId;
@@ -147,13 +147,7 @@ impl Pane {
             drawings_key: self.drawings_key.as_ref(),
             trades: self.price_view.trades(),
         };
-        menu_read(
-            pane,
-            market,
-            None,
-            ProviderKind::Binance.capabilities(),
-            style,
-        )
+        menu_read(pane, market, None, starting_capabilities("binance"), style)
     }
 
     fn drawing(&self) -> &quantick_drawings::Drawing<DrawingTool> {

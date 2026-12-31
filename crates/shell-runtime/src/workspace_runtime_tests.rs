@@ -229,7 +229,7 @@ impl Desk {
             added_symbols: &mut lent.added_symbols,
             presets: &mut lent.presets,
             layers: LayerRegistry::default,
-            spawn: |_, _, _, _| FakePort::default(),
+            spawn: |_, _, _| FakePort::default(),
             pane_ids: &mut lent.pane_ids,
             record_deals: &mut lent.record_deals,
             strip: &mut lent.strip,

@@ -10,6 +10,7 @@
 //! execution is logged and left off the tape, its backwards id counted as a
 //! continuity anomaly.
 
+use quantick_sources::config::{provider_manifest, starting_capabilities};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,7 +35,6 @@ use tracing_subscriber::fmt::MakeWriter;
 
 use crate::FeedCommand;
 use quantick_sources::config::FeedCapabilities;
-use quantick_sources::config::ProviderKind;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedIntegrity, FeedNotice};
 use quantick_sources::stall::{SILENT_BUDGET_MS, StallInput, assess};
 
@@ -169,7 +169,7 @@ struct Host {
     notices: mpsc::Receiver<FeedNotice>,
     commands: mpsc::Sender<FeedCommand>,
     capabilities: watch::Receiver<FeedCapabilities>,
-    provider: ProviderKind,
+    provider: &'static str,
     /// Every notice read so far, in order.
     heard: Vec<FeedNotice>,
     _book: mpsc::Receiver<DepthEvent>,
@@ -183,10 +183,10 @@ impl Host {
         let (notice_tx, notices) = mpsc::channel(32);
         let (commands, cmd_rx) = mpsc::channel(8);
         let provider = match market {
-            BinanceMarket::Spot => ProviderKind::Binance,
-            BinanceMarket::UsdM => ProviderKind::BinanceFutures,
+            BinanceMarket::Spot => "binance",
+            BinanceMarket::UsdM => "binance-futures",
         };
-        let (caps_tx, capabilities) = watch::channel(provider.capabilities());
+        let (caps_tx, capabilities) = watch::channel(starting_capabilities(provider));
         let task = tokio::spawn(super::binance::feed_task(
             market.display_symbol("BTCUSDT"),
             tx,
@@ -306,7 +306,7 @@ impl Host {
             connection: FeedConnectionState::Connected,
             tape_age_ms: Some(SILENT_BUDGET_MS),
             attached_ms: 0,
-            provider: self.provider,
+            recovery_hint: &provider_manifest(self.provider).recovery_hint,
             provider_name: "Binance",
             replaying: false,
         };

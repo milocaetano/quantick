@@ -10,26 +10,25 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use quantick_sources::config::ProviderKind;
 use quantick_sources::reconnect::DEFAULT_IDLE_TIMEOUT_SECS;
 
-static IDLE_TIMEOUTS: OnceLock<Vec<(ProviderKind, Duration)>> = OnceLock::new();
+static IDLE_TIMEOUTS: OnceLock<Vec<(String, Duration)>> = OnceLock::new();
 
 /// Set the per-provider idle timeouts, once, from the configured feeds.
 /// Never configured, every provider uses [`DEFAULT_IDLE_TIMEOUT_SECS`].
-pub(crate) fn configure_idle_timeouts(feeds: impl IntoIterator<Item = (ProviderKind, Duration)>) {
+pub(crate) fn configure_idle_timeouts(feeds: impl IntoIterator<Item = (String, Duration)>) {
     let _ = IDLE_TIMEOUTS.set(feeds.into_iter().collect());
 }
 
 /// The idle timeout a `provider`'s sockets run with.
-pub(crate) fn idle_timeout(provider: ProviderKind) -> Duration {
+pub(crate) fn idle_timeout(provider: &str) -> Duration {
     resolve(IDLE_TIMEOUTS.get().map_or(&[], Vec::as_slice), provider)
 }
 
-fn resolve(declared: &[(ProviderKind, Duration)], provider: ProviderKind) -> Duration {
+fn resolve(declared: &[(String, Duration)], provider: &str) -> Duration {
     declared
         .iter()
-        .filter(|(kind, _)| *kind == provider)
+        .filter(|(id, _)| id == provider)
         .map(|(_, timeout)| *timeout)
         .min()
         .unwrap_or(Duration::from_secs(DEFAULT_IDLE_TIMEOUT_SECS))

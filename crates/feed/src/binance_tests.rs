@@ -1,4 +1,5 @@
 use super::*;
+use quantick_sources::config::starting_capabilities;
 
 #[test]
 fn a_price_filter_tick_names_the_decimals_without_its_padding() {
@@ -25,7 +26,7 @@ async fn a_known_retention_boundary_answers_retries_without_another_http_request
 /// The control plane reads why paging stopped, not only that it did.
 #[test]
 fn the_retention_boundary_withdraws_paging_and_labels_why() {
-    let (capabilities, caps) = watch::channel(ProviderKind::BinanceFutures.capabilities());
+    let (capabilities, caps) = watch::channel(starting_capabilities("binance-futures"));
     assert_eq!(caps.borrow().history_boundary, None);
     withdraw_paging(&capabilities, "BTCUSDT.p");
     let caps = *caps.borrow();
@@ -58,7 +59,7 @@ fn running_feed() -> (
     let (notice_tx, notices) = mpsc::channel(4);
     let (ohlcv_tx, _ohlcv_rx) = mpsc::channel(1);
     let (older_retry, _older_due) = mpsc::channel(1);
-    let (capabilities, _caps) = watch::channel(ProviderKind::BinanceFutures.capabilities());
+    let (capabilities, _caps) = watch::channel(starting_capabilities("binance-futures"));
     let feed = BinanceLoop {
         symbol: "BTCUSDT.p".to_owned(),
         tx,

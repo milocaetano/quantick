@@ -253,7 +253,7 @@ fn catalogue() -> AppConfig {
         vec![crate::config::FeedConfig::new(
             "binance",
             "Binance",
-            crate::config::ProviderKind::Binance,
+            "binance",
             &["BTCUSDT", "ETHUSDT"],
         )],
     )
@@ -493,7 +493,7 @@ fn a_tab_for_an_absent_feed_waits_in_the_file_and_returns_with_its_feed() {
     with_mt5.feeds.push(crate::config::FeedConfig::new(
         "mt5",
         "MT5",
-        crate::config::ProviderKind::Binance,
+        "binance",
         &["WINZ26"],
     ));
     let back = restore(load(&path), &with_mt5, clamp);

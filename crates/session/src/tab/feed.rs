@@ -517,11 +517,12 @@ impl<S: TabShell> Tab<S> {
     /// supplies the provider, its name and the tape's age.
     #[must_use]
     pub fn stall_at(&self, config: &AppConfig, now_ms: i64) -> Option<Stall> {
-        let provider = config.provider_of(&self.core.feed_id)?;
+        let feed = config.feed(&self.core.feed_id)?;
         let name = self.core.feed_display_name(config);
         let transport = self.capabilities(config).transport;
         let age = self.tape_age_at(now_ms);
-        self.link.stall_at(provider, name, transport, age, now_ms)
+        let hint = &feed.manifest().recovery_hint;
+        self.link.stall_at(hint, name, transport, age, now_ms)
     }
 
     /// Deterministic half of live ingestion: `received_at_ms` is the UI's epoch

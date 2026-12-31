@@ -12,7 +12,8 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, READ, Spec,
 };
-use quantick_stores::plugins::{BuiltInProvider, PluginRegistry, root};
+use quantick_sources::plugin::PluginCapabilityKind;
+use quantick_stores::plugins::{PluginRegistry, root};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -157,15 +158,16 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 &now
             }
         };
-        let providers = installed.built_in().map(|(one, on)| {
-            let doors: &[&str] = match one.executes {
+        let providers = installed.built_in().map(|(manifest, on)| {
+            let execution = PluginCapabilityKind::Execution;
+            let doors: &[&str] = match manifest.capabilities.contains(&execution) {
                 true => &["market_data", "execution"],
                 false => &["market_data"],
             };
             PluginView {
-                id: one.id.to_owned(),
-                name: one.name.to_owned(),
-                version: env!("CARGO_PKG_VERSION").to_owned(),
+                id: manifest.id.clone(),
+                name: manifest.name.clone(),
+                version: manifest.version.clone(),
                 description: String::new(),
                 on: Some(on),
                 doors: texts(doors),
@@ -226,8 +228,8 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
     ) -> Result<Self, ControlError> {
         let known = root().filter(|root| {
             let registry = PluginRegistry::discover(root);
-            let provider = |(one, _): (&BuiltInProvider, bool)| one.id == input.plugin;
-            registry.get(&input.plugin).is_some() || registry.built_in().any(provider)
+            let mut built_in = registry.built_in();
+            registry.get(&input.plugin).is_some() || built_in.any(|(one, _)| one.id == input.plugin)
         });
         let root = known.ok_or_else(|| {
             invalid(format!(

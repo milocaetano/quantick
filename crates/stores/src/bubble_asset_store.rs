@@ -326,7 +326,7 @@ pub struct AssetBinding {
     store: SharedAssetBubbles,
     asset: BubbleAsset,
     /// The shipped look of the asset's venue.
-    venue: &'static str,
+    venue: String,
     candle_default: bool,
     /// Every preset name some asset opens on, from the feed config.
     opening_presets: BTreeSet<String>,
@@ -488,8 +488,11 @@ impl AssetBinding {
                 action = "use_default_look",
                 "feed declares a bubble preset that is not in the presets file; ignoring");
         }
-        let venue = (config.provider_saved_under(&asset.key))
-            .or_else(|| config.feed(feed_id).map(|feed| feed.provider));
+        let venue = (config.manifest_saved_under(&asset.key)).or_else(|| {
+            config
+                .feed(feed_id)
+                .map(crate::config::FeedConfig::manifest)
+        });
         let venue = venue_look(venue);
         let (settings, seen, presets_seen, (declared_source, declared)) = {
             let shared = store.borrow();
@@ -505,7 +508,7 @@ impl AssetBinding {
         let binding = Self {
             store,
             asset,
-            venue,
+            venue: venue.to_owned(),
             candle_default,
             opening_presets: config.opening_bubble_presets(),
             feed_presets: config.feed_bubble_presets(feed_id),
@@ -560,7 +563,7 @@ impl AssetBinding {
         } else {
             presets
         };
-        declared((&self.asset, self.venue), source, self.candle_default)
+        declared((&self.asset, &self.venue), source, self.candle_default)
             .1
             .look
     }
@@ -802,7 +805,7 @@ impl AssetBinding {
             && self.held.is_none()
             && self.store.borrow().get(&self.asset.key).is_none();
         (self.declared_source, self.declared) = baseline(
-            (&self.asset, self.venue),
+            (&self.asset, &self.venue),
             &self.store.borrow(),
             presets,
             self.candle_default,

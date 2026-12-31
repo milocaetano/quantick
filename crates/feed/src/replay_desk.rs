@@ -25,7 +25,6 @@ use crate::replay_download::{
     self, DEFAULT_CONTEXT_SESSIONS, DEFAULT_JOIN_DAY_BEFORE, DownloadError, DownloadEvent,
     DownloadJob, DownloadRequest, Mt5SessionSource, SessionSource,
 };
-use quantick_sources::config::ProviderKind;
 
 /// Context choices offered. A week is the default; the ends are there because
 /// "just yesterday" and "the whole fortnight" are both real ways to prepare.
@@ -230,7 +229,7 @@ impl GetDataPanel {
 
     /// The provider whose instruments this panel can actually fetch.
     #[must_use]
-    pub fn provider(&self) -> ProviderKind {
+    pub fn provider(&self) -> &'static str {
         self.source.provider()
     }
 

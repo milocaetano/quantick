@@ -74,9 +74,8 @@ async fn backfill_seeded_spot_and_perpetual_reconnects_keep_unique_quantity_and_
         let (book_tx, _book_rx) = mpsc::channel(8);
         let (notice_tx, _notice_rx) = mpsc::channel(32);
         let (cmd_tx, cmd_rx) = mpsc::channel(8);
-        let (caps_tx, _caps) = tokio::sync::watch::channel(
-            quantick_sources::config::ProviderKind::Binance.capabilities(),
-        );
+        let (caps_tx, _caps) =
+            tokio::sync::watch::channel(quantick_sources::config::starting_capabilities("binance"));
         let host = tokio::spawn(super::binance::feed_task(
             market.display_symbol("BTCUSDT"),
             tx,

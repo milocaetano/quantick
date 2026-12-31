@@ -8,7 +8,7 @@ use quantick_chart_interaction::viewport::DEFAULT_PX_PER_BAR;
 use quantick_session::pane_layers::FlowLayers;
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
-use quantick_stores::config::{AppConfig, ProviderKind};
+use quantick_stores::config::{AppConfig, FeedConfig};
 use quantick_stores::ui_state;
 use quantick_ui_model::tab_record::SavedFocusExt;
 use quantick_workspace::arrangement::{RestoreEffect, RestoreMode, Transition};
@@ -37,7 +37,7 @@ where
         symbol: String,
         spec: Option<BarConfiguration>,
         opening: Option<Transition>,
-        mut spawn: impl FnMut(&AppConfig, ProviderKind, &str, &str) -> S::Handle,
+        mut spawn: impl FnMut(&AppConfig, &FeedConfig, &str) -> S::Handle,
     ) {
         if let Some(plan) = &opening
             && let Err(error) = self.tabs.validate_transition(plan)
@@ -45,7 +45,7 @@ where
             tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_OPEN_STALE_PLAN", ?error, action = "refuse_open", "the opening plan is no longer current");
             return;
         }
-        let Some(provider) = self.config.provider_of(&feed_id) else {
+        let Some(feed) = self.config.feed(&feed_id) else {
             tracing::warn!(
                 target: "quantick::app",
                 schema_version = 1_u8,
@@ -56,7 +56,7 @@ where
             );
             return;
         };
-        let handle = spawn(self.config, provider, &feed_id, &symbol);
+        let handle = spawn(self.config, feed, &symbol);
         match opening {
             Some(plan) => self.adopt_planned_tab(feed_id, symbol, handle, spec, plan),
             None => self.adopt_tab(feed_id, symbol, handle, spec),
@@ -68,7 +68,7 @@ where
     pub fn restore_workspace(
         &mut self,
         workspace: Workspace,
-        spawn: impl FnMut(&AppConfig, ProviderKind, &str, &str) -> S::Handle,
+        spawn: impl FnMut(&AppConfig, &FeedConfig, &str) -> S::Handle,
     ) {
         self.run_restore(
             RestoreMode::StartupOrImport,
@@ -97,7 +97,7 @@ where
         active: usize,
         chrome: Option<&SavedChrome>,
         startup: Option<&Workspace>,
-        mut spawn: impl FnMut(&AppConfig, ProviderKind, &str, &str) -> S::Handle,
+        mut spawn: impl FnMut(&AppConfig, &FeedConfig, &str) -> S::Handle,
     ) {
         if let Err(error) = self.tabs.begin_restore(
             mode,
