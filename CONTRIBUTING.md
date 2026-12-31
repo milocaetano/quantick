@@ -29,6 +29,7 @@ The first build is long, because the workspace has many crates and a large graph
 ## Run the app
 
 ```sh
+python tools/release/build.py   # the app and the plugins it ships
 cargo run --release -p quantick-ui-egui
 ```
 

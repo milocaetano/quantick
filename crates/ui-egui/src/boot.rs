@@ -128,9 +128,7 @@ pub(crate) fn run() -> eframe::Result {
     // Before the first store is read: bring a cockpit left in this launch
     // directory into the durable home, once (see `store_home`).
     crate::store_home::consolidate_once();
-    feed::plugin::configure_installed_plugins(
-        config.load_installed_plugins_from_home(crate::store_home::home()),
-    );
+    quantick_shell_runtime::store_home::load_plugins(&mut config, crate::store_home::home());
     if let Err(e) = startup.env.apply_selection(&mut config) {
         fatal(
             "STARTUP_SELECTION_ERROR",

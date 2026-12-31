@@ -96,6 +96,8 @@ Then run the app:
 cargo run --release -p quantick-ui-egui
 ```
 
+`python tools/release/build.py` builds the app together with the plugins a release ships, beside it in `target/release/`.
+
 The first app build is long: many crates and a large graphics stack. On Ubuntu, first install [the packages CI uses](.github/actions/rust-setup/action.yml):
 
 ```sh

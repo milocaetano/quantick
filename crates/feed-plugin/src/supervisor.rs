@@ -14,6 +14,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -85,19 +86,31 @@ async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
 /// The variable that names the folder a plugin keeps its own files in.
 const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
 
-/// `<data folder>/plugin-data/<id>` for a plugin installed under
-/// `<data folder>/plugins`: outside the plugin folder, so a new version of it
-/// loses nothing. `None` for one run from elsewhere.
-fn data_folder_path(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+/// The user's data folder, set once by the launch: a plugin shipped with
+/// quantick is installed outside it.
+static DATA_HOME: OnceLock<PathBuf> = OnceLock::new();
+
+/// Keep every plugin's own files under `home`.
+pub fn set_data_home(home: PathBuf) {
+    let _ = DATA_HOME.set(home);
+}
+
+/// `<data folder>/plugin-data/<id>` for a plugin installed under a `plugins`
+/// folder: outside the plugin folder, so a new version of it loses nothing.
+/// The data folder is `home`, else the one holding that `plugins` folder.
+/// `None` for one run from elsewhere.
+fn data_folder_path(plugin_id: &str, install_dir: &Path, home: Option<&Path>) -> Option<PathBuf> {
     let root = install_dir.parent();
     let root = root.filter(|root| root.file_name() == Some(OsStr::new("plugins")))?;
-    Some(root.parent()?.join("plugin-data").join(plugin_id))
+    let home = home.or_else(|| root.parent())?;
+    Some(home.join("plugin-data").join(plugin_id))
 }
 
 /// [`data_folder_path`], made; `None` too when it cannot be.
 fn data_folder(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
     // The plugin runs in its own folder, where a relative path names another one.
-    let dir = std::path::absolute(data_folder_path(plugin_id, install_dir)?).ok()?;
+    let home = DATA_HOME.get().map(PathBuf::as_path);
+    let dir = std::path::absolute(data_folder_path(plugin_id, install_dir, home)?).ok()?;
     if let Err(error) = fs::create_dir_all(&dir) {
         warn!(plugin_id, %error, "could not make the plugin's data folder");
         return None;
@@ -516,7 +529,12 @@ impl SupervisedProcess {
             None => Some(install_dir.join("config.toml")).filter(|path| path.is_file()),
         };
         let secret = generate_secret_hex()?;
-        let secret_file = SecretFileGuard::create(install_dir, &manifest.id, &secret)?;
+        let data_dir = data_folder(&manifest.id, install_dir);
+        // Not beside the program when it can be helped: a shipped folder is
+        // read only.
+        let secret_dir = data_dir.as_deref().unwrap_or(install_dir);
+        let secret_dir = std::path::absolute(secret_dir).unwrap_or_else(|_| secret_dir.into());
+        let secret_file = SecretFileGuard::create(&secret_dir, &manifest.id, &secret)?;
 
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -545,7 +563,7 @@ impl SupervisedProcess {
             cmd.arg("--config").arg(config_path);
         }
 
-        match data_folder(&manifest.id, install_dir) {
+        match data_dir {
             Some(dir) => cmd.env(DATA_DIR_ENV, dir),
             // Never one inherited from whoever started quantick.
             None => cmd.env_remove(DATA_DIR_ENV),

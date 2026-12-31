@@ -7,6 +7,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use quantick_stores::config::AppConfig;
 use quantick_stores::home::CockpitStore;
 use quantick_ui_model::store_home::{StoreHome, store_path};
 
@@ -16,6 +17,21 @@ static HOME: StoreHome = StoreHome::new();
 
 pub fn home() -> Option<PathBuf> {
     HOME.home(crate::paper_home::shelf_dir)
+}
+
+/// Take the plugins quantick ships, in `plugins` beside the executable, and
+/// those of `home`, into `config` and the feed host.
+pub fn load_plugins(config: &mut AppConfig, home: Option<PathBuf>) {
+    let beside = std::env::current_exe().ok();
+    if let Some(beside) = beside.as_deref().and_then(Path::parent) {
+        quantick_stores::plugins::set_shipped_root(beside.join("plugins"));
+    }
+    if let Some(home) = &home {
+        quantick_feed::set_plugin_data_home(home.clone());
+    }
+    quantick_feed::plugin::configure_installed_plugins(
+        config.load_installed_plugins_from_home(home),
+    );
 }
 
 pub fn resolve(file: &str, captured: impl Fn(&str) -> Option<OsString>) -> PathBuf {
