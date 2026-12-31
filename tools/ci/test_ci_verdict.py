@@ -78,12 +78,12 @@ class Refs(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.origin, self.clone = self.folder / "origin.git", self.folder / "clone"
-        self.git("init", "-q", "--bare", "-b", "main", str(self.origin), cwd=self.folder)
+        self.git("init", "-q", "--bare", "-b", "dev", str(self.origin), cwd=self.folder)
         self.git("clone", "-q", str(self.origin), str(self.clone), cwd=self.folder)
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.clone)
         self.sha = self.commit("feat: first (#7)")
-        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/dev")
 
     def git(self, *args, cwd=None, **env):
         return subprocess.run(("git", *args), cwd=cwd or self.clone, check=True, text=True,
@@ -172,19 +172,19 @@ class Refs(unittest.TestCase):
         self.git("checkout", "-q", "-b", "x")
         branch = write("branch")
         self.git("push", "-q", "origin", "x", "x:refs/pull/8/head", "x:refs/heads/other")
-        self.git("checkout", "-q", "main")
+        self.git("checkout", "-q", "dev")
         self.assertIn("timeout", self.wait(branch, WAIT_CI_TIMEOUT="0")[1])
         self.assertIn("timeout", self.wait("--merged", "8", WAIT_CI_TIMEOUT="0")[1])
-        write("main")
-        self.git("push", "-q", "origin", "main")
+        write("dev")
+        self.git("push", "-q", "origin", "dev")
         for args in ((branch,), ("--merged", "8")):
             with self.subTest(args):
                 code, line = self.wait(*args)
                 self.assertEqual(code, 2)
                 self.assertIn("conflict: ", line)
-        for sha, base in ((branch, "other"), (branch, "unknown"), ("0" * 40, "main")):
+        for sha, base in ((branch, "other"), (branch, "unknown"), ("0" * 40, "dev")):
             with self.subTest(sha=sha, base=base):
-                self.assertIn("timeout", self.wait(sha, WAIT_CI_TIMEOUT="0", WAIT_CI_BASE=base)[1])
+                self.assertIn("timeout", self.wait(sha, WAIT_CI_TIMEOUT="0", QUANTICK_BASE=base)[1])
 
     def test_a_server_that_never_answers_ends_the_wait(self):
         with socket.create_server(("127.0.0.1", 0)) as silent:
@@ -195,13 +195,17 @@ class Refs(unittest.TestCase):
                     self.assertEqual(code, 2)
                     self.assertRegex(line, "did not answer|git fetch failed")
 
-    def test_a_merge_is_read_from_main(self):
+    def test_a_merge_is_read_from_the_base(self):
         for message in ("Merge pull request #8 from owner/branch", "fix: follow #9 (#10)"):
             self.commit(message)
-        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/dev")
         for number, code in (("7", 0), ("8", 0), ("10", 0), ("9", 2), ("1", 2)):
             with self.subTest(number):
                 self.assertEqual(self.wait("--merged", number, WAIT_CI_TIMEOUT="0")[0], code)
+        self.commit("fix: hotfix (#11)")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        self.assertEqual(self.wait("--merged", "11", WAIT_CI_TIMEOUT="0")[0], 2)
+        self.assertEqual(self.wait("--merged", "11", WAIT_CI_TIMEOUT="0", QUANTICK_BASE="main")[0], 0)
 
 
 class Workflow(unittest.TestCase):

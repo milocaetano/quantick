@@ -29,6 +29,11 @@ failed=0
 QUANTICK_GATE_DEADLINE=50
 export QUANTICK_GATE_DEADLINE
 
+# An interactive Claude Code session, whoever runs the suite.
+CLAUDECODE=1
+export CLAUDECODE
+unset CLAUDE_CODE_SESSION_ATTENDED
+
 # --- fixture ----------------------------------------------------------------
 
 root=$(mktemp -d)
@@ -137,7 +142,7 @@ run() {
 }
 
 json_path() { printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$1"; }
-json_bash() { printf '{"tool_name":"%s","cwd":"%s","tool_input":{"command":"%s"}}' "${3:-Bash}" "$1" "$2"; }
+json_bash() { printf '{"tool_name":"%s","permission_mode":"%s","cwd":"%s","tool_input":{"command":"%s"}}' "${3:-Bash}" "${MODE:-auto}" "$1" "$2"; }
 json_patch() {
     printf '%s%s%s%s%s' \
         '{"tool_name":"apply_patch","cwd":"' "$1" \
@@ -245,10 +250,16 @@ judge Bash "$wt" deny "No force-push" \
     "echo \"\$(cat <<'E'<NL>x (y)<NL>E<NL>git push --force)\"" "echo \"\$(cd $wt<NL>git push --force)\"" "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\""
 judge Bash "$wt" deny "Nobody pushes to" \
     "git push origin main" "git push origin HEAD:main" "git push origin feat/x:refs/heads/main" "git push origin heads/main" "git push --all" \
-    "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD"
+    "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD" \
+    "git push origin dev" "git push origin HEAD:dev" "git push origin feat/x:refs/heads/dev" "git push origin --delete dev"
 judge Bash "$wt" silent "" \
     "git push" "git push -u origin feat/x" "git push -u origin HEAD 2>&1 | tail -3" "git push --follow-tags origin main:feat/x" \
-    "git commit -m 'never git push --force origin main'" "git log --grep 'push --force'"
+    "git commit -m 'never git push --force origin main'" "git log --grep 'push --force'" \
+    "git push -u origin chore/dev-branch" "git push origin chore/dev"
+git -C "$root/wt" checkout -q -b dev
+judge Bash "$wt" deny "Nobody pushes to" "git push" "git push -u origin HEAD"
+git -C "$root/wt" checkout -q feat/x
+git -C "$root/wt" branch -q -D dev
 judge Bash "$wt" deny "past its hooks" "git commit --no-verify -m x" "git commit -nm x" "git add -A && git commit -am x -n" "git commit \"-n\" -m x" "git commit -m x \\<NL>-n" "git commit -asqvn -m x"
 judge Bash "$wt" silent "" "git commit -m '-n and --no-verify are refused'" "git commit -mnotes" "git commit --amend --no-edit"
 judge Bash "$mainco" deny "main checkout" \
@@ -322,11 +333,11 @@ for client in Bash exec_command; do
 done
 
 run "an immediate main merge is refused" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges by hand"
 run "a cd prefix does not make an immediate main merge the agent's" \
-    pr-gate "$(json_bash "$root/wt" "cd $root/wt && gh pr merge 42 --squash")" deny "No agent merges to main by hand"
+    pr-gate "$(json_bash "$root/wt" "cd $root/wt && gh pr merge 42 --squash")" deny "No agent merges by hand"
 run "a ready beside a merge is judged as the merge" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 42 && gh pr merge 42 --squash")" deny "No agent merges to main by hand"
+    pr-gate "$(json_bash "$root/wt" "gh pr ready 42 && gh pr merge 42 --squash")" deny "No agent merges by hand"
 
 # --- pr-gate: every spelling that runs the gated command --------------------
 #
@@ -371,7 +382,7 @@ for spelling in \
     "bash <<'EOF'\\ngh pr merge 42\\nEOF" \
     "source /dev/stdin <<'EOF'\\ngh pr merge 42\\nEOF"; do
     run "the gate sees: $spelling" \
-        pr-gate "$(json_bash "$root/wt" "$spelling")" deny "No agent merges to main by hand"
+        pr-gate "$(json_bash "$root/wt" "$spelling")" deny "No agent merges by hand"
 done
 
 # Quoted text and heredoc bodies are data: a commit message may name any
@@ -449,7 +460,7 @@ gh pr merge 42 --admin' \
     "cmd //c 'gh pr merge 42'" \
     "pwsh -Command 'gh pr merge 42'"; do
     run "the gate sees the merge in: $spelling" \
-        pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges to main by hand"
+        pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges by hand"
 done
 
 # A `<<` that may be no heredoc hides no line: a shift, a here-string, a
@@ -473,7 +484,7 @@ done
 run "a line that ends a false heredoc hides no merge" \
     pr-gate "$(json_cmd "$root/wt" 'git commit -m "$((1<<x))"
 gh pr merge 7 --admin
-x')" deny "No agent merges to main by hand"
+x')" deny "No agent merges by hand"
 run "a quote opened below a shift hides no merge" \
     pr-gate "$(json_cmd "$root/wt" 'git commit -m "$((1<<x))"
 echo "
@@ -511,7 +522,7 @@ EOF")" silent
 # subcommand, and `xargs` hides the subcommand.
 for spelling in 'gh pr -R o/r merge 42 --squash' 'gh pr --repo=o/r merge 42 --squash'; do
     run "flags before the subcommand: $spelling" \
-        pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges to main by hand"
+        pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges by hand"
 done
 run "xargs hides the gh subcommand, so the gate asks" \
     pr-gate "$(json_cmd "$root/wt" 'echo merge 42 --squash | xargs gh pr')" ask "cannot tell"
@@ -603,7 +614,7 @@ chmod +x "$root/slowgh/gh"
 slow_path=$PATH
 PATH="$root/slowgh:$PATH"
 run "a main merge is refused before any gh call" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges by hand"
 PATH=$slow_path
 if [ -e "$root/gh-called" ]; then
     printf 'FAIL the main-merge refusal ran gh first\n'
@@ -628,16 +639,16 @@ grant_path=$PATH
 PATH="$root/bin:$PATH"
 export QUANTICK_GRANT_FIXTURE="$root/grant"
 
-# --- pr-gate: auto-merge into main ------------------------------------------
+# --- pr-gate: auto-merge into dev or main -----------------------------------
 #
-# Into main an agent enables auto-merge pinned to its reviewed HEAD, alone,
-# on its own open PR; the ruleset's `ci-ok` holds it until CI
-# is green. Every other merge form stays refused.
+# An agent enables auto-merge pinned to its reviewed HEAD, alone, on its own
+# open PR; the ruleset's `ci-ok` holds it until CI is green. Into dev it runs,
+# into main it asks the owner. Every other merge form stays refused.
 main_tip=$(git -C "$root/wt" rev-parse origin/main)
 main_identity() {
     printf '%s feat/x %s OPEN %s false\n' "$1" "$2" "$3" > "$root/grant/identity"
 }
-main_identity main "$head_sha" false
+main_identity dev "$head_sha" false
 for allowed in \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
     "gh pr merge 42 --auto --squash --match-head-commit $head_sha" \
@@ -647,7 +658,7 @@ for allowed in \
     "gh pr merge 42 --auto --squash --match-head-commit $head_sha | tail -n 20" \
     "cd $root/wt && gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1 | tail" \
     "cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
-    run "enables head-pinned auto-merge into main: $allowed" \
+    run "enables head-pinned auto-merge into dev: $allowed" \
         pr-gate "$(json_bash "$root/wt" "$allowed")" silent
 done
 for refused in \
@@ -672,8 +683,8 @@ for refused in \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha | tail -5; echo x" \
     "cd $root/wt && cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
     "gh pr edit 42 --base main && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
-    run "refuses into main: $refused" \
-        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
+    run "refuses the merge form: $refused" \
+        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges by hand"
 done
 # One line and one merge: nothing shares a command with the pinned form.
 pinned="gh pr merge 42 --auto --squash --match-head-commit $head_sha"
@@ -712,29 +723,79 @@ for refused in \
     "cd \`x\` && $pinned" \
     "cd <(x) && $pinned"; do
     run "refuses beside the pinned merge: $refused" \
-        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
+        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges by hand"
 done
 run "a commit message with a pinned merge on its own line stays a message" \
     pr-gate "$(json_bash "$root/wt" "git commit -F - <<'EOF'\\nfix: thing\\n$in_wt\\nEOF")" silent
 run "a merge from a directory that is not there is refused" \
-    pr-gate "$(json_bash "$root/none" "gh pr merge 42 --admin")" deny "No agent merges to main by hand"
+    pr-gate "$(json_bash "$root/none" "gh pr merge 42 --admin")" deny "No agent merges by hand"
+pinned_merge="gh pr merge 42 --auto --squash --match-head-commit $head_sha"
+main_identity main "$head_sha" false
+for asked in "$pinned_merge" "cd $root/wt && $pinned_merge 2>&1 | tail -5"; do
+    run "asks the owner before auto-merge into main: $asked" \
+        pr-gate "$(json_bash "$root/wt" "$asked")" ask "PR #42 would auto-merge into"
+done
+for MODE in default acceptEdits plan; do
+    run "asks in $MODE mode" pr-gate "$(json_bash "$root/wt" "$pinned_merge")" ask
+done
+# Nobody to ask, or a host that runs the command on `ask`: refused.
+for MODE in bypassPermissions dontAsk ""; do
+    payload=$(json_bash "$root/wt" "$pinned_merge")
+    # `json_bash` fills an empty mode in: take the field out.
+    [ -n "$MODE" ] || payload=$(printf '%s' "$payload" | sed 's/"permission_mode":"auto",//')
+    run "refuses into main in mode '$MODE'" pr-gate "$payload" deny "cannot ask the owner"
+done
+unset MODE
+run "refuses into main under Codex" \
+    pr-gate "$(json_bash "$root/wt" "$pinned_merge" | sed 's/^{/{"turn_id":"t1",/')" deny "cannot ask the owner"
+unset CLAUDECODE
+run "refuses into main outside Claude Code" \
+    pr-gate "$(json_bash "$root/wt" "$pinned_merge")" deny "cannot ask the owner"
+CLAUDECODE=1
+export CLAUDECODE
+CLAUDE_CODE_SESSION_ATTENDED=0
+export CLAUDE_CODE_SESSION_ATTENDED
+run "refuses into main in an unattended session" \
+    pr-gate "$(json_bash "$root/wt" "$pinned_merge")" deny "cannot ask the owner"
+unset CLAUDE_CODE_SESSION_ATTENDED
+for refused in "gh pr merge 42 --squash" "$pinned_merge --admin" "gh pr merge 42 --auto --squash --match-head-commit $main_tip"; do
+    run "does not offer the owner another form into main: $refused" \
+        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges by hand"
+done
+main_identity main "$head_sha" true
+run "does not offer the owner a draft" pr-gate "$(json_bash "$root/wt" "$pinned_merge")" deny "Auto-merge names"
+
+# Stopping a merge is free, alone.
+for stop in "gh pr merge 42 --disable-auto" "cd $root/wt && gh pr merge 42 --disable-auto 2>&1 | tail -3"; do
+    run "stops an auto-merge: $stop" pr-gate "$(json_bash "$root/wt" "$stop")" silent
+done
+for refused in "gh pr merge --disable-auto" "gh pr merge 42 --disable-auto --admin" \
+    "gh pr merge 42 --disable-auto --squash" "gh pr merge 42 --disable-auto; gh pr merge 42 --admin" \
+    "gh pr merge 42 --disable-auto\\ngh pr merge 42 --admin"; do
+    run "refuses beside --disable-auto: $refused" \
+        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges by hand"
+done
+
 main_identity feature/demo "$head_sha" false
 run "auto-merge refuses a PR into another base" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
-main_identity main "$main_tip" false
+main_identity dev "$main_tip" false
 run "auto-merge refuses a PR at another head" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
-main_identity main "$head_sha" true
+main_identity dev "$head_sha" true
 run "auto-merge refuses a draft PR" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
-main_identity main "$head_sha" false
+printf 'dev feat/x %s OPEN false true\n' "$head_sha" > "$root/grant/identity"
+run "auto-merge refuses a PR from a fork" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
+main_identity dev "$head_sha" false
 
 # The payload's cwd is the session's; a leading `cd` names the directory the
 # gate judges.
 run "a leading cd sends the gate to the worktree" \
     pr-gate "$(json_bash "$root/mainco" "cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha")" silent
 run "without a cd the gate judges the session cwd" \
-    pr-gate "$(json_bash "$root/mainco" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "No agent merges to main by hand"
+    pr-gate "$(json_bash "$root/mainco" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "No agent merges by hand"
 
 # The harness lets a command through when a hook outlives its timeout, so a
 # deep check past the gate's own deadline is refused, never passed.

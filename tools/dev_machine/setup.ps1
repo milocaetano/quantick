@@ -117,17 +117,20 @@ function Get-MergedWorktrees([string]$Repo) {
         Write-Step 'skip' 'no origin/main; run git fetch first'
         return @()
     }
-    # A worktree cut a moment ago sits on origin/main's first-parent line and
-    # is not merged work; a merged PR branch is reached only through a merge.
+    # A worktree cut a moment ago sits on the first-parent line of origin/dev or
+    # origin/main and is not merged work; a merged PR branch is reached only
+    # through a merge.
     $mainline = @{}
-    foreach ($sha in (Invoke-Git @('-C', $Repo, 'rev-list', '--first-parent', 'origin/main'))) { $mainline[$sha] = $true }
+    foreach ($line in 'origin/main', 'origin/dev') {
+        foreach ($sha in (Invoke-Git @('-C', $Repo, 'rev-list', '--first-parent', $line))) { $mainline[$sha] = $true }
+    }
     $merged = @()
     $path = $null
     $branch = $null
     foreach ($line in ((Invoke-Git @('-C', $Repo, 'worktree', 'list', '--porcelain')) + '')) {
         if ($line -like 'worktree *') { $path = $line.Substring(9); $branch = $null }
         elseif ($line -like 'branch refs/heads/*') { $branch = $line.Substring(18) }
-        elseif ($line -eq '' -and $path -and $branch -and $branch -ne 'main') {
+        elseif ($line -eq '' -and $path -and $branch -and $branch -notin 'main', 'dev') {
             $tip = Invoke-Git @('-C', $Repo, 'rev-parse', $branch)
             $isAncestor = Test-Git @('-C', $Repo, 'merge-base', '--is-ancestor', $branch, 'origin/main')
             if ($isAncestor -and $tip -and -not $mainline.ContainsKey($tip)) {
