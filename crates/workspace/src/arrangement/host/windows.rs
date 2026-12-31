@@ -110,6 +110,39 @@ impl<R: TabRuntime> Arrangement<R> {
         Ok(result)
     }
 
+    /// Put restored tabs back into their windows: `saved` numbers the window
+    /// of each tab in order, and `active` is the tab to leave in front. The
+    /// lowest number stays where the tabs are; numbers are not kept. A desk
+    /// already split over windows keeps them.
+    pub fn restore_windows(&mut self, saved: &[Option<u64>], active: usize) {
+        if self.windows.windows().len() != 1 {
+            return;
+        }
+        let tabs: Vec<TabId> = self.iter_presented_ids().map(TabId).collect();
+        let main = saved.iter().min();
+        let mut opened = std::collections::BTreeMap::new();
+        for (tab, number) in tabs.iter().zip(saved) {
+            if Some(number) == main {
+                continue;
+            }
+            let (target, position) = match opened.get(number) {
+                Some(&window) => {
+                    let held = self.window_indices(window).count();
+                    (TransferTarget::Window(window), held)
+                }
+                None => (TransferTarget::NewWindow, 0),
+            };
+            let moved = self.transfer_tab(*tab, target, position);
+            opened.insert(number, moved.invariant("a restored tab moves").destination);
+        }
+        if let Some(&tab) = tabs.get(active)
+            && let Some(window) = self.windows.owner(tab)
+        {
+            self.select(self.position(tab.0).invariant("restored tab"));
+            self.focus_window(window).invariant("its own window");
+        }
+    }
+
     pub fn close_window(&mut self, window: WindowId) -> Result<Option<WindowId>, WindowError> {
         let destination = self.windows.close_window(window)?;
         self.align_presented_selection()?;

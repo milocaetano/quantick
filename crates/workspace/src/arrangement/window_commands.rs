@@ -38,6 +38,8 @@ pub enum WindowCommandError {
     OtherDragPending,
     TabNotOwned,
     FinalWindow,
+    /// Its close quits the program.
+    MainWindow,
 }
 impl From<WindowError> for WindowCommandError {
     fn from(value: WindowError) -> Self {
@@ -94,6 +96,9 @@ impl<R: TabRuntime> Arrangement<R> {
                     .ok_or(WindowError::MissingWindow)?;
                 if self.windows().windows().len() == 1 {
                     return Err(WindowCommandError::FinalWindow);
+                }
+                if window == WindowId::ROOT {
+                    return Err(WindowCommandError::MainWindow);
                 }
                 result.window = self.close_window(window)?;
                 gesture.cancel();

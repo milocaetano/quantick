@@ -1,8 +1,9 @@
 #!/bin/sh
-# Merge origin/main into the current branch and regenerate every generated
-# file instead of hand-merging it.
+# Merge the pull request's base into the current branch and regenerate every
+# generated file instead of hand-merging it. The base is origin/dev;
+# QUANTICK_BASE=main for a hotfix. "main" below means that base.
 #
-#   sh tools/merge_main.sh             fetch and merge origin/main
+#   sh tools/merge_main.sh             fetch and merge the base
 #   sh tools/merge_main.sh --continue  after the hand-written conflicts are
 #                                      resolved and staged: regenerate, commit
 #   sh tools/merge_main.sh --fixes-red-check "<check, and what main fixes>"
@@ -22,6 +23,7 @@ set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
+base=${QUANTICK_BASE:-dev}
 schemas=schemas/control
 marker="$(git rev-parse --absolute-git-dir)/merge-main-regenerate"
 
@@ -41,7 +43,7 @@ case "${1:-}" in
         echo "--fixes-red-check needs a reason: the red check, and what main fixes." >&2
         exit 2
     fi
-    echo "Merging main for a red check: $reason"
+    echo "Merging $base for a red check: $reason"
     ;;
 *)
     echo "usage: sh tools/merge_main.sh [--continue | --fixes-red-check \"<reason>\"]" >&2
@@ -55,9 +57,9 @@ needless() {
     [ ! -f "$marker" ] || return 1
     branch=$(git symbolic-ref -q --short HEAD) || return 1
     git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null || return 1
-    ! git merge-base --is-ancestor origin/main HEAD || return 1
+    ! git merge-base --is-ancestor "origin/$base" HEAD || return 1
     # Exit 0 is a clean merge; a conflict, or a git too old to tell, merges.
-    git merge-tree --write-tree HEAD origin/main >/dev/null 2>&1 || return 1
+    git merge-tree --write-tree HEAD "origin/$base" >/dev/null 2>&1 || return 1
     [ "$(gh pr view "$branch" --json mergeable -q .mergeable 2>/dev/null)" != CONFLICTING ]
 }
 
@@ -67,7 +69,7 @@ if [ "${1:-}" != "--continue" ]; then
         echo "Refused: this branch is pushed and merges cleanly, so it lands as is. If merging main fixes a red check, pass --fixes-red-check \"<check, and what main fixes>\"." >&2
         exit 1
     fi
-    git merge --no-commit --no-ff origin/main || true
+    git merge --no-commit --no-ff "origin/$base" || true
     # The marker outlives the merge: a merge committed by hand before
     # regeneration leaves it, and the next run regenerates below.
     if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
@@ -97,7 +99,7 @@ if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
         fi
         exit 0
     fi
-    if git merge-base --is-ancestor origin/main HEAD; then
+    if git merge-base --is-ancestor "origin/$base" HEAD; then
         exit 0
     fi
     echo "No merge in progress: git refused the merge (see above)." >&2

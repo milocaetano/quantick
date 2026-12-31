@@ -35,6 +35,8 @@
 //!   and cancels never wait. A protective-leg edit on such an order asks
 //!   only when it loosens the stop, and only the stop rules, and so does one
 //!   on the position (the account's doors, `account/lock.rs`).
+//! - An order larger than the position it is against is sized whole, a market
+//!   reversal too: that position's stop may fill first.
 //! - Told the time, the session date and the local time of day
 //!   ([`TradingLock::tell`]); reads no clock. Only [`store`] touches a file.
 //! - The open result is told, never read: each account holds a [`LockSeat`]

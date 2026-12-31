@@ -10,7 +10,7 @@
 #
 # Stages: `cargo fmt` (plus the macro-generated modules it cannot reach);
 # `quantick-guards`; `cargo clippy` and `cargo test` on the crates the diff from the
-# merge base with origin/main can affect (tools/ci/affected_crates.py);
+# merge base with origin/dev (QUANTICK_BASE) can affect (tools/ci/affected_crates.py);
 # then `tools/wait_ci.sh` on this HEAD, which
 # must be pushed (a draft without the `full-ci` label is red by design). CI
 # runs only when the local stages pass. Full logs stay in a
@@ -70,8 +70,8 @@ if [ "$local_stages" = 1 ]; then
     # A Windows Store alias named python exists but cannot run scripts.
     python=python
     python -c '' >/dev/null 2>&1 || python=python3
-    git fetch -q origin main
-    base=$(git merge-base HEAD origin/main)
+    git fetch -q origin "${QUANTICK_BASE:-dev}"
+    base=$(git merge-base HEAD "origin/${QUANTICK_BASE:-dev}")
     if ! packages=$("$python" tools/ci/affected_crates.py --base "$base" --cargo-args 2>"$logs/affected.log"); then
         failed=1
         report "tests: FAIL (crate selection)"
