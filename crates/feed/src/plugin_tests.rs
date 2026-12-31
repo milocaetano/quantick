@@ -460,10 +460,16 @@ async fn resumed(held_ms: i64, frames: &[serde_json::Value]) -> (Vec<i64>, Vec<(
     let port = listener.local_addr().expect("local addr").port();
     let lines: String = frames.iter().map(|frame| format!("{frame}\n")).collect();
     tokio::spawn(async move {
-        let stream = TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+        let stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect");
         let (r, mut w) = stream.into_split();
         let mut reader = BufReader::new(r);
-        let hello = hello::hello("venue", "secret".to_owned(), PluginCapabilitiesWire::default());
+        let hello = hello::hello(
+            "venue",
+            "secret".to_owned(),
+            PluginCapabilitiesWire::default(),
+        );
         let hello = serde_json::to_string(&hello).expect("encode hello") + "\n";
         w.write_all(hello.as_bytes()).await.expect("write hello");
         let mut incoming = String::new();
@@ -517,8 +523,10 @@ async fn resumed(held_ms: i64, frames: &[serde_json::Value]) -> (Vec<i64>, Vec<(
 /// on the chart or marked, however short.
 #[tokio::test]
 async fn what_a_kept_chart_missed_is_on_it_or_marked() {
-    let print = |ms: i64| serde_json::json!({"timestamp_ms": ms, "price": "1",
-        "quantity": "1", "side": "buy"});
+    let print = |ms: i64| {
+        serde_json::json!({"timestamp_ms": ms, "price": "1",
+        "quantity": "1", "side": "buy"})
+    };
     let backfill = |at: &[i64]| {
         let trades: Vec<_> = at.iter().map(|&ms| print(ms)).collect();
         serde_json::json!({"type": "tape_backfill", "symbol": "BTC", "trades": trades,

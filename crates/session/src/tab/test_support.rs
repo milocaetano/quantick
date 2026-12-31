@@ -370,7 +370,8 @@ pub fn with_shipped_plugins(mut config: AppConfig) -> AppConfig {
 /// book, paging and candles.
 pub fn shipped_capabilities() -> FeedCapabilities {
     let config = test_config();
-    let feed = config.feed("binance").expect("the test feed");
+    // Its one feed.
+    let feed = &config.feeds[0];
     feed.manifest().starting_capabilities.into()
 }
 
