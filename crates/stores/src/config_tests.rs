@@ -758,7 +758,7 @@ fn print_note_discloses_a_recording_then_quote_derived_prints_then_sides() {
 }
 
 #[test]
-fn provider_kind_deserializes_case_insensitively_lowercase() {
+fn provider_names_are_read_in_lowercase() {
     let text = r#"
             default_feed = "mt"
             default_symbol = "EURUSD"
