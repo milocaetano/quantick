@@ -107,7 +107,8 @@ impl PluginRegistry {
     /// Invalid manifests or a malformed state file are recorded in
     /// [`Self::diagnostics`] rather than panicking or aborting discovery of
     /// other plugins. Plugins not explicitly listed in `plugins-state.toml`
-    /// default to enabled.
+    /// default to enabled, except a program plugin first seen after the baseline
+    /// ([`PROGRAMS_BASELINE_FILE`]), which is off.
     #[must_use]
     pub fn discover(plugins_root: &Path) -> Self {
         let mut diagnostics = Vec::new();
@@ -122,6 +123,7 @@ impl PluginRegistry {
         }
 
         diagnostics.extend(swap::restore(plugins_root));
+        let asks_first = programs::asks_first(plugins_root);
         let mut subdirs = match list_subdirectories(plugins_root) {
             Ok(dirs) => dirs,
             Err(error) => {
@@ -171,7 +173,9 @@ impl PluginRegistry {
                             });
                         }
                     }
-                    let enabled = state.enabled.get(&manifest.id).copied().unwrap_or(true);
+                    let new_is_on = manifest.is_scripts() || !asks_first;
+                    let switch = state.enabled.get(&manifest.id).copied();
+                    let enabled = switch.unwrap_or(new_is_on);
                     installed.push(InstalledPlugin {
                         manifest,
                         install_dir: dir,
@@ -198,7 +202,8 @@ impl PluginRegistry {
     /// Validate `<source_dir>/plugin.toml` and install the plugin directory as
     /// `<plugins_root>/<manifest.id>/`, returning the installed record. It is
     /// copied beside the installed one, checked, and only then swapped in. A
-    /// new plugin is marked enabled; a reinstalled one keeps its on/off state.
+    /// new program is marked off, a new folder of scripts on; a reinstalled one
+    /// keeps its on/off state.
     ///
     /// # Errors
     ///
@@ -224,7 +229,7 @@ impl PluginRegistry {
         // First, so that a version set aside counts as installed.
         swap::restore(plugins_root);
         let replacing = dest_dir.exists();
-        let enabled = swap::install(plugins_root, source_dir, &manifest.id).map_err(|error| {
+        let enabled = swap::install(plugins_root, source_dir, &manifest).map_err(|error| {
             if replacing {
                 StoreError::invalid(format!(
                     "{error}; the installed '{}' was kept as it was",
@@ -314,10 +319,12 @@ impl PluginRegistry {
         &self.diagnostics
     }
 
-    /// Whether nothing switched `id` off.
+    /// Whether `id` is on: as switched, else as the installed plugin of that id
+    /// stands, else on.
     #[must_use]
     pub fn is_on(&self, id: &str) -> bool {
-        self.switches.get(id).copied().unwrap_or(true)
+        let unswitched = || self.get(id).is_none_or(|plugin| plugin.enabled);
+        self.switches.get(id).copied().unwrap_or_else(unswitched)
     }
 
     /// The built-in providers, each with whether it is on. An installed plugin
@@ -345,6 +352,7 @@ impl PluginRegistry {
             }
         }
         let mut lines = self.problems();
+        lines.extend(self.new_programs());
         lines.extend(also.map(str::to_owned));
         if !lines.is_empty() {
             let _ = LAUNCH_NOTICE.set(lines.join("\n"));
@@ -419,8 +427,11 @@ impl PluginRegistry {
 }
 
 mod built_in;
+mod programs;
 mod swap;
 pub use built_in::{BUILT_IN_PROVIDERS, BuiltInProvider};
+pub use programs::PROGRAMS_BASELINE_FILE;
+pub(crate) use programs::take_baseline;
 
 /// The plugin folder a problem at `path` is about.
 fn folder_of(path: &Path) -> &Path {

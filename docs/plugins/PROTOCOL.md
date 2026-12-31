@@ -36,6 +36,17 @@ following arguments:
 | `--secret-file <path>` | Yes | Path to the file containing the per-run authentication secret: owner-only on Unix; on Windows it has the folder's permissions. |
 | `--config <path>` | No | Optional path to the plugin-specific configuration file, when configured. |
 
+## Data Folder
+
+A plugin folder holds code only: a new version replaces it. Quantick names the
+folder for the plugin's own files in the `QUANTICK_PLUGIN_DATA_DIR` environment
+variable: `<data folder>/plugin-data/<id>/`, made before the start and never
+removed by Quantick. A plugin that ignores it keeps working; without it (an older
+Quantick), use the plugin folder.
+
+A program plugin first seen on a computer is not started until the user turns it
+on in the Plugins panel.
+
 ## Manifest Schema (`plugin.toml`, v1)
 
 Each installed plugin ships a `plugin.toml` manifest:

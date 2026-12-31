@@ -60,12 +60,13 @@ pub(super) fn discard(plugins_root: &Path, id: &str) -> Result<(), StoreError> {
 pub(super) fn install(
     plugins_root: &Path,
     source_dir: &Path,
-    id: &str,
+    manifest: &PluginManifest,
 ) -> Result<bool, StoreError> {
+    let id = manifest.id.as_str();
     let installed = plugins_root.join(id);
     let replacing = installed.exists();
     if same_directory(source_dir, &installed) {
-        return record(plugins_root, id, replacing);
+        return record(plugins_root, manifest, replacing);
     }
     // Still aside after the restore: installing now would forget its on/off
     // state and leave it behind.
@@ -80,7 +81,7 @@ pub(super) fn install(
     let new = beside(plugins_root, id, NEW);
     clear(&new)?;
     let enabled = build(source_dir, &new, id)
-        .and_then(|()| record(plugins_root, id, replacing))
+        .and_then(|()| record(plugins_root, manifest, replacing))
         .and_then(|enabled| replace(plugins_root, &new, id).map(|()| enabled));
     if enabled.is_err() {
         let _ = fs::remove_dir_all(&new);
@@ -101,13 +102,21 @@ fn build(source_dir: &Path, new: &Path, id: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// The on/off state `id` keeps when it replaces a version; a new one is on.
-fn record(plugins_root: &Path, id: &str, replacing: bool) -> Result<bool, StoreError> {
+/// The on/off state `id` keeps when it replaces a version. A new folder of
+/// scripts is on, a new program off.
+fn record(
+    plugins_root: &Path,
+    manifest: &PluginManifest,
+    replacing: bool,
+) -> Result<bool, StoreError> {
+    let id = &manifest.id;
     let mut ignored = Vec::new();
     let mut state = load_state_file(plugins_root, &mut ignored);
     let kept = state.enabled.get(id).copied().filter(|_| replacing);
-    let enabled = kept.unwrap_or(true);
-    state.enabled.insert(id.to_owned(), enabled);
+    // One replaced without a switch stands as it stood.
+    let unswitched = || replacing && !programs::asks_first(plugins_root);
+    let enabled = kept.unwrap_or_else(|| manifest.is_scripts() || unswitched());
+    state.enabled.insert(id.clone(), enabled);
     save_state_file(plugins_root, &state)?;
     Ok(enabled)
 }

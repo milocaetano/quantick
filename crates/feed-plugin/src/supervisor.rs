@@ -82,6 +82,26 @@ async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
     }
 }
 
+/// The variable that names the folder a plugin keeps its own files in.
+const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
+
+/// `<data folder>/plugin-data/<id>` for a plugin installed under
+/// `<data folder>/plugins`, made here: outside the plugin folder, so a new
+/// version of it loses nothing. `None` for one run from elsewhere, or when the
+/// folder cannot be made.
+pub(crate) fn data_folder(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+    let root = install_dir.parent();
+    let root = root.filter(|root| root.file_name() == Some(OsStr::new("plugins")))?;
+    let dir = root.parent()?.join("plugin-data").join(plugin_id);
+    // The plugin runs in its own folder, where a relative path names another one.
+    let dir = std::path::absolute(dir).ok()?;
+    if let Err(error) = fs::create_dir_all(&dir) {
+        warn!(plugin_id, %error, "could not make the plugin's data folder");
+        return None;
+    }
+    Some(dir)
+}
+
 /// Monotonic counter so concurrent sessions in one process never collide on a
 /// secret filename.
 static SECRET_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -502,6 +522,12 @@ impl SupervisedProcess {
         if let Some(config_path) = &config_path {
             cmd.arg("--config").arg(config_path);
         }
+
+        match data_folder(&manifest.id, install_dir) {
+            Some(dir) => cmd.env(DATA_DIR_ENV, dir),
+            // Never one inherited from whoever started quantick.
+            None => cmd.env_remove(DATA_DIR_ENV),
+        };
 
         cmd.current_dir(install_dir)
             .stdin(Stdio::null())

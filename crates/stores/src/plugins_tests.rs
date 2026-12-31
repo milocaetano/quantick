@@ -79,7 +79,8 @@ fn install_enable_disable_and_uninstall_roundtrip() {
     let installed =
         PluginRegistry::install_from_dir(&plugins_root, &source).expect("install valid plugin");
     assert_eq!(installed.manifest.id, "cedro-b3");
-    assert!(installed.enabled);
+    assert!(!installed.enabled, "a new program starts off");
+    PluginRegistry::set_enabled(&plugins_root, "cedro-b3", true).expect("turn on");
     assert!(installed.install_dir.join("config.toml").is_file());
     assert!(plugins_root.join(PLUGINS_STATE_FILE).is_file());
 
@@ -323,4 +324,48 @@ fn an_uninstalled_plugin_does_not_come_back_from_a_leftover() {
             .installed()
             .is_empty()
     );
+}
+
+fn standing(root: &Path) -> Vec<(String, bool)> {
+    let registry = PluginRegistry::discover(root);
+    let all = registry.installed().iter();
+    all.map(|p| (p.manifest.id.clone(), registry.is_on(&p.manifest.id)))
+        .collect()
+}
+
+#[test]
+fn a_program_in_use_stays_on_and_a_new_one_starts_off() {
+    let scratch = ScratchDir::new("plugins-baseline");
+    let root = scratch.join("plugins");
+    write_plugin_manifest(&root.join("used"), "used", "Used", "USE", 'U');
+    write_plugin_manifest(&root.join("refused"), "refused", "Refused", "REF", 'R');
+    PluginRegistry::set_enabled(&root, "refused", false).expect("switch");
+
+    crate::plugins::take_baseline(&root);
+    write_plugin_manifest(&root.join("added"), "added", "Added", "ADD", 'A');
+    crate::plugins::take_baseline(&root);
+
+    let expected = [("added", false), ("refused", false), ("used", true)];
+    let expected = expected.map(|(id, on)| (id.to_owned(), on));
+    assert_eq!(standing(&root), expected);
+    let registry = PluginRegistry::discover(&root);
+    let notices: Vec<String> = registry.new_programs().collect();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].starts_with("Added is new here"));
+
+    // An older quantick writes only the switches: the baseline still holds.
+    fs::write(root.join(PLUGINS_STATE_FILE), "[enabled]\nused = true\n").expect("rewrite");
+    assert!(!PluginRegistry::discover(&root).is_on("added"));
+
+    PluginRegistry::set_enabled(&root, "added", true).expect("turn on");
+    assert!(PluginRegistry::discover(&root).is_on("added"));
+}
+
+#[test]
+fn a_first_start_with_no_plugins_asks_for_every_later_one() {
+    let scratch = ScratchDir::new("plugins-baseline-empty");
+    let root = scratch.join("plugins");
+    crate::plugins::take_baseline(&root);
+    write_plugin_manifest(&root.join("added"), "added", "Added", "ADD", 'A');
+    assert!(!PluginRegistry::discover(&root).is_on("added"));
 }
