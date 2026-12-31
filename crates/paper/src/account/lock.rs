@@ -398,10 +398,9 @@ impl PaperAccount {
     ) -> Option<(Decimal, Bracket)> {
         let (state, resting) = self.risk_sized(side, price, ticket, env);
         let size = (state.derived_quantity()).or_else(|| env.form.quantity.as_ref().ok().copied());
-        let broken = env.ruler_levels.is_none()
-            && size.is_some_and(|size| self.plan_error(side, price, size).is_some());
-        // What is shown here rests, so nothing excuses an unusable plan.
-        if broken || state.blocks_entry(self.lock_mode()) {
+        // What is shown here rests, so reducing does not excuse its plan.
+        let unusable = self.exit_refusal(side, price, size, true, env).is_some();
+        if unusable || state.blocks_entry(self.lock_mode()) {
             return None;
         }
         let (quantity, bracket) = match state.derived_quantity() {

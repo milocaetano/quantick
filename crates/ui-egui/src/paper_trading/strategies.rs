@@ -182,6 +182,33 @@ fn distance(ui: &mut egui::Ui, word: &str, none: &str, points: Option<Decimal>) 
     });
 }
 
+/// One height for every boxed field of the editor.
+const FIELD_HEIGHT: f32 = 24.0;
+
+/// The editor's box: one height and padding, its content centred.
+fn field<R>(ui: &mut egui::Ui, inside: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let palette = theme::get(ui.ctx());
+    card(&palette, palette.border())
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_height(FIELD_HEIGHT);
+                inside(ui)
+            })
+            .inner
+        })
+        .inner
+}
+
+/// The text box inside a [`field`].
+fn boxed(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .min_size(egui::vec2(0.0, FIELD_HEIGHT))
+        .vertical_align(egui::Align::Center)
+}
+
 /// The editor window's width, in points.
 const EDITOR_WIDTH: f32 = 560.0;
 /// The plan list's width.
@@ -236,6 +263,7 @@ fn plan_list(ui: &mut egui::Ui, account: &mut Account, editor: &mut StrategyEdit
     let palette = theme::get(ui.ctx());
     ui.set_width(LIST_WIDTH);
     ui.set_min_height(300.0);
+    ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
     ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
         for (index, plan) in account.order_strategies().iter().enumerate() {
             let selected = editor.editing == Some(index);
@@ -300,29 +328,21 @@ fn number_box(
     unit: &str,
     empty: &str,
 ) -> Option<String> {
-    let palette = theme::get(ui.ctx());
     let held = ui.memory(|memory| memory.has_focus(id));
     let mut text = held
         .then(|| ui.data(|data| data.get_temp::<String>(id)))
         .flatten()
         .unwrap_or(stored);
-    let response = card(&palette, palette.border())
-        .inner_margin(egui::Margin::symmetric(8, 3))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let edit = egui::TextEdit::singleline(&mut text)
-                    .id(id)
-                    .frame(egui::Frame::NONE)
-                    .font(egui::TextStyle::Monospace)
-                    .hint_text(empty)
-                    .desired_width(if unit.is_empty() { 80.0 } else { 58.0 });
-                let response = ui.add(edit);
-                ui.label(egui::RichText::new(unit).small().weak());
-                response
-            })
-            .inner
-        })
-        .inner;
+    let response = field(ui, |ui| {
+        let edit = boxed(&mut text)
+            .id(id)
+            .font(egui::TextStyle::Monospace)
+            .hint_text(empty)
+            .desired_width(if unit.is_empty() { 80.0 } else { 58.0 });
+        let response = ui.add(edit);
+        ui.label(egui::RichText::new(unit).small().weak());
+        response
+    });
     let typed = response.changed().then(|| text.clone());
     ui.data_mut(|data| data.insert_temp(id, text));
     typed
@@ -351,8 +371,10 @@ fn draw_strategy_rows(
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Name").color(palette.text_muted()));
         let mut name = plan.name.clone();
-        let edit = egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY);
-        if ui.add(edit).changed() {
+        let typed = field(ui, |ui| {
+            ui.add(boxed(&mut name).desired_width(f32::INFINITY))
+        });
+        if typed.changed() {
             edits.push(StrategyEdit::Rename(name));
         }
     });

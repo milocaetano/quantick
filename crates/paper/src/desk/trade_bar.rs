@@ -228,7 +228,12 @@ impl Desk {
         let rests = self.ticket.order_type != EntryKind::Market;
         let mark = account.mark_price().unwrap_or_default();
         let quantity = self.ticket.quantity_preview().unwrap_or(Decimal::ONE);
-        let broken = |side| account.plan_error(side, mark, quantity).is_some();
+        let broken = |side| {
+            let env = self.account_env(account, side, mark);
+            account
+                .exit_refusal(side, mark, Some(quantity), true, &env)
+                .is_some()
+        };
         if rests && bar.reducing.is_some_and(broken) {
             bar.reducing = None;
         }
