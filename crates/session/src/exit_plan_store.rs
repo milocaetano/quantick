@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use quantick_paper::order_strategies::OrderStrategy;
+use quantick_paper::order_strategies::{OrderStrategy, distinct_names};
 use quantick_paper::state::{self, PaperState};
 use quantick_stores::versioned_store::{self, Format, Opened, Unusable};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,10 @@ struct PlansFile {
     order: Vec<String>,
     #[serde(default)]
     plans: Vec<OrderStrategy>,
+    /// Plans as `paper-state.toml` held them before they moved here, kept
+    /// only until it no longer does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    superseded: Vec<OrderStrategy>,
 }
 
 fn parse(text: &str) -> Result<PlansFile, Unusable> {
@@ -42,7 +46,8 @@ fn holds(plans: &[OrderStrategy], name: &str) -> bool {
 }
 
 /// The settings at `sidecar` with the plans of both files. A damaged plans
-/// file is set aside and said; a name in both files is the plans file's.
+/// file is set aside and said. Every plan of `paper-state.toml` is kept but
+/// the leftover of a move; a points plan sharing a name takes another.
 #[must_use]
 pub fn load(sidecar: &Path) -> PaperState {
     let mut state = state::load(sidecar);
@@ -56,15 +61,24 @@ pub fn load(sidecar: &Path) -> PaperState {
         }
     };
     let mut plans = file.plans;
-    for plan in state.order_strategies.take().unwrap_or_default() {
-        if !holds(&plans, &plan.name) {
-            plans.push(plan);
-        }
-    }
+    let paper = state.order_strategies.take().unwrap_or_default();
+    plans.extend(
+        paper
+            .into_iter()
+            .filter(|plan| !file.superseded.contains(plan)),
+    );
     let place = |plan: &OrderStrategy| file.order.iter().position(|name| *name == plan.name);
     plans.sort_by_key(|plan| place(plan).unwrap_or(usize::MAX));
+    // Found before any renaming, a points plan first: the choice follows it.
+    let chosen = file.selected.and_then(|name| {
+        let named = |points: bool| {
+            (plans.iter()).position(|plan| plan.name == name && plan.holds_points() == points)
+        };
+        named(true).or_else(|| named(false))
+    });
+    distinct_names(&mut plans);
+    state.selected_order_strategy = chosen.map(|index| plans[index].name.clone());
     state.order_strategies = Some(plans);
-    state.selected_order_strategy = file.selected;
     state.exit_plan_none = file.none.then_some(true);
     state
 }
@@ -86,12 +100,23 @@ pub fn save(sidecar: &Path, merged: &PaperState) {
         selected: merged.selected_order_strategy.clone(),
         order,
         plans: points,
+        superseded: Vec::new(),
     };
-    let mut both = new.clone();
-    let leaving = old.into_iter().flat_map(|old| old.plans);
-    both.plans
-        .extend(leaving.filter(|plan| !holds(&new.plans, &plan.name)));
-    if !write(&path, &both) {
+    let current = state::load(sidecar).order_strategies.unwrap_or_default();
+    let mut first = new.clone();
+    first.superseded = (current.iter())
+        .filter(|plan| holds(&new.plans, &plan.name) && !ticks.contains(plan))
+        .cloned()
+        .collect();
+    // Plans leave the file only once paper-state has what it is gaining; a
+    // deleted one, with nothing arriving there, goes at once.
+    if ticks.iter().any(|plan| !current.contains(plan)) {
+        let leaving = old.into_iter().flat_map(|old| old.plans);
+        first
+            .plans
+            .extend(leaving.filter(|plan| !holds(&new.plans, &plan.name)));
+    }
+    if !write(&path, &first) {
         return;
     }
     let mut paper = merged.clone();
@@ -100,7 +125,8 @@ pub fn save(sidecar: &Path, merged: &PaperState) {
     paper.order_strategies = Some(ticks);
     state::save(sidecar, &paper);
     let taken = state::load(sidecar).order_strategies == paper.order_strategies;
-    if taken && both.plans.len() > new.plans.len() {
+    let unsettled = first.plans.len() > new.plans.len() || !first.superseded.is_empty();
+    if taken && unsettled {
         write(&path, &new);
     }
 }
