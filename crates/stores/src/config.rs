@@ -661,12 +661,16 @@ impl AppConfig {
     /// when the venue reports true sides. Shown verbatim on the status bar.
     #[must_use]
     pub fn side_note(&self, id: &str) -> Option<&'static str> {
-        (self.provider_of(id)? == ProviderKind::MetaTrader).then(|| {
-            match self.metatrader.side_source {
+        match self.provider_of(id)? {
+            ProviderKind::Binance
+            | ProviderKind::BinanceFutures
+            | ProviderKind::Hyperliquid
+            | ProviderKind::Plugin => None,
+            ProviderKind::MetaTrader => Some(match self.metatrader.side_source {
                 Mt5SideSource::TickRule => "side: inferred (tick rule)",
                 Mt5SideSource::Flags => "side: broker flags",
-            }
-        })
+            }),
+        }
     }
 }
 
