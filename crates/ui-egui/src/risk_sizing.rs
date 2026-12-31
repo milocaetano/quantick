@@ -215,7 +215,8 @@ impl InstrumentMoneySection<'_> {
                 (point_value, size_step),
                 self.declared,
                 point.0 || step.0 || code.0,
-                point.1 || step.1 || code.1,
+                // Another window in front is no end of typing.
+                point.1 || step.1 || code.1 || !ui.input(|input| input.focused),
             ) {
                 match money {
                     Some(money) => self.book.insert(self.symbol.to_owned(), money),
