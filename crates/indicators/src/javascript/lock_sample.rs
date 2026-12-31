@@ -15,8 +15,8 @@ use rust_decimal::Decimal;
 
 use super::lock::JS_LOCK_ANSWER;
 use super::{
-    AskKind, BarsRead, Fact, JsError, LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockOrder,
-    LockPosition, LockScript, LockStop, Missing,
+    AskKind, BarsRead, Fact, JsError, LockAnswer, LockAsk, LockBar, LockClose, LockDay, LockMoney,
+    LockOrder, LockPosition, LockScript, LockStop, Missing,
 };
 
 /// How many timeframes are left out one at a time; a lock may name 500.
@@ -331,6 +331,12 @@ fn hidden(name: &str, ask: &LockAsk) -> Vec<Question> {
             hide(&mut day.closes);
         }
     });
+    without("money", &|ask| hide(&mut ask.money));
+    without("money.closed", &|ask| {
+        if let Ok(money) = &mut ask.money {
+            hide(&mut money.closed);
+        }
+    });
     without("position", &|ask| hide(&mut ask.position));
     if matches!(ask.position, Ok(Some(_))) {
         without("position.stops", &|ask| {
@@ -397,6 +403,11 @@ fn known(case: &Case, side: Side, reads: &[BarsRead]) -> LockAsk {
         closing: Ok(0),
         clock: Ok(DAY.clock.to_owned()),
         day: Ok(DAY.known()),
+        money: Ok(LockMoney {
+            currency: "BRL".to_owned(),
+            closed: Ok(Decimal::from(-24)),
+            others: Vec::new(),
+        }),
         bars: (reads.iter())
             .map(|read| (read.timeframe.clone(), Ok(bars(read))))
             .collect::<BTreeMap<_, _>>(),

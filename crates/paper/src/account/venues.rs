@@ -1174,7 +1174,10 @@ impl PaperAccount {
         let stamp = self.broker().and_then(TradingVenue::mark_timestamp_ms);
         if let (Some(points), Some(lock)) = (pnl_points, self.lock_on(route)) {
             let asset = self.lock_at().asset;
-            lock.record_unattributed(crate::trading_lock::RouteAsset { route, asset }, *points);
+            let at = crate::trading_lock::RouteAsset { route, asset };
+            lock.record_unattributed(at, *points);
+            let money = self.symbol_money().map(crate::kept_day::CloseMoney::from);
+            lock.close_was(at, &self.symbol, money);
         }
         let _ = stamp.is_some_and(|ms| self.append_broker(ms, &format!("# {notice}\n")));
     }
