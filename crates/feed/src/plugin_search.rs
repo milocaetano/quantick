@@ -3,10 +3,10 @@
 //!
 //! **Owner & contract:** [`poll`] takes the text typed and the plugins that are
 //! on, and answers what each says now; [`close`] ends the search. A plugin that
-//! is not running is started only when [`startable`], and stopped when the
-//! search closes unless a tab took it over ([`adopt`]).
+//! is not running is started only when [`startable`], and ended when the search
+//! closes unless something subscribed to it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -88,13 +88,6 @@ fn search() -> MutexGuard<'static, Search> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// The plugins whose running process only a search started.
-fn ours() -> MutexGuard<'static, BTreeSet<String>> {
-    static OURS: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
-    let ours = OURS.get_or_init(Mutex::default);
-    ours.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 type Remembered = BTreeMap<String, BTreeMap<String, PluginSymbolInfoWire>>;
 
 fn remembered() -> MutexGuard<'static, Remembered> {
@@ -136,7 +129,7 @@ pub fn call(query: &str, plugins: &[SearchPlugin], is_on: IsOn) -> Vec<PluginRep
     search.replies(now)
 }
 
-/// The palette closed: forget the search and stop what only it started. A
+/// The palette closed: forget the search and end what nothing subscribed to. A
 /// search a call asked for lately is left to finish.
 pub fn close() {
     let mut search = search();
@@ -146,31 +139,12 @@ pub fn close() {
     let ended = std::mem::take(&mut *search);
     drop(search);
     ended.closed.store(true, Ordering::SeqCst);
-    let mut started: BTreeSet<String> = ours().clone();
-    started.extend(ended.asks.into_iter().map(|ask| ask.plugin_id));
-    for plugin_id in started {
-        plugin_runtime().spawn(stop_if_ours(plugin_id));
-    }
+    crate::plugin::end_unused(under_way);
 }
 
-/// A tab or a candle request took the plugin over: its process now ends as any
-/// feed's does.
-pub(crate) fn adopt(plugin_id: &str) {
-    ours().remove(plugin_id);
-}
-
-/// Stop the process a search started, once any start under way is over, unless
-/// a newer search or a tab wants it.
-async fn stop_if_ours(plugin_id: String) {
-    let slot = hub_slot_for(&plugin_id);
-    let mut guard = slot.lock().await;
-    let wanted = search().asks.iter().any(|ask| ask.plugin_id == plugin_id);
-    if wanted || !ours().remove(&plugin_id) {
-        return;
-    }
-    if let Some(hub) = guard.take() {
-        hub.stop().await;
-    }
+/// Whether a search opened since the last one closed, and so keeps what runs.
+fn under_way() -> bool {
+    search().live
 }
 
 impl Search {
@@ -307,7 +281,6 @@ async fn ask(
             }
             None => match PluginSessionHub::spawn_process(&manifest, &install_dir).await {
                 Ok(fresh) => {
-                    ours().insert(manifest.id.clone());
                     *guard = Some(fresh.clone());
                     fresh
                 }

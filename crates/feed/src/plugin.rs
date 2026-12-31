@@ -61,6 +61,24 @@ pub(crate) fn hub_slot_for(plugin_id: &str) -> HubSlot {
         .clone()
 }
 
+/// End every plugin process nothing ever subscribed to, which only a symbol
+/// search leaves, unless `wanted` says a search is under way. A start under
+/// way is waited for, and a subscription that waits on the slot meanwhile
+/// finds it empty and starts the process again.
+pub(crate) fn end_unused(wanted: fn() -> bool) {
+    let slots: Vec<HubSlot> = hub_slots().values().cloned().collect();
+    for slot in slots {
+        plugin_runtime().spawn(async move {
+            let mut guard = slot.lock().await;
+            if let Some(hub) = guard.as_ref().filter(|_| !wanted())
+                && hub.end_unless_subscribed().await
+            {
+                *guard = None;
+            }
+        });
+    }
+}
+
 /// Stop the plugin's process, so that its next start reads what is saved now.
 /// Returns at once: every [`spawn`] and candle request after this waits until
 /// the old process's stop is over, as some brokers allow one login. That is its
@@ -134,7 +152,6 @@ pub fn spawn(symbol: &str, manifest: &PluginManifest, install_dir: &Path) -> Fee
         manifest.name
     )));
 
-    crate::plugin_search::adopt(&manifest.id);
     let slot = hub_slot_for(&manifest.id);
     let manifest_owned = manifest.clone();
     let install_dir_owned = install_dir.to_path_buf();
@@ -229,7 +246,6 @@ pub(crate) async fn candles(
     (interval_ms, span_ms): (i64, i64),
 ) -> Result<(Vec<Bar>, bool), CandlesError> {
     let subscribe = |hub: &PluginSessionHub| hub.subscribe_candles(symbol);
-    crate::plugin_search::adopt(&manifest.id);
     let slot = hub_slot_for(&manifest.id);
     let subscription = attach(&slot, manifest, install_dir, subscribe)
         .await

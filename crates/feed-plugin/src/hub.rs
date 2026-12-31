@@ -127,6 +127,10 @@ pub struct PluginSessionHub {
 static NEXT_SUBSCRIBER_ID: AtomicU64 = AtomicU64::new(1);
 
 enum HubControl {
+    /// End the session if nothing ever subscribed; answers whether it did.
+    EndUnlessSubscribed {
+        reply: tokio::sync::oneshot::Sender<bool>,
+    },
     ListSymbols {
         query: String,
         reply: tokio::sync::oneshot::Sender<SymbolsAnswer>,
@@ -548,6 +552,14 @@ impl HubActor {
 
     async fn handle_control(&mut self, msg: HubControl) -> bool {
         match msg {
+            HubControl::EndUnlessSubscribed { reply } => {
+                let ends = !self.ever_had_subscriber;
+                if ends {
+                    self.shutdown_session().await;
+                }
+                let _ = reply.send(ends);
+                !ends
+            }
             HubControl::ListSymbols { query, reply } => {
                 self.ask_symbols(query, reply).await;
                 true

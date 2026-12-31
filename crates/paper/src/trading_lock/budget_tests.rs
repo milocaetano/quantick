@@ -259,6 +259,12 @@ fn the_day_flattens_once_past_the_limit_and_a_restart_keeps_it() {
         seen(&handle.judge(Route::Sim, None)),
         Refuse(LockRule::AutoFlatten)
     );
+    seat.tell_open(Route::Sim, Some(Decimal::ZERO));
+    assert_eq!(
+        seen(&handle.judge(Route::Sim, None)),
+        Refuse(LockRule::AutoFlatten),
+        "a price that comes back does not reopen the day"
+    );
     assert_eq!(handle.check_flatten(Route::Demo), None, "DEMO lost nothing");
     assert_eq!(handle.flatten_due(Route::Demo), None);
     let saved = handle.take_changed().expect("the fired state is saved");
