@@ -180,6 +180,17 @@ fn report(coin: &str, old: Seen, new: Seen) {
         missing(&a, &b),
         missing(&b, &a),
     );
+    let volume = |side: &BTreeMap<PrintKey, i64>| -> Decimal {
+        side.iter()
+            .map(|(print, count)| print.2 * Decimal::from(*count))
+            .sum()
+    };
+    println!(
+        "volume in the shared window: built-in {} plugin {} over {} s",
+        volume(&a),
+        volume(&b),
+        (to - from) / 1_000,
+    );
     println!(
         "opening window: built-in {} plugin {}",
         old.opening, new.opening
