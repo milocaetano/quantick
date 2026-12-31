@@ -137,7 +137,7 @@ impl PaperTrading {
     pub fn with_trades_dir(dir: PathBuf) -> Self {
         #[cfg_attr(not(any(feature = "harness", test)), allow(clippy::let_and_return))]
         let host = Self {
-            paper: TabPaper::new(crate::paper_account::with_trades_dir(dir)),
+            paper: TabPaper::new(PaperAccount::with_trades_dir(dir)),
             report_window: crate::paper_report::ReportWindow::default(),
         };
         #[cfg(any(feature = "harness", test))]

@@ -20,6 +20,7 @@ use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_sources::config::{PluginVenueSettings, VenueGrant};
 use quantick_stores::config::AppConfig;
+use quantick_ui_model::lamps::{self, RowLamp};
 use quantick_workspace::arrangement::Arrangement;
 
 use super::RouteStage;
@@ -239,6 +240,14 @@ impl<S: TabShell> super::WorkspaceRuntime<S> {
             tabs.map(|(_, tab)| tab.paper.account().borrow()).collect();
         let view = self.active_tab().paper.account().borrow();
         self.broker.kill_notice(view, &charts)
+    }
+
+    /// The top bar's lamps on the chart `account` trades from.
+    #[must_use]
+    pub fn lamps(&self, account: &PaperAccount) -> Vec<RowLamp> {
+        let asset = account.lock_at().asset;
+        let scripts = self.plugin_panel.lamps(account.symbol(), asset);
+        lamps::lit(account, self.kill_notice().as_ref(), scripts)
     }
 }
 
