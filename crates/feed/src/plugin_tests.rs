@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use quantick_feed_plugin::{
-    HostToPluginMsg, PluginCapabilitiesWire, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
-    PluginTradeSide, PluginTradeWire, connect_accepted_stream, generate_secret_hex,
+    HostToPluginMsg, PluginCandleWire, PluginCapabilitiesWire, PluginNoticeLevel, PluginSessionHub,
+    PluginToHostMsg, PluginTradeSide, PluginTradeWire, connect_accepted_stream,
+    generate_secret_hex,
 };
 use quantick_sources::plugin::PluginFeed;
 use rust_decimal::Decimal;
@@ -366,4 +367,88 @@ async fn a_resumed_plugin_with_live_prints_only_sends_the_hole_first() {
     assert!(marked);
     assert!(matches!(next().await, FeedEvent::Live(_)));
     peer.abort();
+}
+
+/// The one-shot daily candles: no tape is subscribed for them, and the newest
+/// slice the plugin sends first ends up last.
+#[tokio::test]
+async fn candles_are_asked_for_with_no_tape_and_come_back_oldest_first() {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+    let secret = generate_secret_hex().expect("secret");
+    let secret_clone = secret.clone();
+
+    let peer_task = tokio::spawn(async move {
+        let stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect");
+        let (r, mut w) = stream.into_split();
+        let mut reader = BufReader::new(r);
+        let hello = hello::hello("rates", secret_clone, PluginCapabilitiesWire::default());
+        let line = serde_json::to_string(&hello).expect("encode hello") + "\n";
+        w.write_all(line.as_bytes()).await.expect("write hello");
+
+        let mut incoming = String::new();
+        reader.read_line(&mut incoming).await.expect("read request");
+        let asked: HostToPluginMsg = serde_json::from_str(incoming.trim()).expect("parse");
+        let HostToPluginMsg::FetchOhlcv {
+            request_id,
+            symbol,
+            interval_ms,
+            span_ms: 20,
+            before_ms: None,
+        } = asked
+        else {
+            panic!("a candle request comes first, with no subscribe_tape: {asked:?}");
+        };
+        for (open_time, is_last) in [(10, false), (0, true)] {
+            let slice = PluginToHostMsg::OhlcvHistory {
+                request_id,
+                symbol: symbol.clone(),
+                interval_ms,
+                candles: vec![PluginCandleWire {
+                    open_time_ms: open_time,
+                    close_time_ms: open_time + 9,
+                    open: Decimal::ONE,
+                    high: Decimal::ONE,
+                    low: Decimal::ONE,
+                    close: Decimal::ONE,
+                    volume: Decimal::ONE,
+                    buy_volume: None,
+                    sell_volume: None,
+                    trade_count: None,
+                }],
+                is_last,
+                incomplete: is_last,
+            };
+            let line = serde_json::to_string(&slice).expect("encode slice") + "\n";
+            w.write_all(line.as_bytes()).await.expect("write slice");
+        }
+        incoming.clear();
+        reader.read_line(&mut incoming).await.expect("read end");
+        let end: HostToPluginMsg = serde_json::from_str(incoming.trim()).expect("parse");
+        assert_eq!(end, HostToPluginMsg::Shutdown, "no tape to unsubscribe");
+    });
+
+    let (stream, _) = listener.accept().await.expect("accept");
+    let (hello, transport) =
+        connect_accepted_stream(stream, "rates", &secret, Duration::from_secs(3))
+            .await
+            .expect("handshake");
+    let hub = PluginSessionHub::from_transport(hello, transport, None);
+    let subscription = hub.subscribe_candles("USDTBRL").expect("subscribe");
+
+    let (bars, complete) = ask_candles(subscription, 10, 20).await.expect("answered");
+
+    assert_eq!(
+        bars.iter().map(|b| b.open_time).collect::<Vec<_>>(),
+        [0, 10]
+    );
+    assert!(!complete, "the plugin said the run came short");
+    timeout(Duration::from_secs(3), peer_task)
+        .await
+        .expect("peer finishes")
+        .expect("peer ok");
 }

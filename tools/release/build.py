@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 # The plugins quantick ships, each a folder of `plugins/` with its own workspace.
-SHIPPED = ["hyperliquid"]
+SHIPPED = ["hyperliquid", "binance"]
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTICES = "THIRD-PARTY-NOTICES"

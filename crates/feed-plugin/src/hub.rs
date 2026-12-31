@@ -26,7 +26,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use quantick_engine::{Bar, DealSample, Side, Trade};
@@ -57,6 +57,7 @@ use crate::unread::{Health, Unread};
 use crate::{MAX_LINE_BYTES, parse_plugin_line};
 
 mod lost;
+mod subscribe;
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +129,7 @@ enum HubControl {
         sub_id: u64,
         symbol: String,
         backfill_count: Option<usize>,
+        candles_only: bool,
         events_tx: mpsc::Sender<FeedEvent>,
         book_tx: mpsc::Sender<DepthEvent>,
         notices_tx: mpsc::Sender<PluginNotice>,
@@ -155,6 +157,8 @@ struct SubscriberState {
     book_tx: mpsc::Sender<DepthEvent>,
     notices_tx: mpsc::Sender<PluginNotice>,
     caps_tx: watch::Sender<FeedCapabilities>,
+    /// It asked for no tape, so it holds none of the symbol's.
+    candles_only: bool,
     book_enabled: bool,
     book_generation: u64,
     book_synchronized: bool,
@@ -428,65 +432,6 @@ impl PluginSessionHub {
     pub fn is_closed(&self) -> bool {
         self.control_tx.is_closed()
     }
-
-    /// Subscribe a chart tab to `symbol` on this shared plugin session.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the hub session has already shut down.
-    pub fn subscribe(
-        &self,
-        symbol: impl Into<String>,
-        backfill_count: Option<usize>,
-    ) -> Result<PluginSubscription, PluginError> {
-        let sub_id = NEXT_SUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed);
-        let (events_tx, events) = mpsc::channel(2048);
-        let (book_tx, book_events) = mpsc::channel(BOOK_EVENT_CHANNEL_CAPACITY);
-        let (notices_tx, notices) = mpsc::channel(32);
-        let (caps_tx, capabilities) = watch::channel(self.initial_caps);
-        let (commands, mut commands_rx) = mpsc::channel::<SubscriberCommand>(64);
-
-        self.control_tx
-            .try_send(HubControl::Subscribe {
-                sub_id,
-                symbol: symbol.into(),
-                backfill_count,
-                events_tx,
-                book_tx,
-                notices_tx,
-                caps_tx,
-            })
-            .map_err(|err| match err {
-                mpsc::error::TrySendError::Full(_) => PluginError::ControlQueueFull {
-                    plugin_id: self.plugin_id.clone(),
-                },
-                mpsc::error::TrySendError::Closed(_) => PluginError::SessionClosed {
-                    plugin_id: self.plugin_id.clone(),
-                },
-            })?;
-
-        let control_tx = self.control_tx.clone();
-        tokio::spawn(async move {
-            while let Some(command) = commands_rx.recv().await {
-                if control_tx
-                    .send(HubControl::Command { sub_id, command })
-                    .await
-                    .is_err()
-                {
-                    return;
-                }
-            }
-            let _ = control_tx.send(HubControl::Unsubscribe { sub_id }).await;
-        });
-
-        Ok(PluginSubscription {
-            events,
-            book_events,
-            notices,
-            capabilities,
-            commands,
-        })
-    }
 }
 
 impl HubActor {
@@ -590,6 +535,7 @@ impl HubActor {
                 sub_id,
                 symbol,
                 backfill_count,
+                candles_only,
                 events_tx,
                 book_tx,
                 notices_tx,
@@ -611,6 +557,7 @@ impl HubActor {
                         book_tx,
                         notices_tx,
                         caps_tx,
+                        candles_only,
                         book_enabled: false,
                         book_generation: 0,
                         book_synchronized: false,
@@ -620,6 +567,9 @@ impl HubActor {
                     },
                 );
 
+                if candles_only {
+                    return true;
+                }
                 self.hand_references(sub_id, &symbol);
 
                 let count = self.tape_refcounts.entry(symbol.clone()).or_insert(0);
@@ -669,7 +619,9 @@ impl HubActor {
                 if sub.book_enabled {
                     self.decrement_book_refcount(&sub.symbol).await;
                 }
-                self.decrement_tape_refcount(&sub.symbol).await;
+                if !sub.candles_only {
+                    self.decrement_tape_refcount(&sub.symbol).await;
+                }
 
                 if self.subscribers.is_empty() && self.ever_had_subscriber {
                     self.shutdown_session().await;

@@ -59,7 +59,8 @@ pub struct PluginView {
     pub on: Option<bool>,
     /// What it gives quantick: `top_bar`, a lamp and its card; `settings`, a
     /// form's rows; `calls`, the ones it sends; `storage`, the texts quantick
-    /// keeps for it, which the `plugin.storage` calls read and change; `scripts`,
+    /// keeps for it, which the `plugin.storage` calls read and change; `feed`,
+    /// one more feed of an installed plugin, switched by itself; `scripts`,
     /// a folder of scripts, listed as `<id>/<file>`; `program`, one that runs
     /// beside quantick and is set in the config file; `market_data` and
     /// `execution`, a provider built into quantick.
@@ -186,8 +187,25 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 calls: Vec::new(),
             }
         });
+        let feeds = installed.offered().map(|(plugin, feed, on)| PluginView {
+            id: feed.id,
+            name: feed.name,
+            version: plugin.manifest.version.clone(),
+            description: format!(
+                "A feed of the {} plugin{}.",
+                plugin.manifest.name,
+                if plugin.enabled {
+                    ""
+                } else {
+                    ", off with its plugin"
+                }
+            ),
+            on: Some(on),
+            doors: texts(&["feed"]),
+            calls: Vec::new(),
+        });
         Ok(PluginList {
-            plugins: built_in.chain(providers).chain(others).collect(),
+            plugins: (built_in.chain(providers).chain(others).chain(feeds)).collect(),
             problems: installed.problems(),
         })
     }
@@ -211,7 +229,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
             id: SWITCH_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "Switch a plugin on or off",
-            description: "Switches a built-in market provider or an installed plugin on or off and keeps it so. A provider or a program plugin changes at the next start: off, its feeds are left out and nothing of it is started, orders included; on, the config file alone says what it may do. A folder of scripts changes at once: off hides its panel and takes its scripts out of the script and lock lists, an indicator menu's after a restart; a lock made from one and counting goes on refusing, from the text it saved. Nothing is loosened. Journaled as plugin.switched.",
+            description: "Switches a built-in market provider, an installed plugin or one feed it offers on or off and keeps it so. A provider or a program plugin changes at the next start: off, its feeds are left out and nothing of it is started, orders included; on, the config file alone says what it may do. A folder of scripts changes at once: off hides its panel and takes its scripts out of the script and lock lists, an indicator menu's after a restart; a lock made from one and counting goes on refusing, from the text it saved. Nothing is loosened. Journaled as plugin.switched.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some("The call says where the switch is to stand, not to flip it."),
             posture: DURABLE,
@@ -229,7 +247,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
         let known = root().filter(|root| {
             let registry = PluginRegistry::discover(root);
             let mut built_in = registry.built_in();
-            registry.get(&input.plugin).is_some() || built_in.any(|(one, _)| one.id == input.plugin)
+            registry.answered(&input.plugin) || built_in.any(|(one, _)| one.id == input.plugin)
         });
         let root = known.ok_or_else(|| {
             invalid(format!(
