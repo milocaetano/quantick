@@ -45,3 +45,13 @@ async fn a_frame_cut_by_a_cancelled_read_arrives_whole_on_the_next() {
         assert_eq!(msg, Some(PluginToHostMsg::Pong { seq }), "frame {seq}");
     }
 }
+
+#[test]
+fn an_installed_plugin_gets_a_data_folder_outside_its_own() {
+    let shelf = std::path::Path::new("shelf");
+    let installed = shelf.join("plugins").join("some-folder");
+    let elsewhere = shelf.join("staging").join("example");
+    let found = super::data_folder_path("example", &installed);
+    assert_eq!(found, Some(shelf.join("plugin-data").join("example")));
+    assert_eq!(super::data_folder_path("example", &elsewhere), None);
+}

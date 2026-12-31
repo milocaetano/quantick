@@ -12,6 +12,7 @@ use tokio::time::timeout;
 
 use quantick_plugin_cedro::cedro_client::{CedroConfig, DEFAULT_READER_CHANNEL_CAPACITY};
 use quantick_plugin_cedro::plugin_wire::{BridgeOptions, run_bridge};
+use quantick_plugin_cedro::take_over::TapeDirs;
 
 async fn cedro_handshake(
     reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
@@ -187,7 +188,7 @@ async fn end_to_end_handshake_trades_book_candles_quotes_usq_and_quit() {
         }),
         missing_credentials_notice: None,
         reconnect_delay: Duration::from_millis(100),
-        tape_dir: None,
+        tapes: None,
     };
 
     let bridge_task = tokio::spawn(run_bridge(opts));
@@ -409,7 +410,7 @@ async fn stops_auto_reconnect_on_e6_duplicate_login_and_emits_attention_notice()
         }),
         missing_credentials_notice: None,
         reconnect_delay: Duration::from_millis(60),
-        tape_dir: None,
+        tapes: None,
     };
 
     let bridge_task = tokio::spawn(run_bridge(opts));
@@ -544,7 +545,7 @@ async fn follows_e12_redirect_and_resubscribes_active_symbols() {
         }),
         missing_credentials_notice: None,
         reconnect_delay: Duration::from_millis(100),
-        tape_dir: None,
+        tapes: None,
     };
 
     let bridge_task = tokio::spawn(run_bridge(opts));
@@ -624,7 +625,10 @@ async fn journaled_session(tape_dir: &std::path::Path, snapshot: &str, live: &st
         }),
         missing_credentials_notice: None,
         reconnect_delay: Duration::from_millis(100),
-        tape_dir: Some(tape_dir.to_path_buf()),
+        tapes: Some(TapeDirs {
+            dir: tape_dir.to_path_buf(),
+            old: None,
+        }),
     };
     let bridge_task = tokio::spawn(run_bridge(opts));
     let (host_stream, _) = host_listener.accept().await.unwrap();
@@ -641,7 +645,7 @@ async fn journaled_session(tape_dir: &std::path::Path, snapshot: &str, live: &st
     let mut seen = Vec::new();
     loop {
         let msg = read_host_json(&mut h_lines).await;
-        let done = msg["type"] == "trade";
+        let done = msg["type"] == "trade" || msg["type"] == "trades_batch";
         seen.push(msg);
         if done {
             break;
@@ -784,7 +788,10 @@ async fn a_cedro_reconnect_resends_only_what_the_host_does_not_hold() {
         }),
         missing_credentials_notice: None,
         reconnect_delay: Duration::from_millis(100),
-        tape_dir: Some(tape_dir.clone()),
+        tapes: Some(TapeDirs {
+            dir: tape_dir.clone(),
+            old: None,
+        }),
     };
     let bridge_task = tokio::spawn(run_bridge(opts));
     let (host_stream, _) = host_listener.accept().await.unwrap();
@@ -827,4 +834,29 @@ async fn a_cedro_reconnect_resends_only_what_the_host_does_not_hold() {
         "the resend holds only the missed print"
     );
     assert_eq!(live, ["2", "4"]);
+}
+
+#[tokio::test]
+async fn trades_waiting_together_go_as_one_batch() {
+    let tape_dir = std::env::temp_dir().join(format!("cedro-batch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tape_dir);
+    let seen = journaled_session(
+        &tape_dir,
+        "V:WINZ26:A:090001000:131800:120:45:10:1:0:A:0\r\n",
+        "V:WINZ26:A:090005000:131805:85:120:5:2:0:V:0\r\n\
+         V:WINZ26:A:090005100:131810:85:120:5:3:0:V:0\r\n\
+         V:WINZ26:A:090005200:131815:85:120:5:4:0:V:0\r\n",
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&tape_dir);
+
+    let batch = seen.last().expect("a live message");
+    assert_eq!(batch["type"], "trades_batch");
+    let ids: Vec<_> = batch["trades"]
+        .as_array()
+        .expect("trades")
+        .iter()
+        .map(|t| t["trade_id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids, ["2", "3", "4"]);
 }

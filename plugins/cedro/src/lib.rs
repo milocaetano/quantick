@@ -9,5 +9,6 @@ pub mod coalesce;
 pub mod plugin_wire;
 pub mod protocol;
 pub mod quote;
+pub mod take_over;
 pub mod tape_journal;
 pub mod time;
