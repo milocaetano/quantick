@@ -376,8 +376,8 @@ fn a_close_stated_once_or_unproven_still_ends_the_opening() {
             tabs.active = 1;
         }
         let _ = said(&mut desk, &mut tabs, LIVE, 400);
-        let _ = said(&mut desk, &mut tabs, LIVE, 500);
         script.borrow_mut().silent = !while_away;
+        let _ = said(&mut desk, &mut tabs, LIVE, 500);
         script.borrow_mut().position_on = Some("WINZ26".to_owned());
         script.borrow_mut().unproven = false;
         let _ = said(&mut desk, &mut tabs, LIVE, 600);
