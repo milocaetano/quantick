@@ -94,13 +94,29 @@ fn a_secret_is_wiped_at_its_source_and_replaced_whole_after_select_all() {
     assert_eq!(secret.text.capacity(), room, "the buffer never moves");
 }
 
+/// A refusal as the call answers it, `code` in its details.
+fn refusal(code: &str, why: &str) -> ControlError {
+    let mut error = ControlError::known(codes::CAPABILITY_UNAVAILABLE, why, true);
+    error.context.details = Some(json!({ "code": code }));
+    error
+}
+
 #[test]
-fn a_refused_save_stands_at_its_field_and_a_partly_saved_one_reads_again() {
+fn a_save_that_wrote_nothing_keeps_the_edits_and_a_partly_saved_one_reads_again() {
     let mut form = form();
+    write(&mut form, "at", "09:30");
     let why = "setting 'at' does not take this value";
-    assert!(!form.refused(true, why));
+    assert!(!form.refused(&ControlError::invalid_request(why)));
     assert_eq!(field(&mut form, "at").error.as_deref(), Some(why));
-    assert!(form.refused(false, "partly saved: the store refused"));
+    let not = refusal("plugin_settings_not_saved", "the store refused");
+    assert!(!form.refused(&not), "nothing written: not read again");
+    assert_eq!(form.said.as_deref(), Some("the store refused"));
+    assert!(form.edited());
+    let partly = refusal(
+        "plugin_settings_partly_saved",
+        "partly saved: the store refused",
+    );
+    assert!(form.refused(&partly));
     assert_eq!(
         form.said.as_deref(),
         Some("partly saved: the store refused")
@@ -108,11 +124,20 @@ fn a_refused_save_stands_at_its_field_and_a_partly_saved_one_reads_again() {
 }
 
 #[test]
-fn closing_says_nothing_was_saved_only_after_typing() {
+fn a_switch_says_its_default_as_on_or_off() {
+    let read = json!({ "plugin": "probe", "by_hand_only": false, "sends_orders": false,
+        "settings": [{ "key": "depth", "label": "depth", "kind": "switch", "required": false,
+            "advanced": false, "secret_destination": false, "default": true }]});
+    let form = SettingsForm::new("Probe".to_owned(), serde_json::from_value(read).unwrap());
+    assert_eq!(form.fields[0].hint().as_deref(), Some("default: on"));
+    assert_eq!(form.on_save(), "This plugin's open charts reconnect.");
+}
+
+#[test]
+fn closing_says_nothing_was_saved_only_after_an_edit() {
     let mut form = form();
-    write(&mut form, "at", "10:00");
     assert_eq!(form.closing(), None);
-    form.typed = true;
+    write(&mut form, "at", "10:00");
     assert_eq!(form.closing(), Some(NOTHING_SAVED));
 }
 

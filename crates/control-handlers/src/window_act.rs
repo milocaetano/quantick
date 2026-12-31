@@ -12,6 +12,10 @@ pub trait WindowOwner {
     /// Carry out one act. The answer is the act's one fact: the surface
     /// moved, or (`false`) it was already so or had nothing to act on.
     fn act(&mut self, act: WindowAct) -> bool;
+    /// Whether `act` would drop what the user typed and has not saved.
+    fn drops_edits(&self, _: WindowAct) -> bool {
+        false
+    }
 }
 
 /// The window-surface family: every call borrows the window's [`WindowOwner`].

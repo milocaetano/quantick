@@ -27,11 +27,11 @@ pub(super) fn show(ui: &mut egui::Ui, form: &mut SettingsForm) {
             if moved {
                 ui.colored_label(palette.warn(), model::REENTER);
             }
-            let mut heard = Heard::default();
+            let mut ask = None;
             let (advanced, plain): (Vec<&mut Field>, Vec<&mut Field>) =
                 (form.fields.iter_mut()).partition(|field| field.view.advanced);
             for field in plain {
-                draw_field(ui, id, field, moved, &mut heard);
+                draw_field(ui, id, field, moved, &mut ask);
             }
             if !advanced.is_empty() {
                 let wanted = advanced
@@ -42,12 +42,11 @@ pub(super) fn show(ui: &mut egui::Ui, form: &mut SettingsForm) {
                     .open(wanted.then_some(true))
                     .show(ui, |ui| {
                         for field in advanced {
-                            draw_field(ui, id, field, moved, &mut heard);
+                            draw_field(ui, id, field, moved, &mut ask);
                         }
                     });
             }
-            form.typed |= heard.typed;
-            form.ask = form.ask.or(heard.ask);
+            form.ask = form.ask.or(ask);
         });
 }
 
@@ -73,13 +72,6 @@ fn foot(ui: &mut egui::Ui, form: &mut SettingsForm) {
     });
 }
 
-/// What the widgets of one pass heard.
-#[derive(Default)]
-struct Heard {
-    typed: bool,
-    ask: Option<Ask>,
-}
-
 /// Escape on a widget of the form cancels it, as in the other forms.
 fn escape(ui: &egui::Ui, widget: &egui::Response, ask: &mut Option<Ask>) {
     let pressed =
@@ -95,7 +87,7 @@ fn draw_field(
     form: egui::Id,
     field: &mut Field,
     moved: bool,
-    heard: &mut Heard,
+    ask: &mut Option<Ask>,
 ) {
     let palette = theme::get(ui.ctx());
     let id = form.with(&field.view.key);
@@ -106,7 +98,7 @@ fn draw_field(
     let hint = field.hint();
     let saved = field.saved();
     let (secret_set, inherited) = (field.secret_set(), field.inherited());
-    let state = field.secret_state();
+    let state = field.secret_state(moved);
     let mut changed = false;
     match &mut field.draft {
         Draft::Text { now, .. } => {
@@ -115,15 +107,14 @@ fn draw_field(
                 .desired_width(f32::INFINITY);
             let text = ui.add(text).labelled_by(label);
             changed = text.changed();
-            heard.typed |= changed;
             if text.lost_focus() && enter {
-                heard.ask = Some(Ask::Save);
+                *ask = Some(Ask::Save);
                 ui.ctx().request_repaint();
             }
-            escape(ui, &text, &mut heard.ask);
+            escape(ui, &text, ask);
         }
         Draft::Switch { now, .. } => {
-            let fallback = default.as_deref() == Some("true");
+            let fallback = default.as_deref() == Some("on");
             let mut on = now.unwrap_or(fallback);
             ui.horizontal(|ui| {
                 let word = if on { "on" } else { "off" };
@@ -131,7 +122,7 @@ fn draw_field(
                 if switch.changed() {
                     (*now, changed) = (Some(on), true);
                 }
-                escape(ui, &switch, &mut heard.ask);
+                escape(ui, &switch, ask);
                 if saved && now.is_some() && ui.small_button("Clear").clicked() {
                     (*now, changed) = (None, true);
                 }
@@ -148,48 +139,35 @@ fn draw_field(
                         }
                     }
                 });
-                escape(ui, &list.response.labelled_by(label), &mut heard.ask);
+                escape(ui, &list.response.labelled_by(label), ask);
                 if saved && now.is_some() && ui.small_button("Clear").clicked() {
                     (*now, changed) = (None, true);
                 }
             });
         }
-        Draft::Secret {
-            typed,
-            replace,
-            remove,
-        } => {
-            let lost = moved && secret_set && !inherited;
+        Draft::Secret { typed, remove } => {
+            let mut cleared = false;
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(palette.text_muted(), state);
-                if *remove || (*replace && secret_set) {
-                    if ui.small_button("Keep").clicked() {
-                        (*replace, *remove, changed) = (false, false, true);
-                        typed.clear();
-                    }
-                } else if secret_set {
-                    if !*replace && !lost && ui.small_button("Replace").clicked() {
-                        (*replace, changed) = (true, true);
-                        ui.memory_mut(|memory| memory.request_focus(id));
-                    }
-                    if !inherited && ui.small_button("Clear").clicked() {
-                        (*remove, *replace, changed) = (true, false, true);
-                        typed.clear();
-                    }
+                if secret_set && !inherited && ui.small_button("Clear").clicked() {
+                    (*remove, changed, cleared) = (!*remove, true, true);
+                    typed.clear();
                 }
             });
-            // Read after the row, so "Replace" shows the field this frame.
-            if !*remove && (*replace || !secret_set || lost) {
-                let length = typed.chars();
-                let field = secret_field(ui, id, typed, &field.view.label);
-                changed |= typed.chars() != length;
-                heard.typed |= typed.chars() != length;
-                if field.has_focus() && enter {
-                    heard.ask = Some(Ask::Save);
-                    ui.ctx().request_repaint();
-                }
-                escape(ui, &field, &mut heard.ask);
+            let length = typed.chars();
+            let text = secret_field(ui, id, typed, &field.view.label);
+            if typed.chars() != length {
+                (*remove, changed) = (false, true);
             }
+            if cleared {
+                // The keyboard goes on into the field, not to the window.
+                ui.memory_mut(|memory| memory.request_focus(id));
+            }
+            if text.has_focus() && enter {
+                *ask = Some(Ask::Save);
+                ui.ctx().request_repaint();
+            }
+            escape(ui, &text, ask);
         }
     }
     if let Some(hint) = hint {
@@ -219,12 +197,18 @@ fn secret_field(
     egui::text_edit::TextEditState::default().store(ui.ctx(), id);
     if field.clicked() {
         field.request_focus();
-    } else if field.clicked_elsewhere() {
-        field.surrender_focus();
     }
     // Not `Response::has_focus`, false while the window is not in front.
     let focused = ui.memory(|memory| memory.has_focus(id));
     if focused {
+        // Arrows stay in the field, as in a `TextEdit`: they would move the
+        // keyboard to a widget that takes the next letters as commands.
+        let arrows = egui::EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..Default::default()
+        };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, arrows));
         ui.input_mut(|input| take_typing(input, text));
         ui.output_mut(|output| {
             output.ime = Some(egui::output::IMEOutput {

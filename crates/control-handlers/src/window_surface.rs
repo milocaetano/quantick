@@ -116,7 +116,12 @@ fn surface<H: Lend<Surfaces> + ?Sized, A: JournalAccess>(
     capability: &'static str,
     act: WindowAct,
 ) -> Result<SurfaceResult, ControlError> {
-    let changed = host.lend().act(act);
+    let mut owner = host.lend();
+    if !cx.by_hand() && owner.drops_edits(act) {
+        return Err(crate::plugin_list::settings::form_in_use());
+    }
+    let changed = owner.act(act);
+    drop(owner);
     if changed {
         let payload = json!({ "capability": capability });
         let kind = WINDOW_ACTED_EVENT_KIND;

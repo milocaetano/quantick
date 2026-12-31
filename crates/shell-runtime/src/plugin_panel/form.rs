@@ -46,28 +46,43 @@ fn save<H: PanelHand + ?Sized>(host: &mut H, form: &Rc<RefCell<SettingsForm>>) {
         return;
     };
     let answer = call(host, SET_CAPABILITY_ID, input).and_then(decoded::<PluginSettingsChanged>);
-    let reenter = match answer {
-        Ok(done) => {
-            form.borrow_mut().saved(&done);
-            done.reenter_secrets
-        }
+    match answer {
+        Ok(done) => form.borrow_mut().saved(&done),
         Err(why) => {
-            let nothing_written = why.code.as_str() == codes::INVALID_REQUEST;
-            if !form.borrow_mut().refused(nothing_written, &why.message) {
+            if !form.borrow_mut().refused(&why) {
                 return;
             }
-            Vec::new()
         }
-    };
+    }
     let plugin = form.borrow().plugin.clone();
     match read(host, &plugin) {
-        Ok(read) => form.borrow_mut().read_again(read, &reenter),
+        Ok(read) => form.borrow_mut().read_again(read),
         // Closed rather than left holding what was typed.
         Err(why) => {
             let panel = host.plugin_panel();
             (panel.slot.open, panel.form) = (None, None);
             panel.refused = Some(why.message);
         }
+    }
+}
+
+impl super::PluginPanel {
+    /// Whether the open form has edits Save would send: an agent then takes
+    /// it from the user by no call.
+    pub fn form_edited(&self) -> bool {
+        let form = self.form.as_ref();
+        form.is_some_and(|form| form.borrow().edited())
+    }
+}
+
+#[cfg(any(feature = "harness", test))]
+impl super::PluginPanel {
+    /// `form` as if it had been read and opened, for a test with no plugin installed.
+    pub fn hold_form(&mut self, form: SettingsForm) -> Rc<RefCell<SettingsForm>> {
+        self.slot.open = Some(form.plugin.clone());
+        let form = Rc::new(RefCell::new(form));
+        self.form = Some(Rc::clone(&form));
+        form
     }
 }
 

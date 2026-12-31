@@ -122,6 +122,8 @@ is on until turned off.
 The puzzle panel shows a gear beside a plugin that declares settings; it opens
 the form in the drawer, where the trader types them. `plugin.settings.form` opens
 or closes that form and says whose is open; nothing is typed or saved through it.
+While the form has unsaved edits, an agent's call that would close it, open
+another, or hide or turn the drawer is refused (`plugin_settings.form_in_use`).
 A typed secret is held in one buffer, wiped when saved, cancelled or closed, and
 between Save and the credential store it is copied in memory only.
 

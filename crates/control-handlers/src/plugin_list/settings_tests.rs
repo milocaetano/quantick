@@ -76,6 +76,9 @@ impl PluginSettingsPort for Shell<'_> {
     fn form(&mut self) -> &mut FormSlot {
         &mut self.0.form
     }
+    fn form_edited(&self) -> bool {
+        false
+    }
 }
 
 impl Lend<PluginFolders> for Window {

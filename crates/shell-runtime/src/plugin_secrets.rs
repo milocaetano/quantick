@@ -57,6 +57,7 @@ struct Processes<'a, S: TabShell> {
     tabs: &'a mut Arrangement<Tab<S>>,
     config: &'a AppConfig,
     form: &'a mut FormSlot,
+    form_edited: bool,
 }
 
 impl<S: TabShell> PluginSettingsPort for Processes<'_, S> {
@@ -78,6 +79,10 @@ impl<S: TabShell> PluginSettingsPort for Processes<'_, S> {
 
     fn form(&mut self) -> &mut FormSlot {
         self.form
+    }
+
+    fn form_edited(&self) -> bool {
+        self.form_edited
     }
 
     fn restart(&mut self, plugin: &str) -> usize {
@@ -104,6 +109,7 @@ impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>>
         Box::new(Processes {
             tabs: &mut owners.runtime.tabs,
             config: owners.config,
+            form_edited: owners.runtime.plugin_panel.form_edited(),
             form: &mut owners.runtime.plugin_panel.slot,
         })
     }

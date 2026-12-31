@@ -53,6 +53,8 @@ pub trait PluginSettingsPort {
     fn restart(&mut self, plugin: &str) -> usize;
     /// The window's settings form.
     fn form(&mut self) -> &mut FormSlot;
+    /// Whether the open form has edits not saved yet.
+    fn form_edited(&self) -> bool;
 }
 
 /// Which plugin's form the window is to show.
@@ -196,6 +198,16 @@ fn data_dir(
             "this plugin keeps no data folder, so it keeps no settings".to_owned(),
         )
     })
+}
+
+/// What an agent is told when its call would take the form from the user.
+#[must_use]
+pub fn form_in_use() -> ControlError {
+    let mut refused = ControlError::invalid_request(
+        "the user has unsaved edits in a plugin's settings form; it is theirs to close",
+    );
+    refused.context.details = Some(serde_json::json!({ "code": "plugin_settings.form_in_use" }));
+    refused
 }
 
 /// Whether the plugin is one whose settings wait for quantick's restart.
@@ -444,8 +456,15 @@ where
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
-        _: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<PluginSettingsForm, ControlError> {
+        let mut shell = Lend::<PluginProcesses>::lend(host);
+        let kept = input.plugin.is_some() && input.plugin == shell.form().open;
+        let takes = input.close || (input.plugin.is_some() && !kept);
+        if takes && !cx.by_hand() && shell.form_edited() {
+            return Err(form_in_use());
+        }
+        drop(shell);
         if let Some(plugin) = &input.plugin {
             if input.close {
                 return Err(invalid("name a plugin to open, or `close`, not both"));

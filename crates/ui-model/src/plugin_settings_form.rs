@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 
+use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::plugin_list::settings::{
     PluginSettings, PluginSettingsChanged, SettingView,
 };
@@ -115,8 +116,6 @@ pub enum Draft {
     },
     Secret {
         typed: SecretText,
-        /// The user asked to replace the one there is.
-        replace: bool,
         /// Save removes the stored one.
         remove: bool,
     },
@@ -136,7 +135,6 @@ impl Field {
         let draft = match view.kind {
             SettingKind::Secret => Draft::Secret {
                 typed: SecretText::default(),
-                replace: false,
                 remove: false,
             },
             SettingKind::Switch => {
@@ -219,29 +217,33 @@ impl Field {
         }
     }
 
-    /// Where a secret stands.
+    /// Where a secret stands, `moved` when the secrets' destination changes.
     #[must_use]
-    pub fn secret_state(&self) -> &'static str {
+    pub fn secret_state(&self, moved: bool) -> &'static str {
         match () {
             () if matches!(self.draft, Draft::Secret { remove: true, .. }) => "will be removed",
             () if self.inherited() => SET_OUTSIDE,
-            () if self.secret_set() => "saved",
+            () if self.asked(moved) => "saved, enter it again",
+            () if self.secret_set() => "saved, leave empty to keep it",
             () => "not set",
         }
     }
 
-    /// Whether a secret has to be typed now, `moved` when the secrets'
-    /// destination changes.
+    /// Whether a saved secret has to be typed again now.
     #[must_use]
     pub fn asked(&self, moved: bool) -> bool {
-        matches!(&self.draft, Draft::Secret { replace, .. }
-            if *replace || moved && self.secret_set())
+        matches!(self.draft, Draft::Secret { .. }) && moved && self.secret_set()
     }
 
     /// What the plugin does with nothing set, as it is written.
     #[must_use]
     pub fn default_words(&self) -> Option<String> {
-        self.view.default.as_ref().map(shown)
+        let word = |value: &SettingValue| match value {
+            SettingValue::Switch(true) => "on".to_owned(),
+            SettingValue::Switch(false) => "off".to_owned(),
+            value => shown(value),
+        };
+        self.view.default.as_ref().map(word)
     }
 
     /// Why Save cannot send this field as it stands; `moved` when the secrets'
@@ -345,8 +347,6 @@ pub struct SettingsForm {
     pub problems: Vec<String>,
     /// What the last Save did, or why it did not.
     pub said: Option<String>,
-    /// Something was typed since the fields were read.
-    pub typed: bool,
     pub ask: Option<Ask>,
 }
 
@@ -362,7 +362,6 @@ impl SettingsForm {
             fields,
             problems: read.problems,
             said: None,
-            typed: false,
             ask: None,
         }
     }
@@ -379,7 +378,7 @@ impl SettingsForm {
     pub fn on_save(&self) -> &'static str {
         match self.sends_orders {
             true => "Waits until quantick is started again.",
-            false => "This plugin's charts reconnect.",
+            false => "This plugin's open charts reconnect.",
         }
     }
 
@@ -404,7 +403,7 @@ impl SettingsForm {
                     clear_secrets.insert(key);
                 }
                 Draft::Secret { typed, .. } => {
-                    // Moved into the call, which wipes its own copy.
+                    // Copied into the call's input, which is not wiped.
                     secrets.insert(key, Value::String(typed.text.as_str().to_owned()));
                 }
                 _ => match field.value() {
@@ -427,32 +426,27 @@ impl SettingsForm {
     }
 
     /// Take up a refused Save: at the field it names, else at the foot.
-    /// `true` when something may have been written, so the form reads again.
-    pub fn refused(&mut self, nothing_written: bool, why: &str) -> bool {
-        if nothing_written {
-            let mut fields = self.fields.iter_mut();
-            let named = fields.find(|field| why.contains(&format!("'{}'", field.view.key)));
-            match named {
-                Some(field) => field.error = Some(why.to_owned()),
-                None => self.said = Some(why.to_owned()),
-            }
-        } else {
-            self.said = Some(why.to_owned());
+    /// `true` when something may have been written, so the form reads again;
+    /// else what was edited stays.
+    pub fn refused(&mut self, why: &ControlError) -> bool {
+        let code = (why.context.details.as_ref()).and_then(|details| details["code"].as_str());
+        let nothing_written = why.code.as_str() == codes::INVALID_REQUEST
+            || code == Some("plugin_settings_not_saved");
+        let words = why.message.clone();
+        let mut fields = self.fields.iter_mut();
+        let named = fields.find(|field| words.contains(&format!("'{}'", field.view.key)));
+        match named.filter(|_| nothing_written) {
+            Some(field) => field.error = Some(words),
+            None => self.said = Some(words),
         }
         !nothing_written
     }
 
-    /// The form read again after a call, `said` kept and the secrets asked for
-    /// again opened.
-    pub fn read_again(&mut self, read: PluginSettings, reenter: &[String]) {
+    /// The form read again after a call, `said` kept.
+    pub fn read_again(&mut self, read: PluginSettings) {
         let said = self.said.take();
         *self = Self::new(std::mem::take(&mut self.name), read);
         self.said = said;
-        for field in &mut self.fields {
-            if let Draft::Secret { replace, .. } = &mut field.draft {
-                *replace = reenter.contains(&field.view.key);
-            }
-        }
     }
 
     /// What a Save did, in words.
@@ -482,10 +476,16 @@ impl SettingsForm {
         self.said = Some(said);
     }
 
-    /// What closing the form says: only that typed edits are lost.
+    /// Save would send something.
+    #[must_use]
+    pub fn edited(&self) -> bool {
+        self.fields.iter().any(Field::edited)
+    }
+
+    /// What closing the form says: only that edits are lost.
     #[must_use]
     pub fn closing(&self) -> Option<&'static str> {
-        (self.typed && self.fields.iter().any(Field::edited)).then_some(NOTHING_SAVED)
+        self.edited().then_some(NOTHING_SAVED)
     }
 }
 
