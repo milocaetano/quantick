@@ -589,10 +589,10 @@ fn a_restart_that_fails_leaves_access_off() {
         .send(LifecycleEvent::Stopped { generation: 1 })
         .unwrap();
     let deadline = Instant::now() + Duration::from_millis(EXIT_SHUTDOWN_TIMEOUT_MS);
-    seat.poll_lifecycle();
+    let _ = seat.poll_lifecycle();
     while !seat.is_disabled() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
-        seat.poll_lifecycle();
+        let _ = seat.poll_lifecycle();
     }
     assert!(seat.is_disabled(), "a failed restart is off, never open");
     assert_eq!(seat.grant_generation(), 3, "a restart was attempted");
