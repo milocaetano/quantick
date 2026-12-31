@@ -1132,3 +1132,31 @@ fn an_account_that_cannot_be_read_does_not_look_flat() {
     log_in(&mut venue, &bridge, &other);
     assert!(venue.position().is_none(), "not this account's");
 }
+
+/// Stopped and reversed by hand while the account was not read: a press on the
+/// first state back closes what is there now, or says why not.
+#[test]
+fn a_flatten_after_an_absence_is_sized_on_what_is_there_now() {
+    let (mut venue, bridge) = long();
+    let out = on(SYMBOL).account(Value::Null);
+    assert!(closed(&mut venue, &bridge, &out).is_empty());
+    let back = on(SYMBOL)
+        .position(position(502, "sell", 1, 125_000, MAGIC))
+        .deal(entry())
+        .deal(deal(903, 700, 501, "sell", "out", "client", 2, 124_900))
+        .deal(deal(904, 701, 502, "sell", "in", "client", 1, 124_900));
+    closed(&mut venue, &bridge, &back);
+    bridge.take_sent();
+    venue.tick(100);
+    let events = venue.flatten();
+    let sent = bridge.take_sent();
+    let closes: Vec<_> = sent.iter().filter(|line| line["type"] == "close").collect();
+    match closes.as_slice() {
+        [] => assert!(!events.is_empty(), "neither sent nor said"),
+        [close] => {
+            assert_eq!(close["position"], 502);
+            assert_eq!(close["volume"], "1");
+        }
+        many => panic!("{many:?}"),
+    }
+}
