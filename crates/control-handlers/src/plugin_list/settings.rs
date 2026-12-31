@@ -16,10 +16,11 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, READ, Spec,
 };
+use quantick_control_host::journal::NewEvent;
 use quantick_sources::plugin::{
     PluginCapabilityKind, PluginManifest, Secret, SettingKind, SettingValue,
 };
-use quantick_stores::plugin_settings::{self as store, Change, SecretVault, Shown, Source};
+use quantick_stores::plugin_settings::{self as store, Change, Failed, SecretVault, Source};
 use quantick_stores::plugins::{PluginRegistry, root};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -43,8 +44,10 @@ pub trait PluginSettingsPort {
     fn vault(&self) -> &dyn SecretVault;
     /// A variable of this process, which a plugin's start inherits.
     fn inherited(&self, name: &str) -> Option<String>;
+    /// The manifest and folder a plugin that was on at launch runs from.
+    fn launched(&self, plugin: &str) -> Option<(PluginManifest, PathBuf)>;
     /// Stop the plugin's data process and reconnect every live tab on it once
-    /// the process is gone; answers how many were reconnected.
+    /// that stop is over; answers how many were reconnected.
     fn restart(&mut self, plugin: &str) -> usize;
 }
 
@@ -96,17 +99,21 @@ pub struct SettingView {
     pub choices: Vec<String>,
     /// What the plugin does with nothing set.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub default: Option<Value>,
+    #[schemars(with = "Option<Value>")]
+    pub default: Option<SettingValue>,
     /// Of a secret, and nothing else is said of it: whether a start gets one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret_set: Option<bool>,
     /// Of the rest: `saved`, `inherited` (a variable of quantick's), `default`
     /// or `unset`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    /// Of the rest: the value from that source.
+    #[schemars(with = "Option<String>")]
+    pub source: Option<Source>,
+    /// Of the rest: the value from that source. Never an inherited one, and
+    /// only to the trader's hand where only the hand may set.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub value: Option<Value>,
+    #[schemars(with = "Option<Value>")]
+    pub value: Option<SettingValue>,
 }
 
 /// `plugin.settings.set`. No `Debug`: it holds secrets.
@@ -145,14 +152,18 @@ pub struct PluginSettingsChanged {
     pub reenter_secrets: Vec<String>,
 }
 
-/// The installed plugin `id`, read now; the last read before a launch set the
-/// folder.
-fn installed<H: Lend<PluginFolders> + ?Sized>(
-    host: &mut H,
-    id: &str,
-) -> Result<(PluginManifest, PathBuf), ControlError> {
+/// The plugin `id` as it was at launch, which is what runs; one not on then
+/// is read now.
+fn installed<H>(host: &mut H, id: &str) -> Result<(PluginManifest, PathBuf), ControlError>
+where
+    H: Lend<PluginFolders> + Lend<PluginProcesses> + ?Sized,
+{
+    let launched = Lend::<PluginProcesses>::lend(host).launched(id);
+    if let Some(launched) = launched {
+        return Ok(launched);
+    }
     let now = root().map(PluginRegistry::discover);
-    let shelf = host.lend();
+    let shelf = Lend::<PluginFolders>::lend(host);
     let registry = now
         .as_ref()
         .or(shelf.found.as_ref().map(|found| &found.plugins));
@@ -175,7 +186,9 @@ fn data_dir(
     })
 }
 
-fn sends_orders(manifest: &PluginManifest) -> bool {
+/// Whether the plugin is one whose settings wait for quantick's restart.
+#[must_use]
+pub fn sends_orders(manifest: &PluginManifest) -> bool {
     (manifest.capabilities).contains(&PluginCapabilityKind::Execution)
 }
 
@@ -184,29 +197,8 @@ fn by_hand_only(manifest: &PluginManifest) -> bool {
     sends_orders(manifest) || manifest.settings.iter().any(|spec| secret(spec.kind))
 }
 
-fn wire(value: &SettingValue) -> Value {
-    match value {
-        SettingValue::Switch(on) => Value::from(*on),
-        SettingValue::Number(number) => Value::from(*number),
-        SettingValue::Text(text) => Value::from(text.clone()),
-        SettingValue::List(items) => Value::from(items.clone()),
-    }
-}
-
-fn setting_view(setting: store::Setting<'_>) -> SettingView {
+fn setting_view(setting: store::Setting<'_>, values: bool) -> SettingView {
     let spec = setting.spec;
-    let (secret_set, source, value) = match setting.shown {
-        Shown::Secret { set } => (Some(set), None, None),
-        Shown::Value { source, value } => {
-            let source = match source {
-                Source::Saved => "saved",
-                Source::Inherited => "inherited",
-                Source::Default => "default",
-                Source::Unset => "unset",
-            };
-            (None, Some(source.to_owned()), value.as_ref().map(wire))
-        }
-    };
     SettingView {
         key: spec.key.clone(),
         label: spec.label.clone(),
@@ -218,10 +210,10 @@ fn setting_view(setting: store::Setting<'_>) -> SettingView {
         max: spec.max,
         unit: spec.unit.clone(),
         choices: spec.choices.clone(),
-        default: spec.default.as_ref().map(wire),
-        secret_set,
-        source,
-        value,
+        default: spec.default.clone(),
+        secret_set: setting.secret_set,
+        source: setting.source,
+        value: setting.value.filter(|_| values),
     }
 }
 
@@ -237,7 +229,7 @@ where
             id: READ_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "Read a plugin's settings",
-            description: "Reads what one installed plugin declares its user sets: each setting's key, label, kind and limits, the value and where it comes from (saved, inherited variable, the plugin's own default, unset), for a secret only whether it is set, the problems, and whether only the trader's hand may change them. Changes nothing.",
+            description: "Reads what one installed plugin declares its user sets: each setting's key, label, kind and limits, where its value comes from (saved, inherited variable, the plugin's own default, unset) and the value, never an inherited one, and only to the trader's own hand where only it may set; for a secret only whether it is set, the problems, and whether only the trader's hand may change them. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -250,7 +242,7 @@ where
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
-        _: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<PluginSettings, ControlError> {
         let (manifest, install) = installed(host, &input.plugin)?;
         let shell = Lend::<PluginProcesses>::lend(host);
@@ -258,11 +250,13 @@ where
         let inherited = |name: &str| shell.inherited(name);
         let (settings, problems) =
             store::view(&manifest, &data, &install, shell.vault(), &inherited);
+        let values = !by_hand_only(&manifest) || cx.by_hand();
+        let settings = settings.into_iter();
         Ok(PluginSettings {
             plugin: manifest.id.clone(),
             by_hand_only: by_hand_only(&manifest),
             sends_orders: sends_orders(&manifest),
-            settings: settings.into_iter().map(setting_view).collect(),
+            settings: settings.map(|one| setting_view(one, values)).collect(),
             problems,
         })
     }
@@ -318,7 +312,7 @@ where
             id: SET_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "Set a plugin's settings",
-            description: "Changes several settings of one installed plugin at once: `set` and `clear` for values, `secrets` and `clear_secrets` for secrets, which go to the system's credential store and are never read back. A key left out stays. A value the plugin does not take changes nothing; a store that fails is answered with what was saved and what was not, and nothing is restarted. Only the trader's own hand sets anything of a plugin that declares a secret or sends orders (plugin_settings.by_hand_only). A market-data plugin is then stopped and its tabs reconnect; one that sends orders takes the change when quantick is started again. Journaled as plugin.settings_changed, by key.",
+            description: "Changes several settings of one installed plugin at once: `set` and `clear` for values, `secrets` and `clear_secrets` for secrets, which go to the system's credential store and are never read back. A key left out stays. A value the plugin does not take changes nothing. A typed secret counts as changed. A store that fails is answered with what was saved and what was not (plugin_settings_partly_saved when something was, which is journaled), and nothing is restarted. Only the trader's own hand sets anything of a plugin that declares a secret or sends orders (plugin_settings.by_hand_only). A market-data plugin is then stopped and its tabs reconnect; one that sends orders, once started, keeps what it was first handed until quantick is started again. Journaled as plugin.settings_changed, by key.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some(
                 "The call says what each setting is to be, not how to move it.",
@@ -352,16 +346,28 @@ where
             return Err(refused);
         }
         let change = asked(input)?;
-        // What the plugin does not take is the caller's to correct, not a
-        // store to try again.
-        store::check(&manifest, &change).map_err(invalid)?;
         let mut shell = Lend::<PluginProcesses>::lend(host);
         let data = data_dir(&*shell, &manifest.id, &install)?;
         let applied = {
             let inherited = |name: &str| shell.inherited(name);
             let vault = shell.vault();
             store::apply(&manifest, &data, &install, vault, &inherited, change)
-                .map_err(|error| write_failed("plugin_settings_not_saved", error.to_string()))?
+        };
+        let applied = match applied {
+            Ok(applied) => applied,
+            // The caller's to correct, not a store to try again.
+            Err(Failed::Refused(why)) => return Err(invalid(why)),
+            Err(Failed::Store { saved, why }) if saved.is_empty() => {
+                return Err(write_failed("plugin_settings_not_saved", why.to_string()));
+            }
+            Err(Failed::Store { saved, why }) => {
+                let row = serde_json::json!({ "plugin": manifest.id, "changed": saved,
+                    "partly": true });
+                let row = NewEvent::by(PLUGIN_MODULE_ID, SET_EVENT_KIND, cx.actor, row);
+                cx.access.record_event(row);
+                let words = format!("partly saved: {why}");
+                return Err(write_failed("plugin_settings_partly_saved", words));
+            }
         };
         let (applies, tabs) = if applied.changed.is_empty() {
             ("nothing_to_apply", 0)

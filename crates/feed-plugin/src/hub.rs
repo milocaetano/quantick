@@ -428,7 +428,8 @@ impl PluginSessionHub {
         &self.plugin_id
     }
 
-    /// End the session, subscribers and all; returns once the process is gone.
+    /// End the session, subscribers and all; returns once the process has
+    /// exited, or was killed and waited for as long as a kill is.
     pub async fn stop(&self) {
         let _ = self.control_tx.send(HubControl::Stop).await;
         self.control_tx.closed().await;

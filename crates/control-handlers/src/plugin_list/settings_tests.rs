@@ -14,18 +14,30 @@ use crate::test_support::{FakeAccess, FakeWindow, run_call};
 const CANARY: &str = "canary-77aa-secret";
 
 #[derive(Default)]
-struct Vault(RefCell<BTreeMap<String, Vec<u8>>>);
+struct Vault(
+    RefCell<BTreeMap<String, Vec<u8>>>,
+    /// Writes fail.
+    std::cell::Cell<bool>,
+    /// Deletes fail.
+    std::cell::Cell<bool>,
+);
 
 impl SecretVault for Vault {
     fn read(&self, name: &str) -> Result<Option<Secret>, quantick_stores::StoreError> {
         Ok(self.0.borrow().get(name).cloned().map(Secret::new))
     }
     fn write(&self, name: &str, secret: &Secret) -> Result<(), quantick_stores::StoreError> {
+        if self.1.get() {
+            return Err(quantick_stores::StoreError::invalid("the store failed"));
+        }
         let held = secret.expose().to_vec();
         self.0.borrow_mut().insert(name.to_owned(), held);
         Ok(())
     }
     fn delete(&self, name: &str) -> Result<(), quantick_stores::StoreError> {
+        if self.2.get() {
+            return Err(quantick_stores::StoreError::invalid("the store failed"));
+        }
         self.0.borrow_mut().remove(name);
         Ok(())
     }
@@ -37,6 +49,7 @@ struct Window {
     vault: Vault,
     tabs: usize,
     restarted: Vec<String>,
+    launched: Option<(PluginManifest, PathBuf)>,
 }
 
 struct Shell<'a>(&'a mut Window);
@@ -50,6 +63,10 @@ impl PluginSettingsPort for Shell<'_> {
     }
     fn inherited(&self, _: &str) -> Option<String> {
         None
+    }
+    fn launched(&self, plugin: &str) -> Option<(PluginManifest, PathBuf)> {
+        let launched = self.0.launched.clone();
+        launched.filter(|(manifest, _)| manifest.id == plugin)
     }
     fn restart(&mut self, plugin: &str) -> usize {
         self.0.restarted.push(plugin.to_owned());
@@ -104,6 +121,7 @@ fn window() -> (ScratchDir, Window) {
         vault: Vault::default(),
         tabs: 2,
         restarted: Vec::new(),
+        launched: None,
     };
     (scratch, window)
 }
@@ -149,6 +167,16 @@ fn a_secret_reaches_the_vault_and_no_answer_refusal_journal_or_file() {
     assert_eq!(read["settings"][1]["secret_set"], true);
     assert_eq!(read["settings"][1].get("value"), None);
     assert_eq!(read["by_hand_only"], true);
+    assert_eq!(read["settings"][0]["source"], "saved");
+    assert_eq!(read["settings"][0].get("value"), None, "not to an agent");
+    let by_hand = run_call::<PluginSettingsReadInput, Window>(
+        &mut window,
+        &mut access,
+        &trader,
+        &json!({ "plugin": "guarded" }),
+    )
+    .expect("reading is open");
+    assert_eq!(by_hand["settings"][0]["value"], 5);
     said.push(read.to_string());
     let refused = [
         json!({ "plugin": "guarded", "set": { "depth": CANARY } }),
@@ -248,5 +276,47 @@ fn each_change_says_how_it_applies() {
         "never one that sends orders"
     );
     let why = set(&mut window, &mut access, &agent, &change("orders", 2)).unwrap_err();
+    assert_eq!(why.code.as_str(), codes::PERMISSION_DENIED);
+}
+
+#[test]
+fn a_half_saved_change_is_journaled_and_restarts_nothing_until_sent_again() {
+    let (_scratch, mut window) = window();
+    let mut access = FakeAccess::default();
+    let trader = FakeWindow::trader();
+    let secret = json!({ "plugin": "guarded", "secrets": { "word": CANARY } });
+    set(&mut window, &mut access, &trader, &secret).unwrap();
+    let file = window.home.join("plugin-data").join("guarded");
+    let again =
+        json!({ "plugin": "guarded", "set": { "depth": 2 }, "secrets": { "word": CANARY } });
+    window.vault.1.set(true);
+    let why = set(&mut window, &mut access, &trader, &again).unwrap_err();
+    let code = why.context.details.unwrap();
+    assert_eq!(code["code"], "plugin_settings_not_saved");
+    assert!(!files(&file).contains("depth"));
+    window.vault.1.set(false);
+    let blocked = json!({ "plugin": "guarded", "set": { "depth": 2 }, "clear_secrets": ["word"] });
+    window.vault.2.set(true);
+    let why = set(&mut window, &mut access, &trader, &blocked).unwrap_err();
+    assert!(why.message.starts_with("partly saved"), "{}", why.message);
+    let code = why.context.details.unwrap();
+    assert_eq!(code["code"], "plugin_settings_partly_saved");
+    assert_eq!(access.events.len(), 2);
+    assert_eq!(access.events[1].payload["changed"], json!(["depth"]));
+    assert_eq!(window.restarted, ["guarded"], "not after a failure");
+    window.vault.2.set(false);
+    set(&mut window, &mut access, &trader, &blocked).unwrap();
+    assert_eq!(window.restarted, ["guarded", "guarded"]);
+}
+
+#[test]
+fn what_runs_since_launch_decides_who_may_set_it() {
+    let (scratch, mut window) = window();
+    let mut access = FakeAccess::default();
+    let agent = FakeWindow::assistant();
+    let running: PluginManifest = toml::from_str(&manifest("plain", "execution", "text")).unwrap();
+    window.launched = Some((running, scratch.join("plugins").join("plain")));
+    let change = json!({ "plugin": "plain", "set": { "depth": 1 } });
+    let why = set(&mut window, &mut access, &agent, &change).unwrap_err();
     assert_eq!(why.code.as_str(), codes::PERMISSION_DENIED);
 }

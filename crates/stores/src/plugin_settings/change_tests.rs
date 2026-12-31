@@ -108,7 +108,7 @@ fn home() -> Home {
 }
 
 impl Home {
-    fn apply(&self, change: Change) -> Result<Applied, StoreError> {
+    fn apply(&self, change: Change) -> Result<Applied, Failed> {
         let none = |_: &str| None;
         apply(
             &manifest(),
@@ -141,14 +141,16 @@ fn text(value: &str) -> Option<SettingValue> {
 }
 
 #[test]
-fn several_changes_land_at_once_and_a_repeat_changes_nothing() {
+fn several_changes_land_at_once_and_a_repeat_applies_the_secret_again() {
     let home = home();
     let both = || change(&[("server", text("one"))], &[("password", Some(CANARY))]);
     let applied = home.apply(both()).unwrap();
     assert_eq!(applied.changed, ["password", "server"]);
     assert_eq!(home.vault.values(), [CANARY.as_bytes()]);
     assert!(!home.file().contains(CANARY));
-    assert_eq!(home.apply(both()).unwrap(), Applied::default());
+    assert_eq!(home.apply(both()).unwrap().changed, ["password"]);
+    let values = change(&[("server", text("one"))], &[]);
+    assert_eq!(home.apply(values).unwrap(), Applied::default());
     let cleared = home.apply(change(&[], &[("password", None)])).unwrap();
     assert_eq!(cleared.changed, ["password"]);
     assert!(home.vault.values().is_empty());
@@ -256,7 +258,9 @@ fn a_secret_the_store_keeps_is_said_after_the_values_are_saved() {
         .unwrap();
     home.vault.works.set(Some(0));
     let clear = change(&[("server", text("one"))], &[("password", None)]);
-    let why = home.apply(clear).unwrap_err().to_string();
+    let why = home.apply(clear).unwrap_err();
+    assert!(matches!(&why, Failed::Store { saved, .. } if saved == &["server"]));
+    let why = why.to_string();
     assert!(why.contains("were not removed: password"), "{why}");
     assert!(home.file().contains("one"), "{why}");
 }
@@ -300,24 +304,22 @@ fn the_view_says_where_each_value_comes_from_and_of_a_secret_only_whether_it_is_
             &inherited,
         )
     };
-    let (settings, problems) = look();
-    let shown: Vec<_> = settings.into_iter().map(|one| one.shown).collect();
+    let shown = || {
+        let (settings, problems) = look();
+        assert!(problems.is_empty(), "{problems:?}");
+        let one = |one: Setting| (one.secret_set, one.source, one.value);
+        settings.into_iter().map(one).collect::<Vec<_>>()
+    };
+    let ten = Some(SettingValue::Number(10));
     assert_eq!(
-        shown,
+        shown(),
         [
-            Shown::Value {
-                source: Source::Inherited,
-                value: text("inherited.example")
-            },
-            Shown::Secret { set: false },
-            Shown::Secret { set: true },
-            Shown::Value {
-                source: Source::Default,
-                value: Some(SettingValue::Number(10))
-            },
+            (None, Some(Source::Inherited), None),
+            (Some(false), None, None),
+            (Some(true), None, None),
+            (None, Some(Source::Default), ten),
         ]
     );
-    assert!(problems.is_empty(), "{problems:?}");
     let saved = change(
         &[
             ("server", text("one")),
@@ -335,13 +337,33 @@ fn the_view_says_where_each_value_comes_from_and_of_a_secret_only_whether_it_is_
         saved,
     )
     .unwrap();
+    let shown = shown();
+    assert_eq!(shown[1], (Some(true), None, None));
+    let three = Some(SettingValue::Number(3));
+    assert_eq!(shown[3], (None, Some(Source::Saved), three));
+    // Stored, but no start could carry it.
+    for held in home.vault.held.borrow_mut().values_mut() {
+        *held = vec![0xff; 8];
+    }
     let (settings, _) = look();
-    assert_eq!(settings[1].shown, Shown::Secret { set: true });
-    assert_eq!(
-        settings[3].shown,
-        Shown::Value {
-            source: Source::Saved,
-            value: Some(SettingValue::Number(3))
-        }
-    );
+    assert_eq!(settings[1].secret_set, Some(false));
+}
+
+#[test]
+fn a_secret_saved_before_the_data_folder_exists_is_found_once_it_does() {
+    let home = home();
+    let mut fresh = home.data.clone();
+    fresh.pop();
+    fresh.pop();
+    let data = fresh
+        .join("new-home")
+        .join("plugin-data")
+        .join("some-plugin");
+    let none = |_: &str| None;
+    let declared = manifest();
+    let secret = change(&[], &[("password", Some(CANARY))]);
+    apply(&declared, &data, &home.install, &home.vault, &none, secret).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    let (settings, _) = view(&declared, &data, &home.install, &home.vault, &none);
+    assert_eq!(settings[1].secret_set, Some(true));
 }

@@ -63,9 +63,10 @@ fn hub_slot_for(plugin_id: &str) -> HubSlot {
 
 /// Stop the plugin's process, so that its next start reads what is saved now.
 /// Returns at once: every [`spawn`] and candle request after this waits until
-/// the old process is gone, as some brokers allow one login. A feed already
-/// open ends, and its tab is to be reconnected; a candle request under way
-/// ends unanswered.
+/// the old process's stop is over, as some brokers allow one login. That is its
+/// exit, asked or killed; one that survives being killed is given up on after a
+/// limit, said in the log, and may still run. A feed already open ends, and its
+/// tab is to be reconnected; a candle request under way ends unanswered.
 pub fn restart(plugin_id: &str) {
     let fresh = HubSlot::default();
     let closed = Arc::clone(&fresh).try_lock_owned();
@@ -105,7 +106,7 @@ pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginMani
 
 /// The manifest and folder of the installed, enabled plugin that answers for
 /// provider `id`: the plugin of that id, else the first listing such a feed.
-pub(crate) fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
+pub fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
     let guard = installed_plugins()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
