@@ -105,6 +105,9 @@ fn a_press_with_the_link_down_reaches_its_own_account_when_the_link_is_back() {
             let expected = usize::from(!by_account && back_on == LOGIN);
             assert_eq!(asked, expected, "an older one would close there: {case}");
             assert!(venue.halted(), "{case}");
+            let buy = OrderIntent::market(quantick_engine::Side::Buy, dec(1));
+            let entry = venue.submit(buy);
+            assert!(matches!(entry[..], [VenueEvent::Rejected(_)]), "{case}");
             let other = "1234567 at Broker-DEMO, not confirmed flat";
             assert_eq!(note(&venue).contains(other), back_on == OTHER, "{case}");
         }
@@ -537,24 +540,27 @@ fn one_state_says_whether_the_halt_is_held_here_and_what_is_open_elsewhere() {
 }
 
 /// An older bridge names no mode: its halt is for either of the two, and the
-/// app's own, pressed on demo, is not for the real namesake.
+/// app's own, pressed on demo, is not for the real namesake, nor for the same
+/// login on another server.
 #[test]
 fn a_halt_pressed_on_demo_is_not_for_the_real_namesake() {
-    let (mut venue, bridge) = read_on(LOGIN, true);
-    venue.halt();
-    assert_eq!(
-        only(&bridge.take_sent(), "halt")["accounts"][0]["trade_mode"],
-        "demo"
-    );
-    let mut real = state(LOGIN, None);
-    real["account"]["trade_mode"] = json!("real");
-    bridge.push(&real);
-    venue.poll();
-    assert!(
-        halts(&bridge).is_empty(),
-        "not asked for on the real account"
-    );
-    assert!(note(&venue).contains("(demo)"), "{}", note(&venue));
+    for (field, value, named) in [
+        ("trade_mode", "real", "(demo)"),
+        ("server", "Broker-REAL", "1234567 at Broker-DEMO"),
+    ] {
+        let (mut venue, bridge) = read_on(LOGIN, true);
+        venue.halt();
+        assert_eq!(
+            only(&bridge.take_sent(), "halt")["accounts"][0]["trade_mode"],
+            "demo"
+        );
+        let mut namesake = state(LOGIN, None);
+        namesake["account"][field] = json!(value);
+        bridge.push(&namesake);
+        venue.poll();
+        assert!(halts(&bridge).is_empty(), "not asked for there: {field}");
+        assert!(note(&venue).contains(named), "{field}: {}", note(&venue));
+    }
 }
 
 /// The bridge away and the tab closed: what the port kept is all a new venue has.
