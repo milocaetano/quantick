@@ -27,12 +27,15 @@ use crate::projection::{
 mod native_fact_tests;
 
 mod sealed;
+#[cfg(test)]
+pub(crate) use sealed::KEPT_LEVELS;
 
 mod work;
 pub use work::TapeWork;
 
-/// Drawing inputs. The price axis never regroups the retained groups; a zoom
-/// regroups a held tape, and what a live tape prints from then on. The pane
+/// Drawing inputs. A pan keeps the retained groups; a zoom in time, or a price
+/// range the trader set ([`TapeDotMemory::hold_price_zoom`]), past its level's
+/// step groups them again. An auto price fit never does. The pane
 /// decides which settings clear the memory
 /// ([`HeatmapConfig::same_tape_grouping`](crate::HeatmapConfig::same_tape_grouping)).
 #[derive(Debug, Clone, Copy)]
@@ -61,14 +64,13 @@ pub struct TapeDotFrame {
 /// sealed with its source facts (`tape_memory/sealed.rs`).
 #[derive(Debug, Default, Clone)]
 pub struct TapeDotMemory {
-    /// The last view projected.
-    epoch: Option<TapeDotView>,
+    /// The trader set the price range drawn.
+    price_held: bool,
+    /// The drawn level was chosen under such a range.
+    level_held: bool,
     /// The zoom level the groups are kept under.
     zoom: Option<sealed::Zoom>,
-    /// The newest native window the live tape carried into this level from
-    /// another one, until a held tape reads.
-    carried_through: Option<i64>,
-    /// The longest window this epoch has drawn; groups are retained over it.
+    /// The longest window this zoom level has drawn; groups are retained over it.
     retained_ms: i64,
     settled: Vec<Group>,
     frontier: Vec<Group>,
@@ -127,6 +129,15 @@ impl TapeSource<'_> {
 }
 
 impl TapeDotMemory {
+    /// Say whether the price range drawn next is the trader's own.
+    pub fn hold_price_zoom(&mut self, held: bool) {
+        self.price_held = held;
+    }
+
+    pub(in crate::projection) fn price_zoom_held(&self) -> bool {
+        self.price_held
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }
@@ -181,7 +192,7 @@ impl TapeDotMemory {
                 full_quantity: sizing.full_quantity(marks, true),
             };
         }
-        self.prepare_epoch(view, sealed::Zoom::of(view, sizing, lane), true);
+        self.prepare_epoch(view);
         // Marks carry no seal: the next sealed frame rereads every cell.
         self.ingested = None;
         let incoming = native_facts(marks, view);
@@ -233,7 +244,7 @@ impl TapeDotMemory {
         if !keys_native_cells(sizing, view) || seal.key.window_ms != view.dot_window_ms {
             return None;
         }
-        self.prepare_epoch(view, sealed::Zoom::of(view, sizing, lane), true);
+        self.prepare_epoch(view);
         let (floor, switches) = source.reading();
         let below = self.reconciled_below(source, view);
         let style = source.style;
@@ -509,23 +520,26 @@ impl TapeDotMemory {
         }
     }
 
-    /// Whether `view` begins a new display epoch: only another native dot
-    /// window, which keys the cells differently.
+    /// Whether `view` leaves the drawn zoom level, so its cells are all
+    /// grouped again. The price counts while the trader holds it, and on the
+    /// view that gives it back.
     fn starts_over(&self, view: TapeDotView) -> bool {
-        self.epoch
-            .is_some_and(|old| old.dot_window_ms != view.dot_window_ms)
+        let zoom = sealed::Zoom::of(view);
+        let priced = self.price_held || self.level_held;
+        self.zoom.is_some_and(|old| !old.shares(zoom, priced))
     }
 
-    /// Go on at `zoom`: a `live` tape carries its groups along, a held one
-    /// draws the level's own.
-    fn prepare_epoch(&mut self, view: TapeDotView, zoom: sealed::Zoom, live: bool) {
-        match self.zoom {
-            None => self.zoom = Some(zoom),
-            Some(old) if old.shares(zoom) => {}
-            Some(_) if live && !self.starts_over(view) => self.carry_live(zoom),
-            Some(_) => self.switch_level(zoom),
+    /// Go on at the zoom level of `view`.
+    fn prepare_epoch(&mut self, view: TapeDotView) {
+        let zoom = sealed::Zoom::of(view);
+        if self.starts_over(view) {
+            self.switch_level(zoom);
+        } else {
+            // An auto fit takes the level along, so a hand's first price
+            // step counts from what is drawn.
+            self.zoom = Some(zoom);
         }
-        self.epoch = Some(view);
+        self.level_held = self.price_held;
         self.retained_ms = self.retained_ms.max(view.window_ms);
     }
 

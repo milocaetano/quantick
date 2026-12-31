@@ -189,14 +189,14 @@ fn a_real_new_win_maximum_cannot_split_a_closed_historical_dot() {
 }
 
 /// #11: the window re-resolving (Auto following the bars), the lane being
-/// resized and the chart growing are view changes. A closed group keeps its
-/// membership and facts and is drawn at the new view's coordinates.
+/// resized and the chart growing are view changes. Within a zoom level a closed
+/// group keeps its membership and facts and is drawn at the new coordinates.
 #[test]
 fn a_window_re_resolve_or_a_lane_resize_keeps_closed_membership() {
     type Change = fn(&mut TapeDotView);
     let changes: [(&str, Change); 3] = [
-        ("window re-resolve", |view| view.window_ms = 3_000),
-        ("lane resize", |view| view.geometry.width_px *= 10.0),
+        ("window re-resolve", |view| view.window_ms = 33_000),
+        ("lane resize", |view| view.geometry.width_px *= 1.2),
         ("chart height", |view| view.geometry.height_px *= 3.0),
     ];
     let prints = real_win_prints();
@@ -227,16 +227,18 @@ fn a_window_re_resolve_or_a_lane_resize_keeps_closed_membership() {
 #[test]
 fn a_wheel_notch_out_and_back_reshapes_native_groups_at_full_size() {
     let mut config = tape_config();
-    config.live_lane.window = crate::LaneWindow::Fixed { ms: WINDOW_MS };
+    // A window whose notch out stays on one zoom level.
+    let window_ms = 26_000;
+    config.live_lane.window = crate::LaneWindow::Fixed { ms: window_ms };
     let mut out = config.clone();
     out.zoom_lane_window(1.0 / 1.12);
     let mut back = out.clone();
     back.zoom_lane_window(1.12);
     let windows = [&config, &out, &back].map(|config| config.lane_window_ms(0));
-    assert_eq!(windows, [WINDOW_MS, 33_600, WINDOW_MS]);
+    assert_eq!(windows, [window_ms, 29_120, window_ms]);
 
-    // 640 px over 30 s: the small pair stands 10 px apart, clear of each
-    // other at W and overlapping once the notch out squeezes it to 8.9 px.
+    // 640 px over 26 s: the small pair stands 11.5 px apart, and 10.3 px once
+    // the notch out squeezes it.
     let prints = [
         mark(1, WIN_TIME_MS - 12_000, 187_530, 9),
         mark(2, WIN_TIME_MS - 4_000, 187_500, 1),
@@ -260,6 +262,64 @@ fn a_wheel_notch_out_and_back_reshapes_native_groups_at_full_size() {
         assert_one_full_area_scale(frame);
     }
     assert_eq!(frames[2].marks, frames[0].marks, "the round trip is exact");
+}
+
+/// Zooming in splits a grouped dot in time and in price, down to the single
+/// prints, and zooming back out draws the very same picture.
+#[test]
+fn a_zoom_in_either_axis_splits_a_grouped_dot_and_back_restores_it() {
+    let now = WIN_TIME_MS + 2_000;
+    // A pair 400 ms apart at one price, and a pair 5 points apart at one time.
+    let prints = [
+        mark(1, WIN_TIME_MS - 900, 187_500, 1),
+        mark(2, WIN_TIME_MS - 500, 187_500, 1),
+        mark(3, WIN_TIME_MS + 1_500, 187_500, 1),
+        mark(4, WIN_TIME_MS + 1_500, 187_505, 1),
+    ];
+    let members = |frame: &TapeDotFrame| {
+        let mut ids: Vec<_> = frame.marks.iter().map(|m| m.agg_ids.clone()).collect();
+        ids.sort();
+        ids
+    };
+    let wide = view(now, "187450", "187550");
+    let in_time = TapeDotView {
+        window_ms: 4_000,
+        ..wide
+    };
+    let in_price = view(now, "187495", "187510");
+    let mut memory = TapeDotMemory::default();
+    let first = draw(&mut memory, &prints, wide);
+    assert_eq!(members(&first), [vec![1, 2], vec![3, 4]]);
+    let fitted = draw(&mut memory, &prints, in_price);
+    assert_eq!(
+        members(&fitted),
+        members(&first),
+        "an auto fit keeps the dots"
+    );
+    draw(&mut memory, &prints, wide);
+    for (axis, zoomed, parts) in [
+        ("time", in_time, [vec![1], vec![2], vec![3, 4]]),
+        ("price", in_price, [vec![1, 2], vec![3], vec![4]]),
+    ] {
+        memory.hold_price_zoom(axis == "price");
+        assert_eq!(
+            members(&draw(&mut memory, &prints, zoomed)),
+            parts,
+            "{axis}"
+        );
+        let back = draw(&mut memory, &prints, wide);
+        assert_eq!(back.marks, first.marks, "{axis} and back");
+    }
+    // Wheel steps in and out, past the levels kept, meet each view alike.
+    let steps = [30_000, 26_000, 22_000, 16_000, 9_000, 4_000];
+    let mut step = |window_ms| {
+        let at = TapeDotView { window_ms, ..wide };
+        members(&draw(&mut memory, &prints, at))
+    };
+    let inwards = steps.map(&mut step);
+    for (window_ms, seen) in steps.into_iter().zip(inwards).rev() {
+        assert_eq!(step(window_ms), seen, "{window_ms} on the way out");
+    }
 }
 
 #[test]

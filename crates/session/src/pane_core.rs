@@ -58,6 +58,8 @@ pub trait PaneFlow {
     fn record_history(&mut self, trades: &[Trade]);
     fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>);
     fn reset_flow_executions(&mut self);
+    /// Whether the price range drawn next is the trader's own zoom.
+    fn hold_price_zoom(&mut self, _held: bool) {}
     /// The progress of the worker this flow owns, if it owns one.
     fn worker_progress(&self) -> Option<ProgressSnapshot> {
         None
@@ -89,6 +91,9 @@ impl<W: FlowWrapper> PaneFlow for W {
     }
     fn reset_flow_executions(&mut self) {
         (**self).reset_flow_executions();
+    }
+    fn hold_price_zoom(&mut self, held: bool) {
+        (**self).hold_price_zoom(held);
     }
     fn worker_progress(&self) -> Option<ProgressSnapshot> {
         (**self).worker_progress()
@@ -214,7 +219,10 @@ impl<T: WorkerThreads, F> PaneCore<T, F> {
         side: LaneSide,
         auto_range: (f64, f64),
         edge: quantick_chart::price_view::LiveFrame,
-    ) -> bool {
+    ) -> bool
+    where
+        F: PaneFlow,
+    {
         let newest = self
             .series
             .state
@@ -223,7 +231,11 @@ impl<T: WorkerThreads, F> PaneCore<T, F> {
         let view = match side {
             LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
         };
-        view.follow(newest, auto_range, edge)
+        let moved = view.follow(newest, auto_range, edge);
+        if let Some(flow) = &mut self.orderflow {
+            flow.hold_price_zoom(!view.is_auto());
+        }
+        moved
     }
 
     /// The split borrows a pane's context menu writes for `side`.
