@@ -74,6 +74,10 @@ fn each_window_refusal_names_its_market_window_code() {
             WindowCommandError::FinalWindow,
             "market_window.final_window_exit_forbidden",
         ),
+        (
+            WindowCommandError::MainWindow,
+            "market_window.main_window_exit_forbidden",
+        ),
     ] {
         assert_eq!(command_error(error), refused(code), "{error:?}");
     }

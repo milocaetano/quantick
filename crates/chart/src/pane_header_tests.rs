@@ -251,6 +251,7 @@ fn state(view: LaneView) -> FlowHeaderState {
         view,
         shown_view: view,
         market_held: false,
+        market_offline: false,
         candle_sample: None,
         tape_sample: None,
         window: LaneWindow::default(),

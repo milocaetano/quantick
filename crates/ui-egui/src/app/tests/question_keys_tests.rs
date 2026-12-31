@@ -6,7 +6,7 @@ use crate::app::menu_bar::{MenuCommand, apply_menu_command_on};
 use crate::app::native_windows;
 use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
-use quantick_session::close_queue::CloseScope;
+use quantick_session::close_queue::{CloseAnswer, CloseScope};
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_stores::script_library::ScriptEditorAction as Action;
 use quantick_ui_model::{layout_dialogs, remove_chart};
@@ -20,6 +20,8 @@ const SHIFT: egui::Modifiers = egui::Modifiers::SHIFT;
 enum Question {
     /// The app closes over unsaved script edits.
     Quit,
+    /// The app closes over its other window.
+    CloseAll,
     CloseTab,
     Switch,
     DeleteLayout,
@@ -27,7 +29,7 @@ enum Question {
     RemoveChart,
 }
 use Question::*;
-const QUESTIONS: [Question; 5] = [Quit, CloseTab, Switch, DeleteLayout, RemoveChart];
+const QUESTIONS: [Question; 6] = [Quit, CloseAll, CloseTab, Switch, DeleteLayout, RemoveChart];
 
 /// Ask `question` in window `at`, and paint it there.
 fn raise(two: &mut TwoWindows, question: Question, at: usize) {
@@ -47,12 +49,19 @@ fn raise(two: &mut TwoWindows, question: Question, at: usize) {
     match question {
         Switch => ask_to_switch(app),
         CloseTab => ask_to_close(app),
-        Quit => {
+        Quit | CloseAll => {
             let source = "indicator(\"Edited\"); plot(close[0]);".to_owned();
-            app.owners().script_editor(Action::Type { source }).unwrap();
+            if question == Quit {
+                app.owners().script_editor(Action::Type { source }).unwrap();
+            }
             let tabs = app.runtime.tabs.iter_with_ids().map(|(id, _)| id).collect();
             let exit = WorkspaceCommand::Close(CloseScope::App, tabs);
             apply_menu_command_on(app, &two.ctx, MenuCommand::Workspace(exit));
+            if question == Quit {
+                // Past the question about the other window, to the script's.
+                let on = WorkspaceCommand::AnswerClose(CloseAnswer::CloseWithoutSaving);
+                apply_menu_command_on(app, &two.ctx, MenuCommand::Workspace(on));
+            }
         }
         DeleteLayout => {
             let layout = app.runtime.workspace.files.layouts_mut().book().at(0);

@@ -1,6 +1,7 @@
 //! `plugin.list`: the plugins built into this build, from [`crate::built_in`],
 //! the built-in market providers and the installed plugins. `plugin.switch`: a
-//! provider or an installed plugin, on or off.
+//! provider or an installed plugin, on or off. What a plugin's user sets is in
+//! [`settings`].
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -12,7 +13,8 @@ use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, PLUGIN_MODULE_ID, READ, Spec,
 };
-use quantick_stores::plugins::{BuiltInProvider, PluginRegistry, root};
+use quantick_sources::plugin::PluginCapabilityKind;
+use quantick_stores::plugins::{PluginRegistry, root};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +25,9 @@ use crate::invalid;
 use crate::lend::{Family, Lend};
 use crate::lock_script::{Files, files_of};
 use crate::script_strategy::{LibraryListing, listing, scan};
+
+pub mod settings;
+use settings::PluginProcesses;
 
 pub const LIST_CAPABILITY_ID: &str = "plugin.list";
 pub const SWITCH_CAPABILITY_ID: &str = "plugin.switch";
@@ -58,7 +63,8 @@ pub struct PluginView {
     pub on: Option<bool>,
     /// What it gives quantick: `top_bar`, a lamp and its card; `settings`, a
     /// form's rows; `calls`, the ones it sends; `storage`, the texts quantick
-    /// keeps for it, which the `plugin.storage` calls read and change; `scripts`,
+    /// keeps for it, which the `plugin.storage` calls read and change; `feed`,
+    /// one more feed of an installed plugin, switched by itself; `scripts`,
     /// a folder of scripts, listed as `<id>/<file>`; `program`, one that runs
     /// beside quantick and is set in the config file; `market_data` and
     /// `execution`, a provider built into quantick.
@@ -157,15 +163,16 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 &now
             }
         };
-        let providers = installed.built_in().map(|(one, on)| {
-            let doors: &[&str] = match one.executes {
+        let providers = installed.built_in().map(|(manifest, on)| {
+            let execution = PluginCapabilityKind::Execution;
+            let doors: &[&str] = match manifest.capabilities.contains(&execution) {
                 true => &["market_data", "execution"],
                 false => &["market_data"],
             };
             PluginView {
-                id: one.id.to_owned(),
-                name: one.name.to_owned(),
-                version: env!("CARGO_PKG_VERSION").to_owned(),
+                id: manifest.id.clone(),
+                name: manifest.name.clone(),
+                version: manifest.version.clone(),
                 description: String::new(),
                 on: Some(on),
                 doors: texts(doors),
@@ -184,8 +191,25 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginListInput {
                 calls: Vec::new(),
             }
         });
+        let feeds = installed.offered().map(|(plugin, feed, on)| PluginView {
+            id: feed.id,
+            name: feed.name,
+            version: plugin.manifest.version.clone(),
+            description: format!(
+                "A feed of the {} plugin{}.",
+                plugin.manifest.name,
+                if plugin.enabled {
+                    ""
+                } else {
+                    ", off with its plugin"
+                }
+            ),
+            on: Some(on),
+            doors: texts(&["feed"]),
+            calls: Vec::new(),
+        });
         Ok(PluginList {
-            plugins: built_in.chain(providers).chain(others).collect(),
+            plugins: (built_in.chain(providers).chain(others).chain(feeds)).collect(),
             problems: installed.problems(),
         })
     }
@@ -209,7 +233,7 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
             id: SWITCH_CAPABILITY_ID,
             module: PLUGIN_MODULE_ID,
             title: "Switch a plugin on or off",
-            description: "Switches a built-in market provider or an installed plugin on or off and keeps it so. A provider or a program plugin changes at the next start: off, its feeds are left out and nothing of it is started, orders included; on, the config file alone says what it may do. A folder of scripts changes at once: off hides its panel and takes its scripts out of the script and lock lists, an indicator menu's after a restart; a lock made from one and counting goes on refusing, from the text it saved. Nothing is loosened. Journaled as plugin.switched.",
+            description: "Switches a built-in market provider, an installed plugin or one feed it offers on or off and keeps it so. A provider or a program plugin changes at the next start: off, its feeds are left out and nothing of it is started, orders included; on, the config file alone says what it may do. A folder of scripts changes at once: off hides its panel and takes its scripts out of the script and lock lists, an indicator menu's after a restart; a lock made from one and counting goes on refusing, from the text it saved. Nothing is loosened. Journaled as plugin.switched.",
             permissions: COCKPIT_PERMISSIONS,
             stale_input_safety: Some("The call says where the switch is to stand, not to flip it."),
             posture: DURABLE,
@@ -226,8 +250,8 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
     ) -> Result<Self, ControlError> {
         let known = root().filter(|root| {
             let registry = PluginRegistry::discover(root);
-            let provider = |(one, _): (&BuiltInProvider, bool)| one.id == input.plugin;
-            registry.get(&input.plugin).is_some() || registry.built_in().any(provider)
+            let mut built_in = registry.built_in();
+            registry.answered(&input.plugin) || built_in.any(|(one, _)| one.id == input.plugin)
         });
         let root = known.ok_or_else(|| {
             invalid(format!(
@@ -246,16 +270,19 @@ impl<H: Lend<PluginFolders> + ?Sized> Call<H> for PluginSwitchInput {
     }
 }
 
-/// Dock the read and the switch.
+/// Dock the reads and the changes.
 ///
 /// # Errors
 ///
 /// The capability is already docked.
-pub fn register<H: Lend<PluginFolders> + ?Sized, A: JournalAccess>(
-    registry: &mut ActionRegistry<H, A>,
-) -> Result<(), RegistryError> {
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    H: Lend<PluginFolders> + Lend<PluginProcesses> + ?Sized,
+    A: JournalAccess,
+{
     dock_call::<PluginListInput, H, A>(registry)?;
-    dock_call::<PluginSwitchInput, H, A>(registry)
+    dock_call::<PluginSwitchInput, H, A>(registry)?;
+    settings::register(registry)
 }
 
 #[cfg(test)]

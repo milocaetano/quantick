@@ -2,6 +2,12 @@ use super::*;
 
 fn sample_manifest() -> PluginManifest {
     PluginManifest {
+        recovery_hint: PLUGIN_RECOVERY_HINT.to_owned(),
+        opening_look: None,
+        history_page_size: None,
+        may_count_deals: true,
+        starting_capabilities: PluginCapabilitiesWire::default(),
+        feeds: Vec::new(),
         schema: PLUGIN_MANIFEST_SCHEMA_V1,
         id: "cedro-b3".to_string(),
         name: "Cedro Crystal Data".to_string(),
@@ -17,6 +23,7 @@ fn sample_manifest() -> PluginManifest {
         asset_families: vec!["WIN*".to_string(), "WDO*".to_string()],
         screen: Vec::new(),
         icon: String::new(),
+        settings: Vec::new(),
     }
 }
 
@@ -213,6 +220,7 @@ fn plugin_to_host_messages_roundtrip_json() {
             sequence: Some(10),
             bids: vec![sample_level.clone()],
             asks: vec![sample_level.clone()],
+            coverage: None,
         },
         PluginToHostMsg::BookDelta {
             symbol: "WINZ26".to_string(),
@@ -227,12 +235,14 @@ fn plugin_to_host_messages_roundtrip_json() {
             interval_ms: 60_000,
             candles: vec![sample_candle],
             is_last: true,
+            incomplete: false,
         },
         PluginToHostMsg::HistoryPrepended {
             request_id: 8,
             symbol: "WINZ26".to_string(),
             trades: vec![sample_trade],
             exhausted: false,
+            by_trade_id: false,
         },
         PluginToHostMsg::QuoteReference {
             symbol: "WINZ26".to_string(),
@@ -244,6 +254,7 @@ fn plugin_to_host_messages_roundtrip_json() {
             last: Some(Decimal::new(131_250, 0)),
             tick_size: Some(Decimal::new(5, 0)),
             data_mode: PluginDataMode::Realtime,
+            day_open: None,
         },
         PluginToHostMsg::DealCounter {
             symbol: "WINZ26".to_string(),
@@ -302,6 +313,7 @@ fn manifest_description_and_quote_reference_optional_fields_default() {
             last: None,
             tick_size: None,
             data_mode: PluginDataMode::Unknown,
+            day_open: None,
         }
     );
 }
@@ -375,4 +387,59 @@ fn a_folder_of_scripts_has_no_command_and_no_other_capability() {
         .collect();
     let parsed: PluginManifest = toml::from_str(&silent).expect("command may be left out");
     assert!(parsed.command.is_empty());
+}
+
+/// Serde skips a key it does not know, which is how an older quantick reads a
+/// newer plugin; a message that sets none of the optional fields says none.
+#[test]
+fn an_optional_field_is_left_out_when_unset_and_skipped_when_unknown() {
+    let line = r#"{"type":"tape_gap","symbol":"X","from_ms":1,"to_ms":2,"later":true}"#;
+    let gap: PluginToHostMsg = serde_json::from_str(line).expect("unknown keys pass");
+    assert_eq!(
+        serde_json::to_string(&gap).expect("encodes"),
+        r#"{"type":"tape_gap","symbol":"X","from_ms":1,"to_ms":2}"#
+    );
+}
+
+/// A plugin answers for each feed it lists, and a `symbol_suffix` parts that
+/// feed's symbols from its siblings'.
+#[test]
+fn a_suffix_keeps_each_symbol_on_its_own_feed() {
+    let feed = |id: &str, symbol: &str, symbol_suffix: Option<&str>| PluginFeed {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        symbols: vec![symbol.to_owned()],
+        symbol_suffix: symbol_suffix.map(str::to_owned),
+        ..PluginFeed::default()
+    };
+    let mut manifest = sample_manifest();
+    manifest.id = "pair".to_owned();
+    manifest.feeds = vec![
+        feed("pair", "BTCUSDT", None),
+        feed("pair-futures", "BTCUSDT.p", Some(".p")),
+    ];
+    assert!(manifest.validate().is_ok());
+    for (id, answers) in [("pair", true), ("pair-futures", true), ("other", false)] {
+        assert_eq!(manifest.answers(id), answers, "{id}");
+    }
+
+    let takes = "symbols of upper-case letters and digits ending in '.p'";
+    let sibling = "symbols without '.p', which another feed of the same venue takes";
+    for (id, symbol, refused) in [
+        ("pair", "BTCUSDT", None),
+        ("pair", "BTCUSDT.p", Some(sibling)),
+        ("pair", "BTCUSDT.P", Some(sibling)),
+        ("unlisted", "BTCUSDT.p", Some(sibling)),
+        ("pair-futures", "BTCUSDT.p", None),
+        ("pair-futures", "BTCUSDT", Some(takes)),
+        ("pair-futures", "btcusdt.p", Some(takes)),
+        ("pair-futures", ".p", Some(takes)),
+    ] {
+        let said = manifest.refused_symbol(id, symbol);
+        assert_eq!(said.as_deref(), refused, "{id} {symbol}");
+    }
+
+    manifest.feeds[0] = feed("pair", "BTCUSDT.p", None);
+    let error = manifest.validate().expect_err("a symbol on the wrong feed");
+    assert!(error.to_string().contains(sibling), "{error}");
 }

@@ -356,7 +356,7 @@ fn a_contract_only_a_stored_family_names_opens_on_it_and_seeds_its_edit_from_it(
     config.feeds.push(crate::config::FeedConfig::new(
         "venue",
         "Venue",
-        crate::config::ProviderKind::Binance,
+        "binance",
         &["WINZ26"],
     ));
     let presets = bubble_presets::embedded();

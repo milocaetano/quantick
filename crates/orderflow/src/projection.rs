@@ -93,6 +93,8 @@ pub use tape_frame::{
 pub use tape_geometry::{
     LEAD_READ_MARGIN, MAX_LEAD_SHARE, TapeHorizontalGeometry, finite_unit_f64,
 };
+#[cfg(test)]
+pub(crate) use tape_memory::KEPT_LEVELS;
 pub use tape_memory::{TapeDotFrame, TapeDotMemory, TapeDotView, TapeSource, TapeWork};
 pub use tape_rebuild::{RunnerStopped, TapeRebuildRunner, TapeRebuilds};
 pub use tape_rebuild_thread::RebuildThread;

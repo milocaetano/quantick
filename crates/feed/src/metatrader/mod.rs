@@ -1,6 +1,6 @@
 //! MetaTrader 5 backend: the local QuantickBridge listener → [`FeedEvent`]s.
 //!
-//! MT5 has no public REST/WebSocket API, so the roles invert versus Binance:
+//! MT5 has no public REST/WebSocket API, so the roles invert versus a public venue:
 //! `quantick-feed-mt5` listens on a local TCP port and the QuantickBridge EA
 //! (running inside the logged-in terminal, see `bridge/mt5/README.md`) dials
 //! out and streams ticks. No credentials exist anywhere in this path.
@@ -35,7 +35,7 @@
 //! - **Order-book capture is supported** when the bridge declares a Depth of
 //!   Market. The terminal republishes a complete DOM image on every change and
 //!   `quantick-feed-mt5` diffs those into the same snapshot-plus-delta stream
-//!   Binance produces, so the heatmap runs on one shared pipeline. Capture is
+//!   other venues produce, so the heatmap runs on one shared pipeline. Capture is
 //!   a switch on the running session rather than a task to start and stop: the
 //!   book shares one socket with ticks, and MQL5 offers no back-channel to ask
 //!   the terminal to stop sending it.
@@ -65,7 +65,7 @@ use quantick_feed_mt5::{
 };
 
 use quantick_sources::config::{
-    BackfillStop, FeedCapabilities, MetaTraderSettings, Mt5Endpoint, Mt5SideSource, ProviderKind,
+    BackfillStop, FeedCapabilities, MetaTraderSettings, Mt5Endpoint, Mt5SideSource,
 };
 use quantick_sources::timing::FeedLatency;
 
@@ -119,7 +119,7 @@ quantick_operability::declare_hooks![
 ];
 
 /// Depth events are independent from the established trade channel. Sized like
-/// the Binance backend's: a B3 book republishes far faster than the UI drains,
+/// a plugin's book channel: a B3 book republishes far faster than the UI drains,
 /// and this absorbs bursts without either dropping deltas or stalling trades.
 const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
 
@@ -168,7 +168,9 @@ fn spawn_holding(
     // Until a bridge says hello, the provider's own answer stands: this
     // terminal usually streams an exchange contract with a book and a tape,
     // and the session narrows that the moment it knows better.
-    let (caps_tx, caps_rx) = watch::channel(ProviderKind::MetaTrader.capabilities());
+    let (caps_tx, caps_rx) = watch::channel(quantick_sources::config::starting_capabilities(
+        quantick_sources::config::METATRADER,
+    ));
     // Nothing measured yet. The chart shows the end-to-end figure alone until
     // the first sample arrives, rather than a breakdown of zeros.
     let (latency_tx, latency_rx) = watch::channel::<Option<FeedLatency>>(None);

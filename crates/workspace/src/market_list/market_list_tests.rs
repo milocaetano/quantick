@@ -24,13 +24,7 @@ fn market(feed_id: &str, symbol: &str, asset: &str) -> CatalogMarket {
 fn venues() -> Vec<Venue> {
     vec![
         venue("binance", "Binance", 'B', VenueKind::Live, Some("tick:50")),
-        venue(
-            "hyperliquid",
-            "Hyperliquid",
-            'H',
-            VenueKind::Live,
-            Some("tick:50"),
-        ),
+        venue("acme", "Acme", 'H', VenueKind::Live, Some("tick:50")),
         // B3 declares no `default_bars`, as the shipped config does.
         venue("b3", "MetaTrader 5 · B3", '5', VenueKind::Live, None),
         venue("bybit", "Bybit", 'B', VenueKind::ComingSoon, None),
@@ -48,8 +42,8 @@ fn markets() -> Vec<CatalogMarket> {
         market("binance", "BTCUSDT", "BTCUSDT"),
         market("binance", "ETHUSDT", "ETHUSDT"),
         pepe,
-        market("hyperliquid", "BTC", "BTC"),
-        market("hyperliquid", "ETH", "ETH"),
+        market("acme", "BTC", "BTC"),
+        market("acme", "ETH", "ETH"),
         win,
         winz,
         market("b3", "WDOZ26", "WDO*"),
@@ -128,12 +122,7 @@ fn an_empty_query_with_nothing_recent_starts_here_then_one_group_per_venue() {
     let listing = Fixture::new().list("");
     assert_eq!(
         headings(&listing),
-        [
-            START_HERE_GROUP,
-            "Hyperliquid",
-            "MetaTrader 5 · B3",
-            "Bybit"
-        ],
+        [START_HERE_GROUP, "Acme", "MetaTrader 5 · B3", "Bybit"],
         "the starter venue is shown once, under Start here"
     );
     assert_eq!(
@@ -176,7 +165,7 @@ fn recent_comes_first_open_tabs_then_recently_closed_and_start_here_goes() {
         [
             RECENT_GROUP,
             "Binance",
-            "Hyperliquid",
+            "Acme",
             "MetaTrader 5 · B3",
             "Bybit"
         ]
@@ -204,7 +193,7 @@ fn a_typed_query_is_one_markets_group_kept_together_by_the_asset_key() {
         [
             ("binance", "BTCUSDT"),
             ("bybit", "BTCUSDT"),
-            ("hyperliquid", "BTC")
+            ("acme", "BTC")
         ],
         "rows sharing an asset key sit together, in the order the asset first appears"
     );
@@ -216,8 +205,8 @@ fn the_filter_is_a_case_insensitive_substring_over_symbol_venue_asset_and_aliase
     let only = |query: &str| symbols(&fixture.list(query).groups[0]).len();
     assert_eq!(only("ETH"), only("eth"));
     assert_eq!(
-        symbols(&fixture.list("HYPER").groups[0]),
-        [("hyperliquid", "BTC"), ("hyperliquid", "ETH")],
+        symbols(&fixture.list("ACM").groups[0]),
+        [("acme", "BTC"), ("acme", "ETH")],
         "the venue text matches"
     );
     assert_eq!(
@@ -270,7 +259,7 @@ fn no_match_heads_the_query_and_offers_one_add_row_per_venue_that_could_list_it(
         symbols(&listing.groups[0]),
         [
             ("binance", "SOLUSDT"),
-            ("hyperliquid", "SOLUSDT"),
+            ("acme", "SOLUSDT"),
             ("b3", "SOLUSDT")
         ],
         "a coming-soon venue cannot list anything yet"
@@ -422,7 +411,7 @@ fn the_primary_label_says_what_enter_does() {
     }
     let table: [(MarketRow, &str, &str, Option<&str>, Asks); 9] = [
         (
-            row("hyperliquid", "BTC"),
+            row("acme", "BTC"),
             "tick:50",
             "Default",
             Some("Open"),
@@ -566,7 +555,7 @@ fn the_window_and_the_palette_focus_the_same_tab() {
     assert_eq!(found("Scalp", "tick:50"), None);
     assert_eq!(found("Default", "volume:5"), None);
     assert_eq!(
-        focus_target(&tabs, "hyperliquid", "BTCUSDT", "tick:50", "Default"),
+        focus_target(&tabs, "acme", "BTCUSDT", "tick:50", "Default"),
         None
     );
 }
@@ -784,7 +773,7 @@ mod palette_tests {
         palette.move_selection(1, &listing);
         assert_eq!(
             picked(&palette),
-            ("hyperliquid".to_owned(), "BTC".to_owned()),
+            ("acme".to_owned(), "BTC".to_owned()),
             "the coming-soon Bybit row is passed over"
         );
         palette.move_selection(1, &listing);
@@ -793,10 +782,7 @@ mod palette_tests {
             ("binance".to_owned(), "BTCUSDT".to_owned())
         );
         palette.move_selection(-1, &listing);
-        assert_eq!(
-            picked(&palette),
-            ("hyperliquid".to_owned(), "BTC".to_owned())
-        );
+        assert_eq!(picked(&palette), ("acme".to_owned(), "BTC".to_owned()));
     }
 
     #[test]

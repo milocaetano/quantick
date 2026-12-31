@@ -138,23 +138,36 @@ pub(super) fn parse(
         source: source.clone(),
         message: message.to_string(),
     })?;
-    redirect_declared_looks(&mut config);
+    warn_of_ignored_settings(&config);
     Ok(config)
+}
+
+/// One warning for each feed that still sets a line nothing reads.
+fn warn_of_ignored_settings(config: &AppConfig) {
+    let set = config.feeds.iter();
+    for feed in set.filter(|feed| feed.idle_timeout_secs.is_some()) {
+        tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+            event_code = "FEED_SETTING_IGNORED", feed = %feed.id,
+            setting = "idle_timeout_secs", action = "remove_the_line",
+            "idle_timeout_secs is ignored: the plugin times its own streams, \
+             so the line can be removed");
+    }
 }
 
 /// Point every feed that declares a removed look at its venue's kept one, in
 /// one line however many do. [`RETIRED_LOOK`] keeps reading as the active look.
-fn redirect_declared_looks(config: &mut AppConfig) {
+/// Run once the plugins are registered: a venue's look is its plugin's fact.
+pub(super) fn redirect_declared_looks(config: &mut AppConfig) {
     let mut moved = BTreeSet::new();
     for feed in &mut config.feeds {
-        let kept = venue_look(Some(feed.provider));
+        let kept = venue_look(Some(feed.manifest())).to_owned();
         let declared = feed.bubble_preset.iter_mut();
         for name in declared.chain(feed.symbol_bubble_presets.values_mut()) {
             if name == RETIRED_LOOK || !is_removed_look(name) {
                 continue;
             }
             moved.insert(format!("{}: {name} -> {kept}", feed.id));
-            kept.clone_into(name);
+            name.clone_from(&kept);
         }
     }
     if !moved.is_empty() {

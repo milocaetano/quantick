@@ -47,7 +47,7 @@ fn a_symbol_added_to_an_installed_plugin_survives_a_relaunch_and_its_tab_opens()
     saved.tabs.push(tab);
     let opening = plan_opening(saved, &mut config, false, |fraction| fraction).unwrap();
     assert_eq!(
-        (opening.feed.as_str(), opening.symbol.as_str()),
+        (opening.feed.id.as_str(), opening.symbol.as_str()),
         ("example-tape", "AAAH9")
     );
     assert!(opening.workspace.parked.is_empty());
@@ -119,7 +119,7 @@ fn a_malformed_addition_costs_only_its_own_feeds_additions() {
 fn an_addition_refused_for_a_declared_feed_does_not_come_back_with_the_plugins() {
     let home = home(
         "plugin-added-refused",
-        "binance = [\"NEWUSDT\"]\nbinance-futures = [\"not-canonical\"]\n\
+        "binance = [\"NEWUSDT\"]\nbinance-futures = [\" ETHUSDT.p \"]\n\
          example-tape = [\"AAAH9\"]",
     );
     let config = launch(&home, "");

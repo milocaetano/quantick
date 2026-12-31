@@ -10,13 +10,17 @@
 //! side of its edges may join one across, and no two of one side join. The
 //! drawn zoom level ([`Zoom`]) and the last [`KEPT_LEVELS`] keep their own,
 //! at most [`MAX_SEALED_CELLS`] cells each, the farthest from the window out
-//! first. A zoom of the live tape regroups nothing: it carries the groups on
-//! screen along, and those leave with it instead of being sealed.
+//! first. A zoom in time, or a price range the trader set, live or held, leaves
+//! the level: its cells are grouped again at the new one, and a kept level
+//! comes back as it was.
+//! Levels are fixed steps of scale, so a view names the same level however the
+//! zoom reached it; cells are grouped at the pixels of the view that reads them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive as _;
 
 use super::{Group, NativeKey, TapeDotFrame, TapeDotMemory, TapeDotView, TapeSource, updates};
 use crate::config::{BubbleStyle, LiveLaneStyle};
@@ -29,37 +33,44 @@ use crate::projection::tape_group::merge_groups;
 use crate::projection::tiers::aggression_primitive;
 use crate::projection::{AggressionPrimitive, DotSizing, TapeDotGeometry, draws_bubble};
 
-/// The zoom levels a pane keeps beside the one drawn.
-const KEPT_LEVELS: usize = 2;
+/// The zoom levels a pane keeps beside the one drawn: enough to wheel from
+/// minutes to seconds and back onto the groups it left.
+pub(crate) const KEPT_LEVELS: usize = 8;
 
-/// How much wider or narrower a millisecond may be drawn within one level.
-const ZOOM_BAND: f32 = 1.25;
+/// How much wider one level draws a millisecond than the one below it, a few
+/// wheel notches apart.
+const ZOOM_STEP: f32 = 1.5;
 
-/// What time is grouped once under: the native window, and the pixels a
-/// millisecond it was first drawn at. A stable size at a typed full quantity
-/// groups alike at any width.
-#[derive(Debug, Clone, Copy)]
+/// The same for a price unit, counted only for a range the trader set.
+const PRICE_ZOOM_STEP: f32 = 2.0;
+
+/// What time is grouped once under: the native window, and the steps of the
+/// pixels a millisecond and a price unit are drawn at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Zoom {
     dot_window_ms: i64,
-    px_per_ms: Option<f32>,
+    time_step: i32,
+    price_step: i32,
 }
 
 impl Zoom {
-    pub(super) fn of(view: TapeDotView, sizing: DotSizing, lane: &LiveLaneStyle) -> Self {
-        let stable = lane.stable_size && sizing.typed_full.is_some();
-        Self {
-            dot_window_ms: view.dot_window_ms,
-            px_per_ms: (!stable).then(|| view.geometry.width_px / view.window_ms as f32),
-        }
+    /// Whether `other` draws the groups of this level; the price steps matter
+    /// only when `priced`.
+    pub(super) fn shares(self, other: Self, priced: bool) -> bool {
+        self.dot_window_ms == other.dot_window_ms
+            && self.time_step == other.time_step
+            && (!priced || self.price_step == other.price_step)
     }
 
-    /// Whether `other` draws the groups of this level.
-    pub(super) fn shares(self, other: Self) -> bool {
-        self.dot_window_ms == other.dot_window_ms
-            && match (self.px_per_ms, other.px_per_ms) {
-                (Some(a), Some(b)) => (1.0 / ZOOM_BAND..=ZOOM_BAND).contains(&(a / b)),
-                (a, b) => a.is_none() && b.is_none(),
-            }
+    pub(super) fn of(view: TapeDotView) -> Self {
+        let step = |now: f32, by: f32| (now.ln() / by.ln()).round() as i32;
+        let span = view.prices.high - view.prices.low;
+        let span = span.to_f32().unwrap_or(f32::MAX);
+        Self {
+            dot_window_ms: view.dot_window_ms,
+            time_step: step(view.geometry.width_px / view.window_ms as f32, ZOOM_STEP),
+            price_step: step(view.geometry.height_px / span, PRICE_ZOOM_STEP),
+        }
     }
 }
 
@@ -89,6 +100,8 @@ pub(super) struct SealedGroups {
 #[derive(Debug, Clone)]
 pub(super) struct KeptLevel {
     zoom: Zoom,
+    /// It was drawn over a price range the trader set.
+    held: bool,
     sealed: SealedGroups,
     frontier: Vec<Group>,
     merged_through: Option<i64>,
@@ -252,11 +265,6 @@ impl TapeDotMemory {
         };
         let mut sealed = false;
         for group in groups.extract_if(.., |group| !group.retained_at(now_ms, retained_ms)) {
-            let (first, last) = (group.first_key().0, group.last_key().0);
-            if self.carried_through.is_some_and(|through| first <= through) {
-                self.sealed.forget(first, last);
-                continue;
-            }
             self.sealed.insert(group, view.dot_window_ms);
             sealed = true;
         }
@@ -283,52 +291,26 @@ impl TapeDotMemory {
         }
     }
 
-    /// Set the drawn zoom level aside and go on from the one `zoom` shares,
-    /// empty when it is not kept.
+    /// Set the drawn zoom level aside, its open groups with it, and go on
+    /// from the one `zoom` shares, empty when it is not kept.
     pub(super) fn switch_level(&mut self, zoom: Zoom) {
         if let Some(old) = self.zoom {
             self.seal_all(old.dot_window_ms, false);
         }
         self.ingested = None;
         self.retained_ms = 0;
+        let priced = self.price_held || self.level_held;
         let frontier = std::mem::take(&mut self.frontier);
         let merged_through = self.merged_through.take();
-        (self.frontier, self.merged_through) = self.open_level(zoom, frontier, merged_through);
-    }
-
-    /// Go on at the level of `zoom` with the live groups as they are drawn.
-    pub(super) fn carry_live(&mut self, zoom: Zoom) {
-        let live = || self.settled.iter().chain(&self.frontier);
-        let drawn: BTreeSet<NativeKey> = live()
-            .flat_map(|group| group.sources.keys().copied())
-            .collect();
-        let dot_ms = zoom.dot_window_ms;
-        for group in self.open_level(zoom, Vec::new(), None).0 {
-            self.sealed.insert(group, dot_ms);
-        }
-        if let (Some(first), Some(last)) = (drawn.first(), drawn.last()) {
-            let span = (first.0, last.0);
-            (self.sealed).strip(span, dot_ms, |key| drawn.contains(key));
-            self.carried_through = Some(last.0);
-        }
-    }
-
-    /// Keep the drawn level's sealed groups with its open ones and take out
-    /// those of `zoom`, returning its open ones. Neither keeps which cells it
-    /// read: a live zoom takes some of their groups away.
-    fn open_level(
-        &mut self,
-        zoom: Zoom,
-        frontier: Vec<Group>,
-        merged_through: Option<i64>,
-    ) -> (Vec<Group>, Option<i64>) {
         let mut sealed = std::mem::take(&mut self.sealed);
         sealed.read.clear();
-        let kept = (self.levels.iter()).position(|level| level.zoom.shares(zoom));
+        let kept = (self.levels.iter())
+            .position(|level| level.zoom.shares(zoom, priced) && (priced || !level.held));
         let kept = kept.map(|index| self.levels.remove(index));
         if let Some(old) = self.zoom.replace(zoom) {
             let level = KeptLevel {
                 zoom: old,
+                held: self.level_held,
                 sealed,
                 frontier,
                 merged_through,
@@ -337,27 +319,10 @@ impl TapeDotMemory {
             self.levels.truncate(KEPT_LEVELS);
         }
         let Some(level) = kept else {
-            return (Vec::new(), None);
-        };
-        self.zoom = Some(level.zoom);
-        self.sealed = level.sealed;
-        (level.frontier, level.merged_through)
-    }
-
-    /// Drop the groups a live zoom carried here that the live window no
-    /// longer showed: a held tape groups their time on this level.
-    fn drop_carried(&mut self) {
-        let (Some(through), Some(live)) = (self.carried_through.take(), self.epoch) else {
             return;
         };
-        let left = |group: &mut Group| {
-            group.first_key().0 <= through && !group.visible_at(live.now_ms, live.window_ms)
-        };
-        let settled = self.settled.extract_if(.., left);
-        for group in settled.chain(self.frontier.extract_if(.., left)) {
-            (self.sealed).forget(group.first_key().0, group.last_key().0);
-            self.ingested = None;
-        }
+        self.sealed = level.sealed;
+        (self.frontier, self.merged_through) = (level.frontier, level.merged_through);
     }
 
     /// Seal the settled groups, and those still `open` when asked.
@@ -385,8 +350,10 @@ impl TapeDotMemory {
         opening_bursts: &[i64],
     ) -> TapeDotFrame {
         if super::keys_native_cells(sizing, view) {
-            self.drop_carried();
-            self.prepare_epoch(view, Zoom::of(view, sizing, lane), false);
+            // With nothing read yet, the groups on screen stay.
+            if held.is_some() {
+                self.prepare_epoch(view);
+            }
             if let Some(horizon) = view.evicted_through_ms {
                 self.replace_facts(&mut BTreeMap::new(), Some(horizon), Some(i64::MAX), true);
                 self.sealed.evict_through(horizon, view.dot_window_ms);

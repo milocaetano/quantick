@@ -168,11 +168,6 @@ key_env = "OPENAI_API_KEY"
 #                   arrived; max_connecting_ms is how long a connect or
 #                   reconnect may run first. An offline link always pauses;
 #                   a replay never does.
-#   idle_timeout_secs — optional, websocket venues: seconds the trade stream, and
-#                   Binance's book stream, may deliver no frame at all (not
-#                   even a pong) before it is dropped and reconnected with the
-#                   usual backoff; 1 to 3600, default 30, read once at launch.
-#                   Feeds on one provider share the shortest value any of them sets.
 [[feeds]]
 id = "binance"
 name = "Binance"
@@ -212,7 +207,8 @@ symbol_icons = { "BTC*" = { glyph = "B", colour = "#F7931A" } }
 default_layout = "time+flow"
 default_bars = "tick:50"
 
-# Hyperliquid perpetuals, over unauthenticated public REST/WebSocket endpoints.
+# Hyperliquid perpetuals, served by the plugin that ships with quantick
+# (plugins/hyperliquid). Turned off or absent, these charts say so.
 # These were the five largest non-delisted markets by 24h notional volume in
 # `metaAndAssetCtxs` when this built-in seed was reviewed on 2026-08-02. The
 # list is deliberately configuration (not provider code), so it remains easy

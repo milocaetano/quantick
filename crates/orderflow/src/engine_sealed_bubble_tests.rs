@@ -229,8 +229,8 @@ fn a_held_window_draws_the_bubbles_the_live_tape_drew() {
 
 /// Time no live tape grouped is grouped once a zoom level, as a pane opened
 /// at that zoom groups it: a drag over it and back, and a zoom away and back,
-/// group nothing again and never fold a cell twice. A third level away the
-/// first is let go.
+/// group nothing again and never fold a cell twice. Past the levels kept the
+/// oldest is let go.
 #[test]
 fn only_a_new_zoom_level_groups_time_again() {
     let trades = tape();
@@ -268,21 +268,30 @@ fn only_a_new_zoom_level_groups_time_again() {
     assert!(shared(&closer[0]) > shared(&first[0]), "finer up close");
     assert_eq!(visit(&mut pane, 120_000), (first.clone(), twice), "back");
     assert_eq!(visit(&mut pane, 30_000), (closer, twice), "and forth");
-    visit(&mut pane, 9_000);
-    let (_, thrice) = visit(&mut pane, 4_000);
+    // Each halving of the price axis is another level.
+    let (low, high) = pane.prices;
+    let mut away = twice;
+    pane.memory.hold_price_zoom(true);
+    for halvings in 1..=crate::projection::KEPT_LEVELS {
+        pane.prices = (low, low + (high - low) / f64::from(1 << halvings));
+        let (_, counts) = visit(&mut pane, 120_000);
+        assert!(counts.0 > away.0, "a price zoom groups too");
+        away = counts;
+    }
+    pane.prices = (low, high);
     let (again, back) = visit(&mut pane, 120_000);
     let mut cold = opened(120_000);
     cold.memory = TapeDotMemory::default();
     let cold = visit(&mut cold, 120_000).0;
     assert!(again == cold, "a level let go is grouped afresh");
-    assert!(back.0 > thrice.0, "and is grouped again");
+    assert!(back.0 > away.0, "and is grouped again");
 }
 
-/// A zoom of the live tape regroups nothing, and a hold there shows the
+/// A zoom of the live tape groups it again, and a hold there shows the
 /// bubbles the live tape showed; time the zoomed window no longer reached is
 /// grouped at the new zoom once held.
 #[test]
-fn a_live_zoom_keeps_its_groups_and_a_hold_shows_them() {
+fn a_live_zoom_groups_again_and_a_hold_shows_the_new_groups() {
     let trades = recording();
     let (first, last) = (trades[0].timestamp_ms, latest(&trades));
     let zoomed_at = first + (last - first) / 2;
@@ -301,7 +310,10 @@ fn a_live_zoom_keeps_its_groups_and_a_hold_shows_them() {
         }
     }
     let live = pane.memory.grouped_windows();
-    assert_eq!(live, still.memory.grouped_windows(), "the zoom regrouped");
+    assert!(
+        live > still.memory.grouped_windows(),
+        "the zoom kept its groups"
+    );
     assert!(!drawn.is_empty(), "the recording is too short");
     for (end_ms, live) in drawn.iter().rev() {
         let held = pane.held(*end_ms);
@@ -316,8 +328,8 @@ fn a_live_zoom_keeps_its_groups_and_a_hold_shows_them() {
     );
 }
 
-/// Held, live, zoomed live, held and zoomed back: no level remembers cells
-/// whose groups the live zoom took along, so no print goes missing.
+/// Held, live, zoomed live, held and zoomed back: every level draws every
+/// print, so none goes missing on the way.
 #[test]
 fn a_hold_on_each_side_of_a_live_zoom_draws_every_print() {
     let trades = tape();

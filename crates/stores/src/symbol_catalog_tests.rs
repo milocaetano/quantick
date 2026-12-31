@@ -2,7 +2,7 @@
 //! memory or on disk; an accepted one reaches both.
 
 use super::*;
-use crate::config::{ConfigSource, EMBEDDED_DEFAULT, FeedConfig, ProviderKind};
+use crate::config::{ConfigSource, EMBEDDED_DEFAULT, FeedConfig};
 use crate::scratch::ScratchFile;
 
 /// Two MetaTrader feeds, each offering its own symbol, with `US500` mapped
@@ -17,15 +17,10 @@ fn two_metatrader_feeds() -> AppConfig {
             FeedConfig::new(
                 "tickmill",
                 "MetaTrader 5 — Tickmill",
-                ProviderKind::MetaTrader,
+                "metatrader",
                 &["US500"],
             ),
-            FeedConfig::new(
-                "b3",
-                "MetaTrader 5 — B3",
-                ProviderKind::MetaTrader,
-                &["WIN$N"],
-            ),
+            FeedConfig::new("b3", "MetaTrader 5 — B3", "metatrader", &["WIN$N"]),
         ],
     );
     config.metatrader.ports = ports;

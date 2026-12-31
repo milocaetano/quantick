@@ -7,10 +7,14 @@
 //! ([`super::counting`]) refuses instead of being asked nothing, and a list that
 //! was lost while one counted holds [`LOST_LIST`] in its place.
 //!
+//! Until its session date is over, every change of a row held for the day
+//! ([`WatchedLocks::hold`]) is taken as an agent's, whoever makes it, so it
+//! only gets stricter. Nothing releases a hold.
+//!
 //! What the counting locks decided goes to a file beside the list. A decision it
 //! cannot keep changes no order and is said ([`WatchedLocks::not_kept`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -18,7 +22,7 @@ use quantick_indicators::javascript::{JsError, LockDeclaration};
 use quantick_indicators::script_runtime::ScriptRuntime;
 use quantick_stores::StoreError;
 use quantick_stores::lock_decisions::{self, LockDecisions};
-use quantick_stores::watched_locks::{SavedLock, WatchedLocksFile};
+use quantick_stores::watched_locks::{DayEnd, SavedLock, WatchedLocksFile};
 
 use super::counting::{CountingLock, CountingLocks, Edit};
 use super::inputs::{Dropped, InputChange, InputRefusal, LockInputs};
@@ -53,8 +57,10 @@ pub enum WatchRefusal {
     Input(#[from] InputRefusal),
     #[error("no chart traded \"{asset}\" since the start; {known}. Open one first")]
     Asset { asset: String, known: String },
-    #[error("no session date is told yet - an agent's loosening waits for one")]
+    #[error("no session date is told yet - an agent's change or a held row waits for one")]
     NoDate,
+    #[error("only the trader holds a row for the day")]
+    HoldByAgent,
     #[error("the watched locks have no file to be kept in")]
     NoFile,
     #[error("{0}")]
@@ -72,6 +78,8 @@ pub struct WatchedLocks {
     file: Option<WatchedLocksFile>,
     decisions: Option<LockDecisions>,
     not_kept: Option<String>,
+    /// The rows held, each until its session date is over.
+    held: BTreeMap<String, DayEnd>,
     /// The assets the charts traded since the start.
     assets: BTreeSet<String>,
 }
@@ -88,6 +96,7 @@ impl WatchedLocks {
             file: None,
             decisions: None,
             not_kept: None,
+            held: BTreeMap::new(),
             assets: BTreeSet::new(),
         }
     }
@@ -163,6 +172,7 @@ impl WatchedLocks {
     pub fn open(&mut self, path: &Path) {
         let (file, mut kept) = WatchedLocksFile::open(path);
         self.file = Some(file);
+        self.held = std::mem::take(&mut kept.held);
         let decisions = path.with_file_name(lock_decisions::FILE);
         self.decisions = Some(LockDecisions::new(&decisions));
         if kept.lost {
@@ -361,6 +371,7 @@ impl WatchedLocks {
             None if full => return Err(WatchRefusal::TooMany),
             None => kept.push(saved(&lock)),
         }
+        let by_agent = by_agent || self.held(&lock.id);
         self.save(&kept, Some(&lock), &Edit::of(&lock.id, by_agent))?;
         self.broken.retain(|(broken, _)| broken.id != lock.id);
         for dropped in &dropped {
@@ -384,6 +395,7 @@ impl WatchedLocks {
     /// It is not in the list, it does not load and should count, or the list
     /// could not be saved.
     pub fn count(&mut self, id: &str, counts: bool, by_agent: bool) -> Result<(), WatchRefusal> {
+        let by_agent = by_agent || self.held(id);
         let mut kept = self.kept();
         let row = (kept.iter_mut().find(|kept| kept.id == id)).ok_or_else(|| self.unlisted(id))?;
         row.counts = counts;
@@ -408,6 +420,36 @@ impl WatchedLocks {
         Ok(())
     }
 
+    /// Have the row `id` count and hold it: until the live session date is over,
+    /// every change of it is taken as an agent's. One held already keeps the date
+    /// it has.
+    ///
+    /// # Errors
+    ///
+    /// An agent asked, no session date is told yet, or [`Self::count`] refused;
+    /// nothing is held then.
+    pub fn hold(&mut self, id: &str, by_agent: bool) -> Result<(), WatchRefusal> {
+        if by_agent {
+            return Err(WatchRefusal::HoldByAgent);
+        }
+        let before = self.held.clone();
+        if !self.held(id) {
+            let end = self.counting.day_end().ok_or(WatchRefusal::NoDate)?;
+            self.held.insert(id.to_owned(), end);
+        }
+        let counted = self.count(id, true, false);
+        if counted.is_err() {
+            self.held = before;
+        }
+        counted
+    }
+
+    /// Whether the row `id` is held, stopped or not.
+    #[must_use]
+    pub fn held(&self, id: &str) -> bool {
+        (self.held.get(id)).is_some_and(|end| !self.counting.over(end))
+    }
+
     /// Stop watching the row `id`, which no longer counts once the day lets it;
     /// whether it was in the list. The trader also ends one an agent stopped, which
     /// still counts.
@@ -417,6 +459,7 @@ impl WatchedLocks {
     /// The list cannot be changed, or the shorter one could not be saved;
     /// `id` is still watched then.
     pub fn stop(&mut self, id: &str, by_agent: bool) -> Result<bool, WatchRefusal> {
+        let by_agent = by_agent || self.held(id);
         let mut kept = self.kept();
         let before = kept.len();
         kept.retain(|kept| kept.id != id);
@@ -455,7 +498,7 @@ impl WatchedLocks {
         let mut kept = self.kept();
         kept[at] = saved(&lock);
         let edit = Edit {
-            by_agent,
+            by_agent: by_agent || self.held(id),
             lock: None,
             inputs: Some((id, changes)),
         };
@@ -523,7 +566,9 @@ impl WatchedLocks {
                 return Err(WatchRefusal::NoDate);
             }
         }
-        file.save(kept, today.as_ref())?;
+        let held = self.held.iter().filter(|(id, _)| self.held(id));
+        let held = held.map(|(id, end)| (id.clone(), end.clone())).collect();
+        file.save(kept, today.as_ref(), held)?;
         self.counting.want(wanted, edit);
         Ok(())
     }

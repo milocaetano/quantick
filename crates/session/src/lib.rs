@@ -29,6 +29,7 @@ pub mod close_queue;
 pub mod colour_popover;
 pub mod error;
 pub mod exit_plan_store;
+mod feed_retry;
 pub mod feed_state;
 mod history_chrome;
 pub mod live_sync;

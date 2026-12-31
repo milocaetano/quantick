@@ -20,7 +20,7 @@ use crate::projection::constants::{
 pub struct TapeWork {
     /// Every cell in the window is read again, not only the newest.
     pub rereads: bool,
-    /// A new display epoch: the memory drops everything it holds first.
+    /// Another zoom level: the memory sets its groups aside first.
     pub starts_over: bool,
     /// The native cells handed to reconciliation; a reread's is the window's.
     pub cells: usize,

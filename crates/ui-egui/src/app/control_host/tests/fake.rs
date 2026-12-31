@@ -14,6 +14,7 @@ use quantick_control_handlers::strategy_describe::{DescribeOwner, StrategyDescri
 use quantick_control_wire::strategy_describe::Status;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_feed as feed;
+use quantick_session::tab::test_support::shipped_capabilities;
 use quantick_ui_model::strategy_describe::{Command, Intent};
 use tokio::sync::mpsc;
 
@@ -21,7 +22,7 @@ use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::toolrail::{ToolRail, ToolRailExt as _};
 use quantick_engine::civil::TzOffset;
-use quantick_stores::config::{AppConfig, FeedConfig, ProviderKind};
+use quantick_stores::config::{AppConfig, FeedConfig};
 
 use super::super::super::arrangement_host::ArrangementHost;
 use super::super::{ChromeDrawn, ChromePort, ChromeReads, TabReads, TabsPort};
@@ -55,7 +56,7 @@ impl FakeWindow {
                 events,
                 book_events,
                 notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+                capabilities: feed::fixed_capabilities(shipped_capabilities()),
                 latency: feed::unsplit_latency(),
                 commands,
                 replay: None,
@@ -75,7 +76,7 @@ impl FakeWindow {
                 vec![FeedConfig::new(
                     FAKE_FEED_ID,
                     "Binance",
-                    ProviderKind::Binance,
+                    "binance",
                     &[FAKE_SYMBOL],
                 )],
             ),

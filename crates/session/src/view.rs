@@ -3,7 +3,7 @@
 
 use quantick_engine::Bar;
 use quantick_engine::trade_tape::TradeTape;
-use quantick_sources::config::{FeedCapabilities, ProviderKind};
+use quantick_sources::config::{FeedCapabilities, campaign_page_size};
 use quantick_sources::history_reach::{Outage, ReachBounds};
 
 /// One pane, as reaching back sees it.
@@ -46,8 +46,8 @@ pub struct TabView<'a> {
     /// Silences in the tape the feed marked as lost, oldest first. Read
     /// only when a run begins, so the tab hands a function, not a list.
     pub outages: &'a dyn Fn() -> Vec<Outage>,
-    /// Which backend streams this tab's feed, when the config names one.
-    pub provider: Option<ProviderKind>,
+    /// The provider's own page of a history reach, when it has one.
+    pub history_page: Option<usize>,
     /// The configured prints per page.
     pub page_step: usize,
     /// How far one run may reach.
@@ -75,8 +75,6 @@ impl TabView<'_> {
     /// transport serves in one loop.
     #[must_use]
     pub fn page_size(&self) -> usize {
-        self.provider.map_or(self.page_step.max(1), |provider| {
-            provider.campaign_page_size(self.page_step)
-        })
+        campaign_page_size(self.history_page, self.page_step)
     }
 }

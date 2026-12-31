@@ -3,9 +3,9 @@
 use eframe::egui;
 use quantick_appearance::chrome_scene::{self, LAMP_HEIGHT_PX};
 use quantick_chart::toolbar_collapse::SEPARATOR_AIR_PX;
-use quantick_paper::plugin_api::top_bar::{Act, Card, Lamp, Tone};
+use quantick_paper::plugin_api::top_bar::{Act, Card, Tone};
 use quantick_ui_model::chrome_toolbar::Action;
-use quantick_ui_model::lamps::{fits, rgb};
+use quantick_ui_model::lamps::{RowLamp, fits, rgb};
 
 use crate::scene_painter::{self, FontMeasure};
 
@@ -16,16 +16,21 @@ pub(crate) fn card_id(id: &str) -> egui::Id {
     egui::Id::unique(("lamp-card", id))
 }
 
+/// Where a script lamp's click leaves its plugin's id for the window.
+pub(crate) fn pressed_id() -> egui::Id {
+    egui::Id::unique("script-lamp-pressed")
+}
+
 /// Paint the first lamp, the others while there is free room, and how many
 /// had none.
-pub(super) fn draw(ui: &mut egui::Ui, lamps: &[Lamp], actions: &mut Vec<Action>) {
+pub(super) fn draw(ui: &mut egui::Ui, lamps: &[RowLamp], actions: &mut Vec<Action>) {
     let mut left_out = Vec::new();
     for (at, lamp) in lamps.iter().enumerate() {
         if fits(at, lamp, ui.available_width()) {
             ui.add_space(SEPARATOR_AIR_PX);
             draw_lamp(ui, lamp, actions);
         } else if at > 0 {
-            left_out.push(format!("{} {}", lamp.word, lamp.figures));
+            left_out.push(lamp.words());
         }
     }
     if !left_out.is_empty() {
@@ -35,16 +40,9 @@ pub(super) fn draw(ui: &mut egui::Ui, lamps: &[Lamp], actions: &mut Vec<Action>)
     }
 }
 
-fn draw_lamp(ui: &mut egui::Ui, lamp: &Lamp, actions: &mut Vec<Action>) {
+fn draw_lamp(ui: &mut egui::Ui, lamp: &RowLamp, actions: &mut Vec<Action>) {
     let palette = crate::theme::get(ui.ctx());
-    let paint = chrome_scene::Lamp {
-        tone: rgb(lamp.tone, palette.resolved.dark),
-        solid: lamp.tone == Tone::Stop,
-        icon: lamp.icon,
-        word: &lamp.word,
-        figures: &lamp.figures,
-        fill: lamp.fill,
-    };
+    let paint = lamp.scene(palette.resolved.dark);
     let ctx = ui.ctx().clone();
     let (typography, measure) = (&palette.resolved.typography, FontMeasure(&ctx, &palette));
     let width = chrome_scene::lamp_width(&paint, typography, &measure);
@@ -52,13 +50,19 @@ fn draw_lamp(ui: &mut egui::Ui, lamp: &Lamp, actions: &mut Vec<Action>) {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let prims = chrome_scene::lamp(scene_painter::bounds(rect), &paint, typography, &measure);
     scene_painter::paint(&ui.painter_at(rect), egui::Pos2::ZERO, &prims, &palette);
-    if lamp.tone == Tone::Wait {
+    let response = response.on_hover_text(lamp.hover());
+    if let RowLamp::Script(script) = lamp
+        && response.clicked()
+    {
+        ui.data_mut(|data| data.insert_temp(pressed_id(), script.plugin.clone()));
+    }
+    let RowLamp::Own(own) = lamp else { return };
+    if own.tone == Tone::Wait {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs(1));
     }
-    let response = response.on_hover_text(&lamp.hover);
-    let Some(card) = &lamp.card else { return };
-    let id = card_id(lamp.id);
+    let Some(card) = &own.card else { return };
+    let id = card_id(own.id);
     if response.clicked() {
         egui::Popup::toggle_id(ui.ctx(), id);
     }

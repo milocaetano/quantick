@@ -39,8 +39,6 @@ members = [
     "crates/script-lint",
     "crates/feed",
     "crates/gateway",
-    "crates/feed-binance",
-    "crates/feed-hyperliquid",
     "crates/feed-mt5",
     "crates/feed-plugin",
     "crates/broker-mt5",
@@ -181,12 +179,7 @@ tokio-tungstenite = { version = "0.24", default-features = false, features = [
 ] }
 toml = "0.8"
 tracing = "0.1"
-# Default features stay on, because `app` needs them. The one other dependent
-# is a dev-dependency in `feed-binance` that asked for `default-features =
-# false` when it stood alone; a member cannot turn defaults off once this entry
-# leaves them on, and it does not matter — any workspace build already unifies
-# this crate with `app`, so only a lone `cargo test -p quantick-feed-binance`
-# compiles more of it than before.
+# Default features stay on, because `app` needs them.
 tracing-subscriber = { version = "0.3", features = [
     "fmt",
     "env-filter",

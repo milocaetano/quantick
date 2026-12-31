@@ -90,9 +90,10 @@ Try the engine first, with no window: print the bars of a small sample session. 
 cargo run -p quantick-cli -- replay crates/cli/tests/fixtures/session.csv tick:3
 ```
 
-Then run the app:
+Then run the app with the plugins it ships:
 
 ```sh
+python tools/release/build.py
 cargo run --release -p quantick-ui-egui
 ```
 
@@ -155,7 +156,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 - **Engine code is test-first.** Fixture trades go in, expected bars are stored beside them, and the builder is changed until they match. Those golden files live in each crate's `tests/fixtures/`; the engine's are under [`crates/engine/tests`](crates/engine/tests).
 - **Unit tests sit beside the code** in a sibling `*_tests.rs` file; larger flows are integration tests in a crate's `tests/` folder.
 - **The command line has goldens too.** `quantick-cli` output for fixed sessions is compared with stored files in `crates/cli/tests/fixtures/`.
-- **Parsers and decoders are fuzzed.** [`fuzz/`](fuzz/README.md) holds `cargo-fuzz` targets for the Binance, Hyperliquid and MetaTrader decoders.
+- **Parsers and decoders are fuzzed.** [`fuzz/`](fuzz/README.md) holds `cargo-fuzz` targets for the MetaTrader and control decoders; each plugin tests its own.
 
 ## Documentation
 

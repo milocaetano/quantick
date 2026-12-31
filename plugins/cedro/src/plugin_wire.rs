@@ -1,283 +1,61 @@
-//! Quantick Provider Plugin Protocol v1 NDJSON wire contracts and Host <-> Cedro bridge loop.
-//!
-//! Wire types match `crates/sources/src/plugin.rs` byte-for-byte.
+//! Host <-> Cedro bridge loop. The NDJSON wire types are `quantick_plugin_protocol`'s.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use quantick_plugin_protocol::{
+    HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginCandleWire, PluginCapabilitiesWire,
+    PluginDataMode, PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg, PluginTradeWire,
+};
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tracing::{debug, info, warn};
 
 use crate::backfill_frames::backfill_frames;
-use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire, SymbolBook};
+use crate::book::{BookOutput, OrderBookState, SymbolBook};
 use crate::book_hold::{BookCondition, CrossHold, HoldStep};
 use crate::cedro_client::{CedroConfig, CedroConnection, ConnectError};
 use crate::coalesce::FillCoalescer;
 use crate::protocol::{
-    Aggressor, CedroMessage, RawCandle, RawTrade, cmd_fetch_candles, cmd_get_time,
-    cmd_subscribe_book, cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book,
-    cmd_unsubscribe_quote, cmd_unsubscribe_trades, map_interval_ms_to_candle_period,
-    sanitize_request_id, sanitize_symbol,
+    CedroMessage, RawCandle, RawTrade, cmd_fetch_candles, cmd_get_time, cmd_subscribe_book,
+    cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book, cmd_unsubscribe_quote,
+    cmd_unsubscribe_trades, map_interval_ms_to_candle_period, sanitize_request_id, sanitize_symbol,
 };
-use crate::quote::{DataMode, SymbolQuoteState};
+use crate::quote::SymbolQuoteState;
+use crate::take_over::TapeDirs;
 use crate::tape_journal::{self, TapeJournal};
 use crate::time::{
     BRT_TO_UTC_OFFSET_MS, CivilDate, brt_date_time_to_utc_ms, parse_candle_timestamp_brt,
     parse_yyyymmddhhmmss_brt,
 };
 
-pub const PLUGIN_PROTOCOL_VERSION_V1: u32 = 1;
 pub const PLUGIN_ID: &str = "cedro-crystal";
 pub const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Transport or operator notice level emitted by a plugin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PluginNoticeLevel {
-    Connected,
-    Working,
-    Reconnecting,
-    Attention,
-    Clear,
-}
+/// What Cedro advertises in `hello` and `symbol_capabilities`. Every flag is
+/// stated: the protocol's defaults are all off.
+const CAPABILITIES: PluginCapabilitiesWire = PluginCapabilitiesWire {
+    book_capture: true,
+    history_paging: false,
+    traded_volume: true,
+    deal_counter: true,
+    ohlcv_history: true,
+    ohlcv_aggressor_split: false,
+    native_candle_intervals: true,
+    order_routing: false,
+    history_retention_reached: false,
+};
 
-/// Capabilities advertised in the Protocol v1 `hello` and `symbol_capabilities` messages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PluginCapabilitiesWire {
-    pub book_capture: bool,
-    pub history_paging: bool,
-    pub traded_volume: bool,
-    pub deal_counter: bool,
-    pub ohlcv_history: bool,
-    pub ohlcv_aggressor_split: bool,
-    pub native_candle_intervals: bool,
-    pub order_routing: bool,
-}
-
-impl Default for PluginCapabilitiesWire {
-    fn default() -> Self {
-        Self {
-            book_capture: true,
-            history_paging: false,
-            traded_volume: true,
-            deal_counter: true,
-            ohlcv_history: true,
-            ohlcv_aggressor_split: false,
-            native_candle_intervals: true,
-            order_routing: false,
-        }
-    }
-}
-
-/// Wire trade print delivered by a plugin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginTradeWire {
-    pub timestamp_ms: i64,
-    pub price: Decimal,
-    pub quantity: Decimal,
-    #[serde(default)]
-    pub side: Aggressor,
-    #[serde(default)]
-    pub trade_id: Option<String>,
-    #[serde(default)]
-    pub deal_count: Option<u64>,
-}
-
-/// Wire venue-native candle delivered in `ohlcv_history`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginCandleWire {
-    pub open_time_ms: i64,
-    pub close_time_ms: i64,
-    pub open: Decimal,
-    pub high: Decimal,
-    pub low: Decimal,
-    pub close: Decimal,
-    pub volume: Decimal,
-    #[serde(default)]
-    pub buy_volume: Option<Decimal>,
-    #[serde(default)]
-    pub sell_volume: Option<Decimal>,
-    #[serde(default)]
-    pub trade_count: Option<u64>,
-}
-
-/// Wire symbol descriptor returned in `symbols_list`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginSymbolInfoWire {
-    pub symbol: String,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub exchange: Option<String>,
-    #[serde(default)]
-    pub tick_size: Option<Decimal>,
-}
-
-/// Host -> Plugin Protocol v1 NDJSON messages.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum HostToPluginMsg {
-    Ping {
-        seq: u64,
-    },
-    SubscribeTape {
-        symbol: String,
-        #[serde(default)]
-        backfill_count: Option<usize>,
-    },
-    UnsubscribeTape {
-        symbol: String,
-    },
-    SubscribeBook {
-        symbol: String,
-        #[serde(default)]
-        depth: Option<u32>,
-    },
-    UnsubscribeBook {
-        symbol: String,
-    },
-    FetchOhlcv {
-        request_id: u64,
-        symbol: String,
-        interval_ms: i64,
-        span_ms: i64,
-        #[serde(default)]
-        before_ms: Option<i64>,
-    },
-    LoadOlder {
-        request_id: u64,
-        symbol: String,
-        before_ms: i64,
-        count: usize,
-    },
-    ListSymbols {
-        request_id: u64,
-        #[serde(default)]
-        query: Option<String>,
-    },
-    Shutdown,
-}
-
-/// Plugin -> Host Protocol v1 NDJSON messages.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum PluginToHostMsg {
-    Hello {
-        protocol: u32,
-        plugin_id: String,
-        version: String,
-        secret: String,
-        #[serde(default)]
-        data_mode: DataMode,
-        #[serde(default)]
-        capabilities: PluginCapabilitiesWire,
-    },
-    Pong {
-        seq: u64,
-    },
-    Notice {
-        level: PluginNoticeLevel,
-        #[serde(default)]
-        symbol: Option<String>,
-        #[serde(default)]
-        headline: Option<String>,
-        #[serde(default)]
-        next_step: Option<String>,
-        #[serde(default)]
-        unlisted: Option<String>,
-    },
-    SymbolCapabilities {
-        symbol: String,
-        #[serde(default)]
-        data_mode: DataMode,
-        capabilities: PluginCapabilitiesWire,
-    },
-    TapeBackfill {
-        symbol: String,
-        trades: Vec<PluginTradeWire>,
-        #[serde(default)]
-        complete: bool,
-    },
-    /// Market time inside the backfill no recording covers: Quantick was closed and the
-    /// snapshot did not reach back that far. Sent after the backfill it qualifies.
-    TapeGap {
-        symbol: String,
-        from_ms: i64,
-        to_ms: i64,
-    },
-    Trade {
-        symbol: String,
-        trade: PluginTradeWire,
-    },
-    BookSnapshot {
-        symbol: String,
-        timestamp_ms: i64,
-        #[serde(default)]
-        sequence: Option<u64>,
-        bids: Vec<PluginBookLevelWire>,
-        asks: Vec<PluginBookLevelWire>,
-    },
-    BookDelta {
-        symbol: String,
-        timestamp_ms: i64,
-        #[serde(default)]
-        sequence: Option<u64>,
-        bids: Vec<PluginBookLevelWire>,
-        asks: Vec<PluginBookLevelWire>,
-    },
-    OhlcvHistory {
-        request_id: u64,
-        symbol: String,
-        interval_ms: i64,
-        candles: Vec<PluginCandleWire>,
-        #[serde(default)]
-        is_last: bool,
-    },
-    HistoryPrepended {
-        request_id: u64,
-        symbol: String,
-        trades: Vec<PluginTradeWire>,
-        #[serde(default)]
-        exhausted: bool,
-    },
-    QuoteReference {
-        symbol: String,
-        timestamp_ms: i64,
-        #[serde(default)]
-        prev_close: Option<Decimal>,
-        #[serde(default)]
-        open: Option<Decimal>,
-        #[serde(default)]
-        high: Option<Decimal>,
-        #[serde(default)]
-        low: Option<Decimal>,
-        #[serde(default)]
-        last: Option<Decimal>,
-        /// The instrument's minimum price increment: the host sizes the book
-        /// heatmap's rows on it (WIN moves in 5-point ticks).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tick_size: Option<Decimal>,
-    },
-    SymbolsList {
-        request_id: u64,
-        symbols: Vec<PluginSymbolInfoWire>,
-    },
-}
-
-impl PluginToHostMsg {
-    pub fn hello(secret: String) -> Self {
-        Self::Hello {
-            protocol: PLUGIN_PROTOCOL_VERSION_V1,
-            plugin_id: PLUGIN_ID.to_string(),
-            version: PLUGIN_VERSION.to_string(),
-            secret,
-            data_mode: DataMode::Unknown,
-            capabilities: PluginCapabilitiesWire::default(),
-        }
+fn hello(secret: String) -> PluginToHostMsg {
+    PluginToHostMsg::Hello {
+        protocol: PLUGIN_PROTOCOL_VERSION_V1,
+        plugin_id: PLUGIN_ID.to_string(),
+        version: PLUGIN_VERSION.to_string(),
+        secret,
+        data_mode: PluginDataMode::Unknown,
+        capabilities: CAPABILITIES,
+        execution: None,
     }
 }
 
@@ -291,7 +69,7 @@ pub struct BridgeOptions {
     pub missing_credentials_notice: Option<String>,
     pub reconnect_delay: Duration,
     /// Where the day tape journal lives; `None` records nothing.
-    pub tape_dir: Option<std::path::PathBuf>,
+    pub tapes: Option<TapeDirs>,
 }
 
 struct PendingCandleRequest {
@@ -304,7 +82,7 @@ struct PendingCandleRequest {
 struct BridgeState {
     default_symbols: Vec<String>,
     session_date: Option<CivilDate>,
-    global_data_mode: DataMode,
+    global_data_mode: PluginDataMode,
     tape_subs: BTreeSet<String>,
     book_subs: BTreeSet<String>,
     quote_subs: BTreeSet<String>,
@@ -313,6 +91,8 @@ struct BridgeState {
     /// Prints skipped per symbol because their time could not be read.
     untimed_prints: BTreeMap<String, u64>,
     fills: FillCoalescer,
+    /// Live prints not yet sent, per symbol: those of one read batch go together.
+    waiting: BTreeMap<String, Vec<PluginTradeWire>>,
     /// Per symbol, its book and the state beside it. Dirty books are
     /// published together at `book_flush_at`.
     books: BTreeMap<String, SymbolBook>,
@@ -320,7 +100,7 @@ struct BridgeState {
     /// The latest a book barrier waits for its `GTC` answer.
     book_barrier_at: Option<tokio::time::Instant>,
     quotes: BTreeMap<String, SymbolQuoteState>,
-    published_symbol_modes: BTreeMap<String, DataMode>,
+    published_symbol_modes: BTreeMap<String, PluginDataMode>,
     pending_candles: BTreeMap<String, PendingCandleRequest>,
     next_req_seq: u64,
     locked_out: bool,
@@ -335,7 +115,7 @@ impl BridgeState {
         Self {
             default_symbols,
             session_date: None,
-            global_data_mode: DataMode::Unknown,
+            global_data_mode: PluginDataMode::Unknown,
             tape_subs: BTreeSet::new(),
             book_subs: BTreeSet::new(),
             quote_subs: BTreeSet::new(),
@@ -343,6 +123,7 @@ impl BridgeState {
             pending_tape_backfill: BTreeMap::new(),
             untimed_prints: BTreeMap::new(),
             fills: FillCoalescer::default(),
+            waiting: BTreeMap::new(),
             books: BTreeMap::new(),
             book_flush_at: None,
             book_barrier_at: None,
@@ -411,13 +192,14 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
     let mut host_lines = BufReader::new(host_read).lines();
 
     // Protocol v1 requires `hello` as the very first NDJSON line.
-    send_host_msg(&mut host_write, &PluginToHostMsg::hello(opts.token.clone())).await?;
+    send_host_msg(&mut host_write, &hello(opts.token.clone())).await?;
 
     let mut state = BridgeState::new(opts.default_symbols.clone());
+    // After `hello`: a long take-over must not fail the handshake.
     state.journal = opts
-        .tape_dir
+        .tapes
         .clone()
-        .map(|dir| TapeJournal::open(dir, Instant::now()));
+        .map(|dirs| TapeJournal::open(dirs, Instant::now()));
     let mut cedro_conn: Option<CedroConnection> = None;
 
     if let Some(notice) = &opts.missing_credentials_notice {
@@ -605,6 +387,7 @@ async fn flush_pending_candles_empty(
                 interval_ms: req.interval_ms,
                 candles: Vec::new(),
                 is_last: true,
+                incomplete: false,
             },
         )
         .await?;
@@ -720,7 +503,8 @@ async fn drain_pending_server_errors(
             break;
         }
     }
-    Ok(())
+    // No read-batch end comes for a connection about to close.
+    flush_prints(state, host_write).await
 }
 
 async fn resubscribe_all(
@@ -878,6 +662,7 @@ async fn handle_host_message(
                         interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -893,6 +678,7 @@ async fn handle_host_message(
                         interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -928,6 +714,7 @@ async fn handle_host_message(
                         interval_ms: req.interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -947,11 +734,23 @@ async fn handle_host_message(
                     symbol: sanitize_symbol(&symbol),
                     trades: Vec::new(),
                     exhausted: true,
+                    by_trade_id: false,
                 },
             )
             .await?;
         }
         HostToPluginMsg::Shutdown => {}
+        // Cedro declares no execution: nothing here may act on an order message,
+        // and its contents (account, ids, prices) stay out of the log.
+        HostToPluginMsg::ExecWatch { .. }
+        | HostToPluginMsg::OrderPlace(_)
+        | HostToPluginMsg::ProtectPlace(_)
+        | HostToPluginMsg::OrderAmend { .. }
+        | HostToPluginMsg::OrderCancel { .. }
+        | HostToPluginMsg::Flatten { .. }
+        | HostToPluginMsg::ExecSnapshotRequest { .. } => {
+            warn!("Ignoring an order message: this plugin does not route orders");
+        }
     }
     Ok(())
 }
@@ -1001,10 +800,10 @@ async fn handle_cedro_message(
 
         CedroMessage::Permission { raw, mode } => {
             debug!(raw = %raw, mode = ?mode, "Received Cedro GUP PM permission");
-            if mode != DataMode::Unknown {
+            if mode != PluginDataMode::Unknown {
                 state.global_data_mode = mode;
             }
-            if mode == DataMode::Delay {
+            if mode == PluginDataMode::Delay {
                 send_host_msg(
                     host_write,
                     &PluginToHostMsg::Notice {
@@ -1070,6 +869,8 @@ async fn handle_cedro_message(
                         symbol: symbol.clone(),
                         from_ms: gap.from_ms,
                         to_ms: gap.to_ms,
+                        missing_messages: None,
+                        non_monotonic: false,
                     },
                 )
                 .await?;
@@ -1159,6 +960,7 @@ async fn handle_cedro_message(
                         interval_ms: pending.interval_ms,
                         candles: pending.candles,
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -1185,7 +987,7 @@ async fn handle_cedro_message(
             let date = state.effective_session_date(&symbol);
             let timestamp_ms = brt_date_time_to_utc_ms(date, &time).unwrap_or_else(now_utc_ms);
 
-            if reference.data_mode != DataMode::Unknown
+            if reference.data_mode != PluginDataMode::Unknown
                 && state.published_symbol_modes.get(&symbol) != Some(&reference.data_mode)
             {
                 state
@@ -1196,7 +998,7 @@ async fn handle_cedro_message(
                     &PluginToHostMsg::SymbolCapabilities {
                         symbol: symbol.clone(),
                         data_mode: reference.data_mode,
-                        capabilities: PluginCapabilitiesWire::default(),
+                        capabilities: CAPABILITIES,
                     },
                 )
                 .await?;
@@ -1213,6 +1015,8 @@ async fn handle_cedro_message(
                     low: reference.low,
                     last: reference.last,
                     tick_size: reference.tick_size,
+                    data_mode: PluginDataMode::Unknown,
+                    day_open: None,
                 },
             )
             .await?;
@@ -1280,6 +1084,8 @@ async fn flush_books(
     mut cedro_conn: Option<&mut CedroConnection>,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<(), String> {
+    // Prints waiting are older than this image.
+    send_waiting(state, host_write).await?;
     state.book_flush_at = None;
     let mut resyncs = Vec::new();
     let dirty: Vec<(String, i64)> = state
@@ -1301,6 +1107,8 @@ async fn flush_books(
                     low: None,
                     last: None,
                     tick_size: Some(tick),
+                    data_mode: PluginDataMode::Unknown,
+                    day_open: None,
                 },
             )
             .await?;
@@ -1328,7 +1136,7 @@ async fn flush_books(
             // delayed-data notice it would clear is not overwritten.
             if image
                 && std::mem::take(&mut state.book_entry(&symbol).resync_announced)
-                && state.global_data_mode != DataMode::Delay
+                && state.global_data_mode != PluginDataMode::Delay
             {
                 send_host_msg(
                     host_write,
@@ -1344,7 +1152,29 @@ async fn flush_books(
     Ok(())
 }
 
-/// Release every print the coalescer holds: on a non-trade message and at each read-batch end.
+/// The most prints one `trades_batch` carries.
+const MAX_BATCH: usize = 512;
+
+/// Send what waits: one print as `trade`, more as one `trades_batch`.
+async fn send_waiting(
+    state: &mut BridgeState,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    for (symbol, mut trades) in std::mem::take(&mut state.waiting) {
+        let msg = match trades.len() {
+            1 => PluginToHostMsg::Trade {
+                symbol,
+                trade: trades.remove(0),
+            },
+            _ => PluginToHostMsg::TradesBatch { symbol, trades },
+        };
+        send_host_msg(host_write, &msg).await?;
+    }
+    Ok(())
+}
+
+/// Release every print the coalescer holds and send what waits: on a non-trade message and at
+/// each read-batch end.
 async fn flush_prints(
     state: &mut BridgeState,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
@@ -1352,7 +1182,7 @@ async fn flush_prints(
     for (symbol, print) in state.fills.drain() {
         route_print(symbol, print, state, host_write).await?;
     }
-    Ok(())
+    send_waiting(state, host_write).await
 }
 
 /// Merge `symbol`'s snapshot with today's journal: the backfill to send, oldest first, and
@@ -1573,11 +1403,12 @@ async fn route_print(
         {
             warn!(symbol = %symbol, error = %err, "Tape journal append failed");
         }
-        let msg = PluginToHostMsg::Trade {
-            symbol,
-            trade: print,
-        };
-        return send_host_msg(host_write, &msg).await;
+        let waiting = state.waiting.entry(symbol).or_default();
+        waiting.push(print);
+        if waiting.len() >= MAX_BATCH {
+            send_waiting(state, host_write).await?;
+        }
+        return Ok(());
     }
     state
         .pending_tape_backfill
@@ -1601,6 +1432,7 @@ async fn emit_book_output(
             sequence: Some(sequence),
             bids,
             asks,
+            coverage: None,
         },
         BookOutput::Delta { bids, asks } => PluginToHostMsg::BookDelta {
             symbol,
@@ -1731,7 +1563,7 @@ mod tests {
 
     #[test]
     fn hello_message_matches_canonical_protocol_v1_contract() {
-        let msg = PluginToHostMsg::hello("deadbeef".to_string());
+        let msg = hello("deadbeef".to_string());
         let val = serde_json::to_value(&msg).unwrap();
         assert_eq!(val["type"], "hello");
         assert_eq!(val["protocol"], 1);

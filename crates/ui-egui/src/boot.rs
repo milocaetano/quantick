@@ -3,8 +3,10 @@
 //! `main` is one line in `main.rs`; everything it has to read, refuse or
 //! spawn first lives here, beside the launch inputs it reads.
 
+use crate::shell::EguiShell;
 use quantick_feed as feed;
 use quantick_platform::console::emit;
+use quantick_session::tab_shell::TabShell as _;
 use quantick_shell_runtime::startup_failure;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
@@ -126,9 +128,7 @@ pub(crate) fn run() -> eframe::Result {
     // Before the first store is read: bring a cockpit left in this launch
     // directory into the durable home, once (see `store_home`).
     crate::store_home::consolidate_once();
-    feed::plugin::configure_installed_plugins(
-        config.load_installed_plugins_from_home(crate::store_home::home()),
-    );
+    quantick_shell_runtime::store_home::load_plugins(&mut config, crate::store_home::home());
     if let Err(e) = startup.env.apply_selection(&mut config) {
         fatal(
             "STARTUP_SELECTION_ERROR",
@@ -136,7 +136,6 @@ pub(crate) fn run() -> eframe::Result {
             "cannot apply startup feed/symbol selection; fix or unset QUANTICK_DEFAULT_FEED and QUANTICK_DEFAULT_SYMBOL",
         );
     }
-    feed::configure_launch(startup.env.book_depth.as_deref(), config.idle_timeouts());
 
     // The saved workspace decides the market this window spawns, because a
     // feed is started here and handed to the app already streaming; an env
@@ -158,9 +157,9 @@ pub(crate) fn run() -> eframe::Result {
         schema_version = 1_u8,
         event_code = "APP_STARTING",
         config_source = %source,
-        feed = %opening.feed,
+        feed = %opening.feed.id,
         symbol = %opening.symbol,
-        provider = ?opening.provider,
+        provider = %opening.feed.provider,
         "starting quantick"
     );
 
@@ -168,8 +167,7 @@ pub(crate) fn run() -> eframe::Result {
         &config.metatrader,
         quantick_shell_runtime::paper_home::shelf_dir(),
     );
-    let plugin = config.plugin_id_of(&opening.feed);
-    let feed = feed::spawn_for_feed(opening.provider, plugin, &opening.symbol, mt, shelf);
+    let feed = EguiShell::spawn_live(&opening.feed, &opening.symbol, mt, shelf);
 
     let options = startup.native_options(opening.workspace.window);
     launch.describe = describe;
@@ -190,7 +188,7 @@ pub(crate) fn run() -> eframe::Result {
             crate::theme::apply(&cc.egui_ctx);
             let mut app = crate::app::QuantickApp::new_with_workspace(
                 config,
-                opening.feed,
+                opening.feed.id,
                 opening.symbol,
                 opening.spec,
                 feed,

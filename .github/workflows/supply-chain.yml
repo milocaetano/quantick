@@ -45,8 +45,6 @@ jobs:
       fail-fast: false
       matrix:
         target:
-          - feed_binance_decode
-          - feed_hyperliquid_decode
           - feed_mt5_decode
           - control_request_decode
     steps:

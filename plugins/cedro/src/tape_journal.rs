@@ -6,25 +6,23 @@
 //! a contract never reads another's file (`WINZ26` never feeds `WING27`). Lines are `P;ts;price;
 //! qty;side;id;deals` (a print) or `G;from_ms;to_ms` (a stretch nobody recorded). Writes are
 //! buffered and flushed at most [`FLUSH_EVERY`] apart, so an abrupt close loses at most that
-//! much; a torn last line is skipped on read. The newest [`KEEP_DAYS`] session dates are kept.
+//! much; a torn last line is skipped on read. No recording is ever deleted.
 //! A failing disk never stops the tape: the bridge logs and streams on.
 
+use quantick_plugin_protocol::{PluginTradeSide, PluginTradeWire};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
 use crate::coalesce::numeric_id;
-use crate::plugin_wire::PluginTradeWire;
-use crate::protocol::Aggressor;
-use crate::time::{CivilDate, parse_yyyymmdd};
+use crate::take_over::{TapeDirs, bring_dir, copies};
+use crate::time::CivilDate;
 
-/// Session dates kept on disk; older day folders are deleted when the journal opens.
-pub const KEEP_DAYS: usize = 5;
 /// Longest a written print waits in memory: the most an abrupt close can lose.
 pub const FLUSH_EVERY: Duration = Duration::from_secs(1);
 /// Shortest unrecorded stretch worth marking, matching the host's `MIN_MARKED_GAP_MS`.
@@ -60,19 +58,22 @@ pub struct Merged {
 /// Open day files of one bridge, flushed together.
 pub struct TapeJournal {
     root: PathBuf,
+    /// Where an earlier version recorded: read with `root`, never written.
+    old: Option<PathBuf>,
     writers: BTreeMap<(CivilDate, String), BufWriter<File>>,
     last_flush: Instant,
     dirty: bool,
 }
 
 impl TapeJournal {
-    /// A journal under `root`, pruning day folders beyond the newest [`KEEP_DAYS`].
-    pub fn open(root: PathBuf, now: Instant) -> Self {
-        if let Err(err) = prune(&root) {
-            tracing::warn!(root = %root.display(), error = %err, "Tape journal prune failed");
+    /// A journal in `dirs.dir`, after bringing into it what `dirs.old` holds.
+    pub fn open(dirs: TapeDirs, now: Instant) -> Self {
+        if let Some(old) = &dirs.old {
+            bring_dir(old, &dirs.dir);
         }
         Self {
-            root,
+            root: dirs.dir,
+            old: dirs.old,
             writers: BTreeMap::new(),
             last_flush: now,
             dirty: false,
@@ -80,9 +81,7 @@ impl TapeJournal {
     }
 
     fn path(&self, date: CivilDate, symbol: &str) -> PathBuf {
-        self.root
-            .join(date.to_yyyymmdd())
-            .join(format!("{symbol}.tape"))
+        file_in(&self.root, date, symbol)
     }
 
     fn writer(&mut self, date: CivilDate, symbol: &str) -> io::Result<&mut BufWriter<File>> {
@@ -139,27 +138,47 @@ impl TapeJournal {
         Ok(())
     }
 
-    /// What `symbol`'s day file holds; empty when there is none. Unreadable lines are skipped.
+    /// What `symbol`'s recordings of `date` hold, the old folder's and any copy kept
+    /// beside the day file included; empty when there is none. A print may be listed once
+    /// per file, which [`merge`] removes. Unreadable lines are skipped.
     pub fn load(&mut self, date: CivilDate, symbol: &str) -> io::Result<Recorded> {
         if let Some(writer) = self.writers.get_mut(&(date, symbol.to_string())) {
             writer.flush()?;
         }
-        let file = match File::open(self.path(date, symbol)) {
-            Ok(file) => file,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Recorded::default()),
-            Err(err) => return Err(err),
-        };
+        let mut files = copies(&self.path(date, symbol));
+        files.extend(self.old.iter().map(|old| file_in(old, date, symbol)));
+        let mut read: Vec<Vec<u8>> = Vec::new();
+        let mut failed = None;
+        for file in files {
+            match fs::read(file) {
+                Ok(bytes) if read.iter().any(|one| one.starts_with(&bytes)) => {}
+                Ok(bytes) => read.push(bytes),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                Err(err) => failed = Some(err),
+            }
+        }
+        if let Some(err) = failed {
+            if read.is_empty() {
+                return Err(err);
+            }
+            tracing::warn!(symbol = %symbol, error = %err, "A recording of this contract could not be read");
+        }
         let mut recorded = Recorded::default();
-        for line in BufReader::new(file).lines() {
-            let line = line?;
-            if let Some(print) = parse_print(&line) {
-                recorded.prints.push(print);
-            } else if let Some(gap) = parse_gap(&line) {
-                recorded.gaps.push(gap);
+        for bytes in read {
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                if let Some(print) = parse_print(line) {
+                    recorded.prints.push(print);
+                } else if let Some(gap) = parse_gap(line) {
+                    recorded.gaps.push(gap);
+                }
             }
         }
         Ok(recorded)
     }
+}
+
+fn file_in(root: &Path, date: CivilDate, symbol: &str) -> PathBuf {
+    root.join(date.to_yyyymmdd()).join(format!("{symbol}.tape"))
 }
 
 impl Drop for TapeJournal {
@@ -211,15 +230,6 @@ pub fn merge(recorded: Recorded, snapshot: Vec<PluginTradeWire>) -> Merged {
     }
 }
 
-/// The journal folder: `CEDRO_TAPE_DIR`, else `tapes` beside the plugin executable.
-pub fn default_root() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("CEDRO_TAPE_DIR") {
-        return Some(PathBuf::from(dir));
-    }
-    let exe = std::env::current_exe().ok()?;
-    Some(exe.parent()?.join("tapes"))
-}
-
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum PrintKey {
     Id(String),
@@ -240,11 +250,11 @@ impl PrintKey {
     }
 }
 
-fn side_code(side: Aggressor) -> u8 {
+fn side_code(side: PluginTradeSide) -> u8 {
     match side {
-        Aggressor::Buy => b'b',
-        Aggressor::Sell => b's',
-        Aggressor::Unknown => b'u',
+        PluginTradeSide::Buy => b'b',
+        PluginTradeSide::Sell => b's',
+        PluginTradeSide::Unknown => b'u',
     }
 }
 
@@ -266,9 +276,9 @@ fn parse_print(line: &str) -> Option<PluginTradeWire> {
     let price = parts.next()?.parse().ok()?;
     let quantity = parts.next()?.parse().ok()?;
     let side = match parts.next()? {
-        "b" => Aggressor::Buy,
-        "s" => Aggressor::Sell,
-        "u" => Aggressor::Unknown,
+        "b" => PluginTradeSide::Buy,
+        "s" => PluginTradeSide::Sell,
+        "u" => PluginTradeSide::Unknown,
         _ => return None,
     };
     let trade_id = Some(parts.next()?).filter(|id| !id.is_empty());
@@ -292,29 +302,6 @@ fn parse_gap(line: &str) -> Option<TapeGap> {
         from_ms: from.parse().ok()?,
         to_ms: to.parse().ok()?,
     })
-}
-
-/// Delete day folders beyond the newest [`KEEP_DAYS`]; folders not named by a date stay.
-fn prune(root: &Path) -> io::Result<()> {
-    let entries = match fs::read_dir(root) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(err),
-    };
-    let mut days: Vec<(CivilDate, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| {
-            let date = parse_yyyymmdd(entry.file_name().to_str()?)?;
-            Some((date, entry.path()))
-        })
-        .collect();
-    days.sort();
-    let stale = days.len().saturating_sub(KEEP_DAYS);
-    for (_, dir) in days.into_iter().take(stale) {
-        fs::remove_dir_all(dir)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

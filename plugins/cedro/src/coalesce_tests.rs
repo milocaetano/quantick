@@ -1,10 +1,10 @@
+use quantick_plugin_protocol::{PluginTradeSide, PluginTradeWire};
 use rust_decimal::Decimal;
 
 use super::FillCoalescer;
-use crate::plugin_wire::PluginTradeWire;
-use crate::protocol::Aggressor::{self, Buy, Sell, Unknown};
+use quantick_plugin_protocol::PluginTradeSide::{Buy, Sell, Unknown};
 
-fn fill(ts: i64, price: i64, qty: i64, side: Aggressor) -> PluginTradeWire {
+fn fill(ts: i64, price: i64, qty: i64, side: PluginTradeSide) -> PluginTradeWire {
     PluginTradeWire {
         timestamp_ms: ts,
         price: Decimal::from(price),

@@ -1,8 +1,8 @@
 //! How far one press of *History* reaches into the past.
 //!
 //! The trade half of the chart's history is paged, never spanned: every
-//! transport that serves it — the MetaTrader bridge's `load_older`, Binance's
-//! `aggTrades` window — takes a **count** and a cursor, because that is what a
+//! transport that serves it — the MetaTrader bridge's `load_older`, a venue's
+//! trade-history window — takes a **count** and a cursor, because that is what a
 //! venue will answer. A trader does not think in counts. They think "show me
 //! yesterday" or "two more hours", and one page of a hundred thousand prints
 //! is an hour of a liquid contract.

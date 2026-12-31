@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use quantick_sources::config::ProviderKind;
 use quantick_stores::config::{AppConfig, ConfigSource, EMBEDDED_DEFAULT, FeedConfig};
 use quantick_stores::script_alarms::SourceRef;
 use quantick_strategy::{ArmedState, DisarmReason};
@@ -14,7 +13,7 @@ use crate::live_sync::LiveSync;
 use crate::strategies_tests::{DrawingId, instance};
 use crate::tab_core::{DEFAULT_HISTORY_STEP, Selection, TabCore};
 
-/// `alpha` (`AAA`, `BBB`) on Binance and `beta` (`CCC`) on Hyperliquid.
+/// `alpha` (`AAA`, `BBB`) on Binance and `beta` (`CCC`) on Acme.
 pub(crate) fn config() -> AppConfig {
     let missing = Path::new("no-added-symbols.toml");
     let mut config = quantick_stores::config::parse_config_source(
@@ -24,8 +23,8 @@ pub(crate) fn config() -> AppConfig {
     )
     .expect("the embedded default parses");
     config.feeds = vec![
-        FeedConfig::new("alpha", "Alpha", ProviderKind::Binance, &["AAA", "BBB"]),
-        FeedConfig::new("beta", "Beta", ProviderKind::Hyperliquid, &["CCC"]),
+        FeedConfig::new("alpha", "Alpha", "binance", &["AAA", "BBB"]),
+        FeedConfig::new("beta", "Beta", "acme", &["CCC"]),
     ];
     config
 }
@@ -105,7 +104,7 @@ fn settle_selection_decides_unchanged_snap_back_or_switch() {
         (
             "switch",
             ("beta", "CCC"),
-            Selection::Switch(ProviderKind::Hyperliquid),
+            Selection::Switch(config.feed("beta").unwrap()),
             ("beta", "CCC"),
         ),
     ];

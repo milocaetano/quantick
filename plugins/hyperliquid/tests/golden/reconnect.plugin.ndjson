@@ -1,0 +1,15 @@
+{"type": "notice", "level": "connected", "symbol": "BTC"}
+{"type": "tape_backfill", "symbol": "BTC", "trades": [{"timestamp_ms": 1000, "price": "100", "quantity": "1", "side": "buy", "trade_id": "1"}, {"timestamp_ms": 1001, "price": "101", "quantity": "2", "side": "sell", "trade_id": "2"}], "complete": true}
+{"type": "notice", "level": "connected", "symbol": "BTC"}
+{"type": "notice", "level": "reconnecting", "symbol": "BTC", "headline": "Hyperliquid disconnected \u2014 reconnecting"}
+{"type": "notice", "level": "connected", "symbol": "BTC"}
+{"type": "trades_batch", "symbol": "BTC", "trades": [{"timestamp_ms": 1002, "price": "100.5", "quantity": "0.25", "side": "buy", "trade_id": "3"}]}
+{"type": "notice", "level": "reconnecting", "symbol": "BTC", "headline": "Hyperliquid disconnected \u2014 reconnecting"}
+{"type": "notice", "level": "connected", "symbol": "BTC"}
+{"type": "tape_gap", "symbol": "BTC", "from_ms": 1002, "to_ms": 1005}
+{"type": "trades_batch", "symbol": "BTC", "trades": [{"timestamp_ms": 1005, "price": "102", "quantity": "3", "side": "sell", "trade_id": "5"}]}
+{"type": "notice", "level": "reconnecting", "symbol": "BTC", "headline": "Hyperliquid disconnected \u2014 reconnecting"}
+{"type": "notice", "level": "connected", "symbol": "BTC"}
+{"type": "trades_batch", "symbol": "BTC", "trades": [{"timestamp_ms": 1006, "price": "103", "quantity": "1", "side": "buy", "trade_id": "6"}]}
+{"type": "tape_gap", "symbol": "BTC", "from_ms": 1006, "to_ms": 1008}
+{"type": "trades_batch", "symbol": "BTC", "trades": [{"timestamp_ms": 1008, "price": "104", "quantity": "1", "side": "buy", "trade_id": "8"}]}

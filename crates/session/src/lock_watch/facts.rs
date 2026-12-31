@@ -5,12 +5,12 @@
 //! its server or a file: a script, its answer and the log read only this.
 
 use quantick_indicators::javascript::{
-    AskKind, DAY_CLOSES, Fact, LockAsk, LockClose, LockDay, LockOrder, LockPosition, LockStop,
-    Missing,
+    AskKind, DAY_CLOSES, Fact, LockAsk, LockClose, LockDay, LockMoney, LockOrder, LockPosition,
+    LockStop, Missing,
 };
 use quantick_paper::account::{HeldPosition, LockQuestion, QuestionKind, Unknown};
 use quantick_paper::kept_day::DayClose;
-use quantick_paper::trading_lock::{AssetDay, DayUnknown};
+use quantick_paper::trading_lock::{AccountDay, AssetDay, DayUnknown};
 use quantick_trading::{Bracket, BracketTarget, Order, OrderId, OrderRole};
 use rust_decimal::Decimal;
 
@@ -35,6 +35,7 @@ pub fn ask(question: LockQuestion, step: Option<Decimal>) -> LockAsk {
         orders: orders(question.working, question.unanswered_entries, moved),
         closing: known(question.unanswered_others),
         day: known(question.day).map(day),
+        money: known(question.account).map(money),
         bars: Default::default(),
     }
 }
@@ -48,6 +49,7 @@ pub fn missing(ask: &LockAsk) -> Vec<(String, Missing)> {
     let stops = (ask.position.as_ref().ok()).and_then(|held| why(&held.as_ref()?.stops));
     let unpriced = (ask.orders.iter().flatten()).find_map(|order| why(&order.price));
     let closes = (ask.day.as_ref().ok()).and_then(|day| why(&day.closes));
+    let money = ask.money.as_ref().ok();
     let facts = [
         ("step", why(&ask.step)),
         ("price", why(&ask.price)),
@@ -61,6 +63,8 @@ pub fn missing(ask: &LockAsk) -> Vec<(String, Missing)> {
         ("closing", why(&ask.closing)),
         ("day", why(&ask.day)),
         ("day.closes", closes),
+        ("money", why(&ask.money)),
+        ("money.closed", money.and_then(|sums| why(&sums.closed))),
     ];
     let bars = (ask.bars.iter()).map(|(timeframe, bars)| (format!("bars.{timeframe}"), why(bars)));
     (facts.into_iter())
@@ -160,6 +164,14 @@ fn orders(
             stops: stops(&order.bracket, order.quantity),
         })
         .collect())
+}
+
+fn money(day: AccountDay) -> LockMoney {
+    LockMoney {
+        currency: day.currency,
+        closed: day.closed.map_err(|why| Missing::new(why.to_string())),
+        others: day.others,
+    }
 }
 
 fn day(day: AssetDay) -> LockDay {

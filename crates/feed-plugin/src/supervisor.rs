@@ -14,6 +14,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -23,14 +24,17 @@ use quantick_sources::plugin::{
 };
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
-use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::io::{
+    AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, BufReader,
+};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::process::{ChildStderr, Command};
+use tokio::process::Command;
 use tokio::time::timeout;
 use tracing::{debug, info, warn};
 
 use crate::PluginError;
+use crate::child_settings::{self, Scrub};
 use crate::process_end::{Process, remember, within};
 
 /// Maximum accepted NDJSON line length (4 MiB) to protect against runaway
@@ -56,8 +60,9 @@ pub(crate) const SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 const STDERR_LINE_BYTES: u64 = 1_024;
 const STDERR_LINES_PER_SECOND: u32 = 20;
 
-/// Log what the plugin says on its stderr until that closes.
-async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
+/// Log what the plugin says on its stderr until that closes, without the
+/// secrets it was handed.
+async fn relay_stderr(plugin_id: String, stderr: impl AsyncRead + Unpin, scrub: Scrub) {
     let mut reader = BufReader::new(stderr);
     let mut part = Vec::new();
     let mut second = tokio::time::Instant::now();
@@ -70,16 +75,63 @@ async fn relay_stderr(plugin_id: String, stderr: ChildStderr) {
         }
         // The rest of a line too long is a part that starts none.
         let is_start = std::mem::replace(&mut starts, part.ends_with(b"\n"));
-        let text = String::from_utf8_lossy(&part);
-        let text = text.trim();
         if second.elapsed() >= Duration::from_secs(1) {
             (second, lines) = (tokio::time::Instant::now(), 0);
         }
-        if is_start && !text.is_empty() && lines < STDERR_LINES_PER_SECOND {
-            lines += 1;
+        if !is_start || lines >= STDERR_LINES_PER_SECOND {
+            continue;
+        }
+        // A blank one counts too.
+        lines += 1;
+        let cut = !starts && part.len() as u64 == STDERR_LINE_BYTES;
+        scrub.line(&mut part, cut);
+        let text = String::from_utf8_lossy(&part);
+        let text = text.trim();
+        if !text.is_empty() {
             info!(plugin_id = %plugin_id, said = ?text, "plugin stderr");
         }
     }
+}
+
+/// The variable that names the folder a plugin keeps its own files in.
+const DATA_DIR_ENV: &str = "QUANTICK_PLUGIN_DATA_DIR";
+
+/// The user's data folder, set once by the launch: a plugin shipped with
+/// quantick is installed outside it.
+static DATA_HOME: OnceLock<PathBuf> = OnceLock::new();
+
+/// Keep every plugin's own files under `home`.
+pub fn set_data_home(home: PathBuf) {
+    let _ = DATA_HOME.set(home);
+}
+
+/// `<data folder>/plugin-data/<id>` for a plugin installed under a `plugins`
+/// folder: outside the plugin folder, so a new version of it loses nothing.
+/// The data folder is `home`, else the one holding that `plugins` folder.
+/// `None` for one run from elsewhere.
+fn data_folder_path(plugin_id: &str, install_dir: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let root = install_dir.parent();
+    let root = root.filter(|root| root.file_name() == Some(OsStr::new("plugins")))?;
+    let home = home.or_else(|| root.parent())?;
+    Some(home.join("plugin-data").join(plugin_id))
+}
+
+/// Where a start of this run is told the plugin keeps its files; not made.
+#[must_use]
+pub fn plugin_data_path(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+    // The plugin runs in its own folder, where a relative path names another one.
+    let home = DATA_HOME.get().map(PathBuf::as_path);
+    std::path::absolute(data_folder_path(plugin_id, install_dir, home)?).ok()
+}
+
+/// [`plugin_data_path`], made; `None` too when it cannot be.
+fn data_folder(plugin_id: &str, install_dir: &Path) -> Option<PathBuf> {
+    let dir = plugin_data_path(plugin_id, install_dir)?;
+    if let Err(error) = fs::create_dir_all(&dir) {
+        warn!(plugin_id, %error, "could not make the plugin's data folder");
+        return None;
+    }
+    Some(dir)
 }
 
 /// Monotonic counter so concurrent sessions in one process never collide on a
@@ -193,6 +245,8 @@ impl Drop for SecretFileGuard {
 pub struct SessionReader {
     reader: BufReader<OwnedReadHalf>,
     line_buf: Vec<u8>,
+    /// The rest of an oversized line is still to be passed over.
+    skipping: bool,
 }
 
 impl SessionReader {
@@ -206,7 +260,7 @@ impl SessionReader {
     /// # Errors
     ///
     /// Returns an error on I/O failure, oversized line, invalid UTF-8, or
-    /// invalid JSON.
+    /// invalid JSON. The call after an oversized line starts past its end.
     pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, PluginError> {
         while self.fill_line().await? {
             let parsed = match std::str::from_utf8(&self.line_buf) {
@@ -231,8 +285,23 @@ impl SessionReader {
         Ok(read.then(|| std::mem::take(&mut self.line_buf)))
     }
 
+    /// Read and drop up to the end of an oversized line, so the next call starts
+    /// at a line. Cancel safe: nothing is kept but the flag.
+    async fn skip_rest(&mut self) -> Result<(), PluginError> {
+        while self.skipping {
+            let held = (self.reader.fill_buf().await)
+                .map_err(|source| PluginError::Socket { op: "read", source })?;
+            let end = held.iter().position(|&byte| byte == b'\n');
+            let taken = end.map_or(held.len(), |at| at + 1);
+            self.skipping = end.is_none() && taken > 0;
+            self.reader.consume(taken);
+        }
+        Ok(())
+    }
+
     /// Complete the line in `line_buf`; `false` on clean EOF.
     async fn fill_line(&mut self) -> Result<bool, PluginError> {
+        self.skip_rest().await?;
         let limit = (MAX_LINE_BYTES + 1).saturating_sub(self.line_buf.len()) as u64;
         let n = (&mut self.reader)
             .take(limit)
@@ -243,6 +312,7 @@ impl SessionReader {
             return Ok(false);
         }
         if self.line_buf.len() > MAX_LINE_BYTES {
+            self.skipping = !self.line_buf.ends_with(b"\n");
             self.line_buf.clear();
             return Err(PluginError::FrameTooLarge {
                 limit: MAX_LINE_BYTES,
@@ -302,6 +372,7 @@ impl SessionTransport {
             reader: SessionReader {
                 reader: BufReader::new(read_half),
                 line_buf: Vec::with_capacity(4096),
+                skipping: false,
             },
             writer: SessionWriter { writer: write_half },
         }
@@ -403,9 +474,15 @@ pub async fn connect_accepted_stream(
         }
         other => Err(PluginError::UnexpectedFirstFrame {
             plugin_id: expected_plugin_id.to_string(),
-            frame: format!("{other:?}"),
+            frame: frame_kind(&other),
         }),
     }
+}
+
+/// The `type` of a frame, never its content, which a plugin chose.
+fn frame_kind(frame: &PluginToHostMsg) -> String {
+    let value = serde_json::to_value(frame).unwrap_or_default();
+    value["type"].as_str().unwrap_or("unknown").to_owned()
 }
 
 /// Supervised out-of-process plugin child handle. Dropped before the process is
@@ -474,7 +551,20 @@ impl SupervisedProcess {
             None => Some(install_dir.join("config.toml")).filter(|path| path.is_file()),
         };
         let secret = generate_secret_hex()?;
-        let secret_file = SecretFileGuard::create(install_dir, &manifest.id, &secret)?;
+        let data_dir = data_folder(&manifest.id, install_dir);
+        let settings = child_settings::for_start(manifest, data_dir.as_deref(), install_dir);
+        // Only an order session checks `binary_sha256`, so a saved secret goes
+        // at least to no program from outside the plugin's folder.
+        if !settings.secrets.is_empty() && !is_inside(&program, install_dir) {
+            return Err(PluginError::ProgramOutsideFolder {
+                plugin_id: manifest.id.clone(),
+            });
+        }
+        // Not beside the program when it can be helped: a shipped folder is
+        // read only.
+        let secret_dir = data_dir.as_deref().unwrap_or(install_dir);
+        let secret_dir = std::path::absolute(secret_dir).unwrap_or_else(|_| secret_dir.into());
+        let secret_file = SecretFileGuard::create(&secret_dir, &manifest.id, &secret)?;
 
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -503,6 +593,14 @@ impl SupervisedProcess {
             cmd.arg("--config").arg(config_path);
         }
 
+        match data_dir {
+            Some(dir) => cmd.env(DATA_DIR_ENV, dir),
+            // Never one inherited from whoever started quantick.
+            None => cmd.env_remove(DATA_DIR_ENV),
+        };
+
+        let scrub = child_settings::hand_over(settings, cmd.as_std_mut());
+
         cmd.current_dir(install_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -516,8 +614,11 @@ impl SupervisedProcess {
             source,
         })?;
 
+        // It holds a copy of every secret.
+        drop(cmd);
+
         if let Some(stderr) = child.stderr.take() {
-            tokio::spawn(relay_stderr(manifest.id.clone(), stderr));
+            tokio::spawn(relay_stderr(manifest.id.clone(), stderr, scrub));
         }
         let child = Box::new(child);
         let mut process = Self::of(&manifest.id, child, SHUTDOWN_GRACE_TIMEOUT, KILL_TIMEOUT);
@@ -644,6 +745,16 @@ pub(crate) fn resolve_executable(command_zero: &str, install_dir: &Path) -> Path
         }
     }
     candidate.to_path_buf()
+}
+
+/// Whether `program` is a file of `folder`, links followed. A name left to
+/// `PATH` is not one.
+fn is_inside(program: &Path, folder: &Path) -> bool {
+    let real = |path: &Path| fs::canonicalize(path).ok();
+    program.starts_with(folder)
+        && real(program)
+            .zip(real(folder))
+            .is_some_and(|(program, folder)| program.starts_with(folder))
 }
 
 /// Compare the SHA-256 of the file that `program` starts with `expected`.

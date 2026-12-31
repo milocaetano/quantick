@@ -109,7 +109,7 @@ fn every_popup_offers_both_ways_out() {
     let stall = silent_stall();
     let notices = [
         FeedNotice::working("loading WINV26 history from MetaTrader"),
-        FeedNotice::reconnecting("Hyperliquid disconnected — reconnecting"),
+        FeedNotice::reconnecting("Acme disconnected — reconnecting"),
         FeedNotice::attention("MetaTrader does not list WINQ26", "Add it to Market Watch."),
     ];
     let _ = ctx.panel_pass(egui::RawInput::default(), |ui| {
@@ -146,7 +146,7 @@ fn both_surfaces_lay_out_against_a_real_context() {
     let ctx = egui::Context::default();
     let notices = [
         FeedNotice::working("starting the MetaTrader bridge"),
-        FeedNotice::reconnecting("Hyperliquid disconnected — reconnecting"),
+        FeedNotice::reconnecting("Acme disconnected — reconnecting"),
         FeedNotice::attention(
             "MetaTrader does not list WINQ26",
             "Add the contract to Market Watch, or pick the exact name your broker \

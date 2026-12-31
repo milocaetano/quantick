@@ -341,6 +341,10 @@ mod undo_side_tests;
 mod source_reset_tests;
 
 #[cfg(test)]
+#[path = "tab_plugin_retry_tests.rs"]
+mod plugin_retry_tests;
+
+#[cfg(test)]
 #[path = "tab_source_drain_tests.rs"]
 mod source_drain_tests;
 

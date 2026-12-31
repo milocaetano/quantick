@@ -640,8 +640,8 @@ fn an_exit_beside_a_resting_reversal_is_judged_with_it() {
             let dir = ScratchDir::new("reducing-reversal");
             let (mut account, _script) =
                 long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
-            under(&mut account, &dir, at_most(4));
             rest(&mut account, resting, 110);
+            under(&mut account, &dir, at_most(4));
             let stop = OrderIntent::stop(Side::Sell, Decimal::from(4), Decimal::from(95));
             let went = account.try_place_intent(stop).is_ok();
             assert_eq!(went, goes, "beside {resting}, broker {at_broker}");
@@ -678,8 +678,8 @@ fn a_resting_reversal_opens_no_more_than_the_lock_let_go() {
             let dir = ScratchDir::new("reversal-gone");
             let (mut account, _script) =
                 long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
-            under(&mut account, &dir, rules.clone());
             rest(&mut account, 8, 105);
+            under(&mut account, &dir, rules.clone());
             shown(&mut account, print(2, 100));
             assert_eq!(account.working_orders().len(), 1, "{name}: as let go");
             let _ = account.take_toast();
@@ -708,8 +708,8 @@ fn a_reversal_whose_cancel_is_late_or_refused_is_still_followed() {
         let dir = ScratchDir::new("reversal-late");
         let (mut account, script) =
             long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
-        let lock = under(&mut account, &dir, at_most(4));
         rest(&mut account, 8, 105);
+        let lock = under(&mut account, &dir, at_most(4));
         let _ = account.close_position();
         script.borrow_mut().loses_cancels = true;
         shown(&mut account, print(2, 100));
@@ -753,8 +753,8 @@ fn a_reversal_that_opened_more_before_a_cancel_went_is_said() {
         let dir = ScratchDir::new("reversal-first");
         let (mut account, _script) =
             long_four(&dir, LockMode::Refuse, !LOCKED, true, Bracket::none());
-        under(&mut account, &dir, at_most(4));
         rest(&mut account, 8, 95);
+        under(&mut account, &dir, at_most(4));
         if closes {
             let _ = account.close_position();
         }
@@ -802,6 +802,20 @@ fn what_is_left_of_a_reversal_filled_in_part_counts_what_is_open() {
     }
 }
 
+/// The position may be stopped out first, and no broker caps what rests.
+#[test]
+fn an_order_against_the_position_rests_no_larger_than_the_size_allowed() {
+    for at_broker in [false, true] {
+        let dir = ScratchDir::new("reversal-sized");
+        let (mut account, _script) =
+            long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
+        under(&mut account, &dir, at_most(4));
+        rest(&mut account, 8, 105);
+        let resting = account.working_orders()[0].quantity;
+        assert_eq!(resting, Decimal::from(4), "broker {at_broker}");
+    }
+}
+
 /// What it was let go to open it opens, also on a day locked since; a smaller
 /// position lets it open more, and that is stopped or said.
 #[test]
@@ -812,8 +826,8 @@ fn a_reversal_of_a_smaller_position_closes_what_is_left() {
             let dir = ScratchDir::new("reversal-part");
             let (mut account, _script) =
                 long_four(&dir, LockMode::Refuse, !LOCKED, at_broker, Bracket::none());
-            let lock = under(&mut account, &dir, at_most(4));
             rest(&mut account, 8, 105);
+            let lock = under(&mut account, &dir, at_most(4));
             if locked {
                 lock.lock_now(account.lock_at()).expect("a date is told");
             }
@@ -842,8 +856,8 @@ fn a_reversal_on_the_print_of_a_close_opens_nothing_it_may_not() {
         let dir = ScratchDir::new("reversal-print");
         let (mut account, _script) =
             long_four(&dir, LockMode::Refuse, !LOCKED, false, Bracket::none());
-        under(&mut account, &dir, at_most(allowed));
         rest(&mut account, 8, 105);
+        under(&mut account, &dir, at_most(allowed));
         let _ = account.close_position();
         for agg_id in [2, 3] {
             account.on_trade(&print(agg_id, 106));

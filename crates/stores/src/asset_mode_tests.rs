@@ -445,11 +445,12 @@ fn venue_identity_is_market_specific_and_current_feed_presets_cannot_leak() {
 
 #[test]
 fn futures_is_selectable_without_changing_spot_startup_and_refuses_bad_aliases() {
-    let config = shipped();
+    let mut config = shipped();
+    config.register_installed_plugins(&crate::config::config_tests::shipped_plugins());
     assert_eq!(config.default_feed, "binance");
     assert_eq!(config.default_symbol, "BTCUSDT");
     let future = config.feed("binance-futures").unwrap();
-    assert_eq!(future.provider, crate::config::ProviderKind::BinanceFutures);
+    assert_eq!(future.provider, "binance-futures");
     assert_eq!(future.symbols, ["BTCUSDT.p"]);
     assert!(config.validate().is_ok());
     for invalid in ["BTCUSDT", "btcusdt.p", "BTCUSDT.P", "BTC USDT.p"] {
@@ -462,7 +463,7 @@ fn futures_is_selectable_without_changing_spot_startup_and_refuses_bad_aliases()
         assert!(
             error
                 .to_string()
-                .contains("requires canonical USD-M symbols"),
+                .contains("requires symbols of upper-case letters and digits ending in '.p'"),
             "{error}"
         );
     }

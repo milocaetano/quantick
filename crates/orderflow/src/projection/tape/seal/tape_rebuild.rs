@@ -163,7 +163,7 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
         work: TapeWork,
     ) {
         let held = Arc::new(std::mem::take(memory));
-        // Another native window goes on from the groups it kept.
+        // Another zoom level goes on from the groups it kept.
         let rebuild = frame.rebuild(Arc::clone(&held));
         let abandoned = Arc::clone(&rebuild.abandoned);
         let groups = held.retained_group_count();
@@ -245,7 +245,9 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
                         .as_ref()
                         .is_some_and(|(running, _)| *running == generation)
                     {
+                        let held = memory.price_zoom_held();
                         *memory = rebuilt;
+                        memory.hold_price_zoom(held);
                         self.running = None;
                         self.stand_in = None;
                         tracing::info!(

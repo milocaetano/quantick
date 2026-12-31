@@ -17,6 +17,7 @@
 use super::frame_tail::settle_paper_panels_where;
 use super::layout_wiring::{draw_layout_delete_confirm as delete_confirm, draw_layout_strips};
 use super::{GatewayPort as _, frame_calls, resolve_drawing_response};
+use crate::shell::EguiShell;
 use crate::shell::canvas::draw_canvas;
 use crate::strategy_desk;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
@@ -24,6 +25,7 @@ use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
 use quantick_control_wire::{market_palette::show_palette, settings_sections::SettingsSection};
+use quantick_session::tab_shell::TabShell as _;
 use quantick_shell_runtime::frame_upkeep::{self, listed_markets};
 use quantick_shell_runtime::hand_calls::Hand as _;
 use quantick_sources::recovery::Stall;
@@ -82,7 +84,7 @@ pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
         if app.runtime.tabs.windows().window(window).is_none() {
             break;
         }
-        let spawn = &mut quantick_feed::spawn_live;
+        let spawn = &mut EguiShell::spawn_live;
         crate::popup::note_panel_room(ui);
         app.run_frame_stage(stage, ui, now, &mut scratch, spawn, &mut tail);
         app.health.stage_ended(stage.name(), window);

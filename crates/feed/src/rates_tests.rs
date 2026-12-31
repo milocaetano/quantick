@@ -6,7 +6,7 @@ fn pair() -> RatePair {
     RatePair {
         from: Currency::new("USDT").expect("code"),
         to: Currency::new("BRL").expect("code"),
-        venue: BINANCE.to_owned(),
+        venue: "venue".to_owned(),
         symbol: "USDTBRL".to_owned(),
     }
 }
@@ -63,4 +63,10 @@ fn a_session_that_writes_no_store_leaves_the_rates_alone() {
     let _refused = quantick_workspace::write_refusal::refuse_test_writes();
     write(&path, &[(pair(), vec![bar(0, 581)])], 2 * DAY_MS);
     assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn a_rate_whose_venue_no_plugin_serves_is_missing_and_says_so() {
+    let missing = daily_closes(&pair()).await.expect_err("no plugin");
+    assert_eq!(missing.to_string(), "no plugin that is on serves 'venue'");
 }

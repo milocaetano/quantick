@@ -20,7 +20,7 @@ fn a_recorded_symbol_is_in_the_catalog_on_the_next_load() {
         vec![crate::config::FeedConfig::new(
             "binance",
             "Binance",
-            crate::config::ProviderKind::Binance,
+            "binance",
             &["TESTUSDT", "ETHUSDT"],
         )],
     );

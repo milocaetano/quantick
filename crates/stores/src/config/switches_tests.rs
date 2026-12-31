@@ -2,9 +2,13 @@
 
 use std::fs;
 
-use crate::config::{AppConfig, ConfigSource, parse_config_source};
-use crate::plugins::{BUILT_IN_PROVIDERS, PLUGIN_MANIFEST_FILE, PluginRegistry};
+use crate::config::{AppConfig, ConfigSource, DeclaredLayout, parse_config_source};
+use crate::plugins::{PLUGIN_MANIFEST_FILE, PluginRegistry};
 use crate::scratch::ScratchDir;
+use crate::ui_state::plan_opening;
+use quantick_sources::config::built_in_providers;
+use quantick_workspace::arrangement_document::SavedTab;
+use quantick_workspace::workspace_document::Workspace;
 
 const EMBEDDED: &str = include_str!("../../../ui-egui/config/feeds.toml");
 const PLUGIN: &str = "example-broker";
@@ -49,12 +53,16 @@ fn launched(mut config: AppConfig, off: &[&str]) -> AppConfig {
 #[test]
 fn with_nothing_switched_off_the_config_loads_as_declared() {
     let loaded = launched(config(true, true), &[]);
-    assert_eq!(loaded, config(true, true));
+    // No plugin serves the shipped default here, so another feed opens.
+    let mut expected = config(true, true);
+    (expected.default_feed, expected.default_symbol) =
+        ("metatrader-tickmill".to_owned(), "XAUUSD".to_owned());
+    assert_eq!(loaded, expected);
 }
 
 #[test]
 fn metatrader_switched_off_takes_its_feeds_and_its_grant() {
-    let loaded = launched(config(true, false), &["metatrader"]);
+    let loaded = beside_a_two_feed_plugin(&[("binance", true), ("metatrader", false)]);
     assert!(loaded.feed("metatrader-b3").is_none());
     assert!(loaded.feed("metatrader-tickmill").is_none());
     assert_eq!(loaded.broker.launch_venue(), None);
@@ -81,18 +89,135 @@ fn a_switch_on_never_grants_a_venue() {
 }
 
 #[test]
-fn a_default_feed_switched_off_gives_way_to_the_first_feed_left() {
-    let loaded = launched(config(false, false), &["binance"]);
-    assert_eq!(loaded.default_feed, "binance-futures");
+fn a_default_feed_with_no_plugin_gives_way_to_the_first_feed_that_runs() {
+    // The default is Binance, which only a plugin serves and none is here.
+    let loaded = launched(config(false, false), &[]);
+    assert_eq!(loaded.default_feed, "metatrader-tickmill");
     loaded.validate().expect("the new default resolves");
+    assert!(
+        loaded.feed("binance").is_some(),
+        "listed, for its chart to say so"
+    );
 }
 
 #[test]
 fn switches_that_leave_no_market_keep_the_feeds_and_no_venue() {
-    let off: Vec<&str> = BUILT_IN_PROVIDERS.iter().map(|one| one.id).collect();
-    let mut declared = config(true, false);
-    declared.feeds.retain(|feed| feed.plugin_id.is_none());
+    let off: Vec<&str> = built_in_providers()
+        .iter()
+        .map(|one| one.id.as_str())
+        .collect();
+    let declared = config(true, false);
     let loaded = launched(declared.clone(), &off);
     assert_eq!(loaded.feeds, declared.feeds);
     assert_eq!(loaded.broker.launch_venue(), None);
+}
+
+/// The shipped config, loaded with a plugin installed that answers for both
+/// Binance feeds, after `switches` are set.
+fn beside_a_two_feed_plugin(switches: &[(&str, bool)]) -> AppConfig {
+    let home = ScratchDir::new("plugin-two-feeds");
+    let root = home.join("plugins");
+    fs::create_dir_all(&root).expect("the plugins folder");
+    // A program first seen after this is off until switched on.
+    crate::plugins::take_baseline(&root);
+    fs::create_dir_all(root.join("binance")).expect("the plugin folder");
+    let manifest = "schema = 1\nid = \"binance\"\nname = \"Binance\"\nshort_name = \"BIN\"\n\
+                    chip = \"B\"\nversion = \"0.1.0\"\ncapabilities = [\"market_data\"]\n\
+                    command = [\"binance\"]\n\
+                    [[feeds]]\nid = \"binance\"\nname = \"Spot\"\n\
+                    [[feeds]]\nid = \"binance-futures\"\nname = \"Perpetual\"\n\
+                    short_name = \"BINF\"\nsymbol_suffix = \".p\"\n";
+    fs::write(root.join("binance").join(PLUGIN_MANIFEST_FILE), manifest).expect("the manifest");
+    for (id, on) in switches {
+        PluginRegistry::set_enabled(&root, id, *on).expect("switched");
+    }
+    let mut config = config(true, false);
+    let _ = config.load_installed_plugins_from_home(Some(home.to_path_buf()));
+    config
+}
+
+/// A config and a saved tab name the feed and its provider as before, and the
+/// installed plugin now stands behind both.
+#[test]
+fn an_installed_plugin_takes_over_every_feed_it_lists() {
+    let loaded = beside_a_two_feed_plugin(&[("binance", true)]);
+    for (id, symbol) in [("binance", "BTCUSDT"), ("binance-futures", "BTCUSDT.p")] {
+        let feed = loaded.feed(id).expect(id);
+        assert_eq!(feed.provider, id, "{id}: the config's own provider");
+        assert_eq!(feed.manifest().command, ["binance"], "{id}: the plugin's");
+        let tab = SavedTab::new(id, symbol, DeclaredLayout::Flow, "tick:50");
+        let saved = Workspace::new(true, None, 0, vec![tab], None);
+        let mut config = loaded.clone();
+        let opening = plan_opening(saved, &mut config, false, |split| split).expect(id);
+        assert_eq!(
+            (opening.feed.id.as_str(), opening.symbol.as_str()),
+            (id, symbol)
+        );
+    }
+    for (id, symbol) in [("binance", "ETHUSDT.p"), ("binance-futures", "ETHUSDT")] {
+        let mut config = loaded.clone();
+        config.add_symbol(id, symbol).expect("appended");
+        let error = config.validate().expect_err(symbol).to_string();
+        assert!(
+            error.contains(&format!("feed '{id}' requires symbols")),
+            "{error}"
+        );
+    }
+}
+
+/// Off or not yet switched on, both its feeds stay listed for their charts to
+/// say so; a saved "binance-futures off" still takes that feed alone.
+#[test]
+fn a_two_feed_plugin_off_keeps_both_feeds_and_a_feed_switch_takes_one() {
+    for (switches, spot, futures) in [
+        (&[("binance", false)][..], true, true),
+        (&[][..], true, true),
+        (
+            &[("binance", false), ("binance-futures", false)][..],
+            true,
+            false,
+        ),
+        (
+            &[("binance", true), ("binance-futures", false)][..],
+            true,
+            false,
+        ),
+    ] {
+        let loaded = beside_a_two_feed_plugin(switches);
+        let left = ["binance", "binance-futures"].map(|id| loaded.feed(id).is_some());
+        assert_eq!(left, [spot, futures], "{switches:?}");
+        let on = switches.contains(&("binance", true));
+        assert_eq!(loaded.default_feed == "binance", on, "{switches:?}");
+        loaded.validate().expect("what is left is a whole config");
+    }
+}
+
+/// The config names a provider only a plugin serves: switched off, its feed
+/// stays for its chart to say so, and is never the one opened by itself.
+#[test]
+fn a_feed_only_a_plugin_serves_stays_when_the_plugin_is_off() {
+    let mut config = config(false, false);
+    config.default_feed = "hyperliquid".to_owned();
+    let home = home(&[]);
+    let root = home.join("plugins");
+    fs::create_dir_all(root.join("hyperliquid")).expect("the plugin folder");
+    let manifest = "schema = 1\nid = \"hyperliquid\"\nname = \"H\"\nshort_name = \"H\"\n\
+         chip = \"H\"\nversion = \"0.1.0\"\ncapabilities = [\"market_data\"]\n\
+         command = [\"example\"]\nsingle_connection = true\nbridged = false\n";
+    let path = root.join("hyperliquid").join(PLUGIN_MANIFEST_FILE);
+    fs::write(path, manifest).expect("the manifest");
+    PluginRegistry::set_enabled(&root, "hyperliquid", false).expect("switched off");
+
+    let _ = config.load_installed_plugins_from_home(Some(home.to_path_buf()));
+
+    let feed = config.feed("hyperliquid").expect("still declared");
+    assert!(feed.installed.is_none());
+    assert_ne!(config.default_feed, "hyperliquid");
+}
+
+/// A feed nothing answers carries no claim about how its prints are known.
+#[test]
+fn a_feed_with_no_plugin_makes_no_claim_about_its_prints() {
+    let config = config(false, false);
+    assert_eq!(config.print_note("hyperliquid", None, false), None);
 }

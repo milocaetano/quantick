@@ -79,7 +79,8 @@ impl TimelineSeams {
 
     /// The prints in `batch` the chart has not already seen, taking the floor.
     ///
-    /// The floor lives for exactly one event, whatever that event contained.
+    /// The floor lives for exactly one event that holds prints: an empty one
+    /// replayed nothing, so the floor waits and the hole is still judged.
     /// A session replays its window once, at the start; leaving the floor up
     /// past that swallowed the next *load older* answer whole (every older
     /// print is below the floor), and on a venue that replays nothing it
@@ -89,6 +90,9 @@ impl TimelineSeams {
     ///
     /// Empty when unarmed or when nothing in `batch` is fresh.
     pub fn resume<'t>(&mut self, batch: &'t [Trade], feed: &str, symbol: &str) -> &'t [Trade] {
+        if batch.is_empty() {
+            return &[];
+        }
         let Some(floor_ms) = self.floor.take() else {
             return &[];
         };
@@ -231,7 +235,7 @@ pub struct ResumeSeam {
     pub last_id: Option<u64>,
     /// The oldest print held, UTC ms: where a *load older* pages from.
     pub oldest_ms: i64,
-    /// Its id, for a venue whose ids last across sessions (Binance) to page
+    /// Its id, for a venue whose ids last across sessions to page
     /// from; `None` when the feed that built the seam numbers its own prints.
     pub oldest_id: Option<u64>,
 }

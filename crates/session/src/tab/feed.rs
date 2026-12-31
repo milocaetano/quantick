@@ -517,11 +517,12 @@ impl<S: TabShell> Tab<S> {
     /// supplies the provider, its name and the tape's age.
     #[must_use]
     pub fn stall_at(&self, config: &AppConfig, now_ms: i64) -> Option<Stall> {
-        let provider = config.provider_of(&self.core.feed_id)?;
+        let feed = config.feed(&self.core.feed_id)?;
         let name = self.core.feed_display_name(config);
         let transport = self.capabilities(config).transport;
         let age = self.tape_age_at(now_ms);
-        self.link.stall_at(provider, name, transport, age, now_ms)
+        let hint = &feed.manifest().recovery_hint;
+        self.link.stall_at(hint, name, transport, age, now_ms)
     }
 
     /// Deterministic half of live ingestion: `received_at_ms` is the UI's epoch
@@ -636,6 +637,22 @@ impl<S: TabShell> Tab<S> {
     /// inferred-versus-observed lie the honesty rule forbids.
     pub fn reconnect_feed(&mut self, config: &AppConfig) -> bool {
         self.reconnect_feed_with_spawn(config, &mut S::spawn_live)
+    }
+
+    /// Press Reconnect for a plugin feed that died, when it is due
+    /// ([`FeedState::plugin_reconnect_due`]).
+    pub fn reconnect_dead_plugin(
+        &mut self,
+        config: &AppConfig,
+        now_ms: i64,
+        spawn: &mut LiveSpawn<'_, S::Handle>,
+    ) {
+        let plugin = config.feed(&self.core.feed_id);
+        if plugin.is_some_and(|feed| feed.installed.is_some())
+            && self.link.plugin_reconnect_due(now_ms)
+        {
+            let _ = self.reconnect_feed_with_spawn(config, spawn);
+        }
     }
 
     pub fn reconnect_feed_with_spawn(

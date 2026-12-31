@@ -145,8 +145,6 @@ pub const RANK: &[Crate] = &[
     Crate::new("broker-plugin", 2, Headless, Native)
         .consumed_only_by(Named(&["feed", "plugin-conformance"])),
     Crate::new("chart-interaction", 2, Headless, Wasm),
-    Crate::new("feed-binance", 2, Unscanned, Native),
-    Crate::new("feed-hyperliquid", 2, Unscanned, Native),
     Crate::new("feed-plugin", 2, Unscanned, Native),
     Crate::new("mcp", 2, Unscanned, Native).consumed_only_by(Named(&[])),
     Crate::new("orderflow", 2, Headless, Wasm),
@@ -177,6 +175,9 @@ pub const RANK: &[Crate] = &[
 
 /// The crates that may link a `feed-*` venue.
 const FEED_HOSTS: &[&str] = &["feed"];
+
+/// The `feed-*` and `broker-*` crates of today. The list only shrinks.
+const PROVIDER_CRATES: &[&str] = &["broker-mt5", "broker-plugin", "feed-mt5", "feed-plugin"];
 
 /// The crate whose shipped sibling dependencies are capped.
 const TOP_OF_THE_GRAPH: &str = "ui-egui";
@@ -357,6 +358,7 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
     findings.extend(nothing_depends_upwards(&manifests));
     findings.extend(the_guards_depend_on_nothing(&manifests));
     findings.extend(every_crate_is_ranked(&manifests));
+    findings.extend(no_new_provider_crate(&manifests));
     findings.extend(the_top_stays_under_its_ceiling(&manifests, app_ceiling));
     findings.extend(the_architecture_list_names_every_crate(root, &manifests));
     findings.extend(versions_live_in_the_root_manifest(&manifests));
@@ -671,6 +673,25 @@ fn every_crate_is_ranked(manifests: &[Manifest]) -> Vec<Finding> {
                     manifest.name
                 ),
                 REMEDY_COVERAGE,
+            )
+        })
+        .collect()
+}
+
+/// A new provider is a plugin, never a `feed-*` or `broker-*` crate.
+fn no_new_provider_crate(manifests: &[Manifest]) -> Vec<Finding> {
+    manifests
+        .iter()
+        .map(|manifest| manifest.name.as_str())
+        .filter(|name| name.starts_with("feed-") || name.starts_with("broker-"))
+        .filter(|name| !PROVIDER_CRATES.contains(name))
+        .map(|name| {
+            Finding::new(
+                format!(
+                    "crates/{name}/Cargo.toml: a new provider crate — {}",
+                    plugin_folders::GUIDE
+                ),
+                plugin_folders::REMEDY_NEW,
             )
         })
         .collect()

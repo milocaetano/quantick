@@ -22,7 +22,7 @@ use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::journal::NewEvent;
 use quantick_replay::format::FileHeader;
-use quantick_stores::config::{AppConfig, Mt5SideSource, ProviderKind};
+use quantick_stores::config::{AppConfig, Mt5SideSource};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -515,8 +515,8 @@ impl SideOrigin {
         if let Some(header) = recording {
             return Self::Recording(header.side_source.clone());
         }
-        match config.provider_of(feed_id) {
-            Some(ProviderKind::MetaTrader) => match config.metatrader.side_source {
+        match config.feed(feed_id) {
+            Some(feed) if feed.is_metatrader() => match config.metatrader.side_source {
                 Mt5SideSource::Flags => Self::BrokerFlags,
                 Mt5SideSource::TickRule => Self::TickRule,
             },

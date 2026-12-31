@@ -4,6 +4,12 @@ use quantick_engine::bar_registry::definitions::{TICK, TIME, TRADES};
 
 /// Every shipped feed names its tab code; a feed without one tags its
 /// tabs with its name's initials, and an unknown id with the id's.
+/// The plugins quantick ships, from their folders in this repository.
+pub(crate) fn shipped_plugins() -> crate::plugins::PluginRegistry {
+    let folders = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    crate::plugins::PluginRegistry::discover(&folders)
+}
+
 #[test]
 fn a_tab_code_comes_from_the_config_and_falls_back_to_the_initials() {
     let mut config = parse(
@@ -29,7 +35,7 @@ fn a_new_feed_reads_as_the_minimal_four_key_declaration() {
              symbols = [\"WINZ26\", \"WDOZ26\"]\n",
     )
     .expect("minimal feed parses");
-    let built = FeedConfig::new("b3", "B3", ProviderKind::MetaTrader, &["WINZ26", "WDOZ26"]);
+    let built = FeedConfig::new("b3", "B3", "metatrader", &["WINZ26", "WDOZ26"]);
     assert_eq!(built, declared);
 }
 
@@ -395,15 +401,19 @@ fn embedded_default_parses_and_validates() {
         ]
     );
     let binance = config.feed("binance").expect("binance feed");
-    assert_eq!(binance.provider, ProviderKind::Binance);
+    assert_eq!(binance.provider, "binance");
     assert!(binance.symbols.contains(&"BTCUSDT".to_string()));
     assert!(binance.symbols.contains(&"ETHUSDT".to_string()));
 
     let hyperliquid = config.feed("hyperliquid").expect("Hyperliquid feed");
-    assert_eq!(hyperliquid.provider, ProviderKind::Hyperliquid);
+    assert_eq!(hyperliquid.provider, "hyperliquid");
     assert_eq!(hyperliquid.symbols, ["BTC", "ETH", "HYPE", "SOL", "ZEC"]);
+    // Its facts are the shipped plugin's.
+    let mut installed = config.clone();
+    installed.register_installed_plugins(&shipped_plugins());
+    let hyperliquid = installed.feed("hyperliquid").expect("Hyperliquid feed");
     assert_eq!(
-        hyperliquid.provider.capabilities(),
+        FeedCapabilities::from(hyperliquid.manifest().starting_capabilities),
         FeedCapabilities {
             transport: true,
             book_capture: true,
@@ -418,13 +428,13 @@ fn embedded_default_parses_and_validates() {
     // One terminal serves one account, so the two brokers are two feeds
     // rather than one list that half-resolves whoever is logged in.
     let b3 = config.feed("metatrader-b3").expect("B3 feed");
-    assert_eq!(b3.provider, ProviderKind::MetaTrader);
+    assert_eq!(b3.provider, "metatrader");
     assert_eq!(b3.symbols, ["WIN$N", "WDO$N", "WINV26", "WINZ26", "WING27"]);
     assert_eq!(b3.next_contract("WINV26"), Some("WINZ26"));
     assert_eq!(b3.next_contract("WINZ26"), Some("WING27"));
     assert_eq!(b3.next_contract("WIN$N"), None, "an alias never rolls");
     let tickmill = config.feed("metatrader-tickmill").expect("Tickmill feed");
-    assert_eq!(tickmill.provider, ProviderKind::MetaTrader);
+    assert_eq!(tickmill.provider, "metatrader");
     assert_eq!(tickmill.symbols, ["XAUUSD", "US500", "US30"]);
     assert_eq!(config.metatrader.side_source, Mt5SideSource::TickRule);
     assert_eq!(config.metatrader.listen_addr, "127.0.0.1:9100");
@@ -696,7 +706,7 @@ fn an_empty_symbol_preset_name_is_a_config_error() {
 #[test]
 fn provider_lookup_by_id() {
     let (config, _) = sample();
-    assert_eq!(config.provider_of("binance"), Some(ProviderKind::Binance));
+    assert_eq!(config.provider_of("binance"), Some("binance"));
     assert_eq!(config.provider_of("nope"), None);
 }
 
@@ -731,7 +741,8 @@ fn side_note_labels_inferred_sides_and_stays_silent_on_venue_truth() {
 /// bar's readouts with the story on hover; then the side note.
 #[test]
 fn print_note_discloses_a_recording_then_quote_derived_prints_then_sides() {
-    let (config, _) = sample();
+    let (mut config, _) = sample();
+    config.register_installed_plugins(&shipped_plugins());
     let replay = || Some("replay".to_owned());
     assert_eq!(
         config.print_note("binance", replay(), false),
@@ -757,7 +768,7 @@ fn print_note_discloses_a_recording_then_quote_derived_prints_then_sides() {
 }
 
 #[test]
-fn provider_kind_deserializes_case_insensitively_lowercase() {
+fn provider_names_are_read_in_lowercase() {
     let text = r#"
             default_feed = "mt"
             default_symbol = "EURUSD"
@@ -768,10 +779,7 @@ fn provider_kind_deserializes_case_insensitively_lowercase() {
             symbols = ["EURUSD"]
         "#;
     let config = parse(text, ConfigSource::Embedded, &AddedSymbols::default()).unwrap();
-    assert_eq!(config.provider_of("mt"), Some(ProviderKind::MetaTrader));
-    assert!(ProviderKind::MetaTrader.is_implemented());
-    assert!(ProviderKind::Binance.is_implemented());
-    assert!(ProviderKind::Hyperliquid.is_implemented());
+    assert_eq!(config.provider_of("mt"), Some("metatrader"));
     // No [metatrader] section: defaults apply.
     assert_eq!(config.metatrader, MetaTraderSettings::default());
 }
@@ -1156,13 +1164,15 @@ fn trades_bars_and_deal_recording_are_metatrader_only() {
         )
     };
     for key in [r#"default_bars = "trades:2000""#, "record_deals = true"] {
-        let err = parse(
+        // What a venue counts is its plugin's fact.
+        let mut served = parse(
             &config("binance", key),
             ConfigSource::Embedded,
             &AddedSymbols::default(),
         )
-        .expect_err(key);
-        let message = err.to_string();
+        .expect("nothing is known of a feed before its plugin");
+        served.register_installed_plugins(&shipped_plugins());
+        let message = served.validate().expect_err(key).to_string();
         assert!(message.contains("'f'"), "the feed is named: {message}");
         assert!(
             message.contains("MetaTrader"),
@@ -1300,8 +1310,7 @@ fn plugin_feed_requires_valid_plugin_id_and_builtin_forbids_it() {
         "#;
     let cfg = parse(valid, ConfigSource::Embedded, &AddedSymbols::default())
         .expect("valid plugin feed parses");
-    assert_eq!(cfg.feeds[0].provider, ProviderKind::Plugin);
-    assert_eq!(cfg.feeds[0].plugin_id.as_deref(), Some("cedro-b3"));
+    assert_eq!(cfg.feeds[0].provider, "cedro-b3");
 
     let missing_id = r#"
             default_feed = "cedro"

@@ -17,7 +17,8 @@ use serde_json::json;
 use super::lock_calls_tests::{Access, Host};
 use super::*;
 use crate::hand_calls::{Hand, HandResult};
-use crate::plugin_panel::{PanelHand, PluginPanel, draw, may_read, press, shown};
+use crate::plugin_panel::load_tests::settle;
+use crate::plugin_panel::{PanelHand, PluginPanel, draw, mark, may_read, press, shown};
 use quantick_control_handlers::plugin_list::Folders;
 use quantick_stores::plugins::PluginRegistry;
 
@@ -74,6 +75,7 @@ fn pressed(host: &mut Host, source: &str) -> Option<String> {
     let files = vec![("screen.js".to_owned(), source.to_owned())];
     host.desk.runtime.plugin_panel.load("locks", files);
     press(host, "go", None);
+    settle(host);
     host.desk.runtime.plugin_panel.said()
 }
 
@@ -110,15 +112,17 @@ fn a_runaway_screen_stops_alone_and_a_loosening_press_waits() {
 
     let broken = vec![("screen.js".to_owned(), "for (;;) {}".to_owned())];
     host.desk.runtime.plugin_panel.load("broken", broken);
-    draw(&mut host);
+    settle(&mut host);
     let panel = &host.desk.runtime.plugin_panel;
     assert!(panel.said().is_some());
 
     let loosen = r#"screen({ drawer() { return { shapes: [] }; }, press() {
-        return { do: { call: "trade.lock.script.inputs.set",
+        return { memo: { sent: true }, do: { call: "trade.lock.script.inputs.set",
             input: { row: "few.js", values: { few: { type: "int", value: 5 } } } } };
     } });"#;
     assert_eq!(pressed(&mut host, loosen), None, "another screen runs on");
+    let memo = host.desk.runtime.plugin_panel.memo();
+    assert_eq!(memo, json!({ "sent": true }), "taken: its call went out");
     let read = host
         .invoke("trade.lock.script.answers", &json!({}))
         .expect("reads");
@@ -164,3 +168,38 @@ fn a_panel_looks_only_through_calls_that_change_nothing() {
         .collect();
     assert_eq!(read, ["trade.lock.script.answers"]);
 }
+
+#[test]
+fn a_faulted_lamp_stays_and_says_so() {
+    let home = ScratchDir::new("plugin-lamp");
+    let mut host = Host::open(&home);
+    let load = |host: &mut Host, id: &str, source: &str| {
+        let files = vec![("screen.js".to_owned(), source.to_owned())];
+        host.desk.runtime.plugin_panel.load(id, files);
+        settle(host);
+    };
+    let lit = |host: &mut Host| {
+        let lamps = host.desk.runtime.plugin_panel.lamps("", "");
+        let lamp = lamps.first().expect("a lamp");
+        (lamp.word.clone(), lamp.figures.clone())
+    };
+    let stopped = |name: &str| (name.to_owned(), "stopped".to_owned());
+
+    let runaway = r#"screen({ drawer() { for (;;) {} }, lamp() { return { word: "WIN" }; } });"#;
+    load(&mut host, "locks", runaway);
+    mark(&mut host);
+    settle(&mut host);
+    assert_eq!(lit(&mut host), ("WIN".to_owned(), String::new()));
+    draw(&mut host);
+    settle(&mut host);
+    assert_eq!(lit(&mut host), stopped("locks"));
+    // Files that no longer load keep the lamp they had.
+    load(&mut host, "locks", "screen({");
+    assert_eq!(lit(&mut host), stopped("locks"));
+    // Never ran: its text says it meant to light one.
+    load(&mut host, "broken", "screen({ lamp( ");
+    assert_eq!(lit(&mut host), stopped("broken"));
+}
+
+#[path = "plugin_panel_frame_tests.rs"]
+mod frame_tests;

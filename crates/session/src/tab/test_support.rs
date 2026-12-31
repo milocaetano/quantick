@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -27,7 +28,7 @@ use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 use quantick_paper::account::PaperAccount;
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, PlaybackConfig, Playhead};
-use quantick_sources::config::{FeedCapabilities, MetaTraderSettings, ProviderKind};
+use quantick_sources::config::{FeedCapabilities, MetaTraderSettings};
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 use quantick_sources::link_port::{LinkPort, Pull};
 use quantick_sources::link_request::{Delivery, LinkRequest};
@@ -35,6 +36,7 @@ use quantick_sources::timing::FeedLatency;
 #[cfg(test)]
 use quantick_stores::bubble_asset_store::AssetBubblesStore;
 use quantick_stores::config::{AppConfig, FeedConfig};
+use quantick_stores::plugins::PluginRegistry;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
@@ -295,9 +297,7 @@ impl TabShell for TestShell {
     }
     fn reading(port: &FakePort) -> FeedReading {
         FeedReading {
-            capabilities: port
-                .capabilities
-                .unwrap_or_else(|| ProviderKind::Binance.capabilities()),
+            capabilities: port.capabilities.unwrap_or_else(shipped_capabilities),
             latency: port.latency,
             playback: port.playback,
         }
@@ -315,15 +315,12 @@ impl TabShell for TestShell {
     fn spawn_recording(recording: Infallible, _mt: &MetaTraderSettings) -> FakePort {
         match recording {}
     }
-    fn spawn_plugin(_plugin_id: &str, _symbol: &str) -> FakePort {
-        FakePort::default()
-    }
     fn reveal(_dir: &Path) {}
     fn shelf() -> Option<PathBuf> {
         None
     }
     fn spawn_live(
-        _provider: ProviderKind,
+        _feed: &FeedConfig,
         _symbol: &str,
         _mt: &MetaTraderSettings,
         _shelf: Option<PathBuf>,
@@ -356,18 +353,40 @@ impl quantick_alerts::delivery::AlertSink for Silent {
     }
 }
 
+/// `config` as a launch with quantick's shipped plugins loads it, keeping its
+/// own feeds only.
+pub fn with_shipped_plugins(mut config: AppConfig) -> AppConfig {
+    static SHIPPED: OnceLock<PluginRegistry> = OnceLock::new();
+    let shipped = SHIPPED.get_or_init(|| {
+        PluginRegistry::discover(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins"))
+    });
+    let own: Vec<String> = config.feeds.iter().map(|feed| feed.id.clone()).collect();
+    config.register_installed_plugins(shipped);
+    config.feeds.retain(|feed| own.contains(&feed.id));
+    config
+}
+
+/// What the shipped `binance` feed can do before it says otherwise: trades,
+/// book, paging and candles.
+pub fn shipped_capabilities() -> FeedCapabilities {
+    let config = test_config();
+    // Its one feed.
+    let feed = &config.feeds[0];
+    feed.manifest().starting_capabilities.into()
+}
+
 /// A one-feed config on `binance` with symbols `TESTUSDT` and `ETHUSDT`.
 pub fn test_config() -> AppConfig {
-    AppConfig::with_feeds(
+    with_shipped_plugins(AppConfig::with_feeds(
         "binance",
         "TESTUSDT",
         vec![FeedConfig::new(
             "binance",
             "Binance",
-            ProviderKind::Binance,
+            "binance",
             &["TESTUSDT", "ETHUSDT"],
         )],
-    )
+    ))
 }
 
 /// A test tab.

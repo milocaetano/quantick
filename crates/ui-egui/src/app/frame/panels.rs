@@ -41,7 +41,7 @@ pub(super) fn draw_replay_browser(
     // what they can replay.
     //
     // Filtered by what the download source actually serves, which the
-    // source itself answers: offering a Binance pair to a MetaTrader
+    // source itself answers: offering a crypto pair to a MetaTrader
     // exporter would be a click that can only end in a refusal, and
     // the chart behind this window is often on another venue entirely.
     let serves = surfaces.replay_browser.download_provider();
@@ -194,6 +194,7 @@ pub(super) fn observe_connections(
     if crate::loading::reconnect_press_due(now_ms) {
         let _ = tabs.runtime_mut(tabs.active_index()).reconnect_feed(config);
     }
+    frame_upkeep::reconnect_dead_plugins(tabs, config, now_ms);
     let active = tabs.active_index();
     let tab = tabs.runtime_mut(active);
     tab.observe_connection(config, now_ms, active_stall);

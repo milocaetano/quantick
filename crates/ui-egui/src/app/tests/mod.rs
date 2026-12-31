@@ -46,8 +46,9 @@ use quantick_orderbook::DepthEvent;
 use quantick_replay::clock::ReplayControl;
 use quantick_session::pane_stack::TabPane;
 use quantick_shell_runtime::metrics;
+use quantick_sources::config::starting_capabilities;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
-use quantick_stores::config::{AppConfig, FeedCapabilities, FeedConfig, ProviderKind};
+use quantick_stores::config::{AppConfig, FeedCapabilities, FeedConfig};
 use quantick_stores::ui_state;
 use quantick_ui_model::drawing_chrome::scenario::DrawingsDemo;
 use quantick_workspace::arrangement_document::{

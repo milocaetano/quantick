@@ -227,7 +227,7 @@ is what makes the terminal look slow.
 complete book image whenever it changes; `InpBookMinIntervalMs` (default 20)
 caps how often. MT5 has no incremental book protocol — `MarketBookGet` only
 ever returns the whole visible DOM — so the feed diffs successive images into
-the same snapshot-plus-delta stream the Binance path produces, and the heatmap
+the same snapshot-plus-delta stream every venue produces, and the heatmap
 runs on one shared pipeline.
 
 Two limits are real and are labelled rather than hidden:

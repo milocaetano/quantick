@@ -6,7 +6,6 @@ fn captured_inputs_survive_changes_to_the_lookup_source() {
         ("QUANTICK_LOG_FORMAT", OsString::from("JSON")),
         ("QUANTICK_CONFIG", OsString::from("feeds.toml")),
         ("QUANTICK_DEFAULT_SYMBOL", OsString::from("BTC")),
-        ("QUANTICK_BOOK_DEPTH", OsString::from("250")),
         ("QUANTICK_TRADES_DIR", OsString::from("journal")),
         ("QUANTICK_BUBBLES", OsString::from("bubbles.toml")),
     ]);
@@ -19,7 +18,6 @@ fn captured_inputs_survive_changes_to_the_lookup_source() {
         launch.selection().expect("unicode"),
         (None, Some("BTC".to_owned()))
     );
-    assert_eq!(launch.book_depth.as_deref(), Some("250"));
     assert_eq!(launch.paths.trades_dir, Some(OsString::from("journal")));
     assert_eq!(launch.paths.bubbles, Some(OsString::from("bubbles.toml")));
     assert_eq!(launch.paths.replay_dir, None);
@@ -67,7 +65,6 @@ fn invalid_unicode_is_ignored_or_refused_by_name() {
     let invalid = OsString::from_wide(&[0xD800]);
     let launch = LaunchEnv::capture(|_| Some(invalid.clone()));
     assert_eq!(launch.log_format, LogFormat::Text);
-    assert_eq!(launch.book_depth, None);
     assert!(matches!(
         launch.selection(),
         Err(StartupSelectionError::NonUnicode {

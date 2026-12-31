@@ -6,15 +6,13 @@ adapters that run one:
 - `lib` — the port itself: `FeedEvent`, `FeedCommand`, `FeedCapabilities`,
   `FeedHandle`, `FeedSource`, `FeedNotice`, `FeedGap`, `FeedLatency`, and the
   `spawn` that turns a `FeedSource` into a running handle.
-- `binance` — public aggTrades and depth, straight from the venue.
-- `hyperliquid` — public perpetual trades and complete L2 images.
+- `plugin` — the host of the provider plugins.
 - `metatrader` — the local QuantickBridge EA listener (see `bridge/mt5/`).
 - `mt5_bridge` — supervising the bridge process itself.
 - `replay` — a recorded session played back through the very same channel,
   which is what lets market replay reuse the whole chart untouched.
 - `stall` — deciding when a quiet socket has stopped being quiet and started
   being wedged.
-- `ohlcv_plan` — how a candle-history request is cut into venue-sized pages.
 - `replay::test_support` and `port::test_support` — published on purpose
   rather than test-only, the way `engine::fixture` is: a detached
   `ReplayLink`, the published-state setters a worker drives, and the port's

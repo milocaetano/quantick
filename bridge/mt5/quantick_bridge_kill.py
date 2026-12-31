@@ -208,10 +208,12 @@ class KillSwitch:
     def look(self, who: tuple, orders, positions, last: tuple | None) -> None:
         """Note whether anything of its own is open on the account `who`. The
         count starts again after a pass that did not look at that account, or
-        after a long time without any."""
+        after a long time without any, and something open ends every count it
+        may belong to."""
         now, self.looked = time.monotonic(), who
         if any(int(one.magic) == self.magic for one in (*orders, *positions)):
-            self.flat.pop(who, None)
+            for key in [k for k in self.flat if k[:2] == who[:2] and (k[2] == who[2] or None in (k[2], who[2]))]:
+                del self.flat[key]
         elif who in self.flat and last == who and now - self.flat[who][1] < UNSEEN_REST_S:
             self.flat[who][1] = now
         else:
@@ -219,9 +221,11 @@ class KillSwitch:
 
     def is_flat(self, account: dict) -> bool:
         """Whether nothing of its own was seen there for as long as anything
-        sent before may take to show."""
+        sent before may take to show. A look without the mode `account` names
+        may have been at its namesake, so it does not count."""
+        named = account.get("trade_mode")
         return any(
-            same_account(account, {"login": login, "server": server, "trade_mode": mode}) and last - first >= UNSEEN_REST_S
+            (login, server) == (account["login"], account["server"]) and named in (None, mode) and last - first >= UNSEEN_REST_S
             for (login, server, mode), (first, last) in self.flat.items()
         )
 
@@ -244,12 +248,13 @@ class KillSwitch:
             return f"still open at the broker: {len(own[0])} position(s), {len(own[1])} order(s) on {where}{left}"
         if not self.is_flat(here):
             return f"nothing is open, but not for {UNSEEN_REST_S:g} seconds yet: a close or an order sent before may still fill"
-        unseen = next((a for a in self.accounts if not same_account(a, here) and not self.is_flat(a)), None)
+        unseen = next((a for a in self.accounts if not self.is_flat(a)), None)
         if unseen is None:
             return None
         namesake = (unseen["login"], unseen["server"]) == (here["login"], here["server"])
         mode = f" ({unseen.get('trade_mode')})" if namesake else ""
-        return f"account {unseen['login']} at {unseen['server']}{mode} was not seen flat for {UNSEEN_REST_S:g} seconds: log in to it"
+        todo = "the terminal does not say demo or real" if namesake and "trade_mode" not in here else "log in to it"
+        return f"account {unseen['login']} at {unseen['server']}{mode} was not seen flat for {UNSEEN_REST_S:g} seconds: {todo}"
 
     def resume(self, terminal) -> str | None:
         """Clear the latch; why not, while its work is unfinished or its file

@@ -46,10 +46,10 @@ pub const BURST_TRADES_PER_FRAME: usize = 512;
 pub const MEAN_TRADES_PER_S: u64 = 55;
 
 /// Depth updates per second, one book. **Derived, not measured**: every
-/// recording on this host is a trade tape without a book. Binance publishes
-/// `depth@100ms` (10/s) and Hyperliquid pushes on change; the MetaTrader
+/// recording on this host is a trade tape without a book. A venue publishing
+/// every 100 ms sends 10/s, others push on change; the MetaTrader
 /// bridge's rate is unmeasured. The feed-side depth channel holds 8,192
-/// events (`crates/feed/src/binance.rs`, `hyperliquid.rs`,
+/// events (`crates/feed/src/plugin.rs`,
 /// `BOOK_EVENT_CHANNEL_CAPACITY`) and a frame drains up to
 /// [`BURST_DEPTH_UPDATES_PER_FRAME`], so this rate leaves the drain a
 /// hundredfold headroom; the burst test drives it synthetically.
@@ -116,7 +116,7 @@ pub const RETAINED_BARS_PER_PANE: usize =
 /// `BURST_DEPTH_UPDATES_PER_FRAME`), one per print (`BURST_TRADES_PER_FRAME`)
 /// and one projection request: 2,561. Rounded up to the next power of two,
 /// 4,096 — also the trade channel every venue feed already sizes itself to
-/// (`crates/feed/src/binance.rs`, `metatrader/mod.rs`), so the worker never holds
+/// (`crates/feed/src/plugin.rs`, `metatrader/mod.rs`), so the worker never holds
 /// less than the feed can hand it.
 pub const BOOK_COMMAND_QUEUE: usize = 4_096;
 

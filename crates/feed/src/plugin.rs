@@ -1,4 +1,4 @@
-//! Feed-host adapter for out-of-process provider plugins (`ProviderKind::Plugin`).
+//! Feed-host adapter for out-of-process provider plugins.
 //!
 //! **Owner & contract:** Bridges [`quantick_feed_plugin::PluginSessionHub`] to
 //! the provider-agnostic [`FeedHandle`] port. Maintains a process-wide
@@ -10,11 +10,15 @@ use quantick_engine::invariant::Invariant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
+use quantick_engine::Bar;
 use quantick_feed_plugin::{
-    PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription, SubscriberCommand,
+    PluginError, PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription,
+    SubscriberCommand,
 };
 use quantick_sources::feed_event::FeedEvent;
+use quantick_sources::ohlcv::OhlcvSlice;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
@@ -22,15 +26,16 @@ use crate::{
     DEFAULT_BACKFILL_TARGET, FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target,
     unsplit_latency,
 };
-use quantick_sources::config::ProviderKind;
+use quantick_sources::config::{FeedCapabilities, PLUGIN_PROVIDER, starting_capabilities};
 use quantick_sources::feed_event::FeedNotice;
+use quantick_sources::feed_event::{FeedContinuity, FeedGap, MIN_MARKED_GAP_MS};
 use quantick_sources::seams::ResumeSeam;
 
 type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
 
 /// Shared tokio runtime hosting supervised provider plugin hubs and their
 /// `FeedHandle` bridge tasks.
-fn plugin_runtime() -> &'static Runtime {
+pub(crate) fn plugin_runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
         Builder::new_multi_thread()
@@ -43,14 +48,39 @@ fn plugin_runtime() -> &'static Runtime {
 }
 
 /// Process-wide registry of active plugin session hubs keyed by `plugin_id`.
-fn hub_slot_for(plugin_id: &str) -> HubSlot {
+fn hub_slots() -> std::sync::MutexGuard<'static, BTreeMap<String, HubSlot>> {
     static REGISTRY: OnceLock<Mutex<BTreeMap<String, HubSlot>>> = OnceLock::new();
     let map = REGISTRY.get_or_init(|| Mutex::new(BTreeMap::new()));
-    let mut guard = map.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
+    map.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn hub_slot_for(plugin_id: &str) -> HubSlot {
+    hub_slots()
         .entry(plugin_id.to_string())
         .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
         .clone()
+}
+
+/// Stop the plugin's process, so that its next start reads what is saved now.
+/// Returns at once: every [`spawn`] and candle request after this waits until
+/// the old process's stop is over, as some brokers allow one login. That is its
+/// exit, asked or killed; one that survives being killed is given up on after a
+/// limit, said in the log, and may still run. A feed already open ends, and its
+/// tab is to be reconnected; a candle request under way ends unanswered.
+pub fn restart(plugin_id: &str) {
+    let fresh = HubSlot::default();
+    let closed = Arc::clone(&fresh).try_lock_owned();
+    let Some(old) = hub_slots().insert(plugin_id.to_string(), fresh) else {
+        return;
+    };
+    plugin_runtime().spawn(async move {
+        // A start under way holds the old slot until it has its hub.
+        let hub = old.lock().await.take();
+        if let Some(hub) = hub {
+            hub.stop().await;
+        }
+        drop(closed);
+    });
 }
 
 /// Process-wide table of installed & enabled plugin manifests keyed by
@@ -62,7 +92,7 @@ fn installed_plugins() -> &'static Mutex<BTreeMap<String, (PluginManifest, PathB
 }
 
 /// Register the process's installed & enabled provider plugins so
-/// [`spawn_registered`] can resolve a `plugin_id` to its manifest and install
+/// [`crate::spawn`] can resolve a `plugin_id` to its manifest and install
 /// directory.
 pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginManifest, PathBuf)>) {
     let mut guard = installed_plugins()
@@ -74,40 +104,29 @@ pub fn configure_installed_plugins(plugins: impl IntoIterator<Item = (PluginMani
     }
 }
 
-/// The manifest and folder of plugin `id`, when it is installed and enabled.
-pub(crate) fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
+/// The manifest and folder of the installed, enabled plugin that answers for
+/// provider `id`: the plugin of that id, else the first listing such a feed.
+pub fn installed(id: &str) -> Option<(PluginManifest, PathBuf)> {
     let guard = installed_plugins()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.get(id).cloned()
-}
-
-/// Spawn a live [`FeedHandle`] for `symbol` backed by the registered plugin
-/// `plugin_id`, falling back to [`spawn_unconfigured`] when not registered.
-#[must_use]
-pub fn spawn_registered(plugin_id: &str, symbol: &str) -> FeedHandle {
-    match installed(plugin_id) {
-        Some((manifest, install_dir)) => spawn(plugin_id, symbol, &manifest, &install_dir),
-        None => spawn_unconfigured(plugin_id, symbol),
-    }
+    let listed = || guard.values().find(|(manifest, _)| manifest.answers(id));
+    guard.get(id).or_else(listed).cloned()
 }
 
 /// Spawn a live [`FeedHandle`] for `symbol` backed by the installed plugin
 /// `manifest` in `install_dir`.
 ///
-/// Multiple calls with the same `plugin_id` reuse a single running
+/// The provider asked for may be one of its feeds, so the hub is keyed by
+/// `manifest.id`. Multiple calls for one plugin reuse a single running
 /// [`PluginSessionHub`] (and single child process) until the last tab closes.
 #[must_use]
-pub fn spawn(
-    plugin_id: &str,
-    symbol: &str,
-    manifest: &PluginManifest,
-    install_dir: &Path,
-) -> FeedHandle {
+pub fn spawn(symbol: &str, manifest: &PluginManifest, install_dir: &Path) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
     let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
-    let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
+    let (caps_tx, capabilities) =
+        watch::channel(FeedCapabilities::from(manifest.starting_capabilities));
     let (commands, commands_rx) = mpsc::channel(64);
 
     let _ = notices_tx.try_send(FeedNotice::working(format!(
@@ -115,56 +134,27 @@ pub fn spawn(
         manifest.name
     )));
 
-    let slot = hub_slot_for(plugin_id);
+    let slot = hub_slot_for(&manifest.id);
     let manifest_owned = manifest.clone();
     let install_dir_owned = install_dir.to_path_buf();
     let symbol_owned = symbol.to_string();
     let backfill = initial_backfill_target(DEFAULT_BACKFILL_TARGET);
 
     plugin_runtime().spawn(async move {
-        let subscription =
-            {
-                let mut guard = slot.lock().await;
-                let existing_sub = guard
-                    .as_ref()
-                    .filter(|h| !h.is_closed())
-                    .and_then(|existing| existing.subscribe(&symbol_owned, Some(backfill)).ok());
-
-                if let Some(sub) = existing_sub {
-                    sub
-                } else {
-                    let fresh =
-                        match PluginSessionHub::spawn_process(&manifest_owned, &install_dir_owned)
-                            .await
-                        {
-                            Ok(fresh) => fresh,
-                            Err(err) => {
-                                let _ = notices_tx
-                                    .send(FeedNotice::attention(
-                                        format!("Plugin '{}' failed to start", manifest_owned.name),
-                                        err.to_string(),
-                                    ))
-                                    .await;
-                                return;
-                            }
-                        };
-                    match fresh.subscribe(&symbol_owned, Some(backfill)) {
-                        Ok(sub) => {
-                            *guard = Some(fresh);
-                            sub
-                        }
-                        Err(err) => {
-                            let _ = notices_tx
-                                .send(FeedNotice::attention(
-                                    format!("Plugin '{}' session closed", manifest_owned.name),
-                                    err.to_string(),
-                                ))
-                                .await;
-                            return;
-                        }
-                    }
-                }
-            };
+        let subscribe = |hub: &PluginSessionHub| hub.subscribe(&symbol_owned, Some(backfill));
+        let subscription = match attach(&slot, &manifest_owned, &install_dir_owned, subscribe).await
+        {
+            Ok(subscription) => subscription,
+            Err((failed, err)) => {
+                let _ = notices_tx
+                    .send(FeedNotice::attention(
+                        format!("Plugin '{}' {failed}", manifest_owned.name),
+                        err.to_string(),
+                    ))
+                    .await;
+                return;
+            }
+        };
 
         bridge_subscription(
             subscription,
@@ -188,6 +178,99 @@ pub fn spawn(
     }
 }
 
+/// Subscribe on the plugin's running session, starting one when there is
+/// none. The error says which of the two failed.
+async fn attach(
+    slot: &HubSlot,
+    manifest: &PluginManifest,
+    install_dir: &Path,
+    subscribe: impl Fn(&PluginSessionHub) -> Result<PluginSubscription, PluginError>,
+) -> Result<PluginSubscription, (&'static str, PluginError)> {
+    let mut guard = slot.lock().await;
+    let running = guard.as_ref().filter(|hub| !hub.is_closed());
+    if let Some(subscription) = running.and_then(|hub| subscribe(hub).ok()) {
+        return Ok(subscription);
+    }
+    let fresh = PluginSessionHub::spawn_process(manifest, install_dir)
+        .await
+        .map_err(|error| ("failed to start", error))?;
+    let subscription = subscribe(&fresh).map_err(|error| ("session closed", error))?;
+    *guard = Some(fresh);
+    Ok(subscription)
+}
+
+/// Why no candles came from a plugin.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CandlesError {
+    #[error("no plugin that is on serves '{0}'")]
+    NoPlugin(String),
+    #[error("plugin '{plugin}' {failed}: {source}")]
+    Session {
+        plugin: String,
+        failed: &'static str,
+        source: PluginError,
+    },
+    #[error("the plugin's session ended")]
+    Ended,
+    #[error("the plugin did not answer in time")]
+    Silent,
+}
+
+/// The longest one candle request is waited for.
+const CANDLES_WAIT: Duration = Duration::from_secs(60);
+
+/// One run of venue candles for `symbol`, asked over the plugin's session with
+/// no tape, oldest first, and whether they cover the whole span.
+pub(crate) async fn candles(
+    manifest: &PluginManifest,
+    install_dir: &Path,
+    symbol: &str,
+    (interval_ms, span_ms): (i64, i64),
+) -> Result<(Vec<Bar>, bool), CandlesError> {
+    let subscribe = |hub: &PluginSessionHub| hub.subscribe_candles(symbol);
+    let slot = hub_slot_for(&manifest.id);
+    let subscription = attach(&slot, manifest, install_dir, subscribe)
+        .await
+        .map_err(|(failed, source)| CandlesError::Session {
+            plugin: manifest.id.clone(),
+            failed,
+            source,
+        })?;
+    ask_candles(subscription, interval_ms, span_ms).await
+}
+
+async fn ask_candles(
+    mut subscription: PluginSubscription,
+    interval_ms: i64,
+    span_ms: i64,
+) -> Result<(Vec<Bar>, bool), CandlesError> {
+    let request = SubscriberCommand::FetchOhlcv {
+        interval_ms,
+        span_ms,
+        before_ms: None,
+    };
+    let sent = subscription.commands.send(request).await;
+    sent.map_err(|_| CandlesError::Ended)?;
+    let answer = async {
+        // Slices go newest first.
+        let mut slices = Vec::new();
+        loop {
+            let event = subscription.events.recv().await;
+            let event = event.ok_or(CandlesError::Ended)?;
+            if let FeedEvent::OhlcvHistory { bars, slice, .. } = event {
+                slices.push(bars);
+                if let OhlcvSlice::Last { complete } = slice {
+                    let bars = slices.into_iter().rev().flatten().collect();
+                    return Ok((bars, complete));
+                }
+            }
+        }
+    };
+    tokio::time::timeout(CANDLES_WAIT, answer)
+        .await
+        .map_err(|_| CandlesError::Silent)?
+}
+
 /// Attach a [`FeedHandle`] directly to an already-running
 /// [`PluginSessionHub`].
 #[must_use]
@@ -195,7 +278,7 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
     let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
-    let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
+    let (caps_tx, capabilities) = watch::channel(starting_capabilities(PLUGIN_PROVIDER));
     let (commands, commands_rx) = mpsc::channel(64);
 
     let hub = hub.clone();
@@ -253,9 +336,14 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
     let (notices_tx, notices) = mpsc::channel(4);
     let (commands, _commands_rx) = mpsc::channel(1);
 
-    let headline = format!("Provider plugin '{plugin_id}' for {symbol} is not installed");
+    // The chart shows only the headline, so it says how to turn it on.
+    let headline = format!(
+        "Plugin '{plugin_id}' for {symbol} is off or not installed: turn it on in the plugin \
+         list, then restart"
+    );
     let next_step = format!(
-        "Install and enable plugin '{plugin_id}' in the plugins directory, or select a built-in feed."
+        "Turn '{plugin_id}' on in the plugin list (or install it), then restart quantick; or pick \
+         another feed."
     );
     let _ = notices_tx.try_send(FeedNotice::attention(headline, next_step));
 
@@ -263,7 +351,7 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
         events,
         book_events,
         notices,
-        capabilities: fixed_capabilities(ProviderKind::Plugin.capabilities()),
+        capabilities: fixed_capabilities(starting_capabilities(PLUGIN_PROVIDER)),
         latency: unsplit_latency(),
         commands,
         replay: None,
@@ -275,7 +363,7 @@ async fn bridge_subscription(
     events_tx: mpsc::Sender<FeedEvent>,
     book_tx: mpsc::Sender<quantick_orderbook::DepthEvent>,
     notices_tx: mpsc::Sender<FeedNotice>,
-    caps_tx: watch::Sender<quantick_sources::config::FeedCapabilities>,
+    caps_tx: watch::Sender<FeedCapabilities>,
     mut commands_rx: mpsc::Receiver<FeedCommand>,
 ) {
     caps_tx.send_replace(*sub.capabilities.borrow());
@@ -283,9 +371,32 @@ async fn bridge_subscription(
 
     loop {
         tokio::select! {
+            // The seam of a kept chart is known before its opening is judged.
+            biased;
+            cmd = commands_rx.recv() => {
+                let Some(cmd) = cmd else { break };
+                if let FeedCommand::ResumeAfter(seam) = &cmd {
+                    chart_start.resume(seam);
+                }
+                if let Some(sub_cmd) = map_command(cmd, chart_start.ms)
+                    && sub.commands.send(sub_cmd).await.is_err()
+                {
+                    break;
+                }
+            }
             ev = sub.events.recv() => {
                 let Some(ev) = ev else { break };
+                // What the hub said before a page reaches the chart before it:
+                // a history run judges the page by these.
+                if sub.capabilities.has_changed().unwrap_or(false) {
+                    caps_tx.send_replace(*sub.capabilities.borrow_and_update());
+                }
                 chart_start.hear(&ev);
+                if let Some(hole) = chart_start.unverified(&ev)
+                    && events_tx.send(hole).await.is_err()
+                {
+                    break;
+                }
                 if events_tx.send(ev).await.is_err() {
                     break;
                 }
@@ -308,18 +419,12 @@ async fn bridge_subscription(
                 }
                 caps_tx.send_replace(*sub.capabilities.borrow_and_update());
             }
-            cmd = commands_rx.recv() => {
-                let Some(cmd) = cmd else { break };
-                if let FeedCommand::ResumeAfter(seam) = &cmd {
-                    chart_start.resume(seam);
-                }
-                if let Some(sub_cmd) = map_command(cmd, chart_start.ms)
-                    && sub.commands.send(sub_cmd).await.is_err()
-                {
-                    break;
-                }
-            }
         }
+    }
+    // A dying plugin's last words, `attention` above all, decide whether it is
+    // tried again.
+    while let Ok(notice) = sub.notices.try_recv() {
+        let _ = notices_tx.try_send(map_notice(notice));
     }
 }
 
@@ -329,12 +434,36 @@ struct ChartStart {
     ms: Option<i64>,
     /// The chart kept its prints across a reconnect.
     resumed: bool,
+    /// The newest print a kept chart held, until the new session's first ones.
+    held_ms: Option<i64>,
 }
 
 impl ChartStart {
     /// A kept chart starts where it did, whatever this session's opening holds.
     fn resume(&mut self, seam: &ResumeSeam) {
         (self.ms, self.resumed) = (Some(seam.oldest_ms), true);
+        self.held_ms = Some(seam.last_ms);
+    }
+
+    /// A new session that does not reach back to the held print lost what
+    /// traded between, however short. The chart marks a long silence itself.
+    fn unverified(&mut self, event: &FeedEvent) -> Option<FeedEvent> {
+        let trades = match event {
+            FeedEvent::Backfilled(trades) | FeedEvent::LiveBatch(trades) => trades.as_slice(),
+            FeedEvent::Live(trade) => std::slice::from_ref(trade),
+            _ => return None,
+        };
+        let from_ms = self.held_ms?;
+        let to_ms = trades.iter().map(|trade| trade.timestamp_ms).min()?;
+        self.held_ms = None;
+        let gap = FeedGap { from_ms, to_ms };
+        (to_ms > from_ms && gap.duration_ms() < MIN_MARKED_GAP_MS).then_some(FeedEvent::Continuity(
+            FeedContinuity {
+                gap: Some(gap),
+                missing_messages: None,
+                non_monotonic: false,
+            },
+        ))
     }
 
     /// Follow what the chart is handed. A kept chart drops the part of an

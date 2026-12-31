@@ -124,12 +124,12 @@ fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
             ("indicators", &edge("engine")),
             ("alerts", &edge("indicators")),
             (
-                "feed-binance",
+                "feed-plugin",
                 &format!("{}{}", edge("engine"), edge("orderbook")),
             ),
             (
                 "feed-mt5",
-                &format!("{}{}", edge("alerts"), edge("feed-binance")),
+                &format!("{}{}", edge("alerts"), edge("feed-plugin")),
             ),
             ("ui-egui", ""),
         ],
@@ -149,7 +149,7 @@ fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
     );
     assert!(
         lines.iter().any(|line| line.contains("`alerts`"))
-            && lines.iter().any(|line| line.contains("`feed-binance`")),
+            && lines.iter().any(|line| line.contains("`feed-plugin`")),
         "each forbidden edge is named: {lines:#?}"
     );
 }
@@ -932,6 +932,26 @@ fn the_guards_depend_on_nothing_in_any_manifest_shape() {
                 .iter()
                 .all(|f| f.line.ends_with(RULE_GUARDS_DEPEND_ON_NOTHING)),
             "{shape}: {findings:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_new_provider_crate_is_sent_to_the_guide() {
+    for name in ["feed-fresh", "broker-fresh"] {
+        let root = workspace("graph-new-provider", &[(name, "")]);
+        let found: Vec<String> = check_fixture(root.path(), 0)
+            .into_iter()
+            .map(|finding| finding.line)
+            .filter(|line| line.contains("provider crate"))
+            .collect();
+        assert_eq!(
+            found,
+            [format!(
+                "crates/{name}/Cargo.toml: a new provider crate — {}",
+                plugin_folders::GUIDE
+            )],
+            "{name}"
         );
     }
 }

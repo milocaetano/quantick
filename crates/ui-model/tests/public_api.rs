@@ -3,6 +3,7 @@
 //! it: a tab's panes read and written through their layout, and a pane's
 //! canvas menu read into entries, one picked and applied, then read again.
 
+use quantick_session::tab::test_support::shipped_capabilities;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -29,7 +30,6 @@ use quantick_session::strategies::TabStrategies;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestTab};
 use quantick_session::tab_core::Now;
-use quantick_sources::config::ProviderKind;
 use quantick_stores::indicator_state::SavedKind;
 use quantick_stores::market_settings::MarketSettingsStore;
 use quantick_stores::pane_style::PanePresentation;
@@ -246,13 +246,8 @@ impl Pane {
             drawings_key: None,
             trades: self.price_view.trades(),
         };
-        let read: PaneMenuRead<'_, Flow> = menu_read(
-            pane,
-            market,
-            None,
-            ProviderKind::Binance.capabilities(),
-            style,
-        );
+        let read: PaneMenuRead<'_, Flow> =
+            menu_read(pane, market, None, shipped_capabilities(), style);
         describe(&self.model, &facts(&read, &self.model))
     }
 
