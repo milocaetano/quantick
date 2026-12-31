@@ -119,8 +119,12 @@ fn the_packed_queue_reads_as_a_plain_one() {
                 "{from}"
             );
             let ms = step / 40 - below(&mut seed, 60) as i64;
-            let after = plain.iter().copied().filter(|run| run.end_ms > Some(ms));
-            assert!(packed.ended_after(ms).eq(after), "after {ms}");
+            let before = ms + below(&mut seed, 40) as i64;
+            let inside = (plain.iter().copied())
+                .filter(|run| run.end_ms > Some(ms) && run.start_ms < before);
+            assert!(packed.between(ms, before).eq(inside), "{ms}..{before}");
+            let ended = plain.iter().filter(|run| run.end_ms <= Some(ms)).count();
+            assert_eq!(packed.ended_by(ms), ended, "ended by {ms}");
         }
     }
     assert!(

@@ -91,7 +91,8 @@ use crate::grouping::{
     EffectiveGrouping, GroupingWindow, bucket_for_price, side_key, sweep_grouped_runs,
 };
 use crate::history::{
-    Aggression, BboStep, CoverageGap, DEPTH_PRECISION, LiquidityHistory, LiquidityRun, PrintGap,
+    Aggression, BboStep, ClosedRuns, CoverageGap, DEPTH_PRECISION, LiquidityHistory, LiquidityRun,
+    PrintGap,
 };
 use crate::interaction::{self, AggressionCluster, LiquidityEvent, cluster_aggressions};
 
@@ -321,7 +322,11 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
         let sweep_from = read.window.from_ms.saturating_sub(1);
         // Walked once a page: a walk passes every run that ended after the
         // window too.
-        let runs: Vec<_> = walk(self.runs_intersecting(sweep_from, window.until_ms)).collect();
+        // Held packed: a script may ask for millions of runs.
+        let mut runs = ClosedRuns::default();
+        for run in walk(self.runs_intersecting(sweep_from, window.until_ms)) {
+            runs.push_back(run);
+        }
         // Few enough runs are swept at once. Else sweep a span doubling from
         // the cursor until it holds the page, so the sweep scales with the
         // page, not the window.
@@ -569,13 +574,13 @@ fn walk<I>(items: I) -> I {
 /// unfiltered, before [`label_reductions`].
 fn reductions_in<C: CaptureSettings>(
     history: &LiquidityHistory<C>,
-    runs: &[LiquidityRun],
+    runs: &ClosedRuns,
     sweep_from: i64,
     until_ms: i64,
     grouping: EffectiveGrouping,
 ) -> Vec<LiquidityEvent> {
     // Filtered twice rather than collected: a held book is millions of runs.
-    let swept = || runs.iter().filter(|run| run.start_ms < until_ms);
+    let swept = || runs.since(0).filter(|run| run.start_ms < until_ms);
     let mut prices = swept().map(|run| run.price_bucket);
     let Some(first) = prices.next() else {
         return Vec::new();

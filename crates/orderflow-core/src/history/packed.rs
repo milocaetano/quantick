@@ -40,22 +40,48 @@ struct Block {
     bytes: Box<[u8]>,
 }
 
+/// A run as its block holds it: its times are read before the two decimals
+/// are built, so a read passes over a run it does not want cheaply.
+#[derive(Clone, Copy, Default)]
+struct Raw {
+    flags: u8,
+    generation: u64,
+    price_scale: u32,
+    quantity_scale: u32,
+    price: i128,
+    quantity: i128,
+    start_ms: i64,
+    /// An open run's is its start: what the next run is read against.
+    end_ms: i64,
+}
+
+impl Raw {
+    fn closed_at(&self) -> Option<i64> {
+        (self.flags & OPEN == 0).then_some(self.end_ms)
+    }
+
+    fn run(self) -> LiquidityRun {
+        LiquidityRun {
+            generation: self.generation,
+            side: if self.flags & ASK == 0 {
+                RestingSide::Bid
+            } else {
+                RestingSide::Ask
+            },
+            price_bucket: Decimal::from_i128_with_scale(self.price, self.price_scale),
+            quantity: Decimal::from_i128_with_scale(self.quantity, self.quantity_scale),
+            start_ms: self.start_ms,
+            end_ms: self.closed_at(),
+            left_view: self.flags & LEFT_VIEW != 0,
+        }
+    }
+}
+
 /// Reads a block's runs in order, each from what changed since the last.
 struct Unpack<'a> {
     bytes: std::slice::Iter<'a, u8>,
-    last: LiquidityRun,
+    last: Raw,
 }
-
-/// What a block's first run is read against.
-const BEFORE_FIRST: LiquidityRun = LiquidityRun {
-    generation: 0,
-    side: RestingSide::Bid,
-    price_bucket: Decimal::ZERO,
-    quantity: Decimal::ZERO,
-    start_ms: 0,
-    end_ms: Some(0),
-    left_view: false,
-};
 
 impl Unpack<'_> {
     fn number(&mut self) -> Option<u128> {
@@ -77,50 +103,39 @@ impl Unpack<'_> {
 }
 
 impl Iterator for Unpack<'_> {
-    type Item = LiquidityRun;
+    type Item = Raw;
 
-    fn next(&mut self) -> Option<LiquidityRun> {
+    fn next(&mut self) -> Option<Raw> {
         let flags = *self.bytes.next()?;
-        let last = self.last;
-        let (mut generation, mut price_scale, mut quantity_scale) = (
-            last.generation,
-            last.price_bucket.scale(),
-            last.quantity.scale(),
-        );
+        let mut run = self.last;
+        run.flags = flags;
         if flags & NEW_SHAPE != 0 {
-            generation = self.number()? as u64;
-            price_scale = self.number()? as u32;
-            quantity_scale = self.number()? as u32;
+            run.generation = self.number()? as u64;
+            run.price_scale = self.number()? as u32;
+            run.quantity_scale = self.number()? as u32;
         }
-        let end_ms = (i128::from(last.end_ms?) + self.signed()?) as i64;
-        let start_ms = (i128::from(end_ms) - self.signed()?) as i64;
-        let price = last.price_bucket.mantissa() + self.signed()?;
-        let quantity = self.signed()?;
-        self.last = LiquidityRun {
-            generation,
-            side: if flags & ASK == 0 {
-                RestingSide::Bid
-            } else {
-                RestingSide::Ask
-            },
-            price_bucket: Decimal::from_i128_with_scale(price, price_scale),
-            quantity: Decimal::from_i128_with_scale(quantity, quantity_scale),
-            start_ms,
-            end_ms: Some(end_ms),
-            left_view: flags & LEFT_VIEW != 0,
-        };
-        let open = flags & OPEN != 0;
-        Some(LiquidityRun {
-            end_ms: self.last.end_ms.filter(|_| !open),
-            ..self.last
-        })
+        run.end_ms = (i128::from(run.end_ms) + self.signed()?) as i64;
+        run.start_ms = (i128::from(run.end_ms) - self.signed()?) as i64;
+        run.price += self.signed()?;
+        run.quantity = self.signed()?;
+        self.last = run;
+        Some(run)
     }
 }
 
 impl Block {
     fn pack(runs: &[LiquidityRun]) -> Self {
         let mut bytes = Vec::with_capacity(runs.len() * 12);
-        let mut last = BEFORE_FIRST;
+        // What the first run is read against: all zero.
+        let mut last = LiquidityRun {
+            generation: 0,
+            side: RestingSide::Bid,
+            price_bucket: Decimal::ZERO,
+            quantity: Decimal::ZERO,
+            start_ms: 0,
+            end_ms: Some(0),
+            left_view: false,
+        };
         let mut last_end_ms = 0;
         for run in runs {
             let shape = |run: &LiquidityRun| {
@@ -154,17 +169,21 @@ impl Block {
         }
     }
 
-    fn runs(&self) -> Unpack<'_> {
+    fn raw(&self) -> Unpack<'_> {
         Unpack {
             bytes: self.bytes.iter(),
-            last: BEFORE_FIRST,
+            last: Raw::default(),
         }
+    }
+
+    fn runs(&self) -> impl Iterator<Item = LiquidityRun> {
+        self.raw().map(Raw::run)
     }
 }
 
 /// See the module contract.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct ClosedRuns {
+pub(crate) struct ClosedRuns {
     /// What is left of the oldest block.
     oldest: VecDeque<LiquidityRun>,
     blocks: VecDeque<Block>,
@@ -175,7 +194,7 @@ pub(super) struct ClosedRuns {
 }
 
 impl ClosedRuns {
-    pub(super) fn push_back(&mut self, run: LiquidityRun) {
+    pub(crate) fn push_back(&mut self, run: LiquidityRun) {
         self.newest.push(run);
         if self.newest.len() == BLOCK {
             let block = Block::pack(&self.newest);
@@ -216,7 +235,7 @@ impl ClosedRuns {
         }
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.oldest.len() + self.blocks.len() * BLOCK + self.newest.len()
     }
 
@@ -232,7 +251,9 @@ impl ClosedRuns {
             }
         }
         let rest = match self.blocks.get(block) {
-            Some(next) => next.runs().take_while(ended).count(),
+            Some(next) => (next.raw())
+                .take_while(|run| run.closed_at().is_some_and(|end_ms| end_ms <= ms))
+                .count(),
             None => self.newest.partition_point(ended),
         };
         self.oldest.len() + block * BLOCK + rest
@@ -248,19 +269,34 @@ impl ClosedRuns {
     }
 
     /// The runs from the `from`th oldest on.
-    pub(super) fn since(&self, from: usize) -> impl Iterator<Item = LiquidityRun> {
+    pub(crate) fn since(&self, from: usize) -> impl Iterator<Item = LiquidityRun> {
         let packed = from.saturating_sub(self.oldest.len());
         let block = (packed / BLOCK).min(self.blocks.len());
         self.read(from, block, packed - block * BLOCK)
     }
 
-    /// The runs that ended after `ms`: whole blocks before it are never
-    /// unpacked.
-    pub(super) fn ended_after(&self, ms: i64) -> impl Iterator<Item = LiquidityRun> {
-        let block = self.blocks.partition_point(|block| block.end_ms <= ms);
+    /// The runs that ended after `after_ms` and started before `before_ms`.
+    /// Whole blocks ending earlier are never unpacked, and no decimal is
+    /// built for a run left out.
+    pub(super) fn between(
+        &self,
+        after_ms: i64,
+        before_ms: i64,
+    ) -> impl Iterator<Item = LiquidityRun> {
+        let block = self
+            .blocks
+            .partition_point(|block| block.end_ms <= after_ms);
         let oldest = if block > 0 { self.oldest.len() } else { 0 };
-        self.read(oldest, block, 0)
-            .skip_while(move |run| run.end_ms.is_some_and(|end_ms| end_ms <= ms))
+        let wanted = move |start_ms: i64, end_ms: Option<i64>| {
+            start_ms < before_ms && end_ms.is_none_or(|end_ms| end_ms > after_ms)
+        };
+        let held = move |run: &LiquidityRun| wanted(run.start_ms, run.end_ms);
+        let packed = (self.blocks.range(block..).flat_map(Block::raw))
+            .filter(move |run| wanted(run.start_ms, run.closed_at()))
+            .map(Raw::run);
+        (self.oldest.iter().skip(oldest).copied().filter(held))
+            .chain(packed)
+            .chain(self.newest.iter().copied().filter(held))
     }
 
     /// Past the first `oldest` of the oldest runs, then past `skipped` runs

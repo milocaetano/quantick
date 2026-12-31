@@ -281,7 +281,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         let latest_ms = self.latest_book_ms.unwrap_or(end_ms);
         let valid_window = end_ms > effective_start;
         self.archived
-            .ended_after(effective_start)
+            .between(effective_start, end_ms)
             .chain(self.active.values().copied())
             .filter(move |run| {
                 let run_end = run.end_ms.unwrap_or(latest_ms);

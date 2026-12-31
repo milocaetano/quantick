@@ -33,7 +33,7 @@ pub use heat_scale::HeatScale;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
 pub use openings::{RecordedOpeningAnchors, RecordedOpenings};
-use packed::ClosedRuns;
+pub(crate) use packed::ClosedRuns;
 
 /// How far, relative to the larger of the two, a bucket's live total may move
 /// from its open run's quantity before a new run is cut. Every depth fact read

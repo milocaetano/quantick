@@ -330,7 +330,7 @@ fn levels_trading_sizes_date_the_range_alike_wherever_a_read_starts() {
             start_ms,
             ..window()
         };
-        let grouped = sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, window);
+        let grouped = sweep_grouped_runs(runs, [&coverage(100, None)], grouping, window);
         let dated: Vec<_> = (grouped.runs.iter())
             .map(|run| (run.start_ms, run.end_ms, run.since_ms))
             .collect();
