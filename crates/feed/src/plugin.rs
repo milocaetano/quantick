@@ -62,9 +62,10 @@ fn hub_slot_for(plugin_id: &str) -> HubSlot {
 }
 
 /// Stop the plugin's process, so that its next start reads what is saved now.
-/// Returns at once: every [`spawn`] after this waits until the old process is
-/// gone, as some brokers allow one login. A feed already open ends, and its
-/// tab is to be reconnected.
+/// Returns at once: every [`spawn`] and candle request after this waits until
+/// the old process is gone, as some brokers allow one login. A feed already
+/// open ends, and its tab is to be reconnected; a candle request under way
+/// ends unanswered.
 pub fn restart(plugin_id: &str) {
     let fresh = HubSlot::default();
     let closed = Arc::clone(&fresh).try_lock_owned();
