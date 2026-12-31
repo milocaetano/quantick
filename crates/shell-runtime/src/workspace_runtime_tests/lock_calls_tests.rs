@@ -7,13 +7,17 @@ use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::indicator_host::{IndicatorOwner, Indicators};
 use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::lock_list::{self, LockList, LockLists};
 use quantick_control_handlers::lock_script::{LockDesk, LockScripts, register};
 use quantick_control_handlers::script_strategy::{ScriptStrategyHost, ScriptTab};
 use quantick_control_handlers::{JournalAccess, TabDirectory, script_tools};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
+use quantick_indicators::InputValue;
 use quantick_paper::PaperAccount;
 use quantick_paper::fake_broker::{TradeMode, broker};
+use quantick_paper::report::SessionSource;
+use quantick_session::lock_watch::inputs::InputChange;
 use quantick_sources::feed_event::FeedEvent;
 use quantick_stores::watched_locks::FILE;
 use quantick_trading::{LinkState, OrderIntent};
@@ -21,6 +25,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::workspace_owners::trading::{lock_desk, locks_listed};
 
 /// Refuses under a stop as wide as the last bar, times an input.
 const RANGE: &str = r#"lock("Range", { bars: { "1s": 2 } }, (ask) => {
@@ -37,6 +42,9 @@ const BLIND: &str = r#"lock("Blind", {}, (ask) => {
 
 pub(super) struct Host {
     pub(super) desk: Desk,
+    lent: Lent,
+    /// The window lends the list of a workspace with no chart.
+    no_chart: bool,
     library: String,
     /// Every event journaled: its kind and payload.
     journal: Vec<(String, Value)>,
@@ -44,11 +52,16 @@ pub(super) struct Host {
 
 impl Lend<LockScripts> for Host {
     fn lend(&mut self) -> LockDesk<'_> {
-        LockDesk {
-            chart: self.desk.runtime.active_tab_mut().paper.counted_at(),
-            locks: &mut self.desk.runtime.watched_locks,
-            library: Some(&self.library),
-            read: None,
+        // The window's own, over the test's library.
+        lock_desk(self.desk.owners(&mut self.lent), Some(&self.library))
+    }
+}
+
+impl Lend<LockLists> for Host {
+    fn lend(&mut self) -> LockList {
+        match self.no_chart {
+            true => LockList::default(),
+            false => locks_listed(self.desk.owners(&mut self.lent), Some(&self.library)),
         }
     }
 }
@@ -108,6 +121,8 @@ impl Host {
         desk.runtime.watched_locks.open(&home.join(FILE));
         let library = home.join("library").to_string_lossy().into_owned();
         Self {
+            lent: Lent::new(&desk),
+            no_chart: false,
             desk,
             library,
             journal: Vec::new(),
@@ -133,6 +148,7 @@ impl Host {
         let mut registry: ActionRegistry<Self, Access> = ActionRegistry::new();
         register(&mut registry).expect("docks");
         script_tools::register(&mut registry).expect("docks");
+        lock_list::register(&mut registry).expect("docks");
         let actor = ActorContext {
             actor_kind: ActorKind::Agent,
             principal_id: PrincipalId::from_bytes([1; CONTROL_RUNTIME_ID_BYTES]),
@@ -174,6 +190,17 @@ impl Host {
     pub(super) fn buy(&mut self) {
         let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
         self.account().try_place_intent(one).expect("it goes");
+    }
+
+    /// A second tab that plays a recording, months before, and is in view.
+    fn open_recording(&mut self) {
+        let plan = self.desk.runtime.tabs.plan_open();
+        let mut tab = tab_in(&self.desk.dir, "recording", 20);
+        let account: &mut PaperAccount = tab.paper.account_mut().borrow_mut();
+        account.set_session_source(SessionSource::Replay);
+        self.desk.runtime.tabs.append(plan, tab);
+        self.desk.runtime.tabs.select(1);
+        self.desk.runtime.drain_tabs(&test_config());
     }
 
     /// The answers with a sequence above `after`, once `count` are in.
@@ -440,6 +467,17 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
             (&json!("Times"), &times("1"))
         );
     }
+
+    // Back to today's inputs, under an edited text: only the text waits.
+    let back = json!({ "row": "range.js", "values": { "Times": times("1") } });
+    host.call("inputs.set", &back).expect("sets");
+    let text = format!("{}\n// edited", RANGE.replace("null", "undefined"));
+    home.write("library/range.js", &text);
+    let again = host
+        .call("watch", &json!({ "script": "range.js" }))
+        .expect("a lock");
+    assert_eq!(again["waits_until_next_session"], true);
+    assert_eq!(again["inputs_in_force"], json!(null), "{again}");
     for (call, input) in [
         ("count", count(false)),
         ("stop", json!({ "row": "range.js" })),
@@ -455,6 +493,69 @@ fn an_agent_has_a_lock_count_and_reads_what_became_of_each_order() {
         kinds.filter(|kind| kind.ends_with("count_changed")).count(),
         4
     );
+}
+
+#[test]
+fn the_inputs_in_force_are_those_of_the_day_of_the_chart_in_view() {
+    let _healthy = super::lock_count_tests::healthy();
+    let home = ScratchDir::new("lock-calls-recording");
+    let mut host = Host::open(&home);
+    super::lock_count_tests::timed_by(
+        &mut host.desk,
+        super::lock_count_tests::patient,
+        &home.join(FILE),
+    );
+    // By the trader: what an agent changes waits on a recording too.
+    let locks = &mut host.desk.runtime.watched_locks;
+    let source = RANGE.replace("null", "undefined");
+    (locks.watch("range.js", &source, None, None, false)).expect("a lock");
+    locks.count("range.js", true, false).expect("counts");
+    host.prints(1, 6);
+    let one = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
+    let stop = quantick_trading::Bracket::whole(Some(Decimal::from(50)), None);
+    host.account()
+        .try_place_intent(one.with_bracket(stop))
+        .expect("it has a stop");
+    host.prints(7, 1);
+    let change = InputChange {
+        name: "Times".to_owned(),
+        value: Some(InputValue::Float(2.0)),
+    };
+    let locks = &mut host.desk.runtime.watched_locks;
+    locks
+        .set_inputs("range.js", &[change], false)
+        .expect("sets");
+    let in_force = |host: &mut Host| {
+        let read = host.call("answers", &json!({})).expect("reads");
+        read["locks"][0]["inputs_in_force"][0]["value"]["value"].clone()
+    };
+    assert_eq!(in_force(&mut host), "1", "the live day has a trade");
+    host.open_recording();
+    assert_eq!(in_force(&mut host), json!(null), "a day of its own");
+}
+
+#[test]
+fn the_list_of_locks_names_the_account_and_says_a_missing_chart_or_an_unread_list() {
+    let _healthy = super::lock_count_tests::healthy();
+    let home = ScratchDir::new("lock-list-window");
+    let mut host = Host::open(&home);
+    host.prints(1, 1);
+    let list = host.invoke("trade.lock.list", &json!({})).expect("reads");
+    assert_eq!(list["account"], "sim");
+    let (venue, _script) = broker(TradeMode::Demo);
+    host.account().attach_broker(venue);
+    let list = host.invoke("trade.lock.list", &json!({})).expect("reads");
+    assert_eq!(list["account"], "demo");
+    host.no_chart = true;
+    let refused = host.invoke("trade.lock.list", &json!({}));
+    let why = "this window has no chart open".to_owned();
+    assert_eq!(refused, Err((why, true)));
+
+    home.write(FILE, "version = 9\n");
+    let mut host = Host::open(&home);
+    let list = host.invoke("trade.lock.list", &json!({})).expect("reads");
+    let why = list["list_problem"].as_str().unwrap_or_default();
+    assert!(why.contains("newer quantick"), "{list}");
 }
 
 #[test]
@@ -599,4 +700,12 @@ fn what_stands_without_an_order_is_checked_and_read_by_name() {
         std::thread::sleep(Duration::from_millis(1));
     };
     assert_eq!(standing, "refuse: shut");
+    let list = host.invoke("trade.lock.list", &json!({})).expect("reads");
+    let rows = list["locks"].as_array().expect("a list");
+    let shut = rows.iter().find(|row| row["id"] == "shut.js");
+    assert_eq!(
+        shut.map(|row| &row["now"]),
+        Some(&json!({ "word": "refuses", "text": "shut" })),
+        "{list}"
+    );
 }

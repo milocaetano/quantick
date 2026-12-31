@@ -104,29 +104,46 @@ impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LastListi
 /// The watched lock scripts, with the launch's strategy library.
 impl<'a, S: TabHooks + 'static, C> From<WorkspaceOwners<'a, S, C>> for LockDesk<'a> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        let tabs = &owners.runtime.tabs;
-        let tab = tabs.get(tabs.active_index());
-        LockDesk {
-            chart: tab.and_then(|tab| tab.paper.counted_at()),
-            locks: &mut owners.runtime.watched_locks,
-            library: S::strategy_library(),
-            read: owners.runtime.plugin_panel.files(),
-        }
+        lock_desk(owners, S::strategy_library())
     }
 }
 
 /// The locks over the active tab's chart, in one list.
 impl<S: TabHooks + 'static, C> From<WorkspaceOwners<'_, S, C>> for LockList {
     fn from(owners: WorkspaceOwners<'_, S, C>) -> Self {
-        let tabs = &owners.runtime.tabs;
-        let Some(tab) = tabs.get(tabs.active_index()) else {
-            return LockList::default();
-        };
-        let locks = &owners.runtime.watched_locks;
-        match owners.runtime.plugin_panel.files() {
-            Some(read) => lock_list::read(&tab.paper, locks, read),
-            None => lock_list::read(&tab.paper, locks, files(S::strategy_library())),
-        }
+        locks_listed(owners, S::strategy_library())
+    }
+}
+
+/// The lock scripts over the chart in view, read from `library`. Not bound to
+/// the launch's hooks, so a test lends exactly what the window does.
+pub(crate) fn lock_desk<'a, S: TabShell + 'static, C>(
+    owners: WorkspaceOwners<'a, S, C>,
+    library: Option<&'a str>,
+) -> LockDesk<'a> {
+    let tabs = &owners.runtime.tabs;
+    let tab = tabs.get(tabs.active_index());
+    LockDesk {
+        chart: tab.and_then(|tab| tab.paper.counted_at()),
+        locks: &mut owners.runtime.watched_locks,
+        library,
+        read: owners.runtime.plugin_panel.files(),
+    }
+}
+
+/// [`lock_desk`]'s list of every lock; empty, with no account, with no chart.
+pub(crate) fn locks_listed<S: TabShell + 'static, C>(
+    owners: WorkspaceOwners<'_, S, C>,
+    library: Option<&str>,
+) -> LockList {
+    let tabs = &owners.runtime.tabs;
+    let Some(tab) = tabs.get(tabs.active_index()) else {
+        return LockList::default();
+    };
+    let locks = &owners.runtime.watched_locks;
+    match owners.runtime.plugin_panel.files() {
+        Some(read) => lock_list::read(&tab.paper, locks, read),
+        None => lock_list::read(&tab.paper, locks, files(library)),
     }
 }
 

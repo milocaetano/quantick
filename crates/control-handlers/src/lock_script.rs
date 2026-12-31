@@ -388,6 +388,8 @@ fn watched(
     lock: &WatchedLock,
     file: LockFile,
 ) -> wire::WatchedLock {
+    let inputs = Some(values(&lock.declaration, &lock.inputs));
+    let in_force = still(locks, in_force, &lock.id);
     wire::WatchedLock {
         row: lock.id.clone(),
         script: lock.script.clone(),
@@ -395,8 +397,9 @@ fn watched(
         title: Some(lock.declaration.title.clone()),
         summary: lock.declaration.summary_of(&lock.inputs.values),
         meter: locks.counting().meter(&lock.id).and_then(wire::meter),
-        inputs: Some(values(&lock.declaration, &lock.inputs)),
-        inputs_in_force: still(locks, in_force, &lock.id),
+        // Absent too while only the text waits.
+        inputs_in_force: in_force.filter(|today| inputs.as_ref() != Some(today)),
+        inputs,
         file,
         not_asked: not_asked(lock),
         counts: lock.counts,

@@ -70,7 +70,7 @@ use crate::workspace_runtime::WorkspaceRuntime;
 mod desk;
 mod indicators;
 mod style;
-mod trading;
+pub(crate) mod trading;
 mod window;
 pub use indicators::{ScriptEditorHost, apply_indicator_edit, apply_settings_change};
 pub use style::{ThemeChrome, sync_appearance};

@@ -4,13 +4,15 @@
 use std::cell::Cell;
 use std::time::Instant;
 
+use quantick_chart::state::ChartState;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_engine::{Side, Trade};
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use quantick_paper::trading_lock::store::HostedLock;
 use quantick_paper::trading_lock::{ClockTime, LockHandle, TradingLock};
-use quantick_session::lock_watch::LockWatch;
 use quantick_session::lock_watch::inputs::InputChange;
+use quantick_session::lock_watch::{LockAsks, LockWatch};
 use quantick_stores::watched_locks::FILE;
 use quantick_trading::OrderIntent;
 use rust_decimal::Decimal;
@@ -25,8 +27,8 @@ const NOON: i64 = 1_798_459_200_000;
 const SOURCES: [SessionSource; 2] = [SessionSource::Live, SessionSource::Replay];
 
 thread_local! {
-    /// The engine loads nothing.
-    static DOWN: Cell<bool> = const { Cell::new(false) };
+    /// The engine loads no text that holds this.
+    static DOWN: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
 struct Engine;
@@ -35,7 +37,7 @@ struct Lock(Value);
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
         let text = source.lines().find(|line| line.starts_with('{'));
-        let text = text.filter(|_| !DOWN.get());
+        let text = text.filter(|text| DOWN.get().is_none_or(|down| !text.contains(down)));
         let lock = text.and_then(|text| serde_json::from_str(text).ok());
         Ok(Box::new(Lock(lock.ok_or(ScriptFault::OutOfMemory)?)))
     }
@@ -56,6 +58,7 @@ impl Script for Lock {
         }
         match self.0["says"].as_str() {
             Some("late") => Err(ScriptFault::Late),
+            Some("slow") => Err(ScriptFault::OutOfTime { measured: None }),
             _ => Ok(self.0["says"].clone()),
         }
     }
@@ -373,7 +376,7 @@ fn a_script_that_is_late_gone_or_does_not_load_says_so() {
         assert_eq!(row(&list, "max_size").file, None);
     }
 
-    DOWN.set(true);
+    DOWN.set(Some(""));
     desk.locks = self::list(&desk.dir);
     let paper = desk.chart(SessionSource::Live);
     let list = desk.read(&paper);
@@ -386,7 +389,7 @@ fn a_script_that_is_late_gone_or_does_not_load_says_so() {
     );
     let why = dark.problem.as_deref().unwrap_or_default();
     assert!(why.starts_with("it does not load: "), "{why}");
-    DOWN.set(false);
+    DOWN.set(None);
 }
 
 #[test]
@@ -409,4 +412,58 @@ fn rules_whose_file_does_not_read_say_so_and_not_that_all_is_well() {
         );
         assert_eq!(row.now, None, "{}", row.id);
     }
+}
+
+#[test]
+fn a_waiting_text_that_does_not_load_says_so_beside_todays_that_does() {
+    let mut desk = Desk::new();
+    desk.count("a.js", &text("Old", &[], json!(["nothing"])));
+    let mut paper = desk.chart(SessionSource::Live);
+    assert!(trade(&mut paper, 1_010));
+    let edited = text("New", &[], json!(["nothing"]));
+    desk.locks
+        .watch("a.js", &edited, None, None, false)
+        .expect("a lock");
+    DOWN.set(Some("New"));
+    desk.locks = self::list(&desk.dir);
+    let paper = desk.chart(SessionSource::Live);
+    let list = desk.read(&paper);
+    let a = row(&list, "a.js");
+    assert_eq!((a.name.as_str(), a.text_waits), ("Old", true));
+    let why = a.problem.as_deref().unwrap_or_default();
+    assert!(
+        why.starts_with("from the next session date it does not load: "),
+        "{why}"
+    );
+    DOWN.set(None);
+}
+
+#[test]
+fn a_script_too_slow_while_watched_says_so_only_while_no_order_asks_it() {
+    let mut desk = Desk::new();
+    let slow = text("Slow", &[], json!("slow"));
+    desk.locks
+        .watch("slow.js", &slow, None, None, false)
+        .expect("a lock");
+    let mut paper = desk.chart(SessionSource::Live);
+    paper.account_mut().record_lock_questions(true);
+    for _ in 0..3 {
+        assert!(trade(&mut paper, 1_010));
+    }
+    let mut asks = LockAsks::default();
+    asks.take(paper.account_mut(), &ChartState::new(TICK.of(50)), false);
+    desk.locks.watch.hear(&mut asks);
+    desk.tick();
+    desk.tick();
+    let list = desk.read(&paper);
+    let why = row(&list, "slow.js").problem.as_deref().unwrap_or_default();
+    assert!(why.contains("watch it again"), "{why}");
+
+    desk.locks.count("slow.js", true, false).expect("it counts");
+    let list = desk.read(&paper);
+    let slow = row(&list, "slow.js");
+    assert_eq!(
+        (slow.counts_next, &slow.problem),
+        (Counts::EveryAccount, &None)
+    );
 }
