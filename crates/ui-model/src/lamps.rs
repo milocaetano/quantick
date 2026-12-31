@@ -95,6 +95,13 @@ impl RowLamp {
         matches!(self, Self::Script(_)) || self.card().is_some()
     }
 
+    /// Its word and figures, as the list of lamps left out writes it.
+    #[must_use]
+    pub fn words(&self) -> String {
+        let lamp = self.scene(false);
+        format!("{} {}", lamp.word, lamp.figures)
+    }
+
     #[must_use]
     pub fn hover(&self) -> &str {
         match self {

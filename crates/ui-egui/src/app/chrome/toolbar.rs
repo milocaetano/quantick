@@ -11,7 +11,6 @@ use quantick_paper::route::RoutePress;
 use quantick_shell_runtime::deal_recording::show_as_trades;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
-use quantick_ui_model::lamps;
 
 use crate::toolbar::{self, ToolbarAction};
 use quantick_control_handlers::deal_recording::by_hand as recording_by_hand;
@@ -100,13 +99,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
             .paper
             .trade_bar(&ctx.format_shortcut(&crate::app::menu_bar::PAPER_REVERSE_SHORTCUT))
             .with_notice(notice),
-        lamps: lamps::lit(
-            tab.paper.account(),
-            app.runtime.kill_notice().as_ref(),
-            app.runtime
-                .plugin_panel
-                .lamps(tab.paper.account().lock_at().asset),
-        ),
+        lamps: app.runtime.lamps(tab.paper.account()),
     };
     app.surfaces.update_scoped(
         scope,

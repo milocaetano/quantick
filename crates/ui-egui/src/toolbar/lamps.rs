@@ -30,8 +30,7 @@ pub(super) fn draw(ui: &mut egui::Ui, lamps: &[RowLamp], actions: &mut Vec<Actio
             ui.add_space(SEPARATOR_AIR_PX);
             draw_lamp(ui, lamp, actions);
         } else if at > 0 {
-            let words = lamp.scene(false);
-            left_out.push(format!("{} {}", words.word, words.figures));
+            left_out.push(lamp.words());
         }
     }
     if !left_out.is_empty() {

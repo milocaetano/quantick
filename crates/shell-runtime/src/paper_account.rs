@@ -107,6 +107,22 @@ impl PaperAccount {
         }
     }
 
+    /// An account journaling to `dir`, already resolved from config and
+    /// environment, with this run's launch hooks applied.
+    #[must_use]
+    pub fn with_trades_dir(dir: PathBuf) -> Self {
+        #[cfg(feature = "harness")]
+        {
+            let var = quantick_feed::hooks::captured::var;
+            let demo = var("QUANTICK_PAPER_DEMO").is_some_and(|value| value == "1");
+            Self::with_trades_dir_and_hooks(dir, var("QUANTICK_PAPER_RISK").as_deref(), demo)
+        }
+        #[cfg(not(feature = "harness"))]
+        {
+            Self::new(Core::with_trades_dir(dir))
+        }
+    }
+
     /// An account journaling to `dir` with optional launch hooks applied; a
     /// refused risk specification is logged.
     #[must_use]
