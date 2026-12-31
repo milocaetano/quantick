@@ -285,6 +285,11 @@ async fn bridge_subscription(
         tokio::select! {
             ev = sub.events.recv() => {
                 let Some(ev) = ev else { break };
+                // What the hub said before a page reaches the chart before it:
+                // a history run judges the page by these.
+                if sub.capabilities.has_changed().unwrap_or(false) {
+                    caps_tx.send_replace(*sub.capabilities.borrow_and_update());
+                }
                 chart_start.hear(&ev);
                 if events_tx.send(ev).await.is_err() {
                     break;

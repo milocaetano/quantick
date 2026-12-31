@@ -113,6 +113,10 @@ pub struct PluginCapabilitiesWire {
     pub ohlcv_aggressor_split: bool,
     pub native_candle_intervals: bool,
     pub order_routing: bool,
+    /// The venue keeps no executions older than the chart holds: no more
+    /// *load older*, and the chart says why.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub history_retention_reached: bool,
 }
 
 /// Static manifest loaded from a plugin's `plugin.toml` (schema v1).
@@ -307,6 +311,17 @@ pub struct PluginTradeWire {
 pub struct PluginBookLevelWire {
     pub price: Decimal,
     pub quantity: Decimal,
+}
+
+/// How much of the book a `book_snapshot` covers, when not all of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginBookCoverage {
+    /// At most this many levels a side.
+    Limited(u32),
+    /// A ladder of at most this many levels a side that slides with the price:
+    /// a level leaving its far end was not reported gone.
+    Window(u32),
 }
 
 /// Wire venue-native candle delivered in `ohlcv_history`.
@@ -554,6 +569,13 @@ pub enum PluginToHostMsg {
         symbol: String,
         from_ms: i64,
         to_ms: i64,
+        /// Source messages known to be missing; absent, the loss is unknown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        missing_messages: Option<u64>,
+        /// A repeated or backwards source id, not a stretch: the times are not
+        /// read.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        non_monotonic: bool,
     },
     Trade {
         symbol: String,
@@ -570,6 +592,9 @@ pub enum PluginToHostMsg {
         sequence: Option<u64>,
         bids: Vec<PluginBookLevelWire>,
         asks: Vec<PluginBookLevelWire>,
+        /// Absent, the whole book.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coverage: Option<PluginBookCoverage>,
     },
     BookDelta {
         symbol: String,
@@ -579,6 +604,15 @@ pub enum PluginToHostMsg {
         bids: Vec<PluginBookLevelWire>,
         asks: Vec<PluginBookLevelWire>,
     },
+    /// The venue's book is lost: what the chart shows is not live until the
+    /// next `book_snapshot`.
+    BookDown {
+        symbol: String,
+        /// The venue still answers and the book is being rebuilt; else the
+        /// connection is gone.
+        #[serde(default)]
+        resyncing: bool,
+    },
     OhlcvHistory {
         request_id: u64,
         symbol: String,
@@ -586,6 +620,9 @@ pub enum PluginToHostMsg {
         candles: Vec<PluginCandleWire>,
         #[serde(default)]
         is_last: bool,
+        /// On the last frame: part of the asked span could not be read.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        incomplete: bool,
     },
     HistoryPrepended {
         request_id: u64,
@@ -593,6 +630,10 @@ pub enum PluginToHostMsg {
         trades: Vec<PluginTradeWire>,
         #[serde(default)]
         exhausted: bool,
+        /// The page was cut by the venue's trade id: its prints stamped
+        /// `before_ms` are not among those the chart holds.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_trade_id: bool,
     },
     QuoteReference {
         symbol: String,
@@ -612,6 +653,10 @@ pub enum PluginToHostMsg {
         tick_size: Option<Decimal>,
         #[serde(default)]
         data_mode: PluginDataMode,
+        /// The open of the UTC day holding `timestamp_ms`, for a venue that
+        /// measures its day from it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        day_open: Option<Decimal>,
     },
     DealCounter {
         symbol: String,

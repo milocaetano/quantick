@@ -32,10 +32,10 @@ pub use hub::{
 };
 pub use process_end::may_still_run;
 pub use quantick_sources::plugin::{
-    HostToPluginMsg, PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
-    PluginCandleWire, PluginCapabilitiesWire, PluginCapabilityKind, PluginDataMode, PluginManifest,
-    PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
-    validate_plugin_id,
+    HostToPluginMsg, PLUGIN_MANIFEST_SCHEMA_V1, PLUGIN_PROTOCOL_VERSION_V1, PluginBookCoverage,
+    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginCapabilityKind,
+    PluginDataMode, PluginManifest, PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg,
+    PluginTradeSide, PluginTradeWire, validate_plugin_id,
 };
 pub use supervisor::{
     HANDSHAKE_TIMEOUT, LaunchOptions, MAX_LINE_BYTES, PluginHello, SHUTDOWN_GRACE_TIMEOUT,

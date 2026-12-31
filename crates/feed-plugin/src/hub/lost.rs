@@ -66,10 +66,9 @@ impl HubActor {
         }
     }
 
-    /// Mark `gap` in `symbol`'s tape, for tabs that join too.
-    pub(super) fn tell_gap(&mut self, symbol: &str, gap: FeedGap) {
-        self.tape_cache.gap(symbol, gap);
-        let continuity = FeedContinuity::unrecorded(gap);
+    /// Mark `continuity` in `symbol`'s tape, for tabs that join too.
+    pub(super) fn tell_gap(&mut self, symbol: &str, continuity: FeedContinuity) {
+        self.tape_cache.gap(symbol, continuity);
         for sub in self.subscribers.values_mut() {
             if sub.symbol == symbol {
                 sub.tape.send(symbol, FeedEvent::Continuity(continuity));
@@ -84,7 +83,8 @@ impl HubActor {
         };
         if let Some(from_ms) = self.owed_gaps.remove(symbol) {
             let to_ms = first.max(from_ms);
-            self.tell_gap(symbol, FeedGap { from_ms, to_ms });
+            let gap = FeedGap { from_ms, to_ms };
+            self.tell_gap(symbol, FeedContinuity::unrecorded(gap));
         }
         // A print still on the wire after its last tab left was heard by nobody.
         if !self.tape_refcounts.contains_key(symbol) {
@@ -100,23 +100,10 @@ impl HubActor {
 
     /// The book kept may be wrong: say so, forget it and ask for a whole one.
     async fn renew_book(&mut self, symbol: String, lost_image: bool) {
-        self.cached_books.remove(&symbol);
         let reason = DepthResyncReason::SourceRestarted {
             cause: "plugin_line_unread",
         };
-        for sub in self.subscribers.values_mut() {
-            if sub.symbol == symbol && sub.book_enabled {
-                sub.book_synchronized = false;
-                sub.book_needs_resync = false;
-                let _ = sub.book_tx.try_send(DepthEvent::Status {
-                    symbol: symbol.clone(),
-                    generation: sub.book_generation,
-                    status: DepthStatus::Resyncing {
-                        reason: reason.clone(),
-                    },
-                });
-            }
-        }
+        self.forget_book(&symbol, &DepthStatus::Resyncing { reason });
         let asked = self.book_asks.entry(symbol.clone()).or_insert(0);
         if (*asked > 0 && !lost_image) || *asked >= BOOK_ASKS {
             return;
@@ -132,6 +119,23 @@ impl HubActor {
             },
         ] {
             let _ = self.writer.send(&msg).await;
+        }
+    }
+
+    /// Forget the book kept for `symbol` and tell its tabs why; only a whole
+    /// image brings it back.
+    pub(super) fn forget_book(&mut self, symbol: &str, status: &DepthStatus) {
+        self.cached_books.remove(symbol);
+        for sub in self.subscribers.values_mut() {
+            if sub.symbol == symbol && sub.book_enabled {
+                sub.book_synchronized = false;
+                sub.book_needs_resync = false;
+                let _ = sub.book_tx.try_send(DepthEvent::Status {
+                    symbol: symbol.to_owned(),
+                    generation: sub.book_generation,
+                    status: status.clone(),
+                });
+            }
         }
     }
 
@@ -156,7 +160,7 @@ impl HubActor {
     /// Answer the older pages the line may have answered as empty.
     pub(super) fn end_older_pages(&mut self, symbol: Option<&str>, request_id: Option<u64>) {
         let subscribers = &self.subscribers;
-        self.pending_load_older.retain(|id, (sub_id, _)| {
+        self.pending_load_older.retain(|id, (sub_id, ..)| {
             let sub = subscribers.get(sub_id);
             let is_other = request_id.is_some_and(|named| named != *id)
                 || symbol.is_some_and(|named| sub.is_some_and(|sub| sub.symbol != named));

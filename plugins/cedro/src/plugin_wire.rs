@@ -43,6 +43,7 @@ const CAPABILITIES: PluginCapabilitiesWire = PluginCapabilitiesWire {
     ohlcv_aggressor_split: false,
     native_candle_intervals: true,
     order_routing: false,
+    history_retention_reached: false,
 };
 
 fn hello(secret: String) -> PluginToHostMsg {
@@ -381,6 +382,7 @@ async fn flush_pending_candles_empty(
                 interval_ms: req.interval_ms,
                 candles: Vec::new(),
                 is_last: true,
+                incomplete: false,
             },
         )
         .await?;
@@ -654,6 +656,7 @@ async fn handle_host_message(
                         interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -669,6 +672,7 @@ async fn handle_host_message(
                         interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -704,6 +708,7 @@ async fn handle_host_message(
                         interval_ms: req.interval_ms,
                         candles: Vec::new(),
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -723,6 +728,7 @@ async fn handle_host_message(
                     symbol: sanitize_symbol(&symbol),
                     trades: Vec::new(),
                     exhausted: true,
+                    by_trade_id: false,
                 },
             )
             .await?;
@@ -857,6 +863,8 @@ async fn handle_cedro_message(
                         symbol: symbol.clone(),
                         from_ms: gap.from_ms,
                         to_ms: gap.to_ms,
+                        missing_messages: None,
+                        non_monotonic: false,
                     },
                 )
                 .await?;
@@ -946,6 +954,7 @@ async fn handle_cedro_message(
                         interval_ms: pending.interval_ms,
                         candles: pending.candles,
                         is_last: true,
+                        incomplete: false,
                     },
                 )
                 .await?;
@@ -1001,6 +1010,7 @@ async fn handle_cedro_message(
                     last: reference.last,
                     tick_size: reference.tick_size,
                     data_mode: PluginDataMode::Unknown,
+                    day_open: None,
                 },
             )
             .await?;
@@ -1090,6 +1100,7 @@ async fn flush_books(
                     last: None,
                     tick_size: Some(tick),
                     data_mode: PluginDataMode::Unknown,
+                    day_open: None,
                 },
             )
             .await?;
@@ -1390,6 +1401,7 @@ async fn emit_book_output(
             sequence: Some(sequence),
             bids,
             asks,
+            coverage: None,
         },
         BookOutput::Delta { bids, asks } => PluginToHostMsg::BookDelta {
             symbol,

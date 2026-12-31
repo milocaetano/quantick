@@ -60,6 +60,7 @@ impl Book {
             last: None,
             tick_size: Some(tick),
             data_mode: PluginDataMode::default(),
+            day_open: None,
         });
     }
 
