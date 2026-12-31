@@ -114,22 +114,22 @@ fn load_config_file(path: Option<&PathBuf>) -> Result<PluginConfigFile, String> 
     toml::from_str(&text).map_err(|e| format!("Failed parsing config {}: {e}", path.display()))
 }
 
-fn resolve_hosts(file_hosts: Vec<String>) -> Vec<String> {
-    if let Ok(env_hosts) = std::env::var("CEDRO_HOSTS") {
-        let parsed: Vec<String> = env_hosts
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .collect();
-        if !parsed.is_empty() {
-            return parsed;
-        }
-    }
-    if !file_hosts.is_empty() {
-        return file_hosts;
-    }
-    CedroConfig::default_hosts()
+/// The comma-separated list in `name`, else the config file's `file`.
+fn listed(name: &str, file: Vec<String>) -> Vec<String> {
+    let env = std::env::var(name).unwrap_or_default();
+    let parsed: Vec<String> = env
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .collect();
+    if parsed.is_empty() { file } else { parsed }
+}
+
+/// The milliseconds in `name`, else the config file's `file`, else `default`.
+fn millis(name: &str, file: Option<u64>, default: u64) -> Duration {
+    let env = std::env::var(name).ok().and_then(|raw| raw.parse().ok());
+    Duration::from_millis(env.or(file).unwrap_or(default))
 }
 
 #[tokio::main]
@@ -184,7 +184,10 @@ async fn main() -> ExitCode {
         }
     };
 
-    let hosts = resolve_hosts(cfg_file.hosts);
+    let mut hosts = listed("CEDRO_HOSTS", cfg_file.hosts);
+    if hosts.is_empty() {
+        hosts = CedroConfig::default_hosts();
+    }
     let symbols = if cfg_file.default_symbols.is_empty() {
         default_symbols()
     } else {
@@ -212,11 +215,15 @@ async fn main() -> ExitCode {
                 user,
                 password,
                 software_key,
-                connect_timeout: Duration::from_millis(
-                    cfg_file.connect_timeout_ms.unwrap_or(10_000),
+                connect_timeout: millis(
+                    "CEDRO_CONNECT_TIMEOUT_MS",
+                    cfg_file.connect_timeout_ms,
+                    10_000,
                 ),
-                handshake_timeout: Duration::from_millis(
-                    cfg_file.handshake_timeout_ms.unwrap_or(15_000),
+                handshake_timeout: millis(
+                    "CEDRO_HANDSHAKE_TIMEOUT_MS",
+                    cfg_file.handshake_timeout_ms,
+                    15_000,
                 ),
                 reader_channel_capacity: DEFAULT_READER_CHANNEL_CAPACITY,
             }),
@@ -233,7 +240,11 @@ async fn main() -> ExitCode {
         default_symbols: symbols,
         cedro_config,
         missing_credentials_notice,
-        reconnect_delay: Duration::from_millis(cfg_file.reconnect_delay_ms.unwrap_or(3_000)),
+        reconnect_delay: millis(
+            "CEDRO_RECONNECT_DELAY_MS",
+            cfg_file.reconnect_delay_ms,
+            3_000,
+        ),
         tapes: take_over::tape_dirs(
             std::env::var_os("CEDRO_TAPE_DIR"),
             data.as_deref(),

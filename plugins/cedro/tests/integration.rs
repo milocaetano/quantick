@@ -860,3 +860,11 @@ async fn trades_waiting_together_go_as_one_batch() {
         .collect();
     assert_eq!(ids, ["2", "3", "4"]);
 }
+
+/// Quantick refuses the whole plugin for one setting it cannot offer.
+#[test]
+fn the_manifest_is_one_quantick_takes() {
+    let manifest: quantick_plugin_protocol::PluginManifest =
+        toml::from_str(include_str!("../plugin.toml")).expect("plugin.toml reads");
+    manifest.validate().expect("plugin.toml is valid");
+}

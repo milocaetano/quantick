@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use quantick_engine::Side;
 use quantick_engine::civil::{TzOffset, civil_utc, fmt_time_of_day, parse_time_of_day};
-use quantick_trading::{ClosedTrade, Positions};
+use quantick_trading::{ClosedTrade, InstrumentMoney, Positions};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -214,6 +214,41 @@ pub struct DayClose {
     /// `None` only in a record from before it was kept.
     #[serde(default)]
     pub stood: Option<Stood>,
+    /// The symbol closed; `None` when counted without saying it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    /// What a point of it was worth where the counting account knew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub money: Option<CloseMoney>,
+}
+
+/// One point of one contract, in money.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseMoney {
+    pub point_value: Decimal,
+    pub currency: String,
+}
+
+impl From<&InstrumentMoney> for CloseMoney {
+    fn from(money: &InstrumentMoney) -> Self {
+        Self {
+            point_value: money.point_value,
+            currency: money.currency.code().to_owned(),
+        }
+    }
+}
+
+/// Clear who `ours` were unless `theirs` says the same of each close: two
+/// records that differ know neither.
+fn unname(ours: &mut [DayClose], theirs: &[DayClose]) {
+    fn told(close: &DayClose) -> (Decimal, &Option<String>, &Option<CloseMoney>) {
+        (close.points, &close.symbol, &close.money)
+    }
+    if !ours.iter().map(told).eq(theirs.iter().map(told)) {
+        for close in ours {
+            (close.symbol, close.money) = (None, None);
+        }
+    }
 }
 
 /// From one close until the next, by what the day's rules went by: with the
@@ -382,6 +417,8 @@ impl RouteRecord {
                 until: time,
                 position: self.ledger.last_points(),
             }),
+            symbol: None,
+            money: None,
         });
     }
 
@@ -683,6 +720,32 @@ impl KeptDay {
         &route.ledger
     }
 
+    /// Say whose the last close on `key` was; one that names its symbol
+    /// keeps it.
+    pub(crate) fn name_close(&mut self, key: &str, symbol: &str, money: Option<CloseMoney>) {
+        let route = self.routes.get_mut(key);
+        if let Some(close) = route.and_then(|route| route.closes.last_mut())
+            && close.symbol.is_none()
+        {
+            (close.symbol, close.money) = (Some(symbol.to_owned()), money);
+        }
+    }
+
+    /// Each ledger's key, the closes kept, and whether it counted some that
+    /// are not among them.
+    pub(crate) fn counted(&self) -> impl Iterator<Item = (&str, bool, &[DayClose])> {
+        self.routes.iter().map(|(key, route)| {
+            let traded = route.ledger.last.is_some() || route.ledger.sums() != Default::default();
+            let partial = route.partial && (traded || !route.closes.is_empty());
+            (key.as_str(), partial, route.closes.as_slice())
+        })
+    }
+
+    /// Whether a lost file may have held closes on any ledger.
+    pub(crate) const fn may_miss_closes(&self) -> bool {
+        self.closes_lost || self.lost
+    }
+
     /// Lock the ledger `key` names from `now_ms` for the rest of the date;
     /// it `refuses` entries, or only warns of them. The first lock of each
     /// kind stands; whether this one is new.
@@ -812,6 +875,8 @@ impl KeptDay {
                 if route.partial {
                     route.partial = theirs.partial;
                     route.closes = theirs.closes;
+                } else if !theirs.partial {
+                    unname(&mut route.closes, &theirs.closes);
                 }
             } else {
                 route.strictest(theirs);

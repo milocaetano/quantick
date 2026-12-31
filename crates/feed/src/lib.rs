@@ -67,6 +67,7 @@ use quantick_sources::timing::FeedLatency;
 
 pub use metatrader::forced_latency_split;
 pub use port::FeedPort;
+pub use quantick_feed_plugin::set_child_settings as set_plugin_child_settings;
 pub use quantick_feed_plugin::set_data_home as set_plugin_data_home;
 pub use replay::{ReplayLink, ReplayOptions, ReplayRequest};
 

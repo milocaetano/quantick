@@ -44,6 +44,48 @@ variable: `<data folder>/plugin-data/<id>/`, made before the start and never
 removed by Quantick. The secret file of a run is written there too. A plugin that ignores it keeps working; without it (an older
 Quantick), use the plugin folder.
 
+## Settings
+
+A program plugin declares what its user sets, one `[[settings]]` entry each, and
+Quantick keeps the values. No screen or call sets them yet.
+
+| Key | Meaning |
+| --- | --- |
+| `key`, `label` | Required. The key (`a-z`, `0-9`, `_`) is never renamed. |
+| `kind` | `text`, `secret`, `number` (whole), `switch`, `choice`, `list` (texts without commas), `time` (`HH:MM`). |
+| `env` | Required: the variable the program reads it from; `A-Z`, `0-9`, `_`, not `QUANTICK_`. |
+| `required`, `advanced` | How the form shows it. |
+| `default` | What the plugin does with nothing set. Shown, never sent. Not for a secret. |
+| `min`, `max`, `unit` | Of a number. |
+| `choices` | Of a `choice`. |
+| `secret_destination` | The value decides where secrets are sent. A secret is kept for the values these had when it was entered; with others it is not handed until entered again. |
+
+At each start the plugin's process gets what was saved in its `env`, a list
+joined by commas. A value saved in Quantick wins over the variable Quantick
+inherited, which wins over the plugin's own config file; with nothing saved,
+or an empty text or list, nothing is set.
+
+Values are kept in `quantick-settings.toml` of the [data folder](#data-folder).
+A file that does not read is moved aside, not deleted, and said; one a newer
+Quantick wrote stays in place and nothing is saved over it. A value the manifest no longer takes is kept, said and not sent.
+
+A secret is kept in the Windows Credential Manager, under a name that starts
+`quantick/` and holds a hash of the data folder, the plugin's folder and the
+`secret_destination` values (saved, else inherited; one written only in the
+plugin's own config file is not seen). So it is asked again after the data or
+plugin folder moves, for a plugin of the same id in another folder, and for
+another destination; a new program copied over the same folder keeps it. A
+plugin with a saved secret starts only a program that resolves, links followed,
+inside its own folder: one found on `PATH` or outside it is not started. No
+hash of the program is checked for market data.
+
+The secret reaches the program as an environment variable and nothing else. In
+the lines Quantick logs from the program's stderr, it blanks a secret written
+verbatim, and one inherited under a secret's `env`; an escaped or encoded form
+is not caught, nor one shorter than 4 bytes. A system without a credential
+store keeps no secret. Quantick has no action that removes a plugin: delete its
+`quantick/...` entries in the Credential Manager.
+
 A program plugin first seen on a computer is not started until the user turns it
 on in the Plugins panel; one [shipped with quantick](README.md#shipped-with-quantick)
 is on until turned off.

@@ -8,11 +8,66 @@
 use crate::error::PaperError;
 use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
-use quantick_trading::{Bracket, EntryKind, Position, RejectReason};
+use quantick_trading::{Bracket, EntryKind, InstrumentMoney, Position, RejectReason};
 use rust_decimal::Decimal;
 
 use crate::account::{TicketForm, side_word};
 use crate::format::{Prices, kind_word, side_word_upper};
+
+/// The three boxes an instrument's money is typed in. While nothing declares
+/// the symbol they are the only place what was typed so far is held.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MoneyBoxes {
+    pub point_value_text: String,
+    pub size_step_text: String,
+    pub currency_text: String,
+    symbol: String,
+    on_file: bool,
+}
+
+impl MoneyBoxes {
+    /// Call before drawing: empties boxes left over from another symbol or a
+    /// removed declaration, and reads the point value and step they stand
+    /// for, zero where there is none.
+    pub fn follow(
+        &mut self,
+        symbol: &str,
+        on_file: Option<&InstrumentMoney>,
+    ) -> (Decimal, Decimal) {
+        if self.symbol != symbol || (self.on_file && on_file.is_none()) {
+            *self = Self::default();
+            self.symbol = symbol.to_owned();
+        }
+        self.on_file = on_file.is_some();
+        let typed = |text: &str| Decimal::from_str_exact(text.trim()).unwrap_or_default();
+        on_file.map_or_else(
+            || (typed(&self.point_value_text), typed(&self.size_step_text)),
+            |money| (money.point_value, money.size_step),
+        )
+    }
+
+    /// What to save after this frame: `Some(None)` removes the declaration.
+    ///
+    /// A first declaration waits until no box is being typed in: the smallest
+    /// size is taken from the step once, and "1" on the way to "100" is not it.
+    #[must_use]
+    pub fn declaration(
+        &self,
+        (point_value, size_step): (Decimal, Decimal),
+        on_file: Option<&InstrumentMoney>,
+        edited: bool,
+        typing: bool,
+    ) -> Option<Option<InstrumentMoney>> {
+        let typed = (self.currency_text.as_str(), point_value, size_step);
+        let money = InstrumentMoney::declared(typed, on_file);
+        let due = if on_file.is_some() {
+            edited
+        } else {
+            !typing && money.is_some()
+        };
+        due.then_some(money)
+    }
+}
 
 /// The order-entry form, as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,12 +83,8 @@ pub struct Ticket {
     pub risk_amount_text: String,
     /// What the trader typed for the percentage of capital.
     pub risk_percent_text: String,
-    /// What the trader typed for this instrument's point value.
-    pub point_value_text: String,
-    /// What the trader typed for this instrument's size step.
-    pub size_step_text: String,
-    /// What the trader typed for this instrument's currency code.
-    pub currency_text: String,
+    /// The instrument's money, as typed.
+    pub money: MoneyBoxes,
     /// What the trader typed for the capital in this instrument's currency.
     pub capital_text: String,
 }
@@ -47,9 +98,7 @@ impl Default for Ticket {
             profit_offset_text: String::new(),
             risk_amount_text: String::new(),
             risk_percent_text: String::new(),
-            point_value_text: String::new(),
-            size_step_text: String::new(),
-            currency_text: String::new(),
+            money: MoneyBoxes::default(),
             capital_text: String::new(),
         }
     }

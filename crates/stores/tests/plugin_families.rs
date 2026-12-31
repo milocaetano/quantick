@@ -35,8 +35,9 @@ fn declaring(families: Option<&str>) -> String {
         .filter(|line| !line.starts_with("asset_families"))
         .collect();
     assert_eq!(others.len() + 1, MANIFEST.lines().count());
-    let declared = families.map(|families| format!("\nasset_families = {families}\n"));
-    others.join("\n") + &declared.unwrap_or_default()
+    let declared = families.map(|families| format!("asset_families = {families}\n"));
+    // Before the rest: after its tables a key would belong to the last one.
+    declared.unwrap_or_default() + &others.join("\n")
 }
 
 /// `text` as a launch loads it: `manifest` installed, or no plugin at all,
