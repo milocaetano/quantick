@@ -196,7 +196,7 @@ pub(crate) trait ReplayBrowserExt {
     fn open_browser(&mut self);
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
-    fn download_provider(&self) -> quantick_stores::config::ProviderKind;
+    fn download_provider(&self) -> &'static str;
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>);
     #[cfg(test)]
     fn browser_is_open(&self) -> bool;
@@ -206,7 +206,9 @@ impl ReplayBrowserExt for ReplayBrowser {
         self.dispatch(Intent::Initialize {
             // `QUANTICK_REPLAY_DIR`, read by the launch root.
             folder: quantick_shell_runtime::replay_home::resolve(
-                quantick_shell_runtime::operator_home::operator_paths().replay_dir.as_deref(),
+                quantick_shell_runtime::operator_home::operator_paths()
+                    .replay_dir
+                    .as_deref(),
                 stored,
             ),
             stored: stored.map(str::to_owned),
@@ -237,7 +239,7 @@ impl ReplayBrowserExt for ReplayBrowser {
     fn is_loading(&self) -> bool {
         self.model_state.loading.is_some()
     }
-    fn download_provider(&self) -> quantick_stores::config::ProviderKind {
+    fn download_provider(&self) -> &'static str {
         self.view.io.get_data.provider()
     }
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>) {

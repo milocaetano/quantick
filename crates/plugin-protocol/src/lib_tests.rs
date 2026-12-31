@@ -2,6 +2,12 @@ use super::*;
 
 fn sample_manifest() -> PluginManifest {
     PluginManifest {
+        recovery_hint: PLUGIN_RECOVERY_HINT.to_owned(),
+        opening_look: None,
+        history_page_size: None,
+        may_count_deals: true,
+        starting_capabilities: PluginCapabilitiesWire::default(),
+        feeds: Vec::new(),
         schema: PLUGIN_MANIFEST_SCHEMA_V1,
         id: "cedro-b3".to_string(),
         name: "Cedro Crystal Data".to_string(),

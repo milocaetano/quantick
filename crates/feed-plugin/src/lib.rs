@@ -2,8 +2,8 @@
 //!
 //! **Owner & contract:** This crate owns the loopback NDJSON transport,
 //! child-process supervision ([`supervisor`]), multiplexed session routing
-//! ([`hub`]), the execution session ([`mod@exec_session`]), and wire-to-domain translation for `ProviderKind::Plugin` feeds
-//! (`docs/plugins/PROTOCOL.md`). It is consumed only by `quantick-feed`, and
+//! ([`hub`]), the execution session ([`mod@exec_session`]), and wire-to-domain translation for
+//! plugin feeds (`docs/plugins/PROTOCOL.md`). It is consumed only by `quantick-feed`, and
 //! depends strictly downward on `quantick-engine`, `quantick-orderbook`, and
 //! `quantick-sources`.
 

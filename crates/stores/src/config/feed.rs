@@ -1,10 +1,13 @@
 //! One feed as the config declares it: idle timeout and per-symbol bubble assets.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use quantick_sources::config::{CONFIG_PROVIDERS, PLUGIN_PROVIDER, provider_manifest};
+use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
 use serde::Deserialize;
 
-use super::{AssetIcon, AssetMode, CostSetup, DeclaredLayout, ProviderKind, WidgetSetup, declared};
+use super::{AssetIcon, AssetMode, CostSetup, DeclaredLayout, METATRADER, WidgetSetup, declared};
 
 /// One feed as the config declares it. `remote = "Self"` makes the derive an
 /// inherent function, so the `Deserialize` impl can keep the declared list.
@@ -14,9 +17,11 @@ pub struct FeedConfig {
     /// Stable identifier, referenced by [`AppConfig::default_feed`](super::AppConfig::default_feed) (unique).
     pub id: String,
     pub name: String,
-    pub provider: ProviderKind,
-    /// Identifier of the installed provider plugin when `provider = "plugin"`.
-    /// Must be `None` for built-in providers.
+    /// The provider's id: a built-in one's, or an installed plugin's.
+    #[serde(deserialize_with = "configured_provider")]
+    pub provider: String,
+    /// The config key naming the plugin of `provider = "plugin"`. It is read
+    /// into [`provider`](Self::provider), so one left here is a refusal.
     #[serde(default)]
     pub plugin_id: Option<String>,
     /// Assets offered for this feed; the first is used as a fallback when the
@@ -107,12 +112,10 @@ pub struct FeedConfig {
     /// answers. Never a key of the file: a declaration fills it.
     #[serde(skip)]
     pub shipped_symbols: Vec<String>,
-    /// Venue chip from an installed plugin's manifest, overriding the `'P'` fallback.
+    /// The manifest of the installed plugin that offers this feed. Never a key
+    /// of the file.
     #[serde(skip)]
-    pub plugin_chip: Option<char>,
-    /// Whether an installed plugin declares itself bridged, overriding the default `true`.
-    #[serde(skip)]
-    pub plugin_bridged: Option<bool>,
+    pub installed: Option<Arc<PluginManifest>>,
 }
 
 impl<'de> Deserialize<'de> for FeedConfig {
@@ -121,7 +124,28 @@ impl<'de> Deserialize<'de> for FeedConfig {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut feed = Self::deserialize(deserializer)?;
         feed.shipped_symbols.clone_from(&feed.symbols);
+        // `provider = "plugin"` with `plugin_id = "x"` reads as provider `x`.
+        // A pair validation refuses stays as written, for it to name.
+        if feed.provider == PLUGIN_PROVIDER
+            && let Some(id) = (feed.plugin_id)
+                .take_if(|id| *id != PLUGIN_PROVIDER && validate_plugin_id(id).is_ok())
+        {
+            feed.provider = id;
+        }
         Ok(feed)
+    }
+}
+
+/// A config's `provider`: one of [`CONFIG_PROVIDERS`].
+fn configured_provider<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let name = String::deserialize(deserializer)?;
+    if CONFIG_PROVIDERS.contains(&name.as_str()) {
+        Ok(name)
+    } else {
+        Err(serde::de::Error::unknown_variant(&name, &CONFIG_PROVIDERS))
     }
 }
 
@@ -167,11 +191,11 @@ impl FeedConfig {
     /// The feed a declaration naming only these four keys reads as: every
     /// other key at its default.
     #[must_use]
-    pub fn new(id: &str, name: &str, provider: ProviderKind, symbols: &[&str]) -> Self {
+    pub fn new(id: &str, name: &str, provider: &str, symbols: &[&str]) -> Self {
         Self {
             id: id.to_owned(),
             name: name.to_owned(),
-            provider,
+            provider: provider.to_owned(),
             plugin_id: None,
             symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
             bubble_preset: None,
@@ -191,9 +215,27 @@ impl FeedConfig {
             sync: quantick_sources::sync::SyncLimits::default(),
             idle_timeout_secs: default_idle_timeout_secs(),
             shipped_symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
-            plugin_chip: None,
-            plugin_bridged: None,
+            installed: None,
         }
+    }
+
+    /// Whether the provider is MetaTrader, which has rules of its own.
+    #[must_use]
+    pub fn is_metatrader(&self) -> bool {
+        self.provider == METATRADER
+    }
+
+    /// Whether the feed is a plugin's: its provider is none a config names by
+    /// itself.
+    pub(super) fn is_plugin(&self) -> bool {
+        !CONFIG_PROVIDERS.contains(&self.provider.as_str()) || self.provider == PLUGIN_PROVIDER
+    }
+
+    /// What quantick knows of this feed's provider: the installed plugin's
+    /// manifest, else what is built in about its id.
+    #[must_use]
+    pub fn manifest(&self) -> &PluginManifest {
+        (self.installed.as_deref()).unwrap_or_else(|| provider_manifest(&self.provider))
     }
 
     /// Whether the config itself lists `symbol`: it stays, whatever the

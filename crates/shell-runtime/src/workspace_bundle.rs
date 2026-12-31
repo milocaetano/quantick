@@ -18,7 +18,7 @@ use quantick_session::tab_shell::TabShell;
 use quantick_stores::alerts::AlertRuntime;
 use quantick_stores::bundle_desk::{self, CockpitDesk, ReloadStep};
 use quantick_stores::candle_settings::CandleSettings;
-use quantick_stores::config::{AppConfig, ProviderKind};
+use quantick_stores::config::{AppConfig, FeedConfig};
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_stores::footprint_presets::PresetStore as FootprintPresets;
 use quantick_stores::home::CockpitStore;
@@ -48,7 +48,7 @@ pub struct CockpitHome {
 }
 
 /// Start the feed a restored tab opens on: the shell that owns the feed host.
-pub type SpawnFeed<S> = fn(&AppConfig, ProviderKind, &str, &str) -> <S as TabShell>::Handle;
+pub type SpawnFeed<S> = fn(&AppConfig, &FeedConfig, &str) -> <S as TabShell>::Handle;
 
 /// The workspace file owner: the arrangement, the stores a bundle carries and
 /// the chrome they speak for. No application root is reachable.

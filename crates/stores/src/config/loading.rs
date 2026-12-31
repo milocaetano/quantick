@@ -147,14 +147,14 @@ pub(super) fn parse(
 fn redirect_declared_looks(config: &mut AppConfig) {
     let mut moved = BTreeSet::new();
     for feed in &mut config.feeds {
-        let kept = venue_look(Some(feed.provider));
+        let kept = venue_look(Some(feed.manifest())).to_owned();
         let declared = feed.bubble_preset.iter_mut();
         for name in declared.chain(feed.symbol_bubble_presets.values_mut()) {
             if name == RETIRED_LOOK || !is_removed_look(name) {
                 continue;
             }
             moved.insert(format!("{}: {name} -> {kept}", feed.id));
-            kept.clone_into(name);
+            name.clone_from(&kept);
         }
     }
     if !moved.is_empty() {

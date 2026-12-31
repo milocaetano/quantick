@@ -2,7 +2,7 @@
 //! an explicitly requested launch market reconciled with it, and the market
 //! and bar spec the first tab streams before the window exists.
 use crate::StoreError;
-use crate::config::{AppConfig, DeclaredLayout, ProviderKind};
+use crate::config::{AppConfig, DeclaredLayout, FeedConfig};
 use quantick_chart::state::BarConfiguration;
 use quantick_workspace::arrangement_document::SavedTab;
 use quantick_workspace::workspace_document::Workspace;
@@ -12,9 +12,8 @@ use quantick_workspace::workspace_document::Workspace;
 #[derive(Debug)]
 pub struct Opening {
     pub workspace: Workspace,
-    pub feed: String,
+    pub feed: FeedConfig,
     pub symbol: String,
-    pub provider: ProviderKind,
     pub spec: BarConfiguration,
 }
 
@@ -38,19 +37,18 @@ pub fn plan_opening(
     if !env_chose_market && let Some((feed, symbol)) = workspace.first_market() {
         config.open_on(feed.to_owned(), symbol.to_owned());
     }
-    let feed = config.default_feed.clone();
-    let provider = config
-        .provider_of(&feed)
-        .ok_or_else(|| unknown_feed(&feed))?;
+    let feed = config
+        .feed(&config.default_feed)
+        .cloned()
+        .ok_or_else(|| unknown_feed(&config.default_feed))?;
     let spec = workspace
         .tabs
         .first()
         .and_then(flow_spec)
-        .unwrap_or_else(|| config.opening_spec_for(&feed));
+        .unwrap_or_else(|| config.opening_spec_for(&feed.id));
     Ok(Opening {
         symbol: config.default_symbol.clone(),
         feed,
-        provider,
         spec,
         workspace,
     })

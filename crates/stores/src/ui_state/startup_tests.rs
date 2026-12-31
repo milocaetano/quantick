@@ -120,15 +120,11 @@ fn the_opening_follows_env_then_saved_then_feed_default_then_factory() {
             .collect();
         let saved = Workspace::new(true, None, 0, tabs, None);
         let opening = plan_opening(saved, &mut config, explicit, |fraction| fraction).unwrap();
-        let opened = (opening.feed.as_str(), opening.symbol.as_str());
+        let opened = (opening.feed.id.as_str(), opening.symbol.as_str());
         assert_eq!(opened, market, "{row}: market");
         let default = (config.default_feed.as_str(), config.default_symbol.as_str());
         assert_eq!(default, market, "{row}: the config follows the opening");
-        assert_eq!(
-            Some(opening.provider),
-            config.provider_of(market.0),
-            "{row}: provider"
-        );
+        assert_eq!(Some(&opening.feed), config.feed(market.0), "{row}: feed");
         assert_eq!(opening.spec, spec, "{row}: spec");
     }
 }
