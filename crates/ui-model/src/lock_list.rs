@@ -53,6 +53,7 @@ pub fn read<A: BorrowMut<PaperAccount>>(
     let replay = account.session_source() == SessionSource::Replay;
     let mut list = LockList {
         replay,
+        account: Some(account.lock_at().route.id().to_owned()),
         list_problem: locks.problem(),
         ..LockList::default()
     };
@@ -303,7 +304,12 @@ impl Scripts<'_> {
         let source = source.unwrap_or_default();
         let (now, last) = (self.standing(&id), self.last(&id, source));
         let fault = today.and_then(Result::err);
-        let not_asked = wanted.and_then(|lock| lock.not_asked.clone());
+        let waiting = next
+            .and_then(Result::err)
+            .map(|fault| format!("from the next session date {}", does_not_load(fault)));
+        // Every order still asks one that counts.
+        let not_asked = wanted.filter(|lock| own.is_none() && !lock.counts);
+        let not_asked = not_asked.and_then(|lock| lock.not_asked.clone());
         let title = |of: Option<Result<Loaded<'_>, &JsError>>| Some(of?.ok()?.0.title.clone());
         ListedLock {
             kind: LockKind::Script,
@@ -323,7 +329,7 @@ impl Scripts<'_> {
             file: Some(file(&script, source)),
             now,
             last,
-            problem: fault.map(does_not_load).or(not_asked),
+            problem: fault.map(does_not_load).or(waiting).or(not_asked),
             id,
         }
     }
