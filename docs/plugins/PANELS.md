@@ -124,8 +124,9 @@ and so does ending a row that counts (switched off or removed).
 
 `.count` with `hold: true` (and `counts: true`) ties the row until the session
 date ends: only a stricter change counts before then, and nothing releases it.
-`.answers` says `held` on the row. A held row that was removed is in
-`counting_today` and not among `locks`. A fault or an
+A held row that stops loading or answering refuses new entries all the same, and
+cannot be switched off that day. `.answers` says `held` on the row. A held row
+that was removed is in `counting_today` and not among `locks`. A fault or an
 endless loop stops this panel alone, until its files change.
 
 ## Writing the locks behind it
